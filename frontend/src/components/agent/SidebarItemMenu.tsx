@@ -64,9 +64,7 @@ export function arrangeSidebar<T extends { id: string }>(items: T[], prefs: Side
   };
 }
 
-const ITEM =
-  'flex h-9 w-full items-center gap-3 rounded-[10px] px-2.5 text-left text-[13.5px] font-normal text-[color:color-mix(in_srgb,var(--text-primary)_88%,transparent)] transition-colors hover:bg-[var(--bg-input)] focus-visible:bg-[var(--bg-input)] focus-visible:outline-none [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:stroke-[1.75] [&>svg]:text-[var(--text-secondary)]';
-const SEPARATOR = <div role="separator" className="mx-2 my-1 h-px bg-[var(--border-subtle)]" />;
+const SEPARATOR = <div role="separator" className="agent-bot-menu-separator" />;
 
 export default function SidebarItemMenu({
   id,
@@ -110,13 +108,13 @@ export default function SidebarItemMenu({
   onCopied: () => void;
 }) {
   const bot = onSettings !== undefined;
+  const menuWidth = bot ? 208 : 228;
   const [organizing, setOrganizing] = useState(false);
   const [form, setForm] = useState<{ kind: 'rename' | 'section'; value: string } | null>(null);
   const pointRef = useRef<{ x: number; y: number } | null>(null);
   const positioner = useCallback((rect: DOMRect, popup: HTMLElement | null) => {
-    const width = bot ? Math.min(208, window.innerWidth - 16) : 248;
-    const measuredHeight = popup?.offsetHeight ?? (bot ? 222 : 300);
-    const height = bot ? Math.min(measuredHeight, window.innerHeight - 16) : measuredHeight;
+    const width = Math.min(menuWidth, window.innerWidth - 16);
+    const height = Math.min(popup?.offsetHeight ?? 222, window.innerHeight - 16);
     const x = pointRef.current?.x ?? rect.left - 4;
     const y = pointRef.current?.y ?? rect.bottom + 6;
     return {
@@ -124,15 +122,15 @@ export default function SidebarItemMenu({
       left: Math.max(8, Math.min(x, window.innerWidth - width - 8)),
       top: Math.max(8, y + height > window.innerHeight - 8 ? y - height : y),
     };
-  }, [bot]);
-  const menu = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({ stopEscapePropagation: !bot, positioner });
+  }, [menuWidth]);
+  const menu = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({ positioner });
   const ready = menu.position !== null;
   const formKind = form?.kind;
   useEffect(() => {
-    if (!bot || !menu.isOpen || !ready) return;
+    if (!menu.isOpen || !ready) return;
     menu.updatePosition();
     if (!formKind) menu.popupRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-  }, [bot, formKind, menu.isOpen, menu.popupRef, menu.updatePosition, organizing, ready]);
+  }, [formKind, menu.isOpen, menu.popupRef, menu.updatePosition, organizing, ready]);
 
   const close = () => {
     setForm(null);
@@ -146,7 +144,7 @@ export default function SidebarItemMenu({
   const renderItems = () => {
     const item = (icon: ReactNode, label: string, onClick: () => void, destructive = false) => (
       <button type="button" role="menuitem" onClick={onClick}
-        className={`${bot ? 'agent-bot-menu-item' : ITEM} ${destructive ? 'agent-sidebar-delete' : ''}`}>
+        className={`agent-bot-menu-item ${destructive ? 'agent-sidebar-delete' : ''}`}>
         {icon} {label}
       </button>
     );
@@ -161,13 +159,11 @@ export default function SidebarItemMenu({
     }));
     const hide = item(hidden ? <Eye size={15} /> : <EyeOff size={15} />, hidden ? 'Mostrar en la barra lateral' : 'Ocultar de la barra lateral', act(() => onHidden(!hidden)));
     const remove = item(<Trash2 size={15} />, bot ? 'Eliminar bot' : 'Eliminar', act(onDelete), true);
-    const separator = bot ? <div role="separator" className="agent-bot-menu-separator" /> : SEPARATOR;
-
-    if (bot && organizing) {
+    if (organizing) {
       return (
         <>
           {item(<ChevronLeft size={15} />, 'Volver', () => setOrganizing(false))}
-          {separator}
+          {SEPARATOR}
           {pin}
           {move}
           {removeSection}
@@ -175,34 +171,16 @@ export default function SidebarItemMenu({
         </>
       );
     }
-    if (onSettings) {
-      return (
-        <>
-          {rename}
-          {item(<Settings size={15} />, 'Configurar bot', act(onSettings))}
-          {newChat}
-          {separator}
-          {copy}
-          {mark}
-          {item(<ChevronRight size={15} />, 'Organizar', () => setOrganizing(true))}
-          {separator}
-          {remove}
-        </>
-      );
-    }
     return (
       <>
-        {newChat}
-        {pin}
-        {move}
-        {removeSection}
-        {mark}
-        {separator}
         {rename}
-        {separator}
+        {onSettings && item(<Settings size={15} />, 'Configurar bot', act(onSettings))}
+        {newChat}
+        {SEPARATOR}
         {copy}
-        {separator}
-        {hide}
+        {mark}
+        {item(<ChevronRight size={15} />, 'Organizar', () => setOrganizing(true))}
+        {SEPARATOR}
         {remove}
       </>
     );
@@ -210,7 +188,7 @@ export default function SidebarItemMenu({
 
   return (
     <div
-      className={`${className} ${menu.isOpen ? bot ? 'agent-bot-menu-open' : '!bg-[var(--bg-input)]' : ''}`}
+      className={`${className} ${menu.isOpen ? 'agent-bot-menu-open' : ''}`}
       data-open={menu.isOpen || undefined}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -246,15 +224,15 @@ export default function SidebarItemMenu({
             ref={menu.popupRef}
             role="menu"
             aria-label={`Opciones de ${name}`}
-            className={`fixed z-[300] ${bot ? 'agent-bot-menu' : 'rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.35),0_2px_8px_rgba(0,0,0,0.12)]'}`}
+            className="agent-bot-menu fixed z-[300]"
             style={{
               top: menu.position?.top ?? -9999,
               left: menu.position?.left ?? -9999,
-              width: menu.position?.width ?? (bot ? 208 : 248),
+              width: menu.position?.width ?? menuWidth,
               visibility: menu.position ? 'visible' : 'hidden',
             }}
-            onContextMenu={bot ? (event) => { event.preventDefault(); event.stopPropagation(); } : undefined}
-            onKeyDown={bot ? (event) => {
+            onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
+            onKeyDown={(event) => {
               if (event.key === 'Escape') {
                 event.stopPropagation();
                 if (form) setForm(null);
@@ -268,7 +246,7 @@ export default function SidebarItemMenu({
                 : (active + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
               event.preventDefault();
               items[index]?.focus();
-            } : undefined}
+            }}
           >
             {form ? (
               <form

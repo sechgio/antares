@@ -530,16 +530,34 @@ it('fija, agrupa, oculta y renombra conversaciones desde el menú contextual', a
   await within(sidebar).findByRole('button', { name: 'Segunda' });
 
   fireEvent.contextMenu(within(sidebar).getByRole('button', { name: 'Segunda' }));
+  const menu = within(screen.getByRole('menu', { name: 'Opciones de Segunda' }));
+  expect(menu.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
+    'Cambiar nombre', 'Copiar ID de la conversación', 'Marcar como no leído', 'Organizar', 'Eliminar',
+  ]);
+  const renameItem = menu.getByRole('menuitem', { name: 'Cambiar nombre' });
+  expect(renameItem).toHaveFocus();
+  fireEvent.keyDown(renameItem, { key: 'ArrowDown' });
+  expect(menu.getByRole('menuitem', { name: 'Copiar ID de la conversación' })).toHaveFocus();
+
+  const organize = menu.getByRole('menuitem', { name: 'Organizar' });
+  fireEvent.click(organize);
+  const back = menu.getByRole('menuitem', { name: 'Volver' });
+  expect(back).toHaveFocus();
+  fireEvent.keyDown(back, { key: 'Escape' });
+  expect(menu.getByRole('menuitem', { name: 'Cambiar nombre' })).toHaveFocus();
+  fireEvent.click(menu.getByRole('menuitem', { name: 'Organizar' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Fijar' }));
   expect(within(within(sidebar).getByRole('region', { name: 'Fijados' })).getByRole('button', { name: 'Segunda' })).toBeInTheDocument();
 
   fireEvent.click(within(sidebar).getByRole('button', { name: 'Opciones de Primera' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Organizar' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Mover a nueva sección' }));
   fireEvent.change(screen.getByLabelText('Nombre de la sección'), { target: { value: 'Clientes' } });
   fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
   expect(within(within(sidebar).getByRole('region', { name: 'Clientes' })).getByRole('button', { name: 'Primera' })).toBeInTheDocument();
 
   fireEvent.click(within(sidebar).getByRole('button', { name: 'Opciones de Primera' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Organizar' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Ocultar de la barra lateral' }));
   expect(within(sidebar).queryByRole('button', { name: 'Primera' })).not.toBeInTheDocument();
   fireEvent.click(within(sidebar).getByRole('button', { name: 'Mostrar ocultos (1)' }));
