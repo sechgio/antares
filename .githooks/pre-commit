@@ -76,15 +76,6 @@ fi
 
 staged_paths=$(git diff --cached --name-only --diff-filter=ACMR)
 
-if printf '%s\n' "$staged_paths" | grep -q '^changelog\.d/[^/]*\.md$'; then
-  if ! node scripts/check-release-notes.js --staged; then
-    echo ""
-    echo "✗ Commit bloqueado: fragmento de release notes con formato inválido."
-    echo ""
-    exit 1
-  fi
-fi
-
 if printf '%s\n' "$staged_paths" | grep -Eq '^(shared/ipc-method-catalog\.json|shared/ipc-method-catalog\.js|backend/core/ipc_catalog\.py)$'; then
   echo "Catálogo IPC staged: ejecutando pruebas de paridad..."
   if ! node tests/test-electron-ipc-allowlist.js >/dev/null 2>&1; then

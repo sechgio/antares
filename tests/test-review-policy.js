@@ -306,13 +306,12 @@ function testEvaluatePolicy() {
     files: [
       { path: 'backend/core/repository.py', additions: 90, deletions: 20 },
       { path: 'tests/test_repository.py', additions: 30, deletions: 10 },
-      { path: 'changelog.d/feat-x.md', additions: 2, deletions: 0, status: 'added' },
     ],
     reviews: [{ author: { login: 'revisora' }, state: 'APPROVED', body: 'nit: renombra la variable' }],
     comments: [],
     author: { login: 'sechgio' },
   });
-  eq(good.verdict, 'ok', 'un PR bien formado pasa');
+  eq(good.verdict, 'ok', 'un PR interno bien formado pasa sin entrada en el changelog');
   eq(good.changedLines, 150, 'suma adiciones y borrados');
   assert(
     good.checks.every((c) => c.status !== 'fail'),
@@ -349,10 +348,7 @@ function testEvaluatePolicy() {
     body: goodPrBody(),
     additions: 2400,
     deletions: 20,
-    files: [
-      { path: 'backend/handlers/nuevo.py', additions: 2400, deletions: 0, status: 'added' },
-      { path: 'changelog.d/feat-x.md', additions: 2, deletions: 0, status: 'added' },
-    ],
+    files: [{ path: 'backend/handlers/nuevo.py', additions: 2400, deletions: 0, status: 'added' }],
     reviews: [{ author: { login: 'revisora' }, state: 'APPROVED' }],
     comments: [],
     labels: [{ name: 'size/exempt' }],
@@ -447,71 +443,6 @@ function testEvaluatePolicy() {
   assert(
     good.checks.some((c) => c.id === 'alcance' && c.status === 'pass'),
     'un diff acotado no necesita declaración de alcance',
-  );
-
-  const changelogBase = {
-    body: goodPrBody(),
-    additions: 40,
-    deletions: 10,
-    files: [
-      { path: 'backend/core/formatos.py', additions: 30, deletions: 10 },
-      { path: 'tests/test_formatos.py', additions: 10, deletions: 0 },
-    ],
-    reviews: [{ author: { login: 'revisora' }, state: 'APPROVED' }],
-    comments: [],
-    author: { login: 'sechgio' },
-  };
-
-  const noFragment = policy.evaluatePolicy({ number: 40, ...changelogBase });
-  assert(
-    noFragment.checks.some((c) => c.id === 'changelog' && c.status === 'fail' && c.severity === policy.BLOCKING),
-    'un PR sin fragmento ni etiqueta queda bloqueado por release notes',
-  );
-
-  const withFragment = policy.evaluatePolicy({
-    number: 41,
-    ...changelogBase,
-    files: [...changelogBase.files, { path: 'changelog.d/feat-x.md', additions: 3, deletions: 0, status: 'added' }],
-  });
-  assert(
-    withFragment.checks.some((c) => c.id === 'changelog' && c.status === 'pass'),
-    'un fragmento en changelog.d/ satisface el check',
-  );
-
-  const withLabel = policy.evaluatePolicy({
-    number: 42,
-    ...changelogBase,
-    labels: [{ name: 'no-changelog' }],
-  });
-  assert(
-    withLabel.checks.some((c) => c.id === 'changelog' && c.status === 'pass'),
-    'la etiqueta no-changelog satisface el check sin fragmento',
-  );
-
-  const botPr = policy.evaluatePolicy({
-    number: 43,
-    ...changelogBase,
-    author: { login: 'dependabot[bot]', is_bot: true },
-  });
-  assert(
-    botPr.checks.some((c) => c.id === 'changelog' && c.status === 'skip'),
-    'un PR de bot no exige notas de release',
-  );
-
-  const generatedOnly = policy.evaluatePolicy({
-    number: 44,
-    ...changelogBase,
-    files: [{ path: 'frontend/bun.lock', additions: 30, deletions: 10 }],
-  });
-  assert(
-    generatedOnly.checks.some((c) => c.id === 'changelog' && c.status === 'skip'),
-    'un diff de solo archivos generados no exige notas de release',
-  );
-
-  const draftNoFragment = policy.evaluatePolicy({ number: 45, ...changelogBase, isDraft: true });
-  assert(
-    draftNoFragment.checks.some((c) => c.id === 'changelog' && c.status !== 'fail'),
-    'un borrador sin fragmento avisa pero no bloquea',
   );
 
   const report = policy.renderReport({ number: 7 }, good);
@@ -701,7 +632,7 @@ function testUnmeasurableSize() {
     additions: null,
     deletions: null,
     changedFiles: null,
-    files: [{ path: 'changelog.d/feat-x.md', additions: 2, deletions: 0, status: 'added' }],
+    files: [],
     reviews: [{ author: { login: 'revisora' }, state: 'APPROVED' }],
     comments: [],
     author: { login: 'sechgio' },
@@ -830,7 +761,6 @@ function testRiskSection() {
     files: [
       { path: 'backend/core/converter.py', additions: 30, deletions: 4, status: 'modified' },
       { path: 'tests/test_converter.py', additions: 6, deletions: 0, status: 'modified' },
-      { path: 'changelog.d/feat-x.md', additions: 2, deletions: 0, status: 'added' },
     ],
     body: bodyWithRisk(['- [ ] Toca el protocolo IPC', '- [x] Ninguna de las anteriores']),
   });
@@ -1096,10 +1026,7 @@ function testAdvisoryChecks() {
       additions: 4000,
       deletions: 100,
       changedFiles: 900,
-      files: [
-        { path: 'backend/core/x.py', additions: 10, deletions: 0, status: 'modified' },
-        { path: 'changelog.d/feat-x.md', additions: 2, deletions: 0, status: 'added' },
-      ],
+      files: [{ path: 'backend/core/x.py', additions: 10, deletions: 0, status: 'modified' }],
       reviews: [{ author: { login: 'revisora' }, state: 'APPROVED' }],
       comments: [],
       author: { login: 'sechgio' },

@@ -311,6 +311,20 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Proveedores**: nueva sección Proveedores, independiente de Conexiones, con catálogo BYOK (OpenAI, Anthropic, Ollama). La API key y la base URL se guardan en el mismo vault sellado y nunca vuelven al renderer (solo enmascarada); «Probar» sondea el endpoint de modelos y muestra el conteo. El catálogo `shared/ai-providers-catalog.json` es extensible por specs.
 - **Proveedores IA, modelos personalizados**: puedes añadir cualquier servicio compatible con OpenAI (Chat Completions) o Anthropic Messages con nombre, dirección base, modelo y clave opcional. Su spec y su clave se sellan juntos en el vault local, la clave nunca vuelve al renderer y el modelo queda disponible en el Agente y en los pasos de IA como un proveedor más. Se puede editar sin reescribir la clave, probar la conexión y eliminar.
 - **Agent**: apartado propio en el riel, con un espacio de conversaciones que usa el proveedor IA configurado (la clave sale del vault y nunca llega al renderer) y tool-calling sobre los métodos del backend: los de solo lectura (`orchestratable`) se ejecutan directo y cualquier otro método pausa el turno en una tarjeta de aprobación Aprobar/Rechazar. Soporta protocolos OpenAI chat (también Ollama) y Anthropic Messages; las conversaciones y aprobaciones se persisten en datos de usuario. La interfaz rediseñada muestra una barra de conversaciones con buscador y avatares propios por sesión, el chat con encabezado de conversación, las llamadas a herramientas como pasos con su estado, el tiempo del turno en curso y sugerencias de inicio; las capacidades reales del agente (`agent_tools_list`) se consultan desde el encabezado. El composer admite encolar follow-ups mientras el turno sigue en curso (se envían solos al terminar), el borrado de conversaciones pide confirmación y la lista muestra la antigüedad y el último error de cada conversación.
+- El Agente permite buscar dentro de una conversación, cargar mensajes anteriores y saltar al origen de un entregable.
+- Las respuestas del Agente incluyen enlaces HTTPS a fuentes y una vista ampliada de tablas Markdown con filtro y copia para Excel.
+- Puedes pausar, editar y reordenar mensajes en cola, y atender en un solo lugar los encargos con preguntas, bloqueos o entregas por verificar.
+- Los encargos dirigidos desde la cola aparecen en las dos conversaciones con su estado y un enlace al otro agente.
+- Las delegaciones pueden asignarse a un paso del plan. Antares comprueba sus dependencias y evita asignarlo dos veces al mismo tiempo.
+- El plan permite abrir evidencias de la conversación en el historial o en el visor de archivos.
+- Comparte hechos y preferencias confirmados con perfiles concretos y revoca ese acceso desde Memoria.
+- Prueba procedimientos con lecturas y programa una rutina desde un ensayo verificado.
+- Memoria del agente: los hechos y preferencias pueden fijarse como esenciales (`essential`), inyectándose en cada conversación aunque no mencionen el tema, sin consumir el cupo de recuerdos por relevancia. El usuario fija y desfija desde el menú de memoria (acciones `pin`/`unpin` con insignia «Fijado») y el agente puede proponerlo con el parámetro `essential` de `memory_remember`.
+- Las tarjetas de pregunta del agente (`ask_user`) ganan encabezados cortos, opciones con descripción y selección múltiple (`multiSelect`): las respuestas múltiples se envían unidas en orden canónico de las opciones. Cambio de contrato aditivo; las opciones de texto plano siguen aceptándose. El techo del prompt base sube de 18100 a 18200 tokens: el esquema ampliado de `ask_user` cuesta ~45 tokens y no existe vía mínima sin recortar guía de uso de otras herramientas.
+- Captura de memoria post-conversación: minutos después de que un turno termina en silencio, una pasada LLM separada y acotada en presupuesto extrae hechos y preferencias duraderos del tramo nuevo de la conversación (con evidencia literal obligatoria y deduplicación contra los recuerdos vigentes), en lugar de esperar a la consolidación nocturna. Los recuerdos capturados llegan como inferidos, confirmables o descartables desde el menú de memoria; una marca de agua por conversación evita reescanear tramos y se avanza aunque el modelo falle, sin bucles. Sesiones en incógnito, delegaciones y perfiles sin memoria quedan fuera.
+- Los encargos del agente (programados y en cola) ganan estados de handoff humano inspirados en el ciclo de upcomputer: `needs_input` (el encargo termina su respuesta con «NECESITA ENTRADA:» y la pregunta queda registrada), `blocked` («BLOQUEADO:» con el motivo; en cola también pausa la cola) y `to_verify` (entregado, pendiente de verificación humana). Cada encargo guarda un `output` durable visible sin abrir la sesión y un log de eventos con timestamp y motivo por transición. `agent_tasks_respond` reanuda el encargo con la respuesta del usuario reutilizando la entrega existente (no es un canal nuevo) y `agent_tasks_verify` cierra el ciclo de forma idempotente; los paneles de encargos muestran la pregunta, el resultado, el historial de eventos y las acciones de responder y verificar.
+- Los encargos del agente pueden dirigirse a otro agente: `task_schedule` y `agent_tasks_save` aceptan `agent` (id o nombre único de un agente guardado) en create, update y enqueue. El encargo lo crea y administra la sesión origen — lo lista, edita y cancela — pero se entrega a la conversación más reciente del agente destino y corre con sus reglas, herramientas y permisos; nada del perfil origen se hereda. Los triggers (`file_changed`, `task_completed`) también encadenan al destino: el encargo generado cae en su cola.
+- Las delegaciones del agente pueden registrar un avance breve sin interrumpir la conversación principal; el roster lo muestra junto al estado del delegado.
 
 ### Changed
 - Agent muestra cada turno como un único bloque: el avatar una sola vez, el trabajo plegado en una línea («Trabajó durante 42 s · 6 pasos», con los iconos de las herramientas y «N por revisar» si algo falló) que se abre en vivo mientras trabaja, y la respuesta final debajo. Los textos intermedios pasan a la actividad. La terminal es una tarjeta con carpeta, estado y código de salida, y las skills muestran su nombre. Los resultados aparecen en el turno que los produjo, sin repetir un mismo archivo; cada turno muestra los dos más recientes y pliega los anteriores, en una tarjeta compacta con vista previa y acciones con icono.
@@ -352,8 +366,22 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Métricas de revisión**: el tamaño mediano usa la misma definición que la política —excluye lockfiles y archivos generados, pidiendo el detalle de archivos solo de los PRs que pasan de 400 líneas— y el objetivo de taxonomía se deriva de `TAXONOMY_TARGET` en lugar de estar duplicado. El tiempo hasta la primera revisión y la tasa de rubber-stamp excluyen los PR abiertos en borrador, que medían desde la creación y castigaban al autor por tenerlos abiertos. Las rondas de retrabajo deduplican por revisor en lugar de contar cada review, y el pie del informe lista los siete objetivos derivados de las métricas.
 - **Loops de push y pr-fix**: `commitAll` commitea el índice cuando hay archivos stageados en lugar de barrer todo el worktree con `git add -A`, y `pr-fix:ship` aborta si el worktree trae cambios anteriores a sus heurísticas.
 - **Política de diffs**: `AGENTS.md` endurece la regla de cambios mínimos — subordina cualquier skill instalada, permite enmendar la lista de archivos declarada, exige persistir la declaración `cambio amplio:` en el commit o PR, documenta que `push:ship`/`pr-fix:ship` stagean todo el worktree y precisa las acompañantes permitidas.
+- El chat actualiza el texto del turno activo sin volver a cargar el historial en cada tramo de la respuesta.
+- Las conversaciones del agente usan burbujas más compactas y muestran el avance antes de los detalles de actividad, que se pueden desplegar.
+- El campo de escritura del chat del agente ocupa todo el ancho. Las opciones, el modelo y el botón de envío o detención quedan debajo del texto, y desaparece el botón «Reanudar».
+- Seleccionar «Acceso completo» en una conversación del agente aplica el modo de inmediato, sin abrir un cuadro de confirmación.
+- La escritura de memoria (`memory_remember`, `procedure_learn`) ya no pide aprobación en caliente: cada cambio se muestra en la conversación como una tarjeta visible («Recuerdo guardado» / «Procedimiento aprendido») y el usuario conserva el control posterior (corregir, desactivar, borrar) desde el menú de memoria.
+- Las preguntas del agente muestran letras para elegir con el teclado cuando el foco está en las opciones. Las preguntas individuales permiten enviar una respuesta libre desde el mismo renglón.
+- El chat del agente reutiliza los mensajes y turnos sin cambios mientras se actualiza la respuesta en curso.
+- Se ocultan las trazas de pensamiento al abrir un chat desde Agentes. Siguen disponibles en la vista Pensamiento al abrir el chat desde Conversaciones.
+- El recuadro de selección de Canvas se actualiza con menos trabajo por fotograma durante el arrastre.
+- Conversión y Espacios conservan su estado al cambiar de pestaña: archivos cargados, mapeo y posición ya no se pierden al ir y volver, y Espacios no repite su carga inicial.
+- Arranque en frío más rápido: los iconos de las vistas diferidas ya no se cargan ni se compilan al iniciar la app (~49 kB menos de JavaScript en el arranque).
+- El lienzo responde con menos trabajo por frame al arrastrar y redimensionar selecciones grandes: las guías de alineación y los estilos visuales del gesto reutilizan tablas planas y handles resueltos una sola vez por gesto.
+- Guardar el historial del lienzo ya no re-procesa las entradas que no cambiaron; los guardados repetidos sin cambios son prácticamente inmediatos.
 
 ### Removed
+- El editor de video sale de la aplicación: desaparecen la pestaña Editor, sus proyectos, la grabación de pantalla y la exportación de video, junto con el toolchain ffmpeg que lo sostenía. Los archivos de proyectos y exportaciones ya existentes en el equipo del usuario no se borran, pero la app ya no los abre.
 
 ### Fixed
 - La lista de herramientas de un agente guardado limita su conversación en todo momento: `tools_load`, las menciones de módulos y la selección manual ya no la amplían, restablecer la selección vuelve a las herramientas del agente y una herramienta retirada de su ficha deja de ejecutarse en las conversaciones existentes.
@@ -420,11 +448,39 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Volantes**: la selección de registros y los controles de formato no eran operables por teclado ni anunciaban su estado.
 - **Gantt / Historial**: las tareas sin fecha se anclaban al día UTC de creación y la búsqueda del historial solo filtraba las páginas ya cargadas.
 - **Exportación PNG de Canvas**: los tres caminos de exportación fallaban en silencio; ahora el panel y la selección muestran el error y la paleta de comandos lo registra en observabilidad.
+- El navegador del Agente separa las pestañas de distintas conversaciones, confirma las descargas por su destino y reconoce los controles visibles en páginas largas.
+- Las acciones sobre una página estable reducen la espera y detener el turno interrumpe las esperas del navegador.
+- El Agente guarda el borrador de texto por conversación y mantiene los adjuntos y la skill elegida en su conversación de origen.
+- Los chats de Agentes se abren sin esperar al historial de la conversación anterior ni a la lista de proveedores. Al volver a un chat reciente, su historial aparece mientras se actualiza.
+- Al conversar con un agente, el chat conserva solo el estado en vivo y las incidencias; las notas y trazas internas quedan fuera de la vista normal. El plan se presenta compacto con el paso actual y se expande bajo demanda.
+- Las menciones a agentes muestran su avatar y nombre en el campo de escritura.
+- El agente permite seleccionar, arrastrar y pegar archivos en el primer borrador. Los mensajes con adjuntos pueden enviarse sin texto.
+- Los agentes pueden registrar preguntas y bloqueos como resultados estructurados del encargo, incluso si la respuesta visible usa otras palabras.
+- Los paneles interactivos del Agente aprovechan más ancho, mantienen la escala de los gráficos y separan mejor sus secciones.
+- Los cambios de alcance de memoria se aplican a las conversaciones existentes.
+- Al borrar un agente se cancelan sus rutinas y se conserva el historial de conversación.
+- La presentación inicial puede retomarse al abrir otra conversación hasta confirmar la configuración.
+- Canvas conserva el historial de deshacer y rehacer cuando el archivo cambia antes de aplicar un guardado incremental.
+- Design del Agente vuelve a seguir los enlaces del prototipo con el ratón. Los ajustes guardados desde el chat crean una revisión que el Agente puede leer. Los paneles anteriores conservan el acceso a su revisión.
+- Reportes → Design conserva las cifras y citas al guardar, enfoca la diapositiva seleccionada y respeta la casilla Notas al exportar. La revisión automática conserva el primer diseño válido si la corrección falla.
+- El historial conserva un recibo de guardado y evita duplicar la entrada al reenviarla tras un timeout.
+- Generar Padrones conserva cada hoja y su folio al descargar un PDF cuando jsPDF encuentra imágenes con el mismo alias automático.
+- Al cerrar la app con un Canvas sin guardar, un guardado fallido ahora mantiene la app abierta en vez de reportar éxito y perder la edición.
+- Los documentos Canvas y Design creados por una versión más reciente de Antares ya no se degradan en silencio: se rechazan con un error explícito y el archivo original queda intacto, evitando que una sincronización entre dispositivos sobrescriba el documento con una copia reducida.
+- Un almacén de informes con un formato incompatible se preserva con copia de seguridad y error explícito en vez de abrirse vacío y sobrescribirse.
+- Cancelar una conversión espera a que los trabajos en curso terminen antes de reportar el cierre, así no aparecen archivos escritos después de que la interfaz dio el trabajo por cancelado.
+- Instalar una actualización descargada primero espera el guardado del Canvas; si el guardado falla, el instalador no se lanza y la edición queda a salvo.
+- El arranque del backend valida los datos de cada ejecución mucho más rápido al compilar las validaciones una sola vez en lugar de interpretar los esquemas en cada guardado.
+- El composer de Agent mantiene un único selector de permisos cuando el modelo también muestra selector de razonamiento.
 
 ### Security
 
 - **Procesamiento de PDF**: `pypdf` requiere 6.20.1 o superior para corregir CVE-2026-113792 y CVE-2026-113793, detectadas por la auditoría de dependencias.
 - **Procesamiento de imágenes**: Pillow sube a 13.0.0 para corregir las vulnerabilidades detectadas por la auditoría Python. El backend requiere Python 3.11 o superior; CI y empaquetado usan ese mínimo.
+- Antares pide confirmación nativa al activar Acceso completo o aprobar una acción del agente. Los adjuntos arrastrados requieren un archivo autorizado.
+- La exportación HTML a PDF y la plantilla Excel comprueban el destino efectivo antes de sobrescribir. Los PDF de Ubicaciones conservan la versión previa si falla la escritura.
+- Las conexiones conservan las credenciales dentro del origen o registro autorizado. El IPC limita las solicitudes simultáneas y descarta las respuestas de procesos anteriores.
+- Los PDF de Design y Canvas CMYK verifican el destino autorizado antes de publicarse. Electron valida las entradas de los métodos nativos de permisos de Agent y del guardado de sesión.
 
 ## [0.11.12] — 2026-09-16
 
