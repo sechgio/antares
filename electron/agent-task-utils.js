@@ -99,7 +99,7 @@ function normalizeTaskReport(args) {
 }
 
 function taskOutcome(text, entries) {
-  const result = entries.findLast((entry) => {
+  const result = entries.find((entry) => {
     const message = entry.model?.[0];
     return entry.kind === 'pi.tool-result' && message?.toolName === TASK_REPORT_TOOL.name && !message.isError;
   });
