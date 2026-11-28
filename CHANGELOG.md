@@ -8,6 +8,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Al crear un agente puedes elegir y editar una de 13 plantillas. Hay plantillas para revisión de informes, minutas, órdenes de trabajo, expedientes, conciliación de registros, visitas de campo, avisos de servicio y comparación de cotizaciones.
 - Si Google, Microsoft o GitHub necesita autorización durante un turno, el chat del agente muestra el motivo y abre la ficha correspondiente en Complementos. La ficha permite volver a autorizar una cuenta conectada y solo sustituye su autorización cuando el intento vigente termina bien.
 - El panel Bots del Agente muestra un avatar, la última respuesta y el tiempo transcurrido, y permite buscar y desplegar el historial del Bot. El menú contextual ofrece renombrar y configurar el Bot, y reúne las acciones de la barra lateral en Organizar. En salas abiertas por mención, los agentes delegados pueden pasar la palabra a otro miembro con `@Nombre`.
 - El onboarding de un agente persiste `IDENTITY.md` y `USER.md` validados una sola vez por perfil, comparte solo la identidad con delegaciones y excluye `USER.md` al exportar plantillas; antes de compactar, un turno interno silencioso puede volcar hasta cinco entradas journal acotadas en la memoria del día, sin exponer terminal, navegador, red ni MCP, y la compactación continúa si el volcado falla.
