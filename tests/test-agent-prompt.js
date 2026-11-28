@@ -108,6 +108,8 @@ const cases = {
     assert.match(guide, /ask_user.*panel_show type=choice.*type=form/);
     assert.match(guide, /panel_show type=table.*filtrar y ordenar/);
     assert.match(guide, /filtros coordinados.*page_create/);
+    assert.match(guide, /ancho estrecho.*leyendas y tablas.*debajo del gráfico/);
+    assert.match(guide, /Prueba un filtro y su restablecimiento/);
     assert.match(guide, /```mermaid.*```svg.*```html/);
     const chart = guide.match(/```chart\n([^\n]+)\n```/)?.[1];
     assert(chart, 'el ejemplo usa un bloque completo que el chat puede renderizar');
@@ -127,6 +129,13 @@ const cases = {
     assert.equal(migrated, `${start}\n\n${RENDERING_GUIDE}\n\n${ending}\n\n${snapshot}`);
     assert.equal(migrateInstructions(migrated), migrated);
     assert.equal(migrateInstructions(SYSTEM_PROMPT), SYSTEM_PROMPT);
+    const previousGuide = 'Formatos de respuesta de Antares. Respeta el formato pedido. Usa columnas minmax(0,1fr).\n'
+      + 'Confirma la entrega tras el resultado de la herramienta.';
+    const stored = `Instrucciones del perfil\n\n${previousGuide}\n\n${ending}\n\n${snapshot}`;
+    const updated = migrateInstructions(stored);
+    assert.equal(updated, `Instrucciones del perfil\n\n${RENDERING_GUIDE}\n\n${ending}\n\n${snapshot}`);
+    assert.equal(migrateInstructions(updated), updated);
+    assert.deepEqual(legacyNotes(updated).filter((guide) => guide === RENDERING_GUIDE), []);
   },
   'el snapshot de memoria se separa y sobrevive a la migración': () => {
     const snapshot = `${MEMORY_SNAPSHOT_MARKER}\n- Preferencia: Informes — usa la B`;
