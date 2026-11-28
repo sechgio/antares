@@ -416,11 +416,11 @@ def _approval_ensure(params: JsonObject) -> JsonObject:
         if isinstance(unattended_apps, list) and unattended_apps:
             allowed = {os.path.normcase(_computer_driver.normalize_app(str(raw))) for raw in unattended_apps}
             if app and os.path.normcase(_computer_driver.normalize_app(app)) in allowed:
-                approval = store.decide_approval(str(approval["id"]), True) or approval
+                approval = store.decide_approval(str(approval["id"]), True, "rule") or approval
             else:
                 raise ValidationError("Esta aplicación no está en la lista blanca del encargo programado")
         elif store.consume_computer_app_grant(session_id, f"app:{os.path.normcase(app)}"):
-            approval = store.decide_approval(str(approval["id"]), True) or approval
+            approval = store.decide_approval(str(approval["id"]), True, "rule") or approval
     if approval.get("status") == "pending":
         approval = _guard_decision(store, approval, method, snapshot["params"]) or approval
     return {"approval": approval}
@@ -762,7 +762,7 @@ def _workspace_path(session_id: str) -> str | None:
 def _artifacts(params: JsonObject) -> JsonObject:
     session_id = str(params["session_id"])
     files = [{"path": str(record["path"]), "folder": record.get("mode") == "folder"}
-             for record in _store().grants_for(session_id).values()]
+             for record in _store().grants_for(session_id).values() if record.get("kind") != "computer_app"]
     return {"artifacts": _store().artifacts_for(session_id),
             "questions": _store().questions_for(session_id),
             "panels": _store().panels_for(session_id),

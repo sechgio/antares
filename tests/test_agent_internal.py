@@ -777,13 +777,19 @@ def test_cloud_writes_on_the_same_remote_file_are_serialized(store):
     _finish("s1", "w1", first)
 
 
-def test_context_lists_granted_files_and_accounts_and_removes_one_file(store, tmp_path):
+def test_context_lists_granted_files_and_accounts_and_removes_one_file(store, tmp_path, monkeypatch):
     first, second = tmp_path / "a.pdf", tmp_path / "b.pdf"
     for path in (first, second):
         path.write_bytes(b"%PDF-1.4")
     agent_internal.HANDLERS["agent_internal_grants_add"]({"session_id": "s1", "paths": [str(first), str(second)]})
     context = {"tool_version": "test-v1", "account": "ana@example.com", "scopes": ["spreadsheets"]}
     _approve_native("s1", "w1", "gsheets_update_range", {"spreadsheet_id": "sheet0001", "range": "A1", "values": [["x"]]}, context)
+    approval = _cua_ensure("open-app")
+    agent_internal.HANDLERS["agent_internal_approval_decide"](
+        {"approval_id": approval["id"], "approve": True, "grant_app": True})
+    reopened = agent.AgentStore(store.base_dir)
+    monkeypatch.setattr(agent_internal, "_store", lambda: reopened)
+    assert any(record.get("kind") == "computer_app" for record in reopened.grants_for("s1").values())
     listed = agent_internal.HANDLERS["agent_internal_artifacts"]({"session_id": "s1"})["context"]
     assert [f["path"] for f in listed["files"]] == sorted(str(p.resolve()) for p in (first, second))
     assert listed["accounts"] == ["ana@example.com"]
@@ -877,9 +883,11 @@ def _cua_ensure(call_id, method="cua_click", computer=None, **extra):
 def test_cua_approval_usa_la_concesion_por_app(store):
     first = _cua_ensure("c-cua")
     assert first["status"] == "pending" and first["context"]["computer"]["app"] == "Notepad.exe"
-    agent_internal.HANDLERS["agent_internal_approval_decide"](
-        {"approval_id": first["id"], "approve": True, "grant_app": True})
-    assert _cua_ensure("c-cua-2", "cua_type_text")["status"] == "approved"
+    decided = agent_internal.HANDLERS["agent_internal_approval_decide"](
+        {"approval_id": first["id"], "approve": True, "grant_app": True})["approval"]
+    assert decided["source"] == "manual"
+    next_approval = _cua_ensure("c-cua-2", "cua_type_text")
+    assert next_approval["status"] == "approved" and next_approval["source"] == "rule"
     assert _cua_ensure("c-cua-3", computer={"app": "Calc.exe"})["status"] == "pending"
 
 
@@ -891,7 +899,8 @@ def test_cua_approval_remember_concede_la_app(store):
 
 
 def test_cua_approval_desatendida_exige_una_app_identificada(store):
-    assert _cua_ensure("c-cua-a1", unattended_apps=["notepad"])["status"] == "approved"
+    approval = _cua_ensure("c-cua-a1", unattended_apps=["notepad"])
+    assert approval["status"] == "approved" and approval["source"] == "rule"
     with pytest.raises(ValidationError, match="lista blanca"):
         _cua_ensure("c-cua-a2", computer={"window": "Proceso 42 (sin leer con cua_list_windows)"},
                     unattended_apps=["notepad"])

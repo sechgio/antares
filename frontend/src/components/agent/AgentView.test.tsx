@@ -191,12 +191,20 @@ it('cambia de Normal a Detallado y vuelve en el chat del Bot', async () => {
   });
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, messages: [
     { role: 'assistant', content: 'Reviso el informe.', ts: 1,
-      tool_calls: [{ id: 'read', name: 'fs_read', params: { path: 'informe.txt' }, status: 'done', gated: false }] },
+      tool_calls: [
+        { id: 'read', name: 'fs_read', params: { path: 'informe.txt' }, status: 'done', gated: false },
+        { id: 'open', name: 'cua_launch_app', params: { app: 'winword' }, status: 'failed', gated: true,
+          result: '{"error":"No se pudo abrir Word"}' },
+      ] },
     { role: 'assistant', content: 'Listo', reasoning: 'Cadena interna', ts: 2 },
-  ] });
+  ], pending_approvals: [{ id: 'approval', session_id: session.id, call_id: 'clear', method: 'db_clear', params: {},
+    status: 'pending', created_at: 2, decided_at: null }] });
   const { unmount } = render(<AgentView />);
   expect(await screen.findByText('Reviso el informe.')).toBeVisible();
+  expect(screen.getByText('1 acción por revisar')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Permitir esta acción' })).toBeVisible();
   expect(screen.queryByText('informe.txt')).not.toBeInTheDocument();
+  expect(screen.queryByText(/No se pudo abrir Word/)).not.toBeInTheDocument();
 
   const menu = screen.getByRole('button', { name: 'Opciones de la conversación' });
   fireEvent.click(menu);
@@ -205,6 +213,7 @@ it('cambia de Normal a Detallado y vuelve en el chat del Bot', async () => {
   expect(normal).toHaveTextContent('Mensajes y archivos');
   fireEvent.click(screen.getByRole('menuitemradio', { name: /Detallado/ }));
   expect(screen.getByText('informe.txt')).toBeVisible();
+  expect(screen.getByText(/No se pudo abrir Word/)).toBeVisible();
   expect(screen.queryByText('Cadena interna')).not.toBeInTheDocument();
   fireEvent.click(menu);
   fireEvent.click(screen.getByRole('menuitemradio', { name: /Normal/ }));
@@ -215,6 +224,7 @@ it('cambia de Normal a Detallado y vuelve en el chat del Bot', async () => {
   expect(await screen.findByText('Reviso el informe.')).toBeVisible();
   expect(screen.getByText('Listo')).toBeVisible();
   expect(screen.queryByText('informe.txt')).not.toBeInTheDocument();
+  expect(screen.getByText('1 acción por revisar')).toBeVisible();
 });
 
 it('crea el agente y abre su conversación sin enviar mensajes ni duplicarla al editar', async () => {
@@ -870,7 +880,7 @@ it('cambia los permisos por conversación y conserva el modo si falla el guardad
   expect(within(menu).getByRole('menuitemradio', { name: /Aprobar por mí/ })).toHaveAttribute('aria-checked', 'true');
   expect(within(menu).getByRole('menuitemradio', { name: /Solicitar aprobación/ })).toHaveTextContent('Pregunta antes de acciones sensibles y webs');
   expect(within(menu).getByRole('menuitemradio', { name: /Aprobar por mí/ })).toHaveTextContent('la web va sola');
-  expect(within(menu).getByRole('menuitemradio', { name: /Acceso completo/ })).toHaveTextContent('Sin preguntar, salvo el terminal');
+  expect(within(menu).getByRole('menuitemradio', { name: /Acceso completo/ })).toHaveTextContent('Puede ejecutar comandos sin confirmación');
   expect(within(menu).queryByRole('combobox')).not.toBeInTheDocument();
   fireEvent.click(within(menu).getByRole('menuitemradio', { name: /Acceso completo/ }));
   expect(save).toHaveBeenLastCalledWith(session.id, 'full');

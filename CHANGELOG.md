@@ -48,6 +48,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - «Buscar mensajes» y «Encargos por atender» se abren desde el menú de tres puntos de la conversación.
 - El compositor de Agentes usa un texto de entrada más breve, agrupa el modelo con las opciones y deja el botón de envío a la derecha.
 - En la vista Normal de los chats de Bots, los avances del bot aparecen como mensajes junto con sus respuestas y archivos. Los pasos de herramientas se consultan en Detallado. Las incidencias y las solicitudes que requieren acción siguen visibles.
+- Cuando falla o se interrumpe una acción, Normal muestra un aviso breve. El error completo se puede consultar en Detallado.
+- El selector de permisos indica que Acceso completo puede ejecutar comandos sin confirmación.
+- Las conversaciones se pueden volver a abrir tras conceder permiso a una aplicación. Los recibos atribuyen las aprobaciones automáticas al permiso guardado o a la lista de aplicaciones del encargo.
 - Las acciones de uso del equipo responden mucho antes: la observación de controles de `desktop_*` lee UI Automation en proceso con las propiedades cacheadas en lugar de lanzar PowerShell por captura, `computer_use_action` revalida solo el elemento objetivo en vez de recorrer de nuevo todo el árbol de la ventana, el recorrido del árbol usa una única consulta con caché y el tecleo de `type_text` envía la entrada en lotes.
 - El menú de conversaciones usa el mismo diseño compacto que el de los agentes. Las acciones para fijar, mover y ocultar están en «Organizar».
 - La guía del agente pide avisos breves cuando un hallazgo, un cambio de plan o una espera afecten la entrega. El agente puede consultar el origen de un recuerdo y debe proponer en el chat los cambios a recuerdos que el usuario confirmó o corrigió. La memoria impide sobrescribirlos o sustituirlos desde la herramienta del agente.

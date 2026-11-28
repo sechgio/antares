@@ -808,8 +808,8 @@ it.each([
   expect(screen.getByText('Cuenta: ana@example.com')).toBeInTheDocument();
 });
 
-it('en la vista Normal de Bots conserva los avances y solo muestra herramientas que necesitan atención', () => {
-  const call = (status: 'running' | 'done' | 'failed') => ({ id: 'read', name: 'fs_read', params: { path: 'C:\\app\\a.txt' }, status, gated: false,
+it('en la vista Normal de Bots conserva los avances y resume incidencias sin abrir las herramientas', () => {
+  const call = (status: 'running' | 'done' | 'failed' | 'interrupted') => ({ id: 'read', name: 'fs_read', params: { path: 'C:\\app\\a.txt' }, status, gated: false,
     ...(status === 'failed' ? { result: '{"error":"No se pudo leer"}' } : {}) });
   const draft = (status: 'running' | 'done' | 'failed') => [{ role: 'assistant' as const, content: 'Voy a revisar el Excel.', reasoning: 'Cadena interna', ts: 1,
     partial: status === 'running', tool_calls: [call(status)] }];
@@ -831,9 +831,14 @@ it('en la vista Normal de Bots conserva los avances y solo muestra herramientas 
   expect(screen.getByRole('button', { name: 'resumen.xlsx' })).toBeVisible();
   expect(screen.queryByRole('button', { name: /Leyó/ })).not.toBeInTheDocument();
 
-  rerender(<AssistantTurn hideReasoning view="normal" messages={finished('failed')} />);
-  expect(screen.getByRole('button', { name: /Leyó a\.txt/ })).toHaveAttribute('aria-expanded', 'true');
-  expect(screen.getByText(/No se pudo leer/)).toBeInTheDocument();
+  const incident = finished('failed');
+  incident[0].tool_calls = [call('failed'), { ...call('interrupted'), id: 'interrupted' }, {
+    id: 'open', name: 'cua_launch_app', params: { app: 'winword' }, status: 'done', gated: true,
+  }];
+  rerender(<AssistantTurn hideReasoning view="normal" messages={incident} />);
+  expect(screen.getByText('2 acciones por revisar')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Leyó|acciones por revisar/ })).not.toBeInTheDocument();
+  expect(screen.queryByText(/No se pudo leer|winword/)).not.toBeInTheDocument();
   expect(screen.getAllByText('Voy a revisar el Excel.')).toHaveLength(1);
   expect(screen.queryByText('Cadena interna')).not.toBeInTheDocument();
 });

@@ -571,22 +571,25 @@ function Activity({ entries, agent, working, answering, duration, onUndo, view, 
 }) {
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const [showEarlier, setShowEarlier] = useState(false);
-  const compact = hideReasoning && view !== 'verbose';
   const calls = entries.flatMap((entry) => (entry.kind === 'call' ? [entry.call] : []));
+  const review = calls.filter((call) => call.status === 'failed' || call.status === 'interrupted').length;
+  if (hideReasoning && view !== 'verbose') {
+    return review > 0 ? (
+      <p className="text-[12px] text-[var(--text-secondary)]">{count(review, 'acción por revisar', 'acciones por revisar')}</p>
+    ) : null;
+  }
   const notes = entries.filter((entry) => entry.kind === 'note');
   const latestNote = notes[notes.length - 1];
-  const leadNote = view === 'normal' && !compact && calls.length > 0 && !calls.some((call) => call.name === 'subagent_run')
+  const leadNote = view === 'normal' && calls.length > 0 && !calls.some((call) => call.name === 'subagent_run')
     ? latestNote : undefined;
   const detailEntries = leadNote ? entries.filter((entry) => entry !== leadNote) : entries;
   const live = working && !answering;
   const needsAttention = calls.some((call) => NEEDS_REVIEW.includes(call.status) || (live && call.gated));
-  const open = expanded ?? (view === 'verbose' || (!compact && live && !leadNote) || needsAttention);
+  const open = expanded ?? (view === 'verbose' || (live && !leadNote) || needsAttention);
   const firstReview = detailEntries.findIndex((entry) => entry.kind === 'call' && (NEEDS_REVIEW.includes(entry.call.status) || entry.call.gated));
   const earlier = live && view !== 'verbose' && detailEntries.length > LIVE_TAIL + 1
     ? Math.min(detailEntries.length - LIVE_TAIL, firstReview === -1 ? Infinity : firstReview) : 0;
-  const review = calls.filter((call) => call.status === 'failed' || call.status === 'interrupted').length;
-  if (compact && !needsAttention) return null;
-  if (!compact && entries.length <= 2 && !leadNote) {
+  if (entries.length <= 2 && !leadNote) {
     return (
       <div className="w-full space-y-0.5">
         {entries.map((entry) => <ActivityItem key={entry.key} entry={entry} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />)}
