@@ -1543,7 +1543,7 @@ async function toolsList(params = {}) {
   } else {
     tools = await execution.allToolSpecs();
   }
-  tools = tools.filter((tool) => tool.name !== 'agent_wake_parent' || !!session?.delegation);
+  tools = tools.filter((tool) => !['agent_wake_parent', 'agent_progress_note'].includes(tool.name) || !!session?.delegation);
   return {
     tools: tools.map((t) => ({
       name: t.name,

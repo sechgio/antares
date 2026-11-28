@@ -21,7 +21,7 @@ export default function SubagentRoster({ items }: { items: AgentDelegation[] }) 
       </div>
       <ul className="mt-1 space-y-1">
         {items.map((item) => (
-          <li key={item.session_id} className="flex min-w-0 items-baseline gap-2 text-[11px]">
+          <li key={item.session_id} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[11px]">
             <span className="truncate font-medium text-[var(--text-primary)]">{item.agent}</span>
             {item.room && (
               <span
@@ -43,6 +43,14 @@ export default function SubagentRoster({ items }: { items: AgentDelegation[] }) 
               </span>
             )}
             <span className="shrink-0 text-[var(--text-muted)]">{item.state}</span>
+            {item.progress_note && (
+              <span
+                className="order-last mt-0.5 min-w-0 basis-full truncate text-[10.5px] text-[var(--text-secondary)]"
+                title={item.progress_note}
+              >
+                {item.progress_note}
+              </span>
+            )}
             {item.delivery && (item.delivery.state === 'deferred' || item.delivery.state === 'unreachable') && (
               <span
                 className="shrink-0 rounded-full border border-[var(--border-subtle)] px-1.5 py-px text-[9.5px] text-[var(--text-muted)]"

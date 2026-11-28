@@ -124,7 +124,7 @@ const NEVER_AUTO_APPROVE = new Set([
 const UNATTENDED_ACTION_TOOLS = new Set(['cua_launch_app', ...UI_ACTION_TOOLS]);
 const MAX_UNATTENDED_ACTIONS = 25;
 const MAX_LOADED_TOOLS = 25;
-const CHILD_CONTROL_TOOLS = new Set(['agent_wake_parent', 'agent_room', 'task_report']);
+const CHILD_CONTROL_TOOLS = new Set(['agent_wake_parent', 'agent_progress_note', 'agent_room', 'task_report']);
 const MAX_DEFAULT_TOOLS = 100;
 const MAX_OPENAI_TOOLS = 128;
 
@@ -451,6 +451,7 @@ async function allToolSpecs() {
       tasks.MESSAGE_TOOL,
       tasks.STOP_TOOL,
       tasks.WAKE_TOOL,
+      tasks.PROGRESS_NOTE_TOOL,
       require('./agent-rooms').TOOL,
     ]) {
       merged.set(tool.name, tool);
@@ -516,6 +517,7 @@ async function allToolSpecs() {
     merged.delete('agent_check');
     merged.delete('agent_stop');
     merged.delete('agent_wake_parent');
+    merged.delete('agent_progress_note');
     merged.delete('agent_room');
   }
   merged.set(TOOLS_LOAD, {
@@ -1981,6 +1983,9 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     }
     if (spec.name === 'agent_wake_parent') {
       return { text: JSON.stringify(await require('./agent-tasks').wakeParent(args || {}, sessionId)) };
+    }
+    if (spec.name === 'agent_progress_note') {
+      return { text: JSON.stringify(await require('./agent-tasks').progressNote(args || {}, sessionId)) };
     }
     if (spec.name === 'agent_room') {
       return { text: JSON.stringify(await require('./agent-rooms').act(args || {}, sessionId)) };

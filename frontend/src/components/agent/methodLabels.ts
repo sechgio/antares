@@ -6,6 +6,7 @@ export const METHOD_LABELS: Record<string, string> = {
   wait_event: 'Esperar un evento del encargo',
   agent_delegate: 'Delegar un encargo en otra conversación',
   agent_check: 'Consultar el estado de una delegación',
+  agent_progress_note: 'Registrar avance de una delegación',
   agent_message: 'Enviar una instrucción a una delegación',
   agent_stop: 'Detener una delegación',
   sessions_search: 'Buscar en conversaciones anteriores',
