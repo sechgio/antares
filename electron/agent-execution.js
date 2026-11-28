@@ -6,6 +6,7 @@ const { channelFor, channelLabel } = require('./agent-channels');
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { stableJson } = require('./stable-json');
 const { clampRetryAfterMs } = require('./agent-http');
+const { connectionErrorResult } = require('./cloud-connector-common');
 const { splitMemorySnapshot } = require('./agent-prompts');
 const script = require('./agent-script');
 
@@ -1631,7 +1632,7 @@ async function beforeTool(call, api, context) {
       }));
     }
   } catch (err) {
-    return { block: String((err && err.message) || err) };
+    return { block: connectionErrorResult(err) || String((err && err.message) || err) };
   }
   shared.approvalsByCall.set(callKey(sessionId, callId), approval.id);
   shared.liveApprovals.add(approval.id);
@@ -1789,8 +1790,11 @@ async function executeTool(spec, args, api, context) {
   try {
     ({ text, added } = await dispatchTool(spec, args, sessionId, api, context));
   } catch (err) {
-    noteToolResult(api, spec.name, `error: ${(err && err.message) || err}`, true);
-    throw err;
+    text = connectionErrorResult(err);
+    if (!text) {
+      noteToolResult(api, spec.name, `error: ${(err && err.message) || err}`, true);
+      throw err;
+    }
   } finally {
     if (uiAction) require('./agent-overlay').hideOverlay(sessionId);
   }
@@ -2185,7 +2189,7 @@ async function dispatchNative(spec, request, context) {
     text = JSON.stringify(result === undefined ? null : result);
   } catch (err) {
     uncertain = err?.uncertain === true;
-    text = JSON.stringify({
+    text = connectionErrorResult(err) || JSON.stringify({
       error: String((err && err.message) || err).slice(0, 500),
       ...(err?.code ? { code: String(err.code) } : {}),
       ...(err?.retryable === true ? { retryable: true } : {}),
@@ -2238,7 +2242,7 @@ async function dispatchApproved(approval, context) {
     }
     return dispatchAndWait(request, context);
   } catch (err) {
-    return JSON.stringify({ error: String((err && err.message) || err).slice(0, 500) });
+    return connectionErrorResult(err) || JSON.stringify({ error: String((err && err.message) || err).slice(0, 500) });
   }
 }
 

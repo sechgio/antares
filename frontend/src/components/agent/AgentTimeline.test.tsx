@@ -30,6 +30,22 @@ it('conserva los archivos junto al mensaje y abre su vista previa sin mostrar ru
 const { addToast } = vi.hoisted(() => ({ addToast: vi.fn() }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
 
+it('abre la ficha del proveedor desde un bloqueo de conexión en la vista Normal', () => {
+  const onOpenModule = vi.fn();
+  const result = JSON.stringify({ error: 'Conecta tu cuenta de Google.', code: 'connection_required', provider: 'google' });
+  render(<AssistantTurn compact onOpenModule={onOpenModule} messages={[{ role: 'assistant', content: '', ts: 1, tool_calls: [
+    { id: 'mail', name: 'gmail_search', channel: 'cloud', params: {}, gated: false, status: 'failed', result },
+    { id: 'drive', name: 'gdrive_search', channel: 'cloud', params: {}, gated: false, status: 'failed', result },
+    { id: 'mcp', name: 'mcp__demo__buscar', channel: 'mcp', params: {}, gated: true, status: 'failed', result },
+    { id: 'calendar', name: 'github_run_get', channel: 'cloud', params: {}, gated: false, status: 'denied', result: 'Bloqueado por el usuario' },
+    { id: 'outlook', name: 'outlook_get', channel: 'cloud', params: {}, gated: false, status: 'failed', result: '{"error":"Microsoft rechazó la operación"}' },
+  ] }]} />);
+  expect(screen.getByText('Conecta tu cuenta de Google.')).toBeVisible();
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Conectar Google' }));
+  expect(onOpenModule).toHaveBeenCalledExactlyOnceWith('complementos', 'google');
+});
+
 it('muestra el descubrimiento y la lectura de skills en la traza', () => {
   render(<MessageRow msg={{ role: 'assistant', content: '', ts: 1, tool_calls: [
     { id: 'list', name: 'skills_list', params: {}, status: 'done', gated: false, result: '{"skills":[]}' },

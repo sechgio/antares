@@ -623,6 +623,12 @@ function projectCall(call, resultByCall, slotByCall, pendingByCall, effectByCall
     const diagnostics = (result.entry.data && result.entry.data.diagnostics) || [];
     const blocked =
       result.msg.isError && diagnostics.some((d) => d && (d.code === 'blocked' || d.code === 'tool_unavailable'));
+    if (blocked && spec?.kind === 'native' && spec.module === 'connections') {
+      const prefix = 'Tool call blocked: ';
+      const diagnostic = diagnostics.find((d) =>
+        d?.code === 'blocked' && typeof d.message === 'string' && d.message.startsWith(`${prefix}{"error":`));
+      if (diagnostic) base.result = diagnostic.message.slice(prefix.length);
+    }
     const aborted = result.msg.isError && diagnostics.some((d) => d && d.code === 'aborted');
     if (aborted) base.result = base.result.replace(/\n?<harness>\n[\s\S]*?\n<\/harness>\s*$/, '') || INTERRUPTED_RESULT;
     base.status = !result.msg.isError ? 'done' : blocked ? 'denied' : aborted ? 'interrupted' : 'failed';

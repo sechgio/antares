@@ -3,6 +3,8 @@ import { expect, it, vi } from 'vitest';
 import App from '../App';
 import { findSidebarTab } from './sidebarNav';
 import { agentApi } from '../api/agentApi';
+import { connectionsApi } from '../api/connectionsApi';
+import { mcpApi } from '../api/mcpApi';
 
 const executeRendererTool = vi.hoisted(() => vi.fn());
 vi.mock('../components/agent/rendererTools', () => ({ executeRendererTool }));
@@ -15,10 +17,14 @@ vi.mock('../components/connections/ProvidersView', () => ({
   default: () => <p>Sección Proveedores</p>,
 }));
 vi.mock('../components/agent', () => ({
-  default: ({ onConfigureProvider }: { onConfigureProvider?: () => void }) => (
-    <button type="button" onClick={onConfigureProvider}>
-      Configurar IA
-    </button>
+  default: ({ onConfigureProvider, onOpenModule }: {
+    onConfigureProvider?: () => void;
+    onOpenModule?: (module: string, id?: string) => void;
+  }) => (
+    <>
+      <button type="button" onClick={onConfigureProvider}>Configurar IA</button>
+      <button type="button" onClick={() => onOpenModule?.('complementos', 'google')}>Conectar Google</button>
+    </>
   ),
 }));
 
@@ -30,6 +36,31 @@ it('no hay tab de Conexiones y el agente abre la sección Proveedores de Ajustes
   fireEvent.click(screen.getAllByRole('button', { name: 'Agent' }).at(-1)!);
   fireEvent.click(await screen.findByRole('button', { name: 'Configurar IA' }));
   await screen.findByText('Sección Proveedores');
+});
+
+it('abre el detalle del complemento desde Agentes y espera la acción del usuario', async () => {
+  await import('../components/complementos/ComplementosView');
+  const providers = vi.spyOn(connectionsApi, 'connectionsProviders').mockResolvedValue({
+    providers: [{ id: 'google', provider: 'google', label: 'Google', description: '', docs: '', auth_type: 'oauth_pkce',
+      requires_client_secret: false, configured: true, connected: false, scopes: [], redirect_hint: '' }],
+    categories: [],
+  });
+  const servers = vi.spyOn(mcpApi, 'mcpServersList').mockResolvedValue({ servers: [] });
+  const connect = vi.spyOn(connectionsApi, 'connectionsConnect');
+  try {
+    render(<App />);
+    fireEvent.click(await findSidebarTab('Agent'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Agent' }).at(-1)!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Conectar Google' }));
+    expect(await screen.findByLabelText('Detalle de Google')).toBeVisible();
+    expect(connect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar detalle' }));
+    expect(screen.queryByLabelText('Detalle de Google')).toBeNull();
+  } finally {
+    providers.mockRestore();
+    servers.mockRestore();
+    connect.mockRestore();
+  }
 });
 
 it('transmite la incertidumbre de una escritura sin alterar los rechazos confirmados', async () => {

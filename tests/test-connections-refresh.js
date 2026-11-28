@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function session(backend, extra = {}) {
+function session(backend, extra = {}, overrides = {}) {
   const stored = new Map([
     ['connections/demo-tokens.json', { access_token: 'old', refresh_token: 'R1', expiry_date: 1 }],
     ['connections/demo-oauth-config.json', { client_id: 'client', client_secret: 'secret' }],
@@ -33,6 +33,7 @@ function session(backend, extra = {}) {
       return backend(method, params);
     } },
     './app-log': { appendLogEvent: () => {} },
+    ...overrides,
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../electron/connections-session.js'), 'utf8'), {
     module, require: (name) => deps[name] || require(name), Buffer, URLSearchParams, console, ...extra,
@@ -86,6 +87,59 @@ async function main() {
   await valid.api.disconnect('demo');
   assert.equal((await valid.api.getStatus('demo')).state, 'disconnected');
   console.log('[PASS] OAuth usa el token rotado del backend, comparte el refresco y respeta la desconexión.');
+
+  const callbacks = [];
+  const outcomes = [];
+  const responses = [];
+  const reauth = session(async () => ({}), {}, {
+    './autoimg-oauth-flow': { findAvailablePort: async (port) => port },
+    './connections-providers': { getProvider: () => ({ label: 'Demo', auth: {
+      type: 'oauth_secret', authorize_url: 'https://example.com/auth', token_url: 'https://example.com/token',
+      scopes: ['read'], callback_port: 42831, callback_path: '/callback', extra_authorize: {},
+    } }) },
+    './autoimg-google-fetch': { fetchWithRetry: async () => responses.shift() },
+    './oauth-session': { wireBrowserCallbackServer: (options) => callbacks.push(options) },
+  });
+  const begin = () => reauth.api.beginConnect('demo', () => outcomes.push('ok'), () => outcomes.push('error'));
+  const reply = (data, ok = true) => ({ ok, text: async () => JSON.stringify(data) });
+  await begin();
+  let releaseExchange;
+  responses.push(new Promise((resolve) => { releaseExchange = resolve; }));
+  const stale = callbacks[0].connect('old-code').catch(callbacks[0].onError).finally(callbacks[0].cancel);
+  reauth.api.cancelConnect('demo');
+  assert.equal(callbacks[0].isCurrent(), false);
+  await begin();
+  releaseExchange(reply({ access_token: 'stale' }));
+  await stale;
+  assert.equal(reauth.api.loadTokens('demo').access_token, 'old');
+  assert.equal(callbacks[1].isCurrent(), true);
+  assert.deepEqual(outcomes, []);
+
+  responses.push(reply({ error: 'invalid_grant' }, false));
+  await assert.rejects(callbacks[1].connect('invalid-code'), /rechazó la nueva autorización/);
+  assert.equal(reauth.api.loadTokens('demo').access_token, 'old');
+  await begin();
+  responses.push(reply({ access_token: 'new-auth', scope: 'read' }));
+  await callbacks[2].connect('current-code');
+  assert.equal(reauth.api.loadTokens('demo').access_token, 'new-auth');
+  console.log('[PASS] Una reautorización obsoleta o rechazada conserva la cuenta anterior y el intento vigente puede sustituirla.');
+
+  let token = fresh;
+  const accountRequest = Promise.withResolvers();
+  const accountResponse = Promise.withResolvers();
+  const probing = session(async () => ({ tokens: token }), {}, {
+    './autoimg-google-fetch': { fetchWithRetry: async () => {
+      accountRequest.resolve();
+      return accountResponse.promise;
+    } },
+  });
+  const probe = probing.api.probeAccount('demo');
+  await accountRequest.promise;
+  token = { ...fresh, access_token: 'different', account: 'Nueva cuenta' };
+  await probing.api.getValidTokens('demo');
+  accountResponse.resolve({ ok: true, json: async () => ({ name: 'Cuenta anterior' }) });
+  await probe;
+  assert.equal(probing.api.loadTokens('demo').account, 'Nueva cuenta');
 
   const resources = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'oauth-public-'));
   fs.writeFileSync(path.join(resources, 'oauth-clients.json'), JSON.stringify({ demo: { client_id: 'antares-public', client_secret: 'pub' } }));

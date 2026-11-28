@@ -2472,6 +2472,7 @@ export default function AgentView({
                         pendingQuestions={turn.key === questionTurn ? { items: questions, onAnswered: reloadVisibleMessages } : undefined}
                         sessionId={sessionId}
                         onPanelRespond={respondPanelStable}
+                        onOpenModule={onOpenModule}
                         results={
                           results && (
                             <ArtifactList
