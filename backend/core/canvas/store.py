@@ -607,32 +607,27 @@ class CanvasStore:
         max_history: int = 30,
     ) -> bool:
         with self._doc_lock(str(doc_id)):
-            if not base_digest or self.get_history_digest(str(doc_id)) != base_digest:
-                raise ValueError("La base del historial Canvas cambió")
-            encoded: bytes | None = None
-            new_layout: tuple[str, int, int, int, int, tuple[int, ...], tuple[int, ...]] | None = None
             path = self._history_path_for(str(doc_id))
             try:
                 raw = path.read_bytes()
-            except OSError:
-                raw = None
-            if raw is not None:
-                try:
-                    incremental = self._encode_history_delta_incremental(
-                        raw,
-                        past_prefix=past_prefix,
-                        past_suffix=past_suffix,
-                        future_prefix=future_prefix,
-                        future_suffix=future_suffix,
-                        max_history=max_history,
-                        doc_id=str(doc_id),
-                        base_digest=base_digest,
-                    )
-                except (TypeError, ValueError, UnicodeError) as exc:
-                    raise ValueError("El historial Canvas contiene datos no serializables") from exc
-                if incremental is not None:
-                    encoded, new_layout = incremental
-            if encoded is None:
+            except OSError as exc:
+                raise ValueError("La base del historial Canvas cambió") from exc
+            if not base_digest or hashlib.sha256(raw).hexdigest() != base_digest:
+                raise ValueError("La base del historial Canvas cambió")
+            try:
+                incremental = self._encode_history_delta_incremental(
+                    raw,
+                    past_prefix=past_prefix,
+                    past_suffix=past_suffix,
+                    future_prefix=future_prefix,
+                    future_suffix=future_suffix,
+                    max_history=max_history,
+                    doc_id=str(doc_id),
+                    base_digest=base_digest,
+                )
+            except (TypeError, ValueError, UnicodeError) as exc:
+                raise ValueError("El historial Canvas contiene datos no serializables") from exc
+            if incremental is None:
                 current = self.get_history(str(doc_id))
                 current_past = current["past"]
                 current_future = current["future"]
@@ -644,24 +639,25 @@ class CanvasStore:
                     [*current_future[:future_prefix], *future_suffix],
                     max_history=max_history,
                 )
+            encoded, new_layout = incremental
             if len(encoded) > MAX_CANVAS_HISTORY_BYTES:
                 raise ValueError(
                     f"El historial Canvas excede el límite agregado de almacenamiento ({MAX_CANVAS_HISTORY_BYTES} bytes)",
                 )
-            digest = hashlib.sha256(encoded).hexdigest()
-            if digest == base_digest:
+            if encoded == raw:
                 return True
+            digest = hashlib.sha256(encoded).hexdigest()
             self.history_dir.mkdir(parents=True, exist_ok=True)
             _write_atomic(path, encoded)
             self._history_digests[str(doc_id)] = digest
-            if new_layout is not None:
-                self._history_layouts[str(doc_id)] = (digest, *new_layout[1:])
+            self._history_layouts[str(doc_id)] = (digest, *new_layout[1:])
             signature = _file_signature(path)
             if signature is None:
                 self._history_signatures.pop(str(doc_id), None)
             else:
                 self._history_signatures[str(doc_id)] = signature
             return True
+
     def save(
         self,
         document: dict[str, Any],  # allowlist: dict[str, Any]

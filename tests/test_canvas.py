@@ -1192,6 +1192,46 @@ def test_canvas_history_delta_rejects_a_stale_base(tmp_path: Path) -> None:
         )
 
 
+def test_canvas_history_delta_rejects_replacement_before_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = CanvasStore(tmp_path)
+    doc_id = store.create(name="Doc Replaced Delta")["id"]
+    past = {"type": "diff", "ops": [{"value": "A"}]}
+    future = {"type": "diff", "ops": [{"value": "BBBB"}]}
+    store.save_history(doc_id, [past], [future])
+    base_digest = store.get_history_digest(doc_id)
+    assert base_digest
+    path = store._history_path_for(doc_id)
+    size = path.stat().st_size
+    replacement = {
+        "past": [{"type": "diff", "ops": [{"value": "AAAA"}]}],
+        "future": [{"type": "diff", "ops": [{"value": "B"}]}],
+    }
+    other_store = CanvasStore(tmp_path)
+    read_bytes = Path.read_bytes
+
+    def read_after_replacement(file_path: Path) -> bytes:
+        assert file_path == path
+        monkeypatch.setattr(Path, "read_bytes", read_bytes)
+        other_store.save_history(doc_id, replacement["past"], replacement["future"])
+        assert file_path.stat().st_size == size
+        return read_bytes(file_path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_after_replacement)
+    with pytest.raises(ValueError, match="La base del historial Canvas cambió"):
+        store.save_history_delta(
+            doc_id,
+            past_prefix=1,
+            past_suffix=[{"type": "diff", "ops": [{"value": "new"}]}],
+            future_prefix=1,
+            future_suffix=[],
+            base_digest=base_digest,
+        )
+
+    assert CanvasStore(tmp_path).get_history(doc_id) == replacement
+
+
 def test_canvas_history_max_history_capping(tmp_path: Path) -> None:
     store = CanvasStore(tmp_path)
     created = store.create(name="Doc Cap")
