@@ -130,6 +130,11 @@ function run() {
     'The changes job delegates affected selection to the versioned classifier',
   );
   assert(
+    job('changes').includes("fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}") &&
+      !job('changes').includes('setup-ci'),
+    'The classifier uses the runner Node and keeps full Git history for pull requests',
+  );
+  assert(
     affected.AREAS.every((area) => Object.values(gateByJob).includes(area)),
     'Every classifier area gates at least one CI job',
   );
@@ -261,8 +266,9 @@ function run() {
     'Windows tests configure WeasyPrint DLLs for validation and later steps',
   );
   assert(pangoSetup.includes("pdf.startswith(b'%PDF-')"), 'Fresh and cached runtimes must render a real PDF');
+  const pangoValidation = job('backend').indexOf('Install and validate Pango');
   assert(
-    job('backend').indexOf('Install and validate Pango') < job('backend').indexOf('Run backend tests'),
+    pangoValidation >= 0 && pangoValidation < job('backend').indexOf('Run backend, stress, and scalability tests'),
     'Pango validation precedes backend tests',
   );
   assert(
@@ -329,8 +335,11 @@ function run() {
     );
   }
   assert(
-    job('backend').includes('pytest tests/test_stress_conversion.py tests/test_scalability_baseline.py -m slow'),
-    'Windows CI runs slow stress tests and scalability baselines',
+    job('backend').includes('PYTEST_ADDOPTS: "-m \'not slow or ci_stress\' --dist=worksteal"') &&
+      job('backend').includes('with-budget.js 300 -- node scripts/run-test-suites.js backend') &&
+      pyproject.includes("-m 'not slow'") &&
+      pyproject.includes('"ci_stress:'),
+    'Windows CI runs the default backend selection and the CI stress tests in one session',
   );
   if (process.platform === 'win32') {
     const gate = job('verify').split('        run: |')[1].trim();

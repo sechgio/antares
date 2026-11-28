@@ -33,14 +33,7 @@ jobs:
         with:
           persist-credentials: false
           filter: blob:none
-          fetch-depth: 0
-
-      - name: Setup Node for the classifier
-        uses: ./.github/actions/setup-ci
-        with:
-          python: 'false'
-          root: 'false'
-          frontend: 'false'
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
 
       - name: Select affected jobs
         id: affected
@@ -296,11 +289,10 @@ jobs:
         shell: pwsh
         run: ./scripts/install-ci-pango.ps1
 
-      - name: Run backend tests
+      - name: Run backend, stress, and scalability tests
+        env:
+          PYTEST_ADDOPTS: "-m 'not slow or ci_stress' --dist=worksteal"
         run: node scripts/with-budget.js 300 -- node scripts/run-test-suites.js backend
-
-      - name: Run slow stress and scalability tests (excluded from the default gate)
-        run: node scripts/with-budget.js 300 -- uv run --project . --locked --extra dev pytest tests/test_stress_conversion.py tests/test_scalability_baseline.py -m slow -q
 
   verify:
     name: Lint, audit, and test (Windows)

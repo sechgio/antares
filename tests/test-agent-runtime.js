@@ -5,8 +5,9 @@ const http = require('http');
 const os = require('os');
 const path = require('path');
 
-const { assert, finish, stubModule } = require('./helpers/harness');
+const { assert, assertOrExit, finish, flushAsyncTurns, stubModule } = require('./helpers/harness');
 const { getEventListeners } = require('node:events');
+const { mock } = require('node:test');
 
 const realBrowserCatalog = require('../electron/agent-browser');
 stubModule('electron/agent-cua.js', {
@@ -300,7 +301,7 @@ async function waitFor(predicate, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (await predicate()) return true;
-    await sleep(120);
+    await sleep(20);
   }
   return false;
 }
@@ -6695,18 +6696,47 @@ async function main() {
     await openFaux([], pollBridge);
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const { dispatchApproved } = require('../electron/agent-execution');
+    const checkDispatchBackoff = async (startDispatch) => {
+      mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+      try {
+        const waiting = startDispatch();
+        const delays = [400, 400, 400, 800, 1600, 3200, 4000, 4000, 4000, 4000];
+        await flushAsyncTurns();
+        for (const [index, delay] of delays.entries()) {
+          mock.timers.tick(delay - 1);
+          await flushAsyncTurns();
+          assert(
+            (counts.get('error') ?? 0) === index,
+            `${kind}: respeta la espera de ${delay} ms en el sondeo ${index + 1}`,
+          );
+          mock.timers.tick(1);
+          await flushAsyncTurns();
+          assertOrExit(counts.get('error') === index + 1, `${kind}: falta el sondeo ${index + 1} tras ${delay} ms`);
+        }
+        const finished = await Promise.race([
+          waiting.then(() => true),
+          new Promise((resolve) => setImmediate(resolve, false)),
+        ]);
+        assertOrExit(finished, `${kind}: el despacho termina al agotar los reintentos`);
+        return await waiting;
+      } finally {
+        mock.timers.reset();
+      }
+    };
     for (const outcome of ['complete', 'error', 'abort', 'between']) {
       const controller = new AbortController();
-      const waiting = dispatchApproved(
-        {
-          session_id: session.id,
-          call_id: outcome,
-          method: kind === 'native' ? 'native_poll' : 'canvas_list',
-          params: {},
-          id: 'ap-poll',
-        },
-        { abortSignal: controller.signal },
-      );
+      const startDispatch = () =>
+        dispatchApproved(
+          {
+            session_id: session.id,
+            call_id: outcome,
+            method: kind === 'native' ? 'native_poll' : 'canvas_list',
+            params: {},
+            id: 'ap-poll',
+          },
+          { abortSignal: controller.signal },
+        ).catch((error) => error);
+      const waiting = outcome === 'error' ? checkDispatchBackoff(startDispatch) : startDispatch();
       if (outcome === 'abort') {
         assert(await waitFor(() => entered), `${kind}: el sondeo entra en una consulta pendiente`);
         controller.abort();
@@ -6717,7 +6747,7 @@ async function main() {
         boundaryRead.then(() => controller.abort());
         settleBoundary({ result: null });
       }
-      const result = await waiting.catch((error) => error);
+      const result = await waiting;
       assert(
         getEventListeners(controller.signal, 'abort').length === 0,
         `${kind}/${outcome}: libera su listener al terminar`,
