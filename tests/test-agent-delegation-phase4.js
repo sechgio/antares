@@ -52,9 +52,15 @@ async function main() {
   const respond = async (context) => {
     const input = lastUser(context);
     if (input.includes('FASE4: revisa el contrato')) {
-      return callCount(context, 'canvas_list') < 1
-        ? fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' })
-        : (await new Promise((resolve) => setTimeout(resolve, 1500)), fauxAssistantMessage('Contrato revisado'));
+      if (callCount(context, 'canvas_list') < 1) {
+        return fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' });
+      }
+      if (callCount(context, 'agent_progress_note') < 1) {
+        return fauxAssistantMessage([
+          fauxToolCall('agent_progress_note', { note: '  Contrato localizado; comparando anexos  ' }),
+        ], { stopReason: 'toolUse' });
+      }
+      return (await new Promise((resolve) => setTimeout(resolve, 1500)), fauxAssistantMessage('Contrato revisado'));
     }
     if (input.includes('FASE4: amplía la revisión')) {
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -95,13 +101,31 @@ async function main() {
     await tasks.start();
     await until(async () => {
       const roster = (await messages(parent.id)).delegations || [];
-      return roster[0]?.running === true && roster[0]?.last_tool?.name === 'canvas_list';
+      return roster[0]?.running === true && ['canvas_list', 'agent_progress_note'].includes(roster[0]?.last_tool?.name);
     });
     const live = (await messages(parent.id)).delegations[0];
     assert.equal(live.agent, 'Trazador');
     assert.equal(live.state, 'trabajando');
     assert.equal(typeof live.ms, 'number');
     assert.equal(live.last_tool.failed, false);
+
+    const parentMessagesBeforeNote = (await messages(parent.id)).messages.length;
+    await until(async () => {
+      const roster = (await messages(parent.id)).delegations || [];
+      return roster[0]?.progress_note === 'Contrato localizado; comparando anexos';
+    });
+    const noted = (await messages(parent.id)).delegations[0];
+    assert.equal(typeof noted.progress_updated_at, 'number');
+    const notedCheck = await tasks.checkDelegations({ session_id: delegated.session_id }, parent.id);
+    assert.equal(notedCheck.progress_note, 'Contrato localizado; comparando anexos');
+    assert.equal(typeof notedCheck.progress_updated_at, 'number');
+    const parentMessagesAfterNote = (await messages(parent.id)).messages;
+    assert.equal(parentMessagesAfterNote.length, parentMessagesBeforeNote, 'la nota pasiva no añade actividad a la conversación principal');
+    assert.ok(!parentMessagesAfterNote.some((message) => String(message.content || '').includes('Contrato localizado')),
+      'la nota pasiva no despierta ni escribe en la conversación principal');
+    await assert.rejects(tasks.progressNote({ note: 'progreso ajeno' }, parent.id), /no es una delegación/);
+    await assert.rejects(tasks.progressNote({ note: '   ' }, delegated.session_id), /entre 1 y 500/);
+    await assert.rejects(tasks.progressNote({ note: 'x'.repeat(501) }, delegated.session_id), /entre 1 y 500/);
 
     await until(async () => (await tasks.checkDelegations({ session_id: delegated.session_id }, parent.id)).status === 'delivered');
     const finished = await tasks.checkDelegations({ session_id: delegated.session_id }, parent.id);
@@ -112,6 +136,7 @@ async function main() {
     assert.equal(finished.delivery.state, 'delivered', 'la entrega queda registrada como resuelta');
     assert.equal(finished.delivery.attempts, 0);
     assert.deepEqual((await messages(parent.id)).delegations, [], 'el roster se vacía al entregar el informe');
+    await assert.rejects(tasks.progressNote({ note: 'nota tardía' }, delegated.session_id), /ya terminó/);
 
     const resumed = await tasks.delegate(profile, { agent: profile.id, task: 'FASE4: amplía la revisión', resume: delegated.session_id },
       parent.id, apiFor('fase4-turno-2', 'call-2'), {});
@@ -157,9 +182,15 @@ async function main() {
     const stuck = await tasks.checkDelegations({ session_id: third.session_id }, parent.id);
     assert.equal(stuck.state, 'informe sin entregar', 'el roster nombra el informe que no se pudo entregar');
 
+    await runtime.shutdown();
+    await runtime.open({ dir, storage: await openNodeSqliteStorage(path.join(dir, 'agent.sqlite')), bridge, skipImport: true });
+    const restored = await tasks.checkDelegations({ session_id: delegated.session_id }, parent.id);
+    assert.equal(restored.progress_note, 'Contrato localizado; comparando anexos', 'la nota pasiva sobrevive al reinicio');
+    assert.equal(typeof restored.progress_updated_at, 'number');
+
     console.log('[PASS] linaje, roster y entrega Fase 4a: claves request/tool call en el acuse y agent_check, raíz '
-      + 'conservada al retomar, roster en vivo con estado, herramienta y duración, vaciado al entregar, y entrega '
-      + 'tipada con espera creciente, tope y aviso al tercer fallo.');
+      + 'conservada al retomar, roster en vivo con estado, herramienta, duración y nota pasiva persistente, vaciado '
+      + 'al entregar, y entrega tipada con espera creciente, tope y aviso al tercer fallo.');
   } finally {
     await tasks.stop();
     await runtime.shutdown();

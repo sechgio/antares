@@ -127,9 +127,13 @@ async function main() {
     const childTools = await runtime.handlers.agent_tools_list({ session_id: e2eChild.id });
     assert.ok(childTools.tools.some((tool) => tool.name === 'agent_wake_parent' && tool.enabled),
       'el agente delegado tiene agent_wake_parent habilitado');
+    assert.ok(childTools.tools.some((tool) => tool.name === 'agent_progress_note' && tool.enabled),
+      'el agente delegado tiene agent_progress_note habilitado');
     const parentTools = await runtime.handlers.agent_tools_list({ session_id: e2e.id });
     assert.ok(!parentTools.tools.some((tool) => tool.name === 'agent_wake_parent'),
       'la conversación principal no ofrece una herramienta que solo usa el hijo');
+    assert.ok(!parentTools.tools.some((tool) => tool.name === 'agent_progress_note'),
+      'la conversación principal no ofrece la nota pasiva que solo usa el hijo');
 
     console.log('[PASS] delegaciones Fase 3a: aviso hijo→padre con tope por ronda, visible como nota, '
       + 'como contexto intermedio en el modelo, reiniciado al retomar, ejecutado por el hijo y oculto al padre.');

@@ -57,6 +57,14 @@ it('avisa cuando la delegación espera al usuario', () => {
   expect(waiting).toHaveAttribute('title', '¿Qué contrato reviso?');
 });
 
+it('muestra la nota pasiva de progreso sin ocultar el estado', () => {
+  render(<SubagentRoster items={[delegation({ progress_note: 'Contrato localizado; comparando anexos' })]} />);
+  const note = screen.getByText('Contrato localizado; comparando anexos');
+  expect(note).toBeInTheDocument();
+  expect(note).toHaveAttribute('title', 'Contrato localizado; comparando anexos');
+  expect(screen.getByText('trabajando')).toBeInTheDocument();
+});
+
 it('marca la entrega aplazada y la que sigue fallando', () => {
   render(<SubagentRoster items={[
     delegation({ delivery: { state: 'deferred', attempts: 2, retry_at: Date.now() + 120000, error: 'proveedor caído' } }),

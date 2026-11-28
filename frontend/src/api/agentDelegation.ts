@@ -36,6 +36,8 @@ export interface AgentDelegation {
     close_reason?: string;
   };
   last_tool?: { name: string; failed: boolean };
+  progress_note?: string;
+  progress_updated_at?: number;
   parent_request_id?: string;
   root_parent_request_id?: string;
   parent_tool_call_id?: string;
