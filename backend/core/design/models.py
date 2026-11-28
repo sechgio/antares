@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, cast
 
 from backend.core.design.types import JsonObject
+from backend.core.exceptions import UnsupportedFormatVersionError
 from backend.utils.paths import resource_path
 
 
@@ -175,6 +176,15 @@ def create_empty_document() -> JsonObject:
 def normalize_document(raw: Any) -> JsonObject:
     if not isinstance(raw, dict):
         return create_empty_document()
+    version_raw = raw.get("version")
+    if (
+        isinstance(version_raw, (int, float))
+        and not isinstance(version_raw, bool)
+        and version_raw > DOCUMENT_VERSION
+    ):
+        raise UnsupportedFormatVersionError(
+            f"El diseño usa el formato v{int(version_raw)}, más reciente que v{DOCUMENT_VERSION}; actualiza Antares para abrirlo"
+        )
     raw = {str(k): v for k, v in raw.items()}
     doc_id = raw.get("id")
     slides_raw = raw.get("slides")

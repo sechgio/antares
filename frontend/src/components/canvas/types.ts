@@ -1,3 +1,4 @@
+import { assertSupportedCanvasVersion } from './versionGate';
 import schema from '../../../../shared/canvas-schema.json';
 
 export const DOCUMENT_VERSION = schema.documentVersion as unknown as 2;
@@ -348,6 +349,7 @@ function findParentCycleBreaks(layers: CanvasLayer[]): Set<string> {
 }
 
 export function normalizeDocument(doc: CanvasDocument): CanvasDocument {
+  assertSupportedCanvasVersion(doc?.version);
   const parentCycleNodes = findParentCycleBreaks(doc.layers);
   const needsUpgrade = doc.version !== DOCUMENT_VERSION;
   const needsRepair =

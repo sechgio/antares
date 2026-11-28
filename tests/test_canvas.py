@@ -1965,3 +1965,47 @@ def test_spill_paths_sanitize_ids_with_path_characters(tmp_path: Path, monkeypat
 
     canvas_handlers._cleanup_spill(hostile)
     assert not Path(written).exists()
+
+
+def test_store_get_future_version_raises_and_preserves_file(tmp_path: Path) -> None:
+    from backend.core.exceptions import UnsupportedFormatVersionError
+
+    store = CanvasStore(tmp_path)
+    created = store.create(name="Future")
+    path = tmp_path / f"{created['id']}.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["version"] = 99
+    original = json.dumps(payload, ensure_ascii=False)
+    path.write_text(original, encoding="utf-8")
+
+    with pytest.raises(UnsupportedFormatVersionError):
+        store.get(created["id"])
+    assert path.read_text(encoding="utf-8") == original
+
+
+def test_store_save_future_version_rejects_without_writing(tmp_path: Path) -> None:
+    from backend.core.exceptions import UnsupportedFormatVersionError
+
+    store = CanvasStore(tmp_path)
+    created = store.create(name="Base")
+    path = tmp_path / f"{created['id']}.json"
+    before = path.read_text(encoding="utf-8")
+
+    future = {**created, "version": 99, "name": "Degraded"}
+    with pytest.raises(UnsupportedFormatVersionError):
+        store.save(future, touch=False)
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_canvas_bootstrap_skips_auto_open_for_future_version(tmp_path: Path, monkeypatch) -> None:
+    store = CanvasStore(tmp_path)
+    created = store.create(name="FutureLatest")
+    path = tmp_path / f"{created['id']}.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["version"] = 99
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    monkeypatch.setattr(canvas_handlers._canvas_core, "get_canvas_store", lambda: store)
+    result = canvas_handlers.canvas_bootstrap({})
+    assert result["document"] is None
+    assert any(doc["id"] == created["id"] for doc in result["documents"])

@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from backend.core.exceptions import DatabaseError
 from backend.core.json_store import JsonDocumentStore
 
 
@@ -165,10 +166,9 @@ def test_json_type_and_record_order_changes_are_persisted(tmp_path) -> None:
     assert [doc["id"] for doc in JsonDocumentStore(db.db_path, _normalize).get_all()] == ["doc-2", "doc-1"]
 
 
-@pytest.mark.parametrize("initial", ["[]", '"unsupported"'])
-def test_clear_still_rewrites_loaded_empty_or_unsupported_catalogs(tmp_path, initial) -> None:
+def test_clear_rewrites_empty_legacy_list(tmp_path) -> None:
     path = tmp_path / "docs.json"
-    path.write_text(initial, encoding="utf-8")
+    path.write_text("[]", encoding="utf-8")
     db = JsonDocumentStore(path, _normalize)
     assert db.clear_all() == 0
     assert path.read_text(encoding="utf-8") == "{}"
@@ -201,3 +201,14 @@ def test_failed_save_does_not_commit_in_memory(tmp_path, monkeypatch) -> None:
     monkeypatch.undo()
     assert db.delete("doc-1") is True
     assert db.get("doc-1") is None
+
+
+@pytest.mark.parametrize("initial, message", [("42", "incompatible"), ('"texto plano"', "incompatible"), ("{", "corrupto")])
+def test_unreadable_catalog_is_backed_up_and_fails_closed(tmp_path, initial, message) -> None:
+    path = tmp_path / "docs.json"
+    path.write_text(initial, encoding="utf-8")
+    with pytest.raises(DatabaseError, match=message):
+        JsonDocumentStore(path, _normalize)
+    assert path.read_text(encoding="utf-8") == initial
+    (backup,) = tmp_path.glob("docs.json.corrupt.*.bak")
+    assert backup.read_text(encoding="utf-8") == initial

@@ -6,7 +6,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from concurrent.futures import ALL_COMPLETED, CancelledError, Future, as_completed, wait
+from concurrent.futures import CancelledError, Future, as_completed, wait
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +30,6 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-_CANCEL_GRACE_SECONDS = 0.25
 _HEARTBEAT_INTERVAL_SECONDS = 15.0
 
 
@@ -408,7 +407,6 @@ def _drive_chunk_loop(
             if cancelled:
                 for future in list(in_flight):
                     future.cancel()
-                wait(list(in_flight), timeout=_CANCEL_GRACE_SECONDS, return_when=ALL_COMPLETED)
                 break
 
             next_start = chunk_start + CHUNK_SIZE
@@ -472,7 +470,7 @@ def _drive_chunk_loop(
                     prefetched_for_start = next_start
     finally:
         if cancelled:
-            wait(futures, timeout=_CANCEL_GRACE_SECONDS, return_when=ALL_COMPLETED)
+            wait([future for future in futures if isinstance(future, Future) and not future.done()])
 
     return cancelled
 

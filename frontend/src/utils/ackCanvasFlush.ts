@@ -1,5 +1,5 @@
-export async function acknowledgeCanvasFlush(): Promise<void> {
-  await window.electronAPI?.canvasFlushAck?.();
+export async function acknowledgeCanvasFlush(saved?: boolean): Promise<void> {
+  await window.electronAPI?.canvasFlushAck?.(saved);
 }
 
 let canvasFlushOwners = 0;

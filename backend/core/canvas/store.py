@@ -20,7 +20,7 @@ from backend.core.canvas.models import (
     normalize_document,
     utc_now_iso,
 )
-from backend.core.exceptions import ResourceLockedError
+from backend.core.exceptions import ResourceLockedError, UnsupportedFormatVersionError
 from backend.utils.lazy import LazySingleton
 from backend.utils.paths import resource_path, user_data_path
 from backend.utils.validators import _WINDOWS_RESERVED_NAMES
@@ -419,6 +419,8 @@ class CanvasStore:
                 return None
             try:
                 doc = normalize_document(raw)
+            except UnsupportedFormatVersionError:
+                raise
             except (TypeError, ValueError) as exc:
                 logger.warning("Could not normalize canvas document %s: %s", path, exc)
                 return None

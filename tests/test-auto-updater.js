@@ -272,6 +272,61 @@ async function run() {
       'install calls quitAndInstall(false, true)',
     );
 
+    console.log('\ninstall flush gate:');
+    const flushCalls = [];
+    let flushOutcome = true;
+    const flushDeps = {
+      flushCanvasBeforeQuit: async (w) => {
+        flushCalls.push(w);
+        return flushOutcome;
+      },
+    };
+    const flushUpdater = makeFakeUpdater();
+    Module._load = function patchedLoad(request, parent, isMain) {
+      if (request === 'electron') return { app, ipcMain };
+      if (request === 'electron-updater') return { autoUpdater: flushUpdater };
+      return originalLoad.call(this, request, parent, isMain);
+    };
+    mod = freshAutoUpdater();
+    mod.setupAutoUpdater(false, flushDeps);
+    await ipcMain.handlers.get('auto-update-check')({ trusted: true });
+    flushUpdater.emit('update-downloaded', { version: '9.9.9' });
+
+    flushOutcome = 'save_failed';
+    res = await ipcMain.handlers.get('auto-update-install')({ trusted: true });
+    assert(res.success === false && res.reason === 'save_failed', 'failed canvas flush blocks the installer');
+    assert(
+      flushCalls.length === 1 && flushCalls[0] === win,
+      'flush runs for the main window before the install decision',
+    );
+    assert(flushUpdater.installCalls.length === 0, 'quitAndInstall is not called when the flush fails');
+
+    flushOutcome = false;
+    res = await ipcMain.handlers.get('auto-update-install')({ trusted: true });
+    assert(res.success === false && res.reason === 'flush_failed', 'inconclusive flush blocks the installer');
+    assert(flushUpdater.installCalls.length === 0, 'quitAndInstall stays uncalled without a clean flush');
+
+    flushOutcome = true;
+    res = await ipcMain.handlers.get('auto-update-install')({ trusted: true });
+    assert(res.success === true, 'clean flush lets the installer run');
+    assert(flushUpdater.installCalls.length === 1, 'quitAndInstall runs once after a clean flush');
+
+    let resolveFlush;
+    flushDeps.flushCanvasBeforeQuit = () =>
+      new Promise((resolve) => {
+        resolveFlush = resolve;
+      });
+    const first = ipcMain.handlers.get('auto-update-install')({ trusted: true });
+    const second = await ipcMain.handlers.get('auto-update-install')({ trusted: true });
+    assert(
+      second.success === false && second.reason === 'install in progress',
+      'concurrent install clicks are rejected',
+    );
+    resolveFlush(true);
+    const firstRes = await first;
+    assert(firstRes.success === true, 'the first install completes after its flush');
+    assert(flushUpdater.installCalls.length === 2, 'quitAndInstall ran exactly once more');
+
     win.sent.length = 0;
     fakeUpdater.emit('error', new Error('network down'));
     assert(

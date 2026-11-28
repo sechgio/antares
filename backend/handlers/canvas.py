@@ -16,7 +16,7 @@ from backend.core.canvas.store import (
     CanvasDocumentTooLargeError,
     encode_canvas_json,
 )
-from backend.core.exceptions import MemoryPressureError, NotFoundError, ValidationError
+from backend.core.exceptions import MemoryPressureError, NotFoundError, UnsupportedFormatVersionError, ValidationError
 from backend.core.observability import log_event
 from backend.core.scheduler import (
     MEMORY_PRESSURE_RETRY_AFTER_MS,
@@ -170,7 +170,12 @@ def canvas_bootstrap(params: dict[str, Any]) -> dict[str, Any]:
     store = _canvas_core.get_canvas_store()
     documents = store.list_documents()
     latest = max(documents, key=lambda d: d.get("updatedAt") or "", default=None)
-    document = store.get(str(latest["id"])) if latest else None
+    document = None
+    if latest:
+        try:
+            document = store.get(str(latest["id"]))
+        except UnsupportedFormatVersionError:
+            logger.warning("canvas bootstrap: latest document uses a newer format; skipping auto-open")
     return {"documents": documents, "document": document}
 
 

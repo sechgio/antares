@@ -158,7 +158,7 @@ app.whenReady().then(async () => {
   canvasAssetGcTimer.unref?.();
   try {
     const { setupAutoUpdater } = require('./auto-updater');
-    setupAutoUpdater(isDev);
+    setupAutoUpdater(isDev, { flushCanvasBeforeQuit: _flushCanvasBeforeQuit });
   } catch (err) {
     console.warn('[main] setupAutoUpdater threw:', err && err.message);
   }

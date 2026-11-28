@@ -130,15 +130,13 @@ def test_conversion_cancel_discards_prefetched_chunk(monkeypatch, tmp_path) -> N
             future: Future = Future()
 
             def _run() -> None:
-                first_heavy_started.set()
-                release_heavy.wait(timeout=5)
-                if cancel_check and cancel_check():
-                    try:
-                        future.set_exception(CancelledError())
-                    except Exception:
-                        future.cancel()
+                if not future.set_running_or_notify_cancel():
                     return
-                if not future.cancelled():
+                first_heavy_started.set()
+                release_heavy.wait(timeout=30)
+                if cancel_check and cancel_check():
+                    future.set_exception(CancelledError())
+                else:
                     future.set_result(fn(task))
 
             threading.Thread(target=_run, daemon=True).start()
@@ -149,14 +147,14 @@ def test_conversion_cancel_discards_prefetched_chunk(monkeypatch, tmp_path) -> N
 
     def tracking_copy(src, dest):
         written.append(str(dest))
-        Path(dest).write_bytes(b"x")
-        return Path(dest)
+        path = Path(dest)
+        path.write_bytes(b"x")
+        return path
 
     monkeypatch.setattr(conversion_job, "get_scheduler", lambda: _CancelScheduler())
     monkeypatch.setattr(conversion_job, "es_video", lambda _path: False)
     monkeypatch.setattr(conversion_job, "copiar_archivo", tracking_copy)
     monkeypatch.setattr(conversion_job, "_calculate_chunk_size", lambda: 1)
-    monkeypatch.setattr(conversion_job, "_CANCEL_GRACE_SECONDS", 0.05)
     monkeypatch.setattr("backend.core.database.buscar_lote_por_codigos", lambda _codes: {})
 
     job = Job(
@@ -171,16 +169,13 @@ def test_conversion_cancel_discards_prefetched_chunk(monkeypatch, tmp_path) -> N
         },
     )
 
-    def _run_job() -> None:
-        conversion._run_conversion_job(job)
-
-    thread = threading.Thread(target=_run_job, daemon=True)
+    thread = threading.Thread(target=lambda: conversion._run_conversion_job(job), daemon=True)
     thread.start()
     assert first_heavy_started.wait(timeout=5)
     with job.state._lock:
         job.state.cancel_requested = True
     release_heavy.set()
-    thread.join(timeout=5)
+    thread.join(timeout=10)
     assert not thread.is_alive()
     assert job.result is not None
     assert job.result["cancelled"] is True
@@ -188,25 +183,27 @@ def test_conversion_cancel_discards_prefetched_chunk(monkeypatch, tmp_path) -> N
     assert not (destino / "b.jpg").exists()
 
 
-def test_conversion_cancel_releases_visible_state_without_waiting_for_slow_workers(monkeypatch) -> None:
-    release = threading.Event()
+def test_conversion_cancel_waits_for_running_workers_before_completing(monkeypatch) -> None:
+    submitted: list[Future] = []
+    submitted_lock = threading.Lock()
+    first_submitted = threading.Event()
 
-    class _SlowScheduler:
+    class _ControlledScheduler:
+        """Models production executor futures: already RUNNING, so cancel() fails
+        like it does for in-flight workers of a real ThreadPoolExecutor. The test
+        completes them manually — no worker threads, no scheduling races."""
+
         def submit_heavy(self, fn, task, *, block=False, cancel_check=None):
             future: Future = Future()
-
-            def _complete_later() -> None:
-                release.wait(timeout=5)
-                if not future.cancelled():
-                    future.set_result((True, "a.jpg", ""))
-
-            threading.Thread(target=_complete_later, daemon=True).start()
+            future.set_running_or_notify_cancel()
+            with submitted_lock:
+                submitted.append(future)
+            first_submitted.set()
             return future
 
-    monkeypatch.setattr(conversion_job, "get_scheduler", lambda: _SlowScheduler())
+    monkeypatch.setattr(conversion_job, "get_scheduler", lambda: _ControlledScheduler())
     monkeypatch.setattr(conversion_job, "es_video", lambda _path: False)
     monkeypatch.setattr(conversion_job, "_calculate_chunk_size", lambda: 1)
-    monkeypatch.setattr(conversion_job, "_CANCEL_GRACE_SECONDS", 0.05)
     monkeypatch.setattr("backend.core.database.buscar_lote_por_codigos", lambda _codes: {})
 
     job = Job(
@@ -219,17 +216,65 @@ def test_conversion_cancel_releases_visible_state_without_waiting_for_slow_worke
             "usar_rename": False,
         },
     )
+
+    def _run_job() -> None:
+        conversion._run_conversion_job(job)
+
+    thread = threading.Thread(target=_run_job, daemon=True)
+    thread.start()
+    assert first_submitted.wait(timeout=5)
     with job.state._lock:
         job.state.cancel_requested = True
 
-    started = time.monotonic()
-    conversion._run_conversion_job(job)
-    elapsed = time.monotonic() - started
-    release.set()
+    time.sleep(0.5)
+    assert job.result is None, "completion must wait for the running worker"
+    assert thread.is_alive()
 
-    assert elapsed < 2.5
-    assert job.state.running is False
+    deadline = time.monotonic() + 10
+    while thread.is_alive() and time.monotonic() < deadline:
+        with submitted_lock:
+            pending = [fut for fut in submitted if not fut.done()]
+        for fut in pending:
+            fut.set_result((True, "a.jpg", ""))
+        thread.join(timeout=0.1)
+
+    assert not thread.is_alive()
     assert job.result == {"ok_count": 0, "err_count": 0, "cancelled": True}
+    with submitted_lock:
+        assert all(fut.done() for fut in submitted)
+
+
+def test_conversion_cancel_excludes_queued_work_from_drain(monkeypatch, tmp_path) -> None:
+    running: Future = Future()
+    assert running.set_running_or_notify_cancel()
+    queued: Future = Future()
+    job = Job(id="cancel-queued", job_type="conversion", params={"files": ["a.jpg", "b.jpg"]})
+
+    class _Scheduler:
+        def submit_heavy(self, fn, task, *, block=False, cancel_check=None):
+            if task[0] == "a.jpg":
+                return running
+            with job.state._lock:
+                job.state.cancel_requested = True
+            return queued
+
+    def complete_running(futures, **kwargs):
+        assert queued.cancelled()
+        assert list(futures) == [running]
+        running.set_result((True, "a.jpg", ""))
+
+    monkeypatch.setattr(conversion_job, "get_scheduler", _Scheduler)
+    monkeypatch.setattr(conversion_job, "_calculate_chunk_size", lambda: 2)
+    monkeypatch.setattr(conversion_job, "wait", complete_running)
+
+    assert conversion_job._drive_chunk_loop(
+        job,
+        process_one=lambda task: (True, task[0], ""),
+        prepare_chunk=lambda files, start: [(name, tmp_path / name, False) for name in files],
+        handle_completion=lambda *args: None,
+        disk_out_keys=None,
+    )
+    assert running.done()
 
 
 def test_progress_notifications_throttled_by_interval(monkeypatch, tmp_path) -> None:

@@ -129,20 +129,21 @@ class JsonDocumentStore:
             try:
                 raw = json.loads(self.db_path.read_text(encoding="utf-8"))
             except json.JSONDecodeError as exc:
-                try:
-                    backup_path = backup_corrupt_file(self.db_path)
-                except OSError as backup_exc:
-                    msg = f"JSON corrupto en {self.db_path}; no se pudo crear el backup"
-                    raise DatabaseError(msg) from backup_exc
-                logger.error("JSON corrupto en %s; backup creado en %s", self.db_path, backup_path)
-                msg = f"JSON corrupto en {self.db_path}; backup creado en {backup_path}"
-                raise DatabaseError(msg) from exc
+                raise self._backup_load_error("JSON corrupto") from exc
 
             try:
                 self._items = _items_from_raw(raw, self._normalizer, self.db_path)
-            except DatabaseError:
-                self._items = {}
+            except DatabaseError as exc:
+                raise self._backup_load_error("Formato JSON incompatible") from exc
             self._encoded_items = {}
+
+    def _backup_load_error(self, problem: str) -> DatabaseError:
+        try:
+            backup_path = backup_corrupt_file(self.db_path)
+        except OSError as exc:
+            raise DatabaseError(f"{problem} en {self.db_path}; no se pudo crear el backup") from exc
+        logger.error("%s en %s; backup creado en %s", problem, self.db_path, backup_path)
+        return DatabaseError(f"{problem} en {self.db_path}; backup creado en {backup_path}")
 
     def _save(self, items: dict[str, dict[str, Any]]) -> None:
         encoded_items: dict[str, str] = {}

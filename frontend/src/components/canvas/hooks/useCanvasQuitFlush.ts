@@ -37,7 +37,7 @@ export function useCanvasQuitFlush({
   renameBaselineRef,
   isOpenDirty,
 }: UseCanvasQuitFlushOptions): void {
-  const flushRef = useRef<() => Promise<void>>(async () => {});
+  const flushRef = useRef<() => Promise<boolean>>(async () => true);
   const isOpenDirtyRef = useRef(isOpenDirty);
   isOpenDirtyRef.current = isOpenDirty;
 
@@ -82,11 +82,13 @@ export function useCanvasQuitFlush({
       flushFailed = commitFailed;
 
       if (isOpenDirtyRef.current()) {
+        let saveOk: boolean;
         try {
-          await onSave({ silent: true });
+          saveOk = await onSave({ silent: true });
         } catch {
-          flushFailed = 'onSave_failed';
+          saveOk = false;
         }
+        if (!saveOk) flushFailed ??= 'onSave_failed';
 
         if (history.hasUnsavedEditsRef.current) {
           let unpin: (() => void) | undefined;
@@ -106,6 +108,7 @@ export function useCanvasQuitFlush({
               api.canvasSaveHistory(serialized.id, serializedPast, serializedFuture),
             ]);
             history.markSaved();
+            flushFailed = commitFailed;
           } catch {
             flushFailed = 'canvas_save_failed';
           } finally {
@@ -120,6 +123,7 @@ export function useCanvasQuitFlush({
         durationMs: Date.now() - startedAt,
         reason: flushFailed,
       });
+      return !flushFailed;
     };
   }, [
     commitInlineEdit,
@@ -137,13 +141,10 @@ export function useCanvasQuitFlush({
     const release = registerCanvasFlushOwner();
     const unsubscribe = onNotify(async (method) => {
       if (method !== 'app.flush-canvas-before-quit') return;
+      const saved = await flushRef.current().catch(() => false);
       try {
-        await flushRef.current();
-      } finally {
-        try {
-          await acknowledgeCanvasFlush();
-        } catch {}
-      }
+        await acknowledgeCanvasFlush(saved);
+      } catch {}
     });
     return () => {
       unsubscribe();
