@@ -86,6 +86,29 @@ async function main() {
     result = run({ FIXTURE_LAUNCH_STATUS: '3' });
     assert(result.status === 3 && calls().length === 1, 'healthy install skips network and preserves application exit code');
 
+    if (process.platform === 'win32') {
+      const bin = path.join(fixture, 'node_modules', '.bin');
+      const rootShims = ['concurrently', 'wait-on', 'electron'].map((name) => path.join(bin, name));
+      const viteShim = path.join(fixture, 'frontend', 'node_modules', '.bin', 'vite');
+      const shims = [...rootShims, viteShim];
+      for (const shim of shims) {
+        fs.renameSync(`${shim}.cmd`, `${shim}.exe`);
+        write(`${shim}.bunx`, '');
+      }
+      result = run({ FIXTURE_INSTALL_NOOP: '1' });
+      assert(result.status === 0 && calls().length === 1 && calls()[0].args.join(' ') === 'run dev:app',
+        `Bun's Windows launchers work without .cmd shims or reinstalling: ${result.stderr}`);
+
+      fs.unlinkSync(`${viteShim}.bunx`);
+      result = run({ FIXTURE_INSTALL_NOOP: '1' });
+      assert(result.status !== 0 && calls().length === 1 && calls()[0].cwd === path.join(fixture, 'frontend'),
+        'a Windows launcher missing its .bunx companion requires repair');
+      for (const shim of shims) {
+        fs.renameSync(`${shim}.exe`, `${shim}.cmd`);
+        if (shim !== viteShim) fs.unlinkSync(`${shim}.bunx`);
+      }
+    }
+
     fs.unlinkSync(path.join(fixture, 'frontend', 'node_modules', 'react', 'package.json'));
     result = run();
     assert(result.status === 0 && calls().length === 2 && calls()[0].cwd === path.join(fixture, 'frontend'),
