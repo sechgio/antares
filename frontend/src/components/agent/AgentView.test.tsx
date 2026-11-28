@@ -34,6 +34,33 @@ const session: AgentSession = {
 };
 const empty: Snapshot = { messages: [], running: false, pending_approvals: [] };
 
+async function openBotHistory(name: string) {
+  const toggle = await screen.findByRole('button', { name: `Historial de ${name}` });
+  if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle);
+  return within(screen.getByRole('group', { name: `Historial de ${name}` }));
+}
+
+function searchBots(query: string) {
+  if (!screen.queryByRole('textbox', { name: 'Buscar en Bots' })) {
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar en Bots' }));
+  }
+  const search = screen.getByRole('textbox', { name: 'Buscar en Bots' });
+  fireEvent.change(search, { target: { value: query } });
+  return search;
+}
+
+async function findChat(title: string, bot?: string) {
+  if (bot) return (await openBotHistory(bot)).findByRole('button', { name: title });
+  searchBots(title);
+  const results = await screen.findByRole('group', { name: 'Historial de Antares' });
+  return within(results).findByRole('button', { name: title });
+}
+
+async function clickChat(title: string, bot?: string) {
+  const chat = await findChat(title, bot);
+  await act(async () => { fireEvent.click(chat); });
+}
+
 it('muestra el estado de un encargo dirigido y permite volver entre conversaciones', async () => {
   const peer = { ...session, id: 's2', title: 'Revisor' };
   vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [session, peer] });
@@ -48,7 +75,7 @@ it('muestra el estado de un encargo dirigido y permite volver entre conversacion
     }],
   }));
   render(<AgentView />);
-  fireEvent.click(await screen.findByText('Primera'));
+  await clickChat('Primera');
   expect(await screen.findByText('Encargo enviado a Revisor')).toBeInTheDocument();
   expect(screen.getByText('Por verificar')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Abrir conversación' }));
@@ -70,7 +97,7 @@ it('abre la evidencia de archivo del plan con el visor y la sesión actuales', a
     kind: 'text', name: 'anexo.txt', size: 5, text: 'Cifras del anexo', truncated: false,
   });
   render(<AgentView />);
-  fireEvent.click(await screen.findByText('Primera'));
+  await clickChat('Primera');
   fireEvent.click(await screen.findByRole('button', { name: /Revisar el informe/ }));
   fireEvent.click(await screen.findByRole('button', { name: 'Abrir evidencia de Contrastar el anexo' }));
   expect(await screen.findByText('Cifras del anexo')).toBeInTheDocument();
@@ -99,7 +126,7 @@ it('abre adjuntos y referencias en el visor sin enviar mensajes al agente', asyn
   const preview = vi.spyOn(agentApi, 'agentFilePreview').mockResolvedValue({ kind: 'text', name: 'notas.txt', size: 4, text: 'Vista local', truncated: false });
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   fireEvent.click(await screen.findByRole('button', { name: 'Previsualizar Notas' }));
   expect(await screen.findByText('Vista local')).toBeInTheDocument();
   expect(preview).toHaveBeenLastCalledWith('s1', { kind: 'resource', resource: 'notas.txt' }, 0, 0);
@@ -148,9 +175,10 @@ afterEach(() => {
   else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
 });
 
-it('distingue el acceso desde Agentes del acceso a la misma sesión desde Conversaciones', async () => {
+it('usa la vista del bot desde el historial y al restaurar una sesión del modo anterior', async () => {
   const profile = { id: 'revisor', name: 'Revisor', description: '', instructions: '', starter: '', tools: null, created_at: 1, updated_at: 1 };
   localStorage.setItem('antares-agent-session', session.id);
+  localStorage.setItem('antares-agent-session-entry', 'conversation');
   localStorage.setItem('antares-agent-transcript-view', 'thinking');
   vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [profile] });
   vi.spyOn(agentApi, 'agentSessionsList').mockResolvedValue({
@@ -163,9 +191,10 @@ it('distingue el acceso desde Agentes del acceso a la misma sesión desde Conver
   expect(await screen.findByText('Listo')).toBeVisible();
   expect(screen.queryByText('Cadena interna')).not.toBeInTheDocument();
 
-  const conversations = within(screen.getByRole('region', { name: 'Conversaciones' }));
-  fireEvent.click(conversations.getByRole('button', { name: 'Primera' }));
-  expect(screen.getByText('Cadena interna')).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Conversaciones' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Primera' })).not.toBeInTheDocument();
+  await clickChat('Primera', 'Revisor');
+  expect(screen.queryByText('Cadena interna')).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByTitle('Abrir conversación con Revisor'));
   expect(screen.queryByText('Cadena interna')).not.toBeInTheDocument();
@@ -176,11 +205,10 @@ it('distingue el acceso desde Agentes del acceso a la misma sesión desde Conver
   expect(screen.getByRole('menuitemradio', { name: /Normal/ })).toHaveAttribute('aria-checked', 'true');
   fireEvent.click(menu);
 
-  fireEvent.click(conversations.getByRole('button', { name: 'Primera' }));
-  expect(screen.getByText('Cadena interna')).toBeVisible();
   unmount();
   render(<AgentView />);
-  expect(await screen.findByText('Cadena interna')).toBeVisible();
+  expect(await screen.findByText('Listo')).toBeVisible();
+  expect(screen.queryByText('Cadena interna')).not.toBeInTheDocument();
 });
 
 it('cambia de Normal a Detallado y vuelve en el chat del Bot', async () => {
@@ -235,7 +263,7 @@ it('crea el agente y abre su conversación sin enviar mensajes ni duplicarla al 
   const create = vi.spyOn(agentApi, 'agentSessionCreate').mockResolvedValue({ session: { ...session, profile: { id: profile.id, name: profile.name } } });
   render(<AgentView />);
   await act(async () => {});
-  fireEvent.click(screen.getByRole('button', { name: 'Nuevo agente' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Crear agente' }));
   const editor = within(screen.getByRole('dialog', { name: 'Crear agente' }));
   fireEvent.change(editor.getByLabelText('Nombre del agente'), { target: { value: profile.name } });
   fireEvent.change(editor.getByLabelText('Indicaciones del agente'), { target: { value: profile.instructions } });
@@ -258,7 +286,7 @@ it('guarda el agente sin proveedor y muestra el perfil sin intentar abrir un cha
   const create = vi.spyOn(agentApi, 'agentSessionCreate');
   render(<AgentView />);
   await act(async () => {});
-  fireEvent.click(screen.getByRole('button', { name: 'Nuevo agente' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Crear agente' }));
   const editor = within(screen.getByRole('dialog', { name: 'Crear agente' }));
   fireEvent.change(editor.getByLabelText('Nombre del agente'), { target: { value: profile.name } });
   fireEvent.change(editor.getByLabelText('Indicaciones del agente'), { target: { value: profile.instructions } });
@@ -421,7 +449,7 @@ it('conserva el bot seleccionado en la cola restaurada aunque cambie su nombre',
   expect(agentApi.agentMessageSend).toHaveBeenCalledExactlyOnceWith(session.id, 'Consulta @bot:bot-original', expect.any(String), []);
 });
 
-it('separa el desplazamiento de agentes y conversaciones y conserva el buscador común', async () => {
+it('busca bots y chats en un panel sin perder el borrador', async () => {
   localStorage.setItem('antares-agent-session', session.id);
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
   vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [{
@@ -430,25 +458,21 @@ it('separa el desplazamiento de agentes y conversaciones y conserva el buscador 
   }] });
   render(<AgentView />);
   await act(async () => {});
-  const sidebar = within(screen.getByRole('complementary', { name: 'Agentes y conversaciones' }));
+  const sidebar = within(screen.getByRole('complementary', { name: 'Bots' }));
   expect(sidebar.queryByRole('group', { name: 'Vistas del agente' })).not.toBeInTheDocument();
   const agents = sidebar.getByRole('region', { name: 'Agentes' });
-  const conversations = sidebar.getByRole('region', { name: 'Conversaciones' });
   expect(within(agents).getByTitle('Abrir conversación con Revisor de PDFs')).toBeInTheDocument();
-  expect(within(conversations).getByRole('button', { name: 'Primera' })).toBeInTheDocument();
-  expect(agents).toHaveClass('overflow-y-auto');
-  const conversationScroll = conversations.closest('.overflow-y-auto');
-  expect(conversationScroll).toBeInTheDocument();
-  expect(conversationScroll).not.toContainElement(agents);
-  expect(agents.parentElement?.closest('.overflow-y-auto')).toBeNull();
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Borrador pendiente');
-  fireEvent.click(sidebar.getByRole('button', { name: 'Buscar agentes y conversaciones' }));
-  fireEvent.change(sidebar.getByRole('textbox', { name: 'Buscar agentes y conversaciones' }), { target: { value: 'firmas' } });
+  fireEvent.click(sidebar.getByRole('button', { name: 'Buscar en Bots' }));
+  fireEvent.change(sidebar.getByRole('textbox', { name: 'Buscar en Bots' }), { target: { value: 'firmas' } });
   expect(sidebar.getByTitle('Abrir conversación con Revisor de PDFs')).toBeInTheDocument();
   expect(sidebar.queryByRole('button', { name: 'Primera' })).not.toBeInTheDocument();
-  fireEvent.change(sidebar.getByRole('textbox', { name: 'Buscar agentes y conversaciones' }), { target: { value: 'Primera' } });
-  expect(sidebar.getByText(/Sin agentes para/)).toBeInTheDocument();
-  expect(sidebar.getByRole('button', { name: 'Primera' })).toBeInTheDocument();
+  fireEvent.change(sidebar.getByRole('textbox', { name: 'Buscar en Bots' }), { target: { value: 'Primera' } });
+  expect(sidebar.queryByTitle('Abrir conversación con Revisor de PDFs')).not.toBeInTheDocument();
+  const chat = sidebar.getByRole('button', { name: 'Primera' });
+  const list = chat.closest('.overflow-y-auto');
+  expect(list).toContainElement(within(agents).getByTitle('Abrir conversación con Antares'));
+  expect(list).not.toContainElement(within(agents).getByRole('button', { name: 'Bots' }));
   fireEvent.click(sidebar.getByRole('button', { name: 'Cerrar búsqueda' }));
   expect(sidebar.getByTitle('Abrir conversación con Revisor de PDFs')).toBeInTheDocument();
   expect(screen.getByLabelText('Mensaje para el agente').textContent).toBe('Borrador pendiente');
@@ -527,21 +551,23 @@ it('muestra conversaciones de una sola línea y reserva los avatares de la barra
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
   localStorage.setItem('antares-agent-session', session.id);
   render(<AgentView />);
-  const sidebar = screen.getByRole('complementary', { name: 'Agentes y conversaciones' });
-  const first = await within(sidebar).findByRole('button', { name: 'Primera' });
+  const sidebar = screen.getByRole('complementary', { name: 'Bots' });
+  const history = await openBotHistory('Reportes');
+  const first = history.getByRole('button', { name: 'Primera' });
   expect(first).toHaveAttribute('title', 'Primera');
   expect(first).toHaveAttribute('aria-current', 'page');
-  expect(within(within(sidebar).getByRole('region', { name: 'Conversaciones' })).queryAllByRole('img')).toHaveLength(0);
+  expect(history.queryAllByRole('img')).toHaveLength(0);
   expect(within(sidebar).queryByText(/prueba|local|hace|ahora/)).not.toBeInTheDocument();
   expect(within(sidebar).getByTitle('Proveedor sin conexión')).toBeInTheDocument();
   expect(screen.getByRole('main', { name: 'Conversación del agente' }).querySelector('header svg[role="img"]')).toBeNull();
-  const second = within(sidebar).getByRole('button', { name: 'Conversación' });
+  expect(within(sidebar).getAllByRole('img')).toHaveLength(2);
+  expect(within(sidebar).getByRole('img', { name: 'Reportes' })).toBeInTheDocument();
+  const second = await findChat('Conversación');
   await act(async () => { fireEvent.click(second); });
   expect(second).toHaveAttribute('aria-current', 'page');
-  expect(first).not.toHaveAttribute('aria-current');
   expect(agentApi.agentMessagesList).toHaveBeenLastCalledWith('s2');
-  expect(within(sidebar).getAllByRole('img')).toHaveLength(1);
-  expect(within(sidebar).getByRole('img', { name: 'Reportes' })).toBeInTheDocument();
+  fireEvent.click(within(sidebar).getByRole('button', { name: 'Cerrar búsqueda' }));
+  expect((await openBotHistory('Reportes')).getByRole('button', { name: 'Primera' })).not.toHaveAttribute('aria-current');
 });
 
 it('conserva la búsqueda y el borrado desde las filas compactas', async () => {
@@ -550,10 +576,8 @@ it('conserva la búsqueda y el borrado desde las filas compactas', async () => {
   confirm.mockResolvedValue(true);
   const remove = vi.spyOn(agentApi, 'agentSessionDelete').mockResolvedValue({ deleted: true, id: 's2' });
   render(<AgentView />);
-  const sidebar = screen.getByRole('complementary', { name: 'Agentes y conversaciones' });
-  await within(sidebar).findByRole('button', { name: 'Primera' });
-  fireEvent.click(within(sidebar).getByRole('button', { name: 'Buscar agentes y conversaciones' }));
-  fireEvent.change(within(sidebar).getByRole('textbox', { name: 'Buscar agentes y conversaciones' }), { target: { value: 'Segunda' } });
+  const sidebar = screen.getByRole('complementary', { name: 'Bots' });
+  await findChat('Segunda');
   expect(within(sidebar).queryByRole('button', { name: 'Primera' })).not.toBeInTheDocument();
   expect(within(sidebar).getByRole('button', { name: 'Segunda' })).toBeInTheDocument();
   vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [session] });
@@ -565,11 +589,14 @@ it('conserva la búsqueda y el borrado desde las filas compactas', async () => {
 
 it('fija, agrupa, oculta y renombra conversaciones desde el menú contextual', async () => {
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
-  vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [session, { ...session, id: 's2', title: 'Segunda' }] });
+  const profile = { id: 'revisor', name: 'Revisor', description: '', instructions: '', starter: '', tools: null, created_at: 1, updated_at: 1 };
+  const first = { ...session, profile };
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [profile] });
+  vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [first, { ...first, id: 's2', title: 'Segunda' }] });
   const rename = vi.spyOn(agentApi, 'agentSessionRename').mockResolvedValue({ session: { ...session, id: 's2', title: 'Marzo' } });
   render(<AgentView />);
-  const sidebar = screen.getByRole('complementary', { name: 'Agentes y conversaciones' });
-  await within(sidebar).findByRole('button', { name: 'Segunda' });
+  const sidebar = screen.getByRole('complementary', { name: 'Bots' });
+  await openBotHistory(profile.name);
 
   fireEvent.contextMenu(within(sidebar).getByRole('button', { name: 'Segunda' }));
   const menu = within(screen.getByRole('menu', { name: 'Opciones de Segunda' }));
@@ -619,7 +646,7 @@ it('marca como no leído y cambia el nombre del agente desde su menú', async ()
   vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [profile] });
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: { ...profile, name: 'Auditor' } });
   render(<AgentView />);
-  const sidebar = screen.getByRole('complementary', { name: 'Agentes y conversaciones' });
+  const sidebar = screen.getByRole('complementary', { name: 'Bots' });
   fireEvent.click(await within(sidebar).findByRole('button', { name: 'Opciones de Revisor' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Marcar como no leído' }));
   fireEvent.click(within(sidebar).getByRole('button', { name: 'Opciones de Revisor' }));
@@ -660,24 +687,57 @@ it('abre el menú compacto del bot con clic derecho y permite editarlo con tecla
   expect(screen.queryByRole('dialog', { name: 'Editar agente Revisor' })).not.toBeInTheDocument();
 });
 
-it('abre el buscador desde el encabezado de Bots sin barra superior', async () => {
+it('muestra los chats de Antares solo al buscar y omite las secciones por fecha', async () => {
   render(<AgentView onConfigureProvider={vi.fn()} />);
-  const sidebar = screen.getByRole('complementary', { name: 'Agentes y conversaciones' });
-  await within(sidebar).findByRole('button', { name: 'Primera' });
+  const sidebar = screen.getByRole('complementary', { name: 'Bots' });
+  const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  await waitFor(() => expect(agentApi.agentSessionsList).toHaveBeenCalled());
   expect(within(sidebar).queryByRole('button', { name: 'Proveedores' })).not.toBeInTheDocument();
   expect(within(sidebar).queryByText('Nuevo chat')).not.toBeInTheDocument();
   expect(within(sidebar).queryByRole('textbox')).not.toBeInTheDocument();
-  const conversations = within(within(sidebar).getByRole('region', { name: 'Conversaciones' }));
-  expect(conversations.getByRole('button', { name: 'Nueva conversación' })).toBeInTheDocument();
+  expect(within(sidebar).queryByRole('region', { name: 'Conversaciones' })).not.toBeInTheDocument();
+  expect(within(sidebar).getByRole('button', { name: 'Nueva conversación con Antares' })).toBeInTheDocument();
+  expect(within(sidebar).queryByRole('button', { name: 'Historial de Antares' })).not.toBeInTheDocument();
+  expect(within(sidebar).queryByRole('button', { name: 'Primera' })).not.toBeInTheDocument();
+  await act(async () => { fireEvent.click(within(sidebar).getByRole('button', { name: 'Abrir conversación con Antares' })); });
+  expect(list).toHaveBeenCalledWith(session.id);
+  expect(within(sidebar).queryByRole('button', { name: 'Primera' })).not.toBeInTheDocument();
   const bots = within(within(sidebar).getByRole('region', { name: 'Agentes' }));
-  fireEvent.click(bots.getByRole('button', { name: 'Buscar agentes y conversaciones' }));
-  const search = within(sidebar).getByRole('textbox', { name: 'Buscar agentes y conversaciones' });
+  fireEvent.click(bots.getByRole('button', { name: 'Buscar en Bots' }));
+  const search = within(sidebar).getByRole('textbox', { name: 'Buscar en Bots' });
   expect(search).toHaveFocus();
+  expect(within(sidebar).queryByRole('button', { name: 'Primera' })).not.toBeInTheDocument();
   fireEvent.change(search, { target: { value: 'Sin resultados' } });
   expect(within(sidebar).getByText('Sin resultados para «Sin resultados».')).toBeInTheDocument();
+  expect(await findChat('Primera')).toBeVisible();
+  expect(within(sidebar).queryByRole('region', { name: /^(Hoy|Anteriores)$/ })).not.toBeInTheDocument();
   fireEvent.keyDown(search, { key: 'Escape' });
   expect(within(sidebar).queryByRole('textbox')).not.toBeInTheDocument();
-  expect(within(sidebar).getByRole('button', { name: 'Primera' })).toBeInTheDocument();
+  expect(within(sidebar).queryByRole('button', { name: 'Primera' })).not.toBeInTheDocument();
+});
+
+it('encuentra un chat cuyo bot fue eliminado en una ventana estrecha', async () => {
+  const orphan = { ...session, profile: { id: 'eliminado', name: 'Bot anterior' } };
+  vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [orphan] });
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [] });
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty,
+    messages: [{ role: 'assistant', content: 'Historial conservado', ts: 1 }],
+  });
+  const create = vi.spyOn(agentApi, 'agentSessionCreate');
+  vi.stubGlobal('innerWidth', 600);
+  try {
+    render(<AgentView />);
+    expect(screen.queryByRole('complementary', { name: 'Bots' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar barra lateral' }));
+    await clickChat('Primera');
+    expect(await screen.findByText('Historial conservado')).toBeVisible();
+    expect(screen.queryByRole('complementary', { name: 'Bots' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar barra lateral' }));
+    expect(await findChat('Primera')).toHaveAttribute('aria-current', 'page');
+    expect(create).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it('muestra la última respuesta y permite plegar y desplegar el historial de un bot', async () => {
@@ -692,7 +752,7 @@ it('muestra la última respuesta y permite plegar y desplegar el historial de un
   expect(bots.getByText('45m')).toHaveAttribute('datetime', new Date(reply.at).toISOString());
   expect(agentApi.agentSessionsList).toHaveBeenCalledWith(true);
   expect(bots.queryByText('Informes')).not.toBeInTheDocument();
-  const history = bots.getByRole('button', { name: 'Conversaciones de Kai' });
+  const history = bots.getByRole('button', { name: 'Historial de Kai' });
   fireEvent.click(history);
   expect(history).toHaveAttribute('aria-expanded', 'true');
   expect(within(bots.getByRole('group', { name: 'Historial de Kai' })).getByRole('button', { name: 'Primera' })).toBeVisible();
@@ -715,16 +775,16 @@ it('muestra seis agentes y despliega el resto con Ver todos', async () => {
   render(<AgentView />);
   const agents = within(await screen.findByRole('region', { name: 'Agentes' }));
   await agents.findByRole('img', { name: 'Agente 0' });
-  expect(agents.getAllByRole('img')).toHaveLength(6);
+  expect(agents.getAllByRole('img')).toHaveLength(7);
   expect(agents.queryByRole('img', { name: 'Agente 6' })).not.toBeInTheDocument();
   const more = agents.getByRole('button', { name: 'Ver todos (8)' });
   expect(more).toHaveAttribute('aria-expanded', 'false');
   fireEvent.click(more);
-  expect(agents.getAllByRole('img')).toHaveLength(8);
+  expect(agents.getAllByRole('img')).toHaveLength(9);
   fireEvent.click(agents.getByRole('button', { name: 'Ver menos' }));
-  expect(agents.getAllByRole('img')).toHaveLength(6);
-  fireEvent.click(screen.getByRole('button', { name: 'Buscar agentes y conversaciones' }));
-  fireEvent.change(screen.getByRole('textbox', { name: 'Buscar agentes y conversaciones' }), { target: { value: 'Agente 7' } });
+  expect(agents.getAllByRole('img')).toHaveLength(7);
+  fireEvent.click(screen.getByRole('button', { name: 'Buscar en Bots' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Buscar en Bots' }), { target: { value: 'Agente 7' } });
   expect(agents.getByRole('img', { name: 'Agente 7' })).toBeInTheDocument();
   expect(agents.queryByRole('button', { name: /Ver todos/ })).not.toBeInTheDocument();
 });
@@ -766,30 +826,29 @@ it('oculta y muestra la barra lateral sin perder la conversación ni el borrador
   const composer = screen.getByRole('textbox', { name: 'Mensaje para el agente' });
   editComposer(composer, 'Borrador pendiente');
   fireEvent.click(screen.getByRole('button', { name: 'Ocultar barra lateral' }));
-  expect(screen.queryByRole('complementary', { name: 'Agentes y conversaciones' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('complementary', { name: 'Bots' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Mostrar barra lateral' })).toHaveAttribute('aria-expanded', 'false');
   expect(screen.getByText('Respuesta conservada')).toBeVisible();
   expect(composer.textContent).toBe('Borrador pendiente');
   fireEvent.click(screen.getByRole('button', { name: 'Mostrar barra lateral' }));
-  const sidebar = screen.getByRole('complementary', { name: 'Agentes y conversaciones' });
-  expect(within(sidebar).getByRole('button', { name: 'Primera' })).toHaveAttribute('aria-current', 'page');
+  expect(await findChat('Primera')).toHaveAttribute('aria-current', 'page');
   expect(screen.getByRole('button', { name: 'Ocultar barra lateral' })).toHaveAttribute('aria-expanded', 'true');
   expect(composer.textContent).toBe('Borrador pendiente');
 });
 
 it('permite ocultar la barra sin conversación activa y Ctrl+K la recupera para buscar', async () => {
   render(<AgentView />);
-  await screen.findByRole('button', { name: 'Primera' });
+  await screen.findByRole('button', { name: 'Abrir conversación con Antares' });
   fireEvent.click(screen.getByRole('button', { name: 'Ocultar barra lateral' }));
   expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
   fireEvent.keyDown(screen.getByRole('main'), { key: 'k', ctrlKey: true });
-  const sidebar = screen.getByRole('complementary', { name: 'Agentes y conversaciones' });
-  expect(within(sidebar).getByRole('textbox', { name: 'Buscar agentes y conversaciones' })).toHaveFocus();
+  const sidebar = screen.getByRole('complementary', { name: 'Bots' });
+  expect(within(sidebar).getByRole('textbox', { name: 'Buscar en Bots' })).toHaveFocus();
   const hide = screen.getByRole('button', { name: 'Ocultar barra lateral' });
   hide.focus();
   fireEvent.click(hide);
   fireEvent.keyDown(screen.getByRole('main'), { key: 'k', ctrlKey: true });
-  expect(within(sidebar).getByRole('textbox', { name: 'Buscar agentes y conversaciones' })).toHaveFocus();
+  expect(within(sidebar).getByRole('textbox', { name: 'Buscar en Bots' })).toHaveFocus();
 });
 
 it('regula el razonamiento con los niveles del modelo y lo guarda al soltar', async () => {
@@ -813,7 +872,7 @@ it('regula el razonamiento con los niveles del modelo y lo guarda al soltar', as
   await act(async () => { fireEvent.keyUp(slider, { key: 'ArrowLeft' }); });
   expect(save).toHaveBeenCalledWith(session.id, 'medium');
   expect(screen.getByRole('button', { name: 'Razonamiento: Medio' })).toBeEnabled();
-  await act(async () => { fireEvent.click(screen.getByText('Segunda')); });
+  await clickChat('Segunda');
   expect(screen.queryByRole('button', { name: /^Razonamiento:/ })).not.toBeInTheDocument();
 });
 
@@ -886,9 +945,9 @@ it('cambia los permisos por conversación y conserva el modo si falla el guardad
   expect(screen.getByRole('button', { name: 'Permisos: Aprobar por mí' })).toBeDisabled();
   await act(async () => { saving.resolve({ session: { ...session, permission_mode: 'full' } }); });
   expect(screen.getByRole('button', { name: 'Permisos: Acceso completo' })).toBeEnabled();
-  await act(async () => { fireEvent.click(screen.getByText('Segunda')); });
+  await clickChat('Segunda');
   expect(screen.getByRole('button', { name: 'Permisos: Solicitar aprobación' })).toBeEnabled();
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   fireEvent.click(screen.getByRole('button', { name: 'Permisos: Acceso completo' }));
   await act(async () => { fireEvent.click(screen.getByRole('menuitemradio', { name: /^Solicitar aprobación/ })); });
   expect(screen.getByRole('button', { name: 'Permisos: Acceso completo' })).toBeEnabled();
@@ -1037,7 +1096,7 @@ it('guarda las herramientas de la conversación y conserva la selección si fall
     .mockResolvedValueOnce({ tools: availableTools });
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   expect(agentApi.agentToolsList).toHaveBeenLastCalledWith('s1');
   fireEvent.click(screen.getByLabelText('Herramientas del agente'));
   fireEvent.click(screen.getByText('Acciones sensibles', { selector: 'summary' }));
@@ -1061,12 +1120,12 @@ it('descarta una selección guardada tarde al cambiar de conversación', async (
   vi.spyOn(agentApi, 'agentToolsSet').mockReturnValue(save.promise);
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   fireEvent.click(screen.getByLabelText('Herramientas del agente'));
   fireEvent.click(screen.getByText('Acciones sensibles', { selector: 'summary' }));
   fireEvent.click(screen.getByRole('switch', { name: 'Habilitar db_clear' }));
   expect(screen.getByRole('switch', { name: 'Habilitar db_clear' })).toBeDisabled();
-  await act(async () => { fireEvent.click(screen.getByText('Segunda')); });
+  await clickChat('Segunda');
   await act(async () => { save.resolve({ tools: availableTools.map((tool) => ({ ...tool, enabled: false })) }); });
   expect(screen.getByRole('switch', { name: 'Habilitar db_clear' })).toHaveAttribute('aria-checked', 'true');
   expect(screen.getByRole('switch', { name: 'Habilitar db_clear' })).not.toBeDisabled();
@@ -1079,8 +1138,8 @@ it('descarta la carga de herramientas de una conversación anterior', async () =
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
   render(<AgentView />);
   await act(async () => {});
-  fireEvent.click(screen.getByText('Primera'));
-  await act(async () => { fireEvent.click(screen.getByText('Segunda')); });
+  await clickChat('Primera');
+  await clickChat('Segunda');
   await act(async () => { first.resolve({ tools: availableTools.map((tool) => ({ ...tool, enabled: false })) }); });
   fireEvent.click(screen.getByLabelText('Herramientas del agente'));
   fireEvent.click(screen.getByText('Acciones sensibles', { selector: 'summary' }));
@@ -1095,7 +1154,7 @@ it('descarta la lectura previa al envío y drena la actualización pendiente de 
     .mockResolvedValue({ ...empty, messages: [{ role: 'assistant', content: 'Respuesta final', ts: 2 }] });
   render(<AgentView />);
   await act(async () => {});
-  fireEvent.click(screen.getByText('Primera'));
+  await clickChat('Primera');
   expect(list).toHaveBeenCalledTimes(1);
   vi.useFakeTimers();
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Mensaje nuevo');
@@ -1141,10 +1200,9 @@ it('abre otro chat sin esperar una lectura anterior y revalida el historial reco
     id === session.id ? first.promise : next.promise,
   );
   render(<AgentView />);
-  const conversations = within(screen.getByRole('region', { name: 'Conversaciones' }));
-  fireEvent.click(await conversations.findByRole('button', { name: 'Primera' }));
+  fireEvent.click(await findChat('Primera'));
   expect(screen.getByText('Cargando conversación…')).toBeVisible();
-  fireEvent.click(conversations.getByRole('button', { name: 'Segunda' }));
+  fireEvent.click(await findChat('Segunda'));
   expect(list).toHaveBeenCalledWith(second.id);
   await act(async () => { next.resolve(snapshot('Historial de la segunda')); });
   expect(screen.getByText('Historial de la segunda')).toBeVisible();
@@ -1154,9 +1212,9 @@ it('abre otro chat sin esperar una lectura anterior y revalida el historial reco
   list.mockImplementation((id) =>
     id === session.id ? Promise.resolve(snapshot('Historial de la primera')) : fresh.promise,
   );
-  fireEvent.click(conversations.getByRole('button', { name: 'Primera' }));
+  fireEvent.click(await findChat('Primera'));
   expect(await screen.findByText('Historial de la primera')).toBeVisible();
-  fireEvent.click(conversations.getByRole('button', { name: 'Segunda' }));
+  fireEvent.click(await findChat('Segunda'));
   expect(screen.getByText('Historial de la segunda')).toBeVisible();
   expect(screen.queryByText('Historial de la primera')).not.toBeInTheDocument();
   await act(async () => { fresh.resolve(snapshot('Historial actualizado')); });
@@ -1220,7 +1278,7 @@ it('no aplica running=false de una lectura antigua mientras el envío sigue pend
   vi.mocked(agentApi.agentMessageSend).mockReturnValue(send.promise);
   render(<AgentView />);
   await act(async () => {});
-  fireEvent.click(screen.getByText('Primera'));
+  await clickChat('Primera');
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Mensaje nuevo');
   fireEvent.click(screen.getByLabelText('Enviar'));
   await act(async () => { initial.resolve(empty); });
@@ -1236,7 +1294,7 @@ it('mantiene el turno activo cuando un sondeo termina antes de que se acepte el 
   vi.mocked(agentApi.agentMessageSend).mockReturnValue(send.promise);
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   vi.useFakeTimers();
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Mensaje nuevo');
   fireEvent.click(screen.getByLabelText('Enviar'));
@@ -1257,10 +1315,10 @@ it('un envío pendiente en otra sesión no descarta los mensajes de la sesión s
   vi.mocked(agentApi.agentMessageSend).mockReturnValue(send.promise);
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Mensaje nuevo');
   fireEvent.click(screen.getByLabelText('Enviar'));
-  fireEvent.click(screen.getByText('Segunda'));
+  await clickChat('Segunda');
   await act(async () => { send.resolve({ accepted: true }); });
   await act(async () => {
     snapshot.resolve({ ...empty, messages: [{ role: 'assistant', content: 'Mensaje de segunda', ts: 1 }] });
@@ -1382,24 +1440,24 @@ it('aísla borrador y selector de archivos tardío al alternar conversaciones', 
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
   vi.spyOn(agentApi, 'agentAttach').mockReturnValue(picked.promise);
   const { unmount } = render(<AgentView />);
-  const first = await screen.findByText('Primera');
+  const first = await findChat('Primera');
   await act(async () => { fireEvent.click(first); });
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Borrador de Primera');
   openComposerOptions();
   fireEvent.click(screen.getByLabelText('Adjuntar archivos'));
-  await act(async () => { fireEvent.click(screen.getByText('Segunda')); });
+  await clickChat('Segunda');
   await act(async () => picked.resolve({ attachments: [{ id: 'a1', name: 'primera.pdf', kind: 'files' }] }));
   expect(screen.getByLabelText('Mensaje para el agente').textContent).toBe('');
   expect(screen.queryByText('primera.pdf')).not.toBeInTheDocument();
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Borrador de Segunda');
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   expect(screen.getByLabelText('Mensaje para el agente').textContent).toBe('Borrador de Primera');
   expect(screen.getByText('primera.pdf')).toBeInTheDocument();
   unmount();
   render(<AgentView />);
   await waitFor(() => expect(screen.getByLabelText('Mensaje para el agente').textContent).toBe('Borrador de Primera'));
   expect(screen.queryByText('primera.pdf')).not.toBeInTheDocument();
-  await act(async () => { fireEvent.click(screen.getByText('Segunda')); });
+  await clickChat('Segunda');
   expect(screen.getByLabelText('Mensaje para el agente').textContent).toBe('Borrador de Segunda');
 });
 
@@ -1413,7 +1471,7 @@ it('activa la carpeta de trabajo antes de enviar y mantiene solo archivos en los
     .mockResolvedValueOnce({ attachments: [{ id: 'a1', name: 'clientes.xlsx', kind: 'files' }] });
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   openComposerOptions();
   await act(async () => { fireEvent.click(screen.getByLabelText('Adjuntar archivos')); });
   await act(async () => { fireEvent.click(screen.getByLabelText('Seleccionar carpeta de trabajo')); });
@@ -1440,7 +1498,7 @@ it('conserva la carpeta y el borrador al cancelar o fallar su selección', async
     .mockRejectedValueOnce(new Error('Carpeta no disponible'));
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Revisa el proyecto');
   openComposerOptions();
   await act(async () => { fireEvent.click(screen.getByLabelText('Seleccionar carpeta de trabajo')); });
@@ -1463,7 +1521,7 @@ it('adjunta archivos soltados por ruta y capturas pegadas por contenido', async 
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL }));
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   const pdf = new File(['%PDF'], 'informe.pdf', { type: 'application/pdf' });
   await act(async () => { fireEvent.drop(screen.getByRole('group', { name: 'Redactar mensaje' }), { dataTransfer: { files: [pdf], types: ['Files'] } }); });
   const shot = new File(['png'], 'captura.png', { type: 'image/png' });
@@ -1537,7 +1595,7 @@ it('avisa de las rutas escritas que no se autorizaron', async () => {
   });
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Usa C:\datos');
   await act(async () => { fireEvent.click(screen.getByLabelText('Enviar')); });
   expect(addToast).toHaveBeenCalledWith({
@@ -1570,7 +1628,7 @@ it('un envío fallido conserva el borrador y termina el indicador de ejecución'
   vi.mocked(agentApi.agentMessageSend).mockRejectedValue(new Error('Sin conexión'));
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Reintentar');
   await act(async () => { fireEvent.click(screen.getByLabelText('Enviar')); });
   expect(screen.getByLabelText('Mensaje para el agente').textContent).toBe('Reintentar');
@@ -1874,15 +1932,19 @@ it.each([true, false])('muestra la decisión en curso y permite reintentar si fa
   expect(screen.queryByRole('group', { name: 'Confirmación de acción' })).not.toBeInTheDocument();
 });
 
-it.each(['content', 'reasoning'] as const)('evita repetir el indicador general en Detallado cuando ya transmite %s', async (field) => {
+it.each(['content', 'reasoning'] as const)('muestra un solo indicador en Detallado cuando ya transmite %s', async (field) => {
   localStorage.setItem('antares-agent-session', session.id);
   localStorage.setItem('antares-agent-transcript-view', 'verbose');
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true,
     messages: [{ role: 'assistant', content: '', [field]: 'Preparando el informe', partial: true, ts: 1 }] });
   render(<AgentView />);
   await act(async () => {});
-  expect(screen.getByText('Preparando el informe')).toBeVisible();
-  if (field === 'reasoning') expect(screen.getByRole('button', { name: 'Pensando…' })).toBeVisible();
+  if (field === 'reasoning') {
+    expect(screen.queryByText('Preparando el informe')).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Pensándolo bien|Dándole vueltas|Juntando las piezas/)).toHaveLength(1);
+  } else {
+    expect(screen.getByText('Preparando el informe')).toBeVisible();
+  }
   expect(screen.queryByText('Trabajando en ello')).not.toBeInTheDocument();
 });
 
@@ -1890,7 +1952,7 @@ it('envía un mensaje en cola como corrección del encargo en curso', async () =
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true });
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Usa la plantilla B');
   fireEvent.click(screen.getByRole('button', { name: 'Dejar para después' }));
   expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
@@ -1905,7 +1967,7 @@ it('admite una indicación inmediata una sola vez y confirma recepción después
   vi.mocked(agentApi.agentMessageSend).mockReturnValue(admitted.promise);
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Usa la plantilla B');
   const indicate = screen.getByRole('button', { name: 'Indicar ahora' });
   fireEvent.click(indicate);
@@ -1924,7 +1986,7 @@ it.each(['rechazo', 'sin aceptación'])('una indicación con %s conserva borrado
   else vi.mocked(agentApi.agentMessageSend).mockResolvedValueOnce({ accepted: false });
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   openComposerOptions();
   await act(async () => { fireEvent.click(screen.getByLabelText('Adjuntar archivos')); });
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Usa esta plantilla');
@@ -1949,7 +2011,7 @@ it('muestra el contexto de la conversación y permite retirar un archivo concedi
   const remove = vi.spyOn(agentApi, 'agentContextRemoveFile').mockResolvedValue({ removed: 1 });
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   expect(screen.queryByText('informe.pdf')).toBeNull();
   expect(screen.getByText('Sellador')).toBeInTheDocument();
   expect(screen.getByText('ana@example.com')).toBeInTheDocument();
@@ -1975,7 +2037,7 @@ it('permite quitar la carpeta de trabajo desde el compositor', async () => {
   });
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   openComposerOptions();
   expect(screen.getByLabelText('Seleccionar carpeta de trabajo')).toHaveTextContent('proyecto');
   await act(async () => { fireEvent.click(screen.getByLabelText('Quitar la carpeta de trabajo')); });
@@ -1984,7 +2046,7 @@ it('permite quitar la carpeta de trabajo desde el compositor', async () => {
   expect(screen.queryByLabelText('Quitar la carpeta de trabajo')).toBeNull();
 });
 
-it('reutiliza la conversación desde la tarjeta fijada y el selector compacto', async () => {
+it('reutiliza la conversación desde la tarjeta fijada y su historial', async () => {
   vi.mocked(aiProvidersApi.aiProvidersList).mockResolvedValue({ providers: [suggestionProvider] });
   localStorage.setItem('antares-agent-sidebar', JSON.stringify({ pinned: ['p1'] }));
   vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [
@@ -2015,11 +2077,8 @@ it('reutiliza la conversación desde la tarjeta fijada y el selector compacto', 
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Borrador en curso');
   await act(async () => { fireEvent.click(tile); });
   expect(screen.getByLabelText('Mensaje para el agente').textContent).toBe('Borrador en curso');
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Antigua' })); });
+  await clickChat('Antigua', 'Informe mensual');
   await act(async () => { fireEvent.click(tile); });
-  expect(list).toHaveBeenLastCalledWith('s8');
-  fireEvent.click(screen.getByRole('button', { name: 'Usar agente' }));
-  await act(async () => { fireEvent.click(screen.getByRole('option', { name: 'Informe mensual' })); });
   expect(list).toHaveBeenLastCalledWith('s8');
   expect(create).not.toHaveBeenCalled();
 
@@ -2040,18 +2099,18 @@ it('crea un solo primer chat ante clics rápidos y no cambia la selección al te
   const creation = deferred<{ session: AgentSession }>();
   const create = vi.spyOn(agentApi, 'agentSessionCreate').mockReturnValue(creation.promise);
   render(<AgentView />);
-  const original = await screen.findByRole('button', { name: 'Primera' });
-  const profileButton = screen.getByTitle('Abrir conversación con Revisión');
+  const profileButton = await screen.findByTitle('Abrir conversación con Revisión');
   await act(async () => { fireEvent.click(profileButton); });
   await act(async () => { fireEvent.click(profileButton); });
   expect(create).toHaveBeenCalledExactlyOnceWith({ provider: 'local', model: 'prueba', profile_id: profile.id });
-  await act(async () => { fireEvent.click(original); });
+  await clickChat('Primera');
   vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [first, session] });
   await act(async () => { creation.resolve({ session: first }); });
-  expect(original).toHaveAttribute('aria-current', 'page');
+  expect(await findChat('Primera')).toHaveAttribute('aria-current', 'page');
   expect(screen.getByLabelText('Mensaje para el agente').textContent).toBe('');
-  await act(async () => { fireEvent.click(profileButton); });
-  expect(screen.getByRole('button', { name: first.title })).toHaveAttribute('aria-current', 'page');
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar búsqueda' }));
+  await act(async () => { fireEvent.click(screen.getByTitle('Abrir conversación con Revisión')); });
+  expect((await openBotHistory(profile.name)).getByRole('button', { name: first.title })).toHaveAttribute('aria-current', 'page');
   expect(create).toHaveBeenCalledTimes(1);
 });
 
@@ -2220,7 +2279,7 @@ it('crea la conversación con el modelo real elegido en el selector', async () =
   const dialog = await screen.findByRole('dialog', { name: 'Modelos disponibles' });
   await waitFor(() => expect(within(dialog).getByText('otro-modelo')).toBeInTheDocument());
   fireEvent.click(within(dialog).getByText('otro-modelo'));
-  const newChat = within(screen.getByRole('region', { name: 'Conversaciones' })).getByRole('button', { name: 'Nueva conversación' });
+  const newChat = screen.getByRole('button', { name: 'Nueva conversación con Antares' });
   await act(async () => { fireEvent.click(newChat); });
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ provider: 'local', model: 'otro-modelo' }));
 });
@@ -2242,7 +2301,7 @@ it('cambia el modelo del chat actual, conserva los mensajes y retiene el anterio
   const create = vi.spyOn(agentApi, 'agentSessionCreate');
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   const trigger = screen.getByLabelText('Elegir proveedor y modelo');
   fireEvent.click(trigger);
   fireEvent.click(await screen.findByRole('option', { name: /otro-modelo/ }));
@@ -2524,7 +2583,7 @@ it('no anuncia una pregunta del chat anterior al cambiar de conversación', asyn
     for (const record of records) for (const node of record.addedNodes) announcements.push(node.textContent || '');
   });
   observer.observe(screen.getByRole('status', { name: 'Avisos del agente' }), { childList: true, subtree: true });
-  await act(async () => { fireEvent.click(screen.getByText('Segunda')); });
+  await clickChat('Segunda');
   expect(announcements).not.toContain('El agente necesita tu respuesta para continuar.');
   expect(screen.queryByRole('region', { name: 'Atención del agente' })).not.toBeInTheDocument();
   observer.disconnect();
@@ -2743,7 +2802,7 @@ it.each(['aceptado', 'sin confirmar'])('mantiene el recibo de un envío %s en su
   await act(async () => { fireEvent.click(screen.getByLabelText('Adjuntar archivos')); });
   editComposer(input, 'Encargo del primer chat');
   await act(async () => { fireEvent.click(screen.getByLabelText('Enviar')); });
-  await act(async () => { fireEvent.click(screen.getByText('Segunda')); });
+  await clickChat('Segunda');
   editComposer(input, 'Borrador del segundo chat');
   await act(async () => { fireEvent.click(screen.getByLabelText('Adjuntar archivos')); });
   await act(async () => { admitted.resolve({ accepted: result === 'aceptado' }); });
@@ -2751,13 +2810,13 @@ it.each(['aceptado', 'sin confirmar'])('mantiene el recibo de un envío %s en su
   expect(screen.getByText('otro-chat.pdf')).toBeVisible();
   expect(screen.queryByText('original.pdf')).not.toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Estado de los envíos' })).not.toBeInTheDocument();
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   const receipts = screen.getByRole('region', { name: 'Estado de los envíos' });
   expect(receipts).toHaveTextContent('Encargo del primer chat');
   expect(receipts).toHaveTextContent(result === 'aceptado' ? 'Mensaje recibido.' : 'Recepción sin confirmar.');
   expect(input.textContent).toBe(result === 'aceptado' ? '' : 'Encargo del primer chat');
   expect(screen.queryByText('otro-chat.pdf')).not.toBeInTheDocument();
-  await act(async () => { fireEvent.click(screen.getByText('Segunda')); });
+  await clickChat('Segunda');
   expect(input.textContent).toBe('Borrador del segundo chat');
   expect(screen.getByText('otro-chat.pdf')).toBeVisible();
 });
@@ -2953,7 +3012,7 @@ it('ensancha turnos con paneles de tabla o página sin ensanchar paneles de elec
   ] });
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   const table = await screen.findByRole('region', { name: 'Órdenes' });
   const choice = await screen.findByRole('region', { name: '¿Qué formato?' });
   expect(table.closest('.agent-transcript-turn')).toHaveClass('agent-transcript-turn--panel');
@@ -2974,7 +3033,7 @@ it('responde un panel del chat como mensaje de usuario con referencia al panel',
   });
   render(<AgentView />);
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
+  await clickChat('Primera');
   const card = await screen.findByRole('region', { name: '¿Qué formato?' });
   const attention = screen.getByRole('region', { name: 'Atención del agente' });
   expect(attention).toHaveTextContent('El agente espera tu respuesta en el panel.');

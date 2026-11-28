@@ -78,7 +78,6 @@ import ArtifactShelf from './ArtifactShelf';
 import AgentAttentionInbox from './AgentAttentionInbox';
 import Button from '../ui/Button';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
-import ThemedSelect from '../ui/ThemedSelect';
 import Input from '../ui/Input';
 import Textarea from '../ui/Textarea';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -131,14 +130,15 @@ const POLL_MS = 1500;
 const CHAT_CACHE_LIMIT = 6;
 const SESSION_KEY = 'antares-agent-session';
 const ATTACHMENT_ONLY_LABEL = 'Mensaje con adjuntos';
-const SESSION_ENTRY_KEY = 'antares-agent-session-entry';
 const QUEUE_KEY = 'antares-agent-queue';
 const PAUSED_QUEUES_KEY = 'antares-agent-paused-message-queues';
 const VIEW_KEY = 'antares-agent-transcript-view';
 const SIDEBAR_KEY = 'antares-agent-sidebar';
 const AGENT_LIMIT = 6;
+const DEFAULT_BOT = 'antares-agent';
+const BOT_SIDEBAR_BREAKPOINT = 768;
 const BOT_HEADER_BUTTON = 'flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--agent-sidebar-muted)] hover:bg-[var(--agent-sidebar-hover)] hover:text-[var(--agent-sidebar-title)]';
-const parseView = (raw: string): TranscriptView => (raw === 'thinking' || raw === 'verbose' ? raw : 'normal');
+const parseView = (raw: string): TranscriptView => (raw === 'verbose' ? raw : 'normal');
 
 type SendIntent = Readonly<{
   session: string;
@@ -245,24 +245,6 @@ function isPartialMessage(value: unknown): value is AgentMessage {
     (!('reasoning_ms' in value) || typeof value.reasoning_ms === 'number');
 }
 
-export function groupSessions(list: AgentSession[], now = Date.now()): { label: string; items: AgentSession[] }[] {
-  const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
-  const today = startOfToday.getTime();
-  const buckets: [string, (ts: number) => boolean][] = [
-    ['Hoy', (ts) => ts >= today],
-    ['Ayer', (ts) => ts >= today - 86_400_000],
-    ['Últimos 7 días', (ts) => ts >= today - 6 * 86_400_000],
-    ['Anteriores', () => true],
-  ];
-  const groups = buckets.map(([label]) => ({ label, items: [] as AgentSession[] }));
-  for (const item of list) {
-    const index = buckets.findIndex(([, test]) => test(item.updated_at || 0));
-    groups[index].items.push(item);
-  }
-  return groups.filter((group) => group.items.length > 0);
-}
-
 type SidebarMenuProps = Omit<ComponentProps<typeof SidebarItemMenu>, 'className' | 'children'>;
 
 function SessionRow({
@@ -329,11 +311,6 @@ export default function AgentView({
   const toolsVersionRef = useRef(0);
   const [sessions, setSessions] = useState<AgentSession[]>([]);
   const [sessionId, setSessionId] = useState('');
-  const [sessionEntry, setSessionEntry] = useLocalStorageState<'agent' | 'conversation' | null>(SESSION_ENTRY_KEY, {
-    parse: (value) => (value === 'agent' || value === 'conversation' ? value : null),
-    fallback: null,
-    serialize: (entry) => entry,
-  });
   const sessionSelectionRef = useRef(0);
   const profileCreationsRef = useRef(new Map<string, Promise<AgentSession | null>>());
   const [messages, setMessages] = useState<AgentMessage[]>([]);
@@ -404,7 +381,7 @@ export default function AgentView({
   const [toolsQuery, setToolsQuery] = useState('');
   const [toolsFilter, setToolsFilter] = useState<'all' | 'skills' | 'mcp'>('all');
   const toolsSearchRef = useRef<HTMLInputElement | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= BOT_SIDEBAR_BREAKPOINT);
   const [profiles, setProfiles] = useState<AgentProfile[]>([]);
   const [editing, setEditing] = useState<AgentProfile | 'new' | null>(null);
 
@@ -539,9 +516,7 @@ export default function AgentView({
       ? turnPanels.get(lastTurn.key)?.find((panel) => panel.status === 'open' && (panel.type === 'choice' || panel.type === 'form'))
       : undefined;
   const session = sessions.find((s) => s.id === sessionId) ?? null;
-  const hideReasoning = sessionEntry === 'agent' || (sessionEntry === null && !!session?.profile);
-  const visibleTranscriptView = hideReasoning && transcriptView === 'thinking' ? 'normal' : transcriptView;
-  const compactTranscript = visibleTranscriptView === 'normal';
+  const compactTranscript = transcriptView === 'normal';
   const attention: ConversationAttention | null =
     sessionId !== sessionIdRef.current
       ? null
@@ -1078,28 +1053,18 @@ export default function AgentView({
     else names.delete(name);
     void saveTools([...names]);
   };
-  const visibleSessions = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return sessions;
-    return sessions.filter((s) => (s.title || 'Conversación').toLowerCase().includes(query));
-  }, [sessions, search]);
-  const visibleProfiles = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase('es');
-    return profiles.filter((profile) =>
-      `${profile.name} ${profile.description}`.toLocaleLowerCase('es').includes(query),
-    );
-  }, [profiles, search]);
   const botChats = useMemo(() => {
     const chats = new Map<string, AgentSession[]>();
+    const profileIds = new Set(profiles.map((profile) => profile.id));
     for (const session of sessions) {
-      if (!session.profile) continue;
-      const list = chats.get(session.profile.id) ?? [];
+      const bot = session.profile && profileIds.has(session.profile.id) ? session.profile.id : DEFAULT_BOT;
+      const list = chats.get(bot) ?? [];
       list.push(session);
-      chats.set(session.profile.id, list);
+      chats.set(bot, list);
     }
     for (const list of chats.values()) list.sort((a, b) => b.updated_at - a.updated_at);
     return chats;
-  }, [sessions]);
+  }, [profiles, sessions]);
   const normalizeBotName = (value: string) =>
     value
       .normalize('NFKD')
@@ -1222,7 +1187,7 @@ export default function AgentView({
         ...(profile ? { profile_id: profile.id } : {}),
       });
       const listed = await refreshSessions();
-      if (profile && !listed?.some((s) => s.id === res.session.id)) {
+      if (!listed?.some((s) => s.id === res.session.id)) {
         setSessions((list) => [res.session, ...list.filter((s) => s.id !== res.session.id)]);
       }
       return res.session;
@@ -1234,22 +1199,23 @@ export default function AgentView({
 
   const newSession = async (profile?: AgentProfile, adoptDraft = false) => {
     const selection = ++sessionSelectionRef.current;
-    let creation = profile && profileCreationsRef.current.get(profile.id);
+    const bot = profile?.id ?? DEFAULT_BOT;
+    let creation = profileCreationsRef.current.get(bot);
     if (!creation) {
       if (!provider) {
         addToast({ message: 'Elige un proveedor IA', type: 'error' });
         return null;
       }
       creation = createSession(profile);
-      if (profile) profileCreationsRef.current.set(profile.id, creation);
+      profileCreationsRef.current.set(bot, creation);
     }
     const created = await creation;
-    if (profile) profileCreationsRef.current.delete(profile.id);
+    if (profileCreationsRef.current.get(bot) === creation) profileCreationsRef.current.delete(bot);
     if (!created) return null;
     if (adoptDraft) drafts.adoptNew(created.id);
     if (selection === sessionSelectionRef.current) {
-      setSessionEntry(profile ? 'agent' : 'conversation');
       setSessionId(created.id);
+      if (window.innerWidth < BOT_SIDEBAR_BREAKPOINT) setSidebarOpen(false);
       if (profile?.starter) drafts.update(created.id, () => ({ text: profile.starter }), true);
     }
     return created.id;
@@ -1275,7 +1241,6 @@ export default function AgentView({
       else messagesVersionRef.current.set(id, { version: 1, pending: 0 });
       setQueued((q) => q.filter((i) => i.session !== id));
       if (sessionId === id) {
-        setSessionEntry(null);
         setSessionId('');
         localStorage.removeItem(SESSION_KEY);
       }
@@ -1350,11 +1315,11 @@ export default function AgentView({
     if (sidebarPrefs.unread.includes(id)) setSidebarPrefs((p) => ({ ...p, unread: toggleId(p.unread, id, false) }));
   };
 
-  const selectSession = (id: string, entry: 'agent' | 'conversation' = 'conversation') => {
+  const selectSession = (id: string) => {
     sessionSelectionRef.current += 1;
     markRead(id);
-    setSessionEntry(entry);
     setSessionId(id);
+    if (window.innerWidth < BOT_SIDEBAR_BREAKPOINT) setSidebarOpen(false);
   };
 
   const openProfileSession = async (profile: AgentProfile) => {
@@ -1365,7 +1330,7 @@ export default function AgentView({
       list.filter((item) => item.profile?.id === profile.id).sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))[0];
     const existing = active ?? latest(sessions);
     if (existing) {
-      selectSession(existing.id, 'agent');
+      selectSession(existing.id);
       return;
     }
     if (profileCreationsRef.current.has(profile.id)) {
@@ -1375,7 +1340,7 @@ export default function AgentView({
     const listed = await refreshSessions();
     if (!listed || selection !== sessionSelectionRef.current) return;
     const restored = latest(listed);
-    if (restored && !profileCreationsRef.current.has(profile.id)) selectSession(restored.id, 'agent');
+    if (restored && !profileCreationsRef.current.has(profile.id)) selectSession(restored.id);
     else await newSession(profile);
   };
 
@@ -1913,9 +1878,9 @@ export default function AgentView({
           />
         )}
         <aside
-          aria-label="Agentes y conversaciones"
+          aria-label="Bots"
           hidden={!sidebarOpen}
-          className={`agent-sidebar hidden h-full w-[282px] shrink-0 flex-col pl-[7px] pr-[5px] pt-1.5 ${sidebarOpen ? 'md:flex' : ''}`}
+          className={`agent-sidebar w-[282px] max-w-full shrink-0 flex-col pl-[7px] pr-[5px] pt-1.5 max-md:absolute max-md:bottom-0 max-md:left-0 max-md:top-9 max-md:z-20 md:h-full ${sidebarOpen ? 'flex' : 'hidden'}`}
         >
           {searchOpen && (
             <div className="shrink-0 p-1">
@@ -1933,7 +1898,7 @@ export default function AgentView({
                     }
                   }}
                   placeholder="Buscar…"
-                  aria-label="Buscar agentes y conversaciones"
+                  aria-label="Buscar en Bots"
                   className="min-w-0 flex-1 bg-transparent text-[14px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
                 />
                 <button
@@ -1954,6 +1919,11 @@ export default function AgentView({
           <div className="flex min-h-0 flex-1 flex-col px-1">
             {(() => {
               const query = search.trim();
+              const textQuery = query.toLocaleLowerCase('es');
+              const matches = (value: string) => value.toLocaleLowerCase('es').includes(textQuery);
+              const chatsFor = (id: string) => (botChats.get(id) ?? []).filter((item) => matches(item.title || 'Conversación'));
+              const visibleProfiles = profiles.filter((profile) => matches(`${profile.name} ${profile.description}`) || chatsFor(profile.id).length > 0);
+              const showDefault = matches('Antares') || chatsFor(DEFAULT_BOT).length > 0;
               const activityFor = (profile: AgentProfile) => botChats.get(profile.id)?.find(
                 (item) => item.last_reply && !item.incognito && (showHidden || !sidebarPrefs.hidden.includes(item.id)),
               )?.last_reply;
@@ -1961,8 +1931,8 @@ export default function AgentView({
                 ? [...visibleProfiles].sort((a, b) => (activityFor(b)?.at ?? 0) - (activityFor(a)?.at ?? 0))
                 : visibleProfiles;
               const arrangedProfiles = arrangeSidebar(orderedProfiles, sidebarPrefs, showHidden || Boolean(query));
-              const arrangedSessions = arrangeSidebar(visibleSessions, sidebarPrefs, showHidden || Boolean(query));
-              const hiddenCount = arrangedProfiles.hiddenCount + arrangedSessions.hiddenCount;
+              const hiddenCount = arrangedProfiles.hiddenCount + profiles.reduce((count, profile) =>
+                count + (botChats.get(profile.id) ?? []).filter((item) => sidebarPrefs.hidden.includes(item.id)).length, 0);
               const agentGroups = [
                 { label: '', items: arrangedProfiles.pinned, grid: true },
                 ...arrangedProfiles.sections,
@@ -1977,11 +1947,18 @@ export default function AgentView({
                   return { ...group, items };
                 })
                 .filter((group) => group.items.length > 0);
+              const historyFor = (id: string) => arrangeSidebar(chatsFor(id), sidebarPrefs, showHidden || Boolean(query));
+              const historyExpanded = (id: string) => query ? chatsFor(id).length > 0 : expandedBotChats.includes(id);
+              const historyToggle = (id: string, name: string, className: string) =>
+                !query && chatsFor(id).some((item) => showHidden || !sidebarPrefs.hidden.includes(item.id)) && (
+                  <button type="button" aria-label={`Historial de ${name}`} aria-expanded={historyExpanded(id)} className={className}
+                    onClick={() => setExpandedBotChats((previous) => toggleId(previous, id, !previous.includes(id)))}>
+                    {historyExpanded(id) ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  </button>
+                );
               const profileRow = (profile: AgentProfile) => {
                 const menu = sidebarMenu(profile.id, profile.name, 'agente');
                 const reply = activityFor(profile);
-                const chats = botChats.get(profile.id)?.filter((item) => showHidden || !sidebarPrefs.hidden.includes(item.id)) ?? [];
-                const expanded = expandedBotChats.includes(profile.id);
                 const startConversation = () => {
                   markRead(profile.id);
                   void newSession(profile);
@@ -1994,7 +1971,7 @@ export default function AgentView({
                     onNewConversation={startConversation}
                     onRename={(name) => renameProfile(profile, name)}
                     onDelete={() => void removeProfile(profile)}
-                    className={`group relative flex h-12 shrink-0 items-center gap-1 rounded-lg pl-1 pr-2 transition-colors hover:pr-8 focus-within:pr-8 data-[open]:pr-8 ${activeProfile?.id === profile.id ? 'bg-[var(--agent-sidebar-hover)]' : 'hover:bg-[var(--agent-sidebar-hover)]'} ${menu.hidden ? 'opacity-60' : ''}`}
+                    className={`group relative flex h-12 shrink-0 items-center gap-1 rounded-lg pl-1 pr-8 transition-colors ${activeProfile?.id === profile.id ? 'bg-[var(--agent-sidebar-hover)]' : 'hover:bg-[var(--agent-sidebar-hover)]'} ${menu.hidden ? 'opacity-60' : ''}`}
                   >
                     <button
                       type="button"
@@ -2013,13 +1990,7 @@ export default function AgentView({
                         </span>
                       </span>
                     </button>
-                    {chats.length > 0 && (
-                      <button type="button" aria-label={`Conversaciones de ${profile.name}`} aria-expanded={expanded}
-                        className="flex h-full w-9 shrink-0 items-center justify-center text-[var(--agent-sidebar-secondary)] hover:text-[var(--agent-sidebar-title)] group-hover:w-5 group-focus-within:w-5"
-                        onClick={() => setExpandedBotChats((previous) => toggleId(previous, profile.id, !expanded))}>
-                        {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                      </button>
-                    )}
+                    {historyToggle(profile.id, profile.name, BOT_HEADER_BUTTON)}
                     {menu.unread && (
                       <span
                         aria-hidden="true"
@@ -2027,11 +1998,7 @@ export default function AgentView({
                       />
                     )}
                   </SidebarItemMenu>
-                  {expanded && chats.length > 0 && (
-                    <div className="ml-9 flex flex-col" role="group" aria-label={`Historial de ${profile.name}`}>
-                      {chats.map((item) => sessionRow(item, 'agent'))}
-                    </div>
-                  )}
+                  {renderHistory(profile.id, profile.name)}
                   </Fragment>
                 );
               };
@@ -2072,15 +2039,16 @@ export default function AgentView({
                         {profile.name}
                       </span>
                     </button>
+                    {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} absolute left-1 top-1`)}
                   </SidebarItemMenu>
                 );
               };
-              const sessionRow = (s: AgentSession, entry: 'agent' | 'conversation' = 'conversation') => (
+              const sessionRow = (s: AgentSession) => (
                 <SessionRow
                   key={s.id}
                   session={s}
                   active={s.id === sessionId}
-                  onSelect={() => selectSession(s.id, entry)}
+                  onSelect={() => selectSession(s.id)}
                   menu={{
                     ...sidebarMenu(s.id, s.title || 'Conversación', 'conversación'),
                     onRename: (title) => renameSession(s.id, title),
@@ -2088,9 +2056,24 @@ export default function AgentView({
                   }}
                 />
               );
+              const renderHistory = (id: string, name: string) => {
+                if (!historyExpanded(id)) return null;
+                const { pinned, sections, rest } = historyFor(id);
+                if (!pinned.length && !sections.length && !rest.length) return null;
+                return (
+                  <div className="ml-6 flex flex-col" key={id} role="group" aria-label={`Historial de ${name}`}>
+                    {[...(pinned.length ? [{ label: 'Fijados', items: pinned }] : []), ...sections].map((group) => (
+                      <section key={group.label} aria-label={group.label} className="flex flex-col">
+                        <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+                        {group.items.map(sessionRow)}
+                      </section>
+                    ))}
+                    {rest.map(sessionRow)}
+                  </div>
+                );
+              };
               return (
-                <>
-                  <section aria-label="Agentes" className="custom-scrollbar flex max-h-[60%] shrink-0 flex-col overflow-y-auto">
+                  <section aria-label="Agentes" className="flex min-h-0 flex-1 flex-col">
                     <div className="mb-[5px] flex h-6 shrink-0 items-center justify-between gap-1 pr-0.5">
                       <button type="button" aria-expanded={!agentsCollapsed || searchOpen} aria-controls={botListId}
                         className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-1 text-left text-[12px] font-semibold text-[var(--agent-sidebar-muted)] hover:text-[var(--agent-sidebar-title)]"
@@ -2101,8 +2084,8 @@ export default function AgentView({
                         {agentsCollapsed && !searchOpen ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                         Bots
                       </button>
-                      <button type="button" className={BOT_HEADER_BUTTON} aria-label="Buscar agentes y conversaciones"
-                        title="Buscar agentes y conversaciones (Ctrl+K)" onClick={() => setSearchOpen(true)}>
+                      <button type="button" className={BOT_HEADER_BUTTON} aria-label="Buscar en Bots"
+                        title="Buscar en Bots (Ctrl+K)" onClick={() => setSearchOpen(true)}>
                         <Search size={14} />
                       </button>
                       <button ref={botOptions.triggerRef} type="button" className={BOT_HEADER_BUTTON} aria-label="Opciones de Bots"
@@ -2126,19 +2109,28 @@ export default function AgentView({
                         <label className="flex items-center gap-2 p-1"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} />Mostrar elementos ocultos</label>
                       </div>, document.body,
                     )}
-                    <div id={botListId} hidden={agentsCollapsed && !searchOpen}>
-                    {profiles.length === 0 && (
-                      <button
-                        type="button"
-                        className="mb-1 rounded-xl px-2.5 py-2 text-left text-[12px] leading-relaxed text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)] hover:text-[var(--text-secondary)]"
-                        onClick={() => setEditing('new')}
-                      >
-                        Crea un agente con tus indicaciones y herramientas para una tarea que repites.
-                      </button>
+                    <div id={botListId} hidden={agentsCollapsed && !searchOpen} className="custom-scrollbar min-h-0 overflow-y-auto">
+                    {query && !showDefault && visibleProfiles.length === 0 && (
+                      <p className="px-2.5 py-2 text-[12px] text-[var(--text-muted)]">Sin resultados para «{query}».</p>
                     )}
-                    {profiles.length > 0 && visibleProfiles.length === 0 && (
-                      <p className="px-2.5 py-2 text-[12px] text-[var(--text-muted)]">Sin agentes para «{query}».</p>
-                    )}
+                    {showDefault && <>
+                      <div className={`flex h-12 items-center gap-1 rounded-lg pl-1 pr-2 hover:bg-[var(--agent-sidebar-hover)] ${session && !activeProfile ? 'bg-[var(--agent-sidebar-hover)]' : ''}`}>
+                        <button type="button" title="Abrir conversación con Antares" aria-label="Abrir conversación con Antares" className="flex h-full min-w-0 flex-1 items-center gap-2 text-left text-[13px] text-[var(--agent-sidebar-title)]"
+                          onClick={() => {
+                            const chats = botChats.get(DEFAULT_BOT) ?? [];
+                            const recent = chats.find((item) => item.id === sessionId) ?? chats.find((item) => !sidebarPrefs.hidden.includes(item.id));
+                            if (recent) selectSession(recent.id);
+                            else void newSession();
+                          }}>
+                          <AgentAvatar seed={DEFAULT_BOT} name="Antares" size={32} />
+                          Antares
+                        </button>
+                        <button type="button" className={BOT_HEADER_BUTTON} aria-label="Nueva conversación con Antares" title="Nueva conversación con Antares" onClick={() => void newSession()}>
+                          <Plus size={14} />
+                        </button>
+                      </div>
+                      {query && renderHistory(DEFAULT_BOT, 'Antares')}
+                    </>}
                     {shownAgentGroups.map((group, index) =>
                       group.label ? (
                         <section key={group.label} aria-label={group.label} className="flex flex-col gap-0.5">
@@ -2146,9 +2138,12 @@ export default function AgentView({
                           {group.items.map(profileRow)}
                         </section>
                       ) : 'grid' in group && group.grid ? (
-                        <div key={`agents-${index}`} role="group" aria-label="Agentes fijados" className="mb-1 grid grid-cols-3 gap-1">
-                          {group.items.map(profileTile)}
-                        </div>
+                        <Fragment key={`agents-${index}`}>
+                          <div role="group" aria-label="Agentes fijados" className="mb-1 grid grid-cols-3 gap-1">
+                            {group.items.map(profileTile)}
+                          </div>
+                          {group.items.map((profile) => renderHistory(profile.id, profile.name))}
+                        </Fragment>
                       ) : (
                         <div key={`agents-${index}`} className="flex flex-col">
                           {group.items.map(profileRow)}
@@ -2166,44 +2161,6 @@ export default function AgentView({
                         {agentsExpanded ? 'Ver menos' : `Ver todos (${agentTotal})`}
                       </button>
                     )}
-                    </div>
-                  </section>
-                  <div aria-hidden="true" className="-ml-[11px] -mr-[9px] mt-3 shrink-0 border-t border-[var(--agent-sidebar-divider)]" />
-                  <div className="custom-scrollbar flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-                    <section aria-label="Conversaciones" className="flex flex-col gap-0.5">
-                      <div className="flex items-center justify-between px-1.5 pb-1 pt-2">
-                        <span className="text-[12px] font-medium text-[var(--text-muted)]">Conversaciones</span>
-                        <span className="flex items-center gap-0.5">
-                          <button
-                            type="button"
-                            className="flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
-                            aria-label="Nueva conversación"
-                            title="Nueva conversación"
-                            onClick={() => void newSession()}
-                          >
-                            <Plus size={14} />
-                          </button>
-                        </span>
-                      </div>
-                      {sessions.length === 0 && (
-                        <p className="px-2.5 py-2 text-[12px] text-[var(--text-muted)]">Tus chats aparecerán aquí.</p>
-                      )}
-                      {sessions.length > 0 && visibleSessions.length === 0 && (
-                        <p className="px-2.5 py-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
-                          Sin resultados para «{query}».
-                        </p>
-                      )}
-                      {[
-                        ...(arrangedSessions.pinned.length ? [{ label: 'Fijados', items: arrangedSessions.pinned }] : []),
-                        ...arrangedSessions.sections,
-                        ...groupSessions(arrangedSessions.rest),
-                      ].map((group) => (
-                        <section key={group.label} aria-label={group.label} className="flex flex-col gap-0.5">
-                          <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-                          {group.items.map((item) => sessionRow(item))}
-                        </section>
-                      ))}
-                    </section>
                     {hiddenCount > 0 && !query && (
                       <button
                         type="button"
@@ -2213,8 +2170,8 @@ export default function AgentView({
                         {showHidden ? 'Ocultar elementos ocultos' : `Mostrar ocultos (${hiddenCount})`}
                       </button>
                     )}
-                  </div>
-                </>
+                    </div>
+                  </section>
               );
             })()}
           </div>
@@ -2222,12 +2179,12 @@ export default function AgentView({
 
         <main
           aria-label="Conversación del agente"
-          className="agent-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-base)]"
+          className="agent-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-base)] max-md:pt-9"
         >
           <Button
             variant="none"
             size="none"
-            className="absolute left-3 top-3 hidden size-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:flex"
+            className="absolute left-3 top-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:top-3 md:size-7"
             aria-label={sidebarOpen ? 'Ocultar barra lateral' : 'Mostrar barra lateral'}
             title={sidebarOpen ? 'Ocultar barra lateral' : 'Mostrar barra lateral'}
             aria-expanded={sidebarOpen}
@@ -2235,53 +2192,12 @@ export default function AgentView({
           >
             {sidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
           </Button>
-          <nav
-            aria-label="Conversaciones"
-            className="grid shrink-0 grid-cols-[minmax(0,1fr)_repeat(4,auto)] items-center gap-2 border-b border-[var(--border-subtle)] p-3 md:hidden"
-          >
-            <ThemedSelect
-              value={sessionId}
-              onChange={selectSession}
-              placeholder="Elegir conversación"
-              options={sessions.map((item) => ({ value: item.id, label: item.title || 'Conversación' }))}
-              aria-label="Conversación activa"
-              className="col-span-full min-w-0"
-            />
-            {profiles.length > 0 && (
-              <ThemedSelect
-                value=""
-                placeholder="Usar agente…"
-                aria-label="Usar agente"
-                options={profiles.map((item) => ({ value: item.id, label: item.name }))}
-                onChange={(id) => {
-                  const chosen = profiles.find((item) => item.id === id);
-                  if (chosen) void openProfileSession(chosen);
-                }}
-                className="min-w-0"
-              />
-            )}
-            <Button size="sm" variant="secondary" aria-label="Crear conversación" onClick={() => void newSession()}>
-              <Plus size={14} />
+          {onConfigureProvider && (
+            <Button variant="none" size="none" aria-label="Configurar proveedor" onClick={onConfigureProvider}
+              className="absolute left-11 top-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:hidden">
+              <Settings2 size={14} />
             </Button>
-            <Button size="sm" variant="secondary" aria-label="Nuevo agente" onClick={() => setEditing('new')}>
-              <Pencil size={14} />
-            </Button>
-            {sessionId && (
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-label="Borrar conversación activa"
-                onClick={() => void removeSession(sessionId)}
-              >
-                <X size={14} />
-              </Button>
-            )}
-            {onConfigureProvider && (
-              <Button size="sm" variant="secondary" aria-label="Configurar proveedor" onClick={onConfigureProvider}>
-                <Settings2 size={14} />
-              </Button>
-            )}
-          </nav>
+          )}
           {session && (
             <header className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3 md:pl-12">
               <div className="flex h-8 min-w-0 items-center">
@@ -2350,8 +2266,8 @@ export default function AgentView({
               <ConversationMenu
                 session={session}
                 messages={messages}
-                view={visibleTranscriptView}
-                hideReasoning={hideReasoning}
+                view={transcriptView}
+                hideReasoning
                 onView={setTranscriptView}
                 onRename={(title) => renameSession(session.id, title)}
                 onDelete={() => void removeSession(session.id)}
@@ -2465,8 +2381,8 @@ export default function AgentView({
                         startedAt={turn.startedAt}
                         agent={agentIdentity}
                         onUndo={messagesSessionId === sessionId ? undoEffect : undefined}
-                        view={visibleTranscriptView}
-                        hideReasoning={hideReasoning}
+                        view={transcriptView}
+                        hideReasoning
                         compact={compactTranscript}
                         panels={panels}
                         pendingQuestions={turn.key === questionTurn ? { items: questions, onAnswered: reloadVisibleMessages } : undefined}
