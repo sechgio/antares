@@ -9,6 +9,7 @@ let _updateDownloaded = false;
 let _availableVersion = null;
 let _manualCheckRequested = false;
 let _periodicCheckTimer = null;
+let _installInFlight = false;
 let _lastLoggedPercent = -1;
 
 const UPDATE_IN_PROGRESS_TIMEOUT_MS = 30 * 60 * 1000;
@@ -158,7 +159,7 @@ function _wireUpdaterEvents(updater) {
   });
 }
 
-function setupAutoUpdater(isDev) {
+function setupAutoUpdater(isDev, deps = {}) {
   if (process.env.ANTARES_PERF_BENCHMARK === '1') {
     logInfo('[auto-updater] desactivado (benchmark local).');
     return;
@@ -223,9 +224,33 @@ function setupAutoUpdater(isDev) {
       appendLogEvent('WARN', 'updater.install', { outcome: 'rejected', reason: 'update_not_ready' });
       return { success: false, reason: 'update not ready' };
     }
-    appendLogEvent('INFO', 'updater.install', { outcome: 'success' });
-    _autoUpdater.quitAndInstall(false, true);
-    return { success: true };
+    if (_installInFlight) {
+      return { success: false, reason: 'install in progress' };
+    }
+    _installInFlight = true;
+    try {
+      if (typeof deps.flushCanvasBeforeQuit === 'function') {
+        const win = getMainWindow();
+        if (win && !win.isDestroyed()) {
+          let flushResult;
+          try {
+            flushResult = await deps.flushCanvasBeforeQuit(win);
+          } catch {
+            flushResult = false;
+          }
+          if (flushResult !== true) {
+            const reason = flushResult === 'save_failed' ? 'save_failed' : 'flush_failed';
+            appendLogEvent('WARN', 'updater.install', { outcome: 'rejected', reason });
+            return { success: false, reason };
+          }
+        }
+      }
+      appendLogEvent('INFO', 'updater.install', { outcome: 'success' });
+      _autoUpdater.quitAndInstall(false, true);
+      return { success: true };
+    } finally {
+      _installInFlight = false;
+    }
   });
 
   setTimeout(() => {

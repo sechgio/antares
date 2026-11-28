@@ -23,6 +23,10 @@ class DatabaseError(AntaresError):
     pass
 
 
+class UnsupportedFormatVersionError(ValueError):
+    pass
+
+
 class AntaresBaseException(AntaresError):
 
     def __init__(

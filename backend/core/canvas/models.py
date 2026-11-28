@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, cast
 
+from backend.core.exceptions import UnsupportedFormatVersionError
 from backend.utils.paths import resource_path
 
 
@@ -564,6 +565,16 @@ def _normalize_guides(raw: Any, last_page: int) -> list[dict[str, Any]]:  # allo
 def normalize_document(raw: Any) -> dict[str, Any]:  # allowlist: dict[str, Any]
     if not isinstance(raw, dict):
         return create_empty_document()
+
+    version_raw = raw.get("version")
+    if (
+        isinstance(version_raw, (int, float))
+        and not isinstance(version_raw, bool)
+        and version_raw > DOCUMENT_VERSION
+    ):
+        raise UnsupportedFormatVersionError(
+            f"El documento Canvas usa el formato v{int(version_raw)}, más reciente que v{DOCUMENT_VERSION}; actualiza Antares para abrirlo"
+        )
 
     page_raw: Any = raw.get("page")
     if not isinstance(page_raw, dict):

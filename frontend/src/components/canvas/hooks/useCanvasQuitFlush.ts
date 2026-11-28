@@ -37,7 +37,7 @@ export function useCanvasQuitFlush({
   renameBaselineRef,
   isOpenDirty,
 }: UseCanvasQuitFlushOptions): void {
-  const flushRef = useRef<() => Promise<void>>(async () => {});
+  const flushRef = useRef<() => Promise<boolean>>(async () => true);
   const isOpenDirtyRef = useRef(isOpenDirty);
   isOpenDirtyRef.current = isOpenDirty;
 
@@ -82,14 +82,17 @@ export function useCanvasQuitFlush({
       flushFailed = commitFailed;
 
       if (isOpenDirtyRef.current()) {
+        let saveOk = false;
         try {
-          await onSave({ silent: true });
+          saveOk = await onSave({ silent: true });
         } catch {
-          flushFailed = 'onSave_failed';
+          saveOk = false;
         }
+        if (!saveOk) flushFailed ??= 'onSave_failed';
 
         if (history.hasUnsavedEditsRef.current) {
           let unpin: (() => void) | undefined;
+          let fallbackOk = false;
           try {
             unpin = pinImageRefs([
               ...collectImageRefsFromLayers(history.documentRef.current.layers),
@@ -106,11 +109,13 @@ export function useCanvasQuitFlush({
               api.canvasSaveHistory(serialized.id, serializedPast, serializedFuture),
             ]);
             history.markSaved();
+            fallbackOk = true;
           } catch {
             flushFailed = 'canvas_save_failed';
           } finally {
             unpin?.();
           }
+          if (fallbackOk && !commitFailed) flushFailed = undefined;
         }
       }
       reportFrontendEvent({
@@ -120,6 +125,7 @@ export function useCanvasQuitFlush({
         durationMs: Date.now() - startedAt,
         reason: flushFailed,
       });
+      return !flushFailed;
     };
   }, [
     commitInlineEdit,
@@ -137,13 +143,15 @@ export function useCanvasQuitFlush({
     const release = registerCanvasFlushOwner();
     const unsubscribe = onNotify(async (method) => {
       if (method !== 'app.flush-canvas-before-quit') return;
+      let saved = false;
       try {
-        await flushRef.current();
-      } finally {
-        try {
-          await acknowledgeCanvasFlush();
-        } catch {}
+        saved = await flushRef.current();
+      } catch {
+        saved = false;
       }
+      try {
+        await acknowledgeCanvasFlush(saved);
+      } catch {}
     });
     return () => {
       unsubscribe();

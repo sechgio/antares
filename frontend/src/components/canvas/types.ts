@@ -347,7 +347,24 @@ function findParentCycleBreaks(layers: CanvasLayer[]): Set<string> {
   return cycleNodes;
 }
 
+export class UnsupportedCanvasVersionError extends Error {
+  readonly foundVersion: number;
+
+  constructor(foundVersion: number) {
+    super(`El documento Canvas usa el formato v${foundVersion}, más reciente que v${DOCUMENT_VERSION}; actualiza Antares para abrirlo`);
+    this.name = 'UnsupportedCanvasVersionError';
+    this.foundVersion = foundVersion;
+  }
+}
+
+export function assertSupportedCanvasVersion(version: unknown): void {
+  if (typeof version === 'number' && Number.isFinite(version) && version > DOCUMENT_VERSION) {
+    throw new UnsupportedCanvasVersionError(version);
+  }
+}
+
 export function normalizeDocument(doc: CanvasDocument): CanvasDocument {
+  assertSupportedCanvasVersion(doc?.version);
   const parentCycleNodes = findParentCycleBreaks(doc.layers);
   const needsUpgrade = doc.version !== DOCUMENT_VERSION;
   const needsRepair =

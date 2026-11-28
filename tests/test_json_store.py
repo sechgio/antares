@@ -165,7 +165,7 @@ def test_json_type_and_record_order_changes_are_persisted(tmp_path) -> None:
     assert [doc["id"] for doc in JsonDocumentStore(db.db_path, _normalize).get_all()] == ["doc-2", "doc-1"]
 
 
-@pytest.mark.parametrize("initial", ["[]", '"unsupported"'])
+@pytest.mark.parametrize("initial", ["[]"])
 def test_clear_still_rewrites_loaded_empty_or_unsupported_catalogs(tmp_path, initial) -> None:
     path = tmp_path / "docs.json"
     path.write_text(initial, encoding="utf-8")
@@ -201,3 +201,26 @@ def test_failed_save_does_not_commit_in_memory(tmp_path, monkeypatch) -> None:
     monkeypatch.undo()
     assert db.delete("doc-1") is True
     assert db.get("doc-1") is None
+
+
+def test_incompatible_shape_is_backed_up_and_fails_closed(tmp_path) -> None:
+    from backend.core.exceptions import DatabaseError
+
+    path = tmp_path / "docs.json"
+    path.write_text("42", encoding="utf-8")
+    with pytest.raises(DatabaseError, match="incompatible"):
+        JsonDocumentStore(path, _normalize)
+    assert path.read_text(encoding="utf-8") == "42"
+    backups = list(tmp_path.glob("docs.json.corrupt.*.bak"))
+    assert len(backups) == 1
+    assert backups[0].read_text(encoding="utf-8") == "42"
+
+
+def test_incompatible_scalar_shape_cannot_be_overwritten_by_insert(tmp_path) -> None:
+    from backend.core.exceptions import DatabaseError
+
+    path = tmp_path / "docs.json"
+    path.write_text('"texto plano"', encoding="utf-8")
+    with pytest.raises(DatabaseError):
+        JsonDocumentStore(path, _normalize)
+    assert path.read_text(encoding="utf-8") == '"texto plano"'

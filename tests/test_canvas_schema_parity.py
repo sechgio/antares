@@ -87,3 +87,20 @@ def test_canvas_normalization_corpus_matches_python() -> None:
     for case in corpus["guideCases"]:
         normalized = normalize_document(case["document"])
         assert normalized["guides"] == case["expectedGuides"], case["name"]
+
+
+def test_canvas_version_gate_corpus_matches_python() -> None:
+    import pytest
+
+    from backend.core.canvas.models import normalize_document
+    from backend.core.exceptions import UnsupportedFormatVersionError
+
+    corpus = _shared_json("canvas-normalization-cases.json")
+    assert len(corpus["versionGateCases"]) >= 2
+    for case in corpus["versionGateCases"]:
+        if case["expectReject"]:
+            with pytest.raises(UnsupportedFormatVersionError):
+                normalize_document(case["document"])
+        else:
+            normalized = normalize_document(case["document"])
+            assert normalized["id"] == case["document"]["id"], case["name"]

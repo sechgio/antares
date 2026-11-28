@@ -321,5 +321,162 @@
         }
       ]
     }
+  ],
+  "versionGateCases": [
+    {
+      "name": "rejects a document from a newer format version",
+      "document": {
+        "version": 99,
+        "id": "version-gate-contract",
+        "name": "Version gate contract",
+        "updatedAt": "2026-09-14T00:00:00.000Z",
+        "page": {
+          "widthMm": 210,
+          "heightMm": 297
+        },
+        "pages": [
+          {
+            "id": "page-1",
+            "name": "Página 1"
+          }
+        ],
+        "settings": {},
+        "styles": [],
+        "fields": [],
+        "layers": [
+          {
+            "id": "layer-1",
+            "type": "rect",
+            "name": "Rectángulo",
+            "value": "",
+            "pageIndex": 0,
+            "cssVars": {
+              "--width": "10mm",
+              "--height": "10mm",
+              "--translate-x": "0mm",
+              "--translate-y": "0mm"
+            }
+          }
+        ],
+        "guides": []
+      },
+      "expectReject": true
+    },
+    {
+      "name": "accepts the current format version",
+      "document": {
+        "version": 2,
+        "id": "version-gate-contract",
+        "name": "Version gate contract",
+        "updatedAt": "2026-09-14T00:00:00.000Z",
+        "page": {
+          "widthMm": 210,
+          "heightMm": 297
+        },
+        "pages": [
+          {
+            "id": "page-1",
+            "name": "Página 1"
+          }
+        ],
+        "settings": {},
+        "styles": [],
+        "fields": [],
+        "layers": [
+          {
+            "id": "layer-1",
+            "type": "rect",
+            "name": "Rectángulo",
+            "value": "",
+            "pageIndex": 0,
+            "cssVars": {
+              "--width": "10mm",
+              "--height": "10mm",
+              "--translate-x": "0mm",
+              "--translate-y": "0mm"
+            }
+          }
+        ],
+        "guides": []
+      },
+      "expectReject": false
+    },
+    {
+      "name": "accepts a legacy v1 document",
+      "document": {
+        "version": 1,
+        "id": "version-gate-contract",
+        "name": "Version gate contract",
+        "updatedAt": "2026-09-14T00:00:00.000Z",
+        "page": {
+          "widthMm": 210,
+          "heightMm": 297
+        },
+        "pages": [
+          {
+            "id": "page-1",
+            "name": "Página 1"
+          }
+        ],
+        "settings": {},
+        "styles": [],
+        "fields": [],
+        "layers": [
+          {
+            "id": "layer-1",
+            "type": "rect",
+            "name": "Rectángulo",
+            "value": "",
+            "pageIndex": 0,
+            "cssVars": {
+              "--width": "10mm",
+              "--height": "10mm",
+              "--translate-x": "0mm",
+              "--translate-y": "0mm"
+            }
+          }
+        ],
+        "guides": []
+      },
+      "expectReject": false
+    },
+    {
+      "name": "accepts a document without a version field",
+      "document": {
+        "id": "version-gate-contract",
+        "name": "Version gate contract",
+        "updatedAt": "2026-09-14T00:00:00.000Z",
+        "page": {
+          "widthMm": 210,
+          "heightMm": 297
+        },
+        "pages": [
+          {
+            "id": "page-1",
+            "name": "Página 1"
+          }
+        ],
+        "settings": {},
+        "styles": [],
+        "fields": [],
+        "layers": [
+          {
+            "id": "layer-1",
+            "type": "rect",
+            "name": "Rectángulo",
+            "value": "",
+            "pageIndex": 0,
+            "cssVars": {
+              "--width": "10mm",
+              "--height": "10mm",
+              "--translate-x": "0mm",
+              "--translate-y": "0mm"
+            }
+          }
+        ],
+        "guides": []
+      },
+      "expectReject": false
+    }
   ]
 }

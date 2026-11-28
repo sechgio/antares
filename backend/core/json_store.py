@@ -140,8 +140,15 @@ class JsonDocumentStore:
 
             try:
                 self._items = _items_from_raw(raw, self._normalizer, self.db_path)
-            except DatabaseError:
-                self._items = {}
+            except DatabaseError as exc:
+                try:
+                    backup_path = backup_corrupt_file(self.db_path)
+                except OSError as backup_exc:
+                    msg = f"Formato JSON incompatible en {self.db_path}; no se pudo crear el backup"
+                    raise DatabaseError(msg) from backup_exc
+                logger.error("Formato JSON incompatible en %s; backup creado en %s", self.db_path, backup_path)
+                msg = f"Formato JSON incompatible en {self.db_path}; backup creado en {backup_path}"
+                raise DatabaseError(msg) from exc
             self._encoded_items = {}
 
     def _save(self, items: dict[str, dict[str, Any]]) -> None:

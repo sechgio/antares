@@ -131,7 +131,7 @@ def test_conversion_cancel_discards_prefetched_chunk(monkeypatch, tmp_path) -> N
 
             def _run() -> None:
                 first_heavy_started.set()
-                release_heavy.wait(timeout=5)
+                release_heavy.wait(timeout=30)
                 if cancel_check and cancel_check():
                     try:
                         future.set_exception(CancelledError())
@@ -149,6 +149,7 @@ def test_conversion_cancel_discards_prefetched_chunk(monkeypatch, tmp_path) -> N
 
     def tracking_copy(src, dest):
         written.append(str(dest))
+        from pathlib import Path
         Path(dest).write_bytes(b"x")
         return Path(dest)
 
@@ -156,7 +157,6 @@ def test_conversion_cancel_discards_prefetched_chunk(monkeypatch, tmp_path) -> N
     monkeypatch.setattr(conversion_job, "es_video", lambda _path: False)
     monkeypatch.setattr(conversion_job, "copiar_archivo", tracking_copy)
     monkeypatch.setattr(conversion_job, "_calculate_chunk_size", lambda: 1)
-    monkeypatch.setattr(conversion_job, "_CANCEL_GRACE_SECONDS", 0.05)
     monkeypatch.setattr("backend.core.database.buscar_lote_por_codigos", lambda _codes: {})
 
     job = Job(
@@ -171,16 +171,13 @@ def test_conversion_cancel_discards_prefetched_chunk(monkeypatch, tmp_path) -> N
         },
     )
 
-    def _run_job() -> None:
-        conversion._run_conversion_job(job)
-
-    thread = threading.Thread(target=_run_job, daemon=True)
+    thread = threading.Thread(target=lambda: conversion._run_conversion_job(job), daemon=True)
     thread.start()
     assert first_heavy_started.wait(timeout=5)
     with job.state._lock:
         job.state.cancel_requested = True
     release_heavy.set()
-    thread.join(timeout=5)
+    thread.join(timeout=10)
     assert not thread.is_alive()
     assert job.result is not None
     assert job.result["cancelled"] is True
@@ -188,17 +185,22 @@ def test_conversion_cancel_discards_prefetched_chunk(monkeypatch, tmp_path) -> N
     assert not (destino / "b.jpg").exists()
 
 
-def test_conversion_cancel_releases_visible_state_without_waiting_for_slow_workers(monkeypatch) -> None:
+def test_conversion_cancel_waits_for_running_workers_before_completing(monkeypatch) -> None:
     release = threading.Event()
+    worker_finished = threading.Event()
+
+    worker_started = threading.Event()
 
     class _SlowScheduler:
         def submit_heavy(self, fn, task, *, block=False, cancel_check=None):
             future: Future = Future()
 
             def _complete_later() -> None:
-                release.wait(timeout=5)
+                worker_started.set()
+                release.wait(timeout=30)
                 if not future.cancelled():
                     future.set_result((True, "a.jpg", ""))
+                worker_finished.set()
 
             threading.Thread(target=_complete_later, daemon=True).start()
             return future
@@ -206,7 +208,6 @@ def test_conversion_cancel_releases_visible_state_without_waiting_for_slow_worke
     monkeypatch.setattr(conversion_job, "get_scheduler", lambda: _SlowScheduler())
     monkeypatch.setattr(conversion_job, "es_video", lambda _path: False)
     monkeypatch.setattr(conversion_job, "_calculate_chunk_size", lambda: 1)
-    monkeypatch.setattr(conversion_job, "_CANCEL_GRACE_SECONDS", 0.05)
     monkeypatch.setattr("backend.core.database.buscar_lote_por_codigos", lambda _codes: {})
 
     job = Job(
@@ -219,16 +220,24 @@ def test_conversion_cancel_releases_visible_state_without_waiting_for_slow_worke
             "usar_rename": False,
         },
     )
+
+    def _run_job() -> None:
+        conversion._run_conversion_job(job)
+
+    thread = threading.Thread(target=_run_job, daemon=True)
+    thread.start()
+    assert worker_started.wait(timeout=5)
     with job.state._lock:
         job.state.cancel_requested = True
+    time.sleep(0.2)
 
-    started = time.monotonic()
-    conversion._run_conversion_job(job)
-    elapsed = time.monotonic() - started
+    assert thread.is_alive(), "job completion must wait for the running worker"
+    assert job.result is None
+
     release.set()
-
-    assert elapsed < 2.5
-    assert job.state.running is False
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert worker_finished.is_set()
     assert job.result == {"ok_count": 0, "err_count": 0, "cancelled": True}
 
 
