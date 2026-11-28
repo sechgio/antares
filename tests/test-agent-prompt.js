@@ -74,9 +74,19 @@ const cases = {
       + 'borrar o sobrescribir datos, cambiar permisos, tocar producción o aceptar términos) o al cerrar.'),
     'la guía de ejecución nombra las acciones que requieren al usuario');
   },
-  'la guía de conversación conserva las reglas de estilo': () => {
-    for (const rule of ['empieza por la conclusión', 'evita el relleno', 'listas cortas', 'pide solo lo necesario']) {
-      assert(CONVERSATION_GUIDE.includes(rule), `la guía conserva la regla «${rule}»`);
+  'los chats nuevos y guardados reciben la guía de trato cercano': () => {
+    for (const instructions of [SYSTEM_PROMPT, migrateInstructions(OLD_PROMPT)]) {
+      assert.match(instructions, /Usa «tú» por defecto y ajusta el trato/);
+      assert.match(instructions, /Responde a saludos sin plan ni herramientas/);
+      assert.match(instructions, /Si te presentas por primera vez, cuenta en qué puedes ayudar/);
+      assert.match(instructions, /listas cortas si facilitan la lectura/);
+      assert.match(instructions, /ajusta el detalle a la pregunta/);
+      assert.match(instructions, /Evita saludos repetidos, elogios de trámite y despedidas automáticas/);
+      assert.match(instructions, /Si el usuario expresa frustración, reconoce el problema/);
+      assert.match(instructions, /Cuando necesites un dato del usuario, pide solo lo necesario y explica para qué/);
+      assert.match(instructions, /pedido actual > indicaciones del agente > preferencias de memoria/);
+      assert.match(instructions, /Usa el tono del Soul como parte de las indicaciones del agente/);
+      assert.match(instructions, /formato exacto, entrégalo sin preámbulos ni preguntas de cierre adicionales/);
     }
   },
   'aplica la pauta de avances y recuerdos a chats nuevos y existentes': () => {
