@@ -2731,7 +2731,8 @@ export default function AgentView({
             <div
               role="group"
               aria-label="Redactar mensaje"
-              className={`agent-composer relative rounded-[20px] border bg-[var(--bg-elevated)] transition-[border-color,box-shadow] ${dragging ? 'border-[var(--accent-primary)]' : 'border-[var(--border-medium)]'}`}
+              className="agent-composer relative rounded-2xl border bg-[var(--bg-elevated)] shadow-sm"
+              data-dragging={dragging}
               onDragOver={(event) => {
                 if (!canAttach || !event.dataTransfer.types.includes('Files')) return;
                 event.preventDefault();
@@ -2947,14 +2948,14 @@ export default function AgentView({
                     void send();
                   }
                 }}
-                placeholder={running || pending.length > 0 ? 'Añade una indicación…' : 'Escribe un mensaje · @ para mencionar · / para usar una skill'}
+                placeholder={running || pending.length > 0 ? 'Añade una indicación…' : 'Escribe un mensaje…'}
               />
-              <div className="flex min-w-0 items-center gap-1.5 px-2.5 pb-2.5">
+              <div className="flex min-w-0 items-center gap-1 px-2 pb-2">
                 <Button
                   ref={composerOptionsRef}
                   variant="none"
                   size="none"
-                  className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--bg-input)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                  className="relative flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] aria-expanded:bg-[var(--bg-input)] aria-expanded:text-[var(--text-primary)]"
                   aria-label="Opciones del mensaje"
                   aria-expanded={composerOptionsOpen}
                   aria-controls={composerOptionsId}
@@ -2982,7 +2983,7 @@ export default function AgentView({
                     className="agent-composer-model"
                   />
                 ) : (
-                  <span className="agent-composer-model px-2 text-xs text-[var(--text-secondary)]">
+                  <span className="agent-composer-model px-2 text-xs text-[var(--text-muted)]">
                     <span className="truncate">{session?.model || model || providerLabel || 'Proveedor IA'}</span>
                   </span>
                 )}
@@ -3025,16 +3026,17 @@ export default function AgentView({
                   </button>
                 )}
                 {!running && pending.length === 0 && (
-                  <button
-                    type="button"
-                    className="agent-send flex size-9 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] duration-150 active:scale-[0.96] motion-reduce:transform-none disabled:cursor-not-allowed"
+                  <Button
+                    variant="none"
+                    size="none"
+                    className="agent-send flex size-9 shrink-0 items-center justify-center rounded-full"
                     onClick={() => void send()}
                     disabled={(!sessionId && !provider) || !canSendDraft || modelBusy || sending || selectingWorkspace}
                     aria-label="Enviar"
                     title="Enviar (Intro)"
                   >
                     <ArrowUp size={18} strokeWidth={2.25} aria-hidden="true" />
-                  </button>
+                  </Button>
                 )}
               </div>
               <div
@@ -3042,7 +3044,7 @@ export default function AgentView({
                 hidden={!composerOptionsOpen}
                 role="group"
                 aria-label="Opciones del mensaje"
-                className="agent-composer-options flex flex-wrap items-center gap-1 border-t border-[var(--border-medium)] px-2 pb-2 pt-1.5"
+                className="agent-composer-options flex flex-wrap items-center gap-1 border-t border-[var(--border-subtle)] p-2"
                 onKeyDown={(event) => {
                   if (event.key !== 'Escape' || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
                   event.stopPropagation();

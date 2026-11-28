@@ -169,19 +169,15 @@ button.agent-sidebar-delete > svg {
   border-bottom: 0;
 }
 .agent-workspace .agent-composer {
-  box-shadow:
-    0 1px 2px rgb(0 0 0 / 0.04),
-    0 6px 20px rgb(0 0 0 / 0.06);
-}
-.agent-workspace .agent-composer:focus-within {
   border-color: var(--border-medium);
-  box-shadow:
-    0 1px 2px rgb(0 0 0 / 0.05),
-    0 8px 28px rgb(0 0 0 / 0.1);
+}
+.agent-workspace .agent-composer:has(.agent-composer-input:focus-visible),
+.agent-workspace .agent-composer[data-dragging="true"] {
+  border-color: var(--accent-primary);
 }
 .agent-workspace .agent-send {
   background: var(--accent-primary);
-  color: #fff;
+  color: var(--text-on-accent);
 }
 .agent-workspace .agent-send:hover:not(:disabled) {
   background: var(--accent-primary-hover);
@@ -189,6 +185,7 @@ button.agent-sidebar-delete > svg {
 .agent-workspace .agent-send:disabled {
   background: var(--bg-input);
   color: var(--text-muted);
+  opacity: 1;
 }
 .agent-workspace .agent-stop {
   background: var(--bg-input);
@@ -204,7 +201,8 @@ button.agent-sidebar-delete > svg {
   border-top: 1px solid var(--border-subtle);
 }
 .agent-workspace .agent-composer-input {
-  min-height: 46px;
+  position: relative;
+  min-height: 48px;
   max-height: 140px;
   overflow-y: auto;
   white-space: pre-wrap;
@@ -214,7 +212,7 @@ button.agent-sidebar-delete > svg {
 .agent-workspace .agent-composer-input[data-empty="true"]::before {
   position: absolute;
   inset-inline: 14px;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   content: attr(data-placeholder);
   pointer-events: none;
 }
@@ -234,13 +232,9 @@ button.agent-sidebar-delete > svg {
 .agent-workspace .agent-composer-model {
   min-width: 0;
   max-width: 18rem;
-  margin-inline-start: auto;
+  margin-inline-end: auto;
   display: flex;
   align-items: center;
-  height: 36px;
-}
-.agent-workspace .agent-composer-model button {
-  color: var(--text-primary);
 }
 .agent-workspace .agent-composer-options[hidden] {
   display: none;

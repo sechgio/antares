@@ -2104,7 +2104,9 @@ it('muestra la bienvenida sin sugerencias de mensajes predefinidos', async () =>
   render(<AgentView />);
   await act(async () => {});
   expect(screen.getByText(/^Puedo ayudarte a preparar informes/)).toBeVisible();
-  expect(screen.getByLabelText('Mensaje para el agente')).toHaveAttribute('aria-placeholder', 'Escribe un mensaje · @ para mencionar · / para usar una skill');
+  const composer = screen.getByRole('textbox', { name: 'Mensaje para el agente' });
+  expect(composer).toHaveAttribute('aria-placeholder', 'Escribe un mensaje…');
+  expect(composer).toHaveAttribute('title', expect.stringContaining('@ para mencionar · / para usar una skill'));
   expect(screen.queryByRole('group', { name: 'Sugerencias' })).not.toBeInTheDocument();
 });
 
