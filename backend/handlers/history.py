@@ -110,8 +110,14 @@ def history_save(params: dict[str, Any]) -> dict[str, Any]:
         ok_count=params.get("ok_count", 0), err_count=params.get("err_count", 0),
         run_type=params.get("run_type", "conversion"),
         duration_ms=params.get("duration_ms"),
+        operation_id=params.get("operation_id"),
     )
     return {"id": run_id}
+
+
+@with_locale
+def history_save_status(params: dict[str, Any]) -> dict[str, int | None]:
+    return {"id": _core_history().get_save_receipt(params["operation_id"])}
 
 
 def history_export(params: dict[str, Any]) -> dict[str, Any]:
@@ -174,5 +180,6 @@ HANDLERS = {
     "history_delete": history_delete,
     "history_delete_many": history_delete_many,
     "history_save": history_save,
+    "history_save_status": history_save_status,
     "history_export": history_export,
 }

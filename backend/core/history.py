@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -79,6 +80,17 @@ HISTORIAL_MIGRATIONS: list[Migration] = [
             "CREATE INDEX IF NOT EXISTS idx_historial_run_type ON historial(run_type)",
         ),
     ),
+    Migration(
+        id="004_historial_save_receipts",
+        description="Durable receipts for idempotent history_save operations.",
+        sql=(
+            """CREATE TABLE IF NOT EXISTS historial_save_receipts (
+                operation_id TEXT PRIMARY KEY NOT NULL,
+                payload_hash TEXT NOT NULL,
+                run_id INTEGER NOT NULL
+            )""",
+        ),
+    ),
 ]
 
 
@@ -114,6 +126,8 @@ def save_run(
     err_count: int,
     run_type: str = RUN_TYPE_CONVERSION,
     duration_ms: int | None = None,
+    *,
+    operation_id: str | None = None,
 ) -> int:
     _ensure_table()
 
@@ -124,37 +138,60 @@ def save_run(
 
     validate_run_payload(run_type, options, files)
     schema_version = CURRENT_HISTORIAL_SCHEMA_VERSION
+    files_json = json.dumps(files)
+    options_json = json.dumps(options)
+    payload_hash = (
+        sha256(json.dumps(
+            (run_type, files, options, patron, formato, calidad, resize, ok_count, err_count, duration_ms),
+            sort_keys=True,
+        ).encode()).hexdigest()
+        if operation_id is not None else None
+    )
 
     db = get_db_path()
     with _db_lock:
         conn = get_connection(db)
-        cursor = conn.execute(
-            """
-            INSERT INTO historial (
-                run_type, timestamp, files_json, options_json,
-                patron, formato, calidad, resize, ok_count, err_count,
-                schema_version, app_version, duration_ms
+        with conn:
+            if operation_id is not None:
+                conn.execute("BEGIN IMMEDIATE")
+                receipt = conn.execute(
+                    "SELECT run_id, payload_hash FROM historial_save_receipts WHERE operation_id = ?", (operation_id,)
+                ).fetchone()
+                if receipt is not None:
+                    if receipt["payload_hash"] != payload_hash:
+                        raise ValueError("La operación de historial ya existe con otros datos")
+                    return int(receipt["run_id"])
+            cursor = conn.execute(
+                """
+                INSERT INTO historial (
+                    run_type, timestamp, files_json, options_json,
+                    patron, formato, calidad, resize, ok_count, err_count,
+                    schema_version, app_version, duration_ms
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run_type, datetime.now().isoformat(), files_json, options_json,
+                    patron, formato, calidad, resize, ok_count, err_count, schema_version, __version__, duration_ms,
+                ),
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                run_type,
-                datetime.now().isoformat(),
-                json.dumps(files),
-                json.dumps(options),
-                patron,
-                formato,
-                calidad,
-                resize,
-                ok_count,
-                err_count,
-                schema_version,
-                __version__,
-                duration_ms,
-            ),
-        )
-        conn.commit()
-        return cursor.lastrowid or 0
+            run_id = cursor.lastrowid or 0
+            if operation_id is not None:
+                conn.execute(
+                    "INSERT INTO historial_save_receipts (operation_id, payload_hash, run_id) VALUES (?, ?, ?)",
+                    (operation_id, payload_hash, run_id),
+                )
+            return run_id
+
+
+def get_save_receipt(operation_id: str) -> int | None:
+    _ensure_table()
+    db = get_db_path()
+    with _db_read_lock:
+        row = get_read_connection(db).execute(
+            "SELECT run_id FROM historial_save_receipts WHERE operation_id = ?", (operation_id,)
+        ).fetchone()
+    return int(row["run_id"]) if row is not None else None
 
 
 def list_runs(

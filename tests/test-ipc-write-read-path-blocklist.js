@@ -111,6 +111,10 @@ async function run() {
       },
     };
     await handleDialogCall('dialog_folder', { pickOnly: true }, dialog, { id: 1 });
+    const deniedPreview = router._validateAndResolveWriteParams({ destino: tmpRoot, files: [] }, null, 'preview');
+    assert(deniedPreview.destino === undefined, 'preview cannot probe an unapproved directory');
+    const allowedPreview = router._validateAndResolveWriteParams({ destino: customDir, files: [] }, null, 'preview');
+    assert(allowedPreview.destino === customDir, 'preview still checks collisions in the selected directory');
     let scriptBlocked = '';
     try {
       router._validateAndResolveWriteParams(
@@ -150,6 +154,57 @@ async function run() {
       rootOverwriteCancelled = e.message;
     }
     assert(/cancelada/.test(rootOverwriteCancelled), 'una write root ya no permite sobrescribir silenciosamente');
+
+    for (const [method, key, extension] of [
+      ['db_template', 'path', '.xlsx'], ['html_to_pdf', 'outputPath', '.pdf'],
+    ]) {
+      const base = path.join(customDir, `destino-${method}`);
+      await fs.promises.writeFile(base + extension, 'original');
+      let denied = false;
+      try {
+        rootDenyRouter._validateAndResolveWriteParams({ [key]: base }, null, method);
+      } catch (err) {
+        denied = /cancelada/.test(err.message);
+      }
+      assert(denied, `${method} autoriza el nombre que se escribe, incluida la extensión`);
+      const fresh = base + '-nuevo';
+      assert(rootDenyRouter._validateAndResolveWriteParams({ [key]: fresh }, null, method)[key] === fresh,
+        `${method} admite un archivo nuevo sin cambiar el contrato de entrada`);
+    }
+
+    let pdfResponse = 0;
+    const pdfRouter = makeRouterWithDialog(tmpRoot, docsDir, () => pdfResponse);
+    for (const [method, key] of [
+      ['design_export_pdf', 'output_path'], ['canvas_export_cmyk_pdf', 'outputPath'],
+    ]) {
+      const input = path.join(customDir, '  Informe   final  ');
+      const finalPdf = path.join(customDir, 'Informe final.pdf');
+      const body = { [key]: input, overwrite: true, _pdf_output_authorization: { destination: toolExe } };
+      const newFile = pdfRouter._validateAndResolveWriteParams(body, null, method);
+      assert(newFile._pdf_output_authorization?.destination === finalPdf, 'Python receives only the real authorized PDF name');
+      assert(newFile._pdf_output_authorization?.existing === null, 'a new PDF has no overwrite authorization');
+      await fs.promises.writeFile(finalPdf, 'anterior');
+      let denied = false;
+      pdfResponse = 1;
+      try {
+        pdfRouter._validateAndResolveWriteParams(body, null, method);
+      } catch (err) {
+        denied = /cancelada/.test(err.message);
+      }
+      assert(denied, 'the normalized existing PDF requires confirmation');
+      pdfResponse = 0;
+      const confirmed = pdfRouter._validateAndResolveWriteParams(body, null, method);
+      assert(confirmed._pdf_output_authorization?.existing?.length === 4, 'confirmed overwrite is bound to the existing file');
+      pdfResponse = 1;
+      let secondDenied = false;
+      try {
+        pdfRouter._validateAndResolveWriteParams(body, null, method);
+      } catch (err) {
+        secondDenied = /cancelada/.test(err.message);
+      }
+      assert(secondDenied, 'a second PDF request requires its own overwrite confirmation');
+      await fs.promises.unlink(finalPdf);
+    }
 
     const dangling = path.join(customDir, 'colgante.xlsx');
     let symlinkCreated = false;

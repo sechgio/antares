@@ -3,10 +3,15 @@ from __future__ import annotations
 import base64
 import csv
 import io
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
 from backend.core.history import _ensure_table, save_run
+from backend.core.repository import close_connection, get_connection
 from backend.handlers.history import HANDLERS
 
 
@@ -51,6 +56,41 @@ def test_history_list_filters_by_date_range(seeded_db) -> None:
     assert any("2026-01-15" in ts for ts in timestamps)
     assert not any("2026-01-01" in ts for ts in timestamps)
     assert not any("2026-02-01" in ts for ts in timestamps)
+
+
+def test_history_save_receipt_survives_replay_concurrency_and_restart(
+    seeded_db: Path,
+) -> None:
+    params = {"operation_id": str(uuid4()), "files": ["fixture.jpg"], "options": {"formato": "PNG", "calidad": 90}}
+    query = {"operation_id": params["operation_id"]}
+    assert HANDLERS["history_save_status"](query) == {"id": None}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.map(HANDLERS["history_save"], (params, params))
+    assert first == second
+    close_connection()
+    assert HANDLERS["history_save_status"](query) == first
+    with pytest.raises(ValueError, match="otros datos"):
+        HANDLERS["history_save"]({**params, "files": ["different.jpg"]})
+    with sqlite3.connect(seeded_db) as conn:
+        assert conn.execute("SELECT count(*) FROM historial").fetchone()[0] == 4
+    assert HANDLERS["history_delete"](first) == {"deleted_id": first["id"]}
+    assert HANDLERS["history_save"](params) == first
+    assert all(run["id"] != first["id"] for run in HANDLERS["history_list"]({})["runs"])
+
+
+def test_history_save_rolls_back_when_receipt_cannot_be_recorded(seeded_db: Path) -> None:
+    conn = get_connection(seeded_db)
+    conn.execute("""
+        CREATE TRIGGER reject_history_receipt BEFORE INSERT ON historial_save_receipts
+        BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END
+    """)
+    params = {"operation_id": str(uuid4()), "files": ["fixture.jpg"]}
+    with pytest.raises(sqlite3.IntegrityError, match="fixture receipt failure"):
+        HANDLERS["history_save"](params)
+    assert conn.execute("SELECT count(*) FROM historial").fetchone()[0] == 3
+    assert not conn.in_transaction
+    conn.execute("DROP TRIGGER reject_history_receipt")
+    assert HANDLERS["history_save"](params)["id"] > 0
 
 
 def test_history_list_combines_type_and_date(seeded_db) -> None:

@@ -56,6 +56,22 @@ def test_every_declared_input_schema_compiles_under_draft_2020_12() -> None:
     assert fails == [], "schemas de catálogo que no compilan:\n" + "\n".join(fails)
 
 
+def test_history_save_receipt_is_an_additive_contract() -> None:
+    operation_id = "1824a735-2154-42f9-84bd-6fc9bc79bafa"
+    assert validate_params_schema("history_save", {}) is None
+    assert validate_params_schema("history_save", {"operation_id": operation_id}) is None
+    assert validate_params_schema("history_save", {"operation_id": ""}) is not None
+    assert validate_params_schema("history_save_status", {"operation_id": operation_id}) is None
+    assert validate_params_schema("history_save_status", {}) is not None
+    assert ipc_catalog.is_idempotent("history_save_status")
+    assert not ipc_catalog.is_idempotent("history_save")
+
+
+def test_python_pdf_destinations_are_declared_as_write_paths() -> None:
+    assert ipc_catalog.write_path_keys_for("design_export_pdf") == frozenset({"output_path"})
+    assert ipc_catalog.write_path_keys_for("canvas_export_cmyk_pdf") == frozenset({"outputPath"})
+
+
 def test_methods_without_schema_or_unknown_are_not_enforced() -> None:
     assert ipc_catalog._entry("agent_sessions_list") is not None
     assert validate_params_schema("agent_sessions_list", {"title": 5, "extra": True}) is None
