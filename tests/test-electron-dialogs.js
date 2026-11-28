@@ -1,6 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { EventEmitter, once } = require('node:events');
 const { assert, finish } = require('./helpers/harness');
 
 const {
@@ -305,6 +306,7 @@ async function run() {
     await fs.promises.rm(imageTempDir, { recursive: true, force: true });
   } catch {}
 
+  const pdfPrintEvents = new EventEmitter();
   class DeferredBrowserWindow {
     static instances = [];
 
@@ -320,7 +322,10 @@ async function run() {
         removeListener: (event, callback) => {
           if (this.listeners[event] === callback) delete this.listeners[event];
         },
-        printToPDF: () => new Promise((resolve) => { this.resolvePrint = resolve; }),
+        printToPDF: () => new Promise((resolve) => {
+          this.resolvePrint = resolve;
+          pdfPrintEvents.emit('print', this);
+        }),
       };
       DeferredBrowserWindow.instances.push(this);
     }
@@ -347,46 +352,43 @@ async function run() {
     }
   }
 
+  function startQueuedPdf(name) {
+    const printStarted = once(pdfPrintEvents, 'print').then(([window]) => window);
+    const finished = handleDialogCall(
+      'html_to_pdf',
+      {
+        html: `<!doctype html><html><body>${name}</body></html>`,
+        filename: `${name}.pdf`,
+        timeoutMs: 10_000,
+      },
+      dialog,
+      win,
+      { BrowserWindow: DeferredBrowserWindow },
+    );
+    return { printing: Promise.race([printStarted, finished]), finished };
+  }
+
   _resetPdfRenderPool();
-  const firstQueuedPdf = handleDialogCall(
-    'html_to_pdf',
-    { html: '<!doctype html><html><body>first</body></html>', filename: 'first.pdf' },
-    dialog,
-    win,
-    { BrowserWindow: DeferredBrowserWindow },
-  );
-  await new Promise(resolve => setTimeout(resolve, 100));
+  const firstQueuedPdf = startQueuedPdf('first');
+  const firstPrintWindow = await firstQueuedPdf.printing;
   assert(DeferredBrowserWindow.instances.length === 1, 'first queued PDF render should create one window (slot 0)');
-  assert(typeof DeferredBrowserWindow.instances[0].resolvePrint === 'function', 'first queued PDF render should reach printToPDF');
+  assert(firstPrintWindow === DeferredBrowserWindow.instances[0], 'first queued PDF render should reach printToPDF');
 
-  const secondQueuedPdf = handleDialogCall(
-    'html_to_pdf',
-    { html: '<!doctype html><html><body>second</body></html>', filename: 'second.pdf' },
-    dialog,
-    win,
-    { BrowserWindow: DeferredBrowserWindow },
-  );
-  await new Promise(resolve => setTimeout(resolve, 100));
+  const secondQueuedPdf = startQueuedPdf('second');
+  const secondPrintWindow = await secondQueuedPdf.printing;
   assert(DeferredBrowserWindow.instances.length === 2, 'second PDF render should run concurrently in its own pool slot');
-  assert(typeof DeferredBrowserWindow.instances[1].resolvePrint === 'function', 'second queued PDF render should reach printToPDF in parallel');
+  assert(secondPrintWindow === DeferredBrowserWindow.instances[1], 'second queued PDF render should reach printToPDF in parallel');
 
-  DeferredBrowserWindow.instances[0].resolvePrint(Buffer.from('%PDF-first'));
-  DeferredBrowserWindow.instances[1].resolvePrint(Buffer.from('%PDF-second'));
-  await firstQueuedPdf;
-  await secondQueuedPdf;
+  firstPrintWindow.resolvePrint(Buffer.from('%PDF-first'));
+  secondPrintWindow.resolvePrint(Buffer.from('%PDF-second'));
+  await Promise.all([firstQueuedPdf.finished, secondQueuedPdf.finished]);
 
-  const thirdQueuedPdf = handleDialogCall(
-    'html_to_pdf',
-    { html: '<!doctype html><html><body>third</body></html>', filename: 'third.pdf' },
-    dialog,
-    win,
-    { BrowserWindow: DeferredBrowserWindow },
-  );
-  await new Promise(resolve => setTimeout(resolve, 100));
+  const thirdQueuedPdf = startQueuedPdf('third');
+  const thirdPrintWindow = await thirdQueuedPdf.printing;
   assert(DeferredBrowserWindow.instances.length === 2, 'third PDF render should reuse the pooled window (no new BrowserWindow)');
-  assert(typeof DeferredBrowserWindow.instances[0].resolvePrint === 'function', 'third queued PDF render should reach printToPDF on the reused window');
-  DeferredBrowserWindow.instances[0].resolvePrint(Buffer.from('%PDF-third'));
-  await thirdQueuedPdf;
+  assert(thirdPrintWindow === firstPrintWindow, 'third queued PDF render should reach printToPDF on the reused window');
+  thirdPrintWindow.resolvePrint(Buffer.from('%PDF-third'));
+  await thirdQueuedPdf.finished;
 
   {
     class HungBrowserWindow {
