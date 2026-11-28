@@ -96,6 +96,7 @@ class TestHistorialMigrations:
             "001_historial_baseline",
             "002_historial_metadata",
             "003_historial_indexes",
+            "004_historial_save_receipts",
         ]
 
         cols = {row[1]: row[2] for row in conn.execute("PRAGMA table_info(historial)").fetchall()}
@@ -113,6 +114,7 @@ class TestHistorialMigrations:
         }
         assert "idx_historial_ts" in index_names
         assert "idx_historial_run_type" in index_names
+        assert conn.execute("SELECT COUNT(*) FROM historial_save_receipts").fetchone()[0] == 0
 
     def test_existing_data_preserved_across_migrations(self, conn: sqlite3.Connection) -> None:
         conn.execute(

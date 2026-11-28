@@ -24,6 +24,27 @@ beforeEach(() => {
   } as any;
 });
 
+it.each([null, 42])('resolves a history timeout with receipt %s', async (receiptId) => {
+  const run = { files: ['prueba.pdf'], options: {}, run_type: 'canvas_export' };
+  mockInvoke.mockRejectedValueOnce(new Error('IPC timeout: history_save')).mockResolvedValueOnce({ id: receiptId });
+  if (receiptId === null) mockInvoke.mockResolvedValueOnce({ id: 42 });
+  await expect(api.historySave(run)).resolves.toEqual({ id: 42 });
+  const payload = mockInvoke.mock.calls[0][1];
+  expect(payload).toEqual({ ...run, operation_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+  expect(mockInvoke).toHaveBeenNthCalledWith(2, 'history_save_status', { operation_id: payload.operation_id });
+  expect(mockInvoke).toHaveBeenCalledTimes(receiptId === null ? 3 : 2);
+  if (receiptId === null) expect(mockInvoke).toHaveBeenNthCalledWith(3, 'history_save', payload);
+});
+
+it.each([
+  ['IPC timeout: history_save', 'Método desconocido: history_save_status'],
+  ['El historial contiene datos inválidos', null],
+])('surfaces %s without replaying the write', async (message, statusError) => {
+  mockInvoke.mockRejectedValueOnce(new Error(message)).mockRejectedValueOnce(new Error(statusError ?? 'Unexpected replay'));
+  await expect(api.historySave({ files: [], options: {}, run_type: 'conversion' })).rejects.toThrow(message);
+  expect(mockInvoke).toHaveBeenCalledTimes(statusError ? 2 : 1);
+});
+
 it('sends the expected Canvas revision for a conditional save', async () => {
   const document = { id: 'doc-a' } as Parameters<typeof api.canvasSave>[0];
   mockInvoke.mockResolvedValue({ document });

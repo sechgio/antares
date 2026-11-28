@@ -164,8 +164,14 @@ def design_export_pdf(params: JsonObject) -> JsonObject:
             "filename": filename,
         }
 
-    with atomic_output_file(output_path, extension=_PDF_EXTENSION, overwrite=bool(params.get("overwrite"))) as target:
-        target.tmp_path.write_bytes(pdf)
+    with atomic_output_file(
+        output_path,
+        extension=_PDF_EXTENSION,
+        overwrite=bool(params.get("overwrite")),
+        write_token=params.get("_write_token"),
+        authorization=params.get("_pdf_output_authorization"),
+        contents=pdf,
+    ) as target:
         saved_path = str(target.destination)
     return {"filename": filename, "saved_path": saved_path}
 

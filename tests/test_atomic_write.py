@@ -218,6 +218,65 @@ def test_non_overwrite_publish_fails_if_destination_appears(tmp_path: Path) -> N
     assert not target.tmp_path.exists()
 
 
+def _pdf_authorization(destination: Path) -> atomic_write.PdfOutputAuthorization:
+    existing = None
+    if destination.exists():
+        info = destination.lstat()
+        existing = [*atomic_write._ipc_file_identity(info), str(info.st_size), str(info.st_mtime_ns)]
+    return {
+        "destination": str(destination),
+        "ancestor": str(destination.parent),
+        "directory": atomic_write._ipc_file_identity(destination.parent.lstat()),
+        "existing": existing,
+    }
+
+
+def test_authorized_pdf_rejects_target_appearing_before_publish(tmp_path: Path) -> None:
+    dest = tmp_path / "salida.pdf"
+    authorization = _pdf_authorization(dest)
+    with pytest.raises(ValueError, match="cambió después de autorizarlo"), atomic_output_file(
+        tmp_path / "salida", extension=".pdf", overwrite=True, contents=b"pdf", authorization=authorization
+    ) as target:
+        assert target.tmp_path.read_bytes() == b"pdf"
+        dest.write_bytes(b"existing")
+    assert dest.read_bytes() == b"existing"
+    assert not target.tmp_path.exists()
+
+    with atomic_output_file(
+        tmp_path / "salida", extension=".pdf", overwrite=True, contents=b"pdf", authorization=_pdf_authorization(dest)
+    ):
+        pass
+    assert dest.read_bytes() == b"pdf"
+
+
+def test_authorized_pdf_rejects_normalization_to_a_different_path(tmp_path: Path) -> None:
+    expected = tmp_path / "confirmado.pdf"
+    with pytest.raises(ValueError, match="no coincide"), atomic_output_file(
+        tmp_path / "distinto", extension=".pdf", contents=b"pdf", authorization=_pdf_authorization(expected)
+    ):
+        pytest.fail("the unapproved path must be rejected before opening a temporary file")
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="las junctions son reparse points de Windows")
+def test_authorized_pdf_rejects_ancestor_replaced_by_junction(tmp_path: Path) -> None:
+    approved = tmp_path / "approved"
+    other = tmp_path / "other"
+    subdir = approved / "subdir"
+    subdir.mkdir(parents=True)
+    (other / "subdir").mkdir(parents=True)
+    dest = subdir / "salida.pdf"
+    authorization = _pdf_authorization(dest)
+    approved.rename(tmp_path / "old")
+    result = subprocess.run(["cmd", "/c", "mklink", "/J", str(approved), str(other)], capture_output=True, check=False)
+    assert result.returncode == 0
+    with pytest.raises(ValueError, match="symlink/reparse"), atomic_output_file(
+        dest, extension=".pdf", contents=b"pdf", authorization=authorization
+    ):
+        pytest.fail("the junction must be rejected before opening a temporary file")
+    assert list((other / "subdir").iterdir()) == []
+
+
 def test_exclusive_tmp_rejects_precreated_temp_file(tmp_path: Path, monkeypatch) -> None:
     fixed_hex = "0" * 32
 

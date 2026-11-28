@@ -293,11 +293,11 @@ function _outputExtension(resolvedPath) {
   return path.extname(name).toLowerCase();
 }
 
-function _confirmReadOnlyOverwrite(resolvedPath) {
+function _confirmReadOnlyOverwrite(resolvedPath, remember = true) {
   const key = resolvedPath.toLowerCase();
   const now = Date.now();
   const confirmedUntil = _confirmedReadOnlyOverwrites.get(key);
-  if (confirmedUntil && confirmedUntil > now) return;
+  if (remember && confirmedUntil && confirmedUntil > now) return;
   const { dialog } = require('electron');
   let owner = null;
   try {
@@ -321,6 +321,7 @@ function _confirmReadOnlyOverwrite(resolvedPath) {
   if (response !== 0) {
     throw new Error('Sobrescritura cancelada por el usuario');
   }
+  if (!remember) return;
   _confirmedReadOnlyOverwrites.set(key, now + READ_ONLY_OVERWRITE_TTL_MS);
   if (_confirmedReadOnlyOverwrites.size > READ_ONLY_OVERWRITE_MAX_CONFIRMATIONS) {
     const oldest = _confirmedReadOnlyOverwrites.keys().next();
@@ -328,18 +329,18 @@ function _confirmReadOnlyOverwrite(resolvedPath) {
   }
 }
 
-function _assertAllowedRawOutputPath(outRaw) {
+function _assertAllowedRawOutputPath(outRaw, { pdf = false, overwrite = true, token = false } = {}) {
   const { isAllowedReadPath } = require('./path-allowlist');
   try {
     const resolved = path.resolve(outRaw);
     const parent = path.dirname(resolved);
     const { isUnderAllowedWriteRoot } = require('./dialog-handlers');
-    if (!isUnderAllowedWriteRoot(resolved) && !isAllowedReadPath(resolved) && !isAllowedReadPath(parent)) {
+    if (!token && !isUnderAllowedWriteRoot(resolved) && !isAllowedReadPath(resolved) && !isAllowedReadPath(parent)) {
       throw new Error('La ruta de salida no está permitida. Usa el diálogo de guardado.');
     }
     let finalStat = null;
     try {
-      finalStat = fs.lstatSync(resolved);
+      finalStat = fs.lstatSync(resolved, { bigint: pdf });
     } catch (err) {
       if (!err || err.code !== 'ENOENT') throw err;
     }
@@ -347,7 +348,7 @@ function _assertAllowedRawOutputPath(outRaw) {
       throw new Error('symlink no permitido en ruta de salida');
     }
     const dir = finalStat && finalStat.isDirectory() ? resolved : parent;
-    if (!isUnderAllowedWriteRoot(dir) && !isAllowedReadPath(resolved) && !isAllowedReadPath(dir)) {
+    if (!token && !isUnderAllowedWriteRoot(dir) && !isAllowedReadPath(resolved) && !isAllowedReadPath(dir)) {
       throw new Error('La ruta de salida no está permitida. Usa el diálogo de guardado.');
     }
     if (FORBIDDEN_FALLBACK_EXTENSIONS.has(_outputExtension(resolved))) {
@@ -357,9 +358,10 @@ function _assertAllowedRawOutputPath(outRaw) {
     if (hasSymlinkAncestor(resolved)) {
       throw new Error('symlink no permitido en ruta de salida');
     }
-    if (finalStat && !finalStat.isDirectory()) {
-      _confirmReadOnlyOverwrite(resolved);
-    }
+    const authorization = pdf ? require('./python-pdf-output').authorizePdfDestination(resolved, finalStat) : null;
+    if (pdf && finalStat && !overwrite) throw new Error('El archivo PDF ya existe y no se permite sobrescribirlo');
+    if (finalStat && !finalStat.isDirectory() && !token) _confirmReadOnlyOverwrite(resolved, !pdf);
+    return authorization;
   } catch (e) {
     if (
       e.message.includes('no está permitida') ||
@@ -389,10 +391,11 @@ function validateAndResolveWriteParams(params, win, method) {
       delete params.destino;
     }
   }
-  if ('_resolved_output_path' in params || '_write_token' in params) {
+  if ('_resolved_output_path' in params || '_write_token' in params || '_pdf_output_authorization' in params) {
     params = { ...params };
     delete params._resolved_output_path;
     delete params._write_token;
+    delete params._pdf_output_authorization;
   }
   const outputKeys = [];
   const pushIfPresent = (key) => {
@@ -410,13 +413,22 @@ function validateAndResolveWriteParams(params, win, method) {
   const webContentsId = win && win.webContents ? win.webContents.id : null;
   let resolvedOutputPath;
   let writeToken;
+  let pdfAuthorization;
+  const pdfPathKey = ipcCatalog.METHODS[method]?.pdfOutputPath;
+  const mayOverwritePdf = method !== 'design_export_pdf' || params.overwrite === true;
   for (const key of outputKeys) {
     const value = params[key];
     if (typeof value !== 'string') {
       throw new Error(`invalid output path for ${key}`);
     }
     if (!value.startsWith('antares-write_')) {
-      if (method === 'html_to_pdf' && key === 'outputPath') {
+      if (key === pdfPathKey) {
+        const { pdfDestination } = require('./python-pdf-output');
+        if (FORBIDDEN_FALLBACK_EXTENSIONS.has(_outputExtension(value.trim()))) {
+          throw new Error('tipo de archivo no permitido en la ruta de salida');
+        }
+        pdfAuthorization = _assertAllowedRawOutputPath(pdfDestination(value.trim(), false), { pdf: true, overwrite: mayOverwritePdf });
+      } else if (method === 'html_to_pdf' && key === 'outputPath') {
         const { _sanitizeFilename } = require('./write-roots');
         _assertAllowedRawOutputPath(path.join(path.dirname(value), _sanitizeFilename(path.basename(value))));
       } else {
@@ -432,11 +444,16 @@ function validateAndResolveWriteParams(params, win, method) {
     } catch (e) {
       throw new Error(`invalid write token: ${e.message}`);
     }
+    if (key === pdfPathKey) {
+      const { pdfDestination } = require('./python-pdf-output');
+      pdfAuthorization = _assertAllowedRawOutputPath(pdfDestination(cap.path, true), { pdf: true, overwrite: mayOverwritePdf, token: true });
+    }
     if (resolvedOutputPath === undefined) {
       resolvedOutputPath = cap.path;
       writeToken = value;
     }
   }
+  if (pdfAuthorization) params = { ...params, _pdf_output_authorization: pdfAuthorization };
   if (resolvedOutputPath === undefined) return params;
   const next = { ...params, _resolved_output_path: resolvedOutputPath, _write_token: writeToken };
   if ('outputDir' in params) next.outputDir = resolvedOutputPath;

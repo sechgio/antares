@@ -314,9 +314,10 @@ def canvas_export_cmyk_pdf(params: dict[str, Any]) -> dict[str, Any]:
             extension=".pdf",
             overwrite=True,
             write_token=params.get("_write_token"),
+            authorization=params.get("_pdf_output_authorization"),
+            contents=pdf_bytes,
         ) as target:
-            target.tmp_path.write_bytes(pdf_bytes)
-        out = target.destination
+            out = target.destination
         return {
             "filename": out.name,
             "saved_path": str(out),

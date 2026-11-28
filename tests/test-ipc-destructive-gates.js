@@ -16,6 +16,44 @@ async function main() {
   console.log('Testing destructive IPC gates...\n');
 
   {
+    const handlers = new Map();
+    const frame = { url: require('node:url').pathToFileURL(path.resolve('frontend/dist/index.html')).href };
+    const sender = { id: 1, mainFrame: frame };
+    const event = { sender, senderFrame: frame };
+    const calls = [];
+    const router = loadIpcRouter({
+      electron: { ipcMain: { handle: (channel, callback) => handlers.set(channel, callback) } },
+      windowManager: { getMainWindow: () => ({ webContents: sender }), getIsDev: () => false },
+    });
+    stubModule('electron/agent-handlers', {
+      handleAgentCall(method, params) {
+        calls.push(method);
+        return { handled: true, result: params };
+      },
+    });
+    try {
+      router.registerIpcHandlers();
+      const invoke = handlers.get('ipc-call');
+      const cases = [
+        ['agent_session_permissions_set', { id: 'test', permission_mode: 'ask' }, { id: 'test', permission_mode: 'other' }],
+        ['agent_session_rules_set', { id: 'test', rules: null }, { id: 'test', rules: [] }],
+        ['agent_policy_rules_set', { scoped_rules: null }, { scoped_rules: [{ decision: 'deny' }] }],
+        ['agent_approve', { approval_id: 'test', remember: false }, { approval_id: 'test', remember: 'false' }],
+        ['agent_deny', { approval_id: 'test' }, {}],
+        ['agent_tools_set', { session_id: 'test', names: null }, { session_id: 'test', names: ['a', false] }],
+      ];
+      for (const [method, valid, invalid] of cases) {
+        await assert.rejects(() => invoke(event, method, invalid), /VALIDATION_ERROR/);
+        assert.deepEqual(await invoke(event, method, valid), valid);
+      }
+      assert.deepEqual(calls, cases.map(([method]) => method));
+      await assert.rejects(() => invoke(event, 'supabase_session_put', { blob: [] }), /VALIDATION_ERROR/);
+    } finally {
+      evictModule('electron/agent-handlers');
+    }
+  }
+
+  {
     const dialogs = [];
     const router = loadIpcRouter({
       electron: {

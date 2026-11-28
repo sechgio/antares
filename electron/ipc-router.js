@@ -908,6 +908,8 @@ function registerIpcHandlers() {
         try {
           const { _assertNoRawAbsolutePaths } = require('./file-capabilities');
           const catalog = _ipcCatalog();
+          const entry = catalog.METHODS[method];
+          if (entry.validateNativeInput) require('./ipc-native-input').assertNativeInput(entry.inputSchema, params);
           _assertNoRawAbsolutePaths(nativeParams, {
             allowRegisteredReadPaths: true,
             allowRawAbsolutePathKeys: catalog.RAW_OUTPUT_PATH_METHODS.has(method) ? new Set(['path']) : undefined,

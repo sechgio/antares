@@ -157,6 +157,10 @@ function main() {
     || catalog.METHODS.agent_session_permissions_set.handler !== 'native:agent') {
     throw new Error('El selector de permisos debe usar el método nativo permitido del agente.');
   }
+  if (!apiMethods.has('history_save_status') || !allowed.has('history_save_status')
+    || !catalog.IDEMPOTENT_METHODS.has('history_save_status') || catalog.IDEMPOTENT_METHODS.has('history_save')) {
+    throw new Error('Solo la consulta del recibo usa los reintentos generales del puente de historial.');
+  }
   if (!apiMethods.has('agent_session_reasoning_set') || !allowed.has('agent_session_reasoning_set')
     || catalog.METHODS.agent_session_reasoning_set.handler !== 'native:agent') {
     throw new Error('El selector de razonamiento debe usar el método nativo permitido del agente.');
@@ -204,6 +208,12 @@ function main() {
       && entry.fileTokens.every((schema) => Array.isArray(schema) && schema.every((s) => typeof s === 'string'))
     )) {
       invalidEntries.push(`${name}: fileTokens debe ser una lista de rutas de segmentos`);
+    }
+    if (entry.validateNativeInput === true && (!entry.handler.startsWith('native:') || !entry.inputSchema)) {
+      invalidEntries.push(`${name}: la validación nativa requiere un handler nativo con esquema`);
+    }
+    if (entry.pdfOutputPath && (!entry.handler.startsWith('backend:') || !entry.writePathKeys?.includes(entry.pdfOutputPath))) {
+      invalidEntries.push(`${name}: la salida PDF debe declararse como campo de escritura Python`);
     }
   }
 
