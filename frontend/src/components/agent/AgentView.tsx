@@ -992,6 +992,7 @@ export default function AgentView({
   }, [pendingTaskOrigin, sessionId, loadingMessages, jumpToOrigin]);
 
   const session = sessions.find((s) => s.id === sessionId) ?? null;
+  const hasArtifacts = artifacts.some((artifact) => artifact.files.length > 0);
   const hideReasoning = sessionEntry === 'agent' || (sessionEntry === null && !!session?.profile);
   const visibleTranscriptView = hideReasoning && transcriptView === 'thinking' ? 'normal' : transcriptView;
   const changePermissions = async (mode: AgentPermissionMode) => {
@@ -2355,18 +2356,15 @@ export default function AgentView({
                 onDelete={() => void removeSession(session.id)}
                 onCopied={() => addToast({ message: 'Conversación copiada', type: 'success' })}
                 onIncognito={(incognito) => setIncognito(session.id, incognito)}
+                onSearchMessages={() => setHistorySearchOpen(true)}
+                onOpenAttentionInbox={() => setAttentionInboxOpen(true)}
               />
             </header>
           )}
 
-          {session && (
+          {session && (hasArtifacts || earlier) && (
             <div className="mx-auto flex w-full max-w-[768px] flex-wrap justify-end gap-1 px-4">
-              <Button size="sm" variant="ghost" onClick={() => setAttentionInboxOpen(true)}>Encargos por atender</Button>
-              <Button size="sm" variant="ghost" aria-expanded={historySearchOpen}
-                onClick={() => setHistorySearchOpen((open) => !open)}>
-                <Search size={13} /> Buscar mensajes
-              </Button>
-              {artifacts.some((artifact) => artifact.files.length > 0) && (
+              {hasArtifacts && (
                 <Button size="sm" variant="ghost" onClick={() => setArtifactShelfOpen(true)}>Entregables</Button>
               )}
               {earlier && <Button size="sm" variant="ghost" onClick={jumpToEnd}>Volver a mensajes recientes</Button>}

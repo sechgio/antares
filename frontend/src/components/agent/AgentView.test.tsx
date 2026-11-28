@@ -184,6 +184,39 @@ it('distingue el acceso desde Agentes del acceso a la misma sesión desde Conver
   expect(await screen.findByText('Cadena interna')).toBeVisible();
 });
 
+it('cambia de Normal a Detallado y vuelve en el chat del Bot', async () => {
+  localStorage.setItem('antares-agent-session', session.id);
+  vi.spyOn(agentApi, 'agentSessionsList').mockResolvedValue({
+    sessions: [{ ...session, profile: { id: 'revisor', name: 'Revisor' } }],
+  });
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, messages: [
+    { role: 'assistant', content: 'Reviso el informe.', ts: 1,
+      tool_calls: [{ id: 'read', name: 'fs_read', params: { path: 'informe.txt' }, status: 'done', gated: false }] },
+    { role: 'assistant', content: 'Listo', reasoning: 'Cadena interna', ts: 2 },
+  ] });
+  const { unmount } = render(<AgentView />);
+  expect(await screen.findByText('Reviso el informe.')).toBeVisible();
+  expect(screen.queryByText('informe.txt')).not.toBeInTheDocument();
+
+  const menu = screen.getByRole('button', { name: 'Opciones de la conversación' });
+  fireEvent.click(menu);
+  const normal = screen.getByRole('menuitemradio', { name: /Normal/ });
+  expect(normal).toHaveAttribute('aria-checked', 'true');
+  expect(normal).toHaveTextContent('Mensajes y archivos');
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /Detallado/ }));
+  expect(screen.getByText('informe.txt')).toBeVisible();
+  expect(screen.queryByText('Cadena interna')).not.toBeInTheDocument();
+  fireEvent.click(menu);
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /Normal/ }));
+  expect(screen.queryByText('informe.txt')).not.toBeInTheDocument();
+
+  unmount();
+  render(<AgentView />);
+  expect(await screen.findByText('Reviso el informe.')).toBeVisible();
+  expect(screen.getByText('Listo')).toBeVisible();
+  expect(screen.queryByText('informe.txt')).not.toBeInTheDocument();
+});
+
 it('crea el agente y abre su conversación sin enviar mensajes ni duplicarla al editar', async () => {
   vi.mocked(aiProvidersApi.aiProvidersList).mockResolvedValue({ providers: [suggestionProvider] });
   vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [] });
@@ -1255,7 +1288,9 @@ it('busca mensajes fuera de la última página, navega al resultado y vuelve', a
   });
   render(<AgentView />);
   await screen.findByText('Reciente');
-  fireEvent.click(screen.getByRole('button', { name: 'Buscar mensajes' }));
+  expect(screen.queryByRole('button', { name: 'Buscar mensajes' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Opciones de la conversación' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Buscar mensajes' }));
   fireEvent.change(screen.getByLabelText('Texto que buscas'), { target: { value: 'antigua' } });
   fireEvent.click(await screen.findByRole('button', { name: 'Resultado de búsqueda' }));
   expect(await screen.findByText('Respuesta antigua')).toBeInTheDocument();
@@ -1263,6 +1298,20 @@ it('busca mensajes fuera de la última página, navega al resultado y vuelve', a
   fireEvent.click(screen.getByRole('button', { name: 'Volver a mensajes recientes' }));
   expect(screen.getByText('Reciente')).toBeInTheDocument();
   expect(screen.queryByText('Respuesta antigua')).not.toBeInTheDocument();
+});
+
+it('abre y cierra los encargos por atender desde las opciones de la conversación', async () => {
+  localStorage.setItem('antares-agent-session', session.id);
+  vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ tasks: [] });
+  render(<AgentView />);
+  const options = await screen.findByRole('button', { name: 'Opciones de la conversación' });
+  expect(screen.queryByRole('button', { name: 'Encargos por atender' })).not.toBeInTheDocument();
+  fireEvent.click(options);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Encargos por atender' }));
+  const inbox = screen.getByRole('dialog', { name: 'Encargos por atender' });
+  expect(await within(inbox).findByText('No hay encargos por atender.')).toBeVisible();
+  fireEvent.click(within(inbox).getByRole('button', { name: 'Cerrar encargos por atender' }));
+  expect(inbox).not.toBeInTheDocument();
 });
 
 it('salta desde Entregables al turno que produjo el archivo', async () => {

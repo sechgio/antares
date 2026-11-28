@@ -45,7 +45,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los agentes pueden crearse solo con nombre. Si no tienen instrucciones, su primera conversación empieza con una presentación y una tarjeta de pregunta («¿Para qué te gustaría usar este agente principalmente?») cuya respuesta orienta solo esa conversación, sin guardarse como memoria ni instrucción permanente.
 
 ### Changed
+- «Buscar mensajes» y «Encargos por atender» se abren desde el menú de tres puntos de la conversación.
 - El compositor de Agentes usa un texto de entrada más breve, agrupa el modelo con las opciones y deja el botón de envío a la derecha.
+- En la vista Normal de los chats de Bots, los avances del bot aparecen como mensajes junto con sus respuestas y archivos. Los pasos de herramientas se consultan en Detallado. Las incidencias y las solicitudes que requieren acción siguen visibles.
 - Las acciones de uso del equipo responden mucho antes: la observación de controles de `desktop_*` lee UI Automation en proceso con las propiedades cacheadas en lugar de lanzar PowerShell por captura, `computer_use_action` revalida solo el elemento objetivo en vez de recorrer de nuevo todo el árbol de la ventana, el recorrido del árbol usa una única consulta con caché y el tecleo de `type_text` envía la entrada en lotes.
 - El menú de conversaciones usa el mismo diseño compacto que el de los agentes. Las acciones para fijar, mover y ocultar están en «Organizar».
 - En «Acceso completo» los comandos de terminal de Agent (`shell_run`, `shell_job_start`) se ejecutan sin pedir aprobación; en los demás modos cada comando la sigue pidiendo. Desaparece la barra «Hay una acción pendiente de tu aprobación»: la tarjeta de aprobación de la conversación basta.

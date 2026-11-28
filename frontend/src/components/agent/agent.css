@@ -74,6 +74,13 @@ button.agent-sidebar-delete > svg {
 .agent-workspace .agent-message-answer {
   background: var(--bg-elevated);
 }
+.agent-workspace .agent-turn--compact .agent-message-answer:not(:has(.chat-visual, .agent-markdown-table, pre)) {
+  max-width: min(100%, 37.5rem);
+  line-height: 1.5;
+}
+.agent-workspace .agent-transcript-turn:has(> .agent-turn--compact:only-child:empty) {
+  display: none;
+}
 .agent-workspace .agent-question {
   width: min(100%, 34rem);
   padding: 12px 14px;

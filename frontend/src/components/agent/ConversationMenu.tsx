@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, EyeOff, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { Check, Copy, EyeOff, ListTodo, MoreHorizontal, Pencil, Search, Trash2 } from 'lucide-react';
 import type { AgentMessage, AgentSession } from '../../api/agentApi';
 import type { TranscriptView } from './AgentTimeline';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
@@ -24,7 +24,7 @@ export function conversationText(title: string, messages: AgentMessage[]): strin
   return lines.join('\n');
 }
 
-export default function ConversationMenu({ session, messages, view, onView, onRename, onDelete, onCopied, onIncognito, hideReasoning = false }: {
+export default function ConversationMenu({ session, messages, view, onView, onRename, onDelete, onCopied, onIncognito, hideReasoning = false, onSearchMessages, onOpenAttentionInbox }: {
   session: AgentSession;
   messages: AgentMessage[];
   view: TranscriptView;
@@ -34,6 +34,8 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
   onDelete: () => void;
   onCopied: () => void;
   onIncognito?: (incognito: boolean) => Promise<void>;
+  onSearchMessages?: () => void;
+  onOpenAttentionInbox?: () => void;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const menu = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
@@ -100,6 +102,17 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
               >
                 <Copy size={14} className="text-[var(--text-secondary)]" /> Copiar conversación
               </button>
+              {onSearchMessages && (
+                <button type="button" role="menuitem" className={ITEM} onClick={() => { close(); onSearchMessages(); }}>
+                  <Search size={14} className="text-[var(--text-secondary)]" /> Buscar mensajes
+                </button>
+              )}
+              {onOpenAttentionInbox && (
+                <button type="button" role="menuitem" className={ITEM} aria-haspopup="dialog"
+                  onClick={() => { close(); onOpenAttentionInbox(); }}>
+                  <ListTodo size={14} className="text-[var(--text-secondary)]" /> Encargos por atender
+                </button>
+              )}
               {onIncognito && (
                 <button type="button" role="menuitemcheckbox" aria-checked={session.incognito === true} className={ITEM}
                   onClick={() => { void onIncognito(session.incognito !== true); close(); }}>
@@ -115,7 +128,9 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
                     onClick={() => { onView(option.value); close(); }}>
                     <Check size={14} className={view === option.value ? 'text-[var(--text-secondary)]' : 'invisible'} aria-hidden="true" />
                     <span className="min-w-0 flex-1">{option.label}</span>
-                    <span className="text-[11.5px] text-[var(--text-muted)]">{option.hint}</span>
+                    <span className="text-[11.5px] text-[var(--text-muted)]">
+                      {hideReasoning && option.value === 'normal' ? 'Mensajes y archivos' : option.hint}
+                    </span>
                   </button>
                 ))}
               </div>
