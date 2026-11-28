@@ -43,7 +43,7 @@ export default function ScheduledTaskHistory({ task }: { task: AgentTask }) {
                       : 'text-[var(--accent-yellow)]'
                 }
               >
-                {RUN_LABELS[run.status]}
+                {run.noop ? 'Sin novedad' : RUN_LABELS[run.status]}
               </span>
               <span>{formatMoment(run.at, task.timezone)}</span>
               {run.error && <span className="min-w-0 flex-1 break-all">{run.error}</span>}

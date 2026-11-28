@@ -1,0 +1,192 @@
+'use strict';
+
+// Resiliencia de rutinas: noop semántico, circuit breaker de fallos consecutivos
+// y reanudación de entregas interrumpidas al cerrar la app.
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const runtime = require('../electron/agent-runtime');
+
+async function until(check, diagnose) {
+  const deadline = Date.now() + 40000;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  if (diagnose) console.error('DIAGNÓSTICO:', await diagnose());
+  throw new Error('El encargo no terminó a tiempo');
+}
+
+async function main() {
+  const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
+  const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-resilience-'));
+  const dbPath = path.join(dir, 'agent.sqlite');
+  const bridge = async (method, params) => {
+    if (method === 'agent_internal_tools') return { tools: [] };
+    if (method.startsWith('agent_internal_approval') && method !== 'agent_internal_approvals_pending') {
+      return { approval: { id: 'ap-1', session_id: params.session_id, call_id: params.call_id, status: 'pending' } };
+    }
+    if (method === 'agent_internal_dispatch') {
+      if (params.meta) return { execute: 'meta', dispatch: { op_id: `op-${params.call_id}`, status: 'running' } };
+      return { result: JSON.stringify({ documents: [] }) };
+    }
+    if (method === 'agent_internal_dispatch_finish') return { result: params.result };
+    if (method === 'agent_internal_dispatch_result') return { result: JSON.stringify({ documents: [] }) };
+    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
+    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
+    if (method === 'agent_internal_memory_context') return { context: '' };
+    if (method === 'agent_internal_memory_capture_input') return { skip: true };
+    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
+    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
+    if (method === 'agent_internal_activity') return { attention: {} };
+    if (method === 'agent_internal_profile_usage') return { tokens: 0 };
+    if (method === 'agent_internal_grants_add') return { granted: [], rejected: [] };
+    throw new Error(`Puente inesperado: ${method}`);
+  };
+  const open = async () => {
+    const faux = fauxProvider();
+    runtime._internal._providerOverrides.set('faux', faux.provider);
+    await runtime.open({ dir, storage: await openNodeSqliteStorage(dbPath), bridge, skipImport: true });
+    return faux;
+  };
+  try {
+    let faux = await open();
+    const tasks = require('../electron/agent-tasks');
+    await tasks.stop();
+    const { profile } = await runtime.handlers.agent_profile_save({ name: 'Vigía', instructions: 'Vigila y reporta', tools: null });
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
+    const taskOf = async (id) =>
+      (await runtime.handlers.agent_tasks_list({})).tasks.find((item) => item.id === id);
+
+    // 1. noop en encargo único: se entrega sin pasar por verificación ni ruido.
+    const soon = new Date(Date.now() + 1200).toISOString();
+    const { scheduled: noopOnce } = await runtime.handlers.agent_tasks_save({
+      session_id: session.id, content: 'Repasa el panel y avisa solo si hay anomalías', due_at: soon,
+    });
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('task_report', { status: 'noop' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Repasé el panel; no hay nada nuevo.'),
+    ]);
+    tasks.start();
+    await until(async () => ['delivered', 'to_verify'].includes((await taskOf(noopOnce.id))?.status), async () => {
+      const t = await taskOf(noopOnce.id);
+      const msgs = await runtime.handlers.agent_messages_list({ session_id: session.id });
+      const all = await runtime.handlers.agent_tasks_list({});
+      return JSON.stringify({
+        buscado: noopOnce.id, tipo: typeof noopOnce.id, listados: all.tasks.map((x) => [x.id, x.status]), total: all.tasks.length,
+        status: t?.status, runs: t?.runs, error: t?.last_error,
+        messages: msgs.messages.map((m) => ({ role: m.role || m.kind, content: String(m.content || '').slice(0, 50), tools: (m.tool_calls || []).map((c) => c.name + ':' + c.status) })),
+      }).slice(0, 1500);
+    });
+    await tasks.stop();
+    const settled = await taskOf(noopOnce.id);
+    assert.equal(settled.status, 'delivered', 'un noop no exige verificación del usuario');
+    assert.equal(settled.runs.at(-1).noop, true, 'la corrida queda marcada como sin novedad');
+    assert.equal(settled.runs.at(-1).status, 'delivered');
+    assert.equal(settled.output, undefined, 'el noop no guarda salida en el encargo');
+
+    // 2. noop en rutina: vuelve a pending con la siguiente ocurrencia y sin salida.
+    const { scheduled: routine } = await runtime.handlers.agent_tasks_save({
+      session_id: session.id, content: 'Vigila el panel cada cinco minutos', due_at: new Date(Date.now() + 1200).toISOString(), every_minutes: 5,
+    });
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('task_report', { status: 'noop' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Sin novedad.'),
+    ]);
+    tasks.start();
+    await until(async () => (await taskOf(routine.id))?.runs?.length > 0);
+    await tasks.stop();
+    const cycled = await taskOf(routine.id);
+    assert.equal(cycled.status, 'pending', 'la rutina noop sigue su ciclo');
+    assert.ok(cycled.due_at > Date.now() - 1000, 'la siguiente ocurrencia queda en el futuro');
+    assert.equal(cycled.runs.at(-1).noop, true);
+    assert.equal(cycled.output, undefined);
+    await runtime.handlers.agent_tasks_cancel({ id: routine.id });
+
+    // 3. Circuit breaker: una rutina con dos fallos previos que vuelve a fallar se detiene.
+    const { scheduled: fragile } = await runtime.handlers.agent_tasks_save({
+      session_id: session.id, content: 'Rutina frágil', due_at: new Date(Date.now() + 1200).toISOString(), every_minutes: 5,
+    });
+    const internal = runtime._internal.state();
+    await internal.harness.commit(async (tx) => {
+      const doc = await tx.doc(internal.TasksDoc);
+      const current = doc.tasks[fragile.id];
+      const at = Date.now() - 60000;
+      current.runs = [
+        { at: at - 5000, due_at: at - 5000, status: 'uncertain', error: 'caída previa' },
+        { at, due_at: at, status: 'uncertain', error: 'caída previa' },
+      ];
+    }, internal.ctx);
+    const execution = require('../electron/agent-execution');
+    const ensureProvider = execution.ensureProvider;
+    execution.ensureProvider = async (provider, model) => {
+      if (model === 'faux-1') throw new Error('Proveedor temporalmente no disponible');
+      return ensureProvider(provider, model);
+    };
+    try {
+      tasks.start();
+      await until(async () => (await taskOf(fragile.id))?.status === 'blocked');
+      await tasks.stop();
+    } finally {
+      execution.ensureProvider = ensureProvider;
+    }
+    const halted = await taskOf(fragile.id);
+    assert.equal(halted.status, 'blocked', 'tres fallos consecutivos detienen la rutina');
+    assert.ok(
+      halted.events.some((event) => event.to === 'blocked' && /3 fallos consecutivos/.test(event.reason || '')),
+      'el motivo explica la detención y cómo reanudar',
+    );
+    assert.equal(
+      halted.runs.filter((run) => run.status === 'uncertain' || run.status === 'failed').length,
+      3,
+      'la racha mezcla fallos previos al disparo y entregas inciertas',
+    );
+    assert.equal(halted.runs.at(-1).status, 'failed', 'el proveedor caído se registra como fallo de arranque');
+    const { scheduled: rerun } = await runtime.handlers.agent_tasks_run({ id: fragile.id });
+    assert.equal(rerun.status, 'pending', 'el usuario puede reanudar la rutina detenida');
+    await runtime.handlers.agent_tasks_cancel({ id: fragile.id });
+
+    // 4. Reanudación al abrir: una entrega interrumpida por el cierre se repite sola.
+    const { scheduled: interrupted } = await runtime.handlers.agent_tasks_save({
+      session_id: session.id, content: 'Encargo interrumpido', due_at: new Date(Date.now() + 1200).toISOString(),
+    });
+    await internal.harness.commit(async (tx) => {
+      const doc = await tx.doc(internal.TasksDoc);
+      const current = doc.tasks[interrupted.id];
+      current.status = 'delivering';
+      current.claim_id = 'stale-claim';
+      delete current.current_request_id;
+    }, internal.ctx);
+    await runtime.shutdown();
+    faux = await open();
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Encargo recuperado tras la reapertura'),
+    ]);
+    await until(async () => ['delivered', 'to_verify'].includes((await taskOf(interrupted.id))?.status));
+    const recovered = await taskOf(interrupted.id);
+    assert.equal(recovered.status, 'to_verify', 'el encargo interrumpido completa su entrega tras reabrir');
+    assert.ok(
+      recovered.events.some((event) => /se reanuda al abrir/.test(event.reason || '')),
+      'la reanudación queda anotada en los eventos',
+    );
+    assert.ok(
+      !recovered.runs.some((run) => run.status === 'uncertain'),
+      'la interrupción por cierre no cuenta como fallo de la rutina',
+    );
+    assert.equal(recovered.output, 'Encargo recuperado tras la reapertura');
+    console.log('[PASS] resiliencia: noop único y en rutina, circuit breaker y reanudación al abrir.');
+  } finally {
+    await runtime.shutdown().catch(() => {});
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

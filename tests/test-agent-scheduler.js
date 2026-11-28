@@ -270,20 +270,30 @@ async function main() {
         timezone: 'UTC', silent: false, runs: [],
       };
     }, ctx());
+    faux.setResponses([
+      fauxAssistantMessage('Encargo atascado recuperado'),
+      fauxAssistantMessage('Encargo recurrente recuperado'),
+    ]);
     scheduler.start();
+    await until(async () => {
+      const listed = await runtime.handlers.agent_tasks_list({ session_id: session.id });
+      const onceTask = listed.tasks.find((task) => task.id === 'stale_once');
+      return onceTask && ['to_verify', 'delivered'].includes(onceTask.status);
+    });
     const reconciled = await runtime.handlers.agent_tasks_list({ session_id: session.id });
     const once = reconciled.tasks.find((task) => task.id === 'stale_once');
     const every = reconciled.tasks.find((task) => task.id === 'stale_every');
-    assert.equal(once.status, 'uncertain', 'una entrega interrumpida no se repite automáticamente');
-    assert.equal(once.runs.at(-1).status, 'uncertain');
-    assert.match(once.runs.at(-1).error, /no se repite automáticamente/);
-    assert.equal(every.status, 'pending', 'un encargo recurrente se reprograma al reconciliar');
-    assert.ok(every.due_at > Date.now());
-    assert.equal(every.claim_id, undefined);
-    await new Promise((resolve) => setTimeout(resolve, 1300));
+    assert.equal(once.status, 'to_verify', 'una entrega interrumpida se reanuda al abrir y completa su entrega');
+    assert.ok(once.events.some((event) => /se reanuda al abrir/.test(event.reason || '')),
+      'la reanudación queda anotada en los eventos del encargo');
+    assert.ok(!once.runs.some((run) => run.status === 'uncertain' || run.status === 'failed'),
+      'la interrupción por cierre no cuenta como fallo de la rutina');
+    assert.equal(once.claim_id, undefined);
+    assert.ok(every.events.some((event) => /se reanuda al abrir/.test(event.reason || '')),
+      'el encargo recurrente interrumpido también se reanuda al abrir');
     const messages = (await runtime.handlers.agent_messages_list({ session_id: session.id })).messages;
-    assert.ok(!messages.some((message) => /Encargo atascado|recurrente atascado/.test(message.content)),
-      'la reconciliación acota la recuperación y no vuelve a enviar encargos interrumpidos');
+    assert.ok(messages.some((message) => /Encargo atascado recuperado/.test(message.content)),
+      'el encargo interrumpido vuelve a enviarse al reabrir');
     await runtime.handlers.agent_tasks_cancel({ id: 'stale_every' });
 
     const queueItems = async () => (await runtime.handlers.agent_tasks_list({ session_id: session.id })).tasks

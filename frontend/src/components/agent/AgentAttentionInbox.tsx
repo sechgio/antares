@@ -48,7 +48,10 @@ export default function AgentAttentionInbox({
   };
 
   const attention = tasks
-    ?.filter((task) => task.status === 'needs_input' || task.status === 'to_verify' || task.status === 'blocked')
+    ?.filter(
+      (task) =>
+        task.status === 'needs_input' || task.status === 'to_verify' || task.status === 'blocked' || task.status === 'uncertain',
+    )
     .sort((a, b) => (b.updated_at ?? b.created_at) - (a.updated_at ?? a.created_at));
   const sessionName = (id: string) => {
     const session = sessions.find((item) => item.id === id);
@@ -117,7 +120,7 @@ export default function AgentAttentionInbox({
                     Marcar verificado
                   </Button>
                 )}
-                {task.status === 'blocked' && (
+                {(task.status === 'blocked' || task.status === 'uncertain') && (
                   <Button
                     size="sm"
                     disabled={busy}

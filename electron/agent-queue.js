@@ -208,11 +208,11 @@ async function settleQueueTask(state, session, task, claimToken) {
         }
         return;
       }
-      transition(current, 'to_verify');
+      transition(current, outcome.kind === 'noop' ? 'delivered' : 'to_verify');
       delete current.question;
-      if (outcome.output) current.output = outcome.output;
+      if (outcome.kind !== 'noop' && outcome.output) current.output = outcome.output;
       delete current.last_error;
-      recordRun(current, { at, due_at: dueAt, status: 'delivered', silent: !!current.silent });
+      recordRun(current, { at, due_at: dueAt, status: 'delivered', silent: !!current.silent, ...(outcome.kind === 'noop' ? { noop: true } : {}) });
     }, ctx());
     return;
   }
