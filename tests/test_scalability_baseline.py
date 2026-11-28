@@ -99,6 +99,7 @@ def test_serialization_is_json_safe_and_preserves_metadata() -> None:
 
 
 @pytest.mark.slow
+@pytest.mark.ci_stress
 def test_offline_baseline_executes_all_named_scenarios_with_representative_fixtures() -> None:
     result = run_offline_baseline("1x", seed=17)
 
@@ -152,6 +153,7 @@ def test_serialized_payload_stays_bounded_without_the_full_baseline_run() -> Non
 
 
 @pytest.mark.slow
+@pytest.mark.ci_stress
 def test_offline_baseline_at_ten_x_samples_rss_and_records_job_waits_with_bounded_payload() -> None:
     sampled_rss = iter((128, 256, 512) * 5_000)
     result = run_offline_baseline("10x", seed=3, rss_sampler=lambda: next(sampled_rss))

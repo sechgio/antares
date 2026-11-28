@@ -13,6 +13,7 @@ Qué superficies automatizadas existen, qué cubren y —con la misma importanci
 | --- | --- | --- |
 | Suite completa | `bun run test` | Definida en `scripts/run-test-suites.js`: contratos, backend, Electron y frontend |
 | Backend pytest | `uv run --locked --extra dev python -m pytest ../tests/test_<x>.py` desde `backend/` | `python -m pytest` y no el launcher `pytest.exe`: en algunos entornos Windows el launcher no puede escribir en `%LOCALAPPDATA%\Temp` y `gettempdir()` cae al cwd, contaminando `backend/` |
+| Backend en CI | `node scripts/run-test-suites.js backend` con `PYTEST_ADDOPTS="-m 'not slow or ci_stress' --dist=worksteal"` | Una sesión de pytest reparte las pruebas normales y los casos de estrés y escalabilidad marcados con `ci_stress` entre los cuatro workers. |
 | Test Node de shell/scripts | `node tests/test-<x>.js` | Cada archivo es autocontenido, usa `tests/helpers/harness.js` y sale con código no-cero al fallar |
 | Frontend Vitest | `bun run test` en `frontend/` | Higiene de la suite en [AGENTS.md](../../AGENTS.md#limpieza-en-pruebas-frontend-vitest) |
 | Eval conductual del agente | `node scripts/agent-eval.js --provider <p> [--tasks id,...] [--dry-run]` | Ejercita un provider real con las credenciales del entorno y puntúa aserciones conductuales (planificación, evidencia, repeticiones); no corre en CI |
@@ -53,7 +54,8 @@ Qué superficies automatizadas existen, qué cubren y —con la misma importanci
 | Descarga de Padrones | `frontend/src/components/padron/PadronView.test.tsx` comprueba que cada hoja recibe un alias de imagen único, incluso al pasar al siguiente lote. La prueba simula la captura JPEG y jsPDF. |
 | Direcciones de dependencia | `tests/test_spreadsheet_layering.py` controla imports de sintaxis desde core y utils hacia el handler de hojas. `tests/test-canvas-cloud-layering.js` controla imports directos entre el registro, la entrada diferida y el sincronizador de Canvas. Ambos comprueban casos permitidos y prohibidos. |
 | Compatibilidad de filas y colas | `tests/test_spreadsheet_parse.py` cubre la precedencia de delimitadores y el corte de UTF-8 en el límite del muestreo. Las pruebas de modelos y paridad de reportes cubren coerción, orden y formatos antiguos. `canvasCloudSync.test.ts` cubre intención de push antes de cargar el runtime y reproducción de borrados después de reiniciar la cola. |
-| Pipeline de PR, release y calidad | `tests/test-push-loop.js`, `tests/test-release-loop.js`, `tests/test-review-policy.js`, `tests/test-quality-ratchet.js`, `tests/test-changelog-fragments.js` |
+| Pipeline de PR, release y calidad | `tests/test-ci-workflows.js` cubre el selector de jobs, el historial Git requerido por los PR y la compuerta final. `tests/test-push-loop.js`, `tests/test-release-loop.js`, `tests/test-review-policy.js`, `tests/test-quality-ratchet.js` y `tests/test-changelog-fragments.js` verifican publicación y calidad. |
+| Agente: reintentos de despacho | `tests/test-agent-runtime.js` comprueba con reloj controlado el intervalo de cada reintento, el máximo de fallos y la liberación de listeners para despachos de backend y herramientas nativas. También comprueba con temporizadores reales la cancelación de una consulta pendiente y entre sondeos. |
 | Empaquetado del backend | `tests/test_lazy_handlers_packaged.py`, `scripts/verify-frozen-backend.js`, `scripts/verify-backend-manifest.js` |
 
 ## Límites declarados

@@ -788,6 +788,8 @@ def test_main_unknown_method_rejected_without_import(monkeypatch) -> None:
             return False
 
     responses: list[tuple] = []
+    scheduler = WorkScheduler(light_workers=1, heavy_workers=1, heavy_queue_limit=1)
+    monkeypatch.setattr(backend_main, "get_scheduler", lambda: scheduler)
     monkeypatch.setattr(backend_main, "HANDLERS", StrictHandlers())
     monkeypatch.setattr(
         backend_main,

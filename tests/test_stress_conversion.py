@@ -71,11 +71,13 @@ def test_conversion_queue_accepts_1000_files(monkeypatch, tmp_path) -> None:
 
 
 @pytest.mark.slow
+@pytest.mark.ci_stress
 def test_conversion_queue_accepts_10k_files(monkeypatch, tmp_path) -> None:
     _run_conversion_stress(monkeypatch, tmp_path, 10_000)
 
 
 @pytest.mark.slow
+@pytest.mark.ci_stress
 def test_conversion_copy_real_io_small_files(monkeypatch, tmp_path) -> None:
     import time
 

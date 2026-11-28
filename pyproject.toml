@@ -98,4 +98,5 @@ testpaths = ["tests"]
 addopts = "--tb=short -m 'not slow' -n 4"
 markers = [
     "slow: long-running stress tests (e.g. 10k conversion queue)",
+    "ci_stress: slow stress and scalability tests included in Windows CI",
 ]
