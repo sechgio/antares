@@ -23,6 +23,7 @@ Qué superficies automatizadas existen, qué cubren y —con la misma importanci
 | Área | Pruebas de referencia |
 | --- | --- |
 | Contratos IPC y catálogo | `tests/test_ipc_catalog.py`, `tests/test_ipc.py`, `tests/test_ipc_validation.py`, `tests/test_ipc_structured_errors.py`, `tests/test-electron-ipc-allowlist.js`, `tests/test_adversarial_ipc_stress.py` |
+| Arranque de desarrollo | `tests/test-dev-startup.js` comprueba que Windows acepta lanzadores `.cmd` y pares `.exe` y `.bunx`, y que intenta reparar una instalación incompleta antes de arrancar. |
 | Arranque y ciclo de vida del backend | `tests/test_backend_main.py`, `tests/test_backend_bootstrap.py`, `tests/test_handler_registry_lazy.py`, la familia `tests/test-backend-spawner-*.js` |
 | Ventana, CSP y política de archivos | `tests/test-window-manager-permissions.js`, `tests/test-window-manager-csp.js`, `tests/test-path-allowlist.js`, `tests/test-file-staging.js`, `tests/test-ipc-write-read-path-blocklist.js` |
 | Fronteras IPC | `tests/test-window-manager-load-retry.js` comprueba el frame y el origen de navegación. `tests/test-ipc-router-admission.js` cubre el cupo nativo, el reinicio concurrente y la salida de diagnóstico. `tests/test-ipc-router-stdout-buffer.js`, `tests/test-ipc-router-process-close.js` y `tests/test-ipc-router-error-redaction.js` comprueban encuadre, respuestas de procesos anteriores, reintentos y redacción de errores estructurados. |

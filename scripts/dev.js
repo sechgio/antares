@@ -35,8 +35,11 @@ function missingDependencies(dir, commands) {
     try {
       const manifest = JSON.parse(fs.readFileSync(path.join(moduleDir, 'package.json'), 'utf8'));
       const bin = typeof manifest.bin === 'string' ? manifest.bin : manifest.bin?.[name];
-      const shim = path.join(dir, 'node_modules', '.bin', name + (process.platform === 'win32' ? '.cmd' : ''));
-      if (!bin || !fs.existsSync(path.join(moduleDir, bin)) || !fs.existsSync(shim)) missing.push(name);
+      const shim = path.join(dir, 'node_modules', '.bin', name);
+      const hasShim = process.platform === 'win32'
+        ? fs.existsSync(`${shim}.cmd`) || (fs.existsSync(`${shim}.exe`) && fs.existsSync(`${shim}.bunx`))
+        : fs.existsSync(shim);
+      if (!bin || !fs.existsSync(path.join(moduleDir, bin)) || !hasShim) missing.push(name);
     } catch {
       missing.push(name);
     }
