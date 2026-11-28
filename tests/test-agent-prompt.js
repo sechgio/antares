@@ -2,10 +2,18 @@
 
 const assert = require('node:assert/strict');
 const {
-  CONVERSATION_GUIDE, SAFETY_GUIDE, EXECUTION_GUIDE, LEGACY_GUIDES, SYSTEM_PROMPT, legacyNotes,
-  migrateInstructions, splitMemorySnapshot,
+  CONVERSATION_GUIDE,
+  SAFETY_GUIDE,
+  EXECUTION_GUIDE,
+  RENDERING_GUIDE,
+  LEGACY_GUIDES,
+  SYSTEM_PROMPT,
+  legacyNotes,
+  migrateInstructions,
+  splitMemorySnapshot,
 } = require('../electron/agent-prompts');
 const { MEMORY_SNAPSHOT_MARKER } = require('../electron/agent-shared').shared;
+const { parseChartSpec } = require('../shared/chart-spec');
 
 const OLD_PROMPT = [
   'Eres el agente de Antares. Conversación y preferencias: versión anterior sin la regla de estilo.',
@@ -24,11 +32,16 @@ const cases = {
     assert.deepEqual(legacyNotes('Instrucciones de una conversación anterior'), LEGACY_GUIDES);
   },
   'solo faltan las guías ausentes': () => {
-    assert.deepEqual(legacyNotes(`Cabecera\n${SAFETY_GUIDE}\nCierre`), [CONVERSATION_GUIDE, EXECUTION_GUIDE]);
+    assert.deepEqual(
+      legacyNotes(`Cabecera\n${SAFETY_GUIDE}\nCierre`),
+      LEGACY_GUIDES.filter((guide) => guide !== SAFETY_GUIDE),
+    );
   },
   'una guía modificada no se duplica': () => {
-    assert.deepEqual(legacyNotes('Seguridad y autoridad: versión anterior con otros detalles.'),
-      [CONVERSATION_GUIDE, EXECUTION_GUIDE]);
+    assert.deepEqual(
+      legacyNotes('Seguridad y autoridad: versión anterior con otros detalles.'),
+      LEGACY_GUIDES.filter((guide) => guide !== SAFETY_GUIDE),
+    );
   },
   'entrada vacía': () => {
     assert.deepEqual(legacyNotes(), LEGACY_GUIDES);
@@ -40,7 +53,11 @@ const cases = {
       'la migración retira las guías antiguas y la guía eliminada');
     assert(migrated.startsWith('Eres el agente de Antares. Conversación y preferencias:'),
       'la migración conserva el texto previo a la primera guía');
-    assert.deepEqual(legacyNotes(migrated), [], 'tras migrar no se añade ninguna guía por contexto');
+    assert.deepEqual(
+      legacyNotes(migrated),
+      [RENDERING_GUIDE],
+      'el prompt anterior a los gráficos recibe la guía por contexto',
+    );
     for (const guide of [CONVERSATION_GUIDE, SAFETY_GUIDE, EXECUTION_GUIDE]) {
       assert.equal(migrated.split(guide).length, 2, 'la migración deja una sola copia de cada guía');
     }
@@ -71,10 +88,35 @@ const cases = {
     }
   },
   'el prompt base incluye cada guía una sola vez': () => {
-    for (const guide of [CONVERSATION_GUIDE, SAFETY_GUIDE, EXECUTION_GUIDE]) {
+    for (const guide of LEGACY_GUIDES) {
       assert.equal(SYSTEM_PROMPT.split(guide).length, 2, 'el prompt base no duplica las guías');
     }
     assert(!SYSTEM_PROMPT.includes('El último tramo es obligatorio'), 'el prompt base no conserva la guía eliminada');
+  },
+  'la guía propone formatos compatibles con el chat y los paneles nativos': () => {
+    const guide = RENDERING_GUIDE;
+    assert.match(guide, /ask_user.*panel_show type=choice.*type=form/);
+    assert.match(guide, /panel_show type=table.*filtrar y ordenar/);
+    assert.match(guide, /filtros coordinados.*page_create/);
+    assert.match(guide, /```mermaid.*```svg.*```html/);
+    const chart = guide.match(/```chart\n([^\n]+)\n```/)?.[1];
+    assert(chart, 'el ejemplo usa un bloque completo que el chat puede renderizar');
+    assert.deepEqual(parseChartSpec(chart)?.series[0].data, [3, 5]);
+  },
+  'actualiza el bloque visual guardado y conserva el perfil y la memoria': () => {
+    const start =
+      'Inicios de sesión, CAPTCHA, verificación en dos pasos, contraseñas y pagos los hace el usuario. Usa tools_load y úsalo desde la siguiente ronda.';
+    const ending =
+      'Empieza a trabajar sin narrar la preparación.\n\nFormatos de respuesta de Antares. Conserva mis títulos.';
+    const snapshot = `${MEMORY_SNAPSHOT_MARKER}\n- Prefiero turnos breves.`;
+    const old =
+      `${start} ` +
+      'Cuando un gráfico o una interfaz expliquen mejor la respuesta, el chat los muestra en línea: ' +
+      `Para filtros, tablas ordenables o gráficos personalizables carga Documentos y usa page_create. ${ending}\n\n${snapshot}`;
+    const migrated = migrateInstructions(old);
+    assert.equal(migrated, `${start}\n\n${RENDERING_GUIDE}\n\n${ending}\n\n${snapshot}`);
+    assert.equal(migrateInstructions(migrated), migrated);
+    assert.equal(migrateInstructions(SYSTEM_PROMPT), SYSTEM_PROMPT);
   },
   'el snapshot de memoria se separa y sobrevive a la migración': () => {
     const snapshot = `${MEMORY_SNAPSHOT_MARKER}\n- Preferencia: Informes — usa la B`;

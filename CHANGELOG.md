@@ -45,6 +45,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los agentes pueden crearse solo con nombre. Si no tienen instrucciones, su primera conversación empieza con una presentación y una tarjeta de pregunta («¿Para qué te gustaría usar este agente principalmente?») cuya respuesta orienta solo esa conversación, sin guardarse como memoria ni instrucción permanente.
 
 ### Changed
+- El agente distingue cuándo mostrar opciones, formularios, tablas filtrables y gráficos en el chat, y cuándo crear una página con controles propios.
 - «Buscar mensajes» y «Encargos por atender» se abren desde el menú de tres puntos de la conversación.
 - El compositor de Agentes usa un texto de entrada más breve, agrupa el modelo con las opciones y deja el botón de envío a la derecha.
 - En la vista Normal de los chats de Bots, los avances del bot aparecen como mensajes junto con sus respuestas y archivos. Los pasos de herramientas se consultan en Detallado. Las incidencias y las solicitudes que requieren acción siguen visibles.
