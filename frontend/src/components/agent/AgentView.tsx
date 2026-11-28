@@ -1923,7 +1923,7 @@ export default function AgentView({
               const matches = (value: string) => value.toLocaleLowerCase('es').includes(textQuery);
               const chatsFor = (id: string) => (botChats.get(id) ?? []).filter((item) => matches(item.title || 'Conversación'));
               const visibleProfiles = profiles.filter((profile) => matches(`${profile.name} ${profile.description}`) || chatsFor(profile.id).length > 0);
-              const showDefault = matches('Antares') || chatsFor(DEFAULT_BOT).length > 0;
+              const hasDefaultChatMatches = chatsFor(DEFAULT_BOT).length > 0;
               const activityFor = (profile: AgentProfile) => botChats.get(profile.id)?.find(
                 (item) => item.last_reply && !item.incognito && (showHidden || !sidebarPrefs.hidden.includes(item.id)),
               )?.last_reply;
@@ -2110,27 +2110,10 @@ export default function AgentView({
                       </div>, document.body,
                     )}
                     <div id={botListId} hidden={agentsCollapsed && !searchOpen} className="custom-scrollbar min-h-0 overflow-y-auto">
-                    {query && !showDefault && visibleProfiles.length === 0 && (
+                    {query && !hasDefaultChatMatches && visibleProfiles.length === 0 && (
                       <p className="px-2.5 py-2 text-[12px] text-[var(--text-muted)]">Sin resultados para «{query}».</p>
                     )}
-                    {showDefault && <>
-                      <div className={`flex h-12 items-center gap-1 rounded-lg pl-1 pr-2 hover:bg-[var(--agent-sidebar-hover)] ${session && !activeProfile ? 'bg-[var(--agent-sidebar-hover)]' : ''}`}>
-                        <button type="button" title="Abrir conversación con Antares" aria-label="Abrir conversación con Antares" className="flex h-full min-w-0 flex-1 items-center gap-2 text-left text-[13px] text-[var(--agent-sidebar-title)]"
-                          onClick={() => {
-                            const chats = botChats.get(DEFAULT_BOT) ?? [];
-                            const recent = chats.find((item) => item.id === sessionId) ?? chats.find((item) => !sidebarPrefs.hidden.includes(item.id));
-                            if (recent) selectSession(recent.id);
-                            else void newSession();
-                          }}>
-                          <AgentAvatar seed={DEFAULT_BOT} name="Antares" size={32} />
-                          Antares
-                        </button>
-                        <button type="button" className={BOT_HEADER_BUTTON} aria-label="Nueva conversación con Antares" title="Nueva conversación con Antares" onClick={() => void newSession()}>
-                          <Plus size={14} />
-                        </button>
-                      </div>
-                      {query && renderHistory(DEFAULT_BOT, 'Antares')}
-                    </>}
+                    {query && renderHistory(DEFAULT_BOT, 'Antares')}
                     {shownAgentGroups.map((group, index) =>
                       group.label ? (
                         <section key={group.label} aria-label={group.label} className="flex flex-col gap-0.5">

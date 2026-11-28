@@ -471,7 +471,7 @@ it('busca bots y chats en un panel sin perder el borrador', async () => {
   expect(sidebar.queryByTitle('Abrir conversación con Revisor de PDFs')).not.toBeInTheDocument();
   const chat = sidebar.getByRole('button', { name: 'Primera' });
   const list = chat.closest('.overflow-y-auto');
-  expect(list).toContainElement(within(agents).getByTitle('Abrir conversación con Antares'));
+  expect(list).toContainElement(within(agents).getByRole('group', { name: 'Historial de Antares' }));
   expect(list).not.toContainElement(within(agents).getByRole('button', { name: 'Bots' }));
   fireEvent.click(sidebar.getByRole('button', { name: 'Cerrar búsqueda' }));
   expect(sidebar.getByTitle('Abrir conversación con Revisor de PDFs')).toBeInTheDocument();
@@ -560,7 +560,7 @@ it('muestra conversaciones de una sola línea y reserva los avatares de la barra
   expect(within(sidebar).queryByText(/prueba|local|hace|ahora/)).not.toBeInTheDocument();
   expect(within(sidebar).getByTitle('Proveedor sin conexión')).toBeInTheDocument();
   expect(screen.getByRole('main', { name: 'Conversación del agente' }).querySelector('header svg[role="img"]')).toBeNull();
-  expect(within(sidebar).getAllByRole('img')).toHaveLength(2);
+  expect(within(sidebar).getAllByRole('img')).toHaveLength(1);
   expect(within(sidebar).getByRole('img', { name: 'Reportes' })).toBeInTheDocument();
   const second = await findChat('Conversación');
   await act(async () => { fireEvent.click(second); });
@@ -687,7 +687,7 @@ it('abre el menú compacto del bot con clic derecho y permite editarlo con tecla
   expect(screen.queryByRole('dialog', { name: 'Editar agente Revisor' })).not.toBeInTheDocument();
 });
 
-it('muestra los chats de Antares solo al buscar y omite las secciones por fecha', async () => {
+it('oculta la fila de Antares y permite abrir sus chats desde la búsqueda', async () => {
   render(<AgentView onConfigureProvider={vi.fn()} />);
   const sidebar = screen.getByRole('complementary', { name: 'Bots' });
   const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
@@ -696,11 +696,8 @@ it('muestra los chats de Antares solo al buscar y omite las secciones por fecha'
   expect(within(sidebar).queryByText('Nuevo chat')).not.toBeInTheDocument();
   expect(within(sidebar).queryByRole('textbox')).not.toBeInTheDocument();
   expect(within(sidebar).queryByRole('region', { name: 'Conversaciones' })).not.toBeInTheDocument();
-  expect(within(sidebar).getByRole('button', { name: 'Nueva conversación con Antares' })).toBeInTheDocument();
+  expect(within(sidebar).queryByRole('button', { name: /conversación con Antares/ })).not.toBeInTheDocument();
   expect(within(sidebar).queryByRole('button', { name: 'Historial de Antares' })).not.toBeInTheDocument();
-  expect(within(sidebar).queryByRole('button', { name: 'Primera' })).not.toBeInTheDocument();
-  await act(async () => { fireEvent.click(within(sidebar).getByRole('button', { name: 'Abrir conversación con Antares' })); });
-  expect(list).toHaveBeenCalledWith(session.id);
   expect(within(sidebar).queryByRole('button', { name: 'Primera' })).not.toBeInTheDocument();
   const bots = within(within(sidebar).getByRole('region', { name: 'Agentes' }));
   fireEvent.click(bots.getByRole('button', { name: 'Buscar en Bots' }));
@@ -709,7 +706,12 @@ it('muestra los chats de Antares solo al buscar y omite las secciones por fecha'
   expect(within(sidebar).queryByRole('button', { name: 'Primera' })).not.toBeInTheDocument();
   fireEvent.change(search, { target: { value: 'Sin resultados' } });
   expect(within(sidebar).getByText('Sin resultados para «Sin resultados».')).toBeInTheDocument();
-  expect(await findChat('Primera')).toBeVisible();
+  const chat = await findChat('Primera');
+  expect(chat).toBeVisible();
+  expect(within(sidebar).queryByRole('button', { name: /conversación con Antares/ })).not.toBeInTheDocument();
+  await act(async () => { fireEvent.click(chat); });
+  expect(list).toHaveBeenCalledWith(session.id);
+  expect(chat).toHaveAttribute('aria-current', 'page');
   expect(within(sidebar).queryByRole('region', { name: /^(Hoy|Anteriores)$/ })).not.toBeInTheDocument();
   fireEvent.keyDown(search, { key: 'Escape' });
   expect(within(sidebar).queryByRole('textbox')).not.toBeInTheDocument();
@@ -775,14 +777,14 @@ it('muestra seis agentes y despliega el resto con Ver todos', async () => {
   render(<AgentView />);
   const agents = within(await screen.findByRole('region', { name: 'Agentes' }));
   await agents.findByRole('img', { name: 'Agente 0' });
-  expect(agents.getAllByRole('img')).toHaveLength(7);
+  expect(agents.getAllByRole('img')).toHaveLength(6);
   expect(agents.queryByRole('img', { name: 'Agente 6' })).not.toBeInTheDocument();
   const more = agents.getByRole('button', { name: 'Ver todos (8)' });
   expect(more).toHaveAttribute('aria-expanded', 'false');
   fireEvent.click(more);
-  expect(agents.getAllByRole('img')).toHaveLength(9);
+  expect(agents.getAllByRole('img')).toHaveLength(8);
   fireEvent.click(agents.getByRole('button', { name: 'Ver menos' }));
-  expect(agents.getAllByRole('img')).toHaveLength(7);
+  expect(agents.getAllByRole('img')).toHaveLength(6);
   fireEvent.click(screen.getByRole('button', { name: 'Buscar en Bots' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Buscar en Bots' }), { target: { value: 'Agente 7' } });
   expect(agents.getByRole('img', { name: 'Agente 7' })).toBeInTheDocument();
@@ -838,7 +840,7 @@ it('oculta y muestra la barra lateral sin perder la conversación ni el borrador
 
 it('permite ocultar la barra sin conversación activa y Ctrl+K la recupera para buscar', async () => {
   render(<AgentView />);
-  await screen.findByRole('button', { name: 'Abrir conversación con Antares' });
+  await screen.findByRole('button', { name: 'Buscar en Bots' });
   fireEvent.click(screen.getByRole('button', { name: 'Ocultar barra lateral' }));
   expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
   fireEvent.keyDown(screen.getByRole('main'), { key: 'k', ctrlKey: true });
@@ -2279,8 +2281,9 @@ it('crea la conversación con el modelo real elegido en el selector', async () =
   const dialog = await screen.findByRole('dialog', { name: 'Modelos disponibles' });
   await waitFor(() => expect(within(dialog).getByText('otro-modelo')).toBeInTheDocument());
   fireEvent.click(within(dialog).getByText('otro-modelo'));
-  const newChat = screen.getByRole('button', { name: 'Nueva conversación con Antares' });
-  await act(async () => { fireEvent.click(newChat); });
+  editComposer(screen.getByRole('textbox', { name: 'Mensaje para el agente' }), 'Primer mensaje');
+  const send = screen.getByRole('button', { name: 'Enviar' });
+  await act(async () => { fireEvent.click(send); });
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ provider: 'local', model: 'otro-modelo' }));
 });
 
