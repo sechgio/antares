@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 const { shared, ctx, conversation, requireSession, sessions, validation, wakeWaiters, bridge, readPlan } = require('./agent-shared');
-const { isActiveTask, pruneTasks, recordRun, transition, unmarked, latestTaskOutcome, submissionOutcome, MAX_QUESTION_CHARS, MAX_TASK_CONTINUATIONS, submitContinuation, TASK_REPORT_TOOL, TASK_REPORT_PROMPT } = require('./agent-task-utils');
+const { isActiveTask, pruneTasks, recordRun, transition, unmarked, latestTaskOutcome, submissionOutcome, MAX_QUESTION_CHARS, MAX_OUTPUT_CHARS, MAX_TASK_CONTINUATIONS, submitContinuation, TASK_REPORT_TOOL, TASK_REPORT_PROMPT } = require('./agent-task-utils');
 const queue = require('./agent-queue');
 const { promotable } = require('./agent-compaction');
 
@@ -511,6 +511,7 @@ async function resumeDelegation({ profile, role, task, resumeId, sessionId, pare
     delete current.delegation.retry_at;
     current.delegation.delivery = { state: 'pending', attempts: 0 };
     delete current.delegation.result_request;
+    delete current.delegation.completion;
     delete current.delegation.inline_waits;
     delete current.delegation.cancelled_at;
     delete current.delegation.cancelled_reason;
@@ -851,12 +852,27 @@ async function delegationAnswer(child) {
   return delegationReport(child, await require('./agent-projection').allEntries(await conversation(child.id)));
 }
 
+function delegationCompletion(child, outcome) {
+  const kind = child.last_error ? 'error' : outcome.kind === 'done' && !outcome.output ? 'empty' : outcome.kind;
+  const completion = {
+    kind,
+    outcome: kind === 'done' ? 'succeeded' : 'failed',
+    reported_at: Date.now(),
+  };
+  if (outcome.output) completion.output = String(outcome.output).slice(0, MAX_OUTPUT_CHARS);
+  if (!child.last_error && outcome.question) completion.question = String(outcome.question).slice(0, MAX_QUESTION_CHARS);
+  if (!child.last_error && outcome.reason) completion.reason = String(outcome.reason).slice(0, MAX_STOP_REASON_CHARS);
+  if (child.last_error) completion.error = unmarked(child.last_error).slice(0, MAX_STOP_REASON_CHARS);
+  return completion;
+}
+
 async function delegationSnapshot(child) {
   const entries = await require('./agent-projection').allEntries(await conversation(child.id));
   const outcome = latestTaskOutcome(entries);
   return {
     child,
     report: delegationReport(child, entries),
+    completion: delegationCompletion(child, outcome),
     awaiting_user: !child.last_error && outcome.kind === 'needs_input',
     question: child.last_error ? '' : outcome.question || '',
   };
@@ -958,6 +974,20 @@ async function describeDelegation(child) {
     described.max_rounds = Number(job.continuation.max_rounds) || 0;
   }
   if (job.cancelled_reason) described.reason = String(job.cancelled_reason).slice(0, MAX_STOP_REASON_CHARS);
+  if (job.completion) {
+    const completion = job.completion;
+    described.completion = {
+      kind: String(completion.kind || ''),
+      outcome: completion.outcome === 'failed' ? 'failed' : 'succeeded',
+      ...(completion.output ? { output: String(completion.output).slice(0, MAX_OUTPUT_CHARS) } : {}),
+      ...(completion.question ? { question: String(completion.question).slice(0, MAX_QUESTION_CHARS) } : {}),
+      ...(completion.reason ? { reason: String(completion.reason).slice(0, MAX_STOP_REASON_CHARS) } : {}),
+      ...(completion.error ? { error: String(completion.error).slice(0, MAX_STOP_REASON_CHARS) } : {}),
+      ...(completion.reported_at ? { reported_at: Number(completion.reported_at) } : {}),
+      ...(completion.request_id ? { request_id: String(completion.request_id) } : {}),
+      round: Number(completion.round) || 0,
+    };
+  }
   described.awaiting_user = job.awaiting_user === true;
   if (job.awaiting_question) described.question = String(job.awaiting_question).slice(0, 200);
   if (job.delivery) {
@@ -1431,6 +1461,13 @@ async function deliverDelegations(state, parent, children, open) {
         if (snapshot?.question) current.delegation.awaiting_question = String(snapshot.question).slice(0, 200);
         else delete current.delegation.awaiting_question;
         current.delegation.result_request = `${key}:result`;
+        if (snapshot?.completion && !current.delegation.completion) {
+          current.delegation.completion = {
+            ...snapshot.completion,
+            round: Number(current.delegation.round) || 0,
+            request_id: `${key}:result`,
+          };
+        }
         current.delegation.delivery = {
           state: 'delivered',
           attempts: Number(current.delegation.delivery?.attempts) || 0,
