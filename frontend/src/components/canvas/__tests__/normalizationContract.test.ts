@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import normalizationCases from '../../../../../shared/canvas-normalization-cases.json';
-import { normalizeDocument, UnsupportedCanvasVersionError, type CanvasDocument } from '../types';
+import { normalizeDocument, type CanvasDocument } from '../types';
+import { UnsupportedCanvasVersionError } from '../versionGate';
 
 describe('Canvas normalization contract', () => {
   for (const testCase of normalizationCases.guideCases) {

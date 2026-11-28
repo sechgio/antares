@@ -81,6 +81,7 @@ function run() {
     'frontend',
     'frontend-shard-2',
     'frontend-shard-3',
+    'frontend-shard-4',
     'backend',
   ];
   assert(
@@ -111,6 +112,7 @@ function run() {
     frontend: 'frontend',
     'frontend-shard-2': 'frontend',
     'frontend-shard-3': 'frontend',
+    'frontend-shard-4': 'frontend',
     backend: 'backend',
   };
   for (const [name, gate] of Object.entries(gateByJob)) {
@@ -175,7 +177,7 @@ function run() {
       `${path} selects every job: unknown or shared paths must never skip coverage`,
     );
   }
-  for (const name of ['frontend', 'frontend-shard-2', 'frontend-shard-3']) {
+  for (const name of ['frontend', 'frontend-shard-2', 'frontend-shard-3', 'frontend-shard-4']) {
     assert(
       job(name).includes('with-budget.js 60 -- node scripts/run-test-suites.js frontend'),
       `${name} fails the step when the test run exceeds the 60s shard budget`,
@@ -213,10 +215,11 @@ function run() {
     'The frontend build checks types with bun check and verifies both bundle budgets',
   );
   assert(
-    job('frontend').includes('node scripts/run-test-suites.js frontend 1/3') &&
-      job('frontend-shard-2').includes('node scripts/run-test-suites.js frontend 2/3') &&
-      job('frontend-shard-3').includes('node scripts/run-test-suites.js frontend 3/3'),
-    'The frontend suite is split into three duration-balanced shards instead of one long job',
+    job('frontend').includes('node scripts/run-test-suites.js frontend 1/4') &&
+      job('frontend-shard-2').includes('node scripts/run-test-suites.js frontend 2/4') &&
+      job('frontend-shard-3').includes('node scripts/run-test-suites.js frontend 3/4') &&
+      job('frontend-shard-4').includes('node scripts/run-test-suites.js frontend 4/4'),
+    'The frontend suite is split into four duration-balanced shards instead of one long job',
   );
   assert(
     job('lint').includes('with-budget.js 60 -- bun run lint') &&
@@ -280,7 +283,7 @@ function run() {
     assert(calls.length === 1, `Windows CI runs the ${suite} suite exactly once`);
   }
   assert(
-    (ciJobs.match(/node scripts\/run-test-suites\.js frontend\b/g) || []).length === 3,
+    (ciJobs.match(/node scripts\/run-test-suites\.js frontend\b/g) || []).length === 4,
     'Windows CI runs the frontend suite exactly once per shard',
   );
   assert(
@@ -312,7 +315,7 @@ function run() {
     job('verify').includes('name: Lint, audit, and test (Windows)') &&
       job('verify').includes('if: always()') &&
       job('verify').includes(
-        'needs: [changes, lint, typecheck, build, contracts, electron, frontend, frontend-shard-2, frontend-shard-3, backend]',
+        'needs: [changes, lint, typecheck, build, contracts, electron, frontend, frontend-shard-2, frontend-shard-3, frontend-shard-4, backend]',
       ),
     'The existing required check always evaluates the selector and every worker job',
   );
@@ -341,7 +344,7 @@ function run() {
         '-Command',
         `
       function Invoke-Gate { ${gate} }
-      $resultNames = @('TYPECHECK_RESULT', 'BUILD_RESULT', 'CONTRACTS_RESULT', 'ELECTRON_RESULT', 'FRONTEND_RESULT', 'FRONTEND_SHARD_2_RESULT', 'FRONTEND_SHARD_3_RESULT', 'BACKEND_RESULT')
+      $resultNames = @('TYPECHECK_RESULT', 'BUILD_RESULT', 'CONTRACTS_RESULT', 'ELECTRON_RESULT', 'FRONTEND_RESULT', 'FRONTEND_SHARD_2_RESULT', 'FRONTEND_SHARD_3_RESULT', 'FRONTEND_SHARD_4_RESULT', 'BACKEND_RESULT')
       $gateNames = @('GATE_TYPECHECK', 'GATE_BUILD', 'GATE_CONTRACTS', 'GATE_ELECTRON', 'GATE_FRONTEND', 'GATE_BACKEND')
       function Reset-Env {
         [Environment]::SetEnvironmentVariable('CHANGES_RESULT', 'success')
@@ -386,7 +389,7 @@ function run() {
     );
   }
   assert(
-    ['frontend', 'frontend-shard-2', 'frontend-shard-3'].every(
+    ['frontend', 'frontend-shard-2', 'frontend-shard-3', 'frontend-shard-4'].every(
       (name) => job(name).includes("python: 'false'") && job(name).includes("root: 'false'"),
     ),
     'Frontend shards skip Python and root Electron installs after moving agent-profiles to root Vitest',

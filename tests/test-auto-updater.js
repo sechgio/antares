@@ -289,14 +289,16 @@ async function run() {
     };
     mod = freshAutoUpdater();
     mod.setupAutoUpdater(false, flushDeps);
-    flushUpdater.checkResult = Promise.resolve({ version: null });
     await ipcMain.handlers.get('auto-update-check')({ trusted: true });
     flushUpdater.emit('update-downloaded', { version: '9.9.9' });
 
     flushOutcome = 'save_failed';
     res = await ipcMain.handlers.get('auto-update-install')({ trusted: true });
     assert(res.success === false && res.reason === 'save_failed', 'failed canvas flush blocks the installer');
-    assert(flushCalls.length === 1, 'flush runs before the install decision');
+    assert(
+      flushCalls.length === 1 && flushCalls[0] === win,
+      'flush runs for the main window before the install decision',
+    );
     assert(flushUpdater.installCalls.length === 0, 'quitAndInstall is not called when the flush fails');
 
     flushOutcome = false;
@@ -309,12 +311,17 @@ async function run() {
     assert(res.success === true, 'clean flush lets the installer run');
     assert(flushUpdater.installCalls.length === 1, 'quitAndInstall runs once after a clean flush');
 
-    flushOutcome = true;
     let resolveFlush;
-    flushDeps.flushCanvasBeforeQuit = () => new Promise((resolve) => { resolveFlush = resolve; });
+    flushDeps.flushCanvasBeforeQuit = () =>
+      new Promise((resolve) => {
+        resolveFlush = resolve;
+      });
     const first = ipcMain.handlers.get('auto-update-install')({ trusted: true });
     const second = await ipcMain.handlers.get('auto-update-install')({ trusted: true });
-    assert(second.success === false && second.reason === 'install in progress', 'concurrent install clicks are rejected');
+    assert(
+      second.success === false && second.reason === 'install in progress',
+      'concurrent install clicks are rejected',
+    );
     resolveFlush(true);
     const firstRes = await first;
     assert(firstRes.success === true, 'the first install completes after its flush');

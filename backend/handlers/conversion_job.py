@@ -6,7 +6,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from concurrent.futures import ALL_COMPLETED, CancelledError, Future, as_completed, wait
+from concurrent.futures import CancelledError, Future, as_completed, wait
 from pathlib import Path
 from typing import Any
 
@@ -470,7 +470,7 @@ def _drive_chunk_loop(
                     prefetched_for_start = next_start
     finally:
         if cancelled:
-            wait(futures, return_when=ALL_COMPLETED)
+            wait([future for future in futures if isinstance(future, Future) and not future.done()])
 
     return cancelled
 

@@ -59,43 +59,38 @@ function makeHistory(): CanvasHistoryHandle {
   } as unknown as CanvasHistoryHandle;
 }
 
-function renderFlush(overrides?: {
-  history?: CanvasHistoryHandle;
-  onSave?: (options?: { silent?: boolean }) => Promise<boolean>;
-  isOpenDirty?: () => boolean;
-  commitInlineEdit?: () => void;
-  editingLayerId?: string | null;
-}) {
-  let listener: ((method: string) => Promise<void>) | undefined;
+function renderFlush(overrides?: Partial<Parameters<typeof useCanvasQuitFlush>[0]>) {
+  const listeners: ((method: string) => Promise<void>)[] = [];
   notifyMock.onNotify.mockImplementation((callback: (method: string) => Promise<void>) => {
-    listener = callback;
+    listeners.push(callback);
     return vi.fn();
   });
 
-  renderHook(() => useCanvasQuitFlush({
-    history: overrides?.history ?? makeHistory(),
-    editingLayerId: overrides?.editingLayerId ?? null,
-    commitInlineEdit: overrides?.commitInlineEdit ?? vi.fn(),
-    commitPageLayersGesture: vi.fn(),
-    onPanelCommitLive: vi.fn(),
-    onSave: overrides?.onSave ?? vi.fn(async () => true),
-    panelBaselineRef: { current: null },
-    gestureBaselineRef: { current: null },
-    renameBaselineRef: { current: null },
-    isOpenDirty: overrides?.isOpenDirty ?? (() => true),
-  }));
+  renderHook(() =>
+    useCanvasQuitFlush({
+      history: makeHistory(),
+      editingLayerId: null,
+      commitInlineEdit: vi.fn(),
+      commitPageLayersGesture: vi.fn(),
+      onPanelCommitLive: vi.fn(),
+      onSave: vi.fn(async () => true),
+      panelBaselineRef: { current: null },
+      gestureBaselineRef: { current: null },
+      renameBaselineRef: { current: null },
+      isOpenDirty: () => true,
+      ...overrides,
+    }),
+  );
 
-  return async () => {
-    await act(async () => {
-      await listener?.('app.flush-canvas-before-quit');
+  return () =>
+    act(async () => {
+      await Promise.all(listeners.map((listener) => listener('app.flush-canvas-before-quit')));
     });
-  };
 }
 
 describe('useCanvasQuitFlush', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    ackMock.acknowledgeCanvasFlush.mockResolvedValue(undefined);
     vi.mocked(api.canvasSave).mockResolvedValue({ document: makeHistory().document });
     vi.mocked(api.canvasSaveHistory).mockResolvedValue({ success: true });
   });
@@ -126,7 +121,7 @@ describe('useCanvasQuitFlush', () => {
     expect(ackMock.acknowledgeCanvasFlush).toHaveBeenCalledWith(false);
   });
 
-  it('acks failure when onSave returns false without throwing and nothing else persists the document', async () => {
+  it('acks failure when local fallback cannot save the history', async () => {
     const history = makeHistory();
     const onSave = vi.fn(async () => false);
     vi.mocked(api.canvasSaveHistory).mockRejectedValue(new Error('disk full'));

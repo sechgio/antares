@@ -1,3 +1,4 @@
+import { assertSupportedCanvasVersion } from './versionGate';
 import schema from '../../../../shared/canvas-schema.json';
 
 export const DOCUMENT_VERSION = schema.documentVersion as unknown as 2;
@@ -345,22 +346,6 @@ function findParentCycleBreaks(layers: CanvasLayer[]): Set<string> {
     for (const id of path) visited.add(id);
   }
   return cycleNodes;
-}
-
-export class UnsupportedCanvasVersionError extends Error {
-  readonly foundVersion: number;
-
-  constructor(foundVersion: number) {
-    super(`El documento Canvas usa el formato v${foundVersion}, más reciente que v${DOCUMENT_VERSION}; actualiza Antares para abrirlo`);
-    this.name = 'UnsupportedCanvasVersionError';
-    this.foundVersion = foundVersion;
-  }
-}
-
-export function assertSupportedCanvasVersion(version: unknown): void {
-  if (typeof version === 'number' && Number.isFinite(version) && version > DOCUMENT_VERSION) {
-    throw new UnsupportedCanvasVersionError(version);
-  }
 }
 
 export function normalizeDocument(doc: CanvasDocument): CanvasDocument {

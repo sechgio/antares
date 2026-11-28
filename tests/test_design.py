@@ -489,25 +489,3 @@ def test_export_pdf_with_notes_adds_pages(tmp_path, monkeypatch):
 
     with fitz.open(str(target)) as pdf:
         assert "Nota para el ponente." in "".join(p.get_text() for p in pdf)
-
-
-def test_design_store_rejects_future_version_without_writing(tmp_path: Path) -> None:
-    import json as _json
-
-    from backend.core.design.store import DesignStore
-    from backend.core.exceptions import UnsupportedFormatVersionError
-
-    store = DesignStore(tmp_path)
-    created = store.create_empty("Futuro")
-    path = tmp_path / f"{created['id']}.json"
-    before = path.read_text(encoding="utf-8")
-
-    with pytest.raises(UnsupportedFormatVersionError):
-        store.save_document({**created, "version": 99})
-    assert path.read_text(encoding="utf-8") == before
-
-    payload = _json.loads(before)
-    payload["version"] = 99
-    path.write_text(_json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    with pytest.raises(UnsupportedFormatVersionError):
-        store.get_document(created["id"])

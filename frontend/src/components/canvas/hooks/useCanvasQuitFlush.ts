@@ -82,7 +82,7 @@ export function useCanvasQuitFlush({
       flushFailed = commitFailed;
 
       if (isOpenDirtyRef.current()) {
-        let saveOk = false;
+        let saveOk: boolean;
         try {
           saveOk = await onSave({ silent: true });
         } catch {
@@ -92,7 +92,6 @@ export function useCanvasQuitFlush({
 
         if (history.hasUnsavedEditsRef.current) {
           let unpin: (() => void) | undefined;
-          let fallbackOk = false;
           try {
             unpin = pinImageRefs([
               ...collectImageRefsFromLayers(history.documentRef.current.layers),
@@ -109,13 +108,12 @@ export function useCanvasQuitFlush({
               api.canvasSaveHistory(serialized.id, serializedPast, serializedFuture),
             ]);
             history.markSaved();
-            fallbackOk = true;
+            flushFailed = commitFailed;
           } catch {
             flushFailed = 'canvas_save_failed';
           } finally {
             unpin?.();
           }
-          if (fallbackOk && !commitFailed) flushFailed = undefined;
         }
       }
       reportFrontendEvent({
@@ -143,12 +141,7 @@ export function useCanvasQuitFlush({
     const release = registerCanvasFlushOwner();
     const unsubscribe = onNotify(async (method) => {
       if (method !== 'app.flush-canvas-before-quit') return;
-      let saved = false;
-      try {
-        saved = await flushRef.current();
-      } catch {
-        saved = false;
-      }
+      const saved = await flushRef.current().catch(() => false);
       try {
         await acknowledgeCanvasFlush(saved);
       } catch {}
