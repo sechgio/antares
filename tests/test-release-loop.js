@@ -1,8 +1,8 @@
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execFileSync, execSync } = require('child_process');
 
-const { assert, finish } = require('./helpers/harness');
+const { assert, finish, makeTempDir } = require('./helpers/harness');
 
 const ROOT = path.join(__dirname, '..');
 const scriptPath = path.join(ROOT, 'scripts', 'release-loop.js');
@@ -50,6 +50,18 @@ function run() {
   } catch {
     assert(false, 'release-loop.js parses without syntax errors');
   }
+
+  const bumpDir = makeTempDir('antares-bump-version-');
+  const packagePath = path.join(bumpDir, 'package.json');
+  const changelogPath = path.join(bumpDir, 'CHANGELOG.md');
+  const changelog = '# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- Pending fix\n';
+  fs.writeFileSync(packagePath, JSON.stringify({ version: '1.2.3' }));
+  fs.writeFileSync(changelogPath, changelog);
+
+  execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'bump-version.js'), 'patch'], { cwd: bumpDir });
+
+  assert(JSON.parse(fs.readFileSync(packagePath, 'utf8')).version === '1.2.4', 'bump updates the package version');
+  assert(fs.readFileSync(changelogPath, 'utf8') === changelog, 'bump leaves the manually edited changelog intact');
 
   finish();
 }
