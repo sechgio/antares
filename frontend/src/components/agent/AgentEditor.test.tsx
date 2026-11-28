@@ -28,6 +28,7 @@ it('crea un agente con indicaciones y solo las herramientas elegidas', async () 
   const create = screen.getByRole('button', { name: 'Crear y chatear' });
   expect(create).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Nombre del agente'), { target: { value: 'Informe mensual' } });
+  expect(screen.getByRole('img', { name: 'Informe mensual' })).toHaveAttribute('src', expect.stringMatching(/orca-bot-mascots\/.*\.webp$/));
   fireEvent.change(screen.getByLabelText('Indicaciones del agente'), { target: { value: 'Usa la plantilla de cortes' } });
   fireEvent.click(screen.getByRole('radio', { name: 'Color Verde' }));
   fireEvent.click(screen.getByText('Opciones avanzadas'));

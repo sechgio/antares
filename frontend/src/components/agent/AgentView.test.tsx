@@ -570,7 +570,7 @@ it('marca como no leído y cambia el nombre del agente desde su menú', async ()
   expect(within(sidebar).getByRole('button', { name: 'Opciones de Auditor' })).toBeInTheDocument();
 });
 
-it('abre el buscador desde el encabezado de conversaciones sin barra superior', async () => {
+it('abre el buscador desde el encabezado de Bots sin barra superior', async () => {
   render(<AgentView onConfigureProvider={vi.fn()} />);
   const sidebar = screen.getByRole('complementary', { name: 'Agentes y conversaciones' });
   await within(sidebar).findByRole('button', { name: 'Primera' });
@@ -579,7 +579,8 @@ it('abre el buscador desde el encabezado de conversaciones sin barra superior', 
   expect(within(sidebar).queryByRole('textbox')).not.toBeInTheDocument();
   const conversations = within(within(sidebar).getByRole('region', { name: 'Conversaciones' }));
   expect(conversations.getByRole('button', { name: 'Nueva conversación' })).toBeInTheDocument();
-  fireEvent.click(conversations.getByRole('button', { name: 'Buscar agentes y conversaciones' }));
+  const bots = within(within(sidebar).getByRole('region', { name: 'Agentes' }));
+  fireEvent.click(bots.getByRole('button', { name: 'Buscar agentes y conversaciones' }));
   const search = within(sidebar).getByRole('textbox', { name: 'Buscar agentes y conversaciones' });
   expect(search).toHaveFocus();
   fireEvent.change(search, { target: { value: 'Sin resultados' } });
@@ -587,6 +588,33 @@ it('abre el buscador desde el encabezado de conversaciones sin barra superior', 
   fireEvent.keyDown(search, { key: 'Escape' });
   expect(within(sidebar).queryByRole('textbox')).not.toBeInTheDocument();
   expect(within(sidebar).getByRole('button', { name: 'Primera' })).toBeInTheDocument();
+});
+
+it('muestra la última respuesta y permite plegar y desplegar el historial de un bot', async () => {
+  const profile = { id: 'a1', name: 'Kai', description: 'Informes', instructions: 'x', starter: '', tools: null, created_at: 1, updated_at: 1 };
+  const reply = { text: 'Informe listo\nRevisé los anexos.', at: Date.now() - 45 * 60_000 };
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [profile] });
+  vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [{ ...session, profile, last_reply: reply }] });
+  render(<AgentView />);
+
+  const bots = within(screen.getByRole('region', { name: 'Agentes' }));
+  await bots.findByText('Informe listo Revisé los anexos.');
+  expect(bots.getByText('45m')).toHaveAttribute('datetime', new Date(reply.at).toISOString());
+  expect(agentApi.agentSessionsList).toHaveBeenCalledWith(true);
+  expect(bots.queryByText('Informes')).not.toBeInTheDocument();
+  const history = bots.getByRole('button', { name: 'Conversaciones de Kai' });
+  fireEvent.click(history);
+  expect(history).toHaveAttribute('aria-expanded', 'true');
+  expect(within(bots.getByRole('group', { name: 'Historial de Kai' })).getByRole('button', { name: 'Primera' })).toBeVisible();
+  fireEvent.click(history);
+  expect(bots.queryByRole('group', { name: 'Historial de Kai' })).not.toBeInTheDocument();
+
+  const header = bots.getByRole('button', { name: 'Bots' });
+  fireEvent.click(header);
+  expect(header).toHaveAttribute('aria-expanded', 'false');
+  expect(bots.queryByRole('img', { name: 'Kai' })).not.toBeInTheDocument();
+  fireEvent.click(header);
+  expect(bots.getByRole('img', { name: 'Kai' })).toBeVisible();
 });
 
 it('muestra seis agentes y despliega el resto con Ver todos', async () => {
@@ -619,13 +647,14 @@ it('fija agentes en una cuadrícula y los desfija desde el menú', async () => {
   ] });
   render(<AgentView />);
   const agents = within(await screen.findByRole('region', { name: 'Agentes' }));
-  await agents.findByRole('img', { name: 'Kai' });
+  const mascot = (await agents.findByRole('img', { name: 'Kai' })).getAttribute('src');
+  expect(mascot).toMatch(/orca-bot-mascots\/.*\.webp$/);
   expect(agents.queryByRole('group', { name: 'Agentes fijados' })).not.toBeInTheDocument();
 
   fireEvent.click(agents.getByRole('button', { name: 'Opciones de Kai' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Fijar' }));
   const grid = within(agents.getByRole('group', { name: 'Agentes fijados' }));
-  expect(grid.getByRole('img', { name: 'Kai' })).toBeInTheDocument();
+  expect(grid.getByRole('img', { name: 'Kai' })).toHaveAttribute('src', mascot);
   expect(grid.queryByText('Informes')).not.toBeInTheDocument();
   expect(grid.queryByRole('img', { name: 'Shen' })).not.toBeInTheDocument();
   expect(JSON.parse(localStorage.getItem('antares-agent-sidebar') ?? '{}')).toMatchObject({ pinned: ['a1'] });

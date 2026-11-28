@@ -2653,6 +2653,25 @@ async function main() {
   }
 
   {
+    await openFaux([fauxAssistantMessage('Informe listo')], makeBridge().bridge);
+    const { profile } = await runtime.handlers.agent_profile_save({ name: 'Informes', instructions: 'Revisa informes' });
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    const list = async (include_profile_activity) => (await runtime.handlers.agent_sessions_list({ include_profile_activity }))
+      .sessions.find((item) => item.id === session.id);
+    assert(!('last_reply' in await list(true)), 'un chat sin respuesta no tiene vista previa');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: '¿Cómo va?' });
+    assert(await waitIdle(session.id), 'el bot acaba de responder');
+    const { last_reply: reply } = await list(true);
+    assert(reply?.text === 'Informe listo' && reply.at > 0, 'actividad usa la respuesta real y su fecha');
+    assert(!('last_reply' in await list(undefined)), 'el cliente anterior recibe el listado previo');
+    await runtime.handlers.agent_session_incognito_set({ id: session.id, incognito: true });
+    assert(!('last_reply' in await list(true)), 'la conversación incógnita no expone su respuesta en el panel');
+    await runtime.handlers.agent_session_incognito_set({ id: session.id, incognito: false });
+    assert((await list(true)).last_reply?.text === 'Informe listo', 'el panel vuelve a mostrar la actividad al salir de incógnito');
+    await runtime.shutdown();
+  }
+
+  {
     const { supportsReasoning, thinkingLevelFor, modelDefinition } = require('../electron/agent-execution');
     assert(
       supportsReasoning('anthropic_messages', 'claude-sonnet-4-5') &&

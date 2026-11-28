@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentProfile } from '../../api/agentApi';
-import AgentAvatar from './AgentAvatar';
+import { BotAvatar } from './AgentAvatar';
 
 const mentionSelector = '[data-agent-mention]';
 
@@ -216,7 +216,7 @@ export default function AgentComposerInput({ ref, value, profiles, placeholder, 
         return profile
           ? createPortal(
               <span aria-hidden="true" className="agent-composer-mention-icon">
-                <AgentAvatar seed={profile.id} color={profile.color} name={profile.name} size={15} />
+                <BotAvatar seed={profile.id} color={profile.color} name={profile.name} size={15} />
               </span>,
               mention,
               String(index),

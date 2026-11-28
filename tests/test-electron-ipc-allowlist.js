@@ -23,6 +23,12 @@ if (!['agent', 'user', 'tab-1', 'tab-27'].every((id) => browserTab.test(id))
 }
 
 const transcript = require('../shared/ipc-method-catalog.json').methods.agent_messages_list;
+const sessionList = memoryShare.agent_sessions_list;
+if (sessionList.handler !== 'native:agent' || !sessionList.idempotent
+  || sessionList.inputSchema.required?.includes('include_profile_activity')
+  || sessionList.inputSchema.properties.include_profile_activity.type !== 'boolean') {
+  throw new Error('La actividad de perfiles debe ser opcional en el listado de sesiones de solo lectura');
+}
 if (transcript.handler !== 'native:agent' || !transcript.idempotent
   || transcript.outputSchema.properties.messages.items.properties.attachments.items.required.join(',') !== 'path,folder') {
   throw new Error('El historial debe conservar adjuntos por mensaje sin ampliar permisos ni cambiar su ruta IPC');

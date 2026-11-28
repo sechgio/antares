@@ -10,7 +10,7 @@ import Input from '../ui/Input';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import Textarea from '../ui/Textarea';
 import Toggle from '../ui/Toggle';
-import AgentAvatar, { AGENT_AVATAR_COLORS } from './AgentAvatar';
+import { AGENT_AVATAR_COLORS, BotAvatar } from './AgentAvatar';
 import AgentRoutines from './AgentRoutines';
 import ModelPicker from './ModelPicker';
 import { METHOD_LABELS } from './methodLabels';
@@ -155,7 +155,7 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
       <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-6 pb-2 pt-4">
       <fieldset disabled={saving} className="min-w-0 space-y-5">
         <div className="flex items-center gap-4">
-          <AgentAvatar seed={profile?.id ?? (name || 'nuevo-agente')} color={color} name={name || 'Agente'} size={64} className="shrink-0" />
+          <BotAvatar seed={profile?.id ?? (name || 'nuevo-agente')} color={color} name={name || 'Agente'} size={64} />
           <label className="min-w-0 flex-1 space-y-2">
             <span className="block text-xs font-medium text-[var(--text-secondary)]">Nombre del agente</span>
             <Input autoFocus required value={name} onChange={(e) => setName(e.target.value)} maxLength={60} aria-label="Nombre del agente"

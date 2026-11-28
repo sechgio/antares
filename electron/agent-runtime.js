@@ -267,21 +267,32 @@ async function _syncListedReasoning() {
   }
 }
 
-async function sessionsList() {
+async function sessionsList(params) {
   await _syncListedReasoning();
-  const result = Object.values(await sessions())
+  const listed = Object.values(await sessions())
     .filter((s) => !s.deleted)
-    .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
-    .map(({ conversationId, legacy_id, deleted, import: _import, style, modules, ...rest }) => {
-      if (rest.approval_rules && typeof rest.approval_rules === 'object') {
-        rest.approval_rules = { ...rest.approval_rules };
+    .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0));
+  const result = listed.map(({ conversationId, legacy_id, deleted, import: _import, style, modules, ...rest }) => {
+    if (rest.approval_rules && typeof rest.approval_rules === 'object') {
+      rest.approval_rules = { ...rest.approval_rules };
+    }
+    return {
+      ...rest,
+      reasoning_levels: rest.reasoning_levels ?? (execution.supportsReasoning(style, rest.model) ? LEGACY_REASONING : []),
+    };
+  });
+  if (params?.include_profile_activity === true) {
+    const seen = new Set();
+    await Promise.all(listed.map(async (session, index) => {
+      const profileId = session.profile?.id;
+      if (!profileId || session.delegation || session.incognito || seen.has(profileId)) return;
+      seen.add(profileId);
+      const reply = await conversation(session.id).then(projection.profileReply).catch(() => null);
+      if (reply && !SECRET_RE.test(reply.text)) {
+        result[index].last_reply = { text: execution.sanitizeProviderError(reply.text).slice(0, 240), at: reply.at };
       }
-      return {
-        ...rest,
-        reasoning_levels:
-          rest.reasoning_levels ?? (execution.supportsReasoning(style, rest.model) ? LEGACY_REASONING : []),
-      };
-    });
+    }));
+  }
   return { sessions: result };
 }
 

@@ -80,6 +80,7 @@ export interface AgentSession {
   reasoning_levels?: AgentReasoningEffort[];
   incognito?: boolean;
   profile?: { id: string; name: string };
+  last_reply?: { text: string; at: number };
 }
 
 export type AgentMemoryScope = 'shared-read' | 'own' | 'none';
@@ -459,7 +460,8 @@ export interface AgentSkillCreateParams {
 }
 
 export const agentApi = {
-  agentSessionsList: () => _invoke<{ sessions: AgentSession[] }>('agent_sessions_list'),
+  agentSessionsList: (includeProfileActivity = false) =>
+    _invoke<{ sessions: AgentSession[] }>('agent_sessions_list', includeProfileActivity ? { include_profile_activity: true } : undefined),
 
   agentSessionCreate: (p: { provider: string; model?: string; title?: string; profile_id?: string }) =>
     _invoke<{ session: AgentSession }>('agent_session_create', p),

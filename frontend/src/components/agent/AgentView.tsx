@@ -19,6 +19,7 @@ import {
   ArrowUp,
   CalendarClock,
   ChevronDown,
+  ChevronRight,
   CornerDownLeft,
   CornerDownRight,
   FolderOpen,
@@ -34,6 +35,7 @@ import {
   Plus,
   Search,
   Settings2,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Wrench,
@@ -81,7 +83,7 @@ import Input from '../ui/Input';
 import Textarea from '../ui/Textarea';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { ProviderGlyph } from '../connections/connectionIcons';
-import AgentAvatar from './AgentAvatar';
+import AgentAvatar, { BotAvatar } from './AgentAvatar';
 import AgentComposerInput, { type AgentComposerInputHandle } from './AgentComposerInput';
 import ModelPicker from './ModelPicker';
 import PermissionPicker from './PermissionPicker';
@@ -135,6 +137,7 @@ const PAUSED_QUEUES_KEY = 'antares-agent-paused-message-queues';
 const VIEW_KEY = 'antares-agent-transcript-view';
 const SIDEBAR_KEY = 'antares-agent-sidebar';
 const AGENT_LIMIT = 6;
+const BOT_HEADER_BUTTON = 'flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--agent-sidebar-muted)] hover:bg-[var(--agent-sidebar-hover)] hover:text-[var(--agent-sidebar-title)]';
 const parseView = (raw: string): TranscriptView => (raw === 'thinking' || raw === 'verbose' ? raw : 'normal');
 
 type SendIntent = Readonly<{
@@ -303,6 +306,13 @@ function SidebarGroupLabel({ children }: { children: string }) {
   return <span className="px-1.5 pb-1 pt-3 text-[12px] font-medium text-[var(--text-muted)]">{children}</span>;
 }
 
+function botActivityAge(at: number, now: number) {
+  const minutes = Math.max(0, Math.floor((now - at) / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
+  return `${Math.floor(minutes / 1440)}d`;
+}
+
 export default function AgentView({
   onConfigureProvider,
   onOpenModule,
@@ -385,6 +395,11 @@ export default function AgentView({
   const [search, setSearch] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [agentsExpanded, setAgentsExpanded] = useState(false);
+  const [agentsCollapsed, setAgentsCollapsed] = useState(false);
+  const [expandedBotChats, setExpandedBotChats] = useState<string[]>([]);
+  const [sortBotsByActivity, setSortBotsByActivity] = useState(false);
+  const [botClock, setBotClock] = useState(Date.now);
+  const botListId = useId();
   const sessionSearchRef = useRef<HTMLInputElement | null>(null);
   const [toolsQuery, setToolsQuery] = useState('');
   const [toolsFilter, setToolsFilter] = useState<'all' | 'skills' | 'mcp'>('all');
@@ -584,6 +599,12 @@ export default function AgentView({
     stopEscapePropagation: true,
   });
   const toolsVisible = toolsMenu.isOpen && toolsMenu.position !== null;
+  const botOptions = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
+    align: 'end',
+    estimatedWidth: 210,
+    estimatedHeight: 76,
+    stopEscapePropagation: true,
+  });
   useEffect(() => {
     if (!toolsVisible) return;
     const frame = window.requestAnimationFrame(() => toolsSearchRef.current?.focus());
@@ -676,7 +697,7 @@ export default function AgentView({
 
   const refreshSessions = useCallback(async () => {
     try {
-      const res = await agentApi.agentSessionsList();
+      const res = await agentApi.agentSessionsList(true);
       setSessions(res.sessions);
       return res.sessions;
     } catch (err) {
@@ -684,6 +705,28 @@ export default function AgentView({
       return null;
     }
   }, [addToast]);
+
+  const watchedBotSessions = useMemo(() => JSON.stringify(sessions.filter((item) => item.profile && !item.incognito).map((item) => item.id)), [sessions]);
+  useEffect(() => {
+    const ids = new Set<string>(JSON.parse(watchedBotSessions));
+    if (ids.size === 0) return;
+    const clock = window.setInterval(() => setBotClock(Date.now()), 60_000);
+    let update: number | undefined;
+    const off = onNotify((method, params) => {
+      if (method !== 'agent.changed' || !params || typeof params !== 'object' || 'partial' in params
+          || !('session_id' in params) || typeof params.session_id !== 'string' || !ids.has(params.session_id)) return;
+      window.clearTimeout(update);
+      update = window.setTimeout(() => {
+        setBotClock(Date.now());
+        void refreshSessions();
+      }, 350);
+    });
+    return () => {
+      off();
+      window.clearInterval(clock);
+      window.clearTimeout(update);
+    };
+  }, [watchedBotSessions, refreshSessions]);
 
   useEffect(() => {
     void (async () => {
@@ -1044,6 +1087,17 @@ export default function AgentView({
       `${profile.name} ${profile.description}`.toLocaleLowerCase('es').includes(query),
     );
   }, [profiles, search]);
+  const botChats = useMemo(() => {
+    const chats = new Map<string, AgentSession[]>();
+    for (const session of sessions) {
+      if (!session.profile) continue;
+      const list = chats.get(session.profile.id) ?? [];
+      list.push(session);
+      chats.set(session.profile.id, list);
+    }
+    for (const list of chats.values()) list.sort((a, b) => b.updated_at - a.updated_at);
+    return chats;
+  }, [sessions]);
   const normalizeBotName = (value: string) =>
     value
       .normalize('NFKD')
@@ -1859,7 +1913,7 @@ export default function AgentView({
         <aside
           aria-label="Agentes y conversaciones"
           hidden={!sidebarOpen}
-          className={`agent-sidebar hidden h-full w-[248px] shrink-0 flex-col bg-[var(--bg-base)] p-2 ${sidebarOpen ? 'md:flex' : ''}`}
+          className={`agent-sidebar hidden h-full w-[282px] shrink-0 flex-col pl-[7px] pr-[5px] pt-1.5 ${sidebarOpen ? 'md:flex' : ''}`}
         >
           {searchOpen && (
             <div className="shrink-0 p-1">
@@ -1895,10 +1949,16 @@ export default function AgentView({
             </div>
           )}
 
-          <div className="mt-1 flex min-h-0 flex-1 flex-col gap-0.5 px-1">
+          <div className="flex min-h-0 flex-1 flex-col px-1">
             {(() => {
               const query = search.trim();
-              const arrangedProfiles = arrangeSidebar(visibleProfiles, sidebarPrefs, showHidden || Boolean(query));
+              const activityFor = (profile: AgentProfile) => botChats.get(profile.id)?.find(
+                (item) => item.last_reply && !item.incognito && (showHidden || !sidebarPrefs.hidden.includes(item.id)),
+              )?.last_reply;
+              const orderedProfiles = sortBotsByActivity
+                ? [...visibleProfiles].sort((a, b) => (activityFor(b)?.at ?? 0) - (activityFor(a)?.at ?? 0))
+                : visibleProfiles;
+              const arrangedProfiles = arrangeSidebar(orderedProfiles, sidebarPrefs, showHidden || Boolean(query));
               const arrangedSessions = arrangeSidebar(visibleSessions, sidebarPrefs, showHidden || Boolean(query));
               const hiddenCount = arrangedProfiles.hiddenCount + arrangedSessions.hiddenCount;
               const agentGroups = [
@@ -1917,36 +1977,41 @@ export default function AgentView({
                 .filter((group) => group.items.length > 0);
               const profileRow = (profile: AgentProfile) => {
                 const menu = sidebarMenu(profile.id, profile.name, 'agente');
+                const reply = activityFor(profile);
+                const chats = botChats.get(profile.id)?.filter((item) => showHidden || !sidebarPrefs.hidden.includes(item.id)) ?? [];
+                const expanded = expandedBotChats.includes(profile.id);
                 return (
+                  <Fragment key={profile.id}>
                   <SidebarItemMenu
-                    key={profile.id}
                     {...menu}
                     onRename={(name) => renameProfile(profile, name)}
                     onDelete={() => void removeProfile(profile)}
-                    className={`group relative flex h-[50px] shrink-0 items-center gap-2.5 rounded-xl p-1.5 pr-2 transition-colors hover:pr-8 focus-within:pr-8 data-[open]:pr-8 ${activeProfile?.id === profile.id ? 'bg-[var(--bg-input)]' : 'hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)]'} ${menu.hidden ? 'opacity-60' : ''}`}
+                    className={`group relative flex h-12 shrink-0 items-center gap-1 rounded-lg pl-1 pr-2 transition-colors hover:pr-8 focus-within:pr-8 data-[open]:pr-8 ${activeProfile?.id === profile.id ? 'bg-[var(--agent-sidebar-hover)]' : 'hover:bg-[var(--agent-sidebar-hover)]'} ${menu.hidden ? 'opacity-60' : ''}`}
                   >
-                    <AgentAvatar
-                      seed={profile.id}
-                      color={profile.color}
-                      name={profile.name}
-                      size={32}
-                      className={`shrink-0 ${activeProfile?.id === profile.id ? 'agent-avatar-active' : ''}`}
-                    />
                     <button
                       type="button"
-                      className="flex min-w-0 flex-1 flex-col text-left"
+                      className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
                       title={`Abrir conversación con ${profile.name}`}
                       onClick={() => void openProfileSession(profile)}
                     >
-                      <span
-                        className={`truncate text-[13px] leading-5 text-[var(--text-primary)] ${menu.unread ? 'font-semibold' : 'font-medium'}`}
-                      >
-                        {profile.name}
-                      </span>
-                      <span className="truncate text-[11px] leading-4 text-[var(--text-muted)]">
-                        {profile.description || 'Agente personalizado'}
+                      <BotAvatar seed={profile.id} name={profile.name} color={profile.color} size={32} />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="flex min-w-0 items-center justify-between gap-1.5">
+                          <span className={`truncate text-[13px] leading-[18px] text-[var(--agent-sidebar-title)] ${menu.unread ? 'font-semibold' : ''}`}>{profile.name}</span>
+                          {reply && <time dateTime={new Date(reply.at).toISOString()} className="shrink-0 text-[10px] leading-none tabular-nums text-[var(--agent-sidebar-secondary)]">{botActivityAge(reply.at, botClock)}</time>}
+                        </span>
+                        <span className="truncate text-[12px] leading-4 text-[var(--agent-sidebar-secondary)]">
+                          {reply?.text.replace(/\s+/g, ' ') || profile.description || 'Agente personalizado'}
+                        </span>
                       </span>
                     </button>
+                    {chats.length > 0 && (
+                      <button type="button" aria-label={`Conversaciones de ${profile.name}`} aria-expanded={expanded}
+                        className="flex h-full w-9 shrink-0 items-center justify-center text-[var(--agent-sidebar-secondary)] hover:text-[var(--agent-sidebar-title)] group-hover:w-5 group-focus-within:w-5"
+                        onClick={() => setExpandedBotChats((previous) => toggleId(previous, profile.id, !expanded))}>
+                        {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      </button>
+                    )}
                     {menu.unread && (
                       <span
                         aria-hidden="true"
@@ -1975,6 +2040,12 @@ export default function AgentView({
                       <Pencil size={13} />
                     </button>
                   </SidebarItemMenu>
+                  {expanded && chats.length > 0 && (
+                    <div className="ml-9 flex flex-col" role="group" aria-label={`Historial de ${profile.name}`}>
+                      {chats.map((item) => sessionRow(item, 'agent'))}
+                    </div>
+                  )}
+                  </Fragment>
                 );
               };
               const profileTile = (profile: AgentProfile) => {
@@ -1999,13 +2070,7 @@ export default function AgentView({
                       onClick={() => void openProfileSession(profile)}
                     >
                       <span className="relative">
-                        <AgentAvatar
-                          seed={profile.id}
-                          color={profile.color}
-                          name={profile.name}
-                          size={48}
-                          className={active ? 'agent-avatar-active' : ''}
-                        />
+                        <BotAvatar seed={profile.id} name={profile.name} color={profile.color} size={48} />
                         {menu.unread && (
                           <span
                             aria-hidden="true"
@@ -2031,12 +2096,12 @@ export default function AgentView({
                   </SidebarItemMenu>
                 );
               };
-              const sessionRow = (s: AgentSession) => (
+              const sessionRow = (s: AgentSession, entry: 'agent' | 'conversation' = 'conversation') => (
                 <SessionRow
                   key={s.id}
                   session={s}
                   active={s.id === sessionId}
-                  onSelect={() => selectSession(s.id)}
+                  onSelect={() => selectSession(s.id, entry)}
                   menu={{
                     ...sidebarMenu(s.id, s.title || 'Conversación', 'conversación'),
                     onRename: (title) => renameSession(s.id, title),
@@ -2046,19 +2111,43 @@ export default function AgentView({
               );
               return (
                 <>
-                  <section aria-label="Agentes" className="custom-scrollbar flex max-h-[60%] shrink-0 flex-col gap-0.5 overflow-y-auto">
-                    <div className="flex items-center justify-between px-1.5 pb-1 pt-2">
-                      <span className="text-[12px] font-medium text-[var(--text-muted)]">Agentes</span>
+                  <section aria-label="Agentes" className="custom-scrollbar flex max-h-[60%] shrink-0 flex-col overflow-y-auto">
+                    <div className="mb-[5px] flex h-6 shrink-0 items-center justify-between gap-1 pr-0.5">
+                      <button type="button" aria-expanded={!agentsCollapsed || searchOpen} aria-controls={botListId}
+                        className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-1 text-left text-[12px] font-semibold text-[var(--agent-sidebar-muted)] hover:text-[var(--agent-sidebar-title)]"
+                        onClick={() => {
+                          if (searchOpen) { setSearch(''); setSearchOpen(false); }
+                          setAgentsCollapsed((current) => searchOpen || !current);
+                        }}>
+                        {agentsCollapsed && !searchOpen ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                        Bots
+                      </button>
+                      <button type="button" className={BOT_HEADER_BUTTON} aria-label="Buscar agentes y conversaciones"
+                        title="Buscar agentes y conversaciones (Ctrl+K)" onClick={() => setSearchOpen(true)}>
+                        <Search size={14} />
+                      </button>
+                      <button ref={botOptions.triggerRef} type="button" className={BOT_HEADER_BUTTON} aria-label="Opciones de Bots"
+                        title="Opciones de Bots" aria-expanded={botOptions.isOpen} onClick={botOptions.toggle}>
+                        <SlidersHorizontal size={14} />
+                      </button>
                       <button
                         type="button"
-                        className="flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
+                        className={BOT_HEADER_BUTTON}
                         aria-label="Crear agente"
                         title="Crear un agente para una tarea repetitiva"
-                        onClick={() => setEditing('new')}
+                        onClick={() => { setAgentsCollapsed(false); setEditing('new'); }}
                       >
-                        <Plus size={14} />
+                        <Plus size={13} />
                       </button>
                     </div>
+                    {botOptions.isOpen && botOptions.position && createPortal(
+                      <div ref={botOptions.popupRef} className="fixed z-[300] grid gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[13px] text-[var(--text-primary)] shadow-lg"
+                        style={{ top: botOptions.position.top, left: botOptions.position.left, width: botOptions.position.width }}>
+                        <label className="flex items-center gap-2 p-1"><input type="checkbox" checked={sortBotsByActivity} onChange={(e) => setSortBotsByActivity(e.target.checked)} />Ordenar por actividad</label>
+                        <label className="flex items-center gap-2 p-1"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} />Mostrar elementos ocultos</label>
+                      </div>, document.body,
+                    )}
+                    <div id={botListId} hidden={agentsCollapsed && !searchOpen}>
                     {profiles.length === 0 && (
                       <button
                         type="button"
@@ -2082,7 +2171,7 @@ export default function AgentView({
                           {group.items.map(profileTile)}
                         </div>
                       ) : (
-                        <div key={`agents-${index}`} className="flex flex-col gap-0.5">
+                        <div key={`agents-${index}`} className="flex flex-col">
                           {group.items.map(profileRow)}
                         </div>
                       ),
@@ -2098,22 +2187,14 @@ export default function AgentView({
                         {agentsExpanded ? 'Ver menos' : `Ver todos (${agentTotal})`}
                       </button>
                     )}
+                    </div>
                   </section>
-                  <div aria-hidden="true" className="mx-1.5 mt-3 shrink-0 border-t border-[var(--border-subtle)]" />
+                  <div aria-hidden="true" className="-ml-[11px] -mr-[9px] mt-3 shrink-0 border-t border-[var(--agent-sidebar-divider)]" />
                   <div className="custom-scrollbar flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
                     <section aria-label="Conversaciones" className="flex flex-col gap-0.5">
                       <div className="flex items-center justify-between px-1.5 pb-1 pt-2">
                         <span className="text-[12px] font-medium text-[var(--text-muted)]">Conversaciones</span>
                         <span className="flex items-center gap-0.5">
-                          <button
-                            type="button"
-                            className="flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
-                            aria-label="Buscar agentes y conversaciones"
-                            title="Buscar agentes y conversaciones (Ctrl+K)"
-                            onClick={() => setSearchOpen(true)}
-                          >
-                            <Search size={13} />
-                          </button>
                           <button
                             type="button"
                             className="flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
@@ -2140,7 +2221,7 @@ export default function AgentView({
                       ].map((group) => (
                         <section key={group.label} aria-label={group.label} className="flex flex-col gap-0.5">
                           <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-                          {group.items.map(sessionRow)}
+                          {group.items.map((item) => sessionRow(item))}
                         </section>
                       ))}
                     </section>
@@ -2743,7 +2824,7 @@ export default function AgentView({
                               <>
                                 <span className="flex size-5 shrink-0 items-center justify-center text-[var(--text-secondary)]">
                                   {option.kind === 'bot' ? (
-                                    <AgentAvatar
+                                    <BotAvatar
                                       seed={option.profile.id}
                                       color={option.profile.color}
                                       name={option.profile.name}

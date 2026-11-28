@@ -279,6 +279,18 @@ function entryTs(entry, message) {
   return 0;
 }
 
+async function profileReply(conv) {
+  const { items } = await conv.entries({}, 48, undefined, ctx());
+  for (const entry of items) {
+    if (entry.kind !== 'pi.assistant') continue;
+    const message = entry.model?.[0];
+    const text = textOf(message).trim();
+    const at = entryTs(entry, message);
+    if (text && at) return { text, at };
+  }
+  return null;
+}
+
 async function allEntries(conv) {
   const entries = [];
   let cursor;
@@ -646,6 +658,7 @@ module.exports = {
   partialReasoning,
   partialReasoningMs: timing.partialReasoningMs,
   projectPartial,
+  profileReply,
   transcriptEntries,
   transcriptAround,
   searchTranscript,
