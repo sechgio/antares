@@ -8,7 +8,7 @@ import Button from '../ui/Button';
 import Input from '../ui/Input';
 
 const VIEWS: { value: TranscriptView; label: string; hint: string }[] = [
-  { value: 'normal', label: 'Normal', hint: 'Pasos plegados' },
+  { value: 'normal', label: 'Normal', hint: 'Mensajes y archivos' },
   { value: 'thinking', label: 'Pensamiento', hint: 'Razonamiento abierto' },
   { value: 'verbose', label: 'Detallado', hint: 'Todos los pasos abiertos' },
 ];
@@ -129,7 +129,7 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
                     <Check size={14} className={view === option.value ? 'text-[var(--text-secondary)]' : 'invisible'} aria-hidden="true" />
                     <span className="min-w-0 flex-1">{option.label}</span>
                     <span className="text-[11.5px] text-[var(--text-muted)]">
-                      {hideReasoning && option.value === 'normal' ? 'Mensajes y archivos' : option.hint}
+                      {option.hint}
                     </span>
                   </button>
                 ))}

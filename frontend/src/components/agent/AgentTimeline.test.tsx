@@ -808,7 +808,7 @@ it.each([
   expect(screen.getByText('Cuenta: ana@example.com')).toBeInTheDocument();
 });
 
-it('en la vista Normal de Bots conserva los avances y resume incidencias sin abrir las herramientas', () => {
+it('en la vista Normal conserva los avances y resume incidencias sin abrir las herramientas', () => {
   const call = (status: 'running' | 'done' | 'failed' | 'interrupted') => ({ id: 'read', name: 'fs_read', params: { path: 'C:\\app\\a.txt' }, status, gated: false,
     ...(status === 'failed' ? { result: '{"error":"No se pudo leer"}' } : {}) });
   const draft = (status: 'running' | 'done' | 'failed') => [{ role: 'assistant' as const, content: 'Voy a revisar el Excel.', reasoning: 'Cadena interna', ts: 1,
@@ -816,14 +816,14 @@ it('en la vista Normal de Bots conserva los avances y resume incidencias sin abr
   const finished = (status: 'done' | 'failed') => [...draft(status),
     { role: 'assistant' as const, content: 'Encontré los registros pendientes.', ts: 2 },
     { role: 'assistant' as const, content: 'Listo', ts: 3 }];
-  const { rerender } = render(<AssistantTurn hideReasoning view="normal" messages={draft('running').map((message) => ({ ...message, tool_calls: [] }))} />);
+  const { rerender } = render(<AssistantTurn compact view="normal" messages={draft('running').map((message) => ({ ...message, tool_calls: [] }))} />);
   const progress = screen.getByText('Voy a revisar el Excel.');
-  rerender(<AssistantTurn hideReasoning view="normal" messages={draft('running')} />);
+  rerender(<AssistantTurn compact view="normal" messages={draft('running')} />);
   expect(screen.getByText('Voy a revisar el Excel.')).toBe(progress);
   expect(screen.queryByRole('button', { name: 'Leyendo el archivo' })).not.toBeInTheDocument();
   expect(screen.queryByText('Cadena interna')).not.toBeInTheDocument();
 
-  rerender(<AssistantTurn hideReasoning view="normal" messages={finished('done')} results={<button>resumen.xlsx</button>} />);
+  rerender(<AssistantTurn compact view="normal" messages={finished('done')} results={<button>resumen.xlsx</button>} />);
   expect(screen.getByRole('group', { name: 'Agente' })).toHaveTextContent(
     'Voy a revisar el Excel.Encontré los registros pendientes.Listoresumen.xlsx',
   );
@@ -835,7 +835,7 @@ it('en la vista Normal de Bots conserva los avances y resume incidencias sin abr
   incident[0].tool_calls = [call('failed'), { ...call('interrupted'), id: 'interrupted' }, {
     id: 'open', name: 'cua_launch_app', params: { app: 'winword' }, status: 'done', gated: true,
   }];
-  rerender(<AssistantTurn hideReasoning view="normal" messages={incident} />);
+  rerender(<AssistantTurn compact view="normal" messages={incident} />);
   expect(screen.getByText('2 acciones por revisar')).toBeVisible();
   expect(screen.queryByRole('button', { name: /Leyó|acciones por revisar/ })).not.toBeInTheDocument();
   expect(screen.queryByText(/No se pudo leer|winword/)).not.toBeInTheDocument();

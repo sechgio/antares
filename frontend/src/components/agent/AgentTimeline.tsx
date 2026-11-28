@@ -559,7 +559,7 @@ function ActivityItem({ entry, onUndo, view, hideReasoning = false }: {
   );
 }
 
-function Activity({ entries, agent, working, answering, duration, onUndo, view, hideReasoning = false }: {
+function Activity({ entries, agent, working, answering, duration, onUndo, view, compact, hideReasoning = false }: {
   entries: StepEntry[];
   agent?: AgentIdentity;
   working: boolean;
@@ -567,13 +567,14 @@ function Activity({ entries, agent, working, answering, duration, onUndo, view, 
   duration?: number;
   onUndo?: (callId: string) => Promise<void>;
   view: TranscriptView;
+  compact: boolean;
   hideReasoning?: boolean;
 }) {
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const [showEarlier, setShowEarlier] = useState(false);
   const calls = entries.flatMap((entry) => (entry.kind === 'call' ? [entry.call] : []));
   const review = calls.filter((call) => call.status === 'failed' || call.status === 'interrupted').length;
-  if (hideReasoning && view !== 'verbose') {
+  if (compact) {
     return review > 0 ? (
       <p className="text-[12px] text-[var(--text-secondary)]">{count(review, 'acción por revisar', 'acciones por revisar')}</p>
     ) : null;
@@ -761,16 +762,16 @@ type AssistantTurnProps = {
   startedAt?: number;
   results?: ReactNode;
   hideReasoning?: boolean;
+  compact?: boolean;
 };
 
-function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, hideReasoning = false }: AssistantTurnProps) {
-  const compact = hideReasoning && view !== 'verbose';
+function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, hideReasoning = false, compact = hideReasoning && view !== 'verbose' }: AssistantTurnProps) {
   const last = messages[messages.length - 1];
   const answer = last?.content && (!last.tool_calls?.length || last.tool_calls.some((call) => call.name === 'ask_user')) ? last : null;
   const entries: ActivityEntry[] = [];
   const answered = new Map<string, NonNullable<ReturnType<typeof answeredQuestion>>>();
   messages.forEach((message, index) => {
-    if (message.reasoning) {
+    if (!compact && message.reasoning) {
       entries.push({ kind: 'reasoning', key: `reasoning-${index}`, text: message.reasoning, ms: message.reasoning_ms,
         streaming: !!message.partial && !message.content && !message.tool_calls?.length });
     }
@@ -805,7 +806,7 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
         ? (hideReasoning || view === 'normal'
           ? (thought.streaming ? <ThinkingStatus seed={thought.key} /> : null)
           : <Reasoning text={thought.text} streaming={thought.streaming} ms={thought.ms} defaultOpen />)
-        : activitySteps.length > 0 && <Activity entries={activitySteps} agent={agent} working={working} answering={!!answer} duration={duration} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />}
+        : activitySteps.length > 0 && <Activity entries={activitySteps} agent={agent} working={working} answering={!!answer} duration={duration} onUndo={onUndo} view={view} compact={compact} hideReasoning={hideReasoning} />}
       {sessionId && onPanelRespond && panelEntries.map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
       {!compact && answer && <AssistantBubble text={answer.content} streaming={!!answer.partial} />}
       {[...answered].map(([id, items]) => <AnsweredQuestion key={id} items={items} />)}
@@ -838,6 +839,7 @@ function sameAssistantTurn(prev: AssistantTurnProps, next: AssistantTurnProps): 
     && prev.onUndo === next.onUndo
     && prev.startedAt === next.startedAt
     && prev.results === next.results
+    && prev.compact === next.compact
     && prev.hideReasoning === next.hideReasoning;
 }
 

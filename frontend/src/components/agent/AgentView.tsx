@@ -538,6 +538,10 @@ export default function AgentView({
     lastTurn?.role === 'assistant'
       ? turnPanels.get(lastTurn.key)?.find((panel) => panel.status === 'open' && (panel.type === 'choice' || panel.type === 'form'))
       : undefined;
+  const session = sessions.find((s) => s.id === sessionId) ?? null;
+  const hideReasoning = sessionEntry === 'agent' || (sessionEntry === null && !!session?.profile);
+  const visibleTranscriptView = hideReasoning && transcriptView === 'thinking' ? 'normal' : transcriptView;
+  const compactTranscript = visibleTranscriptView === 'normal';
   const attention: ConversationAttention | null =
     sessionId !== sessionIdRef.current
       ? null
@@ -558,8 +562,8 @@ export default function AgentView({
                 action: 'Responder',
               }
             : running
-              ? activeCall || !messages.some((message) => message.partial)
-                ? { kind: 'working', key: `working:${activeCall?.id ?? 'turn'}`, text: activityText(activeCall?.name) }
+              ? activeCall || !messages.some((message) => message.partial && (!compactTranscript || message.content))
+                ? { kind: 'working', key: `working:${activeCall?.id ?? 'turn'}`, text: activityText(activeCall?.name, compactTranscript) }
                 : null
               : openPanel
                 ? {
@@ -991,10 +995,7 @@ export default function AgentView({
     void jumpToOrigin('task', pendingTaskOrigin.id);
   }, [pendingTaskOrigin, sessionId, loadingMessages, jumpToOrigin]);
 
-  const session = sessions.find((s) => s.id === sessionId) ?? null;
   const hasArtifacts = artifacts.some((artifact) => artifact.files.length > 0);
-  const hideReasoning = sessionEntry === 'agent' || (sessionEntry === null && !!session?.profile);
-  const visibleTranscriptView = hideReasoning && transcriptView === 'thinking' ? 'normal' : transcriptView;
   const changePermissions = async (mode: AgentPermissionMode) => {
     if (!sessionId || permissionsBusy) return;
     setPermissionsBusy(true);
@@ -2466,6 +2467,7 @@ export default function AgentView({
                         onUndo={messagesSessionId === sessionId ? undoEffect : undefined}
                         view={visibleTranscriptView}
                         hideReasoning={hideReasoning}
+                        compact={compactTranscript}
                         panels={panels}
                         pendingQuestions={turn.key === questionTurn ? { items: questions, onAnswered: reloadVisibleMessages } : undefined}
                         sessionId={sessionId}
@@ -2485,6 +2487,19 @@ export default function AgentView({
                   </div>
                 );
               })
+            )}
+            {compactTranscript && !earlier && attention?.kind === 'working' && (
+              <div aria-hidden="true" className="flex items-center gap-2 text-sm leading-5 text-[var(--text-secondary)]">
+                <AgentAvatar
+                  seed={agentIdentity?.seed ?? 'antares-agent'}
+                  color={agentIdentity?.color}
+                  name={agentIdentity?.name}
+                  size={26}
+                  className="shrink-0"
+                  working
+                />
+                <span>{attention.text}</span>
+              </div>
             )}
             {!showHero && plan && <PlanCard plan={plan} running={running && !messagesStale} evidenceAction={planEvidenceAction} />}
             {pending.map((a) => (
@@ -2531,11 +2546,13 @@ export default function AgentView({
           </div>
           <div className="mx-auto w-full max-w-[800px] shrink-0 px-4 pb-3">
             {rooms.length > 0 && <RoomRoster rooms={rooms} />}
-            <AgentProgress
-              items={progress}
-              cancelling={cancellingProgress}
-              onCancel={(item) => void cancelProgress(item)}
-            />
+            {!compactTranscript && (
+              <AgentProgress
+                items={progress}
+                cancelling={cancellingProgress}
+                onCancel={(item) => void cancelProgress(item)}
+              />
+            )}
             {delegations.length > 0 && <SubagentRoster items={delegations} />}
             {attention && attention.kind !== 'working' && (
               <div

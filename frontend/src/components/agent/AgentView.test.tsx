@@ -4,7 +4,6 @@ import { agentApi, type AgentApproval, type AgentMessage, type AgentPanel, type 
 import { aiProvidersApi, type AiProviderSpec } from '../../api/aiProvidersApi';
 import { mcpApi } from '../../api/mcpApi';
 import AgentView, { reuseMessages } from './AgentView';
-import { thinkingPhrase } from './statusPhrase';
 
 const { addToast, confirm } = vi.hoisted(() => ({ addToast: vi.fn(), confirm: vi.fn() }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
@@ -950,6 +949,8 @@ it('deshace una acción reversible y refresca su recibo', async () => {
     .mockResolvedValue({ undone: true, path: 'C:\\a.txt', call_id: call.dispatch_id });
   render(<AgentView />);
   await act(async () => {});
+  fireEvent.click(screen.getByRole('button', { name: 'Opciones de la conversación' }));
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /Detallado/ }));
   fireEvent.click(screen.getByRole('button', { name: /Deshacer/ }));
   await waitFor(() => expect(undo).toHaveBeenCalledWith(session.id, 'c1@task:t1'));
   await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
@@ -1162,25 +1163,54 @@ it('abre otro chat sin esperar una lectura anterior y revalida el historial reco
   expect(screen.getByText('Historial actualizado')).toBeVisible();
 });
 
-it('no repite el estado de trabajo mientras una herramienta en curso ya lo muestra', async () => {
-  const call = (status: string) => ({ id: 'c', name: 'shell_run', params: { command: 'npm test' }, status, gated: true });
+it('muestra una línea de actividad sin trazas en Normal y permite volver desde Detallado', async () => {
+  localStorage.setItem('antares-agent-session', session.id);
+  const update = agentUpdates();
+  const assistant = { role: 'assistant', content: '', ts: 1 } as const;
+  const call = { id: 'c', status: 'running', gated: true } as const;
   const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true,
-    messages: [{ role: 'assistant', content: '', ts: 1, tool_calls: [call('running')] }] } as never);
-  const { unmount } = render(<AgentView />);
-  await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByText('Primera')); });
-  expect(screen.getByRole('log', { name: 'Salida de npm test' })).toBeInTheDocument();
-  expect(within(screen.getByRole('status', { name: 'Avisos del agente' })).getByText('Ejecutando algunos comandos')).toBeInTheDocument();
-  expect(screen.queryByRole('region', { name: 'Atención del agente' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Ver detalles' })).not.toBeInTheDocument();
-  expect(screen.queryByText('Trabajando en ello')).not.toBeInTheDocument();
-  unmount();
-  list.mockResolvedValue({ ...empty, running: true,
-    messages: [{ role: 'assistant', content: '', ts: 1, tool_calls: [{ ...call('done'), result: '{"exit_code":0}' }] }] } as never);
+    messages: [{ ...assistant, reasoning: 'Cadena privada', partial: true }] });
   render(<AgentView />);
   await act(async () => {});
-  expect(await screen.findByText(/Ejecutó/)).toBeInTheDocument();
-  expect(within(screen.getByRole('status', { name: 'Avisos del agente' })).getByText('Trabajando en ello')).toBeInTheDocument();
+  const transcript = within(screen.getByRole('region', { name: 'Mensajes' }));
+  expect(transcript.getByText('Trabajando en ello')).toBeVisible();
+  expect(screen.queryByText('Cadena privada')).not.toBeInTheDocument();
+
+  list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant,
+    tool_calls: [{ ...call, name: 'fs_search', params: { query: 'informe.txt' } }],
+  }] });
+  await act(async () => { update(); });
+  expect(transcript.getAllByText('Buscando el archivo')).toHaveLength(1);
+  expect(transcript.getByText('Buscando el archivo').parentElement?.querySelector('svg[data-working="true"]')).toBeInTheDocument();
+  expect(screen.queryByText('informe.txt')).not.toBeInTheDocument();
+
+  list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant,
+    tool_calls: [{ ...call, name: 'shell_run', params: { command: 'npm test' }, result: '{"stdout":"Salida interna"}' }],
+  }] });
+  await act(async () => { update(); });
+  expect(transcript.getAllByText('Trabajando en ello')).toHaveLength(1);
+  expect(screen.queryByText('Ejecutando algunos comandos')).not.toBeInTheDocument();
+  expect(screen.queryByText('Salida interna')).not.toBeInTheDocument();
+  expect(screen.queryByRole('log')).not.toBeInTheDocument();
+
+  const menu = screen.getByRole('button', { name: 'Opciones de la conversación' });
+  fireEvent.click(menu);
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /Detallado/ }));
+  expect(screen.getByRole('log', { name: 'Salida de npm test' })).toBeInTheDocument();
+  expect(transcript.queryByText('Trabajando en ello')).not.toBeInTheDocument();
+  fireEvent.click(menu);
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /Normal/ }));
+  expect(screen.queryByRole('log')).not.toBeInTheDocument();
+  expect(transcript.getByText('Trabajando en ello')).toBeVisible();
+
+  list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant, content: 'Encontré el informe', partial: true }] });
+  await act(async () => { update(); });
+  expect(transcript.getByText('Encontré el informe')).toBeVisible();
+  expect(transcript.queryByText('Trabajando en ello')).not.toBeInTheDocument();
+  list.mockResolvedValue({ ...empty, messages: [{ ...assistant, content: 'El informe está en Documentos.' }] });
+  await act(async () => { update(); });
+  expect(transcript.getByText('El informe está en Documentos.')).toBeVisible();
+  expect(transcript.queryByText('Trabajando en ello')).not.toBeInTheDocument();
 });
 
 it('no aplica running=false de una lectura antigua mientras el envío sigue pendiente', async () => {
@@ -1655,9 +1685,10 @@ it('restaura la conversación y la cola sin enviar tareas automáticamente tras 
   expect(agentApi.agentMessageSend).toHaveBeenCalledExactlyOnceWith(session.id, 'Tarea pendiente', 'req-guardado', []);
 });
 
-it('muestra respuestas progresivas y estados de herramientas durante el sondeo', async () => {
+it('muestra respuestas progresivas y estados de herramientas en Detallado durante el sondeo', async () => {
   vi.useFakeTimers();
   localStorage.setItem('antares-agent-session', session.id);
+  localStorage.setItem('antares-agent-transcript-view', 'verbose');
   const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
     ...empty, running: true, messages: [{ role: 'assistant', content: 'Progreso', partial: true, ts: 2 }],
   });
@@ -1727,6 +1758,9 @@ it('muestra el progreso en vivo de subagentes y jobs y permite cancelarlos', asy
       name: 'Investigador', status: 'running', task: 'Busca datos', cancellable: true,
     });
   });
+  expect(screen.queryByRole('region', { name: 'Progreso en vivo' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Opciones de la conversación' }));
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /Detallado/ }));
   const panel = screen.getByRole('region', { name: 'Progreso en vivo' });
   expect(within(panel).getByText('Investigador')).toBeInTheDocument();
   expect(within(panel).getByText('inicio · Busca datos')).toBeInTheDocument();
@@ -1768,6 +1802,7 @@ it('muestra el progreso en vivo de subagentes y jobs y permite cancelarlos', asy
 
 it('marca el progreso como finalizado si la cancelación llega tarde', async () => {
   localStorage.setItem('antares-agent-session', session.id);
+  localStorage.setItem('antares-agent-transcript-view', 'verbose');
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true });
   vi.spyOn(agentApi, 'agentDispatchCancel').mockResolvedValue({ cancelled: false });
   const update = agentUpdates();
@@ -1839,17 +1874,15 @@ it.each([true, false])('muestra la decisión en curso y permite reintentar si fa
   expect(screen.queryByRole('group', { name: 'Confirmación de acción' })).not.toBeInTheDocument();
 });
 
-it.each(['content', 'reasoning'] as const)('evita repetir el indicador general cuando ya transmite %s', async (field) => {
+it.each(['content', 'reasoning'] as const)('evita repetir el indicador general en Detallado cuando ya transmite %s', async (field) => {
   localStorage.setItem('antares-agent-session', session.id);
+  localStorage.setItem('antares-agent-transcript-view', 'verbose');
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true,
     messages: [{ role: 'assistant', content: '', [field]: 'Preparando el informe', partial: true, ts: 1 }] });
   render(<AgentView />);
   await act(async () => {});
-  if (field === 'content') expect(screen.getByText('Preparando el informe')).toBeInTheDocument();
-  else {
-    expect(screen.queryByText('Preparando el informe')).not.toBeInTheDocument();
-    expect(screen.getByText(thinkingPhrase('reasoning-0'))).toBeInTheDocument();
-  }
+  expect(screen.getByText('Preparando el informe')).toBeVisible();
+  if (field === 'reasoning') expect(screen.getByRole('button', { name: 'Pensando…' })).toBeVisible();
   expect(screen.queryByText('Trabajando en ello')).not.toBeInTheDocument();
 });
 
@@ -2820,18 +2853,15 @@ it('no convierte un envío restaurado de intención desconocida en una indicaci�
   expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
 });
 
-it.each([
-  ['web_open', 'Navegando por páginas'],
-  ['web_read', 'Leyendo un poco'],
-  ['web_click', 'Navegando por páginas'],
-] as const)('muestra actividad web real durante %s', async (name, phrase) => {
+it.each(['web_open', 'web_read', 'web_click'])('muestra un estado breve durante %s', async (name) => {
   localStorage.setItem('antares-agent-session', session.id);
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true, messages: [{
     role: 'assistant', content: '', ts: 1, tool_calls: [{ id: 'c', name, params: {}, gated: name === 'web_click', status: 'running' }],
   }] });
   render(<AgentView />);
   await act(async () => {});
-  expect(within(screen.getByRole('status', { name: 'Avisos del agente' })).getByText(phrase)).toBeInTheDocument();
+  expect(within(screen.getByRole('status', { name: 'Avisos del agente' })).getByText('Consultando información')).toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Mensajes' })).getByText('Consultando información')).toBeVisible();
 });
 
 it('un ACK anterior no sustituye el recibo de una indicación más reciente', async () => {
