@@ -47,6 +47,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - El panel del Agente muestra los bots en una sola lista. Se retiró el acceso fijo a Antares. Los bots personalizados tienen un historial plegable. Los chats de Antares y los de bots eliminados se encuentran por título con la búsqueda de Bots.
+- La sección «Ocultos» de Bots muestra directamente los bots y chats ocultos, incluso cuando el historial está plegado o el bot queda fuera del límite de la lista.
 - El agente usa un trato más cercano en el chat, ajusta el detalle a la pregunta y explica qué necesita del usuario cuando falta un dato.
 - El agente distingue cuándo mostrar opciones, formularios, tablas filtrables y gráficos en el chat, y cuándo crear una página con controles propios.
 - «Buscar mensajes» y «Encargos por atender» se abren desde el menú de tres puntos de la conversación.

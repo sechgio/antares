@@ -488,6 +488,10 @@ button.agent-sidebar-delete > svg {
 .agent-model-menu input:focus-visible {
   outline: none;
 }
+.agent-workspace .agent-hidden-toggle:focus-visible {
+  outline-offset: -2px;
+  box-shadow: none;
+}
 .agent-workspace .agent-browser-address:focus-visible {
   outline: none;
 }
