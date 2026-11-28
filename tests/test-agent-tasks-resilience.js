@@ -35,7 +35,8 @@ async function main() {
     }
     if (method === 'agent_internal_dispatch_finish') return { result: params.result };
     if (method === 'agent_internal_dispatch_result') return { result: JSON.stringify({ documents: [] }) };
-    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
+    if (method === 'agent_internal_provider')
+      return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
     if (method === 'agent_internal_approvals_pending') return { approvals: [] };
     if (method === 'agent_internal_memory_context') return { context: '' };
     if (method === 'agent_internal_memory_capture_input') return { skip: true };
@@ -56,32 +57,53 @@ async function main() {
     let faux = await open();
     const tasks = require('../electron/agent-tasks');
     await tasks.stop();
-    const { profile } = await runtime.handlers.agent_profile_save({ name: 'Vigía', instructions: 'Vigila y reporta', tools: null });
-    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    const { profile } = await runtime.handlers.agent_profile_save({
+      name: 'Vigía',
+      instructions: 'Vigila y reporta',
+      tools: null,
+    });
+    const { session } = await runtime.handlers.agent_session_create({
+      provider: 'faux',
+      model: 'faux-1',
+      profile_id: profile.id,
+    });
     await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
-    const taskOf = async (id) =>
-      (await runtime.handlers.agent_tasks_list({})).tasks.find((item) => item.id === id);
+    const taskOf = async (id) => (await runtime.handlers.agent_tasks_list({})).tasks.find((item) => item.id === id);
 
     // 1. noop en encargo único: se entrega sin pasar por verificación ni ruido.
     const soon = new Date(Date.now() + 1200).toISOString();
     const { scheduled: noopOnce } = await runtime.handlers.agent_tasks_save({
-      session_id: session.id, content: 'Repasa el panel y avisa solo si hay anomalías', due_at: soon,
+      session_id: session.id,
+      content: 'Repasa el panel y avisa solo si hay anomalías',
+      due_at: soon,
     });
     faux.setResponses([
       fauxAssistantMessage([fauxToolCall('task_report', { status: 'noop' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('Repasé el panel; no hay nada nuevo.'),
     ]);
     tasks.start();
-    await until(async () => ['delivered', 'to_verify'].includes((await taskOf(noopOnce.id))?.status), async () => {
-      const t = await taskOf(noopOnce.id);
-      const msgs = await runtime.handlers.agent_messages_list({ session_id: session.id });
-      const all = await runtime.handlers.agent_tasks_list({});
-      return JSON.stringify({
-        buscado: noopOnce.id, tipo: typeof noopOnce.id, listados: all.tasks.map((x) => [x.id, x.status]), total: all.tasks.length,
-        status: t?.status, runs: t?.runs, error: t?.last_error,
-        messages: msgs.messages.map((m) => ({ role: m.role || m.kind, content: String(m.content || '').slice(0, 50), tools: (m.tool_calls || []).map((c) => c.name + ':' + c.status) })),
-      }).slice(0, 1500);
-    });
+    await until(
+      async () => ['delivered', 'to_verify'].includes((await taskOf(noopOnce.id))?.status),
+      async () => {
+        const t = await taskOf(noopOnce.id);
+        const msgs = await runtime.handlers.agent_messages_list({ session_id: session.id });
+        const all = await runtime.handlers.agent_tasks_list({});
+        return JSON.stringify({
+          buscado: noopOnce.id,
+          tipo: typeof noopOnce.id,
+          listados: all.tasks.map((x) => [x.id, x.status]),
+          total: all.tasks.length,
+          status: t?.status,
+          runs: t?.runs,
+          error: t?.last_error,
+          messages: msgs.messages.map((m) => ({
+            role: m.role || m.kind,
+            content: String(m.content || '').slice(0, 50),
+            tools: (m.tool_calls || []).map((c) => c.name + ':' + c.status),
+          })),
+        }).slice(0, 1500);
+      },
+    );
     await tasks.stop();
     const settled = await taskOf(noopOnce.id);
     assert.equal(settled.status, 'delivered', 'un noop no exige verificación del usuario');
@@ -91,7 +113,10 @@ async function main() {
 
     // 2. noop en rutina: vuelve a pending con la siguiente ocurrencia y sin salida.
     const { scheduled: routine } = await runtime.handlers.agent_tasks_save({
-      session_id: session.id, content: 'Vigila el panel cada cinco minutos', due_at: new Date(Date.now() + 1200).toISOString(), every_minutes: 5,
+      session_id: session.id,
+      content: 'Vigila el panel cada cinco minutos',
+      due_at: new Date(Date.now() + 1200).toISOString(),
+      every_minutes: 5,
     });
     faux.setResponses([
       fauxAssistantMessage([fauxToolCall('task_report', { status: 'noop' })], { stopReason: 'toolUse' }),
@@ -109,7 +134,10 @@ async function main() {
 
     // 3. Circuit breaker: una rutina con dos fallos previos que vuelve a fallar se detiene.
     const { scheduled: fragile } = await runtime.handlers.agent_tasks_save({
-      session_id: session.id, content: 'Rutina frágil', due_at: new Date(Date.now() + 1200).toISOString(), every_minutes: 5,
+      session_id: session.id,
+      content: 'Rutina frágil',
+      due_at: new Date(Date.now() + 1200).toISOString(),
+      every_minutes: 5,
     });
     const internal = runtime._internal.state();
     await internal.harness.commit(async (tx) => {
@@ -152,7 +180,9 @@ async function main() {
 
     // 4. Reanudación al abrir: una entrega interrumpida por el cierre se repite sola.
     const { scheduled: interrupted } = await runtime.handlers.agent_tasks_save({
-      session_id: session.id, content: 'Encargo interrumpido', due_at: new Date(Date.now() + 1200).toISOString(),
+      session_id: session.id,
+      content: 'Encargo interrumpido',
+      due_at: new Date(Date.now() + 1200).toISOString(),
     });
     await internal.harness.commit(async (tx) => {
       const doc = await tx.doc(internal.TasksDoc);
