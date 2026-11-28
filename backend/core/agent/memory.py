@@ -103,7 +103,7 @@ TOOL_SPECS: list[JsonObject] = [
             "expires_in_days": {"type": "integer", "minimum": 1, "maximum": 3650,
                                 "description": "Días de vigencia; si se omite, no expira"},
             "supersedes": {"type": "string", "maxLength": 24,
-                           "description": "ID del recuerdo que este reemplaza"},
+                           "description": "ID del recuerdo sin confirmar que este reemplaza"},
             "essential": {"type": "boolean",
                           "description": "true lo fija: presente en toda conversación"},
         }, "required": ["kind", "title", "content"]},
@@ -641,6 +641,7 @@ class MemoryStore:
             raise ValueError("Solo se fijan hechos y preferencias; el diario es episódico")
         with self._lock:
             self._check_writable(session_id)
+            old = None
             if supersedes:
                 old = self._items.get(str(supersedes).strip())
                 if old is None or not self._visible(old, session_id):
@@ -648,10 +649,10 @@ class MemoryStore:
                 if old.get("status") != "active":
                     raise ValueError("El recuerdo que quieres reemplazar no está activo")
             existing = self._same(str(kind), title, session_id, journal_date)
-            if supersedes and existing is not None and str(existing["id"]) == str(supersedes).strip():
+            if old is not None and existing is old:
                 raise ValueError("El recuerdo reemplazado es el mismo que estás actualizando; quita supersedes y actualízalo directamente")
-            if existing is not None and existing["versions"][-1]["source"]["kind"] == "user":
-                raise ValueError("El usuario corrigió este recuerdo; propón el cambio en el chat en lugar de reemplazarlo")
+            if any(item is not None and self._user_confirmed(item) for item in (existing, old)):
+                raise ValueError("El usuario confirmó o corrigió este recuerdo. Propón el cambio en el chat")
             if existing is None:
                 item = self._create(str(kind), title, data, source)
             else:
@@ -666,11 +667,9 @@ class MemoryStore:
                 else:
                     item.pop("essential", None)
                 item["updated_at"] = _now()
-            if supersedes:
-                old = self._items[str(supersedes).strip()]
-                if str(old["id"]) != str(item["id"]):
-                    old.update(status="superseded", reason=f"Reemplazado por {item['id']}", updated_at=_now())
-                    item["supersedes"] = str(old["id"])
+            if old is not None:
+                old.update(status="superseded", reason=f"Reemplazado por {item['id']}", updated_at=_now())
+                item["supersedes"] = str(old["id"])
             self._write()
             return self._view(item)
 

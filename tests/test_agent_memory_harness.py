@@ -16,6 +16,21 @@ def test_memory_write_tools_are_not_approval_gated():
     assert "essential" not in specs["memory_remember"]["inputSchema"]["required"]
 
 
+@pytest.mark.parametrize("action", ["edit", "confirm"])
+def test_agent_cannot_overwrite_or_supersede_a_human_confirmed_memory(store, action):
+    original = {"kind": "preference", "title": "Formato del informe", "content": "Usa PDF"}
+    created = agent_tools.run("memory_remember", original, store, "s1")["remembered"]
+    confirmed = memory.memory_for(store).update(created["id"], {"action": action, "content": "Usa DOCX"})
+    overwrite = {**original, "content": "Usa XLSX"}
+    supersede = {**overwrite, "title": "Nuevo formato del informe", "supersedes": created["id"]}
+
+    for params in (overwrite, supersede):
+        with pytest.raises(ValueError, match="Propón el cambio en el chat"):
+            agent_tools.run("memory_remember", params, store, "s2")
+
+    assert memory.MemoryStore(store.base_dir).items() == [confirmed]
+
+
 def test_essential_memory_is_injected_without_relevance(store):
     mem = memory.memory_for(store)
     pinned = agent_tools.run(

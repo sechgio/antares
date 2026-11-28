@@ -62,6 +62,14 @@ const cases = {
       assert(CONVERSATION_GUIDE.includes(rule), `la guía conserva la regla «${rule}»`);
     }
   },
+  'aplica la pauta de avances y recuerdos a chats nuevos y existentes': () => {
+    for (const instructions of [SYSTEM_PROMPT, migrateInstructions(OLD_PROMPT)]) {
+      assert.match(instructions, /publica un avance breve.*un hallazgo que cambie el trabajo/);
+      assert.match(instructions, /si el usuario debe actuar, di qué falta y cómo seguir/i);
+      assert.match(instructions, /busca con memory_search/);
+      assert.match(instructions, /usa memory_explain para comprobar su origen/);
+    }
+  },
   'el prompt base incluye cada guía una sola vez': () => {
     for (const guide of [CONVERSATION_GUIDE, SAFETY_GUIDE, EXECUTION_GUIDE]) {
       assert.equal(SYSTEM_PROMPT.split(guide).length, 2, 'el prompt base no duplica las guías');
