@@ -1980,10 +1980,16 @@ export default function AgentView({
                 const reply = activityFor(profile);
                 const chats = botChats.get(profile.id)?.filter((item) => showHidden || !sidebarPrefs.hidden.includes(item.id)) ?? [];
                 const expanded = expandedBotChats.includes(profile.id);
+                const startConversation = () => {
+                  markRead(profile.id);
+                  void newSession(profile);
+                };
                 return (
                   <Fragment key={profile.id}>
                   <SidebarItemMenu
                     {...menu}
+                    onSettings={() => setEditing(profile)}
+                    onNewConversation={startConversation}
                     onRename={(name) => renameProfile(profile, name)}
                     onDelete={() => void removeProfile(profile)}
                     className={`group relative flex h-12 shrink-0 items-center gap-1 rounded-lg pl-1 pr-2 transition-colors hover:pr-8 focus-within:pr-8 data-[open]:pr-8 ${activeProfile?.id === profile.id ? 'bg-[var(--agent-sidebar-hover)]' : 'hover:bg-[var(--agent-sidebar-hover)]'} ${menu.hidden ? 'opacity-60' : ''}`}
@@ -2018,27 +2024,6 @@ export default function AgentView({
                         className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent-primary)] group-hover:hidden"
                       />
                     )}
-                    <button
-                      type="button"
-                      className="hidden size-6 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] group-hover:flex group-focus-within:flex group-data-[open]:flex"
-                      aria-label={`Nueva conversación con ${profile.name}`}
-                      title="Nueva conversación"
-                      onClick={() => {
-                        markRead(profile.id);
-                        void newSession(profile);
-                      }}
-                    >
-                      <Plus size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="hidden size-6 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] group-hover:flex group-focus-within:flex group-data-[open]:flex"
-                      aria-label={`Editar agente ${profile.name}`}
-                      title="Editar"
-                      onClick={() => setEditing(profile)}
-                    >
-                      <Pencil size={13} />
-                    </button>
                   </SidebarItemMenu>
                   {expanded && chats.length > 0 && (
                     <div className="ml-9 flex flex-col" role="group" aria-label={`Historial de ${profile.name}`}>
@@ -2055,6 +2040,7 @@ export default function AgentView({
                   <SidebarItemMenu
                     key={profile.id}
                     {...menu}
+                    onSettings={() => setEditing(profile)}
                     onNewConversation={() => {
                       markRead(profile.id);
                       void newSession(profile);
@@ -2083,15 +2069,6 @@ export default function AgentView({
                       >
                         {profile.name}
                       </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="absolute left-1.5 top-1.5 hidden size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] group-hover:flex group-focus-within:flex group-data-[open]:flex"
-                      aria-label={`Editar agente ${profile.name}`}
-                      title="Editar"
-                      onClick={() => setEditing(profile)}
-                    >
-                      <Pencil size={13} />
                     </button>
                   </SidebarItemMenu>
                 );

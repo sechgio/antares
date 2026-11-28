@@ -202,7 +202,8 @@ it('crea el agente y abre su conversación sin enviar mensajes ni duplicarla al 
   expect(create).toHaveBeenCalledExactlyOnceWith({ provider: 'local', model: 'prueba', profile_id: profile.id });
   expect(screen.queryByRole('dialog', { name: 'Crear agente' })).not.toBeInTheDocument();
   expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Editar agente Revisor' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Opciones de Revisor' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Configurar bot' }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
   expect(create).toHaveBeenCalledTimes(1);
 });
@@ -221,7 +222,7 @@ it('guarda el agente sin proveedor y muestra el perfil sin intentar abrir un cha
   fireEvent.change(editor.getByLabelText('Indicaciones del agente'), { target: { value: profile.instructions } });
   await act(async () => { fireEvent.click(editor.getByRole('button', { name: 'Crear agente' })); });
   expect(create).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: 'Editar agente Revisor' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Opciones de Revisor' })).toBeInTheDocument();
   expect(addToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
 });
 
@@ -563,11 +564,40 @@ it('marca como no leído y cambia el nombre del agente desde su menú', async ()
   fireEvent.click(screen.getByRole('menuitem', { name: 'Marcar como no leído' }));
   fireEvent.click(within(sidebar).getByRole('button', { name: 'Opciones de Revisor' }));
   expect(screen.getByRole('menuitem', { name: 'Marcar como leído' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Cambiar nombre del agente' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Renombrar' }));
   fireEvent.change(screen.getByLabelText('Cambiar nombre del agente'), { target: { value: 'Auditor' } });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
   expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'revisor', name: 'Auditor', instructions: 'Revisa informes', tools: null }));
   expect(within(sidebar).getByRole('button', { name: 'Opciones de Auditor' })).toBeInTheDocument();
+});
+
+it('abre el menú compacto del bot con clic derecho y permite editarlo con teclado', async () => {
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [
+    { id: 'revisor', name: 'Revisor', description: '', instructions: 'Revisa informes', starter: '', tools: null, created_at: 1, updated_at: 1 },
+  ] });
+  render(<AgentView />);
+  const row = await screen.findByTitle('Abrir conversación con Revisor');
+  fireEvent.contextMenu(row, { clientX: 210, clientY: 35 });
+  const menu = within(screen.getByRole('menu', { name: 'Opciones de Revisor' }));
+  expect(menu.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
+    'Renombrar', 'Configurar bot', 'Nueva conversación', 'Copiar ID del agente',
+    'Marcar como no leído', 'Organizar', 'Eliminar bot',
+  ]);
+  const rename = menu.getByRole('menuitem', { name: 'Renombrar' });
+  const settings = menu.getByRole('menuitem', { name: 'Configurar bot' });
+  expect(rename).toHaveFocus();
+  fireEvent.keyDown(rename, { key: 'ArrowDown' });
+  expect(settings).toHaveFocus();
+  fireEvent.keyDown(settings, { key: 'Escape' });
+  expect(screen.queryByRole('menu', { name: 'Opciones de Revisor' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Opciones de Revisor' })).toHaveFocus();
+
+  fireEvent.contextMenu(row, { clientX: 210, clientY: 35 });
+  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Configurar bot' })); });
+  const dialog = within(screen.getByRole('dialog', { name: 'Editar agente Revisor' }));
+  expect(dialog.getByLabelText('Nombre del agente')).toHaveValue('Revisor');
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancelar' }));
+  expect(screen.queryByRole('dialog', { name: 'Editar agente Revisor' })).not.toBeInTheDocument();
 });
 
 it('abre el buscador desde el encabezado de Bots sin barra superior', async () => {
@@ -652,6 +682,7 @@ it('fija agentes en una cuadrícula y los desfija desde el menú', async () => {
   expect(agents.queryByRole('group', { name: 'Agentes fijados' })).not.toBeInTheDocument();
 
   fireEvent.click(agents.getByRole('button', { name: 'Opciones de Kai' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Organizar' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Fijar' }));
   const grid = within(agents.getByRole('group', { name: 'Agentes fijados' }));
   expect(grid.getByRole('img', { name: 'Kai' })).toHaveAttribute('src', mascot);
@@ -660,6 +691,7 @@ it('fija agentes en una cuadrícula y los desfija desde el menú', async () => {
   expect(JSON.parse(localStorage.getItem('antares-agent-sidebar') ?? '{}')).toMatchObject({ pinned: ['a1'] });
 
   fireEvent.click(grid.getByRole('button', { name: 'Opciones de Kai' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Organizar' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Desfijar' }));
   expect(agents.queryByRole('group', { name: 'Agentes fijados' })).not.toBeInTheDocument();
 });
@@ -1927,12 +1959,8 @@ it.each([false, true])('permite crear otra conversación explícita con el agent
   if (pinned) localStorage.setItem('antares-agent-sidebar', JSON.stringify({ pinned: ['p1'] }));
   render(<AgentView />);
   await act(async () => {});
-  if (pinned) {
-    fireEvent.click(screen.getByRole('button', { name: 'Opciones de Informe mensual' }));
-    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Nueva conversación' })); });
-  } else {
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Nueva conversación con Informe mensual' })); });
-  }
+  fireEvent.click(screen.getByRole('button', { name: 'Opciones de Informe mensual' }));
+  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Nueva conversación' })); });
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ profile_id: 'p1' }));
   expect(screen.getByLabelText('Mensaje para el agente').textContent).toBe('Prepara el informe de este mes');
 });
