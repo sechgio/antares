@@ -42,6 +42,7 @@ export interface AgentRunNode {
   role?: string | null;
   round?: number;
   task?: string;
+  task_status?: 'needs_input' | 'failed' | 'delivered';
   delivery?: { state: string | null; attempts: number };
   root_parent_request_id?: string | null;
 }

@@ -6,6 +6,7 @@ import { mcpApi } from '../../api/mcpApi';
 import AgentView, { reuseMessages } from './AgentView';
 
 const { addToast, confirm } = vi.hoisted(() => ({ addToast: vi.fn(), confirm: vi.fn() }));
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
 vi.mock('../../hooks/useDialog', () => ({ useDialog: () => ({ confirm }) }));
 
@@ -1481,17 +1482,18 @@ it('busca mensajes fuera de la última página, navega al resultado y vuelve', a
   expect(screen.queryByText('Respuesta antigua')).not.toBeInTheDocument();
 });
 
-it('abre y cierra los encargos por atender desde las opciones de la conversación', async () => {
+it('abre y cierra Tareas de los Bots desde las opciones de la conversación', async () => {
   localStorage.setItem('antares-agent-session', session.id);
-  vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ tasks: [] });
+  vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ tasks: [], queues: [] });
+  vi.spyOn(agentApi, 'agentRunGraph').mockResolvedValue({ nodes: [], roots: [] });
   render(<AgentView />);
   const options = await screen.findByRole('button', { name: 'Opciones de la conversación' });
-  expect(screen.queryByRole('button', { name: 'Encargos por atender' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Tareas de los Bots' })).not.toBeInTheDocument();
   fireEvent.click(options);
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Encargos por atender' }));
-  const inbox = screen.getByRole('dialog', { name: 'Encargos por atender' });
-  expect(await within(inbox).findByText('No hay encargos por atender.')).toBeVisible();
-  fireEvent.click(within(inbox).getByRole('button', { name: 'Cerrar encargos por atender' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Tareas de los Bots' }));
+  const inbox = screen.getByRole('dialog', { name: 'Tareas de los Bots' });
+  expect(await within(inbox).findByText('No hay tareas de los Bots.')).toBeVisible();
+  fireEvent.click(within(inbox).getByRole('button', { name: 'Cerrar Tareas de los Bots' }));
   expect(inbox).not.toBeInTheDocument();
 });
 
