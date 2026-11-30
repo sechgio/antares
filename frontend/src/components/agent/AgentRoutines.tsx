@@ -6,6 +6,7 @@ import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import ThemedSelect from '../ui/ThemedSelect';
+import { calendarText } from './agentTaskSchedule';
 
 const triggerLabels = {
   interval: 'Por intervalo',
@@ -49,7 +50,8 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
     const own = all.filter((session) => session.profile?.id === profileId).sort((a, b) => b.updated_at - a.updated_at);
     const ids = new Set(own.map((session) => session.id));
     setSessions(own);
-    setRoutines(tasks.filter((task) => task.kind !== 'queue' && (task.interval_ms > 0 || isExternal(task.trigger?.type)) && ids.has(task.session_id)
+    setRoutines(tasks.filter((task) => task.kind !== 'queue' && (task.interval_ms > 0 || task.calendar || isExternal(task.trigger?.type))
+      && ids.has(task.calendar ? task.target_session_id || task.session_id : task.session_id)
       && (task.status === 'pending' || task.status === 'delivering')));
   }, [profileId]);
 
@@ -101,13 +103,15 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
               <div className="min-w-0 flex-1">
                 <div className="truncate" title={task.content}>{task.content}</div>
                 <div className="truncate text-[var(--text-muted)]">
-                  {conversations.find(({ value }) => value === task.session_id)?.label}
+                  {conversations.find(({ value }) => value === (task.calendar ? task.target_session_id || task.session_id : task.session_id))?.label}
                 </div>
               </div>
-              <span className="max-w-[55%] shrink-0 truncate text-[var(--text-muted)]"
+              <span className={task.calendar
+                ? 'max-w-[55%] break-words text-[var(--text-muted)]'
+                : 'max-w-[55%] shrink-0 truncate text-[var(--text-muted)]'}
                 title={task.trigger?.type === 'webhook' ? task.trigger.path : undefined}>
                 {task.trigger?.type === 'webhook' ? `Webhook local · ${task.trigger.path}`
-                  : task.trigger && isExternal(task.trigger.type) ? triggerLabels[task.trigger.type] : everyText(task.interval_ms)}
+                  : task.trigger && isExternal(task.trigger.type) ? triggerLabels[task.trigger.type] : task.calendar ? calendarText(task) : everyText(task.interval_ms)}
               </span>
               <Button variant="ghost" size="sm" aria-label={`Cancelar rutina: ${task.content.slice(0, 60)}`} onClick={() => void cancel(task.id)}>
                 <X size={12} />

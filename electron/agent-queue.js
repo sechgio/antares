@@ -245,6 +245,7 @@ async function settleQueueTask(state, session, task, claimToken) {
     aborted &&
     !!session.continuation &&
     session.continuation.reason !== 'token_budget' &&
+    session.continuation.reason !== 'usd_budget' &&
     rounds < MAX_TASK_CONTINUATIONS;
   if (resumable) {
     const baseRequestId = String(task.current_request_id || queueRequestId(task));

@@ -1,35 +1,47 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
-import { agentApi, type AgentSession, type AgentTask } from '../../api/agentApi';
+import { agentApi, type AgentRunNode, type AgentSession, type AgentTask } from '../../api/agentApi';
+import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../hooks/useToast';
 import { errorMessage } from '../../utils/errors';
 import Button from '../ui/Button';
 import { DialogSurface } from '../ui/Dialog';
 import { TaskReplyBox } from './AgentQueuePanel';
-import { STATUS_LABELS } from './ScheduledTaskHistory';
+import AgentTaskToEspacios from './AgentTaskToEspacios';
+import { normalizeTrackedTaskStatus } from './trackedTaskStatus';
+
+type Row = { kind: 'graph'; item: AgentRunNode } | { kind: 'task'; item: AgentTask };
 
 export default function AgentAttentionInbox({
   sessions,
   onClose,
   onOpenTask,
+  onOpenSession,
+  onOpenEspacios,
 }: {
   sessions: AgentSession[];
   onClose: () => void;
   onOpenTask: (task: AgentTask) => void;
+  onOpenSession?: (id: string) => void;
+  onOpenEspacios?: () => void;
 }) {
   const title = useId();
+  const { user } = useAuth();
   const { addToast } = useToast();
   const [tasks, setTasks] = useState<AgentTask[] | null>(null);
+  const [nodes, setNodes] = useState<AgentRunNode[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ title: string; userId: string } | null>(null);
+  const exportDraft = draft && draft.userId === user?.id ? draft : null;
 
   const load = useCallback(async () => {
-    try {
-      setTasks((await agentApi.agentTasksList()).tasks);
-    } catch (error) {
-      setTasks((current) => current ?? []);
-      addToast({ message: errorMessage(error, 'No se pudieron leer los encargos'), type: 'error' });
-    }
-  }, [addToast]);
+    const [taskResult, graphResult] = await Promise.allSettled([agentApi.agentTasksList(), agentApi.agentRunGraph()]);
+    if (taskResult.status === 'fulfilled') setTasks(taskResult.value.tasks);
+    if (graphResult.status === 'fulfilled') setNodes(graphResult.value.nodes);
+    setLoadFailed(taskResult.status === 'rejected' || graphResult.status === 'rejected');
+  }, []);
 
   useEffect(() => {
     void load();
@@ -39,6 +51,7 @@ export default function AgentAttentionInbox({
     setBusy(true);
     try {
       await action?.();
+      setConfirming(null);
       await load();
     } catch (error) {
       addToast({ message: errorMessage(error, 'No se pudo actualizar el encargo'), type: 'error' });
@@ -47,12 +60,12 @@ export default function AgentAttentionInbox({
     }
   };
 
-  const attention = tasks
-    ?.filter(
-      (task) =>
-        task.status === 'needs_input' || task.status === 'to_verify' || task.status === 'blocked' || task.status === 'uncertain',
-    )
-    .sort((a, b) => (b.updated_at ?? b.created_at) - (a.updated_at ?? a.created_at));
+  const rows = new Map<string, Row>();
+  for (const item of nodes ?? []) rows.set(`graph:${item.id}`, { kind: 'graph', item });
+  for (const item of tasks ?? []) rows.set(`task:${item.id}`, { kind: 'task', item });
+  const ordered = [...rows].sort(([, a], [, b]) =>
+    (b.item.updated_at ?? b.item.created_at ?? 0) - (a.item.updated_at ?? a.item.created_at ?? 0),
+  );
   const sessionName = (id: string) => {
     const session = sessions.find((item) => item.id === id);
     return [session?.profile?.name, session?.title || 'Conversación'].filter(Boolean).join(' · ');
@@ -62,40 +75,56 @@ export default function AgentAttentionInbox({
     <DialogSurface portal labelledBy={title} onClose={onClose} className="max-w-2xl p-4">
       <header className="mb-3 flex items-center gap-2">
         <h2 id={title} className="flex-1 text-sm font-semibold">
-          Encargos por atender
+          {exportDraft ? 'Crear tarea en Espacios' : 'Tareas de los Bots'}
         </h2>
         <Button
           size="sm"
           variant="ghost"
           onClick={() => void actOnTask()}
-          aria-label="Actualizar encargos"
+          aria-label="Actualizar tareas"
           disabled={busy}
+          className={exportDraft ? 'hidden' : undefined}
         >
           <RefreshCw size={14} />
         </Button>
-        <Button size="sm" variant="ghost" aria-label="Cerrar encargos por atender" onClick={onClose}>
+        <Button size="sm" variant="ghost" aria-label="Cerrar Tareas de los Bots" onClick={onClose}>
           <X size={14} />
         </Button>
       </header>
-      {(!attention || !attention.length) && (
+      {exportDraft && onOpenEspacios ? (
+        <AgentTaskToEspacios key={exportDraft.userId} userId={exportDraft.userId} taskTitle={exportDraft.title}
+          onBack={() => setDraft(null)} onOpenEspacios={onOpenEspacios} />
+      ) : null}
+      {!exportDraft && loadFailed && <p role="alert" className="mb-2 text-sm text-[var(--accent-red)]">No se pudieron cargar todas las tareas.</p>}
+      {!exportDraft && !loadFailed && !rows.size && (
         <p role="status" className="text-sm text-[var(--text-secondary)]">
-          {attention ? 'No hay encargos por atender.' : 'Cargando encargos…'}
+          {tasks && nodes ? 'No hay tareas de los Bots.' : 'Cargando tareas…'}
         </p>
       )}
-      <ul className="max-h-[65vh] space-y-2 overflow-y-auto">
-        {attention?.map((task) => {
-          const origin = tasks?.find((item) => item.id === task.origin_task_id);
+      <ul hidden={!!exportDraft} className="max-h-[65vh] space-y-2 overflow-y-auto">
+        {ordered.map(([key, row]) => {
+          const task = row.kind === 'task' ? row.item : null;
+          const node = row.kind === 'graph' ? row.item : null;
+          const content = task?.content || node?.task || node?.title || 'Conversación';
+          const origin = task?.origin_task_id && tasks?.find((item) => item.id === task.origin_task_id);
+          const rawStatus = row.kind === 'graph' ? row.item.task_status ?? row.item.state : row.item.status;
+          const context = task ? sessionName(task.session_id) : node?.agent?.name;
+          const error = task?.last_error || node?.error;
+          const canCancel = task && (task.kind === 'queue'
+            ? task.status === 'pending' : !['delivered', 'cancelled'].includes(task.status));
+          const stopId = task?.kind === 'queue' && task.status === 'delivering' ? task.session_id
+            : node?.kind === 'session' && node.state === 'running' ? node.id : null;
           return (
-            <li key={task.id} className="space-y-2 rounded-lg border border-[var(--border-subtle)] p-3 text-sm">
+            <li key={key} className="space-y-2 rounded-lg border border-[var(--border-subtle)] p-3 text-sm">
               <p className="text-xs text-[var(--text-secondary)]">
-                {sessionName(task.session_id)} · {STATUS_LABELS[task.status]}
+                {[context, normalizeTrackedTaskStatus(rawStatus), rawStatus === 'cancelled' && 'Cancelada'].filter(Boolean).join(' · ')}
               </p>
-              <p className="break-words font-medium">{task.content}</p>
-              {task.output && (
+              <p className="break-words font-medium">{content}</p>
+              {task?.output && (
                 <p className="whitespace-pre-wrap break-words text-[var(--text-secondary)]">{task.output}</p>
               )}
-              {task.last_error && <p className="break-words text-[var(--accent-red)]">{task.last_error}</p>}
-              {task.status === 'needs_input' && (
+              {error && <p className="break-words text-[var(--accent-red)]">{error}</p>}
+              {task?.status === 'needs_input' && (
                 <TaskReplyBox
                   question={task.question}
                   busy={busy}
@@ -103,15 +132,17 @@ export default function AgentAttentionInbox({
                 />
               )}
               <div className="flex flex-wrap items-center gap-1">
-                <Button variant="ghost" size="sm" onClick={() => onOpenTask(task)}>
-                  Abrir conversación
-                </Button>
+                {(task || (node && onOpenSession)) && (
+                  <Button variant="ghost" size="sm" onClick={() => task ? onOpenTask(task) : node && onOpenSession?.(node.id)}>
+                    Abrir conversación
+                  </Button>
+                )}
                 {origin && (
                   <Button variant="ghost" size="sm" onClick={() => onOpenTask(origin)}>
                     Ir a la solicitud
                   </Button>
                 )}
-                {task.status === 'to_verify' && (
+                {task?.status === 'to_verify' && (
                   <Button
                     size="sm"
                     disabled={busy}
@@ -120,7 +151,7 @@ export default function AgentAttentionInbox({
                     Marcar verificado
                   </Button>
                 )}
-                {(task.status === 'blocked' || task.status === 'uncertain') && (
+                {task && task.kind !== 'queue' && (task.status === 'blocked' || task.status === 'uncertain') && (
                   <Button
                     size="sm"
                     disabled={busy}
@@ -128,6 +159,22 @@ export default function AgentAttentionInbox({
                   >
                     Volver a ejecutar
                   </Button>
+                )}
+                {canCancel && (confirming === key ? <>
+                  <Button size="sm" disabled={busy} onClick={() => void actOnTask(() => agentApi.agentTasksCancel(task.id))}>
+                    Confirmar cancelación
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>Conservar</Button>
+                </> : (
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirming(key)}>Cancelar</Button>
+                ))}
+                {stopId && (
+                  <Button size="sm" variant="ghost" disabled={busy}
+                    onClick={() => void actOnTask(() => agentApi.agentTurnCancel(stopId))}>Detener</Button>
+                )}
+                {user && onOpenEspacios && (
+                  <Button size="sm" variant="ghost" disabled={busy}
+                    onClick={() => setDraft({ title: content, userId: user.id })}>Crear tarea en Espacios</Button>
                 )}
               </div>
             </li>

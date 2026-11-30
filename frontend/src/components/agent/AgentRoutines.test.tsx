@@ -25,6 +25,7 @@ beforeEach(() => {
 it('lista solo las rutinas activas del agente y crea las nuevas en su conversación más reciente', async () => {
   vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ queues: [], tasks: [
     task('diaria', { interval_ms: 86_400_000 }),
+    task('local', { interval_ms: 0, calendar: { at_local_time: '07:30', days_of_week: [1, 2, 3, 4, 5] }, timezone: 'America/Lima' }),
     task('unica', { interval_ms: 0 }),
     task('cancelada', { status: 'cancelled' }),
     task('ajena', { session_id: 'other' }),
@@ -32,10 +33,11 @@ it('lista solo las rutinas activas del agente y crea las nuevas en su conversaci
   const save = vi.spyOn(agentApi, 'agentTasksSave').mockResolvedValue({ scheduled: task('nueva', {}) });
   await act(async () => { render(<AgentRoutines profileId="bot" />); });
   const list = within(screen.getByRole('list', { name: 'Rutinas del agente' }));
-  expect(list.getAllByRole('listitem')).toHaveLength(1);
+  expect(list.getAllByRole('listitem')).toHaveLength(2);
   expect(list.getByText('Rutina diaria')).toBeInTheDocument();
   expect(list.getByText('cada día')).toBeInTheDocument();
-  expect(list.getByText('Antigua')).toBeInTheDocument();
+  expect(list.getByText('L-V 07:30, America/Lima')).toBeInTheDocument();
+  expect(list.getAllByText('Antigua')).toHaveLength(2);
   expect(screen.getByRole('button', { name: 'Conversación de la rutina' })).toHaveTextContent('Reciente');
   fireEvent.change(screen.getByLabelText('Encargo de la rutina'), { target: { value: 'Resume los correos' } });
   fireEvent.change(screen.getByLabelText('Repetir cada (minutos)'), { target: { value: '60' } });

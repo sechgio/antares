@@ -523,7 +523,7 @@ def _log_cache_usage(style: str, prompt: int, cache_read: int, cache_write: int,
         )
 
 
-def _usage(data: JsonObject, style: str) -> JsonObject:
+def _usage(data: JsonObject, style: str, meter_usage: bool = False) -> JsonObject:
     raw = data.get("usage")
     if not isinstance(raw, dict):
         return {}
@@ -538,13 +538,24 @@ def _usage(data: JsonObject, style: str) -> JsonObject:
         prompt = count(raw.get("prompt_tokens"))
         output = count(raw.get("completion_tokens"))
         _log_cache_usage(style, prompt, cached, cache_write, output)
-        return {"usage": {"input": max(0, prompt - cached), "output": output}}
+        usage = {"usage": {"input": max(0, prompt - cached), "output": output}}
+        if meter_usage:
+            usage["metered_usage"] = {
+                "input": max(0, prompt - cached - cache_write), "output": output,
+                "cache_read": cached, "cache_write": cache_write,
+            }
+        return usage
     input_tokens = count(raw.get("input_tokens"))
     cache_read = count(raw.get("cache_read_input_tokens"))
     cache_write = count(raw.get("cache_creation_input_tokens"))
     output = count(raw.get("output_tokens"))
     _log_cache_usage(style, input_tokens + cache_read + cache_write, cache_read, cache_write, output)
-    return {"usage": {"input": input_tokens, "output": output}}
+    usage = {"usage": {"input": input_tokens, "output": output}}
+    if meter_usage:
+        usage["metered_usage"] = {
+            "input": input_tokens, "output": output, "cache_read": cache_read, "cache_write": cache_write,
+        }
+    return usage
 
 
 def _chat_openai(
@@ -557,6 +568,7 @@ def _chat_openai(
     on_delta: Callable[[str], None] | None = None,
     extra_tools: list[JsonObject] | None = None,
     tools: list[JsonObject] | None = None,
+    meter_usage: bool = False,
 ) -> JsonObject:
     payload: JsonObject = {
         "model": model,
@@ -609,7 +621,7 @@ def _chat_openai(
     text = message.get("content")
     if text is not None and not isinstance(text, str):
         raise ValueError("El proveedor no devolvió una respuesta válida de OpenAI Chat Completions")
-    return {"text": text if isinstance(text, str) else "", "calls": calls, **_usage(data, "openai")}
+    return {"text": text if isinstance(text, str) else "", "calls": calls, **_usage(data, "openai", meter_usage)}
 
 
 def _anthropic_wire(messages: list[JsonObject]) -> list[JsonObject]:
@@ -681,6 +693,7 @@ def _chat_anthropic(
     extra_tools: list[JsonObject] | None = None,
     max_tokens: int | None = None,
     tools: list[JsonObject] | None = None,
+    meter_usage: bool = False,
 ) -> JsonObject:
     payload: JsonObject = {
         "model": model,
@@ -721,7 +734,7 @@ def _chat_anthropic(
                     "params": params,
                 }
             )
-    return {"text": "".join(text_parts), "calls": calls, **_usage(data, "anthropic")}
+    return {"text": "".join(text_parts), "calls": calls, **_usage(data, "anthropic", meter_usage)}
 
 
 def chat(
@@ -734,6 +747,7 @@ def chat(
     extra_tools: list[JsonObject] | None = None,
     max_tokens: int | None = None,
     tools: list[JsonObject] | None = None,
+    meter_usage: bool = False,
 ) -> JsonObject:
     spec = ai_providers.get_provider(provider)
     config = ai_providers.get_config(provider) or {}
@@ -748,7 +762,9 @@ def chat(
     url = ai_providers.endpoint_url(base, path)
     headers = _auth_headers(spec, config)
     if style == "openai_chat":
-        return _chat_openai(url, headers, model, messages, with_tools, system, on_delta, extra_tools, tools)
+        return _chat_openai(url, headers, model, messages, with_tools, system, on_delta, extra_tools, tools, meter_usage)
     if style == "anthropic_messages":
-        return _chat_anthropic(url, headers, model, messages, with_tools, system, on_delta, extra_tools, max_tokens, tools)
+        return _chat_anthropic(
+            url, headers, model, messages, with_tools, system, on_delta, extra_tools, max_tokens, tools, meter_usage,
+        )
     raise ValueError(f"Estilo de chat no soportado: {style}")

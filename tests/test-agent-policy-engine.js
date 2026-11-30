@@ -217,9 +217,64 @@ try {
   assert(!mcp2Deny || mcp2Deny.decision !== 'deny', 'otra herramienta no hereda el deny');
   const fallback = engine.extractTargets('mcp2__srv-0123456789ab__do-0123456789ab', {});
   assert(fallback.mcp_server === 'srv-0123456789ab', 'sin contexto cae al parseo del nombre');
-
-  finish();
 } catch (err) {
   console.error(err);
   process.exit(1);
 }
+
+(async () => {
+  try {
+    const writeInput = engine.securityReviewInput(
+      'fs_write',
+      { path: 'C:/tmp/nota.txt', content: 'secreto-grande' },
+      undefined,
+      'filesystem',
+    );
+    assert(
+      writeInput.action === 'fs_write' && writeInput.paths.includes('C:/tmp/nota.txt'),
+      'el input del revisor conserva acción y ruta',
+    );
+    assert(!('content' in writeInput), 'el input mínimo no incluye el contenido de escritura');
+
+    let prompt = '';
+    const caution = await engine.reviewSecurity(writeInput, async (promptText) => {
+      prompt = promptText;
+      return '{"verdict":"caution","reason":"escribe fuera de la carpeta de trabajo"}';
+    });
+    assert(caution && caution.verdict === 'caution', 'el proveedor simulado devuelve caution');
+    assert(caution.reason === 'escribe fuera de la carpeta de trabajo', 'el revisor conserva la razón breve');
+    assert(!prompt.includes('secreto-grande'), 'el prompt no transmite contenido ajeno al objetivo de la acción');
+    assert(prompt.includes('input no confiable'), 'el prompt marca la acción como input no confiable');
+
+    const block = await engine.reviewSecurity({ action: 'shell_run', command: 'rm -rf /' }, async () => ({
+      verdict: 'block',
+      reason: 'borra el sistema de archivos',
+    }));
+    assert(block && block.verdict === 'block', 'el veredicto block se acepta');
+    assert(
+      engine.parseSecurityReview('{"verdict":"allow","reason":"seguro"}') === null,
+      'allow no es un veredicto válido del revisor',
+    );
+    assert(engine.parseSecurityReview('no json') === null, 'una salida sin JSON se descarta');
+    const parsed = engine.parseSecurityReview('prefijo {"verdict":"ok","reason":"sin riesgo adicional"} sufijo');
+    assert(parsed && parsed.verdict === 'ok', 'el parser extrae el JSON aunque el modelo añada texto');
+    const longReason = engine.parseSecurityReview({ verdict: 'caution', reason: `  ${'x'.repeat(400)}  ` });
+    assert(longReason.reason.length === 300, 'la razón queda acotada');
+
+    const thrown = await engine.reviewSecurity({ action: 'shell_run' }, async () => {
+      throw new Error('proveedor caído');
+    });
+    assert(thrown === null, 'un proveedor caído no cambia el flujo');
+    const invalid = await engine.reviewSecurity({ action: 'shell_run' }, async () => '{"verdict":"nope","reason":"x"}');
+    assert(invalid === null, 'un veredicto desconocido no cambia el flujo');
+    const timedOut = await engine.reviewSecurity({ action: 'shell_run' }, () => new Promise(() => {}), {
+      timeoutMs: 20,
+    });
+    assert(timedOut === null, 'un timeout del revisor no cambia el flujo');
+
+    finish();
+  } catch (err) {
+    console.error(err);
+    process.exit(1);
+  }
+})();
