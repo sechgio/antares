@@ -16,7 +16,7 @@ Qué superficies automatizadas existen, qué cubren y —con la misma importanci
 | Backend en CI | `node scripts/run-test-suites.js backend` con `PYTEST_ADDOPTS="-m 'not slow or ci_stress' --dist=worksteal"` | Una sesión de pytest reparte las pruebas normales y los casos de estrés y escalabilidad marcados con `ci_stress` entre los cuatro workers. |
 | Test Node de shell/scripts | `node tests/test-<x>.js` | Cada archivo es autocontenido, usa `tests/helpers/harness.js` y sale con código no-cero al fallar |
 | Frontend Vitest | `bun run test` en `frontend/` | Higiene de la suite en [AGENTS.md](../../AGENTS.md#limpieza-en-pruebas-frontend-vitest) |
-| Eval conductual del agente | `node scripts/agent-eval.js --provider <p> [--tasks id,...] [--dry-run]` | Ejercita un provider real con las credenciales del entorno y puntúa aserciones conductuales (planificación, evidencia, repeticiones); no corre en CI |
+| Eval conductual del agente | `node scripts/agent-eval.js --mock` o `node scripts/agent-eval.js --provider <p> [--tasks id,...] [--dry-run]` | CI exige 100 % en los 12 casos simulados y publica el JSON con pasos, tokens y aprobaciones. `tests/test-agent-eval-trace.js` prueba el éxito y el fallo del umbral. El job manual se activa con `agent_eval_real` y usa el secreto `ANTARES_AGENT_EVAL_OPENAI_API_KEY`. |
 
 ## Cobertura automatizada
 
@@ -85,7 +85,7 @@ Qué superficies automatizadas existen, qué cubren y —con la misma importanci
 Nada de esto tiene cobertura automatizada hoy; verificar un cambio en estas áreas es manual y se reporta como tal:
 
 - **El instalador de Windows de principio a fin**: instalación NSIS en una máquina limpia, updater firmado aplicando una release real y arranque de la build empaquetada con el store del usuario.
-- **La calidad de las respuestas del modelo**: `scripts/agent-eval.js` puntúa aserciones conductuales contra un provider real (crear plan en trabajo multi-paso, evidencia en pasos `done`, no repetir llamadas idénticas), pero no corre en CI ni cubre la corrección semántica del contenido.
+- **La calidad de las respuestas del modelo**: el job manual usa OpenAI y comprueba el contenido de las respuestas con aserciones acotadas. CI usa respuestas prefijadas y verifica las lecturas de los fixtures, la denegación del Renombrado y el resultado que registra el planificador de rutinas.
 - **Supabase real**: RLS contra un proyecto vivo, Realtime y Edge Functions desplegadas; solo hay contratos locales (`tests/test_supabase_edge_cors.py`, `test_supabase_schema_audit.py`).
 - **Google OAuth y Drive reales**: el flujo de consentimiento y la sincronización contra la API viva se prueban con fakes (`tests/test-autoimg-*.js`).
 - **El shell Electron real**: los tests de `electron/` ejercitan los módulos contra fakes de procesos y ventanas, no una instancia Electron viva; el recorrido visual de la UI se verifica a mano (la skill `smoke`, si está instalada, describe el formato).
