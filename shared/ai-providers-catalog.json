@@ -48,6 +48,16 @@
       "editable_base_url": true,
       "status": { "path": "/api/tags", "models_field": "models" },
       "chat": { "path": "/v1/chat/completions", "style": "openai_chat", "default_model": "llama3.1" }
+    },
+    "xai": {
+      "label": "xAI",
+      "description": "Grok y API compatible de OpenAI",
+      "docs": "https://console.x.ai/",
+      "auth": { "type": "api_key", "header": "Authorization", "prefix": "Bearer ", "extra_headers": {} },
+      "base_url": "https://api.x.ai/v1",
+      "editable_base_url": true,
+      "status": { "path": "/models", "models_field": "data" },
+      "chat": { "path": "/chat/completions", "style": "openai_chat", "default_model": "grok-4.7" }
     }
   }
 }

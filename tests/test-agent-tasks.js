@@ -642,6 +642,7 @@ async function dreamingRoutine() {
   const appLog = require('../electron/app-log');
   const calls = [];
   const requests = [];
+  const taskModels = [];
   const replies = [];
   const logLines = [];
   let delegatedTokens = 0;
@@ -677,19 +678,22 @@ async function dreamingRoutine() {
       }
       return { promoted: 1, updated: 0, deduplicated: 0, rejected: 0, insufficient: 0, obsoleted: 0, archived: 1, superseded: 0 };
     }
+    if (method === 'agent_internal_memory_capture_input') return { since_ts: 0, memories: [] };
+    if (method === 'agent_internal_memory_capture') return { promoted: 0, updated: 0, deduplicated: 0 };
     throw new Error(`Puente inesperado: ${method}`);
   };
   const open = async () => {
-    const faux = fauxProvider();
+    const faux = fauxProvider({ models: [{ id: 'faux-1' }, { id: 'faux-internal' }] });
     runtime._internal._providerOverrides.set('faux', faux.provider);
     await runtime.open({ dir, storage: await openNodeSqliteStorage(dbPath), bridge, skipImport: true });
-    const step = async (context) => {
+    const step = async (context, _options, _state, model) => {
       faux.appendResponses([step]);
       const last = [...(context?.messages || [])].reverse().find((message) => message.role === 'user');
       const text = typeof last?.content === 'string'
         ? last.content
         : (last?.content || []).map((block) => block.text || '').join('\n');
       requests.push(text);
+      taskModels.push(model.id);
       return fauxAssistantMessage(replies.shift() ?? '{}');
     };
     faux.setResponses([step]);
@@ -706,6 +710,7 @@ async function dreamingRoutine() {
     const { profile } = await runtime.handlers.agent_profile_save({
       name: 'Archivista', instructions: 'Ordena el diario', tools: null,
       model: { provider: 'faux', model: 'faux-1' }, daily_tokens: 1_000_000,
+      internal_model: { provider: 'faux', model: 'faux-internal' },
     });
     assert.equal(profile.dreaming, undefined, 'la consolidación nocturna está apagada por defecto');
     await tasks._internal.dreamTick(runtime._internal.state(), at(5, 3, 30));
@@ -733,6 +738,7 @@ async function dreamingRoutine() {
     }));
     await tasks._internal.dreamTick(runtime._internal.state(), at(6, 3, 30));
     assert.equal(requests.length, 1, `el modelo se consulta una vez: ${JSON.stringify({ calls, logLines })}`);
+    assert.equal(taskModels[0], 'faux-internal', 'la consolidación usa el modelo interno');
     assert.ok(requests[0].includes('<tool_output origin="memory">'), 'los diarios llegan como datos de herramienta');
     assert.ok(requests[0].includes('la oficina está en Lima'), 'el contenido del diario llega al modelo');
     assert.equal(consolidations().length, 1, 'el resultado validado se consolida una vez');
@@ -784,6 +790,12 @@ async function dreamingRoutine() {
     });
     await tasks._internal.dreamTick(runtime._internal.state(), at(10, 3, 30));
     assert.equal(dreamReads().length, 4, 'desactivarla detiene hasta la lectura del diario');
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    replies.push('Conservo la preferencia.', '{"facts":[],"preferences":[]}');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Prefiero los informes en PDF' });
+    await until(async () => !(await runtime.handlers.agent_turn_status({ session_id: session.id })).running);
+    await tasks._internal.captureTick(runtime._internal.state(), Date.now() + 5 * 60 * 1000);
+    assert.deepEqual(taskModels.slice(-2), ['faux-1', 'faux-internal'], 'la captura usa el modelo interno, el turno conserva el suyo');
     console.log('[PASS] Consolidación nocturna de memoria del agente.');
   } finally {
     appLog.logInfo = originalLogInfo;

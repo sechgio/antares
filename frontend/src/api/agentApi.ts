@@ -85,6 +85,7 @@ export interface AgentSession {
 
 export type AgentMemoryScope = 'shared-read' | 'own' | 'none';
 export type AgentBrowserMode = 'auto' | 'ephemeral' | 'persistent';
+export type AgentModelRef = { provider: string; model: string };
 
 export interface AgentProfile {
   id: string;
@@ -105,7 +106,9 @@ export interface AgentProfile {
   daily_tokens?: number;
   dreaming?: boolean;
   recency_half_life_days?: number;
-  model?: { provider: string; model: string } | null;
+  model?: AgentModelRef | null;
+  fallback_models?: AgentModelRef[];
+  internal_model?: AgentModelRef | null;
   created_at: number;
   updated_at: number;
 }
@@ -645,7 +648,7 @@ export const agentApi = {
 
   agentProfilesList: () => _invoke<{ profiles: AgentProfile[] }>('agent_profiles_list'),
 
-  agentProfileSave: (p: { id?: string; name: string; color?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: { provider: string; model: string } | null }) =>
+  agentProfileSave: (p: { id?: string; name: string; color?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: AgentModelRef | null; fallback_models?: AgentModelRef[]; internal_model?: AgentModelRef | null }) =>
     _invoke<{ profile: AgentProfile }>('agent_profile_save', p),
 
   agentProfileDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_profile_delete', { id }),

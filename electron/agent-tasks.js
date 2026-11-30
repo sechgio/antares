@@ -2273,7 +2273,7 @@ async function dreamProfile(state, profile, signal) {
   const recent = Object.values(await sessions())
     .filter((item) => item.profile?.id === profile.id && !item.profile.portable && !item.deleted)
     .sort((a, b) => (Number(b.updated_at) || 0) - (Number(a.updated_at) || 0))[0];
-  const ref = profile.model || (recent && { provider: recent.provider, model: recent.model });
+  const ref = profile.internal_model || profile.model || (recent && { provider: recent.provider, model: recent.model });
   if (!ref) return 'sin modelo: elige uno en el agente o abre una conversación con él';
   const data = execution.toolOutputBlock('memory', JSON.stringify({ candidates: deep.candidates, memories, budgets }));
   const budget = await execution.unattendedBudget(profile);
@@ -2391,13 +2391,13 @@ async function captureSession(state, session, now, signal) {
     preferences,
     up_to_ts: lastTs,
   });
-  const modelRef = session.profile?.model
+  const profile = await execution.sessionProfile(session);
+  const modelRef = profile?.internal_model || session.profile?.model
     || (session.provider && session.model ? { provider: session.provider, model: session.model } : null);
   if (!modelRef || !modelRef.provider) {
     await finish([], []);
     return 'sin modelo: marca avanzada';
   }
-  const profile = await execution.sessionProfile(session);
   const budget = await execution.unattendedBudget(profile || { id: session.profile?.id });
   const data = execution.toolOutputBlock('memory', JSON.stringify({ memories: input.memories }));
   const estimate = Math.ceil((CAPTURE_PROMPT.length + transcript.length + data.length) / 4) + CAPTURE_MAX_TOKENS;
