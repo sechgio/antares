@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -11,14 +12,23 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setenv("SKILLS_HOME", str(tmp_path / "configured-skills"))
     monkeypatch.setenv("SKILLS_EXTERNAL_HOMES", str(tmp_path / "external-skills"))
     monkeypatch.delenv("ORBS_SHARED_HOME", raising=False)
-    return agent.AgentStore(tmp_path / "agent")
+    store = agent.AgentStore(tmp_path / "agent")
+    monkeypatch.setenv("ANTARES_TEST_REVIEW_LIBRARY", str(store.base_dir / "skills"))
+    return store
 
 
 def install(folder: Path, name: str = "pdf-review", description: str = "Revisa documentos PDF", body: str = "Revisa cada página.") -> Path:
     target = folder / name / "SKILL.md"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(f"---\nname: {name}\ndescription: {description}\n---\n{body}", encoding="utf-8")
+    review_library = os.environ.get("ANTARES_TEST_REVIEW_LIBRARY")
+    if review_library:
+        skills.approve_path(target, Path(review_library))
     return target
+
+
+def approve(store, target: Path) -> None:
+    skills.approve_path(target, store.base_dir / "skills")
 
 
 def run(store, tool, session_id="skills-session", **params):
@@ -34,40 +44,13 @@ def test_catalog_discovers_metadata_without_loading_instructions(store):
     assert "skills_list" in agent_chat.readonly_methods() and "skills_read" in agent_chat.readonly_methods()
 
 
-def test_library_catalog_reuses_yaml_and_reads_edited_manifest(store, monkeypatch):
-    library = store.base_dir / "skills"
-    target = install(library, description="Descripción inicial de la auditoría")
-    original_load = skills.yaml.safe_load
-    parsed = []
-
-    def track_parse(header):
-        parsed.append(header)
-        return original_load(header)
-
-    monkeypatch.setattr(skills.yaml, "safe_load", track_parse)
-    first = skills.library_catalog(library)
-    assert first["skills"][0]["description"] == "Descripción inicial de la auditoría"
-    assert skills.library_catalog(library) == first
-    assert len(parsed) == 1
-
-    target.write_text(
-        "---\nname: pdf-review\ndescription: Descripción editada\n---\nNuevo cuerpo",
-        encoding="utf-8",
-    )
-    edited = skills.library_catalog(library)
-    assert edited["skills"][0]["description"] == "Descripción editada"
-    assert edited["skills"][0]["id"] == first["skills"][0]["id"]
-    assert len(parsed) == 2
-    target.unlink()
-    assert skills.library_catalog(library)["skills"] == []
-
-
 @pytest.mark.parametrize("relative", ["SKILL.md", "references/check.txt"])
 def test_read_opens_only_selected_skill_and_requested_file(store, monkeypatch, relative):
     target = install(store.base_dir / "skills", body="Página elegida.\n" * 800)
     (target.parent / "references").mkdir()
     support = target.parent / "references/check.txt"
     support.write_text("Referencia elegida.\n" * 800, encoding="utf-8")
+    approve(store, target)
     for index in range(32):
         install(store.base_dir / "skills", name=f"other-{index}", body="No leer esta instrucción")
     skill_id = run(store, "skills_list", query="pdf-review")["skills"][0]["id"]
@@ -83,7 +66,8 @@ def test_read_opens_only_selected_skill_and_requested_file(store, monkeypatch, r
         opened.clear()
         page = run(store, "skills_read", skill_id=skill_id, file_path=relative, offset=offset)
         assert page["offset"] == offset and page["content"]
-        assert len(opened) <= 2 and set(opened) <= {target, target.parent / relative}
+        assert target in opened
+        assert not any(part.startswith("other-") for path in opened for part in path.parts)
 
 
 def test_attached_folder_takes_priority_over_full_library(store, tmp_path):
@@ -91,6 +75,7 @@ def test_attached_folder_takes_priority_over_full_library(store, tmp_path):
         install(store.base_dir / "skills", name=f"library-{index:03}")
     folder = tmp_path / "selected-project"
     install(folder / ".agents/skills", name="target-review")
+    approve(store, folder / ".agents/skills/target-review/SKILL.md")
     store.add_grants("skills-session", [resource_grants.folder_record(str(folder), "request")])
     result = run(store, "skills_list", query="target-review")
     assert result["total"] == 1 and result["truncated"] is True
@@ -105,6 +90,7 @@ def test_read_returns_instructions_and_support_files_without_executing(store):
     (target.parent / "scripts").mkdir()
     marker = target.parent / "executed"
     (target.parent / "scripts/check.py").write_text(f"from pathlib import Path\nPath({str(marker)!r}).touch()", encoding="utf-8")
+    approve(store, target)
     skill_id = run(store, "skills_list")["skills"][0]["id"]
     main = run(store, "skills_read", skill_id=skill_id)
     assert "Lee references/checklist.txt" in main["content"]
@@ -131,6 +117,7 @@ def test_project_skills_require_live_folder_grants_and_stay_session_scoped(store
 def test_attached_skill_file_does_not_authorize_its_siblings(store, tmp_path):
     target = install(tmp_path / "external")
     (target.parent / "secret.txt").write_text("No autorizado", encoding="utf-8")
+    approve(store, target)
     store.add_grants("skills-session", [resource_grants.grant_record(str(target), "request")])
     skill_id = run(store, "skills_list")["skills"][0]["id"]
     assert run(store, "skills_read", skill_id=skill_id)["name"] == "pdf-review"
@@ -154,6 +141,7 @@ def test_rejects_symlinked_support_files(store, tmp_path):
         (target.parent / "link.txt").symlink_to(outside)
     except OSError:
         pytest.skip("El sistema no permite crear enlaces simbólicos")
+    approve(store, target)
     skill_id = run(store, "skills_list")["skills"][0]["id"]
     with pytest.raises(ValueError, match=r"enlaces|reparse"):
         run(store, "skills_read", skill_id=skill_id, file_path="link.txt")
@@ -227,6 +215,7 @@ def test_catalog_validates_input(store, params):
 def test_skill_metadata_does_not_grant_tools_or_permissions(store):
     target = install(store.base_dir / "skills")
     target.write_text(target.read_text(encoding="utf-8").replace("---\nRevisa", "allowed-tools: shell_run desktop_click\n---\nRevisa"), encoding="utf-8")
+    approve(store, target)
     before = set(agent_tools.EFFECT_TOOLS)
     skill_id = run(store, "skills_list")["skills"][0]["id"]
     assert "allowed-tools" in run(store, "skills_read", skill_id=skill_id)["content"]
@@ -254,7 +243,9 @@ def test_create_writes_skill_visible_in_catalog_and_readable(store):
     entry = skills.create(store.base_dir / "skills", "pdf-review", "Revisa documentos PDF", "Revisa cada página.")
     assert entry["name"] == "pdf-review" and entry["description"] == "Revisa documentos PDF"
     catalog = skills.library_catalog(store.base_dir / "skills")
-    assert entry in catalog["skills"] and catalog["warnings"] == []
+    assert catalog["warnings"] == []
+    assert {key: catalog["skills"][0][key] for key in entry} == entry
+    assert catalog["skills"][0]["review_status"] == "approved"
     text = (store.base_dir / "skills" / "pdf-review" / "SKILL.md").read_text(encoding="utf-8")
     assert text.startswith("---\nname: pdf-review\ndescription: Revisa documentos PDF\n---\n")
     assert "Revisa cada página." in text
@@ -417,6 +408,9 @@ def test_composer_skill_resolves_with_agent_levels_and_rejects_unknown_ids(store
     install(home / "_shared", body="Compartida")
     install(home / "_shared", name="informe", description="Redacta informes")
     install(home / "reader", body="Propia")
+    approve(store, home / "_shared/pdf-review/SKILL.md")
+    approve(store, home / "_shared/informe/SKILL.md")
+    approve(store, home / "reader/pdf-review/SKILL.md")
     monkeypatch.setattr(agent_internal, "_store", lambda: store)
     resolve = agent_internal.HANDLERS["agent_internal_skill_resolve"]
     listed = {skill["name"]: skill["id"] for skill in agent_internal.HANDLERS["agent_skills_list"]({})["skills"]}

@@ -176,6 +176,22 @@ afterEach(() => {
   else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
 });
 
+it('permite desactivar y volver a activar el ajuste global de suspensión desde Opciones de Bots', async () => {
+  vi.spyOn(agentApi, 'agentSettingsGet').mockResolvedValue({ keep_awake: true });
+  const save = vi.spyOn(agentApi, 'agentSettingsSet').mockImplementation(async (keep_awake) => ({ keep_awake }));
+  render(<AgentView />);
+  fireEvent.click(screen.getByRole('button', { name: 'Opciones de Bots' }));
+  const setting = await screen.findByRole('checkbox', { name: 'Mantener el equipo despierto para los Bots' });
+  await waitFor(() => expect(setting).toBeEnabled());
+  expect(setting).toBeChecked();
+  fireEvent.click(setting);
+  await waitFor(() => expect(setting).not.toBeChecked());
+  expect(save).toHaveBeenLastCalledWith(false);
+  fireEvent.click(setting);
+  await waitFor(() => expect(setting).toBeChecked());
+  expect(save).toHaveBeenLastCalledWith(true);
+});
+
 it('usa la vista del bot desde el historial y al restaurar una sesión del modo anterior', async () => {
   const profile = { id: 'revisor', name: 'Revisor', description: '', instructions: '', starter: '', tools: null, created_at: 1, updated_at: 1 };
   localStorage.setItem('antares-agent-session', session.id);
