@@ -166,6 +166,7 @@ function _safeTokens(tokens) {
     expiry_date: tokens && tokens.expiry_date,
     scope: tokens && tokens.scope,
     account: tokens && tokens.account,
+    ...(tokens?.mail_enabled ? { mail_enabled: true } : {}),
   };
 }
 
@@ -235,7 +236,7 @@ async function _refreshTokens(provider, tokens) {
   const result = await require('./ipc-router')._callBackend('connections_token_refresh', { provider });
   if ((_tokenGenerations.get(provider) || 0) !== generation) return null;
   if (!result || !result.tokens || !result.tokens.access_token) return null;
-  return _saveTokens(provider, { ...result.tokens, account: tokens.account || result.tokens.account }, false);
+  return _saveTokens(provider, { ...result.tokens, account: tokens.account || result.tokens.account, mail_enabled: tokens.mail_enabled }, false);
 }
 
 function refreshTokens(provider, tokens) {
@@ -264,7 +265,7 @@ function cancelConnect(provider) {
   _pending.delete(provider);
 }
 
-async function beginConnect(provider, onComplete, onError) {
+async function beginConnect(provider, onComplete, onError, mailEnabled = false) {
   cancelConnect(provider);
   const spec = getProvider(provider);
   const cfg = requireOAuthConfig(provider);
@@ -274,7 +275,8 @@ async function beginConnect(provider, onComplete, onError) {
   const usePkce = spec.auth.type === 'oauth_pkce';
   const codeVerifier = usePkce ? _generateCodeVerifier() : null;
   const oauthState = crypto.randomBytes(24).toString('base64url');
-  const entry = { redirectUri, codeVerifier, stop: null };
+  const scopes = mailEnabled ? [...spec.auth.scopes, ...spec.auth.mail_scopes] : spec.auth.scopes;
+  const entry = { redirectUri, codeVerifier, scopes, mailEnabled, stop: null };
   _pending.set(provider, entry);
   const isCurrent = () => _pending.get(provider) === entry;
 
@@ -284,7 +286,7 @@ async function beginConnect(provider, onComplete, onError) {
     response_type: 'code',
     state: oauthState,
   });
-  if (spec.auth.scopes.length) params.set('scope', spec.auth.scopes.join(' '));
+  if (scopes.length) params.set('scope', scopes.join(' '));
   for (const [k, v] of Object.entries(spec.auth.extra_authorize)) {
     params.set(k, String(v));
   }
@@ -342,7 +344,8 @@ async function _exchangeCode(provider, code, pending) {
     access_token: data.access_token,
     refresh_token: data.refresh_token,
     expiry_date: data.expires_in ? Date.now() + data.expires_in * 1000 : null,
-    scope: data.scope || spec.auth.scopes.join(' '),
+    scope: data.scope || pending.scopes.join(' '),
+    mail_enabled: pending.mailEnabled,
   });
 }
 
@@ -425,12 +428,22 @@ async function getStatus(provider) {
     state,
     status_message: messages[state],
     missing_scopes: missingScopes,
+    ...(spec.auth.mail_scopes?.length ? {
+      mail_enabled: Boolean(current && tokens.mail_enabled && tokens.account &&
+        spec.auth.mail_scopes.every((scope) => scopeGranted(granted, scope))),
+    } : {}),
     account: tokens?.account || null,
     expiry_date: tokens ? tokens.expiry_date || null : null,
     scope: tokens ? tokens.scope || null : null,
     auth_type: spec.auth.type,
     redirect_hint: `http://127.0.0.1:${spec.auth.callback_port}${spec.auth.callback_path}`,
   };
+}
+
+function disableMail(provider) {
+  cancelConnect(provider);
+  const tokens = loadTokens(provider);
+  if (tokens?.mail_enabled) _saveTokens(provider, { ...tokens, mail_enabled: false });
 }
 
 async function disconnect(provider) {
@@ -441,6 +454,7 @@ async function disconnect(provider) {
 }
 
 module.exports = {
+  disableMail,
   scopeGranted,
   saveOAuthConfig,
   loadOAuthConfig,

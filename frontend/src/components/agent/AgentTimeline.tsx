@@ -1,7 +1,7 @@
 import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppWindow, ArrowLeft, ArrowRight, Ban, BookOpen, Camera, ChevronDown, ChevronRight, CircleCheck, Download, FilePen, FileText, FolderOpen, Globe, Hand, Keyboard, ListChecks, Loader2, Monitor, Mouse, Move, MousePointerClick, Network, Package, Plug, RotateCw, Search, ShieldCheck, Terminal, TriangleAlert, Upload, Wrench } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { agentApi, AgentApproval, AgentArtifact, AgentChannel, AgentMessage, AgentPanel, AgentQuestion, AgentToolCall } from '../../api/agentApi';
+import type { agentApi, AgentApproval, AgentArtifact, AgentChannel, AgentMessage, AgentPanel, AgentQuestion, AgentToolCall, MailDraftPreview } from '../../api/agentApi';
 import Button from '../ui/Button';
 import Toggle from '../ui/Toggle';
 import AgentAvatar from './AgentAvatar';
@@ -381,6 +381,54 @@ function MemoryChangeStep({ call }: { call: AgentToolCall }) {
       <span className="shrink-0 text-[var(--text-secondary)]">{MEMORY_WRITE_KIND[item.kind]}</span>
       {item.essential && <span className="shrink-0 rounded bg-[var(--bg-input)] px-1 text-[9px] uppercase tracking-wide text-[var(--text-secondary)]">Fijado</span>}
       <span className="min-w-0 truncate font-medium text-[var(--text-primary)]" title={item.title}>{item.title}</span>
+    </div>
+  );
+}
+
+function mailDraft(result?: string | null): MailDraftPreview | undefined {
+  if (!result) return undefined;
+  try {
+    const data: { mail_draft?: Partial<MailDraftPreview> } = JSON.parse(result);
+    const draft = data?.mail_draft;
+    if (!draft || typeof draft.draft_id !== 'string' || (draft.provider !== 'gmail' && draft.provider !== 'outlook') ||
+      typeof draft.account !== 'string' || typeof draft.subject !== 'string' || typeof draft.body !== 'string' ||
+      (draft.body_type !== 'text' && draft.body_type !== 'html') || typeof draft.sha256 !== 'string' ||
+      !Array.isArray(draft.to) || !Array.isArray(draft.cc) || !Array.isArray(draft.bcc) ||
+      ![...draft.to, ...draft.cc, ...draft.bcc].every((address) => typeof address === 'string') ||
+      !Array.isArray(draft.attachments) || !draft.attachments.every((file) => file &&
+        typeof file.name === 'string' && typeof file.type === 'string' &&
+        typeof file.size === 'number' && typeof file.sha256 === 'string')) return undefined;
+    return { ...draft, draft_id: draft.draft_id, provider: draft.provider, account: draft.account,
+      to: draft.to, cc: draft.cc, bcc: draft.bcc, subject: draft.subject, body: draft.body, body_type: draft.body_type,
+      attachments: draft.attachments, sha256: draft.sha256 };
+  } catch { return undefined; }
+}
+
+function MailDraftContent({ draft }: { draft: MailDraftPreview }) {
+  const facts = [
+    ['Cuenta', draft.account],
+    ['Para', draft.to.join(', ')],
+    ['Cc', draft.cc.join(', ')],
+    ['Cco', draft.bcc.join(', ')],
+    ['Asunto', draft.subject || '(Sin asunto)'],
+  ];
+  return (
+    <div className="space-y-2 text-xs text-[var(--text-secondary)]">
+      <dl className="space-y-1 break-words">
+        {facts.filter(([, value]) => value).map(([label, value]) => (
+          <div key={label}><dt className="inline font-medium">{label}</dt>{' · '}<dd className="inline">{value}</dd></div>
+        ))}
+      </dl>
+      <ToolCode label={draft.body_type === 'html' ? 'Cuerpo (HTML)' : 'Cuerpo'}>{draft.body}</ToolCode>
+      <p className="font-medium">Adjuntos</p>
+      {draft.attachments.length ? (
+        <ul className="space-y-1">
+          {draft.attachments.map((file, index) => (
+            <li key={index} className="break-words">{file.name} · {file.size} B <code className="block break-all">{file.sha256}</code></li>
+          ))}
+        </ul>
+      ) : <p>Ninguno</p>}
+      <p className="break-all">SHA-256 <code>{draft.sha256}</code></p>
     </div>
   );
 }
@@ -769,7 +817,7 @@ type AssistantTurnProps = {
 const CONNECTION_LABELS = { google: 'Google', microsoft: 'Microsoft', github: 'GitHub' };
 
 function connectionIssue(call: AgentToolCall) {
-  if (call.channel !== 'cloud' || (call.status !== 'failed' && call.status !== 'denied') || !call.result) return null;
+  if ((call.channel !== 'cloud' && call.channel !== 'mensajes') || (call.status !== 'failed' && call.status !== 'denied') || !call.result) return null;
   try {
     const result: unknown = JSON.parse(call.result);
     if (!result || typeof result !== 'object' || !('provider' in result) || !('code' in result) ||
@@ -794,6 +842,7 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
   const answer = last?.content && (!last.tool_calls?.length || last.tool_calls.some((call) => call.name === 'ask_user')) ? last : null;
   const entries: ActivityEntry[] = [];
   const answered = new Map<string, NonNullable<ReturnType<typeof answeredQuestion>>>();
+  const drafts = new Map<string, MailDraftPreview>();
   const connectionIssues = new Map<string, NonNullable<ReturnType<typeof connectionIssue>>>();
   messages.forEach((message, index) => {
     if (!compact && message.reasoning) {
@@ -803,6 +852,10 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
     if (!compact && message.content && message !== answer) entries.push({ kind: 'note', key: `note-${index}`, text: message.content });
     for (const call of message.tool_calls ?? []) {
       if (call.name === 'task_plan' && call.status === 'done') continue;
+      if (call.name === 'mail_draft' && call.status === 'done') {
+        const draft = mailDraft(call.result);
+        if (draft) { drafts.set(call.id, draft); continue; }
+      }
       const issue = onOpenModule && connectionIssue(call);
       if (issue) connectionIssues.set(issue.provider, issue);
       const items = answeredQuestion(call);
@@ -835,6 +888,12 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
           : <Reasoning text={thought.text} streaming={thought.streaming} ms={thought.ms} defaultOpen />)
         : activitySteps.length > 0 && <Activity entries={activitySteps} agent={agent} working={working} answering={!!answer} duration={duration} onUndo={onUndo} view={view} compact={compact} hideReasoning={hideReasoning} />}
       {sessionId && onPanelRespond && panelEntries.map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
+      {[...drafts].map(([id, draft]) => (
+        <section key={id} aria-label="Borrador de correo" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+          <p className="text-[13px] font-medium text-[var(--text-primary)]">Borrador guardado en {draft.provider === 'gmail' ? 'Gmail' : 'Outlook'} · Envío con aprobación</p>
+          <MailDraftContent draft={draft} />
+        </section>
+      ))}
       {!compact && answer && <AssistantBubble text={answer.content} streaming={!!answer.partial} />}
       {onOpenModule && [...connectionIssues.values()].map(({ provider, error, action }) => (
         <div key={provider} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2">
@@ -908,6 +967,8 @@ export function ApprovalCard({
   onRule?: (channel: AgentChannel, rule: 'allow' | 'deny') => void;
 }) {
   const { params, context } = approval;
+  const sendingMail = approval.method === 'mail_send';
+  const draft = sendingMail ? context?.mail_draft : undefined;
   const [remember, setRemember] = useState(false);
   const alwaysDomain = approval.method.startsWith('web_') && context?.policy_blocked === false
     && typeof context?.domain === 'string' && context.domain ? context.domain : null;
@@ -948,7 +1009,7 @@ export function ApprovalCard({
     typeof params.x === 'number' && typeof params.y === 'number' && `Punto: (${params.x}, ${params.y})`,
     typeof params.ref === 'string' && `Elemento de la página: ${params.ref}`,
     typeof context?.page_url === 'string' && context.page_url !== params.url && `Página actual: ${context.page_url}`,
-    context?.account && `Cuenta: ${context.account}`,
+    !draft && context?.account && `Cuenta: ${context.account}`,
     context?.sheet_id && `Hoja: ${context.sheet_id}`,
     context?.computer?.app && `Aplicación: ${context.computer.app}`,
     context?.computer?.window && `Ventana: ${context.computer.window}`,
@@ -1009,6 +1070,7 @@ export function ApprovalCard({
               {facts.map((fact) => <li key={fact} className="break-all">{fact}</li>)}
             </ul>
           )}
+          {draft && <MailDraftContent draft={draft} />}
           {approval.method === 'skill_create' && typeof params.content === 'string' && (
             <div className="space-y-1">
               <p className="text-[11.5px] leading-4 text-[var(--text-muted)]">Instrucciones que se guardarán (visibles completas antes de aprobar)</p>
@@ -1045,7 +1107,7 @@ export function ApprovalCard({
           <div className="mr-auto flex min-w-0 flex-wrap items-center gap-1 text-[var(--text-muted)]">
             {ruleButtons && ruleChannel && (
               <>
-                {ruleChannel !== 'terminal' && ruleChannel !== 'other' && (
+                {ruleChannel !== 'terminal' && ruleChannel !== 'other' && ruleChannel !== 'mensajes' && (
                   <Button size="sm" variant="ghost" className="!text-[11.5px] !text-[var(--text-muted)] hover:!text-[var(--text-primary)]"
                     aria-label={`Permitir siempre este canal en esta conversación: ${channel}`}
                     disabled={busy || !!decision} onClick={() => onRule?.(ruleChannel, 'allow')}>
@@ -1081,10 +1143,10 @@ export function ApprovalCard({
                 Siempre esta app
               </Button>
             )}
-            <Button size="sm" aria-label="Permitir esta acción" disabled={busy}
+            <Button size="sm" aria-label={sendingMail ? 'Permitir envío' : 'Permitir esta acción'} disabled={busy || (sendingMail && !draft)}
               onClick={() => alwaysDomain ? onDecide(approval.id, true, { remember }) : onDecide(approval.id, true)}>
               {decision === 'approve' && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
-              Permitir
+              {sendingMail ? 'Permitir envío' : 'Permitir'}
             </Button>
           </div>
         </div>

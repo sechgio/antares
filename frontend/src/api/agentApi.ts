@@ -12,7 +12,7 @@ export type CanvasLayersResult = Required<Pick<CanvasDocument, 'id' | 'updatedAt
 };
 
 export type AgentPermissionMode = 'ask' | 'auto' | 'full';
-export type AgentChannel = 'terminal' | 'files' | 'desktop' | 'cloud' | 'mcp' | 'documents' | 'memory' | 'agenda' | 'other';
+export type AgentChannel = 'terminal' | 'files' | 'desktop' | 'cloud' | 'mensajes' | 'mcp' | 'documents' | 'memory' | 'agenda' | 'other';
 export type AgentChannelRule = 'ask' | 'allow' | 'deny';
 export type AgentApprovalRules = Partial<Record<AgentChannel, AgentChannelRule>>;
 export type AgentApprovalSource = 'manual' | 'rule' | 'full' | 'web' | 'cancel' | 'scoped' | 'smart' | 'reviewer';
@@ -227,6 +227,20 @@ export interface AgentToolSpec {
 
 export type AgentApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
 
+export interface MailDraftPreview {
+  draft_id: string;
+  provider: 'gmail' | 'outlook';
+  account: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  body: string;
+  body_type: 'text' | 'html';
+  attachments: { name: string; type: string; size: number; sha256: string }[];
+  sha256: string;
+}
+
 export interface AgentApproval {
   id: string;
   session_id: string;
@@ -243,7 +257,7 @@ export interface AgentApproval {
   risk?: 'low' | 'medium' | 'high';
   risk_reason?: string;
   security_review?: { verdict: 'ok' | 'caution' | 'block'; reason: string };
-  context?: { account?: string; tool?: string; sheet_id?: string; scopes?: string[]; filename?: string;
+  context?: { mail_draft?: MailDraftPreview; account?: string; tool?: string; sheet_id?: string; scopes?: string[]; filename?: string;
     page_url?: string; page_time_origin?: number; domain?: string; policy_blocked?: boolean;
     computer?: { app?: string; window?: string; element?: string }; subagent?: string; subagent_role?: AgentRole;
     write_diff?: { added_lines: number; removed_lines: number; unchanged: boolean; preview: string; truncated: boolean } };
