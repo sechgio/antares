@@ -8,7 +8,7 @@ import time
 import pytest
 
 from backend.core.agent import agent_chat
-from backend.core.integrations import mcp_client, mcp_servers
+from backend.core.integrations import mcp_client, mcp_servers, mcp_stdio
 
 
 def test_http_pagination_uses_one_session_and_unique_ids(monkeypatch):
@@ -58,15 +58,16 @@ for line in sys.stdin:
         result = {"content": []}
     print(json.dumps({"id": msg["id"], "result": result}), flush=True)
 ''', encoding="utf-8")
-    env = mcp_servers._stdio_env({})
-    assert [tool["name"] for tool in mcp_client.list_tools_stdio(sys.executable, [str(script)], env)] == ["a", "b"]
+    argv = [str(script)]
+    approval = mcp_stdio.inspect_command(sys.executable, argv)
+    assert [tool["name"] for tool in mcp_client.list_tools_stdio(sys.executable, argv, {}, approved=approval)] == ["a", "b"]
     cancel = threading.Event()
     timer = threading.Timer(0.5, cancel.set)
     timer.start()
     started = time.monotonic()
     try:
         with pytest.raises(mcp_client.McpCancelled):
-            mcp_client.call_tool_stdio(sys.executable, [str(script)], env, "a", {}, cancelled=cancel.is_set)
+            mcp_client.call_tool_stdio(sys.executable, argv, {}, "a", {}, approved=approval, cancelled=cancel.is_set)
         assert time.monotonic() - started < 5
     finally:
         timer.cancel()

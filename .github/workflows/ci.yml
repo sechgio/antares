@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main, 'feat/**']
   workflow_dispatch:
+    inputs:
+      agent_eval_real:
+        description: Run the agent evaluation with the OpenAI provider
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -176,6 +181,51 @@ jobs:
         run: >-
           node scripts/with-budget.js 200 -- node scripts/run-test-suites.js electron &&
           node scripts/with-budget.js 60 -- node scripts/run-test-suites.js turns
+
+      - name: Require the agent evaluation to meet its threshold
+        if: ${{ !cancelled() }}
+        run: node scripts/agent-eval.js --mock --timeout 30
+
+      - name: Upload simulated agent evaluation
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: agent-eval-mock
+          path: benchmarks/agent-eval/*.json
+
+  agent-eval-real:
+    name: Agent evaluation with real provider (Windows)
+    if: github.event_name == 'workflow_dispatch' && inputs.agent_eval_real
+    runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-2vcpu-windows-2025' || 'windows-latest' }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          filter: blob:none
+
+      - name: Setup agent evaluation toolchain
+        uses: ./.github/actions/setup-ci
+        with:
+          frontend: 'false'
+
+      - name: Install Electron binary
+        run: node node_modules/electron/install.js
+
+      - name: Run real agent evaluation
+        env:
+          AGENT_EVAL_OPENAI_API_KEY: ${{ secrets.ANTARES_AGENT_EVAL_OPENAI_API_KEY }}
+        run: |
+          if (-not $env:AGENT_EVAL_OPENAI_API_KEY) { throw 'Set the ANTARES_AGENT_EVAL_OPENAI_API_KEY secret' }
+          node scripts/agent-eval.js --provider openai --timeout 45
+
+      - name: Upload real agent evaluation
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: agent-eval-real
+          path: benchmarks/agent-eval/*.json
 
   frontend:
     name: Frontend tests (Windows, shard 1/4)

@@ -1,0 +1,212 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { agentApi, type AgentProfile, type AgentSession } from '../../api/agentApi';
+import { onNotify } from '../../api/core';
+import { errorMessage } from '../../utils/errors';
+import { useDialog } from '../../hooks/useDialog';
+import { useToast } from '../../hooks/useToast';
+import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
+import { useLocalStorageState } from '../../hooks/useLocalStorageState';
+import { EMPTY_SIDEBAR_PREFS, parseSidebarPrefs, toggleId, type SidebarPrefs } from './SidebarItemMenu';
+
+const SIDEBAR_KEY = 'antares-agent-sidebar';
+
+export const DEFAULT_BOT = 'antares-agent';
+export const BOT_SIDEBAR_BREAKPOINT = 768;
+export function useAgentSidebar({
+  sessions,
+  refreshSessions,
+  addToast,
+  confirm,
+}: {
+  sessions: AgentSession[];
+  refreshSessions: () => Promise<AgentSession[] | null>;
+  addToast: ReturnType<typeof useToast>['addToast'];
+  confirm: ReturnType<typeof useDialog>['confirm'];
+}) {
+  const [sidebarPrefs, setSidebarPrefs] = useLocalStorageState<SidebarPrefs>(SIDEBAR_KEY, {
+    parse: parseSidebarPrefs,
+    fallback: EMPTY_SIDEBAR_PREFS,
+  });
+  const [showHidden, setShowHidden] = useState(false);
+
+  const [search, setSearch] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [agentsExpanded, setAgentsExpanded] = useState(false);
+  const [agentsCollapsed, setAgentsCollapsed] = useState(false);
+  const [expandedBotChats, setExpandedBotChats] = useState<string[]>([]);
+  const [sortBotsByActivity, setSortBotsByActivity] = useState(false);
+  const [botClock, setBotClock] = useState(Date.now);
+  const botListId = useId();
+  const hiddenItemsId = useId();
+  const sessionSearchRef = useRef<HTMLInputElement | null>(null);
+
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= BOT_SIDEBAR_BREAKPOINT);
+  const [profiles, setProfiles] = useState<AgentProfile[]>([]);
+  const [editing, setEditing] = useState<AgentProfile | 'new' | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    agentApi
+      .agentProfilesList()
+      .then((res) => {
+        if (!cancelled) setProfiles(res.profiles);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const botOptions = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
+    align: 'end',
+    estimatedWidth: 210,
+    estimatedHeight: 76,
+    stopEscapePropagation: true,
+  });
+
+  const watchedBotSessions = useMemo(
+    () => JSON.stringify(sessions.filter((item) => item.profile && !item.incognito).map((item) => item.id)),
+    [sessions],
+  );
+  useEffect(() => {
+    const ids = new Set<string>(JSON.parse(watchedBotSessions));
+    if (ids.size === 0) return;
+    const clock = window.setInterval(() => setBotClock(Date.now()), 60_000);
+    let update: number | undefined;
+    const off = onNotify((method, params) => {
+      if (
+        method !== 'agent.changed' ||
+        !params ||
+        typeof params !== 'object' ||
+        'partial' in params ||
+        !('session_id' in params) ||
+        typeof params.session_id !== 'string' ||
+        !ids.has(params.session_id)
+      )
+        return;
+      window.clearTimeout(update);
+      update = window.setTimeout(() => {
+        setBotClock(Date.now());
+        void refreshSessions();
+      }, 350);
+    });
+    return () => {
+      off();
+      window.clearInterval(clock);
+      window.clearTimeout(update);
+    };
+  }, [watchedBotSessions, refreshSessions]);
+
+  const botChats = useMemo(() => {
+    const chats = new Map<string, AgentSession[]>();
+    const profileIds = new Set(profiles.map((profile) => profile.id));
+    for (const session of sessions) {
+      const bot = session.profile && profileIds.has(session.profile.id) ? session.profile.id : DEFAULT_BOT;
+      const list = chats.get(bot) ?? [];
+      list.push(session);
+      chats.set(bot, list);
+    }
+    for (const list of chats.values()) list.sort((a, b) => b.updated_at - a.updated_at);
+    return chats;
+  }, [profiles, sessions]);
+
+  const renameProfile = async (profile: AgentProfile, name: string) => {
+    try {
+      const res = await agentApi.agentProfileSave({
+        id: profile.id,
+        name,
+        color: profile.color,
+        description: profile.description,
+        role: profile.role,
+        memory_scope: profile.memory_scope,
+        instructions: profile.instructions,
+        starter: profile.starter,
+        daily_tokens: profile.daily_tokens ?? null,
+        model: profile.model ?? null,
+        tools: profile.tools,
+        tools_deny: profile.tools_deny ?? [],
+      });
+      setProfiles((prev) =>
+        prev.map((p) => (p.id === profile.id ? res.profile : p)).sort((a, b) => a.name.localeCompare(b.name, 'es')),
+      );
+    } catch (err) {
+      addToast({ message: errorMessage(err, 'No se pudo renombrar el agente'), type: 'error' });
+    }
+  };
+
+  const removeProfile = async (profile: AgentProfile) => {
+    const ok = await confirm({
+      title: 'Borrar agente',
+      description: `Se borrará «${profile.name}». Sus conversaciones se conservan.`,
+      confirmLabel: 'Borrar',
+      type: 'destructive',
+    });
+    if (!ok) return;
+    try {
+      await agentApi.agentProfileDelete(profile.id);
+      setProfiles((prev) => prev.filter((p) => p.id !== profile.id));
+    } catch (err) {
+      addToast({ message: errorMessage(err, 'No se pudo borrar el agente'), type: 'error' });
+    }
+  };
+
+  const markRead = (id: string) => {
+    if (sidebarPrefs.unread.includes(id)) setSidebarPrefs((p) => ({ ...p, unread: toggleId(p.unread, id, false) }));
+  };
+
+  const sidebarMenu = (id: string, name: string, noun: 'conversación' | 'agente') => ({
+    id,
+    name,
+    noun,
+    renameLabel: noun === 'agente' ? 'Cambiar nombre del agente' : 'Cambiar nombre',
+    pinned: sidebarPrefs.pinned.includes(id),
+    unread: sidebarPrefs.unread.includes(id),
+    hidden: sidebarPrefs.hidden.includes(id),
+    section: sidebarPrefs.sections[id],
+    onPin: (on: boolean) => setSidebarPrefs((p) => ({ ...p, pinned: toggleId(p.pinned, id, on) })),
+    onUnread: (on: boolean) => setSidebarPrefs((p) => ({ ...p, unread: toggleId(p.unread, id, on) })),
+    onHidden: (on: boolean) => setSidebarPrefs((p) => ({ ...p, hidden: toggleId(p.hidden, id, on) })),
+    onSection: (section: string | null) =>
+      setSidebarPrefs((p) => {
+        const sections = { ...p.sections };
+        if (section) sections[id] = section;
+        else delete sections[id];
+        return { ...p, sections };
+      }),
+    onCopied: () => addToast({ message: 'ID copiado', type: 'success' }),
+  });
+  return {
+    sidebarPrefs,
+    setSidebarPrefs,
+    showHidden,
+    setShowHidden,
+    search,
+    setSearch,
+    searchOpen,
+    setSearchOpen,
+    agentsExpanded,
+    setAgentsExpanded,
+    agentsCollapsed,
+    setAgentsCollapsed,
+    expandedBotChats,
+    setExpandedBotChats,
+    sortBotsByActivity,
+    setSortBotsByActivity,
+    botClock,
+    botListId,
+    hiddenItemsId,
+    sessionSearchRef,
+    sidebarOpen,
+    setSidebarOpen,
+    profiles,
+    setProfiles,
+    editing,
+    setEditing,
+    botOptions,
+    botChats,
+    renameProfile,
+    removeProfile,
+    markRead,
+    sidebarMenu,
+  };
+}
