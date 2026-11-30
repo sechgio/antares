@@ -10,9 +10,11 @@ const {
   transition,
   submissionOutcome,
   MAX_TASK_CONTINUATIONS,
+  queueBudgetHold,
   submitContinuation,
   TASK_REPORT_PROMPT,
 } = require('./agent-task-utils');
+const { pauseQueueFor, holdQueueTask, resumeHeldQueueTask } = require('./agent-queue-continuation');
 
 const MAX_QUEUE_ITEMS = 50;
 const MAX_QUEUE_ITEMS_PER_TURN = 5;
@@ -150,16 +152,6 @@ async function listTasks(params, ensureReconciled) {
   return { tasks, queues };
 }
 
-async function pauseQueueFor(state, sessionId, reason) {
-  await state.harness.commit(async (tx) => {
-    const doc = await tx.doc(state.TasksDoc);
-    const current = doc.queues?.[sessionId];
-    if (current?.paused) return;
-    doc.queues = doc.queues || {};
-    doc.queues[sessionId] = { ...(current || {}), paused: true, paused_reason: reason, updated_at: Date.now() };
-  }, ctx());
-}
-
 async function settleQueueTask(state, session, task, claimToken) {
   let submission;
   try {
@@ -261,6 +253,10 @@ async function settleQueueTask(state, session, task, claimToken) {
       }, ctx());
       return;
     }
+  }
+  if (queueBudgetHold(aborted, session.continuation, rounds)) {
+    await holdQueueTask(state, task);
+    return;
   }
   const needsContinuation = aborted && !!session.continuation;
   const cancelled = aborted && !needsContinuation;
@@ -447,12 +443,25 @@ async function tickQueue(state, claimToken) {
         continue;
       }
       if (doc.queues?.[sessionId]?.paused) continue;
-      const next = pendingQueue.find((task) => task.status === 'pending');
-      if (!next) continue;
+      const held = pendingQueue.find((task) => task.status === 'pending' && Number(task.continuation_rounds) > 0);
+      if (session.continuation && held) {
+        const idle = await state.harness.commit(async (tx) => {
+          const live = await tx.doc(pi.LiveDoc, session.conversationId);
+          const inbox = await tx.doc(pi.InboxDoc, session.conversationId);
+          return !live.run && !inbox.items.length;
+        }, ctx());
+        const pending = idle
+          ? (await bridge('agent_internal_approvals_pending', { session_id: sessionId })).approvals
+          : [];
+        if (idle && !pending.length) await resumeHeldQueueTask(state, session, held, claimToken);
+        continue;
+      }
       if (session.continuation) {
         await pauseQueueFor(state, sessionId, 'continuation');
         continue;
       }
+      const next = pendingQueue.find((task) => task.status === 'pending');
+      if (!next) continue;
       const idle = await state.harness.commit(async (tx) => {
         const live = await tx.doc(pi.LiveDoc, session.conversationId);
         const inbox = await tx.doc(pi.InboxDoc, session.conversationId);

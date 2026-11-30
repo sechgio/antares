@@ -157,6 +157,7 @@ interface AgentTranscript {
   delegations?: AgentDelegation[];
   plan?: AgentPlan | null;
   resumable?: boolean;
+  can_resume?: boolean;
   pending_approvals: AgentApproval[];
   artifacts?: AgentArtifact[];
   questions?: AgentQuestion[];
