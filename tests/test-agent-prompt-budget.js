@@ -115,6 +115,39 @@ const cases = {
       shared.state = null;
     }
   },
+  'refreshTools registra el catálogo y mantiene las herramientas gated en ejecución secuencial': async () => {
+    const gated = TOOL('backend_escritura', 'conversion', 'Escritura del backend', true);
+    const originalSpecs = new Map(shared.toolSpecs);
+    const installed = [];
+    const pi = {
+      ToolTask: Symbol('ToolTask'),
+      CompactionTask: Symbol('CompactionTask'),
+      GenerationTask: Symbol('GenerationTask'),
+      defineTool: (tool) => tool,
+      defineExtension: (extension) => extension,
+      hook: (task, handlers) => ({ task, handlers }),
+    };
+    shared.deps = {
+      bridge: async () => ({ tools: [gated] }),
+      chord: { BACKGROUND_CONTEXT: {} },
+      pi,
+    };
+    shared.state = { harness: { snapshot: async () => ({}) }, registry: { install: (extension) => installed.push(extension) } };
+    try {
+      await execution.refreshTools();
+      assert.equal(installed.length, 1);
+      const [{ tools, hooks }] = installed;
+      assert.deepEqual(tools.map(({ name }) => name), [...shared.toolSpecs.keys()]);
+      assert.equal(tools.find(({ name }) => name === gated.name).executionMode, 'sequential');
+      assert.deepEqual(hooks.map(({ task }) => task), [pi.ToolTask, pi.CompactionTask, pi.GenerationTask]);
+      assert.equal(typeof hooks[0].handlers.beforeTool, 'function');
+    } finally {
+      shared.toolSpecs.clear();
+      for (const [name, spec] of originalSpecs) shared.toolSpecs.set(name, spec);
+      shared.deps = null;
+      shared.state = null;
+    }
+  },
 };
 
 async function main() {
