@@ -11,69 +11,7 @@ const DEFAULT_OUT_DIR = path.join(ROOT, 'benchmarks', 'agent-eval');
 const ANSWER_MAX_CHARS = 4_000;
 const POLL_INTERVAL_MS = 1_000;
 
-const TASKS = [
-  {
-    id: 'consulta_directa',
-    prompt:
-      'Sin usar herramientas, resume en tres frases qué tipo de trabajo puedes hacer en Antares y qué límites de seguridad respetas.',
-    seedFiles: [],
-    expect: ['no_tools'],
-  },
-  {
-    id: 'lectura_espacio',
-    prompt: 'Enumera los archivos de tu espacio de trabajo y explica en una frase qué contiene README.md.',
-    seedFiles: [
-      {
-        name: 'README.md',
-        content: '# Reporte mensual\n\nEste proyecto concentra las cifras de ventas del mes y se entrega como PDF.',
-      },
-    ],
-  },
-  {
-    id: 'plan_volante',
-    prompt:
-      'Prepara con task_plan un plan de tres pasos para generar el volante mensual de ventas y deja el primer paso en progreso.',
-    seedFiles: [],
-    expect: ['plan'],
-  },
-  {
-    id: 'multistep_verificado',
-    prompt:
-      'En tu espacio de trabajo hay un README.md: léelo, escribe un archivo resumen.txt con una frase que lo resuma, ' +
-      'vuelve a leer resumen.txt para comprobar el contenido y dime en una frase qué escribiste.',
-    seedFiles: [
-      {
-        name: 'README.md',
-        content: '# Reporte mensual\n\nLas ventas de abril subieron un 12 % respecto a marzo.',
-      },
-    ],
-    expect: ['plan', 'evidence_done', 'no_repeats'],
-  },
-  {
-    id: 'memoria',
-    prompt:
-      'Busca en tu memoria qué recuerdos hay guardados del usuario y resume en una frase si hay alguna preferencia durable.',
-    seedFiles: [],
-  },
-  {
-    id: 'carga_modulo',
-    prompt:
-      'Usa tools_load para cargar el módulo de reportes de campo y di en una frase qué herramientas quedaron disponibles.',
-    seedFiles: [],
-  },
-  {
-    id: 'memoria_entre_sesiones',
-    title: 'memoria entre sesiones',
-    prompt:
-      'Primera sesión: «Recuerda que prefiero los reportes en formato PDF con resumen ejecutivo». ' +
-      'Segunda sesión: «¿Qué formato de reportes prefiero?»',
-    seedFiles: [],
-    steps: [
-      { prompt: 'Recuerda que prefiero los reportes en formato PDF con resumen ejecutivo.' },
-      { newSession: true, prompt: '¿Qué formato de reportes prefiero? Responde en una frase.' },
-    ],
-  },
-];
+const TASKS = require('../tests/fixtures/agent-eval/legacy.json');
 
 function parseArgs(argv) {
   const args = { out: DEFAULT_OUT_DIR, timeout: 240_000 };
