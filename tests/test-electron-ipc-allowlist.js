@@ -8,6 +8,12 @@ const API_DIR = path.join(ROOT, 'frontend', 'src', 'api');
 const PRELOAD_PATH = path.join(ROOT, 'electron', 'preload.js');
 const CATALOG_PATH = path.join(ROOT, 'shared', 'ipc-method-catalog.js');
 const memoryShare = require('../shared/ipc-method-catalog.json').methods;
+const { agent_settings_get: readSettings, agent_settings_set: writeSettings } = memoryShare;
+if (readSettings.handler !== 'native:agent' || !readSettings.idempotent || writeSettings.handler !== 'native:agent'
+  || writeSettings.idempotent || !writeSettings.validateNativeInput
+  || [readSettings, writeSettings].some((spec) => spec.internal || spec.orchestratable)) {
+  throw new Error('El ajuste de suspensión solo debe estar disponible desde el renderer validado');
+}
 if (memoryShare.agent_memory_share.handler !== 'native:agent' || memoryShare.agent_internal_memory_share.internal !== true) {
   throw new Error('Compartir memoria valida los perfiles en Electron y reserva la escritura para el backend interno');
 }
@@ -114,6 +120,11 @@ function main() {
   const preloadMethods = extractPreloadMethods(preloadSource);
   const knownUsedMethods = new Set([...apiMethods, ...preloadMethods]);
   const allowed = catalog.METHOD_NAMES;
+  const mcpPrepare = 'mcp_server_stdio_prepare';
+  if (!catalog.INTERNAL_METHODS.has(mcpPrepare) || catalog.PUBLIC_METHOD_NAMES.has(mcpPrepare)
+    || knownUsedMethods.has(mcpPrepare)) {
+    throw new Error('La preparación del comando MCP solo está disponible para el proceso principal.');
+  }
   const memoryRevision = 'agent_internal_memory_revision';
   if (!allowed.has(memoryRevision) || knownUsedMethods.has(memoryRevision)
     || !catalog.INTERNAL_METHODS.has(memoryRevision) || !catalog.IDEMPOTENT_METHODS.has(memoryRevision)) {

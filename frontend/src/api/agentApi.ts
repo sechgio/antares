@@ -103,6 +103,8 @@ export interface AgentProfile {
   memory_scope?: AgentMemoryScope;
   browser_mode?: AgentBrowserMode;
   daily_tokens?: number;
+  max_routines?: number;
+  routine_min_minutes?: number;
   dreaming?: boolean;
   recency_half_life_days?: number;
   model?: { provider: string; model: string } | null;
@@ -273,6 +275,11 @@ export interface AgentTaskRun {
   error?: string;
 }
 
+type AgentTaskTrigger =
+  | { type: 'file_changed'; path: string; pattern?: string }
+  | { type: 'task_completed'; task_id: string }
+  | { type: 'sheet_row_added'; spreadsheet_id: string; range: string; key_column: string };
+
 export interface AgentTask {
   id: string;
   session_id: string;
@@ -287,6 +294,7 @@ export interface AgentTask {
   timezone?: string;
   silent?: boolean;
   origin_task_id?: string;
+  trigger?: AgentTaskTrigger;
   target_session_id?: string;
   procedure_trial?: { id: string; version: number; title: string };
   trial_id?: string;
@@ -482,6 +490,9 @@ export interface AgentSkillCreateParams {
 }
 
 export const agentApi = {
+  agentSettingsGet: () => _invoke<{ keep_awake: boolean }>('agent_settings_get'),
+  agentSettingsSet: (keepAwake: boolean) =>
+    _invoke<{ keep_awake: boolean }>('agent_settings_set', { keep_awake: keepAwake }),
   agentSessionsList: (includeProfileActivity = false) =>
     _invoke<{ sessions: AgentSession[] }>('agent_sessions_list', includeProfileActivity ? { include_profile_activity: true } : undefined),
 
@@ -623,7 +634,7 @@ export const agentApi = {
   agentTasksSave: (p: {
     session_id: string; id?: string; kind?: AgentTaskKind; content: string; due_at?: string;
     every_minutes?: number | null; silent?: boolean; timezone?: string; agent?: string;
-    procedure_id?: string; procedure_version?: number; trial_id?: string;
+    procedure_id?: string; procedure_version?: number; trial_id?: string; trigger?: AgentTaskTrigger;
   }) => _invoke<{ scheduled: AgentTask }>('agent_tasks_save', p),
 
   agentTasksCancel: (id: string) =>
@@ -666,7 +677,7 @@ export const agentApi = {
 
   agentProfilesList: () => _invoke<{ profiles: AgentProfile[] }>('agent_profiles_list'),
 
-  agentProfileSave: (p: { id?: string; name: string; color?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: { provider: string; model: string } | null }) =>
+  agentProfileSave: (p: { id?: string; name: string; color?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; max_routines?: number | null; routine_min_minutes?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: { provider: string; model: string } | null }) =>
     _invoke<{ profile: AgentProfile }>('agent_profile_save', p),
 
   agentProfileDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_profile_delete', { id }),

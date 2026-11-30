@@ -853,6 +853,16 @@ function nativeTools() {
   return shared.nativeTools || require('./agent-native-tools');
 }
 
+function browserProfileId(session) {
+  const profile = session.profile;
+  return profile?.portable ? `portable:${profile.id}` : profile?.id;
+}
+
+async function nativeContext(name, sessionId, params) {
+  const profileId = name.startsWith('web_') ? browserProfileId(await requireSession(sessionId)) : undefined;
+  return nativeTools().nativeToolContext(name, sessionId, params, profileId);
+}
+
 function contextWindowFor(session) {
   const model =
     shared.state &&
@@ -1588,7 +1598,7 @@ async function beforeTool(call, api, context) {
   try {
     const approvedContext =
       spec.kind === 'native'
-        ? await nativeTools().nativeToolContext(spec.name, sessionId, call.arguments || {})
+        ? await nativeContext(spec.name, sessionId, call.arguments || {})
         : undefined;
     const scoped = scopedRules.length
       ? policyEngine.evaluateScoped(
@@ -2011,7 +2021,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     approval_id: approvalId,
     channel: spec.channel || channelFor(spec.name, spec.module),
     ...(spec.kind === 'native'
-      ? { context: await nativeTools().nativeToolContext(spec.name, sessionId, args || {}) }
+      ? { context: await nativeContext(spec.name, sessionId, args || {}) }
       : {}),
   };
   if (spec.name === 'skills_list' || spec.name === 'skills_read') {
@@ -2155,7 +2165,7 @@ async function dispatchNative(spec, request, context) {
     if (!(await toolEnabled(request.session_id, spec.name, context))) {
       return JSON.stringify({ error: `Herramienta deshabilitada en esta conversación: ${spec.name}` });
     }
-    request.context = await nativeTools().nativeToolContext(spec.name, request.session_id, request.params);
+    request.context = await nativeContext(spec.name, request.session_id, request.params);
     first = await bridge('agent_internal_dispatch', { ...request, native: true, gated: !!spec.gated });
   }
   if (first.execute !== 'native') {
@@ -2171,12 +2181,14 @@ async function dispatchNative(spec, request, context) {
     if (!(await toolEnabled(request.session_id, spec.name, context))) {
       throw new Error(`Herramienta deshabilitada en esta conversación: ${spec.name}`);
     }
+    const session = spec.name.startsWith('web_') ? await requireSession(request.session_id) : null;
     const result = await nativeTools().runNativeTool(spec.name, request.params, {
       sessionId: request.session_id,
       approvedContext: request.context,
-      ...(spec.name.startsWith('web_')
+      ...(session
         ? {
-            browserMode: (await sessionProfile(await requireSession(request.session_id)))?.browser_mode,
+            profileId: browserProfileId(session),
+            browserMode: (await sessionProfile(session))?.browser_mode,
             signal: context?.abortSignal,
           }
         : {}),
@@ -2221,7 +2233,7 @@ async function dispatchApproved(approval, context) {
       channel: approval.channel || spec.channel || channelFor(spec.name, spec.module),
     };
     if (spec.kind === 'native') {
-      request.context = await nativeTools().nativeToolContext(spec.name, request.session_id, request.params);
+      request.context = await nativeContext(spec.name, request.session_id, request.params);
       return dispatchNative(spec, request, context);
     }
     if (spec.kind === 'meta' && spec.name === 'task_schedule' && spec.gated) {
@@ -2417,6 +2429,7 @@ module.exports = {
   profileFilter,
   profileInitialTools,
   profileToolFilter,
+  scopedRulesFor,
   sessionProfile,
   TOOLS_LOAD,
   modelDefinition,

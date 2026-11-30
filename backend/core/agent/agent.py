@@ -927,7 +927,7 @@ class AgentRunner:
             offered_names = {str(spec.get("name") or "") for spec in offered}
             gated = {str(spec.get("name") or "") for spec in offered if spec.get("gated")}
 
-            def execute(name: str, args: JsonObject, *, _offered=offered_names, _gated=gated) -> str:
+            def execute(name: str, args: JsonObject, *, _offered: set[str] = offered_names, _gated: set[str] = gated) -> str:
                 if name not in _offered:
                     return json.dumps(
                         {"error": f"Herramienta no disponible para el subagente: {name}"},

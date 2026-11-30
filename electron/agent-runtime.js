@@ -25,7 +25,7 @@ const execution = require('./agent-execution');
 const projection = require('./agent-projection');
 const { validateRules } = require('./agent-channels');
 const compactionPolicy = require('./agent-compaction');
-const { loadAgentProfile, resolvePortableProfile } = require('./agent-profiles');
+const { loadAgentProfile, resolvePortableProfile, validateRoutineLimits } = require('./agent-profiles');
 const {
   SKILLS_GUIDE,
   agentInstructions,
@@ -126,6 +126,12 @@ async function _open(options = {}) {
       scope: 'session',
       initial: () => ({ tasks: {}, queues: {}, next_queue_seq: 1 }),
     });
+    const SettingsDoc = pi.defineDoc({
+      kind: 'antares.agent.settings',
+      version: 1,
+      scope: 'session',
+      initial: () => ({}),
+    });
     const PolicyDoc = pi.defineDoc({
       kind: 'antares.agent.policy',
       version: 1,
@@ -173,6 +179,7 @@ async function _open(options = {}) {
       SessionsDoc,
       ProfilesDoc,
       TasksDoc,
+      SettingsDoc,
       PolicyDoc,
       WaitsDoc,
       BudgetDoc,
@@ -184,6 +191,11 @@ async function _open(options = {}) {
       convIndex: shared.convToSession,
       portableProfiles: new Map(),
     };
+    const powerSaveBlocker = options.powerSaveBlocker || (process.versions.electron && require('electron').powerSaveBlocker);
+    if (powerSaveBlocker) {
+      shared.state.keepAwake = require('./agent-keep-awake').observeKeepAwake(shared.state, powerSaveBlocker, ctx());
+      await shared.state.keepAwake.ready;
+    }
     const policy = await harness.snapshot(PolicyDoc, ctx());
     shared.globalRules = { ...(policy && policy.rules ? policy.rules : {}) };
     shared.globalScopedRules = Array.isArray(policy && policy.scoped_rules) ? policy.scoped_rules.map((rule) => ({ ...rule })) : [];
@@ -370,6 +382,7 @@ async function profileSave(params = {}) {
       `El presupuesto diario debe estar entre ${MIN_DAILY_TOKENS} y ${MAX_DAILY_TOKENS} tokens, o vacío para no limitarlo`,
     );
   }
+  validateRoutineLimits(params);
   const dreaming = params.dreaming === undefined ? existing?.dreaming === true : params.dreaming;
   if (typeof dreaming !== 'boolean') throw validation('Indica si el agente consolida su memoria cada noche');
   const recencyHalfLife =
@@ -415,6 +428,10 @@ async function profileSave(params = {}) {
     if (!existing && Object.keys(doc.profiles).length >= MAX_PROFILES) {
       throw validation(`Ya tienes ${MAX_PROFILES} agentes; borra alguno antes de crear otro`);
     }
+    const maxRoutines = params.max_routines === undefined ? current?.max_routines : params.max_routines;
+    const routineMinMinutes = params.routine_min_minutes === undefined ? current?.routine_min_minutes : params.routine_min_minutes;
+    if (maxRoutines != null) profile.max_routines = maxRoutines;
+    if (routineMinMinutes != null) profile.routine_min_minutes = routineMinMinutes;
     Object.assign(profile, identityFields(params, current));
     if (current?.onboarded_at) profile.onboarded_at = current.onboarded_at;
     doc.profiles[profile.id] = profile;
@@ -435,6 +452,7 @@ async function profileDelete(params = {}) {
   }, ctx());
   if (!removed) throw notFound('El agente ya no existe');
   require('./agent-file-watcher').syncWatchers().catch(() => {});
+  await (shared.browser || require('./agent-browser')).clearProfileStorage(id);
   return { deleted: true, id };
 }
 
@@ -664,6 +682,20 @@ async function policyState() {
     scoped_rules: Array.isArray(doc && doc.scoped_rules) ? doc.scoped_rules.map((rule) => ({ ...rule })) : [],
     audit: Array.isArray(doc && doc.audit) ? doc.audit.slice(-50).map((entry) => ({ ...entry })) : [],
   };
+}
+
+async function settingsGet() {
+  const { harness, SettingsDoc } = shared.state;
+  const settings = await harness.snapshot(SettingsDoc, ctx());
+  return { keep_awake: settings?.keep_awake !== false };
+}
+
+async function settingsSet({ keep_awake }) {
+  const { harness, SettingsDoc } = shared.state;
+  await harness.commit(async (tx) => {
+    (await tx.doc(SettingsDoc)).keep_awake = keep_awake;
+  }, ctx());
+  return { keep_awake };
 }
 
 async function runGraph() {
@@ -1877,6 +1909,7 @@ async function _resultEntryFor(conv, callId) {
 }
 
 async function shutdown() {
+  shared.state?.keepAwake?.dispose();
   await require('./agent-tasks').stop();
   for (const stream of shared.watchers.values()) {
     try {
@@ -1949,6 +1982,8 @@ module.exports = {
     agent_session_rules_set: sessionRulesSet,
     agent_policy_get: policyState,
     agent_policy_rules_set: policyRulesSet,
+    agent_settings_get: settingsGet,
+    agent_settings_set: settingsSet,
     agent_run_graph: runGraph,
     agent_session_reasoning_set: sessionReasoningSet,
     agent_messages_list: messagesList,
