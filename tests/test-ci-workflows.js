@@ -93,7 +93,10 @@ function run() {
   const mockEval = workflow.jobs.electron.steps.find((step) => step.run?.includes('agent-eval.js --mock'));
   const realEval = workflow.jobs['agent-eval-real'];
   const realStep = realEval.steps.find((step) => step.run?.includes('agent-eval.js --provider openai'));
-  assert(mockEval && !mockEval.if && !mockEval['continue-on-error'] && !mockEval.env, 'The mock eval gates Electron CI without credentials');
+  assert(
+    mockEval?.if === '${{ !cancelled() }}' && !mockEval['continue-on-error'] && !mockEval.env,
+    'The credential-free mock eval gates Electron CI and reports even after a test failure',
+  );
   assert(
     workflow.on.workflow_dispatch.inputs.agent_eval_real.default === false &&
       realEval.if === "github.event_name == 'workflow_dispatch' && inputs.agent_eval_real" &&

@@ -183,6 +183,7 @@ jobs:
           node scripts/with-budget.js 60 -- node scripts/run-test-suites.js turns
 
       - name: Require the agent evaluation to meet its threshold
+        if: ${{ !cancelled() }}
         run: node scripts/agent-eval.js --mock --timeout 30
 
       - name: Upload simulated agent evaluation

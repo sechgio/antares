@@ -367,7 +367,7 @@ async function main() {
     mode: args.mock ? 'mock' : 'real',
   };
   const results = [];
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-agent-eval-'));
+  const dataDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'antares-agent-eval-')));
   let runtime;
   let killPython;
   let failure;

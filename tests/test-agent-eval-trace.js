@@ -197,11 +197,17 @@ const cases = {
   'la CLI simulada escribe el informe y sale con error si falla una aserción': () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-test-agent-eval-'));
     try {
+      const physicalTemp = fs.mkdtempSync(path.join(dir, 'physical-'));
+      const tempAlias = path.join(dir, 'alias');
+      fs.symlinkSync(physicalTemp, tempAlias, process.platform === 'win32' ? 'junction' : 'dir');
       const run = (label, preload = []) => {
         const out = path.join(dir, label);
         const result = spawnSync(process.execPath, [...preload, SCRIPT, '--mock', '--tasks', 'nis_aprobacion', '--out', out, '--timeout', '30'], {
           encoding: 'utf8', windowsHide: true, timeout: 120_000,
-          env: { ...process.env, ANTARES_AGENT_EVAL_PROVIDER: '', AGENT_EVAL_OPENAI_API_KEY: '' },
+          env: {
+            ...process.env, TEMP: tempAlias, TMP: tempAlias, TMPDIR: tempAlias,
+            ANTARES_AGENT_EVAL_PROVIDER: '', AGENT_EVAL_OPENAI_API_KEY: '',
+          },
         });
         assert.ifError(result.error);
         const reports = fs.readdirSync(out);
@@ -209,7 +215,7 @@ const cases = {
         return { result, report: JSON.parse(fs.readFileSync(path.join(out, reports[0]), 'utf8')) };
       };
       const { result, report } = run('pass');
-      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.status, 0, `${result.stderr}\n${JSON.stringify(report.results, null, 2)}`);
       assert.deepEqual(report.summary, {
         total: 1, succeeded: 1, success_rate: 1, min_success_rate: 1,
         steps: 1, tokens: report.results[0].tokens, approvals_requested: 1,
