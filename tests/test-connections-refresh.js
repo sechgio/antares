@@ -95,14 +95,14 @@ async function main() {
     './autoimg-oauth-flow': { findAvailablePort: async (port) => port },
     './connections-providers': { getProvider: () => ({ label: 'Demo', auth: {
       type: 'oauth_secret', authorize_url: 'https://example.com/auth', token_url: 'https://example.com/token',
-      scopes: ['read'], callback_port: 42831, callback_path: '/callback', extra_authorize: {},
+      scopes: ['read'], mail_scopes: ['Mail.ReadWrite', 'Mail.Send'], callback_port: 42831, callback_path: '/callback', extra_authorize: {},
     } }) },
     './autoimg-google-fetch': { fetchWithRetry: async () => responses.shift() },
     './oauth-session': { wireBrowserCallbackServer: (options) => callbacks.push(options) },
   });
   const begin = () => reauth.api.beginConnect('demo', () => outcomes.push('ok'), () => outcomes.push('error'));
   const reply = (data, ok = true) => ({ ok, text: async () => JSON.stringify(data) });
-  await begin();
+  assert.equal(new URL((await begin()).url).searchParams.get('scope'), 'read');
   let releaseExchange;
   responses.push(new Promise((resolve) => { releaseExchange = resolve; }));
   const stale = callbacks[0].connect('old-code').catch(callbacks[0].onError).finally(callbacks[0].cancel);
@@ -122,6 +122,15 @@ async function main() {
   responses.push(reply({ access_token: 'new-auth', scope: 'read' }));
   await callbacks[2].connect('current-code');
   assert.equal(reauth.api.loadTokens('demo').access_token, 'new-auth');
+  const mail = await reauth.api.beginConnect('demo', () => {}, () => {}, true);
+  assert.equal(new URL(mail.url).searchParams.get('scope'), 'read Mail.ReadWrite Mail.Send');
+  responses.push(reply({ access_token: 'mail-token', scope: 'read Mail.ReadWrite Mail.Send' }));
+  await callbacks[3].connect('mail-code');
+  assert.equal(reauth.api.loadTokens('demo').mail_enabled, true);
+  reauth.api.disableMail('demo');
+  assert.equal(reauth.stored.get('connections/demo-tokens.json').mail_enabled, undefined);
+  assert.equal(reauth.api.loadTokens('demo').access_token, 'mail-token');
+  assert.equal((await reauth.api.getStatus('demo')).connected, true);
   console.log('[PASS] Una reautorización obsoleta o rechazada conserva la cuenta anterior y el intento vigente puede sustituirla.');
 
   let token = fresh;

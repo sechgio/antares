@@ -9,7 +9,8 @@ import { ProviderIcon } from './connectionIcons';
 interface Props {
   provider: ConnectionProviderSpec;
   connecting: boolean;
-  onConnect: (p: ConnectionProviderSpec) => void;
+  onConnect: (p: ConnectionProviderSpec, enableMail?: boolean) => void;
+  onDisableMail?: (p: ConnectionProviderSpec) => void;
   onCancel: (p: ConnectionProviderSpec) => void;
   onDisconnect: (p: ConnectionProviderSpec) => void;
   onSaveCreds: (
@@ -47,6 +48,7 @@ export default function ConnectionDetail({
   provider: p,
   connecting,
   onConnect,
+  onDisableMail,
   onCancel,
   onDisconnect,
   onSaveCreds,
@@ -134,6 +136,12 @@ export default function ConnectionDetail({
           </div>
         )}
         <div>
+          {(p.connected || p.mail_enabled) && p.mail_enabled !== undefined && (
+            <Button size="sm" variant="secondary" className="mb-2 w-full" disabled={connecting}
+              onClick={() => p.mail_enabled ? onDisableMail?.(p) : onConnect(p, true)}>
+              {p.mail_enabled ? 'Desactivar borradores y envío' : 'Activar borradores y envío'}
+            </Button>
+          )}
           <Button size="sm" className="w-full" disabled={!p.configured || connecting} onClick={() => onConnect(p)}>
             <Link2 size={13} />
             {connecting ? 'Abriendo navegador…' : p.connected ? 'Volver a autorizar' : `Conectar con ${p.label}`}

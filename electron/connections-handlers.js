@@ -2,7 +2,7 @@
 
 const { CONNECTIONS_METHODS } = require('./connections-ipc-methods');
 const session = require('./connections-session');
-const { listProviders, listCategories } = require('./connections-providers');
+const { listProviders, listCategories, getProvider } = require('./connections-providers');
 const { emit } = require('./autoimg-notify');
 
 function _sanitizeError(err) {
@@ -29,6 +29,7 @@ async function handleConnectionsCall(method, params = {}) {
             auth_type: spec.auth.type,
             requires_client_secret: spec.auth.requires_client_secret,
             scopes: spec.auth.scopes,
+            ...(spec.auth.mail_scopes.length ? { mail_scopes: spec.auth.mail_scopes } : {}),
             redirect_hint: `http://127.0.0.1:${spec.auth.callback_port}${spec.auth.callback_path}`,
             category: spec.category,
             ...(await session.getStatus(spec.id)),
@@ -48,9 +49,19 @@ async function handleConnectionsCall(method, params = {}) {
         return { handled: true, result };
       }
 
+      case 'connections_mail_enable':
       case 'connections_connect': {
         const { shell } = require('electron');
         const provider = String(params.provider || '');
+        const mail = method === 'connections_mail_enable';
+        if (mail) {
+          if (!getProvider(provider).auth.mail_scopes.length) throw new Error('Proveedor de correo no disponible');
+          if (params.enabled === false) {
+            session.disableMail(provider);
+            emit('connections.changed', { provider });
+            return { handled: true, result: { success: true } };
+          }
+        }
         const result = await session.beginConnect(
           provider,
           (status) => emit('connections.changed', { provider, connected: true, status }),
@@ -59,6 +70,7 @@ async function handleConnectionsCall(method, params = {}) {
               provider,
               error: _sanitizeError(err).message,
             }),
+          mail,
         );
         await shell.openExternal(result.url);
         return { handled: true, result: { ...result, opened: true } };

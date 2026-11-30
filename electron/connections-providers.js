@@ -22,6 +22,7 @@ function _normalizeSpec(id, raw) {
       token_url: auth.token_url,
       token_auth: auth.token_auth === 'basic' ? 'basic' : 'form',
       scopes,
+      mail_scopes: auth.mail_scopes || [],
       callback_port: Number(auth.callback_port) > 0 ? Number(auth.callback_port) : 42831,
       callback_path: typeof auth.callback_path === 'string' && auth.callback_path.startsWith('/')
         ? auth.callback_path

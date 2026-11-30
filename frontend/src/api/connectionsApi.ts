@@ -5,6 +5,8 @@ interface ConnectionState {
   status_message?: string;
   missing_scopes?: string[];
   public_app?: boolean;
+  mail_enabled?: boolean;
+  mail_scopes?: string[];
 }
 
 export interface ConnectionProviderSpec extends ConnectionState {
@@ -45,6 +47,8 @@ export const connectionsApi = {
     _invoke<{ url: string; redirect_uri: string; opened: boolean }>('connections_connect', {
       provider,
     }),
+  connectionsMailEnable: (provider: string, enabled: boolean) =>
+    _invoke('connections_mail_enable', { provider, enabled }),
   connectionsCancel: (provider: string) =>
     _invoke<{ success: boolean }>('connections_cancel', { provider }),
   connectionsDisconnect: (provider: string) =>
