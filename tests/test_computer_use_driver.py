@@ -97,6 +97,7 @@ def _entry(element_id="e0", runtime_id="42,100"):
     return {"element_id": element_id, "runtime_id": runtime_id, "is_password": False}
 
 
+@pytest.mark.windows_only(reason="UI Automation requiere pywinauto y COM de Windows")
 def test_resolve_element_valida_solo_el_elemento_con_cache_viva(monkeypatch):
     monkeypatch.setattr(driver, "_CACHE", _ResolveCache(_entry(), _FakeRaw()))
 
@@ -112,6 +113,7 @@ def test_resolve_element_valida_solo_el_elemento_con_cache_viva(monkeypatch):
     assert raw is not None
 
 
+@pytest.mark.windows_only(reason="UI Automation requiere pywinauto y COM de Windows")
 def test_resolve_element_obsoleto_si_muere_o_cambia_runtime_id(monkeypatch):
     monkeypatch.setattr(driver, "_CACHE", _ResolveCache(_entry(), _FakeRaw(raises=True)))
     with pytest.raises(DriverError, match="obsoleto"):
@@ -189,6 +191,7 @@ def test_press_key_sin_objetivo_no_recorre_el_arbol(monkeypatch):
     assert result["performed"] is True
 
 
+@pytest.mark.windows_only(reason="UI Automation requiere pywinauto y COM de Windows")
 def test_accion_con_raw_en_cache_no_recorre_el_arbol(monkeypatch):
     _preparar_accion(monkeypatch, _ActionCache(raw=_FakeRaw()))
 

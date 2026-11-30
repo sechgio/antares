@@ -13,6 +13,7 @@ Qué superficies automatizadas existen, qué cubren y —con la misma importanci
 | --- | --- | --- |
 | Suite completa | `bun run test` | Definida en `scripts/run-test-suites.js`: contratos, backend, Electron y frontend |
 | Backend pytest | `uv run --locked --extra dev python -m pytest ../tests/test_<x>.py` desde `backend/` | `python -m pytest` y no el launcher `pytest.exe`: en algunos entornos Windows el launcher no puede escribir en `%LOCALAPPDATA%\Temp` y `gettempdir()` cae al cwd, contaminando `backend/` |
+| Backend portable | `uv run --project . --locked --extra dev python -m pytest -m 'not windows_only'` desde la raíz | Excluye las pruebas marcadas con `windows_only`. Sin filtro, pytest las omite fuera de Windows y muestra el motivo con `-rs`. Los tests de proveedores, conexiones y MCP usan un doble de DPAPI en otros sistemas. Windows ejecuta el cifrado real. |
 | Backend en CI | `node scripts/run-test-suites.js backend` con `PYTEST_ADDOPTS="-m 'not slow or ci_stress' --dist=worksteal"` | Una sesión de pytest reparte las pruebas normales y los casos de estrés y escalabilidad marcados con `ci_stress` entre los cuatro workers. |
 | Test Node de shell/scripts | `node tests/test-<x>.js` | Cada archivo es autocontenido, usa `tests/helpers/harness.js` y sale con código no-cero al fallar |
 | Frontend Vitest | `bun run test` en `frontend/` | Higiene de la suite en [AGENTS.md](../../AGENTS.md#limpieza-en-pruebas-frontend-vitest) |

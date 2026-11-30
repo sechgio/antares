@@ -101,6 +101,7 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 addopts = "--tb=short -m 'not slow' -n 4"
 markers = [
+    "windows_only: requires a Windows API or Windows-specific behavior",
     "slow: long-running stress tests (e.g. 10k conversion queue)",
     "ci_stress: slow stress and scalability tests included in Windows CI",
 ]

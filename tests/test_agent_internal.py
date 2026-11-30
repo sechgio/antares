@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -965,17 +966,18 @@ def test_cua_grant_se_agota_y_recordar_lo_renueva(store):
     first = _cua_ensure("c-cua-cap")
     agent_internal.HANDLERS["agent_internal_approval_decide"](
         {"approval_id": first["id"], "approve": True, "grant_app": True})
-    grant = store.grants_for("s1")["app:notepad.exe"]
+    app_key = f"app:{os.path.normcase(first['context']['computer']['app'])}"
+    grant = store.grants_for("s1")[app_key]
     assert grant["max_uses"] == agent.COMPUTER_APP_GRANT_MAX_USES
     assert grant["uses"] == 0
     assert _cua_ensure("c-cua-cap2", "cua_type_text")["status"] == "approved"
-    outcomes = [store.consume_computer_app_grant("s1", "app:notepad.exe") for _ in range(grant["max_uses"])]
+    outcomes = [store.consume_computer_app_grant("s1", app_key) for _ in range(grant["max_uses"])]
     assert outcomes.count(False) == 1 and outcomes[-1] is False
     assert _cua_ensure("c-cua-cap3", "cua_type_text")["status"] == "pending"
     refreshed = _cua_ensure("c-cua-cap4", "cua_type_text")
     agent_internal.HANDLERS["agent_internal_approval_decide"](
         {"approval_id": refreshed["id"], "approve": True, "grant_app": True})
-    assert store.grants_for("s1")["app:notepad.exe"]["uses"] == 0
+    assert store.grants_for("s1")[app_key]["uses"] == 0
     assert _cua_ensure("c-cua-cap5", "cua_hotkey")["status"] == "approved"
 
 

@@ -108,8 +108,12 @@ async function main() {
   'la aprobación nombra la app, la ventana y el elemento');
   const unknown = cua.approvalContext('cua_click', { pid: 99, x: 1, y: 2 });
   assert(!('app' in unknown) && unknown.window.includes('99'), 'un pid sin leer no se presenta como app concedible');
-  assert(cua.approvalContext('cua_launch_app', { path: 'C:\\Windows\\notepad.exe' }).app === 'notepad.exe',
-    'abrir una app nombra el ejecutable');
+  if (process.platform === 'win32') {
+    assert(cua.approvalContext('cua_launch_app', { path: 'C:\\Windows\\notepad.exe' }).app === 'notepad.exe',
+      'abrir una app nombra el ejecutable');
+  } else {
+    console.log('[SKIP] El nombre del ejecutable CUA se extrae de una ruta Win32');
+  }
   const launchContext = cua.approvalContext('cua_launch_app', { path: 'C:\\Windows\\notepad.exe' });
   assert(launchContext.path === 'C:\\Windows\\notepad.exe'
     && cua.approvalContext('cua_launch_app', { path: 'C:\\temp\\notepad.exe' }).path === 'C:\\temp\\notepad.exe',

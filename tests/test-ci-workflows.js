@@ -546,8 +546,8 @@ function run() {
   assert(packageJson.scripts.ci.includes('bun run check:ratchet'), 'shared CI gate includes the quality ratchet');
   assert(packageJson.scripts.ci.split(' && ').includes('bun run test'), 'shared CI gate runs the full test suite');
   assert(
-    packageJson.scripts['typecheck:backend'].includes('uv run --project . --locked --extra dev mypy backend'),
-    'backend typecheck uses the locked Python environment',
+    packageJson.scripts['typecheck:backend'].includes('uv run --project . --locked --extra dev mypy --platform win32 backend'),
+    'backend typecheck uses the locked Python environment and targets Windows',
   );
   assert(
     packageJson.scripts['lint:fix'].includes('uv run --project . --locked --extra dev ruff check'),

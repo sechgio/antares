@@ -8,7 +8,7 @@ from backend.core.integrations import mcp_client, mcp_servers, vault
 
 
 @pytest.fixture()
-def mcp_root(tmp_path, monkeypatch):
+def mcp_root(tmp_path, monkeypatch, test_vault_cipher):
     monkeypatch.setattr(mcp_servers, "user_data_path", lambda rel: tmp_path / rel)
     monkeypatch.setattr(vault, "user_data_path", lambda rel: tmp_path / rel)
     return tmp_path
