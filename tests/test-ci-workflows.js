@@ -477,6 +477,16 @@ function run() {
       `The actual PowerShell gate accepts success plus unselected skips and rejects every other state: ${result.stderr}`,
     );
   }
+  const pythonDevAudit = workflow.jobs['audit-python-dev'];
+  const lintAudit = workflow.jobs.lint.steps.find((step) => step.run?.includes('bun run audit:python'));
+  assert(
+    pythonDevAudit?.['continue-on-error'] === true &&
+      !workflow.jobs.verify.needs.includes('audit-python-dev') &&
+      pythonDevAudit.steps.some((step) => step.run === 'bun run audit:python --include-dev') &&
+      lintAudit?.run.includes('bun run audit:python &&') &&
+      !lintAudit['continue-on-error'],
+    'The dev audit is advisory and the default Python audit still gates lint',
+  );
   for (const input of ['node', 'python', 'root', 'frontend']) {
     assert(
       new RegExp(`  ${input}:[\\s\\S]*?default: 'true'`).test(setupCi),

@@ -25,6 +25,7 @@
     "dist": "bun run build:win",
     "dist:dir": "concurrently \"bun run build:backend\" \"bun run build:frontend\" && bun run clean:dist-electron && electron-builder --win --dir",
     "test": "node scripts/run-test-suites.js",
+    "test:backend": "node scripts/run-test-suites.js backend",
     "test:frontend": "cd frontend && bun run test:all",
     "test:turns": "node node_modules/vitest/vitest.mjs run",
     "test:stress": "cd backend && uv run --project .. --locked --extra dev python -m pytest ../tests/test_stress_conversion.py -v -m slow",
