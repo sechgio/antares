@@ -2,21 +2,19 @@
 
 const { channelFor, channelLabel } = require('./agent-channels');
 const { clampRetryAfterMs } = require('./agent-http');
-const { connectionErrorResult } = require('./cloud-connector-common');
-const { shared, bridge, aborted, sessionForConversation, requireSession, dispatchCallId } = require('./agent-shared');
+const { shared, aborted, sessionForConversation, requireSession } = require('./agent-shared');
 const policyEngine = require('./agent-policy-engine');
 const mcpProxy = require('./agent-mcp-proxy');
 const { MAX_CALLS_PER_SIGNATURE } = require('./agent-turn-policy');
+const { resolveToolApproval } = require('./agent-tool-approval');
 const { ensureProvider } = require('./agent-provider-registry');
-const { redactText: redactTurnSecrets } = require('./turn-log');
-const { nativeContext, profileToolFilter, toolEnabled, recordProfileUsage } = require('./agent-tool-registry');
+const { profileToolFilter, toolEnabled, recordProfileUsage } = require('./agent-tool-registry');
 const {
   MAX_TOOL_STEPS,
   LIMIT_NOTE,
   toolBudget,
   turnState,
   callSignature,
-  noteSecurityReview,
 } = require('./agent-turn-state');
 
 const MAX_REPEATS = 3;
@@ -150,7 +148,13 @@ async function beforeTool(call, api, context) {
   const policy = await guardToolPolicy(admitted, api, context);
   if (policy.block) return policy.block;
   if (policy.allow) return undefined;
-  return resolveToolApproval(admitted, policy, api, context);
+  return resolveToolApproval(
+    { NEVER_AUTO_APPROVE, webAlwaysAllowed, securityReviewWithModel, callKey, waitForDecision, scopedDenyBlock },
+    admitted,
+    policy,
+    api,
+    context,
+  );
 }
 
 function gateBlock(block) {
@@ -355,105 +359,6 @@ async function guardToolPolicy(admitted, api, context) {
     }
   }
   return { mode, rule, channel, scopedRules, mcpIdentity, unattendedApps };
-}
-
-async function resolveToolApproval(admitted, policy, api, context) {
-  const { call, spec, session, sessionId, enabledName } = admitted;
-  const { mode, rule, channel, scopedRules, mcpIdentity, unattendedApps } = policy;
-  const callId = dispatchCallId(call.id, api.taskId);
-  let approval;
-  try {
-    const approvedContext =
-      spec.kind === 'native' ? await nativeContext(spec.name, sessionId, call.arguments || {}) : undefined;
-    const scoped = scopedRules.length
-      ? policyEngine.evaluateScoped(
-          scopedRules,
-          policyEngine.extractTargets(call.name, call.arguments || {}, { ...approvedContext, ...mcpIdentity }),
-        )
-      : null;
-    if (scoped && scoped.decision === 'deny') return scopedDenyBlock(scoped);
-    ({ approval } = await bridge('agent_internal_approval_ensure', {
-      session_id: sessionId,
-      call_id: callId,
-      method: call.name,
-      params: call.arguments || {},
-      channel,
-      ...(approvedContext ? { context: approvedContext } : {}),
-      ...(unattendedApps ? { unattended_apps: unattendedApps } : {}),
-    }));
-    let autoSource =
-      rule === 'allow' && !NEVER_AUTO_APPROVE.has(call.name)
-        ? 'rule'
-        : mode === 'full' && !NEVER_AUTO_APPROVE.has(call.name) && rule !== 'ask'
-          ? 'full'
-          : rule !== 'ask' && webAlwaysAllowed(call.name, approvedContext)
-            ? 'web'
-            : null;
-    // Una regla con alcance es más específica que el canal o el modo:
-    // ask fuerza revisión manual; allow auto-aprueba incluso herramientas NEVER_AUTO_APPROVE
-    // porque el usuario acotó exactamente la operación (comando, ruta, app o dominio).
-    if (scoped && scoped.decision === 'ask') autoSource = null;
-    else if (scoped && scoped.decision === 'allow') autoSource = 'scoped';
-    if (call.name !== 'mail_send' && autoSource && approval.status === 'pending') {
-      ({ approval } = await bridge('agent_internal_approval_decide', {
-        approval_id: approval.id,
-        approve: true,
-        source: autoSource,
-      }));
-    }
-    if (!autoSource && approval.status === 'pending') {
-      const reviewInput = policyEngine.securityReviewInput(
-        call.name,
-        call.arguments || {},
-        { ...approvedContext, ...mcpIdentity },
-        channel,
-      );
-      if (approval.risk) reviewInput.guard_risk = String(approval.risk).slice(0, 20);
-      if (approval.risk_reason) reviewInput.guard_reason = String(approval.risk_reason).slice(0, 160);
-      const review = await policyEngine.reviewSecurity(reviewInput, (prompt, _input, reviewOptions) =>
-        securityReviewWithModel(session, prompt, context, reviewOptions),
-      );
-      if (review) {
-        review.reason = redactTurnSecrets(review.reason);
-        noteSecurityReview(api, call.name, review);
-        if (review.verdict === 'block') {
-          await bridge('agent_internal_approval_decide', {
-            approval_id: approval.id,
-            approve: false,
-            source: 'reviewer',
-          });
-          return {
-            block: `El revisor de seguridad bloqueó esta acción: ${review.reason || 'riesgo claramente peligroso'}`,
-          };
-        }
-        if (review.verdict === 'caution' && review.reason) shared.approvalReviews.set(approval.id, review);
-      }
-    }
-  } catch (err) {
-    return { block: connectionErrorResult(err) || String((err && err.message) || err) };
-  }
-  shared.approvalsByCall.set(callKey(sessionId, callId), approval.id);
-  shared.liveApprovals.add(approval.id);
-  require('./agent-projection').notifyChanged(api.conversationId);
-  try {
-    let current = approval;
-    while (current && current.status === 'pending') {
-      await waitForDecision(current.id, context);
-      if (context && context.abortSignal && context.abortSignal.aborted) throw aborted();
-      const next = (await bridge('agent_internal_approval_status', { approval_id: current.id })).approval;
-      current = next || { status: 'expired' };
-    }
-    if (current.status === 'approved') {
-      return (await toolEnabled(sessionId, enabledName, context))
-        ? undefined
-        : { block: `Herramienta deshabilitada en esta conversación: ${enabledName}` };
-    }
-    if (current.status === 'denied') return { block: 'El usuario rechazó esta acción' };
-    return { block: 'La aprobación expiró; vuelve a pedírselo al agente' };
-  } finally {
-    shared.liveApprovals.delete(approval.id);
-    shared.approvalReviews.delete(approval.id);
-  }
 }
 
 function callKey(sessionId, callId) {
