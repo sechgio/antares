@@ -37,6 +37,7 @@ const TOOL = {
     'Gestiona encargos solicitados por el usuario. Requiere Antares abierto (bandeja incluida) y recupera pendientes al abrir. ' +
     'No concede permisos ni acceso a archivos. list consulta encargos y cola; las demás acciones requieren aprobación. ' +
     'create: content y due_at ISO 8601 con zona horaria, o trigger; every_minutes repite. ' +
+    'Para sheet_row_added usa spreadsheet_id, range (p. ej. Hoja1!B2:D) y key_column (letra absoluta, p. ej. B). ' +
     'enqueue: content, cola FIFO por conversación tras el turno actual; pause/resume entre encargos; cancel por id. ' +
     'agent (id o nombre único) dirige el encargo al agente destino, con sus reglas y permisos. ' +
     'apps limita la ejecución autónoma a notepad, calc, mspaint, explorer, cmd, powershell, control o taskmgr ' +
@@ -62,6 +63,9 @@ const TOOL = {
         required: ['type'],
         additionalProperties: false,
       },
+      spreadsheet_id: { type: 'string', maxLength: 200 },
+      range: { type: 'string', maxLength: 500 },
+      key_column: { type: 'string', maxLength: 3 },
       agent: { type: 'string', maxLength: 120 },
     },
     required: ['action'],
@@ -97,9 +101,14 @@ async function schedule(args, sessionId, api) {
   const hasInterval = Object.prototype.hasOwnProperty.call(args, 'every_minutes');
   const interval = args.every_minutes == null ? null : args.every_minutes;
   let trigger = null;
-  if (args.trigger !== undefined) {
+  const { spreadsheet_id, range, key_column } = args;
+  const sheetArgs = spreadsheet_id !== undefined || range !== undefined || key_column !== undefined;
+  if (sheetArgs && args.trigger !== undefined) throw validation('Indica un solo trigger');
+  if (sheetArgs || args.trigger !== undefined) {
     try {
-      trigger = require('./agent-triggers').validateTrigger(args.trigger);
+      trigger = require('./agent-triggers').validateTrigger(
+        sheetArgs ? { type: 'sheet_row_added', spreadsheet_id, range, key_column } : args.trigger,
+      );
     } catch (err) {
       throw validation(String((err && err.message) || err));
     }
@@ -219,6 +228,10 @@ async function schedule(args, sessionId, api) {
       require('./agent-file-watcher')
         .syncWatchers()
         .catch(() => {});
+      if (trigger?.type === 'sheet_row_added')
+        require('./agent-sheet-watcher')
+          .syncWatchers()
+          ?.catch(() => {});
       return result;
     });
 }

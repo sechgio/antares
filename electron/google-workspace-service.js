@@ -156,8 +156,8 @@ async function upload(params, { dir }) {
   return { file, replaced: Boolean(replace), draft: draft.name, sha256: draft.sha256 };
 }
 
-async function sheetValues(spreadsheetId, range) {
-  return _request(`${SHEETS}/${_id(spreadsheetId, 'Hoja')}/values/${encodeURIComponent(String(range))}?valueRenderOption=FORMATTED_VALUE`);
+async function sheetValues(spreadsheetId, range, options, fetchOptions) {
+  return _request(`${SHEETS}/${_id(spreadsheetId, 'Hoja')}/values/${encodeURIComponent(String(range))}?valueRenderOption=FORMATTED_VALUE`, options, fetchOptions);
 }
 
 async function updateRange(params) {
@@ -205,4 +205,14 @@ async function run(name, params = {}, options = {}) {
   }
 }
 
-module.exports = { TOOLS, context, run };
+async function readTriggerRange(trigger, signal) {
+  const { account } = await context('gsheets_read');
+  const { values = [] } = await sheetValues(trigger.spreadsheet_id, trigger.range, { signal }, {
+    fetchOpts: { retries: 0, timeoutMs: 30_000 },
+  });
+  if ((await context('gsheets_read')).account !== account)
+    throw new Error('La cuenta de Google cambió durante el sondeo');
+  return values;
+}
+
+module.exports = { TOOLS, context, run, readTriggerRange };

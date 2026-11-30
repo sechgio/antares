@@ -411,6 +411,7 @@ function start() {
     tick().catch((err) => console.warn('[agent] scheduled task failed:', err?.message));
   }, 1000);
   timer.unref?.();
+  require('./agent-sheet-watcher').start();
   require('./agent-file-watcher').reset?.();
   require('./agent-file-watcher')
     .syncWatchers()
@@ -421,6 +422,7 @@ async function stop() {
   require('./agent-file-watcher').stop();
   clearInterval(timer);
   timer = null;
+  await require('./agent-sheet-watcher').stop();
   if (ticking) await ticking;
   const dreaming = abortDream();
   if (dreaming) await dreaming;

@@ -85,13 +85,13 @@ async function bearerRequest({
   return res;
 }
 
-async function request(provider, label, url, options = {}, { raw = false } = {}) {
+async function request(provider, label, url, options = {}, { raw = false, fetchOpts } = {}) {
   const { session, fetch } = _deps();
   const res = await bearerRequest({
     fetch,
     url,
     options: { ...options, headers: { Accept: 'application/json', ...(options.headers || {}) } },
-    fetchOpts: { provider: `connections:${provider}`, timeoutMs: 120_000 },
+    fetchOpts: { provider: `connections:${provider}`, timeoutMs: 120_000, ...fetchOpts },
     getTokens: () => session.getValidTokens(provider),
     missingTokenError: () => new ConnectionError(provider, 'connection_unavailable',
       `No se pudo obtener la autorización de ${label}. Revisa la conexión en Complementos.`),

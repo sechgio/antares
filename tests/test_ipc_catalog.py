@@ -29,6 +29,19 @@ def test_mcp_stdio_approval_is_internal_and_public_inputs_remain_compatible():
         jsonschema.validate({**legacy_params, "stdio_approval": "receipt"}, schema)
 
 
+def test_agent_keep_awake_validates_the_renderer_setting():
+    import jsonschema
+
+    entry = _catalog()["methods"]["agent_settings_set"]
+    assert entry["validateNativeInput"] is True
+    schema = entry["inputSchema"]
+    for enabled in (True, False):
+        jsonschema.validate({"keep_awake": enabled}, schema)
+    for invalid in ({}, {"keep_awake": "false"}, {"keep_awake": True, "rules": {}}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(invalid, schema)
+
+
 def test_agent_session_activity_is_optional_for_existing_clients():
     import jsonschema
 

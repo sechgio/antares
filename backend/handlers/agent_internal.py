@@ -880,7 +880,31 @@ def _memory_list(params: JsonObject) -> JsonObject:
 
 @with_locale
 def _skills_list(params: JsonObject) -> JsonObject:
-    return skills.library_catalog(_store().base_dir / "skills")
+    store = _store()
+    library = store.base_dir / "skills"
+    if params.get("include_reviewable") is True:
+        return skills.management_catalog(library, store.all_grants())
+    return skills.library_catalog(library)
+
+
+@with_locale
+@validate_params("skill_id")
+def _skill_review(params: JsonObject) -> JsonObject:
+    store = _store()
+    try:
+        return {"review": skills.review_detail(params["skill_id"], store.all_grants(), store.base_dir / "skills")}
+    except ValueError as err:
+        raise ValidationError(str(err)) from err
+
+
+@with_locale
+@validate_params("skill_id", "hash")
+def _skill_approve(params: JsonObject) -> JsonObject:
+    store = _store()
+    try:
+        return skills.approve(params["skill_id"], params["hash"], store.all_grants(), store.base_dir / "skills")
+    except ValueError as err:
+        raise ValidationError(str(err)) from err
 
 
 @with_locale
@@ -1048,6 +1072,8 @@ HANDLERS = {
     "agent_memory_list": _memory_list,
     "agent_skills_list": _skills_list,
     "agent_skill_create": _skill_create,
+    "agent_skill_review": _skill_review,
+    "agent_skill_approve": _skill_approve,
     "agent_internal_skill_resolve": _skill_resolve,
     "agent_memory_update": _memory_update,
     "agent_internal_memory_share": _memory_share,

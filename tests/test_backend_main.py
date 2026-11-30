@@ -9,8 +9,12 @@ from concurrent.futures import Future
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
+
 from backend import main as backend_main
 from backend.core.scheduler import WorkScheduler
+
+pytestmark = pytest.mark.usefixtures("isolated_mcp_stdio_pool")
 
 
 class _ImmediateThread:

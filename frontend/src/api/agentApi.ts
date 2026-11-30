@@ -275,6 +275,11 @@ export interface AgentTaskRun {
   error?: string;
 }
 
+type AgentTaskTrigger =
+  | { type: 'file_changed'; path: string; pattern?: string }
+  | { type: 'task_completed'; task_id: string }
+  | { type: 'sheet_row_added'; spreadsheet_id: string; range: string; key_column: string };
+
 export interface AgentTask {
   id: string;
   session_id: string;
@@ -289,6 +294,7 @@ export interface AgentTask {
   timezone?: string;
   silent?: boolean;
   origin_task_id?: string;
+  trigger?: AgentTaskTrigger;
   target_session_id?: string;
   procedure_trial?: { id: string; version: number; title: string };
   trial_id?: string;
@@ -454,6 +460,27 @@ export interface AgentSkill {
   id: string;
   name: string;
   description: string;
+  review_id?: string;
+  review_status?: 'pending' | 'approved';
+  location?: string;
+  provenance?: string;
+}
+
+export interface AgentSkillReviewFile {
+  path: string;
+  status: 'added' | 'modified' | 'removed';
+  preview: string;
+  truncated: boolean;
+  added_lines: number;
+  removed_lines: number;
+  unreadable?: boolean;
+}
+
+export interface AgentSkillReview {
+  skill: AgentSkill;
+  hash: string;
+  pending: boolean;
+  files: AgentSkillReviewFile[];
 }
 
 export interface AgentSkillCreateParams {
@@ -463,6 +490,9 @@ export interface AgentSkillCreateParams {
 }
 
 export const agentApi = {
+  agentSettingsGet: () => _invoke<{ keep_awake: boolean }>('agent_settings_get'),
+  agentSettingsSet: (keepAwake: boolean) =>
+    _invoke<{ keep_awake: boolean }>('agent_settings_set', { keep_awake: keepAwake }),
   agentSessionsList: (includeProfileActivity = false) =>
     _invoke<{ sessions: AgentSession[] }>('agent_sessions_list', includeProfileActivity ? { include_profile_activity: true } : undefined),
 
@@ -604,7 +634,7 @@ export const agentApi = {
   agentTasksSave: (p: {
     session_id: string; id?: string; kind?: AgentTaskKind; content: string; due_at?: string;
     every_minutes?: number | null; silent?: boolean; timezone?: string; agent?: string;
-    procedure_id?: string; procedure_version?: number; trial_id?: string;
+    procedure_id?: string; procedure_version?: number; trial_id?: string; trigger?: AgentTaskTrigger;
   }) => _invoke<{ scheduled: AgentTask }>('agent_tasks_save', p),
 
   agentTasksCancel: (id: string) =>
@@ -660,11 +690,18 @@ export const agentApi = {
   agentMemoryList: () => _invoke<{ items: AgentMemoryItem[] }>('agent_memory_list'),
   agentMemoryShare: (id: string, version: number, profile_ids: string[]) =>
     _invoke<{ item: AgentMemoryItem }>('agent_memory_share', { id, version, profile_ids }),
-  agentSkillsList: () =>
-    _invoke<{ skills: AgentSkill[]; library: string; warnings: string[]; truncated: boolean }>('agent_skills_list'),
+  agentSkillsList: (includeReviewable = false) =>
+    _invoke<{ skills: AgentSkill[]; library: string; warnings: string[]; truncated: boolean }>(
+      'agent_skills_list', includeReviewable ? { include_reviewable: true } : undefined),
 
   agentSkillCreate: (p: AgentSkillCreateParams) =>
     _invoke<{ skill: AgentSkill }>('agent_skill_create', p),
+
+  agentSkillReview: (skill_id: string) =>
+    _invoke<{ review: AgentSkillReview }>('agent_skill_review', { skill_id }),
+
+  agentSkillApprove: (skill_id: string, hash: string) =>
+    _invoke<{ skill: AgentSkill; approved: boolean }>('agent_skill_approve', { skill_id, hash }),
 
   agentMemoryUpdate: (params: { id: string; action: 'edit' | 'disable' | 'enable' | 'revert' | 'confirm' | 'discard' | 'pin' | 'unpin'; content?: string; date?: string; when?: string; version?: number }) =>
     _invoke<{ item: AgentMemoryItem }>('agent_memory_update', params),
