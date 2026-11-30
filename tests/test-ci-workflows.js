@@ -86,11 +86,12 @@ function run() {
     'frontend-shard-4',
     'backend',
   ];
-  assert(
-    (ciJobs.match(/^  [\w-]+:\s*$/gm) || []).length === workerJobs.length + 3,
-    'CI keeps the manual agent eval separate from the required workers, selector and aggregate',
-  );
   const workflow = parseYaml(ci);
+  const devAuditJobs = ['node-dev-audit', 'audit-python-dev'].filter((name) => name in workflow.jobs);
+  assert(
+    (ciJobs.match(/^  [\w-]+:\s*$/gm) || []).length === workerJobs.length + devAuditJobs.length + 3,
+    'CI keeps dev audits and manual agent eval separate from the required workers, selector and aggregate',
+  );
   const secretScan = workflow.jobs.gitleaks;
   assert(
     !secretScan.if &&
@@ -440,6 +441,16 @@ function run() {
       `The actual PowerShell gate accepts success plus unselected skips and rejects every other state: ${result.stderr}`,
     );
   }
+  const pythonDevAudit = workflow.jobs['audit-python-dev'];
+  const lintAudit = workflow.jobs.lint.steps.find((step) => step.run?.includes('bun run audit:python'));
+  assert(
+    pythonDevAudit?.['continue-on-error'] === true &&
+      !workflow.jobs.verify.needs.includes('audit-python-dev') &&
+      pythonDevAudit.steps.some((step) => step.run === 'bun run audit:python --include-dev') &&
+      lintAudit?.run.includes('bun run audit:python &&') &&
+      !lintAudit['continue-on-error'],
+    'The dev audit is advisory and the default Python audit still gates lint',
+  );
   for (const input of ['node', 'python', 'root', 'frontend']) {
     assert(
       new RegExp(`  ${input}:[\\s\\S]*?default: 'true'`).test(setupCi),

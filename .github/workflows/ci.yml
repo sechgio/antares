@@ -230,6 +230,28 @@ jobs:
           name: agent-eval-mock
           path: benchmarks/agent-eval/*.json
 
+  audit-python-dev:
+    name: Audit Python dev dependencies (Windows)
+    runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-2vcpu-windows-2025' || 'windows-latest' }}
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          filter: blob:none
+
+      - name: Setup Python audit toolchain
+        uses: ./.github/actions/setup-ci
+        with:
+          node: 'false'
+          root: 'false'
+          frontend: 'false'
+
+      - name: Audit locked Python dependencies with the dev extra
+        run: bun run audit:python --include-dev
+
   agent-eval-real:
     name: Agent evaluation with real provider (Windows)
     if: github.event_name == 'workflow_dispatch' && inputs.agent_eval_real
