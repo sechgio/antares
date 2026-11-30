@@ -11,7 +11,7 @@ import os
 import secrets
 import sys
 from ctypes import wintypes
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
 from typing import cast
@@ -158,7 +158,7 @@ def seal(namespace: str, path: Path, payload: JsonObject) -> None:
             "Reinicia la sesión de Windows e inténtalo de nuevo."
         )
     envelope = _dpapi_seal(namespace, payload)
-    envelope["savedAt"] = datetime.now(timezone.utc).isoformat()
+    envelope["savedAt"] = datetime.now(UTC).isoformat()
     tmp = path.with_suffix(f".{secrets.token_hex(4)}.tmp")
     try:
         tmp.write_text(json.dumps(envelope, ensure_ascii=False, indent=2), encoding="utf-8")
