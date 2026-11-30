@@ -1,5 +1,6 @@
 'use strict';
 
+const path = require('path');
 const { channelFor } = require('./agent-channels');
 const { clampRetryAfterMs } = require('./agent-http');
 const { connectionErrorResult } = require('./cloud-connector-common');
@@ -15,6 +16,7 @@ const {
   dispatchTaskId,
 } = require('./agent-shared');
 const sessionSearch = require('./session-search');
+const { noteDbOp } = require('./turn-log');
 const { sanitizeProviderError } = require('./agent-provider-registry');
 const {
   allToolSpecs,
@@ -76,7 +78,8 @@ async function searchSessions(args, currentSessionId, context) {
         if (text.startsWith(shared.CHECK_MARKER)) continue;
         const safe = sanitizeProviderError(text);
         if (ranked) {
-          if (safe.trim()) docs.push({ session, entry, message, text: safe, ts: message.timestamp || 0 });
+          if (safe.trim())
+            docs.push({ key: entry.id, session, entry, message, text: safe, ts: message.timestamp || 0 });
           continue;
         }
         const normalized = normal(safe);
@@ -98,7 +101,11 @@ async function searchSessions(args, currentSessionId, context) {
     if (cursor) truncated = true;
   }
   if (ranked) {
-    const order = sessionSearch.rank(query, docs);
+    const started = performance.now();
+    const order = await sessionSearch.searchIndexed(path.join(shared.state.dir, 'session-search.sqlite'), query, docs, {
+      limit,
+    });
+    noteDbOp('session_search', performance.now() - started);
     const picked = order
       ? order.map(({ index, snippet }) => ({ ...docs[index], excerpt: snippet }))
       : docs.filter((doc) => words.every((word) => normal(doc.text).includes(word)));

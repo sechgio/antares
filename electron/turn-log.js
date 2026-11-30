@@ -9,6 +9,7 @@ const DEFAULT_LOG_PATH = './.orbs/turns.jsonl';
 const DEFAULT_MAX_MB = 10;
 const REDACTED = '[redacted]';
 const STATUSES = new Set(['ok', 'error', 'failed']);
+const DB_OPS = new Set(['commit', 'submit', 'session_search']);
 
 const SECRET_KEY_RE =
   /pass(?:word|phrase)?|passwd|pwd|secret|token|api[-_]?key|authorization|bearer|credential|cookie|private[-_]?key|client[-_]?secret|access[-_]?token|refresh[-_]?token/i;
@@ -170,6 +171,36 @@ function rotateIfNeeded(logPath, incomingBytes, maxBytesCap) {
   return target;
 }
 
+let dbOpChain = Promise.resolve();
+let dbOpBatch = [];
+let dbOpTimer = null;
+
+function noteDbOp(op, ms) {
+  if (!DB_OPS.has(op) || !Number.isFinite(ms) || ms < 0) return;
+  dbOpBatch.push({ kind: 'db_op', op, ms: Math.round(ms * 10) / 10 });
+  if (dbOpBatch.length >= 40) flushDbOps();
+  else if (!dbOpTimer) dbOpTimer = setImmediate(flushDbOps);
+}
+
+function flushDbOps() {
+  if (dbOpTimer) {
+    clearImmediate(dbOpTimer);
+    dbOpTimer = null;
+  }
+  if (dbOpBatch.length === 0) return dbOpChain;
+  const lines = dbOpBatch;
+  dbOpBatch = [];
+  const logPath = resolveLogPath();
+  const payload = `${lines.map((entry) => JSON.stringify(entry)).join('\n')}\n`;
+  dbOpChain = dbOpChain
+    .then(async () => {
+      await fs.promises.mkdir(path.dirname(logPath), { recursive: true });
+      await fs.promises.appendFile(logPath, payload, 'utf8');
+    })
+    .catch(() => {});
+  return dbOpChain;
+}
+
 function appendTurn(rawEntry, overrides = {}) {
   const entry = normalizeEntry(rawEntry);
   const line = `${JSON.stringify(entry)}\n`;
@@ -241,7 +272,7 @@ async function listTurns(filters = {}, overrides = {}) {
       });
       for await (const line of lines) {
         const entry = parseLine(line);
-        if (!entry) continue;
+        if (!entry || entry.kind === 'db_op') continue;
         if (filters.session != null && entry.session_id !== filters.session) continue;
         if (filters.status != null && entry.status !== filters.status) continue;
         if (Number.isFinite(since)) {
@@ -256,4 +287,12 @@ async function listTurns(filters = {}, overrides = {}) {
   return matches;
 }
 
-module.exports = { appendTurn, listTurns, redactText: redactString, DEFAULT_LOG_PATH, DEFAULT_MAX_MB };
+module.exports = {
+  appendTurn,
+  listTurns,
+  noteDbOp,
+  flushDbOps,
+  redactText: redactString,
+  DEFAULT_LOG_PATH,
+  DEFAULT_MAX_MB,
+};
