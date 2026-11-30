@@ -463,6 +463,9 @@ export interface AgentSkillCreateParams {
 }
 
 export const agentApi = {
+  agentSettingsGet: () => _invoke<{ keep_awake: boolean }>('agent_settings_get'),
+  agentSettingsSet: (keepAwake: boolean) =>
+    _invoke<{ keep_awake: boolean }>('agent_settings_set', { keep_awake: keepAwake }),
   agentSessionsList: (includeProfileActivity = false) =>
     _invoke<{ sessions: AgentSession[] }>('agent_sessions_list', includeProfileActivity ? { include_profile_activity: true } : undefined),
 
