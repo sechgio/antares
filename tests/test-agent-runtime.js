@@ -2653,6 +2653,25 @@ async function main() {
   }
 
   {
+    await openFaux([fauxAssistantMessage('Informe listo')], makeBridge().bridge);
+    const { profile } = await runtime.handlers.agent_profile_save({ name: 'Informes', instructions: 'Revisa informes' });
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    const list = async (include_profile_activity) => (await runtime.handlers.agent_sessions_list({ include_profile_activity }))
+      .sessions.find((item) => item.id === session.id);
+    assert(!('last_reply' in await list(true)), 'un chat sin respuesta no tiene vista previa');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: '¿Cómo va?' });
+    assert(await waitIdle(session.id), 'el bot acaba de responder');
+    const { last_reply: reply } = await list(true);
+    assert(reply?.text === 'Informe listo' && reply.at > 0, 'actividad usa la respuesta real y su fecha');
+    assert(!('last_reply' in await list(undefined)), 'el cliente anterior recibe el listado previo');
+    await runtime.handlers.agent_session_incognito_set({ id: session.id, incognito: true });
+    assert(!('last_reply' in await list(true)), 'la conversación incógnita no expone su respuesta en el panel');
+    await runtime.handlers.agent_session_incognito_set({ id: session.id, incognito: false });
+    assert((await list(true)).last_reply?.text === 'Informe listo', 'el panel vuelve a mostrar la actividad al salir de incógnito');
+    await runtime.shutdown();
+  }
+
+  {
     const { supportsReasoning, thinkingLevelFor, modelDefinition } = require('../electron/agent-execution');
     assert(
       supportsReasoning('anthropic_messages', 'claude-sonnet-4-5') &&
@@ -5388,55 +5407,73 @@ async function main() {
       }
       return bridge(method, params);
     };
+    const plannedSteps = ['Leer', 'Escribir', 'Verificar'];
+    const publishPlan = (completed) =>
+      fauxAssistantMessage(
+        [
+          fauxToolCall('task_plan', {
+            goal: 'Cerrar el informe',
+            steps: plannedSteps.map((title, index) => ({
+              id: `paso-${index}`,
+              title,
+              ...(index < completed
+                ? { status: 'done', evidence: `Resultado de ${title.toLowerCase()} comprobado` }
+                : { status: index === completed ? 'in_progress' : 'pending' }),
+            })),
+          }),
+        ],
+        { stopReason: 'toolUse' },
+      );
     const faux = await openFaux(
       [
-        fauxAssistantMessage(
-          [
-            fauxToolCall('task_plan', {
-              goal: 'Cerrar',
-              steps: [
-                { id: 'leer', title: 'Leer', status: 'pending' },
-                { id: 'escribir', title: 'Escribir', status: 'pending', dependencies: ['leer'] },
-              ],
-            }),
-          ],
-          { stopReason: 'toolUse' },
-        ),
+        publishPlan(0),
         fauxAssistantMessage('Leí los datos.'),
-        fauxAssistantMessage(
-          [
-            fauxToolCall('task_plan', {
-              goal: 'Cerrar',
-              steps: [
-                { id: 'leer', title: 'Leer', status: 'done', evidence: 'fs_read devolvió 12 filas' },
-                { id: 'escribir', title: 'Escribir', status: 'in_progress' },
-              ],
-            }),
-          ],
-          { stopReason: 'toolUse' },
-        ),
+        publishPlan(1),
         fauxAssistantMessage('Escribí el informe.'),
-        fauxAssistantMessage('Terminado: leí los datos y escribí el informe.'),
+        publishPlan(2),
+        fauxAssistantMessage('Verifiqué el informe.'),
+        publishPlan(3),
+        fauxAssistantMessage('Informe completo y verificado.'),
       ],
       recheckBridge,
     );
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'cierra el encargo' });
-    assert(await waitIdle(session.id), 'el turno con dos comprobaciones termina');
-    assert(plans === 2, 'el plan se actualiza dos veces');
+    assert(await waitIdle(session.id), 'el turno con tres comprobaciones termina');
+    assert(plans === 4, 'la tercera comprobación permite registrar la evidencia del último paso');
     const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
-    const texts = listed.messages.filter((m) => m.role === 'assistant').map((m) => m.content);
     assert(
-      texts.includes('Leí los datos.') &&
-        texts.includes('Escribí el informe.') &&
-        texts.at(-1).startsWith('Terminado:'),
-      'la segunda comprobación también continúa el encargo',
+      listed.plan?.steps.length === 3 &&
+        listed.plan.steps.every((step) => step.status === 'done' && step.evidence) &&
+        listed.messages.at(-1).content === 'Informe completo y verificado.' &&
+        !listed.resumable,
+      'el turno entrega el resultado con evidencia en todos los pasos',
     );
     assert(
       listed.messages.filter((m) => m.role === 'user').length === 1,
-      'las dos comprobaciones internas no se muestran como mensajes del usuario',
+      'las comprobaciones internas no se muestran como mensajes del usuario',
     );
-    assert(faux.getPendingResponseCount() === 0, 'la comprobación se detiene tras la segunda');
+    assert(faux.getPendingResponseCount() === 0, 'el modelo llega a la entrega sin otro mensaje del usuario');
+
+    faux.setResponses([
+      publishPlan(0),
+      fauxAssistantMessage('Empecé a leer los datos.'),
+      publishPlan(1),
+      fauxAssistantMessage('Ahora falta escribir el informe.'),
+      publishPlan(0),
+      fauxAssistantMessage('Necesito el archivo de origen para continuar.'),
+      fauxAssistantMessage('Esta respuesta no debe llegar al chat.'),
+    ]);
+    const { session: stalled } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_message_send({ session_id: stalled.id, content: 'prepara otro informe' });
+    assert(await waitIdle(stalled.id), 'el turno termina cuando vuelve a un plan ya comprobado');
+    const pending = await runtime.handlers.agent_messages_list({ session_id: stalled.id });
+    assert(
+      pending.resumable &&
+        pending.messages.at(-1).content === 'Necesito el archivo de origen para continuar.' &&
+        faux.getPendingResponseCount() === 1,
+      'un plan cíclico queda reanudable sin pedir otra respuesta automáticamente',
+    );
     await runtime.shutdown();
   }
 

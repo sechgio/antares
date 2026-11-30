@@ -1,7 +1,9 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   BellDot,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Eye,
   EyeOff,
@@ -12,6 +14,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  Settings,
   Trash2,
 } from 'lucide-react';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
@@ -61,9 +64,7 @@ export function arrangeSidebar<T extends { id: string }>(items: T[], prefs: Side
   };
 }
 
-const ITEM =
-  'flex h-9 w-full items-center gap-3 rounded-[10px] px-2.5 text-left text-[13.5px] font-normal text-[color:color-mix(in_srgb,var(--text-primary)_88%,transparent)] transition-colors hover:bg-[var(--bg-input)] focus-visible:bg-[var(--bg-input)] focus-visible:outline-none [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:stroke-[1.75] [&>svg]:text-[var(--text-secondary)]';
-const SEPARATOR = <div role="separator" className="mx-2 my-1 h-px bg-[var(--border-subtle)]" />;
+const SEPARATOR = <div role="separator" className="agent-bot-menu-separator" />;
 
 export default function SidebarItemMenu({
   id,
@@ -81,6 +82,7 @@ export default function SidebarItemMenu({
   onHidden,
   onSection,
   onNewConversation,
+  onSettings,
   onRename,
   onDelete,
   onCopied,
@@ -100,15 +102,19 @@ export default function SidebarItemMenu({
   onHidden: (on: boolean) => void;
   onSection: (section: string | null) => void;
   onNewConversation?: () => void;
+  onSettings?: () => void;
   onRename: (name: string) => Promise<void>;
   onDelete: () => void;
   onCopied: () => void;
 }) {
+  const bot = onSettings !== undefined;
+  const menuWidth = bot ? 208 : 228;
+  const [organizing, setOrganizing] = useState(false);
   const [form, setForm] = useState<{ kind: 'rename' | 'section'; value: string } | null>(null);
   const pointRef = useRef<{ x: number; y: number } | null>(null);
   const positioner = useCallback((rect: DOMRect, popup: HTMLElement | null) => {
-    const width = 248;
-    const height = popup?.offsetHeight ?? 300;
+    const width = Math.min(menuWidth, window.innerWidth - 16);
+    const height = Math.min(popup?.offsetHeight ?? 222, window.innerHeight - 16);
     const x = pointRef.current?.x ?? rect.left - 4;
     const y = pointRef.current?.y ?? rect.bottom + 6;
     return {
@@ -116,8 +122,15 @@ export default function SidebarItemMenu({
       left: Math.max(8, Math.min(x, window.innerWidth - width - 8)),
       top: Math.max(8, y + height > window.innerHeight - 8 ? y - height : y),
     };
-  }, []);
-  const menu = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({ stopEscapePropagation: true, positioner });
+  }, [menuWidth]);
+  const menu = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({ positioner });
+  const ready = menu.position !== null;
+  const formKind = form?.kind;
+  useEffect(() => {
+    if (!menu.isOpen || !ready) return;
+    menu.updatePosition();
+    if (!formKind) menu.popupRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [formKind, menu.isOpen, menu.popupRef, menu.updatePosition, organizing, ready]);
 
   const close = () => {
     setForm(null);
@@ -128,14 +141,60 @@ export default function SidebarItemMenu({
     fn();
   };
 
+  const renderItems = () => {
+    const item = (icon: ReactNode, label: string, onClick: () => void, destructive = false) => (
+      <button type="button" role="menuitem" onClick={onClick}
+        className={`agent-bot-menu-item ${destructive ? 'agent-sidebar-delete' : ''}`}>
+        {icon} {label}
+      </button>
+    );
+    const newChat = onNewConversation && item(<Plus size={15} />, 'Nueva conversación', act(onNewConversation));
+    const pin = item(pinned ? <PinOff size={15} /> : <Pin size={15} />, pinned ? 'Desfijar' : 'Fijar', act(() => onPin(!pinned)));
+    const move = item(<FolderInput size={15} />, 'Mover a nueva sección', () => setForm({ kind: 'section', value: '' }));
+    const removeSection = section && item(<FolderMinus size={15} />, `Quitar de «${section}»`, act(() => onSection(null)));
+    const mark = item(<BellDot size={15} />, unread ? 'Marcar como leído' : 'Marcar como no leído', act(() => onUnread(!unread)));
+    const rename = item(<Pencil size={15} />, bot ? 'Renombrar' : renameLabel, () => setForm({ kind: 'rename', value: name }));
+    const copy = item(<Copy size={15} />, noun === 'agente' ? 'Copiar ID del agente' : 'Copiar ID de la conversación', act(() => {
+      void navigator.clipboard?.writeText(id).then(onCopied).catch(() => {});
+    }));
+    const hide = item(hidden ? <Eye size={15} /> : <EyeOff size={15} />, hidden ? 'Mostrar en la barra lateral' : 'Ocultar de la barra lateral', act(() => onHidden(!hidden)));
+    const remove = item(<Trash2 size={15} />, bot ? 'Eliminar bot' : 'Eliminar', act(onDelete), true);
+    if (organizing) {
+      return (
+        <>
+          {item(<ChevronLeft size={15} />, 'Volver', () => setOrganizing(false))}
+          {SEPARATOR}
+          {pin}
+          {move}
+          {removeSection}
+          {hide}
+        </>
+      );
+    }
+    return (
+      <>
+        {rename}
+        {onSettings && item(<Settings size={15} />, 'Configurar bot', act(onSettings))}
+        {newChat}
+        {SEPARATOR}
+        {copy}
+        {mark}
+        {item(<ChevronRight size={15} />, 'Organizar', () => setOrganizing(true))}
+        {SEPARATOR}
+        {remove}
+      </>
+    );
+  };
+
   return (
     <div
-      className={`${className} ${menu.isOpen ? '!bg-[var(--bg-input)]' : ''}`}
+      className={`${className} ${menu.isOpen ? 'agent-bot-menu-open' : ''}`}
       data-open={menu.isOpen || undefined}
       onContextMenu={(e) => {
         e.preventDefault();
         pointRef.current = { x: e.clientX, y: e.clientY };
         setForm(null);
+        setOrganizing(false);
         if (menu.isOpen) menu.updatePosition();
         else menu.open();
       }}
@@ -152,6 +211,7 @@ export default function SidebarItemMenu({
         onClick={() => {
           pointRef.current = null;
           setForm(null);
+          setOrganizing(false);
           menu.toggle();
         }}
         className={`absolute right-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] group-hover:visible group-focus-within:visible ${menu.isOpen ? 'visible' : 'invisible'}`}
@@ -164,11 +224,28 @@ export default function SidebarItemMenu({
             ref={menu.popupRef}
             role="menu"
             aria-label={`Opciones de ${name}`}
-            className="fixed z-[300] w-[248px] rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.35),0_2px_8px_rgba(0,0,0,0.12)]"
+            className="agent-bot-menu fixed z-[300]"
             style={{
               top: menu.position?.top ?? -9999,
               left: menu.position?.left ?? -9999,
+              width: menu.position?.width ?? menuWidth,
               visibility: menu.position ? 'visible' : 'hidden',
+            }}
+            onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.stopPropagation();
+                if (form) setForm(null);
+                else if (organizing) setOrganizing(false);
+                else { menu.triggerRef.current?.focus(); close(); }
+              }
+              if (form || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+              const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+              const active = items.indexOf(document.activeElement instanceof HTMLElement ? document.activeElement : event.currentTarget);
+              const index = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+                : (active + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+              event.preventDefault();
+              items[index]?.focus();
             }}
           >
             {form ? (
@@ -204,70 +281,7 @@ export default function SidebarItemMenu({
                   </Button>
                 </div>
               </form>
-            ) : (
-              <>
-                {onNewConversation && (
-                  <button type="button" role="menuitem" className={ITEM} onClick={act(onNewConversation)}>
-                    <Plus size={15} /> Nueva conversación
-                  </button>
-                )}
-                <button type="button" role="menuitem" className={ITEM} onClick={act(() => onPin(!pinned))}>
-                  {pinned ? <PinOff size={15} /> : <Pin size={15} />} {pinned ? 'Desfijar' : 'Fijar'}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={ITEM}
-                  onClick={() => setForm({ kind: 'section', value: '' })}
-                >
-                  <FolderInput size={15} /> Mover a nueva sección
-                </button>
-                {section && (
-                  <button type="button" role="menuitem" className={ITEM} onClick={act(() => onSection(null))}>
-                    <FolderMinus size={15} /> Quitar de «{section}»
-                  </button>
-                )}
-                <button type="button" role="menuitem" className={ITEM} onClick={act(() => onUnread(!unread))}>
-                  <BellDot size={15} /> {unread ? 'Marcar como leído' : 'Marcar como no leído'}
-                </button>
-                {SEPARATOR}
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={ITEM}
-                  onClick={() => setForm({ kind: 'rename', value: name })}
-                >
-                  <Pencil size={15} /> {renameLabel}
-                </button>
-                {SEPARATOR}
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={ITEM}
-                  onClick={act(() => {
-                    void navigator.clipboard
-                      ?.writeText(id)
-                      .then(onCopied)
-                      .catch(() => {});
-                  })}
-                >
-                  <Copy size={15} /> Copiar ID {noun === 'agente' ? 'del agente' : 'de la conversación'}
-                </button>
-                {SEPARATOR}
-                <button type="button" role="menuitem" className={ITEM} onClick={act(() => onHidden(!hidden))}>
-                  {hidden ? <Eye size={15} /> : <EyeOff size={15} />}{' '}
-                  {hidden ? 'Mostrar en la barra lateral' : 'Ocultar de la barra lateral'}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={`${ITEM} !text-[var(--accent-red)] [&>svg]:!text-[var(--accent-red)]`}
-                  onClick={act(onDelete)}
-                >
-                  <Trash2 size={15} /> Eliminar
-                </button>
-              </>
-            )}
+            ) : renderItems()}
           </div>,
           document.body,
         )}

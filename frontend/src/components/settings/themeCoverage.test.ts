@@ -95,6 +95,16 @@ describe('global appearance coverage', () => {
     }
   });
 
+  it('uses appearance colors for the Bots sidebar and its context menu', () => {
+    const css = readSource('components/agent/agent.css');
+
+    for (const className of ['agent-sidebar', 'agent-bot-menu']) {
+      const rules = css.match(new RegExp(`\\.${className}\\s*\\{[^}]+\\}`, 'g'))?.join('\n');
+      expect(rules, className).toContain('background: var(--bg-surface);');
+      expect(rules, className).not.toMatch(/#[\da-f]{3,8}\b/i);
+    }
+  });
+
   it('keeps feature overlays and semantic UI on appearance tokens', () => {
     for (const file of THEMED_UI_FILES) {
       const source = readSource(file);

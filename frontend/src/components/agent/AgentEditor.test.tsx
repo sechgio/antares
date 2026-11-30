@@ -28,6 +28,7 @@ it('crea un agente con indicaciones y solo las herramientas elegidas', async () 
   const create = screen.getByRole('button', { name: 'Crear y chatear' });
   expect(create).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Nombre del agente'), { target: { value: 'Informe mensual' } });
+  expect(screen.getByRole('img', { name: 'Informe mensual' })).toHaveAttribute('src', expect.stringMatching(/orca-bot-mascots\/.*\.webp$/));
   fireEvent.change(screen.getByLabelText('Indicaciones del agente'), { target: { value: 'Usa la plantilla de cortes' } });
   fireEvent.click(screen.getByRole('radio', { name: 'Color Verde' }));
   fireEvent.click(screen.getByText('Opciones avanzadas'));
@@ -132,6 +133,57 @@ it('admite el envío del formulario y bloquea duplicados y cierre mientras guard
   expect(onClose).not.toHaveBeenCalled();
   await act(async () => { finish({ profile: saved }); });
   expect(onSaved).toHaveBeenCalledExactlyOnceWith(saved);
+});
+
+
+it('permite explorar plantillas y volver al borrador antes de aplicar una', async () => {
+  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
+  await act(async () => { render(<AgentEditor profile={null} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  fireEvent.change(screen.getByLabelText('Nombre del agente'), { target: { value: 'Borrador' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Plantillas' }));
+  expect(screen.getByRole('dialog', { name: 'Plantillas de agentes' })).toBeVisible();
+  const search = screen.getByLabelText('Buscar plantillas');
+  expect(search).toHaveFocus();
+  fireEvent.change(search, { target: { value: 'sin coincidencias' } });
+  expect(screen.getByRole('status')).toHaveTextContent('No se encontraron plantillas.');
+  expect(screen.getByRole('button', { name: 'Usar plantilla' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
+  expect(screen.getByLabelText('Nombre del agente')).toHaveValue('Borrador');
+  fireEvent.click(screen.getByRole('button', { name: 'Plantillas' }));
+  fireEvent.change(screen.getByLabelText('Buscar plantillas'), { target: { value: 'Análisis' } });
+  fireEvent.click(screen.getByRole('button', { name: /Analista de datos/ }));
+  expect(screen.getByRole('heading', { name: 'Analista de datos' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Usar plantilla' }));
+  expect(screen.getByLabelText('Nombre del agente')).toHaveValue('Analista de datos');
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Indicaciones del agente'), { target: { value: 'Verifica los totales.' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Crear y chatear' })); });
+  expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    name: 'Analista de datos', instructions: 'Verifica los totales.', starter: 'Explora los datos que te voy a adjuntar.',
+  }));
+});
+
+it.each([
+  ['Coordinador de equipo', 'explorer', 'un responsable y un criterio de entrega', 'Coordina a los Bots'],
+  ['Revisor de informes', 'reviewer', 'Revisa el informe contra sus fuentes', 'Revisa el informe'],
+  ['Minutas y acuerdos', 'explorer', 'tabla de acuerdos', 'Prepara una minuta'],
+  ['Seguimiento de órdenes de trabajo', 'explorer', 'órdenes vencidas o bloqueadas', 'Revisa estas órdenes de trabajo'],
+  ['Control de expedientes', 'reviewer', 'matriz con requisito', 'Revisa este expediente'],
+  ['Conciliación de registros', 'reviewer', 'clave común entre los listados', 'Compara estos dos listados'],
+  ['Planificador de visitas', 'explorer', 'ventanas de acceso', 'Organiza estas visitas de campo'],
+  ['Redactor de avisos de servicio', 'explorer', 'público afectado', 'Redacta un aviso'],
+  ['Preparador de informes de campo', 'explorer', 'Vincula cada foto o medición', 'Prepara un informe de campo'],
+  ['Comparador de cotizaciones', 'reviewer', 'Compara importes sobre una base común', 'Compara estas cotizaciones'],
+])('crea %s con su propósito, rol y mensaje inicial', async (name, role, purpose, starter) => {
+  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
+  await act(async () => { render(<AgentEditor profile={null} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  fireEvent.click(screen.getByRole('button', { name: 'Plantillas' }));
+  fireEvent.change(screen.getByLabelText('Buscar plantillas'), { target: { value: name } });
+  fireEvent.click(screen.getByRole('button', { name: 'Usar plantilla' }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Crear y chatear' })); });
+  expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    name, role, instructions: expect.stringContaining(purpose), starter: expect.stringContaining(starter),
+  }));
 });
 
 it('edita conservando el id y borra solo tras confirmar', async () => {

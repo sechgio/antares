@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { Blocks, Sparkles } from 'lucide-react';
 import type { ConnectionProviderSpec } from '../../api/connectionsApi';
 import ConnectionsView from '../connections/ConnectionsView';
@@ -21,6 +21,19 @@ export default function ComplementosView() {
   const [providers, setProviders] = useState<ConnectionProviderSpec[]>([]);
   const [detailId, setDetailId] = useState<string | null>(null);
   const installed = providers.filter((p) => p.connected);
+
+  useEffect(() => {
+    const openRequested = () => {
+      const id = sessionStorage.getItem('agent:open:complementos');
+      if (!id) return;
+      sessionStorage.removeItem('agent:open:complementos');
+      setSection('complementos');
+      setDetailId(id);
+    };
+    openRequested();
+    window.addEventListener('agent:open-module', openRequested);
+    return () => window.removeEventListener('agent:open-module', openRequested);
+  }, []);
 
   return (
     <div className="flex h-full bg-[var(--bg-base)]">

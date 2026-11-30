@@ -44,6 +44,30 @@ async function main() {
     'los recuerdos y los historiales anteriores sin metadatos no fabrican adjuntos');
   assert(JSON.stringify(await project(contents)) === JSON.stringify(messages),
     'reconstruir el historial conserva los adjuntos sin usar el staging temporal');
+
+  const connectionError = JSON.stringify({
+    error: 'Falta el permiso de Google Sheets', code: 'connection_missing_scopes', provider: 'google',
+  });
+  const blocked = (toolCallId, message) => ({
+    kind: 'pi.tool-result',
+    model: [{ role: 'toolResult', toolCallId, content: `<harness>${message}</harness>`, isError: true }],
+    data: { diagnostics: [{ code: 'blocked', message }] },
+  });
+  const calls = [
+    { type: 'toolCall', id: 'missing', name: 'gsheets_update_range' },
+    { type: 'toolCall', id: 'denied', name: 'gsheets_update_range' },
+  ];
+  shared.toolSpecs.set('gsheets_update_range', { kind: 'native', module: 'connections', channel: 'cloud', gated: true });
+  const projected = await projectMessages({ entries: async () => ({ items: [
+    { ...blocked('denied', 'Tool call blocked: El usuario bloqueó el canal'), id: 3 },
+    { ...blocked('missing', `Tool call blocked: ${connectionError}`), id: 2 },
+    { kind: 'pi.assistant', id: 1, model: [{ role: 'assistant', content: calls }] },
+  ] }) }, { id: 'session', conversationId: 'conversation' });
+  const cloudCalls = projected.messages.flatMap((message) => message.tool_calls || []);
+  assert(cloudCalls[0]?.result === connectionError && cloudCalls[0].status === 'denied',
+    'el motivo estructurado de la conexión se recupera del resultado persistido sin crear una aprobación');
+  assert(cloudCalls[1]?.result.includes('<harness>') && cloudCalls[1].status === 'denied',
+    'una denegación de permisos conserva el diagnóstico normal');
   const entries = Array.from({ length: 250 }, (_, index) => ({
     id: index + 1, kind: index % 3 === 0 ? 'pi.user' : 'pi.assistant',
     model: [{ content: index === 11 ? 'Buscar entrega antigua' : 'Otro mensaje' }],

@@ -26,9 +26,11 @@ TOOL_SPECS: list[JsonObject] = [{
         "AntaresPage.data contiene data; AntaresPage.rows/columns contienen TODAS las filas/columnas de spreadsheet_path "
         "(Excel/CSV autorizado), no la muestra de file_read. Calcula indicadores, gráficos y tabla desde las mismas filas filtradas. "
         "Usa AntaresPage.chart(elemento, {type:bar|line|pie,title,labels,series}) o AntaresPage.diagram(elemento, fuente); "
-        "ambos devuelven un manejador con update(fuente), y un <pre class=\"pele-diagram\"> se renderiza solo. "
-        "Compón en flujo con grid/flex: la composición principal no usa absolute/fixed; usa el ancho disponible y la tipografía incluida. "
-        "No fijes colores ni fondos: usa clases page-* y variables --page-* para seguir el tema claro u oscuro. "
+        "Vuelve a llamar chart en el mismo elemento al filtrar. diagram admite update(fuente) y <pre class=\"pele-diagram\"> automático. "
+        "En cada page-section usa page-section-head, page-chart-grid con un div.page-chart por gráfico y altura automática. "
+        "Pon una sola leyenda por gráfico y las tablas en div.page-table con td.num. Emplea page-segmented con aria-pressed. "
+        "Si un filtro deja cero filas, muestra un mensaje donde irían el gráfico y la tabla y permite restablecerlo. "
+        "Usa grid/flex para el contenido, sin absolute/fixed ni alturas fijas en gráficos o filas. Usa variables --page-* del tema. "
         "Para modificar una página usa artifact_id y expected_revision de artifacts_list; conserva su identidad."
     ),
     "inputSchema": {"type": "object", "additionalProperties": False, "properties": {

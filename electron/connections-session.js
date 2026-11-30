@@ -218,9 +218,7 @@ async function _postToken(provider, fields, basic) {
   }
   if (!res.ok) {
     if (_isInvalidGrant(text)) {
-      _clearTokens(provider);
-      _mirrorDelete(provider);
-      throw new Error(`La autorización de ${spec.label} fue revocada o expiró; vuelve a conectar la cuenta.`);
+      throw new Error(`${spec.label} rechazó la nueva autorización. Revisa la configuración e inténtalo de nuevo.`);
     }
     throw new Error(`Error OAuth de ${spec.label}: ${text.slice(0, 300)}`);
   }
@@ -278,6 +276,7 @@ async function beginConnect(provider, onComplete, onError) {
   const oauthState = crypto.randomBytes(24).toString('base64url');
   const entry = { redirectUri, codeVerifier, stop: null };
   _pending.set(provider, entry);
+  const isCurrent = () => _pending.get(provider) === entry;
 
   const params = new URLSearchParams({
     client_id: cfg.clientId,
@@ -302,14 +301,14 @@ async function beginConnect(provider, onComplete, onError) {
     callbackPath: spec.auth.callback_path,
     label: spec.label,
     connect: async (code) => {
-      await _exchangeCode(provider, code);
+      await _exchangeCode(provider, code, entry);
       await probeAccount(provider);
       return getStatus(provider);
     },
-    onComplete,
-    onError,
-    cancel: () => cancelConnect(provider),
-    isCurrent: () => _pending.get(provider) === entry,
+    onComplete: (status) => { if (isCurrent()) onComplete(status); },
+    onError: (error) => { if (isCurrent()) onError(error); },
+    cancel: () => { if (isCurrent()) cancelConnect(provider); },
+    isCurrent,
     setStop: (stop) => {
       entry.stop = stop;
     },
@@ -318,10 +317,10 @@ async function beginConnect(provider, onComplete, onError) {
   return { url, redirect_uri: redirectUri };
 }
 
-async function _exchangeCode(provider, code) {
+async function _exchangeCode(provider, code, pending) {
+  if (_pending.get(provider) !== pending) throw new Error('Flujo OAuth cancelado');
   const spec = getProvider(provider);
   const cfg = requireOAuthConfig(provider);
-  const pending = _pending.get(provider) || {};
   const uri = pending.redirectUri;
   if (!uri) throw new Error('Flujo OAuth no iniciado');
   const basic =
@@ -338,6 +337,7 @@ async function _exchangeCode(provider, code) {
     ...spec.auth.extra_token,
   };
   const data = await _postToken(provider, fields, basic);
+  if (_pending.get(provider) !== pending) throw new Error('Flujo OAuth cancelado');
   return _saveTokens(provider, {
     access_token: data.access_token,
     refresh_token: data.refresh_token,
@@ -360,7 +360,7 @@ async function probeAccount(provider) {
     const account = spec.status.account_field ? body[spec.status.account_field] : undefined;
     if (account) {
       const tokensNow = loadTokens(provider);
-      if (tokensNow && tokensNow.account !== String(account)) {
+      if (tokensNow?.access_token === tokens.access_token && tokensNow.account !== String(account)) {
         _saveTokens(provider, { ...tokensNow, account: String(account) }, false);
       }
     }
@@ -447,6 +447,7 @@ module.exports = {
   loadTokens,
   getValidTokens,
   beginConnect,
+  cancelConnect,
   probeAccount,
   getStatus,
   disconnect,

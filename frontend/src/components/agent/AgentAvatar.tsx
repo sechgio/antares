@@ -1,4 +1,8 @@
 import { useId, type CSSProperties } from 'react';
+import mascotK2 from '../../assets/orca-bot-mascots/K2.webp';
+import mascotN1 from '../../assets/orca-bot-mascots/N1.webp';
+import mascotH1 from '../../assets/orca-bot-mascots/H1.webp';
+import mascotG1 from '../../assets/orca-bot-mascots/G1.webp';
 import './agent.css';
 
 interface AgentAvatarPalette {
@@ -22,6 +26,27 @@ function hashSeed(seed: string): number {
     hash = (hash * 31 + seed.charCodeAt(index)) >>> 0;
   }
   return hash;
+}
+
+const BOT_MASCOTS = [mascotK2, mascotN1, mascotH1, mascotG1];
+
+export function BotAvatar({ seed, name, color, size }: {
+  seed: string;
+  name: string;
+  color?: string;
+  size: number;
+}) {
+  return (
+    <img
+      src={BOT_MASCOTS[hashSeed(seed) % BOT_MASCOTS.length]}
+      alt={name}
+      width={size}
+      height={size}
+      draggable={false}
+      className="shrink-0 rounded-lg object-cover"
+      style={{ backgroundColor: color || '#b3dbf4' }}
+    />
+  );
 }
 
 export function agentAvatarVariant(seed: string): { palette: AgentAvatarPalette; mirrored: boolean } {

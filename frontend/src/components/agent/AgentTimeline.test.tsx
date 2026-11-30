@@ -30,6 +30,22 @@ it('conserva los archivos junto al mensaje y abre su vista previa sin mostrar ru
 const { addToast } = vi.hoisted(() => ({ addToast: vi.fn() }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
 
+it('abre la ficha del proveedor desde un bloqueo de conexión en la vista Normal', () => {
+  const onOpenModule = vi.fn();
+  const result = JSON.stringify({ error: 'Conecta tu cuenta de Google.', code: 'connection_required', provider: 'google' });
+  render(<AssistantTurn compact onOpenModule={onOpenModule} messages={[{ role: 'assistant', content: '', ts: 1, tool_calls: [
+    { id: 'mail', name: 'gmail_search', channel: 'cloud', params: {}, gated: false, status: 'failed', result },
+    { id: 'drive', name: 'gdrive_search', channel: 'cloud', params: {}, gated: false, status: 'failed', result },
+    { id: 'mcp', name: 'mcp__demo__buscar', channel: 'mcp', params: {}, gated: true, status: 'failed', result },
+    { id: 'calendar', name: 'github_run_get', channel: 'cloud', params: {}, gated: false, status: 'denied', result: 'Bloqueado por el usuario' },
+    { id: 'outlook', name: 'outlook_get', channel: 'cloud', params: {}, gated: false, status: 'failed', result: '{"error":"Microsoft rechazó la operación"}' },
+  ] }]} />);
+  expect(screen.getByText('Conecta tu cuenta de Google.')).toBeVisible();
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Conectar Google' }));
+  expect(onOpenModule).toHaveBeenCalledExactlyOnceWith('complementos', 'google');
+});
+
 it('muestra el descubrimiento y la lectura de skills en la traza', () => {
   render(<MessageRow msg={{ role: 'assistant', content: '', ts: 1, tool_calls: [
     { id: 'list', name: 'skills_list', params: {}, status: 'done', gated: false, result: '{"skills":[]}' },
@@ -808,31 +824,39 @@ it.each([
   expect(screen.getByText('Cuenta: ana@example.com')).toBeInTheDocument();
 });
 
-it('en modo agente muestra solo el estado vivo y conserva las incidencias', () => {
-  const call = (status: 'running' | 'done' | 'failed') => ({ id: 'read', name: 'fs_read', params: { path: 'C:\\app\\a.txt' }, status, gated: false,
+it('en la vista Normal conserva los avances y resume incidencias sin abrir las herramientas', () => {
+  const call = (status: 'running' | 'done' | 'failed' | 'interrupted') => ({ id: 'read', name: 'fs_read', params: { path: 'C:\\app\\a.txt' }, status, gated: false,
     ...(status === 'failed' ? { result: '{"error":"No se pudo leer"}' } : {}) });
-  const draft = (status: 'running' | 'done' | 'failed') => [{ role: 'assistant' as const, content: 'Nota interna', reasoning: 'Cadena interna', ts: 1,
+  const draft = (status: 'running' | 'done' | 'failed') => [{ role: 'assistant' as const, content: 'Voy a revisar el Excel.', reasoning: 'Cadena interna', ts: 1,
     partial: status === 'running', tool_calls: [call(status)] }];
-  const finished = (status: 'done' | 'failed') => [...draft(status).map((message) => ({ ...message, partial: false })),
-    { role: 'assistant' as const, content: 'Listo', ts: 2 }];
-  const { rerender } = render(<AssistantTurn hideReasoning view="normal" messages={draft('running')} />);
-  expect(screen.getByRole('button', { name: 'Leyendo el archivo' })).toHaveAttribute('aria-expanded', 'false');
-  expect(screen.queryByText('Nota interna')).toBeNull();
-  expect(screen.queryByText('Cadena interna')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Leyendo el archivo' }));
-  expect(screen.getByText('Leer un archivo')).toBeInTheDocument();
-  expect(screen.queryByText('Nota interna')).toBeNull();
+  const finished = (status: 'done' | 'failed') => [...draft(status),
+    { role: 'assistant' as const, content: 'Encontré los registros pendientes.', ts: 2 },
+    { role: 'assistant' as const, content: 'Listo', ts: 3 }];
+  const { rerender } = render(<AssistantTurn compact view="normal" messages={draft('running').map((message) => ({ ...message, tool_calls: [] }))} />);
+  const progress = screen.getByText('Voy a revisar el Excel.');
+  rerender(<AssistantTurn compact view="normal" messages={draft('running')} />);
+  expect(screen.getByText('Voy a revisar el Excel.')).toBe(progress);
+  expect(screen.queryByRole('button', { name: 'Leyendo el archivo' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Cadena interna')).not.toBeInTheDocument();
 
-  rerender(<AssistantTurn hideReasoning view="normal" messages={finished('done')} />);
-  expect(screen.getByText('Listo')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /Leyó/ })).toBeNull();
-  expect(screen.queryByText('Nota interna')).toBeNull();
+  rerender(<AssistantTurn compact view="normal" messages={finished('done')} results={<button>resumen.xlsx</button>} />);
+  expect(screen.getByRole('group', { name: 'Agente' })).toHaveTextContent(
+    'Voy a revisar el Excel.Encontré los registros pendientes.Listoresumen.xlsx',
+  );
+  expect(screen.getAllByText('Voy a revisar el Excel.')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'resumen.xlsx' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Leyó/ })).not.toBeInTheDocument();
 
-  rerender(<AssistantTurn hideReasoning view="normal" messages={finished('failed')} />);
-  expect(screen.getByRole('button', { name: /Leyó a\.txt/ })).toHaveAttribute('aria-expanded', 'true');
-  expect(screen.getByText(/No se pudo leer/)).toBeInTheDocument();
-  expect(screen.queryByText('Nota interna')).toBeNull();
-  expect(screen.queryByText('Cadena interna')).toBeNull();
+  const incident = finished('failed');
+  incident[0].tool_calls = [call('failed'), { ...call('interrupted'), id: 'interrupted' }, {
+    id: 'open', name: 'cua_launch_app', params: { app: 'winword' }, status: 'done', gated: true,
+  }];
+  rerender(<AssistantTurn compact view="normal" messages={incident} />);
+  expect(screen.getByText('2 acciones por revisar')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Leyó|acciones por revisar/ })).not.toBeInTheDocument();
+  expect(screen.queryByText(/No se pudo leer|winword/)).not.toBeInTheDocument();
+  expect(screen.getAllByText('Voy a revisar el Excel.')).toHaveLength(1);
+  expect(screen.queryByText('Cadena interna')).not.toBeInTheDocument();
 });
 
 it('no duplica el plan como fila de herramienta', () => {

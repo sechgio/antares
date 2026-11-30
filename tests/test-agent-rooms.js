@@ -215,6 +215,24 @@ async function main() {
     assert.equal(closedRetry.recorded, true);
     assert.equal(closedRetry.reason, 'closed');
 
+    const mentionA = await delegate('Sala A', 'SALA_SILENCIO_A: espera', 'room-mention-a');
+    const mentionB = await delegate('Sala B', 'SALA_SILENCIO_B: espera', 'room-mention-b');
+    const mentionC = await delegate('Sala C', 'SALA_CALLAR: espera', 'room-mention-c');
+    const mentionD = await delegate('Sala D', 'SALA_CALLAR: espera', 'room-mention-d');
+    const mentions = await rooms.act({ action: 'create', topic: 'Relevo por mención', turn_order: 'mentions',
+      members: [mentionA.session_id, mentionB.session_id, mentionC.session_id, mentionD.session_id] }, parent.id);
+    const readTurn = () => rooms.act({ action: 'read', room_id: mentions.room_id }, parent.id);
+    const post = (id, message, turn_key) => rooms.act({ action: 'post', room_id: mentions.room_id, message, turn_key }, id);
+    await post(mentionA.session_id, 'Para @sala c, sigue tú. @Sala C y @Sala D.\n> @Sala B\n`@Sala B` y alguien@Sala B.', 'mentions-a');
+    assert.equal((await readTurn()).turn.member, mentionC.session_id, 'la primera mención válida elige al siguiente');
+    assert.equal((await post(mentionA.session_id, '@Sala B', 'mentions-a')).duplicate, true);
+    assert.equal((await readTurn()).turn.member, mentionC.session_id, 'un reintento conserva el mismo turno');
+    await post(mentionC.session_id, '@Sala A y @Sala D. "@Sala B" y @Fuera.', 'mentions-c');
+    assert.equal((await readTurn()).turn.member, mentionD.session_id, 'la cola conserva el otro relevo y evita repetir al que ya habló');
+    const finishMentions = await post(mentionD.session_id, 'Sin otro relevo.', 'mentions-d');
+    assert.equal(finishMentions.closed, true, 'la sala se cierra sin activar al miembro que no fue mencionado');
+    assert.doesNotMatch((await readTurn()).transcript, /Sala B:/);
+
     const cancelA = await delegate('Sala A', 'SALA_SILENCIO_A: espera el turno', 'room-cancel-a');
     const cancelB = await delegate('Sala B', 'SALA_SILENCIO_B: espera el turno', 'room-cancel-b');
     const cancelRoom = await rooms.act({ action: 'create', topic: 'Cancelada',

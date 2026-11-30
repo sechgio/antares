@@ -16,11 +16,26 @@ function _deps() {
   );
 }
 
-function _httpError(label, res) {
+class ConnectionError extends Error {
+  constructor(provider, code, message) {
+    super(message);
+    this.name = 'ConnectionError';
+    this.provider = provider;
+    this.code = code;
+  }
+}
+
+function connectionErrorResult(err) {
+  return err instanceof ConnectionError
+    ? JSON.stringify({ error: err.message, code: err.code, provider: err.provider })
+    : null;
+}
+
+function _httpError(provider, label, res) {
   const retry = res.headers && res.headers.get && res.headers.get('retry-after');
   const message =
     {
-      401: `La autorización de ${label} venció; vuelve a conectar la cuenta en Conexiones`,
+      401: `${label} rechazó la autorización. Vuelve a conectar la cuenta en Complementos.`,
       403: `${label} rechazó la operación: la cuenta no tiene acceso a este recurso o faltan permisos`,
       404: `${label} no encontró el recurso o la cuenta no tiene acceso`,
       409: `El recurso ya existe o está en conflicto en ${label}`,
@@ -28,7 +43,9 @@ function _httpError(label, res) {
       423: `El recurso está bloqueado en ${label}; ciérralo en otras aplicaciones e inténtalo de nuevo`,
       429: `${label} limitó las solicitudes${retry ? `; espera ${retry} s` : ''} e inténtalo más tarde`,
     }[res.status] || `${label} respondió con el estado ${res.status}`;
-  const err = new Error(message);
+  const err = res.status === 401
+    ? new ConnectionError(provider, 'connection_reauth_required', message)
+    : new Error(message);
   err.status = res.status;
   return err;
 }
@@ -76,14 +93,15 @@ async function request(provider, label, url, options = {}, { raw = false } = {})
     options: { ...options, headers: { Accept: 'application/json', ...(options.headers || {}) } },
     fetchOpts: { provider: `connections:${provider}`, timeoutMs: 120_000 },
     getTokens: () => session.getValidTokens(provider),
-    missingTokenError: () => new Error(`Conecta tu cuenta de ${label} en Conexiones`),
+    missingTokenError: () => new ConnectionError(provider, 'connection_unavailable',
+      `No se pudo obtener la autorización de ${label}. Revisa la conexión en Complementos.`),
     onFetchError: () => {
       const err = new Error(`Sin respuesta de ${label}`);
       err.transport = true;
       return err;
     },
   });
-  if (!res.ok) throw _httpError(label, res);
+  if (!res.ok) throw _httpError(provider, label, res);
   if (raw) return res;
   return res.status === 204 ? {} : res.json();
 }
@@ -150,7 +168,8 @@ async function exchangeBrowserOAuthCode({
 function accountContext(provider, label, anyOf) {
   const tokens = _deps().session.loadTokens(provider);
   if (!tokens || (!tokens.access_token && !tokens.refresh_token)) {
-    throw new Error(`Conecta tu cuenta de ${label} en Conexiones antes de usar esta herramienta`);
+    throw new ConnectionError(provider, 'connection_required',
+      `Conecta tu cuenta de ${label} en Complementos antes de usar esta herramienta.`);
   }
   const scopes = [
     ...new Set(
@@ -160,7 +179,8 @@ function accountContext(provider, label, anyOf) {
     ),
   ].sort();
   if (!anyOf.some((need) => scopes.some((scope) => scope === need || scope.endsWith(`/${need}`)))) {
-    throw new Error(`Falta el permiso ${anyOf[0]} en ${label}; vuelve a conectar la cuenta en Conexiones`);
+    throw new ConnectionError(provider, 'connection_missing_scopes',
+      `Falta el permiso ${anyOf[0]} en ${label}. Vuelve a conectar la cuenta en Complementos.`);
   }
   return { account: tokens.account || `Cuenta de ${label}`, scopes };
 }
@@ -258,6 +278,7 @@ function sameValues(actual, expected) {
 module.exports = {
   request,
   accountContext,
+  connectionErrorResult,
   assertSize,
   saveDraft,
   readDraft,

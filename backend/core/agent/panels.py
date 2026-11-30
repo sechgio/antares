@@ -9,10 +9,11 @@ MAX_PROPS_BYTES = 200 * 1024
 TOOL_SPECS: list[JsonObject] = [{
     "name": "panel_show", "module": "documents", "gated": False,
     "description": (
-        "Muestra un panel interactivo dentro del chat y termina tu turno; la respuesta llega como mensaje del usuario "
-        "con [panel:<id>]. type=choice: props {prompt, options:[string]}. type=form: props {title?, submit_label?, "
+        "Muestra un panel dentro del chat. Para choice o form termina el turno y espera el mensaje del usuario con [panel:<id>]. "
+        "type=choice: props {prompt, options:[string]}. type=form: props {title?, submit_label?, "
         "fields:[{name, label, type: text|number|textarea|select|checkbox, options?, required?}]}. type=table: props "
-        "{title?, columns:[string], rows:[[string|number|null]]}, solo lectura con filtro. Para páginas usa page_create."
+        "{title?, columns:[string], rows:[[string|number|null]]}, solo lectura con filtro y orden, sin esperar respuesta. "
+        "Para páginas usa page_create."
     ),
     "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
         "type": {"type": "string", "enum": ["choice", "form", "table"]},

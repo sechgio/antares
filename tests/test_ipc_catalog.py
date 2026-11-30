@@ -12,6 +12,18 @@ def _catalog() -> dict:
     return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
 
 
+def test_agent_session_activity_is_optional_for_existing_clients():
+    import jsonschema
+
+    spec = _catalog()["methods"]["agent_sessions_list"]
+    jsonschema.validate({}, spec["inputSchema"])
+    jsonschema.validate({"include_profile_activity": True}, spec["inputSchema"])
+    jsonschema.validate({"sessions": [{"id": "s1"}]}, spec["outputSchema"])
+    jsonschema.validate({"sessions": [{"last_reply": {"text": "Listo", "at": 1}}]}, spec["outputSchema"])
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"sessions": [{"last_reply": {"text": "x" * 241, "at": 1}}]}, spec["outputSchema"])
+
+
 def test_agent_transcript_attachments_are_optional_and_describe_files():
     import jsonschema
 

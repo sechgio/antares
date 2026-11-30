@@ -559,7 +559,7 @@ function ActivityItem({ entry, onUndo, view, hideReasoning = false }: {
   );
 }
 
-function Activity({ entries, agent, working, answering, duration, onUndo, view, hideReasoning = false }: {
+function Activity({ entries, agent, working, answering, duration, onUndo, view, compact, hideReasoning = false }: {
   entries: StepEntry[];
   agent?: AgentIdentity;
   working: boolean;
@@ -567,32 +567,33 @@ function Activity({ entries, agent, working, answering, duration, onUndo, view, 
   duration?: number;
   onUndo?: (callId: string) => Promise<void>;
   view: TranscriptView;
+  compact: boolean;
   hideReasoning?: boolean;
 }) {
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const [showEarlier, setShowEarlier] = useState(false);
-  const compact = hideReasoning && view !== 'verbose';
-  const visibleEntries = compact
-    ? entries.filter((entry) => entry.kind === 'call' || (entry.kind === 'reasoning' && entry.streaming))
-    : entries;
-  const calls = visibleEntries.flatMap((entry) => (entry.kind === 'call' ? [entry.call] : []));
-  const notes = visibleEntries.filter((entry) => entry.kind === 'note');
+  const calls = entries.flatMap((entry) => (entry.kind === 'call' ? [entry.call] : []));
+  const review = calls.filter((call) => call.status === 'failed' || call.status === 'interrupted').length;
+  if (compact) {
+    return review > 0 ? (
+      <p className="text-[12px] text-[var(--text-secondary)]">{count(review, 'acción por revisar', 'acciones por revisar')}</p>
+    ) : null;
+  }
+  const notes = entries.filter((entry) => entry.kind === 'note');
   const latestNote = notes[notes.length - 1];
-  const leadNote = view === 'normal' && !compact && calls.length > 0 && !calls.some((call) => call.name === 'subagent_run')
+  const leadNote = view === 'normal' && calls.length > 0 && !calls.some((call) => call.name === 'subagent_run')
     ? latestNote : undefined;
-  const detailEntries = leadNote ? visibleEntries.filter((entry) => entry !== leadNote) : visibleEntries;
+  const detailEntries = leadNote ? entries.filter((entry) => entry !== leadNote) : entries;
   const live = working && !answering;
   const needsAttention = calls.some((call) => NEEDS_REVIEW.includes(call.status) || (live && call.gated));
-  const open = expanded ?? (view === 'verbose' || (!compact && live && !leadNote) || needsAttention);
+  const open = expanded ?? (view === 'verbose' || (live && !leadNote) || needsAttention);
   const firstReview = detailEntries.findIndex((entry) => entry.kind === 'call' && (NEEDS_REVIEW.includes(entry.call.status) || entry.call.gated));
   const earlier = live && view !== 'verbose' && detailEntries.length > LIVE_TAIL + 1
     ? Math.min(detailEntries.length - LIVE_TAIL, firstReview === -1 ? Infinity : firstReview) : 0;
-  const review = calls.filter((call) => call.status === 'failed' || call.status === 'interrupted').length;
-  if (compact && !live && review === 0) return null;
-  if (!compact && visibleEntries.length <= 2 && !leadNote) {
+  if (entries.length <= 2 && !leadNote) {
     return (
       <div className="w-full space-y-0.5">
-        {visibleEntries.map((entry) => <ActivityItem key={entry.key} entry={entry} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />)}
+        {entries.map((entry) => <ActivityItem key={entry.key} entry={entry} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />)}
       </div>
     );
   }
@@ -755,27 +756,55 @@ type AssistantTurnProps = {
   pendingQuestions?: { items: AgentQuestion[]; onAnswered: () => void };
   sessionId?: string;
   onPanelRespond?: PanelRespond;
+  onOpenModule?: (module: string, id?: string) => void;
   view?: TranscriptView;
   agent?: AgentIdentity;
   onUndo?: (callId: string) => Promise<void>;
   startedAt?: number;
   results?: ReactNode;
   hideReasoning?: boolean;
+  compact?: boolean;
 };
 
-function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, hideReasoning = false }: AssistantTurnProps) {
+const CONNECTION_LABELS = { google: 'Google', microsoft: 'Microsoft', github: 'GitHub' };
+
+function connectionIssue(call: AgentToolCall) {
+  if (call.channel !== 'cloud' || (call.status !== 'failed' && call.status !== 'denied') || !call.result) return null;
+  try {
+    const result: unknown = JSON.parse(call.result);
+    if (!result || typeof result !== 'object' || !('provider' in result) || !('code' in result) ||
+        !('error' in result) || typeof result.error !== 'string') return null;
+    const { provider, code, error } = result;
+    if (provider !== 'google' && provider !== 'microsoft' && provider !== 'github') return null;
+    const label = CONNECTION_LABELS[provider];
+    switch (code) {
+      case 'connection_required': return { provider, error, action: `Conectar ${label}` };
+      case 'connection_missing_scopes':
+      case 'connection_reauth_required': return { provider, error, action: `Volver a conectar ${label}` };
+      case 'connection_unavailable': return { provider, error, action: `Revisar conexión de ${label}` };
+      default: return null;
+    }
+  } catch {
+    return null;
+  }
+}
+
+function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, onOpenModule, hideReasoning = false, compact = hideReasoning && view !== 'verbose' }: AssistantTurnProps) {
   const last = messages[messages.length - 1];
   const answer = last?.content && (!last.tool_calls?.length || last.tool_calls.some((call) => call.name === 'ask_user')) ? last : null;
   const entries: ActivityEntry[] = [];
   const answered = new Map<string, NonNullable<ReturnType<typeof answeredQuestion>>>();
+  const connectionIssues = new Map<string, NonNullable<ReturnType<typeof connectionIssue>>>();
   messages.forEach((message, index) => {
-    if (message.reasoning) {
+    if (!compact && message.reasoning) {
       entries.push({ kind: 'reasoning', key: `reasoning-${index}`, text: message.reasoning, ms: message.reasoning_ms,
         streaming: !!message.partial && !message.content && !message.tool_calls?.length });
     }
-    if (message.content && message !== answer) entries.push({ kind: 'note', key: `note-${index}`, text: message.content });
+    if (!compact && message.content && message !== answer) entries.push({ kind: 'note', key: `note-${index}`, text: message.content });
     for (const call of message.tool_calls ?? []) {
       if (call.name === 'task_plan' && call.status === 'done') continue;
+      const issue = onOpenModule && connectionIssue(call);
+      if (issue) connectionIssues.set(issue.provider, issue);
       const items = answeredQuestion(call);
       if (items) answered.set(call.id, items);
       entries.push({ kind: 'call', key: call.id, call });
@@ -797,17 +826,28 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
   const activitySteps = hideReasoning ? steps.filter((entry) => entry.kind !== 'reasoning' || entry.streaming) : steps;
   const thought = activitySteps.length === 1 && activitySteps[0].kind === 'reasoning' ? activitySteps[0] : null;
   return (
-    <div className="agent-trace-in agent-turn group min-w-0 space-y-2" role="group" aria-label={agent?.name ?? 'Agente'}>
+    <div className={`agent-trace-in agent-turn group min-w-0 ${compact ? 'agent-turn--compact space-y-1' : 'space-y-2'}`} role="group" aria-label={agent?.name ?? 'Agente'}>
+      {compact && messages.map((message, index) => message.content
+        ? <AssistantBubble key={index} text={message.content} streaming={!!message.partial} /> : null)}
       {thought
         ? (hideReasoning || view === 'normal'
           ? (thought.streaming ? <ThinkingStatus seed={thought.key} /> : null)
           : <Reasoning text={thought.text} streaming={thought.streaming} ms={thought.ms} defaultOpen />)
-        : activitySteps.length > 0 && <Activity entries={activitySteps} agent={agent} working={working} answering={!!answer} duration={duration} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />}
+        : activitySteps.length > 0 && <Activity entries={activitySteps} agent={agent} working={working} answering={!!answer} duration={duration} onUndo={onUndo} view={view} compact={compact} hideReasoning={hideReasoning} />}
       {sessionId && onPanelRespond && panelEntries.map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
-      {answer && <AssistantBubble text={answer.content} streaming={!!answer.partial} />}
+      {!compact && answer && <AssistantBubble text={answer.content} streaming={!!answer.partial} />}
+      {onOpenModule && [...connectionIssues.values()].map(({ provider, error, action }) => (
+        <div key={provider} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2">
+          <p className="min-w-0 break-words text-sm text-[var(--text-secondary)]">{error}</p>
+          <Button size="sm" variant="secondary" onClick={() => onOpenModule('complementos', provider)}>
+            <Plug size={14} aria-hidden="true" />
+            {action}
+          </Button>
+        </div>
+      ))}
       {[...answered].map(([id, items]) => <AnsweredQuestion key={id} items={items} />)}
       {pendingQuestions?.items.map((question) => <QuestionCard key={question.id} question={question} onAnswered={pendingQuestions.onAnswered} />)}
-      {!working && steps.length > 2 && <TurnChanges calls={steps.flatMap((entry) => (entry.kind === 'call' ? [entry.call] : []))} />}
+      {!compact && !working && steps.length > 2 && <TurnChanges calls={steps.flatMap((entry) => (entry.kind === 'call' ? [entry.call] : []))} />}
       {results}
     </div>
   );
@@ -830,11 +870,13 @@ function sameAssistantTurn(prev: AssistantTurnProps, next: AssistantTurnProps): 
     && prev.pendingQuestions?.onAnswered === next.pendingQuestions?.onAnswered
     && prev.sessionId === next.sessionId
     && prev.onPanelRespond === next.onPanelRespond
+    && prev.onOpenModule === next.onOpenModule
     && prev.view === next.view
     && sameAgent(prev.agent, next.agent)
     && prev.onUndo === next.onUndo
     && prev.startedAt === next.startedAt
     && prev.results === next.results
+    && prev.compact === next.compact
     && prev.hideReasoning === next.hideReasoning;
 }
 

@@ -279,6 +279,18 @@ function entryTs(entry, message) {
   return 0;
 }
 
+async function profileReply(conv) {
+  const { items } = await conv.entries({}, 48, undefined, ctx());
+  for (const entry of items) {
+    if (entry.kind !== 'pi.assistant') continue;
+    const message = entry.model?.[0];
+    const text = textOf(message).trim();
+    const at = entryTs(entry, message);
+    if (text && at) return { text, at };
+  }
+  return null;
+}
+
 async function allEntries(conv) {
   const entries = [];
   let cursor;
@@ -611,6 +623,12 @@ function projectCall(call, resultByCall, slotByCall, pendingByCall, effectByCall
     const diagnostics = (result.entry.data && result.entry.data.diagnostics) || [];
     const blocked =
       result.msg.isError && diagnostics.some((d) => d && (d.code === 'blocked' || d.code === 'tool_unavailable'));
+    if (blocked && spec?.kind === 'native' && spec.module === 'connections') {
+      const prefix = 'Tool call blocked: ';
+      const diagnostic = diagnostics.find((d) =>
+        d?.code === 'blocked' && typeof d.message === 'string' && d.message.startsWith(`${prefix}{"error":`));
+      if (diagnostic) base.result = diagnostic.message.slice(prefix.length);
+    }
     const aborted = result.msg.isError && diagnostics.some((d) => d && d.code === 'aborted');
     if (aborted) base.result = base.result.replace(/\n?<harness>\n[\s\S]*?\n<\/harness>\s*$/, '') || INTERRUPTED_RESULT;
     base.status = !result.msg.isError ? 'done' : blocked ? 'denied' : aborted ? 'interrupted' : 'failed';
@@ -646,6 +664,7 @@ module.exports = {
   partialReasoning,
   partialReasoningMs: timing.partialReasoningMs,
   projectPartial,
+  profileReply,
   transcriptEntries,
   transcriptAround,
   searchTranscript,

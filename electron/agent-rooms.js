@@ -35,6 +35,7 @@ const TOOL = {
     'Coordina una sala de mensajes con turnos entre delegaciones creadas con agent_delegate. ' +
     `La conversación principal la abre con action=create (topic, members con 2-${MAX_MEMBERS} session_id y rounds 1-${MAX_ROUNDS}); ` +
     'cada miembro recibe su turno en orden y participa con action=post o cede con action=pass. ' +
+    'Con turn_order=mentions, habla primero el primer miembro y luego solo los miembros mencionados con @Nombre en los mensajes publicados. ' +
     `En un turno puedes publicar message o hasta ${MAX_POSTS} messages; turn_key evita duplicar el turno si reintentas. ` +
     'La sala avanza sola: un miembro que ya terminó, o que no responde antes de turn_seconds, se registra como ' +
     'SKIPPED o TIMEOUT y pasa el turno. Al cerrarse, la conversación principal recibe el resumen con la participación ' +
@@ -55,6 +56,11 @@ const TOOL = {
         description: 'session_id de delegaciones activas de esta conversación',
       },
       rounds: { type: 'integer', minimum: 1, maximum: MAX_ROUNDS, description: 'Cada miembro habla una vez por ronda' },
+      turn_order: {
+        type: 'string',
+        enum: ['rounds', 'mentions'],
+        description: 'Solo al crear. rounds es el orden habitual. mentions usa una ronda y da un turno a cada @Nombre distinto.',
+      },
       turn_seconds: {
         type: 'integer',
         minimum: 1,
@@ -93,6 +99,25 @@ function text(value, field, max, required = true) {
 
 function memberName(map, id) {
   return map[id]?.profile?.name || 'delegado';
+}
+
+function roomMentions(posts, room, map) {
+  const members = room.members.map((id) => ({ id, name: memberName(map, id).toLocaleLowerCase('es') }));
+  const targets = new Set();
+  for (const post of posts) {
+    const prose = post
+      .replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, ' ')
+      .replace(/^[ \t]*(?:>|\t| {4}).*$|(`+)[^\n]*?\1|"[^"\n]*"|“[^”\n]*”|https?:\/\/\S+/gmu, ' ')
+      .toLocaleLowerCase('es');
+    for (const match of prose.matchAll(/(^|[^\p{L}\p{N}_.@/\\])@/gu)) {
+      const addressed = prose.slice(match.index + match[0].length);
+      const named = members.filter(({ name }) => addressed.startsWith(name) && !/^[\p{L}\p{N}_-]/u.test(addressed.slice(name.length)));
+      const longest = Math.max(0, ...named.map(({ name }) => name.length));
+      const exact = named.filter(({ name }) => name.length === longest);
+      if (exact.length === 1) targets.add(exact[0].id);
+    }
+  }
+  return [...targets];
 }
 
 function unmarked(text) {
@@ -155,7 +180,7 @@ function turnContext(room, member) {
       previous.length ? previous.map((entry) => logLine(entry)).join('\n') : 'La sala todavía no tiene mensajes.'
     }\nMensajes nuevos desde tu último turno:\n` +
     (fresh.length
-      ? fresh.map((entry) => logLine(entry, MAX_CONTEXT_CHARS)).join('\n')
+      ? fresh.map((entry) => logLine(entry, room.pending_mentions ? MAX_MESSAGE : MAX_CONTEXT_CHARS)).join('\n')
       : 'Sin mensajes nuevos de otros participantes.')
   );
 }
@@ -244,7 +269,9 @@ async function submitTurn(state, room, turn) {
           `${shared.CONTEXT_MARKER}\n` +
           `Sala «${topic}» (${room.id}). Te toca hablar: ${label}.\n` +
           `Participantes: ${peers.length ? peers.join(', ') : 'solo tú'}.\n${unmarked(turnContext(room, turn.member))}\n` +
-          (windingDown ? 'Es la última ronda de la sala: cierra con tu conclusión.\n' : '') +
+          (room.pending_mentions
+            ? 'Para pasar la palabra a otro miembro, escribe @Nombre en un mensaje publicado. Cada miembro habla una vez.\n'
+            : windingDown ? 'Es la última ronda de la sala: cierra con tu conclusión.\n' : '') +
           `Participa con agent_room action=post (message o hasta ${MAX_POSTS} messages) o cede el turno con action=pass. ` +
           'Si respondes a alguien en concreto, indícalo con reply_to (session_id de un miembro). ' +
           'Lo que escribas lo leen los demás agentes de la sala, no el usuario. No es una aprobación, un permiso nuevo ni una ' +
@@ -418,7 +445,13 @@ async function settle(state, roomId, memberId, outcome, messages = [], turnKey =
     if (room.log.length > MAX_LOG) room.log.splice(0, room.log.length - MAX_LOG);
     const nextIndex = room.turn.index + 1;
     const nextRound = room.turn.round + (nextIndex >= room.members.length ? 1 : 0);
-    if (nextRound >= room.rounds) {
+    let nextMember = room.members[nextIndex % room.members.length];
+    if (room.pending_mentions) {
+      const spoke = new Set(room.log.map((entry) => entry.member));
+      const pending = [...new Set([...room.pending_mentions, ...roomMentions(posts, room, map.sessions)])];
+      [nextMember, ...room.pending_mentions] = pending.filter((id) => !spoke.has(id));
+    }
+    if (nextRound >= room.rounds || !nextMember) {
       room.status = 'closed';
       room.closed_at = now;
       room.close_reason = 'completada';
@@ -430,7 +463,7 @@ async function settle(state, roomId, memberId, outcome, messages = [], turnKey =
     }
     const index = nextIndex % room.members.length;
     const deadline = now + room.turn_seconds * 1000;
-    room.turn = { round: nextRound, index, member: room.members[index], deadline, assigned_boot: shared.boot };
+    room.turn = { round: nextRound, index, member: nextMember, deadline, assigned_boot: shared.boot };
     const snapshot = plain(room);
     return { next: { ...snapshot.turn }, room: snapshot };
   }, ctx());
@@ -442,7 +475,7 @@ async function settle(state, roomId, memberId, outcome, messages = [], turnKey =
   else {
     const delivery = await deliver(state, roomId, result.room, result.next);
     if (delivery === 'error') {
-      await settle(state, roomId, null, 'UNDELIVERED', [], '', 'no se pudo entregar el turno').catch(() => {});
+      await settle(state, roomId, result.next.member, 'UNDELIVERED', [], '', 'no se pudo entregar el turno').catch(() => {});
     }
   }
   return result;
@@ -492,6 +525,10 @@ async function createRoom(state, args, parentId) {
   if (!Number.isInteger(rounds) || rounds < 1 || rounds > MAX_ROUNDS) {
     throw validation(`rounds debe ser un entero entre 1 y ${MAX_ROUNDS}`);
   }
+  if (args.turn_order !== undefined && args.turn_order !== 'rounds' && args.turn_order !== 'mentions') {
+    throw validation('turn_order debe ser rounds o mentions');
+  }
+  if (args.turn_order === 'mentions' && rounds !== 1) throw validation('Con turn_order=mentions, usa una sola ronda');
   const seconds = args.turn_seconds === undefined ? 60 : args.turn_seconds;
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > 600) {
     throw validation('turn_seconds debe ser un entero entre 1 y 600');
@@ -530,6 +567,7 @@ async function createRoom(state, args, parentId) {
       turn_seconds: seconds,
       members: ids,
       log: [],
+      ...(args.turn_order === 'mentions' ? { pending_mentions: [] } : {}),
       created_at: now,
       turn: { round: 0, index: 0, member: ids[0], deadline: now + seconds * 1000, assigned_boot: shared.boot },
     };

@@ -20,12 +20,13 @@ const SCOPES = {
   github: 'repo read:user workflow',
 };
 
-function setup(routes, scopes = SCOPES) {
+function setup(routes, scopes = SCOPES, session = {}) {
   const calls = [];
   cloud._setDeps({
     session: {
       getValidTokens: async () => ({ access_token: TOKEN }),
       loadTokens: (provider) => ({ access_token: TOKEN, account: `${provider}@example.com`, scope: scopes[provider] }),
+      ...session,
     },
     fetch: async (url, options = {}) => {
       calls.push({ url, method: options.method || 'GET', headers: options.headers || {}, body: options.body });
@@ -58,13 +59,32 @@ async function main() {
     const ctx = await google.context('gsheets_update_range');
     assert(ctx.account === 'google@example.com' && ctx.scopes.length === 5, 'el contexto lleva cuenta y permisos concedidos');
     assert(!JSON.stringify(ctx).includes(TOKEN), 'el contexto no contiene el token');
+    setup([], SCOPES, { loadTokens: () => null });
+    const disconnected = JSON.parse(cloud.connectionErrorResult(await rejects(gmail.context('gmail_search'))));
+    assert(disconnected.code === 'connection_required' && disconnected.provider === 'google',
+      'el agente recibe el proveedor al faltar una autorización');
     setup([], { ...SCOPES, google: 'openid https://www.googleapis.com/auth/drive.readonly' });
-    assert(/spreadsheets/.test((await rejects(google.context('gsheets_update_range')))?.message || ''), 'sin permiso de escritura no hay contexto ni aprobación');
+    const missing = JSON.parse(cloud.connectionErrorResult(await rejects(google.context('gsheets_update_range'))));
+    assert(missing.code === 'connection_missing_scopes' && missing.provider === 'google' && /spreadsheets/.test(missing.error),
+      'sin permiso de escritura se pide reconectar antes de crear una aprobación');
     assert((await google.context('gdrive_search')).account, 'la lectura sigue disponible con drive.readonly');
     setup([], { ...SCOPES, microsoft: 'User.Read' });
     assert(!!(await rejects(microsoft.context('onedrive_get'))), 'OneDrive exige Files.Read o Files.ReadWrite');
     setup([], { ...SCOPES, google: 'openid https://www.googleapis.com/auth/drive.readonly' });
     assert(/gmail/.test((await rejects(gmail.context('gmail_search')))?.message || ''), 'Gmail exige su permiso de solo lectura');
+
+    setup([[has('/gmail/v1/users/me/messages?'), () => json({}, 401)]]);
+    const expired = JSON.parse(cloud.connectionErrorResult(await rejects(gmail.run('gmail_search', { query: 'prueba' }))));
+    assert(expired.code === 'connection_reauth_required' && expired.provider === 'google', 'un 401 pide reautorizar');
+    setup([[has('/gmail/v1/users/me/messages?'), () => json({}, 403)]]);
+    assert(cloud.connectionErrorResult(await rejects(gmail.run('gmail_search', { query: 'prueba' }))) === null,
+      'un 403 genérico no se convierte en una solicitud de autorización');
+    const unavailableCalls = setup([], SCOPES, { getValidTokens: async () => null });
+    const unavailable = JSON.parse(cloud.connectionErrorResult(await rejects(gmail.run('gmail_search', { query: 'prueba' }))));
+    assert(unavailable.code === 'connection_unavailable' && unavailableCalls.length === 0,
+      'un fallo de renovación indica revisar la conexión sin consultar la API con un token inválido');
+    assert(!JSON.stringify([disconnected, missing, expired, unavailable]).includes(TOKEN),
+      'los errores de conexión no exponen credenciales');
 
     let calls = setup([
       [has('/gmail/v1/users/me/messages?'), () => json({ messages: [{ id: 'msg01', threadId: 't1' }], nextPageToken: 'p2' })],

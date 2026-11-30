@@ -104,10 +104,13 @@ svg text { font-family: inherit; font-size: 11px; font-variant-numeric: tabular-
 .page-metric { display: grid; gap: 2px; min-width: 0; }
 .page-metric strong { order: -1; color: var(--page-text); font-size: 28px; font-weight: 600; letter-spacing: -.03em; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .page-metric :is(span, small) { color: var(--page-muted); font-size: 12.5px; }
-.page-table { overflow-x: auto; }
+.page-table { min-width: 0; max-width: 100%; overflow-x: auto; }
+.page-chart-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); align-items: start; gap: 24px; }
 .page-chart { min-width: 0; color: var(--page-accent); }
 .page-chart svg { display: block; max-width: 100%; height: auto; overflow: visible; }
 .page-chart svg .grid { stroke: var(--page-line); }
+/* Pele draws its SVG at natural height. Saved pages can set a smaller height on its host. */
+:has(> svg:is(.pele-xychart, .pele-pie)) { min-height: max-content !important; }
 .pele { max-width: 100%; color: var(--page-text); }
 pre.pele-diagram { margin: 0; padding: 0; border: 0; background: transparent; font-family: inherit; white-space: normal; }
 .page-bars { display: grid; gap: 4px; }

@@ -6,6 +6,7 @@ const { channelFor, channelLabel } = require('./agent-channels');
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { stableJson } = require('./stable-json');
 const { clampRetryAfterMs } = require('./agent-http');
+const { connectionErrorResult } = require('./cloud-connector-common');
 const { splitMemorySnapshot } = require('./agent-prompts');
 const script = require('./agent-script');
 
@@ -44,7 +45,6 @@ const LIMIT_NOTE =
   'explica lo que queda pendiente y pide usar Reanudar para continuar.';
 const BUDGET_WARNING_STEPS = 32;
 const MAX_REPEATS = 3;
-const MAX_PLAN_CHECKS = 2;
 const PLAN_REMINDER_STEPS = 10;
 const MAX_RECOVERABLE_FAILURES = 6;
 const DISPATCH_POLL_INTERVAL_MS = 400;
@@ -1204,8 +1204,7 @@ function turnState(conversationId) {
       failures: new Map(),
       remaining: null,
       failed: null,
-      checks: 0,
-      lastCheck: null,
+      checkedPlans: new Set(),
       lastVerifyCheck: null,
       planNext: null,
       planPublished: false,
@@ -1371,16 +1370,14 @@ function planCheck(answer, api) {
     };
   }
   if (!turn) return undefined;
-  if ((turn.checks || 0) >= MAX_PLAN_CHECKS) return undefined;
   if (answer.errorMessage || answer.stopReason === 'aborted' || answer.stopReason === 'error') return undefined;
   if ((shared.rounds.get(api.conversationId) || 0) >= MAX_TOOL_STEPS) return undefined;
   const remaining = turn.remaining || [];
   const failed = turn.failed || [];
   if (remaining.length || failed.length) {
-    const signature = JSON.stringify([...remaining].sort()) + '|' + JSON.stringify([...failed].sort());
-    if (turn.lastCheck === signature) return undefined;
-    turn.checks = (turn.checks || 0) + 1;
-    turn.lastCheck = signature;
+    const signature = JSON.stringify([[...remaining].sort(), [...failed].sort()]);
+    if (turn.checkedPlans.has(signature)) return undefined;
+    turn.checkedPlans.add(signature);
     if (failed.length && !remaining.length) {
       const steps = failed.map((title) => `«${title}»`).join(', ');
       return { continue: `${shared.CHECK_MARKER} ${FAILED_PLAN_CHECK_TEXT.replace('{steps}', () => steps)}` };
@@ -1397,7 +1394,6 @@ function planCheck(answer, api) {
   if (!needsVerification) return undefined;
   const verifySignature = `verify:${turn.lastEffectSeq}`;
   if (turn.lastVerifyCheck === verifySignature) return undefined;
-  turn.checks = (turn.checks || 0) + 1;
   turn.lastVerifyCheck = verifySignature;
   return { continue: `${shared.CHECK_MARKER} ${VERIFY_CHECK_TEXT}` };
 }
@@ -1631,7 +1627,7 @@ async function beforeTool(call, api, context) {
       }));
     }
   } catch (err) {
-    return { block: String((err && err.message) || err) };
+    return { block: connectionErrorResult(err) || String((err && err.message) || err) };
   }
   shared.approvalsByCall.set(callKey(sessionId, callId), approval.id);
   shared.liveApprovals.add(approval.id);
@@ -1789,8 +1785,11 @@ async function executeTool(spec, args, api, context) {
   try {
     ({ text, added } = await dispatchTool(spec, args, sessionId, api, context));
   } catch (err) {
-    noteToolResult(api, spec.name, `error: ${(err && err.message) || err}`, true);
-    throw err;
+    text = connectionErrorResult(err);
+    if (!text) {
+      noteToolResult(api, spec.name, `error: ${(err && err.message) || err}`, true);
+      throw err;
+    }
   } finally {
     if (uiAction) require('./agent-overlay').hideOverlay(sessionId);
   }
@@ -2185,7 +2184,7 @@ async function dispatchNative(spec, request, context) {
     text = JSON.stringify(result === undefined ? null : result);
   } catch (err) {
     uncertain = err?.uncertain === true;
-    text = JSON.stringify({
+    text = connectionErrorResult(err) || JSON.stringify({
       error: String((err && err.message) || err).slice(0, 500),
       ...(err?.code ? { code: String(err.code) } : {}),
       ...(err?.retryable === true ? { retryable: true } : {}),
@@ -2238,7 +2237,7 @@ async function dispatchApproved(approval, context) {
     }
     return dispatchAndWait(request, context);
   } catch (err) {
-    return JSON.stringify({ error: String((err && err.message) || err).slice(0, 500) });
+    return connectionErrorResult(err) || JSON.stringify({ error: String((err && err.message) || err).slice(0, 500) });
   }
 }
 

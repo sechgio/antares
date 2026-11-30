@@ -8,7 +8,7 @@ import Button from '../ui/Button';
 const MODES = [
   { value: 'ask', label: 'Solicitar aprobación', description: 'Pregunta antes de acciones sensibles y webs', Icon: Hand },
   { value: 'auto', label: 'Aprobar por mí', description: 'Pregunta lo sensible; la web va sola', Icon: ShieldCheck },
-  { value: 'full', label: 'Acceso completo', description: 'Sin preguntar, salvo el terminal', Icon: ShieldAlert },
+  { value: 'full', label: 'Acceso completo', description: 'Puede ejecutar comandos sin confirmación', Icon: ShieldAlert },
 ] satisfies { value: AgentPermissionMode; label: string; description: string; Icon: typeof Hand }[];
 
 export default function PermissionPicker({ value, onChange, disabled, pending, rules, globalRules }: {

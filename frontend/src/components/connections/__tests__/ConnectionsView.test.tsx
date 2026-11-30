@@ -73,3 +73,19 @@ it('cancela el flujo en curso y oculta la espera', async () => {
   await waitFor(() => expect(cancelApi).toHaveBeenCalledWith('github'));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancelar conexión' })).not.toBeInTheDocument());
 });
+
+it('permite volver a autorizar una cuenta conectada y cancelar conservando la conexión', async () => {
+  vi.mocked(connectionsApi.connectionsProviders).mockResolvedValue({ providers: [spec({ connected: true })], categories: [] });
+  confirm.mockResolvedValue(true);
+  const connect = vi.spyOn(connectionsApi, 'connectionsConnect').mockResolvedValue({ url: 'https://github.com', redirect_uri: 'x', opened: true });
+  const cancelApi = vi.spyOn(connectionsApi, 'connectionsCancel').mockResolvedValue({ success: true });
+  const disconnect = vi.spyOn(connectionsApi, 'connectionsDisconnect');
+  renderView();
+  fireEvent.click(await screen.findByRole('button', { name: /GitHub/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Volver a autorizar' }));
+  await waitFor(() => expect(connect).toHaveBeenCalledWith('github'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancelar conexión' }));
+  await waitFor(() => expect(cancelApi).toHaveBeenCalledWith('github'));
+  expect(screen.getByRole('button', { name: 'Desconectar' })).toBeVisible();
+  expect(disconnect).not.toHaveBeenCalled();
+});

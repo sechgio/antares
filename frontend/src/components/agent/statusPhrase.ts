@@ -45,7 +45,14 @@ export function toolStatus(name: string): string | null {
   return null;
 }
 
-export function activityText(tool?: string): string {
+export function activityText(tool?: string, compact = false): string {
+  if (compact) {
+    if (tool === 'fs_search' || tool === 'fs_list') return 'Buscando el archivo';
+    if (tool === 'fs_read') return 'Leyendo el archivo';
+    if (tool === 'fs_write' || tool === 'fs_edit') return 'Actualizando el archivo';
+    if (tool?.startsWith('web_')) return 'Consultando información';
+    return 'Trabajando en ello';
+  }
   if (tool) return toolStatus(tool) ?? 'Trabajando en ello';
   return 'Trabajando en ello';
 }
