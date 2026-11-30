@@ -12,6 +12,23 @@ def _catalog() -> dict:
     return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
 
 
+def test_mcp_stdio_approval_is_internal_and_public_inputs_remain_compatible():
+    import jsonschema
+
+    methods = _catalog()["methods"]
+    prepare = methods["mcp_server_stdio_prepare"]
+    assert prepare["internal"] is True and prepare["handler"] == "backend:mcp"
+    jsonschema.validate({"server": "registered"}, prepare["inputSchema"])
+    jsonschema.validate({"command": "node", "args": ["server.js"]}, prepare["inputSchema"])
+    for method, legacy_params in (
+        ("mcp_server_add", {"name": "Local", "transport": "stdio", "command": "node"}),
+        ("mcp_server_tools", {"server": "registered"}),
+    ):
+        schema = methods[method]["inputSchema"]
+        jsonschema.validate(legacy_params, schema)
+        jsonschema.validate({**legacy_params, "stdio_approval": "receipt"}, schema)
+
+
 def test_agent_session_activity_is_optional_for_existing_clients():
     import jsonschema
 

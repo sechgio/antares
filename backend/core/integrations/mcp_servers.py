@@ -4,7 +4,6 @@ import contextlib
 import hashlib
 import ipaddress
 import json
-import os
 import re
 import threading
 import time
@@ -14,7 +13,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
 
-from backend.core.integrations import connector_states, http_guard, mcp_client, vault
+from backend.core.integrations import connector_states, http_guard, mcp_client, mcp_stdio, vault
+from backend.core.integrations.mcp_stdio import declared_env as _stdio_env
 from backend.core.integrations.types import JsonObject
 from backend.utils.atomic_write import atomic_write_json
 from backend.utils.paths import user_data_path
@@ -109,6 +109,7 @@ def add_server(
     args: list[str] | None = None,
     secrets: JsonObject | None = None,
     oauth: JsonObject | None = None,
+    stdio_approval: str = "",
 ) -> JsonObject:
     name = name.strip()
     if not name or len(name) > 80:
@@ -171,6 +172,8 @@ def add_server(
         }
         if oauth_spec:
             server["oauth"] = oauth_spec
+        if transport == "stdio" and stdio_approval:
+            server["stdio_approval"] = _approved_stdio(server, stdio_approval)
         servers.append(server)
         _save(servers)
         if secrets or oauth_secret:
@@ -206,14 +209,35 @@ def _secrets(server_id: str) -> JsonObject:
     return vault.open_sealed(f"mcp:{server_id}", _secrets_path(server_id)) or {}
 
 
-def _stdio_env(secrets: JsonObject) -> dict[str, str]:
-    runtime_keys = {"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "USERPROFILE",
-                    "HOME", "APPDATA", "LOCALAPPDATA", "LANG", "LC_ALL", "LC_CTYPE", "NODE_EXTRA_CA_CERTS"}
-    env = {key: value for key, value in os.environ.items() if key.upper() in runtime_keys}
-    for k, v in (secrets.get("env") or {}).items():
-        if str(k).upper() not in runtime_keys:
-            env[str(k)] = str(v)
-    return env
+def prepare_stdio(command: str, args: list[str], server_id: str = "") -> JsonObject:
+    if not server_id:
+        return {"approval": mcp_stdio.inspect_command(command.strip(), args[:32])}
+    server = get_server(server_id)
+    if server["transport"] != "stdio":
+        return {}
+    approval = mcp_stdio.inspect_command(server["command"], server.get("args") or [])
+    return {"approval": approval, "name": server["name"]} if approval != server.get("stdio_approval") else {}
+
+
+def _approved_stdio(server: JsonObject, receipt: str) -> JsonObject:
+    approval = mcp_stdio.inspect_command(server["command"], server.get("args") or [])
+    if approval["receipt"] != receipt:
+        raise ValueError("El comando MCP stdio cambió durante la confirmación. Vuelve a aprobarlo")
+    return approval
+
+
+def approve_stdio(server_id: str, receipt: str) -> None:
+    with _lock:
+        servers = _load()
+        server = next((item for item in servers if item["id"] == server_id), None)
+        if server is None or server["transport"] != "stdio":
+            raise ValueError("El servidor MCP stdio se desconectó")
+        approval = _approved_stdio(server, receipt)
+        if server.get("stdio_approval") != approval:
+            server["stdio_approval"] = approval
+            _save(servers)
+            _tools_cache.pop(server_id, None)
+            _tools_status.pop(server_id, None)
 
 
 def _redact(value: object, secrets: JsonObject) -> object:
@@ -268,6 +292,8 @@ def approval_context(server_id: str, advertised_name: str, *, force: bool = Fals
     server = get_server(server_id)
     try:
         tools = list_tools(server_id, force=force)
+    except mcp_stdio.StdioApprovalRequired:
+        raise
     except Exception:
         raise ValueError("No se pudo verificar la herramienta MCP; comprueba su conexión antes de aprobar") from None
     real_name = _resolve_tool_name(server_id, advertised_name, advertised=True)
@@ -275,6 +301,8 @@ def approval_context(server_id: str, advertised_name: str, *, force: bool = Fals
     if not tool.get("enabled", True):
         raise ValueError("La herramienta MCP está deshabilitada; selecciónala en Conexiones")
     config = {k: server.get(k) for k in ("id", "transport", "url", "command", "args", "tool_revision")}
+    if server["transport"] == "stdio":
+        config["stdio_approval"] = server.get("stdio_approval")
     canonical = json.dumps({"config": config, "tool": tool, "credentials": _secrets(server_id)},
                            sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return {"account": f"MCP: {server['name']}", "server_id": server_id, "server_name": str(server["name"]), "tool": real_name,
@@ -286,6 +314,8 @@ def list_tools(server_id: str, *, force: bool = False) -> list[JsonObject]:
         server = get_server(server_id)
         cached = _tools_cache.get(server_id)
         if cached and not force and time.time() - cached[0] < _TOOLS_TTL_S:
+            if server["transport"] == "stdio":
+                mcp_stdio.verify_command(server["command"], server.get("args") or [], server.get("stdio_approval"))
             return [{**tool, "enabled": tool["name"] not in server.get("disabled_tools", [])} for tool in cached[1]]
         secrets = _secrets(server_id)
         previous = dict(_tools_status.get(server_id) or {})
@@ -298,7 +328,9 @@ def list_tools(server_id: str, *, force: bool = False) -> list[JsonObject]:
                 server, secrets, lambda headers: mcp_client.list_tools_http(server["url"], headers),
             )
         else:
-            tools = mcp_client.list_tools_stdio(server["command"], server.get("args") or [], _stdio_env(secrets))
+            tools = mcp_client.list_tools_stdio(
+                server["command"], server.get("args") or [], _stdio_env(secrets), approved=server.get("stdio_approval"),
+            )
     except Exception as err:
         with _lock:
             failures = int((_tools_status.get(server_id) or {}).get("failures") or 0) + 1
@@ -306,6 +338,8 @@ def list_tools(server_id: str, *, force: bool = False) -> list[JsonObject]:
             _tools_status[server_id] = {"status": "unavailable", "checked_at": int(time.time() * 1000),
                                         "error": str(_redact(str(err), secrets))[:400],
                                         "failures": failures, "backoff_until": time.time() + wait}
+        if isinstance(err, mcp_stdio.StdioApprovalRequired):
+            raise
         raise ValueError(str(_redact(str(err), secrets))[:400]) from None
     clean = []
     for tool in tools:
@@ -318,10 +352,14 @@ def list_tools(server_id: str, *, force: bool = False) -> list[JsonObject]:
             "inputSchema": t.get("inputSchema") if isinstance(t.get("inputSchema"), dict) else {"type": "object", "properties": {}},
         })
     with _lock:
+        servers = _load()
+        if server["transport"] == "stdio" and not any(
+            s["id"] == server_id and s.get("stdio_approval") == server.get("stdio_approval") for s in servers
+        ):
+            raise ValueError("La aprobación del servidor MCP cambió; vuelve a verificarlo")
         _tools_cache[server_id] = (time.time(), clean)
         _tools_status[server_id] = {"status": "ready", "checked_at": int(time.time() * 1000), "tools_count": len(clean),
                                     "failures": 0, "backoff_until": 0}
-        servers = _load()
         for s in servers:
             if s.get("id") == server_id:
                 s["tools_count"] = len(clean)
@@ -399,6 +437,7 @@ def call_tool(
         else:
             result = mcp_client.call_tool_stdio(
                 server["command"], server.get("args") or [], _stdio_env(secrets), tool, args,
+                approved=server.get("stdio_approval"),
                 **({"cancelled": cancelled} if cancelled else {}),
             )
     except mcp_client.McpCancelled:
