@@ -48,12 +48,18 @@ async function rejects(promise) {
 }
 
 async function main() {
+  const { getProvider } = require('../electron/connections-providers');
+  for (const [id, scopes] of [['google', ['https://www.googleapis.com/auth/gmail.compose']], ['microsoft', ['Mail.ReadWrite', 'Mail.Send']]]) {
+    const { auth } = getProvider(id);
+    assert(JSON.stringify(auth.mail_scopes) === JSON.stringify(scopes) && scopes.every((scope) => !auth.scopes.includes(scope)),
+      id + ' mantiene los permisos de correo fuera de la conexión normal');
+  }
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-cloud-')));
   try {
     const specs = nativeToolSpecs().filter((spec) => spec.module === 'connections');
-    assert(specs.length === 21, 'veintiuna herramientas cloud registradas en Conexiones');
+    assert(specs.length === 23, 'veintitrés herramientas cloud registradas en Conexiones');
     assert(specs.filter((spec) => spec.gated).map((spec) => spec.name).sort().join() ===
-      'excel_update_range,gdrive_upload,gsheets_append,gsheets_update_range,onedrive_upload', 'solo las escrituras requieren aprobación');
+      'excel_update_range,gdrive_upload,gsheets_append,gsheets_update_range,mail_send,onedrive_upload', 'las escrituras protegidas y el envío requieren aprobación');
 
     setup([]);
     const ctx = await google.context('gsheets_update_range');

@@ -102,4 +102,11 @@ async function run(name, params = {}) {
   throw new Error(`Herramienta de Microsoft no disponible: ${name}`);
 }
 
-module.exports = { TOOLS, context, run, search };
+function mailRequest(endpoint, tokens, data) {
+  return cloud.request('microsoft', 'Microsoft', GRAPH + '/me/' + endpoint, {
+    redirect: 'error',
+    ...(data ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}),
+  }, { pinnedTokens: tokens, raw: endpoint === 'sendMail' });
+}
+
+module.exports = { TOOLS, context, run, search, mailRequest };

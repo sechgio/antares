@@ -58,7 +58,7 @@ _native_leases: dict[str, list[threading.Lock]] = {}
 _NATIVE_PREFIXES = ("autoimg_", "technical_reports_export_pdf", "informes_v2_export_pdf", "fichas_tecnicas_export_pdf",
                     "document_generate", "padron_", "volantes_", "espacios_", "canvas_fill_fields", "canvas_apply_layers",
                     "gdrive_", "gsheets_", "onedrive_", "gmail_", "outlook_", "github_",
-                    "excel_", "web_", "cua_")
+                    "excel_", "web_", "cua_", "mail_draft", "mail_send")
 _APP_SCOPED_PREFIXES = ("cua_",)
 _CLOUD_UPLOADS = frozenset({"gdrive_upload", "onedrive_upload"})
 _META_METHODS = frozenset({"task_schedule"})
@@ -403,11 +403,15 @@ def _approval_ensure(params: JsonObject) -> JsonObject:
     store = _store()
     snapshot = _intent(session_id, method, call_params, params.get("context"))
     intent = _agent.fingerprint(method, snapshot)
-    approval = store.ensure_approval(
-        session_id, {"id": call_id, "name": method, "params": snapshot["params"], "fingerprint": intent,
-                     "channel": str(params.get("channel") or "")[:24] or None,
-                     "context": snapshot["context"], "resources": snapshot["resources"]},
-    )
+    try:
+        approval = store.ensure_approval(
+            session_id, {"id": call_id, "name": method, "params": snapshot["params"], "fingerprint": intent,
+                         "channel": str(params.get("channel") or "")[:24] or None,
+                         "context": snapshot["context"], "resources": snapshot["resources"]},
+            replaces=str(params["replaces"]) if method == "mail_send" and params.get("replaces") else None,
+        )
+    except ValueError as err:
+        raise ValidationError(str(err)) from err
     if approval.get("method") != method or approval.get("fingerprint") != intent:
         raise ValidationError("Esta llamada ya tiene una aprobación con otros parámetros o archivos")
     unattended_apps = params.get("unattended_apps")
@@ -506,7 +510,7 @@ def _dispatch(params: JsonObject) -> JsonObject:
     elif native:
         if not name.startswith(_NATIVE_PREFIXES):
             return _dispatch_error(f"Herramienta no disponible para el agente: {name}")
-        gated = params.get("gated") is not False
+        gated = name == "mail_send" or params.get("gated") is not False
         if gated and not (params.get("context") or {}).get("tool_version"):
             return _dispatch_error("La herramienta nativa necesita revalidar la cuenta y sus permisos")
     else:

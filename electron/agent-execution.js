@@ -116,6 +116,7 @@ const DESKTOP_ACTION_TOOLS = new Set([
   'desktop_focus',
 ]);
 const NEVER_AUTO_APPROVE = new Set([
+  'mail_send',
   'cua_launch_app',
   'skill_create',
   ...UI_ACTION_TOOLS,
@@ -1438,6 +1439,19 @@ function scopedDenyBlock(match) {
   };
 }
 
+async function mailRunAllowsSend(conversationId, context) {
+  const { harness } = shared.state;
+  const live = await harness.snapshot(shared.deps.pi.LiveDoc, conversationId, context);
+  const inputs = live?.run?.inputs || [];
+  if (!inputs.length) return false;
+  for (const id of inputs) {
+    const submission = await harness.submission(id, context);
+    const record = submission && await submission.status(context);
+    if (!record || String(record.requestId || '').startsWith('schedule:')) return false;
+  }
+  return true;
+}
+
 async function beforeTool(call, api, context) {
   // mcp_call se evalúa como la herramienta MCP real: mismas reglas, permisos y aprobación que una llamada directa.
   const enabledName = call.name;
@@ -1467,6 +1481,9 @@ async function beforeTool(call, api, context) {
       task.status === 'delivering' && task.procedure_trial)) {
       return { block: 'La prueba de un procedimiento solo admite lecturas. Describe cómo ejecutarías este paso.' };
     }
+  }
+  if (call.name === 'mail_send' && !(await mailRunAllowsSend(api.conversationId, context))) {
+    return { block: 'Una rutina no puede enviar correo. Guarda el borrador con mail_draft e informa al usuario de que quedó pendiente.' };
   }
   const childControl = !!session.delegation && CHILD_CONTROL_TOOLS.has(call.name);
   if (!childControl && !(await toolEnabled(sessionId, enabledName, context))) {
@@ -1555,7 +1572,8 @@ async function beforeTool(call, api, context) {
     );
     if (early && early.decision === 'deny') return scopedDenyBlock(early);
   }
-  if (reading || (!spec.gated && !sessionOpen && !(web && (mode === 'ask' || rule !== undefined)))) return undefined;
+  if (reading || (!spec.gated && !sessionOpen && !(web && (mode === 'ask' || rule !== undefined)) &&
+    !(call.name === 'mail_draft' && rule === 'deny'))) return undefined;
   if (rule === 'deny') {
     return {
       block:
@@ -1619,7 +1637,7 @@ async function beforeTool(call, api, context) {
     // porque el usuario acotó exactamente la operación (comando, ruta, app o dominio).
     if (scoped && scoped.decision === 'ask') autoSource = null;
     else if (scoped && scoped.decision === 'allow') autoSource = 'scoped';
-    if (autoSource && approval.status === 'pending') {
+    if (call.name !== 'mail_send' && autoSource && approval.status === 'pending') {
       ({ approval } = await bridge('agent_internal_approval_decide', {
         approval_id: approval.id,
         approve: true,
@@ -2148,7 +2166,40 @@ async function dispatchScript(args, sessionId, api, context) {
   });
 }
 
+async function renewMailApproval(request, context) {
+  if (!request.approval_id) return;
+  for (;;) {
+    const session = await requireSession(request.session_id);
+    const rules = { ...shared.globalRules, ...session.approval_rules };
+    if (rules.mensajes === 'deny') throw new Error('El usuario bloqueó el canal «Mensajes»');
+    const { approval } = await bridge('agent_internal_approval_status', { approval_id: request.approval_id });
+    if (approval?.status !== 'approved' || approval.source !== 'manual' ||
+      approval.context?.mail_draft?.sha256 === request.context.mail_draft.sha256) return;
+    const { approval: next } = await bridge('agent_internal_approval_ensure', {
+      session_id: request.session_id, call_id: request.call_id, method: request.name, params: request.params,
+      channel: request.channel, context: request.context, replaces: approval.id,
+    });
+    request.approval_id = next.id;
+    const key = callKey(request.session_id, request.call_id);
+    if (shared.approvalsByCall.has(key)) shared.approvalsByCall.set(key, next.id);
+    shared.liveApprovals.add(next.id);
+    require('./agent-projection').notifyChanged(session.conversationId);
+    try {
+      let current = next;
+      while (current?.status === 'pending') {
+        await waitForDecision(next.id, context);
+        ({ approval: current } = await bridge('agent_internal_approval_status', { approval_id: next.id }));
+      }
+      if (current?.status !== 'approved') return;
+      request.context = await nativeTools().nativeToolContext(request.name, request.session_id, request.params);
+    } finally {
+      shared.liveApprovals.delete(next.id);
+    }
+  }
+}
+
 async function dispatchNative(spec, request, context) {
+  if (spec.name === 'mail_send') await renewMailApproval(request, context);
   let first = await bridge('agent_internal_dispatch', { ...request, native: true, gated: !!spec.gated });
   while (first.busy) {
     await waitResource(context);
@@ -2156,6 +2207,7 @@ async function dispatchNative(spec, request, context) {
       return JSON.stringify({ error: `Herramienta deshabilitada en esta conversación: ${spec.name}` });
     }
     request.context = await nativeTools().nativeToolContext(spec.name, request.session_id, request.params);
+    if (spec.name === 'mail_send') await renewMailApproval(request, context);
     first = await bridge('agent_internal_dispatch', { ...request, native: true, gated: !!spec.gated });
   }
   if (first.execute !== 'native') {

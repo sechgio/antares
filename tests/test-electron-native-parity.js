@@ -21,7 +21,7 @@ function main() {
   const byHandler = (bucket) =>
     new Set(Object.keys(catalog).filter((m) => catalog[m].handler === bucket));
 
-  const { NATIVE_METHODS: sourceNative, METHOD_NAMES: ALLOWED_RENDERER_METHODS, BACKEND_METHODS } =
+  const { NATIVE_METHODS: sourceNative, METHOD_NAMES: ALLOWED_RENDERER_METHODS, PUBLIC_METHOD_NAMES, BACKEND_METHODS } =
     require('../shared/ipc-method-catalog');
   const { NATIVE_METHODS: dialogNative } = require('../electron/dialog-handlers');
   const { AUTOIMG_METHODS } = require('../electron/autoimg-ipc-methods');
@@ -44,6 +44,9 @@ function main() {
   );
   assert(setsEqual(ALLOWED_RENDERER_METHODS, new Set(Object.keys(catalog))),
     'ALLOWED_RENDERER_METHODS == todos los métodos del catálogo');
+
+  assert(PUBLIC_METHOD_NAMES.has('connections_mail_enable') && CONNECTIONS_METHODS.has('connections_mail_enable'),
+    'preload y router exponen el método público para activar correo');
 
   const dialogSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'dialog-handlers.js'), 'utf8');
   const branches = new Set([...dialogSrc.matchAll(/method === '([^']+)'/g)].map((m) => m[1]));

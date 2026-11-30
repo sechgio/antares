@@ -562,6 +562,32 @@ def test_effects_on_the_same_resource_run_one_after_another(store, monkeypatch):
     assert max(overlap) == 1
 
 
+def test_mail_send_requires_a_manual_approval_for_the_current_draft(store):
+    request = {
+        "session_id": "s1", "call_id": "mail", "name": "mail_send", "method": "mail_send",
+        "params": {"draft_id": "outlook:draft-id"}, "channel": "mensajes",
+        "native": True, "gated": False, "context": {"tool_version": "v1", "mail_draft": {"sha256": "original"}},
+    }
+    assert "requiere una aprobación" in agent_internal._dispatch(request)["result"]
+    old = agent_internal._approval_ensure(request)["approval"]
+    for source in ("rule", "scoped", "full", "smart"):
+        assert store.decide_approval(old["id"], True, source) is None
+    assert store.decide_approval(old["id"], True, "manual") is not None
+
+    revised = {**request, "context": {"tool_version": "v1", "mail_draft": {"sha256": "edit"}}}
+    stale = agent_internal._dispatch({**revised, "approval_id": old["id"]})
+    assert "vuelve a pedir aprobación" in stale["result"]
+    new = agent_internal._approval_ensure({**revised, "replaces": old["id"]})["approval"]
+    assert store.get_approval(old["id"])["status"] == "expired"
+    assert new["status"] == "pending"
+    assert "requiere una aprobación" in agent_internal._dispatch({**revised, "approval_id": new["id"]})["result"]
+    store.decide_approval(new["id"], True, "manual")
+    claimed = agent_internal._dispatch({**revised, "approval_id": new["id"]})
+    assert claimed["execute"] == "native"
+    agent_internal._dispatch_finish({**revised, "op_id": claimed["dispatch"]["op_id"], "result": '{"submitted":true}'})
+    assert agent_internal._dispatch({**revised, "approval_id": new["id"]})["result"] == '{"submitted":true}'
+
+
 def test_native_tools_are_claimed_in_python_and_finished_by_electron(store):
     first = _dispatch(session_id="s1", call_id="n1", name="autoimg_status", params={}, native=True, gated=False)
     assert first["execute"] == "native" and first["result"] is None

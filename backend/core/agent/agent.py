@@ -572,6 +572,8 @@ class AgentStore:
             approval = self._approvals.get(approval_id)
             if approval is None or approval.get("status") != "pending":
                 return None
+            if approved and approval.get("method") == "mail_send" and source != "manual":
+                return None
             approval["status"] = "approved" if approved else "denied"
             approval["source"] = source
             approval["decided_at"] = _now_ms()
@@ -595,14 +597,29 @@ class AgentStore:
     def approval_for_call(self, session_id: str, call_id: str) -> JsonObject | None:
         self._expire_stale_approvals()
         with self._lock:
+            latest = None
             for approval in self._approvals.values():
                 if approval.get("session_id") == session_id and approval.get("call_id") == call_id:
-                    return dict(approval)
-            return None
+                    if approval.get("method") != "mail_send":
+                        return dict(approval)
+                    latest = approval
+            return dict(latest) if latest is not None else None
 
-    def ensure_approval(self, session_id: str, call: JsonObject) -> JsonObject:
+    def ensure_approval(self, session_id: str, call: JsonObject, replaces: str | None = None) -> JsonObject:
         with self._lock:
-            return self.approval_for_call(session_id, str(call["id"])) or self.create_approval(session_id, call)
+            call_id = str(call["id"])
+            if replaces is not None and call["name"] == "mail_send":
+                previous = self._approvals.get(replaces)
+                if (previous and previous.get("session_id") == session_id and previous.get("call_id") == call_id
+                        and previous.get("method") == "mail_send" and previous.get("status") == "approved"
+                        and not previous.get("consumed_by") and previous.get("params") == call["params"]
+                        and previous.get("fingerprint") != call["fingerprint"]
+                        and self.get_dispatch(session_id, call_id) is None):
+                    previous["status"] = "expired"
+                    previous["decided_at"] = _now_ms()
+                    return self.create_approval(session_id, call)
+                raise ValueError("La aprobación anterior ya no se puede renovar")
+            return self.approval_for_call(session_id, call_id) or self.create_approval(session_id, call)
 
     def expire_approval(self, approval_id: str) -> None:
         with self._lock:
@@ -725,6 +742,8 @@ class AgentStore:
                 elif (approval.get("fingerprint")
                       or fingerprint(str(approval.get("method")), approval.get("params") or {})) != intent:
                     error = "Los parámetros no coinciden con los aprobados; vuelve a pedir aprobación"
+                elif method == "mail_send" and approval.get("source") != "manual":
+                    error = "El envío de correo requiere aprobación individual"
                 elif approval.get("consumed_by"):
                     error = "Esta aprobación ya se usó en otra ejecución"
                 if error:
@@ -765,7 +784,7 @@ class AgentStore:
                 record["result"] = summarize_result(result)
             else:
                 record["result"] = result
-            record["summary"] = summarize_result(result)
+            record["summary"] = result if record.get("method") == "mail_draft" and len(result) <= 50_000 else summarize_result(result)
             record["finished_at"] = _now_ms()
             approval_id = record.get("approval_id")
             approval = self._approvals.get(approval_id) if isinstance(approval_id, str) else None

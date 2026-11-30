@@ -154,7 +154,7 @@
       "handlers": [],
       "methods": ["gdrive_search", "gdrive_get", "gdrive_download", "gdrive_upload", "gsheets_metadata", "gsheets_read",
         "gsheets_update_range", "gsheets_append", "onedrive_search", "onedrive_get", "onedrive_download", "onedrive_upload",
-        "excel_worksheets", "excel_read_range", "excel_update_range", "gmail_search", "gmail_get", "outlook_search",
+        "excel_worksheets", "excel_read_range", "excel_update_range", "gmail_search", "gmail_get", "mail_draft", "mail_send", "outlook_search",
         "outlook_get", "github_workflow_runs", "github_run_get", "mcp_status"],
       "native": true
     },
