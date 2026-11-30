@@ -18,7 +18,10 @@ function _ruleElevationSummary(params) {
   const scoped = Array.isArray(params && params.scoped_rules) ? params.scoped_rules : [];
   for (const rule of scoped) {
     if (rule && rule.decision === 'allow') {
-      lines.push(`${rule.scope || 'alcance'} «${String(rule.value || '').slice(0, 120)}»: permitir automáticamente`);
+      const value = String(rule.value || '');
+      const broad = rule.scope === 'command' && /^\S+$/.test(value.trim());
+      const warning = broad ? '. Esta regla cubre cualquier subcomando que admita permisos por prefijo.' : '';
+      lines.push(`${rule.scope || 'alcance'} «${value.slice(0, 120)}»: permitir automáticamente${warning}`);
     }
   }
   return lines.slice(0, 8);
