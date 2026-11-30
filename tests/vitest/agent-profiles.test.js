@@ -431,9 +431,16 @@ describe('perfiles portables', () => {
 
 describe('integración con el arranque del agente', () => {
   const runtime = require('../../electron/agent-runtime');
+  const browser = require('../../electron/agent-browser');
   const { conversation, ctx, shared } = require('../../electron/agent-shared');
+  let cleanup;
+
+  beforeEach(() => {
+    cleanup = vi.spyOn(browser, 'clearProfileStorage').mockResolvedValue(undefined);
+  });
 
   afterEach(async () => {
+    cleanup.mockRestore();
     await runtime.shutdown();
     runtime._internal._providerOverrides.delete('faux');
   });
@@ -534,6 +541,7 @@ describe('integración con el arranque del agente', () => {
     }, ctx());
     if (version === 'actual') {
       await handlers.agent_profile_delete({ id: saved.id });
+      expect(cleanup).toHaveBeenCalledExactlyOnceWith(saved.id);
     } else {
       await shared.state.harness.commit(async (tx) => {
         delete (await tx.doc(shared.state.ProfilesDoc)).profiles[saved.id];

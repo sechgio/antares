@@ -435,6 +435,7 @@ async function profileDelete(params = {}) {
   }, ctx());
   if (!removed) throw notFound('El agente ya no existe');
   require('./agent-file-watcher').syncWatchers().catch(() => {});
+  await (shared.browser || require('./agent-browser')).clearProfileStorage(id);
   return { deleted: true, id };
 }
 

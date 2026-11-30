@@ -9,6 +9,7 @@ const { assert, finish } = require('./helpers/harness');
 const {
   detect,
   launch,
+  clearProfileStorage,
   launchArgs,
   firefoxArgs,
   FIREFOX_PREFS,
@@ -375,6 +376,20 @@ async function launchTest() {
       startError && startError.code === 'ENGINE_START' && /ciérralo/.test(startError.message) && busy.child.killed,
       'si el navegador no responde explica cómo resolverlo y termina el proceso',
     );
+    const bot = fakeBrowser();
+    const scoped = await launch('chrome', { profileRoot, profileKey: 'revisor', engines, spawn: (exe, args) => {
+      bot.spawned.push({ exe, args });
+      return bot.child;
+    } });
+    const dir = path.join(profileRoot, 'profile-revisor', 'chrome');
+    assert(bot.spawned[0].args.includes(`--user-data-dir=${dir}`) && fs.existsSync(dir),
+      'Chromium recibe un directorio propio por perfil de Bot');
+    const closed = scoped.close();
+    bot.child.emit('exit', 0);
+    await closed;
+    await clearProfileStorage('revisor', profileRoot);
+    assert(!fs.existsSync(dir) && fs.existsSync(path.join(profileRoot, 'chrome')),
+      'borrar el perfil dedicado conserva el directorio histórico');
   } finally {
     fs.rmSync(profileRoot, { recursive: true, force: true });
   }
@@ -678,6 +693,7 @@ async function firefoxTest() {
     const spawned = [];
     const link = await launch('firefox', {
       profileRoot,
+      profileKey: 'editor',
       engines,
       WebSocketImpl: firefox.FakeSocket,
       spawn: (exe, args, options) => {
@@ -685,9 +701,10 @@ async function firefoxTest() {
         return firefox.child;
       },
     });
-    const userJs = fs.readFileSync(path.join(profileRoot, 'firefox', 'user.js'), 'utf8');
+    const dir = path.join(profileRoot, 'profile-editor', 'firefox');
+    const userJs = fs.readFileSync(path.join(dir, 'user.js'), 'utf8');
     assert(
-      spawned[0].exe === 'C:\\FF\\firefox.exe' && spawned[0].args.includes(path.join(profileRoot, 'firefox')),
+      spawned[0].exe === 'C:\\FF\\firefox.exe' && spawned[0].args.includes(dir),
       'lanza Firefox con su perfil dedicado',
     );
     assert(
