@@ -8,6 +8,12 @@ const API_DIR = path.join(ROOT, 'frontend', 'src', 'api');
 const PRELOAD_PATH = path.join(ROOT, 'electron', 'preload.js');
 const CATALOG_PATH = path.join(ROOT, 'shared', 'ipc-method-catalog.js');
 const memoryShare = require('../shared/ipc-method-catalog.json').methods;
+const { agent_settings_get: readSettings, agent_settings_set: writeSettings } = memoryShare;
+if (readSettings.handler !== 'native:agent' || !readSettings.idempotent || writeSettings.handler !== 'native:agent'
+  || writeSettings.idempotent || !writeSettings.validateNativeInput
+  || [readSettings, writeSettings].some((spec) => spec.internal || spec.orchestratable)) {
+  throw new Error('El ajuste de suspensión solo debe estar disponible desde el renderer validado');
+}
 if (memoryShare.agent_memory_share.handler !== 'native:agent' || memoryShare.agent_internal_memory_share.internal !== true) {
   throw new Error('Compartir memoria valida los perfiles en Electron y reserva la escritura para el backend interno');
 }

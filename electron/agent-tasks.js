@@ -1,8 +1,33 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { shared, ctx, conversation, requireSession, sessions, validation, wakeWaiters, bridge, readPlan } = require('./agent-shared');
-const { isActiveTask, pruneTasks, recordRun, transition, unmarked, latestTaskOutcome, submissionOutcome, MAX_QUESTION_CHARS, MAX_OUTPUT_CHARS, MAX_TASK_CONTINUATIONS, submitContinuation, TASK_REPORT_TOOL, TASK_REPORT_PROMPT, consecutiveFailures } = require('./agent-task-utils');
+const {
+  shared,
+  ctx,
+  conversation,
+  requireSession,
+  sessions,
+  validation,
+  wakeWaiters,
+  bridge,
+  readPlan,
+} = require('./agent-shared');
+const {
+  isActiveTask,
+  pruneTasks,
+  recordRun,
+  transition,
+  unmarked,
+  latestTaskOutcome,
+  submissionOutcome,
+  MAX_QUESTION_CHARS,
+  MAX_OUTPUT_CHARS,
+  MAX_TASK_CONTINUATIONS,
+  submitContinuation,
+  TASK_REPORT_TOOL,
+  TASK_REPORT_PROMPT,
+  consecutiveFailures,
+} = require('./agent-task-utils');
 
 // Una rutina que falla en racha quema presupuesto sin avisar; tras este número
 // de fallos consecutivos se detiene y escala al usuario en vez de reintentar.
@@ -134,7 +159,13 @@ function completeDelivery(task, current, { noop = false } = {}) {
     transition(current, 'pending');
   } else transition(current, noop ? 'delivered' : 'to_verify');
   delete current.retry_at;
-  recordRun(current, { at: Date.now(), due_at: task.due_at, status: 'delivered', silent: !!current.silent, ...(noop ? { noop: true } : {}) });
+  recordRun(current, {
+    at: Date.now(),
+    due_at: task.due_at,
+    status: 'delivered',
+    silent: !!current.silent,
+    ...(noop ? { noop: true } : {}),
+  });
 }
 
 // Una rutina o encargo que falla en racha quema presupuesto sin avisar; al
@@ -143,9 +174,11 @@ function completeDelivery(task, current, { noop = false } = {}) {
 function haltIfFailingStreak(current, error) {
   const streak = consecutiveFailures(current.runs);
   if (streak < MAX_CONSECUTIVE_FAILURES) return false;
-  current.last_error = `Se detuvo tras ${streak} fallos consecutivos; ejecútalo a mano cuando esté resuelto. Último error: ${error}`.slice(
-    0, MAX_STOP_REASON_CHARS,
-  );
+  current.last_error =
+    `Se detuvo tras ${streak} fallos consecutivos; ejecútalo a mano cuando esté resuelto. Último error: ${error}`.slice(
+      0,
+      MAX_STOP_REASON_CHARS,
+    );
   transition(current, 'blocked', current.last_error);
   return true;
 }
@@ -158,9 +191,12 @@ async function fireEvent(event) {
   if (!state) return { fired: 0 };
   const { matchesTrigger, inboxEntry, inboxAccept } = require('./agent-triggers');
   const snapshot = await state.harness.snapshot(state.TasksDoc, ctx());
-  const candidates = Object.values(snapshot.tasks || {}).filter(
-    (task) => task.trigger && task.status === 'pending' && matchesTrigger(task.trigger, event),
-  );
+  const sheet = event.type === 'sheet_row_added';
+  const candidates = sheet
+    ? [snapshot?.tasks?.[event.task_id]].filter(Boolean)
+    : Object.values(snapshot.tasks || {}).filter(
+        (task) => task.trigger && task.status === 'pending' && matchesTrigger(task.trigger, event),
+      );
   if (!candidates.length) return { fired: 0 };
   return state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
@@ -172,17 +208,29 @@ async function fireEvent(event) {
     for (const task of candidates) {
       const current = doc.tasks[task.id];
       if (!current || current.status !== 'pending' || !current.trigger) continue;
+      if (sheet) {
+        if (
+          !matchesTrigger(current.trigger, event) ||
+          current.sheet_next_poll_at !== event.poll_at ||
+          (current.target_session_id || current.session_id) !== event.session_id
+        )
+          continue;
+        current.sheet_cursor = event.cursor;
+        delete current.sheet_connection_error;
+        delete doc.sheet_backoff;
+        if (!event.rows.length) continue;
+      }
       const outcome = inboxAccept(doc.trigger_inbox, inboxEntry(current.trigger, event, current.id));
       doc.trigger_inbox = outcome.items;
       if (!outcome.accepted) continue;
-      enqueueTrigger(doc, current, now);
+      enqueueTrigger(doc, current, now, undefined, sheet ? event.rows : undefined);
       fired += 1;
     }
     return { fired };
   }, ctx());
 }
 
-function enqueueTrigger(doc, task, now, trigger_output) {
+function enqueueTrigger(doc, task, now, trigger_output, sheet_rows) {
   const sessionId = task.target_session_id || task.session_id;
   doc.queues ||= {};
   doc.queues[sessionId] ||= { paused: false, updated_at: now };
@@ -202,6 +250,7 @@ function enqueueTrigger(doc, task, now, trigger_output) {
     origin_task_id: task.id,
     runs: [],
     ...(trigger_output === undefined ? {} : { trigger_output }),
+    ...(sheet_rows ? { sheet_rows } : {}),
   };
 }
 
@@ -235,7 +284,12 @@ async function commitExternalEvents(id, event, items, checkpoint) {
         continue;
       }
       activations.push({ key: entry.key, at: now });
-      enqueueTrigger(doc, task, now, require('./agent-execution').toolOutputBlock(`trigger:${event.type}`, item.payload));
+      enqueueTrigger(
+        doc,
+        task,
+        now,
+        require('./agent-execution').toolOutputBlock(`trigger:${event.type}`, item.payload),
+      );
       fired += 1;
     }
     doc.trigger_state[id] = { ...previous, ...checkpoint, activations };
@@ -249,7 +303,12 @@ async function fireTaskCompleted(sourceTaskId) {
   const snapshot = await state.harness.snapshot(state.TasksDoc, ctx());
   const source = (snapshot.tasks || {})[sourceTaskId];
   if (!source) return { fired: 0 };
-  return fireEvent({ type: 'task_completed', task_id: sourceTaskId, cycle: (source.runs || []).length, at: Date.now() });
+  return fireEvent({
+    type: 'task_completed',
+    task_id: sourceTaskId,
+    cycle: (source.runs || []).length,
+    at: Date.now(),
+  });
 }
 
 const TOOL = {
@@ -262,6 +321,7 @@ const TOOL = {
     'Gestiona encargos solicitados por el usuario. Requiere Antares abierto (bandeja incluida) y recupera pendientes al abrir. ' +
     'No concede permisos ni acceso a archivos. list consulta encargos y cola; las demás acciones requieren aprobación. ' +
     'create: content y due_at ISO 8601 con zona horaria, o trigger; every_minutes repite. ' +
+    'Para sheet_row_added usa spreadsheet_id, range (p. ej. Hoja1!B2:D) y key_column (letra absoluta, p. ej. B). ' +
     'enqueue: content, cola FIFO por conversación tras el turno actual; pause/resume entre encargos; cancel por id. ' +
     'agent (id o nombre único) dirige el encargo al agente destino, con sus reglas y permisos. ' +
     'apps limita la ejecución autónoma a notepad, calc, mspaint, explorer, cmd, powershell, control o taskmgr ' +
@@ -287,6 +347,9 @@ const TOOL = {
         required: ['type'],
         additionalProperties: false,
       },
+      spreadsheet_id: { type: 'string', maxLength: 200 },
+      range: { type: 'string', maxLength: 500 },
+      key_column: { type: 'string', maxLength: 3 },
       agent: { type: 'string', maxLength: 120 },
     },
     required: ['action'],
@@ -516,13 +579,29 @@ function lineageOf(api, parent, previous) {
 
 function assertStepAvailable(map, parentId, stepId, childId) {
   if (!stepId) return;
-  const assigned = Object.values(map).some((session) =>
-    !session.deleted && session.id !== childId && session.delegation?.parent_session_id === parentId &&
-    session.delegation.step_id === stepId && ACTIVE_DELEGATION.has(session.delegation.status));
+  const assigned = Object.values(map).some(
+    (session) =>
+      !session.deleted &&
+      session.id !== childId &&
+      session.delegation?.parent_session_id === parentId &&
+      session.delegation.step_id === stepId &&
+      ACTIVE_DELEGATION.has(session.delegation.status),
+  );
   if (assigned) throw validation(`El paso «${stepId}» ya tiene una delegación en curso`);
 }
 
-async function resumeDelegation({ profile, role, task, resumeId, sessionId, parent, doneWhen, continuation, api, stepId }) {
+async function resumeDelegation({
+  profile,
+  role,
+  task,
+  resumeId,
+  sessionId,
+  parent,
+  doneWhen,
+  continuation,
+  api,
+  stepId,
+}) {
   const child = await requireDelegation(sessionId, resumeId);
   if (ACTIVE_DELEGATION.has(child.delegation.status)) {
     throw validation('La delegación sigue en marcha; usa agent_message para ampliar su encargo');
@@ -630,8 +709,11 @@ async function delegate(profile, args, sessionId, api, context) {
     const steps = (await readPlan(sessionId))?.steps || [];
     const step = stepId && steps.find((item) => item.id === stepId);
     if (!step || step.status === 'done') throw validation('Indica el ID de un paso sin completar del plan principal');
-    const completed = new Set(steps.filter((item) => item.status === 'done')
-      .flatMap((item) => [item.id, item.title].filter(Boolean).map((key) => key.toLowerCase())));
+    const completed = new Set(
+      steps
+        .filter((item) => item.status === 'done')
+        .flatMap((item) => [item.id, item.title].filter(Boolean).map((key) => key.toLowerCase())),
+    );
     if (step.dependencies?.some((dependency) => !completed.has(dependency.toLowerCase()))) {
       throw validation(`Completa primero las dependencias del paso «${stepId}»`);
     }
@@ -921,7 +1003,8 @@ function delegationCompletion(child, outcome) {
     reported_at: Date.now(),
   };
   if (outcome.output) completion.output = String(outcome.output).slice(0, MAX_OUTPUT_CHARS);
-  if (!child.last_error && outcome.question) completion.question = String(outcome.question).slice(0, MAX_QUESTION_CHARS);
+  if (!child.last_error && outcome.question)
+    completion.question = String(outcome.question).slice(0, MAX_QUESTION_CHARS);
   if (!child.last_error && outcome.reason) completion.reason = String(outcome.reason).slice(0, MAX_STOP_REASON_CHARS);
   if (child.last_error) completion.error = unmarked(child.last_error).slice(0, MAX_STOP_REASON_CHARS);
   return completion;
@@ -944,17 +1027,29 @@ function delegationReport(child, entries) {
   const text = result.output;
   const question = !child.last_error && result.question;
   const blocked = !child.last_error && result.reason;
-  const outcome = child.last_error ? 'error' : question ? 'necesita al usuario' : blocked ? 'bloqueado' : text ? 'completado' : 'sin respuesta';
+  const outcome = child.last_error
+    ? 'error'
+    : question
+      ? 'necesita al usuario'
+      : blocked
+        ? 'bloqueado'
+        : text
+          ? 'completado'
+          : 'sin respuesta';
   const name = child.profile?.name || 'delegado';
   const lines = [`Informe de «${name}»: ${outcome}.`, delegationEvidence(entries)];
   if (child.delegation?.step_id) {
-    const ids = entries.flatMap((entry) => {
-      const result = entry.model?.[0];
-      return entry.kind === 'pi.tool-result' && result && !result.isError && result.toolName !== TASK_REPORT_TOOL.name
-        ? [quoted(result.toolCallId, 120)] : [];
-    }).slice(-REPORT_TOOLS_SHOWN);
+    const ids = entries
+      .flatMap((entry) => {
+        const result = entry.model?.[0];
+        return entry.kind === 'pi.tool-result' && result && !result.isError && result.toolName !== TASK_REPORT_TOOL.name
+          ? [quoted(result.toolCallId, 120)]
+          : [];
+      })
+      .slice(-REPORT_TOOLS_SHOWN);
     lines.push(`Paso asignado: «${quoted(child.delegation.step_id, 64)}».`);
-    if (ids.length) lines.push(`Llamadas observadas: ${ids.join(', ')}. Al citarlas en el plan, usa session_id=${child.id}.`);
+    if (ids.length)
+      lines.push(`Llamadas observadas: ${ids.join(', ')}. Al citarlas en el plan, usa session_id=${child.id}.`);
   }
   if (child.delegation?.done_when)
     lines.push(`Criterio de terminado pedido: «${child.delegation.done_when}»; compruébalo con la evidencia.`);
@@ -1617,8 +1712,7 @@ async function schedule(args, sessionId, api) {
   const session = await requireSession(sessionId);
   const state = shared.state;
   if (args.action === 'enqueue') {
-    const target =
-      args.agent !== undefined ? await require('./agent-profiles').resolveTargetSession(args.agent) : null;
+    const target = args.agent !== undefined ? await require('./agent-profiles').resolveTargetSession(args.agent) : null;
     return queue.enqueue(args.content, target ? target.id : sessionId, api?.taskId, session);
   }
   if (args.action === 'pause') return queue.setQueuePaused(sessionId, true);
@@ -1644,9 +1738,14 @@ async function schedule(args, sessionId, api) {
   const interval = args.every_minutes == null ? null : args.every_minutes;
   let trigger = null;
   const { validateTrigger, EXTERNAL_TYPES } = require('./agent-triggers');
-  if (args.trigger !== undefined) {
+  const { spreadsheet_id, range, key_column } = args;
+  const sheetArgs = spreadsheet_id !== undefined || range !== undefined || key_column !== undefined;
+  if (sheetArgs && args.trigger !== undefined) throw validation('Indica un solo trigger');
+  if (sheetArgs || args.trigger !== undefined) {
     try {
-      trigger = validateTrigger(args.trigger);
+      trigger = validateTrigger(
+        sheetArgs ? { type: 'sheet_row_added', spreadsheet_id, range, key_column } : args.trigger,
+      );
     } catch (err) {
       throw validation(String((err && err.message) || err));
     }
@@ -1682,8 +1781,7 @@ async function schedule(args, sessionId, api) {
   // Un encargo dirigido (agent) conserva session_id de quien lo crea — lo lista,
   // edita y cancela — pero se entrega a la conversación destino: el ejecutor es
   // target_session_id || session_id en el disparo, la entrega y las respuestas.
-  const target =
-    args.agent !== undefined ? await require('./agent-profiles').resolveTargetSession(args.agent) : null;
+  const target = args.agent !== undefined ? await require('./agent-profiles').resolveTargetSession(args.agent) : null;
   const executor = target || session;
   const external = EXTERNAL_TYPES.has(trigger?.type);
   if (external && (!api?.byUser || args.action !== 'create' || executor.incognito)) {
@@ -1696,98 +1794,113 @@ async function schedule(args, sessionId, api) {
     if (trigger.type === 'webhook') await externalTriggers.ensureWebhookServer();
     else account = (await externalTriggers.triggerAccount(trigger)).key;
   }
-  return state.harness.commit(async (tx) => {
-    const doc = await tx.doc(state.TasksDoc);
-    let profile;
-    if (interval || trigger) {
-      const { profiles } = await tx.doc(state.ProfilesDoc);
-      profile = profileId ? profiles[profileId] : null;
-      const minMinutes = profile?.routine_min_minutes ?? DEFAULT_ROUTINE_MIN_MINUTES;
-      if (profileId && interval && !api?.byUser && interval < minMinutes) {
-        throw validation(`Un agente no puede programarse rutinas cada menos de ${minMinutes} minutos`);
-      }
-      if (hasDeletedProfile(session, profiles) || hasDeletedProfile(target, profiles)) {
-        throw validation('El agente de esta conversación ya no existe');
-      }
-    }
-    const checkRoutines = async (exceptId) => {
-      if (!profileId || (!interval && !external)) return;
-      const { sessions: byId } = await tx.doc(state.SessionsDoc);
-      const active = Object.values(doc.tasks).filter(
-        (task) =>
-          task.id !== exceptId &&
-          task.kind !== 'queue' &&
-          isActiveTask(task) &&
-          (task.interval_ms > 0 || EXTERNAL_TYPES.has(task.trigger?.type)) &&
-          byId[task.target_session_id || task.session_id]?.profile?.id === profileId,
-      );
-      const maxRoutines = profile?.max_routines ?? DEFAULT_MAX_ROUTINES;
-      if (active.length >= maxRoutines) {
-        throw validation(`Este agente ya tiene ${maxRoutines} ${maxRoutines === 1 ? 'rutina' : 'rutinas'}; cancela alguna antes de crear otra`);
-      }
-    };
-    if (args.action === 'update') {
-      const task = doc.tasks[id];
-      if (!task || task.session_id !== sessionId) throw validation('El encargo programado no existe');
-      if (task.status !== 'pending') throw validation('Solo puedes editar encargos pendientes');
-      if (hasInterval) await checkRoutines(task.id);
-      if (task.trial_id && task.content !== content) delete task.trial_id;
-      task.content = content;
-      if (!task.trigger) task.due_at = dueAt;
-      if (hasInterval) task.interval_ms = (interval || 0) * 60000;
-      task.silent = silent;
-      task.timezone = timezone;
-      if (args.agent !== undefined) task.target_session_id = target.id;
-      if (args.apps !== undefined) task.apps = apps;
-      task.updated_at = Date.now();
-      delete task.retry_at;
-      delete task.last_error;
-      return { scheduled: { ...task } };
-    }
-    if (doc.tasks[id]) return { scheduled: { ...doc.tasks[id] } };
-    if (Object.values(doc.tasks).filter(isActiveTask).length >= 100) throw validation('Ya hay 100 encargos pendientes');
-    await checkRoutines(null);
-    pruneTasks(doc);
-    if (external) {
-      if (trigger.type === 'webhook') {
-        if (Object.values(doc.tasks).some((task) => task.status === 'pending' &&
-          task.trigger?.type === 'webhook' && task.trigger.path === trigger.path)) {
-          throw validation('Ya existe un webhook para esa ruta');
+  return state.harness
+    .commit(async (tx) => {
+      const doc = await tx.doc(state.TasksDoc);
+      let profile;
+      if (interval || trigger) {
+        const { profiles } = await tx.doc(state.ProfilesDoc);
+        profile = profileId ? profiles[profileId] : null;
+        const minMinutes = profile?.routine_min_minutes ?? DEFAULT_ROUTINE_MIN_MINUTES;
+        if (profileId && interval && !api?.byUser && interval < minMinutes) {
+          throw validation(`Un agente no puede programarse rutinas cada menos de ${minMinutes} minutos`);
         }
-        require('./agent-webhook').registerWebhook(trigger.path, id);
-      } else {
-        doc.trigger_state ||= {};
-        doc.trigger_state[id] = { account };
+        if (hasDeletedProfile(session, profiles) || hasDeletedProfile(target, profiles)) {
+          throw validation('El agente de esta conversación ya no existe');
+        }
       }
-      for (const key of Object.keys(doc.trigger_state || {})) {
-        if (!doc.tasks[key] && key !== id) delete doc.trigger_state[key];
+      const checkRoutines = async (exceptId) => {
+        if (!profileId || (!interval && !external)) return;
+        const { sessions: byId } = await tx.doc(state.SessionsDoc);
+        const active = Object.values(doc.tasks).filter(
+          (task) =>
+            task.id !== exceptId &&
+            task.kind !== 'queue' &&
+            isActiveTask(task) &&
+            (task.interval_ms > 0 || EXTERNAL_TYPES.has(task.trigger?.type)) &&
+            byId[task.target_session_id || task.session_id]?.profile?.id === profileId,
+        );
+        const maxRoutines = profile?.max_routines ?? DEFAULT_MAX_ROUTINES;
+        if (active.length >= maxRoutines) {
+          throw validation(
+            `Este agente ya tiene ${maxRoutines} ${maxRoutines === 1 ? 'rutina' : 'rutinas'}; cancela alguna antes de crear otra`,
+          );
+        }
+      };
+      if (args.action === 'update') {
+        const task = doc.tasks[id];
+        if (!task || task.session_id !== sessionId) throw validation('El encargo programado no existe');
+        if (task.status !== 'pending') throw validation('Solo puedes editar encargos pendientes');
+        if (hasInterval) await checkRoutines(task.id);
+        if (task.trial_id && task.content !== content) delete task.trial_id;
+        task.content = content;
+        if (!task.trigger) task.due_at = dueAt;
+        if (hasInterval) task.interval_ms = (interval || 0) * 60000;
+        task.silent = silent;
+        task.timezone = timezone;
+        if (args.agent !== undefined) task.target_session_id = target.id;
+        if (args.apps !== undefined) task.apps = apps;
+        task.updated_at = Date.now();
+        delete task.retry_at;
+        delete task.last_error;
+        return { scheduled: { ...task } };
       }
-    }
-    const now = Date.now();
-    const task = {
-      id,
-      session_id: sessionId,
-      content,
-      due_at: trigger ? null : dueAt,
-      ...(trigger ? { trigger } : {}),
-      interval_ms: (interval || 0) * 60000,
-      status: 'pending',
-      created_at: now,
-      updated_at: now,
-      timezone,
-      silent,
-      runs: [],
-      ...(apps ? { apps } : {}),
-      ...(target ? { target_session_id: target.id } : {}),
-      ...(api?.byUser && args.trial_id ? { trial_id: args.trial_id } : {}),
-    };
-    doc.tasks[id] = task;
-    return { scheduled: task };
-  }, ctx()).then((result) => {
-    require('./agent-file-watcher').syncWatchers().catch(() => {});
-    if (external) externalTriggers.poll();
-    return result;
-  });
+      if (doc.tasks[id]) return { scheduled: { ...doc.tasks[id] } };
+      if (Object.values(doc.tasks).filter(isActiveTask).length >= 100)
+        throw validation('Ya hay 100 encargos pendientes');
+      await checkRoutines(null);
+      pruneTasks(doc);
+      if (external) {
+        if (trigger.type === 'webhook') {
+          if (
+            Object.values(doc.tasks).some(
+              (task) =>
+                task.status === 'pending' && task.trigger?.type === 'webhook' && task.trigger.path === trigger.path,
+            )
+          ) {
+            throw validation('Ya existe un webhook para esa ruta');
+          }
+          require('./agent-webhook').registerWebhook(trigger.path, id);
+        } else {
+          doc.trigger_state ||= {};
+          doc.trigger_state[id] = { account };
+        }
+        for (const key of Object.keys(doc.trigger_state || {})) {
+          if (!doc.tasks[key] && key !== id) delete doc.trigger_state[key];
+        }
+      }
+      const now = Date.now();
+      const task = {
+        id,
+        session_id: sessionId,
+        content,
+        due_at: trigger ? null : dueAt,
+        ...(trigger ? { trigger } : {}),
+        interval_ms: (interval || 0) * 60000,
+        status: 'pending',
+        created_at: now,
+        updated_at: now,
+        timezone,
+        silent,
+        runs: [],
+        ...(apps ? { apps } : {}),
+        ...(target ? { target_session_id: target.id } : {}),
+        ...(api?.byUser && args.trial_id ? { trial_id: args.trial_id } : {}),
+      };
+      doc.tasks[id] = task;
+      return { scheduled: task };
+    }, ctx())
+    .then((result) => {
+      require('./agent-file-watcher')
+        .syncWatchers()
+        .catch(() => {});
+      if (external) externalTriggers.poll();
+      if (trigger?.type === 'sheet_row_added')
+        require('./agent-sheet-watcher')
+          .syncWatchers()
+          ?.catch(() => {});
+      return result;
+    });
 }
 
 async function listTasks(params = {}) {
@@ -1798,14 +1911,24 @@ async function procedureFor(session, id, version) {
   const profile = await require('./agent-execution').sessionProfile(session);
   if (session.incognito || profile?.memory_scope === 'none') throw validation('Esta conversación no usa memoria');
   const { item } = await bridge('agent_memory_explain', { id });
-  if (item.kind !== 'procedure' || item.status !== 'active' || item.version !== version ||
-      (item.profile_id ? item.profile_id !== session.profile?.id : profile?.memory_scope === 'own')) {
+  if (
+    item.kind !== 'procedure' ||
+    item.status !== 'active' ||
+    item.version !== version ||
+    (item.profile_id ? item.profile_id !== session.profile?.id : profile?.memory_scope === 'own')
+  ) {
     throw validation('El procedimiento cambió o no está disponible para este agente');
   }
-  const steps = item.steps.map((step, index) => `${index + 1}. ${quoted(step.tool, 120)}: ${quoted(step.purpose, 500)}`);
+  const steps = item.steps.map(
+    (step, index) => `${index + 1}. ${quoted(step.tool, 120)}: ${quoted(step.purpose, 500)}`,
+  );
   return {
     receipt: { id: item.id, version: item.version, title: item.title },
-    text: [`Procedimiento «${quoted(item.title, 120)}» (v${item.version}).`, `Cuándo: ${quoted(item.when, 500)}`, ...steps].join('\n'),
+    text: [
+      `Procedimiento «${quoted(item.title, 120)}» (v${item.version}).`,
+      `Cuándo: ${quoted(item.when, 500)}`,
+      ...steps,
+    ].join('\n'),
   };
 }
 
@@ -1820,7 +1943,13 @@ async function saveTask(params = {}) {
       const sample = typeof params.content === 'string' ? params.content.trim() : '';
       if (!sample) throw validation('Indica un caso concreto para la prueba');
       const procedure = await procedureFor(session, params.procedure_id, params.procedure_version);
-      return queue.enqueue(`${procedure.text}\nCaso de prueba: ${sample}`, sessionId, crypto.randomUUID(), session, procedure.receipt);
+      return queue.enqueue(
+        `${procedure.text}\nCaso de prueba: ${sample}`,
+        sessionId,
+        crypto.randomUUID(),
+        session,
+        procedure.receipt,
+      );
     }
     const target =
       params.agent !== undefined ? await require('./agent-profiles').resolveTargetSession(params.agent) : null;
@@ -1831,8 +1960,13 @@ async function saveTask(params = {}) {
   if (params.trial_id) {
     const { harness, TasksDoc } = shared.state;
     const trial = (await harness.snapshot(TasksDoc, ctx()))?.tasks?.[params.trial_id];
-    if (params.id || params.agent !== undefined || trial?.session_id !== sessionId ||
-        trial.status !== 'delivered' || !trial.procedure_trial) {
+    if (
+      params.id ||
+      params.agent !== undefined ||
+      trial?.session_id !== sessionId ||
+      trial.status !== 'delivered' ||
+      !trial.procedure_trial
+    ) {
       throw validation('Verifica la prueba del procedimiento en esta conversación antes de programarlo');
     }
     const procedure = await procedureFor(session, trial.procedure_trial.id, trial.procedure_trial.version);
@@ -1849,17 +1983,22 @@ async function cancelTask(params = {}) {
   const state = shared.state;
   const id = String(params.id || '');
   if (!id) throw validation('Indica el encargo que quieres cancelar');
-  return state.harness.commit(async (tx) => {
-    const doc = await tx.doc(state.TasksDoc);
-    const task = doc.tasks[id];
-    if (!task) throw validation('El encargo programado no existe');
-    if (task.procedure_trial && task.status === 'delivering') throw validation('Usa Detener para interrumpir la prueba');
-    if (task.status !== 'cancelled') transition(task, 'cancelled', 'Cancelado por el usuario');
-    return { cancelled: true, id };
-  }, ctx()).then((result) => {
-    require('./agent-file-watcher').syncWatchers().catch(() => {});
-    return result;
-  });
+  return state.harness
+    .commit(async (tx) => {
+      const doc = await tx.doc(state.TasksDoc);
+      const task = doc.tasks[id];
+      if (!task) throw validation('El encargo programado no existe');
+      if (task.procedure_trial && task.status === 'delivering')
+        throw validation('Usa Detener para interrumpir la prueba');
+      if (task.status !== 'cancelled') transition(task, 'cancelled', 'Cancelado por el usuario');
+      return { cancelled: true, id };
+    }, ctx())
+    .then((result) => {
+      require('./agent-file-watcher')
+        .syncWatchers()
+        .catch(() => {});
+      return result;
+    });
 }
 
 async function runTaskNow(params = {}) {
@@ -1873,7 +2012,8 @@ async function runTaskNow(params = {}) {
     if (task.kind === 'queue') throw validation('Un encargo en cola se ejecuta en orden; no se puede adelantar');
     if (task.status === 'cancelled') throw validation('El encargo está cancelado');
     if (task.status === 'delivered') throw validation('El encargo ya se entregó');
-    if (task.status === 'delivering') throw validation('El encargo ya se está entregando; espera a que termine o cancélalo');
+    if (task.status === 'delivering')
+      throw validation('El encargo ya se está entregando; espera a que termine o cancélalo');
     transition(task, 'pending', 'Ejecutar ahora');
     task.due_at = Date.now();
     task.retry_at = 0;
@@ -1930,7 +2070,8 @@ async function respondToTask(params = {}) {
           `${shared.CONTEXT_MARKER}\nRespuesta del usuario a tu pregunta sobre el encargo «${quoted(task.content, 200)}».\n` +
           `Tu pregunta: ${String(task.question || '').slice(0, MAX_QUESTION_CHARS)}\n` +
           `Respuesta: ${response}\n` +
-          'No es un encargo nuevo: continúa el encargo anterior con este dato.\n' + TASK_REPORT_PROMPT,
+          'No es un encargo nuevo: continúa el encargo anterior con este dato.\n' +
+          TASK_REPORT_PROMPT,
         requestId,
         whenBusy: 'followUp',
       },
@@ -1971,12 +2112,12 @@ async function settleScheduledTask(state, session, task) {
   const requestId = String(task.current_request_id || 'schedule:' + task.id + ':' + task.due_at);
   let submission;
   try {
-    submission = await state.harness.commit(
-      (tx) => tx.submissionByRequest(session.conversationId, requestId),
-      ctx(),
-    );
+    submission = await state.harness.commit((tx) => tx.submissionByRequest(session.conversationId, requestId), ctx());
   } catch (err) {
-    console.warn('[agent] scheduled task status failed:', execution.sanitizeProviderError(String((err && err.message) || err)));
+    console.warn(
+      '[agent] scheduled task status failed:',
+      execution.sanitizeProviderError(String((err && err.message) || err)),
+    );
     return;
   }
   if (!submission) return;
@@ -2003,7 +2144,13 @@ async function settleScheduledTask(state, session, task) {
         transition(current, 'blocked', outcome.reason);
         delete current.question;
         if (outcome.output) current.output = outcome.output;
-        recordRun(current, { at, due_at: task.due_at, status: 'blocked', silent: !!current.silent, error: outcome.reason });
+        recordRun(current, {
+          at,
+          due_at: task.due_at,
+          status: 'blocked',
+          silent: !!current.silent,
+          error: outcome.reason,
+        });
         return;
       }
       delete current.question;
@@ -2012,7 +2159,9 @@ async function settleScheduledTask(state, session, task) {
       completeDelivery(task, current, { noop: outcome.kind === 'noop' });
     }, ctx());
     if (outcome.kind === 'done' || outcome.kind === 'noop') {
-      fireTaskCompleted(task.id).catch((err) => console.warn('[agent] trigger task_completed falló:', err && err.message));
+      fireTaskCompleted(task.id).catch((err) =>
+        console.warn('[agent] trigger task_completed falló:', err && err.message),
+      );
     }
     return;
   }
@@ -2076,8 +2225,11 @@ async function cancelOrphanedRoutines(state, tx) {
     if (!isActiveTask(task) && !['uncertain', 'blocked'].includes(task.status)) continue;
     const routine = task.kind === 'queue' ? tasks[task.origin_task_id] : task;
     if (!routine || (!routine.trigger && (task.kind === 'queue' || !(routine.interval_ms > 0)))) continue;
-    if (!hasDeletedProfile(sessions[routine.session_id], profiles) &&
-        !hasDeletedProfile(sessions[routine.target_session_id], profiles)) continue;
+    if (
+      !hasDeletedProfile(sessions[routine.session_id], profiles) &&
+      !hasDeletedProfile(sessions[routine.target_session_id], profiles)
+    )
+      continue;
     transition(task, 'cancelled', 'El agente de esta conversación ya no existe');
   }
 }
@@ -2146,7 +2298,13 @@ async function tick() {
       await settleScheduledTask(state, session, task);
     }
     for (const task of Object.values(doc?.tasks || {})) {
-      if (task.kind === 'queue' || task.status !== 'pending' || task.trigger || task.due_at > Date.now() || task.retry_at > Date.now())
+      if (
+        task.kind === 'queue' ||
+        task.status !== 'pending' ||
+        task.trigger ||
+        task.due_at > Date.now() ||
+        task.retry_at > Date.now()
+      )
         continue;
       const sessionDoc = await state.harness.snapshot(state.SessionsDoc, ctx());
       const session = sessionDoc.sessions[task.target_session_id || task.session_id];
@@ -2288,16 +2446,20 @@ function parseDream(text) {
         Array.isArray(entry.sources) &&
         entry.sources.every((id) => typeof id === 'string')
       ) {
-        return [{
-          title: entry.title.trim(),
-          content: entry.content.trim(),
-          sources: entry.sources.slice(0, 20),
-          explicit: entry.explicit === true,
-          ...(typeof entry.supersedes === 'string' && entry.supersedes.trim()
-            ? { supersedes: entry.supersedes.trim().slice(0, 24) }
-            : {}),
-          ...(typeof entry.reason === 'string' && entry.reason.trim() ? { reason: entry.reason.trim().slice(0, 300) } : {}),
-        }];
+        return [
+          {
+            title: entry.title.trim(),
+            content: entry.content.trim(),
+            sources: entry.sources.slice(0, 20),
+            explicit: entry.explicit === true,
+            ...(typeof entry.supersedes === 'string' && entry.supersedes.trim()
+              ? { supersedes: entry.supersedes.trim().slice(0, 24) }
+              : {}),
+            ...(typeof entry.reason === 'string' && entry.reason.trim()
+              ? { reason: entry.reason.trim().slice(0, 300) }
+              : {}),
+          },
+        ];
       }
       rejected += 1;
       return [];
@@ -2424,13 +2586,20 @@ function parseCapture(text) {
   const items = (key) => {
     const value = data[key] ?? [];
     if (!Array.isArray(value)) throw new Error(`«${key}» no es una lista`);
-    return value.flatMap((entry) => {
-      if (entry && promotable(entry.title, 120) && promotable(entry.content, 2000)
-          && typeof entry.evidence === 'string' && entry.evidence.trim()) {
-        return [{ title: entry.title.trim(), content: entry.content.trim() }];
-      }
-      return [];
-    }).slice(0, 10);
+    return value
+      .flatMap((entry) => {
+        if (
+          entry &&
+          promotable(entry.title, 120) &&
+          promotable(entry.content, 2000) &&
+          typeof entry.evidence === 'string' &&
+          entry.evidence.trim()
+        ) {
+          return [{ title: entry.title.trim(), content: entry.content.trim() }];
+        }
+        return [];
+      })
+      .slice(0, 10);
   };
   return { facts: items('facts'), preferences: items('preferences') };
 }
@@ -2454,15 +2623,17 @@ async function captureSession(state, session, now, signal) {
   const { serializeTranscript } = require('./agent-compaction');
   const transcript = serializeTranscript(recent).slice(-CAPTURE_TRANSCRIPT_CHARS);
   if (!transcript.trim()) return null;
-  const finish = async (facts, preferences) => bridge('agent_internal_memory_capture', {
-    session_id: session.id,
-    memory_scope: session.profile?.memory_scope || null,
-    facts,
-    preferences,
-    up_to_ts: lastTs,
-  });
-  const modelRef = session.profile?.model
-    || (session.provider && session.model ? { provider: session.provider, model: session.model } : null);
+  const finish = async (facts, preferences) =>
+    bridge('agent_internal_memory_capture', {
+      session_id: session.id,
+      memory_scope: session.profile?.memory_scope || null,
+      facts,
+      preferences,
+      up_to_ts: lastTs,
+    });
+  const modelRef =
+    session.profile?.model ||
+    (session.provider && session.model ? { provider: session.provider, model: session.model } : null);
   if (!modelRef || !modelRef.provider) {
     await finish([], []);
     return 'sin modelo: marca avanzada';
@@ -2481,7 +2652,13 @@ async function captureSession(state, session, now, signal) {
       {
         messages: [
           { role: 'system', content: CAPTURE_PROMPT, timestamp: now },
-          { role: 'user', content: [{ type: 'text', text: `Recuerdos vigentes (para deduplicar):\n${data}\n\nConversación:\n${transcript}` }], timestamp: now },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: `Recuerdos vigentes (para deduplicar):\n${data}\n\nConversación:\n${transcript}` },
+            ],
+            timestamp: now,
+          },
         ],
       },
       { cacheRetention: 'none', maxTokens: CAPTURE_MAX_TOKENS, signal },
@@ -2547,11 +2724,15 @@ function start() {
   reconciled = false;
   reconciling = null;
   timer = setInterval(() => {
+    shared.state?.keepAwake?.refresh();
     tick().catch((err) => console.warn('[agent] scheduled task failed:', err?.message));
   }, 1000);
   timer.unref?.();
+  require('./agent-sheet-watcher').start();
   require('./agent-file-watcher').reset?.();
-  require('./agent-file-watcher').syncWatchers().catch(() => {});
+  require('./agent-file-watcher')
+    .syncWatchers()
+    .catch(() => {});
   require('./agent-external-triggers').start();
 }
 
@@ -2560,6 +2741,7 @@ async function stop() {
   require('./agent-file-watcher').stop();
   clearInterval(timer);
   timer = null;
+  await require('./agent-sheet-watcher').stop();
   if (ticking) await ticking;
   dreamAbort?.abort();
   if (dreaming) await dreaming;

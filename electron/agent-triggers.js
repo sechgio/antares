@@ -5,12 +5,24 @@
 // encargo aunque el proceso se reinicie a mitad de la entrega.
 
 const EXTERNAL_TYPES = new Set(['email_received', 'drive_file_added', 'webhook']);
-const TRIGGER_TYPES = new Set(['file_changed', 'task_completed', ...EXTERNAL_TYPES]);
+const TRIGGER_TYPES = new Set(['file_changed', 'task_completed', 'sheet_row_added', ...EXTERNAL_TYPES]);
 const MAX_INBOX_ENTRIES = 500;
 const MAX_ACTIVATIONS_PER_HOUR = 10;
 
 function validWebhookPath(path) {
-  return typeof path === 'string' && path.length <= 200 && /^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*(?![\s\S])/.test(path);
+  return (
+    typeof path === 'string' && path.length <= 200 && /^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*(?![\s\S])/.test(path)
+  );
+}
+
+function sheetKeyIndex(range, keyColumn) {
+  const columns = /^([A-Z]{1,3})(?:[1-9]\d*)?(?::([A-Z]{1,3})(?:[1-9]\d*)?)?$/i.exec(
+    range.slice(range.lastIndexOf('!') + 1),
+  );
+  if (!columns || !/^[A-Z]{1,3}$/.test(keyColumn)) return -1;
+  const number = (letters) => [...letters.toUpperCase()].reduce((n, letter) => n * 26 + letter.charCodeAt(0) - 64, 0);
+  const index = number(keyColumn) - number(columns[1]);
+  return index >= 0 && number(keyColumn) <= number(columns[2] || columns[1]) ? index : -1;
 }
 
 function validateTrigger(trigger) {
@@ -26,7 +38,8 @@ function validateTrigger(trigger) {
     if (provider !== 'google' && provider !== 'microsoft') throw new Error('Elige Google o Microsoft');
     if (type === 'email_received') {
       const query = typeof trigger.query === 'string' ? trigger.query.trim() : '';
-      if (!query || query.length > 500 || /[\x00-\x1f\x7f]/.test(query)) throw new Error('Indica un filtro de correo válido');
+      if (!query || query.length > 500 || /[\x00-\x1f\x7f]/.test(query))
+        throw new Error('Indica un filtro de correo válido');
       return { type, provider, query };
     }
     const folder_id = typeof trigger.folder_id === 'string' ? trigger.folder_id.trim() : '';
@@ -43,6 +56,15 @@ function validateTrigger(trigger) {
   if (trigger.type === 'task_completed') {
     if (typeof trigger.task_id !== 'string' || !trigger.task_id.trim())
       throw new Error('El trigger necesita la tarea origen');
+  }
+  if (trigger.type === 'sheet_row_added') {
+    const { spreadsheet_id, range, key_column } = trigger;
+    if (typeof spreadsheet_id !== 'string' || !/^[A-Za-z0-9_-]{5,200}$/.test(spreadsheet_id.trim()))
+      throw new Error('Indica el ID de la hoja en spreadsheet_id');
+    const keyColumn = typeof key_column === 'string' ? key_column.trim().toUpperCase() : '';
+    if (typeof range !== 'string' || range.length > 500 || sheetKeyIndex(range.trim(), keyColumn) < 0)
+      throw new Error('Indica un rango A1 y la letra de la columna clave, por ejemplo Hoja1!B2:D con key_column B');
+    return { type: trigger.type, spreadsheet_id: spreadsheet_id.trim(), range: range.trim(), key_column: keyColumn };
   }
   return {
     type: trigger.type,
@@ -81,8 +103,17 @@ function matchesTrigger(trigger, event) {
   if (trigger.type === 'task_completed') return trigger.task_id === event.task_id;
   if (EXTERNAL_TYPES.has(trigger.type)) {
     if (trigger.type === 'webhook') return trigger.path === event.path;
-    return trigger.provider === event.provider &&
-      (trigger.type === 'email_received' ? trigger.query === event.query : trigger.folder_id === event.folder_id);
+    return (
+      trigger.provider === event.provider &&
+      (trigger.type === 'email_received' ? trigger.query === event.query : trigger.folder_id === event.folder_id)
+    );
+  }
+  if (trigger.type === 'sheet_row_added') {
+    return (
+      trigger.spreadsheet_id === event.spreadsheet_id &&
+      trigger.range === event.range &&
+      trigger.key_column === event.key_column
+    );
   }
   return false;
 }
@@ -97,6 +128,7 @@ function dedupeKey(trigger, event) {
   }
   if (trigger.type === 'task_completed') return `task:${event.task_id}:${event.cycle || 0}`;
   if (EXTERNAL_TYPES.has(trigger.type)) return `${trigger.type}:${event.id}`;
+  if (trigger.type === 'sheet_row_added') return `${trigger.spreadsheet_id}:${trigger.range}:${event.rowKey}`;
   return null;
 }
 
@@ -133,4 +165,5 @@ module.exports = {
   validWebhookPath,
   normalizePath,
   matchesPattern,
+  sheetKeyIndex,
 };

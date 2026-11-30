@@ -43,9 +43,8 @@ function _httpError(provider, label, res) {
       423: `El recurso está bloqueado en ${label}; ciérralo en otras aplicaciones e inténtalo de nuevo`,
       429: `${label} limitó las solicitudes${retry ? `; espera ${retry} s` : ''} e inténtalo más tarde`,
     }[res.status] || `${label} respondió con el estado ${res.status}`;
-  const err = res.status === 401
-    ? new ConnectionError(provider, 'connection_reauth_required', message)
-    : new Error(message);
+  const err =
+    res.status === 401 ? new ConnectionError(provider, 'connection_reauth_required', message) : new Error(message);
   err.status = res.status;
   return err;
 }
@@ -85,19 +84,27 @@ async function bearerRequest({
   return res;
 }
 
-async function request(provider, label, url, options = {}, { raw = false, account } = {}) {
+async function request(provider, label, url, options = {}, { raw = false, account, fetchOpts } = {}) {
   const { session, fetch } = _deps();
   const res = await bearerRequest({
     fetch,
     url,
-    options: { ...options, ...(account === undefined ? {} : { redirect: 'error' }), headers: { Accept: 'application/json', ...(options.headers || {}) } },
-    fetchOpts: { provider: `connections:${provider}`, timeoutMs: 120_000 },
+    options: {
+      ...options,
+      ...(account === undefined ? {} : { redirect: 'error' }),
+      headers: { Accept: 'application/json', ...(options.headers || {}) },
+    },
+    fetchOpts: { provider: `connections:${provider}`, timeoutMs: 120_000, ...fetchOpts },
     getTokens: async () => {
       const tokens = await session.getValidTokens(provider);
       return account === undefined || tokens?.account === account ? tokens : null;
     },
-    missingTokenError: () => new ConnectionError(provider, 'connection_unavailable',
-      `No se pudo obtener la autorización de ${label}. Revisa la conexión en Complementos.`),
+    missingTokenError: () =>
+      new ConnectionError(
+        provider,
+        'connection_unavailable',
+        `No se pudo obtener la autorización de ${label}. Revisa la conexión en Complementos.`,
+      ),
     onFetchError: () => {
       const err = new Error(`Sin respuesta de ${label}`);
       err.transport = true;
@@ -171,8 +178,11 @@ async function exchangeBrowserOAuthCode({
 function accountContext(provider, label, anyOf) {
   const tokens = _deps().session.loadTokens(provider);
   if (!tokens || (!tokens.access_token && !tokens.refresh_token)) {
-    throw new ConnectionError(provider, 'connection_required',
-      `Conecta tu cuenta de ${label} en Complementos antes de usar esta herramienta.`);
+    throw new ConnectionError(
+      provider,
+      'connection_required',
+      `Conecta tu cuenta de ${label} en Complementos antes de usar esta herramienta.`,
+    );
   }
   const scopes = [
     ...new Set(
@@ -182,8 +192,11 @@ function accountContext(provider, label, anyOf) {
     ),
   ].sort();
   if (!anyOf.some((need) => scopes.some((scope) => scope === need || scope.endsWith(`/${need}`)))) {
-    throw new ConnectionError(provider, 'connection_missing_scopes',
-      `Falta el permiso ${anyOf[0]} en ${label}. Vuelve a conectar la cuenta en Complementos.`);
+    throw new ConnectionError(
+      provider,
+      'connection_missing_scopes',
+      `Falta el permiso ${anyOf[0]} en ${label}. Vuelve a conectar la cuenta en Complementos.`,
+    );
   }
   return { account: tokens.account || `Cuenta de ${label}`, scopes };
 }

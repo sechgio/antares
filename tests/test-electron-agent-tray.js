@@ -10,6 +10,7 @@ async function instance(owner = true, argv = []) {
   const state = {
     started: 0,
     killed: 0,
+    agentShutdowns: 0,
     hidden: 0,
     shown: 0,
     restored: 0,
@@ -120,7 +121,7 @@ async function instance(owner = true, argv = []) {
         state.agentOpened = true;
       },
       activitySnapshot: async () => state.activity,
-      shutdown: async () => {},
+      shutdown: async () => state.agentShutdowns++,
     },
     './agent-webhook': {
       runClient: (_app, route, bodyFile) => { state.webhook = { route, bodyFile }; },
@@ -174,6 +175,7 @@ async function main() {
   assert.equal(event.prevented, true);
   assert.equal(state.hidden, 1);
   assert.equal(state.killed, 0);
+  assert.equal(state.agentShutdowns, 0, 'ocultar en bandeja conserva el runtime de los Bots');
   assert.equal(state.lastSend, undefined);
   state.tray.menu[0].click();
   assert.equal(state.shown, 1);
@@ -185,14 +187,17 @@ async function main() {
   state.tray.menu[2].click();
   assert.equal(state.lastSend[1], 'app.flush-canvas-before-quit');
   assert.equal(state.killed, 0);
+  assert.equal(state.agentShutdowns, 0, 'el runtime sigue vivo durante el flush');
   await handlers.get('canvas-flush-ack')({});
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(state.killed, 1);
+  assert.equal(state.agentShutdowns, 1, 'Salir cierra el runtime y libera su bloqueo');
   assert.equal(state.trayDestroyed, true);
   assert.equal(state.quit, true);
   const second = await instance(false);
   assert.equal(second.state.started, 0);
   assert.equal(second.state.killed, 0);
+  assert.equal(second.state.agentShutdowns, 0);
   assert.equal(second.state.quit, true);
   console.log('[PASS] Tray conserva el backend, evita duplicarlo, no notifica y espera el flush antes de Salir.');
 }
