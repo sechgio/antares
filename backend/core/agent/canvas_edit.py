@@ -4,7 +4,7 @@ import copy
 import math
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from backend.core.exceptions import ResourceLockedError, ValidationError
@@ -229,7 +229,7 @@ def apply_layers(params: JsonObject) -> JsonObject:
         if document["updatedAt"] <= expected:
             try:
                 previous_time = datetime.fromisoformat(expected.replace("Z", "+00:00"))
-                next_time = max(datetime.now(timezone.utc), previous_time + timedelta(milliseconds=1))
+                next_time = max(datetime.now(UTC), previous_time + timedelta(milliseconds=1))
             except (ValueError, TypeError) as exc:
                 raise ValidationError("La revisión guardada no es una fecha ISO válida") from exc
             document["updatedAt"] = next_time.isoformat(timespec="milliseconds").replace("+00:00", "Z")
