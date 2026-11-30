@@ -577,6 +577,11 @@ def main() -> None:
         logger.info("Keyboard interrupt received")
     finally:
         heartbeat_stop.set()
+        try:
+            from backend.core.integrations.mcp_stdio import pool as mcp_stdio_pool
+            mcp_stdio_pool.shutdown()
+        except Exception:
+            logger.warning("No se pudieron detener los procesos MCP stdio")
         if heartbeat_thread is not None:
             heartbeat_thread.join(timeout=2.0)
         if warm_thread is not None and warm_thread.is_alive():

@@ -6,7 +6,7 @@ from contextlib import suppress
 
 import pytest
 
-from backend.core.agent import agent
+from backend.core.agent import agent, skills
 from backend.core.exceptions import NotFoundError, ValidationError
 from backend.core.integrations import ai_providers, mcp_servers
 from backend.handlers import agent_internal
@@ -111,6 +111,7 @@ def test_subagent_reads_local_skills_without_gaining_effect_tools(store, monkeyp
     skill = (home / "reviewer" if profile_scoped else store.base_dir / "skills") / "pdf-review/SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text("---\nname: pdf-review\ndescription: Revisa PDFs\nallowed-tools: shell_run\n---\nRevisa cada firma.", encoding="utf-8")
+    skills.approve_path(skill, store.base_dir / "skills")
     if profile_scoped:
         for scope in ("_shared", "coordinator"):
             other = home / scope / "pdf-review/SKILL.md"
@@ -155,6 +156,7 @@ def test_private_dispatch_scopes_skills_by_profile_across_sessions(store, monkey
         skill = home / scope / "pdf-review/SKILL.md"
         skill.parent.mkdir(parents=True)
         skill.write_text(f"---\nname: pdf-review\ndescription: Revisa PDFs\n---\nOrigen: {scope}", encoding="utf-8")
+        skills.approve_path(skill, store.base_dir / "skills")
     monkeypatch.setattr(agent, "get_agent_runner", lambda: agent.AgentRunner(store, lambda _: None))
     found_ids = []
     for session_id in ("first-chat", "second-chat"):

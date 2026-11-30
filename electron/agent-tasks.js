@@ -158,9 +158,12 @@ async function fireEvent(event) {
   if (!state) return { fired: 0 };
   const { matchesTrigger, inboxEntry, inboxAccept } = require('./agent-triggers');
   const snapshot = await state.harness.snapshot(state.TasksDoc, ctx());
-  const candidates = Object.values(snapshot.tasks || {}).filter(
-    (task) => task.trigger && task.status === 'pending' && matchesTrigger(task.trigger, event),
-  );
+  const sheet = event.type === 'sheet_row_added';
+  const candidates = sheet
+    ? [snapshot?.tasks?.[event.task_id]].filter(Boolean)
+    : Object.values(snapshot.tasks || {}).filter(
+        (task) => task.trigger && task.status === 'pending' && matchesTrigger(task.trigger, event),
+      );
   if (!candidates.length) return { fired: 0 };
   return state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
@@ -172,6 +175,14 @@ async function fireEvent(event) {
     for (const task of candidates) {
       const current = doc.tasks[task.id];
       if (!current || current.status !== 'pending' || !current.trigger) continue;
+      if (sheet) {
+        if (!matchesTrigger(current.trigger, event) || current.sheet_next_poll_at !== event.poll_at ||
+            (current.target_session_id || current.session_id) !== event.session_id) continue;
+        current.sheet_cursor = event.cursor;
+        delete current.sheet_connection_error;
+        delete doc.sheet_backoff;
+        if (!event.rows.length) continue;
+      }
       const outcome = inboxAccept(doc.trigger_inbox, inboxEntry(current.trigger, event, current.id));
       doc.trigger_inbox = outcome.items;
       if (!outcome.accepted) continue;
@@ -189,6 +200,7 @@ async function fireEvent(event) {
         created_at: now,
         updated_at: now,
         origin_task_id: current.id,
+        ...(sheet ? { sheet_rows: event.rows } : {}),
         runs: [],
       };
       doc.tasks[queued.id] = queued;
@@ -217,6 +229,7 @@ const TOOL = {
     'Gestiona encargos solicitados por el usuario. Requiere Antares abierto (bandeja incluida) y recupera pendientes al abrir. ' +
     'No concede permisos ni acceso a archivos. list consulta encargos y cola; las demás acciones requieren aprobación. ' +
     'create: content y due_at ISO 8601 con zona horaria, o trigger; every_minutes repite. ' +
+    'Para sheet_row_added usa spreadsheet_id, range (p. ej. Hoja1!B2:D) y key_column (letra absoluta, p. ej. B). ' +
     'enqueue: content, cola FIFO por conversación tras el turno actual; pause/resume entre encargos; cancel por id. ' +
     'agent (id o nombre único) dirige el encargo al agente destino, con sus reglas y permisos. ' +
     'apps limita la ejecución autónoma a notepad, calc, mspaint, explorer, cmd, powershell, control o taskmgr ' +
@@ -242,6 +255,9 @@ const TOOL = {
         required: ['type'],
         additionalProperties: false,
       },
+      spreadsheet_id: { type: 'string', maxLength: 200 },
+      range: { type: 'string', maxLength: 500 },
+      key_column: { type: 'string', maxLength: 3 },
       agent: { type: 'string', maxLength: 120 },
     },
     required: ['action'],
@@ -1602,9 +1618,14 @@ async function schedule(args, sessionId, api) {
   const hasInterval = Object.prototype.hasOwnProperty.call(args, 'every_minutes');
   const interval = args.every_minutes == null ? null : args.every_minutes;
   let trigger = null;
-  if (args.trigger !== undefined) {
+  const { spreadsheet_id, range, key_column } = args;
+  const sheetArgs = spreadsheet_id !== undefined || range !== undefined || key_column !== undefined;
+  if (sheetArgs && args.trigger !== undefined) throw validation('Indica un solo trigger');
+  if (sheetArgs || args.trigger !== undefined) {
     try {
-      trigger = require('./agent-triggers').validateTrigger(args.trigger);
+      trigger = require('./agent-triggers').validateTrigger(sheetArgs
+        ? { type: 'sheet_row_added', spreadsheet_id, range, key_column }
+        : args.trigger);
     } catch (err) {
       throw validation(String((err && err.message) || err));
     }
@@ -1718,6 +1739,7 @@ async function schedule(args, sessionId, api) {
     return { scheduled: task };
   }, ctx()).then((result) => {
     require('./agent-file-watcher').syncWatchers().catch(() => {});
+    if (trigger?.type === 'sheet_row_added') require('./agent-sheet-watcher').syncWatchers()?.catch(() => {});
     return result;
   });
 }
@@ -2482,9 +2504,11 @@ function start() {
   reconciled = false;
   reconciling = null;
   timer = setInterval(() => {
+    shared.state?.keepAwake?.refresh();
     tick().catch((err) => console.warn('[agent] scheduled task failed:', err?.message));
   }, 1000);
   timer.unref?.();
+  require('./agent-sheet-watcher').start();
   require('./agent-file-watcher').reset?.();
   require('./agent-file-watcher').syncWatchers().catch(() => {});
 }
@@ -2493,6 +2517,7 @@ async function stop() {
   require('./agent-file-watcher').stop();
   clearInterval(timer);
   timer = null;
+  await require('./agent-sheet-watcher').stop();
   if (ticking) await ticking;
   dreamAbort?.abort();
   if (dreaming) await dreaming;

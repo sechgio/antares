@@ -68,6 +68,9 @@ export function AgentSidebar({
     setAgentsCollapsed,
     botOptions,
     setSortBotsByActivity,
+    keepAwake,
+    keepAwakeSaving,
+    changeKeepAwake,
     showHidden,
     setShowHidden,
     setAgentsExpanded,
@@ -405,6 +408,15 @@ export function AgentSidebar({
                       <label className="flex items-center gap-2 p-1">
                         <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} />
                         Mostrar elementos ocultos
+                      </label>
+                      <label className="flex items-center gap-2 p-1">
+                        <input
+                          type="checkbox"
+                          checked={keepAwake ?? true}
+                          disabled={keepAwake === null || keepAwakeSaving}
+                          onChange={(e) => void changeKeepAwake(e.target.checked)}
+                        />
+                        Mantener el equipo despierto para los Bots
                       </label>
                     </div>,
                     document.body,
