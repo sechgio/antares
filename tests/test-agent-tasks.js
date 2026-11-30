@@ -322,6 +322,28 @@ async function main() {
     );
     await runtime.handlers.agent_tasks_cancel({ id: userFast.id });
     await runtime.handlers.agent_tasks_save({ session_id: routineA.id, content: 'Hueco liberado', due_at: later(), every_minutes: 1440 });
+    const routineProfile = { id: routinesBot.id, name: routinesBot.name, instructions: routinesBot.instructions, tools: null };
+    await runtime.handlers.agent_profile_save({ ...routineProfile, max_routines: 5, routine_min_minutes: 5 });
+    const frequent = { action: 'create', content: 'Revisa con frecuencia', due_at: later(), every_minutes: 5 };
+    await assert.rejects(
+      tasks.schedule({ ...frequent, every_minutes: 4 }, routineA.id, { taskId: 'custom-too-fast' }),
+      /cada menos de 5 minutos/,
+    );
+    const { scheduled: fourth } = await tasks.schedule(frequent, routineA.id, { taskId: 'custom-fourth' });
+    assert.equal(fourth.interval_ms, 5 * 60000);
+    await tasks.schedule(frequent, routineB.id, { taskId: 'custom-fifth' });
+    await assert.rejects(tasks.schedule(frequent, routineA.id, { taskId: 'custom-sixth' }), /ya tiene 5 rutinas/);
+    await runtime.handlers.agent_tasks_cancel({ id: fourth.id });
+    await tasks.schedule(frequent, routineB.id, { taskId: 'custom-replacement' });
+    await runtime.handlers.agent_profile_save({ ...routineProfile, max_routines: null, routine_min_minutes: null });
+    await assert.rejects(tasks.schedule(frequent, routineA.id, { taskId: 'restored-minimum' }), /cada menos de 30 minutos/);
+    await assert.rejects(
+      tasks.schedule({ ...frequent, every_minutes: 30 }, routineA.id, { taskId: 'restored-maximum' }),
+      /ya tiene 3 rutinas/,
+    );
+    const { tasks: afterReset } = await runtime.handlers.agent_tasks_list({});
+    assert.equal(afterReset.filter((task) => task.interval_ms > 0 && task.status === 'pending' &&
+      [routineA.id, routineB.id].includes(task.session_id)).length, 5, 'bajar el máximo conserva las rutinas');
     const { session: plainSession } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await tasks.schedule({ action: 'create', content: 'Sin agente', due_at: later(), every_minutes: 5 }, plainSession.id, { taskId: 'plain-fast' });
     for (const item of (await runtime.handlers.agent_tasks_list({})).tasks) {

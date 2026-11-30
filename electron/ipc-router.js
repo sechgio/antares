@@ -743,45 +743,56 @@ async function _maybeConfirmDbClear(method) {
   if (response !== 0) throw new Error('db_clear cancelado');
 }
 
-function _mcpCommandPreview(params) {
-  const command = typeof params.command === 'string' ? params.command.trim() : '';
-  const args = Array.isArray(params.args) ? params.args.map((arg) => String(arg)) : [];
-  return [command, ...args].join(' ').replace(/[\r\n]+/g, ' ').slice(0, 700);
-}
-
 async function _maybeConfirmMcpStdio(method, params) {
-  if (method !== 'mcp_server_add' || typeof dialog?.showMessageBox !== 'function') return;
-  if (!params || typeof params !== 'object' || params.transport !== 'stdio') return;
+  const registering = method === 'mcp_server_add' && params?.transport === 'stdio';
+  const listing = method === 'mcp_server_tools' && typeof params?.server === 'string' && params.server.length > 0;
+  if (!registering && !listing) return;
+  _ensureListeners();
+  const { approval, name } = await _sendRequest(
+    'mcp_server_stdio_prepare',
+    registering ? { command: params.command, args: params.args } : { server: params.server },
+  );
+  if (!approval && !registering) return;
+  if (!approval || typeof dialog?.showMessageBox !== 'function') {
+    throw new Error('No se pudo confirmar la ejecución del servidor MCP stdio');
+  }
   const now = Date.now();
   if (now - _lastMcpStdioConfirmAttemptAt < MCP_STDIO_CONFIRM_MIN_INTERVAL_MS) {
     throw new Error('El registro de servidores MCP stdio no puede repetirse con tanta rapidez; espera unos segundos');
   }
   _lastMcpStdioConfirmAttemptAt = now;
   const { getMainWindow } = require('./window-manager');
-  const name = typeof params.name === 'string' && params.name.trim() ? params.name.trim().slice(0, 120) : 'servidor MCP';
-  const commandPreview = _mcpCommandPreview(params) || '(comando vacío)';
+  const serverName = String(name || params.name || 'servidor MCP').trim().slice(0, 120);
+  const commandPreview = [approval.files[0].path, ...approval.args].map((arg) => JSON.stringify(arg)).join(' ');
+  const files = approval.files.map(({ path, sha256 }) => `${path}\nSHA-256 ${sha256}`).join('\n\n');
   const { response } = await dialog.showMessageBox(getMainWindow(), {
     type: 'warning',
-    buttons: ['Registrar servidor stdio', 'Cancelar'],
+    buttons: [approval.shell ? 'Autorizar intérprete de comandos' : 'Aprobar comando', 'Cancelar'],
     defaultId: 1,
     cancelId: 1,
     title: 'Ejecución nativa en tu equipo',
-    message: `¿Registrar «${name}» como servidor MCP stdio?`,
+    message: `¿Aprobar el comando de «${serverName}»?`,
     detail:
       'Antares ejecutará este comando como proceso nativo con tus permisos de usuario al verificar o usar el servidor:\n\n' +
       commandPreview +
-      '\n\nRegístralo solo si confías en su origen. Esta confirmación no puede ser sustituida por la interfaz.',
+      '\n\n' + files +
+      (approval.shell ? '\n\nEl intérprete puede evaluar cadenas y ejecutar otros comandos. Autorízalo solo si confías en su contenido.' : ''),
   });
-  if (response !== 0) throw new Error('Registro del servidor MCP cancelado');
+  if (response !== 0) throw new Error('Aprobación del servidor MCP cancelada');
+  return approval.receipt;
 }
 
 async function _callBackend(method, params) {
-  await _maybeConfirmMcpStdio(method, params);
   await _maybeConfirmDbClear(method);
   if (!isReady()) {
     if (getState() === STATE.FATAL) throw _buildUnavailableError();
     const ready = await waitForReady(STARTUP_WAIT_MS);
     if (!ready) throw _buildUnavailableError();
+  }
+
+  if (method === 'mcp_server_add' || method === 'mcp_server_tools') {
+    const approval = await _maybeConfirmMcpStdio(method, params);
+    params = { ...params, stdio_approval: approval };
   }
 
   let lastErr = null;

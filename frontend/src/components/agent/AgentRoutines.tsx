@@ -7,8 +7,6 @@ import Button from '../ui/Button';
 import Input from '../ui/Input';
 import ThemedSelect from '../ui/ThemedSelect';
 
-const MAX_ROUTINES = 3;
-
 function everyText(ms: number): string {
   const minutes = Math.round(ms / 60000);
   if (minutes % 1440 === 0) return minutes === 1440 ? 'cada día' : `cada ${minutes / 1440} días`;
@@ -16,7 +14,11 @@ function everyText(ms: number): string {
   return `cada ${minutes} min`;
 }
 
-export default function AgentRoutines({ profileId }: { profileId: string }) {
+export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMinutes = 30 }: {
+  profileId: string;
+  maxRoutines?: number;
+  routineMinMinutes?: number;
+}) {
   const { addToast } = useToast();
   const [sessions, setSessions] = useState<AgentSession[]>([]);
   const [routines, setRoutines] = useState<AgentTask[]>([]);
@@ -65,7 +67,7 @@ export default function AgentRoutines({ profileId }: { profileId: string }) {
     }
   };
 
-  const full = routines.length >= MAX_ROUTINES;
+  const full = routines.length >= maxRoutines;
   return (
     <div className="mt-3 space-y-2 rounded-2xl bg-[var(--bg-base)] px-3 py-2.5">
       <p className="text-[13px] text-[var(--text-primary)]">Rutinas</p>
@@ -90,7 +92,7 @@ export default function AgentRoutines({ profileId }: { profileId: string }) {
       {!sessions.length ? (
         <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">Abre una conversación con este agente para programarle rutinas.</p>
       ) : full ? (
-        <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">El agente ya tiene {MAX_ROUTINES} rutinas; cancela alguna para crear otra.</p>
+        <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">El agente ya tiene {maxRoutines} {maxRoutines === 1 ? 'rutina' : 'rutinas'}; cancela alguna para crear otra.</p>
       ) : (
         <div className="space-y-2">
           <ThemedSelect aria-label="Conversación de la rutina" value={destination?.value ?? ''}
@@ -106,7 +108,7 @@ export default function AgentRoutines({ profileId }: { profileId: string }) {
         </div>
       )}
       <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-        Cada rutina se ejecuta en la conversación elegida, con su presupuesto y sus permisos. Máximo {MAX_ROUTINES}. Las que programe el propio agente se repiten como mucho cada 30 minutos.
+        Cada rutina se ejecuta en la conversación elegida, con su presupuesto y sus permisos. Máximo {maxRoutines}. Las que programe el propio agente se repiten como mucho cada {routineMinMinutes} minutos.
       </p>
     </div>
   );

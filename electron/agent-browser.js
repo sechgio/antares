@@ -365,6 +365,9 @@ const barrierSessions = new Set();
 let downloadSlot = null;
 let engineChoice = null;
 let engineLink = null;
+let engineShutdown = Promise.resolve();
+const profileCleanup = new Map();
+const closingViews = new Map();
 const ephemeral = new Map();
 const sessionModes = new Map();
 let ephemeralSeq = 0;
@@ -434,14 +437,27 @@ function resolveMode(requested, profileMode) {
   return requested || (profile === 'persistent' ? 'persistent' : 'ephemeral');
 }
 
-function agentPartition(sessionId, requested, profileMode) {
+function profileKeyFor(profileId) {
+  if (!profileId) return null;
+  if (profileId.length < 64 && !/[^a-z0-9-]/.test(profileId) && !['browser', 'user'].includes(profileId)) {
+    return profileId;
+  }
+  // El espacio de 64 caracteres está reservado para IDs que no pueden usarse literalmente.
+  return require('node:crypto').createHash('sha256').update(profileId).digest('hex');
+}
+
+function persistentPartition(profileKey) {
+  return profileKey ? `persist:antares-agent-${profileKey}` : PARTITION;
+}
+
+function agentPartition(sessionId, requested, profileMode, profileKey) {
   const mode =
     requested === undefined && sessionModes.has(sessionId)
       ? sessionModes.get(sessionId)
       : resolveMode(requested, profileMode);
   if (mode !== 'ephemeral') {
     sessionModes.set(sessionId, mode);
-    return PARTITION;
+    return persistentPartition(profileKey);
   }
   let partition = ephemeral.get(sessionId);
   if (!partition) {
@@ -462,7 +478,15 @@ function agentPartition(sessionId, requested, profileMode) {
 function dropAgentView(tab) {
   if (tab.view) {
     if (alive(tab.parent)) tab.parent.contentView.removeChildView(tab.view);
-    if (alive(tab.view.webContents)) tab.view.webContents.close();
+    const contents = tab.view.webContents;
+    if (alive(contents)) {
+      const partition = tab.partition;
+      const closed = new Promise((resolve) => contents.once('destroyed', resolve));
+      const pending = Promise.all([closingViews.get(partition), closed]);
+      closingViews.set(partition, pending);
+      pending.then(() => { if (closingViews.get(partition) === pending) closingViews.delete(partition); });
+      contents.close();
+    }
   }
   tab.view = null;
   tab.parent = null;
@@ -473,6 +497,39 @@ function switchAgentPartition(partition) {
   if ((tab.partition || PARTITION) === partition) return;
   dropAgentView(tab);
   tab.partition = partition;
+}
+
+async function clearProfileStorage(profileId) {
+  const profileKey = profileKeyFor(profileId);
+  if (!profileKey) return;
+  if (profileCleanup.has(profileKey)) return profileCleanup.get(profileKey);
+  const partition = persistentPartition(profileKey);
+  const cleanup = Promise.resolve().then(async () => {
+    const tab = tabs.get(AGENT_TAB);
+    if (tab?.partition === partition) switchAgentPartition(PARTITION);
+    if (tab?.profileKey === profileKey) tab.profileKey = null;
+    if (engineLink?.profileKey === profileKey) {
+      if (alive(tab?.external)) tab.external.close();
+      if (tab) {
+        tab.external = null;
+        tab.opening = null;
+      }
+      detachEngine();
+    }
+    if (downloadSlot?.partition === partition) downloadSlot.cancel();
+    const cleared = await Promise.allSettled([
+      Promise.resolve(closingViews.get(partition)).then(() => {
+        const ses = sessionCache.get(partition) || require('electron').session.fromPartition(partition);
+        return ses.clearStorageData();
+      }),
+      engineShutdown.then(() => require('./agent-browser-engines').clearProfileStorage(profileKey)),
+    ]);
+    if (cleared.some(({ status }) => status === 'rejected')) {
+      throw new Error('No se pudo limpiar el almacenamiento del navegador de este agente');
+    }
+  }).finally(() => profileCleanup.delete(profileKey));
+  profileCleanup.set(profileKey, cleanup);
+  return cleanup;
 }
 
 // Cierra la vista, borra cookies, almacenamiento y caché de la partición efímera de la sesión y la libera.
@@ -712,7 +769,7 @@ function downloadContext(raw) {
   return { page_url: redactUrlSecrets(target.href), domain, policy_blocked: policy.isBlocked(domain), target_digest: targetDigest };
 }
 
-async function startDownload(raw, drafts, partition, sessionId, signal) {
+async function startDownload(raw, drafts, partition, sessionId, signal, profileKey) {
   if (!drafts) throw new Error('Los borradores requieren una conversación');
   const url = downloadTarget(raw).href;
   const policy = require('./agent-browser-policy');
@@ -722,6 +779,7 @@ async function startDownload(raw, drafts, partition, sessionId, signal) {
   if (!(await isPublicResolution(url))) {
     throw new Error('El navegador de Agent no accede a direcciones locales ni de la red privada');
   }
+  if (profileCleanup.has(profileKey)) await profileCleanup.get(profileKey);
   signal?.throwIfAborted();
   if (downloadSlot) throw browserError('Ya hay una descarga en curso en el navegador del agente', 'BROWSER_BUSY');
   const slot = { dir: drafts, url, partition, sessionId };
@@ -1116,17 +1174,22 @@ function applyEngine(next) {
   if (next === engineChoice) return state();
   const tab = tabs.get(AGENT_TAB);
   if (tab && alive(tab.external)) tab.external.close();
-  if (tab) tab.external = null;
-  if (engineLink)
-    engineLink.then(
-      (link) => link.close(),
-      () => {},
-    );
-  engineLink = null;
+  if (tab) {
+    tab.external = null;
+    tab.opening = null;
+  }
+  detachEngine();
   engineChoice = next;
-  if (next && tab && tab.view && alive(tab.view.webContents)) tab.view.webContents.close();
+  if (next && tab) dropAgentView(tab);
   notify('page');
   return state();
+}
+
+function detachEngine() {
+  if (!engineLink) return;
+  const { ready } = engineLink;
+  engineLink = null;
+  engineShutdown = ready.then((link) => link.close(), () => {});
 }
 
 function sessionOpenContext(params = {}) {
@@ -1148,28 +1211,37 @@ async function agentTab() {
   if (!engineChoice) return ensureTab(AGENT_TAB);
   const tab = tabEntry(AGENT_TAB);
   if (alive(tab.external)) return tab;
-  if (!tab.opening)
-    tab.opening = openExternal(tab).finally(() => {
-      tab.opening = null;
-    });
-  return tab.opening;
+  if (tab.opening) return tab.opening;
+  const opening = openExternal(tab);
+  tab.opening = opening;
+  try {
+    return await opening;
+  } finally {
+    if (tab.opening === opening) tab.opening = null;
+  }
 }
 
 async function openExternal(tab) {
   const choice = engineChoice;
+  const engines = require('./agent-browser-engines');
+  const profileKey = engines.isSession(choice) ? null : tab.profileKey || null;
+  if (engineLink && engineLink.profileKey !== profileKey) detachEngine();
   if (!engineLink) {
-    engineLink = require('./agent-browser-engines').launch(choice);
-    engineLink.then(
+    const ready = engineShutdown.then(() => engines.launch(choice, { profileKey }));
+    const pending = { profileKey, ready };
+    engineLink = pending;
+    ready.then(
       (link) =>
         link.onExit(() => {
-          if (engineChoice === choice && engineLink) engineLink = null;
+          if (engineLink === pending) detachEngine();
         }),
       () => {
-        if (engineChoice === choice) engineLink = null;
+        if (engineLink === pending) engineLink = null;
       },
     );
   }
-  const link = await engineLink;
+  const pending = engineLink;
+  const link = await pending.ready;
   let contents = null;
   const opened = await link.openTab({
     allow: requestAllowed,
@@ -1177,7 +1249,7 @@ async function openExternal(tab) {
       if (contents && permitted(url)) contents.loadURL(url).catch(() => {});
     },
   });
-  if (engineChoice !== choice) {
+  if (engineLink !== pending) {
     opened.close();
     throw browserError('El navegador del agente cambió mientras se abría; vuelve a intentarlo', 'ENGINE_CHANGED', {
       recoverable: true,
@@ -1604,9 +1676,17 @@ function refId(ref) {
   return String(ref || '').replace(/[^0-9]/g, '');
 }
 
-function current(id = AGENT_TAB, sessionId) {
+function current(id = AGENT_TAB, sessionId, profileKey) {
   const tab = tabs.get(id);
-  const contents = sessionId && tab?.sessionId && tab.sessionId !== sessionId ? null : tabContents(tab);
+  const ephemeralPartition = ephemeral.get(sessionId);
+  const wrongConversation = sessionId && tab?.sessionId && tab.sessionId !== sessionId;
+  const wrongProfile =
+    profileKey &&
+    (engineChoice
+      ? !require('./agent-browser-engines').isSession(engineChoice) && engineLink?.profileKey !== profileKey
+      : tab?.partition !== persistentPartition(profileKey) &&
+        (!ephemeralPartition || tab?.partition !== ephemeralPartition));
+  const contents = wrongConversation || wrongProfile ? null : tabContents(tab);
   if (!contents)
     throw new Error(
       id === AGENT_TAB
@@ -1635,8 +1715,8 @@ async function pageText(contents, offset = 0) {
   return { ...result, text_offset: start, text_total: text.length, ...(end < text.length ? { next_offset: end } : {}) };
 }
 
-async function approvalContext(contents, sessionId) {
-  contents ??= current(AGENT_TAB, sessionId);
+async function approvalContext(contents, sessionId, profileId) {
+  contents ??= current(AGENT_TAB, sessionId, profileKeyFor(profileId));
   const page = await contents.executeJavaScriptInIsolatedWorld(
     1001,
     [
@@ -1986,7 +2066,11 @@ async function observeAfter(contents, signal, navigate) {
   return snapshot(contents, 0, RESULT_BUDGET - 400);
 }
 
-async function run(name, params = {}, { dir, drafts, approvedContext, sessionId, resolvePath, browserMode, signal } = {}) {
+async function run(
+  name,
+  params = {},
+  { dir, drafts, approvedContext, sessionId, resolvePath, profileId, browserMode, signal } = {},
+) {
   signal?.throwIfAborted();
   const file = name === 'web_open' ? localTarget(params.url) : null;
   if (name === 'web_open' && file === null) {
@@ -2008,26 +2092,36 @@ async function run(name, params = {}, { dir, drafts, approvedContext, sessionId,
   const mark = { console: consoleSeq, net: netSeq };
   await waitForHumanIdle(name, tab, signal);
   signal?.throwIfAborted();
+  const profileKey = profileKeyFor(profileId);
   if (name === 'web_download') {
     return startDownload(
       params.url,
       drafts,
-      !engineChoice && sessionId ? agentPartition(sessionId, undefined, browserMode) : PARTITION,
+      sessionId && (!engineChoice || profileKey) ? agentPartition(sessionId, undefined, browserMode, profileKey) : PARTITION,
       sessionId,
       signal,
+      profileKey,
     );
   }
   if (name === 'web_open') {
-    const partition = !engineChoice && sessionId ? agentPartition(sessionId, params.mode, browserMode) : null;
-    if (tab?.sessionId && sessionId && tab.sessionId !== sessionId) {
+    const partition = !engineChoice && sessionId ? agentPartition(sessionId, params.mode, browserMode, profileKey) : null;
+    const target = file !== null ? await previewUrl(file, resolvePath) : normalizeUrl(params.url);
+    if (profileCleanup.has(profileKey)) await profileCleanup.get(profileKey);
+    signal?.throwIfAborted();
+    tab = tabEntry(AGENT_TAB);
+    if (
+      (tab.sessionId && sessionId && tab.sessionId !== sessionId) ||
+      (engineChoice && !require('./agent-browser-engines').isSession(engineChoice) && (tab.profileKey || null) !== profileKey)
+    ) {
       dropAgentView(tab);
       if (alive(tab.external)) tab.external.close();
       tab.external = null;
+      tab.opening = null;
     }
     if (partition) switchAgentPartition(partition);
-    if (sessionId) tabEntry(AGENT_TAB).sessionId = sessionId;
+    if (sessionId) tab.sessionId = sessionId;
+    tab.profileKey = profileKey;
     if (!docked) activeTab = AGENT_TAB;
-    const target = file !== null ? await previewUrl(file, resolvePath) : normalizeUrl(params.url);
     tab = await agentTab();
     notify('agent-open');
     const contents = tabContents(tab);
@@ -2037,12 +2131,12 @@ async function run(name, params = {}, { dir, drafts, approvedContext, sessionId,
     await load(contents, target, signal);
     return snapshot(contents);
   }
+  const contents = name !== 'web_handover' || profileKey ? current(AGENT_TAB, sessionId, profileKey) : null;
   if (tab && sessionId) tab.sessionId ||= sessionId;
   if (name === 'web_handover') {
     setUserControl(true, AGENT_TAB);
     return { handed_over: true, ...state() };
   }
-  const contents = current(AGENT_TAB, sessionId);
   if (name === 'web_read') return snapshot(contents, params.offset);
   if (name === 'web_screenshot') return screenshot(contents, dir, params.full_page === true);
   if (name === 'web_back') {
@@ -2392,12 +2486,7 @@ function close() {
   for (const tab of tabs.values()) {
     if (tab.view && alive(tab.view.webContents)) tab.view.webContents.close();
   }
-  if (engineLink)
-    engineLink.then(
-      (link) => link.close(),
-      () => {},
-    );
-  engineLink = null;
+  detachEngine();
   engineChoice = null;
   if (alive(host)) host.destroy();
   tabs.clear();
@@ -2426,6 +2515,7 @@ module.exports = {
   run,
   close,
   release,
+  clearProfileStorage,
   normalizeUrl,
   redactUrlSecrets,
   isWeb,

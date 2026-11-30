@@ -146,6 +146,7 @@ BUGS_BOTTLENECKS_AUDIT_*.md
 PERFORMANCE_AUDIT_*.md
 
 scripts/benchmark_*_results.json
+/benchmarks/agent-eval/
 
 *.trf
 

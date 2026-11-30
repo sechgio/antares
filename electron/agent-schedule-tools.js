@@ -13,9 +13,7 @@ const {
 } = require('./agent-task-utils');
 const queue = require('./agent-queue');
 const { listTasks, hasDeletedProfile, tick } = require('./agent-schedule-runner');
-
-const MAX_ROUTINES = 3;
-const ROUTINE_MIN_MINUTES = 30;
+const { DEFAULT_MAX_ROUTINES, DEFAULT_ROUTINE_MIN_MINUTES } = require('./agent-profiles');
 
 function resolveTimezone(value) {
   if (value === undefined || value === null || value === '')
@@ -140,43 +138,44 @@ async function schedule(args, sessionId, api) {
   const target = args.agent !== undefined ? await require('./agent-profiles').resolveTargetSession(args.agent) : null;
   const executor = target || session;
   const profileId = executor.profile && !executor.profile.portable ? executor.profile.id : null;
-  if (profileId && interval && !api?.byUser && interval < ROUTINE_MIN_MINUTES) {
-    throw validation(`Un agente no puede programarse rutinas cada menos de ${ROUTINE_MIN_MINUTES} minutos`);
-  }
-  const botSessions = profileId
-    ? new Set(
-        Object.values(await sessions())
-          .filter((item) => item.profile?.id === profileId)
-          .map((item) => item.id),
-      )
-    : null;
-  const checkRoutines = (doc, exceptId) => {
-    if (!botSessions || !interval) return;
-    const active = Object.values(doc.tasks).filter(
-      (task) =>
-        task.id !== exceptId &&
-        task.kind !== 'queue' &&
-        isActiveTask(task) &&
-        task.interval_ms > 0 &&
-        botSessions.has(task.target_session_id || task.session_id),
-    );
-    if (active.length >= MAX_ROUTINES)
-      throw validation(`Este agente ya tiene ${MAX_ROUTINES} rutinas; cancela alguna antes de crear otra`);
-  };
   return state.harness
     .commit(async (tx) => {
       const doc = await tx.doc(state.TasksDoc);
+      let profile;
       if (interval || trigger) {
         const { profiles } = await tx.doc(state.ProfilesDoc);
+        profile = profileId ? profiles[profileId] : null;
+        const minMinutes = profile?.routine_min_minutes ?? DEFAULT_ROUTINE_MIN_MINUTES;
+        if (profileId && interval && !api?.byUser && interval < minMinutes) {
+          throw validation(`Un agente no puede programarse rutinas cada menos de ${minMinutes} minutos`);
+        }
         if (hasDeletedProfile(session, profiles) || hasDeletedProfile(target, profiles)) {
           throw validation('El agente de esta conversación ya no existe');
         }
       }
+      const checkRoutines = async (exceptId) => {
+        if (!profileId || !interval) return;
+        const { sessions: byId } = await tx.doc(state.SessionsDoc);
+        const active = Object.values(doc.tasks).filter(
+          (task) =>
+            task.id !== exceptId &&
+            task.kind !== 'queue' &&
+            isActiveTask(task) &&
+            task.interval_ms > 0 &&
+            byId[task.target_session_id || task.session_id]?.profile?.id === profileId,
+        );
+        const maxRoutines = profile?.max_routines ?? DEFAULT_MAX_ROUTINES;
+        if (active.length >= maxRoutines) {
+          throw validation(
+            `Este agente ya tiene ${maxRoutines} ${maxRoutines === 1 ? 'rutina' : 'rutinas'}; cancela alguna antes de crear otra`,
+          );
+        }
+      };
       if (args.action === 'update') {
         const task = doc.tasks[id];
         if (!task || task.session_id !== sessionId) throw validation('El encargo programado no existe');
         if (task.status !== 'pending') throw validation('Solo puedes editar encargos pendientes');
-        if (hasInterval) checkRoutines(doc, task.id);
+        if (hasInterval) await checkRoutines(task.id);
         if (task.trial_id && task.content !== content) delete task.trial_id;
         task.content = content;
         if (!task.trigger) task.due_at = dueAt;
@@ -193,7 +192,7 @@ async function schedule(args, sessionId, api) {
       if (doc.tasks[id]) return { scheduled: { ...doc.tasks[id] } };
       if (Object.values(doc.tasks).filter(isActiveTask).length >= 100)
         throw validation('Ya hay 100 encargos pendientes');
-      checkRoutines(doc, null);
+      await checkRoutines(null);
       pruneTasks(doc);
       const now = Date.now();
       const task = {
