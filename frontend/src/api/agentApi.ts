@@ -103,6 +103,7 @@ export interface AgentProfile {
   memory_scope?: AgentMemoryScope;
   browser_mode?: AgentBrowserMode;
   daily_tokens?: number;
+  daily_usd?: number;
   dreaming?: boolean;
   recency_half_life_days?: number;
   model?: { provider: string; model: string } | null;
@@ -460,6 +461,15 @@ export interface AgentSkillCreateParams {
   body?: string;
 }
 
+export interface AgentDailyUsage {
+  day: string;
+  profile_id: string;
+  routine_id: string;
+  tokens: number;
+  unpriced_tokens: number;
+  cost_usd: number | null;
+}
+
 export const agentApi = {
   agentSessionsList: (includeProfileActivity = false) =>
     _invoke<{ sessions: AgentSession[] }>('agent_sessions_list', includeProfileActivity ? { include_profile_activity: true } : undefined),
@@ -644,8 +654,9 @@ export const agentApi = {
     _invoke<{ panel: AgentPanel; message: string }>('agent_panel_respond', { session_id, panel_id, response }),
 
   agentProfilesList: () => _invoke<{ profiles: AgentProfile[] }>('agent_profiles_list'),
+  agentUsageList: () => _invoke<{ rows: AgentDailyUsage[] }>('agent_usage_list'),
 
-  agentProfileSave: (p: { id?: string; name: string; color?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: { provider: string; model: string } | null }) =>
+  agentProfileSave: (p: { id?: string; name: string; color?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; daily_usd?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: { provider: string; model: string } | null }) =>
     _invoke<{ profile: AgentProfile }>('agent_profile_save', p),
 
   agentProfileDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_profile_delete', { id }),

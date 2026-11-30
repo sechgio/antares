@@ -48,6 +48,7 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
   const [memoryScope, setMemoryScope] = useState<AgentMemoryScope>(profile?.memory_scope ?? 'shared-read');
   const [model, setModel] = useState<{ provider: string; model: string } | null>(profile?.model ?? null);
   const [dailyTokens, setDailyTokens] = useState(profile?.daily_tokens ? String(profile.daily_tokens) : '');
+  const [dailyUsd, setDailyUsd] = useState(profile?.daily_usd ? String(profile.daily_usd) : '');
   const [dreaming, setDreaming] = useState(profile?.dreaming ?? false);
   const [recencyHalfLife, setRecencyHalfLife] = useState(String(profile?.recency_half_life_days ?? 14));
   const [instructions, setInstructions] = useState(profile?.instructions ?? '');
@@ -89,6 +90,7 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
         ...(profile ? { id: profile.id } : {}),
         name, color, description, role, memory_scope: memoryScope, instructions, starter,
         daily_tokens: dailyTokens.trim() ? Number(dailyTokens) : null,
+        ...(dailyUsd || profile?.daily_usd !== undefined ? { daily_usd: dailyUsd ? Number(dailyUsd) : null } : {}),
         dreaming,
         recency_half_life_days: recencyDays,
         model: model ?? null,
@@ -290,6 +292,17 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
                 placeholder="Sin límite" className="w-full" />
               <span className="block text-[11px] leading-relaxed text-[var(--text-muted)]">
                 Tokens de entrada y salida de todas sus conversaciones. Al agotarlos se detiene en un punto reanudable hasta el día siguiente.
+              </span>
+            </div>
+          </label>
+          <label className={FIELD}>
+            <span className={LABEL}>USD por día</span>
+            <div className="space-y-1.5">
+              <Input type="number" inputMode="decimal" min={0} step="any" value={dailyUsd}
+                onChange={(e) => setDailyUsd(e.target.value)} aria-label="Presupuesto diario en USD"
+                placeholder="Sin límite" className="w-full" />
+              <span className="block text-[11px] leading-relaxed text-[var(--text-muted)]">
+                Al alcanzar este importe estimado, el Bot se detiene hasta el día siguiente. El uso sin tarifa no suma al límite.
               </span>
             </div>
           </label>

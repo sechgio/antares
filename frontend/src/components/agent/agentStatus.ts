@@ -3,6 +3,7 @@ export const STATUS_LABEL: Record<string, string> = {
   empty: 'sin resultados',
   limit: 'límite de pasos',
   token_budget: 'presupuesto agotado',
+  usd_budget: 'presupuesto en USD agotado',
   invalid: 'contrato incumplido',
   partial: 'parcial',
   failed: 'falló',

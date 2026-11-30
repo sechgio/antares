@@ -3,7 +3,7 @@
 const appLog = require('../electron/app-log');
 const { assert, finish } = require('./helpers/harness');
 
-const { withCacheTelemetry } = require('../electron/agent-cache-telemetry');
+const { usageCounts, withCacheTelemetry } = require('../electron/agent-cache-telemetry');
 
 const USAGE = { input: 10, output: 2, cacheRead: 30, cacheWrite: 5, totalTokens: 47 };
 
@@ -90,6 +90,9 @@ async function main() {
     'el usage registra tokens y el porcentaje leído de caché');
     assert(usage.request_hash === prefix.request_hash,
       'usage y petición comparten el hash de la petición');
+    assert(JSON.stringify(usageCounts({ ...USAGE, cost: { total: 99 }, content: 'privado' })) ===
+      JSON.stringify({ input: 10, output: 2, cache_read: 30, cache_write: 5 }),
+    'la agregación recibe solo los cuatro contadores y no el costo del proveedor ni contenido');
     assert(events.some((entry) => entry.level === 'INFO' && entry.event === 'agent.cache_prefix'),
       'el prefijo se escribe en el log estructurado con nivel INFO');
 

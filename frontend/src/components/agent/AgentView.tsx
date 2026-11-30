@@ -18,6 +18,7 @@ import {
   ArrowDown,
   ArrowUp,
   CalendarClock,
+  ChartNoAxesColumn,
   ChevronDown,
   ChevronRight,
   CornerDownLeft,
@@ -127,6 +128,7 @@ import { activityText } from './statusPhrase';
 import { PlanCard, type PlanEvidence } from './AgentPlanCard';
 
 const AgentFilePreview = lazy(() => import('./AgentFilePreview'));
+const UsagePanel = lazy(() => import('./UsagePanel'));
 const POLL_MS = 1500;
 const CHAT_CACHE_LIMIT = 6;
 const SESSION_KEY = 'antares-agent-session';
@@ -421,6 +423,7 @@ export default function AgentView({
   const [dragging, setDragging] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
   const [tasksOpen, setTasksOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
   const [attentionInboxOpen, setAttentionInboxOpen] = useState(false);
   const [queued, setQueued] = useState<
     {
@@ -2095,6 +2098,10 @@ export default function AgentView({
                         title="Opciones de Bots" aria-expanded={botOptions.isOpen} onClick={botOptions.toggle}>
                         <SlidersHorizontal size={14} />
                       </button>
+                      <button type="button" className={BOT_HEADER_BUTTON} aria-label="Uso y costo"
+                        title="Uso y costo" onClick={() => setUsageOpen(true)}>
+                        <ChartNoAxesColumn size={14} />
+                      </button>
                       <button
                         type="button"
                         className={BOT_HEADER_BUTTON}
@@ -3156,6 +3163,12 @@ export default function AgentView({
         )}
         {tasksOpen && session && (
           <ScheduledTasksPanel sessions={sessions} sessionId={session.id} onClose={() => setTasksOpen(false)} />
+        )}
+        {usageOpen && (
+          <Suspense fallback={null}>
+            <UsagePanel profiles={profiles} onClose={() => setUsageOpen(false)}
+              onConfigure={(profile) => { setUsageOpen(false); setEditing(profile); }} />
+          </Suspense>
         )}
         {attentionInboxOpen && (
           <AgentAttentionInbox sessions={sessions} onClose={() => setAttentionInboxOpen(false)}

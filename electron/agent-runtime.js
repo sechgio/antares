@@ -371,6 +371,10 @@ async function profileSave(params = {}) {
     );
   }
   const dreaming = params.dreaming === undefined ? existing?.dreaming === true : params.dreaming;
+  const dailyUsd = params.daily_usd === undefined ? (existing?.daily_usd ?? null) : params.daily_usd;
+  if (dailyUsd !== null && (!Number.isFinite(dailyUsd) || dailyUsd <= 0)) {
+    throw validation('El presupuesto diario en USD debe ser mayor que cero o quedar vacío');
+  }
   if (typeof dreaming !== 'boolean') throw validation('Indica si el agente consolida su memoria cada noche');
   const recencyHalfLife =
     params.recency_half_life_days === undefined ? (existing?.recency_half_life_days ?? 14) : params.recency_half_life_days;
@@ -402,6 +406,7 @@ async function profileSave(params = {}) {
     ...(memoryScope !== 'shared-read' ? { memory_scope: memoryScope } : {}),
     ...(browserMode !== 'auto' ? { browser_mode: browserMode } : {}),
     ...(dailyTokens !== null ? { daily_tokens: dailyTokens } : {}),
+    ...(dailyUsd !== null ? { daily_usd: dailyUsd } : {}),
     ...(dreaming ? { dreaming: true } : {}),
     ...(recencyHalfLife !== 14 ? { recency_half_life_days: recencyHalfLife } : {}),
     ...(agentModel ? { model: agentModel } : {}),
@@ -895,7 +900,7 @@ async function messagesList(params, paged = false) {
       execution.compactionWindowFor(session),
     ),
     compacting: (projection.liveFor(session.conversationId).compactions || []).length > 0,
-    ...(budget ? { token_budget: { limit: budget.limit, used: budget.used } } : {}),
+    ...(budget?.limit ? { token_budget: { limit: budget.limit, used: budget.used } } : {}),
   };
 }
 
@@ -1043,7 +1048,9 @@ async function messageSend(params) {
   const budget = await execution.profileBudget(await execution.sessionProfile(session));
   if (budget && budget.exhausted) {
     throw validation(
-      'Este agente agotó su presupuesto diario de tokens; podrás seguir mañana o al ampliar su presupuesto',
+      budget.usdExhausted
+        ? 'Este agente agotó su presupuesto diario en USD; podrás seguir mañana o al ampliar su presupuesto'
+        : 'Este agente agotó su presupuesto diario de tokens; podrás seguir mañana o al ampliar su presupuesto',
     );
   }
   await execution.refreshTools();

@@ -5,7 +5,7 @@ const path = require('node:path');
 
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { clipMiddle, fitSummaryTranscript } = require('./agent-request-budget');
-const { shared, bridge, ctx, sessionForConversation } = require('./agent-shared');
+const { shared, bridge, ctx, sessions, sessionForConversation } = require('./agent-shared');
 
 const DEFAULT_POLICY = Object.freeze({
   enabled: true,
@@ -463,7 +463,6 @@ function compactionCycle(parts) {
 
 async function flushMemory(runtime, model, parts, sessionId) {
   const execution = require('./agent-execution');
-  const { sessions } = require('./agent-shared');
   const session = (await sessions())[sessionId];
   if (!session) return { skipped: 'sin sesión' };
   if (session.incognito === true) return { skipped: 'incógnito' };
@@ -490,7 +489,7 @@ async function flushMemory(runtime, model, parts, sessionId) {
     ], tools: [FLUSH_TOOL] },
     { cacheRetention: 'none', maxTokens: FLUSH_MAX_TOKENS, signal: runtime.signal },
   );
-  try { await execution.recordProfileUsage(session, message.usage); } catch {}
+  try { await execution.recordProfileUsage(session, message); } catch {}
   if (message.stopReason !== 'stop') throw new Error('el volcado no terminó (' + message.stopReason + ')');
   const text = (message.content || []).filter((block) => block.type === 'text').map((block) => block.text || '').join(String.fromCharCode(10));
   const call = (message.content || []).find((block) => block.type === 'toolCall' && block.name === FLUSH_TOOL.name);
@@ -499,7 +498,9 @@ async function flushMemory(runtime, model, parts, sessionId) {
   return bridge('agent_internal_memory_flush', { session_id: sessionId, entries });
 }
 
-async function summarize(runtime, model, parts) {
+async function summarize(runtime, model, parts, session) {
+  const execution = require('./agent-execution');
+  const profile = await execution.sessionProfile(session);
   const { isRetryableAssistantError, retryDelayMs } = await import('@earendil-works/pi-ai/utils/retry');
   const { estimateTextTokens } = await import('@earendil-works/pi-ai/utils/estimate');
   const policy = runtime.settings.compaction;
@@ -519,6 +520,9 @@ async function summarize(runtime, model, parts) {
   const transcript = fitSummaryTranscript(parts, priorities, budget, estimateTextTokens);
   for (let attempt = 1; ; attempt += 1) {
     runtime.signal.throwIfAborted();
+    if (profile?.daily_usd && (await execution.profileBudget(profile)).usdExhausted) {
+      throw new Error('se agotó el presupuesto diario en USD');
+    }
     const message = await runtime.models.completeSimple(
       model,
       {
@@ -534,6 +538,7 @@ async function summarize(runtime, model, parts) {
       { cacheRetention: 'none', maxTokens, signal: runtime.signal },
     );
     await recordSummaryUsage(runtime, message);
+    await execution.recordDailyUsage(session, message);
     runtime.signal.throwIfAborted();
     if (
       message.stopReason !== 'error' ||
@@ -619,7 +624,7 @@ async function beforeCompact(compaction, runtime, context) {
         detail: sanitizeError(err),
       });
     }
-    const message = await summarize(runtime, model, parts);
+    const message = await summarize(runtime, model, parts, (await sessions())[sessionId]);
     summary = summaryText(message);
     if (!summary) throw new Error(`el resumen no fue utilizable (${message.stopReason})`);
   } catch (err) {

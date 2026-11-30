@@ -114,6 +114,13 @@ function main() {
   const preloadMethods = extractPreloadMethods(preloadSource);
   const knownUsedMethods = new Set([...apiMethods, ...preloadMethods]);
   const allowed = catalog.METHOD_NAMES;
+  const usageRead = 'agent_usage_list';
+  const usageWrite = 'agent_internal_profile_usage_record';
+  if (!apiMethods.has(usageRead) || !catalog.PUBLIC_METHOD_NAMES.has(usageRead) || !catalog.IDEMPOTENT_METHODS.has(usageRead)
+    || !catalog.INTERNAL_METHODS.has(usageWrite) || catalog.PUBLIC_METHOD_NAMES.has(usageWrite)
+    || catalog.IDEMPOTENT_METHODS.has(usageWrite) || knownUsedMethods.has(usageWrite)) {
+    throw new Error('El renderer solo puede leer el uso diario; cada escritura privada se aplica una vez.');
+  }
   const memoryRevision = 'agent_internal_memory_revision';
   if (!allowed.has(memoryRevision) || knownUsedMethods.has(memoryRevision)
     || !catalog.INTERNAL_METHODS.has(memoryRevision) || !catalog.IDEMPOTENT_METHODS.has(memoryRevision)) {

@@ -54,6 +54,7 @@ const INTERNAL_RPCS = [
   'agent_internal_tools',
   'agent_internal_provider',
   'agent_internal_profile_usage',
+  'agent_internal_profile_usage_record',
   'agent_internal_approval_ensure',
   'agent_internal_approval_status',
   'agent_internal_approval_decide',
@@ -94,6 +95,8 @@ function makeBridge() {
         return { attention: state.attention };
       case 'agent_internal_profile_usage':
         return { tokens: 0 };
+      case 'agent_internal_profile_usage_record':
+        return {};
       case 'agent_internal_memory_revision':
         return { revision: 0 };
       case 'agent_internal_memory_context':
@@ -5028,6 +5031,56 @@ async function main() {
 
   {
     const { bridge } = makeBridge();
+    const records = [];
+    const usageBridge = async (method, params) => {
+      if (method === 'agent_internal_profile_usage_record') {
+        records.push(params);
+        return {};
+      }
+      if (method === 'agent_internal_profile_usage') {
+        return { tokens: 0, used_usd: records.filter((row) => row.profile_id === params.profile_id).length * 0.25 };
+      }
+      return bridge(method, params);
+    };
+    await openFaux([
+      fauxAssistantMessage('Rutina entregada'),
+      fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Turno reanudado'),
+    ], usageBridge);
+    const input = { name: 'Bot medido', instructions: 'x', tools: null };
+    const { profile } = await runtime.handlers.agent_profile_save({ ...input, daily_usd: 0.5 });
+    const { profile: kept } = await runtime.handlers.agent_profile_save({ id: profile.id, ...input });
+    assert(kept.daily_usd === 0.5 && !('daily_tokens' in kept), 'el límite en USD es independiente y persiste al omitirlo');
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    const { scheduled } = await runtime.handlers.agent_tasks_save({
+      session_id: session.id, content: 'Contenido privado de la rutina',
+      due_at: new Date(Date.now() + 60_000).toISOString(), every_minutes: 120,
+    });
+    await runtime.handlers.agent_tasks_run({ id: scheduled.id });
+    assert(await waitFor(() => records.some((row) => row.routine_id === scheduled.id)), 'la respuesta se atribuye a la rutina que la originó');
+    assert(await waitIdle(session.id), 'la rutina terminó');
+    await runtime.handlers.agent_session_incognito_set({ id: session.id, incognito: true });
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Turno privado' });
+    assert(await waitIdle(session.id), 'el turno que agota USD se detiene');
+    assert(records.length === 2 && records[1].private && !records[1].routine_id
+      && !JSON.stringify(records).includes('Contenido privado'), 'incógnito solo registra los contadores para el límite');
+    const paused = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(!paused.token_budget && paused.resumable
+      && paused.messages.some((message) => /presupuesto diario en USD/.test(message.content || '')),
+    'agotar USD pausa las llamadas y conserva una continuación');
+    await require('node:assert/strict').rejects(
+      runtime.handlers.agent_message_send({ session_id: session.id, content: 'Sigue' }), /presupuesto diario en USD/,
+    );
+    await runtime.handlers.agent_session_incognito_set({ id: session.id, incognito: false });
+    const { profile: cleared } = await runtime.handlers.agent_profile_save({ id: profile.id, ...input, daily_usd: null });
+    assert(!('daily_usd' in cleared), 'quitar el límite en USD lo elimina del perfil');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Sigue' });
+    assert(await waitFor(() => records.length === 3) && await waitIdle(session.id), 'quitar el límite admite otro turno');
+    await runtime.shutdown();
+  }
+
+  {
+    const { bridge } = makeBridge();
     const requests = [];
     const delegatedBridge = async (method, params) => {
       if (method === 'agent_internal_profile_usage') return { tokens: requests.length * 11 };
@@ -6835,7 +6888,8 @@ started = threading.Event()
 release = threading.Event()
 cancellations = 0
 
-def chat(provider: str, model: str, messages: list[JsonObject], *, system: str, tools: list[JsonObject]) -> JsonObject:
+def chat(provider: str, model: str, messages: list[JsonObject], *, system: str, tools: list[JsonObject],
+         meter_usage: bool = False) -> JsonObject:
     routes.append({"provider": provider, "model": model, "tools": [tool["name"] for tool in tools]})
     if messages[0]["content"] == "espera":
         started.set()
