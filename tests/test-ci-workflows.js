@@ -86,11 +86,12 @@ function run() {
     'frontend-shard-4',
     'backend',
   ];
-  assert(
-    (ciJobs.match(/^  [\w-]+:\s*$/gm) || []).length === workerJobs.length + 3,
-    'CI keeps the manual agent eval separate from the required workers, selector and aggregate',
-  );
   const workflow = parseYaml(ci);
+  const devAuditJobs = ['node-dev-audit', 'audit-python-dev'].filter((name) => name in workflow.jobs);
+  assert(
+    (ciJobs.match(/^  [\w-]+:\s*$/gm) || []).length === workerJobs.length + devAuditJobs.length + 3,
+    'CI keeps dev audits and manual agent eval separate from the required workers, selector and aggregate',
+  );
   const secretScan = workflow.jobs.gitleaks;
   assert(
     !secretScan.if &&
@@ -134,7 +135,7 @@ function run() {
   }
   assert(!/^\s+(?:strategy|matrix):/m.test(ci), 'CI does not accidentally multiply suites through a matrix');
   assert(!ci.includes('ubuntu-latest'), 'PR CI runs only on Windows');
-  for (const name of [...workerJobs, 'changes', 'verify']) {
+  for (const name of [...workerJobs, 'node-dev-audit', 'changes', 'verify']) {
     assert(
       job(name).includes('windows-latest') && job(name).includes('blacksmith-'),
       `${name} routes Windows jobs to Blacksmith when enabled with windows-latest fallback`,
@@ -148,6 +149,19 @@ function run() {
     );
   }
   assert(!job('lint').includes('needs:'), 'Lint stays unselected so changed-file format and audits always gate the PR');
+  const devAudit = workflow.jobs['node-dev-audit'];
+  const rollout = workflow.jobs.changes.steps.find((step) => step.id === 'audit-rollout');
+  const verify = workflow.jobs.verify.steps[0];
+  assert(
+    devAudit.needs === 'changes' &&
+      !devAudit.if &&
+      devAudit.steps.some((step) => step.run === 'bun run audit:node:dev') &&
+      devAudit['continue-on-error'] === "${{ needs.changes.outputs.node-dev-audit-advisory == 'true' }}" &&
+      workflow.jobs.changes.outputs['node-dev-audit-advisory'] === '${{ steps.audit-rollout.outputs.advisory }}' &&
+      verify.env.NODE_DEV_AUDIT_ADVISORY === '${{ needs.changes.outputs.node-dev-audit-advisory }}' &&
+      verify.env.NODE_DEV_AUDIT_RESULT === '${{ needs.node-dev-audit.result }}',
+    'CI always runs the separate dev audit and shares its rollout phase with the required check',
+  );
   const gateByJob = {
     typecheck: 'typecheck',
     build: 'build',
@@ -364,8 +378,8 @@ function run() {
   assert(
     workflow.jobs.verify.name === 'Lint, audit, and test (Windows)' &&
       workflow.jobs.verify.if === 'always()' &&
-      ['changes', ...workerJobs].every((name) => workflow.jobs.verify.needs.includes(name)) &&
-      workflow.jobs.verify.needs.length === workerJobs.length + 1,
+      ['changes', 'node-dev-audit', ...workerJobs].every((name) => workflow.jobs.verify.needs.includes(name)) &&
+      workflow.jobs.verify.needs.length === workerJobs.length + 2,
     'The existing required check always evaluates the selector and every worker job',
   );
   assert(
@@ -396,18 +410,41 @@ function run() {
         '-Command',
         `
       function Invoke-Gate { ${gate} }
+      function Get-AuditPhase($date) {
+        function Get-Date { return $date }
+        $env:GITHUB_OUTPUT = [IO.Path]::GetTempFileName()
+        try {
+          ${rollout.run}
+          return (Get-Content -LiteralPath $env:GITHUB_OUTPUT -Raw).Trim()
+        } finally {
+          Remove-Item -LiteralPath $env:GITHUB_OUTPUT
+        }
+      }
       $resultNames = @('TYPECHECK_RESULT', 'BUILD_RESULT', 'CONTRACTS_RESULT', 'ELECTRON_RESULT', 'FRONTEND_RESULT', 'FRONTEND_SHARD_2_RESULT', 'FRONTEND_SHARD_3_RESULT', 'FRONTEND_SHARD_4_RESULT', 'BACKEND_RESULT')
       $gateNames = @('GATE_TYPECHECK', 'GATE_BUILD', 'GATE_CONTRACTS', 'GATE_ELECTRON', 'GATE_FRONTEND', 'GATE_BACKEND')
       function Reset-Env {
         [Environment]::SetEnvironmentVariable('CHANGES_RESULT', 'success')
         [Environment]::SetEnvironmentVariable('GITLEAKS_RESULT', 'success')
         [Environment]::SetEnvironmentVariable('LINT_RESULT', 'success')
+        [Environment]::SetEnvironmentVariable('NODE_DEV_AUDIT_RESULT', 'success')
+        [Environment]::SetEnvironmentVariable('NODE_DEV_AUDIT_ADVISORY', 'false')
         foreach ($name in $gateNames) { [Environment]::SetEnvironmentVariable($name, 'true') }
         foreach ($name in $resultNames) { [Environment]::SetEnvironmentVariable($name, 'success') }
       }
       function Test-Rejected { try { Invoke-Gate; return $false } catch { return $true } }
       Reset-Env
       Invoke-Gate
+      if ((Get-AuditPhase '20261214') -ne 'advisory=true') { throw 'Audit should be advisory before the cutoff' }
+      if ((Get-AuditPhase '20261215') -ne 'advisory=false') { throw 'Audit should be required on the cutoff' }
+      $env:NODE_DEV_AUDIT_RESULT = 'failure'
+      $env:NODE_DEV_AUDIT_ADVISORY = 'true'
+      Invoke-Gate
+      $env:NODE_DEV_AUDIT_ADVISORY = 'false'
+      foreach ($state in @('failure', 'cancelled', 'skipped', '')) {
+        $env:NODE_DEV_AUDIT_RESULT = $state
+        if (-not (Test-Rejected)) { throw "Gate accepted required dev audit with result $state" }
+      }
+      Reset-Env
       foreach ($name in $resultNames) {
         foreach ($state in @('failure', 'cancelled', 'skipped', '')) {
           [Environment]::SetEnvironmentVariable($name, $state)
@@ -549,6 +586,10 @@ function run() {
     packageJson.scripts['audit:node'].includes('bun audit --omit=dev --audit-level=high') &&
       packageJson.scripts['audit:node'].includes('bun audit --cwd frontend --omit=dev --audit-level=high'),
     'shared Node audit covers Electron and frontend runtime dependencies via bun audit',
+  );
+  assert(
+    packageJson.scripts['audit:node:dev'] === 'bun audit --audit-level=high && bun audit --cwd frontend --audit-level=high',
+    'The dev audit checks high-severity findings in both lockfiles including dev dependencies',
   );
 
   assert(release.includes('uses: ./.github/actions/setup-ci'), 'Release verify reuses the shared setup-ci action');
