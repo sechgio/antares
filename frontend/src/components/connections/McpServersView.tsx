@@ -79,7 +79,7 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
   const toggleTools = async () => {
     const next = !expanded;
     setExpanded(next);
-    if (next && tools === null && !loadingTools) {
+    if (next && (tools === null || server.transport === 'stdio') && !loadingTools) {
       setLoadingTools(true);
       try {
         const res = await mcpApi.mcpServerTools(server.id);

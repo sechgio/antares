@@ -1419,6 +1419,28 @@ it('reutiliza la identidad de los mensajes que no cambian entre snapshots', () =
   expect(partial[1]).not.toBe(before[1]);
 });
 
+it('reutiliza un mensaje con el mismo relevo y lo reemplaza si cambia su estado', () => {
+  const message: AgentMessage = {
+    id: 1,
+    role: 'assistant',
+    content: 'Entrega',
+    ts: 1,
+    handoff: { task_id: 'task-1', peer_session_id: 's2', status: 'pending' },
+  };
+  const previous = [message];
+  const copied: AgentMessage = {
+    ...message,
+    handoff: { task_id: 'task-1', peer_session_id: 's2', status: 'pending' },
+  };
+  expect(reuseMessages(previous, [copied])).toBe(previous);
+
+  const updated: AgentMessage = {
+    ...copied,
+    handoff: { task_id: 'task-1', peer_session_id: 's2', status: 'delivered' },
+  };
+  expect(reuseMessages(previous, [updated])[0]).toBe(updated);
+});
+
 it('busca mensajes fuera de la última página, navega al resultado y vuelve', async () => {
   localStorage.setItem('antares-agent-session', session.id);
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
