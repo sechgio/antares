@@ -332,7 +332,7 @@ async function main() {
       /ya tiene 3 rutinas/,
     );
     const { tasks: afterReset } = await runtime.handlers.agent_tasks_list({});
-    assert.equal(afterReset.filter((task) => task.interval_ms > 0 && task.status === 'pending' &&
+    assert.equal(afterReset.filter((task) => (task.interval_ms > 0 || task.calendar) && task.status === 'pending' &&
       [routineA.id, routineB.id].includes(task.session_id)).length, 5, 'bajar el máximo conserva las rutinas');
     const { session: plainSession } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await tasks.schedule({ action: 'create', content: 'Sin agente', due_at: later(), every_minutes: 5 }, plainSession.id, { taskId: 'plain-fast' });
