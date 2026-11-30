@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import contextlib
+import difflib
 import hashlib
 import itertools
+import json
 import logging
 import ntpath
 import os
 import re
+import time
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -15,7 +18,8 @@ import yaml
 
 from backend.core.agent import computer_files, modules
 from backend.core.integrations.types import JsonObject
-from backend.utils.atomic_write import atomic_output_file
+from backend.core.json_store import backup_corrupt_file
+from backend.utils.atomic_write import atomic_output_file, atomic_write_json
 
 _MAX_BYTES = 64 * 1024
 _MAX_DESCRIPTION = 1024
@@ -171,6 +175,121 @@ def _skill_id(path: Path) -> str:
     return hashlib.sha256(os.path.normcase(str(path)).encode("utf-8")).hexdigest()[:24]
 
 
+_REVIEW_DIFF_LINES = 80
+
+
+def _snapshot_tree(root: Path, main_text: str | None = None) -> JsonObject:
+    entries: list[JsonObject] = []
+    texts: dict[str, str] = {}
+    for current, dirnames, filenames in os.walk(root):
+        base = Path(current)
+        dirnames[:] = sorted((name for name in dirnames if not (base / name).is_symlink()), key=str.casefold)
+        for filename in sorted(filenames, key=str.casefold):
+            target = base / filename
+            rel = target.relative_to(root).as_posix()
+            digest = hashlib.sha256()
+            size = -1
+            kind = "other"
+            text_data = bytearray()
+            try:
+                if target.is_symlink():
+                    kind = "link"
+                    with contextlib.suppress(OSError):
+                        digest.update(os.readlink(target).encode("utf-8", errors="surrogateescape"))
+                elif target.is_file():
+                    kind = "file"
+                    size = 0
+                    if rel == "SKILL.md" and main_text is not None:
+                        chunk = main_text.encode("utf-8")
+                        digest.update(chunk)
+                        size = len(chunk)
+                        text_data.extend(chunk)
+                    else:
+                        with target.open("rb") as handle:
+                            while chunk := handle.read(64 * 1024):
+                                digest.update(chunk)
+                                size += len(chunk)
+                                missing = _MAX_BYTES + 1 - len(text_data)
+                                if missing > 0:
+                                    text_data.extend(chunk[:missing])
+                    if size <= _MAX_BYTES:
+                        with contextlib.suppress(UnicodeDecodeError):
+                            texts[rel] = bytes(text_data).decode("utf-8-sig")
+            except OSError:
+                kind = "unreadable"
+            entries.append({"path": rel, "size": size, "kind": kind, "sha256": digest.hexdigest()})
+    canonical = json.dumps(entries, ensure_ascii=False, separators=(",", ":"))
+    return {"hash": hashlib.sha256(canonical.encode("utf-8")).hexdigest(), "entries": entries, "files": texts}
+
+
+def _review_file(library: Path, review_id: str) -> Path:
+    return library.parent / "skill-reviews" / f"{review_id}.json"
+
+
+def _read_review(library: Path, review_id: str) -> JsonObject | None:
+    try:
+        raw = json.loads(_review_file(library, review_id).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(raw, dict) or not isinstance(raw.get("hash"), str) \
+            or not isinstance(raw.get("files"), dict) or not isinstance(raw.get("entries"), list):
+        return None
+    return raw
+
+
+def _write_review(library: Path, review_id: str, record: JsonObject) -> None:
+    target = _review_file(library, review_id)
+    if target.exists() and _read_review(library, review_id) is None:
+        with contextlib.suppress(OSError):
+            backup_corrupt_file(target)
+    atomic_write_json(target, record)
+
+
+def _review_state(skill: _Skill, library: Path) -> JsonObject:
+    review_id = _skill_id(skill.path)
+    main_text = skill.content if skill.id.startswith("profile:") else None
+    snapshot = _snapshot_tree(skill.path.parent, main_text)
+    record = _read_review(library, review_id)
+    approved = isinstance(record, dict) and record.get("hash") == snapshot["hash"]
+    return {"id": review_id, "snapshot": snapshot, "record": record, "approved": approved}
+
+
+def _management_levels() -> tuple[Path, ...]:
+    home = Path(os.path.abspath(os.environ.get("SKILLS_HOME") or "skills"))
+    shared = Path(os.path.abspath(os.environ.get("ORBS_SHARED_HOME") or home / "_shared"))
+    roots: list[Path] = [shared, *_external_homes()]
+    with contextlib.suppress(OSError):
+        roots.extend(child for child in sorted(home.iterdir(), key=lambda item: item.name.casefold())
+                     if child.is_dir() and child != shared and child.name != "_shared")
+    agents_home = Path(os.path.abspath(os.environ.get("AGENTS_HOME") or "agents"))
+    roots.append(agents_home / "_shared" / "skills")
+    with contextlib.suppress(OSError):
+        roots.extend(child / "skills" for child in sorted(agents_home.iterdir(), key=lambda item: item.name.casefold())
+                     if child.is_dir() and child.name != "_shared")
+    return tuple(dict.fromkeys(roots))
+
+
+def _management_skills(library: Path, grants: dict[str, JsonObject]) -> tuple[list[_Skill], list[str], bool]:
+    levels = tuple(dict.fromkeys((library, *_management_levels())))
+    merged: dict[str, _Skill] = {}
+    warnings: list[str] = []
+    truncated = False
+    scans = [_catalog({}, library, library, (level,)) for level in levels]
+    scans.append(_catalog(grants, library, library, levels))
+    for catalog, scan_warnings, scan_truncated in scans:
+        truncated |= scan_truncated
+        warnings.extend(scan_warnings)
+        for skill in catalog:
+            merged.setdefault(str(skill.path), skill)
+    return sorted(merged.values(), key=lambda skill: (skill.name, str(skill.path))), list(dict.fromkeys(warnings)), truncated
+
+
+def management_catalog(library: Path, grants: dict[str, JsonObject]) -> JsonObject:
+    catalog, warnings, truncated = _management_skills(library, grants)
+    entries = [{**_public_entry(skill, library), "location": str(skill.path)} for skill in catalog]
+    return {"skills": entries, "library": str(library), "warnings": warnings, "truncated": truncated}
+
+
 @lru_cache(maxsize=_MAX_CANDIDATES)
 def _load_frontmatter(header: str) -> object:
     return yaml.safe_load(header)
@@ -271,6 +390,7 @@ def create(library: Path, name: object, description: object, content: object = "
     try:
         folder.mkdir(parents=True, exist_ok=True)
         _publish(target, encoded)
+        approve_path(target, library)
     except FileExistsError:
         with contextlib.suppress(OSError):
             folder.rmdir()
@@ -381,7 +501,7 @@ def _catalog(grants: dict[str, JsonObject], workspace: Path, library: Path,
     return sorted(found, key=lambda skill: (skill.name, str(skill.path))), warnings, truncated
 
 
-def _public_entry(skill: _Skill) -> JsonObject:
+def _public_entry(skill: _Skill, library: Path | None = None) -> JsonObject:
     entry: JsonObject = {"id": skill.id, "name": skill.name, "description": skill.description}
     if skill.version:
         entry["version"] = skill.version
@@ -391,14 +511,92 @@ def _public_entry(skill: _Skill) -> JsonObject:
         entry["requires_modules"] = list(skill.requires_modules)
     if skill.author:
         entry["author"] = skill.author
+    if library is not None:
+        state = _review_state(skill, library)
+        entry["review_id"] = state["id"]
+        entry["review_status"] = "approved" if state["approved"] else "pending"
     return entry
 
 
 def library_catalog(library: Path) -> JsonObject:
     levels = tuple(dict.fromkeys((library, *_levels(None))))
     catalog, warnings, truncated = _catalog({}, library, library, levels)
-    return {"skills": [_public_entry(skill) for skill in catalog],
+    return {"skills": [_public_entry(skill, library) for skill in catalog],
             "library": str(library), "warnings": warnings, "truncated": truncated}
+
+
+def _diff_preview(before: str, after: str) -> JsonObject:
+    diff = list(difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm="", n=2))
+    shown = diff[:_REVIEW_DIFF_LINES]
+    return {"preview": "\n".join(shown), "truncated": len(diff) > _REVIEW_DIFF_LINES,
+            "added_lines": sum(1 for line in diff if line.startswith("+") and not line.startswith("+++")),
+            "removed_lines": sum(1 for line in diff if line.startswith("-") and not line.startswith("---"))}
+
+
+def _review_diffs(record: JsonObject | None, snapshot: JsonObject) -> list[JsonObject]:
+    source = record or {}
+    raw_old_files = source.get("files")
+    raw_old_entries = source.get("entries")
+    old_files = raw_old_files if isinstance(raw_old_files, dict) else {}
+    old_items = raw_old_entries if isinstance(raw_old_entries, list) else []
+    old_entries = {str(item.get("path")): item for item in old_items if isinstance(item, dict)}
+    raw_items = snapshot.get("entries")
+    raw_files = snapshot.get("files")
+    current_items = raw_items if isinstance(raw_items, list) else []
+    current_files = raw_files if isinstance(raw_files, dict) else {}
+    current_entries = {str(item.get("path")): item for item in current_items if isinstance(item, dict)}
+    rows = []
+    for rel in sorted(set(old_entries) | set(current_entries), key=str.casefold):
+        if old_entries.get(rel) == current_entries.get(rel):
+            continue
+        before = old_files.get(rel) if isinstance(old_files.get(rel), str) else None
+        after = current_files.get(rel) if isinstance(current_files.get(rel), str) else None
+        status = "modified" if rel in old_entries and rel in current_entries else "added" if rel in current_entries else "removed"
+        row: JsonObject = {"path": rel, "status": status}
+        if before is not None or after is not None:
+            row.update(_diff_preview(before or "", after or ""))
+        else:
+            row.update({"preview": "", "truncated": False, "added_lines": 0, "removed_lines": 0, "unreadable": True})
+        rows.append(row)
+    return rows
+
+
+def _review_candidate(skill_id: object, grants: dict[str, JsonObject], library: Path) -> _Skill:
+    if not isinstance(skill_id, str) or not re.fullmatch(r"[a-f0-9]{24}", skill_id):
+        raise ValueError("Indica la skill devuelta por el catálogo")
+    catalog, _, _ = _management_skills(library, grants)
+    for skill in catalog:
+        if skill.id == skill_id or _skill_id(skill.path) == skill_id:
+            return skill
+    raise ValueError("Skill desconocida; actualiza el catálogo")
+
+
+def review_detail(skill_id: object, grants: dict[str, JsonObject], library: Path) -> JsonObject:
+    skill = _review_candidate(skill_id, grants, library)
+    state = _review_state(skill, library)
+    return {"skill": _public_entry(skill, library), "hash": state["snapshot"]["hash"],
+            "pending": not state["approved"], "files": _review_diffs(state["record"], state["snapshot"])}
+
+
+def approve_path(target: Path, library: Path) -> None:
+    snapshot = _snapshot_tree(target.parent)
+    _write_review(library, _skill_id(target), {"version": 1, "hash": snapshot["hash"],
+                                              "entries": snapshot["entries"], "files": snapshot["files"],
+                                              "approved_at": int(time.time() * 1000)})
+
+
+def approve(skill_id: object, expected_hash: object, grants: dict[str, JsonObject], library: Path) -> JsonObject:
+    if not isinstance(expected_hash, str) or not re.fullmatch(r"[a-f0-9]{64}", expected_hash):
+        raise ValueError("El hash de revisión no es válido")
+    skill = _review_candidate(skill_id, grants, library)
+    state = _review_state(skill, library)
+    snapshot = state["snapshot"]
+    if snapshot["hash"] != expected_hash:
+        raise ValueError("La skill cambió durante la revisión; vuelve a abrir el diff")
+    record = {"version": 1, "hash": snapshot["hash"], "entries": snapshot["entries"],
+              "files": snapshot["files"], "approved_at": int(time.time() * 1000)}
+    _write_review(library, state["id"], record)
+    return {"skill": _public_entry(skill, library), "approved": True}
 
 
 def resolve(skill_id: object, grants: dict[str, JsonObject], workspace: Path, library: Path,
@@ -420,6 +618,8 @@ def resolve(skill_id: object, grants: dict[str, JsonObject], workspace: Path, li
         skill = _skill(candidate, grants, workspace, library, levels)
     except (OSError, ValueError):
         raise ValueError("La skill ya no está disponible; vuelve a elegirla del catálogo") from None
+    if not _review_state(skill, library)["approved"]:
+        raise ValueError("La skill está pendiente de revisión en Complementos → Habilidades")
     warning = None
     if agent_id is not None and len(levels) > 1 and skill.path.parent.parent == levels[1]:
         warning = f"La skill {skill.name} no existe en el perfil del agente; se usa la versión compartida (_shared)."
@@ -458,7 +658,7 @@ def run(name: str, params: JsonObject, grants: dict[str, JsonObject], workspace:
             if all(fold(word) in fold(f"{candidate_skill.name} {candidate_skill.description}") for word in words):
                 matches.append(candidate_skill)
         return computer_files.fit({
-            "skills": [{**_public_entry(skill),
+            "skills": [{**_public_entry(skill, library),
                         "description": (computer_files.utf16_slice(skill.description, 0, 240)
                                         if skill.id.startswith("profile:") else skill.description[:240]), "location": str(skill.path),
                         "provenance": "profile" if skill.id.startswith("profile:")
@@ -501,6 +701,8 @@ def run(name: str, params: JsonObject, grants: dict[str, JsonObject], workspace:
             except (OSError, ValueError):
                 raise ValueError("La skill ya no está disponible; consulta skills_list y comprueba sus permisos") from None
             text = _read(skill.path.parent / relative.replace("\\", "/"), grants, workspace, library, levels)
+        if not _review_state(skill, library)["approved"]:
+            raise ValueError("La skill está pendiente de revisión en Complementos → Habilidades")
         portable_page = skill_id.startswith("profile:")
         total = len(text.encode("utf-16-le", errors="surrogatepass")) // 2 if portable_page else len(text)
 

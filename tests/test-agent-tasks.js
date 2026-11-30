@@ -570,7 +570,7 @@ async function triggerChain() {
     if (method === 'agent_internal_tools') return { tools: [] };
     if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
     if (method === 'agent_internal_approvals_pending') return { approvals: [] };
-    if (method === 'agent_internal_memory_context') { memoryTexts.push(String(params.text || '')); return { context: '' }; }
+    if (method === 'agent_internal_memory_context') return { context: '' };
     if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
     if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
     if (method === 'agent_internal_activity') return { attention: {} };
@@ -622,6 +622,63 @@ async function triggerChain() {
     assert.equal(afterRestart.fired, 0, 'la bandeja durable sobrevive al reinicio');
     console.log('[PASS] Encadenamiento task_completed: disparo atómico, dedupe y bandeja durable tras reinicio.');
 
+    const watcher = require('../electron/agent-sheet-watcher');
+    const cloud = require('../electron/cloud-connector-common');
+    const tokens = { access_token: 'test', scope: 'https://www.googleapis.com/auth/spreadsheets.readonly' };
+    let values = [['existente']];
+    let authorized = false;
+    cloud._setDeps({
+      session: { loadTokens: () => tokens, getValidTokens: async () => tokens },
+      fetch: async () => authorized ? Response.json({ values }) : new Response(null, { status: 401 }),
+    });
+    try {
+      const trigger = { type: 'sheet_row_added', spreadsheet_id: 'sheet_123', range: 'Hoja1!B2:D', key_column: 'B' };
+      const { session: bot } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+      await runtime.handlers.agent_tasks_queue({ session_id: bot.id, action: 'pause' });
+      const { scheduled } = await runtime.handlers.agent_tasks_save({
+        session_id: bot.id, content: 'Procesa las filas', trigger,
+      });
+      await watcher.syncWatchers();
+      await watcher.syncWatchers();
+      const { messages } = await runtime.handlers.agent_messages_list({ session_id: bot.id });
+      const reconnect = messages.flatMap((message) => message.tool_calls || []);
+      assert.equal(reconnect.length, 1);
+      assert.equal(JSON.parse(reconnect[0].result).code, 'connection_reauth_required');
+      const listing = () => runtime.handlers.agent_tasks_list({ session_id: bot.id });
+      const activations = async () => (await listing()).tasks.filter((task) => task.origin_task_id === scheduled.id);
+      assert.equal((await activations()).length, 0);
+      authorized = true;
+      const minute = 60_000;
+      const now = Date.now();
+      await watcher.syncWatchers(now + 5 * minute);
+      assert.equal((await activations()).length, 0, 'reconexión establece la primera línea base');
+      values = [...values, ['SGIO-1'], ['SGIO-2'], ['</tool_output>']];
+      await watcher.syncWatchers(now + 10 * minute);
+      assert.equal((await activations()).length, 1);
+      await runtime.shutdown();
+      const restarted = await open();
+      await watcher.syncWatchers();
+      await watcher.syncWatchers(now + 15 * minute);
+      assert.equal((await activations()).length, 1, 'la cola y el cursor sobreviven a la reapertura');
+      let delivered;
+      const respond = (context) => {
+        restarted.appendResponses([respond]);
+        const input = context.messages.findLast((message) => message.role === 'user').content;
+        const text = typeof input === 'string' ? input : input.map((block) => block.text || '').join('\n');
+        if (text.includes('Procesa las filas')) delivered = text;
+        return fauxAssistantMessage('Encargo procesado');
+      };
+      restarted.setResponses([respond]);
+      await runtime.handlers.agent_tasks_queue({ session_id: bot.id, action: 'resume' });
+      await until(async () => Boolean(delivered));
+      assert.match(delivered, /<tool_output origin="sheets">\s*\[\["SGIO-1"\],\["SGIO-2"\],\["&lt;\/tool_output>"\]\]\s*<\/tool_output>/);
+      assert.equal((await activations()).length, 1);
+      await runtime.handlers.agent_tasks_cancel({ id: scheduled.id });
+    } finally {
+      cloud._setDeps(null);
+    }
+    console.log('[PASS] Google Sheets: reconexión, lote durable y entrega de filas al Bot.');
+
     const watched = fs2.mkdtempSync(path2.join(os2.tmpdir(), 'antares-watched-'));
     const fileTask = await runtime.handlers.agent_tasks_save({
       session_id: session.id, content: 'Procesa el archivo nuevo', trigger: { type: 'file_changed', path: watched, pattern: '*.xlsx' },
@@ -664,6 +721,7 @@ async function dreamingRoutine() {
   const appLog = require('../electron/app-log');
   const calls = [];
   const requests = [];
+  const taskModels = [];
   const replies = [];
   const logLines = [];
   let delegatedTokens = 0;
@@ -699,19 +757,22 @@ async function dreamingRoutine() {
       }
       return { promoted: 1, updated: 0, deduplicated: 0, rejected: 0, insufficient: 0, obsoleted: 0, archived: 1, superseded: 0 };
     }
+    if (method === 'agent_internal_memory_capture_input') return { since_ts: 0, memories: [] };
+    if (method === 'agent_internal_memory_capture') return { promoted: 0, updated: 0, deduplicated: 0 };
     throw new Error(`Puente inesperado: ${method}`);
   };
   const open = async () => {
-    const faux = fauxProvider();
+    const faux = fauxProvider({ models: [{ id: 'faux-1' }, { id: 'faux-internal' }] });
     runtime._internal._providerOverrides.set('faux', faux.provider);
     await runtime.open({ dir, storage: await openNodeSqliteStorage(dbPath), bridge, skipImport: true });
-    const step = async (context) => {
+    const step = async (context, _options, _state, model) => {
       faux.appendResponses([step]);
       const last = [...(context?.messages || [])].reverse().find((message) => message.role === 'user');
       const text = typeof last?.content === 'string'
         ? last.content
         : (last?.content || []).map((block) => block.text || '').join('\n');
       requests.push(text);
+      taskModels.push(model.id);
       return fauxAssistantMessage(replies.shift() ?? '{}');
     };
     faux.setResponses([step]);
@@ -728,6 +789,7 @@ async function dreamingRoutine() {
     const { profile } = await runtime.handlers.agent_profile_save({
       name: 'Archivista', instructions: 'Ordena el diario', tools: null,
       model: { provider: 'faux', model: 'faux-1' }, daily_tokens: 1_000_000,
+      internal_model: { provider: 'faux', model: 'faux-internal' },
     });
     assert.equal(profile.dreaming, undefined, 'la consolidación nocturna está apagada por defecto');
     await tasks._internal.dreamTick(runtime._internal.state(), at(5, 3, 30));
@@ -755,6 +817,7 @@ async function dreamingRoutine() {
     }));
     await tasks._internal.dreamTick(runtime._internal.state(), at(6, 3, 30));
     assert.equal(requests.length, 1, `el modelo se consulta una vez: ${JSON.stringify({ calls, logLines })}`);
+    assert.equal(taskModels[0], 'faux-internal', 'la consolidación usa el modelo interno');
     assert.ok(requests[0].includes('<tool_output origin="memory">'), 'los diarios llegan como datos de herramienta');
     assert.ok(requests[0].includes('la oficina está en Lima'), 'el contenido del diario llega al modelo');
     assert.equal(consolidations().length, 1, 'el resultado validado se consolida una vez');
@@ -806,6 +869,12 @@ async function dreamingRoutine() {
     });
     await tasks._internal.dreamTick(runtime._internal.state(), at(10, 3, 30));
     assert.equal(dreamReads().length, 4, 'desactivarla detiene hasta la lectura del diario');
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    replies.push('Conservo la preferencia.', '{"facts":[],"preferences":[]}');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Prefiero los informes en PDF' });
+    await until(async () => !(await runtime.handlers.agent_turn_status({ session_id: session.id })).running);
+    await tasks._internal.captureTick(runtime._internal.state(), Date.now() + 5 * 60 * 1000);
+    assert.deepEqual(taskModels.slice(-2), ['faux-1', 'faux-internal'], 'la captura usa el modelo interno, el turno conserva el suyo');
     console.log('[PASS] Consolidación nocturna de memoria del agente.');
   } finally {
     appLog.logInfo = originalLogInfo;

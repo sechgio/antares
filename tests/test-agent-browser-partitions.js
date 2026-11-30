@@ -113,6 +113,16 @@ async function main() {
       'la partición del usuario también recibe sus propias barreras');
     assert(views.length === 2, 'cada pestaña construye su propia vista');
 
+    for (const partition of [agentPartition, userPartition]) {
+      const checkRequest = (url, resourceType) => new Promise((resolve) => {
+        partition.beforeRequest({ url, resourceType }, resolve);
+      });
+      const publicPage = await checkRequest('https://publico.example', 'mainFrame');
+      const privateScript = await checkRequest('http://127.0.0.1/privado.js', 'script');
+      assert(publicPage.cancel === false && privateScript.cancel === true,
+        `la barrera de ${partition.partitionId} permite la web pública y rechaza subrecursos privados`);
+    }
+
     const agentView = views[0];
     browser.setUserControl(true, 'agent');
     assert(!agentView.webContents.isDestroyed() && views.length === 2

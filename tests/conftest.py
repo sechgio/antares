@@ -97,6 +97,18 @@ def patch_field_names(monkeypatch, *names: str) -> None:
 
 
 @pytest.fixture
+def isolated_mcp_stdio_pool(monkeypatch):
+    from backend.core.integrations import mcp_stdio
+
+    pool = mcp_stdio.McpStdioPool()
+    monkeypatch.setattr(mcp_stdio, "pool", pool)
+    try:
+        yield
+    finally:
+        pool.shutdown()
+
+
+@pytest.fixture
 def backend_process():
     proc, stderr_lines = spawn_backend()
     await_ready(proc, stderr_lines)

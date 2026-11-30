@@ -126,6 +126,12 @@ async function _open(options = {}) {
       scope: 'session',
       initial: () => ({ tasks: {}, queues: {}, next_queue_seq: 1 }),
     });
+    const SettingsDoc = pi.defineDoc({
+      kind: 'antares.agent.settings',
+      version: 1,
+      scope: 'session',
+      initial: () => ({}),
+    });
     const PolicyDoc = pi.defineDoc({
       kind: 'antares.agent.policy',
       version: 1,
@@ -164,6 +170,7 @@ async function _open(options = {}) {
         options.compaction || (options.settings && options.settings.compaction) || compactionPolicy.loadPolicy(dir),
       ...(options.retry ? { retry: options.retry } : {}),
     };
+    execution.routeModelRequests(models, { ...pi.DEFAULT_RETRY_POLICY, ...settings.retry });
     const harness = await pi.Harness.open(storage, { models, registry, settings }, ctx());
     shared.boot = crypto.randomUUID();
     shared.state = {
@@ -173,6 +180,7 @@ async function _open(options = {}) {
       SessionsDoc,
       ProfilesDoc,
       TasksDoc,
+      SettingsDoc,
       PolicyDoc,
       WaitsDoc,
       BudgetDoc,
@@ -184,6 +192,11 @@ async function _open(options = {}) {
       convIndex: shared.convToSession,
       portableProfiles: new Map(),
     };
+    const powerSaveBlocker = options.powerSaveBlocker || (process.versions.electron && require('electron').powerSaveBlocker);
+    if (powerSaveBlocker) {
+      shared.state.keepAwake = require('./agent-keep-awake').observeKeepAwake(shared.state, powerSaveBlocker, ctx());
+      await shared.state.keepAwake.ready;
+    }
     const policy = await harness.snapshot(PolicyDoc, ctx());
     shared.globalRules = { ...(policy && policy.rules ? policy.rules : {}) };
     shared.globalScopedRules = Array.isArray(policy && policy.scoped_rules) ? policy.scoped_rules.map((rule) => ({ ...rule })) : [];
@@ -326,6 +339,19 @@ async function profilesList() {
   return { profiles };
 }
 
+async function profileModel(raw) {
+  if (!raw || typeof raw.provider !== 'string' || typeof raw.model !== 'string') {
+    throw validation('Cada modelo debe indicar proveedor y modelo');
+  }
+  const provider = _text(raw.provider, 'un proveedor', 120, true);
+  const model = _text(raw.model, 'un modelo', 120, true);
+  if ([provider, model].some((value) => /^xai-[a-z0-9_-]{20,}$/i.test(value))) {
+    throw validation('Un agente no guarda contraseñas, claves ni tokens');
+  }
+  await execution.ensureProvider(provider, model);
+  return { provider, model };
+}
+
 async function profileSave(params = {}) {
   if (
     params.color !== undefined &&
@@ -389,6 +415,16 @@ async function profileSave(params = {}) {
     await execution.ensureProvider(provider, modelId);
     agentModel = { provider, model: modelId };
   }
+  let fallbackModels = existing?.fallback_models;
+  if (params.fallback_models !== undefined) {
+    const backups = params.fallback_models;
+    if (!Array.isArray(backups) || backups.length > 3) throw validation('Elige hasta tres modelos de respaldo');
+    fallbackModels = [];
+    for (const backup of backups) fallbackModels.push(await profileModel(backup));
+  }
+  const internalModel = params.internal_model === undefined
+    ? existing?.internal_model
+    : params.internal_model === null ? null : await profileModel(params.internal_model);
   const now = Date.now();
   const profile = {
     id: existing ? existing.id : crypto.randomBytes(6).toString('hex'),
@@ -406,6 +442,8 @@ async function profileSave(params = {}) {
     ...(dreaming ? { dreaming: true } : {}),
     ...(recencyHalfLife !== 14 ? { recency_half_life_days: recencyHalfLife } : {}),
     ...(agentModel ? { model: agentModel } : {}),
+    ...(fallbackModels?.length ? { fallback_models: fallbackModels } : {}),
+    ...(internalModel ? { internal_model: internalModel } : {}),
     created_at: existing ? existing.created_at : now,
     updated_at: now,
   };
@@ -670,6 +708,20 @@ async function policyState() {
     scoped_rules: Array.isArray(doc && doc.scoped_rules) ? doc.scoped_rules.map((rule) => ({ ...rule })) : [],
     audit: Array.isArray(doc && doc.audit) ? doc.audit.slice(-50).map((entry) => ({ ...entry })) : [],
   };
+}
+
+async function settingsGet() {
+  const { harness, SettingsDoc } = shared.state;
+  const settings = await harness.snapshot(SettingsDoc, ctx());
+  return { keep_awake: settings?.keep_awake !== false };
+}
+
+async function settingsSet({ keep_awake }) {
+  const { harness, SettingsDoc } = shared.state;
+  await harness.commit(async (tx) => {
+    (await tx.doc(SettingsDoc)).keep_awake = keep_awake;
+  }, ctx());
+  return { keep_awake };
 }
 
 async function runGraph() {
@@ -1413,6 +1465,7 @@ async function skillsIndex(session, tools) {
   if (!tools.some((tool) => tool.name === 'skills_read')) return null;
   const { skills } = await bridge('agent_skills_list', {}).catch(() => ({ skills: [] }));
   const index = (skills || [])
+    .filter((skill) => skill.review_status !== 'pending')
     .slice(0, MAX_INDEXED_SKILLS)
     .map((skill) => `- ${skill.name} (skill_id ${skill.id}): ${String(skill.description || '').slice(0, 160)}`)
     .join('\n');
@@ -1882,6 +1935,7 @@ async function _resultEntryFor(conv, callId) {
 }
 
 async function shutdown() {
+  shared.state?.keepAwake?.dispose();
   await require('./agent-tasks').stop();
   for (const stream of shared.watchers.values()) {
     try {
@@ -1954,6 +2008,8 @@ module.exports = {
     agent_session_rules_set: sessionRulesSet,
     agent_policy_get: policyState,
     agent_policy_rules_set: policyRulesSet,
+    agent_settings_get: settingsGet,
+    agent_settings_set: settingsSet,
     agent_run_graph: runGraph,
     agent_session_reasoning_set: sessionReasoningSet,
     agent_messages_list: messagesList,

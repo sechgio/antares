@@ -29,6 +29,33 @@ def test_mcp_stdio_approval_is_internal_and_public_inputs_remain_compatible():
         jsonschema.validate({**legacy_params, "stdio_approval": "receipt"}, schema)
 
 
+def test_agent_keep_awake_validates_the_renderer_setting():
+    import jsonschema
+
+    entry = _catalog()["methods"]["agent_settings_set"]
+    assert entry["validateNativeInput"] is True
+    schema = entry["inputSchema"]
+    for enabled in (True, False):
+        jsonschema.validate({"keep_awake": enabled}, schema)
+    for invalid in ({}, {"keep_awake": "false"}, {"keep_awake": True, "rules": {}}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(invalid, schema)
+
+def test_supabase_admin_invoke_allows_only_the_two_admin_functions() -> None:
+    import jsonschema
+
+    entry = _catalog()["methods"]["supabase_admin_invoke"]
+    assert entry["handler"] == "native:supabase_admin"
+    assert entry["validateNativeInput"] is True
+    assert not entry.get("idempotent")
+    params = {"authorization": "Bearer user-token", "api_key": "public-key", "body": "{}"}
+    for name in ("admin-create-user", "admin-delete-user"):
+        jsonschema.validate({**params, "function_name": name}, entry["inputSchema"])
+    for extra in ({"function_name": "other"}, {"url": "https://example.test"}, {"authorization": "user-token"}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**params, "function_name": "admin-create-user", **extra}, entry["inputSchema"])
+
+
 def test_agent_session_activity_is_optional_for_existing_clients():
     import jsonschema
 
@@ -189,6 +216,10 @@ def test_agent_memory_update_declares_optional_journal_date():
     assert schema["properties"]["date"]["pattern"] == r"^\d{4}-\d{2}-\d{2}$"
     jsonschema.validate({"id": "m1", "action": "edit", "date": "2026-10-30"}, schema)
     jsonschema.validate({"id": "m1", "action": "disable"}, schema)
+    jsonschema.validate({"id": "m1", "action": "edit", "workstream_status": "pausado", "next_step": ""}, schema)
+    jsonschema.validate({"id": "m1", "action": "edit", "entity_type": "ot", "aliases": ["OT-42"]}, schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"id": "m1", "action": "edit", "workstream_status": "disabled"}, schema)
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({"id": "m1", "action": "edit", "date": "30/10/2026"}, schema)
 
@@ -225,6 +256,19 @@ def test_agent_profile_tools_deny_is_an_optional_list_of_names():
     for tools_deny in (None, "shell_run", [1]):
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({**params, "tools_deny": tools_deny}, schema)
+
+
+def test_agent_profile_routing_fields_are_optional_and_bounded():
+    import jsonschema
+
+    schema = _catalog()["methods"]["agent_profile_save"]["inputSchema"]
+    legacy = {"name": "Revisor", "instructions": "Revisa documentos"}
+    model = {"provider": "xai", "model": "grok-4.7"}
+    jsonschema.validate({**legacy, "fallback_models": [model] * 3, "internal_model": model}, schema)
+    jsonschema.validate({**legacy, "fallback_models": [], "internal_model": None}, schema)
+    for extra in ({"fallback_models": [model] * 4}, {"fallback_models": [None]}, {"internal_model": {"provider": "xai"}}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**legacy, **extra}, schema)
 
 
 def test_agent_profile_daily_tokens_is_a_bounded_integer_or_null():

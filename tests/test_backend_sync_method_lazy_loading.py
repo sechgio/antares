@@ -2,8 +2,12 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from backend import main as backend_main
 from backend.core.scheduler import WorkScheduler
+
+pytestmark = pytest.mark.usefixtures("isolated_mcp_stdio_pool")
 
 
 def _fresh_scheduler(monkeypatch, *, sync: bool = False) -> WorkScheduler:

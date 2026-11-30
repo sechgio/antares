@@ -8,11 +8,21 @@ const API_DIR = path.join(ROOT, 'frontend', 'src', 'api');
 const PRELOAD_PATH = path.join(ROOT, 'electron', 'preload.js');
 const CATALOG_PATH = path.join(ROOT, 'shared', 'ipc-method-catalog.js');
 const memoryShare = require('../shared/ipc-method-catalog.json').methods;
+const { agent_settings_get: readSettings, agent_settings_set: writeSettings } = memoryShare;
+if (readSettings.handler !== 'native:agent' || !readSettings.idempotent || writeSettings.handler !== 'native:agent'
+  || writeSettings.idempotent || !writeSettings.validateNativeInput
+  || [readSettings, writeSettings].some((spec) => spec.internal || spec.orchestratable)) {
+  throw new Error('El ajuste de suspensión solo debe estar disponible desde el renderer validado');
+}
 if (memoryShare.agent_memory_share.handler !== 'native:agent' || memoryShare.agent_internal_memory_share.internal !== true) {
   throw new Error('Compartir memoria valida los perfiles en Electron y reserva la escritura para el backend interno');
 }
+const memoryUpdate = memoryShare.agent_memory_update.inputSchema;
+if (!['workstream_status', 'next_step', 'entity_type', 'aliases'].every((key) => key in memoryUpdate.properties && !memoryUpdate.required.includes(key))) {
+  throw new Error('Los campos de memoria tipada son opcionales en agent_memory_update');
+}
 
-const VALID_HANDLERS = /^(backend:[a-z0-9_]+|native:(dialog|autoimg|ubicaciones|spotify|connections|agent|session))$/;
+const VALID_HANDLERS = /^(backend:[a-z0-9_]+|native:(dialog|autoimg|ubicaciones|spotify|connections|agent|session|supabase_admin))$/;
 const VALID_TIMEOUTS = new Set(['normal', 'long', 'heavy']);
 const VALID_LANES = new Set(['sync', 'light', 'heavy']);
 
