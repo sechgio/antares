@@ -7,6 +7,7 @@ const {
   pruneTasks,
   transition,
   resolveTimezone,
+  scheduledResult,
   quoted,
   MAX_MESSAGE_CHARS,
   MAX_QUESTION_CHARS,
@@ -16,10 +17,6 @@ const { isRecurring, nextOccurrence, normalizeCalendar, windowDelay } = require(
 const queue = require('./agent-queue');
 const { listTasks, hasDeletedProfile, tick } = require('./agent-schedule-runner');
 const { DEFAULT_MAX_ROUTINES, DEFAULT_ROUTINE_MIN_MINUTES } = require('./agent-profiles');
-
-function scheduledResult(task) {
-  return { scheduled: task.calendar ? JSON.parse(JSON.stringify(task)) : { ...task } };
-}
 
 const TOOL = {
   name: 'task_schedule',
@@ -120,13 +117,14 @@ async function schedule(args, sessionId, api) {
   if (args.action === 'update' && (calendar || windowMinutes !== undefined)) {
     throw validation('Para cambiar el calendario o la ventana, cancela la rutina y crea otra.');
   }
+  const { validateTrigger, EXTERNAL_TYPES } = require('./agent-triggers');
   let trigger = null;
   const { spreadsheet_id, range, key_column } = args;
   const sheetArgs = spreadsheet_id !== undefined || range !== undefined || key_column !== undefined;
   if (sheetArgs && args.trigger !== undefined) throw validation('Indica un solo trigger');
   if (sheetArgs || args.trigger !== undefined) {
     try {
-      trigger = require('./agent-triggers').validateTrigger(
+      trigger = validateTrigger(
         sheetArgs ? { type: 'sheet_row_added', spreadsheet_id, range, key_column } : args.trigger,
       );
     } catch (err) {
@@ -168,6 +166,11 @@ async function schedule(args, sessionId, api) {
   // target_session_id || session_id en el disparo, la entrega y las respuestas.
   const target = args.agent !== undefined ? await require('./agent-profiles').resolveTargetSession(args.agent) : null;
   const executor = target || session;
+  const externalTriggers = require('./agent-external-triggers');
+  const external = await externalTriggers.prepareTrigger(
+    trigger,
+    api?.byUser && args.action === 'create' && !executor.incognito,
+  );
   const profileId = executor.profile && !executor.profile.portable ? executor.profile.id : null;
   return state.harness
     .commit(async (tx) => {
@@ -201,14 +204,14 @@ async function schedule(args, sessionId, api) {
         scheduledDueAt += windowDelay(id, windowMinutes);
       }
       const checkRoutines = async (exceptId) => {
-        if (!profileId || (!interval && !calendar)) return;
+        if (!profileId || (!interval && !calendar && !external)) return;
         const { sessions: byId } = await tx.doc(state.SessionsDoc);
         const active = Object.values(doc.tasks).filter(
           (task) =>
             task.id !== exceptId &&
             task.kind !== 'queue' &&
             isActiveTask(task) &&
-            isRecurring(task) &&
+            (isRecurring(task) || EXTERNAL_TYPES.has(task.trigger?.type)) &&
             byId[task.target_session_id || task.session_id]?.profile?.id === profileId,
         );
         const maxRoutines = profile?.max_routines ?? DEFAULT_MAX_ROUTINES;
@@ -248,6 +251,7 @@ async function schedule(args, sessionId, api) {
         throw validation('Ya hay 100 encargos pendientes');
       await checkRoutines(null);
       pruneTasks(doc);
+      if (external) externalTriggers.registerTrigger(doc, trigger, id, external);
       const now = Date.now();
       const task = {
         id,
@@ -275,6 +279,7 @@ async function schedule(args, sessionId, api) {
       require('./agent-file-watcher')
         .syncWatchers()
         .catch(() => {});
+      if (external) externalTriggers.poll();
       if (trigger?.type === 'sheet_row_added')
         require('./agent-sheet-watcher')
           .syncWatchers()

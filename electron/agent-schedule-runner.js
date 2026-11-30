@@ -413,6 +413,7 @@ function start() {
   reconciled = false;
   reconciling = null;
   timer = setInterval(() => {
+    shared.state?.keepAwake?.refresh();
     tick().catch((err) => console.warn('[agent] scheduled task failed:', err?.message));
   }, 1000);
   timer.unref?.();
@@ -421,9 +422,11 @@ function start() {
   require('./agent-file-watcher')
     .syncWatchers()
     .catch(() => {});
+  require('./agent-external-triggers').start();
 }
 
 async function stop() {
+  require('./agent-external-triggers').stop();
   require('./agent-file-watcher').stop();
   clearInterval(timer);
   timer = null;

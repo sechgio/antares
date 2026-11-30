@@ -212,7 +212,12 @@ function resolveTimezone(value) {
   return value;
 }
 
+function scheduledResult(task) {
+  return { scheduled: task.calendar ? JSON.parse(JSON.stringify(task)) : { ...task } };
+}
+
 module.exports = {
+  scheduledResult,
   resolveTimezone,
   MAX_RUNS,
   MAX_EVENTS,

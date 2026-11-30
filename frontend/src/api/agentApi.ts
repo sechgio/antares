@@ -296,10 +296,16 @@ export interface AgentTaskRun {
   error?: string;
 }
 
+export type AgentExternalTrigger =
+  | { type: 'email_received'; provider: 'google' | 'microsoft'; query: string }
+  | { type: 'drive_file_added'; provider: 'google' | 'microsoft'; folder_id: string }
+  | { type: 'webhook'; path: string };
+
 type AgentTaskTrigger =
   | { type: 'file_changed'; path: string; pattern?: string }
   | { type: 'task_completed'; task_id: string }
-  | { type: 'sheet_row_added'; spreadsheet_id: string; range: string; key_column: string };
+  | { type: 'sheet_row_added'; spreadsheet_id: string; range: string; key_column: string }
+  | AgentExternalTrigger;
 
 export type AgentCalendarSchedule = { at_local_time: string; days_of_week?: number[] } | { cron: string };
 

@@ -80,7 +80,7 @@ function _range(base, worksheet, range) {
   return `${base}/worksheets/${_literal(worksheet)}/range(address='${_literal(range)}')`;
 }
 
-async function search(params) {
+async function search(params, fetchOptions) {
   const top = Math.max(1, Math.min(100, Number(params.page_size) || 25));
   let url;
   if (params.next_page) {
@@ -91,7 +91,7 @@ async function search(params) {
     const parent = params.folder_id ? `items/${_id(params.folder_id, 'Carpeta')}` : 'root';
     url = `${GRAPH}/me/drive/${parent}/children?$top=${top}&$select=${ITEM_FIELDS}`;
   }
-  const body = await _request(url);
+  const body = await _request(url, undefined, fetchOptions);
   return { items: body.value || [], next_page: body['@odata.nextLink'] || null };
 }
 
@@ -174,4 +174,4 @@ async function run(name, params = {}, options = {}) {
   }
 }
 
-module.exports = { TOOLS, context, run };
+module.exports = { TOOLS, context, run, search };

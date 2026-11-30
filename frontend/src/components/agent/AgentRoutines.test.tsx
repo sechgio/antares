@@ -77,6 +77,28 @@ it('pide abrir una conversación cuando el agente aún no tiene ninguna', async 
   expect(screen.queryByRole('button', { name: 'Añadir' })).not.toBeInTheDocument();
 });
 
+it.each([
+  { option: 'Correo recibido', provider: 'Outlook', input: 'Filtro de correo', value: 'Pedido',
+    trigger: { type: 'email_received', provider: 'microsoft', query: 'Pedido' } },
+  { option: 'Archivo nuevo en Drive', provider: 'OneDrive', input: 'ID de la carpeta', value: '123!abc',
+    trigger: { type: 'drive_file_added', provider: 'microsoft', folder_id: '123!abc' } },
+  { option: 'Webhook local', input: 'Ruta del webhook', value: '/pedidos', trigger: { type: 'webhook', path: '/pedidos' } },
+])('guarda $option sin fecha ni intervalo', async ({ option, provider, input, value, trigger }) => {
+  vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ queues: [], tasks: [] });
+  const save = vi.spyOn(agentApi, 'agentTasksSave').mockResolvedValue({ scheduled: task('nueva', {}) });
+  await act(async () => { render(<AgentRoutines profileId="bot" />); });
+  fireEvent.click(screen.getByRole('button', { name: 'Disparador de la rutina' }));
+  fireEvent.click(screen.getByRole('option', { name: option }));
+  if (provider) {
+    fireEvent.click(screen.getByRole('button', { name: 'Proveedor del disparador' }));
+    fireEvent.click(screen.getByRole('option', { name: provider }));
+  }
+  fireEvent.change(screen.getByLabelText(input), { target: { value } });
+  fireEvent.change(screen.getByLabelText('Encargo de la rutina'), { target: { value: 'Resume el evento' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Añadir' })); });
+  expect(save).toHaveBeenCalledWith({ session_id: 'new', content: 'Resume el evento', trigger });
+});
+
 it.each([3, 5])('aplica el máximo configurado con %i rutinas activas', async (count) => {
   const tasks = Array.from({ length: count }, (_, i) => task(String(i), {}));
   vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ queues: [], tasks });

@@ -39,9 +39,9 @@ function _id(value) {
   return id;
 }
 
-function _request(url) {
+function _request(url, fetchOptions) {
   if (!url.startsWith(`${GMAIL}/`)) throw new Error('Dirección de Gmail no permitida');
-  return cloud.request('google', 'Google', url);
+  return cloud.request('google', 'Google', url, undefined, fetchOptions);
 }
 
 async function context(name) {
@@ -67,13 +67,18 @@ function _meta(message) {
   };
 }
 
-async function _message(id, format) {
+async function _message(id, format, fetchOptions) {
   const url = new URL(`${GMAIL}/messages/${_id(id)}`);
   url.searchParams.set('format', format);
   if (format === 'metadata') {
     for (const header of HEADERS) url.searchParams.append('metadataHeaders', header);
   }
-  return _request(url.toString());
+  return _request(url.toString(), fetchOptions);
+}
+
+async function triggerMetadata(id, account) {
+  const message = await _message(id, 'metadata', { account });
+  return _meta(message);
 }
 
 function _decode(data) {
@@ -153,4 +158,4 @@ function mailRequest(endpoint, tokens, data) {
   }, { pinnedTokens: tokens, raw: endpoint === '/send' });
 }
 
-module.exports = { TOOLS, context, run, search, mailRequest };
+module.exports = { TOOLS, context, run, search, triggerMetadata, mailRequest };

@@ -3,9 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { wrap } = require('node:module');
 const { EventEmitter } = require('node:events');
 
-async function instance(owner = true) {
+async function instance(owner = true, argv = []) {
   const state = {
     started: 0,
     killed: 0,
@@ -122,15 +123,17 @@ async function instance(owner = true) {
       activitySnapshot: async () => state.activity,
       shutdown: async () => state.agentShutdowns++,
     },
+    './agent-webhook': {
+      runClient: (_app, route, bodyFile) => { state.webhook = { route, bodyFile }; },
+    },
     './file-capabilities': { cleanupAllStaged: async () => {} },
     './autoimg-sync-engine': { cleanupAutoSync: noop },
     './auto-updater': { setupAutoUpdater: noop, cleanupAutoUpdater: noop },
   };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../electron/main.js'), 'utf8'), {
-    __dirname: path.resolve(__dirname, '../electron'),
-    require: (id) => deps[id] || require(id.startsWith('.') ? path.resolve(__dirname, '../electron', id) : id),
+  const filename = path.resolve(__dirname, '../electron/main.js');
+  const main = vm.runInNewContext(wrap(fs.readFileSync(filename, 'utf8')), {
     console,
-    process: Object.assign(new EventEmitter(), { platform: 'win32', exit: noop }),
+    process: Object.assign(new EventEmitter(), { argv, platform: 'win32', exit: noop }),
     setTimeout: (fn, delay) => {
       timeouts.set(delay, fn);
       return { unref: noop };
@@ -141,10 +144,18 @@ async function instance(owner = true) {
       return { unref: noop };
     },
   });
+  const dirname = path.dirname(filename);
+  const load = (id) => deps[id] || require(id.startsWith('.') ? path.resolve(dirname, id) : id);
+  main({}, load, { exports: {} }, filename, dirname);
   await new Promise((resolve) => setImmediate(resolve));
   return { state, app, win, handlers, intervals, timeouts };
 }
 async function main() {
+  const client = await instance(true, ['electron', 'main.js', '--agent-webhook-post', '/pedidos', 'pedido.json']);
+  assert.equal(client.state.webhook?.route, '/pedidos');
+  assert.equal(client.state.webhook?.bodyFile, 'pedido.json');
+  assert.equal(client.state.started, 0);
+  assert.equal(client.handlers.size, 0);
   const { state, app, win, handlers, intervals, timeouts } = await instance();
   assert.equal(state.started, 1);
   assert.equal(state.windowCreatedAfterStart, 1, 'el backend se lanza antes de crear la ventana');

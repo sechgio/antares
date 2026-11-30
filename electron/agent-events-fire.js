@@ -43,27 +43,77 @@ async function fireEvent(event) {
       const outcome = inboxAccept(doc.trigger_inbox, inboxEntry(current.trigger, event, current.id));
       doc.trigger_inbox = outcome.items;
       if (!outcome.accepted) continue;
-      const spawnId = current.target_session_id || current.session_id;
-      if (!doc.queues[spawnId]) doc.queues[spawnId] = { paused: false, updated_at: now };
-      const queued = {
-        id: crypto.randomUUID(),
-        session_id: spawnId,
-        kind: 'queue',
-        seq: doc.next_queue_seq++,
-        content: current.content,
-        due_at: 0,
-        interval_ms: 0,
-        status: 'pending',
-        created_at: now,
-        updated_at: now,
-        origin_task_id: current.id,
-        runs: [],
-        ...(sheet ? { sheet_rows: event.rows } : {}),
-      };
-      doc.tasks[queued.id] = queued;
+      enqueueTrigger(doc, current, now, undefined, sheet ? event.rows : undefined);
       fired += 1;
     }
     return { fired };
+  }, ctx());
+}
+
+function enqueueTrigger(doc, task, now, trigger_output, sheet_rows) {
+  const sessionId = task.target_session_id || task.session_id;
+  doc.queues ||= {};
+  doc.queues[sessionId] ||= { paused: false, updated_at: now };
+  doc.next_queue_seq = Number(doc.next_queue_seq) || 1;
+  const id = crypto.randomUUID();
+  doc.tasks[id] = {
+    id,
+    session_id: sessionId,
+    kind: 'queue',
+    seq: doc.next_queue_seq++,
+    content: task.content,
+    due_at: 0,
+    interval_ms: 0,
+    status: 'pending',
+    created_at: now,
+    updated_at: now,
+    origin_task_id: task.id,
+    runs: [],
+    ...(trigger_output === undefined ? {} : { trigger_output }),
+    ...(sheet_rows ? { sheet_rows } : {}),
+  };
+}
+
+async function commitExternalEvents(id, event, items, checkpoint) {
+  const state = shared.state;
+  if (!state) return { fired: 0 };
+  const { matchesTrigger, inboxEntry, inboxAccept } = require('./agent-triggers');
+  return state.harness.commit(async (tx) => {
+    const doc = await tx.doc(state.TasksDoc);
+    const task = doc.tasks[id];
+    if (task?.status !== 'pending' || !matchesTrigger(task.trigger, event)) return { fired: 0 };
+    doc.trigger_state ||= {};
+    const previous = doc.trigger_state[id];
+    if (checkpoint && previous?.account !== checkpoint.account) return { fired: 0 };
+    const now = Date.now();
+    const activations = (previous?.activations || []).filter((item) => now - item.at < 3600000);
+    let fired = 0;
+    let limited = false;
+    let duplicate = false;
+    for (const item of items) {
+      const entry = inboxEntry(task.trigger, { id: item.id, at: now }, id);
+      if (activations.some((accepted) => accepted.key === entry.key)) {
+        duplicate = true;
+        continue;
+      }
+      const result = inboxAccept(doc.external_trigger_inbox, entry, activations);
+      doc.external_trigger_inbox = result.items;
+      if (!result.accepted) {
+        limited ||= result.limited === true;
+        duplicate ||= !result.limited;
+        continue;
+      }
+      activations.push({ key: entry.key, at: now });
+      enqueueTrigger(
+        doc,
+        task,
+        now,
+        require('./agent-execution').toolOutputBlock(`trigger:${event.type}`, item.payload),
+      );
+      fired += 1;
+    }
+    doc.trigger_state[id] = { ...previous, ...checkpoint, activations };
+    return { fired, limited, duplicate };
   }, ctx());
 }
 
@@ -83,5 +133,6 @@ async function fireTaskCompleted(sourceTaskId) {
 
 module.exports = {
   fireEvent,
+  commitExternalEvents,
   fireTaskCompleted,
 };
