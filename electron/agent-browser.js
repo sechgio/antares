@@ -31,6 +31,7 @@ const {
   navigate,
   openPage,
   approvalContext,
+  clearProfileStorage,
   capture,
   inspect,
   close,
@@ -74,5 +75,6 @@ module.exports = {
   clampBounds,
   siteUserAgent,
   approvalContext,
+  clearProfileStorage,
   downloadContext,
 };

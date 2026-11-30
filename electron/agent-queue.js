@@ -124,7 +124,8 @@ async function listTasks(params, ensureReconciled) {
   const tasks = Object.values(doc?.tasks || {})
     .filter((task) => !sessionId || task.session_id === sessionId)
     .sort((a, b) => Number(a.due_at || 0) - Number(b.due_at || 0))
-    .map((task) => ({ ...task, runs: Array.isArray(task.runs) ? task.runs.slice(-MAX_RUNS) : [] }));
+    .map(({ sheet_rows, sheet_cursor, sheet_next_poll_at, sheet_connection_error, ...task }) =>
+      ({ ...task, runs: Array.isArray(task.runs) ? task.runs.slice(-MAX_RUNS) : [] }));
   const queueSessions = new Set([
     ...Object.keys(doc?.queues || {}),
     ...tasks.filter((task) => task.kind === 'queue').map((task) => task.session_id),
@@ -324,7 +325,8 @@ async function startQueueTask(state, session, task, claimToken) {
           (task.procedure_trial
             ? 'Prueba el procedimiento con el caso indicado. Ejecuta solo lecturas. Describe cómo efectuarías y comprobarías los pasos con efectos.\n'
             : '') +
-          TASK_REPORT_PROMPT,
+          TASK_REPORT_PROMPT +
+          (task.sheet_rows ? '\n' + require('./agent-execution').toolOutputBlock('sheets', JSON.stringify(task.sheet_rows)) : ''),
         requestId: queueRequestId(task),
         whenBusy: 'reject',
       },

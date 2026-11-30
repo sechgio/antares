@@ -18,6 +18,13 @@ const {
   alive,
   cancelSessionDownload,
   closePartitions,
+  profileKeyFor,
+  persistentPartition,
+  profileCleanup,
+  ephemeralPartition,
+  sessionForPartition,
+  waitForClosingPartition,
+  cancelPartitionDownload,
 } = require('./agent-browser-partitions');
 const { domReadyAt, load, ensureDebugger } = require('./agent-browser-page');
 const { observeDiagnostics } = require('./agent-browser-diagnostics');
@@ -46,6 +53,7 @@ const pendingMouseInputs = new Set();
 
 let engineChoice = null;
 let engineLink = null;
+let engineShutdown = Promise.resolve();
 
 function userControlError() {
   return browserError(USER_CONTROL_ERROR, 'USER_CONTROL', { retryable: false, recoverable: true });
@@ -417,17 +425,60 @@ function applyEngine(next) {
   if (next === engineChoice) return state();
   const tab = tabs.get(AGENT_TAB);
   if (tab && alive(tab.external)) tab.external.close();
-  if (tab) tab.external = null;
-  if (engineLink)
-    engineLink.then(
-      (link) => link.close(),
-      () => {},
-    );
-  engineLink = null;
+  if (tab) {
+    tab.external = null;
+    tab.opening = null;
+  }
+  detachEngine();
   engineChoice = next;
-  if (next && tab && tab.view && alive(tab.view.webContents)) tab.view.webContents.close();
+  if (next && tab) dropAgentView(tab);
   notify('page');
   return state();
+}
+
+function detachEngine() {
+  if (!engineLink) return;
+  const { ready } = engineLink;
+  engineLink = null;
+  engineShutdown = ready.then(
+    (link) => link.close(),
+    () => {},
+  );
+}
+
+async function clearProfileStorage(profileId) {
+  const profileKey = profileKeyFor(profileId);
+  if (!profileKey) return;
+  if (profileCleanup.has(profileKey)) return profileCleanup.get(profileKey);
+  const partition = persistentPartition(profileKey);
+  const cleanup = Promise.resolve()
+    .then(async () => {
+      const tab = tabs.get(AGENT_TAB);
+      if (tab?.partition === partition) switchAgentPartition(PARTITION);
+      if (tab?.profileKey === profileKey) tab.profileKey = null;
+      if (engineLink?.profileKey === profileKey) {
+        if (alive(tab?.external)) tab.external.close();
+        if (tab) {
+          tab.external = null;
+          tab.opening = null;
+        }
+        detachEngine();
+      }
+      cancelPartitionDownload(partition);
+      const cleared = await Promise.allSettled([
+        waitForClosingPartition(partition).then(() => {
+          const ses = sessionForPartition(partition) || require('electron').session.fromPartition(partition);
+          return ses.clearStorageData();
+        }),
+        engineShutdown.then(() => require('./agent-browser-engines').clearProfileStorage(profileKey)),
+      ]);
+      if (cleared.some(({ status }) => status === 'rejected')) {
+        throw new Error('No se pudo limpiar el almacenamiento del navegador de este agente');
+      }
+    })
+    .finally(() => profileCleanup.delete(profileKey));
+  profileCleanup.set(profileKey, cleanup);
+  return cleanup;
 }
 
 function sessionOpenContext(params = {}) {
@@ -449,28 +500,37 @@ async function agentTab() {
   if (!engineChoice) return ensureTab(AGENT_TAB);
   const tab = tabEntry(AGENT_TAB);
   if (alive(tab.external)) return tab;
-  if (!tab.opening)
-    tab.opening = openExternal(tab).finally(() => {
-      tab.opening = null;
-    });
-  return tab.opening;
+  if (tab.opening) return tab.opening;
+  const opening = openExternal(tab);
+  tab.opening = opening;
+  try {
+    return await opening;
+  } finally {
+    if (tab.opening === opening) tab.opening = null;
+  }
 }
 
 async function openExternal(tab) {
   const choice = engineChoice;
+  const engines = require('./agent-browser-engines');
+  const profileKey = engines.isSession(choice) ? null : tab.profileKey || null;
+  if (engineLink && engineLink.profileKey !== profileKey) detachEngine();
   if (!engineLink) {
-    engineLink = require('./agent-browser-engines').launch(choice);
-    engineLink.then(
+    const ready = engineShutdown.then(() => engines.launch(choice, { profileKey }));
+    const pending = { profileKey, ready };
+    engineLink = pending;
+    ready.then(
       (link) =>
         link.onExit(() => {
-          if (engineChoice === choice && engineLink) engineLink = null;
+          if (engineLink === pending) detachEngine();
         }),
       () => {
-        if (engineChoice === choice) engineLink = null;
+        if (engineLink === pending) engineLink = null;
       },
     );
   }
-  const link = await engineLink;
+  const pending = engineLink;
+  const link = await pending.ready;
   let contents = null;
   const opened = await link.openTab({
     allow: requestAllowed,
@@ -478,7 +538,7 @@ async function openExternal(tab) {
       if (contents && permitted(url)) contents.loadURL(url).catch(() => {});
     },
   });
-  if (engineChoice !== choice) {
+  if (engineLink !== pending) {
     opened.close();
     throw browserError('El navegador del agente cambió mientras se abría; vuelve a intentarlo', 'ENGINE_CHANGED', {
       recoverable: true,
@@ -550,9 +610,17 @@ async function openPage(page, colorScheme) {
   }
 }
 
-function current(id = AGENT_TAB, sessionId) {
+function current(id = AGENT_TAB, sessionId, profileKey) {
   const tab = tabs.get(id);
-  const contents = sessionId && tab?.sessionId && tab.sessionId !== sessionId ? null : tabContents(tab);
+  const ephemeralForSession = ephemeralPartition(sessionId);
+  const wrongConversation = sessionId && tab?.sessionId && tab.sessionId !== sessionId;
+  const wrongProfile =
+    profileKey &&
+    (engineChoice
+      ? !require('./agent-browser-engines').isSession(engineChoice) && engineLink?.profileKey !== profileKey
+      : tab?.partition !== persistentPartition(profileKey) &&
+        (!ephemeralForSession || tab?.partition !== ephemeralForSession));
+  const contents = wrongConversation || wrongProfile ? null : tabContents(tab);
   if (!contents)
     throw new Error(
       id === AGENT_TAB
@@ -562,8 +630,8 @@ function current(id = AGENT_TAB, sessionId) {
   return contents;
 }
 
-async function approvalContext(contents, sessionId) {
-  contents ??= current(AGENT_TAB, sessionId);
+async function approvalContext(contents, sessionId, profileId) {
+  contents ??= current(AGENT_TAB, sessionId, profileKeyFor(profileId));
   const page = await contents.executeJavaScriptInIsolatedWorld(
     1001,
     [
@@ -678,11 +746,12 @@ function close() {
   for (const tab of tabs.values()) {
     if (tab.view && alive(tab.view.webContents)) tab.view.webContents.close();
   }
-  if (engineLink)
-    engineLink.then(
+  if (engineLink) {
+    engineLink.ready.then(
       (link) => link.close(),
       () => {},
     );
+  }
   engineLink = null;
   engineChoice = null;
   if (alive(host)) host.destroy();
@@ -699,6 +768,10 @@ function close() {
 
 function hasExternalEngine() {
   return Boolean(engineChoice);
+}
+
+function externalEngineIsSession() {
+  return !!engineChoice && require('./agent-browser-engines').isSession(engineChoice);
 }
 
 function focusUndockedAgentTab() {
@@ -724,6 +797,7 @@ module.exports = {
   agentTab,
   current,
   approvalContext,
+  clearProfileStorage,
   reloadPreview,
   USER_CONTROL_ERROR,
   USER_BUSY_ERROR,
@@ -745,5 +819,6 @@ module.exports = {
   inspect,
   close,
   hasExternalEngine,
+  externalEngineIsSession,
   focusUndockedAgentTab,
 };

@@ -11,7 +11,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
   return originalLoad.call(this, request, parent, isMain);
 };
 
-const { assert, finish, stubModule, installInertTimers } = require('./helpers/harness');
+const { assert, finish, stubModule, installInertTimers, makeTempDir } = require('./helpers/harness');
 
 function fakeContents(url = '') {
   const contents = Object.assign(new EventEmitter(), {
@@ -35,6 +35,7 @@ function fakeContents(url = '') {
 }
 
 function makeElectronStub() {
+  const appData = makeTempDir('antares-browser-partitions-');
   const instances = new Map();
   const views = [];
   const main = {
@@ -44,9 +45,11 @@ function makeElectronStub() {
     contentView: { addChildView: () => {}, removeChildView: () => {} },
   };
   const electronStub = {
+    app: { getPath: () => appData },
     BrowserWindow: function () { return main; },
     WebContentsView: function (opts) {
-      const view = { webContents: fakeContents(), partition: opts?.webPreferences?.session?.partitionId ?? null,
+      const session = opts.webPreferences.session;
+      const view = { webContents: Object.assign(fakeContents(), { session }), partition: session.partitionId,
         setBounds() {}, getBounds: () => ({ width: 1280, height: 860 }) };
       views.push(view);
       return view;
@@ -56,6 +59,8 @@ function makeElectronStub() {
         if (!instances.has(partition)) {
           const created = {
             permissionRequests: 0, checks: 0, beforeRequest: null, events: [], partitionId: partition,
+            cookies: new Map(), storage: new Map(),
+            async clearStorageData() { this.cookies.clear(); this.storage.clear(); },
             setPermissionRequestHandler() { this.permissionRequests += 1; },
             setPermissionCheckHandler() { this.checks += 1; },
             getUserAgent: () => 'Mozilla/5.0 Chrome/1 Electron/1',
@@ -145,6 +150,49 @@ async function main() {
       cancel: () => { cancelled = true; },
     });
     assert(cancelled && savedPath === null, 'una descarga que no pidió la herramienta se cancela');
+
+    const a = { sessionId: 'a-1', profileId: 'revisor', browserMode: 'persistent' };
+    const b = { ...a, sessionId: 'b-1', profileId: 'editor' };
+    const url = 'https://agente.example';
+    await browser.approvalContext(undefined, a.sessionId, a.profileId).then(
+      () => assert(false, 'un perfil no puede inspeccionar la pestaña histórica abierta a mano'),
+      (error) => assert(/no tiene ninguna página/.test(error.message), 'la aprobación exige la pestaña del perfil'),
+    );
+    agentPartition.cookies.set(url, 'histórica');
+    userPartition.cookies.set(url, 'usuario');
+    await browser.run('web_open', { url }, a);
+    const first = views.at(-1);
+    assert(first.partition === 'persist:antares-agent-revisor', 'la vista usa la partición del perfil');
+    assert(!first.webContents.session.cookies.has(url), 'el perfil empieza sin el login histórico');
+    first.webContents.session.cookies.set(url, 'revisor');
+    first.webContents.session.storage.set(url, 'datos del revisor');
+    browser.release(a.sessionId);
+    await browser.run('web_open', { url }, b);
+    const second = views.at(-1).webContents.session;
+    assert(first.webContents.isDestroyed() && !second.cookies.has(url) && !second.storage.has(url),
+      'dos perfiles que visitan el mismo origen no comparten cookies ni almacenamiento');
+    second.cookies.set(url, 'editor');
+    browser.release(b.sessionId);
+
+    const reopen = { ...a, sessionId: 'a-2' };
+    await browser.run('web_open', { url }, reopen);
+    const reopened = views.at(-1).webContents;
+    assert(reopened.session.cookies.get(url) === 'revisor', 'otra conversación del mismo perfil conserva su login');
+    await browser.clearProfileStorage(a.profileId);
+    assert(reopened.isDestroyed() && !reopened.session.cookies.has(url) && !reopened.session.storage.has(url),
+      'borrar un perfil cierra su vista y limpia cookies y almacenamiento');
+    assert(second.cookies.get(url) === 'editor' && agentPartition.cookies.get(url) === 'histórica' &&
+      userPartition.cookies.get(url) === 'usuario', 'el borrado conserva las sesiones de los demás');
+    browser.release(reopen.sessionId);
+
+    for (const profileId of ['browser', 'user', 'Editor', 'editor_', 'editor-', 'x'.repeat(65)]) {
+      await browser.run('web_open', { url }, { ...a, profileId });
+      assert(/^persist:antares-agent-[a-z0-9-]{1,64}$/.test(views.at(-1).partition), 'el ID de la partición es seguro');
+      browser.release(a.sessionId);
+    }
+    assert(new Set(views.slice(-6).map((view) => view.partition)).size === 6 &&
+      views.slice(-6).every((view) => ![browser.PARTITION, userPartition.partitionId, second.partitionId].includes(view.partition)),
+      'sanear IDs no los mezcla entre sí ni con las particiones reservadas');
   } finally {
     timers.restore();
     browser.close();

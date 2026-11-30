@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 
 const { assert, assertOrExit, finish, flushAsyncTurns, stubModule } = require('./helpers/harness');
+const { rejects } = require('node:assert/strict');
 const { getEventListeners } = require('node:events');
 const { mock } = require('node:test');
 
@@ -16,7 +17,7 @@ stubModule('electron/agent-cua.js', {
   approvalContext: () => ({}),
   close: () => {},
 });
-stubModule('electron/agent-browser.js', { ...realBrowserCatalog, TOOLS: {} });
+stubModule('electron/agent-browser.js', { ...realBrowserCatalog, TOOLS: {}, clearProfileStorage: async () => {} });
 const runtime = require('../electron/agent-runtime');
 const importer = require('../electron/agent-import');
 const { METHODS, INTERNAL_METHODS: INTERNAL_SET, nativeDispatchFor } = require('../shared/ipc-method-catalog');
@@ -2413,8 +2414,8 @@ async function main() {
             inputSchema: { type: 'object', properties: { url: { type: 'string' } } },
           },
         ],
-        runNativeTool: async (_name, params) => {
-          abiertas.push(params.url);
+        runNativeTool: async (_name, params, { profileId }) => {
+          abiertas.push(`${params.url}:${profileId}`);
           return { ok: true };
         },
       };
@@ -2427,13 +2428,14 @@ async function main() {
           ],
           sesionChrome.bridge,
         );
-        const abrir = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+        const { profile } = await runtime.handlers.agent_profile_save({ name: 'Navegador', instructions: 'Consulta la web.' });
+        const abrir = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
         await runtime.handlers.agent_message_send({ session_id: abrir.session.id, content: 'abre las páginas' });
         assert(
           await waitFor(() => sesionChrome.state.approvals.size > 0),
           'en la sesión de Chrome abrir un dominio nuevo pide aprobación',
         );
-        assert(abiertas.join() === 'conocido.example', 'abrir un dominio permitido siempre no pide aprobación');
+        assert(abiertas.join() === `conocido.example:${profile.id}`, 'el dominio permitido siempre abre con el perfil guardado');
         const pedida = [...sesionChrome.state.approvals.values()].find((a) => a.status === 'pending');
         assert(
           pedida.method === 'web_open' && pedida.params.url === 'nuevo.example',
@@ -2441,7 +2443,7 @@ async function main() {
         );
         await runtime.handlers.agent_approve({ approval_id: pedida.id });
         assert(await waitIdle(abrir.session.id), 'el turno sigue tras aprobar el dominio');
-        assert(abiertas.join() === 'conocido.example,nuevo.example', 'el dominio aprobado se abre');
+        assert(abiertas.join() === `conocido.example:${profile.id},nuevo.example:${profile.id}`, 'el dominio aprobado abre con el mismo perfil');
       } finally {
         browserModule.sessionOpenContext = realSessionOpen;
         runtime._internal.shared.nativeTools = null;
@@ -5019,6 +5021,26 @@ async function main() {
     const plain = (await runtime.handlers.agent_profile_save({ name: 'Libre', instructions: 'x', tools: null }))
       .profile;
     assert(!('daily_tokens' in plain), 'sin presupuesto la ficha no cambia');
+    assert(!('max_routines' in plain) && !('routine_min_minutes' in plain), 'la ficha anterior conserva su forma');
+    const routineProfile = { id: plain.id, name: plain.name, instructions: plain.instructions, tools: null };
+    for (const [field, invalid, message] of [
+      ['max_routines', [0, 11, 1.5, '5'], /máximo de rutinas/],
+      ['routine_min_minutes', [4, 1441, 5.5, '30'], /intervalo mínimo/],
+    ]) {
+      for (const value of invalid) {
+        await rejects(runtime.handlers.agent_profile_save({ ...routineProfile, [field]: value }), message);
+      }
+    }
+    const configured = (await runtime.handlers.agent_profile_save({
+      ...routineProfile, max_routines: 10, routine_min_minutes: 5,
+    })).profile;
+    assert(configured.max_routines === 10 && configured.routine_min_minutes === 5, 'guarda los límites configurados');
+    const renamed = (await runtime.handlers.agent_profile_save({ ...routineProfile, name: 'Rutinas' })).profile;
+    assert(renamed.max_routines === 10 && renamed.routine_min_minutes === 5, 'omitir los límites conserva los valores');
+    const reset = (await runtime.handlers.agent_profile_save({
+      ...routineProfile, max_routines: null, routine_min_minutes: null,
+    })).profile;
+    assert(!('max_routines' in reset) && !('routine_min_minutes' in reset), 'vaciar los límites restaura los defaults');
     await runtime.handlers.agent_profile_delete({ id: profile.id });
     const usage = (await internal.harness.snapshot(internal.ProfilesDoc, internal.ctx)).usage || {};
     assert(!(profile.id in usage), 'borrar el bot elimina su consumo');

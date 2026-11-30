@@ -22,6 +22,8 @@ const BROWSER_MODES = new Set(['ephemeral', 'persistent']);
 const MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024;
 
 const barrierSessions = new Set();
+const closingViews = new Map();
+const profileCleanup = new Map();
 let downloadSlot = null;
 
 const ephemeral = new Map();
@@ -43,14 +45,26 @@ function resolveMode(requested, profileMode) {
   return requested || (profile === 'persistent' ? 'persistent' : 'ephemeral');
 }
 
-function agentPartition(sessionId, requested, profileMode) {
+function profileKeyFor(profileId) {
+  if (!profileId) return null;
+  if (profileId.length < 64 && !/[^a-z0-9-]/.test(profileId) && !['browser', 'user'].includes(profileId)) {
+    return profileId;
+  }
+  return require('node:crypto').createHash('sha256').update(profileId).digest('hex');
+}
+
+function persistentPartition(profileKey) {
+  return profileKey ? `persist:antares-agent-${profileKey}` : PARTITION;
+}
+
+function agentPartition(sessionId, requested, profileMode, profileKey) {
   const mode =
     requested === undefined && sessionModes.has(sessionId)
       ? sessionModes.get(sessionId)
       : resolveMode(requested, profileMode);
   if (mode !== 'ephemeral') {
     sessionModes.set(sessionId, mode);
-    return PARTITION;
+    return persistentPartition(profileKey);
   }
   let partition = ephemeral.get(sessionId);
   if (!partition) {
@@ -73,7 +87,17 @@ function agentPartition(sessionId, requested, profileMode) {
 function dropAgentView(tab) {
   if (tab.view) {
     if (alive(tab.parent)) tab.parent.contentView.removeChildView(tab.view);
-    if (alive(tab.view.webContents)) tab.view.webContents.close();
+    const contents = tab.view.webContents;
+    if (alive(contents)) {
+      const partition = tab.partition;
+      const closed = new Promise((resolve) => contents.once('destroyed', resolve));
+      const pending = Promise.all([closingViews.get(partition), closed]);
+      closingViews.set(partition, pending);
+      pending.then(() => {
+        if (closingViews.get(partition) === pending) closingViews.delete(partition);
+      });
+      contents.close();
+    }
   }
   tab.view = null;
   tab.parent = null;
@@ -194,7 +218,7 @@ function downloadContext(raw) {
   };
 }
 
-async function startDownload(raw, drafts, partition, sessionId, signal, tabs) {
+async function startDownload(raw, drafts, partition, sessionId, signal, profileKey, tabs) {
   if (!drafts) throw new Error('Los borradores requieren una conversación');
   const url = downloadTarget(raw).href;
   const policy = require('./agent-browser-policy');
@@ -204,6 +228,8 @@ async function startDownload(raw, drafts, partition, sessionId, signal, tabs) {
   if (!(await isPublicResolution(url))) {
     throw new Error('El navegador de Agent no accede a direcciones locales ni de la red privada');
   }
+  signal?.throwIfAborted();
+  if (profileCleanup.has(profileKey)) await profileCleanup.get(profileKey);
   signal?.throwIfAborted();
   if (downloadSlot) throw browserError('Ya hay una descarga en curso en el navegador del agente', 'BROWSER_BUSY');
   const slot = { dir: drafts, url, partition, sessionId };
@@ -236,6 +262,22 @@ function alive(item) {
   return !!item && !item.isDestroyed();
 }
 
+function ephemeralPartition(sessionId) {
+  return ephemeral.get(sessionId) || null;
+}
+
+function sessionForPartition(partition) {
+  return sessionCache.get(partition) || null;
+}
+
+function waitForClosingPartition(partition) {
+  return Promise.resolve(closingViews.get(partition));
+}
+
+function cancelPartitionDownload(partition) {
+  if (downloadSlot?.partition === partition) downloadSlot.cancel();
+}
+
 function cancelSessionDownload(sessionId) {
   if (downloadSlot && downloadSlot.sessionId === sessionId) downloadSlot.cancel();
 }
@@ -256,6 +298,13 @@ module.exports = {
   startDownload,
   EPHEMERAL_PREFIX,
   MAX_EPHEMERAL_SESSIONS,
+  profileKeyFor,
+  persistentPartition,
+  profileCleanup,
+  ephemeralPartition,
+  sessionForPartition,
+  waitForClosingPartition,
+  cancelPartitionDownload,
   downloadContext,
   cancelSessionDownload,
   closePartitions,

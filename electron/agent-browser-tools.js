@@ -9,7 +9,15 @@ const {
   localTarget,
   normalizeUrl,
 } = require('./agent-browser-url');
-const { PARTITION, agentPartition, dropAgentView, startDownload, alive } = require('./agent-browser-partitions');
+const {
+  PARTITION,
+  agentPartition,
+  dropAgentView,
+  startDownload,
+  alive,
+  profileKeyFor,
+  profileCleanup,
+} = require('./agent-browser-partitions');
 const {
   SECRET_FIELD_JS,
   delay,
@@ -46,6 +54,7 @@ const {
   assertInteraction,
   reloadPreview,
   hasExternalEngine,
+  externalEngineIsSession,
   focusUndockedAgentTab,
 } = require('./agent-browser-tabs');
 const {
@@ -110,7 +119,7 @@ async function previewUrl(file, resolvePath) {
 async function run(
   name,
   params = {},
-  { dir, drafts, approvedContext, sessionId, resolvePath, browserMode, signal } = {},
+  { dir, drafts, approvedContext, sessionId, resolvePath, profileId, browserMode, signal } = {},
 ) {
   signal?.throwIfAborted();
   const file = name === 'web_open' ? localTarget(params.url) : null;
@@ -128,6 +137,7 @@ async function run(
       { recoverable: true },
     );
   }
+  const profileKey = profileKeyFor(profileId);
   let tab = tabs.get(AGENT_TAB);
   acquireAgent(sessionId, name !== 'web_open' && name !== 'web_download');
   const mark = diagnosticMark();
@@ -137,23 +147,35 @@ async function run(
     return startDownload(
       params.url,
       drafts,
-      !hasExternalEngine() && sessionId ? agentPartition(sessionId, undefined, browserMode) : PARTITION,
+      sessionId && (!hasExternalEngine() || profileKey)
+        ? agentPartition(sessionId, undefined, browserMode, profileKey)
+        : PARTITION,
       sessionId,
       signal,
+      profileKey,
       tabs,
     );
   }
   if (name === 'web_open') {
-    const partition = !hasExternalEngine() && sessionId ? agentPartition(sessionId, params.mode, browserMode) : null;
-    if (tab?.sessionId && sessionId && tab.sessionId !== sessionId) {
+    const partition =
+      !hasExternalEngine() && sessionId ? agentPartition(sessionId, params.mode, browserMode, profileKey) : null;
+    const target = file !== null ? await previewUrl(file, resolvePath) : normalizeUrl(params.url);
+    if (profileCleanup.has(profileKey)) await profileCleanup.get(profileKey);
+    signal?.throwIfAborted();
+    tab = tabEntry(AGENT_TAB);
+    if (
+      (tab.sessionId && sessionId && tab.sessionId !== sessionId) ||
+      (hasExternalEngine() && !externalEngineIsSession() && (tab.profileKey || null) !== profileKey)
+    ) {
       dropAgentView(tab);
       if (alive(tab.external)) tab.external.close();
       tab.external = null;
+      tab.opening = null;
     }
     if (partition) switchAgentPartition(partition);
-    if (sessionId) tabEntry(AGENT_TAB).sessionId = sessionId;
+    if (sessionId) tab.sessionId = sessionId;
+    tab.profileKey = profileKey;
     focusUndockedAgentTab();
-    const target = file !== null ? await previewUrl(file, resolvePath) : normalizeUrl(params.url);
     tab = await agentTab();
     notify('agent-open');
     const contents = tabContents(tab);
@@ -163,12 +185,12 @@ async function run(
     await load(contents, target, signal);
     return snapshot(contents);
   }
+  const contents = name !== 'web_handover' || profileKey ? current(AGENT_TAB, sessionId, profileKey) : null;
   if (tab && sessionId) tab.sessionId ||= sessionId;
   if (name === 'web_handover') {
     setUserControl(true, AGENT_TAB);
     return { handed_over: true, ...state() };
   }
-  const contents = current(AGENT_TAB, sessionId);
   if (name === 'web_read') return snapshot(contents, params.offset);
   if (name === 'web_screenshot') return screenshot(contents, dir, params.full_page === true);
   if (name === 'web_back') {
