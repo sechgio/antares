@@ -16,7 +16,7 @@ stubModule('electron/agent-cua.js', {
   approvalContext: () => ({}),
   close: () => {},
 });
-stubModule('electron/agent-browser.js', { ...realBrowserCatalog, TOOLS: {} });
+stubModule('electron/agent-browser.js', { ...realBrowserCatalog, TOOLS: {}, clearProfileStorage: async () => {} });
 const runtime = require('../electron/agent-runtime');
 const importer = require('../electron/agent-import');
 const { METHODS, INTERNAL_METHODS: INTERNAL_SET, nativeDispatchFor } = require('../shared/ipc-method-catalog');
@@ -2413,8 +2413,8 @@ async function main() {
             inputSchema: { type: 'object', properties: { url: { type: 'string' } } },
           },
         ],
-        runNativeTool: async (_name, params) => {
-          abiertas.push(params.url);
+        runNativeTool: async (_name, params, { profileId }) => {
+          abiertas.push(`${params.url}:${profileId}`);
           return { ok: true };
         },
       };
@@ -2427,13 +2427,14 @@ async function main() {
           ],
           sesionChrome.bridge,
         );
-        const abrir = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+        const { profile } = await runtime.handlers.agent_profile_save({ name: 'Navegador', instructions: 'Consulta la web.' });
+        const abrir = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
         await runtime.handlers.agent_message_send({ session_id: abrir.session.id, content: 'abre las páginas' });
         assert(
           await waitFor(() => sesionChrome.state.approvals.size > 0),
           'en la sesión de Chrome abrir un dominio nuevo pide aprobación',
         );
-        assert(abiertas.join() === 'conocido.example', 'abrir un dominio permitido siempre no pide aprobación');
+        assert(abiertas.join() === `conocido.example:${profile.id}`, 'el dominio permitido siempre abre con el perfil guardado');
         const pedida = [...sesionChrome.state.approvals.values()].find((a) => a.status === 'pending');
         assert(
           pedida.method === 'web_open' && pedida.params.url === 'nuevo.example',
@@ -2441,7 +2442,7 @@ async function main() {
         );
         await runtime.handlers.agent_approve({ approval_id: pedida.id });
         assert(await waitIdle(abrir.session.id), 'el turno sigue tras aprobar el dominio');
-        assert(abiertas.join() === 'conocido.example,nuevo.example', 'el dominio aprobado se abre');
+        assert(abiertas.join() === `conocido.example:${profile.id},nuevo.example:${profile.id}`, 'el dominio aprobado abre con el mismo perfil');
       } finally {
         browserModule.sessionOpenContext = realSessionOpen;
         runtime._internal.shared.nativeTools = null;
