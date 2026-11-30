@@ -2429,6 +2429,7 @@ module.exports = {
   profileFilter,
   profileInitialTools,
   profileToolFilter,
+  scopedRulesFor,
   sessionProfile,
   TOOLS_LOAD,
   modelDefinition,

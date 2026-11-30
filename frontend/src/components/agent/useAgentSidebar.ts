@@ -35,6 +35,8 @@ export function useAgentSidebar({
   const [agentsCollapsed, setAgentsCollapsed] = useState(false);
   const [expandedBotChats, setExpandedBotChats] = useState<string[]>([]);
   const [sortBotsByActivity, setSortBotsByActivity] = useState(false);
+  const [keepAwake, setKeepAwake] = useState<boolean | null>(null);
+  const [keepAwakeSaving, setKeepAwakeSaving] = useState(false);
   const [botClock, setBotClock] = useState(Date.now);
   const botListId = useId();
   const hiddenItemsId = useId();
@@ -60,9 +62,36 @@ export function useAgentSidebar({
   const botOptions = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
     align: 'end',
     estimatedWidth: 210,
-    estimatedHeight: 76,
+    estimatedHeight: 126,
     stopEscapePropagation: true,
   });
+
+  useEffect(() => {
+    if (!botOptions.isOpen || keepAwake !== null) return;
+    let active = true;
+    agentApi
+      .agentSettingsGet()
+      .then((settings) => {
+        if (active) setKeepAwake(settings.keep_awake);
+      })
+      .catch((err) => {
+        if (active) addToast({ message: errorMessage(err, 'No se pudo leer el ajuste de suspensión'), type: 'error' });
+      });
+    return () => {
+      active = false;
+    };
+  }, [botOptions.isOpen, keepAwake, addToast]);
+
+  const changeKeepAwake = async (enabled: boolean) => {
+    setKeepAwakeSaving(true);
+    try {
+      setKeepAwake((await agentApi.agentSettingsSet(enabled)).keep_awake);
+    } catch (err) {
+      addToast({ message: errorMessage(err, 'No se pudo guardar el ajuste de suspensión'), type: 'error' });
+    } finally {
+      setKeepAwakeSaving(false);
+    }
+  };
 
   const watchedBotSessions = useMemo(
     () => JSON.stringify(sessions.filter((item) => item.profile && !item.incognito).map((item) => item.id)),
@@ -192,6 +221,9 @@ export function useAgentSidebar({
     setExpandedBotChats,
     sortBotsByActivity,
     setSortBotsByActivity,
+    keepAwake,
+    keepAwakeSaving,
+    changeKeepAwake,
     botClock,
     botListId,
     hiddenItemsId,
