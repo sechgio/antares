@@ -3,6 +3,11 @@ try {
 } catch {}
 
 const { app, Menu, ipcMain, Tray } = require('electron');
+const webhookCommand = app.isPackaged ? 1 : 2;
+if (process.argv[webhookCommand] === '--agent-webhook-post') {
+  require('./agent-webhook').runClient(app, process.argv[webhookCommand + 1], process.argv[webhookCommand + 2]);
+  return;
+}
 const { createWindow } = require('./window-manager');
 const { raceTimeout } = require('./async-utils');
 const { startPythonBackend, killPython } = require('./backend-spawner');

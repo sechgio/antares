@@ -12,6 +12,24 @@ def _catalog() -> dict:
     return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
 
 
+def test_external_triggers_extend_task_save_without_a_renderer_secret():
+    import jsonschema
+
+    schema = _catalog()["methods"]["agent_tasks_save"]["inputSchema"]
+    task = {"session_id": "s1", "content": "Describe el evento"}
+    jsonschema.validate(task, schema)
+    for trigger in (
+        {"type": "file_changed", "path": "C:/datos"},
+        {"type": "task_completed", "task_id": "t1"},
+        {"type": "email_received", "provider": "google", "query": "from:ventas@example.com"},
+        {"type": "drive_file_added", "provider": "microsoft", "folder_id": "carpeta"},
+        {"type": "webhook", "path": "/pedidos"},
+    ):
+        jsonschema.validate({**task, "trigger": trigger}, schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({**task, "trigger": {"type": "webhook", "path": "/pedidos", "token": "no"}}, schema)
+
+
 def test_agent_session_activity_is_optional_for_existing_clients():
     import jsonschema
 

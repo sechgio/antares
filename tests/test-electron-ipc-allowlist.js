@@ -16,6 +16,14 @@ const VALID_HANDLERS = /^(backend:[a-z0-9_]+|native:(dialog|autoimg|ubicaciones|
 const VALID_TIMEOUTS = new Set(['normal', 'long', 'heavy']);
 const VALID_LANES = new Set(['sync', 'light', 'heavy']);
 
+const taskSave = memoryShare.agent_tasks_save;
+const trigger = taskSave.inputSchema.properties.trigger;
+if (taskSave.handler !== 'native:agent' || taskSave.inputSchema.required.includes('trigger') ||
+  trigger.additionalProperties !== false || trigger.properties.token ||
+  !['email_received', 'drive_file_added', 'webhook'].every((type) => trigger.properties.type.enum.includes(type))) {
+  throw new Error('Los disparadores externos amplían agent_tasks_save sin exponer la credencial local');
+}
+
 const browserTab = new RegExp(memoryShare.agent_browser.inputSchema.properties.tab.pattern);
 if (!['agent', 'user', 'tab-1', 'tab-27'].every((id) => browserTab.test(id))
   || ['', 'tab-0', 'tab-other', 'tab-1\n'].some((id) => browserTab.test(id))) {

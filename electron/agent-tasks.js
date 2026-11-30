@@ -176,26 +176,71 @@ async function fireEvent(event) {
       const outcome = inboxAccept(doc.trigger_inbox, inboxEntry(current.trigger, event, current.id));
       doc.trigger_inbox = outcome.items;
       if (!outcome.accepted) continue;
-      const spawnId = current.target_session_id || current.session_id;
-      if (!doc.queues[spawnId]) doc.queues[spawnId] = { paused: false, updated_at: now };
-      const queued = {
-        id: crypto.randomUUID(),
-        session_id: spawnId,
-        kind: 'queue',
-        seq: doc.next_queue_seq++,
-        content: current.content,
-        due_at: 0,
-        interval_ms: 0,
-        status: 'pending',
-        created_at: now,
-        updated_at: now,
-        origin_task_id: current.id,
-        runs: [],
-      };
-      doc.tasks[queued.id] = queued;
+      enqueueTrigger(doc, current, now);
       fired += 1;
     }
     return { fired };
+  }, ctx());
+}
+
+function enqueueTrigger(doc, task, now, trigger_output) {
+  const sessionId = task.target_session_id || task.session_id;
+  doc.queues ||= {};
+  doc.queues[sessionId] ||= { paused: false, updated_at: now };
+  doc.next_queue_seq = Number(doc.next_queue_seq) || 1;
+  const id = crypto.randomUUID();
+  doc.tasks[id] = {
+    id,
+    session_id: sessionId,
+    kind: 'queue',
+    seq: doc.next_queue_seq++,
+    content: task.content,
+    due_at: 0,
+    interval_ms: 0,
+    status: 'pending',
+    created_at: now,
+    updated_at: now,
+    origin_task_id: task.id,
+    runs: [],
+    ...(trigger_output === undefined ? {} : { trigger_output }),
+  };
+}
+
+async function commitExternalEvents(id, event, items, checkpoint) {
+  const state = shared.state;
+  if (!state) return { fired: 0 };
+  const { matchesTrigger, inboxEntry, inboxAccept } = require('./agent-triggers');
+  return state.harness.commit(async (tx) => {
+    const doc = await tx.doc(state.TasksDoc);
+    const task = doc.tasks[id];
+    if (task?.status !== 'pending' || !matchesTrigger(task.trigger, event)) return { fired: 0 };
+    doc.trigger_state ||= {};
+    const previous = doc.trigger_state[id];
+    if (checkpoint && previous?.account !== checkpoint.account) return { fired: 0 };
+    const now = Date.now();
+    const activations = (previous?.activations || []).filter((item) => now - item.at < 3600000);
+    let fired = 0;
+    let limited = false;
+    let duplicate = false;
+    for (const item of items) {
+      const entry = inboxEntry(task.trigger, { id: item.id, at: now }, id);
+      if (activations.some((accepted) => accepted.key === entry.key)) {
+        duplicate = true;
+        continue;
+      }
+      const result = inboxAccept(doc.external_trigger_inbox, entry, activations);
+      doc.external_trigger_inbox = result.items;
+      if (!result.accepted) {
+        limited ||= result.limited === true;
+        duplicate ||= !result.limited;
+        continue;
+      }
+      activations.push({ key: entry.key, at: now });
+      enqueueTrigger(doc, task, now, require('./agent-execution').toolOutputBlock(`trigger:${event.type}`, item.payload));
+      fired += 1;
+    }
+    doc.trigger_state[id] = { ...previous, ...checkpoint, activations };
+    return { fired, limited, duplicate };
   }, ctx());
 }
 
@@ -1599,9 +1644,10 @@ async function schedule(args, sessionId, api) {
   const hasInterval = Object.prototype.hasOwnProperty.call(args, 'every_minutes');
   const interval = args.every_minutes == null ? null : args.every_minutes;
   let trigger = null;
+  const { validateTrigger, EXTERNAL_TYPES } = require('./agent-triggers');
   if (args.trigger !== undefined) {
     try {
-      trigger = require('./agent-triggers').validateTrigger(args.trigger);
+      trigger = validateTrigger(args.trigger);
     } catch (err) {
       throw validation(String((err && err.message) || err));
     }
@@ -1640,6 +1686,10 @@ async function schedule(args, sessionId, api) {
   const target =
     args.agent !== undefined ? await require('./agent-profiles').resolveTargetSession(args.agent) : null;
   const executor = target || session;
+  const external = EXTERNAL_TYPES.has(trigger?.type);
+  if (external && (!api?.byUser || args.action !== 'create' || executor.incognito)) {
+    throw validation('Crea la rutina externa desde el editor del agente y elige una conversación con historial');
+  }
   const profileId = executor.profile && !executor.profile.portable ? executor.profile.id : null;
   if (profileId && interval && !api?.byUser && interval < ROUTINE_MIN_MINUTES) {
     throw validation(`Un agente no puede programarse rutinas cada menos de ${ROUTINE_MIN_MINUTES} minutos`);
@@ -1652,18 +1702,24 @@ async function schedule(args, sessionId, api) {
       )
     : null;
   const checkRoutines = (doc, exceptId) => {
-    if (!botSessions || !interval) return;
+    if (!botSessions || (!interval && !external)) return;
     const active = Object.values(doc.tasks).filter(
       (task) =>
         task.id !== exceptId &&
         task.kind !== 'queue' &&
         isActiveTask(task) &&
-        task.interval_ms > 0 &&
+        (task.interval_ms > 0 || EXTERNAL_TYPES.has(task.trigger?.type)) &&
         botSessions.has(task.target_session_id || task.session_id),
     );
     if (active.length >= MAX_ROUTINES)
       throw validation(`Este agente ya tiene ${MAX_ROUTINES} rutinas; cancela alguna antes de crear otra`);
   };
+  const externalTriggers = require('./agent-external-triggers');
+  let account;
+  if (external) {
+    if (trigger.type === 'webhook') await externalTriggers.ensureWebhookServer();
+    else account = (await externalTriggers.triggerAccount(trigger)).key;
+  }
   return state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
     if (interval || trigger) {
@@ -1694,6 +1750,21 @@ async function schedule(args, sessionId, api) {
     if (Object.values(doc.tasks).filter(isActiveTask).length >= 100) throw validation('Ya hay 100 encargos pendientes');
     checkRoutines(doc, null);
     pruneTasks(doc);
+    if (external) {
+      if (trigger.type === 'webhook') {
+        if (Object.values(doc.tasks).some((task) => task.status === 'pending' &&
+          task.trigger?.type === 'webhook' && task.trigger.path === trigger.path)) {
+          throw validation('Ya existe un webhook para esa ruta');
+        }
+        require('./agent-webhook').registerWebhook(trigger.path, id);
+      } else {
+        doc.trigger_state ||= {};
+        doc.trigger_state[id] = { account };
+      }
+      for (const key of Object.keys(doc.trigger_state || {})) {
+        if (!doc.tasks[key] && key !== id) delete doc.trigger_state[key];
+      }
+    }
     const now = Date.now();
     const task = {
       id,
@@ -1716,6 +1787,7 @@ async function schedule(args, sessionId, api) {
     return { scheduled: task };
   }, ctx()).then((result) => {
     require('./agent-file-watcher').syncWatchers().catch(() => {});
+    if (external) externalTriggers.poll();
     return result;
   });
 }
@@ -2482,9 +2554,11 @@ function start() {
   timer.unref?.();
   require('./agent-file-watcher').reset?.();
   require('./agent-file-watcher').syncWatchers().catch(() => {});
+  require('./agent-external-triggers').start();
 }
 
 async function stop() {
+  require('./agent-external-triggers').stop();
   require('./agent-file-watcher').stop();
   clearInterval(timer);
   timer = null;
@@ -2498,6 +2572,7 @@ async function stop() {
 }
 
 module.exports = {
+  commitExternalEvents,
   TOOL,
   DELEGATE_TOOL,
   CHECK_TOOL,

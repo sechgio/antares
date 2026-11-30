@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { agentApi, type AgentSession, type AgentTask } from '../../api/agentApi';
+import { agentApi, type AgentExternalTrigger, type AgentSession, type AgentTask } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
@@ -8,6 +8,17 @@ import Input from '../ui/Input';
 import ThemedSelect from '../ui/ThemedSelect';
 
 const MAX_ROUTINES = 3;
+const triggerLabels = {
+  interval: 'Por intervalo',
+  email_received: 'Correo recibido',
+  drive_file_added: 'Archivo nuevo en Drive',
+  webhook: 'Webhook local',
+};
+const triggerOptions = Object.entries(triggerLabels).map(([value, label]) => ({ value, label }));
+
+function isExternal(type: string | undefined): type is AgentExternalTrigger['type'] {
+  return type === 'email_received' || type === 'drive_file_added' || type === 'webhook';
+}
 
 function everyText(ms: number): string {
   const minutes = Math.round(ms / 60000);
@@ -23,6 +34,9 @@ export default function AgentRoutines({ profileId }: { profileId: string }) {
   const [sessionId, setSessionId] = useState('');
   const [content, setContent] = useState('');
   const [minutes, setMinutes] = useState('1440');
+  const [triggerType, setTriggerType] = useState('interval');
+  const [provider, setProvider] = useState<'google' | 'microsoft'>('google');
+  const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
   const conversations = sessions.map((session) => ({ value: session.id, label: session.title || 'Sin título' }));
   const destination = conversations.find(({ value }) => value === sessionId) ?? conversations[0];
@@ -32,7 +46,7 @@ export default function AgentRoutines({ profileId }: { profileId: string }) {
     const own = all.filter((session) => session.profile?.id === profileId).sort((a, b) => b.updated_at - a.updated_at);
     const ids = new Set(own.map((session) => session.id));
     setSessions(own);
-    setRoutines(tasks.filter((task) => task.kind !== 'queue' && task.interval_ms > 0 && ids.has(task.session_id)
+    setRoutines(tasks.filter((task) => task.kind !== 'queue' && (task.interval_ms > 0 || isExternal(task.trigger?.type)) && ids.has(task.session_id)
       && (task.status === 'pending' || task.status === 'delivering')));
   }, [profileId]);
 
@@ -40,14 +54,22 @@ export default function AgentRoutines({ profileId }: { profileId: string }) {
 
   const add = async () => {
     const every = Number(minutes);
-    if (busy || !content.trim() || !destination || !Number.isInteger(every) || every < 1) return;
+    if (busy || !content.trim() || !destination) return;
+    const value = filter.trim();
+    let trigger: AgentExternalTrigger | undefined;
+    if (triggerType === 'email_received') trigger = { type: triggerType, provider, query: value };
+    if (triggerType === 'drive_file_added') trigger = { type: triggerType, provider, folder_id: value };
+    if (triggerType === 'webhook') trigger = { type: triggerType, path: value };
+    if (trigger ? !value : !Number.isInteger(every) || every < 1) return;
     setBusy(true);
     try {
       await agentApi.agentTasksSave({
-        session_id: destination.value, content: content.trim(), every_minutes: every,
-        due_at: new Date(Date.now() + every * 60000).toISOString(),
+        session_id: destination.value,
+        content: content.trim(),
+        ...(trigger ? { trigger } : { every_minutes: every, due_at: new Date(Date.now() + every * 60000).toISOString() }),
       });
       setContent('');
+      setFilter('');
       await load();
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudo crear la rutina'), type: 'error' });
@@ -79,7 +101,11 @@ export default function AgentRoutines({ profileId }: { profileId: string }) {
                   {conversations.find(({ value }) => value === task.session_id)?.label}
                 </div>
               </div>
-              <span className="shrink-0 text-[var(--text-muted)]">{everyText(task.interval_ms)}</span>
+              <span className="max-w-[55%] shrink-0 truncate text-[var(--text-muted)]"
+                title={task.trigger?.type === 'webhook' ? task.trigger.path : undefined}>
+                {task.trigger?.type === 'webhook' ? `Webhook local · ${task.trigger.path}`
+                  : task.trigger && isExternal(task.trigger.type) ? triggerLabels[task.trigger.type] : everyText(task.interval_ms)}
+              </span>
               <Button variant="ghost" size="sm" aria-label={`Cancelar rutina: ${task.content.slice(0, 60)}`} onClick={() => void cancel(task.id)}>
                 <X size={12} />
               </Button>
@@ -95,13 +121,37 @@ export default function AgentRoutines({ profileId }: { profileId: string }) {
         <div className="space-y-2">
           <ThemedSelect aria-label="Conversación de la rutina" value={destination?.value ?? ''}
             onChange={setSessionId} options={conversations} disabled={busy} />
+          <ThemedSelect aria-label="Disparador de la rutina" value={triggerType} options={triggerOptions} disabled={busy}
+            onChange={(value) => { setTriggerType(value); setFilter(''); }} />
+          {(triggerType === 'email_received' || triggerType === 'drive_file_added') && (
+            <ThemedSelect aria-label="Proveedor del disparador" value={provider}
+              onChange={(value) => { setProvider(value === 'microsoft' ? 'microsoft' : 'google'); setFilter(''); }}
+              options={triggerType === 'email_received'
+                ? [{ value: 'google', label: 'Gmail' }, { value: 'microsoft', label: 'Outlook' }]
+                : [{ value: 'google', label: 'Google Drive' }, { value: 'microsoft', label: 'OneDrive' }]} disabled={busy} />
+          )}
+          {triggerType !== 'interval' && (
+            <Input value={filter} onChange={(e) => setFilter(e.target.value)} disabled={busy}
+              aria-label={triggerType === 'email_received' ? 'Filtro de correo' : triggerType === 'drive_file_added' ? 'ID de la carpeta' : 'Ruta del webhook'}
+              placeholder={triggerType === 'email_received' ? (provider === 'google' ? 'from:correo@ejemplo.com' : 'Texto en el asunto')
+                : triggerType === 'drive_file_added' ? 'ID de la carpeta' : '/pedidos'}
+              maxLength={triggerType === 'email_received' ? 500 : 200} />
+          )}
+          {triggerType === 'webhook' && (
+            <p className="break-all text-[11px] text-[var(--text-muted)]">
+              Envía un archivo con <code>Antares.exe --agent-webhook-post {filter.trim() || '/pedidos'} pedido.json</code>.
+            </p>
+          )}
           <div className="flex items-center gap-2">
             <Input value={content} onChange={(e) => setContent(e.target.value)} maxLength={12000} aria-label="Encargo de la rutina"
               placeholder="Por ejemplo, resume los correos del día" className="min-w-0 flex-1"
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add(); } }} />
-            <Input type="number" inputMode="numeric" min={1} value={minutes} onChange={(e) => setMinutes(e.target.value)}
-              aria-label="Repetir cada (minutos)" className="w-20" />
-            <Button variant="ghost" size="sm" disabled={busy || !content.trim()} onClick={() => void add()}>Añadir</Button>
+            {triggerType === 'interval' && (
+              <Input type="number" inputMode="numeric" min={1} value={minutes} onChange={(e) => setMinutes(e.target.value)}
+                aria-label="Repetir cada (minutos)" className="w-20" />
+            )}
+            <Button variant="ghost" size="sm" disabled={busy || !content.trim() || (triggerType !== 'interval' && !filter.trim())}
+              onClick={() => void add()}>Añadir</Button>
           </div>
         </div>
       )}

@@ -86,7 +86,7 @@ async function _meta(fileId) {
   return _request(`${DRIVE}/files/${_id(fileId, 'Archivo')}?fields=${FILE_FIELDS}&supportsAllDrives=true`);
 }
 
-async function search(params) {
+async function search(params, fetchOptions) {
   const q = ['trashed = false'];
   if (params.folder_id) q.push(`'${_id(params.folder_id, 'Carpeta')}' in parents`);
   if (params.query) q.push(`name contains '${_q(params.query)}'`);
@@ -96,7 +96,7 @@ async function search(params) {
     supportsAllDrives: 'true', includeItemsFromAllDrives: 'true',
   });
   if (params.page_token) query.set('pageToken', String(params.page_token));
-  const body = await _request(`${DRIVE}/files?${query}`);
+  const body = await _request(`${DRIVE}/files?${query}`, undefined, fetchOptions);
   return { files: body.files || [], next_page_token: body.nextPageToken || null };
 }
 
@@ -205,4 +205,4 @@ async function run(name, params = {}, options = {}) {
   }
 }
 
-module.exports = { TOOLS, context, run };
+module.exports = { TOOLS, context, run, search };

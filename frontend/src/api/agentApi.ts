@@ -273,6 +273,11 @@ export interface AgentTaskRun {
   error?: string;
 }
 
+export type AgentExternalTrigger =
+  | { type: 'email_received'; provider: 'google' | 'microsoft'; query: string }
+  | { type: 'drive_file_added'; provider: 'google' | 'microsoft'; folder_id: string }
+  | { type: 'webhook'; path: string };
+
 export interface AgentTask {
   id: string;
   session_id: string;
@@ -281,6 +286,8 @@ export interface AgentTask {
   content: string;
   due_at: number;
   interval_ms: number;
+  trigger?: AgentExternalTrigger | { type: 'file_changed'; path: string; pattern?: string }
+    | { type: 'task_completed'; task_id: string };
   status: AgentTaskStatus;
   created_at: number;
   updated_at?: number;
@@ -603,6 +610,7 @@ export const agentApi = {
     session_id: string; id?: string; kind?: AgentTaskKind; content: string; due_at?: string;
     every_minutes?: number | null; silent?: boolean; timezone?: string; agent?: string;
     procedure_id?: string; procedure_version?: number; trial_id?: string;
+    trigger?: AgentTask['trigger'];
   }) => _invoke<{ scheduled: AgentTask }>('agent_tasks_save', p),
 
   agentTasksCancel: (id: string) =>
