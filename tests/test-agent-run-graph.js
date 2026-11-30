@@ -84,3 +84,23 @@ test('la ordenación es estable por creación y los hijos van ordenados', () => 
   const parent = graph.nodes.find((node) => node.id === 'a');
   assert.deepEqual(parent.children, ['c1', 'c2'].sort());
 });
+
+test('conserva el estado publicado y aporta el resultado de la delegación entregada', () => {
+  const { normalizeTrackedTaskStatus } = require('../frontend/src/components/agent/trackedTaskStatus.ts');
+  const delegation = { status: 'delivered' };
+  const { nodes } = buildRunGraph(
+    [
+      session('delivered', { delegation }),
+      session('failed', { delegation, last_error: 'Falló' }),
+      session('waiting', { delegation: { ...delegation, awaiting_user: true } }),
+      session('live', { delegation }),
+    ],
+    new Map([['live', { run: { id: 'turn-1' } }]]),
+  );
+  assert.deepEqual(nodes.map(({ state }) => state), ['blocked', 'blocked', 'running', 'blocked']);
+  assert.deepEqual(
+    nodes.map((node) => normalizeTrackedTaskStatus(node.task_status ?? node.state)),
+    ['Hecha', 'Fallida', 'En curso', 'Esperando al usuario'],
+  );
+  assert.deepEqual(delegation, { status: 'delivered' });
+});

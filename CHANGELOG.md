@@ -8,6 +8,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- «Tareas de los Bots» reúne conversaciones, delegaciones y encargos con estados comunes. Permite cancelar o volver a ejecutar los encargos que lo admitan y crear una tarea en Espacios con sesión iniciada.
 - Las rutinas de Agent se protegen contra fallos en racha: tras 3 fallos consecutivos (proveedor caído o entregas inciertas) la rutina se detiene y aparece en «Encargos por atender» con el motivo y la opción de reanudarla a mano, en lugar de reintentar para siempre sin avisar. Las entregas interrumpidas al cerrar Antares se reanudan solas al abrir la app en lugar de quedar perdidas como inciertas, y los encargos inciertos aparecen en la bandeja de atención con «Volver a ejecutar». Los encargos de vigilancia pueden cerrarse con `noop` cuando no hay novedad que merezca atención: la corrida queda registrada como «Sin novedad», no exige verificación y no sobrescribe la última salida significativa.
 - Al crear un agente puedes elegir y editar una de 13 plantillas. Hay plantillas para revisión de informes, minutas, órdenes de trabajo, expedientes, conciliación de registros, visitas de campo, avisos de servicio y comparación de cotizaciones.
 - Si Google, Microsoft o GitHub necesita autorización durante un turno, el chat del agente muestra el motivo y abre la ficha correspondiente en Complementos. La ficha permite volver a autorizar una cuenta conectada y solo sustituye su autorización cuando el intento vigente termina bien.
