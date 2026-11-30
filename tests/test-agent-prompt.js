@@ -11,6 +11,7 @@ const {
   legacyNotes,
   migrateInstructions,
   splitMemorySnapshot,
+  withMemorySnapshot,
 } = require('../electron/agent-prompts');
 const { MEMORY_SNAPSHOT_MARKER } = require('../electron/agent-shared').shared;
 const { parseChartSpec } = require('../shared/chart-spec');
@@ -95,6 +96,7 @@ const cases = {
       assert.match(instructions, /si el usuario debe actuar, di qué falta y cómo seguir/i);
       assert.match(instructions, /busca con memory_search/);
       assert.match(instructions, /usa memory_explain para comprobar su origen/);
+      assert.match(instructions, /Las reglas se activan cuando el usuario las confirma en Memoria/);
     }
   },
   'el prompt base incluye cada guía una sola vez': () => {
@@ -139,7 +141,9 @@ const cases = {
   },
   'el snapshot de memoria se separa y sobrevive a la migración': () => {
     const snapshot = `${MEMORY_SNAPSHOT_MARKER}\n- Preferencia: Informes — usa la B`;
-    const withSnapshot = `${OLD_PROMPT}\n\n${snapshot}`;
+    const withSnapshot = withMemorySnapshot(OLD_PROMPT, '- Preferencia: Informes — usa la B');
+    const typed = 'Reglas confirmadas\n- Usa PDF\nTrabajos en curso activos\n- Revisar anexos';
+    assert.equal(splitMemorySnapshot(withMemorySnapshot(withSnapshot, typed)).snapshot, `${MEMORY_SNAPSHOT_MARKER}\n${typed}`);
     const { stable, snapshot: cut } = splitMemorySnapshot(withSnapshot);
     assert.equal(stable, OLD_PROMPT, 'separar conserva las instrucciones intactas');
     assert.equal(cut, snapshot, 'separar conserva el bloque completo');
