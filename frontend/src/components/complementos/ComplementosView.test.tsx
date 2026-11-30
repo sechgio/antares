@@ -98,3 +98,27 @@ it('normaliza las vocales acentuadas al crear una habilidad', async () => {
     name: 'analisis-de-pdf', description: 'Analiza documentos PDF',
   }));
 });
+
+
+it('muestra el diff de una habilidad pendiente y la aprueba con su hash', async () => {
+  const skill = { id: 'd'.repeat(24), review_id: 'd'.repeat(24), review_status: 'pending' as const, name: 'pdf-review', description: 'Revisa documentos PDF' };
+  vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValue({
+    skills: [skill], library: 'C:/skills', warnings: [], truncated: false,
+  });
+  const review = vi.spyOn(agentApi, 'agentSkillReview').mockResolvedValue({
+    review: {
+      skill, hash: 'e'.repeat(64), pending: true,
+      files: [{ path: 'SKILL.md', status: 'modified', preview: '-Antes\n+Instrucción nueva', truncated: false, added_lines: 1, removed_lines: 1 }],
+    },
+  });
+  const approve = vi.spyOn(agentApi, 'agentSkillApprove').mockResolvedValue({ skill: { ...skill, review_status: 'approved' }, approved: true });
+  render(<ComplementosView />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Revisar' }));
+
+  expect(await screen.findByText('Revisar habilidad')).toBeInTheDocument();
+  expect(screen.getByText('Instrucción nueva')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Aprobar habilidad' }));
+  await waitFor(() => expect(approve).toHaveBeenCalledWith(skill.id, 'e'.repeat(64)));
+  expect(review).toHaveBeenCalledWith(skill.id);
+});

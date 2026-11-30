@@ -85,13 +85,13 @@ async function bearerRequest({
   return res;
 }
 
-async function request(provider, label, url, options = {}, { raw = false, pinnedTokens } = {}) {
+async function request(provider, label, url, options = {}, { raw = false, pinnedTokens, fetchOpts } = {}) {
   const { session, fetch } = _deps();
   const res = await bearerRequest({
     fetch,
     url,
     options: { ...options, headers: { Accept: 'application/json', ...(options.headers || {}) } },
-    fetchOpts: { provider: `connections:${provider}`, timeoutMs: 120_000 },
+    fetchOpts: { provider: `connections:${provider}`, timeoutMs: 120_000, ...fetchOpts },
     getTokens: () => pinnedTokens || session.getValidTokens(provider),
     assertSessionCurrent: pinnedTokens ? () => {
       const current = session.loadTokens(provider);

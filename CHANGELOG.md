@@ -9,7 +9,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 - Los Bots pueden guardar borradores en Gmail y Outlook. El envío requiere revisar y aprobar la versión exacta del correo. Las rutinas guardan el borrador y avisan en el chat.
+- Un Bot puede activarse cuando llega una fila nueva a una hoja
 - Cada Bot tiene su propia sesión de navegador. Las conversaciones sin perfil, incluido el chat de Antares, conservan el acceso a la sesión histórica. Al borrar un Bot se elimina su almacenamiento del navegador integrado y de los motores externos dedicados.
+- Antares mantiene el equipo despierto mientras los Bots trabajan en delegaciones o encargos en cola, o si tienen un encargo programado en menos de 15 minutos. Puedes desactivarlo en «Opciones de Bots».
 - Las rutinas de Agent se protegen contra fallos en racha: tras 3 fallos consecutivos (proveedor caído o entregas inciertas) la rutina se detiene y aparece en «Encargos por atender» con el motivo y la opción de reanudarla a mano, en lugar de reintentar para siempre sin avisar. Las entregas interrumpidas al cerrar Antares se reanudan solas al abrir la app en lugar de quedar perdidas como inciertas, y los encargos inciertos aparecen en la bandeja de atención con «Volver a ejecutar». Los encargos de vigilancia pueden cerrarse con `noop` cuando no hay novedad que merezca atención: la corrida queda registrada como «Sin novedad», no exige verificación y no sobrescribe la última salida significativa.
 - Al crear un agente puedes elegir y editar una de 13 plantillas. Hay plantillas para revisión de informes, minutas, órdenes de trabajo, expedientes, conciliación de registros, visitas de campo, avisos de servicio y comparación de cotizaciones.
 - Si Google, Microsoft o GitHub necesita autorización durante un turno, el chat del agente muestra el motivo y abre la ficha correspondiente en Complementos. La ficha permite volver a autorizar una cuenta conectada y solo sustituye su autorización cuando el intento vigente termina bien.
@@ -50,7 +52,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los agentes pueden crearse solo con nombre. Si no tienen instrucciones, su primera conversación empieza con una presentación y una tarjeta de pregunta («¿Para qué te gustaría usar este agente principalmente?») cuya respuesta orienta solo esa conversación, sin guardarse como memoria ni instrucción permanente.
 
 ### Changed
-
+- Las herramientas MCP locales responden más rápido.
 - Límites de rutinas configurables por Bot desde las opciones avanzadas. El máximo admite de 1 a 10 rutinas y el intervalo mínimo para las que programa el Bot, de 5 a 1440 minutos. Los valores predeterminados siguen siendo 3 rutinas y 30 minutos.
 - El panel del Agente muestra los bots en una sola lista. Se retiró el acceso fijo a Antares. Los bots personalizados tienen un historial plegable. Los chats de Antares y los de bots eliminados se encuentran por título con la búsqueda de Bots.
 - La sección «Ocultos» de Bots muestra directamente los bots y chats ocultos, incluso cuando el historial está plegado o el bot queda fuera del límite de la lista.
@@ -125,6 +127,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Se retira superficie sin consumidor alrededor de la sesión: el método IPC `supabase_session_clear` (el cierre de sesión ya reescribe el archivo cifrado vía `supabase_session_put`), el aviso «Cuenta desactivada» de la app —inalcanzable porque la revocación siempre ocurre antes de fijar el usuario—, el campo `isDisabled` de `AppUser` y `refreshUser` del contrato de `useAuth`.
 
 ### Security
+- Las skills de Agent modificadas o añadidas fuera de Antares quedan pendientes de revisión: el catálogo las marca, `skills_read` y la invocación explícita no entregan sus instrucciones, y Complementos → Habilidades muestra el diff de toda la carpeta antes de aprobar el hash exacto revisado; las skills creadas desde Antares quedan aprobadas en el momento de crearse.
 - Las credenciales antiguas se vuelven a cifrar con la protección de Windows. En la próxima versión, la clave antigua quedará fuera de la ruta de lectura habitual y solo se usará en la migración de actualización. Ese migrador deberá cubrir credenciales aún sin abrir e instalaciones que salten la versión de transición antes de retirar la clave por completo.
 - Los servidores MCP stdio requieren aprobación del comando y del SHA-256 del ejecutable y de los scripts locales indicados como argumentos. Si cambian, o si el registro es anterior a esta versión, vuelve a aprobar desde «Ver herramientas» en Complementos. Los intérpretes de comandos requieren autorización explícita y el proceso recibe solo las variables declaradas para ese servidor.
 - Motor de política granular con scopes y precedencia para las reglas del agente: comandos por segmentos (un `allow` de `git` no hereda `git status && rm x`, un `deny` basta en cualquier segmento), dominios, apps, herramientas MCP y rutas; «Recordar esta decisión» crea reglas acotadas al objetivo —carpeta de la escritura, comando exacto o herramienta MCP real— en lugar de permisos de canal groseros, y la redirección o ejecución dinámica nunca se auto-aprueba.
