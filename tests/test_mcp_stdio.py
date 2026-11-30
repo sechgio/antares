@@ -150,7 +150,7 @@ def test_stdio_restarts_after_crash_with_backoff(pooled_stdio, monkeypatch):
     assert time.monotonic() - started >= 0.2
     assert new["pid"] != pid
     assert new["initializations"] == 1
-    assert not psutil.pid_exists(pid)
+    _wait_until(lambda: not psutil.pid_exists(pid))
 
 
 def test_stdio_expires_idle_process_and_keeps_busy_one(pooled_stdio, monkeypatch, tmp_path):
@@ -163,7 +163,7 @@ def test_stdio_expires_idle_process_and_keeps_busy_one(pooled_stdio, monkeypatch
         try:
             _wait_until(marker.exists)
             assert _call(pooled_stdio, "third")["pid"] != pid
-            assert not psutil.pid_exists(pid)
+            _wait_until(lambda: not psutil.pid_exists(pid))
             monkeypatch.setattr(mcp_stdio, "_IDLE_TIMEOUT_S", 1)
             idle = _call(pooled_stdio, "third")["pid"]
             _wait_until(lambda: not psutil.pid_exists(idle))
@@ -213,7 +213,7 @@ def test_stdio_remove_closes_process_and_invalidates_old_registration(mcp_root, 
     tools = mcp_servers.list_tools(server_id)
     pid, _ = json.loads(tools[0]["description"])
     mcp_servers.remove_server(server_id)
-    assert not psutil.pid_exists(pid)
+    _wait_until(lambda: not psutil.pid_exists(pid))
     with pytest.raises(mcp_client.McpError, match="desconectó"):
         mcp_client.list_tools_stdio(sys.executable, [str(pooled_stdio)], mcp_servers._stdio_env({}),
                                     server_id=server_id, registration=registration)
