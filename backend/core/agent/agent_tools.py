@@ -46,7 +46,10 @@ SPECS["task_schedule"] = {
     "description": "Gestiona encargos propios de esta conversación solo cuando el usuario lo pide. Antares debe seguir "
                    "abierto, incluida la bandeja; al volver a abrir recupera los pendientes. No concede permisos ni acceso "
                    "a archivos. Sus acciones con efecto requieren aprobación; action=list es solo lectura. "
-                   "action=create requiere content y due_at ISO 8601 con zona horaria; every_minutes permite repetición. "
+                   "action=create: content y due_at ISO 8601 con zona (every_minutes repite), at_local_time HH:MM "
+                   "(days_of_week opcional, 0=domingo a 6=sábado; por defecto diario), o cron de cinco campos (30 7 * * 1-5). "
+                   "Hora local y cron usan timezone IANA (por defecto la del equipo) y excluyen due_at y every_minutes. "
+                   "window_minutes (0-120) retrasa las rutinas con un valor fijo. "
                    "action=enqueue añade content a una cola FIFO por conversación; action=pause y action=resume pausan "
                    "o reanudan esa cola. action=list consulta encargos y cola; action=cancel cancela uno por id.",
     "inputSchema": {
@@ -56,6 +59,11 @@ SPECS["task_schedule"] = {
             "content": {"type": "string", "minLength": 1, "maxLength": 12000},
             "due_at": {"type": "string"},
             "every_minutes": {"type": "integer", "minimum": 1, "maximum": 525600},
+            "at_local_time": {"type": "string"},
+            "days_of_week": {"type": "array", "items": {"type": "integer"}},
+            "cron": {"type": "string"},
+            "timezone": {"type": "string"},
+            "window_minutes": {"type": "integer", "minimum": 0, "maximum": 120},
             "id": {"type": "string"},
         },
         "required": ["action"],

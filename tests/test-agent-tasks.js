@@ -207,7 +207,7 @@ async function main() {
     const listing = messages.flatMap((message) => message.tool_calls || []).findLast((call) => call.name === 'task_schedule');
     assert.equal(JSON.parse(listing.result).tasks[0].status, 'delivered', 'reiniciar no vuelve a entregar un encargo entregado');
     faux.setResponses([
-      fauxAssistantMessage([fauxToolCall('task_schedule', { action: 'create', content: 'No ejecutar', due_at: new Date(Date.now() + 60000).toISOString(), every_minutes: 5 })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage([fauxToolCall('task_schedule', { action: 'create', content: 'No ejecutar', at_local_time: '07:30', timezone: 'America/Lima' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('Creado'),
     ]);
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Programa otro', request_id: 'another' });
@@ -215,6 +215,7 @@ async function main() {
     ({ messages } = await runtime.handlers.agent_messages_list({ session_id: session.id }));
     const created = messages.flatMap((message) => message.tool_calls || []).findLast((call) => call.name === 'task_schedule');
     const task = JSON.parse(created.result).scheduled;
+    assert.deepEqual(task.calendar, { at_local_time: '07:30' });
     faux.setResponses([
       fauxAssistantMessage([fauxToolCall('task_schedule', { action: 'cancel', id: task.id })], { stopReason: 'toolUse' }),
       fauxAssistantMessage([fauxToolCall('task_schedule', { action: 'list' })], { stopReason: 'toolUse' }),
@@ -248,6 +249,31 @@ async function main() {
     assert.equal(waiting.runs.length, 0, 'aplazar por presupuesto no cuenta como ejecución ni fallo');
     await runtime.handlers.agent_tasks_cancel({ id: deferred.id });
     const tasks = require('../electron/agent-tasks');
+    await tasks.stop();
+    const { scheduled: calendarRoutine } = await tasks.schedule({
+      action: 'create', content: 'Cierre diario', at_local_time: '07:30', timezone: 'America/Lima',
+    }, session.id, { taskId: 'missed-calendar' });
+    const missedDue = calendarRoutine.due_at - 4 * 86400000;
+    await internal.harness.commit(async (tx) => {
+      (await tx.doc(internal.TasksDoc)).tasks[calendarRoutine.id].due_at = missedDue;
+    }, internal.ctx);
+    await runtime.shutdown();
+    faux = await open();
+    faux.setResponses([fauxAssistantMessage('Recuperado calendario')]);
+    const routine = async () => (await runtime.handlers.agent_tasks_list({ session_id: session.id })).tasks.find((item) => item.id === calendarRoutine.id);
+    await until(async () => (await routine()).runs.length > 0);
+    const caughtUp = await routine();
+    assert.deepEqual(caughtUp.runs.map(({ due_at, status, late }) => ({ due_at, status, late })), [
+      { due_at: missedDue, status: 'delivered', late: true },
+    ]);
+    assert.ok(caughtUp.due_at > Date.now());
+    assert.equal(new Date(caughtUp.due_at).toISOString().slice(11), '12:30:00.000Z');
+    const { scheduled: editedCalendar } = await runtime.handlers.agent_tasks_save({
+      session_id: session.id, id: calendarRoutine.id, content: 'Cierre diario editado', silent: true,
+    });
+    assert.equal(editedCalendar.due_at, caughtUp.due_at);
+    assert.deepEqual(editedCalendar.calendar, caughtUp.calendar);
+    await runtime.handlers.agent_tasks_cancel({ id: calendarRoutine.id });
     const { profile: routinesBot } = await runtime.handlers.agent_profile_save({ name: 'Rutinario', instructions: 'Repite', tools: null });
     const { session: routineA } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: routinesBot.id });
     const { session: routineB } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: routinesBot.id });
@@ -256,13 +282,24 @@ async function main() {
       tasks.schedule({ action: 'create', content: 'Revisa cada cinco minutos', due_at: later(), every_minutes: 5 }, routineA.id, { taskId: 'bot-fast' }),
       /cada menos de 30 minutos/,
     );
+    const calendar = { action: 'create', content: 'Revisa los días hábiles', cron: '30 7 * * 1-5', timezone: 'America/Lima', window_minutes: 10 };
+    for (const [extra, error] of [
+      [{ cron: '*/5 * * * *' }, /cada menos de 30 minutos/],
+      [{ every_minutes: 60 }, /sin due_at, every_minutes ni trigger/],
+      [{ at_local_time: '07:30' }, /omite at_local_time/],
+      [{ window_minutes: 121 }, /entre 0 y 120/],
+    ]) {
+      await assert.rejects(tasks.schedule({ ...calendar, ...extra }, routineA.id, { taskId: 'bad-calendar' }), error);
+    }
     await tasks.schedule({ action: 'create', content: 'Una sola vez', due_at: later() }, routineA.id, { taskId: 'bot-once' });
     await tasks.schedule({ action: 'create', content: 'Revisa cada hora', due_at: later(), every_minutes: 60 }, routineA.id, { taskId: 'bot-hourly' });
     const { scheduled: userFast } = await runtime.handlers.agent_tasks_save({
       session_id: routineB.id, content: 'El usuario elige cinco minutos', due_at: later(), every_minutes: 5,
     });
     assert.equal(userFast.interval_ms, 5 * 60000, 'el usuario puede programar rutinas más frecuentes que el agente');
-    await runtime.handlers.agent_tasks_save({ session_id: routineB.id, content: 'Tercera rutina', due_at: later(), every_minutes: 1440 });
+    const { scheduled: third } = await tasks.schedule(calendar, routineB.id, { taskId: 'bot-calendar' });
+    assert.deepEqual(third.calendar, { cron: calendar.cron });
+    assert.equal(third.window_minutes, 10);
     await assert.rejects(
       runtime.handlers.agent_tasks_save({ session_id: routineA.id, content: 'Cuarta rutina', due_at: later(), every_minutes: 1440 }),
       /ya tiene 3 rutinas/,

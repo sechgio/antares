@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { shared, ctx, conversation, requireSession, sessions, validation, wakeWaiters, bridge, readPlan } = require('./agent-shared');
 const { isActiveTask, pruneTasks, recordRun, transition, unmarked, latestTaskOutcome, submissionOutcome, MAX_QUESTION_CHARS, MAX_OUTPUT_CHARS, MAX_TASK_CONTINUATIONS, submitContinuation, TASK_REPORT_TOOL, TASK_REPORT_PROMPT, consecutiveFailures } = require('./agent-task-utils');
+const { isRecurring, nextOccurrence, normalizeCalendar, windowDelay } = require('./agent-schedule');
 
 // Una rutina que falla en racha quema presupuesto sin avisar; tras este número
 // de fallos consecutivos se detiene y escala al usuario en vez de reintentar.
@@ -124,17 +125,17 @@ function resolveTimezone(value) {
   return value;
 }
 
-function nextOccurrence(task, dueAt, now) {
-  return dueAt + (Math.floor((now - dueAt) / task.interval_ms) + 1) * task.interval_ms;
-}
-
 function completeDelivery(task, current, { noop = false } = {}) {
-  if (current.interval_ms) {
+  if (isRecurring(current)) {
     current.due_at = nextOccurrence(current, task.due_at, Date.now());
     transition(current, 'pending');
   } else transition(current, noop ? 'delivered' : 'to_verify');
   delete current.retry_at;
   recordRun(current, { at: Date.now(), due_at: task.due_at, status: 'delivered', silent: !!current.silent, ...(noop ? { noop: true } : {}) });
+}
+
+function scheduledResult(task) {
+  return { scheduled: task.calendar ? JSON.parse(JSON.stringify(task)) : { ...task } };
 }
 
 // Una rutina o encargo que falla en racha quema presupuesto sin avisar; al
@@ -228,9 +229,11 @@ const TOOL = {
   description:
     'Gestiona encargos solicitados por el usuario. Requiere Antares abierto (bandeja incluida) y recupera pendientes al abrir. ' +
     'No concede permisos ni acceso a archivos. list consulta encargos y cola; las demás acciones requieren aprobación. ' +
-    'create: content y due_at ISO 8601 con zona horaria, o trigger; every_minutes repite. ' +
+    'create: content y uno de trigger, due_at ISO 8601 con zona (every_minutes repite), ' +
+    'at_local_time HH:MM (days_of_week opcional, 0=domingo, 6=sábado; omite para diario) o cron (5 campos, 30 7 * * 1-5). ' +
+    'Hora local y cron excluyen every_minutes. timezone IANA (equipo por defecto). window_minutes fija el retraso. ' +
     'Para sheet_row_added usa spreadsheet_id, range (p. ej. Hoja1!B2:D) y key_column (letra absoluta, p. ej. B). ' +
-    'enqueue: content, cola FIFO por conversación tras el turno actual; pause/resume entre encargos; cancel por id. ' +
+    'enqueue: content, FIFO por conversación tras el turno; pause/resume entre encargos; cancel: id. ' +
     'agent (id o nombre único) dirige el encargo al agente destino, con sus reglas y permisos. ' +
     'apps limita la ejecución autónoma a notepad, calc, mspaint, explorer, cmd, powershell, control o taskmgr ' +
     '(hasta 8 apps y 25 efectos). Ignora concesiones previas de apps. Sin apps, pide aprobación. ' +
@@ -242,6 +245,11 @@ const TOOL = {
       content: { type: 'string', minLength: 1, maxLength: 12000 },
       due_at: { type: 'string' },
       every_minutes: { type: 'integer', minimum: 1, maximum: 525600 },
+      at_local_time: { type: 'string' },
+      days_of_week: { type: 'array', items: { type: 'integer' } },
+      cron: { type: 'string' },
+      timezone: { type: 'string' },
+      window_minutes: { type: 'integer', minimum: 0, maximum: 120 },
       apps: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 40 }, maxItems: 8 },
       id: { type: 'string' },
       trigger: {
@@ -1609,10 +1617,26 @@ async function schedule(args, sessionId, api) {
   if (args.action !== 'create' && args.action !== 'update')
     throw validation('Indica el encargo y una fecha ISO 8601 con zona horaria');
   const content = typeof args.content === 'string' ? args.content.trim() : '';
-  const dueAt =
+  let dueAt =
     typeof args.due_at === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/i.test(args.due_at) ? Date.parse(args.due_at) : NaN;
   const hasInterval = Object.prototype.hasOwnProperty.call(args, 'every_minutes');
   const interval = args.every_minutes == null ? null : args.every_minutes;
+  const windowMinutes = args.window_minutes;
+  let calendar;
+  try {
+    calendar = normalizeCalendar(args);
+  } catch (err) {
+    throw validation(err.message);
+  }
+  if (calendar && (args.due_at !== undefined || hasInterval || args.trigger !== undefined)) {
+    throw validation('Para una rutina de calendario, usa «at_local_time: 07:30» o «cron: 30 7 * * 1-5» sin due_at, every_minutes ni trigger.');
+  }
+  if (windowMinutes !== undefined && ((!calendar && !interval) || !Number.isInteger(windowMinutes) || windowMinutes < 0 || windowMinutes > 120)) {
+    throw validation('Usa window_minutes entre 0 y 120 en una rutina, por ejemplo 15.');
+  }
+  if (args.action === 'update' && (calendar || windowMinutes !== undefined)) {
+    throw validation('Para cambiar el calendario o la ventana, cancela la rutina y crea otra.');
+  }
   let trigger = null;
   const { spreadsheet_id, range, key_column } = args;
   const sheetArgs = spreadsheet_id !== undefined || range !== undefined || key_column !== undefined;
@@ -1628,13 +1652,15 @@ async function schedule(args, sessionId, api) {
     if (args.due_at !== undefined || hasInterval)
       throw validation('Un encargo por evento no admite fecha ni repetición: se activa cuando ocurre el evento');
   }
+  const editingWithoutDate = args.action === 'update' && args.due_at === undefined && !hasInterval;
+  const invalidSchedule = 'Indica el encargo y una fecha ISO 8601 con zona horaria; la repetición mínima es un minuto';
   if (
     !content ||
     content.length > 12000 ||
-    (!trigger && !Number.isFinite(dueAt)) ||
+    (!trigger && !calendar && !editingWithoutDate && !Number.isFinite(dueAt)) ||
     (hasInterval && interval !== null && (!Number.isInteger(interval) || interval < 1 || interval > 525600))
   ) {
-    throw validation('Indica el encargo y una fecha ISO 8601 con zona horaria; la repetición mínima es un minuto');
+    throw validation(invalidSchedule);
   }
   let apps = null;
   if (args.apps !== undefined) {
@@ -1664,10 +1690,11 @@ async function schedule(args, sessionId, api) {
   return state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
     let profile;
-    if (interval || trigger) {
+    let minMinutes = DEFAULT_ROUTINE_MIN_MINUTES;
+    if (interval || trigger || calendar) {
       const { profiles } = await tx.doc(state.ProfilesDoc);
       profile = profileId ? profiles[profileId] : null;
-      const minMinutes = profile?.routine_min_minutes ?? DEFAULT_ROUTINE_MIN_MINUTES;
+      minMinutes = profile?.routine_min_minutes ?? DEFAULT_ROUTINE_MIN_MINUTES;
       if (profileId && interval && !api?.byUser && interval < minMinutes) {
         throw validation(`Un agente no puede programarse rutinas cada menos de ${minMinutes} minutos`);
       }
@@ -1675,15 +1702,30 @@ async function schedule(args, sessionId, api) {
         throw validation('El agente de esta conversación ya no existe');
       }
     }
+    const calendarMin = calendar?.cron && profileId && !api?.byUser ? minMinutes : 0;
+    let scheduledDueAt = dueAt;
+    if (calendar) {
+      try {
+        scheduledDueAt = nextOccurrence(
+          { id, calendar, timezone, window_minutes: windowMinutes, calendar_min_minutes: calendarMin },
+          null,
+          Date.now(),
+        );
+      } catch (err) {
+        throw validation(err.message);
+      }
+    } else {
+      scheduledDueAt += windowDelay(id, windowMinutes);
+    }
     const checkRoutines = async (exceptId) => {
-      if (!profileId || !interval) return;
+      if (!profileId || (!interval && !calendar)) return;
       const { sessions: byId } = await tx.doc(state.SessionsDoc);
       const active = Object.values(doc.tasks).filter(
         (task) =>
           task.id !== exceptId &&
           task.kind !== 'queue' &&
           isActiveTask(task) &&
-          task.interval_ms > 0 &&
+          isRecurring(task) &&
           byId[task.target_session_id || task.session_id]?.profile?.id === profileId,
       );
       const maxRoutines = profile?.max_routines ?? DEFAULT_MAX_ROUTINES;
@@ -1695,21 +1737,25 @@ async function schedule(args, sessionId, api) {
       const task = doc.tasks[id];
       if (!task || task.session_id !== sessionId) throw validation('El encargo programado no existe');
       if (task.status !== 'pending') throw validation('Solo puedes editar encargos pendientes');
+      if (task.calendar && (!editingWithoutDate || args.timezone !== undefined || args.trigger !== undefined || args.agent !== undefined))
+        throw validation('El horario de la rutina se conserva al editar el encargo.');
+      if (!task.calendar && !trigger && !Number.isFinite(scheduledDueAt)) throw validation(invalidSchedule);
       if (hasInterval) await checkRoutines(task.id);
       if (task.trial_id && task.content !== content) delete task.trial_id;
       task.content = content;
-      if (!task.trigger) task.due_at = dueAt;
+      if (!task.trigger && !task.calendar) task.due_at = scheduledDueAt;
       if (hasInterval) task.interval_ms = (interval || 0) * 60000;
+      if (!isRecurring(task)) delete task.window_minutes;
       task.silent = silent;
-      task.timezone = timezone;
+      if (!task.calendar) task.timezone = timezone;
       if (args.agent !== undefined) task.target_session_id = target.id;
       if (args.apps !== undefined) task.apps = apps;
       task.updated_at = Date.now();
       delete task.retry_at;
       delete task.last_error;
-      return { scheduled: { ...task } };
+      return scheduledResult(task);
     }
-    if (doc.tasks[id]) return { scheduled: { ...doc.tasks[id] } };
+    if (doc.tasks[id]) return scheduledResult(doc.tasks[id]);
     if (Object.values(doc.tasks).filter(isActiveTask).length >= 100) throw validation('Ya hay 100 encargos pendientes');
     await checkRoutines(null);
     pruneTasks(doc);
@@ -1718,9 +1764,11 @@ async function schedule(args, sessionId, api) {
       id,
       session_id: sessionId,
       content,
-      due_at: trigger ? null : dueAt,
+      due_at: trigger ? null : scheduledDueAt,
       ...(trigger ? { trigger } : {}),
       interval_ms: (interval || 0) * 60000,
+      ...(calendar ? { calendar, ...(calendarMin ? { calendar_min_minutes: calendarMin } : {}) } : {}),
+      ...(windowMinutes !== undefined ? { window_minutes: windowMinutes } : {}),
       status: 'pending',
       created_at: now,
       updated_at: now,
@@ -1826,13 +1874,14 @@ async function runTaskNow(params = {}) {
     if (task.status === 'delivering') throw validation('El encargo ya se está entregando; espera a que termine o cancélalo');
     transition(task, 'pending', 'Ejecutar ahora');
     task.due_at = Date.now();
+    delete task.late_due_at;
     task.retry_at = 0;
     delete task.claim_id;
     delete task.claimed_at;
     delete task.current_request_id;
     delete task.continuation_rounds;
     delete task.question;
-    return { scheduled: { ...task } };
+    return scheduledResult(task);
   }, ctx());
   void tick().catch((err) => console.warn('[agent] scheduled run failed:', err?.message));
   return result;
@@ -2003,7 +2052,7 @@ async function settleScheduledTask(state, session, task) {
     delete current.continuation_rounds;
     current.last_error = error;
     recordRun(current, { at, due_at: dueAt, status: 'uncertain', silent: !!current.silent, error });
-    if (!current.interval_ms) {
+    if (!isRecurring(current)) {
       transition(current, 'uncertain', error);
       return;
     }
@@ -2025,7 +2074,7 @@ async function cancelOrphanedRoutines(state, tx) {
   for (const task of Object.values(tasks)) {
     if (!isActiveTask(task) && !['uncertain', 'blocked'].includes(task.status)) continue;
     const routine = task.kind === 'queue' ? tasks[task.origin_task_id] : task;
-    if (!routine || (!routine.trigger && (task.kind === 'queue' || !(routine.interval_ms > 0)))) continue;
+    if (!routine || (!routine.trigger && (task.kind === 'queue' || !isRecurring(routine)))) continue;
     if (!hasDeletedProfile(sessions[routine.session_id], profiles) &&
         !hasDeletedProfile(sessions[routine.target_session_id], profiles)) continue;
     transition(task, 'cancelled', 'El agente de esta conversación ya no existe');
@@ -2039,6 +2088,9 @@ async function reconcileStale(state) {
     const doc = await tx.doc(state.TasksDoc);
     const sessionDoc = await tx.doc(state.SessionsDoc);
     for (const task of Object.values(doc.tasks)) {
+      if ((task.calendar || task.window_minutes !== undefined) && task.status === 'pending' && task.due_at < now) {
+        task.late_due_at = task.due_at;
+      }
       if (task.kind === 'queue' || task.status !== 'delivering' || (claimToken && task.claim_id === claimToken))
         continue;
       const session = (sessionDoc.sessions || {})[task.target_session_id || task.session_id];
@@ -2056,7 +2108,8 @@ async function reconcileStale(state) {
       // app en lugar de perderse. No cuenta como fallo de la rutina —el cierre
       // no es culpa del encargo—, así que no se registra en runs.
       const error = 'La entrega se interrumpió al cerrar Antares; se reanuda al abrir.';
-      task.due_at = now;
+      if (task.calendar || task.window_minutes !== undefined) task.late_due_at = task.due_at;
+      else task.due_at = now;
       transition(task, 'pending', error);
       delete task.last_error;
       delete task.claim_id;
@@ -2121,7 +2174,7 @@ async function tick() {
       try {
         const claimed = await state.harness.commit(async (tx) => {
           const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-          if (current.status !== 'pending') return false;
+          if (current.status !== 'pending' || (current.calendar && current.due_at !== task.due_at)) return false;
           transition(current, 'delivering');
           current.claim_id = claimToken;
           current.claimed_at = Date.now();
@@ -2194,7 +2247,10 @@ async function tick() {
               });
               if (!haltIfFailingStreak(current, message)) {
                 transition(current, 'pending', message);
-                current.retry_at = Date.now() + 60000;
+                if (current.late_due_at === task.due_at) {
+                  current.due_at = nextOccurrence(current, task.due_at, Date.now());
+                  delete current.retry_at;
+                } else current.retry_at = Date.now() + 60000;
               }
             }
           }, ctx());
