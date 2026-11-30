@@ -113,6 +113,7 @@ jobs:
         run: >-
           node scripts/with-budget.js 60 -- bun run check:any &&
           node scripts/with-budget.js 30 -- bun run check:ratchet &&
+          node scripts/with-budget.js 60 -- bun run check:complexity &&
           node scripts/with-budget.js 90 -- bun run audit:python &&
           node scripts/with-budget.js 60 -- bun run audit:node
 

@@ -275,9 +275,10 @@ function run() {
       job('lint').includes('with-budget.js 30 -- bun run format:check') &&
       job('lint').includes('with-budget.js 60 -- bun run check:any') &&
       job('lint').includes('with-budget.js 30 -- bun run check:ratchet') &&
+      job('lint').includes('with-budget.js 60 -- bun run check:complexity') &&
       job('lint').includes('with-budget.js 90 -- bun run audit:python') &&
       job('lint').includes('with-budget.js 60 -- bun run audit:node'),
-    'Lint job runs oxlint, ruff, oxfmt, quality ratchet, any-guard and dependency audits under hard budgets',
+    'Lint job runs oxlint, ruff, oxfmt, quality ratchet, complexity ratchet, any-guard and dependency audits under hard budgets',
   );
   assert(
     job('typecheck').includes('bun run typecheck:frontend') && job('typecheck').includes('bun run typecheck:backend'),
@@ -497,6 +498,7 @@ function run() {
 
   assert(packageJson.scripts.ci.includes('bun run audit:node'), 'shared CI gate includes Node dependency audits');
   assert(packageJson.scripts.ci.includes('bun run check:ratchet'), 'shared CI gate includes the quality ratchet');
+  assert(packageJson.scripts.ci.includes('bun run check:complexity'), 'shared CI gate includes the complexity ratchet');
   assert(packageJson.scripts.ci.split(' && ').includes('bun run test'), 'shared CI gate runs the full test suite');
   assert(
     packageJson.scripts['typecheck:backend'].includes('uv run --project . --locked --extra dev mypy backend'),
