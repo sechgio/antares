@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 
 const { assert, assertOrExit, finish, flushAsyncTurns, stubModule } = require('./helpers/harness');
+const { rejects } = require('node:assert/strict');
 const { getEventListeners } = require('node:events');
 const { mock } = require('node:test');
 
@@ -5019,6 +5020,26 @@ async function main() {
     const plain = (await runtime.handlers.agent_profile_save({ name: 'Libre', instructions: 'x', tools: null }))
       .profile;
     assert(!('daily_tokens' in plain), 'sin presupuesto la ficha no cambia');
+    assert(!('max_routines' in plain) && !('routine_min_minutes' in plain), 'la ficha anterior conserva su forma');
+    const routineProfile = { id: plain.id, name: plain.name, instructions: plain.instructions, tools: null };
+    for (const [field, invalid, message] of [
+      ['max_routines', [0, 11, 1.5, '5'], /máximo de rutinas/],
+      ['routine_min_minutes', [4, 1441, 5.5, '30'], /intervalo mínimo/],
+    ]) {
+      for (const value of invalid) {
+        await rejects(runtime.handlers.agent_profile_save({ ...routineProfile, [field]: value }), message);
+      }
+    }
+    const configured = (await runtime.handlers.agent_profile_save({
+      ...routineProfile, max_routines: 10, routine_min_minutes: 5,
+    })).profile;
+    assert(configured.max_routines === 10 && configured.routine_min_minutes === 5, 'guarda los límites configurados');
+    const renamed = (await runtime.handlers.agent_profile_save({ ...routineProfile, name: 'Rutinas' })).profile;
+    assert(renamed.max_routines === 10 && renamed.routine_min_minutes === 5, 'omitir los límites conserva los valores');
+    const reset = (await runtime.handlers.agent_profile_save({
+      ...routineProfile, max_routines: null, routine_min_minutes: null,
+    })).profile;
+    assert(!('max_routines' in reset) && !('routine_min_minutes' in reset), 'vaciar los límites restaura los defaults');
     await runtime.handlers.agent_profile_delete({ id: profile.id });
     const usage = (await internal.harness.snapshot(internal.ProfilesDoc, internal.ctx)).usage || {};
     assert(!(profile.id in usage), 'borrar el bot elimina su consumo');

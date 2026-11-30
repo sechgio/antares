@@ -16,6 +16,19 @@ const ONBOARDING_SECRET_RE = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|
 const HOOK_EVENTS = new Set(['subagentStart', 'subagentStop', 'preToolUse', 'postToolUse']);
 const HOOK_TOOL_EVENTS = new Set(['preToolUse', 'postToolUse']);
 
+const DEFAULT_MAX_ROUTINES = 3;
+const DEFAULT_ROUTINE_MIN_MINUTES = 30;
+
+function validateRoutineLimits({ max_routines, routine_min_minutes }) {
+  const { validation } = require('./agent-shared');
+  if (max_routines != null && (!Number.isInteger(max_routines) || max_routines < 1 || max_routines > 10)) {
+    throw validation('El máximo de rutinas debe ser un entero entre 1 y 10');
+  }
+  if (routine_min_minutes != null && (!Number.isInteger(routine_min_minutes) || routine_min_minutes < 5 || routine_min_minutes > 1440)) {
+    throw validation('El intervalo mínimo de las rutinas debe ser un entero entre 5 y 1440 minutos');
+  }
+}
+
 function readText(file, root) {
   try {
     const relative = path.relative(fs.realpathSync(root), fs.realpathSync(file));
@@ -320,6 +333,9 @@ async function resolveTargetSession(agent) {
 }
 
 module.exports = {
+  DEFAULT_MAX_ROUTINES,
+  DEFAULT_ROUTINE_MIN_MINUTES,
+  validateRoutineLimits,
   loadAgentProfile,
   resolvePortableProfile,
   saveSessionOnboarding,
