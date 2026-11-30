@@ -977,6 +977,12 @@ it('muestra el análisis de riesgo del comando sin cambiar la aprobación humana
     risk_reason: 'El comando escribe, instala o modifica el sistema',
   }} />);
   expect(screen.getByText('Riesgo alto · El comando escribe, instala o modifica el sistema')).toBeVisible();
+  rerender(<ApprovalCard busy={false} onDecide={vi.fn()} approval={{
+    ...base, params: { command: 'echo caution' },
+    security_review: { verdict: 'caution', reason: 'puede modificar archivos fuera del proyecto' },
+  }} />);
+  expect(screen.getByText('Revisor de seguridad · puede modificar archivos fuera del proyecto')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Permitir esta acción' })).toBeEnabled();
 });
 
 it('muestra las instrucciones completas al aprobar la creación de una skill', () => {

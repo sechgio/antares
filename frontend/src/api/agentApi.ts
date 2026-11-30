@@ -15,7 +15,7 @@ export type AgentPermissionMode = 'ask' | 'auto' | 'full';
 export type AgentChannel = 'terminal' | 'files' | 'desktop' | 'cloud' | 'mensajes' | 'mcp' | 'documents' | 'memory' | 'agenda' | 'other';
 export type AgentChannelRule = 'ask' | 'allow' | 'deny';
 export type AgentApprovalRules = Partial<Record<AgentChannel, AgentChannelRule>>;
-export type AgentApprovalSource = 'manual' | 'rule' | 'full' | 'web' | 'cancel' | 'scoped' | 'smart';
+export type AgentApprovalSource = 'manual' | 'rule' | 'full' | 'web' | 'cancel' | 'scoped' | 'smart' | 'reviewer';
 export type AgentScopedRuleScope = 'path' | 'command' | 'domain' | 'app' | 'mcp';
 
 export interface AgentScopedRule {
@@ -42,6 +42,7 @@ export interface AgentRunNode {
   role?: string | null;
   round?: number;
   task?: string;
+  task_status?: 'needs_input' | 'failed' | 'delivered';
   delivery?: { state: string | null; attempts: number };
   root_parent_request_id?: string | null;
 }
@@ -104,6 +105,7 @@ export interface AgentProfile {
   memory_scope?: AgentMemoryScope;
   browser_mode?: AgentBrowserMode;
   daily_tokens?: number;
+  daily_usd?: number;
   max_routines?: number;
   routine_min_minutes?: number;
   dreaming?: boolean;
@@ -254,6 +256,7 @@ export interface AgentApproval {
   consumed_by?: string;
   risk?: 'low' | 'medium' | 'high';
   risk_reason?: string;
+  security_review?: { verdict: 'ok' | 'caution' | 'block'; reason: string };
   context?: { mail_draft?: MailDraftPreview; account?: string; tool?: string; sheet_id?: string; scopes?: string[]; filename?: string;
     page_url?: string; page_time_origin?: number; domain?: string; policy_blocked?: boolean;
     computer?: { app?: string; window?: string; element?: string }; subagent?: string; subagent_role?: AgentRole;
@@ -289,6 +292,7 @@ export interface AgentTaskRun {
   status: 'delivered' | 'failed' | 'uncertain' | 'needs_input' | 'blocked';
   silent?: boolean;
   noop?: boolean;
+  late?: boolean;
   error?: string;
 }
 
@@ -296,6 +300,8 @@ type AgentTaskTrigger =
   | { type: 'file_changed'; path: string; pattern?: string }
   | { type: 'task_completed'; task_id: string }
   | { type: 'sheet_row_added'; spreadsheet_id: string; range: string; key_column: string };
+
+export type AgentCalendarSchedule = { at_local_time: string; days_of_week?: number[] } | { cron: string };
 
 export interface AgentTask {
   id: string;
@@ -305,6 +311,8 @@ export interface AgentTask {
   content: string;
   due_at: number;
   interval_ms: number;
+  calendar?: AgentCalendarSchedule;
+  window_minutes?: number;
   status: AgentTaskStatus;
   created_at: number;
   updated_at?: number;
@@ -516,6 +524,15 @@ export interface AgentSkillCreateParams {
   body?: string;
 }
 
+export interface AgentDailyUsage {
+  day: string;
+  profile_id: string;
+  routine_id: string;
+  tokens: number;
+  unpriced_tokens: number;
+  cost_usd: number | null;
+}
+
 export const agentApi = {
   agentSettingsGet: () => _invoke<{ keep_awake: boolean }>('agent_settings_get'),
   agentSettingsSet: (keepAwake: boolean) =>
@@ -703,8 +720,9 @@ export const agentApi = {
     _invoke<{ panel: AgentPanel; message: string }>('agent_panel_respond', { session_id, panel_id, response }),
 
   agentProfilesList: () => _invoke<{ profiles: AgentProfile[] }>('agent_profiles_list'),
+  agentUsageList: () => _invoke<{ rows: AgentDailyUsage[] }>('agent_usage_list'),
 
-  agentProfileSave: (p: { id?: string; name: string; color?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; max_routines?: number | null; routine_min_minutes?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: AgentModelRef | null; fallback_models?: AgentModelRef[]; internal_model?: AgentModelRef | null }) =>
+  agentProfileSave: (p: { id?: string; name: string; color?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; daily_usd?: number | null; max_routines?: number | null; routine_min_minutes?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: AgentModelRef | null; fallback_models?: AgentModelRef[]; internal_model?: AgentModelRef | null }) =>
     _invoke<{ profile: AgentProfile }>('agent_profile_save', p),
 
   agentProfileDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_profile_delete', { id }),

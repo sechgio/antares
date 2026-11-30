@@ -55,6 +55,9 @@ function nodeFor(session, live) {
     node.root_parent_request_id = delegation.root_parent_request_id || null;
     if (delegation.delivery)
       node.delivery = { state: delegation.delivery.state || null, attempts: Number(delegation.delivery.attempts) || 0 };
+    if (node.state !== 'running' && node.state !== 'queued' && delegation.status === 'delivered') {
+      node.task_status = delegation.awaiting_user ? 'needs_input' : node.error ? 'failed' : 'delivered';
+    }
     if (delegation.content) node.task = String(delegation.content).slice(0, 200);
   } else if (session.profile) {
     node.agent = { id: session.profile.id, name: session.profile.name };

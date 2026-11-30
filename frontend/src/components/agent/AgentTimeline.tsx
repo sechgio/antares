@@ -1055,6 +1055,13 @@ export function ApprovalCard({
               Riesgo {approval.risk === 'low' ? 'bajo' : approval.risk === 'high' ? 'alto' : 'medio'} · {approval.risk_reason}
             </p>
           )}
+          {approval.security_review?.reason && approval.security_review.verdict !== 'ok' && (
+            <p
+              className={`text-[12px] leading-[18px] ${approval.security_review.verdict === 'block' ? 'text-[var(--accent-red)]' : 'text-[var(--accent-yellow)]'}`}
+            >
+              Revisor de seguridad · {approval.security_review.reason}
+            </p>
+          )}
           {(typeof params.command === 'string' || facts.length > 0) && (
             <ul className="space-y-0.5 rounded-lg bg-[var(--bg-base)] px-3 py-2 font-mono text-[11.5px] leading-[18px] text-[var(--text-secondary)]">
               {typeof params.command === 'string' && (

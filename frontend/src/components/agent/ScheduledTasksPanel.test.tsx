@@ -74,6 +74,21 @@ it('edita un encargo pendiente y envía la repetición en minutos', async () => 
   expect(addToast).toHaveBeenCalledWith({ message: 'Encargo actualizado', type: 'success' });
 });
 
+it('muestra cron y una corrida atrasada y conserva el horario al editar', async () => {
+  vi.mocked(agentApi.agentTasksList).mockResolvedValue({ tasks: [{
+    ...pending, interval_ms: 0, calendar: { cron: '30 7 * * 1-5' },
+    runs: [{ at: 120000, due_at: 60000, status: 'delivered', late: true }],
+  }], queues: [] });
+  await open();
+  expect(screen.getByText('Cron 30 7 * * 1-5, America/Lima')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Historial de ejecuciones/ }));
+  expect(screen.getByText('Atrasada')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Editar encargo/ }));
+  expect(screen.queryByLabelText('Fecha y hora')).not.toBeInTheDocument();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' })); });
+  expect(agentApi.agentTasksSave).toHaveBeenLastCalledWith({ kind: 'schedule', session_id: 's1', id: 't1', content: pending.content, silent: true });
+});
+
 it('crea un encargo nuevo para la conversación elegida', async () => {
   await open();
   fireEvent.click(screen.getByRole('button', { name: /Nuevo encargo/ }));

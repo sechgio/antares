@@ -5,6 +5,7 @@ import json
 import logging
 import ntpath
 import os
+import sqlite3
 import threading
 import time
 import uuid
@@ -18,6 +19,7 @@ from backend.core.agent import progress as agent_progress
 from backend.core.agent import undo as undo_journal
 from backend.core.agent.agent_chat import replay_safe, result_failed, scrub_secrets, tool_specs
 from backend.core.agent.cancel import RunCancelled, _CancelEvent, await_or_cancel
+from backend.core.agent.profile_usage import ProfileUsage
 from backend.core.integrations import mcp_servers
 from backend.core.integrations.types import JsonObject
 from backend.core.ipc_catalog import (
@@ -121,6 +123,7 @@ class AgentStore:
         base = base_dir or user_data_path("ai-agent")
         base.mkdir(parents=True, exist_ok=True)
         self.base_dir = base
+        self.usage = ProfileUsage(base / "agent.sqlite")
         self._sessions_path = base / "sessions.json"
         self._approvals_path = base / "approvals.json"
         self._grants_path = base / "grants.json"
@@ -923,7 +926,7 @@ class AgentRunner:
                 label = str(event.get("name") or "Subagente")
                 token.report(f"\n{label} · {phase}" + (f": {detail}" if detail else ""))
 
-        def record_usage(current: JsonObject) -> None:
+        def record_usage(current: JsonObject, metered: JsonObject) -> None:
             for key in usage:
                 usage[key] += int(current.get(key) or 0)
             day = date.today().isoformat()
@@ -932,6 +935,24 @@ class AgentRunner:
                 self._store.dispatch_note(session_id, str(call["op_id"]), {
                     "subagent_usage": {"profile_id": profile.get("id"), "days": dict(usage_days)},
                 })
+            try:
+                self._store.usage.record(
+                    day=day, profile_id=str(profile.get("id") or ""), routine_id=str(profile.get("routine_id") or ""),
+                    private=profile.get("private_usage") is True, provider=provider, model=model, usage=metered,
+                )
+            except (OSError, sqlite3.Error):
+                logger.warning("No se pudo registrar el uso diario del subagente")
+
+        def budget_stop() -> tuple[str, str] | None:
+            remaining = profile.get("remaining_tokens")
+            if remaining is not None and sum(usage.values()) >= int(remaining):
+                return "token_budget", "Este agente agotó su presupuesto diario de tokens; amplíalo o continúa mañana."
+            limit = profile.get("daily_usd")
+            if isinstance(limit, (int, float)) and self._store.usage.usd_for_day(
+                str(profile.get("id") or ""), date.today().isoformat(),
+            ) >= limit:
+                return "usd_budget", "Este agente agotó su presupuesto diario en USD; amplíalo o continúa mañana."
+            return None
 
         for task in tasks:
             allowed = set(
@@ -976,8 +997,7 @@ class AgentRunner:
                         role=str(task["role"]),
                         output_schema=task.get("output_schema"),
                         cancelled=(lambda: token.cancelled) if token is not None else None,
-                        remaining_tokens=(max(0, int(profile["remaining_tokens"]) - sum(usage.values()))
-                                          if profile.get("remaining_tokens") is not None else None),
+                        budget_stop=budget_stop,
                         on_usage=record_usage,
                         on_event=on_progress,
                         progress_id=str(call.get("id") or ""),

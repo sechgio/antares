@@ -6,6 +6,7 @@ import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import ThemedSelect from '../ui/ThemedSelect';
+import { calendarText } from './agentTaskSchedule';
 
 function everyText(ms: number): string {
   const minutes = Math.round(ms / 60000);
@@ -34,7 +35,8 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
     const own = all.filter((session) => session.profile?.id === profileId).sort((a, b) => b.updated_at - a.updated_at);
     const ids = new Set(own.map((session) => session.id));
     setSessions(own);
-    setRoutines(tasks.filter((task) => task.kind !== 'queue' && task.interval_ms > 0 && ids.has(task.session_id)
+    setRoutines(tasks.filter((task) => task.kind !== 'queue' && (task.interval_ms > 0 || task.calendar)
+      && ids.has(task.calendar ? task.target_session_id || task.session_id : task.session_id)
       && (task.status === 'pending' || task.status === 'delivering')));
   }, [profileId]);
 
@@ -78,10 +80,12 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
               <div className="min-w-0 flex-1">
                 <div className="truncate" title={task.content}>{task.content}</div>
                 <div className="truncate text-[var(--text-muted)]">
-                  {conversations.find(({ value }) => value === task.session_id)?.label}
+                  {conversations.find(({ value }) => value === (task.calendar ? task.target_session_id || task.session_id : task.session_id))?.label}
                 </div>
               </div>
-              <span className="shrink-0 text-[var(--text-muted)]">{everyText(task.interval_ms)}</span>
+              <span className={task.calendar ? 'max-w-[55%] break-words text-[var(--text-muted)]' : 'shrink-0 text-[var(--text-muted)]'}>
+                {task.calendar ? calendarText(task) : everyText(task.interval_ms)}
+              </span>
               <Button variant="ghost" size="sm" aria-label={`Cancelar rutina: ${task.content.slice(0, 60)}`} onClick={() => void cancel(task.id)}>
                 <X size={12} />
               </Button>

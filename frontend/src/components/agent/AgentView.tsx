@@ -738,6 +738,14 @@ export default function AgentView({
         )}
         {attentionInboxOpen && (
           <AgentAttentionInbox sessions={sessions} onClose={() => setAttentionInboxOpen(false)}
+            onOpenSession={(id) => {
+              setAttentionInboxOpen(false);
+              selectSession(id);
+            }}
+            onOpenEspacios={onOpenModule ? () => {
+              setAttentionInboxOpen(false);
+              onOpenModule('espacios');
+            } : undefined}
             onOpenTask={(task) => {
               setAttentionInboxOpen(false);
               setPendingTaskOrigin({ session: task.session_id, id: task.id });

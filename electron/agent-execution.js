@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { withCacheTelemetry } = require('./agent-cache-telemetry');
+const { usageCounts, withCacheTelemetry } = require('./agent-cache-telemetry');
 const { channelFor, channelLabel } = require('./agent-channels');
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { stableJson } = require('./stable-json');
@@ -36,7 +36,7 @@ const sessionSearch = require('./session-search');
 
 const compaction = require('./agent-compaction');
 
-const { appendTurn } = require('./turn-log');
+const { appendTurn, redactText: redactTurnSecrets } = require('./turn-log');
 const { MAX_CALLS_PER_SIGNATURE, trackSilentTurn, trackSilentToolRound } = require('./agent-turn-policy');
 
 const MAX_TOOL_STEPS = 40;
@@ -215,6 +215,39 @@ async function ensureProvider(providerId, modelId) {
   if (modelId) record.modelIds.add(modelId);
   shared.providers.set(providerId, record);
   shared.state.models.setProvider(await buildProvider(record));
+}
+
+const SECURITY_REVIEW_MODEL_IDS = Object.freeze({
+  openai: 'gpt-4o-mini',
+  anthropic: 'claude-haiku-4-5',
+  openrouter: 'openai/gpt-4o-mini',
+});
+
+async function securityReviewWithModel(session, prompt, context, reviewOptions = {}) {
+  if (shared.securityReviewProvider) return shared.securityReviewProvider(prompt);
+  const providerId = session && session.provider;
+  const modelId = SECURITY_REVIEW_MODEL_IDS[providerId] || (session && session.model);
+  if (!providerId || !modelId) throw new Error('sin modelo para el revisor');
+  if (shared.providerOverrides.has(providerId)) throw new Error('proveedor sustituido sin revisor inyectado');
+  await ensureProvider(providerId, modelId);
+  const model = shared.state.models.getModel(providerId, modelId);
+  if (!model) throw new Error('modelo del revisor no disponible');
+  const signals = [context && context.abortSignal, reviewOptions && reviewOptions.signal].filter(Boolean);
+  const message = await shared.state.models.completeSimple(
+    model,
+    { messages: [{ role: 'user', content: [{ type: 'text', text: prompt }], timestamp: Date.now() }] },
+    { cacheRetention: 'none', maxTokens: 240, signal: signals.length ? AbortSignal.any(signals) : undefined },
+  );
+  try {
+    await recordProfileUsage(session, message.usage);
+  } catch {}
+  if (message.stopReason !== 'stop') throw new Error(`el revisor no terminó (${message.stopReason})`);
+  const text = (message.content || [])
+    .filter((block) => block && block.type === 'text')
+    .map((block) => block.text || '')
+    .join('\n');
+  if (!text.trim()) throw new Error('el revisor no devolvió texto');
+  return text;
 }
 
 const OPENAI_NATIVE_HOST = /(^|\.)(openai\.com|openrouter\.ai|openai\.azure\.com)$/i;
@@ -1030,7 +1063,7 @@ async function refreshTools() {
             const session = (await sessions())[await sessionForConversation(api.conversationId, api, context)];
             const profile = await sessionProfile(session);
             const budget = await profileBudget(profile);
-            if (budget && budget.exhausted) await pauseForBudget(api, context, 'token_budget');
+            if (budget?.exhausted) await pauseForBudget(api, context, budget.usdExhausted ? 'usd_budget' : 'token_budget');
             await noteTurnStart(api, messages || []);
             const currentMemory = withoutOldMemorySnapshots(messages);
             const turn = shared.turns.get(api.conversationId);
@@ -1062,7 +1095,7 @@ async function refreshTools() {
                   'El proveedor terminó sin una respuesta visible después de volver a pedir el resultado. Intenta enviar el encargo de nuevo.';
                 message.content.push({ type: 'text', text: message.errorMessage });
               }
-              await recordProfileUsage((await sessions())[sessionId], message.usage);
+              await recordProfileUsage((await sessions())[sessionId], message);
               if (message.stopReason !== 'toolUse') {
                 try {
                   require('./agent-browser').release(sessionId);
@@ -1293,7 +1326,10 @@ async function pauseForBudget(api, context, reason = 'tool_budget') {
           kind: shared.NOTICE_KIND,
           data: {
             text:
-              (reason === 'token_budget'
+              (reason === 'usd_budget'
+                ? 'El agente agotó su presupuesto diario en USD. Conservé un punto de continuación; ' +
+                  'podrás reanudar mañana o al ampliar su presupuesto.'
+                : reason === 'token_budget'
                 ? 'El agente agotó su presupuesto diario de tokens. Conservé un punto de continuación; ' +
                   'podrás reanudar mañana o al ampliar su presupuesto.'
                 : 'Este turno alcanzó su límite de pasos. Conservé un punto de continuación. Usa Reanudar para seguir.') +
@@ -1407,6 +1443,22 @@ function lastUserContent(messages) {
   return '';
 }
 
+function noteSecurityReview(api, name, review) {
+  try {
+    const turn = shared.turns.get(api.conversationId);
+    if (!turn || !turn.log) return;
+    turn.log.security_reviews ||= [];
+    if (turn.log.security_reviews.length >= 20) return;
+    turn.log.security_reviews.push({
+      method: String(name || ''),
+      verdict: String((review && review.verdict) || ''),
+      reason: boundedSummary((review && review.reason) || ''),
+    });
+  } catch (err) {
+    console.error('[agent] registro de turnos: revisión no registrada:', (err && err.message) || err);
+  }
+}
+
 function noteToolResult(api, name, text, isError) {
   try {
     const turn = shared.turns.get(api.conversationId);
@@ -1439,6 +1491,7 @@ async function closeTurnLog(message, api) {
       ended_at: new Date().toISOString(),
       status: stopReason === 'stop' && !error ? 'ok' : stopReason === 'aborted' ? 'failed' : 'error',
       tool_calls: record.tool_calls,
+      security_reviews: record.security_reviews,
       input_summary: record.input_summary || '',
       output_summary: boundedSummary(messageText(message && message.content)),
       error: stopReason === 'length' && !error ? 'respuesta truncada por límite de longitud' : error,
@@ -1761,6 +1814,34 @@ async function beforeTool(call, api, context) {
         source: autoSource,
       }));
     }
+    if (!autoSource && approval.status === 'pending') {
+      const reviewInput = policyEngine.securityReviewInput(
+        call.name,
+        call.arguments || {},
+        { ...approvedContext, ...mcpIdentity },
+        channel,
+      );
+      if (approval.risk) reviewInput.guard_risk = String(approval.risk).slice(0, 20);
+      if (approval.risk_reason) reviewInput.guard_reason = String(approval.risk_reason).slice(0, 160);
+      const review = await policyEngine.reviewSecurity(reviewInput, (prompt, _input, reviewOptions) =>
+        securityReviewWithModel(session, prompt, context, reviewOptions),
+      );
+      if (review) {
+        review.reason = redactTurnSecrets(review.reason);
+        noteSecurityReview(api, call.name, review);
+        if (review.verdict === 'block') {
+          await bridge('agent_internal_approval_decide', {
+            approval_id: approval.id,
+            approve: false,
+            source: 'reviewer',
+          });
+          return {
+            block: `El revisor de seguridad bloqueó esta acción: ${review.reason || 'riesgo claramente peligroso'}`,
+          };
+        }
+        if (review.verdict === 'caution' && review.reason) shared.approvalReviews.set(approval.id, review);
+      }
+    }
   } catch (err) {
     return { block: connectionErrorResult(err) || String((err && err.message) || err) };
   }
@@ -1784,6 +1865,7 @@ async function beforeTool(call, api, context) {
     return { block: 'La aprobación expiró; vuelve a pedírselo al agente' };
   } finally {
     shared.liveApprovals.delete(approval.id);
+    shared.approvalReviews.delete(approval.id);
   }
 }
 
@@ -2178,7 +2260,9 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     if (budget && budget.exhausted) {
       return {
         text: JSON.stringify({
-          error: 'Este agente agotó su presupuesto diario de tokens; amplíalo o continúa mañana',
+          error: budget.usdExhausted
+            ? 'Este agente agotó su presupuesto diario en USD; amplíalo o continúa mañana'
+            : 'Este agente agotó su presupuesto diario de tokens; amplíalo o continúa mañana',
         }),
       };
     }
@@ -2191,7 +2275,10 @@ async function dispatchTool(spec, args, sessionId, api, context) {
         ...(profile.identity ? { identity: profile.identity } : {}),
         tools: allows ? enabled.filter(allows) : null,
         memory_scope: profile.memory_scope || 'shared-read',
-        remaining_tokens: budget ? budget.limit - budget.used : null,
+        remaining_tokens: budget?.limit ? budget.limit - budget.used : null,
+        ...(profile.daily_usd ? { daily_usd: profile.daily_usd } : {}),
+        routine_id: await usageRoutine(session),
+        private_usage: session.incognito === true || session.delegation?.usage_private === true,
         enabled,
         provider: session.provider,
         model: session.model,
@@ -2446,17 +2533,21 @@ function localDay(now = Date.now()) {
 const DEFAULT_UNATTENDED_DAILY_TOKENS = 2_000_000;
 
 async function budgetFor(profile, limit) {
-  const doc = await shared.state.harness.snapshot(shared.state.ProfilesDoc, ctx());
+  const doc = limit ? await shared.state.harness.snapshot(shared.state.ProfilesDoc, ctx()) : null;
   const entry = doc && doc.usage && doc.usage[profile.id];
   const day = localDay();
-  const delegated = await bridge('agent_internal_profile_usage', { profile_id: profile.id, day });
+  const delegated = await bridge('agent_internal_profile_usage', {
+    profile_id: profile.id, day, ...(profile.daily_usd ? { include_usd: true } : {}),
+  });
   const used = (entry && entry.day === day ? Number(entry.tokens) || 0 : 0) + (Number(delegated.tokens) || 0);
-  return { limit, used, exhausted: used >= limit, day };
+  const tokensExhausted = limit > 0 && used >= limit;
+  const usdExhausted = !tokensExhausted && profile.daily_usd > 0 && delegated.used_usd >= profile.daily_usd;
+  return { limit, used, exhausted: tokensExhausted || usdExhausted, usdExhausted, day };
 }
 
 async function profileBudget(profile) {
   const limit = Number(profile && profile.daily_tokens) || 0;
-  if (!limit) return null;
+  if (!limit && !profile?.daily_usd) return null;
   return budgetFor(profile, limit);
 }
 
@@ -2468,10 +2559,51 @@ async function unattendedBudget(profile) {
   const used = Object.values((doc && doc.usage) || {})
     .filter((entry) => entry && entry.day === day)
     .reduce((sum, entry) => sum + (Number(entry.tokens) || 0), 0);
-  return { limit: DEFAULT_UNATTENDED_DAILY_TOKENS, used, exhausted: used >= DEFAULT_UNATTENDED_DAILY_TOKENS, day };
+  const usdExhausted = !!profile?.daily_usd && (await budgetFor(profile, 0)).usdExhausted;
+  return {
+    limit: DEFAULT_UNATTENDED_DAILY_TOKENS, used, exhausted: used >= DEFAULT_UNATTENDED_DAILY_TOKENS || usdExhausted,
+    usdExhausted, day,
+  };
 }
 
-async function recordProfileUsage(session, usage) {
+async function usageRoutine(session) {
+  if (session.delegation?.usage_routine_id) return session.delegation.usage_routine_id;
+  const { harness, TasksDoc } = shared.state;
+  const live = await harness.snapshot(shared.deps.pi.LiveDoc, session.conversationId, ctx());
+  const first = live?.run?.inputs[0];
+  if (!first) return '';
+  const handle = await harness.submission(first, ctx());
+  const submission = await handle?.status(ctx());
+  const match = /^(schedule|queue):([^:]+)(?::|$)/.exec(submission?.requestId || '');
+  if (!match) return '';
+  const tasks = (await harness.snapshot(TasksDoc, ctx()))?.tasks;
+  const task = tasks?.[match[2]];
+  if (task?.status !== 'delivering' || (task.target_session_id || task.session_id) !== session.id) return '';
+  const routine = task?.kind === 'queue' ? tasks[task.origin_task_id] : task;
+  return routine && (routine.interval_ms > 0 || routine.trigger) ? routine.id : '';
+}
+
+async function recordDailyUsage(session, message) {
+  const usage = usageCounts(message.usage);
+  if (!session || !Object.values(usage).some(Boolean)) return;
+  try {
+    const privateUsage = session.incognito === true || session.delegation?.usage_private === true;
+    await bridge('agent_internal_profile_usage_record', {
+      profile_id: session.profile?.id || '',
+      routine_id: session.conversationId && !privateUsage ? await usageRoutine(session) : '',
+      private: privateUsage,
+      provider: message.provider || session.provider || '',
+      model: message.model || session.model || '',
+      usage,
+    });
+  } catch {
+    require('./app-log').appendLogEvent('WARN', 'agent.daily_usage_write_failed');
+  }
+}
+
+async function recordProfileUsage(session, message) {
+  await recordDailyUsage(session, message);
+  const { usage } = message;
   const id = session && session.profile && !session.profile.portable ? session.profile.id : null;
   const tokens = (Number(usage && usage.input) || 0) + (Number(usage && usage.output) || 0);
   if (!id || !tokens) return;
@@ -2587,6 +2719,8 @@ module.exports = {
   localDay,
   profileBudget,
   unattendedBudget,
+  usageRoutine,
+  recordDailyUsage,
   recordProfileUsage,
   DEFAULT_UNATTENDED_DAILY_TOKENS,
   profileFilter,

@@ -45,6 +45,7 @@ export default function ScheduledTaskHistory({ task }: { task: AgentTask }) {
               >
                 {run.noop ? 'Sin novedad' : RUN_LABELS[run.status]}
               </span>
+              {run.late && <span>Atrasada</span>}
               <span>{formatMoment(run.at, task.timezone)}</span>
               {run.error && <span className="min-w-0 flex-1 break-all">{run.error}</span>}
             </li>

@@ -61,7 +61,7 @@ function transition(task, to, reason) {
 
 function recordRun(task, entry) {
   task.runs = Array.isArray(task.runs) ? task.runs.slice(-(MAX_RUNS - 1)) : [];
-  task.runs.push(entry);
+  task.runs.push(task.late_due_at === entry.due_at ? { ...entry, late: true } : entry);
   task.last_run_at = entry.at;
   task.last_status = entry.status;
   task.updated_at = entry.at;

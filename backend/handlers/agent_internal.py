@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import threading
+from datetime import date
 from pathlib import Path
 
 from backend.core.agent import agent as _agent
@@ -176,7 +177,24 @@ def _provider(params: JsonObject) -> JsonObject:
 @with_locale
 @validate_params("profile_id", "day")
 def _profile_usage(params: JsonObject) -> JsonObject:
-    return {"tokens": _store().profile_usage(str(params["profile_id"]), str(params["day"]))}
+    store = _store()
+    profile_id, day = str(params["profile_id"]), str(params["day"])
+    result: JsonObject = {"tokens": store.profile_usage(profile_id, day)}
+    if params.get("include_usd") is True:
+        result["used_usd"] = store.usage.usd_for_day(profile_id, day)
+    return result
+
+
+def _record_profile_usage(params: JsonObject) -> JsonObject:
+    _store().usage.record(
+        day=date.today().isoformat(), profile_id=params["profile_id"], routine_id=params["routine_id"],
+        private=params["private"], provider=params["provider"], model=params["model"], usage=params["usage"],
+    )
+    return {}
+
+
+def _usage_list(_params: JsonObject) -> JsonObject:
+    return {"rows": _store().usage.recent(date.today())}
 
 
 def _intent(session_id: str, method: str, params: JsonObject, context: JsonObject | None = None) -> JsonObject:
@@ -1033,6 +1051,8 @@ HANDLERS = {
     "agent_internal_tools": _tools,
     "agent_internal_provider": _provider,
     "agent_internal_profile_usage": _profile_usage,
+    "agent_internal_profile_usage_record": _record_profile_usage,
+    "agent_usage_list": _usage_list,
     "agent_internal_approval_ensure": _approval_ensure,
     "agent_internal_approval_status": _approval_status,
     "agent_internal_approval_decide": _approval_decide,
