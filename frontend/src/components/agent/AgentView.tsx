@@ -1158,7 +1158,7 @@ export default function AgentView({
     agentApi
       .agentSkillsList()
       .then((res) => {
-        if (alive) setSkills(res.skills);
+        if (alive) setSkills(res.skills.filter((skill) => skill.review_status !== 'pending'));
       })
       .catch((err: unknown) => {
         if (!alive) return;

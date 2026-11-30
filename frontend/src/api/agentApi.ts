@@ -452,6 +452,27 @@ export interface AgentSkill {
   id: string;
   name: string;
   description: string;
+  review_id?: string;
+  review_status?: 'pending' | 'approved';
+  location?: string;
+  provenance?: string;
+}
+
+export interface AgentSkillReviewFile {
+  path: string;
+  status: 'added' | 'modified' | 'removed';
+  preview: string;
+  truncated: boolean;
+  added_lines: number;
+  removed_lines: number;
+  unreadable?: boolean;
+}
+
+export interface AgentSkillReview {
+  skill: AgentSkill;
+  hash: string;
+  pending: boolean;
+  files: AgentSkillReviewFile[];
 }
 
 export interface AgentSkillCreateParams {
@@ -658,11 +679,18 @@ export const agentApi = {
   agentMemoryList: () => _invoke<{ items: AgentMemoryItem[] }>('agent_memory_list'),
   agentMemoryShare: (id: string, version: number, profile_ids: string[]) =>
     _invoke<{ item: AgentMemoryItem }>('agent_memory_share', { id, version, profile_ids }),
-  agentSkillsList: () =>
-    _invoke<{ skills: AgentSkill[]; library: string; warnings: string[]; truncated: boolean }>('agent_skills_list'),
+  agentSkillsList: (includeReviewable = false) =>
+    _invoke<{ skills: AgentSkill[]; library: string; warnings: string[]; truncated: boolean }>(
+      'agent_skills_list', includeReviewable ? { include_reviewable: true } : undefined),
 
   agentSkillCreate: (p: AgentSkillCreateParams) =>
     _invoke<{ skill: AgentSkill }>('agent_skill_create', p),
+
+  agentSkillReview: (skill_id: string) =>
+    _invoke<{ review: AgentSkillReview }>('agent_skill_review', { skill_id }),
+
+  agentSkillApprove: (skill_id: string, hash: string) =>
+    _invoke<{ skill: AgentSkill; approved: boolean }>('agent_skill_approve', { skill_id, hash }),
 
   agentMemoryUpdate: (params: { id: string; action: 'edit' | 'disable' | 'enable' | 'revert' | 'confirm' | 'discard' | 'pin' | 'unpin'; content?: string; date?: string; when?: string; version?: number }) =>
     _invoke<{ item: AgentMemoryItem }>('agent_memory_update', params),
