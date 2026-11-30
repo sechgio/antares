@@ -17,8 +17,12 @@ if (readSettings.handler !== 'native:agent' || !readSettings.idempotent || write
 if (memoryShare.agent_memory_share.handler !== 'native:agent' || memoryShare.agent_internal_memory_share.internal !== true) {
   throw new Error('Compartir memoria valida los perfiles en Electron y reserva la escritura para el backend interno');
 }
+const memoryUpdate = memoryShare.agent_memory_update.inputSchema;
+if (!['workstream_status', 'next_step', 'entity_type', 'aliases'].every((key) => key in memoryUpdate.properties && !memoryUpdate.required.includes(key))) {
+  throw new Error('Los campos de memoria tipada son opcionales en agent_memory_update');
+}
 
-const VALID_HANDLERS = /^(backend:[a-z0-9_]+|native:(dialog|autoimg|ubicaciones|spotify|connections|agent|session))$/;
+const VALID_HANDLERS = /^(backend:[a-z0-9_]+|native:(dialog|autoimg|ubicaciones|spotify|connections|agent|session|supabase_admin))$/;
 const VALID_TIMEOUTS = new Set(['normal', 'long', 'heavy']);
 const VALID_LANES = new Set(['sync', 'light', 'heavy']);
 

@@ -8,11 +8,11 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-
-- Las rutinas de Agent pueden activarse al recibir un correo filtrado de Gmail u Outlook, al detectar un archivo nuevo en una carpeta de Google Drive o OneDrive, o al recibir un POST autenticado del cliente local de Antares.
+- Cada Bot puede guardar hasta tres modelos de respaldo en orden y elegir un modelo para capturar recuerdos, consolidar el diario y compactar conversaciones. Si el proveedor sigue devolviendo un 429 o un 5xx antes de ejecutar efectos, el turno puede continuar con un respaldo y registra qué modelo usó. Complementos admite conectar xAI (Grok).
 - Un Bot puede activarse cuando llega una fila nueva a una hoja
 - Cada Bot tiene su propia sesión de navegador. Las conversaciones sin perfil, incluido el chat de Antares, conservan el acceso a la sesión histórica. Al borrar un Bot se elimina su almacenamiento del navegador integrado y de los motores externos dedicados.
 - Antares mantiene el equipo despierto mientras los Bots trabajan en delegaciones o encargos en cola, o si tienen un encargo programado en menos de 15 minutos. Puedes desactivarlo en «Opciones de Bots».
+- El menú de memoria de cada Bot incorpora Reglas, Trabajos en curso y Entidades. Las reglas se aplican tras confirmarlas, los trabajos activos muestran su siguiente paso y las entidades se pueden buscar por alias.
 - Las rutinas de Agent se protegen contra fallos en racha: tras 3 fallos consecutivos (proveedor caído o entregas inciertas) la rutina se detiene y aparece en «Encargos por atender» con el motivo y la opción de reanudarla a mano, en lugar de reintentar para siempre sin avisar. Las entregas interrumpidas al cerrar Antares se reanudan solas al abrir la app en lugar de quedar perdidas como inciertas, y los encargos inciertos aparecen en la bandeja de atención con «Volver a ejecutar». Los encargos de vigilancia pueden cerrarse con `noop` cuando no hay novedad que merezca atención: la corrida queda registrada como «Sin novedad», no exige verificación y no sobrescribe la última salida significativa.
 - Al crear un agente puedes elegir y editar una de 13 plantillas. Hay plantillas para revisión de informes, minutas, órdenes de trabajo, expedientes, conciliación de registros, visitas de campo, avisos de servicio y comparación de cotizaciones.
 - Si Google, Microsoft o GitHub necesita autorización durante un turno, el chat del agente muestra el motivo y abre la ficha correspondiente en Complementos. La ficha permite volver a autorizar una cuenta conectada y solo sustituye su autorización cuando el intento vigente termina bien.
@@ -26,6 +26,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los artefactos de Agent conservan historial versionado content-addressed con provenance y restauración byte-exacta: cada escritura registra revisión con su hash, las páginas actualizadas en sitio encadenan revisiones y `artifact_action` admite `versions` y `restore` sin abandonar la conversación.
 - El grafo de ejecución multiagente se puede inspeccionar con `agent_run_graph`: bosque de sesiones y delegaciones ensamblado desde el estado durable, con lineage padre-hijo y estados operables.
 - Los encargos de Agent se encadenan por eventos: `task_completed` dispara encargos en cascada con dedupe y bandeja durable que sobrevive reinicios, y `file_changed` vigila carpetas autorizadas con patrones glob y dedupe de ráfagas.
+- Las rutinas de Agent pueden activarse al recibir un correo filtrado de Gmail u Outlook, al detectar un archivo nuevo en una carpeta de Google Drive o OneDrive, o al recibir un POST autenticado del cliente local de Antares.
 - La memoria de Agent se gobierna con ciclo de vida completo: expiración en días, supersede con lineage, nivel de confianza y seguimiento de último uso; los recuerdos caducados o reemplazados dejan de inyectarse en contexto y búsqueda.
 - Las skills de Agent llevan manifiesto versionado: versión semver estricta, herramientas y módulos requeridos validados contra el catálogo real, y autor; el catálogo expone los requisitos antes de cargar la skill.
 - Las aprobaciones de escritura de archivos muestran el diff real contra el contenido verificado en disco —líneas añadidas y eliminadas con resaltado intralínea— en lugar de presentar todo como nuevo.
@@ -53,7 +54,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los agentes pueden crearse solo con nombre. Si no tienen instrucciones, su primera conversación empieza con una presentación y una tarjeta de pregunta («¿Para qué te gustaría usar este agente principalmente?») cuya respuesta orienta solo esa conversación, sin guardarse como memoria ni instrucción permanente.
 
 ### Changed
-
 - Las herramientas MCP locales responden más rápido.
 - Límites de rutinas configurables por Bot desde las opciones avanzadas. El máximo admite de 1 a 10 rutinas y el intervalo mínimo para las que programa el Bot, de 5 a 1440 minutos. Los valores predeterminados siguen siendo 3 rutinas y 30 minutos.
 - El panel del Agente muestra los bots en una sola lista. Se retiró el acceso fijo a Antares. Los bots personalizados tienen un historial plegable. Los chats de Antares y los de bots eliminados se encuentran por título con la búsqueda de Bots.
@@ -123,17 +123,16 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Agent consulta la memoria una vez por sesión y congela su bloque al final del prompt estable, detrás de las instrucciones fijas, en lugar de reinyectarla en cada turno: el prefijo cacheable del proveedor sobrevive entre turnos y el bloque solo se regenera al compactar o al abrir una conversación nueva. `memory_remember` y `procedure_learn` siguen guardando al disco sin alterar el turno en curso.
 
 ### Removed
-
 - Antares ya no muestra notificaciones de Windows cuando un encargo de Agent necesita datos o aprobación, termina o requiere revisión con la ventana oculta; el icono de la bandeja se mantiene.
 - Se retiran los métodos IPC sin consumidor `agent_approvals_history`, `agent_grants_list` y `agent_grants_revoke`, con sus handlers nativos y sus entradas del catálogo compartido: eran puentes a datos internos de agente que la interfaz ya no consulta desde que desapareció el historial de aprobaciones.
 - Se retira la migración one-shot de sesiones de agente (`flows_retirement`) y su hilo de arranque: la flota instalada ya la ejecutó y no dejaba estado consumible por otros componentes.
 - Se retira superficie sin consumidor alrededor de la sesión: el método IPC `supabase_session_clear` (el cierre de sesión ya reescribe el archivo cifrado vía `supabase_session_put`), el aviso «Cuenta desactivada» de la app —inalcanzable porque la revocación siempre ocurre antes de fijar el usuario—, el campo `isDisabled` de `AppUser` y `refreshUser` del contrato de `useAuth`.
 
 ### Security
-
 - Las skills de Agent modificadas o añadidas fuera de Antares quedan pendientes de revisión: el catálogo las marca, `skills_read` y la invocación explícita no entregan sus instrucciones, y Complementos → Habilidades muestra el diff de toda la carpeta antes de aprobar el hash exacto revisado; las skills creadas desde Antares quedan aprobadas en el momento de crearse.
 - Las credenciales antiguas se vuelven a cifrar con la protección de Windows. En la próxima versión, la clave antigua quedará fuera de la ruta de lectura habitual y solo se usará en la migración de actualización. Ese migrador deberá cubrir credenciales aún sin abrir e instalaciones que salten la versión de transición antes de retirar la clave por completo.
 - Los servidores MCP stdio requieren aprobación del comando y del SHA-256 del ejecutable y de los scripts locales indicados como argumentos. Si cambian, o si el registro es anterior a esta versión, vuelve a aprobar desde «Ver herramientas» en Complementos. Los intérpretes de comandos requieren autorización explícita y el proceso recibe solo las variables declaradas para ese servidor.
+- Las funciones de alta y baja de usuarios dejan de conceder CORS al origen `null`. La app empaquetada las llama desde el proceso principal.
 - Motor de política granular con scopes y precedencia para las reglas del agente: comandos por segmentos (un `allow` de `git` no hereda `git status && rm x`, un `deny` basta en cualquier segmento), dominios, apps, herramientas MCP y rutas; «Recordar esta decisión» crea reglas acotadas al objetivo —carpeta de la escritura, comando exacto o herramienta MCP real— en lugar de permisos de canal groseros, y la redirección o ejecución dinámica nunca se auto-aprueba.
 - El historial de artefactos confina con realpath todas sus lecturas y escrituras al espacio de borradores: un registro manipulado ya no puede leer bytes arbitrarios del disco ni restaurar contenido hacia rutas fuera del espacio autorizado.
 - La cola pesada del backend deja de ser un único pasillo apilable: cada método pesado (exportes, renders, PDF) admite como máximo los workers del backend en vuelo o en cola, y el excedente se rechaza con error reintentable y su causa, así un export en bucle o un botón atascado ya no acapara workers y cola y deja sin servicio el resto de operaciones (ipc-bridge-015).
@@ -224,13 +223,11 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Recuperar el foco con la red caída ya no expulsa a la pantalla de acceso: un fallo transitorio al releer el perfil conserva la sesión en lugar de limpiar al usuario; el cierre sigue ocurriendo solo cuando la revocación es real (perfil desactivado, perfil borrado o sesión ausente).
 
 ### Added
-
 - Agent registra el riesgo de los comandos pendientes sin conceder aprobaciones adicionales y descubre las skills locales de Codex y Claude Code.
 - Vista previa de HTML en Agent, como en Claude Code: `web_open` acepta la ruta de un `.html` del espacio de trabajo o de una carpeta adjunta (o una dirección `file://`) y lo abre renderizado en el panel del navegador de Antares, servido por un servidor local solo en `127.0.0.1` (puerto libre y prefijo aleatorio en la ruta) desde la carpeta del archivo. Guardar cualquier archivo de esa carpeta recarga la vista previa al momento. Si el servidor no puede arrancar, se abre como `file://`, limitado a la misma carpeta. El resto de localhost y de la red privada sigue bloqueado para el navegador del agente.
 - Los servidores MCP HTTP de Complementos aceptan OAuth de aplicación (client_credentials): se declara `token_url` (HTTPS), `client_id`, hasta 16 scopes y opcionalmente un `client_secret`, que se guarda solo en la bóveda y nunca en el JSON de configuración. El backend pide y guarda en caché el token, lo renueva al expirar y, ante un 401, reintenta la llamada una vez con un token recién renovado. Los secretos de OAuth quedan redactados en los mensajes de error y el formulario distingue estos servidores con una insignia «OAuth».
 
 ### Changed
-
 - Una delegación en marcha puede avisar a su conversación principal antes de terminar con `agent_wake_parent`: el padre ve el aviso como nota del chat y lo recibe como contexto intermedio marcado como no instrucción, con un tope de 3 avisos por ronda que se reinicia al retomar. El aviso no sustituye el informe final ni amplía permisos.
 - Varios agentes delegados pueden deliberar en una sala mínima con `agent_room`: la conversación principal la crea con 2–4 miembros, rondas y tiempo por turno, los agentes participan por turnos (SENT, PASS, SKIPPED o TIMEOUT) y al cerrarla el padre recibe un resumen con la transcripción como contexto. La sala libera a sus miembros y cada informe llega después por su cuenta.
 - El acuse de `agent_delegate` y `agent_check` identifican la petición y la llamada que abrieron el encargo, de modo que el padre puede reconstruir el linaje aunque retome la delegación. La conversación muestra una lista de las delegaciones en curso con su estado, la última herramienta usada y la duración mientras siguen trabajando.
@@ -244,20 +241,16 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - A partir del paso 32 de los 40 que admite un turno, Agent recibe con cada resultado de herramienta cuántos pasos lleva y la indicación de actualizar el plan y priorizar lo pendiente antes de que el turno se pause para «Reanudar». El aviso solo viaja en la petición al modelo: no se guarda ni se muestra en el chat.
 
 ### Security
-
 - La sincronización del Canvas ya no permite falsificar la autoría: un trigger en `canvas_documents` fuerza `created_by` y `updated_by` al usuario de la sesión en todo INSERT, igual que hacía el RPC LWW. La decisión de mantener el modelo de datos compartido (todo usuario activo accede al contenido) queda documentada en `docs/adr/0004-modelo-de-datos-compartido.md`.
 
 ### Security
-
 - Las rutas registradas antes para lectura ya no permiten sobrescribir ejecutables: el veto de extensiones peligrosas (`.exe`, `.bat`, `.ps1`…) aplica a toda salida salvo los write roots concedidos por diálogo.
 - El gancho de pre-commit también bloquea claves privadas y tokens de GitHub, AWS u OpenAI en los cambios staged, y `.gitignore` ignora el material de claves (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `credentials*.json`).
 
 ### Security
-
 - La sesión principal del shell niega por defecto los permisos del navegador (geolocalización, notificaciones web, pantalla completa, MIDI…) y solo concede micrófono, captura de pantalla y portapapeles, que es lo que usa la UI; antes Electron los aprobaba todos automáticamente.
 
 ### Added
-
 - El chat de Agent resume mejor el trabajo de cada turno: el grupo de pasos dice qué hizo («Leyó 3 archivos, ejecutó 2 comandos y 4 pasos más · 1 nota · 42 s») y nombra las skills y los conectores MCP usados; mientras trabaja solo muestra los últimos pasos y pliega los anteriores, salvo los que necesitan atención. El razonamiento plegado muestra su primera línea, se cierra en cuanto la ronda pasa a una acción y usa las medidas de las filas de pasos. Al terminar, una tarjeta resume los archivos cambiados con sus líneas. El menú de la conversación elige la vista del chat (Normal, Pensamiento o Detallado).
 - El plan de Agent es una lista de tareas con anillo de progreso, contador y tachado animado de los pasos hechos. La terminal se abre con transición y anima la salida en vivo, los bloques de código tienen cabecera con el lenguaje y botón de copiar, y los mensajes del usuario se pueden copiar. La paleta de «/» y «@» flota sobre el compositor y marca la opción activa con ↵, y los adjuntos se muestran como miniaturas con su tipo y un botón para quitarlos.
 - El navegador de Agent admite varias pestañas: además de la del agente, abres con «+» hasta ocho pestañas propias con la misma sesión y las cierras con la × o con el botón central del ratón. El panel adopta la disposición de Claude Desktop: pestañas arriba con menú de opciones (tomar el control, anotar), expandir y cerrar; debajo, atrás, adelante, recargar y la barra «Escribe una URL».
@@ -272,7 +265,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones de Agent (`agent_delegate`) se comunican con un sobre y un informe. El agente delegado recibe la petición del usuario que originó el encargo (solo si la escribió el usuario, no una cola ni una rutina), el criterio de terminado opcional `done_when` y la regla de terminar con «NECESITA ENTRADA:» cuando solo el usuario puede resolver algo. La conversación que delegó recibe un informe con el estado (completado, necesita al usuario, sin respuesta o error), lo que Antares observó (llamadas a herramientas, correctas, con error y el último error) y el relato del agente marcado como no verificado.
 - Agent reparte trabajo entre varios agentes y recibe sus informes juntos: las delegaciones lanzadas en un mismo turno vuelven en una sola reanudación cuando ninguna sigue en marcha, con un aviso «Los agentes … devolvieron sus encargos» y la petición de contrastar los informes y dar una sola respuesta final. Una delegación aparcada (proveedor caído, espera con `wait_event` o presupuesto agotado) no retiene al resto: se indica como abierta y su informe llega aparte.
 - El navegador de Agent permite anotar la página: «Anotar la página» congela una captura y abre una barra con seleccionar, lápiz, formas (línea, flecha, rectángulo, elipse y pasos numerados), texto, color de tinta y grosor. «Agregar al chat» adjunta la captura anotada como PNG al compositor de la conversación; mientras se anota, la vista nativa se retira para no tapar la barra.
-- El chat de Agent muestra gráficos e interfaces en línea: los bloques `chart (barras, líneas o torta desde JSON) se dibujan como SVG nativo y los bloques `svg y ```html se muestran en un marco aislado, sanitizado y sin scripts ni recursos externos. Mientras el bloque se transmite se muestra un marcador «Generando…»; al cerrarse se dibuja con valores al pasar el cursor, una tarjeta con «Vista/Código» y copiar, y una tabla de datos para lectores de pantalla. El visor se carga en un módulo diferido y un JSON inválido se muestra como código.
+- El chat de Agent muestra gráficos e interfaces en línea: los bloques ```chart (barras, líneas o torta desde JSON) se dibujan como SVG nativo y los bloques ```svg y ```html se muestran en un marco aislado, sanitizado y sin scripts ni recursos externos. Mientras el bloque se transmite se muestra un marcador «Generando…»; al cerrarse se dibuja con valores al pasar el cursor, una tarjeta con «Vista/Código» y copiar, y una tabla de datos para lectores de pantalla. El visor se carga en un módulo diferido y un JSON inválido se muestra como código.
 - El compositor de Agent invoca skills con «/» al inicio del borrador o tras un espacio: filtra el catálogo de forma difusa, se navega con el teclado y la skill elegida queda como chip. El turno valida la skill con el perfil de la conversación, avisa si usa la versión compartida y bloquea cualquier otra herramienta hasta cargarla con `skills_read`; la skill son instrucciones, no habilita herramientas ni salta aprobaciones.
 - Cada agente guardado tiene sus rutinas: el editor lista, crea y cancela los encargos recurrentes de todas sus conversaciones y crea los nuevos en la más reciente. Un agente admite como mucho 3 rutinas activas y, cuando se las programa él mismo con `task_schedule`, no pueden repetirse más de una vez cada 30 minutos; el usuario puede elegir intervalos menores desde el panel o el editor. Las rutinas respetan el presupuesto diario y los permisos del agente.
 - Cada agente guardado puede tener un presupuesto diario de tokens (de entrada y salida, sin la caché) que suma todas sus conversaciones y delegaciones del día local. El chat avisa a partir del 80 %; al agotarlo, el turno en curso se detiene en un punto reanudable, no se admiten mensajes nuevos ni Reanudar hasta el día siguiente o hasta ampliar el presupuesto, y sus encargos programados esperan a la medianoche sin contar como fallo. Sin presupuesto el comportamiento no cambia.
@@ -364,7 +357,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones del agente pueden registrar un avance breve sin interrumpir la conversación principal; el roster lo muestra junto al estado del delegado.
 
 ### Changed
-
 - Agent muestra cada turno como un único bloque: el avatar una sola vez, el trabajo plegado en una línea («Trabajó durante 42 s · 6 pasos», con los iconos de las herramientas y «N por revisar» si algo falló) que se abre en vivo mientras trabaja, y la respuesta final debajo. Los textos intermedios pasan a la actividad. La terminal es una tarjeta con carpeta, estado y código de salida, y las skills muestran su nombre. Los resultados aparecen en el turno que los produjo, sin repetir un mismo archivo; cada turno muestra los dos más recientes y pliega los anteriores, en una tarjeta compacta con vista previa y acciones con icono.
 - La tarjeta de aprobación de Agent queda más limpia: icono sin recuadro, estado y canal en una sola línea, comando y datos en un único bloque, aviso del shell con icono, explicación de alcance dentro de «Detalles» y pie sin separador con las reglas del chat como texto y «Permitir» alineado a la derecha.
 - El menú de permisos de Agent se simplifica: solo muestra los tres modos con descripciones de una línea y un check en el activo, en un panel más estrecho. La edición de reglas por canal sale del menú; las reglas guardadas siguen aplicándose y las tarjetas de aprobación pueden crear reglas nuevas.
@@ -419,11 +411,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Guardar el historial del lienzo ya no re-procesa las entradas que no cambiaron; los guardados repetidos sin cambios son prácticamente inmediatos.
 
 ### Removed
-
 - El editor de video sale de la aplicación: desaparecen la pestaña Editor, sus proyectos, la grabación de pantalla y la exportación de video, junto con el toolchain ffmpeg que lo sostenía. Los archivos de proyectos y exportaciones ya existentes en el equipo del usuario no se borran, pero la app ya no los abre.
 
 ### Fixed
-
 - La lista de herramientas de un agente guardado limita su conversación en todo momento: `tools_load`, las menciones de módulos y la selección manual ya no la amplían, restablecer la selección vuelve a las herramientas del agente y una herramienta retirada de su ficha deja de ejecutarse en las conversaciones existentes.
 - «Recordar» en una aprobación de Agent ya no se ignora fuera de las acciones web: en las herramientas de backend guarda la regla Permitir del canal en la conversación y en las apps de Windows concede la app como «Siempre esta app». Solo se guarda si la acción quedó aprobada y un fallo al guardarla no anula la aprobación.
 - El navegador del Agent espera de forma acotada antes de abrir una página o volver atrás cuando el usuario acaba de usar la suya, muestra la espera con cuenta atrás y permite liberarla. Un fallo transitorio ya no consume el freno de repeticiones: las lecturas y observaciones avanzan cuando cambia el resultado, los clics que cambian de página también progresan, los errores recuperables no consumen intentos, otros efectos con aprobación conservan su límite y una corrección o un mensaje nuevo reinician el freno y la pausa de actividad. `web_open` rechaza nombres de archivos locales y remite a `fs_read`.
@@ -525,19 +515,16 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.11.12] — 2026-09-16
 
 ### Added
-
 - **Canvas / guías**: las guías creadas desde las reglas hacen snap a los rieles de alineación; `Alt` durante la creación o el arrastre muestra distancias a la página y a los objetos cercanos; `Alt+arrastrar` sobre una guía la duplica; las guías se mueven con flechas (⇧ = 10 mm, Alt = 0.1 mm) y se eliminan con `Supr` o el menú contextual.
 - **Canvas / presets**: nueva plantilla «Informe limpieza reservorios» (formulario tabulado, categoría reservorios).
 
 ### Changed
-
 - **UI**: se retira la paleta de comandos (`Ctrl+K`); los atajos de navegación siguen activos y `navigation.ts` deja de publicar metadatos de atajos sin consumidor.
 - **Espacios**: el selector de persona asignada usa el picker temático compartido; `SelectPicker` gana la variante `md`.
 - **Informes técnicos**: el filtro por C.S. usa `ThemedSelect`.
 - **CI**: `review-policy` audita intención del cuerpo, tamaño efectivo y archivos nuevos con un único comentario auto-actualizado; también se dispara al editar la descripción o las etiquetas del PR.
 
 ### Fixed
-
 - **Canvas / historial**: los nudges de teclado (capas y guías) se coalescen en una sola entrada de undo por gesto, como drags y resizes.
 - **Preview de reportes**: las object URLs de imágenes se regeneran solo cuando cambia la entrada; la vista previa ya no puede renderizar URLs revocadas.
 - **Popovers**: `useAnchoredPopover` descuenta el margen del viewport en `maxHeight`; `TemplatePicker` admite `direction="down"` para no voltear el menú cuando hay espacio.
@@ -545,13 +532,11 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.11.11] — 2026-09-14
 
 ### Added
-
 - **Canvas / cloud**: tope de 16 MiB por documento, cuota de almacenamiento en la base y retención de versiones (50 por documento / 90 días).
 - **Canvas / PDF**: importación de PDFs externos como capas editables cuando su semántica es reconocible (texto, rectángulos, elipses, líneas, imágenes y checkboxes), con preflight, progreso, cancelación, límites de rendimiento e informe de contenido omitido.
 - **Canvas / PDF round-trip**: manifiesto semántico embebido en exportaciones RGB y CMYK para reconstruir páginas, capas, estilos y referencias `canvas-asset:` cuando los assets locales están disponibles.
 
 ### Changed
-
 - **IPC / catálogo**: `shared/ipc-method-catalog.json` es la única fuente por método (handler, lane del scheduler, tier de timeout, idempotencia, file-tokens, raw output path); el router, la allowlist, `api.ts` y el backend consumen proyecciones del mismo. Sustituye a `heavy-ipc-methods.json`, `long-running-methods.json`, `IDEMPOTENT_METHODS`, `READ_FILE_TOKEN_SCHEMAS` y las tablas de routing `_EXACT_MODULE`/`_PREFIX_MODULE`.
 - **Persistencia**: fichas técnicas, informes v2 y reportes técnicos guardan en el directorio de datos de usuario también en desarrollo, no en `data/` empaquetado.
 - **Reportes de campo**: acciones de panel en grid, con estado de exportables y foco visible.
@@ -566,7 +551,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Sellador / preview**: el raster se codifica con JPEG (PIL q85) en lugar del PNG de MuPDF. El floor de 220 DPI no cambia; Formatos sigue en PNG. A4 con contenido (n=16): p50 187,5 → 58,8 ms (-68,6%); p95 217,1 → 64,1 ms (-70,5%). IPC `sellador_render_page` (n=20): p50 35,7 → 14,0 ms; p95 45,9 → 15,7 ms. `inspect_pdf_path` mide con PyMuPDF.
 
 ### Fixed
-
 - **IPC / timeouts**: `canvas_export_cmyk_pdf` (lane heavy del backend) pasa de 300 s a 900 s en el bridge, alineado con el resto de renders pesados como `html_to_pdf`.
 - **IPC / escritura**: todas las claves de salida presentes (`output_path`, `outputDir`, `destino`, …) se validan contra roots/tokens de escritura; un señuelo autorizado ya no puede sombrear un destino no autorizado en `process_start`.
 - **Canvas / sync**: si falta `canvas_append_document_version`, el push falla a la vista en vez de insertar a ciegas.
@@ -581,33 +565,28 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.11.10] — 2026-08-22
 
 ### Added
-
 - **Backend / Store**: implementación genérica y thread-safe de `JsonDocumentStore` con persistencia atómica en disco y recuperación automática de backups corruptos.
 - **Preview Panel**: nuevo diseño y controles avanzados en `DataPreviewModal` con búsqueda en tiempo real, filtrado por columnas y formateo estilizado.
 - **Testing**: suites de prueba completas para `pdfHelpers`, `FlyerCard`, `themeApplier`, tokenización de resultados IPC, deduplicación de rutas y pruebas estáticas de perf harness.
 
 ### Changed
-
 - **Persistencia backend**: migración de las capas de datos de `fichas_tecnicas`, `informes_v2` y `technical_reports` hacia `JsonDocumentStore`.
 - **Canvas**: caché de estimaciones de bytes para pasos de historial inmutables (`WeakMap`), evitando serializaciones innecesarias durante operaciones de deshacer/rehacer.
 - **UI / Mascot**: movimiento fluido de la mascota mediante loop de animación `requestAnimationFrame` + `translate3d` con protecciones para ventanas en segundo plano y `prefers-reduced-motion`.
 - **Electron & IPC**: endurecimiento de comprobaciones de salud en el spawner de backend, handlers de diálogos, resolución de tokens de archivos y optimizaciones en el caché de thumbnails.
 
 ### Fixed
-
 - **UI / Temas**: restauración confiable del tema de apariencia guardado al iniciar la aplicación (resuelto a través de `themeApplier`).
 - **Padron & Volantes**: correcciones y mejoras en la generación y renderizado de documentos y PDFs.
 
 ## [0.11.9] — 2026-08-11
 
 ### Added
-
 - **Backend / arranque**: handlers de módulos deferred (ubicaciones, sellador, …) se resuelven **en el worker**, nunca en el reader de IPC — `get_loaded`/`is_known` separan "ya cargado" de "importable", y un import de ~120-450 ms ya no congela health probes.
 - **Scheduler**: cola light acotada (mín. 16, 4× workers) con `SchedulerBusy("light_queue_full")` y `.reason` expuesto; `_light_queue_default` compartido entre detección y constructor.
 - **Ubicaciones**: límites de zoom de previews, cierre de imágenes y cap de páginas consolidadas.
 
 ### Changed
-
 - **Cold start**: db_import con openpyxl streaming (`read_only` + `iter_rows`) — sin materializar DataFrames completos (13,6 s → 218 ms en frío); import local de pandas en ubicaciones con detección `_is_na` sin dependencia top-level.
 - **Export PDF**: pool de BrowserWindows persistentes + tokens de logo locales; caché CMYK de imágenes.
 - **Conversión**: fast-path de copia byte-idéntica JPEG→JPEG (6,5-15,5× más rápido).
@@ -616,20 +595,17 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Templates**: grid adaptativo en report.html por conteo de imágenes; template de aniegos con título "PANEL FOTOGRÁFICO", label SGIO y estilo actualizado.
 
 ### Fixed
-
 - **Preview**: TemplatePicker ancla el menú junto al trigger con listas largas (medía el menú sin `maxHeight` y quedaba en top=8px).
 - **Tipado / lint**: mypy en `wb.active` (puede ser None) y en el warm de `write_pdf_sanitized`; spec compartido del sanitizer HTML (Node + Python).
 
 ## [0.11.8] — 2026-08-07
 
 ### Added
-
 - **IPC / Canvas assets**: almacén en disco con refs `canvas-asset:` (sha256), GC de huérfanos con grace period, y staging binario de archivos (`stageFileForIpc`) sin base64.
 - **Spreadsheet**: spill a JSON temporal cuando el parse supera 512 KiB, con `result_file_token`, hydrate opt-in y `spreadsheet_get_rows` paginado (Preview carga hoja a hoja).
 - **Logging**: telemetría persistente del proceso Electron en `%LOCALAPPDATA%/Antares/logs`.
 
 ### Changed
-
 - **Cold start**: backend PyInstaller en modo **onedir** (COLLECT); warm de canvas/conversion y WeasyPrint post-`ready`; Auth/i18n diferidos; budgets de shell/canvas en el build Vite.
 - **PDF**: `html_to_pdf` siempre escribe a disco + `file_token`; `pdf_base64` solo con `return_base64: true`.
 - **IPC stdout**: framing NDJSON sobre `Buffer` (sin concatenar strings UTF-16).
@@ -637,71 +613,59 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Preview**: cleanup explícito de spill al cambiar archivo o desmontar (`file_token_cleanup`).
 
 ### Fixed
-
 - **Canvas**: RGB/CMYK preparan imágenes antes de export; cloud push falla si quedan `canvas-asset:` sin resolver; historial persiste con warn visible (sin tragar errores).
 - **Tipado / lint**: mypy en `spreadsheet_get_rows`; ruff UP035/RUF003; mock de `embedCanvasAssets` en restore de versiones.
 
 ## [0.11.7] — 2026-08-06
 
 ### Added
-
 - **Technical reports**: el título de las Fichas Técnicas ahora es editable, con default "Villa El Salvador".
 - **Preview**: panel de preview unificado reutilizando `TemplatePicker` del tema; previews de mapa servidos vía data URLs compatibles con CSP.
 
 ### Changed
-
 - **Conversion**: alineación entre preview y procesamiento real para paridad FE↔BE.
 - **AutoIMG**: endurecimiento del aislamiento de sesión y alineación de métricas de sync con el padrón.
 - **CI**: pipelines endurecidos y fijados a instalaciones reproducibles; se permite disparo manual (`workflow_dispatch`); resolución de lint (ruff E701/F841/F401), registro de spreadsheet en PyInstaller, y alineación de peers React 18 con Node 22.
 - **Rendimiento**: reducción de memoria retenida en Sellador, AutoIMG, Evidencia y Canvas.
 
 ### Fixed
-
 - **CI**: fixes de flakes en tests (mock de `spreadsheetParse` en GeneratePanel y PreviewPanel; aislamiento de guards CSS; dedupe de cobertura de sync de canvas).
 - **Ubicaciones**: previews alineados con coordenadas del mapa.
 
 ### Security
-
 - Remediación de seguridad en preview, capacidades de archivo, confinamiento del backend, xlsx, Supabase, actualizaciones y plugins; resolución de vulnerabilidades npm en root y frontend.
 
 ### Removed
-
 - Configuración de Dependabot.
 
 ## [0.11.6] — 2026-08-05
 
 ### Added
-
 - **Backend / telemetría**: con `ANTARES_IPC_TELEMETRY=1`, cada request IPC emite una línea `ipc_phase` con `msg_id`, lane, latencias por fase (`parse`/`scheduler_wait`/`handler`/`serialize_write`) y snapshots/deltas RSS; fallos de telemetría no afectan el pipe.
 - **Canvas**: Inercia de viewport, pinch zoom y Alt-drag duplicate con paridad Figma; abort de gestos stale al cancelar pinch.
 
 ### Changed
-
 - **Backend / memoria**: corte de RSS (~67%) y memoria de Canvas; `send_response`/`send_notification` codifican UTF-8 una sola vez y escriben por `stdout.buffer`; jobs completados retienen solo el allowlist de `process_status` (`file_count`/`destino`/`formato`).
 - **Formatos / preview**: `max_width` ahora limita el raster sin alterar la respuesta PNG ni los previews de Sellador. En 30 muestras warm comparables a 1200 px, p95 bajó de 62,5 a 37,7 ms (-39,7%) y el delta RSS pico de 13,6 a 6,1 MiB (-55,2%).
 - **Panel aviso / WeasyPrint**: `write_pdf_sanitized` reutiliza un `FontConfiguration` por hilo (sin singleton global ni lock). En el rebenchmark IPC completo (93 métodos; “Primera” excluida de percentiles; n=30 heavy), `panel_aviso_corte_render_pdf` bajó de p50 168,8 / p95 297,3 ms a p50 112,7 / p95 168,7 ms (-43,3% p95). Microbench A/B de `write_pdf_sanitized`: p95 75,4 → 52,3 ms (-30,6%).
 - **PDF HTML / LRU**: `write_pdf_sanitized` cachea hasta 2 PDFs por `sha256` del HTML sanitizado (máx. 8 MiB/entrada; sanitización y deny-by-default intactos). Contra el baseline fresco del líder (p50 99,2 / p95 122,1 ms, n=30), `panel_aviso_corte_render_pdf` quedó en p50 0,93 / p95 1,50 ms (-98,8% p95) con payload idéntico repetido; confirmación en 2 lotes dentro de ±15%.
 
 ### Fixed
-
 - **Backend / IPC**: `ready` se emite una sola vez justo antes del lector stdin (tras `warm_core`, plugins opcionales y scheduler). `warm_deferred` sigue opt-in con `ANTARES_WARM_DEFERRED=1` para no inflar el RSS base; elimina la ventana en que Electron veía `ready` antes de que el bucle IPC estuviera listo.
 - **Catálogo**: rechazo del nombre de campo reservado `id` para evitar crash de `init_db` al arrancar el backend.
 - **PDF / Sellador**: embebido de imágenes locales con MIME detectado; fallback de path sin inflar el IPC; sellador preserva fallback de path dentro de límites de tamaño.
 - **CI**: silencio de mypy `import-untyped` para fuentes WeasyPrint.
 
 ### Tests
-
 - Cobertura de inercia de viewport Canvas, pinch zoom y Alt-drag duplicate.
 - Cobertura de embed de logos en informes técnicos y preview/export de fichas.
 
 ## [0.11.5] — 2026-08-04
 
 ### Added
-
 - **Informes v2**: Nuevo módulo con CRUD local, importación desde plantilla Excel, matching de fotos/logos, preview en UI y generación PDF (individual y consolidado).
 
 ### Changed
-
 - **Informes técnicos**: Título actualizado a Centro de Servicio Villa El Salvador (dos líneas) en vista previa y plantilla de exportación.
 - **Conversión**: Skip de `exif_transpose` cuando Orientation falta o es 1 (~40% más rápido en JPEG verticales).
 - **Canvas**: Memo de LayerNode corregido; preservación de blob tras save; coalescencia de pushes cloud por documento.
@@ -710,7 +674,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.11.4] — 2026-08-03
 
 ### Fixed
-
 - **IPC**: Endurecimiento de manejo de solicitudes IPC — preservación del tamaño completo para líneas IPC sobredimensionadas y recuperación ante solicitudes oversize.
 - **IPC**: Validación de entradas IPC con códigos de error estructurados.
 - **Persistencia**: Escrituras de archivos destructivos atomizadas para prevenir corrupción.
@@ -718,30 +681,25 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Canvas**: Corrección de solapamiento del header del panel derecho.
 
 ### Security
-
 - **IPC**: Endurecimiento general del transporte IPC entre Electron y backend (backend, router, main).
 
 ### Tests
-
 - Cobertura de recuperación ante solicitudes IPC oversize, validación IPC, persistencia de bases de datos corruptas, y cierre de proceso IPC.
 
 ## [0.11.3] — 2026-07-30
 
 ### Added
-
 - **Canvas Editor**: Selector de fuentes de Google Fonts estilo Figma con previsualización WYSIWYG en canvas y exportación PDF.
 - **Canvas Editor**: Controles tipográficos avanzados estilo Figma (tamaño, peso, interlineado, espaciado de caracteres, alineación y transformación).
 - **Canvas Editor**: Sistema de estilos compartidos (estilos de texto y color reutilizables en panel derecho).
 - **Canvas Editor**: Guías de alineación y snap con escala constante independiente del nivel de zoom.
 
 ### Changed
-
 - **Canvas Editor**: Composiciones de layout A4 mejoradas y ordenamiento de capas refinado.
 - **Canvas Editor**: Optimización de rendimiento en arrastre de artboard y cálculo de snap guides.
 - **Supabase**: URL dinámica de Supabase en Edge Functions para consistencia multi-entorno.
 
 ### Fixed
-
 - **Canvas Editor**: Preservación del marco de rejilla al redimensionar artboards y aislamiento de variables CSS en estilos compartidos.
 - **Canvas Editor**: Preservación de `created_by` y corrección del índice de página en sincronización cloud.
 - **Canvas Editor**: Endurecimiento de operaciones de página, guardas de grupo, `parentId` huérfanos y triggers de base de datos.
@@ -751,7 +709,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.11.2] — 2026-07-25
 
 ### Added
-
 - **Canvas Editor**: Paridad Figma completa con herramienta de línea vectorial (editor de paths, remates de línea, curvar/cortar/lazo), grosor de trazo libre con slider e inserción de último estilo usado.
 - **Canvas Editor**: Panel de Capas jerárquico con soporte para operaciones de capas conscientes del contenedor (agrupar, desagrupar, z-index).
 - **Canvas Editor**: Auto-grow en vivo para edición de texto inline, soporte type-to-edit, auto-height y coalescencia de undo en modificaciones continuas de propiedades.
@@ -759,12 +716,10 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Arquitectura / UI**: Root `ErrorBoundary` global, virtualización de listas pesadas, códigos de error IPC estructurados y modularización de `UbicacionesView`.
 
 ### Changed
-
 - **Canvas Editor**: Menú contextual pulido, conmutadores y tooltips de barra de herramientas alineados a Figma.
 - **Performance**: Eliminación de transferencias base64 redundantes en previews de Ubicaciones y ejecución de `ANALYZE` optimizado tras importación de catálogo.
 
 ### Fixed
-
 - **Canvas / Accesibilidad**: Solucionado acceso a Canvas, dependencias circulares, atajos de teclado y renderizado de previsualización/exportación alineado con el artboard de diseño.
 - **Canvas Sync**: Corrección de bug de resurrección de capas eliminadas, propagación clara de errores y caracterización con suite de tests.
 - **Seguridad**: Revocación inmediata de sesión cuando administradores deshabilitan usuarios y endurecimiento general de IPC en Electron, backend, frontend y Supabase.
@@ -773,7 +728,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.11.1] — 2026-07-16
 
 ### Added
-
 - **Layout**: Sidebar con navegación agrupada, iconos Lucide unificados y tooltips al colapsar.
 - **Padrón**: Controles de folio con estilo de página, tamaño y tipografía; `FolioMenuSelect` y footer de acciones pulido.
 - **Preview panel**: `TemplatePicker` para elegir plantilla y mapping más claro.
@@ -782,7 +736,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Tests**: cobertura de Sidebar, TitleBar, folio, TemplatePicker y theme coverage.
 
 ### Changed
-
 - **Chrome general**: vistas densas estilo Apple en Espacios, AutoIMG, Volantes, Reportes de campo, Fichas técnicas, Reportes técnicos y Settings.
 - **Appearance**: colores de tema aplicados de forma consistente a diálogos y chrome de módulos (incl. Vanta Black).
 - **BrandMark**: tamaño de logo reducido para alinear mejor con la title bar.
@@ -790,21 +743,18 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Padrón**: formularios, date picker y estilos de vista previa refinados.
 
 ### Fixed
-
 - **Conversion / IPC**: ola de corrección 001–014 (cancelación, process death, re-sync, overwrite seguro, mapping stem conflicts, preview stale races).
 - **Reportes técnicos**: slots de logo izquierdo y derecho restaurados.
 - **A11y / tests**: nombres accesibles (`aria-label`) tras el paso a HoverTooltip (Eliminar, Recargar catálogo).
 - **Process runner / Electron**: bookkeeping de UI y restart de backend más robustos.
 
 ### Removed
-
 - Código muerto, dependencias sin uso, assets huérfanos y planes advisor 001–014 ya completados.
 - Config local de tooling (`.factory`, `docs/superpowers`) fuera del tracking del repo.
 
 ## [0.10.20] — 2026-07-13
 
 ### Added
-
 - **AutoIMG**: Chrome de cobertura compacto junto a acciones de escaneo; rediseño del tab Carpetas; previews de hasta 4 thumbnails de Drive por carpeta (sin escaneo completo).
 - **Volantes**: Título y encabezados editables a nivel de sesión; sidebar más denso estilo Apple; date/time pickers con portales anclados exclusivos (sin recorte ni solapamiento).
 - **Historial**: Tipo de run `ficha_tecnica` registrado para reejecución y listado.
@@ -814,7 +764,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Tests**: Paridad key-column preview/process, plugins/formatos characterization, IPC params faltantes, health-probe mid-flight en `npm test`, redaction de URLs de mapas, sanitize PDF HTML y portable out-path dedupe en Linux CI.
 
 ### Changed
-
 - **Conversión**: Single-flight en rename preview (debounce 600ms + cola in-flight); metadata `detected_key_column` en preview evita un segundo IPC de detect; coalescing de `preview_image` (debounce 450ms, generation guard, single-flight).
 - **Sellador**: Preview raster acotado (DPI MIN 900 / MAX 2048, dpr cap) y caches LRU max 32 (`otherPagesRenderCache`, `PdfPagePreview`).
 - **Espacios**: Lazy-load de la vista calendario.
@@ -824,7 +773,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Docs**: Auth, env setup y alcance de módulos documentados.
 
 ### Fixed
-
 - **Backend / conversión**: Heartbeats de job para que el health probe no mate conversiones largas; health probe responde `version`/`process_status` en el hilo IPC; budget de auto-restart acotado antes de FATAL; trabajo pesado de fichas/evidencia en el heavy pool.
 - **Frontend / process runner**: Bookkeeping de UI endurecido (merges seed-safe, honor `{ started: false }`, reset en restarting/fatal/error).
 - **Conversión**: Sin sobrescritura silenciosa al colisionar nombres de salida (sufijo `-2`, `-3`…); orientación EXIF aplicada antes de convert/preview.
@@ -837,7 +785,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Padrón**: Folios únicos consecutivos entre hojas; `Hasta` sincronizado a `Desde+pages-1` (sin duplicados con offset/inversión).
 
 ### Security
-
 - **Ubicaciones**: API keys de mapas (Google/Mapbox/MapTiler) en almacenamiento cifrado de Electron; migración única desde `localStorage` y borrado del plaintext residual.
 - **Evidencia**: HTML sanitizado antes de WeasyPrint.
 - **Logs**: Redacción de API keys de mapas en URLs.
@@ -848,7 +795,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.10.19] — 2026-07-08
 
 ### Added
-
 - **Fichas Técnicas**: nueva herramienta (backend, plantillas, UI e IPC) para generación de fichas técnicas.
 - **Espacios**: multi-selección en list/table con `BulkActionBar`, soft-delete con undo toast y atajos de teclado.
 - **Espacios**: columnas de tablero personalizadas, notificaciones de vencimiento y mejoras de board/calendar/gantt.
@@ -856,39 +802,33 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Reportes de campo**: personalización de tamaño y color del título en preview y PDF.
 
 ### Changed
-
 - **Fichas Técnicas**: preview A4 simplificado, lectura de DB sin re-normalizar de más y limpieza de IPC muerto.
 - **Espacios**: endurecimiento de sync (carreras create-vs-load), handlers de selección en list/table y flush seguro de delete.
 - **Gitignore**: reglas locales de Cursor (`.cursor/rules/`) e ignorado de secrets de Supabase.
 
 ### Fixed
-
 - **Espacios**: selección multi-vista cableada; `commitDelete` estable al desmontar; columnas `is_done` custom respetadas en overdue/notificaciones.
 - **Evidencia Volanteo / Reportes**: regresiones cubiertas con tests de etiqueta de cuadrante y estilo de título.
 
 ### Security
-
 - Detección pre-commit ampliada para tokens `sbp`, service role keys, DB passwords y JWTs anon reales.
 - Ignorado de `supabase/.env` y settings locales de Cursor; tests de seguridad alineados.
 
 ## [0.10.18] — 2026-07-08
 
 ### Added
-
 - **AutoIMG**: Export de renombre NIS (7 dígitos) → SGIO (8 dígitos) con subcarpetas por columna DESTINO de BD_IMG; panel `Renombrar` y APIs `autoimg_rename_export` / `autoimg_rename_dest_config`.
 - **AutoIMG**: Aislamiento de datos por usuario Google (scope SHA-256 del email en `userData/autoimg/users/`).
 - **AutoIMG**: Preferencias locales por usuario (carpetas de escaneo y carpeta raíz de renombre) sin tokens ni secrets.
 - **Tests**: Suites de regresión para NIS, rename, local prefs y user scope.
 
 ### Changed
-
 - **AutoIMG**: Parsing NIS más robusto (`6553447_1`, `6553447-3C`, etc.) y slots serializables para IPC.
 - **AutoIMG**: Sync engine endurecido (cache de carpetas/logs, RESUMEN desde filas BD_IMG fusionadas, cancelación de operaciones largas).
 - **AutoIMG**: UI simplificada — eliminado `SetupWizard`; paneles de auth, dashboard y sync alineados al flujo actual.
 - **Gitignore**: Exclusión de prefs/tokens AutoIMG y carpeta `autoimg/` local.
 
 ### Fixed
-
 - **Ubicaciones**: Preview en modo manual restaura mapa al montar con lat/lon guardadas; spinner en primer fetch y refresh/retry sin romper export.
 - **Ubicaciones**: Retry de guardado consolidado ante WinError 32 (PDF lock en Windows).
 - **Espacios / Login**: Ignora fetches obsoletos; restaura tema de la app tras login.
@@ -897,7 +837,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.10.17] — 2026-07-05
 
 ### Added
-
 - **Ubicaciones**: Modo manual con pegado de coordenadas combinadas; 7 proveedores de mapa configurables (OSM, Google, Mapbox, MapTiler, Stadia, Geoapify, Thunderforest).
 - **Ubicaciones**: Panel de personalización de diseño en vivo (textos, pin, overlay, layout) con preview WYSIWYG.
 - **Ubicaciones**: Persistencia de sesión (carpeta destino, orientación, modo de entrada, datos manuales y estilos) en `localStorage`.
@@ -907,13 +846,11 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Tests**: Regresiones de preview manual, parsing de coordenadas combinadas y nombres PDF duplicados.
 
 ### Changed
-
 - **Ubicaciones**: Refactor del sidebar y preview con cola de requests, debounce por tipo de cambio y `recomposeOnly` para estilos.
 - **AutoIMG**: Barra superior y paneles de arrastre, carpetas y logs alineados al layout unificado.
 - **Settings**: Integración de Petdex en el modal de configuración.
 
 ### Fixed
-
 - **Ubicaciones**: Columna combinada de coordenadas ya no devuelve `0,0` silencioso; soporta URLs de Google Maps.
 - **Ubicaciones**: Error explícito cuando no hay filas válidas; PDFs con `cod_componente` duplicado reciben sufijo (`_2`, `_3`).
 - **Ubicaciones**: Preview sincroniza `manualData` en tiempo real; cola de fetch respeta refetch de mapa al cambiar zoom/proveedor.
@@ -922,7 +859,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.10.16] — 2026-07-03
 
 ### Added
-
 - **AutoIMG**: Nueva pestaña con sync Google Sheets/Drive, OAuth PKCE, escaneo multi-carpeta, dashboard, panel de arrastre y tests de regresión en `npm test`.
 - **Padrón (folios)**: Controles de folio inicio/fin con interpolación por página e inversión de rango.
 - **Conversión**: Mapeo de renombre de columnas Excel en el pipeline de conversión.
@@ -930,7 +866,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Tests**: Regresión para backend spawner (restart manual, race auto-restart), CSP de Google Fonts, y renombre de columnas.
 
 ### Changed
-
 - **AutoIMG**: Barra superior unificada (h-11) y sidebar de conexión OAuth/Sheets rediseñado.
 - **Frontend**: Renombrado `vgen-assets` → `volanteo-assets` y `vpad-assets` → `padron-assets`.
 - **Volantes**: Selector de hora con pasos de 1 minuto y rollover correcto al cruzar medianoche.
@@ -938,7 +873,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Build**: Limpieza de `electron-builder.yml` y scripts de empaquetado.
 
 ### Fixed
-
 - **Backend spawner**: Restart manual preempta ciclos de auto-restart; sin backends duplicados en condiciones de carrera.
 - **Renamer**: Mejoras en secuencia por fila, mapeo parcial y sanitización de nombres preservados.
 - **Historial / jobs**: Correcciones menores en handlers y exportación CSV.
@@ -946,19 +880,16 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.10.15] — 2026-06-30
 
 ### Added
-
 - **Evidencia Volanteo**: Nueva sección y generador para layouts de evidencia de volanteo con grid de imágenes autoajustables, preview interactivo, y descarga de reportes.
 - **Panel Aviso de Corte (TemplateSelector)**: Agregado un selector de plantilla compacto en la barra de herramientas para alternar configuraciones de visualización y exportación.
 - **Tests**: Pruebas de integración de backend y frontend para layouts de Evidencia Volanteo y renderizado.
 
 ### Changed
-
 - **Padrón / Panel Aviso de Corte (Barra de herramientas)**: Relocalización de los selectores de formato de salida y orientación al toolbar para mayor consistencia estética con la altura unificada de 45px.
 
 ## [0.10.14] — 2026-06-30
 
 ### Fixed
-
 - **Scheduler (cancelación de jobs)**: Un heavy future cancelado antes de arrancar nunca llegaba al `finally` de `_wrapped`, filtrando el slot reservado y el contador `heavy_outstanding` para toda la sesión — cada cancelación de batch encogía `heavy_capacity` permanentemente. Añadido un `done_callback` que libera el slot sólo si `fut.cancelled()` (sin double-release contra el path del `finally`). Nuevo contador `heavy_cancelled` en métricas.
 - **Optimizador de imágenes (dedup de nombres)**: El loop que busca un nombre libre en disco estaba sin acotar; una carpeta de destino pre-poblada con miles de archivos colisionantes (`foto.jpg`, `foto-2.jpg`, …) lo hacía iterar indefinidamente. Acotado a `MAX_DEDUP_ATTEMPTS=1000`; al superarse se skipsea el archivo con motivo `no_free_slot` en vez de colgar.
 - **Optimizador de imágenes (sanitización de nombres)**: `_safe_name` ahora distingue modo strict (escritura a disco: colapsa separadores `\\/` y caracteres de control, strip de espacios/puntos finales) de lenient (entradas de zip), de modo que `image_optimizer_save_files` no puede escribir fuera de la carpeta destino ni craftear nombres reservados.
@@ -969,7 +900,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **Frontend (delete en inputs)**: `ConversionView` ignora `Backspace`/`Delete` mientras el foco está en un `input`, `textarea`, `select` o `contentEditable`, de modo que editar el patrón de renombrado o los campos de resize ya no borra silenciosamente los archivos seleccionados. `doProcess` además es no-op si ya está corriendo.
 
 ### Changed
-
 - **Validadores (path-traversal)**: Extraído `path_param_violations` en `backend/utils/validators.py` como única fuente de verdad para el screening de parámetros path-like. Lo consumen tanto `ipc_protocol.validate_params` (defense-in-depth) como el decorator `handlers.common.@validate_params`, evitando drift entre las dos capas. Modos strict/lenient preservan el comportamiento de cada call site.
 - **IPC / Electron (long-running methods)**: La lista `LONG_RUNNING_METHODS` sale de `electron/ipc-methods.js` a `shared/long-running-methods.json` para que el main process y el renderer compartan una única fuente de verdad. El test de allowlist ahora verifica que Electron consuma el JSON verbatim y que toda entrada sea un método permitido.
 - **Format Registry**: Eliminados los helpers `get`/`values` sin uso.
@@ -977,7 +907,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - **UI**: Toolbars y headers unificados a 45px de altura across Ubicaciones, Formatos y Volantes.
 
 ### Added
-
 - **Formatos (zoom)**: Slider de zoom con rango clampado (25–300%), step fino de 10 y input numérico editable, reemplazando los botones fijos de ±25%.
 - **Ubicaciones (panel de resultado)**: El panel muestra las filas omitidas por error (nota amber) y un estado "completado con errores" cuando todas las filas fallan.
 - **Fuente Inter**: Preconnect y carga de Inter desde Google Fonts en `index.html`.
@@ -985,7 +914,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.10.13] — 2026-06-26
 
 ### Fixed
-
 - **Panel Aviso de Corte (batching)**: Restaurado el agrupamiento original de 4 imágenes por panel. Un cambio en v0.6.10 había roto la lógica de `build_panels()`, creando un panel por cada fila del Excel en lugar de agrupar las imágenes coincidentes en bloques de 4, lo que provocaba que las imágenes solo aparecieran en la primera posición del grid.
 - **Panel Aviso de Corte (exportación grande)**: Añadido parámetro `output_path` para que el backend escriba el DOCX/PDF directamente a disco en lugar de devolver ~180MB de base64 por el pipe IPC, lo que causaba el error "Response too large" con 200+ imágenes. El frontend usa `dialogSave` de Electron para que el usuario elija la ruta de guardado.
 - **Panel Aviso de Corte (layout PDF/preview)**: Alineadas las dimensiones de las fotos en el PDF y la vista previa con las del DOCX, cambiando de `width:100%; height:100%` a `7.36cm × 9.82cm` fijos.
@@ -996,7 +924,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.10.12] — 2026-06-25
 
 ### Fixed
-
 - **Backend empaquetado (PyInstaller)**: El backend crasheaba al arranque en los builds empaquetados (v0.10.10–v0.10.11) por `ModuleNotFoundError: No module named 'pandas._config.localization'`. El `backend.spec` listaba manualmente unos pocos hiddenimports de pandas, openpyxl, weasyprint, PIL, lxml, pypdf, jinja2, python-docx y jsonschema, dejando fuera submódulos cargados dinámicamente. Reemplazada la lista manual por `collect_submodules()` para cada paquete pesado, asegurando que TODOS los submódulos se empaqueten.
 - **Backend empaquetado**: Removidas las exclusiones de `pandas._testing`, `pandas.io.json`, `pandas.io.parquet` y `pandas.io.sql` del `excludes` del spec, porque pandas las importa internamente y su exclusión causaba `ModuleNotFoundError` al arranque.
 - **WeasyPrint en build empaquetado**: `urllib.request.HTTPSHandler` no estaba disponible en el build empaquetado porque `strip=True` corrompía las DLLs nativas de SSL (`_ssl.pyd`, `libssl-3.dll`, `libcrypto-3.dll`). Cambiado `strip=False` y añadidas las DLLs de SSL a `binaries` y `upx_exclude` para que WeasyPrint pueda generar PDFs correctamente.
@@ -1007,12 +934,10 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.10.11] — 2026-06-25
 
 ### Added
-
 - Reportes de Campo: persistencia de hojas por plantilla en IndexedDB, con tests de serialización de fotos.
 - Panel Aviso de Corte: vista previa inmediata por fila de Excel (`excelPreview`) y auto-selección de columnas clave (`ID`) y dirección.
 
 ### Fixed
-
 - Ubicaciones: incluir `assets/ubicaciones` en el spec de PyInstaller para que el instalador empaquetado tenga los recursos necesarios.
 - Preview Panel: esperar a que el backend esté `ready` antes de llamar a `templates_list`, evitando fallos IPC al arranque.
 - Panel Aviso de Corte: corregida vista previa vacía tras importar Excel sin imágenes emparejadas aún.
@@ -1020,13 +945,11 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.10.10] — 2026-06-23
 
 ### Added
-
 - Nueva herramienta de Ubicaciones: genera reportes con capturas de Google Maps a partir de un Excel de coordenadas. Backend handler con Playwright persistente, vista frontend con sidebar, dropzone de Excel, selector de formatos y vista previa en tiempo real.
 - Pre-warming del navegador Playwright al arranque del backend (`warmup_preview_browser`) para que la primera captura de mapas sea instantánea.
 - Lazy-load de thumbnails con `IntersectionObserver` para evitar abrir cientos de `file://` handles simultáneamente en la vista de conversión.
 
 ### Changed
-
 - UI de Ubicaciones rediseñada para un look profesional: sidebar en columna flex con header fijo, secciones de config scrollables, botón de generar sticky, labels estilo eyebrow, dropzone con más padding, tarjetas de formato con padding e indicador activo/inactivo consistente.
 - Eliminado el debounce de 300ms en la vista previa de Ubicaciones: las peticiones ahora se disparan inmediatamente al cambiar Excel o formato, manteniendo el anti-race-condition con `fetchIdRef`.
 - Vista previa unificada WYSIWYG: la exportación reutiliza el navegador Playwright persistente y el cache de mapas con resolución, calibrando el layout a las plantillas de referencia.
@@ -1034,7 +957,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Optimizaciones de rendimiento (end-to-end audit): cache de `pin.png` a nivel módulo, regex patterns hoisted a nivel módulo en `technical_reports.py`, cache de `load_patterns()` con invalidación, `import psutil` a nivel módulo, `useCallback` estable en `App.tsx`.
 
 ### Fixed
-
 - Concorrencia de Playwright: reemplazado `RLock` por un single-thread executor para garantizar afinidad de hilo en la API sync de Playwright, evitando el crash "Sync API inside the asyncio loop" al togglear formatos o navegar filas rápido.
 - Acceso serializado a la `Page` de Playwright persistente compartida entre hilos del `ThreadPoolExecutor` (light_workers=4).
 - Reducción del wait de captura de mapas de 1200ms a 800ms aprovechando el navegador pre-warmed con Google Maps cacheado.
@@ -1044,40 +966,34 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [0.10.9] — 2026-06-22
 
 ### Fixed
-
 - Supabase en builds de CI: el workflow `release.yml` no pasaba `VITE_SUPABASE_URL` ni `VITE_SUPABASE_ANON_KEY` al paso `Build Frontend`, por lo que Vite embebía `undefined` en el bundle y la app instalada mostraba "Supabase no configurado" al intentar ingresar. Agregadas las variables desde GitHub Secrets al paso de build.
 - `supabase.ts`: en builds de producción, si faltan las variables de entorno ahora se lanza un error explícito en lugar de un `console.warn` silencioso, para que el CI falle antes de publicar un instalador roto.
 
 ## [0.10.8] — 2026-06-22
 
 ### Fixed
-
 - Empaquetado de la app: `electron-builder.yml` no incluía la carpeta `shared/` dentro del `app.asar`, por lo que `electron/dialog-handlers.js` crasheaba al arrancar la app instalada con `Error: Cannot find module '../shared/html-sanitizer'`. Agregada la inclusión `- "shared/**/*"` a la lista de `files`.
 
 ## [0.10.7] — 2026-06-22
 
 ### Fixed
-
 - Workflow de Release (Windows): agregado step de instalación de Pango/GTK vía MSYS2 antes de `pip install`, para que WeasyPrint encuentre `libgobject-2.0-0` y los tests de `render_pdf` pasen en CI. Antes, los 4 tests de PDF fallaban con `OSError: cannot load library 'libgobject-2.0-0'` y bloqueaban el build del installer.
 - Workflows de CI y Release: bump de Node 18 → 20. Vitest 4 depende de `vite@8` → `rolldown`, que importa `styleText` desde `node:util` (solo disponible en Node ≥ 20.12). Node 18 está EOL desde abril 2025.
 
 ## [0.10.6] — 2026-06-22
 
 ### Fixed
-
 - Agregada dependencia de desarrollo `hypothesis>=6.100.0` para resolver `ModuleNotFoundError` en CI durante la recolección de tests de `tests/panel_aviso_corte`.
 
 ## [0.10.5] — 2026-06-22
 
 ### Added
-
 - Nuevos componentes de mapeo visual para formatos (MappingColorField, MappingOverlay, MappingPreviewPanel).
 - Soporte para exportación de reportes técnicos con grid 3x2 dinámico y stretch de imágenes.
 - Nuevos tests para mapeo de formatos, optimizador de imágenes y manejo de diálogos de Electron.
 - Assets de registro: imagen y video de sign-up.
 
 ### Changed
-
 - Mejoras en el backend de reportes, formatos, sellador y optimizador de imágenes.
 - Refactor del IPC de Electron y manejo de ventanas.
 - Actualización de dependencias en frontend y .gitignore para archivos temporales/caché.
@@ -1085,58 +1001,48 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Actualización de versiones a `0.10.5` en todos los manifiestos del proyecto.
 
 ### Fixed
-
 - Correcciones en la UI de formatos, sidebar y optimizador.
 - Ajustes en locales y sanitización de HTML compartido.
 
 ## [1.10.5] — 2025-06-01
 
 ### Fixed
-
 - Correcciones menores en el backend de procesamiento de imágenes.
 
 ### Changed
-
 - Actualización de dependencias.
 
 ## [1.10.4] — 2025-05-15
 
 ### Fixed
-
 - Corrección en el manejador de formatos para exports Excel.
 
 ## [1.10.3] — 2025-05-01
 
 ### Added
-
 - Nueva funcionalidad de informes técnicos con exportación a PDF/Excel.
 
 ### Fixed
-
 - Corrección en la asignación de renombrado por lotes.
 
 ## [1.10.2] — 2025-04-15
 
 ### Changed
-
 - Mejoras en la UI de conversión con soporte para arrastrar y soltar.
 
 ## [1.10.1] — 2025-04-01
 
 ### Fixed
-
 - Correcciones en el spawned de backend y manejo de errores de IPC.
 
 ## [1.10.0] — 2025-03-15
 
 ### Added
-
 - Soporte para múltiples formatos de salida (PNG, JPG, WEBP, BMP, TIFF).
 - Renombrado por lotes con patrones personalizados.
 - Tema oscuro completo.
 - Auto-actualizador integrado (electron-updater).
 
 ### Changed
-
 - Migración a React 18 + TypeScript + Vite + TailwindCSS.
 - Arquitectura IPC renovada con backend Python separado.
