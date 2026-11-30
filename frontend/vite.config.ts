@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { visualizer } from 'rollup-plugin-visualizer';
 import path from 'node:path';
@@ -68,6 +68,17 @@ const sharedCjsModulePlugin = {
 export default defineConfig(({ mode }) => ({
   plugins: [
     productionCspPlugin(mode !== 'development'),
+    {
+      name: 'supabase-admin-config',
+      apply: 'build',
+      generateBundle() {
+        const raw = loadEnv(mode, import.meta.dirname).VITE_SUPABASE_URL;
+        if (!raw || !URL.canParse(raw.trim())) return;
+        const url = new URL(raw.trim());
+        if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return;
+        this.emitFile({ type: 'asset', fileName: 'supabase-admin.json', source: JSON.stringify({ url: url.href }) });
+      },
+    },
     sharedCjsModulePlugin,
     react(),
     mode === 'analyze' && visualizer({ open: true, gzipSize: true, brotliSize: true }),
