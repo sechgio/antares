@@ -216,6 +216,10 @@ def test_agent_memory_update_declares_optional_journal_date():
     assert schema["properties"]["date"]["pattern"] == r"^\d{4}-\d{2}-\d{2}$"
     jsonschema.validate({"id": "m1", "action": "edit", "date": "2026-10-30"}, schema)
     jsonschema.validate({"id": "m1", "action": "disable"}, schema)
+    jsonschema.validate({"id": "m1", "action": "edit", "workstream_status": "pausado", "next_step": ""}, schema)
+    jsonschema.validate({"id": "m1", "action": "edit", "entity_type": "ot", "aliases": ["OT-42"]}, schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"id": "m1", "action": "edit", "workstream_status": "disabled"}, schema)
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({"id": "m1", "action": "edit", "date": "30/10/2026"}, schema)
 
