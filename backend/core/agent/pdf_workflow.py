@@ -7,8 +7,11 @@ import json
 import re
 import time
 import unicodedata
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import Any, cast
 
 from backend.core.agent import path_grants
 from backend.core.integrations.types import JsonObject
@@ -339,7 +342,139 @@ def output_paths(params: JsonObject) -> list[str]:
             for i, item in enumerate(rows)]
 
 
-def prepare(params: JsonObject) -> JsonObject:
+def _column_key(text: str) -> str:
+    return re.sub(r"[\W_]", "", unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().casefold())
+
+
+def _suggested_mappings(profile: JsonObject, headers: list[str]) -> JsonObject:
+    suggested: JsonObject = {}
+    for field in profile["fields"]:
+        label = field.rsplit(".", 1)[-1]
+        suggested[field] = next(
+            (header for header in headers if _column_key(header) in {_column_key(field), _column_key(label)}),
+            "",
+        )
+    return suggested
+
+
+def _default_match_key(headers: list[str]) -> str:
+    return next(
+        (
+            header
+            for key in ("ot", "nis", "headersgio", "osnumero", "id")
+            for header in headers
+            if _column_key(header) == key
+        ),
+        "",
+    )
+
+
+def _rows_from_spreadsheet(
+    sheet_value: Any,
+    grants: JsonObject,
+    parse_excel_bytes: Callable[[bytes, str], Any],
+) -> JsonObject | list[JsonObject]:
+    sheet = Path(sheet_value)
+    if (
+        str(sheet) not in grants.get("read", [])
+        or sheet.is_symlink()
+        or any(parent.is_symlink() for parent in sheet.parents)
+    ):
+        raise ValueError("Selecciona el Excel con el diálogo de Antares")
+    if not sheet.is_file() or time.time() - sheet.stat().st_mtime < 15:
+        return {"ready": False, "reason": "Esperando que termine la copia del Excel"}
+    if sheet.stat().st_size > 100 * 1024 * 1024:
+        raise ValueError("El Excel excede el máximo de 100 MiB")
+    if sheet.suffix.lower() == ".csv":
+        from backend.utils.text_decoding import sniff_csv
+
+        encoding, delimiter = sniff_csv(sheet)
+        parsed_rows: list[JsonObject] = []
+        with sheet.open("r", encoding=encoding, newline="") as handle:
+            for row in csv.DictReader(handle, delimiter=delimiter):
+                if None in row:
+                    raise ValueError("El CSV tiene filas con más valores que columnas")
+                if any(value for value in row.values()):
+                    parsed_rows.append(cast(JsonObject, row))
+                if len(parsed_rows) > 200:
+                    break
+        return parsed_rows
+    parsed = parse_excel_bytes(sheet.read_bytes(), sheet.name)
+    return [cast(JsonObject, dict(row)) for row in parsed.rows]
+
+
+def _load_prepare_rows(
+    params: JsonObject,
+    grants: JsonObject,
+    kind: str,
+    parse_excel_bytes: Callable[[bytes, str], Any],
+    handlers_get: Callable[[str], Any],
+) -> JsonObject | list[JsonObject]:
+    rows: Any = params.get("rows")
+    records_source = params.get("records_source")
+    if records_source:
+        if records_source not in {"technical_reports", "informes_v2", "fichas_tecnicas"}:
+            raise ValueError("Selecciona una herramienta de datos disponible")
+        handler = handlers_get(f"{records_source}_list")
+        if handler is None:
+            raise ValueError("La herramienta de datos no está disponible")
+        rows = [_flatten(row) for row in handler({"summary": False})["items"]]
+    sheet_value = params.get("spreadsheet_path")
+    if sheet_value:
+        sheet_rows = _rows_from_spreadsheet(sheet_value, grants, parse_excel_bytes)
+        if isinstance(sheet_rows, dict):
+            return sheet_rows
+        rows = sheet_rows
+    if kind == "formato":
+        start, end = params.get("number_from", 1), params.get("number_to", 1)
+        if (
+            any(not isinstance(number, int) or isinstance(number, bool) for number in (start, end))
+            or not 0 <= start <= end
+            or end - start >= 200
+        ):
+            raise ValueError("Elige un rango de hasta 200 números, con final mayor o igual al inicial")
+        rows = [{"NUMERO": str(number)} for number in range(start, end + 1)]
+    if rows is None:
+        rows = [{}]
+    if not isinstance(rows, list) or not rows or len(rows) > 200 or any(not isinstance(row, dict) for row in rows):
+        raise ValueError("Selecciona entre uno y 200 registros para el lote")
+    return cast(list[JsonObject], rows)
+
+
+@dataclass(frozen=True)
+class _PrepareInput:
+    params: JsonObject
+    output: Path
+    source: Path | None
+    kind: str
+    template_id: str
+    profile: JsonObject
+    rows: list[JsonObject]
+    headers: list[str]
+    mappings: JsonObject
+    values: JsonObject
+    selections: JsonObject
+    overrides: JsonObject
+    suggested: JsonObject
+    key_column: str
+    date_column: str
+    required: list[Any]
+    expected: int
+    normalize_date: Callable[[str], str]
+
+
+@dataclass(frozen=True)
+class _PrepareAssets:
+    prepared: _PrepareInput
+    files: list[Path]
+    names: list[str]
+    contexts: list[JsonObject]
+    previews: list[JsonObject]
+    pending: list[str]
+    used: set[str]
+
+
+def _normalize_prepare_input(params: JsonObject) -> JsonObject | _PrepareInput:
     from backend.core.panel_aviso_corte import parse_excel_bytes
     from backend.core.panel_aviso_corte.matcher import _normalize_date_str
     from backend.handlers import HANDLERS
@@ -356,153 +491,288 @@ def prepare(params: JsonObject) -> JsonObject:
     if not template_id:
         return {"ready": False, "reason": "Selecciona una plantilla para el PDF"}
     profile = template_profile(kind, template_id)
-    rows = params.get("rows")
-    records_source = params.get("records_source")
-    if records_source:
-        if records_source not in {"technical_reports", "informes_v2", "fichas_tecnicas"}:
-            raise ValueError("Selecciona una herramienta de datos disponible")
-        handler = HANDLERS.get(f"{records_source}_list")
-        if handler is None:
-            raise ValueError("La herramienta de datos no está disponible")
-        rows = [_flatten(row) for row in handler({"summary": False})["items"]]
-    sheet_value = params.get("spreadsheet_path")
-    if sheet_value:
-        sheet = Path(sheet_value)
-        if str(sheet) not in grants.get("read", []) or sheet.is_symlink() or any(p.is_symlink() for p in sheet.parents):
-            raise ValueError("Selecciona el Excel con el diálogo de Antares")
-        if not sheet.is_file() or time.time() - sheet.stat().st_mtime < 15:
-            return {"ready": False, "reason": "Esperando que termine la copia del Excel"}
-        if sheet.stat().st_size > 100 * 1024 * 1024:
-            raise ValueError("El Excel excede el máximo de 100 MiB")
-        if sheet.suffix.lower() == ".csv":
-            from backend.utils.text_decoding import sniff_csv
-
-            encoding, delimiter = sniff_csv(sheet)
-            with sheet.open("r", encoding=encoding, newline="") as handle:
-                rows = []
-                for row in csv.DictReader(handle, delimiter=delimiter):
-                    if None in row:
-                        raise ValueError("El CSV tiene filas con más valores que columnas")
-                    if any(value for value in row.values()):
-                        rows.append(row)
-                    if len(rows) > 200:
-                        break
-        else:
-            parsed = parse_excel_bytes(sheet.read_bytes(), sheet.name)
-            rows = [dict(row) for row in parsed.rows]
-    if kind == "formato":
-        start, end = params.get("number_from", 1), params.get("number_to", 1)
-        if any(not isinstance(n, int) or isinstance(n, bool) for n in (start, end)) or not 0 <= start <= end or end - start >= 200:
-            raise ValueError("Elige un rango de hasta 200 números, con final mayor o igual al inicial")
-        rows = [{"NUMERO": str(n)} for n in range(start, end + 1)]
-    if rows is None:
-        rows = [{}]
-    if not isinstance(rows, list) or not rows or len(rows) > 200 or any(not isinstance(r, dict) for r in rows):
-        raise ValueError("Selecciona entre uno y 200 registros para el lote")
-    headers = list(dict.fromkeys(key for row in rows for key in row))
+    loaded = _load_prepare_rows(params, grants, kind, parse_excel_bytes, HANDLERS.get)
+    if isinstance(loaded, dict):
+        return loaded
+    headers = list(dict.fromkeys(key for row in loaded for key in row))
     mappings = params.get("field_mappings") or {}
     values = params.get("field_values") or {}
     selections = params.get("photo_selections") or {}
     overrides = params.get("row_values") or {}
-    if any(not isinstance(v, dict) for v in (mappings, values, selections, overrides)):
+    if any(not isinstance(value, dict) for value in (mappings, values, selections, overrides)):
         raise ValueError("Revisa los campos y las fotos del lote")
-    if any(not isinstance(k, str) or not isinstance(v, str) for k, v in mappings.items()):
+    if any(not isinstance(key, str) or not isinstance(value, str) for key, value in mappings.items()):
         raise ValueError("El mapeo debe contener campos y nombres de columnas")
     if any(not isinstance(value, dict) for value in overrides.values()):
         raise ValueError("Las correcciones deben contener los campos de cada registro")
-    def normal(text: str) -> str:
-        return re.sub(r"[\W_]", "", unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().casefold())
-    suggested = {field: next((h for h in headers if normal(h) in {normal(field), normal(field.rsplit('.', 1)[-1])}), "")
-                 for field in profile["fields"]}
-    key_column = "" if kind == "formato" else str(params.get("match_key") or next((h for key in ("ot", "nis", "headersgio", "osnumero", "id") for h in headers if normal(h) == key), ""))
+    suggested = _suggested_mappings(profile, headers)
+    key_column = "" if kind == "formato" else str(params.get("match_key") or _default_match_key(headers))
     date_column = "" if kind == "formato" else str(params.get("match_date") or "")
     required = list(dict.fromkeys([*profile["required_fields"], *(params.get("required_fields") or [])]))
     expected = params.get("images_per_panel", min(1, profile["image_limit"]))
     if not isinstance(expected, int) or isinstance(expected, bool) or not 0 <= expected <= profile["image_limit"]:
         raise ValueError("Revisa la cantidad de fotos obligatorias para la plantilla")
-    files = sorted((p for p in source.rglob("*") if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
-                    and not p.is_symlink() and not any(parent.is_symlink() for parent in p.parents)), key=lambda p: p.as_posix()) if source and profile["image_limit"] else []
+    return _PrepareInput(
+        params=params,
+        output=output,
+        source=source,
+        kind=kind,
+        template_id=template_id,
+        profile=profile,
+        rows=loaded,
+        headers=headers,
+        mappings=cast(JsonObject, mappings),
+        values=cast(JsonObject, values),
+        selections=cast(JsonObject, selections),
+        overrides=cast(JsonObject, overrides),
+        suggested=suggested,
+        key_column=key_column,
+        date_column=date_column,
+        required=required,
+        expected=expected,
+        normalize_date=_normalize_date_str,
+    )
+
+
+def _merged_row_data(
+    row: JsonObject,
+    mappings: JsonObject,
+    values: JsonObject,
+    overrides: JsonObject,
+    record_key: str,
+    key: str,
+    day: str,
+) -> JsonObject:
+    data: JsonObject = {
+        **_flatten(row),
+        **{field: str("" if row.get(column) is None else row[column]) for field, column in mappings.items() if column},
+        **values,
+        **cast(JsonObject, overrides.get(record_key, {})),
+    }
+    data.setdefault("OT", key)
+    data.setdefault("FECHA_TRABAJO", day)
+    return data
+
+
+def _prepare_row_errors(
+    state: _PrepareInput,
+    chosen: object,
+    names: list[str],
+    key: str,
+    day: str,
+    record_key: str,
+    identities: list[tuple[str, str]],
+    row_index: int,
+    candidates: dict[str, list[int]],
+    used: set[str],
+    data: JsonObject,
+) -> tuple[list[str], list[str]]:
+    errors: list[str] = []
+    image_limit = state.profile["image_limit"]
+    if (
+        not isinstance(chosen, list)
+        or any(name not in names for name in chosen)
+        or len(set(chosen)) != len(chosen)
+        or len(chosen) > image_limit
+    ):
+        picked: list[str] = []
+        errors.append("Revisa las fotos seleccionadas")
+    else:
+        picked = cast(list[str], chosen)
+    if len(picked) < state.expected:
+        errors.append(f"Esperando {state.expected} fotos; hay {len(picked)} seleccionadas")
+    if state.key_column and not key:
+        errors.append("Falta la clave del registro")
+    if state.expected and not state.key_column and record_key not in state.selections:
+        errors.append("Selecciona la columna que identifica las fotos")
+    if state.date_column:
+        try:
+            date.fromisoformat(day)
+        except ValueError:
+            errors.append("Falta una fecha válida para asociar las fotos")
+    if identities.count((key, day)) > 1 and key:
+        errors.append("La clave se repite; elige una fecha o una clave única")
+    if record_key not in state.selections and any(
+        row_index in indexes and len(indexes) > 1 for indexes in candidates.values()
+    ):
+        errors.append("Hay fotos ambiguas: asígnalas en la vista previa")
+    if used.intersection(picked):
+        errors.append("Una foto está asignada a más de un registro")
+    errors.extend(
+        f"Falta {field}" for field in state.required if data.get(field) is None or not str(data.get(field)).strip()
+    )
+    errors.extend(
+        f"La columna {column} ya no existe"
+        for column in state.mappings.values()
+        if column and column not in state.headers
+    )
+    return picked, errors
+
+
+def _resolve_prepare_assets(state: _PrepareInput) -> JsonObject | _PrepareAssets:
+    source = state.source
+    files: list[Path] = []
+    if source is not None and state.profile["image_limit"]:
+        files = sorted(
+            (
+                path
+                for path in source.rglob("*")
+                if path.is_file()
+                and path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
+                and not path.is_symlink()
+                and not any(parent.is_symlink() for parent in path.parents)
+            ),
+            key=lambda path: path.as_posix(),
+        )
     if len(files) > 1000:
         raise ValueError("La carpeta excede el máximo de 1000 imágenes")
-    if any(p.stat().st_size == 0 or time.time() - p.stat().st_mtime < 15 for p in files):
+    if any(path.stat().st_size == 0 or time.time() - path.stat().st_mtime < 15 for path in files):
         return {"ready": False, "reason": "Esperando que termine la copia de las imágenes"}
-    names = [p.relative_to(source).as_posix() for p in files] if source else []
-    identities = [(str("" if row.get(key_column) is None else row[key_column]).strip(), _normalize_date_str(str(row.get(date_column) or "")) if date_column else "") for row in rows]
-    candidates: JsonObject = {}
+    names = [path.relative_to(source).as_posix() for path in files] if source is not None else []
+    identities = [
+        (
+            str("" if row.get(state.key_column) is None else row[state.key_column]).strip(),
+            state.normalize_date(str(row.get(state.date_column) or "")) if state.date_column else "",
+        )
+        for row in state.rows
+    ]
+    candidates: dict[str, list[int]] = {}
     for name in names:
-        matches = [i for i, (key, day) in enumerate(identities) if key and re.search(rf"(?<![A-Za-z0-9]){re.escape(key)}(?![A-Za-z0-9])", name, re.IGNORECASE)
-                   and (not date_column or any(day == _normalize_date_str(d.replace("_", "-")) for d in re.findall(r"\d{4}[-_]\d{2}[-_]\d{2}|\d{2}[-_]\d{2}[-_]\d{4}", name)))]
+        matches = [
+            index
+            for index, (key, day) in enumerate(identities)
+            if key
+            and re.search(rf"(?<![A-Za-z0-9]){re.escape(key)}(?![A-Za-z0-9])", name, re.IGNORECASE)
+            and (
+                not state.date_column
+                or any(
+                    day == state.normalize_date(found.replace("_", "-"))
+                    for found in re.findall(r"\d{4}[-_]\d{2}[-_]\d{2}|\d{2}[-_]\d{2}[-_]\d{4}", name)
+                )
+            )
+        ]
         candidates[name] = matches
-    previews: list[JsonObject] = []
     contexts: list[JsonObject] = []
+    previews: list[JsonObject] = []
     pending: list[str] = []
     used: set[str] = set()
-    for i, (row, (key, day)) in enumerate(zip(rows, identities, strict=True)):
-        record_key = _digest([key, day])[:16] if key else str(i)
-        data = {**_flatten(row), **{field: str("" if row.get(column) is None else row[column]) for field, column in mappings.items() if column}, **values, **overrides.get(record_key, {})}
-        data.setdefault("OT", key)
-        data.setdefault("FECHA_TRABAJO", day)
-        automatic = [name for name in names if candidates[name] == [i]][:profile["image_limit"]]
-        chosen = selections.get(record_key, automatic)
-        errors = []
-        if not isinstance(chosen, list) or any(name not in names for name in chosen) or len(set(chosen)) != len(chosen) or len(chosen) > profile["image_limit"]:
-            chosen = []
-            errors.append("Revisa las fotos seleccionadas")
-        if len(chosen) < expected:
-            errors.append(f"Esperando {expected} fotos; hay {len(chosen)} seleccionadas")
-        if key_column and not key:
-            errors.append("Falta la clave del registro")
-        if expected and not key_column and record_key not in selections:
-            errors.append("Selecciona la columna que identifica las fotos")
-        if date_column:
-            try:
-                date.fromisoformat(day)
-            except ValueError:
-                errors.append("Falta una fecha válida para asociar las fotos")
-        if identities.count((key, day)) > 1 and key:
-            errors.append("La clave se repite; elige una fecha o una clave única")
-        if record_key not in selections and any(i in indexes and len(indexes) > 1 for indexes in candidates.values()):
-            errors.append("Hay fotos ambiguas: asígnalas en la vista previa")
-        if used.intersection(chosen):
-            errors.append("Una foto está asignada a más de un registro")
-        errors.extend(f"Falta {field}" for field in required if data.get(field) is None or not str(data.get(field)).strip())
-        errors.extend(f"La columna {column} ya no existe" for column in mappings.values() if column and column not in headers)
+    for row_index, (row, (key, day)) in enumerate(zip(state.rows, identities, strict=True)):
+        record_key = _digest([key, day])[:16] if key else str(row_index)
+        data = _merged_row_data(row, state.mappings, state.values, state.overrides, record_key, key, day)
+        automatic = [name for name in names if candidates[name] == [row_index]][: state.profile["image_limit"]]
+        chosen, errors = _prepare_row_errors(
+            state,
+            state.selections.get(record_key, automatic),
+            names,
+            key,
+            day,
+            record_key,
+            identities,
+            row_index,
+            candidates,
+            used,
+            data,
+        )
         used.update(chosen)
         contexts.append({"data": data, "images": [f"flow-image:{name}" for name in chosen]})
-        previews.append({"row_index": i, "record_key": record_key, "ot": key, "date": day, "data": data,
-                         "images": chosen, "candidates": names, "errors": errors})
-        pending.extend(f"Registro {i + 1}: {error}" for error in errors)
-    selected = {f"flow-image:{name}": str(files[names.index(name)]) for name in used}
-    if sum(Path(p).stat().st_size for p in selected.values()) > 100 * 1024 * 1024:
+        previews.append(
+            {
+                "row_index": row_index,
+                "record_key": record_key,
+                "ot": key,
+                "date": day,
+                "data": data,
+                "images": chosen,
+                "candidates": names,
+                "errors": errors,
+            }
+        )
+        pending.extend(f"Registro {row_index + 1}: {error}" for error in errors)
+    return _PrepareAssets(state, files, names, contexts, previews, pending, used)
+
+
+def _render_prepare_batch(assets: _PrepareAssets) -> JsonObject:
+    state = assets.prepared
+    params = state.params
+    selected = {f"flow-image:{name}": str(assets.files[assets.names.index(name)]) for name in assets.used}
+    if sum(Path(path).stat().st_size for path in selected.values()) > 100 * 1024 * 1024:
         raise ValueError("Las imágenes seleccionadas exceden 100 MiB")
-    digests = {ref: hashlib.sha256(Path(p).read_bytes()).hexdigest() for ref, p in selected.items()}
-    stamps = {ref: Path(p).stat().st_mtime_ns for ref, p in selected.items()}
+    digests = {ref: hashlib.sha256(Path(path).read_bytes()).hexdigest() for ref, path in selected.items()}
+    stamps = {ref: Path(path).stat().st_mtime_ns for ref, path in selected.items()}
     mode = params.get("output_mode", "consolidado")
     if mode not in {"consolidado", "individual"}:
         raise ValueError("Selecciona salida consolidada o individual")
-    if kind == "canvas" and mode == "consolidado" and (len(contexts) > 50 or len(contexts) * len(profile["document"].get("pages") or [1]) > 200 or len(selected) > 64):
-        pending.append("El consolidado de Canvas admite hasta 50 registros, 200 páginas y 64 imágenes; usa salida individual o reduce el lote")
-    fingerprint = _digest([kind, template_id, profile["version"], contexts, digests, stamps, mode, params.get("filename_pattern")])
-    pdf_args = {"guided_pdf": True, "template_kind": kind, "template_id": template_id, "template_version": profile["version"], "contexts": contexts,
-                "localImagePaths": selected, "photo_digests": digests, "photo_stamps": stamps, "output_mode": mode,
-                "filename_pattern": params.get("filename_pattern") or "Documento.pdf", "fingerprint": fingerprint, "required_image_count": expected,
-                "output_path": str(output / "Documento.pdf")}
+    if (
+        state.kind == "canvas"
+        and mode == "consolidado"
+        and (
+            len(assets.contexts) > 50
+            or len(assets.contexts) * len(state.profile["document"].get("pages") or [1]) > 200
+            or len(selected) > 64
+        )
+    ):
+        assets.pending.append(
+            "El consolidado de Canvas admite hasta 50 registros, 200 páginas y 64 imágenes; usa salida individual o reduce el lote"
+        )
+    fingerprint = _digest(
+        [
+            state.kind,
+            state.template_id,
+            state.profile["version"],
+            assets.contexts,
+            digests,
+            stamps,
+            mode,
+            params.get("filename_pattern"),
+        ]
+    )
+    pdf_args: JsonObject = {
+        "guided_pdf": True,
+        "template_kind": state.kind,
+        "template_id": state.template_id,
+        "template_version": state.profile["version"],
+        "contexts": assets.contexts,
+        "localImagePaths": selected,
+        "photo_digests": digests,
+        "photo_stamps": stamps,
+        "output_mode": mode,
+        "filename_pattern": params.get("filename_pattern") or "Documento.pdf",
+        "fingerprint": fingerprint,
+        "required_image_count": state.expected,
+        "output_path": str(state.output / "Documento.pdf"),
+    }
     try:
         planned = output_paths(pdf_args)
     except ValueError as exc:
         planned = []
-        pending.append(str(exc))
-    result = {"ready": not pending, "reason": pending[0] if pending else "Lote completo",
-              "guided_pdf": True, "fingerprint": fingerprint, "files": list(selected.values()), "contexts": contexts,
-              "localImagePaths": selected, "output_folder": str(output), "output_path": planned[0] if planned else str(output / "Documento.pdf"),
-              "planned_paths": planned, "output_names": [Path(p).name for p in planned], "pdf_args": pdf_args,
-              "headers": headers, "match_key": key_column, "suggested_mappings": suggested, "image_limit": profile["image_limit"],
-              "field_labels": profile["field_labels"], "required_fields": required, "preview": previews, "pending": pending}
-    if not pending and params.get("preview_pdf") is True:
+        assets.pending.append(str(exc))
+    result: JsonObject = {
+        "ready": not assets.pending,
+        "reason": assets.pending[0] if assets.pending else "Lote completo",
+        "guided_pdf": True,
+        "fingerprint": fingerprint,
+        "files": list(selected.values()),
+        "contexts": assets.contexts,
+        "localImagePaths": selected,
+        "output_folder": str(state.output),
+        "output_path": planned[0] if planned else str(state.output / "Documento.pdf"),
+        "planned_paths": planned,
+        "output_names": [Path(path).name for path in planned],
+        "pdf_args": pdf_args,
+        "headers": state.headers,
+        "match_key": state.key_column,
+        "suggested_mappings": state.suggested,
+        "image_limit": state.profile["image_limit"],
+        "field_labels": state.profile["field_labels"],
+        "required_fields": state.required,
+        "preview": assets.previews,
+        "pending": assets.pending,
+    }
+    if not assets.pending and params.get("preview_pdf") is True:
         index = params.get("preview_index", 0)
-        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(contexts):
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(assets.contexts):
             raise ValueError("Selecciona un registro disponible para la vista previa")
-        preview_params = {**pdf_args, "contexts": [contexts[index]]}
+        preview_params: JsonObject = {**pdf_args, "contexts": [assets.contexts[index]]}
         pdf = _render(preview_params)
         if len(pdf) > 40 * 1024 * 1024:
             raise ValueError("La vista previa supera 40 MiB; reduce las imágenes del registro")
@@ -512,6 +782,16 @@ def prepare(params: JsonObject) -> JsonObject:
         with pymupdf.open(stream=pdf, filetype="pdf") as document:
             result["preview_pages"] = len(document)
     return result
+
+
+def prepare(params: JsonObject) -> JsonObject:
+    normalized = _normalize_prepare_input(params)
+    if isinstance(normalized, dict):
+        return normalized
+    resolved = _resolve_prepare_assets(normalized)
+    if isinstance(resolved, dict):
+        return resolved
+    return _render_prepare_batch(resolved)
 
 
 def _render(params: JsonObject) -> bytes:
