@@ -227,17 +227,17 @@ const TOOL = {
   gated: true,
   replay_safe: true,
   description:
-    'Gestiona encargos solicitados por el usuario. Requiere Antares abierto (bandeja incluida) y recupera pendientes al abrir. ' +
-    'No concede permisos ni acceso a archivos. list consulta encargos y cola; las demás acciones requieren aprobación. ' +
-    'create: content y uno de trigger, due_at ISO 8601 con zona (every_minutes repite), ' +
-    'at_local_time HH:MM (days_of_week opcional, 0=domingo, 6=sábado; omite para diario) o cron (5 campos, 30 7 * * 1-5). ' +
-    'Hora local y cron excluyen every_minutes. timezone IANA (equipo por defecto). window_minutes fija el retraso. ' +
-    'Para sheet_row_added usa spreadsheet_id, range (p. ej. Hoja1!B2:D) y key_column (letra absoluta, p. ej. B). ' +
-    'enqueue: content, FIFO por conversación tras el turno; pause/resume entre encargos; cancel: id. ' +
-    'agent (id o nombre único) dirige el encargo al agente destino, con sus reglas y permisos. ' +
+    'Gestiona encargos del usuario. Requiere Antares abierto o en bandeja; recupera pendientes al abrir. ' +
+    'No concede permisos ni archivos. list solo lee; las demás acciones requieren aprobación. ' +
+    'create: content y uno de trigger, due_at ISO 8601 con tz (every_minutes repite), ' +
+    'at_local_time HH:MM (days_of_week 0-6, diario por defecto) o cron de 5 campos. ' +
+    'Calendario: timezone IANA, sin due_at/every_minutes; window_minutes fija el retraso. ' +
+    'sheet_row_added usa spreadsheet_id, range y key_column absoluta. ' +
+    'enqueue usa FIFO; pause/resume la cola; cancel por id. ' +
+    'agent (id/nombre único) lo dirige con sus reglas y permisos. ' +
     'apps limita la ejecución autónoma a notepad, calc, mspaint, explorer, cmd, powershell, control o taskmgr ' +
-    '(hasta 8 apps y 25 efectos). Ignora concesiones previas de apps. Sin apps, pide aprobación. ' +
-    'Nunca encoles por iniciativa propia ni para eludir aprobaciones.',
+    '(máx. 8 apps/25 efectos), ignora concesiones; sin apps pide aprobación. ' +
+    'Nunca encoles por iniciativa propia ni eludas aprobaciones.',
   inputSchema: {
     type: 'object',
     properties: {

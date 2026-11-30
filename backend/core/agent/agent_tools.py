@@ -43,15 +43,12 @@ SPECS["mcp_status"] = {
 }
 SPECS["task_schedule"] = {
     "name": "task_schedule", "module": "agenda", "gated": True,
-    "description": "Gestiona encargos propios de esta conversación solo cuando el usuario lo pide. Antares debe seguir "
-                   "abierto, incluida la bandeja; al volver a abrir recupera los pendientes. No concede permisos ni acceso "
-                   "a archivos. Sus acciones con efecto requieren aprobación; action=list es solo lectura. "
-                   "action=create: content y due_at ISO 8601 con zona (every_minutes repite), at_local_time HH:MM "
-                   "(days_of_week opcional, 0=domingo a 6=sábado; por defecto diario), o cron de cinco campos (30 7 * * 1-5). "
-                   "Hora local y cron usan timezone IANA (por defecto la del equipo) y excluyen due_at y every_minutes. "
-                   "window_minutes (0-120) retrasa las rutinas con un valor fijo. "
-                   "action=enqueue añade content a una cola FIFO por conversación; action=pause y action=resume pausan "
-                   "o reanudan esa cola. action=list consulta encargos y cola; action=cancel cancela uno por id.",
+    "description": "Gestiona encargos propios solo cuando el usuario lo pide. Requiere Antares abierto, incluso "
+                   "en bandeja, y recupera pendientes al abrir. No concede permisos ni acceso a archivos. Las acciones "
+                   "con efecto requieren aprobación; list es solo lectura. create: content y due_at ISO 8601 con zona "
+                   "(every_minutes repite), at_local_time HH:MM (days_of_week 0-6, por defecto diario) o cron de cinco "
+                   "campos. El calendario usa timezone IANA y excluye due_at/every_minutes. window_minutes (0-120) fija "
+                   "el retraso. enqueue usa una cola FIFO; pause/resume la controlan; cancel cancela por id.",
     "inputSchema": {
         "type": "object",
         "properties": {
