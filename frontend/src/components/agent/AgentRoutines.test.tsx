@@ -96,3 +96,16 @@ it.each([
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Añadir' })); });
   expect(save).toHaveBeenCalledWith({ session_id: 'new', content: 'Resume el evento', trigger });
 });
+
+it.each([3, 5])('aplica el máximo configurado con %i rutinas activas', async (count) => {
+  const tasks = Array.from({ length: count }, (_, i) => task(String(i), {}));
+  vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ queues: [], tasks });
+  await act(async () => { render(<AgentRoutines profileId="bot" maxRoutines={5} routineMinMinutes={5} />); });
+  expect(screen.getByText(/se repiten como mucho cada 5 minutos/)).toBeInTheDocument();
+  if (count === 5) {
+    expect(screen.getByText(/ya tiene 5 rutinas/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Encargo de la rutina')).not.toBeInTheDocument();
+  } else {
+    expect(screen.getByLabelText('Encargo de la rutina')).toBeInTheDocument();
+  }
+});

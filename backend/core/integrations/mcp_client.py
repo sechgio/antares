@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import queue
-import shutil
 import subprocess
 import threading
 import time
@@ -24,8 +24,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from pathlib import Path
 
-from backend.core.integrations import http_guard
+from backend.core.integrations import http_guard, mcp_stdio
 from backend.core.integrations.types import JsonObject
 
 _PROTOCOL_VERSION = "2024-11-05"
@@ -312,9 +313,12 @@ def clear_client_token(token_url: str, client_id: str) -> None:
 def _stdio_session(
     command: str, args: list[str], env: dict[str, str], calls: list[tuple[str, JsonObject | None]],
     cancelled: Callable[[], bool] | None = None,
+    *, approved: object,
 ) -> list[JsonObject]:
+    executable = mcp_stdio.verify_command(command, args, approved)
     proc = subprocess.Popen(
-        [shutil.which(command, path=env.get("PATH")) or command, *args],
+        [executable, *args],
+        executable=None if os.name == "nt" and Path(executable).suffix.lower() in {".cmd", ".bat"} else executable,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
@@ -417,15 +421,15 @@ def _stdio_session(
         thread.join(timeout=1)
 
 
-def list_tools_stdio(command: str, args: list[str], env: dict[str, str]) -> list[JsonObject]:
-    (result,) = _stdio_session(command, args, env, [("tools/list", None)])
+def list_tools_stdio(command: str, args: list[str], env: dict[str, str], *, approved: object) -> list[JsonObject]:
+    (result,) = _stdio_session(command, args, env, [("tools/list", None)], approved=approved)
     tools = result.get("tools")
     return tools if isinstance(tools, list) else []
 
 
 def call_tool_stdio(
     command: str, args: list[str], env: dict[str, str], tool: str, tool_args: JsonObject,
-    *, cancelled: Callable[[], bool] | None = None,
+    *, approved: object, cancelled: Callable[[], bool] | None = None,
 ) -> JsonObject:
     (result,) = _stdio_session(
         command,
@@ -433,6 +437,7 @@ def call_tool_stdio(
         env,
         [("tools/call", {"name": tool, "arguments": tool_args})],
         cancelled,
+        approved=approved,
     )
     return result
 

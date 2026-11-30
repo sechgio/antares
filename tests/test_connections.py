@@ -1,16 +1,24 @@
 from __future__ import annotations
 
 import base64
-import hashlib
-import hmac
 import json
-import secrets
+import os
 import sys
 import threading
 
 import pytest
 
 from backend.core.integrations import connections, vault
+
+_VAULT_FIXTURE_PAYLOAD = {"access_token": "fixture-vault-legacy", "refresh_token": "fixture-vault-refresh"}
+_LEGACY_VAULT_DATA = (
+    "AAECAwQFBgcICQoLDA0OD6u2krDDnx7tHNQCrjUxFjTXXSuC9qz1v08RQkXhhSLIHav43PmhqZc9bDOa5ST8Tl51/WHv"
+    "SpZkgQ3Vy0fz9gBWDkUn9Es6i8Dv/Muny+N7T2UkPpJGGIoBBZ3J64R0CCKc6GGkQTSu5xZJxN8wCw=="
+)
+_RANDOM_KEY_VAULT_DATA = (
+    "AAECAwQFBgcICQoLDA0ODxF42wltLMOKjGS8J5U+kQMjXiFdgVHl1TbcexfblW3DpSICQxl5irDZS1qwAP2anpQv66O0"
+    "XtMk3h9RjBljAu2c7pr30PJa1LRr8AdNAxUFvafie2HuKPZ3ctXfW8vhSiAGL6lh0e49AnlCQQtGHQ=="
+)
 
 
 def test_vault_roundtrip(tmp_path):
@@ -29,24 +37,100 @@ def test_vault_seal_requires_dpapi(monkeypatch, tmp_path):
     assert not path.exists(), "el fallo de cifrado no deja ningún sobre en disco"
 
 
-def test_vault_reads_legacy_hmac_envelope(tmp_path, monkeypatch):
+@pytest.fixture()
+def legacy_vault(tmp_path, monkeypatch):
     monkeypatch.setattr(vault, "user_data_path", lambda rel: tmp_path / rel)
-    enc_key = vault._machine_key("legacy")
-    mac_key = hashlib.sha256(enc_key + b":mac").digest()
-    iv = secrets.token_bytes(16)
-    plain = json.dumps({"access_token": "abc"}, ensure_ascii=False).encode("utf-8")
-    stream = vault._xor_stream(enc_key, iv, len(plain))
-    ciphertext = bytes(a ^ b for a, b in zip(plain, stream, strict=True))
-    tag = hmac.new(mac_key, iv + ciphertext, hashlib.sha256).digest()
-    envelope = {
+    realpath = os.path.realpath
+
+    def fixture_realpath(path, **kwargs):
+        if path == tmp_path:
+            return r"C:\vault-test\Antares"
+        return realpath(path, **kwargs)
+
+    monkeypatch.setattr(os.path, "realpath", fixture_realpath)
+    path = tmp_path / "legacy.json"
+    path.write_text(json.dumps({
         "v": 3,
         "kind": "hmac-sha256-stream",
-        "data": base64.b64encode(iv + tag + ciphertext).decode("ascii"),
+        "data": _LEGACY_VAULT_DATA,
         "savedAt": "2026-01-01T00:00:00+00:00",
-    }
-    path = tmp_path / "legacy.json"
-    path.write_text(json.dumps(envelope), encoding="utf-8")
-    assert vault.open_sealed("legacy", path) == {"access_token": "abc"}
+    }), encoding="utf-8")
+    return path
+
+
+def test_vault_migrates_legacy_hmac_envelope_once(legacy_vault, monkeypatch, caplog):
+    original = json.loads(legacy_vault.read_text(encoding="utf-8"))
+    key_path = legacy_vault.parent / ".vault-key"
+    key_path.write_bytes(bytes(range(32)))
+    caplog.set_level("INFO", logger=vault.__name__)
+
+    assert vault.open_sealed("legacy", legacy_vault) == _VAULT_FIXTURE_PAYLOAD
+    migrated = legacy_vault.read_bytes()
+    envelope = json.loads(migrated)
+    assert (envelope["v"], envelope["kind"]) == (2, "dpapi")
+    assert envelope["data"] != original["data"]
+    assert envelope["savedAt"] == original["savedAt"]
+    assert key_path.read_bytes() == bytes(range(32))
+
+    monkeypatch.setattr(vault, "_legacy_machine_key", pytest.fail)
+    assert vault.open_sealed("legacy", legacy_vault) == _VAULT_FIXTURE_PAYLOAD
+    assert legacy_vault.read_bytes() == migrated
+    assert caplog.messages.count("Credenciales antiguas del vault migradas a DPAPI") == 1
+    for secret in _VAULT_FIXTURE_PAYLOAD.values():
+        assert secret not in caplog.text
+        assert secret.encode() not in migrated
+    assert original["data"] not in caplog.text
+    assert envelope["data"] not in caplog.text
+
+
+def test_vault_reads_random_key_without_legacy_fallback(legacy_vault, monkeypatch):
+    (legacy_vault.parent / ".vault-key").write_bytes(bytes(range(32)))
+    original = legacy_vault.read_text(encoding="utf-8").replace(_LEGACY_VAULT_DATA, _RANDOM_KEY_VAULT_DATA)
+    legacy_vault.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(vault, "_legacy_machine_key", pytest.fail)
+
+    assert vault.open_sealed("legacy", legacy_vault) == _VAULT_FIXTURE_PAYLOAD
+    assert legacy_vault.read_text(encoding="utf-8") == original
+
+
+@pytest.mark.parametrize("failure", ["dpapi", "replace"])
+def test_vault_preserves_legacy_envelope_on_migration_failure(legacy_vault, monkeypatch, caplog, failure):
+    original = legacy_vault.read_bytes()
+    caplog.set_level("INFO", logger=vault.__name__)
+    with monkeypatch.context() as patch:
+        if failure == "dpapi":
+            patch.setattr(vault, "_crypt32_dll", lambda: None)
+            with pytest.raises(ValueError, match="DPAPI"):
+                vault.open_sealed("legacy", legacy_vault)
+        else:
+            replace = os.replace
+
+            def fail_replace(src, dst):
+                if dst == legacy_vault:
+                    raise OSError("reemplazo simulado")
+                return replace(src, dst)
+
+            patch.setattr(os, "replace", fail_replace)
+            with pytest.raises(OSError, match="reemplazo simulado"):
+                vault.open_sealed("legacy", legacy_vault)
+    assert legacy_vault.read_bytes() == original
+    assert list(legacy_vault.parent.iterdir()) == [legacy_vault]
+    assert not caplog.messages
+    assert vault.open_sealed("legacy", legacy_vault) == _VAULT_FIXTURE_PAYLOAD
+    assert json.loads(legacy_vault.read_bytes())["kind"] == "dpapi"
+
+
+def test_vault_rejects_tampered_legacy_payload(legacy_vault):
+    raw = json.loads(legacy_vault.read_bytes())
+    buf = bytearray(base64.b64decode(raw["data"]))
+    buf[-1] ^= 1
+    raw["data"] = base64.b64encode(buf).decode("ascii")
+    legacy_vault.write_text(json.dumps(raw), encoding="utf-8")
+    original = legacy_vault.read_bytes()
+
+    with pytest.raises(ValueError, match="payload del vault corrupto o clave distinta"):
+        vault.open_sealed("legacy", legacy_vault)
+    assert legacy_vault.read_bytes() == original
 
 
 def test_vault_rejects_tampered_payload(tmp_path):

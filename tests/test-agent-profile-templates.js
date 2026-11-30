@@ -17,6 +17,8 @@ const profile = {
   tools_deny: ['shell_run'],
   memory_scope: 'own',
   daily_tokens: 50000,
+  max_routines: 5,
+  routine_min_minutes: 15,
   model: { provider: 'openai', model: 'gpt-4' },
   created_at: 1,
   updated_at: 2,
@@ -53,6 +55,18 @@ test('validate acepta exportación roundtrip y produce params de creación', () 
   assert.equal(params.role, 'reviewer');
   assert.deepEqual(params.tools, ['fs_read', 'fs_write']);
   assert.equal(params.daily_tokens, 50000);
+  assert.equal(params.max_routines, 5);
+  assert.equal(params.routine_min_minutes, 15);
+});
+
+test('validate rechaza límites de rutinas fuera del rango o no enteros', () => {
+  const minimal = { format: TEMPLATE_FORMAT, name: 'x' };
+  for (const value of [0, 11, 1.5, '5']) {
+    assert.throws(() => validateTemplate({ ...minimal, max_routines: value }), /máximo de rutinas/);
+  }
+  for (const value of [4, 1441, 5.5, '30']) {
+    assert.throws(() => validateTemplate({ ...minimal, routine_min_minutes: value }), /intervalo mínimo/);
+  }
 });
 
 test('validate rechaza formato desconocido, campos extra y tipos malos', () => {

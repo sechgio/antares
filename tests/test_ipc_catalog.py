@@ -30,6 +30,23 @@ def test_external_triggers_extend_task_save_without_a_renderer_secret():
         jsonschema.validate({**task, "trigger": {"type": "webhook", "path": "/pedidos", "token": "no"}}, schema)
 
 
+def test_mcp_stdio_approval_is_internal_and_public_inputs_remain_compatible():
+    import jsonschema
+
+    methods = _catalog()["methods"]
+    prepare = methods["mcp_server_stdio_prepare"]
+    assert prepare["internal"] is True and prepare["handler"] == "backend:mcp"
+    jsonschema.validate({"server": "registered"}, prepare["inputSchema"])
+    jsonschema.validate({"command": "node", "args": ["server.js"]}, prepare["inputSchema"])
+    for method, legacy_params in (
+        ("mcp_server_add", {"name": "Local", "transport": "stdio", "command": "node"}),
+        ("mcp_server_tools", {"server": "registered"}),
+    ):
+        schema = methods[method]["inputSchema"]
+        jsonschema.validate(legacy_params, schema)
+        jsonschema.validate({**legacy_params, "stdio_approval": "receipt"}, schema)
+
+
 def test_agent_session_activity_is_optional_for_existing_clients():
     import jsonschema
 
@@ -238,6 +255,22 @@ def test_agent_profile_daily_tokens_is_a_bounded_integer_or_null():
     for daily_tokens in (0, 999, 1500.5, "2000", 100000001):
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({**params, "daily_tokens": daily_tokens}, schema)
+
+
+@pytest.mark.parametrize(
+    ("field", "minimum", "maximum"), [("max_routines", 1, 10), ("routine_min_minutes", 5, 1440)]
+)
+def test_agent_profile_routine_limits_are_optional_bounded_integers_or_null(field, minimum, maximum):
+    import jsonschema
+
+    schema = _catalog()["methods"]["agent_profile_save"]["inputSchema"]
+    params = {"name": "Revisor", "instructions": "Revisa documentos"}
+    jsonschema.validate(params, schema)
+    for value in (None, minimum, maximum):
+        jsonschema.validate({**params, field: value}, schema)
+    for value in (minimum - 1, maximum + 1, minimum + 0.5, str(minimum)):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**params, field: value}, schema)
 
 
 def test_agent_profile_memory_scope_accepts_only_known_scopes():

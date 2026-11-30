@@ -122,6 +122,11 @@ function main() {
   const preloadMethods = extractPreloadMethods(preloadSource);
   const knownUsedMethods = new Set([...apiMethods, ...preloadMethods]);
   const allowed = catalog.METHOD_NAMES;
+  const mcpPrepare = 'mcp_server_stdio_prepare';
+  if (!catalog.INTERNAL_METHODS.has(mcpPrepare) || catalog.PUBLIC_METHOD_NAMES.has(mcpPrepare)
+    || knownUsedMethods.has(mcpPrepare)) {
+    throw new Error('La preparación del comando MCP solo está disponible para el proceso principal.');
+  }
   const memoryRevision = 'agent_internal_memory_revision';
   if (!allowed.has(memoryRevision) || knownUsedMethods.has(memoryRevision)
     || !catalog.INTERNAL_METHODS.has(memoryRevision) || !catalog.IDEMPOTENT_METHODS.has(memoryRevision)) {

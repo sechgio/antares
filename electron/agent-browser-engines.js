@@ -170,6 +170,41 @@ function defaultProfileRoot() {
   return path.join(require('electron').app.getPath('userData'), 'agent-browsers');
 }
 
+function scopedProfileRoot(root, profileKey) {
+  if (!profileKey || profileKey.length > 64 || /[^a-z0-9-]/.test(profileKey)) {
+    throw new Error('Identificador de perfil de navegador no válido');
+  }
+  return path.join(root || defaultProfileRoot(), `profile-${profileKey}`);
+}
+
+function clearProfileStorage(profileKey, root) {
+  return fs.promises.rm(scopedProfileRoot(root, profileKey), {
+    recursive: true, force: true, maxRetries: 5, retryDelay: 200,
+  });
+}
+
+function processShutdown(child) {
+  let exited = false;
+  const done = new Promise((resolve) => {
+    const finish = () => {
+      exited = true;
+      resolve();
+    };
+    child.once('exit', finish);
+    child.once('error', finish);
+  });
+  let closing;
+  return (requestClose) => {
+    if (exited) return done;
+    if (!closing) {
+      requestClose().catch(() => {});
+      const timer = setTimeout(() => child.kill(), CLOSE_GRACE_MS);
+      closing = done.finally(() => clearTimeout(timer));
+    }
+    return closing;
+  };
+}
+
 function attachment(headers = []) {
   const header = (name) => String((headers.find((item) => String(item.name).toLowerCase() === name) || {}).value || '');
   return /^\s*attachment/i.test(header('content-disposition')) || DOWNLOAD_TYPES.test(header('content-type'));
@@ -265,7 +300,7 @@ function controller(transport, engine, { session, shutdown }) {
       },
       close() {
         if (ended) return;
-        shutdown([...targets]);
+        return shutdown([...targets]);
       },
     },
   };
@@ -279,23 +314,15 @@ async function launchDedicated(engine, { profileRoot, spawn }) {
     windowsHide: false,
   });
   const transport = pipeTransport(child.stdio[3], child.stdio[4]);
-  let exited = false;
+  const stop = processShutdown(child);
   const { end, link } = controller(transport, engine, {
     session: false,
     shutdown() {
-      transport.send('Browser.close').catch(() => {});
-      const timer = setTimeout(() => {
-        if (!exited) child.kill();
-      }, CLOSE_GRACE_MS);
-      if (timer.unref) timer.unref();
+      return stop(() => transport.send('Browser.close'));
     },
   });
-  const onExit = () => {
-    exited = true;
-    end();
-  };
-  child.on('exit', onExit);
-  child.on('error', onExit);
+  child.on('exit', end);
+  child.on('error', end);
   child.stdio[3].on('error', () => {});
   try {
     await transport.send('Target.setDiscoverTargets', { discover: true });
@@ -304,7 +331,7 @@ async function launchDedicated(engine, { profileRoot, spawn }) {
       await transport.send('Browser.setPermission', { permission: { name }, setting: 'denied' }).catch(() => {});
     }
   } catch (error) {
-    child.kill();
+    await stop(async () => child.kill());
     throw Object.assign(
       new Error(
         `No se pudo abrir ${engine.label}; si ya está abierto con el perfil del agente, ciérralo y vuelve a intentarlo`,
@@ -460,6 +487,7 @@ async function launchFirefox(engine, { profileRoot, spawn, WebSocketImpl, startM
   fs.mkdirSync(profileDir, { recursive: true });
   writeFirefoxPrefs(profileDir);
   const child = spawn(engine.path, firefoxArgs(profileDir), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: false });
+  const stop = processShutdown(child);
   let transport = null;
   let socket = null;
   try {
@@ -473,7 +501,7 @@ async function launchFirefox(engine, { profileRoot, spawn, WebSocketImpl, startM
     try {
       if (socket) socket.close();
     } catch {}
-    child.kill();
+    await stop(async () => child.kill());
     throw error.code === 'ENGINE_START'
       ? error
       : Object.assign(
@@ -556,12 +584,7 @@ async function launchFirefox(engine, { profileRoot, spawn, WebSocketImpl, startM
       return contents;
     },
     close() {
-      if (ended) return;
-      transport.send('browser.close').catch(() => {});
-      const timer = setTimeout(() => {
-        if (!ended) child.kill();
-      }, CLOSE_GRACE_MS);
-      if (timer.unref) timer.unref();
+      return stop(() => transport.send('browser.close'));
     },
   };
 }
@@ -570,6 +593,7 @@ async function launch(
   id,
   {
     profileRoot,
+    profileKey,
     spawn = require('node:child_process').spawn,
     engines = detect(),
     readFile = fs.readFileSync,
@@ -581,8 +605,9 @@ async function launch(
   const engine = engines.find((item) => item.id === id);
   if (!engine) throw Object.assign(new Error('Ese navegador no está instalado'), { code: 'ENGINE_MISSING' });
   if (engine.session) return connectSession(engine, { readFile, WebSocketImpl, acceptMs });
-  if (engine.protocol === 'bidi') return launchFirefox(engine, { profileRoot, spawn, WebSocketImpl, startMs });
-  return launchDedicated(engine, { profileRoot, spawn });
+  const root = profileKey ? scopedProfileRoot(profileRoot, profileKey) : profileRoot;
+  if (engine.protocol === 'bidi') return launchFirefox(engine, { profileRoot: root, spawn, WebSocketImpl, startMs });
+  return launchDedicated(engine, { profileRoot: root, spawn });
 }
 
 module.exports = {
@@ -592,6 +617,7 @@ module.exports = {
   isSession,
   detect,
   launch,
+  clearProfileStorage,
   launchArgs,
   firefoxArgs,
   pipeTransport,
