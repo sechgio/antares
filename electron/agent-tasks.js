@@ -228,17 +228,15 @@ const TOOL = {
   gated: true,
   replay_safe: true,
   description:
-    'Gestiona encargos del usuario. Requiere Antares abierto o en bandeja; recupera pendientes al abrir. ' +
-    'No concede permisos ni archivos. list solo lee; las demás acciones requieren aprobación. ' +
-    'create: content y uno de trigger, due_at ISO 8601 con tz (every_minutes repite), ' +
+    'Encargos del usuario. Antares abierto o en bandeja; recupera pendientes. ' +
+    'list lee; cambios con aprobación y sin permisos nuevos. ' +
+    'create: content y uno de trigger, due_at ISO 8601 con zona (every_minutes repite), ' +
     'at_local_time HH:MM (days_of_week 0-6, diario por defecto) o cron de 5 campos. ' +
-    'Calendario: timezone IANA, sin due_at/every_minutes; window_minutes fija el retraso. ' +
-    'sheet_row_added usa spreadsheet_id, range y key_column absoluta. ' +
-    'enqueue usa FIFO; pause/resume la cola; cancel por id. ' +
-    'agent (id/nombre único) lo dirige con sus reglas y permisos. ' +
-    'apps limita la ejecución autónoma a notepad, calc, mspaint, explorer, cmd, powershell, control o taskmgr ' +
-    '(máx. 8 apps/25 efectos), ignora concesiones; sin apps pide aprobación. ' +
-    'Nunca encoles por iniciativa propia ni eludas aprobaciones.',
+    'Calendario: timezone IANA, sin due_at/every_minutes. window_minutes limita el retraso. ' +
+    'sheet_row_added: spreadsheet_id, range, key_column absoluta. ' +
+    'enqueue FIFO; pause/resume cola; cancel por id. agent: id/nombre único, con sus permisos. ' +
+    'apps: notepad, calc, mspaint, explorer, cmd, powershell, control o taskmgr (máx. 8 apps/25 efectos). ' +
+    'Ignora concesiones. Sin apps pide aprobación. Nunca encoles por iniciativa propia.',
   inputSchema: {
     type: 'object',
     properties: {
