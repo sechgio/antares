@@ -2,21 +2,19 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, typ
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Loader2, RefreshCw } from 'lucide-react';
 import { aiProvidersApi, type AiProviderSpec } from '../../api/aiProvidersApi';
+import type { AgentModelRef } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Button from '../ui/Button';
 
-interface ModelChoice {
-  provider: string;
-  model: string;
-}
-
 interface ModelPickerProps {
   providers: AiProviderSpec[];
-  value: ModelChoice;
-  onChange: (next: ModelChoice) => void;
+  value: AgentModelRef;
+  onChange: (next: AgentModelRef) => void;
   disabled?: boolean;
   className?: string;
+  label?: string;
+  placeholder?: string;
 }
 
 interface ProviderModels {
@@ -35,7 +33,7 @@ interface MenuItem {
 const MENU_HEIGHT = 420;
 const MENU_WIDTH = 260;
 
-export default function ModelPicker({ providers, value, onChange, disabled = false, className }: ModelPickerProps) {
+export default function ModelPicker({ providers, value, onChange, disabled = false, className, label, placeholder }: ModelPickerProps) {
   const { isOpen, position, triggerRef, popupRef, open, close, updatePosition } = useAnchoredPopover({
     estimatedHeight: MENU_HEIGHT,
     estimatedWidth: MENU_WIDTH,
@@ -167,7 +165,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
   }
 
   const modelLabel = (selectedProvider?.custom && (!value.model || value.model === selectedProvider.default_model) && selectedProvider.label)
-    || value.model || currentProvider?.default_model || 'Elegir modelo';
+    || value.model || placeholder || currentProvider?.default_model || 'Elegir modelo';
   let index = -1;
 
   return (
@@ -180,7 +178,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
         onClick={() => (isOpen ? close() : openMenu())}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
-        aria-label="Elegir proveedor y modelo"
+        aria-label={label ?? 'Elegir proveedor y modelo'}
         title={`${selectedProvider?.label ?? currentProvider?.label ?? ''} · ${value.model || modelLabel}`}
         className={`inline-flex h-7 max-w-full items-center gap-1 rounded-full px-2 text-[12px] transition-colors disabled:pointer-events-none disabled:opacity-50 ${
           isOpen

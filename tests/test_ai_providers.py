@@ -5,9 +5,13 @@ from backend.core.integrations import ai_providers
 
 def test_provider_specs_loaded():
     specs = ai_providers.load_provider_specs()
-    assert {"openai", "anthropic", "ollama"} <= set(specs)
+    assert {"openai", "anthropic", "ollama", "xai"} <= set(specs)
     assert specs["openai"]["auth"]["type"] == "api_key"
     assert specs["ollama"]["auth"]["type"] == "none"
+    xai = specs["xai"]
+    assert xai["base_url"] == "https://api.x.ai/v1"
+    assert (xai["auth"]["header"], xai["auth"]["prefix"]) == ("Authorization", "Bearer ")
+    assert xai["chat"]["style"] == "openai_chat"
 
 
 def test_validate_base_url_blocks_metadata_and_requires_tls_public():
