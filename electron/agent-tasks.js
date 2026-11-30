@@ -2475,6 +2475,7 @@ function start() {
   reconciled = false;
   reconciling = null;
   timer = setInterval(() => {
+    shared.state?.keepAwake?.refresh();
     tick().catch((err) => console.warn('[agent] scheduled task failed:', err?.message));
   }, 1000);
   timer.unref?.();
