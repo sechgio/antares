@@ -44,6 +44,7 @@
     "typecheck:frontend:tsc": "cd frontend && bun x tsc --noEmit",
     "audit:python": "uv run --project . --locked --extra dev python scripts/audit_python.py",
     "audit:node": "bun audit --omit=dev --audit-level=high && bun audit --cwd frontend --omit=dev --audit-level=high",
+    "audit:node:dev": "bun audit --audit-level=high && bun audit --cwd frontend --audit-level=high",
     "check:budgets": "node scripts/check-budgets.js",
     "check:any": "uv run --project . --locked --extra dev python scripts/check_any_guard.py",
     "check:protection": "node scripts/branch-protection-check.js",
@@ -88,6 +89,7 @@
     "postal-mime": "4.2.1"
   },
   "overrides": {
+    "vite": "^7.3.8",
     "tar": "^7.5.21",
     "dompurify": "^3.4.17",
     "js-yaml": "^4.3.2",
