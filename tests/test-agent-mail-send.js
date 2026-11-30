@@ -58,7 +58,7 @@ async function bridge(method, params) {
 }
 
 async function main() {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'antares-mail-test-')));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'antares-mail-test-')));
   const dialogDetails = [];
   const restore = [
     stubModule('electron/ipc-router.js', { _callBackend: bridge }),
