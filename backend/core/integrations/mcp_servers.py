@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
 
-from backend.core.integrations import connector_states, http_guard, mcp_client, vault
+from backend.core.integrations import connector_states, http_guard, mcp_client, mcp_stdio, vault
 from backend.core.integrations.types import JsonObject
 from backend.utils.atomic_write import atomic_write_json
 from backend.utils.paths import user_data_path
@@ -197,6 +197,7 @@ def remove_server(server_id: str) -> JsonObject:
         _save(kept)
         _tools_cache.pop(server_id, None)
         _tools_status.pop(server_id, None)
+        mcp_stdio.pool.discard(server_id)
         with contextlib.suppress(OSError):
             _secrets_path(server_id).unlink(missing_ok=True)
     return {"deleted": True, "id": server_id}
@@ -264,13 +265,17 @@ def _http_with_401_retry(server: JsonObject, secrets: JsonObject, call: Callable
         return call(_http_headers(server, secrets, force_token=True))
 
 
-def approval_context(server_id: str, advertised_name: str, *, force: bool = False) -> JsonObject:
+def approval_context(
+    server_id: str, advertised_name: str, *, force: bool = False, cancelled: Callable[[], bool] | None = None,
+) -> JsonObject:
     server = get_server(server_id)
     try:
-        tools = list_tools(server_id, force=force)
+        tools = list_tools(server_id, force=force, **({"cancelled": cancelled} if cancelled else {}))
+    except mcp_client.McpCancelled:
+        raise
     except Exception:
         raise ValueError("No se pudo verificar la herramienta MCP; comprueba su conexión antes de aprobar") from None
-    real_name = _resolve_tool_name(server_id, advertised_name, advertised=True)
+    real_name = _resolve_tool_name(server_id, advertised_name, advertised=True, cancelled=cancelled)
     tool = next(t for t in tools if t["name"] == real_name)
     if not tool.get("enabled", True):
         raise ValueError("La herramienta MCP está deshabilitada; selecciónala en Conexiones")
@@ -281,13 +286,16 @@ def approval_context(server_id: str, advertised_name: str, *, force: bool = Fals
             "tool_version": hashlib.sha256(canonical.encode("utf-8")).hexdigest()}
 
 
-def list_tools(server_id: str, *, force: bool = False) -> list[JsonObject]:
+def list_tools(
+    server_id: str, *, force: bool = False, cancelled: Callable[[], bool] | None = None,
+) -> list[JsonObject]:
     with _lock:
         server = get_server(server_id)
         cached = _tools_cache.get(server_id)
         if cached and not force and time.time() - cached[0] < _TOOLS_TTL_S:
             return [{**tool, "enabled": tool["name"] not in server.get("disabled_tools", [])} for tool in cached[1]]
         secrets = _secrets(server_id)
+        registration = mcp_stdio.pool.registration(server_id) if server["transport"] == "stdio" else None
         previous = dict(_tools_status.get(server_id) or {})
     backoff_until = float(previous.get("backoff_until") or 0)
     if not force and backoff_until > time.time():
@@ -298,9 +306,16 @@ def list_tools(server_id: str, *, force: bool = False) -> list[JsonObject]:
                 server, secrets, lambda headers: mcp_client.list_tools_http(server["url"], headers),
             )
         else:
-            tools = mcp_client.list_tools_stdio(server["command"], server.get("args") or [], _stdio_env(secrets))
+            tools = mcp_client.list_tools_stdio(
+                server["command"], server.get("args") or [], _stdio_env(secrets),
+                server_id=server_id, registration=registration, cancelled=cancelled,
+            )
+    except mcp_client.McpCancelled:
+        raise
     except Exception as err:
         with _lock:
+            if registration is not None and not mcp_stdio.pool.is_registered(server_id, registration):
+                raise ValueError("El servidor MCP se desconectó") from None
             failures = int((_tools_status.get(server_id) or {}).get("failures") or 0) + 1
             wait = connector_states.backoff_seconds(failures)
             _tools_status[server_id] = {"status": "unavailable", "checked_at": int(time.time() * 1000),
@@ -318,6 +333,8 @@ def list_tools(server_id: str, *, force: bool = False) -> list[JsonObject]:
             "inputSchema": t.get("inputSchema") if isinstance(t.get("inputSchema"), dict) else {"type": "object", "properties": {}},
         })
     with _lock:
+        if registration is not None and not mcp_stdio.pool.is_registered(server_id, registration):
+            raise ValueError("El servidor MCP se desconectó")
         _tools_cache[server_id] = (time.time(), clean)
         _tools_status[server_id] = {"status": "ready", "checked_at": int(time.time() * 1000), "tools_count": len(clean),
                                     "failures": 0, "backoff_until": 0}
@@ -378,13 +395,17 @@ def call_tool(
     approved_context: JsonObject | None = None,
 ) -> JsonObject:
     with _lock:
-        if approved_context is not None and approval_context(server_id, tool, force=False) != approved_context:
-            raise ValueError("La configuración MCP cambió después de aprobar; solicita una nueva aprobación")
         server = get_server(server_id)
+        discovery_cancel = cancelled if server["transport"] == "stdio" else None
+        if approved_context is not None and approval_context(
+            server_id, tool, force=False, **({"cancelled": discovery_cancel} if discovery_cancel else {}),
+        ) != approved_context:
+            raise ValueError("La configuración MCP cambió después de aprobar; solicita una nueva aprobación")
         if server["transport"] != "http" and approved_context is None:
             raise ValueError("Herramienta MCP stdio sin contexto de aprobación; vuelve a aprobarla")
         secrets = _secrets(server_id)
-        tool = _resolve_tool_name(server_id, tool, advertised=advertised)
+        registration = mcp_stdio.pool.registration(server_id) if server["transport"] == "stdio" else None
+        tool = _resolve_tool_name(server_id, tool, advertised=advertised, cancelled=discovery_cancel)
         if tool in server.get("disabled_tools", []):
             raise ValueError("La herramienta MCP está deshabilitada; selecciónala en Conexiones")
     try:
@@ -399,6 +420,7 @@ def call_tool(
         else:
             result = mcp_client.call_tool_stdio(
                 server["command"], server.get("args") or [], _stdio_env(secrets), tool, args,
+                server_id=server_id, registration=registration,
                 **({"cancelled": cancelled} if cancelled else {}),
             )
     except mcp_client.McpCancelled:
@@ -428,9 +450,13 @@ def agent_tool_name(server_id: str, tool: str) -> str:
     return prefix + clean
 
 
-def _resolve_tool_name(server_id: str, name: str, *, advertised: bool = False) -> str:
+def _resolve_tool_name(
+    server_id: str, name: str, *, advertised: bool = False, cancelled: Callable[[], bool] | None = None,
+) -> str:
     try:
-        tools = list_tools(server_id)
+        tools = list_tools(server_id, cancelled=cancelled) if cancelled else list_tools(server_id)
+    except mcp_client.McpCancelled:
+        raise
     except Exception:
         if advertised:
             raise ValueError("No se pudo verificar la herramienta MCP aprobada") from None

@@ -48,6 +48,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los agentes pueden crearse solo con nombre. Si no tienen instrucciones, su primera conversación empieza con una presentación y una tarjeta de pregunta («¿Para qué te gustaría usar este agente principalmente?») cuya respuesta orienta solo esa conversación, sin guardarse como memoria ni instrucción permanente.
 
 ### Changed
+- Las herramientas MCP locales responden más rápido.
 - El panel del Agente muestra los bots en una sola lista. Se retiró el acceso fijo a Antares. Los bots personalizados tienen un historial plegable. Los chats de Antares y los de bots eliminados se encuentran por título con la búsqueda de Bots.
 - La sección «Ocultos» de Bots muestra directamente los bots y chats ocultos, incluso cuando el historial está plegado o el bot queda fuera del límite de la lista.
 - El agente usa un trato más cercano en el chat, ajusta el detalle a la pregunta y explica qué necesita del usuario cuando falta un dato.

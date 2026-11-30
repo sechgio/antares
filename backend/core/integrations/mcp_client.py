@@ -6,7 +6,7 @@ Dos transportes:
   responde ``Mcp-Session-Id`` en ``initialize`` se reenvía en las llamadas
   siguientes de la misma sesión. Respuestas SSE se leen línea a línea.
 - ``stdio``: proceso hijo con JSON-RPC delimitado por líneas en stdin/stdout;
-  cada llamada abre una sesión efímera (initialize → initialized → call).
+  reutiliza una sesión por servidor, con inicialización al abrir el proceso.
 
 Límites: 1 MiB por respuesta, timeout acotado por transporte.
 """
@@ -307,28 +307,28 @@ def clear_client_token(token_url: str, client_id: str) -> None:
     _TOKEN_CACHE.pop((token_url, client_id), None)
 
 
-def list_tools_stdio(command: str, args: list[str], env: dict[str, str]) -> list[JsonObject]:
-    from backend.core.integrations.mcp_stdio import _stdio_session
+def list_tools_stdio(
+    command: str, args: list[str], env: dict[str, str], *,
+    server_id: str | None = None, registration: object | None = None,
+    cancelled: Callable[[], bool] | None = None,
+) -> list[JsonObject]:
+    from backend.core.integrations.mcp_stdio import pool
 
-    (result,) = _stdio_session(command, args, env, [("tools/list", None)])
+    with pool.session(server_id, registration, command, args, env, cancelled) as session:
+        result = _tool_pages(lambda params: session.request("tools/list", params, cancelled))
     tools = result.get("tools")
     return tools if isinstance(tools, list) else []
 
 
 def call_tool_stdio(
     command: str, args: list[str], env: dict[str, str], tool: str, tool_args: JsonObject,
-    *, cancelled: Callable[[], bool] | None = None,
+    *, cancelled: Callable[[], bool] | None = None, server_id: str | None = None,
+    registration: object | None = None,
 ) -> JsonObject:
-    from backend.core.integrations.mcp_stdio import _stdio_session
+    from backend.core.integrations.mcp_stdio import pool
 
-    (result,) = _stdio_session(
-        command,
-        args,
-        env,
-        [("tools/call", {"name": tool, "arguments": tool_args})],
-        cancelled,
-    )
-    return result
+    with pool.session(server_id, registration, command, args, env, cancelled) as session:
+        return session.request("tools/call", {"name": tool, "arguments": tool_args}, cancelled)
 
 
 def normalize_result(result: JsonObject) -> JsonObject:
