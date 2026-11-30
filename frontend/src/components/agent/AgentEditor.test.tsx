@@ -99,6 +99,20 @@ it('elige el alcance de memoria del agente y conserva el guardado', async () => 
   expect(save.mock.calls[0][0]).toMatchObject({ id: saved.id, memory_scope: 'none' });
 });
 
+it('fija y retira el límite en USD con el presupuesto de tokens intacto', async () => {
+  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
+  await act(async () => { render(<AgentEditor profile={{ ...saved, daily_tokens: 50000, daily_usd: 1.5 }}
+    onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  const field = screen.getByLabelText('Presupuesto diario en USD');
+  expect(field).toHaveValue(1.5);
+  fireEvent.change(field, { target: { value: '2.75' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
+  expect(save.mock.calls[0][0]).toMatchObject({ daily_usd: 2.75, daily_tokens: 50000 });
+  fireEvent.change(field, { target: { value: '' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
+  expect(save.mock.calls[1][0]).toMatchObject({ daily_usd: null, daily_tokens: 50000 });
+});
+
 it('activa y desactiva la consolidación nocturna de memoria del agente', async () => {
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
   await act(async () => { render(<AgentEditor profile={saved} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });

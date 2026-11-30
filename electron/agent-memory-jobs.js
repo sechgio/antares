@@ -154,7 +154,11 @@ async function dreamProfile(state, profile, signal) {
   const data = execution.toolOutputBlock('memory', JSON.stringify({ candidates: deep.candidates, memories, budgets }));
   const budget = await execution.unattendedBudget(profile);
   const estimate = Math.ceil((DREAM_PROMPT.length + data.length) / 4) + DREAM_MAX_TOKENS;
-  if (budget.used + estimate > budget.limit) return `sin presupuesto (${budget.used} de ${budget.limit} tokens hoy)`;
+  if (budget.exhausted || budget.used + estimate > budget.limit) {
+    return budget.usdExhausted
+      ? 'sin presupuesto en USD'
+      : `sin presupuesto (${budget.used} de ${budget.limit} tokens hoy)`;
+  }
   await execution.ensureProvider(ref.provider, ref.model);
   const model = state.models.getModel(ref.provider, ref.model);
   if (!model) return 'sin modelo disponible';
@@ -171,7 +175,7 @@ async function dreamProfile(state, profile, signal) {
     },
     { cacheRetention: 'none', maxTokens: DREAM_MAX_TOKENS, signal },
   );
-  await execution.recordProfileUsage({ profile: { id: profile.id } }, message.usage);
+  await execution.recordProfileUsage({ profile: { id: profile.id }, ...ref }, message);
   if (message.stopReason !== 'stop') throw new Error(`el modelo no terminó (${message.stopReason})`);
   const text = (message.content || [])
     .filter((block) => block.type === 'text')
@@ -287,7 +291,8 @@ async function captureSession(state, session, now, signal) {
   const budget = await execution.unattendedBudget(profile || { id: session.profile?.id });
   const data = execution.toolOutputBlock('memory', JSON.stringify({ memories: input.memories }));
   const estimate = Math.ceil((CAPTURE_PROMPT.length + transcript.length + data.length) / 4) + CAPTURE_MAX_TOKENS;
-  if (budget && budget.used + estimate > budget.limit) return 'sin presupuesto: se reintenta en la próxima pasada';
+  if (budget.exhausted || budget.used + estimate > budget.limit)
+    return 'sin presupuesto: se reintenta en la próxima pasada';
   try {
     await execution.ensureProvider(modelRef.provider, modelRef.model);
     const model = state.models.getModel(modelRef.provider, modelRef.model);
@@ -308,7 +313,7 @@ async function captureSession(state, session, now, signal) {
       },
       { cacheRetention: 'none', maxTokens: CAPTURE_MAX_TOKENS, signal },
     );
-    await execution.recordProfileUsage({ profile: { id: session.profile?.id } }, message.usage);
+    await execution.recordProfileUsage({ profile: { id: session.profile?.id }, ...modelRef }, message);
     if (message.stopReason !== 'stop') throw new Error(`el modelo no terminó (${message.stopReason})`);
     const textOut = (message.content || [])
       .filter((block) => block.type === 'text')

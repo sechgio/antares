@@ -282,6 +282,8 @@ async function delegate(profile, args, sessionId, api, context) {
   const execution = require('./agent-execution');
   let child = (await sessions())[id];
   if (!child) {
+    const privateUsage = parent.incognito === true || parent.delegation?.usage_private === true;
+    const routineId = privateUsage ? '' : await execution.usageRoutine(parent);
     const enabled = new Set((await api.agent(context)).tools.map((tool) => tool.name));
     const allows = execution.profileFilter(profile);
     const tools = [...shared.toolSpecs.values()].filter(
@@ -355,6 +357,8 @@ async function delegate(profile, args, sessionId, api, context) {
           profile: { id: profile.id, name: profile.name },
           delegation: {
             parent_session_id: sessionId,
+            ...(routineId ? { usage_routine_id: routineId } : {}),
+            ...(privateUsage ? { usage_private: true } : {}),
             content: task,
             status: 'pending',
             depth,

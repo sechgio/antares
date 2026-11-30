@@ -13,6 +13,7 @@ const {
   TASK_REPORT_PROMPT,
   consecutiveFailures,
 } = require('./agent-task-utils');
+const { isRecurring, nextOccurrence } = require('./agent-schedule');
 const queue = require('./agent-queue');
 const { fireTaskCompleted } = require('./agent-events-fire');
 const { collectDelegations } = require('./agent-delegation-delivery');
@@ -28,12 +29,8 @@ let claimToken = null;
 let reconciled = false;
 let reconciling = null;
 
-function nextOccurrence(task, dueAt, now) {
-  return dueAt + (Math.floor((now - dueAt) / task.interval_ms) + 1) * task.interval_ms;
-}
-
 function completeDelivery(task, current, { noop = false } = {}) {
-  if (current.interval_ms) {
+  if (isRecurring(current)) {
     current.due_at = nextOccurrence(current, task.due_at, Date.now());
     transition(current, 'pending');
   } else transition(current, noop ? 'delivered' : 'to_verify');
@@ -149,6 +146,7 @@ async function settleScheduledTask(state, session, task) {
     aborted &&
     session.continuation &&
     session.continuation.reason !== 'token_budget' &&
+    session.continuation.reason !== 'usd_budget' &&
     rounds < MAX_TASK_CONTINUATIONS;
   if (resumable) {
     const nextRequestId = requestId + ':cont' + String(rounds + 1);
@@ -180,7 +178,7 @@ async function settleScheduledTask(state, session, task) {
     delete current.continuation_rounds;
     current.last_error = error;
     recordRun(current, { at, due_at: dueAt, status: 'uncertain', silent: !!current.silent, error });
-    if (!current.interval_ms) {
+    if (!isRecurring(current)) {
       transition(current, 'uncertain', error);
       return;
     }
@@ -202,7 +200,7 @@ async function cancelOrphanedRoutines(state, tx) {
   for (const task of Object.values(tasks)) {
     if (!isActiveTask(task) && !['uncertain', 'blocked'].includes(task.status)) continue;
     const routine = task.kind === 'queue' ? tasks[task.origin_task_id] : task;
-    if (!routine || (!routine.trigger && (task.kind === 'queue' || !(routine.interval_ms > 0)))) continue;
+    if (!routine || (!routine.trigger && (task.kind === 'queue' || !isRecurring(routine)))) continue;
     if (
       !hasDeletedProfile(sessions[routine.session_id], profiles) &&
       !hasDeletedProfile(sessions[routine.target_session_id], profiles)
@@ -219,6 +217,9 @@ async function reconcileStale(state) {
     const doc = await tx.doc(state.TasksDoc);
     const sessionDoc = await tx.doc(state.SessionsDoc);
     for (const task of Object.values(doc.tasks)) {
+      if ((task.calendar || task.window_minutes !== undefined) && task.status === 'pending' && task.due_at < now) {
+        task.late_due_at = task.due_at;
+      }
       if (task.kind === 'queue' || task.status !== 'delivering' || (claimToken && task.claim_id === claimToken))
         continue;
       const session = (sessionDoc.sessions || {})[task.target_session_id || task.session_id];
@@ -236,7 +237,8 @@ async function reconcileStale(state) {
       // app en lugar de perderse. No cuenta como fallo de la rutina —el cierre
       // no es culpa del encargo—, así que no se registra en runs.
       const error = 'La entrega se interrumpió al cerrar Antares; se reanuda al abrir.';
-      task.due_at = now;
+      if (task.calendar || task.window_minutes !== undefined) task.late_due_at = task.due_at;
+      else task.due_at = now;
       transition(task, 'pending', error);
       delete task.last_error;
       delete task.claim_id;
@@ -307,7 +309,7 @@ async function tick() {
       try {
         const claimed = await state.harness.commit(async (tx) => {
           const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-          if (current.status !== 'pending') return false;
+          if (current.status !== 'pending' || (current.calendar && current.due_at !== task.due_at)) return false;
           transition(current, 'delivering');
           current.claim_id = claimToken;
           current.claimed_at = Date.now();
@@ -380,7 +382,10 @@ async function tick() {
               });
               if (!haltIfFailingStreak(current, message)) {
                 transition(current, 'pending', message);
-                current.retry_at = Date.now() + 60000;
+                if (current.late_due_at === task.due_at) {
+                  current.due_at = nextOccurrence(current, task.due_at, Date.now());
+                  delete current.retry_at;
+                } else current.retry_at = Date.now() + 60000;
               }
             }
           }, ctx());

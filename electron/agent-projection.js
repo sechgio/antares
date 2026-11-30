@@ -411,7 +411,12 @@ async function conversationSpend(convId) {
 async function projectMessages(conv, session, entriesOverride, historical = false) {
   const convId = session.conversationId;
   const live = historical ? {} : liveFor(convId);
-  const pending = (await bridge('agent_internal_approvals_pending', { session_id: session.id })).approvals;
+  const pending = ((await bridge('agent_internal_approvals_pending', { session_id: session.id })).approvals || []).map(
+    (approval) => {
+      const review = shared.approvalReviews.get(approval.id);
+      return review ? { ...approval, security_review: { verdict: review.verdict, reason: review.reason } } : approval;
+    },
+  );
   const pendingByCall = new Map(pending.map((a) => [providerCallId(a.call_id), a]));
   let effects = [];
   try {

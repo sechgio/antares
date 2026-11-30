@@ -62,7 +62,7 @@ function transition(task, to, reason) {
 
 function recordRun(task, entry) {
   task.runs = Array.isArray(task.runs) ? task.runs.slice(-(MAX_RUNS - 1)) : [];
-  task.runs.push(entry);
+  task.runs.push(task.late_due_at === entry.due_at ? { ...entry, late: true } : entry);
   task.last_run_at = entry.at;
   task.last_status = entry.status;
   task.updated_at = entry.at;
@@ -199,7 +199,21 @@ async function submitContinuation(state, session, task, requestId) {
   }
 }
 
+function resolveTimezone(value) {
+  const { validation } = require('./agent-shared');
+  if (value === undefined || value === null || value === '')
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  if (typeof value !== 'string' || value.length > 64) throw validation('Zona horaria no válida');
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value }).format(0);
+  } catch {
+    throw validation('Zona horaria no válida');
+  }
+  return value;
+}
+
 module.exports = {
+  resolveTimezone,
   MAX_RUNS,
   MAX_EVENTS,
   MAX_QUESTION_CHARS,

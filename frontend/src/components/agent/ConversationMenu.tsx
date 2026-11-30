@@ -110,7 +110,7 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
               {onOpenAttentionInbox && (
                 <button type="button" role="menuitem" className={ITEM} aria-haspopup="dialog"
                   onClick={() => { close(); onOpenAttentionInbox(); }}>
-                  <ListTodo size={14} className="text-[var(--text-secondary)]" /> Encargos por atender
+                  <ListTodo size={14} className="text-[var(--text-secondary)]" /> Tareas de los Bots
                 </button>
               )}
               {onIncognito && (
