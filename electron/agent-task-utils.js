@@ -4,6 +4,7 @@ const MAX_RUNS = 10;
 const MAX_EVENTS = 50;
 const MAX_QUESTION_CHARS = 500;
 const MAX_OUTPUT_CHARS = 4000;
+const MAX_MESSAGE_CHARS = 4000;
 const MAX_STOP_REASON_CHARS = 400;
 
 const NEEDS_INPUT = /NECESITA ENTRADA:\s*([\s\S]+)$/i;
@@ -67,6 +68,14 @@ function recordRun(task, entry) {
   task.updated_at = entry.at;
   if (entry.error) task.last_error = entry.error;
   else if (entry.status === 'delivered') delete task.last_error;
+}
+
+function quoted(text, max) {
+  const line = String(text || '')
+    .replace(/\s+/g, ' ')
+    .replace(/[«»]/g, '"')
+    .trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
 function unmarked(text) {
@@ -190,11 +199,27 @@ async function submitContinuation(state, session, task, requestId) {
   }
 }
 
+function resolveTimezone(value) {
+  const { validation } = require('./agent-shared');
+  if (value === undefined || value === null || value === '')
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  if (typeof value !== 'string' || value.length > 64) throw validation('Zona horaria no válida');
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value }).format(0);
+  } catch {
+    throw validation('Zona horaria no válida');
+  }
+  return value;
+}
+
 module.exports = {
+  resolveTimezone,
   MAX_RUNS,
   MAX_EVENTS,
   MAX_QUESTION_CHARS,
   MAX_OUTPUT_CHARS,
+  MAX_MESSAGE_CHARS,
+  MAX_STOP_REASON_CHARS,
   MAX_TASK_CONTINUATIONS,
   TASK_REPORT_TOOL,
   TASK_REPORT_PROMPT,
@@ -202,6 +227,7 @@ module.exports = {
   pruneTasks,
   recordRun,
   transition,
+  quoted,
   unmarked,
   normalizeTaskReport,
   consecutiveFailures,
