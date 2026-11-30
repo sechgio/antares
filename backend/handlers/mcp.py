@@ -26,6 +26,7 @@ def _server_add(params: JsonObject) -> JsonObject:
                 args=[str(a) for a in params.get("args") or []],
                 secrets=secrets if isinstance(secrets, dict) else None,
                 oauth=oauth if isinstance(oauth, dict) else None,
+                stdio_approval=str(params.get("stdio_approval") or ""),
             )
         }
     except ValueError as exc:
@@ -45,7 +46,20 @@ def _server_delete(params: JsonObject) -> JsonObject:
 @validate_params("server")
 def _server_tools(params: JsonObject) -> JsonObject:
     try:
-        return {"tools": mcp_servers.list_tools(str(params["server"]), force=True)}
+        server_id = str(params["server"])
+        if receipt := params.get("stdio_approval"):
+            mcp_servers.approve_stdio(server_id, receipt)
+        return {"tools": mcp_servers.list_tools(server_id, force=True)}
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+@with_locale
+def _stdio_prepare(params: JsonObject) -> JsonObject:
+    try:
+        return mcp_servers.prepare_stdio(
+            params.get("command", ""), params.get("args", []), params.get("server", ""),
+        )
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
 
@@ -80,6 +94,7 @@ HANDLERS = {
     "mcp_server_add": _server_add,
     "mcp_server_delete": _server_delete,
     "mcp_server_tools": _server_tools,
+    "mcp_server_stdio_prepare": _stdio_prepare,
     "mcp_tool_call": _tool_call,
     "mcp_server_tool_set": _tool_set,
 }
