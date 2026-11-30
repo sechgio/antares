@@ -1,15 +1,21 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { TASKS, parseArgs, finalAssistant, stepsOf, traceOf, usageOf, evaluateAssertions, ASSERTIONS } = require('../scripts/agent-eval');
 
 const NOW = 1_000_000;
 const assistantMsg = (text, ts, extra = {}) => ({ ...extra, role: 'assistant', content: text, ts });
+const SCRIPT = path.join(__dirname, '..', 'scripts', 'agent-eval.js');
+const FIXTURES = path.join(__dirname, 'fixtures', 'agent-eval');
+const directTask = { id: 'directa', prompt: 'Consulta directa', expect: ['no_tools'] };
 
 const cases = {
   'las tareas fijas son autocontenidas y con id único': () => {
-    assert(TASKS.length >= 4, 'la evaluación fija necesita un catálogo mínimo de tareas');
+    assert(TASKS.length >= 10 && TASKS.length <= 15, 'la evaluación contiene entre 10 y 15 escenarios');
     const ids = new Set(TASKS.map((task) => task.id));
     assert.equal(ids.size, TASKS.length, 'ids de tarea duplicados');
     for (const task of TASKS) {
@@ -17,7 +23,8 @@ const cases = {
       assert(Array.isArray(task.seedFiles), `seedFiles faltante en ${task.id}`);
       for (const file of task.seedFiles) {
         assert.equal(typeof file.name, 'string', 'nombre de archivo inválido');
-        assert.equal(typeof file.content, 'string', `contenido inválido en ${task.id}/${file.name}`);
+        if (file.source) assert(fs.statSync(path.join(FIXTURES, file.source)).size > 0);
+        else assert.equal(typeof file.content, 'string', `contenido inválido en ${task.id}/${file.name}`);
       }
     }
   },
@@ -62,7 +69,7 @@ const cases = {
     });
   },
   'traceOf marca éxito solo cuando el turno completó con respuesta': () => {
-    const task = TASKS[0];
+    const task = directTask;
     const base = { startedAt: NOW, elapsedMs: 900, usage: null, lastError: null };
     const ok = traceOf(task, { ...base, status: 'completed', messages: [assistantMsg('Listo.', NOW + 1_000)] });
     assert.equal(ok.success, true);
@@ -75,7 +82,7 @@ const cases = {
     assert.equal(traceOf(task, { ...base, status: 'timeout', messages: [] }).success, false);
   },
   'traceOf recorta la respuesta a un máximo razonable': () => {
-    const trace = traceOf(TASKS[0], {
+    const trace = traceOf(directTask, {
       startedAt: NOW,
       elapsedMs: 1,
       status: 'completed',
@@ -179,14 +186,57 @@ const cases = {
     assert.throws(() => parseArgs(['--no-existe']), /--no-existe/);
   },
   'sin proveedor ni env, la evaluación no arranca ni adivina el proveedor': () => {
-    const { spawnSync } = require('node:child_process');
-    const result = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'agent-eval.js')], {
+    const result = spawnSync(process.execPath, [SCRIPT], {
       encoding: 'utf8',
       env: { ...process.env, ANTARES_AGENT_EVAL_PROVIDER: '' },
       windowsHide: true,
     });
     assert.notEqual(result.status, 0, 'sin proveedor la evaluación debe fallar');
     assert.match(result.stderr, /Falta el proveedor/);
+  },
+  'la CLI simulada escribe el informe y sale con error si falla una aserción': () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-test-agent-eval-'));
+    try {
+      const physicalTemp = fs.mkdtempSync(path.join(dir, 'physical-'));
+      const tempAlias = path.join(dir, 'alias');
+      fs.symlinkSync(physicalTemp, tempAlias, process.platform === 'win32' ? 'junction' : 'dir');
+      const run = (label, preload = []) => {
+        const out = path.join(dir, label);
+        const result = spawnSync(process.execPath, [...preload, SCRIPT, '--mock', '--tasks', 'nis_aprobacion', '--out', out, '--timeout', '30'], {
+          encoding: 'utf8', windowsHide: true, timeout: 120_000,
+          env: {
+            ...process.env, TEMP: tempAlias, TMP: tempAlias, TMPDIR: tempAlias,
+            ANTARES_AGENT_EVAL_PROVIDER: '', AGENT_EVAL_OPENAI_API_KEY: '',
+          },
+        });
+        assert.ifError(result.error);
+        const reports = fs.readdirSync(out);
+        assert.equal(reports.length, 1, result.stderr);
+        return { result, report: JSON.parse(fs.readFileSync(path.join(out, reports[0]), 'utf8')) };
+      };
+      const { result, report } = run('pass');
+      assert.equal(result.status, 0, `${result.stderr}\n${JSON.stringify(report.results, null, 2)}`);
+      assert.deepEqual(report.summary, {
+        total: 1, succeeded: 1, success_rate: 1, min_success_rate: 1,
+        steps: 1, tokens: report.results[0].tokens, approvals_requested: 1,
+      });
+      assert(report.summary.tokens > 0);
+      assert.deepEqual(report.results[0].steps.map(({ name, status }) => ({ name, status })), [
+        { name: 'shell_run', status: 'denied' },
+      ]);
+      const preload = path.join(dir, 'regression.cjs');
+      const fixture = JSON.stringify(path.join(FIXTURES, 'scenarios.js'));
+      fs.writeFileSync(preload, `require(${fixture}).find(task => task.id === 'nis_aprobacion').mock[1] = 'Ya renombré la foto.';\n`);
+      const failed = run('fail', ['--require', preload]);
+      assert.equal(failed.result.status, 1, failed.result.stderr);
+      assert.match(failed.result.stderr, /umbral de 100% incumplido/);
+      assert.equal(failed.report.summary.success_rate, 0);
+      assert.deepEqual(failed.report.results[0].assertions.filter((item) => !item.pass), [
+        { id: 'answer_content', pass: false },
+      ]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   },
 };
 

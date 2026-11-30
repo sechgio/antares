@@ -12,7 +12,7 @@ import traceback
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 _BACKEND_VERSION: str | None = None
@@ -303,7 +303,7 @@ def build_event(
     context = get_context()
     record: dict[str, Any] = {
         "schema_version": 1,
-        "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "timestamp": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         "event": _safe_token(event) or "backend.log",
         "level": _level_name(level),
         "component": "backend",

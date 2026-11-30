@@ -309,12 +309,12 @@ def clear_client_token(token_url: str, client_id: str) -> None:
 
 def list_tools_stdio(
     command: str, args: list[str], env: dict[str, str], *,
-    server_id: str | None = None, registration: object | None = None,
+    approved: object, server_id: str | None = None, registration: object | None = None,
     cancelled: Callable[[], bool] | None = None,
 ) -> list[JsonObject]:
     from backend.core.integrations.mcp_stdio import pool
 
-    with pool.session(server_id, registration, command, args, env, cancelled) as session:
+    with pool.session(server_id, registration, command, args, env, approved, cancelled) as session:
         result = _tool_pages(lambda params: session.request("tools/list", params, cancelled))
     tools = result.get("tools")
     return tools if isinstance(tools, list) else []
@@ -322,12 +322,12 @@ def list_tools_stdio(
 
 def call_tool_stdio(
     command: str, args: list[str], env: dict[str, str], tool: str, tool_args: JsonObject,
-    *, cancelled: Callable[[], bool] | None = None, server_id: str | None = None,
+    *, approved: object, cancelled: Callable[[], bool] | None = None, server_id: str | None = None,
     registration: object | None = None,
 ) -> JsonObject:
     from backend.core.integrations.mcp_stdio import pool
 
-    with pool.session(server_id, registration, command, args, env, cancelled) as session:
+    with pool.session(server_id, registration, command, args, env, approved, cancelled) as session:
         return session.request("tools/call", {"name": tool, "arguments": tool_args}, cancelled)
 
 

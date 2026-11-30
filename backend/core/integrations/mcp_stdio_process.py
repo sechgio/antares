@@ -3,7 +3,6 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -95,11 +94,13 @@ def _attach_job(proc: subprocess.Popen[bytes]) -> Callable[[], None]:
 
 
 def spawn_stdio(
-    command: str, args: list[str], env: dict[str, str],
+    executable_path: str, args: list[str], env: dict[str, str],
 ) -> tuple[subprocess.Popen[bytes], Callable[[], None]]:
     windows = sys.platform == "win32"
+    batch = windows and os.path.splitext(executable_path)[1].lower() in {".cmd", ".bat"}
     proc = subprocess.Popen(
-        [shutil.which(command, path=env.get("PATH")) or command, *args],
+        [executable_path, *args],
+        executable=None if batch else executable_path,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
         text=False, encoding=None, creationflags=_CREATE_SUSPENDED if windows else 0,
         start_new_session=not windows,

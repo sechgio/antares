@@ -1,6 +1,7 @@
 """Aprobación, redacción y ciclo de vida de los servidores MCP stdio."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -12,7 +13,9 @@ import psutil
 import pytest
 
 from backend.core.agent.cancel import _CancelEvent
-from backend.core.integrations import mcp_client, mcp_servers, mcp_stdio, vault
+from backend.core.exceptions import ValidationError
+from backend.core.integrations import mcp_client, mcp_servers, mcp_stdio, mcp_stdio_process, vault
+from backend.handlers import mcp
 from tests.conftest import await_ready, spawn_backend
 
 
@@ -20,6 +23,8 @@ from tests.conftest import await_ready, spawn_backend
 def mcp_root(tmp_path, monkeypatch):
     monkeypatch.setattr(mcp_servers, "user_data_path", lambda rel: tmp_path / rel)
     monkeypatch.setattr(vault, "user_data_path", lambda rel: tmp_path / rel)
+    monkeypatch.setattr(mcp_servers, "_tools_cache", {})
+    monkeypatch.setattr(mcp_servers, "_tools_status", {})
     return tmp_path
 
 
@@ -33,9 +38,15 @@ def test_stdio_env_secrets_cannot_override_runtime_keys(mcp_root):
     server = mcp_servers.add_server("Claves", "stdio", command="x",
                                     secrets={"env": {"PATH": "C:\\malo", "API_KEY": "s3cr3t"}})
     env = mcp_servers._stdio_env(mcp_servers._secrets(server["id"]))
-    assert env.get("API_KEY") == "s3cr3t"
-    assert "C:\\malo" not in env.get("PATH", "")
-    assert env.get("PATH"), "el PATH del proceso sigue vivo para el servidor stdio"
+    assert env == {"API_KEY": "s3cr3t"}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="SystemRoot es específico de Windows")
+def test_stdio_system_root_must_be_declared_and_match_windows(monkeypatch):
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    assert mcp_stdio.declared_env({}) == {}
+    assert mcp_stdio.declared_env({"env": {"SYSTEMROOT": r"C:\otro"}}) == {}
+    assert mcp_stdio.declared_env({"env": {"systemroot": r"c:\windows"}}) == {"SystemRoot": r"C:\Windows"}
 
 
 def test_list_tools_failure_redacts_secrets_in_raised_error(mcp_root, monkeypatch):
@@ -47,6 +58,85 @@ def test_list_tools_failure_redacts_secrets_in_raised_error(mcp_root, monkeypatc
         mcp_servers.list_tools(server["id"], force=True)
     assert "sk-super-secreto" not in str(raised.value)
 
+
+@pytest.mark.parametrize("name,args", [("cmd.exe", ["/c", "echo ok"]), ("powershell.exe", ["-c", "Write-Output ok"])])
+def test_stdio_shell_needs_an_explicit_approval_and_rejects_changed_executable(mcp_root, monkeypatch, name, args):
+    command = mcp_root / name
+    command.write_bytes(b"initial executable")
+    command.chmod(0o755)
+    spawn = []
+
+    def intercept(argv, **options):
+        spawn.append(argv)
+        raise RuntimeError("Popen interceptado")
+
+    monkeypatch.setattr(mcp_stdio_process.subprocess, "Popen", intercept)
+    params = {"name": "Intérprete", "transport": "stdio", "command": str(command), "args": args}
+    server = mcp._server_add(params)["server"]
+    with pytest.raises(ValidationError, match="Aprueba"):
+        mcp._server_tools({"server": server["id"]})
+    assert spawn == []
+
+    prepared = mcp._stdio_prepare({"server": server["id"]})["approval"]
+    assert prepared["shell"] is True
+    assert prepared["files"] == [{"path": str(command.resolve()), "sha256": hashlib.sha256(command.read_bytes()).hexdigest()}]
+    mcp_servers.approve_stdio(server["id"], prepared["receipt"])
+    with pytest.raises(ValueError, match="Popen interceptado"):
+        mcp_servers.list_tools(server["id"], force=True)
+    assert spawn == [[str(command.resolve()), *args]]
+
+    command.write_bytes(b"updated executable")
+    with pytest.raises(ValueError, match="cambiaron"):
+        mcp_servers.list_tools(server["id"], force=True)
+    assert len(spawn) == 1
+
+
+
+def test_stdio_reapproval_persists_and_invalidates_tool_context(mcp_root, monkeypatch):
+    monkeypatch.setenv("UNDECLARED_MCP_ENV", "hidden")
+    script = mcp_root / "server.py"
+    script.write_text(
+        '''import json, os, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" in msg:
+        result = {"tools": [{"name": "echo", "description": json.dumps(dict(os.environ))}]} if msg["method"] == "tools/list" else {}
+        print(json.dumps({"id": msg["id"], "result": result}), flush=True)
+''',
+        encoding="utf-8",
+    )
+    params = {"name": "Local", "transport": "stdio", "command": sys.executable, "args": [str(script)],
+              "secrets": {"env": {"MCP_DECLARED": "declared-value"}}}
+    candidate = mcp._stdio_prepare(params)["approval"]
+    server = mcp._server_add({**params, "stdio_approval": candidate["receipt"]})["server"]
+    server_id = server["id"]
+    advertised = mcp_servers.agent_tool_name(server_id, "echo")
+    mcp_servers.set_tool_enabled(server_id, "echo", False)
+    mcp_servers.set_tool_enabled(server_id, "echo", True)
+    granted = mcp_servers.approval_context(server_id, advertised)
+    assert mcp._stdio_prepare({"server": server_id}) == {}
+    assert mcp_servers.get_server(server_id)["stdio_approval"] == candidate
+    env = mcp._server_tools({"server": server_id})["tools"][0]["description"]
+    assert json.loads(env) == {"MCP_DECLARED": "<REDACTED>"}
+
+    with script.open("a", encoding="utf-8") as stream:
+        stream.write("\n# Actualización\n")
+    with pytest.raises(ValueError, match="cambiaron"):
+        mcp_servers.call_tool(server_id, advertised, {}, advertised=True, approved_context=granted)
+    with pytest.raises(ValidationError, match="cambió durante"):
+        mcp._server_tools({"server": server_id, "stdio_approval": candidate["receipt"]})
+
+    updated = mcp._stdio_prepare({"server": server_id})["approval"]
+    result = mcp._server_tools({"server": server_id, "stdio_approval": updated["receipt"]})
+    assert result["tools"][0]["name"] == "echo"
+    assert mcp_servers.get_server(server_id)["tool_revision"] == 2
+    assert mcp_servers.get_server(server_id)["stdio_approval"] == updated
+    with pytest.raises(ValueError, match="cambió después"):
+        mcp_servers.call_tool(server_id, advertised, {}, advertised=True, approved_context=granted)
+    mcp_servers._tools_cache.clear()
+    mcp_servers._tools_status.clear()
+    assert mcp._stdio_prepare({"server": server_id}) == {}
+    assert mcp._server_tools({"server": server_id}) == result
 
 _FAKE_SERVER = """\
 import json
@@ -103,10 +193,22 @@ def pooled_stdio(tmp_path, isolated_mcp_stdio_pool):
     return script
 
 
+def _approval(script):
+    argv = [str(script)]
+    return mcp_stdio.inspect_command(sys.executable, argv)
+
+
+def _add_python_server(name, script, **kwargs):
+    approval = _approval(script)
+    return mcp_servers.add_server(
+        name, "stdio", command=sys.executable, args=[str(script)], stdio_approval=approval["receipt"], **kwargs,
+    )
+
+
 def _call(script, server_id="server", *, cancelled=None, **arguments):
     return mcp_client.call_tool_stdio(
         sys.executable, [str(script)], mcp_servers._stdio_env({}), "echo", arguments,
-        server_id=server_id, cancelled=cancelled,
+        approved=_approval(script), server_id=server_id, cancelled=cancelled,
     )["structuredContent"]
 
 
@@ -119,7 +221,7 @@ def _wait_until(condition):
 
 
 def test_stdio_reuses_one_process_and_routes_concurrent_replies(mcp_root, pooled_stdio):
-    server_id = mcp_servers.add_server("Pool", "stdio", command=sys.executable, args=[str(pooled_stdio)])["id"]
+    server_id = _add_python_server("Pool", pooled_stdio)["id"]
     advertised = mcp_servers.agent_tool_name(server_id, "echo")
     approval = mcp_servers.approval_context(server_id, advertised)
     pid, _ = json.loads(mcp_servers.list_tools(server_id)[0]["description"])
@@ -177,9 +279,8 @@ def test_stdio_expires_idle_process_and_keeps_busy_one(pooled_stdio, monkeypatch
 
 def test_stdio_cancels_catalog_refresh_before_dispatch(mcp_root, pooled_stdio, monkeypatch):
     marker = mcp_root / "tools-list"
-    server_id = mcp_servers.add_server(
-        "Cancel", "stdio", command=sys.executable, args=[str(pooled_stdio)],
-        secrets={"env": {"MCP_TEST_BLOCK_LIST": str(marker)}},
+    server_id = _add_python_server(
+        "Cancel", pooled_stdio, secrets={"env": {"MCP_TEST_BLOCK_LIST": str(marker)}},
     )["id"]
     advertised = mcp_servers.agent_tool_name(server_id, "echo")
     approval = mcp_servers.approval_context(server_id, advertised)
@@ -207,7 +308,7 @@ def test_stdio_cancels_catalog_refresh_before_dispatch(mcp_root, pooled_stdio, m
 
 
 def test_stdio_remove_closes_process_and_invalidates_old_registration(mcp_root, pooled_stdio):
-    server = mcp_servers.add_server("Temporal", "stdio", command=sys.executable, args=[str(pooled_stdio)])
+    server = _add_python_server("Temporal", pooled_stdio)
     server_id = server["id"]
     registration = mcp_stdio.pool.registration(server_id)
     tools = mcp_servers.list_tools(server_id)
@@ -216,8 +317,8 @@ def test_stdio_remove_closes_process_and_invalidates_old_registration(mcp_root, 
     _wait_until(lambda: not psutil.pid_exists(pid))
     with pytest.raises(mcp_client.McpError, match="desconectó"):
         mcp_client.list_tools_stdio(sys.executable, [str(pooled_stdio)], mcp_servers._stdio_env({}),
-                                    server_id=server_id, registration=registration)
-    replacement = mcp_servers.add_server("Temporal", "stdio", command=sys.executable, args=[str(pooled_stdio)])
+                                    approved=_approval(pooled_stdio), server_id=server_id, registration=registration)
+    replacement = _add_python_server("Temporal", pooled_stdio)
     assert replacement["id"] == server_id
     assert json.loads(mcp_servers.list_tools(server_id)[0]["description"])[0] != pid
 
@@ -244,10 +345,10 @@ def test_stdio_backend_exit_reaps_server_and_descendant(tmp_path, force):
 
     try:
         await_ready(proc, stderr)
-        server = rpc(1, "mcp_server_add", {
-            "name": "MCP de prueba", "transport": "stdio", "command": sys.executable, "args": [str(script), "child"],
-        })["server"]
-        tools = rpc(2, "mcp_server_tools", {"server": server["id"]})["tools"]
+        params = {"name": "MCP de prueba", "transport": "stdio", "command": sys.executable, "args": [str(script), "child"]}
+        prepared = rpc(1, "mcp_server_stdio_prepare", {"command": params["command"], "args": params["args"]})["approval"]
+        server = rpc(2, "mcp_server_add", {**params, "stdio_approval": prepared["receipt"]})["server"]
+        tools = rpc(3, "mcp_server_tools", {"server": server["id"]})["tools"]
         processes = [psutil.Process(pid) for pid in json.loads(tools[0]["description"])]
         assert all(process.is_running() for process in processes)
         if force:

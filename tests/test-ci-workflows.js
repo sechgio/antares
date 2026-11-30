@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { load: parseYaml } = require('js-yaml');
 
 const { assert, assertActionsPinned, finish } = require('./helpers/harness');
 const affected = require('../scripts/ci-affected.js');
@@ -85,9 +86,28 @@ function run() {
     'backend',
   ];
   assert(
-    (ciJobs.match(/^  [\w-]+:\s*$/gm) || []).length === workerJobs.length + 2,
-    'CI splits lint, typecheck, build, contracts, electron, frontend and backend into parallel jobs plus the changes selector and one required aggregate',
+    (ciJobs.match(/^  [\w-]+:\s*$/gm) || []).length === workerJobs.length + 3,
+    'CI keeps the manual agent eval separate from the required workers, selector and aggregate',
   );
+  const workflow = parseYaml(ci);
+  const mockEval = workflow.jobs.electron.steps.find((step) => step.run?.includes('agent-eval.js --mock'));
+  const realEval = workflow.jobs['agent-eval-real'];
+  const realStep = realEval.steps.find((step) => step.run?.includes('agent-eval.js --provider openai'));
+  assert(
+    mockEval?.if === '${{ !cancelled() }}' && !mockEval['continue-on-error'] && !mockEval.env,
+    'The credential-free mock eval gates Electron CI and reports even after a test failure',
+  );
+  assert(
+    workflow.on.workflow_dispatch.inputs.agent_eval_real.default === false &&
+      realEval.if === "github.event_name == 'workflow_dispatch' && inputs.agent_eval_real" &&
+      realStep?.env.AGENT_EVAL_OPENAI_API_KEY === '${{ secrets.ANTARES_AGENT_EVAL_OPENAI_API_KEY }}',
+    'Only a manual opt-in job supplies the real provider credentials',
+  );
+  for (const name of ['agent-eval-mock', 'agent-eval-real']) {
+    const steps = name === 'agent-eval-mock' ? workflow.jobs.electron.steps : realEval.steps;
+    const upload = steps.find((step) => step.with?.name === name);
+    assert(upload?.if === 'always()' && upload.with.path === 'benchmarks/agent-eval/*.json', `${name} uploads reports on failure too`);
+  }
   assert(!/^\s+(?:strategy|matrix):/m.test(ci), 'CI does not accidentally multiply suites through a matrix');
   assert(!ci.includes('ubuntu-latest'), 'PR CI runs only on Windows');
   for (const name of [...workerJobs, 'changes', 'verify']) {
