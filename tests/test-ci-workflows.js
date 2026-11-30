@@ -74,6 +74,7 @@ function run() {
     'Electron tests install frontend dependencies so Agent pages can load Pele',
   );
   const workerJobs = [
+    'gitleaks',
     'lint',
     'typecheck',
     'build',
@@ -90,6 +91,29 @@ function run() {
     'CI keeps the manual agent eval separate from the required workers, selector and aggregate',
   );
   const workflow = parseYaml(ci);
+  const secretScan = workflow.jobs.gitleaks;
+  assert(
+    !secretScan.if &&
+      !secretScan.needs &&
+      !secretScan['continue-on-error'] &&
+      secretScan.permissions.contents === 'read' &&
+      secretScan.steps[0].with['fetch-depth'] === 0 &&
+      secretScan.steps[0].with['persist-credentials'] === false,
+    'Gitleaks always gates CI and checks out the complete commit range with read-only access',
+  );
+  const scanStep = secretScan.steps.find((step) => step.name === 'Scan new commits');
+  const scannerInstaller = secretScan.steps.find((step) => step.name === 'Install Gitleaks');
+  assert(
+    /^gacts\/gitleaks@[0-9a-f]{40}$/.test(scannerInstaller?.uses) &&
+      scannerInstaller.with.run === 'false' &&
+      scanStep.env.SCAN_BASE ===
+        '${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}' &&
+      scanStep.run.includes('$env:SCAN_BASE..HEAD') &&
+      scanStep.run.includes('--redact --config .gitleaks.toml "--log-opts=') &&
+      secretScan.steps.every((step) => !step.uses?.includes('upload-artifact')) &&
+      secretScan.steps.some((step) => step.run === './tests/test-gitleaks.ps1'),
+    'Gitleaks scans the event commit range with redaction, runs the scanner regression, and publishes no report',
+  );
   const mockEval = workflow.jobs.electron.steps.find((step) => step.run?.includes('agent-eval.js --mock'));
   const realEval = workflow.jobs['agent-eval-real'];
   const realStep = realEval.steps.find((step) => step.run?.includes('agent-eval.js --provider openai'));
@@ -116,7 +140,7 @@ function run() {
       `${name} routes Windows jobs to Blacksmith when enabled with windows-latest fallback`,
     );
   }
-  const selectedJobs = workerJobs.filter((name) => name !== 'lint');
+  const selectedJobs = workerJobs.filter((name) => name !== 'lint' && name !== 'gitleaks');
   for (const name of selectedJobs) {
     assert(
       job(name).includes('needs: changes'),
@@ -338,11 +362,10 @@ function run() {
     'CI does not repeat the full suite alongside parallel suites',
   );
   assert(
-    job('verify').includes('name: Lint, audit, and test (Windows)') &&
-      job('verify').includes('if: always()') &&
-      job('verify').includes(
-        'needs: [changes, lint, typecheck, build, contracts, electron, frontend, frontend-shard-2, frontend-shard-3, frontend-shard-4, backend]',
-      ),
+    workflow.jobs.verify.name === 'Lint, audit, and test (Windows)' &&
+      workflow.jobs.verify.if === 'always()' &&
+      ['changes', ...workerJobs].every((name) => workflow.jobs.verify.needs.includes(name)) &&
+      workflow.jobs.verify.needs.length === workerJobs.length + 1,
     'The existing required check always evaluates the selector and every worker job',
   );
   assert(
@@ -377,6 +400,7 @@ function run() {
       $gateNames = @('GATE_TYPECHECK', 'GATE_BUILD', 'GATE_CONTRACTS', 'GATE_ELECTRON', 'GATE_FRONTEND', 'GATE_BACKEND')
       function Reset-Env {
         [Environment]::SetEnvironmentVariable('CHANGES_RESULT', 'success')
+        [Environment]::SetEnvironmentVariable('GITLEAKS_RESULT', 'success')
         [Environment]::SetEnvironmentVariable('LINT_RESULT', 'success')
         foreach ($name in $gateNames) { [Environment]::SetEnvironmentVariable($name, 'true') }
         foreach ($name in $resultNames) { [Environment]::SetEnvironmentVariable($name, 'success') }
@@ -402,6 +426,11 @@ function run() {
       Reset-Env
       [Environment]::SetEnvironmentVariable('LINT_RESULT', 'skipped')
       if (-not (Test-Rejected)) { throw 'Gate accepted skipped lint' }
+      foreach ($state in @('failure', 'cancelled', 'skipped', '')) {
+        Reset-Env
+        [Environment]::SetEnvironmentVariable('GITLEAKS_RESULT', $state)
+        if (-not (Test-Rejected)) { throw "Gate accepted gitleaks=$state" }
+      }
     `,
       ],
       { encoding: 'utf8', windowsHide: true },

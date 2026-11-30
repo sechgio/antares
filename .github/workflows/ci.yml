@@ -21,6 +21,43 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 jobs:
+  gitleaks:
+    name: Scan for secrets (Windows)
+    runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-2vcpu-windows-2025' || 'windows-latest' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Gitleaks
+        uses: gacts/gitleaks@4fd785dcdaf557fda64e05b0ae033b8f7d82fb81 # v1.3.3
+        with:
+          version: '8.24.3'
+          run: 'false'
+
+      - name: Scan new commits
+        shell: pwsh
+        env:
+          SCAN_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          FORCE_PUSH: ${{ github.event_name == 'push' && github.event.forced }}
+        run: |
+          $range = '--max-count=1 HEAD'
+          if ($env:FORCE_PUSH -eq 'true') {
+            $range = 'HEAD'
+          } elseif ($env:SCAN_BASE -and $env:SCAN_BASE -ne ('0' * 40)) {
+            $range = "$env:SCAN_BASE..HEAD"
+          }
+          gitleaks detect --redact --config .gitleaks.toml "--log-opts=--diff-merges=first-parent $range"
+
+      - name: Test secret detection and fixture allowlist
+        shell: pwsh
+        run: ./tests/test-gitleaks.ps1
+
   changes:
     name: Compute affected jobs (Windows)
     runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-2vcpu-windows-2025' || 'windows-latest' }}
@@ -371,7 +408,7 @@ jobs:
 
   verify:
     name: Lint, audit, and test (Windows)
-    needs: [changes, lint, typecheck, build, contracts, electron, frontend, frontend-shard-2, frontend-shard-3, frontend-shard-4, backend]
+    needs: [changes, gitleaks, lint, typecheck, build, contracts, electron, frontend, frontend-shard-2, frontend-shard-3, frontend-shard-4, backend]
     if: always()
     runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-2vcpu-windows-2025' || 'windows-latest' }}
     timeout-minutes: 5
@@ -380,6 +417,7 @@ jobs:
         shell: pwsh
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
+          GITLEAKS_RESULT: ${{ needs.gitleaks.result }}
           LINT_RESULT: ${{ needs.lint.result }}
           TYPECHECK_RESULT: ${{ needs.typecheck.result }}
           BUILD_RESULT: ${{ needs.build.result }}
@@ -398,6 +436,7 @@ jobs:
           GATE_BACKEND: ${{ needs.changes.outputs.backend }}
         run: |
           if ($env:CHANGES_RESULT -ne 'success') { throw "changes job ended with: $env:CHANGES_RESULT" }
+          if ($env:GITLEAKS_RESULT -ne 'success') { throw "gitleaks job ended with: $env:GITLEAKS_RESULT" }
           if ($env:LINT_RESULT -ne 'success') { throw "lint job ended with: $env:LINT_RESULT" }
           $selected = [ordered]@{
             typecheck = @($env:GATE_TYPECHECK, $env:TYPECHECK_RESULT)

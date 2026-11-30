@@ -1,0 +1,54 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "gcp-api-key"
+
+[[rules.allowlists]]
+condition = "AND"
+paths = ['''^tests[/\\](test_observability_contract\.py|test-app-log\.js)$''']
+regexes = ['''^AI[z]a0123456789abcdefghijklmnopqrstuvwxy$''']
+
+[[rules]]
+id = "github-pat"
+
+[[rules.allowlists]]
+condition = "AND"
+paths = ['''^tests[/\\](test_observability_contract\.py|test-app-log\.js)$''']
+regexes = ['''^gh[p]_0123456789abcdefghijklmnopqrstuvwxyz$''']
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+condition = "AND"
+paths = ['''^tests[/\\]test-app-log\.js$''']
+regexes = [
+  '''^AI[z]a0123456789abcdefghijklmnopqrstuvwxy$''',
+  '''^ya29[.]0123456789abcdefghijklmnopqrstuvwxyz$''',
+]
+
+[[rules.allowlists]]
+condition = "AND"
+paths = ['''^frontend[/\\]src[/\\]utils[/\\]observability\.test\.ts$''']
+regexes = ['''^sb_secret_123456$''']
+
+[[rules.allowlists]]
+condition = "AND"
+paths = ['''^tests[/\\]test-agent-runtime\.js$''']
+regexes = ['''^abcdef123456$''']
+
+[[rules.allowlists]]
+condition = "AND"
+paths = ['''^tests[/\\]vitest[/\\]turn-log\.test\.js$''']
+regexes = ['''^sk-abcdef1234567890abcd$''']
+
+[[rules.allowlists]]
+condition = "AND"
+paths = ['''^frontend[/\\]src[/\\]components[/\\]volantes[/\\]components[/\\]FloatingSizePanel\.tsx$''']
+regexes = ['''^(headings|sector)Size[23]up$''']
+
+[[rules.allowlists]]
+condition = "AND"
+paths = ['''^\.claude[/\\]agents[/\\]payments[/\\]agentic-payments\.md$''']
+regexes = ['''^ed25519_private_key$''']
