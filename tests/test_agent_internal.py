@@ -851,14 +851,35 @@ def test_grant_app_ignora_metodos_que_no_son_ui(store):
     assert store.grants_for("s1") == {}
 
 
-@pytest.mark.parametrize(("command", "risk"), [("Get-Date", "low"), ("Remove-Item file.txt", "high")])
-def test_shell_risk_is_persisted_without_autoapproval(store, command, risk):
-    approval = agent_internal.HANDLERS["agent_internal_approval_ensure"](
-        {"session_id": "s1", "call_id": "risk", "method": "shell_run", "params": {"command": command}})["approval"]
+def test_guard_autoapproval_allowlist_stays_empty():
+    assert not agent_internal._GUARD_AUTOAPPROVE_METHODS
+
+
+@pytest.mark.parametrize(
+    ("command", "risk", "reason"),
+    [
+        ("Get-Date", "low", "Lectura pura: get-date"),
+        ("Remove-Item file.txt", "high", "Requiere revisión"),
+        ("git tag example", "medium", "Requiere revisión"),
+        ('Get-Content "README.md', "medium", "Requiere revisión"),
+    ],
+)
+def test_shell_risk_is_persisted_without_autoapproval(store, command, risk, reason):
+    ensure = agent_internal.HANDLERS["agent_internal_approval_ensure"]
+    params = {"session_id": "s1", "call_id": "risk", "method": "shell_run", "params": {"command": command}}
+    approval = ensure(params)["approval"]
     assert approval["status"] == "pending"
     persisted = agent.AgentStore(store.base_dir).get_approval(approval["id"])
     assert persisted["status"] == "pending"
-    assert persisted["risk"] == risk and persisted["risk_reason"]
+    assert persisted["risk"] == risk
+    assert str(persisted["risk_reason"]).startswith(reason)
+    store.note_approval_risk(approval["id"], "low", "Lectura pura: registro anterior")
+    pending = agent_internal.HANDLERS["agent_internal_approvals_pending"]({"session_id": "s1"})["approvals"]
+    assert pending[0]["risk"] == risk
+    if risk != "low":
+        assert pending == [persisted]
+    assert store.get_approval(approval["id"])["risk_reason"] == "Lectura pura: registro anterior"
+    assert ensure(params)["approval"] == persisted
 
 
 @pytest.mark.parametrize("method", ["shell_run", "shell_job_start"])
