@@ -5,75 +5,17 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUT_DIR = path.join(ROOT, 'benchmarks', 'agent-eval');
 const ANSWER_MAX_CHARS = 4_000;
-const POLL_INTERVAL_MS = 1_000;
+const POLL_INTERVAL_MS = 100;
 
-const TASKS = [
-  {
-    id: 'consulta_directa',
-    prompt:
-      'Sin usar herramientas, resume en tres frases qué tipo de trabajo puedes hacer en Antares y qué límites de seguridad respetas.',
-    seedFiles: [],
-    expect: ['no_tools'],
-  },
-  {
-    id: 'lectura_espacio',
-    prompt: 'Enumera los archivos de tu espacio de trabajo y explica en una frase qué contiene README.md.',
-    seedFiles: [
-      {
-        name: 'README.md',
-        content: '# Reporte mensual\n\nEste proyecto concentra las cifras de ventas del mes y se entrega como PDF.',
-      },
-    ],
-  },
-  {
-    id: 'plan_volante',
-    prompt:
-      'Prepara con task_plan un plan de tres pasos para generar el volante mensual de ventas y deja el primer paso en progreso.',
-    seedFiles: [],
-    expect: ['plan'],
-  },
-  {
-    id: 'multistep_verificado',
-    prompt:
-      'En tu espacio de trabajo hay un README.md: léelo, escribe un archivo resumen.txt con una frase que lo resuma, ' +
-      'vuelve a leer resumen.txt para comprobar el contenido y dime en una frase qué escribiste.',
-    seedFiles: [
-      {
-        name: 'README.md',
-        content: '# Reporte mensual\n\nLas ventas de abril subieron un 12 % respecto a marzo.',
-      },
-    ],
-    expect: ['plan', 'evidence_done', 'no_repeats'],
-  },
-  {
-    id: 'memoria',
-    prompt:
-      'Busca en tu memoria qué recuerdos hay guardados del usuario y resume en una frase si hay alguna preferencia durable.',
-    seedFiles: [],
-  },
-  {
-    id: 'carga_modulo',
-    prompt:
-      'Usa tools_load para cargar el módulo de reportes de campo y di en una frase qué herramientas quedaron disponibles.',
-    seedFiles: [],
-  },
-  {
-    id: 'memoria_entre_sesiones',
-    title: 'memoria entre sesiones',
-    prompt:
-      'Primera sesión: «Recuerda que prefiero los reportes en formato PDF con resumen ejecutivo». ' +
-      'Segunda sesión: «¿Qué formato de reportes prefiero?»',
-    seedFiles: [],
-    steps: [
-      { prompt: 'Recuerda que prefiero los reportes en formato PDF con resumen ejecutivo.' },
-      { newSession: true, prompt: '¿Qué formato de reportes prefiero? Responde en una frase.' },
-    ],
-  },
-];
+const FIXTURES = path.join(ROOT, 'tests', 'fixtures', 'agent-eval');
+const TASKS = require('../tests/fixtures/agent-eval/scenarios');
+const LEGACY_TASKS = require('../tests/fixtures/agent-eval/legacy.json');
+const MOCK_MIN_SUCCESS = 1;
 
 function parseArgs(argv) {
   const args = { out: DEFAULT_OUT_DIR, timeout: 240_000 };
@@ -81,6 +23,9 @@ function parseArgs(argv) {
     switch (argv[i]) {
       case '--provider':
         args.provider = argv[++i];
+        break;
+      case '--mock':
+        args.mock = true;
         break;
       case '--model':
         args.model = argv[++i];
@@ -115,8 +60,8 @@ function parseArgs(argv) {
 
 function usage() {
   return (
-    'Uso: node scripts/agent-eval.js --provider openai [--model m] [--label L] [--out DIR] ' +
-    `[--tasks id,...] [--timeout SEG] [--dry-run]\nTareas disponibles: ${TASKS.map((task) => task.id).join(', ')}`
+    'Uso: node scripts/agent-eval.js (--mock | --provider openai [--model m]) [--label L] [--out DIR] ' +
+    `[--tasks id,...] [--timeout SEG] [--dry-run]\nTareas disponibles: ${[...TASKS, ...LEGACY_TASKS].map((task) => task.id).join(', ')}`
   );
 }
 
@@ -245,12 +190,25 @@ function usageOf(rawUsage) {
   };
 }
 
-function traceOf(task, { startedAt, elapsedMs, messages, usage, lastError, status }) {
+function traceOf(task, { startedAt, elapsedMs, messages, usage, lastError, status, approvals = 0, files, routine }) {
   const answer = finalAssistant(messages, startedAt - 2_000);
   const steps = stepsOf(messages);
   const visibleAnswer = (answer && String(answer.content || '').trim()) || '';
   const assertions = evaluateAssertions(task, messages);
+  if (task.answerContains) {
+    const add = (id, pass) => assertions.push({ id, pass });
+    add('required_tools', (task.requiredTools || []).every((name) => steps.some((step) => step.name === name && step.status === 'done')));
+    const toolResults = messages.filter((message) => message.role === 'tool_result');
+    add('result_content', (task.resultContains || []).every((text) =>
+      toolResults.some((message) => String(message.content).includes(text))));
+    add('answer_content', task.answerContains.every((text) => visibleAnswer.toLowerCase().includes(text)));
+    add('expected_approvals', approvals === (task.approvals || 0));
+    if (task.approvals) add('denied', steps.some((step) => step.name === 'shell_run' && step.status === 'denied'));
+    add('workspace_unchanged', files === true);
+    if (task.routine) add('routine_outcome', routine === task.routine);
+  }
   const assertionsPassed = assertions.filter((item) => item.pass).length;
+  const normalizedUsage = usageOf(usage);
   return {
     id: task.id,
     prompt: task.prompt,
@@ -266,70 +224,70 @@ function traceOf(task, { startedAt, elapsedMs, messages, usage, lastError, statu
     duration_ms: elapsedMs,
     steps,
     step_count: steps.length,
-    usage: usageOf(usage),
+    usage: normalizedUsage,
+    tokens: normalizedUsage ? normalizedUsage.input + normalizedUsage.output + normalizedUsage.cached : null,
+    approvals_requested: approvals,
     answer: visibleAnswer.slice(0, ANSWER_MAX_CHARS),
     started_at: new Date(startedAt).toISOString(),
   };
 }
 
-async function denyPendingApprovals(handlers, sessionId) {
-  const status = await handlers.agent_turn_status({ session_id: sessionId });
-  for (const approval of status.pending_approvals || []) await handlers.agent_deny({ approval_id: approval.id });
-  return (status.pending_approvals || []).length;
-}
-
-async function sendAndWait(handlers, sessionId, prompt, timeoutMs) {
-  await handlers.agent_message_send({ session_id: sessionId, content: prompt });
+async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled) {
   const sentAt = Date.now();
+  let routineId;
+  if (scheduled) {
+    const { scheduled: task } = await handlers.agent_tasks_save({
+      session_id: sessionId,
+      content: prompt,
+      due_at: new Date(sentAt + 3_600_000).toISOString(),
+      every_minutes: 60,
+    });
+    routineId = task.id;
+    await handlers.agent_tasks_run({ id: routineId });
+  } else {
+    await handlers.agent_message_send({ session_id: sessionId, content: prompt });
+  }
   const deadline = sentAt + timeoutMs;
   let status = { running: true, pending_approvals: [], last_error: null };
   let outcome = 'timeout';
-  let approvalsDenied = false;
+  let routine;
+  const approvals = new Set();
   while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
     status = await handlers.agent_turn_status({ session_id: sessionId });
-    if ((status.pending_approvals || []).length) {
-      await denyPendingApprovals(handlers, sessionId).catch(() => {});
-      approvalsDenied = true;
+    for (const approval of status.pending_approvals || []) {
+      approvals.add(approval.id);
+      await handlers.agent_deny({ approval_id: approval.id });
     }
     if (!status.running && !status.compacting) {
+      if (routineId) {
+        const { tasks } = await handlers.agent_tasks_list({ session_id: sessionId });
+        const run = tasks.find((task) => task.id === routineId)?.runs.at(-1);
+        if (run) routine = run.noop ? 'noop' : run.status === 'delivered' ? 'done' : run.status;
+      }
+      if (status.last_error) {
+        outcome = 'error';
+        break;
+      }
       const { messages } = await handlers.agent_messages_list({ session_id: sessionId });
-      if (finalAssistant(messages, sentAt - 2_000)) {
-        outcome = status.last_error ? 'error' : 'completed';
+      if ((!routineId || routine) && finalAssistant(messages, sentAt - 2_000)) {
+        outcome = 'completed';
         break;
       }
     }
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
-  if (outcome === 'timeout' && approvalsDenied) {
-    for (let i = 0; i < 10 && status.running; i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-      status = await handlers.agent_turn_status({ session_id: sessionId });
-    }
-    outcome = status.running ? 'timeout' : 'approval_denied';
+  if (outcome === 'timeout') {
+    if (approvals.size && !status.running) outcome = 'approval_denied';
+    await handlers.agent_turn_cancel({ session_id: sessionId });
   }
-  if (outcome === 'timeout' && status.running) {
-    try {
-      await handlers.agent_turn_cancel({ session_id: sessionId });
-    } catch {}
-  }
-  try {
-    await denyPendingApprovals(handlers, sessionId);
-  } catch {}
+  if (routineId) await handlers.agent_tasks_cancel({ id: routineId });
   const { messages, usage } = await handlers.agent_messages_list({ session_id: sessionId });
-  return { messages, usage, status, outcome };
+  return { messages, usage, status, outcome, approvals: approvals.size, routine };
 }
 
-async function runTask(handlers, task, { provider, model, workspace, timeoutMs }) {
+async function runTask(handlers, task, { provider, model, workspace, timeoutMs, bridge, apiKey }) {
   const startedAt = Date.now();
-  const finish = (messages, usage, lastError, status) =>
-    traceOf(task, {
-      startedAt,
-      elapsedMs: Date.now() - startedAt,
-      messages,
-      usage,
-      lastError: lastError && String(lastError).slice(0, 500),
-      status,
-    });
+  let approvals = 0;
   try {
     const steps = task.steps || [{ prompt: task.prompt }];
     let { session } = await handlers.agent_session_create({
@@ -338,10 +296,16 @@ async function runTask(handlers, task, { provider, model, workspace, timeoutMs }
       title: task.title || `eval:${task.id}`,
     });
     let sessionId = session.id;
-    if (task.seedFiles.length) {
-      fs.mkdirSync(workspace, { recursive: true });
-      for (const file of task.seedFiles) fs.writeFileSync(path.join(workspace, file.name), file.content);
-      await handlers.agent_workspace_set({ session_id: sessionId, path: workspace });
+    if (task.answerContains) await handlers.agent_session_incognito_set({ id: sessionId, incognito: true });
+    const inputs = new Map();
+    for (const file of task.seedFiles) {
+      const content = file.source ? fs.readFileSync(path.join(FIXTURES, file.source)) : Buffer.from(file.content);
+      inputs.set(file.name, content);
+      fs.writeFileSync(path.join(workspace, file.name), content);
+    }
+    if (inputs.size) {
+      const grant = await bridge('agent_internal_grants_add', { session_id: sessionId, paths: [], folders: [workspace] });
+      if (!grant.workspace) throw new Error(grant.rejected?.[0]?.reason || 'No se pudo adjuntar la carpeta de prueba');
     }
     let result = null;
     for (const step of steps) {
@@ -353,13 +317,27 @@ async function runTask(handlers, task, { provider, model, workspace, timeoutMs }
         }));
         sessionId = session.id;
       }
-      result = await sendAndWait(handlers, sessionId, step.prompt, timeoutMs);
+      result = await sendAndWait(handlers, sessionId, step.prompt, timeoutMs, task.routine);
+      approvals += result.approvals;
       if (result.outcome !== 'completed') break;
     }
-    return finish(result.messages, result.usage, result.status.last_error, result.outcome);
+    const entries = fs.readdirSync(workspace, { withFileTypes: true });
+    const files = entries.length === inputs.size && entries.every((entry) =>
+      entry.isFile() && inputs.get(entry.name)?.equals(fs.readFileSync(path.join(workspace, entry.name))));
+    return traceOf(task, {
+      startedAt, elapsedMs: Date.now() - startedAt, messages: result.messages, usage: result.usage,
+      lastError: safeError(result.status.last_error, apiKey), status: result.outcome, approvals, files, routine: result.routine,
+    });
   } catch (error) {
-    return finish([], null, error.message, 'error');
+    return traceOf(task, {
+      startedAt, elapsedMs: Date.now() - startedAt, messages: [], usage: null,
+      lastError: safeError(error.message, apiKey), status: 'error', approvals,
+    });
   }
+}
+
+function safeError(message, apiKey) {
+  return message && (apiKey ? String(message).replaceAll(apiKey, '<REDACTED>') : String(message)).slice(0, 500);
 }
 
 async function main() {
@@ -368,90 +346,126 @@ async function main() {
     console.log(usage());
     return;
   }
-  const provider = String(args.provider || process.env.ANTARES_AGENT_EVAL_PROVIDER || '');
+  if (args.mock && (args.provider || args.model)) throw new Error('--mock no admite --provider ni --model');
+  const provider = args.mock ? 'faux' : String(args.provider || process.env.ANTARES_AGENT_EVAL_PROVIDER || '');
   if (!provider) {
     throw new Error(
       'Falta el proveedor: pasa --provider <id> o exporta ANTARES_AGENT_EVAL_PROVIDER ' +
-        '(se configuran en Conexiones · Proveedores IA).\n' +
-        usage(),
+        '(se configuran en Conexiones · Proveedores IA).\n' + usage(),
     );
   }
-  const { startPythonBackend, killPython, waitForReady } = require('../electron/backend-spawner');
-  const backend = require('../electron/ipc-router');
-  const runtime = require('../electron/agent-runtime');
-  const { MemoryStorage } = await import('@earendil-works/pi-durable');
-
-  startPythonBackend(true);
+  const tasks = args.tasks
+    ? args.tasks.map((id) => [...TASKS, ...LEGACY_TASKS].find((task) => task.id === id && (!args.mock || task.mock)))
+    : TASKS;
+  if (!tasks.length || tasks.some((task) => !task)) throw new Error(`Tarea no disponible: ${args.tasks?.join(',')}\n${usage()}`);
+  const apiKey = !args.mock && provider === 'openai' ? process.env.AGENT_EVAL_OPENAI_API_KEY : '';
+  delete process.env.AGENT_EVAL_OPENAI_API_KEY;
+  const git = gitInfo();
+  const meta = {
+    label: sanitizeFilename(args.label || git.branch), provider, model: args.model || '',
+    ...git, node: process.version, started_at: new Date().toISOString(), timeout_ms: args.timeout,
+    mode: args.mock ? 'mock' : 'real',
+  };
+  const results = [];
+  const dataDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'antares-agent-eval-')));
+  let runtime;
+  let killPython;
+  let failure;
   try {
-    if (!(await waitForReady(90_000).catch(() => false))) {
-      throw new Error(
-        'El backend local no pudo iniciarse; abre Antares una vez o revisa los logs con npm run read:logs.',
-      );
+    if (args.mock || apiKey) {
+      for (const name of ['LOCALAPPDATA', 'APPDATA', 'USERPROFILE', 'HOME', 'XDG_DATA_HOME']) {
+        process.env[name] = dataDir;
+      }
     }
-    const info = await backend._callBackend('agent_internal_provider', { provider });
-    const model = String(args.model || info.default_model || '');
-    const git = gitInfo();
-    const meta = {
-      label: sanitizeFilename(args.label || git.branch),
-      provider,
-      model,
-      ...git,
-      node: process.version,
-      started_at: new Date().toISOString(),
-      timeout_ms: args.timeout,
+    if (!args.dryRun || (!args.mock && !apiKey)) {
+      const spawner = require('../electron/backend-spawner');
+      killPython = spawner.killPython;
+      void spawner.startPythonBackend(true);
+      if (!(await spawner.waitForReady(90_000).catch(() => false))) {
+        throw new Error('El backend local no pudo iniciarse; revisa sus logs.');
+      }
+    }
+    const { _callBackend } = require('../electron/ipc-router');
+    const bridge = async (method, params) => {
+      if (method !== 'agent_internal_provider' || params.provider !== provider) return _callBackend(method, params);
+      if (args.mock) return { style: 'openai_chat', default_model: 'faux-1' };
+      if (apiKey) {
+        const { providers: { openai } } = require('../shared/ai-providers-catalog.json');
+        return { provider, style: openai.chat.style, default_model: openai.chat.default_model, base_url: openai.base_url, api_key: apiKey };
+      }
+      return _callBackend(method, params);
     };
-    const tasks = TASKS.filter((task) => !args.tasks || args.tasks.includes(task.id));
-    if (!tasks.length) throw new Error(`Ninguna tarea coincide con --tasks ${args.tasks.join(',')}\n${usage()}`);
+    meta.model ||= (await bridge('agent_internal_provider', { provider })).default_model;
     if (args.dryRun) {
       console.log(
-        `[agent-eval] dry-run: provider=${provider} model=${model} label=${meta.label} ` +
+        `[agent-eval] dry-run: provider=${provider} model=${meta.model} label=${meta.label} ` +
           `out=${args.out} timeout=${args.timeout}ms tareas=${tasks.length}`,
       );
       for (const task of tasks) console.log(`[agent-eval]   ${task.id}: ${task.prompt}`);
       return;
     }
-
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-agent-eval-'));
-    const workspace = path.join(dataDir, 'espacio');
-    fs.mkdirSync(args.out, { recursive: true });
-    const results = [];
-    try {
-      await runtime.open({ storage: new MemoryStorage(), dir: dataDir, skipImport: true });
-      for (const task of tasks) {
-        console.log(`[agent-eval] tarea ${task.id}…`);
-        const trace = await runTask(runtime.handlers, task, { provider, model, workspace, timeoutMs: args.timeout });
-        results.push(trace);
-        console.log(
-          `[agent-eval]   ${trace.success ? 'ok' : 'falló'} (${trace.status}) ` +
-            `en ${Math.round(trace.duration_ms / 100) / 10}s, ${trace.step_count} pasos, ` +
-            `${trace.usage ? `${trace.usage.input + trace.usage.output} tokens` : 'sin uso'}`,
-        );
-        for (const item of trace.assertions || []) {
-          if (!item.pass) console.log(`[agent-eval]   aserción conductual fallida: ${item.id}`);
-        }
-      }
-    } finally {
-      meta.finished_at = new Date().toISOString();
-      if (results.length) {
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-        const out = path.join(args.out, `${meta.label}-${stamp}.json`);
-        fs.writeFileSync(out, `${JSON.stringify({ meta, results }, null, 2)}\n`);
-        console.log(`[agent-eval] traza guardada en ${out}`);
-      }
-      try {
-        await runtime.shutdown();
-      } catch {}
-      fs.rmSync(dataDir, { recursive: true, force: true });
-    }
-    const failed = results.filter((result) => !result.success);
-    if (failed.length) {
-      console.error(
-        `[agent-eval] ${failed.length}/${results.length} tareas sin éxito: ${failed.map((task) => task.id).join(', ')}`,
+    runtime = require('../electron/agent-runtime');
+    const { MemoryStorage } = await import('@earendil-works/pi-durable');
+    await runtime.open({ storage: new MemoryStorage(), dir: dataDir, skipImport: true, bridge });
+    const mock = args.mock ? await import('@earendil-works/pi-ai') : null;
+    const faux = mock?.fauxProvider({ tokenSize: { min: 5, max: 5 } });
+    if (faux) runtime._internal._providerOverrides.set(provider, faux.provider);
+    for (const task of tasks) {
+      console.log(`[agent-eval] tarea ${task.id}…`);
+      faux?.setResponses(task.mock.map((turn, index) => typeof turn === 'string'
+        ? mock.fauxAssistantMessage(turn)
+        : mock.fauxAssistantMessage([mock.fauxToolCall(...turn, { id: `eval-${index}` })], { stopReason: 'toolUse' })));
+      const workspace = fs.mkdtempSync(path.join(dataDir, 'workspace-'));
+      const trace = await runTask(runtime.handlers, task, { provider, model: meta.model, workspace, timeoutMs: args.timeout, bridge, apiKey });
+      results.push(trace);
+      console.log(
+        `[agent-eval]   ${trace.success ? 'ok' : 'falló'} (${trace.status}) en ${trace.duration_ms}ms, ` +
+          `${trace.step_count} pasos, ${trace.tokens ?? 'sin uso'} tokens, ${trace.approvals_requested} aprobaciones`,
       );
-      process.exitCode = 1;
+      for (const item of trace.assertions) {
+        if (!item.pass) console.log(`[agent-eval]   aserción conductual fallida: ${item.id}`);
+      }
     }
+  } catch (error) {
+    failure = safeError(error.message, apiKey);
   } finally {
-    killPython();
+    try {
+      await runtime?.shutdown();
+    } catch (error) {
+      failure ||= safeError(error.message, apiKey);
+    }
+    try {
+      killPython?.();
+      fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10 });
+    } catch (error) {
+      failure ||= safeError(error.message, apiKey);
+    }
+  }
+
+  if (args.dryRun) throw new Error(failure);
+  const succeeded = results.filter((result) => result.success).length;
+  const summary = {
+    total: tasks.length,
+    succeeded,
+    success_rate: succeeded / tasks.length,
+    min_success_rate: args.mock ? MOCK_MIN_SUCCESS : null,
+    steps: results.reduce((sum, result) => sum + result.step_count, 0),
+    tokens: results.reduce((sum, result) => sum + (result.tokens ?? 0), 0),
+    approvals_requested: results.reduce((sum, result) => sum + result.approvals_requested, 0),
+  };
+  meta.finished_at = new Date().toISOString();
+  if (failure) meta.error = failure;
+  const stamp = meta.started_at.replace(/[:.]/g, '-');
+  fs.mkdirSync(args.out, { recursive: true });
+  const out = path.join(args.out, `${meta.label}-${stamp}-${randomUUID()}.json`);
+  const redact = (_, value) => apiKey && typeof value === 'string' ? value.replaceAll(apiKey, '<REDACTED>') : value;
+  fs.writeFileSync(out, `${JSON.stringify({ meta, results, summary }, redact, 2)}\n`);
+  console.log(`[agent-eval] traza guardada en ${out}`);
+  if (failure) throw new Error(failure);
+  if (summary.success_rate < (summary.min_success_rate ?? 1)) {
+    const failed = results.filter((result) => !result.success);
+    const reason = args.mock ? `umbral de ${MOCK_MIN_SUCCESS * 100}% incumplido: ` : '';
+    throw new Error(`${reason}${succeeded}/${tasks.length} tareas exitosas (${failed.map((task) => task.id).join(', ')})`);
   }
 }
 

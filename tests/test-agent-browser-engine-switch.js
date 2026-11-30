@@ -111,6 +111,7 @@ async function main() {
     },
   });
   const launches = [];
+  const profileKeys = [];
   const tabs = [];
   let exitHandler = null;
   let linkClosed = 0;
@@ -137,12 +138,17 @@ async function main() {
         ? [{ id: 'chrome-session', label: 'Mi sesión de Chrome', session: true, path: 'C:\\User Data' }]
         : []),
     ],
-    launch: async (id) => {
+    launch: async (id, { profileKey }) => {
       launches.push(id);
+      profileKeys.push(profileKey);
+      let exited = false;
       return {
         id,
         onExit(handler) {
-          exitHandler = handler;
+          exitHandler = () => {
+            exited = true;
+            handler();
+          };
         },
         async openTab(options) {
           const contents = fakeContents('about:blank');
@@ -150,7 +156,7 @@ async function main() {
           return contents;
         },
         close() {
-          linkClosed += 1;
+          if (!exited) linkClosed += 1;
         },
       };
     },
@@ -363,6 +369,13 @@ async function main() {
     );
 
     browser.setEngine('edge');
+    const url = 'https://cuenta.example';
+    for (const [sessionId, profileId] of [['a1', 'revisor'], ['a2', 'revisor'], ['b1', 'editor'], ['a3', 'revisor']]) {
+      await browser.run('web_open', { url }, { sessionId, profileId });
+      browser.release(sessionId);
+    }
+    assert(profileKeys.at(-4) === null && profileKeys.slice(-3).join() === 'revisor,editor,revisor',
+      'el motor dedicado reutiliza el perfil entre conversaciones y cambia de perfil al cambiar de Bot');
     browser.close();
     assert(browser.state().engine === null, 'cerrar el navegador del agente olvida la elección');
   } finally {

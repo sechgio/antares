@@ -7,7 +7,7 @@ const { shared, bridge, aborted, sessionForConversation, requireSession, dispatc
 const policyEngine = require('./agent-policy-engine');
 const mcpProxy = require('./agent-mcp-proxy');
 const { MAX_CALLS_PER_SIGNATURE } = require('./agent-turn-policy');
-const { nativeTools, profileToolFilter, toolEnabled } = require('./agent-tool-registry');
+const { nativeContext, profileToolFilter, toolEnabled } = require('./agent-tool-registry');
 const { MAX_TOOL_STEPS, LIMIT_NOTE, toolBudget, turnState, callSignature } = require('./agent-turn-state');
 
 const MAX_REPEATS = 3;
@@ -235,9 +235,7 @@ async function beforeTool(call, api, context) {
   let approval;
   try {
     const approvedContext =
-      spec.kind === 'native'
-        ? await nativeTools().nativeToolContext(spec.name, sessionId, call.arguments || {})
-        : undefined;
+      spec.kind === 'native' ? await nativeContext(spec.name, sessionId, call.arguments || {}) : undefined;
     const scoped = scopedRules.length
       ? policyEngine.evaluateScoped(
           scopedRules,
@@ -377,4 +375,5 @@ module.exports = {
   WEB_AUTO_APPROVE,
   notifyDecision,
   requireSkill,
+  scopedRulesFor,
 };

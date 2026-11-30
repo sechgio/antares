@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 import urllib.request
+from http.client import HTTPMessage
+from typing import IO
 
 
 def _private_hosts_allowed() -> bool:
@@ -15,7 +17,9 @@ class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     destino — CWE-200 — y en POST los convierte en GET, así que tampoco
     funcionaban. El error indica registrar la URL final directamente."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(
+        self, req: urllib.request.Request, fp: IO[bytes], code: int, msg: str, headers: HTTPMessage, newurl: str
+    ) -> None:
         return None
 
 

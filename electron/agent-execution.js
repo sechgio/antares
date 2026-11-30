@@ -31,7 +31,7 @@ const {
   recordProfileUsage,
   profileInitialTools,
 } = require('./agent-tool-registry');
-const { WEB_AUTO_APPROVE, callKey, notifyDecision, requireSkill } = require('./agent-tool-gating');
+const { WEB_AUTO_APPROVE, callKey, notifyDecision, requireSkill, scopedRulesFor } = require('./agent-tool-gating');
 const { dispatchApproved } = require('./agent-tool-dispatch');
 const {
   budgetWarningText,
@@ -84,6 +84,7 @@ module.exports = {
   refreshTools,
   notifyDecision,
   dispatchApproved,
+  scopedRulesFor,
   sanitizeProviderError,
   contextWindowFor,
   compactionWindowFor,

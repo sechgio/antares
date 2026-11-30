@@ -65,6 +65,29 @@ it('fija y retira el presupuesto diario de tokens del agente', async () => {
   expect(save.mock.calls[1][0]).toMatchObject({ daily_tokens: null });
 });
 
+it('edita los límites de rutinas y permite volver a los valores predeterminados', async () => {
+  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
+  await act(async () => { render(<AgentEditor profile={{ ...saved, max_routines: 5, routine_min_minutes: 15 }}
+    onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  const maximum = screen.getByRole('spinbutton', { name: 'Máximo de rutinas' });
+  const minimum = screen.getByRole('spinbutton', { name: 'Intervalo mínimo de rutinas en minutos' });
+  expect(maximum).toHaveValue(5);
+  expect(minimum).toHaveValue(15);
+  fireEvent.change(maximum, { target: { value: '11' } });
+  expect(maximum).toBeInvalid();
+  fireEvent.change(maximum, { target: { value: '10' } });
+  fireEvent.change(minimum, { target: { value: '4' } });
+  expect(minimum).toBeInvalid();
+  fireEvent.change(minimum, { target: { value: '5' } });
+  const submit = screen.getByRole('button', { name: 'Guardar' });
+  await act(async () => { fireEvent.click(submit); });
+  expect(save).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: saved.id, max_routines: 10, routine_min_minutes: 5 }));
+  fireEvent.change(maximum, { target: { value: '' } });
+  fireEvent.change(minimum, { target: { value: '' } });
+  await act(async () => { fireEvent.click(submit); });
+  expect(save).toHaveBeenNthCalledWith(2, expect.objectContaining({ max_routines: null, routine_min_minutes: null }));
+});
+
 it('elige el alcance de memoria del agente y conserva el guardado', async () => {
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
   await act(async () => { render(<AgentEditor profile={{ ...saved, memory_scope: 'own' }}

@@ -486,6 +486,10 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
         ...entryId(entry),
         content: String((entry.data && entry.data.text) || ''),
         notice: true,
+        ...(entry.data?.sheet_connection_error ? { tool_calls: [{
+          id: `sheet:${entry.id}`, name: 'gsheets_read', params: {}, gated: false,
+          channel: 'cloud', status: 'failed', result: entry.data.sheet_connection_error,
+        }] } : {}),
         ...(handoff ? { handoff: { ...handoff, ...(task ? { status: task.status } : {}) } } : {}),
         ts: entryTs(entry, msg),
       });

@@ -24,7 +24,7 @@ const mcpProxy = require('./agent-mcp-proxy');
 const { resolvePortableProfile } = require('./agent-profiles');
 const {
   loadTools,
-  nativeTools,
+  nativeContext,
   profileFilter,
   profileToolFilter,
   profileBudget,
@@ -373,9 +373,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     params: args || {},
     approval_id: approvalId,
     channel: spec.channel || channelFor(spec.name, spec.module),
-    ...(spec.kind === 'native'
-      ? { context: await nativeTools().nativeToolContext(spec.name, sessionId, args || {}) }
-      : {}),
+    ...(spec.kind === 'native' ? { context: await nativeContext(spec.name, sessionId, args || {}) } : {}),
   };
   if (spec.name === 'skills_list' || spec.name === 'skills_read') {
     request.context = { profile_id: (await requireSession(sessionId)).profile?.id || null };

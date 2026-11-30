@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import email.message
 import urllib.error
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import format_datetime
 
 import pytest
@@ -50,7 +50,7 @@ def test_retry_after_seconds_are_respected_without_jitter(monkeypatch: pytest.Mo
 
 
 def test_retry_after_http_date_uses_simulated_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    now = datetime(2026, 10, 31, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 10, 31, 12, 0, 0, tzinfo=UTC)
     monkeypatch.setattr(agent_chat.time, "time", lambda: now.timestamp())
     retry_after = format_datetime(now.replace(second=10), usegmt=True)
     assert agent_chat._retry_delay_s(_http_error(429, retry_after), 0) == 10.0

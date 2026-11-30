@@ -16,7 +16,15 @@ const {
 } = require('./agent-shared');
 const sessionSearch = require('./session-search');
 const { sanitizeProviderError } = require('./agent-provider-registry');
-const { allToolSpecs, normal, nativeTools, sessionProfile, toolEnabled } = require('./agent-tool-registry');
+const {
+  allToolSpecs,
+  normal,
+  nativeTools,
+  browserProfileId,
+  nativeContext,
+  sessionProfile,
+  toolEnabled,
+} = require('./agent-tool-registry');
 const { callKey, waitResource } = require('./agent-tool-gating');
 
 const DISPATCH_POLL_INTERVAL_MS = 400;
@@ -178,7 +186,7 @@ async function dispatchNative(spec, request, context) {
     if (!(await toolEnabled(request.session_id, spec.name, context))) {
       return JSON.stringify({ error: `Herramienta deshabilitada en esta conversación: ${spec.name}` });
     }
-    request.context = await nativeTools().nativeToolContext(spec.name, request.session_id, request.params);
+    request.context = await nativeContext(spec.name, request.session_id, request.params);
     first = await bridge('agent_internal_dispatch', { ...request, native: true, gated: !!spec.gated });
   }
   if (first.execute !== 'native') {
@@ -194,12 +202,14 @@ async function dispatchNative(spec, request, context) {
     if (!(await toolEnabled(request.session_id, spec.name, context))) {
       throw new Error(`Herramienta deshabilitada en esta conversación: ${spec.name}`);
     }
+    const session = spec.name.startsWith('web_') ? await requireSession(request.session_id) : null;
     const result = await nativeTools().runNativeTool(spec.name, request.params, {
       sessionId: request.session_id,
       approvedContext: request.context,
-      ...(spec.name.startsWith('web_')
+      ...(session
         ? {
-            browserMode: (await sessionProfile(await requireSession(request.session_id)))?.browser_mode,
+            profileId: browserProfileId(session),
+            browserMode: (await sessionProfile(session))?.browser_mode,
             signal: context?.abortSignal,
           }
         : {}),
@@ -246,7 +256,7 @@ async function dispatchApproved(approval, context) {
       channel: approval.channel || spec.channel || channelFor(spec.name, spec.module),
     };
     if (spec.kind === 'native') {
-      request.context = await nativeTools().nativeToolContext(spec.name, request.session_id, request.params);
+      request.context = await nativeContext(spec.name, request.session_id, request.params);
       return dispatchNative(spec, request, context);
     }
     if (spec.kind === 'meta' && spec.name === 'task_schedule' && spec.gated) {

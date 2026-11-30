@@ -326,6 +326,16 @@ function nativeTools() {
   return shared.nativeTools || require('./agent-native-tools');
 }
 
+function browserProfileId(session) {
+  const profile = session.profile;
+  return profile?.portable ? `portable:${profile.id}` : profile?.id;
+}
+
+async function nativeContext(name, sessionId, params) {
+  const profileId = name.startsWith('web_') ? browserProfileId(await requireSession(sessionId)) : undefined;
+  return nativeTools().nativeToolContext(name, sessionId, params, profileId);
+}
+
 async function sessionProfile(session) {
   const id = session && session.profile && !session.profile.portable ? session.profile.id : null;
   return id ? (await profiles())[id] || null : null;
@@ -414,6 +424,8 @@ async function toolEnabled(sessionId, name, context) {
 
 module.exports = {
   nativeTools,
+  browserProfileId,
+  nativeContext,
   profileToolFilter,
   toolEnabled,
   allToolSpecs,

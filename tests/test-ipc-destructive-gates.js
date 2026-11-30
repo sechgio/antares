@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { strict: assert } = require('assert');
 
-const { finish, stubModule, evictModule } = require('./helpers/harness');
+const { finish, makeFakeProc, stubModule, evictModule } = require('./helpers/harness');
 const { loadIpcRouter } = require('./helpers/ipc-router');
 
 function evict(name) {
@@ -156,32 +156,68 @@ async function main() {
 
   {
     const dialogs = [];
+    const requests = [];
+    const proc = makeFakeProc({ ready: false });
+    const approval = {
+      args: ['-NoProfile', '-Command', 'Write-Output x'],
+      files: [{ path: 'powershell.exe', sha256: 'b'.repeat(64) }],
+      shell: true,
+      receipt: 'c'.repeat(64),
+    };
+    let response = 1;
+    let needsApproval = true;
+    proc.stdin.write = (line) => {
+      const request = JSON.parse(line);
+      requests.push(request);
+      const result = request.method === 'mcp_server_stdio_prepare' && needsApproval ? { approval } : {};
+      queueMicrotask(() => proc.stdout.emit('data', Buffer.from(JSON.stringify({
+        jsonrpc: '2.0', id: request.id, result,
+      }) + '\n')));
+      return true;
+    };
     const router = loadIpcRouter({
       electron: {
-        dialog: { showMessageBox: async (win, opts) => { dialogs.push(opts); return { response: 1 }; } },
+        dialog: { showMessageBox: async (win, opts) => { dialogs.push(opts); return { response }; } },
       },
       windowManager: { getMainWindow: () => ({ destroyed: false }) },
-      ready: true,
+      backend: { getProcess: () => proc },
     });
     const params = {
       name: 'Local',
       transport: 'stdio',
       command: 'powershell.exe',
-      args: ['-NoProfile', '-Command', 'Write-Output x'],
+      args: approval.args,
+      stdio_approval: 'renderer no confiable',
     };
     await assert.rejects(
       () => router._callBackend('mcp_server_add', params),
-      /cancelado/,
+      /cancelada/,
       'cancelar la confirmación nativa bloquea el registro MCP stdio',
     );
     assert.strictEqual(dialogs.length, 1, 'mcp_server_add stdio pide confirmación nativa');
-    assert.match(dialogs[0].detail, /powershell\.exe -NoProfile -Command Write-Output x/, 'el diálogo muestra el comando completo');
+    assert.equal(dialogs[0].buttons[0], 'Autorizar intérprete de comandos');
+    assert.match(dialogs[0].detail, /"powershell\.exe" "-NoProfile" "-Command" "Write-Output x"/);
+    assert.match(dialogs[0].detail, new RegExp(approval.files[0].sha256));
+    assert.deepEqual(requests.map(({ method }) => method), ['mcp_server_stdio_prepare']);
+
+    const later = Date.now() + 10000;
+    const now = Date.now;
+    Date.now = () => later;
+    response = 0;
+    try {
+      await router._callBackend('mcp_server_tools', { server: 'local', stdio_approval: 'forjado' });
+      assert.deepEqual(requests.at(-2).params, { server: 'local' });
+      assert.deepEqual(requests.at(-1).params, { server: 'local', stdio_approval: approval.receipt });
+    } finally {
+      Date.now = now;
+    }
+
     dialogs.length = 0;
-    await assert.rejects(
-      () => router._callBackend('mcp_server_add', { ...params, transport: 'http', url: 'https://example.com/mcp' }),
-      /Backend process not available/,
-      'un servidor MCP http no usa el gate de ejecución nativa',
-    );
+    needsApproval = false;
+    await router._callBackend('mcp_server_tools', { server: 'local', stdio_approval: 'forjado' });
+    assert.deepEqual(requests.at(-1).params, { server: 'local' });
+    await router._callBackend('mcp_server_add', { ...params, transport: 'http', url: 'https://example.com/mcp' });
+    assert(!Object.hasOwn(requests.at(-1).params, 'stdio_approval'));
     assert.strictEqual(dialogs.length, 0, 'http no abre confirmación de proceso nativo');
   }
 
