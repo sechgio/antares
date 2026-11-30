@@ -258,6 +258,19 @@ def test_agent_profile_tools_deny_is_an_optional_list_of_names():
             jsonschema.validate({**params, "tools_deny": tools_deny}, schema)
 
 
+def test_agent_profile_routing_fields_are_optional_and_bounded():
+    import jsonschema
+
+    schema = _catalog()["methods"]["agent_profile_save"]["inputSchema"]
+    legacy = {"name": "Revisor", "instructions": "Revisa documentos"}
+    model = {"provider": "xai", "model": "grok-4.7"}
+    jsonschema.validate({**legacy, "fallback_models": [model] * 3, "internal_model": model}, schema)
+    jsonschema.validate({**legacy, "fallback_models": [], "internal_model": None}, schema)
+    for extra in ({"fallback_models": [model] * 4}, {"fallback_models": [None]}, {"internal_model": {"provider": "xai"}}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**legacy, **extra}, schema)
+
+
 def test_agent_profile_daily_tokens_is_a_bounded_integer_or_null():
     import jsonschema
 

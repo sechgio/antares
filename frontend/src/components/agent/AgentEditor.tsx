@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, X } from 'lucide-react';
-import { agentApi, type AgentMemoryScope, type AgentProfile, type AgentRole, type AgentToolSpec } from '../../api/agentApi';
+import { agentApi, type AgentMemoryScope, type AgentModelRef, type AgentProfile, type AgentRole, type AgentToolSpec } from '../../api/agentApi';
 import type { AiProviderSpec } from '../../api/aiProvidersApi';
 import { errorMessage } from '../../utils/errors';
 import { useDialog } from '../../hooks/useDialog';
@@ -18,6 +18,7 @@ import { METHOD_LABELS } from './methodLabels';
 
 const FIELD = 'grid grid-cols-[96px_1fr] items-start gap-3 px-3 py-2.5';
 const LABEL = 'pt-1.5 text-[13px] text-[var(--text-secondary)]';
+const NO_MODEL = { provider: '', model: '' };
 
 const ROLE_HINT: Record<AgentRole, string> = {
   explorer: 'Solo lee datos; investiga y reúne evidencia.',
@@ -47,6 +48,8 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
   const [role, setRole] = useState<AgentRole>(profile?.role ?? 'explorer');
   const [memoryScope, setMemoryScope] = useState<AgentMemoryScope>(profile?.memory_scope ?? 'shared-read');
   const [model, setModel] = useState<{ provider: string; model: string } | null>(profile?.model ?? null);
+  const [fallbackModels, setFallbackModels] = useState(profile?.fallback_models ?? []);
+  const [internalModel, setInternalModel] = useState(profile?.internal_model ?? null);
   const [dailyTokens, setDailyTokens] = useState(profile?.daily_tokens ? String(profile.daily_tokens) : '');
   const [maxRoutines, setMaxRoutines] = useState(profile?.max_routines?.toString() ?? '');
   const [routineMinMinutes, setRoutineMinMinutes] = useState(profile?.routine_min_minutes?.toString() ?? '');
@@ -100,6 +103,8 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
         dreaming,
         recency_half_life_days: recencyDays,
         model: model ?? null,
+        fallback_models: fallbackModels,
+        internal_model: internalModel,
         tools: allTools ? null : [...selected],
         tools_deny: allTools ? [...denied] : [],
       });
@@ -128,6 +133,16 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudo borrar el agente'), type: 'error' });
     }
+  };
+
+  const selectFallback = (next: AgentModelRef, index: number) => {
+    if (fallbackModels.some((ref, i) => i !== index && ref.provider === next.provider && ref.model === next.model)) {
+      addToast({ message: 'Ese modelo ya está en la lista de respaldo', type: 'error' });
+      return;
+    }
+    const updated = [...fallbackModels];
+    updated[index] = next;
+    setFallbackModels(updated);
   };
 
   return (
@@ -254,6 +269,46 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
                 Se usa cuando este agente recibe un encargo delegado en segundo plano; sin él hereda el modelo de la
                 conversación que delega.
               </span>
+              {(providers.length > 0 || fallbackModels.length > 0 || internalModel) && (
+                <>
+                  <div className="space-y-1 pt-2">
+                    <span className="text-[13px] text-[var(--text-primary)]">Modelos de respaldo</span>
+                    <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                      Se prueban en este orden si el proveedor falla y el turno aún puede cambiar de modelo.
+                    </p>
+                    {fallbackModels.map((ref, index) => (
+                      <div className="flex items-center gap-2" key={index}>
+                        <span className="text-xs text-[var(--text-muted)]">{index + 1}.</span>
+                        <ModelPicker providers={providers} value={ref} label={`Modelo de respaldo ${index + 1}`}
+                          onChange={(next) => selectFallback(next, index)} />
+                        <Button variant="ghost" size="none" className="p-1.5" aria-label={`Quitar respaldo ${index + 1}`}
+                          onClick={() => setFallbackModels((items) => items.filter((_, i) => i !== index))}>
+                          <X size={13} aria-hidden="true" />
+                        </Button>
+                      </div>
+                    ))}
+                    {providers.length > 0 && fallbackModels.length < 3 && (
+                      <ModelPicker providers={providers} value={NO_MODEL} placeholder="Agregar respaldo"
+                        label="Agregar respaldo" onChange={(next) => selectFallback(next, fallbackModels.length)} />
+                    )}
+                  </div>
+                  <div className="space-y-1 pt-2">
+                    <span className="text-[13px] text-[var(--text-primary)]">Modelo interno</span>
+                    <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                      Para capturar recuerdos, consolidar el diario y resumir conversaciones largas.
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <ModelPicker providers={providers} value={internalModel ?? NO_MODEL}
+                        placeholder="Predeterminado" label="Elegir modelo interno" onChange={setInternalModel} />
+                      {internalModel && (
+                        <Button variant="ghost" size="none" className="p-1.5" aria-label="Quitar modelo interno" onClick={() => setInternalModel(null)}>
+                          <X size={13} aria-hidden="true" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
           <div className={FIELD}>
