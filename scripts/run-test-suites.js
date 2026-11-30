@@ -28,6 +28,7 @@ const CONTRACT_TESTS = [
   'test-review-policy.js',
   'test-admin-create-user-contract.js',
   'test-admin-delete-user-contract.js',
+  'test-supabase-edge-cors.js',
 ];
 
 const allNodeTests = fs

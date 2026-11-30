@@ -875,6 +875,11 @@ const _NATIVE_CALLS = {
     const { handleSupabaseSessionCall } = require('./supabase-session-handlers');
     return handleSupabaseSessionCall(method, params);
   },
+  supabase_admin: (method, params) => {
+    if (_resolveIsDev()) throw new Error('Supabase admin IPC is available only in the packaged app');
+    const { handleSupabaseAdminCall } = require('./supabase-admin-handlers');
+    return handleSupabaseAdminCall(method, params);
+  },
 };
 
 function _resolveCachedApiKey(provider) {

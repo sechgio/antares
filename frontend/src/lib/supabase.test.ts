@@ -1,8 +1,60 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { createClient, FunctionsHttpError } from '@supabase/supabase-js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createSupabaseAdminFetch } from '../api/supabaseAdminApi';
 import { createSecureSupabaseStorage } from './supabase';
 
 type Blob = Record<string, string>;
+
+it('uses IPC for both admin functions and preserves SDK responses', async () => {
+  const url = 'https://project.supabase.co';
+  const invoke = vi.fn(async (_method: string, params?: Record<string, unknown>) => ({
+    status: params?.function_name === 'admin-create-user' ? 200 : 403,
+    body: params?.function_name === 'admin-create-user' ? '{"user":{"id":"new-user"}}' : '{"error":"forbidden"}',
+    content_type: 'application/json',
+    relay_error: null,
+  }));
+  const client = createClient(url, 'public-key', {
+    accessToken: async () => 'user-token',
+    global: { fetch: createSupabaseAdminFetch(url, invoke) },
+  });
+  const createBody = { email: 'user@example.test', password: 'fixture-password', role: 'user' };
+  const deleteBody = { user_id: 'new-user' };
+  const created = await client.functions.invoke('admin-create-user', { body: createBody });
+  const denied = await client.functions.invoke('admin-delete-user', { body: deleteBody });
+
+  expect(created.error).toBeNull();
+  expect(created.data).toEqual({ user: { id: 'new-user' } });
+  expect(denied.error).toBeInstanceOf(FunctionsHttpError);
+  expect(await denied.response?.json()).toEqual({ error: 'forbidden' });
+  const requests = [{ name: 'admin-create-user', body: createBody }, { name: 'admin-delete-user', body: deleteBody }];
+  for (const [index, { name, body }] of requests.entries()) {
+    expect(invoke).toHaveBeenNthCalledWith(index + 1, 'supabase_admin_invoke', {
+      function_name: name,
+      authorization: 'Bearer user-token',
+      api_key: 'public-key',
+      client_info: expect.any(String),
+      body: JSON.stringify(body),
+    });
+  }
+});
+
+it('leaves other Supabase requests on the normal fetch path', async () => {
+  const response = Response.json([]);
+  const fetch = vi.fn(async () => response);
+  const invoke = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  try {
+    const url = 'https://project.supabase.co';
+    const endpoint = `${url}/rest/v1/rpc/admin_list_users`;
+    const options = { method: 'POST' };
+    await expect(createSupabaseAdminFetch(url, invoke)(endpoint, options)).resolves.toBe(response);
+    expect(fetch).toHaveBeenCalledWith(endpoint, options);
+    expect(invoke).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 function installBridge(puts: Blob[], seed: Blob | null = null): void {
   (window as unknown as { electronAPI?: unknown }).electronAPI = {
