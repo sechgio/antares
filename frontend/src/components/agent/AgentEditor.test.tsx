@@ -37,7 +37,7 @@ it('crea un agente con indicaciones y solo las herramientas elegidas', async () 
   fireEvent.click(screen.getByRole('switch', { name: 'Permitir templates_catalog' }));
   await act(async () => { fireEvent.click(create); });
   expect(save).toHaveBeenCalledWith({ name: 'Informe mensual', color: '#0E7490', description: '', role: 'explorer', instructions: 'Usa la plantilla de cortes',
-    starter: 'Prepara el informe', tools: ['templates_catalog'], tools_deny: [], memory_scope: 'shared-read', daily_tokens: null, dreaming: false, recency_half_life_days: 14, model: null });
+    starter: 'Prepara el informe', tools: ['templates_catalog'], tools_deny: [], memory_scope: 'shared-read', daily_tokens: null, dreaming: false, recency_half_life_days: 14, model: null, fallback_models: [], internal_model: null });
   expect(onSaved).toHaveBeenCalledWith(saved);
 });
 
@@ -142,7 +142,7 @@ it('permite empezar solo con nombre y sin abrir las opciones avanzadas', async (
   expect(create).toBeEnabled();
   expect(screen.getByLabelText('Indicaciones del agente')).not.toBeRequired();
   await act(async () => { fireEvent.click(create); });
-  expect(save).toHaveBeenCalledWith({ name: 'Revisor', color: '', role: 'explorer', instructions: '', description: '', starter: '', tools: null, tools_deny: [], memory_scope: 'shared-read', daily_tokens: null, dreaming: false, recency_half_life_days: 14, model: null });
+  expect(save).toHaveBeenCalledWith({ name: 'Revisor', color: '', role: 'explorer', instructions: '', description: '', starter: '', tools: null, tools_deny: [], memory_scope: 'shared-read', daily_tokens: null, dreaming: false, recency_half_life_days: 14, model: null, fallback_models: [], internal_model: null });
 });
 
 it('conserva el color al editar y permite volver al automático', async () => {
@@ -264,6 +264,32 @@ it('guarda un modelo propio del agente y permite volver a heredarlo', async () =
   fireEvent.click(screen.getByRole('switch', { name: 'Usar un modelo propio del agente' }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
   expect(save.mock.calls[1][0]).toMatchObject({ model: null });
+});
+
+it('guarda respaldos en orden y permite retirar un respaldo y el modelo interno', async () => {
+  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
+  const xai = { id: 'xai', label: 'xAI', default_model: 'grok-4.7', description: '', docs: '', editable_base_url: true,
+    default_base_url: '', provider: 'xai', configured: true, has_key: true, key_masked: null, base_url: '', needs_key: true };
+  const fallback_models = [{ provider: 'openai', model: 'gpt-5' }, { provider: 'ollama', model: 'llama3.1' }];
+  await act(async () => { render(<AgentEditor profile={{ ...saved, fallback_models }} providers={[xai]}
+    onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  const pick = async (label: string, model: string) => {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })); });
+    fireEvent.change(screen.getByLabelText('Buscar modelo'), { target: { value: model } });
+    fireEvent.click(screen.getByText(`Usar «${model}»`));
+  };
+  await pick('Agregar respaldo', 'grok-4.7');
+  expect(screen.queryByRole('button', { name: 'Agregar respaldo' })).toBeNull();
+  await pick('Elegir modelo interno', 'grok-4.7');
+  const submit = async () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
+  await submit();
+  const ref = { provider: 'xai', model: 'grok-4.7' };
+  expect(save.mock.calls[0][0]).toMatchObject({ fallback_models: [...fallback_models, ref], internal_model: ref });
+  fireEvent.click(screen.getByRole('button', { name: 'Quitar respaldo 2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Quitar modelo interno' }));
+  await submit();
+  expect(save.mock.calls[1][0]).toMatchObject({ fallback_models: [fallback_models[0], ref], internal_model: null });
+  expect(screen.getByRole('button', { name: 'Elegir modelo interno' })).toHaveTextContent('Predeterminado');
 });
 
 it('muestra el error del runtime sin cerrar el editor', async () => {

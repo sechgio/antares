@@ -601,7 +601,10 @@ async function beforeCompact(compaction, runtime, context) {
   let summary;
   try {
     const agent = await runtime.agent(context);
-    const ref = agent.model;
+    const execution = require('./agent-execution');
+    const internal = (await execution.sessionProfile((await sessions())[sessionId]))?.internal_model;
+    if (internal) await execution.ensureProvider(internal.provider, internal.model);
+    const ref = internal ? { provider: internal.provider, modelId: internal.model } : agent.model;
     const model = ref && runtime.models.getModel(ref.provider, ref.modelId);
     if (!model) throw new Error('sin modelo');
     try {

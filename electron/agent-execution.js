@@ -125,6 +125,7 @@ const UNATTENDED_ACTION_TOOLS = new Set(['cua_launch_app', ...UI_ACTION_TOOLS]);
 const MAX_UNATTENDED_ACTIONS = 25;
 const MAX_LOADED_TOOLS = 25;
 const CHILD_CONTROL_TOOLS = new Set(['agent_wake_parent', 'agent_progress_note', 'agent_room', 'task_report']);
+const REPLAY_SAFE_EFFECTS = new Set([...CHILD_CONTROL_TOOLS, 'agent_delegate', 'agent_message', 'agent_stop']);
 const MAX_DEFAULT_TOOLS = 100;
 const MAX_OPENAI_TOOLS = 128;
 
@@ -345,6 +346,108 @@ async function buildProvider(record) {
         : cappedOpenAIApi(withCacheTelemetry(shared.deps.aiOpenai.openAICompletionsApi())),
     ),
   });
+}
+
+const modelRoutes = new WeakMap();
+
+function routeModelRequests(models, retry) {
+  const stream = models.streamSimple.bind(models);
+  models.streamSimple = (primary, input, options) => {
+    const route = modelRoutes.get(input.messages[0]);
+    if (!route) return stream(primary, input, options);
+    const key = (ref) => `${ref.provider}/${ref.model}`;
+    const refs = [...new Map([
+      { provider: primary.provider, model: primary.id }, ...route.backups,
+    ].map((ref) => [key(ref), ref])).values()];
+    const first = route.selected ? refs.findIndex((ref) => key(ref) === route.selected) : 0;
+    const hasImages = input.messages.some((message) =>
+      Array.isArray(message.content) && message.content.some((part) => part.type === 'image'));
+    let result;
+    return {
+      result: async () => result,
+      async *[Symbol.asyncIterator]() {
+        const { isRetryableAssistantError } = await import('@earendil-works/pi-ai/utils/retry');
+        for (const [index, ref] of refs.entries()) {
+          if (index < first || (index > first && route.blocked)) continue;
+          options.signal.throwIfAborted();
+          let model = primary;
+          let requestOptions = options;
+          if (index > 0) {
+            try {
+              await ensureProvider(ref.provider, ref.model);
+              model = models.getModel(ref.provider, ref.model);
+            } catch {
+              options.signal.throwIfAborted();
+              model = undefined;
+            }
+            if (!model || (hasImages && !model.input.includes('image'))) {
+              if (index === first) throw new Error('El modelo de respaldo activo no está disponible para esta solicitud');
+              continue;
+            }
+            const levels = await reasoningLevels(ref.provider, ref.model);
+            const reasoning = options.reasoning && thinkingLevelFor(levels, options.reasoning);
+            requestOptions = { ...options, reasoning: reasoning === 'off' ? undefined : reasoning };
+          }
+          const events = stream(model, input, requestOptions);
+          let emitted = false;
+          for await (const event of events) {
+            if (event.type === 'error' || event.type === 'done' || !event.partial?.content.length) continue;
+            emitted = true;
+            yield event;
+          }
+          result = await events.result();
+          const status = /^(?:(?:HTTP|Error)\s+)?(429|5\d\d)(?:\b|:)/i.test(result.errorMessage || '');
+          if (result.stopReason !== 'error' || !status || emitted || options.signal.aborted ||
+              (index === first && retry.enabled && route.attempt <= retry.maxRetries && isRetryableAssistantError(result))) {
+            if (index > 0 && (emitted || !['error', 'aborted'].includes(result.stopReason))) {
+              await route.select(key(ref));
+            }
+            return;
+          }
+        }
+      },
+    };
+  };
+}
+
+async function routeRequest(messages, profile, rounds, api, context) {
+  if (!messages.length) return;
+  const { harness, BudgetDoc } = shared.state;
+  const { LiveDoc } = shared.deps.pi;
+  const budget = await api.snapshot(BudgetDoc, api.conversationId, context);
+  let route = budget?.modelRoute;
+  if (!route && rounds === 0 && profile?.fallback_models?.length) {
+    route = { backups: profile.fallback_models };
+    await harness.commit(async (tx) => {
+      (await tx.doc(BudgetDoc, api.conversationId)).modelRoute = route;
+    }, context);
+  }
+  if (!route) return;
+  const live = await api.snapshot(LiveDoc, api.conversationId, context);
+  const first = { ...messages[0] };
+  modelRoutes.set(first, {
+    ...route,
+    attempt: live.generation.attempt,
+    select: async (selected) => {
+      const record = turnState(api.conversationId).log;
+      if (record) record.routed_model = sanitizeProviderError(selected);
+      if (selected === route.selected) return;
+      await harness.commit(async (tx) => {
+        const current = await tx.doc(BudgetDoc, api.conversationId);
+        if (current.run === budget.run) current.modelRoute.selected = selected;
+      }, context);
+    },
+  });
+  return [first, ...messages.slice(1)];
+}
+
+async function blockModelFallback(api, context) {
+  const { harness, BudgetDoc } = shared.state;
+  const route = (await api.snapshot(BudgetDoc, api.conversationId, context))?.modelRoute;
+  if (!route || route.blocked) return;
+  await harness.commit(async (tx) => {
+    (await tx.doc(BudgetDoc, api.conversationId)).modelRoute.blocked = true;
+  }, context);
 }
 
 function withWorkingWindow(api) {
@@ -921,14 +1024,14 @@ async function refreshTools() {
         pi.hook(pi.GenerationTask, {
           beforeRequest: async ({ messages }, api, context) => {
             resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
-            if ((await toolBudget(api, context)) >= MAX_TOOL_STEPS) await pauseForBudget(api, context);
-            const budget = await profileBudget(
-              await sessionProfile((await sessions())[await sessionForConversation(api.conversationId, api, context)]),
-            );
+            const rounds = await toolBudget(api, context);
+            if (rounds >= MAX_TOOL_STEPS) await pauseForBudget(api, context);
+            const session = (await sessions())[await sessionForConversation(api.conversationId, api, context)];
+            const profile = await sessionProfile(session);
+            const budget = await profileBudget(profile);
             if (budget?.exhausted) await pauseForBudget(api, context, budget.usdExhausted ? 'usd_budget' : 'token_budget');
             await noteTurnStart(api, messages || []);
             const currentMemory = withoutOldMemorySnapshots(messages);
-            const rounds = shared.rounds.get(api.conversationId) || 0;
             const turn = shared.turns.get(api.conversationId);
             const prepared = withSentNotices(api.conversationId, envelopeToolResults(currentMemory), (list) => {
               const planned = planReminder(list, turn, rounds);
@@ -938,7 +1041,9 @@ async function refreshTools() {
             const next = compacted
               ? withSentNotices(api.conversationId, envelopeToolResults(compacted))
               : prepared;
-            return leadingSystem(next) || (next !== messages ? { messages: next } : undefined);
+            const arranged = leadingSystem(next);
+            const routed = session?.profile && await routeRequest(arranged?.messages || next, profile, rounds, api, context);
+            return routed ? { messages: routed } : arranged || (next !== messages ? { messages: next } : undefined);
           },
           afterTools: async (_output, results, api, context) => {
             await trackSilentToolRound(turnState(api.conversationId), results, api, context);
@@ -1151,6 +1256,7 @@ async function toolBudget(api, context, completed = false) {
       budget.run = run;
       budget.rounds = 0;
       delete budget.lastRound;
+      delete budget.modelRoute;
     }
     if (completed && budget.lastRound !== api.taskId) {
       budget.rounds += 1;
@@ -1330,6 +1436,7 @@ async function closeTurnLog(message, api) {
       turn_id: record.turn_id,
       session_id: record.session_id,
       agent: record.agent || '',
+      ...(record.routed_model ? { routed_model: record.routed_model } : {}),
       started_at: record.started_at,
       ended_at: new Date().toISOString(),
       status: stopReason === 'stop' && !error ? 'ok' : stopReason === 'aborted' ? 'failed' : 'error',
@@ -1961,7 +2068,10 @@ async function executeTool(spec, args, api, context) {
 }
 
 async function dispatchTool(spec, args, sessionId, api, context) {
-  if (spec.name === SCRIPT_TOOL) return dispatchScript(args, sessionId, api, context);
+  if (spec.name === SCRIPT_TOOL) {
+    await blockModelFallback(api, context);
+    return dispatchScript(args, sessionId, api, context);
+  }
   const portableProfile = resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
   if (mcpProxy.META.has(spec.name)) {
     const allows = await profileToolFilter(await requireSession(sessionId));
@@ -1972,6 +2082,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     spec = target.spec;
     args = target.args;
   }
+  if (spec.gated || spec.replay_safe !== true || REPLAY_SAFE_EFFECTS.has(spec.name)) await blockModelFallback(api, context);
   if (spec.kind === 'meta') {
     if (spec.name === 'task_report') {
       return { text: JSON.stringify(require('./agent-task-utils').normalizeTaskReport(args)) };
@@ -2502,6 +2613,7 @@ module.exports = {
   supportsReasoning,
   REASONING_EFFORTS,
   ensureProvider,
+  routeModelRequests,
   cappedOpenAIApi,
   refreshTools,
   notifyDecision,

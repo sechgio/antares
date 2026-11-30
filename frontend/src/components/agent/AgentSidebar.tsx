@@ -79,12 +79,10 @@ export function AgentSidebar({
   const [usageOpen, setUsageOpen] = useState(false);
   return (
     <>
-      {usageOpen && (
-        <Suspense fallback={null}>
-          <UsagePanel profiles={profiles} onClose={() => setUsageOpen(false)}
-            onConfigure={(profile) => { setUsageOpen(false); setEditing(profile); }} />
-        </Suspense>
-      )}
+      <Suspense fallback={null}>
+        {usageOpen && <UsagePanel profiles={profiles} onClose={() => setUsageOpen(false)}
+          onConfigure={(profile) => { setUsageOpen(false); setEditing(profile); }} />}
+      </Suspense>
       {editing && (
         <AgentEditor
           key={editing === 'new' ? 'new' : editing.id}
