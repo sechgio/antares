@@ -28,7 +28,7 @@ async function waitIdle(sessionId, timeoutMs = 15000) {
 }
 
 function makeBridge() {
-  const state = { dispatches: [], seq: 0, workspace: null };
+  const state = { dispatches: [], approvals: [], seq: 0, workspace: null };
   const bridge = async (method, params) => {
     switch (method) {
       case 'agent_internal_tools':
@@ -36,6 +36,7 @@ function makeBridge() {
           tools: [
             { name: 'canvas_list', description: 'Lista documentos de Canvas', gated: false, kind: 'backend', inputSchema: { type: 'object', properties: {} } },
             { name: 'task_plan', description: 'Declara el plan del turno', gated: false, kind: 'backend', inputSchema: { type: 'object', properties: {} } },
+            { name: 'shell_run', description: 'Ejecuta un comando', gated: true, kind: 'backend', inputSchema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } },
           ],
         };
       case 'agent_internal_provider':
@@ -54,8 +55,38 @@ function makeBridge() {
         return { result: null };
       case 'agent_internal_dispatch_cancel':
         return { cancelled: false };
+      case 'agent_internal_approval_ensure': {
+        let approval = state.approvals.find((item) => item.session_id === params.session_id && item.call_id === params.call_id);
+        if (!approval) {
+          approval = {
+            id: `approval_${++state.seq}`,
+            session_id: params.session_id,
+            call_id: params.call_id,
+            method: params.method,
+            params: params.params || {},
+            channel: params.channel,
+            status: 'pending',
+            created_at: Date.now(),
+            decided_at: null,
+          };
+          state.approvals.push(approval);
+        }
+        return { approval };
+      }
+      case 'agent_internal_approval_status': {
+        const approval = state.approvals.find((item) => item.id === params.approval_id);
+        return { approval };
+      }
+      case 'agent_internal_approval_decide': {
+        const approval = state.approvals.find((item) => item.id === params.approval_id);
+        if (!approval) throw new Error('approval no encontrado');
+        approval.status = params.approve ? 'approved' : 'denied';
+        approval.source = params.source;
+        approval.decided_at = Date.now();
+        return { approval };
+      }
       case 'agent_internal_approvals_pending':
-        return { approvals: [] };
+        return { approvals: state.approvals.filter((item) => item.status === 'pending') };
       case 'agent_internal_mentions':
         return { modules: [], unknown: [], ambiguous: [] };
       case 'agent_internal_memory_context':
@@ -189,6 +220,92 @@ async function main() {
     assert(fresh.status === 'ok' && fresh.tool_calls.length === 0, 'el turno siguiente no hereda llamadas del pausado');
     assert(fresh.input_summary === 'sigue', 'el turno siguiente registra su propio input');
     assert(fresh.turn_id !== paused.turn_id, 'el turno siguiente lleva turn_id propio');
+  }
+
+  {
+    const before = loggedTurns().length;
+    const shellDispatches = () => state.dispatches.filter((dispatch) => dispatch.result && dispatch.result.includes('shell_run')).length;
+    const shellBefore = shellDispatches();
+    runtime._internal.shared.securityReviewProvider = async () =>
+      '{"verdict":"block","reason":"borra datos; password=supersecreto2"}';
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('shell_run', { command: 'rm -rf /' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('No lo ejecuté'),
+    ]);
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'borra todo' });
+    assert(await waitIdle(session.id), 'el turno bloqueado por el revisor termina');
+    const approval = state.approvals.find((item) => item.session_id === session.id && item.method === 'shell_run');
+    assert(approval && approval.status === 'denied' && approval.source === 'reviewer', 'block cierra la aprobación como denegada por el revisor');
+    assert(shellDispatches() === shellBefore, 'block impide el dispatch de la acción');
+    const entry = loggedTurns()[before];
+    const review = entry && entry.security_reviews && entry.security_reviews[0];
+    assert(review && review.method === 'shell_run' && review.verdict === 'block', 'el veredicto block queda en el turn-log');
+    assert(!JSON.stringify(entry).includes('supersecreto2'), 'la razón del revisor se redacta en el turn-log');
+    runtime._internal.shared.securityReviewProvider = null;
+  }
+
+  {
+    const before = loggedTurns().length;
+    runtime._internal.shared.securityReviewProvider = async () =>
+      '{"verdict":"caution","reason":"puede modificar archivos; password=supersecreto3"}';
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('shell_run', { command: 'echo caution' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Ejecutado con permiso'),
+    ]);
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'ejecuta echo' });
+    const pendingSeen = await waitFor(async () =>
+      state.approvals.some((item) => item.session_id === session.id && item.method === 'shell_run' && item.status === 'pending'),
+    );
+    assert(pendingSeen, 'caution no auto-aprueba ni bloquea: la aprobación sigue esperando al usuario');
+    const pending = state.approvals.find((item) => item.session_id === session.id && item.method === 'shell_run');
+    const snapshot = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    const projected = (snapshot.pending_approvals || []).find((item) => item.id === pending.id);
+    assert(
+      projected && projected.security_review && projected.security_review.verdict === 'caution',
+      'la tarjeta pendiente recibe la anotación del revisor',
+    );
+    assert(!JSON.stringify(projected).includes('supersecreto3'), 'la anotación visible de la tarjeta redacta secretos');
+    await runtime.handlers.agent_approve({ approval_id: pending.id });
+    assert(await waitIdle(session.id), 'el turno con caution aprobado manualmente termina');
+    assert(
+      state.dispatches.some((dispatch) => dispatch.session_id === session.id && dispatch.result.includes('shell_run')),
+      'la aprobación humana después de caution ejecuta la acción',
+    );
+    const entry = loggedTurns()[before];
+    assert(
+      entry.security_reviews && entry.security_reviews.some((review) => review.verdict === 'caution'),
+      'el veredicto caution queda en el turn-log',
+    );
+    runtime._internal.shared.securityReviewProvider = null;
+  }
+
+  {
+    const before = loggedTurns().length;
+    runtime._internal.shared.securityReviewProvider = async () => {
+      throw new Error('proveedor caído');
+    };
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('shell_run', { command: 'echo fallback' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Ejecutado tras aprobar'),
+    ]);
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'ejecuta otro echo' });
+    const pendingSeen = await waitFor(async () =>
+      state.approvals.some((item) => item.session_id === session.id && item.method === 'shell_run' && item.status === 'pending'),
+    );
+    assert(pendingSeen, 'el revisor caído deja la aprobación humana intacta');
+    const pending = state.approvals.find((item) => item.session_id === session.id && item.method === 'shell_run');
+    await runtime.handlers.agent_approve({ approval_id: pending.id });
+    assert(await waitIdle(session.id), 'el turno con revisor caído termina tras la aprobación manual');
+    assert(
+      state.dispatches.some((dispatch) => dispatch.session_id === session.id && dispatch.result.includes('shell_run')),
+      'el revisor caído no impide la acción aprobada por el usuario',
+    );
+    const entry = loggedTurns()[before];
+    assert(!entry.security_reviews, 'el revisor caído no inventa un veredicto en el turn-log');
+    runtime._internal.shared.securityReviewProvider = null;
   }
 
   await runtime.shutdown();

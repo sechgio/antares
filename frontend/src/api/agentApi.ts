@@ -15,7 +15,7 @@ export type AgentPermissionMode = 'ask' | 'auto' | 'full';
 export type AgentChannel = 'terminal' | 'files' | 'desktop' | 'cloud' | 'mcp' | 'documents' | 'memory' | 'agenda' | 'other';
 export type AgentChannelRule = 'ask' | 'allow' | 'deny';
 export type AgentApprovalRules = Partial<Record<AgentChannel, AgentChannelRule>>;
-export type AgentApprovalSource = 'manual' | 'rule' | 'full' | 'web' | 'cancel' | 'scoped' | 'smart';
+export type AgentApprovalSource = 'manual' | 'rule' | 'full' | 'web' | 'cancel' | 'scoped' | 'smart' | 'reviewer';
 export type AgentScopedRuleScope = 'path' | 'command' | 'domain' | 'app' | 'mcp';
 
 export interface AgentScopedRule {
@@ -237,6 +237,7 @@ export interface AgentApproval {
   consumed_by?: string;
   risk?: 'low' | 'medium' | 'high';
   risk_reason?: string;
+  security_review?: { verdict: 'ok' | 'caution' | 'block'; reason: string };
   context?: { account?: string; tool?: string; sheet_id?: string; scopes?: string[]; filename?: string;
     page_url?: string; page_time_origin?: number; domain?: string; policy_blocked?: boolean;
     computer?: { app?: string; window?: string; element?: string }; subagent?: string; subagent_role?: AgentRole;

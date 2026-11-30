@@ -86,9 +86,23 @@ function normalizeToolCall(raw) {
   return call;
 }
 
+function normalizeSecurityReview(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const verdict = String(raw.verdict || '');
+  if (!['ok', 'caution', 'block'].includes(verdict)) return null;
+  return {
+    method: String(raw.method || '').slice(0, 120),
+    verdict,
+    reason: String(raw.reason || '').slice(0, 300),
+  };
+}
+
 function normalizeEntry(raw) {
   const source = raw && typeof raw === 'object' ? raw : {};
   const toolCalls = Array.isArray(source.tool_calls) ? source.tool_calls.map(normalizeToolCall) : [];
+  const securityReviews = Array.isArray(source.security_reviews)
+    ? source.security_reviews.map(normalizeSecurityReview).filter(Boolean).slice(0, 20)
+    : [];
   let status = STATUSES.has(source.status) ? source.status : 'error';
   let error = source.error == null ? null : String(source.error);
   if (status === 'error' && source.status != null && source.status !== '' && !STATUSES.has(source.status)) {
@@ -113,6 +127,7 @@ function normalizeEntry(raw) {
     output_summary: String(source.output_summary ?? ''),
     error,
   };
+  if (securityReviews.length) entry.security_reviews = securityReviews;
   return redactValue(entry);
 }
 
@@ -240,4 +255,4 @@ async function listTurns(filters = {}, overrides = {}) {
   return matches;
 }
 
-module.exports = { appendTurn, listTurns, DEFAULT_LOG_PATH, DEFAULT_MAX_MB };
+module.exports = { appendTurn, listTurns, redactText: redactString, DEFAULT_LOG_PATH, DEFAULT_MAX_MB };
