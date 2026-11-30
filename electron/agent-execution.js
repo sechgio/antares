@@ -36,7 +36,7 @@ const sessionSearch = require('./session-search');
 
 const compaction = require('./agent-compaction');
 
-const { appendTurn } = require('./turn-log');
+const { appendTurn, redactText: redactTurnSecrets } = require('./turn-log');
 const { MAX_CALLS_PER_SIGNATURE, trackSilentTurn, trackSilentToolRound } = require('./agent-turn-policy');
 
 const MAX_TOOL_STEPS = 40;
@@ -214,6 +214,39 @@ async function ensureProvider(providerId, modelId) {
   if (modelId) record.modelIds.add(modelId);
   shared.providers.set(providerId, record);
   shared.state.models.setProvider(await buildProvider(record));
+}
+
+const SECURITY_REVIEW_MODEL_IDS = Object.freeze({
+  openai: 'gpt-4o-mini',
+  anthropic: 'claude-haiku-4-5',
+  openrouter: 'openai/gpt-4o-mini',
+});
+
+async function securityReviewWithModel(session, prompt, context, reviewOptions = {}) {
+  if (shared.securityReviewProvider) return shared.securityReviewProvider(prompt);
+  const providerId = session && session.provider;
+  const modelId = SECURITY_REVIEW_MODEL_IDS[providerId] || (session && session.model);
+  if (!providerId || !modelId) throw new Error('sin modelo para el revisor');
+  if (shared.providerOverrides.has(providerId)) throw new Error('proveedor sustituido sin revisor inyectado');
+  await ensureProvider(providerId, modelId);
+  const model = shared.state.models.getModel(providerId, modelId);
+  if (!model) throw new Error('modelo del revisor no disponible');
+  const signals = [context && context.abortSignal, reviewOptions && reviewOptions.signal].filter(Boolean);
+  const message = await shared.state.models.completeSimple(
+    model,
+    { messages: [{ role: 'user', content: [{ type: 'text', text: prompt }], timestamp: Date.now() }] },
+    { cacheRetention: 'none', maxTokens: 240, signal: signals.length ? AbortSignal.any(signals) : undefined },
+  );
+  try {
+    await recordProfileUsage(session, message.usage);
+  } catch {}
+  if (message.stopReason !== 'stop') throw new Error(`el revisor no terminó (${message.stopReason})`);
+  const text = (message.content || [])
+    .filter((block) => block && block.type === 'text')
+    .map((block) => block.text || '')
+    .join('\n');
+  if (!text.trim()) throw new Error('el revisor no devolvió texto');
+  return text;
 }
 
 const OPENAI_NATIVE_HOST = /(^|\.)(openai\.com|openrouter\.ai|openai\.azure\.com)$/i;
@@ -1406,6 +1439,22 @@ function lastUserContent(messages) {
   return '';
 }
 
+function noteSecurityReview(api, name, review) {
+  try {
+    const turn = shared.turns.get(api.conversationId);
+    if (!turn || !turn.log) return;
+    turn.log.security_reviews ||= [];
+    if (turn.log.security_reviews.length >= 20) return;
+    turn.log.security_reviews.push({
+      method: String(name || ''),
+      verdict: String((review && review.verdict) || ''),
+      reason: boundedSummary((review && review.reason) || ''),
+    });
+  } catch (err) {
+    console.error('[agent] registro de turnos: revisión no registrada:', (err && err.message) || err);
+  }
+}
+
 function noteToolResult(api, name, text, isError) {
   try {
     const turn = shared.turns.get(api.conversationId);
@@ -1438,6 +1487,7 @@ async function closeTurnLog(message, api) {
       ended_at: new Date().toISOString(),
       status: stopReason === 'stop' && !error ? 'ok' : stopReason === 'aborted' ? 'failed' : 'error',
       tool_calls: record.tool_calls,
+      security_reviews: record.security_reviews,
       input_summary: record.input_summary || '',
       output_summary: boundedSummary(messageText(message && message.content)),
       error: stopReason === 'length' && !error ? 'respuesta truncada por límite de longitud' : error,
@@ -1743,6 +1793,34 @@ async function beforeTool(call, api, context) {
         source: autoSource,
       }));
     }
+    if (!autoSource && approval.status === 'pending') {
+      const reviewInput = policyEngine.securityReviewInput(
+        call.name,
+        call.arguments || {},
+        { ...approvedContext, ...mcpIdentity },
+        channel,
+      );
+      if (approval.risk) reviewInput.guard_risk = String(approval.risk).slice(0, 20);
+      if (approval.risk_reason) reviewInput.guard_reason = String(approval.risk_reason).slice(0, 160);
+      const review = await policyEngine.reviewSecurity(reviewInput, (prompt, _input, reviewOptions) =>
+        securityReviewWithModel(session, prompt, context, reviewOptions),
+      );
+      if (review) {
+        review.reason = redactTurnSecrets(review.reason);
+        noteSecurityReview(api, call.name, review);
+        if (review.verdict === 'block') {
+          await bridge('agent_internal_approval_decide', {
+            approval_id: approval.id,
+            approve: false,
+            source: 'reviewer',
+          });
+          return {
+            block: `El revisor de seguridad bloqueó esta acción: ${review.reason || 'riesgo claramente peligroso'}`,
+          };
+        }
+        if (review.verdict === 'caution' && review.reason) shared.approvalReviews.set(approval.id, review);
+      }
+    }
   } catch (err) {
     return { block: connectionErrorResult(err) || String((err && err.message) || err) };
   }
@@ -1766,6 +1844,7 @@ async function beforeTool(call, api, context) {
     return { block: 'La aprobación expiró; vuelve a pedírselo al agente' };
   } finally {
     shared.liveApprovals.delete(approval.id);
+    shared.approvalReviews.delete(approval.id);
   }
 }
 

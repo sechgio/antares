@@ -40,6 +40,8 @@ const shared = {
   toolSpecs: new Map(),
   approvalsByCall: new Map(),
   liveApprovals: new Set(),
+  approvalReviews: new Map(),
+  securityReviewProvider: null,
   decisionWaiters: new Map(),
   rounds: new Map(),
   turns: new Map(),
