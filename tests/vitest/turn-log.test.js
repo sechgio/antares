@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import turnLog from '../../electron/turn-log.js';
 
-const { appendTurn, listTurns } = turnLog;
+const { appendTurn, listTurns, noteDbOp, flushDbOps } = turnLog;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -65,9 +65,7 @@ describe('appendTurn', () => {
       output_summary: 'hecho',
       error: null,
     });
-    expect(stored.tool_calls).toEqual([
-      { name: 'noop', applied: true, verified: { kind: 'exit_code', value: 0 } },
-    ]);
+    expect(stored.tool_calls).toEqual([{ name: 'noop', applied: true, verified: { kind: 'exit_code', value: 0 } }]);
     expect(returned.turn_id).toBe('turn_1');
   });
 
@@ -222,6 +220,28 @@ describe('listTurns', () => {
 
   it('devuelve lista vacía cuando no hay log', () => {
     return expect(listTurns({}, { logPath })).resolves.toEqual([]);
+  });
+});
+
+describe('noteDbOp', () => {
+  it('anota solo la operación y la duración, y listTurns la ignora', async () => {
+    process.env.TURN_LOG_PATH = logPath;
+    try {
+      noteDbOp('commit', 1.26);
+      noteDbOp('session_search', 4);
+      noteDbOp('submit', -1);
+      noteDbOp('query', 3);
+      await flushDbOps();
+      const lines = readLines();
+      expect(lines).toHaveLength(2);
+      expect(JSON.parse(lines[0])).toEqual({ kind: 'db_op', op: 'commit', ms: 1.3 });
+      expect(JSON.parse(lines[1])).toEqual({ kind: 'db_op', op: 'session_search', ms: 4 });
+      expect(lines.join('\n')).not.toContain('query');
+      seed({ turn_id: 'turn_1' });
+      await expect(listTurns({}, { logPath })).resolves.toEqual([expect.objectContaining({ turn_id: 'turn_1' })]);
+    } finally {
+      delete process.env.TURN_LOG_PATH;
+    }
   });
 });
 

@@ -355,7 +355,8 @@ async function hasCompaction(sessionId) {
   return (await allEntriesOf(sessionId)).some((entry) => entry.kind === 'pi.compaction');
 }
 
-function auditRecords(dir) {
+async function auditRecords(dir) {
+  await compactionModule.flushAudit();
   const file = path.join(dir, 'compactions-log.jsonl');
   return fs.existsSync(file)
     ? fs
@@ -775,7 +776,7 @@ async function main() {
     assert(listing.usage && listing.usage.compactions === 1, 'el medidor cuenta la compactación aplicada');
     assert(listing.compacting === false, 'el estado «compactando» se apaga al terminar');
     assert(
-      await waitFor(() => auditRecords(dir).some((record) => record.outcome === 'summary' && record.reason === 'threshold' && record.entry_id)),
+      await waitFor(async () => (await auditRecords(dir)).some((record) => record.outcome === 'summary' && record.reason === 'threshold' && record.entry_id)),
       'la auditoría registra la entrada durable de la compactación',
     );
     await runtime.shutdown();
@@ -985,7 +986,7 @@ async function main() {
       'el resumen colocado conserva lo sagrado',
     );
     assert(
-      auditRecords(dir).some((record) => record.outcome === 'summary'),
+      (await auditRecords(dir)).some((record) => record.outcome === 'summary'),
       'la compactación queda registrada',
     );
     await runtime.shutdown();
@@ -1012,7 +1013,7 @@ async function main() {
       'el aviso no vuelca el resumen mecánico en el chat',
     );
     assert(
-      auditRecords(dir).some((record) => record.outcome === 'emergency'),
+      (await auditRecords(dir)).some((record) => record.outcome === 'emergency'),
       'el resumen de emergencia queda registrado',
     );
     await runtime.shutdown();
@@ -1059,7 +1060,7 @@ async function main() {
     const decision = await compactionModule.beforeCompact(fakeCompaction(), fakeRuntime(convId), state.ctx);
     assert(decision && decision.decline === true, 'no compacta con una aprobación pendiente');
     assert(
-      auditRecords(dir).some((record) => record.detail === 'pending_approvals' && record.outcome === 'declined'),
+      (await auditRecords(dir)).some((record) => record.detail === 'pending_approvals' && record.outcome === 'declined'),
       'el rechazo por aprobación pendiente queda en el registro',
     );
     shared.live.delete(convId);
@@ -1076,7 +1077,7 @@ async function main() {
     const decision = await compactionModule.beforeCompact(fakeCompaction(), fakeRuntime(convId), state.ctx);
     assert(decision && decision.decline === true, 'no compacta con una herramienta en vuelo sin resultado');
     assert(
-      auditRecords(dir).some((record) => record.detail === 'tool_in_flight' && record.outcome === 'declined'),
+      (await auditRecords(dir)).some((record) => record.detail === 'tool_in_flight' && record.outcome === 'declined'),
       'el rechazo por herramienta en vuelo queda en el registro',
     );
     shared.live.delete(convId);
@@ -1145,7 +1146,7 @@ async function main() {
       'el gasto de cada llamada de resumen queda en pi.usage',
     );
     assert(
-      !auditRecords(dir).some((record) => record.outcome === 'summary') && !bridgeState.memoryCalls?.length,
+      !(await auditRecords(dir)).some((record) => record.outcome === 'summary') && !bridgeState.memoryCalls?.length,
       'generar un resumen sin confirmar la entrada conserva la memoria y la auditoría de checkpoints',
     );
     const commit = state.harness.commit;
@@ -1399,7 +1400,7 @@ async function main() {
       'el volcado escribe solo entradas journal validadas',
     );
     assert(
-      auditRecords(dir).some((record) => record.outcome === 'flush' && record.detail === 'saved=1 rejected=0'),
+      (await auditRecords(dir)).some((record) => record.outcome === 'flush' && record.detail === 'saved=1 rejected=0'),
       'el registro cuenta las entradas volcadas',
     );
     shared.live.delete(convId);
@@ -1430,7 +1431,7 @@ async function main() {
     assert(flushCalls === 0, 'el modo incógnito no gasta modelo en el volcado');
     assert(!bridgeState.flushes?.length, 'el modo incógnito no escribe journal durante la compactación');
     assert(
-      auditRecords(dir).some((record) => record.outcome === 'flush' && record.detail === 'incógnito'),
+      (await auditRecords(dir)).some((record) => record.outcome === 'flush' && record.detail === 'incógnito'),
       'el registro explica el volcado omitido por incógnito',
     );
     shared.live.delete(convId);
