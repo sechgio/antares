@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -166,9 +167,9 @@ def test_stdio_resolves_cmd_from_path(mcp_root, monkeypatch):
 
 
 def test_stdio_roundtrips_utf8_with_non_utf8_locale(mcp_root, monkeypatch):
-    popen = mcp_client.subprocess.Popen
+    popen = subprocess.Popen
     monkeypatch.setattr(
-        mcp_client.subprocess, "Popen", lambda *args, **kwargs: popen(*args, **({"encoding": "cp1252"} | kwargs))
+        subprocess, "Popen", lambda *args, **kwargs: popen(*args, **({"encoding": "cp1252"} | kwargs))
     )
     script = mcp_root / "utf8_mcp.py"
     server = _FAKE_SERVER.replace(

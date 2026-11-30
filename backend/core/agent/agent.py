@@ -311,6 +311,11 @@ class AgentStore:
         with self._lock:
             return {key: dict(value) for key, value in (self._grants.get(session_id) or {}).items()}
 
+    def all_grants(self) -> dict[str, JsonObject]:
+        with self._lock:
+            return {f"{session_id}:{key}": dict(value)
+                    for session_id, grants in self._grants.items() for key, value in grants.items()}
+
     def revoke_grant(self, session_id: str, path: str) -> int:
         with self._lock:
             grants = self._grants.get(session_id) or {}

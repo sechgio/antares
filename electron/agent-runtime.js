@@ -1439,6 +1439,7 @@ async function skillsIndex(session, tools) {
   if (!tools.some((tool) => tool.name === 'skills_read')) return null;
   const { skills } = await bridge('agent_skills_list', {}).catch(() => ({ skills: [] }));
   const index = (skills || [])
+    .filter((skill) => skill.review_status !== 'pending')
     .slice(0, MAX_INDEXED_SKILLS)
     .map((skill) => `- ${skill.name} (skill_id ${skill.id}): ${String(skill.description || '').slice(0, 160)}`)
     .join('\n');
