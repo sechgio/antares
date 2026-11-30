@@ -1,0 +1,380 @@
+'use strict';
+
+const { channelFor } = require('./agent-channels');
+const { clampRetryAfterMs } = require('./agent-http');
+const { connectionErrorResult } = require('./cloud-connector-common');
+const {
+  shared,
+  bridge,
+  aborted,
+  sessions,
+  validation,
+  requireSession,
+  dispatchCallId,
+  providerCallId,
+  dispatchTaskId,
+} = require('./agent-shared');
+const sessionSearch = require('./session-search');
+const { sanitizeProviderError } = require('./agent-provider-registry');
+const {
+  allToolSpecs,
+  normal,
+  nativeTools,
+  browserProfileId,
+  nativeContext,
+  sessionProfile,
+  toolEnabled,
+} = require('./agent-tool-registry');
+const { callKey, waitResource, waitForDecision } = require('./agent-tool-gating');
+
+const DISPATCH_POLL_INTERVAL_MS = 400;
+const DISPATCH_POLL_MAX_FAILURES = 8;
+const DISPATCH_POLL_ERROR_BACKOFF_MAX_MS = 4000;
+const DISPATCH_POLL_DEADLINE_MS = require('../shared/ipc-method-catalog').TIMEOUTS.heavy;
+
+const INTERRUPTED_RESULT = shared.INTERRUPTED_RESULT;
+
+async function searchSessions(args, currentSessionId, context) {
+  const query = typeof args.query === 'string' ? args.query.trim() : '';
+  if (!query || query.length > 200) throw validation('Indica un texto de búsqueda de hasta 200 caracteres');
+  const limit = args.limit === undefined ? 5 : args.limit;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw validation('El límite debe estar entre 1 y 10');
+  if (args.session_id !== undefined && typeof args.session_id !== 'string')
+    throw validation('Indica una conversación válida');
+  const words = normal(query).split(/\s+/);
+  const ranked = sessionSearch.available();
+  const docs = [];
+  const candidates = Object.values(await sessions())
+    .filter(
+      (session) =>
+        !session.deleted && (args.session_id ? session.id === args.session_id : session.id !== currentSessionId),
+    )
+    .sort((first, second) => (second.updated_at || 0) - (first.updated_at || 0));
+  const matches = [];
+  let searched = 0;
+  let truncated = false;
+  for (const session of candidates) {
+    if (context?.abortSignal?.aborted) throw aborted();
+    const conv = await shared.state.harness.conversation(session.conversationId, context);
+    if (!conv) continue;
+    searched += 1;
+    let cursor;
+    for (let pageIndex = 0; pageIndex < 4; pageIndex += 1) {
+      if (context?.abortSignal?.aborted) throw aborted();
+      const page = await conv.entries({}, 500, cursor, context);
+      for (const entry of page.items) {
+        if (!['pi.user', 'pi.assistant'].includes(entry.kind)) continue;
+        const message = entry.model && entry.model[0];
+        if (!message) continue;
+        const text =
+          typeof message.content === 'string'
+            ? message.content
+            : (message.content || [])
+                .filter((block) => block.type === 'text' && !String(block.text || '').startsWith(shared.CONTEXT_MARKER))
+                .map((block) => block.text || '')
+                .join('');
+        if (text.startsWith(shared.CHECK_MARKER)) continue;
+        const safe = sanitizeProviderError(text);
+        if (ranked) {
+          if (safe.trim()) docs.push({ session, entry, message, text: safe, ts: message.timestamp || 0 });
+          continue;
+        }
+        const normalized = normal(safe);
+        if (!words.every((word) => normalized.includes(word))) continue;
+        const start = Math.max(0, normalized.indexOf(words[0]) - 80);
+        matches.push({
+          session_id: session.id,
+          title: session.title,
+          message_id: entry.id,
+          role: message.role,
+          ts: message.timestamp || 0,
+          excerpt: `${start ? '…' : ''}${safe.slice(start, start + 300)}${safe.length > start + 300 ? '…' : ''}`,
+        });
+        if (matches.length >= limit) return { matches, searched_sessions: searched, truncated: true };
+      }
+      cursor = page.nextCursor;
+      if (!cursor) break;
+    }
+    if (cursor) truncated = true;
+  }
+  if (ranked) {
+    const order = sessionSearch.rank(query, docs);
+    const picked = order
+      ? order.map(({ index, snippet }) => ({ ...docs[index], excerpt: snippet }))
+      : docs.filter((doc) => words.every((word) => normal(doc.text).includes(word)));
+    for (const doc of picked.slice(0, limit)) {
+      const start = Math.max(0, normal(doc.text).indexOf(words[0]) - 80);
+      matches.push({
+        session_id: doc.session.id,
+        title: doc.session.title,
+        message_id: doc.entry.id,
+        role: doc.message.role,
+        ts: doc.ts,
+        excerpt:
+          doc.excerpt ??
+          `${start ? '…' : ''}${doc.text.slice(start, start + 300)}${doc.text.length > start + 300 ? '…' : ''}`,
+      });
+    }
+    truncated = truncated || picked.length > limit;
+  }
+  return { matches, searched_sessions: searched, truncated };
+}
+
+async function dispatchAndWait(request, context, api) {
+  const signal = context && context.abortSignal;
+  if (signal && signal.aborted) throw aborted();
+  const first = await bridge('agent_internal_dispatch', request);
+  if (signal && signal.aborted) {
+    bridge('agent_internal_dispatch_cancel', { session_id: request.session_id, call_id: request.call_id }).catch(
+      () => {},
+    );
+    throw aborted();
+  }
+  let result = first.result;
+  let shown = 0;
+  const onOutput = (output) => {
+    if (!api || output.length <= shown) return;
+    api.output(output.slice(shown));
+    shown = output.length;
+  };
+  if (result === null || result === undefined) {
+    result = await pollDispatch(request.session_id, request.call_id, context, onOutput);
+  }
+  return String(result);
+}
+
+async function dispatchMeta(spec, args, sessionId, api, context, options = {}) {
+  const callId = options.callId || dispatchCallId(api.callId, api.taskId);
+  const approvalId = options.approvalId || shared.approvalsByCall.get(callKey(sessionId, callId));
+  const request = {
+    session_id: sessionId,
+    call_id: callId,
+    name: spec.name,
+    params: args || {},
+    approval_id: approvalId,
+    meta: true,
+    gated: true,
+    channel: spec.channel || channelFor(spec.name, spec.module),
+  };
+  const first = await bridge('agent_internal_dispatch', request);
+  if (first.execute !== 'meta') {
+    let result = first.result;
+    if (result === null || result === undefined) {
+      result = await pollDispatch(sessionId, callId, context);
+    }
+    return String(result);
+  }
+  let text;
+  try {
+    text = JSON.stringify(await require('./agent-tasks').schedule(args || {}, sessionId, api));
+  } catch (err) {
+    text = JSON.stringify({ error: String((err && err.message) || err).slice(0, 500) });
+  }
+  const finished = await bridge('agent_internal_dispatch_finish', {
+    session_id: sessionId,
+    call_id: callId,
+    op_id: first.dispatch.op_id,
+    result: text,
+  });
+  return String(finished.result);
+}
+
+async function renewMailApproval(request, context) {
+  if (!request.approval_id) return;
+  for (;;) {
+    const session = await requireSession(request.session_id);
+    const rules = { ...shared.globalRules, ...session.approval_rules };
+    if (rules.mensajes === 'deny') throw new Error('El usuario bloqueó el canal «Mensajes»');
+    const { approval } = await bridge('agent_internal_approval_status', { approval_id: request.approval_id });
+    if (
+      approval?.status !== 'approved' ||
+      approval.source !== 'manual' ||
+      approval.context?.mail_draft?.sha256 === request.context.mail_draft.sha256
+    )
+      return;
+    const { approval: next } = await bridge('agent_internal_approval_ensure', {
+      session_id: request.session_id,
+      call_id: request.call_id,
+      method: request.name,
+      params: request.params,
+      channel: request.channel,
+      context: request.context,
+      replaces: approval.id,
+    });
+    request.approval_id = next.id;
+    const key = callKey(request.session_id, request.call_id);
+    if (shared.approvalsByCall.has(key)) shared.approvalsByCall.set(key, next.id);
+    shared.liveApprovals.add(next.id);
+    require('./agent-projection').notifyChanged(session.conversationId);
+    try {
+      let current = next;
+      while (current?.status === 'pending') {
+        await waitForDecision(next.id, context);
+        ({ approval: current } = await bridge('agent_internal_approval_status', { approval_id: next.id }));
+      }
+      if (current?.status !== 'approved') return;
+      request.context = await nativeTools().nativeToolContext(request.name, request.session_id, request.params);
+    } finally {
+      shared.liveApprovals.delete(next.id);
+    }
+  }
+}
+
+async function dispatchNative(spec, request, context) {
+  if (spec.name === 'mail_send') await renewMailApproval(request, context);
+  let first = await bridge('agent_internal_dispatch', { ...request, native: true, gated: !!spec.gated });
+  while (first.busy) {
+    await waitResource(context);
+    if (!(await toolEnabled(request.session_id, spec.name, context))) {
+      return JSON.stringify({ error: `Herramienta deshabilitada en esta conversación: ${spec.name}` });
+    }
+    request.context = await nativeContext(spec.name, request.session_id, request.params);
+    if (spec.name === 'mail_send') await renewMailApproval(request, context);
+    first = await bridge('agent_internal_dispatch', { ...request, native: true, gated: !!spec.gated });
+  }
+  if (first.execute !== 'native') {
+    let result = first.result;
+    if (result === null || result === undefined) {
+      result = await pollDispatch(request.session_id, request.call_id, context);
+    }
+    return String(result);
+  }
+  let text;
+  let uncertain = false;
+  try {
+    if (!(await toolEnabled(request.session_id, spec.name, context))) {
+      throw new Error(`Herramienta deshabilitada en esta conversación: ${spec.name}`);
+    }
+    const session = spec.name.startsWith('web_') ? await requireSession(request.session_id) : null;
+    const result = await nativeTools().runNativeTool(spec.name, request.params, {
+      sessionId: request.session_id,
+      approvedContext: request.context,
+      ...(session
+        ? {
+            profileId: browserProfileId(session),
+            browserMode: (await sessionProfile(session))?.browser_mode,
+            signal: context?.abortSignal,
+          }
+        : {}),
+    });
+    text = JSON.stringify(result === undefined ? null : result);
+  } catch (err) {
+    uncertain = err?.uncertain === true;
+    text =
+      connectionErrorResult(err) ||
+      JSON.stringify({
+        error: String((err && err.message) || err).slice(0, 500),
+        ...(err?.code ? { code: String(err.code) } : {}),
+        ...(err?.retryable === true ? { retryable: true } : {}),
+        ...(err?.recoverable === true ? { recoverable: true } : {}),
+        ...(Number.isFinite(err?.retryAfterMs)
+          ? { retry_after_ms: Math.round(clampRetryAfterMs(err.retryAfterMs)) }
+          : {}),
+        ...(uncertain ? { interrupted: true, uncertain: true } : {}),
+      });
+  }
+  const finished = await bridge('agent_internal_dispatch_finish', {
+    session_id: request.session_id,
+    call_id: request.call_id,
+    op_id: first.dispatch.op_id,
+    result: text,
+    uncertain,
+  });
+  return String(finished.result);
+}
+
+async function dispatchApproved(approval, context) {
+  try {
+    const spec = (await allToolSpecs()).find((tool) => tool.name === approval.method);
+    if (!spec) return JSON.stringify({ error: 'La herramienta aprobada ya no está disponible' });
+    if (!(await toolEnabled(approval.session_id, spec.name, context))) {
+      return JSON.stringify({ error: `Herramienta deshabilitada en esta conversación: ${spec.name}` });
+    }
+    const request = {
+      session_id: approval.session_id,
+      call_id: approval.call_id,
+      name: approval.method,
+      params: approval.params || {},
+      approval_id: approval.id,
+      channel: approval.channel || spec.channel || channelFor(spec.name, spec.module),
+    };
+    if (spec.kind === 'native') {
+      request.context = await nativeContext(spec.name, request.session_id, request.params);
+      return dispatchNative(spec, request, context);
+    }
+    if (spec.kind === 'meta' && spec.name === 'task_schedule' && spec.gated) {
+      const taskId = dispatchTaskId(approval.call_id) || approval.call_id;
+      return dispatchMeta(
+        spec,
+        approval.params || {},
+        approval.session_id,
+        { callId: providerCallId(approval.call_id), taskId },
+        context,
+        { callId: approval.call_id, approvalId: approval.id },
+      );
+    }
+    return dispatchAndWait(request, context);
+  } catch (err) {
+    return connectionErrorResult(err) || JSON.stringify({ error: String((err && err.message) || err).slice(0, 500) });
+  }
+}
+
+function dispatchLost(err) {
+  return !!err && (err.code === -32004 || err.category === 'NOT_FOUND');
+}
+
+function pollDispatch(sessionId, callId, context, onOutput) {
+  const signal = context && context.abortSignal;
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) return reject(aborted());
+    let settled = false;
+    let timer;
+    let failures = 0;
+    const deadline = Date.now() + DISPATCH_POLL_DEADLINE_MS;
+    const done = (error, result) => {
+      if (settled) return false;
+      settled = true;
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      if (error) reject(error);
+      else resolve(result);
+      return true;
+    };
+    const onAbort = () => {
+      if (done(aborted())) {
+        bridge('agent_internal_dispatch_cancel', { session_id: sessionId, call_id: callId }).catch(() => {});
+      }
+    };
+    const poll = async () => {
+      if (settled) return;
+      try {
+        const next = await bridge('agent_internal_dispatch_result', { session_id: sessionId, call_id: callId });
+        if (settled) return;
+        failures = 0;
+        if (onOutput && typeof next.output === 'string') onOutput(next.output);
+        if (settled) return;
+        if (next.result !== null && next.result !== undefined) return void done(null, next.result);
+        if (Date.now() >= deadline) return void done(null, INTERRUPTED_RESULT);
+        timer = setTimeout(poll, DISPATCH_POLL_INTERVAL_MS);
+      } catch (err) {
+        failures += 1;
+        if (dispatchLost(err) || failures >= DISPATCH_POLL_MAX_FAILURES || Date.now() >= deadline) {
+          done(null, INTERRUPTED_RESULT);
+        } else {
+          const backoff = Math.min(DISPATCH_POLL_INTERVAL_MS * 2 ** failures, DISPATCH_POLL_ERROR_BACKOFF_MAX_MS);
+          timer = setTimeout(poll, backoff);
+        }
+      }
+    };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    timer = setTimeout(poll, DISPATCH_POLL_INTERVAL_MS);
+  });
+}
+
+module.exports = {
+  searchSessions,
+  dispatchAndWait,
+  dispatchMeta,
+  dispatchNative,
+  dispatchApproved,
+};

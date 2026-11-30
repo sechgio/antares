@@ -36,7 +36,7 @@ test('valida y normaliza los disparadores externos sin aceptar un secreto del cl
 
 test('la cola durable aplica dedupe, cuota por disparador y aislamiento del contenido externo', async (t) => {
   const { shared } = require('../electron/agent-shared');
-  const { commitExternalEvents } = require('../electron/agent-tasks');
+  const { commitExternalEvents } = require('../electron/agent-events-fire');
   const type = 'webhook';
   const trigger = { type, path: '/pedidos' };
   const legacy = [{ key: 'file:/inbox/a:1', task_id: 'legacy' }];

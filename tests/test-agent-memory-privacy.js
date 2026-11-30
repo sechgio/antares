@@ -8,7 +8,18 @@ const root = path.resolve(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 
 const runtime = read('electron/agent-runtime.js');
-const tasks = read('electron/agent-tasks.js');
+const tasks = [
+  'agent-tasks',
+  'agent-events-fire',
+  'agent-plan',
+  'agent-task-utils',
+  'agent-memory-jobs',
+  'agent-delegation',
+  'agent-delegation-tools',
+  'agent-delegation-delivery',
+  'agent-schedule-tools',
+  'agent-schedule-runner',
+].map((name) => read(`electron/${name}.js`)).join('\n');
 const rooms = read('electron/agent-rooms.js');
 const compaction = read('electron/agent-compaction.js');
 const catalog = JSON.parse(read('shared/ipc-method-catalog.json'));

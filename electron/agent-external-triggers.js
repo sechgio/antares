@@ -1,10 +1,12 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
-const { shared, ctx } = require('./agent-shared');
+const { shared, ctx, validation } = require('./agent-shared');
+const { commitExternalEvents } = require('./agent-events-fire');
 const { pollMail, mailContext } = require('./agent-mail-watcher');
 const { pollDrive, driveContext } = require('./agent-drive-watcher');
-const { createWebhookServer } = require('./agent-webhook');
+const { createWebhookServer, registerWebhook } = require('./agent-webhook');
+const { EXTERNAL_TYPES } = require('./agent-triggers');
 
 const POLL_MS = 60_000;
 let timer;
@@ -22,7 +24,7 @@ async function triggerAccount(trigger) {
 function ensureWebhookServer() {
   if (!listener) {
     const { server, ready } = createWebhookServer((id, event) =>
-      require('./agent-tasks').commitExternalEvents(id, event, [{ id: event.id, payload: event.payload }]),
+      commitExternalEvents(id, event, [{ id: event.id, payload: event.payload }]),
     );
     listener = {
       server,
@@ -33,6 +35,37 @@ function ensureWebhookServer() {
     };
   }
   return listener.ready;
+}
+
+async function prepareTrigger(trigger, allowed) {
+  if (!EXTERNAL_TYPES.has(trigger?.type)) return null;
+  if (!allowed) {
+    throw validation('Crea la rutina externa desde el editor del agente y elige una conversación con historial');
+  }
+  if (trigger.type === 'webhook') {
+    await ensureWebhookServer();
+    return {};
+  }
+  return { account: (await triggerAccount(trigger)).key };
+}
+
+function registerTrigger(doc, trigger, id, { account }) {
+  if (trigger.type === 'webhook') {
+    if (
+      Object.values(doc.tasks).some(
+        (task) => task.status === 'pending' && task.trigger?.type === 'webhook' && task.trigger.path === trigger.path,
+      )
+    ) {
+      throw validation('Ya existe un webhook para esa ruta');
+    }
+    registerWebhook(trigger.path, id);
+  } else {
+    doc.trigger_state ||= {};
+    doc.trigger_state[id] = { account };
+  }
+  for (const key of Object.keys(doc.trigger_state || {})) {
+    if (!doc.tasks[key] && key !== id) delete doc.trigger_state[key];
+  }
 }
 
 function poll() {
@@ -57,7 +90,7 @@ function poll() {
         if (!cursor) throw new Error('El proveedor no devolvió un cursor');
         if (key !== (await triggerAccount(trigger)).key) continue;
         if (active !== timer || shared.state !== state) return;
-        await require('./agent-tasks').commitExternalEvents(
+        await commitExternalEvents(
           task.id,
           trigger,
           items.map((item) => ({ id: item.id, payload: JSON.stringify(item) })),
@@ -91,4 +124,4 @@ function stop() {
   }
 }
 
-module.exports = { start, stop, poll, triggerAccount, ensureWebhookServer };
+module.exports = { start, stop, poll, prepareTrigger, registerTrigger };

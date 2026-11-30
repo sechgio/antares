@@ -1,0 +1,276 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const { stableJson } = require('./stable-json');
+const { shared, conversation, sessionForConversation, commitSessions, requireSession, ctx } = require('./agent-shared');
+const { appendTurn } = require('./turn-log');
+
+const MAX_TOOL_STEPS = 40;
+const LIMIT_NOTE =
+  'Alcancé el límite de pasos de herramienta para este turno. Conservé un punto de continuación; ' +
+  'explica lo que queda pendiente y pide usar Reanudar para continuar.';
+
+async function toolBudget(api, context, completed = false) {
+  const { harness, BudgetDoc } = shared.state;
+  const { rounds, submission_id } = await harness.commit(async (tx) => {
+    const live = await tx.doc(shared.deps.pi.LiveDoc, api.conversationId);
+    const budget = await tx.doc(BudgetDoc, api.conversationId);
+    const run = live.run?.inputs[0];
+    if (budget.run !== run) {
+      budget.run = run;
+      budget.rounds = 0;
+      delete budget.lastRound;
+      delete budget.modelRoute;
+    }
+    if (completed && budget.lastRound !== api.taskId) {
+      budget.rounds += 1;
+      budget.lastRound = api.taskId;
+    }
+    return { rounds: budget.rounds, submission_id: typeof run === 'number' ? run : null };
+  }, context);
+  shared.rounds.set(api.conversationId, rounds);
+  shared.turnRuns.set(api.conversationId, submission_id);
+  return rounds;
+}
+
+async function blockModelFallback(api, context) {
+  const { harness, BudgetDoc } = shared.state;
+  const route = (await api.snapshot(BudgetDoc, api.conversationId, context))?.modelRoute;
+  if (!route || route.blocked) return;
+  await harness.commit(async (tx) => {
+    (await tx.doc(BudgetDoc, api.conversationId)).modelRoute.blocked = true;
+  }, context);
+}
+
+async function pauseForBudget(api, context, reason = 'tool_budget') {
+  const sessionId = await sessionForConversation(api.conversationId, api, context);
+  const remaining = turnState(api.conversationId).remaining || [];
+  await commitSessions((map) => {
+    if (map[sessionId])
+      map[sessionId].continuation = {
+        reason,
+        ...(reason === 'tool_budget' ? { rounds: MAX_TOOL_STEPS } : {}),
+        pending_steps: remaining,
+        created_at: Date.now(),
+      };
+  });
+  const conv = await conversation(sessionId);
+  const stopped = shared.state.harness.abortTask(api.taskId, ctx()).then(async () => {
+    await conv.waitForIdle(ctx());
+    return conv.submit(
+      {
+        type: 'write',
+        requestId: `budget:${api.taskId}`,
+        entry: {
+          kind: shared.NOTICE_KIND,
+          data: {
+            text:
+              (reason === 'usd_budget'
+                ? 'El agente agotó su presupuesto diario en USD. Conservé un punto de continuación; ' +
+                  'podrás reanudar mañana o al ampliar su presupuesto.'
+                : reason === 'token_budget'
+                  ? 'El agente agotó su presupuesto diario de tokens. Conservé un punto de continuación; ' +
+                    'podrás reanudar mañana o al ampliar su presupuesto.'
+                  : 'Este turno alcanzó su límite de pasos. Conservé un punto de continuación. Usa Reanudar para seguir.') +
+              (remaining.length
+                ? `\nPendiente: ${remaining.map((title) => `«${shared.neutralizePlanText(title)}»`).join('; ')}\n${shared.PLAN_TITLE_TRUST}`
+                : ''),
+          },
+        },
+      },
+      ctx(),
+    );
+  });
+  try {
+    await shared.deps.chord.awaitWithContext(stopped, context);
+  } finally {
+    await closeTurnLog({ stopReason: 'aborted', errorMessage: null, content: [] }, api);
+  }
+}
+
+function turnState(conversationId) {
+  let turn = shared.turns.get(conversationId);
+  if (!turn) {
+    turn = {
+      calls: new Map(),
+      failures: new Map(),
+      remaining: null,
+      failed: null,
+      checkedPlans: new Set(),
+      lastVerifyCheck: null,
+      planNext: null,
+      planPublished: false,
+      toolSeq: 0,
+      lastEffectSeq: 0,
+      lastObserveSeq: 0,
+      effects: 0,
+      sincePlan: 0,
+      planReminderAt: 0,
+      toolCallIds: new Map(),
+      checked: false,
+      silentTurns: 0,
+      pendingSilent: false,
+      roundProgress: false,
+    };
+    shared.turns.set(conversationId, turn);
+  }
+  return turn;
+}
+
+const TURN_SUMMARY_CHARS = 300;
+
+function boundedSummary(value) {
+  const collapsed = String(value || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return collapsed.length > TURN_SUMMARY_CHARS ? `${collapsed.slice(0, TURN_SUMMARY_CHARS)}...` : collapsed;
+}
+
+function messageText(content, excludeContext = false) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .filter(
+        (part) =>
+          part &&
+          part.type === 'text' &&
+          (!excludeContext || !String(part.text || '').startsWith(shared.CONTEXT_MARKER)),
+      )
+      .map((part) => part.text)
+      .join(' ');
+  }
+  return '';
+}
+
+function noteTurnStart(api, messages) {
+  return (async () => {
+    const turn = turnState(api.conversationId);
+    const input = [...messages]
+      .reverse()
+      .find((message) => message.role === 'user' && !messageText(message.content).startsWith(shared.CHECK_MARKER));
+    if (turn.emptyAnswerInput !== input?.timestamp) {
+      turn.emptyAnswerInput = input?.timestamp;
+      delete turn.emptyAnswerRetried;
+      turn.silentTurns = 0;
+      turn.pendingSilent = false;
+      turn.roundProgress = false;
+    }
+    if (turn.log) return;
+    const sessionId = (await sessionForConversation(api.conversationId, api, null)) || '';
+    let agent = '';
+    try {
+      const session = sessionId ? await requireSession(sessionId) : null;
+      agent = session ? `${session.provider || ''}/${session.model || ''}` : '';
+    } catch {}
+    turn.log = {
+      turn_id: `turn_${crypto.randomUUID()}`,
+      session_id: sessionId,
+      agent,
+      started_at: new Date().toISOString(),
+      input_summary: boundedSummary(messageText(lastUserContent(messages), true)),
+      tool_calls: [],
+    };
+  })().catch((err) => {
+    console.error('[agent] registro de turnos: inicio no registrado:', (err && err.message) || err);
+  });
+}
+
+function lastUserContent(messages) {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i] && messages[i].role === 'user') return messages[i].content;
+  }
+  return '';
+}
+
+function noteSecurityReview(api, name, review) {
+  try {
+    const turn = shared.turns.get(api.conversationId);
+    if (!turn || !turn.log) return;
+    turn.log.security_reviews ||= [];
+    if (turn.log.security_reviews.length >= 20) return;
+    turn.log.security_reviews.push({
+      method: String(name || ''),
+      verdict: String((review && review.verdict) || ''),
+      reason: boundedSummary((review && review.reason) || ''),
+    });
+  } catch (err) {
+    console.error('[agent] registro de turnos: revisión no registrada:', (err && err.message) || err);
+  }
+}
+
+function noteToolResult(api, name, text, isError) {
+  try {
+    const turn = shared.turns.get(api.conversationId);
+    if (!turn || !turn.log) return;
+    turn.log.tool_calls.push({
+      name: String(name || ''),
+      applied: !isError,
+      verified: { kind: 'capture', value: boundedSummary(text) },
+    });
+  } catch (err) {
+    console.error('[agent] registro de turnos: llamada no registrada:', (err && err.message) || err);
+  }
+}
+
+async function closeTurnLog(message, api) {
+  const turn = shared.turns.get(api.conversationId);
+  const record = turn && turn.log;
+  if (!record) return;
+  const stopReason = message && message.stopReason;
+  if (stopReason !== 'stop' && stopReason !== 'error' && stopReason !== 'aborted' && stopReason !== 'length') return;
+  turn.log = null;
+  const error = message && message.errorMessage ? String(message.errorMessage) : null;
+  try {
+    appendTurn({
+      turn_id: record.turn_id,
+      session_id: record.session_id,
+      agent: record.agent || '',
+      ...(record.routed_model ? { routed_model: record.routed_model } : {}),
+      started_at: record.started_at,
+      ended_at: new Date().toISOString(),
+      status: stopReason === 'stop' && !error ? 'ok' : stopReason === 'aborted' ? 'failed' : 'error',
+      tool_calls: record.tool_calls,
+      security_reviews: record.security_reviews,
+      input_summary: record.input_summary || '',
+      output_summary: boundedSummary(messageText(message && message.content)),
+      error: stopReason === 'length' && !error ? 'respuesta truncada por límite de longitud' : error,
+    });
+  } catch (err) {
+    console.error('[agent] registro de turnos: no se pudo escribir', record.turn_id, ':', (err && err.message) || err);
+  }
+}
+
+function callSignature(name, args) {
+  return `${name}:${stableJson(args || {})}`;
+}
+
+function errorSignature(message) {
+  return String(message || '')
+    .toLowerCase()
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/g, '<url>')
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '<email>')
+    .replace(/(["'`«“])[^"'`»”]*["'`»”]/g, '<valor>')
+    .replace(/(?:[a-z]:)?[\\/][^\s,;)]+/g, '<ruta>')
+    .replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g, '<id>')
+    .replace(/\b[0-9a-f]{8,}\b/g, '<id>')
+    .replace(/\d+(?:[.,]\d+)?/g, '<n>')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+}
+
+module.exports = {
+  MAX_TOOL_STEPS,
+  LIMIT_NOTE,
+  toolBudget,
+  blockModelFallback,
+  turnState,
+  callSignature,
+  noteToolResult,
+  noteSecurityReview,
+  errorSignature,
+  pauseForBudget,
+  messageText,
+  noteTurnStart,
+  closeTurnLog,
+};
