@@ -67,6 +67,26 @@ test('la deduplicación de archivos colapsa ráfagas del mismo minuto', () => {
   assert.notEqual(later.key, first.key, 'otro minuto es un evento nuevo');
 });
 
+test('sheet_row_added valida la columna absoluta y deduplica el lote por rango', () => {
+  const trigger = triggers.validateTrigger({
+    type: 'sheet_row_added', spreadsheet_id: 'sheet_123', range: "'CUADRO OT HIDRO'!B2:D", key_column: ' c ',
+  });
+  const schema = require('../shared/ipc-method-catalog.json').methods.agent_tasks_save.inputSchema;
+  const { assertNativeInput } = require('../electron/ipc-native-input');
+  assertNativeInput(schema, { session_id: 'bot', content: 'Procesa las filas', trigger });
+  assert.equal(trigger.key_column, 'C');
+  assert.equal(triggers.sheetKeyIndex(trigger.range, trigger.key_column), 1);
+  assert.throws(() => triggers.validateTrigger({ ...trigger, key_column: 'A' }), /columna clave/);
+  assert.throws(() => triggers.validateTrigger({ ...trigger, spreadsheet_id: 'https://example.test' }), /spreadsheet_id/);
+  const event = { ...trigger, rowKey: 'abc', at: 10 };
+  assert.equal(triggers.matchesTrigger(trigger, event), true);
+  assert.equal(triggers.matchesTrigger(trigger, { ...event, key_column: 'B' }), false);
+  assert.equal(triggers.matchesTrigger(trigger, { ...event, range: 'Hoja2!B2:D' }), false);
+  const entry = triggers.inboxEntry(trigger, event, 'bot');
+  assert.equal(entry.key, "sheet_123:'CUADRO OT HIDRO'!B2:D:abc");
+  assert.equal(triggers.inboxAccept([entry], entry).accepted, null);
+});
+
 test('task_completed se entrega una vez por ciclo de vida', () => {
   const trigger = triggers.validateTrigger({ type: 'task_completed', task_id: 'origen' });
   const entry = triggers.inboxEntry(trigger, { type: 'task_completed', task_id: 'origen', cycle: 2 }, 'task1');

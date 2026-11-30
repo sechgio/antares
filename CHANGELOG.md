@@ -8,6 +8,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Un Bot puede activarse cuando llega una fila nueva a una hoja
 - Cada Bot tiene su propia sesión de navegador. Las conversaciones sin perfil, incluido el chat de Antares, conservan el acceso a la sesión histórica. Al borrar un Bot se elimina su almacenamiento del navegador integrado y de los motores externos dedicados.
 - Antares mantiene el equipo despierto mientras los Bots trabajan en delegaciones o encargos en cola, o si tienen un encargo programado en menos de 15 minutos. Puedes desactivarlo en «Opciones de Bots».
 - Las rutinas de Agent se protegen contra fallos en racha: tras 3 fallos consecutivos (proveedor caído o entregas inciertas) la rutina se detiene y aparece en «Encargos por atender» con el motivo y la opción de reanudarla a mano, en lugar de reintentar para siempre sin avisar. Las entregas interrumpidas al cerrar Antares se reanudan solas al abrir la app en lugar de quedar perdidas como inciertas, y los encargos inciertos aparecen en la bandeja de atención con «Volver a ejecutar». Los encargos de vigilancia pueden cerrarse con `noop` cuando no hay novedad que merezca atención: la corrida queda registrada como «Sin novedad», no exige verificación y no sobrescribe la última salida significativa.
