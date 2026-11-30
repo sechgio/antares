@@ -105,7 +105,7 @@ function throwsPrivate(url) {
     assert((await isPublicResolution('https://8.8.8.8/a')) === true, 'un literal IPv4 público no consulta DNS');
     assert((await isPublicResolution('https://localhost/a')) === false, 'localhost no consulta DNS');
 
-    const src = fs.readFileSync(path.resolve(__dirname, '..', 'electron', 'agent-browser.js'), 'utf8');
+    const src = fs.readFileSync(path.resolve(__dirname, '..', 'electron', 'agent-browser-partitions.js'), 'utf8');
     assert(
       src
         .replace(/\s+/g, '')
