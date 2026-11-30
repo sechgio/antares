@@ -134,6 +134,15 @@ async function validateEvidenceRefs(args, turn, sessionId) {
 async function executeTool(spec, args, api, context) {
   const sessionId = await sessionForConversation(api.conversationId, api, context);
   const session = await requireSession(sessionId);
+  const blocked = await rejectBlockedExecution(spec, args, api, context, sessionId, session);
+  if (blocked) return blocked;
+  const dispatched = await dispatchWithOverlay(spec, args, sessionId, api, context);
+  const settled = await settleTaskPlanResult(spec, args, api, sessionId, dispatched.text);
+  const image = await rememberToolOutcome(spec, args, api, context, settled);
+  const recorded = recordToolHooks(session, spec, api, settled.isError);
+  return assembleToolContent(recorded.pre, settled.text, settled.planWarning, image, recorded.post, settled.isError, dispatched.added);
+}
+async function rejectBlockedExecution(spec, args, api, context, sessionId, session) {
   const childControl = !!session.delegation && CHILD_CONTROL_TOOLS.has(spec.name);
   if (!childControl && !(await toolEnabled(sessionId, spec.name, context))) {
     const text = `Herramienta deshabilitada en esta conversación: ${spec.name}`;
@@ -146,11 +155,12 @@ async function executeTool(spec, args, api, context) {
     noteToolResult(api, spec.name, text, true);
     return { content: [{ type: 'text', text }], isError: true };
   }
+  return null;
+}
+async function dispatchWithOverlay(spec, args, sessionId, api, context) {
   const uiAction = UI_ACTION_TOOLS.has(spec.name);
   if (uiAction) require('./agent-overlay').showOverlay(sessionId, turnState(api.conversationId).uiRect);
-  let text;
-  let added;
-  let planWarning = '';
+  let text, added;
   try {
     ({ text, added } = await dispatchTool(spec, args, sessionId, api, context));
   } catch (err) {
@@ -162,17 +172,14 @@ async function executeTool(spec, args, api, context) {
   } finally {
     if (uiAction) require('./agent-overlay').hideOverlay(sessionId);
   }
+  return { text, added };
+}
+async function settleTaskPlanResult(spec, args, api, sessionId, text) {
   let parsed = null;
   try {
     parsed = JSON.parse(text);
   } catch {}
-  const rect =
-    parsed &&
-    (Array.isArray(parsed.window_rect)
-      ? parsed.window_rect
-      : parsed.window && Array.isArray(parsed.window.rect)
-        ? parsed.window.rect
-        : null);
+  const rect = parsed && (Array.isArray(parsed.window_rect) ? parsed.window_rect : parsed.window && Array.isArray(parsed.window.rect) ? parsed.window.rect : null);
   if (rect) turnState(api.conversationId).uiRect = rect;
   if (spec.name === 'task_plan' && parsed && !script.toolFailure(parsed)) {
     const refError = await validateEvidenceRefs(parsed.plan || args, turnState(api.conversationId), sessionId);
@@ -192,18 +199,17 @@ async function executeTool(spec, args, api, context) {
     turn.planNext = typeof parsed.next_step === 'string' ? parsed.next_step : null;
     turn.planPublished = true;
   }
+  let planWarning = '';
   if (spec.name === 'task_plan' && !isError) {
     const plan = planFromParams(parsed && parsed.plan) || planFromParams(args);
     if (plan && !(await savePlan(sessionId, plan))) {
-      planWarning =
-        'El plan se publicó en la conversación, pero no se pudo guardar su respaldo persistente; ' +
-        'la próxima lectura lo reconstruirá desde el historial.';
+      planWarning = 'El plan se publicó en la conversación, pero no se pudo guardar su respaldo persistente; ' + 'la próxima lectura lo reconstruirá desde el historial.';
     }
   }
-  const image =
-    isError || NO_ATTACH_IMAGE.test(spec.name) || !(await acceptsImages(api, context))
-      ? null
-      : await resultImage(parsed);
+  return { text, parsed, isError, planWarning };
+}
+async function trackToolProgress(spec, api, context, parsed, isError) {
+  const image = isError || NO_ATTACH_IMAGE.test(spec.name) || !(await acceptsImages(api, context)) ? null : await resultImage(parsed);
   const turn = turnState(api.conversationId);
   turn.toolSeq = (turn.toolSeq || 0) + 1;
   if (!isError) {
@@ -211,12 +217,14 @@ async function executeTool(spec, args, api, context) {
       turn.lastEffectSeq = turn.toolSeq;
       turn.effects = (turn.effects || 0) + 1;
     }
-    const selfObserves =
-      parsed && typeof parsed === 'object' && (parsed.page || parsed.observation || parsed.image || parsed.screenshot);
+    const selfObserves = parsed && typeof parsed === 'object' && (parsed.page || parsed.observation || parsed.image || parsed.screenshot);
     if (countsAsObservation(spec) || selfObserves) {
       turn.lastObserveSeq = turn.toolSeq;
     }
   }
+  return { image, turn };
+}
+function accountCallSignature(spec, args, turn, parsed, text, isError, image) {
   const calls = turn.calls;
   const signature = callSignature(spec.name, args);
   let repeated = calls.get(signature);
@@ -232,24 +240,13 @@ async function executeTool(spec, args, api, context) {
     outcome = outcome.replaceAll(JSON.stringify(capture.path), JSON.stringify(fingerprint));
   }
   const trackOutcome = !spec.gated || spec.name === 'desktop_observe' || spec.name === 'web_click';
-  const progress =
-    spec.name === 'web_click'
-      ? stableJson({ url: parsed && parsed.page && parsed.page.url ? String(parsed.page.url) : '' })
-      : outcome;
+  const progress = spec.name === 'web_click' ? stableJson({ url: parsed && parsed.page && parsed.page.url ? String(parsed.page.url) : '' }) : outcome;
   const hash = crypto.createHash('sha256').update(progress).digest('hex');
   if (!isError && (!trackOutcome || repeated.outcome === undefined || repeated.outcome !== hash)) {
     turn.roundProgress = true;
   }
   repeated.uncertain = !!(parsed && parsed.uncertain === true && (spec.gated || spec.replay_safe !== true));
-  const exempt = !!(
-    !spec.gated &&
-    spec.replay_safe === true &&
-    isError &&
-    parsed &&
-    typeof parsed === 'object' &&
-    (parsed.retryable === true || parsed.recoverable === true) &&
-    parsed.uncertain !== true
-  );
+  const exempt = !!(!spec.gated && spec.replay_safe === true && isError && parsed && typeof parsed === 'object' && (parsed.retryable === true || parsed.recoverable === true) && parsed.uncertain !== true );
   if (exempt) {
     repeated.exempt = true;
     repeated.count = 0;
@@ -267,27 +264,33 @@ async function executeTool(spec, args, api, context) {
     repeated.recoveries = 0;
     repeated.retryAt = 0;
   }
+  return { repeated, exempt };
+}
+function rememberToolFailure(spec, api, parsed, text, isError, exempt, repeated) {
   const failures = turnState(api.conversationId).failures;
   if (!isError) {
     failures.delete(spec.name);
   } else {
-    const message = String(
-      typeof parsed.error === 'string'
-        ? parsed.error
-        : (parsed.error && parsed.error.message) || parsed.message || text,
-    );
+    const message = String(typeof parsed.error === 'string' ? parsed.error : (parsed.error && parsed.error.message) || parsed.message || text);
     const key = errorSignature(message);
     const previous = failures.get(spec.name);
     const sameCause = previous && previous.key === key;
     failures.set(spec.name, {
-      key,
-      message: message.replace(/\s+/g, ' ').slice(0, 160),
+      key, message: message.replace(/\s+/g, ' ').slice(0, 160),
       count: exempt ? 0 : sameCause ? previous.count + 1 : 1,
-      recoveries: (sameCause ? previous.recoveries || 0 : 0) + (exempt ? 1 : 0),
-      retryAt: exempt ? repeated.retryAt : 0,
+      recoveries: (sameCause ? previous.recoveries || 0 : 0) + (exempt ? 1 : 0), retryAt: exempt ? repeated.retryAt : 0,
     });
   }
   noteToolResult(api, spec.name, text, isError);
+}
+async function rememberToolOutcome(spec, args, api, context, settled) {
+  const { text, parsed, isError } = settled;
+  const { image, turn } = await trackToolProgress(spec, api, context, parsed, isError);
+  const { repeated, exempt } = accountCallSignature(spec, args, turn, parsed, text, isError, image);
+  rememberToolFailure(spec, api, parsed, text, isError, exempt, repeated);
+  return image;
+}
+function recordToolHooks(session, spec, api, isError) {
   const hooks = require('./agent-hooks');
   const hookProfile = resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
   const pre = hooks.contextFor(hookProfile, 'preToolUse', spec.name);
@@ -301,6 +304,9 @@ async function executeTool(spec, args, api, context) {
   } else {
     planTurn.sincePlan = (planTurn.sincePlan || 0) + 1;
   }
+  return { pre, post };
+}
+function assembleToolContent(pre, text, planWarning, image, post, isError, added) {
   return {
     content: [
       ...(pre ? [{ type: 'text', text: pre }] : []),
