@@ -6,6 +6,7 @@ const MAX_QUESTION_CHARS = 500;
 const MAX_OUTPUT_CHARS = 4000;
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_STOP_REASON_CHARS = 400;
+const MAX_TASK_CONTINUATIONS = 3;
 
 const NEEDS_INPUT = /NECESITA ENTRADA:\s*([\s\S]+)$/i;
 const BLOCKED_MARKER = /BLOQUEADO:\s*([\s\S]+)$/i;
@@ -123,18 +124,19 @@ function consecutiveFailures(runs) {
 }
 
 function taskOutcome(text, entries) {
-  const result = entries.find((entry) => {
+  const result = entries.findLast((entry) => {
     const message = entry.model?.[0];
     return entry.kind === 'pi.tool-result' && message?.toolName === TASK_REPORT_TOOL.name && !message.isError;
   });
   if (result) {
     const report = JSON.parse(result.model[0].content.find((block) => block.type === 'text').text);
-    return { ...report, output: text.slice(0, MAX_OUTPUT_CHARS) };
+    return { ...report, reported: true, output: text.slice(0, MAX_OUTPUT_CHARS) };
   }
   const input = NEEDS_INPUT.exec(text);
   if (input) {
     return {
       kind: 'needs_input',
+      reported: true,
       question: input[1].trim().slice(0, MAX_QUESTION_CHARS),
       output: text.slice(0, input.index).trim().slice(0, MAX_OUTPUT_CHARS),
     };
@@ -143,11 +145,29 @@ function taskOutcome(text, entries) {
   if (blocked) {
     return {
       kind: 'blocked',
+      reported: true,
       reason: blocked[1].trim().slice(0, MAX_STOP_REASON_CHARS),
       output: text.slice(0, blocked.index).trim().slice(0, MAX_OUTPUT_CHARS),
     };
   }
-  return { kind: 'done', output: String(text || '').trim().slice(0, MAX_OUTPUT_CHARS) };
+  return { kind: 'done', reported: false, output: String(text || '').trim().slice(0, MAX_OUTPUT_CHARS) };
+}
+
+// Una rutina recurrente no se reprograma por un párrafo suelto, y un done no
+// cierra el encargo si este turno dejó pasos del plan abiertos o fallidos.
+function deliveryAcceptance(outcome, { recurring = false, openSteps = false } = {}) {
+  if (outcome?.kind === 'needs_input' || outcome?.kind === 'blocked') return outcome.kind;
+  if (outcome?.kind === 'noop') return 'complete';
+  if (outcome?.kind !== 'done') return 'uncertain';
+  if (openSteps) return 'open';
+  if (recurring && !outcome.reported) return 'unreported';
+  return 'complete';
+}
+
+function queueBudgetHold(aborted, continuation, rounds) {
+  if (!aborted || !continuation) return false;
+  if (continuation.reason === 'token_budget' || continuation.reason === 'usd_budget') return false;
+  return (Number(rounds) || 0) >= MAX_TASK_CONTINUATIONS;
 }
 
 function latestTaskOutcome(entries) {
@@ -171,8 +191,6 @@ async function submissionOutcome(session, submission) {
   const turn = entries.slice(start + 1, end + 1);
   return taskOutcome(lastAnswerText(turn), turn);
 }
-
-const MAX_TASK_CONTINUATIONS = 3;
 
 async function submitContinuation(state, session, task, requestId) {
   const { shared, ctx, conversation, continuationContext } = require('./agent-shared');
@@ -238,5 +256,7 @@ module.exports = {
   consecutiveFailures,
   latestTaskOutcome,
   submissionOutcome,
+  deliveryAcceptance,
+  queueBudgetHold,
   submitContinuation,
 };

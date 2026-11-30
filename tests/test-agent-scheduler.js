@@ -131,10 +131,13 @@ async function main() {
     assert.equal((await list()).length, 1);
 
     const contexts = [];
-    faux.setResponses([(context) => {
-      contexts.push(JSON.stringify(context.messages));
-      return fauxAssistantMessage('Bandeja revisada');
-    }]);
+    faux.setResponses([
+      (context) => {
+        contexts.push(JSON.stringify(context.messages));
+        return fauxAssistantMessage([fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' });
+      },
+      fauxAssistantMessage('Bandeja revisada'),
+    ]);
     await runtime.handlers.agent_tasks_run({ id: created.scheduled.id });
     await until(async () => (await list())[0].runs?.length === 1);
     assert.match(contexts[0], /Consulta la bandeja actualizada/);
@@ -147,6 +150,17 @@ async function main() {
     assert.equal(delivered.last_status, 'delivered');
     assert.ok(delivered.due_at > Date.now(), 'la siguiente ejecución se reprograma en el futuro');
     assert.equal(delivered.claim_id, undefined, 'el reclamo se libera al entregar');
+
+    const loose = await runtime.handlers.agent_tasks_save({
+      session_id: session.id, content: 'Revisa la bandeja sin cerrar', due_at: future, every_minutes: 30, timezone: 'America/Lima',
+    });
+    faux.setResponses([fauxAssistantMessage('Revisé la bandeja')]);
+    const ranLoose = await runtime.handlers.agent_tasks_run({ id: loose.scheduled.id });
+    await until(async () => (await list()).find((task) => task.id === loose.scheduled.id)?.status === 'uncertain');
+    const looseDone = (await list()).find((task) => task.id === loose.scheduled.id);
+    assert.match(looseDone.last_error, /task_report/, 'una rutina sin cierre declarado queda incierta');
+    assert.equal(looseDone.runs.at(-1).status, 'uncertain');
+    assert.equal(looseDone.due_at, ranLoose.scheduled.due_at, 'una rutina sin cierre no reprograma la siguiente corrida');
 
     const silent = await runtime.handlers.agent_tasks_save({
       session_id: session.id, content: 'Informe silencioso', due_at: future, silent: true,
@@ -252,6 +266,47 @@ async function main() {
       delete sdoc.sessions[session.id].continuation;
     }, ctx());
 
+    const { session: holdSession } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await scheduler.schedule({ action: 'pause' }, holdSession.id, { taskId: 'queue-hold-pause' });
+    const heldCut = await scheduler.schedule(
+      { action: 'enqueue', content: 'Seguir el encargo cortado' }, holdSession.id, { taskId: 'queue-hold' },
+    );
+    let holdHanging = false;
+    let holdContext = '';
+    faux.setResponses([
+      (_, { signal }) => waitForAbort(signal, () => { holdHanging = true; }),
+      (context) => {
+        holdContext = JSON.stringify(context.messages);
+        return fauxAssistantMessage('Encargo de cola reanudado');
+      },
+    ]);
+    await scheduler.schedule({ action: 'resume' }, holdSession.id, { taskId: 'queue-hold-resume' });
+    await until(() => holdHanging);
+    await stateForContinuation.harness.commit(async (tx) => {
+      const sdoc = await tx.doc(stateForContinuation.SessionsDoc);
+      sdoc.sessions[holdSession.id].continuation = {
+        reason: 'tool_budget', rounds: 40, pending_steps: ['Cerrar el corte'], created_at: Date.now(),
+      };
+      const tdoc = await tx.doc(stateForContinuation.TasksDoc);
+      tdoc.tasks[heldCut.scheduled.id].continuation_rounds = 3;
+    }, ctx());
+    await runtime.handlers.agent_turn_cancel({ session_id: holdSession.id });
+    const holdTasks = async () => (await runtime.handlers.agent_tasks_list({ session_id: holdSession.id })).tasks;
+    const holdQueue = async () => (await runtime.handlers.agent_tasks_list({ session_id: holdSession.id })).queues
+      .find((queue) => queue.session_id === holdSession.id);
+    await until(async () => {
+      const task = (await holdTasks()).find((item) => item.id === heldCut.scheduled.id);
+      return task?.status === 'pending' && (await holdQueue())?.paused_reason === 'continuation';
+    });
+    const heldPending = (await holdTasks()).find((item) => item.id === heldCut.scheduled.id);
+    assert.equal(heldPending.continuation_rounds, 3, 'el tope conserva las rondas para la reanudación manual');
+    assert.equal(heldPending.runs.length, 0, 'aguardar la cola no registra una corrida incierta');
+    assert.match(heldPending.last_error, /Reanuda la cola/);
+    await scheduler.schedule({ action: 'resume' }, holdSession.id, { taskId: 'queue-hold-resume-2' });
+    await until(async () => (await holdTasks()).find((item) => item.id === heldCut.scheduled.id)?.status === 'to_verify');
+    assert.match(holdContext, /Checkpoint registrado por Antares/, 'reanudar la cola inyecta el checkpoint');
+    assert.match(holdContext, /Cerrar el corte/);
+
     await scheduler.stop();
     const state = runtime._internal.state();
     const now = Date.now();
@@ -270,7 +325,11 @@ async function main() {
         timezone: 'UTC', silent: false, runs: [],
       };
     }, ctx());
-    faux.setResponses([fauxAssistantMessage('Recuperado A'), fauxAssistantMessage('Recuperado B')]);
+    faux.setResponses([
+      fauxAssistantMessage('Recuperado A'),
+      fauxAssistantMessage([fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Recuperado B'),
+    ]);
     scheduler.start();
     const interrupted = async () => (await list()).filter((task) => ['stale_once', 'stale_every'].includes(task.id));
     await until(async () => (await interrupted()).filter((task) => task.runs.at(-1)?.status === 'delivered').length === 2);

@@ -1878,6 +1878,17 @@ it('detener pausa la cola y conserva las tareas pendientes para un envío explí
   ]);
 });
 
+it('reanudar envía la continuación del encargo pendiente', async () => {
+  localStorage.setItem('antares-agent-session', session.id);
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, can_resume: true });
+  render(<AgentView />);
+  const resume = await screen.findByRole('button', { name: 'Reanudar', exact: true });
+  await act(async () => { fireEvent.click(resume); });
+  expect(agentApi.agentMessageSend).toHaveBeenCalledExactlyOnceWith(
+    session.id, 'Continúa el encargo pendiente', expect.any(String), [],
+  );
+});
+
 it('muestra el progreso en vivo de subagentes y jobs y permite cancelarlos', async () => {
   localStorage.setItem('antares-agent-session', session.id);
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true });

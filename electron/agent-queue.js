@@ -10,6 +10,7 @@ const {
   transition,
   submissionOutcome,
   MAX_TASK_CONTINUATIONS,
+  queueBudgetHold,
   submitContinuation,
   TASK_REPORT_PROMPT,
 } = require('./agent-task-utils');
@@ -262,6 +263,32 @@ async function settleQueueTask(state, session, task, claimToken) {
       return;
     }
   }
+  if (queueBudgetHold(aborted, session.continuation, rounds)) {
+    await state.harness.commit(async (tx) => {
+      const doc = await tx.doc(state.TasksDoc);
+      const current = doc.tasks[task.id];
+      if (!current || current.status !== 'delivering') return;
+      transition(current, 'pending', 'Continuación automática agotada');
+      delete current.claim_id;
+      delete current.claimed_at;
+      delete current.retry_at;
+      delete current.current_request_id;
+      current.last_error =
+        'El turno alcanzó el tope de continuaciones automáticas. Reanuda la cola para seguir.';
+      current.updated_at = Date.now();
+      const queue = doc.queues?.[current.session_id];
+      if (!queue?.paused) {
+        doc.queues = doc.queues || {};
+        doc.queues[current.session_id] = {
+          ...(queue || {}),
+          paused: true,
+          paused_reason: 'continuation',
+          updated_at: Date.now(),
+        };
+      }
+    }, ctx());
+    return;
+  }
   const needsContinuation = aborted && !!session.continuation;
   const cancelled = aborted && !needsContinuation;
   const error =
@@ -302,6 +329,48 @@ async function settleQueueTask(state, session, task, claimToken) {
       };
     }
   }, ctx());
+}
+
+async function resumeHeldQueueTask(state, session, task, claimToken) {
+  const requestId = `queue:${task.id}:held:${Date.now()}`;
+  const claimed = await state.harness.commit(async (tx) => {
+    const doc = await tx.doc(state.TasksDoc);
+    const current = doc.tasks[task.id];
+    if (!current || current.status !== 'pending' || doc.queues?.[task.session_id]?.paused) return false;
+    const running = Object.values(doc.tasks).some(
+      (other) => other.kind === 'queue' && other.session_id === task.session_id && other.status === 'delivering',
+    );
+    if (running) return false;
+    transition(current, 'delivering');
+    current.claim_id = claimToken;
+    current.claimed_at = Date.now();
+    current.current_request_id = requestId;
+    current.continuation_rounds = 0;
+    delete current.retry_at;
+    return true;
+  }, ctx());
+  if (!claimed) return;
+  try {
+    await require('./agent-execution').ensureProvider(session.provider, session.model);
+    await require('./agent-projection').ensureWatcher(session);
+    const placed = await submitContinuation(state, session, task, requestId);
+    if (!placed) throw new Error('No se pudo reanudar el encargo de la cola');
+  } catch (err) {
+    const message = require('./agent-execution')
+      .sanitizeProviderError(String(err?.message || err))
+      .slice(0, 300);
+    await state.harness.commit(async (tx) => {
+      const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
+      if (!current || current.status !== 'delivering' || current.claim_id !== claimToken) return;
+      transition(current, 'pending');
+      current.continuation_rounds = MAX_TASK_CONTINUATIONS;
+      current.last_error = message;
+      delete current.claim_id;
+      delete current.claimed_at;
+      delete current.current_request_id;
+    }, ctx());
+    await pauseQueueFor(state, task.session_id, 'continuation');
+  }
 }
 
 async function startQueueTask(state, session, task, claimToken) {
@@ -447,12 +516,25 @@ async function tickQueue(state, claimToken) {
         continue;
       }
       if (doc.queues?.[sessionId]?.paused) continue;
-      const next = pendingQueue.find((task) => task.status === 'pending');
-      if (!next) continue;
+      const held = pendingQueue.find((task) => task.status === 'pending' && Number(task.continuation_rounds) > 0);
+      if (session.continuation && held) {
+        const idle = await state.harness.commit(async (tx) => {
+          const live = await tx.doc(pi.LiveDoc, session.conversationId);
+          const inbox = await tx.doc(pi.InboxDoc, session.conversationId);
+          return !live.run && !inbox.items.length;
+        }, ctx());
+        const pending = idle
+          ? (await bridge('agent_internal_approvals_pending', { session_id: sessionId })).approvals
+          : [];
+        if (idle && !pending.length) await resumeHeldQueueTask(state, session, held, claimToken);
+        continue;
+      }
       if (session.continuation) {
         await pauseQueueFor(state, sessionId, 'continuation');
         continue;
       }
+      const next = pendingQueue.find((task) => task.status === 'pending');
+      if (!next) continue;
       const idle = await state.harness.commit(async (tx) => {
         const live = await tx.doc(pi.LiveDoc, session.conversationId);
         const inbox = await tx.doc(pi.InboxDoc, session.conversationId);
