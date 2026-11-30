@@ -23,6 +23,7 @@ Qué superficies automatizadas existen, qué cubren y —con la misma importanci
 | Área | Pruebas de referencia |
 | --- | --- |
 | Contratos IPC y catálogo | `tests/test_ipc_catalog.py`, `tests/test_ipc.py`, `tests/test_ipc_validation.py`, `tests/test_ipc_structured_errors.py`, `tests/test-electron-ipc-allowlist.js`, `tests/test_adversarial_ipc_stress.py` |
+| CORS de administración | `tests/test-supabase-edge-cors.js` ejecuta el helper compartido y verifica el rechazo de `Origin: null` incluso si figura en `SUPABASE_ALLOWED_ORIGINS`. `tests/test_supabase_edge_cors.py` comprueba que ambas funciones usan el helper y `requireAdmin`. `tests/test-supabase-admin-ipc.js` cubre el remitente, las operaciones autorizadas y el destino empaquetado. `supabase.test.ts` comprueba el transporte IPC con el SDK. |
 | Arranque de desarrollo | `tests/test-dev-startup.js` comprueba que Windows acepta lanzadores `.cmd` y pares `.exe` y `.bunx`, y que intenta reparar una instalación incompleta antes de arrancar. |
 | Arranque y ciclo de vida del backend | `tests/test_backend_main.py`, `tests/test_backend_bootstrap.py`, `tests/test_handler_registry_lazy.py`, la familia `tests/test-backend-spawner-*.js` |
 | Ventana, CSP y política de archivos | `tests/test-window-manager-permissions.js`, `tests/test-window-manager-csp.js`, `tests/test-path-allowlist.js`, `tests/test-file-staging.js`, `tests/test-ipc-write-read-path-blocklist.js` |

@@ -41,6 +41,20 @@ def test_agent_keep_awake_validates_the_renderer_setting():
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate(invalid, schema)
 
+def test_supabase_admin_invoke_allows_only_the_two_admin_functions() -> None:
+    import jsonschema
+
+    entry = _catalog()["methods"]["supabase_admin_invoke"]
+    assert entry["handler"] == "native:supabase_admin"
+    assert entry["validateNativeInput"] is True
+    assert not entry.get("idempotent")
+    params = {"authorization": "Bearer user-token", "api_key": "public-key", "body": "{}"}
+    for name in ("admin-create-user", "admin-delete-user"):
+        jsonschema.validate({**params, "function_name": name}, entry["inputSchema"])
+    for extra in ({"function_name": "other"}, {"url": "https://example.test"}, {"authorization": "user-token"}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**params, "function_name": "admin-create-user", **extra}, entry["inputSchema"])
+
 
 def test_agent_session_activity_is_optional_for_existing_clients():
     import jsonschema
