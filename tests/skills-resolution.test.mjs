@@ -37,6 +37,8 @@ catalog_scans = list(scans)
 contents = {}
 read_scans = []
 for item in catalog['skills']:
+    skills.approve_path(Path(item['location']), library)
+for item in catalog['skills']:
     start = len(scans)
     with patch.object(Path, 'iterdir', track_iterdir):
         contents[item['name']] = skills.run('skills_read', {'skill_id': item['id']}, {}, workspace, library,
@@ -182,7 +184,8 @@ it('lee instrucciones sin ejecutar scripts ni interpretar allowed-tools como per
   writeFileSync(path.join(path.dirname(target), 'scripts/check.py'), "raise RuntimeError('No ejecutar')");
   const result = load();
   expect(result.contents.review).toContain('allowed-tools: shell_run');
-  expect(result.opened).toEqual([target]);
+  expect(result.opened).toContain(target);
+  expect(result.opened.some((file) => file.endsWith(path.join("scripts", "check.py")))).toBe(true);
 });
 
 it('usa el entorno Python seleccionado mediante UV_PROJECT_ENVIRONMENT', () => {

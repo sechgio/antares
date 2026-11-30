@@ -22,6 +22,10 @@ for item in options.get("catalog", []):
     ids[str(file)] = item["id"]
 original_id = skills._skill_id
 skills._skill_id = lambda file: ids.get(str(file), original_id(file))
+for file in ids:
+    skills.approve_path(Path(file), library)
+for item in options["profile_skills"]:
+    skills.approve_path(Path(item["location"]), library)
 pages = []
 while True:
     result = skills.run("skills_read" if options["name"] == "skills_pages" else options["name"],
