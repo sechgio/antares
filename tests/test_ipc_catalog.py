@@ -222,6 +222,22 @@ def test_agent_profile_daily_tokens_is_a_bounded_integer_or_null():
             jsonschema.validate({**params, "daily_tokens": daily_tokens}, schema)
 
 
+@pytest.mark.parametrize(
+    ("field", "minimum", "maximum"), [("max_routines", 1, 10), ("routine_min_minutes", 5, 1440)]
+)
+def test_agent_profile_routine_limits_are_optional_bounded_integers_or_null(field, minimum, maximum):
+    import jsonschema
+
+    schema = _catalog()["methods"]["agent_profile_save"]["inputSchema"]
+    params = {"name": "Revisor", "instructions": "Revisa documentos"}
+    jsonschema.validate(params, schema)
+    for value in (None, minimum, maximum):
+        jsonschema.validate({**params, field: value}, schema)
+    for value in (minimum - 1, maximum + 1, minimum + 0.5, str(minimum)):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**params, field: value}, schema)
+
+
 def test_agent_profile_memory_scope_accepts_only_known_scopes():
     import jsonschema
 
