@@ -1,73 +1,14 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Informe v2 — Limpieza y Desinfección</title>
-    <style>
-        @page { size: A4 portrait; margin: 0; }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        html, body {
-            width: 210mm;
-            background: #fff;
-            color: #111;
-            font-family: Arial, Helvetica, sans-serif;
-            font-size: 9px;
-            line-height: 1.15;
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-        }
-        .page {
-            width: 210mm;
-            height: 297mm;
-            max-height: 297mm;
-            padding: 3.5mm 4.5mm;
-            page-break-after: always;
-            page-break-inside: avoid;
-            break-inside: avoid;
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-            background: #fff;
-        }
-        .page:last-child { page-break-after: avoid; }
-
-        .iv2-header {
-            flex: 0 0 auto;
-            display: grid;
-            grid-template-columns: 90px 1fr 100px;
-            gap: 4px;
-            align-items: center;
-            border: 1.2px solid #1a1a1a;
-            padding: 3px 5px;
-            margin-bottom: 2mm;
-        }
-        .iv2-logo {
-            height: 32px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .iv2-logo img {
-            max-width: 100%;
-            max-height: 30px;
-            object-fit: contain;
-        }
-        .iv2-title { text-align: center; }
-        .iv2-title h1 {
-            font-size: 11px;
-            font-weight: 800;
-            text-transform: uppercase;
-            line-height: 1.15;
-            margin: 0;
-        }
-        .iv2-title h2 {
-            font-size: 10px;
-            font-weight: 700;
-            margin: 1px 0 0;
-            text-transform: uppercase;
-        }
-
+{% extends "_shared/base.html" %}
+{% block before_head %}{% endblock %}
+{% block title %}Informe v2 — Limpieza y Desinfección{% endblock %}
+{% block closing %}
+</html>
+{% endblock %}
+{% block before_body %}
+</head>
+{% endblock %}
+{% block styles %}{% from "_shared/informes-v2-styles.html" import page_and_header, heading, photo_panel, print_page %}[[ page_and_header() ]]            margin-bottom: 2mm;
+[[ heading() ]][[ photo_panel() ]]
         .iv2-info {
             flex: 0 0 auto;
             display: grid;
@@ -156,33 +97,7 @@
             border-bottom: none;
             padding: 2px;
             background: #f5f5f5;
-        }
-        .iv2-photo-grid {
-            flex: 1 1 auto;
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            grid-template-rows: repeat(2, minmax(0, 1fr));
-            gap: 2px;
-            border: 1.2px solid #222;
-            padding: 2px;
-            min-height: 0;
-        }
-        .iv2-photo-cell {
-            border: 1px solid #bbb;
-            background: #fafafa;
-            overflow: hidden;
-            min-height: 0;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .iv2-photo-cell img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            display: block;
-        }
-
+[[ print_page() ]]
         @media print {
             .page {
                 height: 297mm;
@@ -190,9 +105,8 @@
                 overflow: hidden;
             }
         }
-    </style>
-</head>
-<body>
+    {% endblock %}
+{% block body %}{% from "_shared/informes-v2-tabla.html" import diameter_table %}{% raw %}
 {% for report in reports %}
 {% set valv_totals = sum_diameter_columns(report.valvulas, VALVULA_ROWS) %}
 {% set valv_oper, valv_noop = sum_oper_no_op(report.valvulas, VALVULA_ROWS) %}
@@ -223,94 +137,8 @@
         <div><strong>SGIO:</strong> {{ report.header.sgio }}</div>
     </div>
 
-    <table class="iv2-table">
-        <colgroup>
-            <col class="iv2-col-label" />
-            {% for d in DIAMETERS %}<col class="iv2-col-d" />{% endfor %}
-            <col class="iv2-col-st" />
-            <col class="iv2-col-st" />
-            <col class="iv2-col-obs" />
-        </colgroup>
-        <thead>
-            <tr>
-                <th rowspan="2" class="iv2-corner-label">VÁLVULAS</th>
-                <th colspan="{{ DIAMETERS|length }}">DIAMETRO DE VALVULAS</th>
-                <th colspan="2">ESTADO</th>
-                <th rowspan="2">OBSERVACIONES</th>
-            </tr>
-            <tr>
-                {% for d in DIAMETERS %}<th>{{ d }}"</th>{% endfor %}
-                <th>OPER.</th>
-                <th>NO OP.</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for key in VALVULA_ROWS %}
-            {% set row = report.valvulas[key] %}
-            <tr>
-                <td class="iv2-row-label">{{ VALVULA_LABELS[key] }}</td>
-                {% for d in DIAMETERS %}
-                <td>{% if row.diametros[d] %}{{ row.diametros[d] }}{% endif %}</td>
-                {% endfor %}
-                <td>{% if row.oper %}{{ row.oper }}{% endif %}</td>
-                <td>{% if row.no_op %}{{ row.no_op }}{% endif %}</td>
-                <td class="iv2-obs">{{ row.observaciones }}</td>
-            </tr>
-            {% endfor %}
-            <tr class="iv2-total">
-                <td class="iv2-row-label">TOTAL</td>
-                {% for d in DIAMETERS %}<td>{% if valv_totals[d] %}{{ valv_totals[d] }}{% endif %}</td>{% endfor %}
-                <td>{% if valv_oper %}{{ valv_oper }}{% endif %}</td>
-                <td>{% if valv_noop %}{{ valv_noop }}{% endif %}</td>
-                <td></td>
-            </tr>
-        </tbody>
-    </table>
-
-    <table class="iv2-table">
-        <colgroup>
-            <col class="iv2-col-label" />
-            {% for d in DIAMETERS %}<col class="iv2-col-d" />{% endfor %}
-            <col class="iv2-col-st" />
-            <col class="iv2-col-st" />
-            <col class="iv2-col-obs" />
-        </colgroup>
-        <thead>
-            <tr>
-                <th rowspan="2" class="iv2-corner-label">LÍNEA</th>
-                <th colspan="{{ DIAMETERS|length }}">DIAMETRO DE TUBERIA</th>
-                <th colspan="2">ESTADO</th>
-                <th rowspan="2">OBSERVACIONES</th>
-            </tr>
-            <tr>
-                {% for d in DIAMETERS %}<th>{{ d }}"</th>{% endfor %}
-                <th>OPER.</th>
-                <th>NO OP.</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for key in LINEA_ROWS %}
-            {% set row = report.linea[key] %}
-            <tr>
-                <td class="iv2-row-label">{{ LINEA_LABELS[key] }}</td>
-                {% for d in DIAMETERS %}
-                <td>{% if row.diametros[d] %}{{ row.diametros[d] }}{% endif %}</td>
-                {% endfor %}
-                <td>{% if row.oper %}{{ row.oper }}{% endif %}</td>
-                <td>{% if row.no_op %}{{ row.no_op }}{% endif %}</td>
-                <td class="iv2-obs">{{ row.observaciones }}</td>
-            </tr>
-            {% endfor %}
-            <tr class="iv2-total">
-                <td class="iv2-row-label">TOTAL</td>
-                {% for d in DIAMETERS %}<td>{% if lin_totals[d] %}{{ lin_totals[d] }}{% endif %}</td>{% endfor %}
-                <td>{% if lin_oper %}{{ lin_oper }}{% endif %}</td>
-                <td>{% if lin_noop %}{{ lin_noop }}{% endif %}</td>
-                <td></td>
-            </tr>
-        </tbody>
-    </table>
-
+{% endraw %}[[ diameter_table('VÁLVULAS', 'DIAMETRO DE VALVULAS', 'VALVULA_ROWS', 'report.valvulas[key]', 'VALVULA_LABELS', 'valv_totals', 'valv_oper', 'valv_noop') ]]
+[[ diameter_table('LÍNEA', 'DIAMETRO DE TUBERIA', 'LINEA_ROWS', 'report.linea[key]', 'LINEA_LABELS', 'lin_totals', 'lin_oper', 'lin_noop') ]]{% raw %}
     <table class="iv2-table iv2-medidas-table">
         <thead>
             <tr>
@@ -367,5 +195,4 @@
     </div>
 </div>
 {% endfor %}
-</body>
-</html>
+{% endraw %}{% endblock %}

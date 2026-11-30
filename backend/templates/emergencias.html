@@ -1,10 +1,9 @@
-<!DOCTYPE html>
-<html lang="es">
+{% extends "_shared/base.html" %}
+{% block viewport %}{% endblock %}
+{% block closing %}
 
-<head>
-    <meta charset="UTF-8">
-    <title>{{ title }}</title>
-    <style>
+</html>{% endblock %}
+{% block styles %}
         @page {
             size: A4;
             margin: 0;
@@ -302,10 +301,8 @@
             color: #999;
             font-style: italic;
         }
-    </style>
-</head>
-
-<body>
+    {% endblock %}
+{% block body %}{% raw %}
     {% set report_list = reports if reports else [{'data': data, 'images': images, 'layout_mode': layout_mode,
     'img_count': img_count}] %}
 
@@ -391,6 +388,4 @@
 
     </div>
     {% endfor %}
-</body>
-
-</html>
+{% endraw %}{% endblock %}

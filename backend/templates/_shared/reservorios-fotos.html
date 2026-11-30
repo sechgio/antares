@@ -1,0 +1,15 @@
+{% macro photo_grid(comparison, grid_class, limit, placeholders=true) %}{% raw %}            {% if report.images|length {% endraw %}[[ comparison ]] %}
+            <div class="[[ grid_class ]]{% raw %}">
+                {% for img in report.images{% endraw %}[:[[ limit ]]]{% raw %} %}
+                <div class="photo-cell">
+                    <img src="{{ img.path }}" alt="Foto {{ loop.index }}">
+                </div>
+                {% endfor %}
+{% endraw %}{% if placeholders %}{% raw %}                {% for i in range(report.images|{% endraw %}length, [[ limit ]]{% raw %}) %}
+                <div class="photo-cell">
+                    <div class="photo-placeholder"></div>
+                </div>
+                {% endfor %}
+{% endraw %}{% endif %}{% raw %}            </div>
+            {% endif %}
+{% endraw %}{% endmacro %}

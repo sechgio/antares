@@ -1,0 +1,44 @@
+{% macro diameter_table(label, diameter_label, rows, table, row_labels, totals, oper, noop) %}{% raw %}    <table class="iv2-table">
+        <colgroup>
+            <col class="iv2-col-label" />
+            {% for d in DIAMETERS %}<col class="iv2-col-d" />{% endfor %}
+            <col class="iv2-col-st" />
+            <col class="iv2-col-st" />
+            <col class="iv2-col-obs" />
+        </colgroup>
+        <thead>
+            <tr>
+                <th rowspan="2" class="iv2-corner-label">{% endraw %}[[ label ]]</th>
+                <th colspan="{{ DIAMETERS|length }}">[[ diameter_label ]]{% raw %}</th>
+                <th colspan="2">ESTADO</th>
+                <th rowspan="2">OBSERVACIONES</th>
+            </tr>
+            <tr>
+                {% for d in DIAMETERS %}<th>{{ d }}"</th>{% endfor %}
+                <th>OPER.</th>
+                <th>NO OP.</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for key in {% endraw %}[[ rows ]]{% raw %} %}
+            {% set row = {% endraw %}[[ table ]] %}
+            <tr>
+                <td class="iv2-row-label">{{ [[ row_labels ]]{% raw %}[key] }}</td>
+                {% for d in DIAMETERS %}
+                <td>{% if row.diametros[d] %}{{ row.diametros[d] }}{% endif %}</td>
+                {% endfor %}
+                <td>{% if row.oper %}{{ row.oper }}{% endif %}</td>
+                <td>{% if row.no_op %}{{ row.no_op }}{% endif %}</td>
+                <td class="iv2-obs">{{ row.observaciones }}</td>
+            </tr>
+            {% endfor %}
+            <tr class="iv2-total">
+                <td class="iv2-row-label">TOTAL</td>
+                {% for d in DIAMETERS %}<td>{% if {% endraw %}[[ totals ]][d] %}{{ [[ totals ]]{% raw %}[d] }}{% endif %}</td>{% endfor %}
+                <td>{% if {% endraw %}[[ oper ]] %}{{ [[ oper ]]{% raw %} }}{% endif %}</td>
+                <td>{% if {% endraw %}[[ noop ]] %}{{ [[ noop ]]{% raw %} }}{% endif %}</td>
+                <td></td>
+            </tr>
+        </tbody>
+    </table>
+{% endraw %}{% endmacro %}

@@ -13,14 +13,18 @@ from backend.core.canvas.models import create_empty_document
 from backend.handlers import canvas, templates
 
 ROOT = Path(__file__).resolve().parent.parent
-HTML_NAMES = sorted(path.relative_to(ROOT / "backend/templates").as_posix()
-                    for path in (ROOT / "backend/templates").rglob("*.html"))
+TEMPLATE_ROOT = ROOT / "backend/templates"
+HTML_NAMES = sorted(
+    path.relative_to(TEMPLATE_ROOT).as_posix()
+    for path in TEMPLATE_ROOT.rglob("*.html")
+    if not path.is_relative_to(TEMPLATE_ROOT / templates.SHARED_TEMPLATE_DIR)
+)
 CANVAS_CASES = json.loads((ROOT / "tests/fixtures/agent-canvas-corpus.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture()
 def corpus(tmp_path, monkeypatch):
-    monkeypatch.setattr(templates, "_preview_template_dirs", lambda: [ROOT / "backend/templates"])
+    monkeypatch.setattr(templates, "_preview_template_dirs", lambda: [TEMPLATE_ROOT])
     monkeypatch.setattr(path_grants, "_key_path", lambda: tmp_path / "grant-key")
     csv = tmp_path / "datos.csv"
     csv.write_text("Cliente;Total\nCaso F0;0\n", encoding="utf-8")
