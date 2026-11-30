@@ -111,10 +111,16 @@ class MemoryIndex:
         self._conn: sqlite3.Connection | None = None
         self._failed = False
 
+    def close(self) -> None:
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
+
     def _connect(self) -> sqlite3.Connection | None:
         if self._failed:
             return None
         if self._conn is None:
+            conn = None
             try:
                 conn = sqlite3.connect(self._path, check_same_thread=False)
                 conn.execute("PRAGMA secure_delete = ON")
@@ -127,6 +133,9 @@ class MemoryIndex:
                 logger.warning("Índice FTS5 de memoria no disponible; se usa la búsqueda por palabras: %s", err)
                 self._failed = True
                 return None
+            finally:
+                if self._conn is None and conn is not None:
+                    conn.close()
         return self._conn
 
     def sync(self, docs: dict[str, Doc]) -> bool:
