@@ -2,7 +2,11 @@
 
 const crypto = require('node:crypto');
 const { shared, ctx, conversation, requireSession, sessions, validation, wakeWaiters, bridge, readPlan } = require('./agent-shared');
-const { isActiveTask, pruneTasks, recordRun, transition, unmarked, latestTaskOutcome, submissionOutcome, MAX_QUESTION_CHARS, MAX_OUTPUT_CHARS, MAX_TASK_CONTINUATIONS, submitContinuation, TASK_REPORT_TOOL, TASK_REPORT_PROMPT } = require('./agent-task-utils');
+const { isActiveTask, pruneTasks, recordRun, transition, unmarked, latestTaskOutcome, submissionOutcome, MAX_QUESTION_CHARS, MAX_OUTPUT_CHARS, MAX_TASK_CONTINUATIONS, submitContinuation, TASK_REPORT_TOOL, TASK_REPORT_PROMPT, consecutiveFailures } = require('./agent-task-utils');
+
+// Una rutina que falla en racha quema presupuesto sin avisar; tras este número
+// de fallos consecutivos se detiene y escala al usuario en vez de reintentar.
+const MAX_CONSECUTIVE_FAILURES = 3;
 const queue = require('./agent-queue');
 const { promotable } = require('./agent-compaction');
 
@@ -125,13 +129,26 @@ function nextOccurrence(task, dueAt, now) {
   return dueAt + (Math.floor((now - dueAt) / task.interval_ms) + 1) * task.interval_ms;
 }
 
-function completeDelivery(task, current) {
+function completeDelivery(task, current, { noop = false } = {}) {
   if (current.interval_ms) {
     current.due_at = nextOccurrence(current, task.due_at, Date.now());
     transition(current, 'pending');
-  } else transition(current, 'to_verify');
+  } else transition(current, noop ? 'delivered' : 'to_verify');
   delete current.retry_at;
-  recordRun(current, { at: Date.now(), due_at: task.due_at, status: 'delivered', silent: !!current.silent });
+  recordRun(current, { at: Date.now(), due_at: task.due_at, status: 'delivered', silent: !!current.silent, ...(noop ? { noop: true } : {}) });
+}
+
+// Una rutina o encargo que falla en racha quema presupuesto sin avisar; al
+// alcanzar el circuit breaker queda bloqueado y visible para el usuario en
+// lugar de reintentar para siempre. Debe llamarse tras registrar la corrida.
+function haltIfFailingStreak(current, error) {
+  const streak = consecutiveFailures(current.runs);
+  if (streak < MAX_CONSECUTIVE_FAILURES) return false;
+  current.last_error = `Se detuvo tras ${streak} fallos consecutivos; ejecútalo a mano cuando esté resuelto. Último error: ${error}`.slice(
+    0, MAX_STOP_REASON_CHARS,
+  );
+  transition(current, 'blocked', current.last_error);
+  return true;
 }
 
 // Disparo idempotente de encargos encadenados: la escritura en la bandeja de
@@ -1920,11 +1937,11 @@ async function settleScheduledTask(state, session, task) {
         return;
       }
       delete current.question;
-      if (outcome.output) current.output = outcome.output;
+      if (outcome.kind !== 'noop' && outcome.output) current.output = outcome.output;
       delete current.last_error;
-      completeDelivery(task, current);
+      completeDelivery(task, current, { noop: outcome.kind === 'noop' });
     }, ctx());
-    if (outcome.kind === 'done') {
+    if (outcome.kind === 'done' || outcome.kind === 'noop') {
       fireTaskCompleted(task.id).catch((err) => console.warn('[agent] trigger task_completed falló:', err && err.message));
     }
     return;
@@ -1959,12 +1976,6 @@ async function settleScheduledTask(state, session, task) {
     const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
     if (!current || current.status !== 'delivering') return;
     const dueAt = Number(current.due_at) || current.created_at;
-    if (current.interval_ms) {
-      current.due_at = nextOccurrence(current, current.due_at, at);
-      transition(current, 'pending', error);
-    } else {
-      transition(current, 'uncertain', error);
-    }
     delete current.claim_id;
     delete current.claimed_at;
     delete current.retry_at;
@@ -1972,6 +1983,13 @@ async function settleScheduledTask(state, session, task) {
     delete current.continuation_rounds;
     current.last_error = error;
     recordRun(current, { at, due_at: dueAt, status: 'uncertain', silent: !!current.silent, error });
+    if (!current.interval_ms) {
+      transition(current, 'uncertain', error);
+      return;
+    }
+    if (haltIfFailingStreak(current, error)) return;
+    current.due_at = nextOccurrence(current, current.due_at, at);
+    transition(current, 'pending', error);
   }, ctx());
 }
 
@@ -2014,16 +2032,13 @@ async function reconcileStale(state) {
         } catch {}
       }
       if (submission) continue;
-      const dueAt = Number(task.due_at) || now;
-      const error = 'La entrega se interrumpió al cerrar Antares; no se repite automáticamente.';
-      if (task.interval_ms) {
-        task.due_at = nextOccurrence(task, dueAt, now);
-        transition(task, 'pending', error);
-      } else {
-        transition(task, 'uncertain', error);
-      }
-      recordRun(task, { at: now, due_at: dueAt, status: 'uncertain', silent: !!task.silent, error });
-      if (task.interval_ms) delete task.last_error;
+      // La entrega quedó a medias por el cierre: se reanuda en cuanto abra la
+      // app en lugar de perderse. No cuenta como fallo de la rutina —el cierre
+      // no es culpa del encargo—, así que no se registra en runs.
+      const error = 'La entrega se interrumpió al cerrar Antares; se reanuda al abrir.';
+      task.due_at = now;
+      transition(task, 'pending', error);
+      delete task.last_error;
       delete task.claim_id;
       delete task.claimed_at;
       delete task.retry_at;
@@ -2150,8 +2165,6 @@ async function tick() {
               current.continuation_rounds = Number(current.continuation_rounds) || 0;
               current.updated_at = Date.now();
             } else {
-              transition(current, 'pending', message);
-              current.retry_at = Date.now() + 60000;
               recordRun(current, {
                 at: Date.now(),
                 due_at: task.due_at,
@@ -2159,6 +2172,10 @@ async function tick() {
                 silent: !!current.silent,
                 error: message,
               });
+              if (!haltIfFailingStreak(current, message)) {
+                transition(current, 'pending', message);
+                current.retry_at = Date.now() + 60000;
+              }
             }
           }, ctx());
         } catch (commitError) {

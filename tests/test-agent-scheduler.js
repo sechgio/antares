@@ -258,7 +258,7 @@ async function main() {
     await state.harness.commit(async (tx) => {
       const doc = await tx.doc(state.TasksDoc);
       doc.tasks.stale_once = {
-        id: 'stale_once', session_id: session.id, content: 'Encargo atascado que no debe repetirse',
+        id: 'stale_once', session_id: session.id, content: 'Encargo único interrumpido',
         due_at: now - 2000, interval_ms: 0, status: 'delivering', claim_id: 'proceso-anterior',
         claimed_at: now - 1500, created_at: now - 5000, updated_at: now - 1500,
         timezone: 'UTC', silent: false, runs: [],
@@ -270,20 +270,20 @@ async function main() {
         timezone: 'UTC', silent: false, runs: [],
       };
     }, ctx());
+    faux.setResponses([fauxAssistantMessage('Recuperado A'), fauxAssistantMessage('Recuperado B')]);
     scheduler.start();
-    const reconciled = await runtime.handlers.agent_tasks_list({ session_id: session.id });
-    const once = reconciled.tasks.find((task) => task.id === 'stale_once');
-    const every = reconciled.tasks.find((task) => task.id === 'stale_every');
-    assert.equal(once.status, 'uncertain', 'una entrega interrumpida no se repite automáticamente');
-    assert.equal(once.runs.at(-1).status, 'uncertain');
-    assert.match(once.runs.at(-1).error, /no se repite automáticamente/);
-    assert.equal(every.status, 'pending', 'un encargo recurrente se reprograma al reconciliar');
-    assert.ok(every.due_at > Date.now());
-    assert.equal(every.claim_id, undefined);
-    await new Promise((resolve) => setTimeout(resolve, 1300));
+    const interrupted = async () => (await list()).filter((task) => ['stale_once', 'stale_every'].includes(task.id));
+    await until(async () => (await interrupted()).filter((task) => task.runs.at(-1)?.status === 'delivered').length === 2);
+    for (const task of await interrupted()) {
+      assert.equal(task.status, task.interval_ms ? 'pending' : 'to_verify', task.id);
+      assert.equal(task.claim_id, undefined, task.id);
+      assert.deepEqual(task.runs.map((run) => run.status), ['delivered'], task.id);
+      assert.ok(task.events.some((event) => /se reanuda al abrir/.test(event.reason || '')), task.id);
+      if (task.interval_ms) assert.ok(task.due_at > Date.now(), task.id);
+    }
     const messages = (await runtime.handlers.agent_messages_list({ session_id: session.id })).messages;
-    assert.ok(!messages.some((message) => /Encargo atascado|recurrente atascado/.test(message.content)),
-      'la reconciliación acota la recuperación y no vuelve a enviar encargos interrumpidos');
+    assert.deepEqual(messages.map((message) => message.content).filter((content) => /^Recuperado [AB]$/.test(content)).sort(),
+      ['Recuperado A', 'Recuperado B']);
     await runtime.handlers.agent_tasks_cancel({ id: 'stale_every' });
 
     const queueItems = async () => (await runtime.handlers.agent_tasks_list({ session_id: session.id })).tasks

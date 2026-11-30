@@ -35,3 +35,34 @@ assert.equal(fallback.kind, 'blocked', 'el marcador textual sigue siendo fallbac
 assert.equal(fallback.reason, 'Falta una credencial');
 
 console.log('[PASS] task_report: primer terminal válido, corrección tras error y fallback textual.');
+
+const noopOutcome = latestTaskOutcome([
+  report(JSON.stringify({ kind: 'noop' })),
+  answer('Repasé el panel; no hay nada nuevo.'),
+]);
+assert.equal(noopOutcome.kind, 'noop', 'el reporte noop se reconoce como salida terminal');
+assert.equal(noopOutcome.output, 'Repasé el panel; no hay nada nuevo.');
+
+const { normalizeTaskReport, consecutiveFailures } = require('../electron/agent-task-utils');
+assert.deepEqual(normalizeTaskReport({ status: 'noop' }), { kind: 'noop' }, 'noop no exige detail');
+assert.throws(() => normalizeTaskReport({ status: 'needs_input' }), /task_report/, 'needs_input sin detail se rechaza');
+
+assert.equal(consecutiveFailures([]), 0);
+assert.equal(consecutiveFailures([{ status: 'delivered' }]), 0);
+assert.equal(
+  consecutiveFailures([{ status: 'uncertain' }, { status: 'failed' }, { status: 'uncertain' }]),
+  3,
+  'la racha mezcla uncertain y failed al final del historial',
+);
+assert.equal(
+  consecutiveFailures([{ status: 'uncertain' }, { status: 'delivered' }, { status: 'uncertain' }]),
+  1,
+  'un acierto rompe la racha',
+);
+assert.equal(
+  consecutiveFailures([{ status: 'uncertain' }, { status: 'needs_input' }]),
+  0,
+  'una escalada al usuario no cuenta como fallo',
+);
+
+console.log('[PASS] noop terminal, normalización y racha de fallos consecutivos.');

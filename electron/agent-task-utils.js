@@ -14,18 +14,22 @@ const TASK_REPORT_TOOL = {
   kind: 'meta',
   gated: false,
   replay_safe: true,
-  description: 'Antes de responder al cerrar un encargo, registra done, needs_input (pregunta al usuario) o blocked (motivo).',
+  description:
+    'Antes de responder al cerrar un encargo, registra done, needs_input (pregunta al usuario), blocked (motivo) ' +
+    'o noop (encargo de vigilancia sin novedad que merezca atención).',
   inputSchema: {
     type: 'object',
     properties: {
-      status: { type: 'string', enum: ['done', 'needs_input', 'blocked'] },
+      status: { type: 'string', enum: ['done', 'needs_input', 'blocked', 'noop'] },
       detail: { type: 'string', description: 'Pregunta exacta o motivo concreto si no puedes terminar' },
     },
     required: ['status'],
   },
 };
 const TASK_REPORT_PROMPT =
-  'Antes de responder, usa task_report con done si terminaste, needs_input con la pregunta exacta, o blocked con el motivo. ' +
+  'Antes de responder, usa task_report: done si terminaste, needs_input con la pregunta exacta, blocked con el motivo, ' +
+  'o noop si el encargo era de vigilancia o repaso y no hay nada nuevo que merezca la atención del usuario. ' +
+  'No inventes novedades, cifras ni urgencia: lo que no puedas comprobar con las herramientas, decláralo sin verificar. ' +
   'Si la herramienta no está disponible, termina con «NECESITA ENTRADA:» o «BLOQUEADO:» cuando corresponda.';
 
 function isActiveTask(task) {
@@ -91,11 +95,22 @@ function lastAnswerText(entries) {
 
 function normalizeTaskReport(args) {
   const kind = args?.status;
-  if (kind === 'done') return { kind };
+  if (kind === 'done' || kind === 'noop') return { kind };
   const detail = typeof args?.detail === 'string' ? unmarked(args.detail).trim() : '';
   if (kind === 'needs_input' && detail) return { kind, question: detail.slice(0, MAX_QUESTION_CHARS) };
   if (kind === 'blocked' && detail) return { kind, reason: detail.slice(0, MAX_STOP_REASON_CHARS) };
-  throw new Error('Usa task_report con status=done o indica status=needs_input o blocked y el campo detail.');
+  throw new Error('Usa task_report con status=done o noop, o indica status=needs_input o blocked y el campo detail.');
+}
+
+// Racha de fallos consecutivos al final del historial: la rutina que encadena
+// errores debe detenerse en lugar de reintentar para siempre.
+function consecutiveFailures(runs) {
+  let count = 0;
+  for (const run of [...(Array.isArray(runs) ? runs : [])].reverse()) {
+    if (run.status !== 'uncertain' && run.status !== 'failed') break;
+    count += 1;
+  }
+  return count;
 }
 
 function taskOutcome(text, entries) {
@@ -189,6 +204,7 @@ module.exports = {
   transition,
   unmarked,
   normalizeTaskReport,
+  consecutiveFailures,
   latestTaskOutcome,
   submissionOutcome,
   submitContinuation,

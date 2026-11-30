@@ -269,6 +269,7 @@ export interface AgentTaskRun {
   due_at: number;
   status: 'delivered' | 'failed' | 'uncertain' | 'needs_input' | 'blocked';
   silent?: boolean;
+  noop?: boolean;
   error?: string;
 }
 
