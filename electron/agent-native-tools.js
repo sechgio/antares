@@ -258,7 +258,7 @@ function nativeToolSpecs() {
   return SPECS.map((s) => ({ ...s, channel: channelFor(s.name, s.module) }));
 }
 
-async function nativeToolContext(name, sessionId, params = {}) {
+async function nativeToolContext(name, sessionId, params = {}, profileId) {
   const selected = SPECS.find((item) => item.name === name);
   if (!selected) throw new Error(`Herramienta nativa no disponible: ${name}`);
   const { createHash } = require('node:crypto');
@@ -271,7 +271,7 @@ async function nativeToolContext(name, sessionId, params = {}) {
     Object.assign(context, require('./agent-browser').downloadContext(params.url));
   } else if (WEB[name] && selected.gated) {
     const policy = require('./agent-browser-policy');
-    const browserContext = await require('./agent-browser').approvalContext(undefined, sessionId);
+    const browserContext = await require('./agent-browser').approvalContext(undefined, sessionId, profileId);
     const domain = policy.hostOf(browserContext.page_url);
     Object.assign(context, browserContext, { domain, policy_blocked: policy.isBlocked(domain) });
   }
@@ -387,12 +387,12 @@ async function generateDocument(params, sessionId) {
   return { generated: true, saved_paths: saved, artifact_metadata: plan.metadata };
 }
 
-async function runNativeTool(name, params, { sessionId, approvedContext, browserMode, signal } = {}) {
+async function runNativeTool(name, params, { sessionId, approvedContext, profileId, browserMode, signal } = {}) {
   if (!SPECS.some((s) => s.name === name)) throw new Error(`Herramienta nativa no disponible: ${name}`);
   if (name === SCRIPT_TOOL) throw new Error('script_run se ejecuta en el motor del agente, no en el backend');
   if (REPORT_EXPORTS[name]) return exportReportPdf(REPORT_EXPORTS[name], params || {}, sessionId);
   if (SPECS.find((s) => s.name === name).gated) {
-    const current = await nativeToolContext(name, sessionId, params || {});
+    const current = await nativeToolContext(name, sessionId, params || {}, profileId);
     if (!approvedContext || JSON.stringify(current) !== JSON.stringify(approvedContext)) {
       if (name === 'web_download') throw new Error('El destino de la descarga cambió; solicita una nueva aprobación');
       if (WEB[name]) throw new Error('La página cambió después de aprobar; vuelve a leerla con web_read y solicita una nueva aprobación');
@@ -405,7 +405,7 @@ async function runNativeTool(name, params, { sessionId, approvedContext, browser
   if (CUA.has(name)) return require('./agent-cua').run(name, params || {}, { sessionId, dir: `${draftsDir(sessionId)}.screens` });
   if (WEB[name]) {
     return require('./agent-browser').run(name, params || {},
-      { dir: `${draftsDir(sessionId)}.screens`, drafts: draftsDir(sessionId), approvedContext, sessionId, browserMode, signal,
+      { dir: `${draftsDir(sessionId)}.screens`, drafts: draftsDir(sessionId), approvedContext, sessionId, profileId, browserMode, signal,
         resolvePath: sessionId
           ? (target) => require('./ipc-router')._callBackend('agent_internal_path_status', { session_id: sessionId, path: target })
           : null });
