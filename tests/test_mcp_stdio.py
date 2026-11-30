@@ -1,6 +1,7 @@
 """Aprobación, redacción y ciclo de vida de los servidores MCP stdio."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import psutil
 import pytest
@@ -321,6 +323,46 @@ def test_stdio_remove_closes_process_and_invalidates_old_registration(mcp_root, 
     replacement = _add_python_server("Temporal", pooled_stdio)
     assert replacement["id"] == server_id
     assert json.loads(mcp_servers.list_tools(server_id)[0]["description"])[0] != pid
+
+
+@pytest.fixture
+def rpc_stdio(isolated_mcp_stdio_pool):
+    return Path(__file__).with_name("fixtures") / "mcp_stdio_server.py"
+
+
+def test_stdio_distinguishes_server_requests_from_responses(rpc_stdio, monkeypatch):
+    monkeypatch.setattr(mcp_client, "_STDIO_TIMEOUT_S", 5)
+    result = _call(rpc_stdio)
+    assert result["replies"] == [
+        {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32601, "message": "Method not found"}}
+        for rpc_id in (1, "server-roots")
+    ]
+    with pytest.raises(mcp_client.McpError, match="Error MCP -32000: Falló la herramienta"):
+        _call(rpc_stdio, fail=True)
+
+
+def _is_live(process: psutil.Process) -> bool:
+    with contextlib.suppress(psutil.NoSuchProcess):
+        return process.is_running() and process.status() != psutil.STATUS_ZOMBIE
+    return False
+
+
+def test_stdio_discard_reaps_twenty_process_trees(rpc_stdio):
+    for _ in range(20):
+        result = _call(rpc_stdio, tree=True)
+        server = psutil.Process(result["pid"])
+        descendants = server.children(recursive=True)
+        processes = [server, *descendants]
+        try:
+            assert {result["child"], result["grandchild"]} <= {process.pid for process in descendants}
+            assert all(_is_live(process) for process in processes)
+            mcp_stdio.pool.discard("server")
+            _wait_until(lambda processes=processes: not any(_is_live(process) for process in processes))
+        finally:
+            for process in reversed(processes):
+                with contextlib.suppress(psutil.NoSuchProcess):
+                    if _is_live(process):
+                        process.kill()
 
 
 @pytest.mark.parametrize("force", [False, pytest.param(True, marks=pytest.mark.skipif(
