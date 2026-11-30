@@ -187,6 +187,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Los conectores MCP locales ya no dejan procesos abiertos.
 - El agente sigue trabajando después de dos comprobaciones de cierre si el plan aún avanza. Si vuelve a un estado ya comprobado, conserva los pasos pendientes para retomar el encargo.
 - El panel de Bots y Conversaciones y su menú contextual siguen los colores elegidos en Apariencia.
 - Los gráficos de las páginas interactivas guardadas reservan espacio para las leyendas y tablas. La guía de creación enseña a apilar los gráficos al estrechar el panel y a desplazar las tablas anchas dentro de su bloque.

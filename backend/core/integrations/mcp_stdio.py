@@ -162,8 +162,9 @@ class McpStdioSession:
 
     def _enqueue(self, message: JsonObject) -> None:
         data = (json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8")
+        request_id = message.get("id") if "method" in message else None
         try:
-            self._writes.put_nowait((message.get("id"), data))
+            self._writes.put_nowait((request_id, data))
         except queue.Full:
             raise McpError("El servidor MCP excedió el límite de mensajes pendientes") from None
 
@@ -204,11 +205,20 @@ class McpStdioSession:
                         continue
                     message = json.loads(line)
                     rpc_id = message.get("id")
-                    if type(rpc_id) is not int or "method" in message:
+                    if type(rpc_id) not in (int, str):
                         continue
                     with self._lock:
                         if self._error is not None:
                             return
+                        if "method" in message:
+                            self._enqueue({
+                                "jsonrpc": "2.0",
+                                "id": rpc_id,
+                                "error": {"code": -32601, "message": "Method not found"},
+                            })
+                            continue
+                        if type(rpc_id) is not int or not ("result" in message or "error" in message):
+                            continue
                         if rpc_id == 0 and not self._ready.done():
                             result = mcp_client._result_of(message)
                             self._enqueue(mcp_client._initialized_notification())
