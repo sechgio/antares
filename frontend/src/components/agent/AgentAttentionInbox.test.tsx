@@ -1,9 +1,20 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
-import { agentApi, type AgentSession, type AgentTask } from '../../api/agentApi';
+import { afterEach, expect, it, vi } from 'vitest';
+import { agentApi, type AgentRunNode, type AgentSession, type AgentTask } from '../../api/agentApi';
+import * as spaces from '../espacios/api/espaciosApi';
+import { consumeEspaciosFocusTarget } from '../espacios/utils/focusTarget';
 import AgentAttentionInbox from './AgentAttentionInbox';
 
-const { addToast } = vi.hoisted(() => ({ addToast: vi.fn() }));
+const { addToast, auth } = vi.hoisted(() => {
+  const auth: { user: { id: string } | null } = { user: null };
+  return { addToast: vi.fn(), auth };
+});
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => auth }));
+afterEach(() => {
+  auth.user = null;
+  vi.restoreAllMocks();
+  consumeEspaciosFocusTarget();
+});
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
 
 it('responde y verifica encargos de agentes distintos y ofrece el salto a la solicitud', async () => {
@@ -42,15 +53,16 @@ it('responde y verifica encargos de agentes distintos y ofrece el salto a la sol
     origin_task_id: source.id,
     output: 'Informe preparado',
   };
+  vi.spyOn(agentApi, 'agentRunGraph').mockResolvedValue({ nodes: [], roots: [] });
   vi.spyOn(agentApi, 'agentTasksList')
-    .mockResolvedValueOnce({ tasks: [source, question, review] })
-    .mockResolvedValueOnce({ tasks: [source, review] })
-    .mockResolvedValue({ tasks: [source] });
-  const respond = vi.spyOn(agentApi, 'agentTasksRespond').mockResolvedValue({ scheduled: review });
-  const verify = vi.spyOn(agentApi, 'agentTasksVerify').mockResolvedValue({ scheduled: source });
+    .mockResolvedValueOnce({ tasks: [source, question, review], queues: [] })
+    .mockResolvedValueOnce({ tasks: [source, review], queues: [] })
+    .mockResolvedValue({ tasks: [source], queues: [] });
+  const respond = vi.spyOn(agentApi, 'agentTasksRespond').mockResolvedValue({ answered: true, id: question.id });
+  const verify = vi.spyOn(agentApi, 'agentTasksVerify').mockResolvedValue({ verified: true, id: review.id });
   const open = vi.fn();
   render(<AgentAttentionInbox sessions={[first, second]} onClose={vi.fn()} onOpenTask={open} />);
-  const inbox = within(screen.getByRole('dialog', { name: 'Encargos por atender' }));
+  const inbox = within(screen.getByRole('dialog', { name: 'Tareas de los Bots' }));
   expect(await inbox.findByText('Informe preparado')).toBeVisible();
   fireEvent.click(inbox.getByRole('button', { name: 'Ir a la solicitud' }));
   expect(open).toHaveBeenCalledWith(source);
@@ -59,7 +71,65 @@ it('responde y verifica encargos de agentes distintos y ofrece el salto a la sol
   await waitFor(() => expect(inbox.queryByText('Revisar')).not.toBeInTheDocument());
   expect(respond).toHaveBeenCalledWith('q', 'Hoy');
   fireEvent.click(inbox.getByRole('button', { name: 'Marcar verificado' }));
-  expect(await inbox.findByText('No hay encargos por atender.')).toBeVisible();
+  await waitFor(() => expect(inbox.queryByText('Entregar')).not.toBeInTheDocument());
+  expect(inbox.getByText('Solicitud')).toBeVisible();
   expect(verify).toHaveBeenCalledWith('r');
-  vi.restoreAllMocks();
+});
+
+it('muestra una fila por nodo y vuelve a ejecutar o cancela por ID de encargo', async () => {
+  const node: AgentRunNode = { id: 'g', kind: 'delegation', title: 'Resumen', state: 'blocked',
+    task_status: 'delivered', parent_id: null, depth: 1, children: [] };
+  const task: AgentTask = { id: 't', session_id: 'g', status: 'blocked', content: 'Revisar informe',
+    due_at: 0, interval_ms: 0, created_at: 0 };
+  vi.spyOn(agentApi, 'agentRunGraph').mockResolvedValue({ nodes: [node, node], roots: ['g'] });
+  vi.spyOn(agentApi, 'agentTasksList')
+    .mockResolvedValueOnce({ tasks: [task], queues: [] })
+    .mockResolvedValueOnce({ tasks: [{ ...task, status: 'pending' }], queues: [] })
+    .mockResolvedValue({ tasks: [{ ...task, status: 'cancelled' }], queues: [] });
+  const run = vi.spyOn(agentApi, 'agentTasksRun').mockResolvedValue({ scheduled: { ...task, status: 'pending' } });
+  const cancel = vi.spyOn(agentApi, 'agentTasksCancel').mockResolvedValue({ cancelled: true, id: 't' });
+  render(<AgentAttentionInbox sessions={[]} onClose={vi.fn()} onOpenTask={vi.fn()} />);
+  expect(await screen.findByText('Hecha')).toBeVisible();
+  expect(screen.getAllByText('Resumen')).toHaveLength(1);
+  expect(screen.queryByText('Crear tarea en Espacios')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Volver a ejecutar' }));
+  expect(await screen.findByText(/· Pendiente$/)).toBeVisible();
+  expect(run).toHaveBeenCalledWith('t');
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Conservar' }));
+  expect(cancel).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar cancelación' }));
+  expect(await screen.findByText(/Bloqueada · Cancelada$/)).toBeVisible();
+  expect(cancel).toHaveBeenCalledWith('t');
+});
+
+it('crea y abre una tarea en el proyecto elegido', async () => {
+  auth.user = { id: 'user' };
+  vi.spyOn(agentApi, 'agentRunGraph').mockResolvedValue({ nodes: [
+    { id: 'g', kind: 'delegation', title: 'Resumen', state: 'done', parent_id: null, depth: 1, children: [] },
+  ], roots: ['g'] });
+  vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ tasks: [], queues: [] });
+  vi.spyOn(spaces, 'fetchEspacios').mockResolvedValue([{ id: 'space', name: 'Equipo', created_at: '', updated_at: '', color: null, created_by: null }]);
+  vi.spyOn(spaces, 'fetchProyectos').mockResolvedValue([{ id: 'project', name: 'Informes', espacio_id: 'space', created_at: '', updated_at: '', color: null, is_favorite: false }]);
+  const create = vi.spyOn(spaces, 'createTarea').mockImplementation(async (proyecto_id, { title }, created_by) => ({
+    id: 'new-task', proyecto_id, title, description: null, status: 'todo', assignee_id: null,
+    start_date: null, due_date: null, sort_order: 0, created_by, created_at: '', updated_at: '',
+  }));
+  const open = vi.fn();
+  render(<AgentAttentionInbox sessions={[]} onClose={vi.fn()} onOpenTask={vi.fn()} onOpenEspacios={open} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Crear tarea en Espacios' }));
+  expect(screen.getByLabelText('Título en Espacios')).toHaveValue('Resumen');
+  expect(screen.getByRole('button', { name: 'Crear tarea en Espacios' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Volver a la lista' }));
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Crear tarea en Espacios' }));
+  const select = screen.getByRole('button', { name: 'Proyecto de Espacios' });
+  await waitFor(() => expect(select).toBeEnabled());
+  fireEvent.click(select);
+  fireEvent.click(await screen.findByRole('option', { name: 'Equipo · Informes' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Crear tarea en Espacios' }));
+  await waitFor(() => expect(open).toHaveBeenCalledOnce());
+  expect(create).toHaveBeenCalledExactlyOnceWith('project', { title: 'Resumen' }, 'user');
+  expect(consumeEspaciosFocusTarget()).toEqual({ espacioId: 'space', proyectoId: 'project', tareaId: 'new-task' });
 });

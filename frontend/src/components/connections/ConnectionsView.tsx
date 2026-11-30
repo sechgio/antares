@@ -138,8 +138,9 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
     }
   };
 
-  const connect = async (p: ConnectionProviderSpec) => {
-    const permissions = p.scopes.length ? ` Permisos solicitados: ${p.scopes.join(', ')}.` : '';
+  const connect = async (p: ConnectionProviderSpec, enableMail = false) => {
+    const scopes = enableMail ? [...p.scopes, ...(p.mail_scopes ?? [])] : p.scopes;
+    const permissions = scopes.length ? ` Permisos solicitados: ${scopes.join(', ')}.` : '';
     const ok = await confirm({
       title: `Autorizar ${p.label}`,
       description:
@@ -151,7 +152,8 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
     if (!ok) return;
     setConnecting(p.id);
     try {
-      await connectionsApi.connectionsConnect(p.id);
+      if (enableMail) await connectionsApi.connectionsMailEnable(p.id, true);
+      else await connectionsApi.connectionsConnect(p.id);
       setAwaitingId(p.id);
       addToast({
         message: `Se abrió el navegador para autorizar ${p.label}. Completa el acceso y vuelve aquí.`,
@@ -324,7 +326,11 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
         <ConnectionDetail
           provider={detail}
           connecting={connecting === detail.id || awaitingId === detail.id}
-          onConnect={(p) => void connect(p)}
+          onConnect={(p, enableMail) => void connect(p, enableMail)}
+          onDisableMail={async (p) => {
+            try { await connectionsApi.connectionsMailEnable(p.id, false); }
+            catch { addToast({ message: 'No se pudo desactivar el correo', type: 'error' }); }
+          }}
           onCancel={(p) => void cancel(p)}
           onDisconnect={(p) => void disconnect(p)}
           onSaveCreds={saveCreds}

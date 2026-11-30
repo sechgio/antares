@@ -29,6 +29,7 @@ const {
   profileFilter,
   profileToolFilter,
   profileBudget,
+  usageRoutine,
   toolEnabled,
 } = require('./agent-tool-registry');
 const { turnState, noteToolResult, callSignature, errorSignature, blockModelFallback } = require('./agent-turn-state');
@@ -408,7 +409,9 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     if (budget && budget.exhausted) {
       return {
         text: JSON.stringify({
-          error: 'Este agente agotó su presupuesto diario de tokens; amplíalo o continúa mañana',
+          error: budget.usdExhausted
+            ? 'Este agente agotó su presupuesto diario en USD; amplíalo o continúa mañana'
+            : 'Este agente agotó su presupuesto diario de tokens; amplíalo o continúa mañana',
         }),
       };
     }
@@ -421,7 +424,10 @@ async function dispatchTool(spec, args, sessionId, api, context) {
         ...(profile.identity ? { identity: profile.identity } : {}),
         tools: allows ? enabled.filter(allows) : null,
         memory_scope: profile.memory_scope || 'shared-read',
-        remaining_tokens: budget ? budget.limit - budget.used : null,
+        remaining_tokens: budget?.limit ? budget.limit - budget.used : null,
+        ...(profile.daily_usd ? { daily_usd: profile.daily_usd } : {}),
+        routine_id: await usageRoutine(session),
+        private_usage: session.incognito === true || session.delegation?.usage_private === true,
         enabled,
         provider: session.provider,
         model: session.model,

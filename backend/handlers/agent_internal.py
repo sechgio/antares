@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import threading
+from datetime import date
 from pathlib import Path
 
 from backend.core.agent import agent as _agent
@@ -58,7 +59,7 @@ _native_leases: dict[str, list[threading.Lock]] = {}
 _NATIVE_PREFIXES = ("autoimg_", "technical_reports_export_pdf", "informes_v2_export_pdf", "fichas_tecnicas_export_pdf",
                     "document_generate", "padron_", "volantes_", "espacios_", "canvas_fill_fields", "canvas_apply_layers",
                     "gdrive_", "gsheets_", "onedrive_", "gmail_", "outlook_", "github_",
-                    "excel_", "web_", "cua_")
+                    "excel_", "web_", "cua_", "mail_draft", "mail_send")
 _APP_SCOPED_PREFIXES = ("cua_",)
 _CLOUD_UPLOADS = frozenset({"gdrive_upload", "onedrive_upload"})
 _META_METHODS = frozenset({"task_schedule"})
@@ -176,7 +177,24 @@ def _provider(params: JsonObject) -> JsonObject:
 @with_locale
 @validate_params("profile_id", "day")
 def _profile_usage(params: JsonObject) -> JsonObject:
-    return {"tokens": _store().profile_usage(str(params["profile_id"]), str(params["day"]))}
+    store = _store()
+    profile_id, day = str(params["profile_id"]), str(params["day"])
+    result: JsonObject = {"tokens": store.profile_usage(profile_id, day)}
+    if params.get("include_usd") is True:
+        result["used_usd"] = store.usage.usd_for_day(profile_id, day)
+    return result
+
+
+def _record_profile_usage(params: JsonObject) -> JsonObject:
+    _store().usage.record(
+        day=date.today().isoformat(), profile_id=params["profile_id"], routine_id=params["routine_id"],
+        private=params["private"], provider=params["provider"], model=params["model"], usage=params["usage"],
+    )
+    return {}
+
+
+def _usage_list(_params: JsonObject) -> JsonObject:
+    return {"rows": _store().usage.recent(date.today())}
 
 
 def _intent(session_id: str, method: str, params: JsonObject, context: JsonObject | None = None) -> JsonObject:
@@ -403,11 +421,15 @@ def _approval_ensure(params: JsonObject) -> JsonObject:
     store = _store()
     snapshot = _intent(session_id, method, call_params, params.get("context"))
     intent = _agent.fingerprint(method, snapshot)
-    approval = store.ensure_approval(
-        session_id, {"id": call_id, "name": method, "params": snapshot["params"], "fingerprint": intent,
-                     "channel": str(params.get("channel") or "")[:24] or None,
-                     "context": snapshot["context"], "resources": snapshot["resources"]},
-    )
+    try:
+        approval = store.ensure_approval(
+            session_id, {"id": call_id, "name": method, "params": snapshot["params"], "fingerprint": intent,
+                         "channel": str(params.get("channel") or "")[:24] or None,
+                         "context": snapshot["context"], "resources": snapshot["resources"]},
+            replaces=str(params["replaces"]) if method == "mail_send" and params.get("replaces") else None,
+        )
+    except ValueError as err:
+        raise ValidationError(str(err)) from err
     if approval.get("method") != method or approval.get("fingerprint") != intent:
         raise ValidationError("Esta llamada ya tiene una aprobación con otros parámetros o archivos")
     unattended_apps = params.get("unattended_apps")
@@ -506,7 +528,7 @@ def _dispatch(params: JsonObject) -> JsonObject:
     elif native:
         if not name.startswith(_NATIVE_PREFIXES):
             return _dispatch_error(f"Herramienta no disponible para el agente: {name}")
-        gated = params.get("gated") is not False
+        gated = name == "mail_send" or params.get("gated") is not False
         if gated and not (params.get("context") or {}).get("tool_version"):
             return _dispatch_error("La herramienta nativa necesita revalidar la cuenta y sus permisos")
     else:
@@ -1029,6 +1051,8 @@ HANDLERS = {
     "agent_internal_tools": _tools,
     "agent_internal_provider": _provider,
     "agent_internal_profile_usage": _profile_usage,
+    "agent_internal_profile_usage_record": _record_profile_usage,
+    "agent_usage_list": _usage_list,
     "agent_internal_approval_ensure": _approval_ensure,
     "agent_internal_approval_status": _approval_status,
     "agent_internal_approval_decide": _approval_decide,

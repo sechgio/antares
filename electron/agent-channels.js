@@ -30,6 +30,7 @@ function validateRules(raw) {
     if (!Object.prototype.hasOwnProperty.call(CHANNELS, channel) || !RULES.includes(value)) {
       throw new Error(`Regla de canal no válida: ${channel}`);
     }
+    if (channel === 'mensajes' && value === 'allow') throw new Error('El envío de correo siempre requiere aprobación');
     if ((channel === 'terminal' || channel === 'other') && value === 'allow') {
       throw new Error(channel === 'terminal'
         ? 'El terminal siempre requiere aprobación'

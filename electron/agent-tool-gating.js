@@ -7,8 +7,17 @@ const { shared, bridge, aborted, sessionForConversation, requireSession, dispatc
 const policyEngine = require('./agent-policy-engine');
 const mcpProxy = require('./agent-mcp-proxy');
 const { MAX_CALLS_PER_SIGNATURE } = require('./agent-turn-policy');
-const { nativeContext, profileToolFilter, toolEnabled } = require('./agent-tool-registry');
-const { MAX_TOOL_STEPS, LIMIT_NOTE, toolBudget, turnState, callSignature } = require('./agent-turn-state');
+const { ensureProvider } = require('./agent-provider-registry');
+const { redactText: redactTurnSecrets } = require('./turn-log');
+const { nativeContext, profileToolFilter, toolEnabled, recordProfileUsage } = require('./agent-tool-registry');
+const {
+  MAX_TOOL_STEPS,
+  LIMIT_NOTE,
+  toolBudget,
+  turnState,
+  callSignature,
+  noteSecurityReview,
+} = require('./agent-turn-state');
 
 const MAX_REPEATS = 3;
 
@@ -35,7 +44,13 @@ const DESKTOP_ACTION_TOOLS = new Set([
   'desktop_launch',
   'desktop_focus',
 ]);
-const NEVER_AUTO_APPROVE = new Set(['cua_launch_app', 'skill_create', ...UI_ACTION_TOOLS, ...DESKTOP_ACTION_TOOLS]);
+const NEVER_AUTO_APPROVE = new Set([
+  'mail_send',
+  'cua_launch_app',
+  'skill_create',
+  ...UI_ACTION_TOOLS,
+  ...DESKTOP_ACTION_TOOLS,
+]);
 const UNATTENDED_ACTION_TOOLS = new Set(['cua_launch_app', ...UI_ACTION_TOOLS]);
 const MAX_UNATTENDED_ACTIONS = 25;
 
@@ -81,6 +96,52 @@ function scopedDenyBlock(match) {
   };
 }
 
+const SECURITY_REVIEW_MODEL_IDS = Object.freeze({
+  openai: 'gpt-4o-mini',
+  anthropic: 'claude-haiku-4-5',
+  openrouter: 'openai/gpt-4o-mini',
+});
+
+async function securityReviewWithModel(session, prompt, context, reviewOptions = {}) {
+  if (shared.securityReviewProvider) return shared.securityReviewProvider(prompt);
+  const providerId = session && session.provider;
+  const modelId = SECURITY_REVIEW_MODEL_IDS[providerId] || (session && session.model);
+  if (!providerId || !modelId) throw new Error('sin modelo para el revisor');
+  if (shared.providerOverrides.has(providerId)) throw new Error('proveedor sustituido sin revisor inyectado');
+  await ensureProvider(providerId, modelId);
+  const model = shared.state.models.getModel(providerId, modelId);
+  if (!model) throw new Error('modelo del revisor no disponible');
+  const signals = [context && context.abortSignal, reviewOptions && reviewOptions.signal].filter(Boolean);
+  const message = await shared.state.models.completeSimple(
+    model,
+    { messages: [{ role: 'user', content: [{ type: 'text', text: prompt }], timestamp: Date.now() }] },
+    { cacheRetention: 'none', maxTokens: 240, signal: signals.length ? AbortSignal.any(signals) : undefined },
+  );
+  try {
+    await recordProfileUsage(session, message);
+  } catch {}
+  if (message.stopReason !== 'stop') throw new Error(`el revisor no terminó (${message.stopReason})`);
+  const text = (message.content || [])
+    .filter((block) => block && block.type === 'text')
+    .map((block) => block.text || '')
+    .join('\n');
+  if (!text.trim()) throw new Error('el revisor no devolvió texto');
+  return text;
+}
+
+async function mailRunAllowsSend(conversationId, context) {
+  const { harness } = shared.state;
+  const live = await harness.snapshot(shared.deps.pi.LiveDoc, conversationId, context);
+  const inputs = live?.run?.inputs || [];
+  if (!inputs.length) return false;
+  for (const id of inputs) {
+    const submission = await harness.submission(id, context);
+    const record = submission && (await submission.status(context));
+    if (!record || String(record.requestId || '').startsWith('schedule:')) return false;
+  }
+  return true;
+}
+
 async function beforeTool(call, api, context) {
   // mcp_call se evalúa como la herramienta MCP real: mismas reglas, permisos y aprobación que una llamada directa.
   const enabledName = call.name;
@@ -114,6 +175,12 @@ async function beforeTool(call, api, context) {
     ) {
       return { block: 'La prueba de un procedimiento solo admite lecturas. Describe cómo ejecutarías este paso.' };
     }
+  }
+  if (call.name === 'mail_send' && !(await mailRunAllowsSend(api.conversationId, context))) {
+    return {
+      block:
+        'Una rutina no puede enviar correo. Guarda el borrador con mail_draft e informa al usuario de que quedó pendiente.',
+    };
   }
   const childControl = !!session.delegation && CHILD_CONTROL_TOOLS.has(call.name);
   if (!childControl && !(await toolEnabled(sessionId, enabledName, context))) {
@@ -203,7 +270,14 @@ async function beforeTool(call, api, context) {
     );
     if (early && early.decision === 'deny') return scopedDenyBlock(early);
   }
-  if (reading || (!spec.gated && !sessionOpen && !(web && (mode === 'ask' || rule !== undefined)))) return undefined;
+  if (
+    reading ||
+    (!spec.gated &&
+      !sessionOpen &&
+      !(web && (mode === 'ask' || rule !== undefined)) &&
+      !(call.name === 'mail_draft' && rule === 'deny'))
+  )
+    return undefined;
   if (rule === 'deny') {
     return {
       block:
@@ -265,12 +339,40 @@ async function beforeTool(call, api, context) {
     // porque el usuario acotó exactamente la operación (comando, ruta, app o dominio).
     if (scoped && scoped.decision === 'ask') autoSource = null;
     else if (scoped && scoped.decision === 'allow') autoSource = 'scoped';
-    if (autoSource && approval.status === 'pending') {
+    if (call.name !== 'mail_send' && autoSource && approval.status === 'pending') {
       ({ approval } = await bridge('agent_internal_approval_decide', {
         approval_id: approval.id,
         approve: true,
         source: autoSource,
       }));
+    }
+    if (!autoSource && approval.status === 'pending') {
+      const reviewInput = policyEngine.securityReviewInput(
+        call.name,
+        call.arguments || {},
+        { ...approvedContext, ...mcpIdentity },
+        channel,
+      );
+      if (approval.risk) reviewInput.guard_risk = String(approval.risk).slice(0, 20);
+      if (approval.risk_reason) reviewInput.guard_reason = String(approval.risk_reason).slice(0, 160);
+      const review = await policyEngine.reviewSecurity(reviewInput, (prompt, _input, reviewOptions) =>
+        securityReviewWithModel(session, prompt, context, reviewOptions),
+      );
+      if (review) {
+        review.reason = redactTurnSecrets(review.reason);
+        noteSecurityReview(api, call.name, review);
+        if (review.verdict === 'block') {
+          await bridge('agent_internal_approval_decide', {
+            approval_id: approval.id,
+            approve: false,
+            source: 'reviewer',
+          });
+          return {
+            block: `El revisor de seguridad bloqueó esta acción: ${review.reason || 'riesgo claramente peligroso'}`,
+          };
+        }
+        if (review.verdict === 'caution' && review.reason) shared.approvalReviews.set(approval.id, review);
+      }
     }
   } catch (err) {
     return { block: connectionErrorResult(err) || String((err && err.message) || err) };
@@ -295,6 +397,7 @@ async function beforeTool(call, api, context) {
     return { block: 'La aprobación expiró; vuelve a pedírselo al agente' };
   } finally {
     shared.liveApprovals.delete(approval.id);
+    shared.approvalReviews.delete(approval.id);
   }
 }
 
@@ -368,6 +471,7 @@ function requireSkill(conversationId, skillId) {
 module.exports = {
   callKey,
   waitResource,
+  waitForDecision,
   requiredSkills,
   UI_ACTION_TOOLS,
   CHILD_CONTROL_TOOLS,

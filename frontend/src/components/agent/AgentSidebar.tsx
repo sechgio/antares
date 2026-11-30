@@ -1,6 +1,6 @@
-import { Fragment } from 'react';
+import { Fragment, lazy, Suspense, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronRight, EyeOff, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ChartNoAxesColumn, ChevronDown, ChevronRight, EyeOff, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { type AgentProfile, type AgentSession } from '../../api/agentApi';
 import { type AiProviderSpec } from '../../api/aiProvidersApi';
 import Button from '../ui/Button';
@@ -15,6 +15,8 @@ const AGENT_LIMIT = 6;
 
 const BOT_HEADER_BUTTON =
   'flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--agent-sidebar-muted)] hover:bg-[var(--agent-sidebar-hover)] hover:text-[var(--agent-sidebar-title)]';
+
+const UsagePanel = lazy(() => import('./UsagePanel'));
 
 export function AgentSidebar({
   sidebar,
@@ -74,8 +76,13 @@ export function AgentSidebar({
     setAgentsExpanded,
     hiddenItemsId,
   } = sidebar;
+  const [usageOpen, setUsageOpen] = useState(false);
   return (
     <>
+      <Suspense fallback={null}>
+        {usageOpen && <UsagePanel profiles={profiles} onClose={() => setUsageOpen(false)}
+          onConfigure={(profile) => { setUsageOpen(false); setEditing(profile); }} />}
+      </Suspense>
       {editing && (
         <AgentEditor
           key={editing === 'new' ? 'new' : editing.id}
@@ -353,6 +360,15 @@ export function AgentSidebar({
                     onClick={botOptions.toggle}
                   >
                     <SlidersHorizontal size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className={BOT_HEADER_BUTTON}
+                    aria-label="Uso y costo"
+                    title="Uso y costo"
+                    onClick={() => setUsageOpen(true)}
+                  >
+                    <ChartNoAxesColumn size={14} />
                   </button>
                   <button
                     type="button"

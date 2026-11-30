@@ -92,6 +92,10 @@ async function _approveAgentAction(params, handler) {
     if ((channel !== undefined || rule !== undefined) && (channel !== approval.channel || rule !== 'allow')) {
       throw new Error('La regla no coincide con la aprobación pendiente');
     }
+    const mail = approval.method === 'mail_send' ? approval.context?.mail_draft : null;
+    if (approval.method === 'mail_send' && (!mail || remember || grant_app || rule !== undefined || channel !== undefined)) {
+      throw new Error('El envío de correo requiere una aprobación individual del borrador');
+    }
     const { params: effect, context } = approval;
     const detail = [effect?.command, effect?.path, context?.page_url, context?.computer?.app]
       .filter((value) => typeof value === 'string' && value)
@@ -110,8 +114,15 @@ async function _approveAgentAction(params, handler) {
       cancelId: 1,
       noLink: true,
       title: 'Aprobar acción del agente',
-      message: `¿Permitir que el agente ejecute ${approval.method}?`,
-      detail: detail ? `${detail}\n\n${scope}` : scope,
+      message: mail ? '¿Enviar este correo?' : `¿Permitir que el agente ejecute ${approval.method}?`,
+      detail: mail
+        ? [
+            'Cuenta: ' + mail.account, 'Para: ' + mail.to.join(', '), 'Cc: ' + mail.cc.join(', '),
+            'Cco: ' + mail.bcc.join(', '), 'Asunto: ' + mail.subject, '', mail.body, '',
+            'Adjuntos: ' + (mail.attachments.map(({ name }) => name).join(', ') || 'Ninguno'),
+            'SHA-256: ' + mail.sha256,
+          ].join('\n')
+        : detail ? `${detail}\n\n${scope}` : scope,
     });
     if (response !== 0) throw new Error('Aprobación cancelada');
     return await handler(params);

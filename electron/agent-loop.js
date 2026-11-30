@@ -111,7 +111,8 @@ async function refreshTools() {
             const session = (await sessions())[await sessionForConversation(api.conversationId, api, context)];
             const profile = await sessionProfile(session);
             const budget = await profileBudget(profile);
-            if (budget && budget.exhausted) await pauseForBudget(api, context, 'token_budget');
+            if (budget?.exhausted)
+              await pauseForBudget(api, context, budget.usdExhausted ? 'usd_budget' : 'token_budget');
             await noteTurnStart(api, messages || []);
             const currentMemory = withoutOldMemorySnapshots(messages);
             const turn = shared.turns.get(api.conversationId);
@@ -142,7 +143,7 @@ async function refreshTools() {
                   'El proveedor terminó sin una respuesta visible después de volver a pedir el resultado. Intenta enviar el encargo de nuevo.';
                 message.content.push({ type: 'text', text: message.errorMessage });
               }
-              await recordProfileUsage((await sessions())[sessionId], message.usage);
+              await recordProfileUsage((await sessions())[sessionId], message);
               if (message.stopReason !== 'toolUse') {
                 try {
                   require('./agent-browser').release(sessionId);

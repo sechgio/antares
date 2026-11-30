@@ -29,6 +29,8 @@ const {
   DEFAULT_UNATTENDED_DAILY_TOKENS,
   profileBudget,
   unattendedBudget,
+  usageRoutine,
+  recordDailyUsage,
   recordProfileUsage,
   profileInitialTools,
 } = require('./agent-tool-registry');
@@ -59,6 +61,8 @@ module.exports = {
   localDay,
   profileBudget,
   unattendedBudget,
+  usageRoutine,
+  recordDailyUsage,
   recordProfileUsage,
   DEFAULT_UNATTENDED_DAILY_TOKENS,
   profileFilter,

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import contract from '../../../../shared/agent-plan.json';
-import { agentApi, type AgentMessage, type AgentPanel } from '../../api/agentApi';
+import { agentApi, type AgentMessage, type AgentPanel, type MailDraftPreview } from '../../api/agentApi';
 import { AGENT_PLAN_STATUSES } from '../../api/agentPlan';
 import { ApprovalCard, AssistantTurn, MessageRow, ThinkingRow, groupTurns, placeArtifacts, placePanels, stepsSummary } from './AgentTimeline';
 import { thinkingPhrase } from './statusPhrase';
@@ -44,6 +44,43 @@ it('abre la ficha del proveedor desde un bloqueo de conexión en la vista Normal
   expect(screen.getAllByRole('button')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: 'Conectar Google' }));
   expect(onOpenModule).toHaveBeenCalledExactlyOnceWith('complementos', 'google');
+});
+
+const reviewedMail: MailDraftPreview = {
+  draft_id: 'gmail:abc', provider: 'gmail', account: 'bot@example.com',
+  to: ['ana@example.com'], cc: ['carlos@example.com'], bcc: ['privado@example.com'],
+  subject: 'Informe', body: 'Revisa el informe adjunto.', body_type: 'text',
+  attachments: [{ name: 'informe.pdf', size: 123, type: 'application/pdf', sha256: 'a'.repeat(64) }],
+  sha256: 'b'.repeat(64),
+};
+
+it('muestra el borrador guardado en la vista Normal', () => {
+  render(<AssistantTurn compact messages={[{ role: 'assistant', content: '', ts: 1, tool_calls: [{
+    id: 'draft', name: 'mail_draft', channel: 'mensajes', params: {}, gated: false, status: 'done',
+    result: JSON.stringify({ mail_draft: reviewedMail }),
+  }] }]} />);
+  const preview = screen.getByRole('region', { name: 'Borrador de correo' });
+  expect(within(preview).getByText(reviewedMail.to[0])).toBeVisible();
+  expect(within(preview).getByText(reviewedMail.body)).toBeVisible();
+  expect(within(preview).getByText(/informe.pdf/)).toBeVisible();
+});
+
+it('muestra los datos exactos del envío y permite aprobar solo esa revisión', () => {
+  const onDecide = vi.fn();
+  render(<ApprovalCard onDecide={onDecide} onRule={vi.fn()} approval={{
+    id: 'review', session_id: 'session', call_id: 'send', method: 'mail_send',
+    params: { draft_id: reviewedMail.draft_id }, status: 'pending', created_at: 1, decided_at: null,
+    channel: 'mensajes', context: { mail_draft: reviewedMail },
+  }} />);
+  expect(screen.getByText(reviewedMail.cc[0])).toBeVisible();
+  expect(screen.getByText(reviewedMail.bcc[0])).toBeVisible();
+  expect(screen.getByText(reviewedMail.subject)).toBeVisible();
+  expect(screen.getByText(reviewedMail.body)).toBeVisible();
+  expect(screen.getByText(reviewedMail.sha256)).toBeVisible();
+  expect(screen.getByText(reviewedMail.attachments[0].sha256)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Permitir siempre/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Permitir envío' }));
+  expect(onDecide).toHaveBeenCalledExactlyOnceWith('review', true);
 });
 
 it('muestra el descubrimiento y la lectura de skills en la traza', () => {
@@ -940,6 +977,12 @@ it('muestra el análisis de riesgo del comando sin cambiar la aprobación humana
     risk_reason: 'El comando escribe, instala o modifica el sistema',
   }} />);
   expect(screen.getByText('Riesgo alto · El comando escribe, instala o modifica el sistema')).toBeVisible();
+  rerender(<ApprovalCard busy={false} onDecide={vi.fn()} approval={{
+    ...base, params: { command: 'echo caution' },
+    security_review: { verdict: 'caution', reason: 'puede modificar archivos fuera del proyecto' },
+  }} />);
+  expect(screen.getByText('Revisor de seguridad · puede modificar archivos fuera del proyecto')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Permitir esta acción' })).toBeEnabled();
 });
 
 it('muestra las instrucciones completas al aprobar la creación de una skill', () => {

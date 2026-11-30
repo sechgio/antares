@@ -5,6 +5,7 @@
     "files": { "label": "Archivos", "description": "Escritura y edición de archivos locales" },
     "desktop": { "label": "Escritorio y navegador", "description": "Clics, teclado, aplicaciones y páginas web" },
     "cloud": { "label": "Nube y conexiones", "description": "Drive, OneDrive, hojas de cálculo y servicios conectados" },
+    "mensajes": { "label": "Mensajes", "description": "Borradores de correo y envíos con aprobación individual" },
     "mcp": { "label": "MCP", "description": "Herramientas de los servidores MCP conectados" },
     "documents": { "label": "Documentos", "description": "PDF, Canvas, impresión y borradores" },
     "memory": { "label": "Memoria", "description": "Preferencias, hechos y procedimientos que el agente recuerda" },
@@ -12,6 +13,8 @@
     "other": { "label": "Otros", "description": "Otras acciones con efecto de la aplicación" }
   },
   "methods": {
+    "mail_draft": "mensajes",
+    "mail_send": "mensajes",
     "shell_run": "terminal",
     "fs_write": "files",
     "fs_edit": "files",

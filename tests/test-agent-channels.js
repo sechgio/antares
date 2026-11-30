@@ -20,6 +20,8 @@ try {
   assert(channelFor('task_schedule', 'agent') === 'agenda', 'la agenda tiene su canal');
   assert(channelFor('drafts_save', 'drafts') === 'other', 'drafts_save siempre pide aprobación: su carpeta de destino no está confinada');
   assert(channelFor('metodo_nuevo', 'conversion') === 'other', 'un método desconocido cae en otros');
+  assert(channelFor('mail_send') === 'mensajes' && channelFor('mail_draft') === 'mensajes', 'el correo usa Mensajes');
+  assert(throws(() => validateRules({ mensajes: 'allow' })), 'Mensajes rechaza allow');
   assert(channelLabel('cloud') === CHANNELS.cloud.label, 'la etiqueta sale del catálogo compartido');
 
   assert(JSON.stringify(validateRules(null)) === '{}', 'sin reglas no cambia nada');
@@ -42,6 +44,7 @@ try {
   assert(JSON.stringify(Object.keys(ruleProps).sort()) === JSON.stringify(Object.keys(CHANNELS).sort()),
     'el esquema IPC de reglas cubre exactamente los canales del catálogo');
   assert(JSON.stringify(ruleProps.other.enum) === '["ask","deny"]', 'el esquema también prohíbe permitir «Otros»');
+  assert(JSON.stringify(ruleProps.mensajes.enum) === '["ask","deny"]', 'IPC rechaza allow para Mensajes');
   finish();
 } catch (err) {
   console.error(err);

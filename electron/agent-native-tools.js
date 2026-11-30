@@ -154,7 +154,7 @@ RENDERER_TOOLS.espacios_comment_create = ['espacios', 'Añadir un comentario a u
 
 const CLOUD = {};
 for (const service of [require('./google-workspace-service'), require('./microsoft-files-service'),
-  require('./gmail-service'), require('./microsoft-mail-service'), require('./github-service')]) {
+  require('./gmail-service'), require('./microsoft-mail-service'), require('./agent-mail'), require('./github-service')]) {
   for (const name of Object.keys(service.TOOLS)) CLOUD[name] = service;
 }
 
@@ -283,6 +283,7 @@ async function nativeToolContext(name, sessionId, params = {}, profileId) {
     await require('./ipc-router')._callBackend('agent_internal_grants_check',
       { session_id: sessionId, path: String(params.path || '') });
   }
+  if (name === 'mail_draft' || name === 'mail_send') return Object.assign(await CLOUD[name].context(name, params), context);
   if (CLOUD[name]) return Object.assign(context, await CLOUD[name].context(name));
   if (CUA.has(name)) {
     if (selected.gated) context.computer = require('./agent-cua').approvalContext(name, params, sessionId);
@@ -400,7 +401,7 @@ async function runNativeTool(name, params, { sessionId, approvedContext, profile
     }
   }
   if (name === 'profile_onboarding_save') return require('./agent-profiles').saveSessionOnboarding(sessionId, params || {});
-  if (CLOUD[name]) return CLOUD[name].run(name, params || {}, { dir: draftsDir(sessionId) });
+  if (CLOUD[name]) return CLOUD[name].run(name, params || {}, { dir: draftsDir(sessionId), approvedContext });
   if (CUA.has(name)) return require('./agent-cua').run(name, params || {}, { sessionId, dir: `${draftsDir(sessionId)}.screens` });
   if (WEB[name]) {
     return require('./agent-browser').run(name, params || {},

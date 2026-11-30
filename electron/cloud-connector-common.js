@@ -85,14 +85,22 @@ async function bearerRequest({
   return res;
 }
 
-async function request(provider, label, url, options = {}, { raw = false, fetchOpts } = {}) {
+async function request(provider, label, url, options = {}, { raw = false, pinnedTokens, fetchOpts } = {}) {
   const { session, fetch } = _deps();
   const res = await bearerRequest({
     fetch,
     url,
     options: { ...options, headers: { Accept: 'application/json', ...(options.headers || {}) } },
     fetchOpts: { provider: `connections:${provider}`, timeoutMs: 120_000, ...fetchOpts },
-    getTokens: () => session.getValidTokens(provider),
+    getTokens: () => pinnedTokens || session.getValidTokens(provider),
+    assertSessionCurrent: pinnedTokens ? () => {
+      const current = session.loadTokens(provider);
+      if (!current?.mail_enabled || current.access_token !== pinnedTokens.access_token) {
+        const err = new Error('La conexión de correo cambió. Vuelve a revisar el borrador');
+        err.transport = options.method === 'POST';
+        throw err;
+      }
+    } : undefined,
     missingTokenError: () => new ConnectionError(provider, 'connection_unavailable',
       `No se pudo obtener la autorización de ${label}. Revisa la conexión en Complementos.`),
     onFetchError: () => {
@@ -207,7 +215,7 @@ async function saveDraft(dir, name, bytes) {
   return { draft_name: path.basename(target), draft_path: target, size: bytes.length, sha256: _hashes(bytes).sha256 };
 }
 
-async function readDraft(dir, name) {
+async function readDraft(dir, name, maxBytes = MAX_BYTES) {
   const value = String(name || '');
   if (!value || path.isAbsolute(value) || value.split(/[\\/]/).includes('..'))
     throw new Error(`Borrador no válido: ${value}`);
@@ -223,6 +231,7 @@ async function readDraft(dir, name) {
   }
   const stat = await fs.promises.stat(real);
   if (!stat.isFile()) throw new Error(`No existe el borrador ${value}`);
+  if (stat.size > maxBytes && maxBytes !== MAX_BYTES) throw new Error('El adjunto excede el tamaño permitido');
   assertSize(stat.size);
   const bytes = await fs.promises.readFile(real);
   return { name: path.basename(real), path: real, bytes, size: bytes.length, ..._hashes(bytes) };
@@ -278,6 +287,7 @@ function sameValues(actual, expected) {
 module.exports = {
   request,
   accountContext,
+  ConnectionError,
   connectionErrorResult,
   assertSize,
   saveDraft,

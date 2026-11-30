@@ -65,10 +65,13 @@ async function pauseForBudget(api, context, reason = 'tool_budget') {
           kind: shared.NOTICE_KIND,
           data: {
             text:
-              (reason === 'token_budget'
-                ? 'El agente agotó su presupuesto diario de tokens. Conservé un punto de continuación; ' +
+              (reason === 'usd_budget'
+                ? 'El agente agotó su presupuesto diario en USD. Conservé un punto de continuación; ' +
                   'podrás reanudar mañana o al ampliar su presupuesto.'
-                : 'Este turno alcanzó su límite de pasos. Conservé un punto de continuación. Usa Reanudar para seguir.') +
+                : reason === 'token_budget'
+                  ? 'El agente agotó su presupuesto diario de tokens. Conservé un punto de continuación; ' +
+                    'podrás reanudar mañana o al ampliar su presupuesto.'
+                  : 'Este turno alcanzó su límite de pasos. Conservé un punto de continuación. Usa Reanudar para seguir.') +
               (remaining.length
                 ? `\nPendiente: ${remaining.map((title) => `«${shared.neutralizePlanText(title)}»`).join('; ')}\n${shared.PLAN_TITLE_TRUST}`
                 : ''),
@@ -179,6 +182,22 @@ function lastUserContent(messages) {
   return '';
 }
 
+function noteSecurityReview(api, name, review) {
+  try {
+    const turn = shared.turns.get(api.conversationId);
+    if (!turn || !turn.log) return;
+    turn.log.security_reviews ||= [];
+    if (turn.log.security_reviews.length >= 20) return;
+    turn.log.security_reviews.push({
+      method: String(name || ''),
+      verdict: String((review && review.verdict) || ''),
+      reason: boundedSummary((review && review.reason) || ''),
+    });
+  } catch (err) {
+    console.error('[agent] registro de turnos: revisión no registrada:', (err && err.message) || err);
+  }
+}
+
 function noteToolResult(api, name, text, isError) {
   try {
     const turn = shared.turns.get(api.conversationId);
@@ -211,6 +230,7 @@ async function closeTurnLog(message, api) {
       ended_at: new Date().toISOString(),
       status: stopReason === 'stop' && !error ? 'ok' : stopReason === 'aborted' ? 'failed' : 'error',
       tool_calls: record.tool_calls,
+      security_reviews: record.security_reviews,
       input_summary: record.input_summary || '',
       output_summary: boundedSummary(messageText(message && message.content)),
       error: stopReason === 'length' && !error ? 'respuesta truncada por límite de longitud' : error,
@@ -247,6 +267,7 @@ module.exports = {
   turnState,
   callSignature,
   noteToolResult,
+  noteSecurityReview,
   errorSignature,
   pauseForBudget,
   messageText,

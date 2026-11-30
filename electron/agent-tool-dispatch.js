@@ -25,7 +25,7 @@ const {
   sessionProfile,
   toolEnabled,
 } = require('./agent-tool-registry');
-const { callKey, waitResource } = require('./agent-tool-gating');
+const { callKey, waitResource, waitForDecision } = require('./agent-tool-gating');
 
 const DISPATCH_POLL_INTERVAL_MS = 400;
 const DISPATCH_POLL_MAX_FAILURES = 8;
@@ -179,7 +179,49 @@ async function dispatchMeta(spec, args, sessionId, api, context, options = {}) {
   return String(finished.result);
 }
 
+async function renewMailApproval(request, context) {
+  if (!request.approval_id) return;
+  for (;;) {
+    const session = await requireSession(request.session_id);
+    const rules = { ...shared.globalRules, ...session.approval_rules };
+    if (rules.mensajes === 'deny') throw new Error('El usuario bloqueó el canal «Mensajes»');
+    const { approval } = await bridge('agent_internal_approval_status', { approval_id: request.approval_id });
+    if (
+      approval?.status !== 'approved' ||
+      approval.source !== 'manual' ||
+      approval.context?.mail_draft?.sha256 === request.context.mail_draft.sha256
+    )
+      return;
+    const { approval: next } = await bridge('agent_internal_approval_ensure', {
+      session_id: request.session_id,
+      call_id: request.call_id,
+      method: request.name,
+      params: request.params,
+      channel: request.channel,
+      context: request.context,
+      replaces: approval.id,
+    });
+    request.approval_id = next.id;
+    const key = callKey(request.session_id, request.call_id);
+    if (shared.approvalsByCall.has(key)) shared.approvalsByCall.set(key, next.id);
+    shared.liveApprovals.add(next.id);
+    require('./agent-projection').notifyChanged(session.conversationId);
+    try {
+      let current = next;
+      while (current?.status === 'pending') {
+        await waitForDecision(next.id, context);
+        ({ approval: current } = await bridge('agent_internal_approval_status', { approval_id: next.id }));
+      }
+      if (current?.status !== 'approved') return;
+      request.context = await nativeTools().nativeToolContext(request.name, request.session_id, request.params);
+    } finally {
+      shared.liveApprovals.delete(next.id);
+    }
+  }
+}
+
 async function dispatchNative(spec, request, context) {
+  if (spec.name === 'mail_send') await renewMailApproval(request, context);
   let first = await bridge('agent_internal_dispatch', { ...request, native: true, gated: !!spec.gated });
   while (first.busy) {
     await waitResource(context);
@@ -187,6 +229,7 @@ async function dispatchNative(spec, request, context) {
       return JSON.stringify({ error: `Herramienta deshabilitada en esta conversación: ${spec.name}` });
     }
     request.context = await nativeContext(spec.name, request.session_id, request.params);
+    if (spec.name === 'mail_send') await renewMailApproval(request, context);
     first = await bridge('agent_internal_dispatch', { ...request, native: true, gated: !!spec.gated });
   }
   if (first.execute !== 'native') {

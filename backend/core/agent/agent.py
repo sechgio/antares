@@ -5,6 +5,7 @@ import json
 import logging
 import ntpath
 import os
+import sqlite3
 import threading
 import time
 import uuid
@@ -18,6 +19,7 @@ from backend.core.agent import progress as agent_progress
 from backend.core.agent import undo as undo_journal
 from backend.core.agent.agent_chat import replay_safe, result_failed, scrub_secrets, tool_specs
 from backend.core.agent.cancel import RunCancelled, _CancelEvent, await_or_cancel
+from backend.core.agent.profile_usage import ProfileUsage
 from backend.core.integrations import mcp_servers
 from backend.core.integrations.types import JsonObject
 from backend.core.ipc_catalog import (
@@ -121,6 +123,7 @@ class AgentStore:
         base = base_dir or user_data_path("ai-agent")
         base.mkdir(parents=True, exist_ok=True)
         self.base_dir = base
+        self.usage = ProfileUsage(base / "agent.sqlite")
         self._sessions_path = base / "sessions.json"
         self._approvals_path = base / "approvals.json"
         self._grants_path = base / "grants.json"
@@ -577,6 +580,8 @@ class AgentStore:
             approval = self._approvals.get(approval_id)
             if approval is None or approval.get("status") != "pending":
                 return None
+            if approved and approval.get("method") == "mail_send" and source != "manual":
+                return None
             approval["status"] = "approved" if approved else "denied"
             approval["source"] = source
             approval["decided_at"] = _now_ms()
@@ -600,14 +605,29 @@ class AgentStore:
     def approval_for_call(self, session_id: str, call_id: str) -> JsonObject | None:
         self._expire_stale_approvals()
         with self._lock:
+            latest = None
             for approval in self._approvals.values():
                 if approval.get("session_id") == session_id and approval.get("call_id") == call_id:
-                    return dict(approval)
-            return None
+                    if approval.get("method") != "mail_send":
+                        return dict(approval)
+                    latest = approval
+            return dict(latest) if latest is not None else None
 
-    def ensure_approval(self, session_id: str, call: JsonObject) -> JsonObject:
+    def ensure_approval(self, session_id: str, call: JsonObject, replaces: str | None = None) -> JsonObject:
         with self._lock:
-            return self.approval_for_call(session_id, str(call["id"])) or self.create_approval(session_id, call)
+            call_id = str(call["id"])
+            if replaces is not None and call["name"] == "mail_send":
+                previous = self._approvals.get(replaces)
+                if (previous and previous.get("session_id") == session_id and previous.get("call_id") == call_id
+                        and previous.get("method") == "mail_send" and previous.get("status") == "approved"
+                        and not previous.get("consumed_by") and previous.get("params") == call["params"]
+                        and previous.get("fingerprint") != call["fingerprint"]
+                        and self.get_dispatch(session_id, call_id) is None):
+                    previous["status"] = "expired"
+                    previous["decided_at"] = _now_ms()
+                    return self.create_approval(session_id, call)
+                raise ValueError("La aprobación anterior ya no se puede renovar")
+            return self.approval_for_call(session_id, call_id) or self.create_approval(session_id, call)
 
     def expire_approval(self, approval_id: str) -> None:
         with self._lock:
@@ -730,6 +750,8 @@ class AgentStore:
                 elif (approval.get("fingerprint")
                       or fingerprint(str(approval.get("method")), approval.get("params") or {})) != intent:
                     error = "Los parámetros no coinciden con los aprobados; vuelve a pedir aprobación"
+                elif method == "mail_send" and approval.get("source") != "manual":
+                    error = "El envío de correo requiere aprobación individual"
                 elif approval.get("consumed_by"):
                     error = "Esta aprobación ya se usó en otra ejecución"
                 if error:
@@ -770,7 +792,7 @@ class AgentStore:
                 record["result"] = summarize_result(result)
             else:
                 record["result"] = result
-            record["summary"] = summarize_result(result)
+            record["summary"] = result if record.get("method") == "mail_draft" and len(result) <= 50_000 else summarize_result(result)
             record["finished_at"] = _now_ms()
             approval_id = record.get("approval_id")
             approval = self._approvals.get(approval_id) if isinstance(approval_id, str) else None
@@ -904,7 +926,7 @@ class AgentRunner:
                 label = str(event.get("name") or "Subagente")
                 token.report(f"\n{label} · {phase}" + (f": {detail}" if detail else ""))
 
-        def record_usage(current: JsonObject) -> None:
+        def record_usage(current: JsonObject, metered: JsonObject) -> None:
             for key in usage:
                 usage[key] += int(current.get(key) or 0)
             day = date.today().isoformat()
@@ -913,6 +935,24 @@ class AgentRunner:
                 self._store.dispatch_note(session_id, str(call["op_id"]), {
                     "subagent_usage": {"profile_id": profile.get("id"), "days": dict(usage_days)},
                 })
+            try:
+                self._store.usage.record(
+                    day=day, profile_id=str(profile.get("id") or ""), routine_id=str(profile.get("routine_id") or ""),
+                    private=profile.get("private_usage") is True, provider=provider, model=model, usage=metered,
+                )
+            except (OSError, sqlite3.Error):
+                logger.warning("No se pudo registrar el uso diario del subagente")
+
+        def budget_stop() -> tuple[str, str] | None:
+            remaining = profile.get("remaining_tokens")
+            if remaining is not None and sum(usage.values()) >= int(remaining):
+                return "token_budget", "Este agente agotó su presupuesto diario de tokens; amplíalo o continúa mañana."
+            limit = profile.get("daily_usd")
+            if isinstance(limit, (int, float)) and self._store.usage.usd_for_day(
+                str(profile.get("id") or ""), date.today().isoformat(),
+            ) >= limit:
+                return "usd_budget", "Este agente agotó su presupuesto diario en USD; amplíalo o continúa mañana."
+            return None
 
         for task in tasks:
             allowed = set(
@@ -957,8 +997,7 @@ class AgentRunner:
                         role=str(task["role"]),
                         output_schema=task.get("output_schema"),
                         cancelled=(lambda: token.cancelled) if token is not None else None,
-                        remaining_tokens=(max(0, int(profile["remaining_tokens"]) - sum(usage.values()))
-                                          if profile.get("remaining_tokens") is not None else None),
+                        budget_stop=budget_stop,
                         on_usage=record_usage,
                         on_event=on_progress,
                         progress_id=str(call.get("id") or ""),

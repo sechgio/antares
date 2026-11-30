@@ -283,6 +283,32 @@ def test_agent_profile_daily_tokens_is_a_bounded_integer_or_null():
             jsonschema.validate({**params, "daily_tokens": daily_tokens}, schema)
 
 
+def test_agent_daily_usage_is_read_only_from_renderer():
+    import jsonschema
+
+    from backend.core.ipc_catalog import ORCHESTRATABLE_METHODS
+
+    methods = _catalog()["methods"]
+    read = methods["agent_usage_list"]
+    assert read["idempotent"] and not read.get("internal") and "agent_usage_list" not in ORCHESTRATABLE_METHODS
+    jsonschema.validate({}, read["inputSchema"])
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"private": True}, read["inputSchema"])
+    write = methods["agent_internal_profile_usage_record"]
+    assert write["internal"] and not write.get("idempotent")
+    params = {"profile_id": "bot", "routine_id": "", "private": False, "provider": "p", "model": "m",
+              "usage": {"input": 5, "cache_read": 4}}
+    jsonschema.validate(params, write["inputSchema"])
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({**params, "usage": {"input": 5, "content": "mensaje"}}, write["inputSchema"])
+    save = methods["agent_profile_save"]["inputSchema"]
+    for limit in (None, 0.01, 1):
+        jsonschema.validate({"name": "Bot", "instructions": "", "daily_usd": limit}, save)
+    for limit in (0, -1, "1"):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({"name": "Bot", "instructions": "", "daily_usd": limit}, save)
+
+
 @pytest.mark.parametrize(
     ("field", "minimum", "maximum"), [("max_routines", 1, 10), ("routine_min_minutes", 5, 1440)]
 )

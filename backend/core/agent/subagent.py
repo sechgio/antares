@@ -268,8 +268,8 @@ def run(
     role: str = DEFAULT_ROLE,
     output_schema: JsonObject | None = None,
     cancelled: Callable[[], bool] | None = None,
-    remaining_tokens: int | None = None,
-    on_usage: Callable[[JsonObject], None] | None = None,
+    budget_stop: Callable[[], tuple[str, str] | None] | None = None,
+    on_usage: Callable[[JsonObject, JsonObject], None] | None = None,
     on_event: Callable[[JsonObject], None] | None = None,
     progress_id: str | None = None,
 ) -> JsonObject:
@@ -319,14 +319,13 @@ def run(
     rounds = 0
     retried = False
     finished = False
-    tokens = 0
 
     while rounds < MAX_STEPS:
         if cancelled is not None and cancelled():
             stop()
-        if remaining_tokens is not None and tokens >= remaining_tokens:
-            status = "token_budget"
-            summary = "Este agente agotó su presupuesto diario de tokens; amplíalo o continúa mañana."
+        budget = budget_stop() if budget_stop is not None else None
+        if budget is not None:
+            status, summary = budget
             finished = True
             break
         try:
@@ -338,6 +337,7 @@ def run(
                     name, str(agent.get("instructions") or ""), role, output_schema, identity=str(agent.get("identity") or ""),
                 ),
                 tools=tools,
+                meter_usage=on_usage is not None,
             )
         except RunCancelled:
             stop()
@@ -353,10 +353,8 @@ def run(
             )
             raise
         usage = reply.get("usage")
-        if isinstance(usage, dict):
-            tokens += int(usage.get("input") or 0) + int(usage.get("output") or 0)
-            if on_usage is not None:
-                on_usage(usage)
+        if isinstance(usage, dict) and on_usage is not None:
+            on_usage(usage, reply.get("metered_usage") or usage)
         text = str(reply.get("text") or "").strip()
         calls = [call for call in (reply.get("calls") or []) if isinstance(call, dict)]
         if not calls:
