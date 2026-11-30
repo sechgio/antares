@@ -39,7 +39,7 @@
     "lint:fix": "bun x oxlint -c .oxlintrc.json --fix frontend/src electron shared scripts tests && uv run --project . --locked --extra dev ruff check backend tests scripts --fix",
     "format": "node scripts/check-format.js --write",
     "format:check": "node scripts/check-format.js",
-    "typecheck:backend": "uv run --project . --locked --extra dev mypy backend",
+    "typecheck:backend": "uv run --project . --locked --extra dev mypy --platform win32 backend",
     "typecheck:frontend": "cd frontend && bun check && bun check -p tsconfig.node.json",
     "typecheck:frontend:tsc": "cd frontend && bun x tsc --noEmit",
     "audit:python": "uv run --project . --locked --extra dev python scripts/audit_python.py",

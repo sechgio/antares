@@ -2,6 +2,8 @@ import pytest
 
 from backend.core.integrations import ai_providers
 
+pytestmark = pytest.mark.usefixtures("test_vault_cipher")
+
 
 def test_provider_specs_loaded():
     specs = ai_providers.load_provider_specs()

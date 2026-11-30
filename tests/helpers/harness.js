@@ -13,6 +13,20 @@ function makeTempDir(prefix) {
   return dir;
 }
 
+function redirectUserData(root) {
+  const envKey = process.platform === 'win32' ? 'LOCALAPPDATA' : process.platform === 'darwin' ? 'HOME' : 'XDG_DATA_HOME';
+  const previous = process.env[envKey];
+  process.env[envKey] = root;
+  const base = process.platform === 'darwin' ? path.join(root, 'Library', 'Application Support') : root;
+  return {
+    path: path.join(base, 'Antares'),
+    restore() {
+      if (previous === undefined) delete process.env[envKey];
+      else process.env[envKey] = previous;
+    },
+  };
+}
+
 function assert(condition, message) {
   if (condition) {
     console.log(`  ✓ ${message}`);
@@ -208,6 +222,7 @@ function installInertTimers({
 
 module.exports = {
   makeTempDir,
+  redirectUserData,
   assert,
   assertActionsPinned,
   assertOrExit,

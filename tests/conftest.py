@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import atexit
+import base64
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -23,6 +25,8 @@ BACKEND_ROOT = Path(__file__).resolve().parent.parent
 _TEST_USER_DATA_ROOT = Path(tempfile.mkdtemp(prefix="antares-test-userdata-"))
 os.environ["LOCALAPPDATA"] = str(_TEST_USER_DATA_ROOT)
 os.environ["XDG_DATA_HOME"] = str(_TEST_USER_DATA_ROOT)
+if sys.platform == "darwin":
+    os.environ["HOME"] = str(_TEST_USER_DATA_ROOT)
 
 
 def _cleanup_test_user_data() -> None:
@@ -30,6 +34,15 @@ def _cleanup_test_user_data() -> None:
 
 
 atexit.register(_cleanup_test_user_data)
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    if sys.platform == "win32":
+        return
+    for item in items:
+        marker = item.get_closest_marker("windows_only")
+        if marker is not None:
+            item.add_marker(pytest.mark.skip(reason=marker.kwargs.get("reason", "Requiere Windows")))
 
 
 def drain_stderr(proc: subprocess.Popen, sink: list[str]) -> None:
@@ -94,6 +107,31 @@ def stop_backend(proc: subprocess.Popen) -> None:
 
 def patch_field_names(monkeypatch, *names: str) -> None:
     monkeypatch.setattr("backend.core.renamer.get_field_names", lambda: list(names))
+
+
+@pytest.fixture
+def test_vault_cipher(monkeypatch: pytest.MonkeyPatch) -> None:
+    if sys.platform == "win32":
+        return
+
+    from backend.core.integrations import vault
+    from backend.core.integrations.types import JsonObject
+
+    payloads: dict[str, str] = {}
+
+    def seal(_namespace: str, payload: JsonObject) -> JsonObject:
+        token = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+        payloads[token] = json.dumps(payload)
+        return {"v": 2, "kind": "dpapi", "data": token}
+
+    def open_sealed(token: str) -> JsonObject:
+        if token not in payloads:
+            raise ValueError("Token del vault de prueba inválido")
+        return json.loads(payloads[token])
+
+    monkeypatch.setattr(vault, "_dpapi_available", lambda: True)
+    monkeypatch.setattr(vault, "_dpapi_seal", seal)
+    monkeypatch.setattr(vault, "_dpapi_open", open_sealed)
 
 
 @pytest.fixture

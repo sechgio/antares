@@ -11,7 +11,7 @@ from backend.handlers import integrations as integration_handlers
 
 
 @pytest.fixture
-def provider_server(tmp_path, monkeypatch):
+def provider_server(tmp_path, monkeypatch, test_vault_cipher):
     monkeypatch.setattr(ai_providers, "user_data_path", lambda rel: tmp_path / rel)
     monkeypatch.setattr(vault, "user_data_path", lambda rel: tmp_path / rel)
     requests = []

@@ -123,4 +123,4 @@ def test_save_draft_needs_approval_and_never_overwrites_implicitly(store, calls,
     missing = _approved_run("c6", "drafts_save", {"name": "sellado.pdf", "destination_folder": str(tmp_path / "no")})
     assert "no existe" in missing["error"]
     with pytest.raises(ValidationError, match="no está autorizado"):
-        _approved_run("c7", "drafts_save", {"name": "..\\..\\grants.json", "destination_folder": str(destination)})
+        _approved_run("c7", "drafts_save", {"name": str(Path("..") / ".." / "grants.json"), "destination_folder": str(destination)})
