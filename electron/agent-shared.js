@@ -239,7 +239,9 @@ async function continuationContext(session) {
   const continuation = session && session.continuation;
   if (!continuation) return '';
   const reason =
-    continuation.reason === 'token_budget'
+    continuation.reason === 'usd_budget'
+      ? 'se agotó el presupuesto diario en USD'
+      : continuation.reason === 'token_budget'
       ? 'se agotó el presupuesto diario de tokens'
       : 'alcanzó el límite de pasos de herramienta';
   const parts = [

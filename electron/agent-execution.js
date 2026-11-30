@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { withCacheTelemetry } = require('./agent-cache-telemetry');
+const { usageCounts, withCacheTelemetry } = require('./agent-cache-telemetry');
 const { channelFor, channelLabel } = require('./agent-channels');
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { stableJson } = require('./stable-json');
@@ -1062,7 +1062,7 @@ async function refreshTools() {
             const session = (await sessions())[await sessionForConversation(api.conversationId, api, context)];
             const profile = await sessionProfile(session);
             const budget = await profileBudget(profile);
-            if (budget && budget.exhausted) await pauseForBudget(api, context, 'token_budget');
+            if (budget?.exhausted) await pauseForBudget(api, context, budget.usdExhausted ? 'usd_budget' : 'token_budget');
             await noteTurnStart(api, messages || []);
             const currentMemory = withoutOldMemorySnapshots(messages);
             const turn = shared.turns.get(api.conversationId);
@@ -1094,7 +1094,7 @@ async function refreshTools() {
                   'El proveedor terminó sin una respuesta visible después de volver a pedir el resultado. Intenta enviar el encargo de nuevo.';
                 message.content.push({ type: 'text', text: message.errorMessage });
               }
-              await recordProfileUsage((await sessions())[sessionId], message.usage);
+              await recordProfileUsage((await sessions())[sessionId], message);
               if (message.stopReason !== 'toolUse') {
                 try {
                   require('./agent-browser').release(sessionId);
@@ -1325,7 +1325,10 @@ async function pauseForBudget(api, context, reason = 'tool_budget') {
           kind: shared.NOTICE_KIND,
           data: {
             text:
-              (reason === 'token_budget'
+              (reason === 'usd_budget'
+                ? 'El agente agotó su presupuesto diario en USD. Conservé un punto de continuación; ' +
+                  'podrás reanudar mañana o al ampliar su presupuesto.'
+                : reason === 'token_budget'
                 ? 'El agente agotó su presupuesto diario de tokens. Conservé un punto de continuación; ' +
                   'podrás reanudar mañana o al ampliar su presupuesto.'
                 : 'Este turno alcanzó su límite de pasos. Conservé un punto de continuación. Usa Reanudar para seguir.') +
@@ -2239,7 +2242,9 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     if (budget && budget.exhausted) {
       return {
         text: JSON.stringify({
-          error: 'Este agente agotó su presupuesto diario de tokens; amplíalo o continúa mañana',
+          error: budget.usdExhausted
+            ? 'Este agente agotó su presupuesto diario en USD; amplíalo o continúa mañana'
+            : 'Este agente agotó su presupuesto diario de tokens; amplíalo o continúa mañana',
         }),
       };
     }
@@ -2252,7 +2257,10 @@ async function dispatchTool(spec, args, sessionId, api, context) {
         ...(profile.identity ? { identity: profile.identity } : {}),
         tools: allows ? enabled.filter(allows) : null,
         memory_scope: profile.memory_scope || 'shared-read',
-        remaining_tokens: budget ? budget.limit - budget.used : null,
+        remaining_tokens: budget?.limit ? budget.limit - budget.used : null,
+        ...(profile.daily_usd ? { daily_usd: profile.daily_usd } : {}),
+        routine_id: await usageRoutine(session),
+        private_usage: session.incognito === true || session.delegation?.usage_private === true,
         enabled,
         provider: session.provider,
         model: session.model,
@@ -2473,17 +2481,21 @@ function localDay(now = Date.now()) {
 const DEFAULT_UNATTENDED_DAILY_TOKENS = 2_000_000;
 
 async function budgetFor(profile, limit) {
-  const doc = await shared.state.harness.snapshot(shared.state.ProfilesDoc, ctx());
+  const doc = limit ? await shared.state.harness.snapshot(shared.state.ProfilesDoc, ctx()) : null;
   const entry = doc && doc.usage && doc.usage[profile.id];
   const day = localDay();
-  const delegated = await bridge('agent_internal_profile_usage', { profile_id: profile.id, day });
+  const delegated = await bridge('agent_internal_profile_usage', {
+    profile_id: profile.id, day, ...(profile.daily_usd ? { include_usd: true } : {}),
+  });
   const used = (entry && entry.day === day ? Number(entry.tokens) || 0 : 0) + (Number(delegated.tokens) || 0);
-  return { limit, used, exhausted: used >= limit, day };
+  const tokensExhausted = limit > 0 && used >= limit;
+  const usdExhausted = !tokensExhausted && profile.daily_usd > 0 && delegated.used_usd >= profile.daily_usd;
+  return { limit, used, exhausted: tokensExhausted || usdExhausted, usdExhausted, day };
 }
 
 async function profileBudget(profile) {
   const limit = Number(profile && profile.daily_tokens) || 0;
-  if (!limit) return null;
+  if (!limit && !profile?.daily_usd) return null;
   return budgetFor(profile, limit);
 }
 
@@ -2495,10 +2507,51 @@ async function unattendedBudget(profile) {
   const used = Object.values((doc && doc.usage) || {})
     .filter((entry) => entry && entry.day === day)
     .reduce((sum, entry) => sum + (Number(entry.tokens) || 0), 0);
-  return { limit: DEFAULT_UNATTENDED_DAILY_TOKENS, used, exhausted: used >= DEFAULT_UNATTENDED_DAILY_TOKENS, day };
+  const usdExhausted = !!profile?.daily_usd && (await budgetFor(profile, 0)).usdExhausted;
+  return {
+    limit: DEFAULT_UNATTENDED_DAILY_TOKENS, used, exhausted: used >= DEFAULT_UNATTENDED_DAILY_TOKENS || usdExhausted,
+    usdExhausted, day,
+  };
 }
 
-async function recordProfileUsage(session, usage) {
+async function usageRoutine(session) {
+  if (session.delegation?.usage_routine_id) return session.delegation.usage_routine_id;
+  const { harness, TasksDoc } = shared.state;
+  const live = await harness.snapshot(shared.deps.pi.LiveDoc, session.conversationId, ctx());
+  const first = live?.run?.inputs[0];
+  if (!first) return '';
+  const handle = await harness.submission(first, ctx());
+  const submission = await handle?.status(ctx());
+  const match = /^(schedule|queue):([^:]+)(?::|$)/.exec(submission?.requestId || '');
+  if (!match) return '';
+  const tasks = (await harness.snapshot(TasksDoc, ctx()))?.tasks;
+  const task = tasks?.[match[2]];
+  if (task?.status !== 'delivering' || (task.target_session_id || task.session_id) !== session.id) return '';
+  const routine = task?.kind === 'queue' ? tasks[task.origin_task_id] : task;
+  return routine && (routine.interval_ms > 0 || routine.trigger) ? routine.id : '';
+}
+
+async function recordDailyUsage(session, message) {
+  const usage = usageCounts(message.usage);
+  if (!session || !Object.values(usage).some(Boolean)) return;
+  try {
+    const privateUsage = session.incognito === true || session.delegation?.usage_private === true;
+    await bridge('agent_internal_profile_usage_record', {
+      profile_id: session.profile?.id || '',
+      routine_id: session.conversationId && !privateUsage ? await usageRoutine(session) : '',
+      private: privateUsage,
+      provider: message.provider || session.provider || '',
+      model: message.model || session.model || '',
+      usage,
+    });
+  } catch {
+    require('./app-log').appendLogEvent('WARN', 'agent.daily_usage_write_failed');
+  }
+}
+
+async function recordProfileUsage(session, message) {
+  await recordDailyUsage(session, message);
+  const { usage } = message;
   const id = session && session.profile && !session.profile.portable ? session.profile.id : null;
   const tokens = (Number(usage && usage.input) || 0) + (Number(usage && usage.output) || 0);
   if (!id || !tokens) return;
@@ -2614,6 +2667,8 @@ module.exports = {
   localDay,
   profileBudget,
   unattendedBudget,
+  usageRoutine,
+  recordDailyUsage,
   recordProfileUsage,
   DEFAULT_UNATTENDED_DAILY_TOKENS,
   profileFilter,

@@ -126,25 +126,29 @@ function recordRequest(sessionId, model, context, payload, retention) {
   return { session: sessionHash, scope, requestHash };
 }
 
+function usageCounts(usage) {
+  const count = (value) => Math.max(0, Number(value) || 0);
+  return {
+    input: count(usage?.input),
+    output: count(usage?.output),
+    cache_read: count(usage?.cacheRead),
+    cache_write: count(usage?.cacheWrite),
+  };
+}
+
 function recordUsage(request, message) {
   const usage = message && message.usage;
   if (!request || !usage) return;
-  const count = (value) => Math.max(0, Number(value) || 0);
-  const input = count(usage.input);
-  const output = count(usage.output);
-  const cacheRead = count(usage.cacheRead);
-  const cacheWrite = count(usage.cacheWrite);
-  const prompt = input + cacheRead + cacheWrite;
+  const counts = usageCounts(usage);
+  const { input, cache_read, cache_write } = counts;
+  const prompt = input + cache_read + cache_write;
   emit('agent.cache_usage', {
     session: request.session,
     scope: request.scope,
     request_hash: request.requestHash.slice(0, 16),
-    input,
-    output,
-    cache_read: cacheRead,
-    cache_write: cacheWrite,
+    ...counts,
     prompt,
-    cache_read_percent: prompt > 0 ? Math.round((cacheRead * 1000) / prompt) / 10 : null,
+    cache_read_percent: prompt > 0 ? Math.round((cache_read * 1000) / prompt) / 10 : null,
   });
 }
 
@@ -185,4 +189,4 @@ function withCacheTelemetry(api) {
   return { ...api, stream: wrap(api.stream), streamSimple: wrap(api.streamSimple) };
 }
 
-module.exports = { withCacheTelemetry };
+module.exports = { usageCounts, withCacheTelemetry };

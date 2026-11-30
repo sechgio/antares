@@ -51,6 +51,7 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
   const [fallbackModels, setFallbackModels] = useState(profile?.fallback_models ?? []);
   const [internalModel, setInternalModel] = useState(profile?.internal_model ?? null);
   const [dailyTokens, setDailyTokens] = useState(profile?.daily_tokens ? String(profile.daily_tokens) : '');
+  const [dailyUsd, setDailyUsd] = useState(profile?.daily_usd ? String(profile.daily_usd) : '');
   const [maxRoutines, setMaxRoutines] = useState(profile?.max_routines?.toString() ?? '');
   const [routineMinMinutes, setRoutineMinMinutes] = useState(profile?.routine_min_minutes?.toString() ?? '');
   const [dreaming, setDreaming] = useState(profile?.dreaming ?? false);
@@ -94,6 +95,7 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
         ...(profile ? { id: profile.id } : {}),
         name, color, description, role, memory_scope: memoryScope, instructions, starter,
         daily_tokens: dailyTokens.trim() ? Number(dailyTokens) : null,
+        ...(dailyUsd || profile?.daily_usd !== undefined ? { daily_usd: dailyUsd ? Number(dailyUsd) : null } : {}),
         ...(maxRoutines || profile?.max_routines !== undefined
           ? { max_routines: maxRoutines ? Number(maxRoutines) : null }
           : {}),
@@ -353,6 +355,17 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
                 placeholder="Sin límite" className="w-full" />
               <span className="block text-[11px] leading-relaxed text-[var(--text-muted)]">
                 Tokens de entrada y salida de todas sus conversaciones. Al agotarlos se detiene en un punto reanudable hasta el día siguiente.
+              </span>
+            </div>
+          </label>
+          <label className={FIELD}>
+            <span className={LABEL}>USD por día</span>
+            <div className="space-y-1.5">
+              <Input type="number" inputMode="decimal" min={0} step="any" value={dailyUsd}
+                onChange={(e) => setDailyUsd(e.target.value)} aria-label="Presupuesto diario en USD"
+                placeholder="Sin límite" className="w-full" />
+              <span className="block text-[11px] leading-relaxed text-[var(--text-muted)]">
+                Al alcanzar este importe estimado, el Bot se detiene hasta el día siguiente. El uso sin tarifa no suma al límite.
               </span>
             </div>
           </label>

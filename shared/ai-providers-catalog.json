@@ -10,6 +10,11 @@
       "docs": "https://platform.openai.com/api-keys",
       "auth": { "type": "api_key", "header": "Authorization", "prefix": "Bearer ", "extra_headers": {} },
       "base_url": "https://api.openai.com/v1",
+      "prices_usd_per_million": {
+        "gpt-4o-mini": { "input": 0.15, "output": 0.6, "cache_read": 0.075, "cache_write": 0.15 },
+        "gpt-4o-mini-2024-07-18": { "input": 0.15, "output": 0.6, "cache_read": 0.075, "cache_write": 0.15 },
+        "gpt-4o": { "input": 2.5, "output": 10, "cache_read": 1.25, "cache_write": 2.5 }
+      },
       "editable_base_url": true,
       "status": { "path": "/models", "models_field": "data" },
       "chat": { "path": "/chat/completions", "style": "openai_chat", "default_model": "gpt-4o-mini" }
@@ -25,6 +30,11 @@
         "extra_headers": { "anthropic-version": "2023-06-01" }
       },
       "base_url": "https://api.anthropic.com",
+      "prices_usd_per_million": {
+        "claude-sonnet-4-5": { "input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75 },
+        "claude-sonnet-4-5-20250929": { "input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75 },
+        "claude-sonnet-4-6": { "input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75 }
+      },
       "editable_base_url": true,
       "status": { "path": "/v1/models", "models_field": "data" },
       "chat": { "path": "/v1/messages", "style": "anthropic_messages", "default_model": "claude-sonnet-4-5" }
@@ -35,6 +45,9 @@
       "docs": "https://openrouter.ai/keys",
       "auth": { "type": "api_key", "header": "Authorization", "prefix": "Bearer ", "extra_headers": {} },
       "base_url": "https://openrouter.ai/api/v1",
+      "prices_usd_per_million": {
+        "openai/gpt-4o-mini": { "input": 0.15, "output": 0.6, "cache_read": 0.075, "cache_write": 0.15 }
+      },
       "editable_base_url": true,
       "status": { "path": "/models", "models_field": "data" },
       "chat": { "path": "/chat/completions", "style": "openai_chat", "default_model": "openai/gpt-4o-mini" }
