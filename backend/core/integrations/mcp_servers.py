@@ -198,7 +198,7 @@ def remove_server(server_id: str) -> JsonObject:
         _tools_cache.pop(server_id, None)
         _tools_status.pop(server_id, None)
         with contextlib.suppress(OSError):
-            _secrets_path(server_id).unlink(missing_ok=True)
+            vault.clear(_secrets_path(server_id))
     return {"deleted": True, "id": server_id}
 
 

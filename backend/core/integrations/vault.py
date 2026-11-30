@@ -13,9 +13,11 @@ import sys
 from ctypes import wintypes
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Lock
 from typing import cast
 
 from backend.core.integrations.types import JsonObject
+from backend.utils.atomic_write import atomic_write_json
 from backend.utils.paths import user_data_path
 
 logger = logging.getLogger(__name__)
@@ -24,6 +26,7 @@ _NS = "antares-connections"
 
 
 _KEY_FILE = ".vault-key"
+_lock = Lock()
 
 
 def _legacy_machine_key(namespace: str) -> bytes:
@@ -32,23 +35,13 @@ def _legacy_machine_key(namespace: str) -> bytes:
     return hashlib.sha256(seed).digest()
 
 
-def _machine_key(namespace: str) -> bytes:
-    key_path = user_data_path(_KEY_FILE)
-    material: bytes | None = None
+def _machine_key(namespace: str) -> bytes | None:
     try:
-        raw = key_path.read_bytes()
-        if len(raw) == 32:
-            material = raw
+        material = user_data_path(_KEY_FILE).read_bytes()
     except OSError:
-        pass
-    if material is None:
-        material = secrets.token_bytes(32)
-        try:
-            key_path.parent.mkdir(parents=True, exist_ok=True)
-            key_path.write_bytes(material)
-            os.chmod(key_path, 0o600)
-        except OSError:
-            logger.warning("No se pudo persistir la clave del vault en %s", key_path)
+        return None
+    if len(material) != 32:
+        return None
     return hmac.new(material, f"antares:{_NS}:{namespace}".encode(), hashlib.sha256).digest()
 
 
@@ -137,19 +130,24 @@ def _xor_stream(key: bytes, iv: bytes, length: int) -> bytes:
     return bytes(out[:length])
 
 
-def _hmac_open(namespace: str, encoded: str) -> JsonObject:
-    buf = base64.b64decode(encoded)
+def _hmac_open(enc_key: bytes, buf: bytes) -> JsonObject | None:
     iv, tag, ciphertext = buf[:16], buf[16:48], buf[48:]
-    for enc_key in (_machine_key(namespace), _legacy_machine_key(namespace)):
-        mac_key = hashlib.sha256(enc_key + b":mac").digest()
-        expected = hmac.new(mac_key, iv + ciphertext, hashlib.sha256).digest()
-        if not hmac.compare_digest(tag, expected):
-            continue
-        stream = _xor_stream(enc_key, iv, len(ciphertext))
-        plain = bytes(a ^ b for a, b in zip(ciphertext, stream, strict=True))
-        result: JsonObject = json.loads(plain.decode("utf-8"))
-        return result
-    raise ValueError("payload del vault corrupto o clave distinta")
+    mac_key = hashlib.sha256(enc_key + b":mac").digest()
+    expected = hmac.new(mac_key, iv + ciphertext, hashlib.sha256).digest()
+    if not hmac.compare_digest(tag, expected):
+        return None
+    stream = _xor_stream(enc_key, iv, len(ciphertext))
+    plain = bytes(a ^ b for a, b in zip(ciphertext, stream, strict=True))
+    return cast(JsonObject, json.loads(plain.decode("utf-8")))
+
+
+def _migrate_legacy(namespace: str, path: Path, envelope: JsonObject, buf: bytes) -> JsonObject:
+    payload = _hmac_open(_legacy_machine_key(namespace), buf)
+    if payload is None:
+        raise ValueError("payload del vault corrupto o clave distinta")
+    atomic_write_json(path, {**envelope, **_dpapi_seal(namespace, payload)})
+    logger.info("Credenciales antiguas del vault migradas a DPAPI")
+    return payload
 
 
 def seal(namespace: str, path: Path, payload: JsonObject) -> None:
@@ -165,32 +163,40 @@ def seal(namespace: str, path: Path, payload: JsonObject) -> None:
     try:
         tmp.write_text(json.dumps(envelope, ensure_ascii=False, indent=2), encoding="utf-8")
         os.chmod(tmp, 0o600)
-        tmp.replace(path)
+        with _lock:
+            tmp.replace(path)
     finally:
         if tmp.exists():
             tmp.unlink()
 
 
 def open_sealed(namespace: str, path: Path) -> JsonObject | None:
-    if not path.exists():
-        return None
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        logger.warning("Vault de conexiones corrupto en %s", path)
-        return None
-    if not isinstance(raw, dict) or not isinstance(raw.get("data"), str):
-        return None
-    kind = raw.get("kind")
-    if kind == "dpapi":
-        if not _dpapi_available():
-            raise ValueError("payload DPAPI no descifrable en esta plataforma")
-        return _dpapi_open(raw["data"])
-    if kind == "hmac-sha256-stream":
-        return _hmac_open(namespace, raw["data"])
-    raise ValueError(f"formato de vault desconocido: {kind}")
+    with _lock:
+        if not path.exists():
+            return None
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            logger.warning("Vault de conexiones corrupto en %s", path)
+            return None
+        if not isinstance(raw, dict) or not isinstance(raw.get("data"), str):
+            return None
+        kind = raw.get("kind")
+        if kind == "dpapi":
+            if not _dpapi_available():
+                raise ValueError("payload DPAPI no descifrable en esta plataforma")
+            return _dpapi_open(raw["data"])
+        if kind == "hmac-sha256-stream":
+            buf = base64.b64decode(raw["data"])
+            enc_key = _machine_key(namespace)
+            if enc_key is not None:
+                payload = _hmac_open(enc_key, buf)
+                if payload is not None:
+                    return payload
+            return _migrate_legacy(namespace, path, raw, buf)
+        raise ValueError(f"formato de vault desconocido: {kind}")
 
 
 def clear(path: Path) -> None:
-    with contextlib.suppress(FileNotFoundError):
+    with _lock, contextlib.suppress(FileNotFoundError):
         path.unlink()
