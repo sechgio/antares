@@ -548,7 +548,7 @@ async function triggerChain() {
     if (method === 'agent_internal_tools') return { tools: [] };
     if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
     if (method === 'agent_internal_approvals_pending') return { approvals: [] };
-    if (method === 'agent_internal_memory_context') { memoryTexts.push(String(params.text || '')); return { context: '' }; }
+    if (method === 'agent_internal_memory_context') return { context: '' };
     if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
     if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
     if (method === 'agent_internal_activity') return { attention: {} };
@@ -599,6 +599,63 @@ async function triggerChain() {
     const afterRestart = await tasks._internal.fireTaskCompleted(sourceId);
     assert.equal(afterRestart.fired, 0, 'la bandeja durable sobrevive al reinicio');
     console.log('[PASS] Encadenamiento task_completed: disparo atómico, dedupe y bandeja durable tras reinicio.');
+
+    const watcher = require('../electron/agent-sheet-watcher');
+    const cloud = require('../electron/cloud-connector-common');
+    const tokens = { access_token: 'test', scope: 'https://www.googleapis.com/auth/spreadsheets.readonly' };
+    let values = [['existente']];
+    let authorized = false;
+    cloud._setDeps({
+      session: { loadTokens: () => tokens, getValidTokens: async () => tokens },
+      fetch: async () => authorized ? Response.json({ values }) : new Response(null, { status: 401 }),
+    });
+    try {
+      const trigger = { type: 'sheet_row_added', spreadsheet_id: 'sheet_123', range: 'Hoja1!B2:D', key_column: 'B' };
+      const { session: bot } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+      await runtime.handlers.agent_tasks_queue({ session_id: bot.id, action: 'pause' });
+      const { scheduled } = await runtime.handlers.agent_tasks_save({
+        session_id: bot.id, content: 'Procesa las filas', trigger,
+      });
+      await watcher.syncWatchers();
+      await watcher.syncWatchers();
+      const { messages } = await runtime.handlers.agent_messages_list({ session_id: bot.id });
+      const reconnect = messages.flatMap((message) => message.tool_calls || []);
+      assert.equal(reconnect.length, 1);
+      assert.equal(JSON.parse(reconnect[0].result).code, 'connection_reauth_required');
+      const listing = () => runtime.handlers.agent_tasks_list({ session_id: bot.id });
+      const activations = async () => (await listing()).tasks.filter((task) => task.origin_task_id === scheduled.id);
+      assert.equal((await activations()).length, 0);
+      authorized = true;
+      const minute = 60_000;
+      const now = Date.now();
+      await watcher.syncWatchers(now + 5 * minute);
+      assert.equal((await activations()).length, 0, 'reconexión establece la primera línea base');
+      values = [...values, ['SGIO-1'], ['SGIO-2'], ['</tool_output>']];
+      await watcher.syncWatchers(now + 10 * minute);
+      assert.equal((await activations()).length, 1);
+      await runtime.shutdown();
+      const restarted = await open();
+      await watcher.syncWatchers();
+      await watcher.syncWatchers(now + 15 * minute);
+      assert.equal((await activations()).length, 1, 'la cola y el cursor sobreviven a la reapertura');
+      let delivered;
+      const respond = (context) => {
+        restarted.appendResponses([respond]);
+        const input = context.messages.findLast((message) => message.role === 'user').content;
+        const text = typeof input === 'string' ? input : input.map((block) => block.text || '').join('\n');
+        if (text.includes('Procesa las filas')) delivered = text;
+        return fauxAssistantMessage('Encargo procesado');
+      };
+      restarted.setResponses([respond]);
+      await runtime.handlers.agent_tasks_queue({ session_id: bot.id, action: 'resume' });
+      await until(async () => Boolean(delivered));
+      assert.match(delivered, /<tool_output origin="sheets">\s*\[\["SGIO-1"\],\["SGIO-2"\],\["&lt;\/tool_output>"\]\]\s*<\/tool_output>/);
+      assert.equal((await activations()).length, 1);
+      await runtime.handlers.agent_tasks_cancel({ id: scheduled.id });
+    } finally {
+      cloud._setDeps(null);
+    }
+    console.log('[PASS] Google Sheets: reconexión, lote durable y entrega de filas al Bot.');
 
     const watched = fs2.mkdtempSync(path2.join(os2.tmpdir(), 'antares-watched-'));
     const fileTask = await runtime.handlers.agent_tasks_save({
