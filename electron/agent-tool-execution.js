@@ -24,15 +24,18 @@ const mcpProxy = require('./agent-mcp-proxy');
 const { resolvePortableProfile } = require('./agent-profiles');
 const {
   loadTools,
+  nativeTools,
   nativeContext,
   profileFilter,
   profileToolFilter,
   profileBudget,
   toolEnabled,
 } = require('./agent-tool-registry');
-const { turnState, noteToolResult, callSignature, errorSignature } = require('./agent-turn-state');
+const { turnState, noteToolResult, callSignature, errorSignature, blockModelFallback } = require('./agent-turn-state');
 const { requiredSkills, UI_ACTION_TOOLS, CHILD_CONTROL_TOOLS, beforeTool, callKey } = require('./agent-tool-gating');
 const { searchSessions, dispatchAndWait, dispatchMeta, dispatchNative } = require('./agent-tool-dispatch');
+
+const REPLAY_SAFE_EFFECTS = new Set([...CHILD_CONTROL_TOOLS, 'agent_delegate', 'agent_message', 'agent_stop']);
 
 const OBSERVE_EXCLUDED_MODULES = new Set(['agent', 'plan', 'agenda']);
 const OBSERVE_TOOL_NAMES = new Set([
@@ -311,7 +314,10 @@ async function executeTool(spec, args, api, context) {
 }
 
 async function dispatchTool(spec, args, sessionId, api, context) {
-  if (spec.name === SCRIPT_TOOL) return dispatchScript(args, sessionId, api, context);
+  if (spec.name === SCRIPT_TOOL) {
+    await blockModelFallback(api, context);
+    return dispatchScript(args, sessionId, api, context);
+  }
   const portableProfile = resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
   if (mcpProxy.META.has(spec.name)) {
     const allows = await profileToolFilter(await requireSession(sessionId));
@@ -322,6 +328,8 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     spec = target.spec;
     args = target.args;
   }
+  if (spec.gated || spec.replay_safe !== true || REPLAY_SAFE_EFFECTS.has(spec.name))
+    await blockModelFallback(api, context);
   if (spec.kind === 'meta') {
     if (spec.name === 'task_report') {
       return { text: JSON.stringify(require('./agent-task-utils').normalizeTaskReport(args)) };

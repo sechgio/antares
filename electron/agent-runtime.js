@@ -170,6 +170,7 @@ async function _open(options = {}) {
         options.compaction || (options.settings && options.settings.compaction) || compactionPolicy.loadPolicy(dir),
       ...(options.retry ? { retry: options.retry } : {}),
     };
+    execution.routeModelRequests(models, { ...pi.DEFAULT_RETRY_POLICY, ...settings.retry });
     const harness = await pi.Harness.open(storage, { models, registry, settings }, ctx());
     shared.boot = crypto.randomUUID();
     shared.state = {
@@ -338,6 +339,19 @@ async function profilesList() {
   return { profiles };
 }
 
+async function profileModel(raw) {
+  if (!raw || typeof raw.provider !== 'string' || typeof raw.model !== 'string') {
+    throw validation('Cada modelo debe indicar proveedor y modelo');
+  }
+  const provider = _text(raw.provider, 'un proveedor', 120, true);
+  const model = _text(raw.model, 'un modelo', 120, true);
+  if ([provider, model].some((value) => /^xai-[a-z0-9_-]{20,}$/i.test(value))) {
+    throw validation('Un agente no guarda contraseñas, claves ni tokens');
+  }
+  await execution.ensureProvider(provider, model);
+  return { provider, model };
+}
+
 async function profileSave(params = {}) {
   if (
     params.color !== undefined &&
@@ -401,6 +415,16 @@ async function profileSave(params = {}) {
     await execution.ensureProvider(provider, modelId);
     agentModel = { provider, model: modelId };
   }
+  let fallbackModels = existing?.fallback_models;
+  if (params.fallback_models !== undefined) {
+    const backups = params.fallback_models;
+    if (!Array.isArray(backups) || backups.length > 3) throw validation('Elige hasta tres modelos de respaldo');
+    fallbackModels = [];
+    for (const backup of backups) fallbackModels.push(await profileModel(backup));
+  }
+  const internalModel = params.internal_model === undefined
+    ? existing?.internal_model
+    : params.internal_model === null ? null : await profileModel(params.internal_model);
   const now = Date.now();
   const profile = {
     id: existing ? existing.id : crypto.randomBytes(6).toString('hex'),
@@ -418,6 +442,8 @@ async function profileSave(params = {}) {
     ...(dreaming ? { dreaming: true } : {}),
     ...(recencyHalfLife !== 14 ? { recency_half_life_days: recencyHalfLife } : {}),
     ...(agentModel ? { model: agentModel } : {}),
+    ...(fallbackModels?.length ? { fallback_models: fallbackModels } : {}),
+    ...(internalModel ? { internal_model: internalModel } : {}),
     created_at: existing ? existing.created_at : now,
     updated_at: now,
   };
@@ -1439,6 +1465,7 @@ async function skillsIndex(session, tools) {
   if (!tools.some((tool) => tool.name === 'skills_read')) return null;
   const { skills } = await bridge('agent_skills_list', {}).catch(() => ({ skills: [] }));
   const index = (skills || [])
+    .filter((skill) => skill.review_status !== 'pending')
     .slice(0, MAX_INDEXED_SKILLS)
     .map((skill) => `- ${skill.name} (skill_id ${skill.id}): ${String(skill.description || '').slice(0, 160)}`)
     .join('\n');

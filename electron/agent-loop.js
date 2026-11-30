@@ -7,7 +7,7 @@ const mcpProxy = require('./agent-mcp-proxy');
 const { resolvePortableProfile } = require('./agent-profiles');
 const compaction = require('./agent-compaction');
 const { trackSilentTurn, trackSilentToolRound } = require('./agent-turn-policy');
-const { sanitizeProviderError, compactRequest } = require('./agent-provider-registry');
+const { sanitizeProviderError, compactRequest, routeRequest } = require('./agent-provider-registry');
 const { allToolSpecs, sessionProfile, profileBudget, recordProfileUsage } = require('./agent-tool-registry');
 const {
   MAX_TOOL_STEPS,
@@ -106,14 +106,14 @@ async function refreshTools() {
         pi.hook(pi.GenerationTask, {
           beforeRequest: async ({ messages }, api, context) => {
             resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
-            if ((await toolBudget(api, context)) >= MAX_TOOL_STEPS) await pauseForBudget(api, context);
-            const budget = await profileBudget(
-              await sessionProfile((await sessions())[await sessionForConversation(api.conversationId, api, context)]),
-            );
+            const rounds = await toolBudget(api, context);
+            if (rounds >= MAX_TOOL_STEPS) await pauseForBudget(api, context);
+            const session = (await sessions())[await sessionForConversation(api.conversationId, api, context)];
+            const profile = await sessionProfile(session);
+            const budget = await profileBudget(profile);
             if (budget && budget.exhausted) await pauseForBudget(api, context, 'token_budget');
             await noteTurnStart(api, messages || []);
             const currentMemory = withoutOldMemorySnapshots(messages);
-            const rounds = shared.rounds.get(api.conversationId) || 0;
             const turn = shared.turns.get(api.conversationId);
             const prepared = withSentNotices(api.conversationId, envelopeToolResults(currentMemory), (list) => {
               const planned = planReminder(list, turn, rounds);
@@ -121,7 +121,10 @@ async function refreshTools() {
             });
             const compacted = await compactRequest(currentMemory, prepared, api, context);
             const next = compacted ? withSentNotices(api.conversationId, envelopeToolResults(compacted)) : prepared;
-            return leadingSystem(next) || (next !== messages ? { messages: next } : undefined);
+            const arranged = leadingSystem(next);
+            const routed =
+              session?.profile && (await routeRequest(arranged?.messages || next, profile, rounds, api, context));
+            return routed ? { messages: routed } : arranged || (next !== messages ? { messages: next } : undefined);
           },
           afterTools: async (_output, results, api, context) => {
             await trackSilentToolRound(turnState(api.conversationId), results, api, context);

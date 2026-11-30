@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Plus, RefreshCw, Search, Sparkles } from 'lucide-react';
-import { agentApi, type AgentSkill, type AgentSkillCreateParams } from '../../api/agentApi';
+import { agentApi, type AgentSkill, type AgentSkillCreateParams, type AgentSkillReview } from '../../api/agentApi';
+import { parseUnifiedDiff } from '../agent/diffLines';
+import { FileDiff } from '../agent/FileDiff';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
@@ -33,11 +35,15 @@ export default function SkillsView() {
   const [body, setBody] = useState('');
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [reviewing, setReviewing] = useState<AgentSkillReview | null>(null);
+  const [reviewError, setReviewError] = useState('');
+  const [reviewLoadingId, setReviewLoadingId] = useState<string | null>(null);
+  const [approving, setApproving] = useState(false);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const res = await agentApi.agentSkillsList();
+      const res = await agentApi.agentSkillsList(true);
       setSkills(res.skills);
       setLibrary(res.library);
       setWarnings(res.warnings);
@@ -89,6 +95,37 @@ export default function SkillsView() {
       setFormError(errorMessage(err, 'No se pudo crear la habilidad'));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openReview = async (skill: AgentSkill) => {
+    const reviewId = skill.review_id ?? skill.id;
+    setReviewLoadingId(reviewId);
+    setReviewError('');
+    try {
+      const res = await agentApi.agentSkillReview(reviewId);
+      setReviewing(res.review);
+    } catch (err) {
+      addToast({ message: errorMessage(err, 'No se pudo abrir la revisión de la habilidad'), type: 'error' });
+    } finally {
+      setReviewLoadingId(null);
+    }
+  };
+
+  const approveReview = async () => {
+    if (!reviewing) return;
+    setApproving(true);
+    setReviewError('');
+    try {
+      const skill = reviewing.skill;
+      await agentApi.agentSkillApprove(skill.review_id ?? skill.id, reviewing.hash);
+      addToast({ message: `Habilidad «${skill.name}» aprobada`, type: 'success' });
+      setReviewing(null);
+      await refresh();
+    } catch (err) {
+      setReviewError(errorMessage(err, 'No se pudo aprobar la habilidad'));
+    } finally {
+      setApproving(false);
     }
   };
 
@@ -148,9 +185,20 @@ export default function SkillsView() {
                       <Sparkles size={16} />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14px] font-medium leading-5 text-[var(--text-primary)]">{skill.name}</span>
+                      <span className="flex items-center gap-2">
+                        <span className="block min-w-0 truncate text-[14px] font-medium leading-5 text-[var(--text-primary)]">{skill.name}</span>
+                        {skill.review_status === 'pending' && (
+                          <span className="shrink-0 text-[11px] font-medium text-[var(--accent-yellow)]">Pendiente de revisión</span>
+                        )}
+                      </span>
                       <span className="line-clamp-2 text-[12.5px] leading-5 text-[var(--text-secondary)]">{skill.description}</span>
                     </span>
+                    {skill.review_status === 'pending' && (
+                      <Button variant="secondary" size="sm" className="shrink-0" disabled={reviewLoadingId !== null}
+                        onClick={() => void openReview(skill)}>
+                        {reviewLoadingId === (skill.review_id ?? skill.id) ? 'Abriendo…' : 'Revisar'}
+                      </Button>
+                    )}
                   </div>
                 ))}
               </section>
@@ -180,6 +228,38 @@ export default function SkillsView() {
           </>
         )}
       </div>
+
+      {reviewing && (
+        <DialogSurface portal onClose={() => setReviewing(null)} labelledBy="review-skill-title" className="max-w-[44rem] p-6">
+          <h3 id="review-skill-title" className="text-[16px] font-semibold text-[var(--text-primary)]">Revisar habilidad</h3>
+          <p className="mt-1 text-[13px] leading-5 text-[var(--text-secondary)]">
+            Revisa los cambios de «{reviewing.skill.name}» antes de permitir que el agente la use.
+          </p>
+          <div className="custom-scrollbar mt-4 max-h-[55vh] space-y-4 overflow-y-auto pr-1">
+            {reviewing.files.map((file) => (
+              <section key={file.path} aria-label={`Cambios en ${file.path}`} className="space-y-1.5">
+                <h4 className="font-mono text-[12px] text-[var(--text-secondary)]">{file.path}</h4>
+                {file.preview ? (
+                  <FileDiff change={parseUnifiedDiff({ ...file, unchanged: false })} className="max-h-64" />
+                ) : (
+                  <p className="text-[12px] text-[var(--text-muted)]">Cambio en un archivo que no es texto legible.</p>
+                )}
+                {file.truncated && <p className="text-[11.5px] text-[var(--text-muted)]">Diff truncado; revisa el archivo completo antes de aprobar.</p>}
+              </section>
+            ))}
+            {!reviewing.files.length && (
+              <p className="text-[13px] text-[var(--text-secondary)]">No hay diff textual disponible para esta revisión.</p>
+            )}
+          </div>
+          {reviewError && <p role="alert" className="mt-3 text-[12.5px] text-[var(--accent-red)]">{reviewError}</p>}
+          <div className="mt-5 flex items-center justify-end gap-3">
+            <Button variant="secondary" type="button" onClick={() => setReviewing(null)}>Cancelar</Button>
+            <Button variant="primary" type="button" disabled={approving} onClick={() => void approveReview()}>
+              {approving ? 'Aprobando…' : 'Aprobar habilidad'}
+            </Button>
+          </div>
+        </DialogSurface>
+      )}
 
       {creating && (
         <DialogSurface portal onClose={() => setCreating(false)} labelledBy="new-skill-title" className="max-w-[30rem] p-6">

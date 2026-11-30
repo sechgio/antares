@@ -6,7 +6,7 @@ Dos transportes:
   responde ``Mcp-Session-Id`` en ``initialize`` se reenvía en las llamadas
   siguientes de la misma sesión. Respuestas SSE se leen línea a línea.
 - ``stdio``: proceso hijo con JSON-RPC delimitado por líneas en stdin/stdout;
-  cada llamada abre una sesión efímera (initialize → initialized → call).
+  reutiliza una sesión por servidor, con inicialización al abrir el proceso.
 
 Límites: 1 MiB por respuesta, timeout acotado por transporte.
 """
@@ -15,18 +15,15 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import queue
-import subprocess
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from pathlib import Path
 
-from backend.core.integrations import http_guard, mcp_stdio
+from backend.core.integrations import http_guard
 from backend.core.integrations.types import JsonObject
 
 _PROTOCOL_VERSION = "2024-11-05"
@@ -310,136 +307,28 @@ def clear_client_token(token_url: str, client_id: str) -> None:
     _TOKEN_CACHE.pop((token_url, client_id), None)
 
 
-def _stdio_session(
-    command: str, args: list[str], env: dict[str, str], calls: list[tuple[str, JsonObject | None]],
+def list_tools_stdio(
+    command: str, args: list[str], env: dict[str, str], *,
+    approved: object, server_id: str | None = None, registration: object | None = None,
     cancelled: Callable[[], bool] | None = None,
-    *, approved: object,
 ) -> list[JsonObject]:
-    executable = mcp_stdio.verify_command(command, args, approved)
-    proc = subprocess.Popen(
-        [executable, *args],
-        executable=None if os.name == "nt" and Path(executable).suffix.lower() in {".cmd", ".bat"} else executable,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        env=env,
-        text=False,
-        encoding=None,
-    )
-    out_queue: queue.Queue[JsonObject | Exception] = queue.Queue(maxsize=32)
-    reader_errors: list[Exception] = []
+    from backend.core.integrations.mcp_stdio import pool
 
-    def reader() -> None:
-        assert proc.stdout is not None
-        try:
-            while True:
-                line = proc.stdout.readline(_MAX_RESPONSE_BYTES + 1)
-                if not line:
-                    out_queue.put_nowait(McpError("El servidor MCP cerró su salida"))
-                    return
-                if len(line) > _MAX_RESPONSE_BYTES:
-                    raise McpError("La respuesta del servidor MCP supera el tamaño máximo")
-                line = line.strip()
-                if not line or not line.startswith(b"{"):
-                    continue
-                message = json.loads(line)
-                if not isinstance(message, dict):
-                    raise McpError("Respuesta MCP no es un objeto JSON")
-                try:
-                    out_queue.put_nowait(message)
-                except queue.Full:
-                    raise McpError("El servidor MCP excedió el límite de mensajes pendientes") from None
-        except Exception as err:
-            reader_errors.append(err)
-            with contextlib.suppress(queue.Full):
-                out_queue.put_nowait(err)
-
-    thread = threading.Thread(target=reader, name="mcp-stdio-reader", daemon=True)
-    thread.start()
-
-    def send(payload: JsonObject) -> None:
-        assert proc.stdin is not None
-        proc.stdin.write((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
-        proc.stdin.flush()
-
-    def recv(rpc_id: int) -> JsonObject:
-        deadline = time.monotonic() + _STDIO_TIMEOUT_S
-        try:
-            while True:
-                if cancelled and cancelled():
-                    with contextlib.suppress(Exception):
-                        send({"jsonrpc": "2.0", "method": "notifications/cancelled",
-                              "params": {"requestId": rpc_id, "reason": "Cancelado por el usuario"}})
-                    raise McpCancelled("El proceso MCP se detuvo; comprueba los efectos externos antes de repetir")
-                if reader_errors:
-                    raise McpError(f"Lector stdio MCP falló: {reader_errors[0]}")
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise queue.Empty
-                try:
-                    msg = out_queue.get(timeout=min(remaining, 0.1) if cancelled else remaining)
-                except queue.Empty:
-                    continue
-                if isinstance(msg, Exception):
-                    raise McpError(f"Lector stdio MCP falló: {msg}")
-                if msg.get("id") == rpc_id:
-                    return msg
-        except queue.Empty:
-            raise McpError(f"El servidor MCP no respondió en {_STDIO_TIMEOUT_S:.0f}s") from None
-
-    try:
-        send(_init_message())
-        _result_of(recv(0))
-        send(_initialized_notification())
-        results = []
-        rpc_id = 0
-
-        def request(method: str, params: JsonObject | None) -> JsonObject:
-            nonlocal rpc_id
-            rpc_id += 1
-            try:
-                send(_rpc(method, params, rpc_id=rpc_id))
-                response = recv(rpc_id)
-            except McpCancelled:
-                raise
-            except (McpError, OSError) as err:
-                if method == "tools/call":
-                    raise McpUncertain(str(err)) from err
-                raise
-            return _result_of(response)
-
-        for method, params in calls:
-            results.append(_tool_pages(lambda page: request("tools/list", page)) if method == "tools/list" else request(method, params))
-        return results
-    finally:
-        try:
-            proc.terminate()
-            proc.wait(timeout=3)
-        except Exception:
-            proc.kill()
-            proc.wait(timeout=3)
-        thread.join(timeout=1)
-
-
-def list_tools_stdio(command: str, args: list[str], env: dict[str, str], *, approved: object) -> list[JsonObject]:
-    (result,) = _stdio_session(command, args, env, [("tools/list", None)], approved=approved)
+    with pool.session(server_id, registration, command, args, env, approved, cancelled) as session:
+        result = _tool_pages(lambda params: session.request("tools/list", params, cancelled))
     tools = result.get("tools")
     return tools if isinstance(tools, list) else []
 
 
 def call_tool_stdio(
     command: str, args: list[str], env: dict[str, str], tool: str, tool_args: JsonObject,
-    *, approved: object, cancelled: Callable[[], bool] | None = None,
+    *, approved: object, cancelled: Callable[[], bool] | None = None, server_id: str | None = None,
+    registration: object | None = None,
 ) -> JsonObject:
-    (result,) = _stdio_session(
-        command,
-        args,
-        env,
-        [("tools/call", {"name": tool, "arguments": tool_args})],
-        cancelled,
-        approved=approved,
-    )
-    return result
+    from backend.core.integrations.mcp_stdio import pool
+
+    with pool.session(server_id, registration, command, args, env, approved, cancelled) as session:
+        return session.request("tools/call", {"name": tool, "arguments": tool_args}, cancelled)
 
 
 def normalize_result(result: JsonObject) -> JsonObject:

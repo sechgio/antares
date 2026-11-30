@@ -5,6 +5,7 @@ const { shared, bridge } = require('./agent-shared');
 const { compactMessages, requestBudget } = require('./agent-request-budget');
 const mcpProxy = require('./agent-mcp-proxy');
 const compaction = require('./agent-compaction');
+const { turnState } = require('./agent-turn-state');
 
 const MAX_OPENAI_TOOLS = 128;
 
@@ -349,6 +350,108 @@ async function compactRequest(messages, prepared, api, context) {
   });
 }
 
+const modelRoutes = new WeakMap();
+
+function routeModelRequests(models, retry) {
+  const stream = models.streamSimple.bind(models);
+  models.streamSimple = (primary, input, options) => {
+    const route = modelRoutes.get(input.messages[0]);
+    if (!route) return stream(primary, input, options);
+    const key = (ref) => `${ref.provider}/${ref.model}`;
+    const refs = [
+      ...new Map(
+        [{ provider: primary.provider, model: primary.id }, ...route.backups].map((ref) => [key(ref), ref]),
+      ).values(),
+    ];
+    const first = route.selected ? refs.findIndex((ref) => key(ref) === route.selected) : 0;
+    const hasImages = input.messages.some(
+      (message) => Array.isArray(message.content) && message.content.some((part) => part.type === 'image'),
+    );
+    let result;
+    return {
+      result: async () => result,
+      async *[Symbol.asyncIterator]() {
+        const { isRetryableAssistantError } = await import('@earendil-works/pi-ai/utils/retry');
+        for (const [index, ref] of refs.entries()) {
+          if (index < first || (index > first && route.blocked)) continue;
+          options.signal.throwIfAborted();
+          let model = primary;
+          let requestOptions = options;
+          if (index > 0) {
+            try {
+              await ensureProvider(ref.provider, ref.model);
+              model = models.getModel(ref.provider, ref.model);
+            } catch {
+              options.signal.throwIfAborted();
+              model = undefined;
+            }
+            if (!model || (hasImages && !model.input.includes('image'))) {
+              if (index === first)
+                throw new Error('El modelo de respaldo activo no está disponible para esta solicitud');
+              continue;
+            }
+            const levels = await reasoningLevels(ref.provider, ref.model);
+            const reasoning = options.reasoning && thinkingLevelFor(levels, options.reasoning);
+            requestOptions = { ...options, reasoning: reasoning === 'off' ? undefined : reasoning };
+          }
+          const events = stream(model, input, requestOptions);
+          let emitted = false;
+          for await (const event of events) {
+            if (event.type === 'error' || event.type === 'done' || !event.partial?.content.length) continue;
+            emitted = true;
+            yield event;
+          }
+          result = await events.result();
+          const status = /^(?:(?:HTTP|Error)\s+)?(429|5\d\d)(?:\b|:)/i.test(result.errorMessage || '');
+          if (
+            result.stopReason !== 'error' ||
+            !status ||
+            emitted ||
+            options.signal.aborted ||
+            (index === first && retry.enabled && route.attempt <= retry.maxRetries && isRetryableAssistantError(result))
+          ) {
+            if (index > 0 && (emitted || !['error', 'aborted'].includes(result.stopReason))) {
+              await route.select(key(ref));
+            }
+            return;
+          }
+        }
+      },
+    };
+  };
+}
+
+async function routeRequest(messages, profile, rounds, api, context) {
+  if (!messages.length) return;
+  const { harness, BudgetDoc } = shared.state;
+  const { LiveDoc } = shared.deps.pi;
+  const budget = await api.snapshot(BudgetDoc, api.conversationId, context);
+  let route = budget?.modelRoute;
+  if (!route && rounds === 0 && profile?.fallback_models?.length) {
+    route = { backups: profile.fallback_models };
+    await harness.commit(async (tx) => {
+      (await tx.doc(BudgetDoc, api.conversationId)).modelRoute = route;
+    }, context);
+  }
+  if (!route) return;
+  const live = await api.snapshot(LiveDoc, api.conversationId, context);
+  const first = { ...messages[0] };
+  modelRoutes.set(first, {
+    ...route,
+    attempt: live.generation.attempt,
+    select: async (selected) => {
+      const record = turnState(api.conversationId).log;
+      if (record) record.routed_model = sanitizeProviderError(selected);
+      if (selected === route.selected) return;
+      await harness.commit(async (tx) => {
+        const current = await tx.doc(BudgetDoc, api.conversationId);
+        if (current.run === budget.run) current.modelRoute.selected = selected;
+      }, context);
+    },
+  });
+  return [first, ...messages.slice(1)];
+}
+
 module.exports = {
   sanitizeProviderError,
   compactRequest,
@@ -358,6 +461,8 @@ module.exports = {
   thinkingLevelFor,
   providerInfo,
   ensureProvider,
+  routeModelRequests,
+  routeRequest,
   modelDefinition,
   catalogFor,
   withWorkingWindow,

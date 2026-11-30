@@ -105,6 +105,7 @@ function normalizeEntry(raw) {
     turn_id: typeof source.turn_id === 'string' && source.turn_id ? source.turn_id : `turn_${crypto.randomUUID()}`,
     session_id: String(source.session_id ?? ''),
     agent: String(source.agent ?? ''),
+    ...(typeof source.routed_model === 'string' ? { routed_model: source.routed_model } : {}),
     started_at: toIso(source.started_at) ?? new Date().toISOString(),
     ended_at: toIso(source.ended_at) ?? new Date().toISOString(),
     status,

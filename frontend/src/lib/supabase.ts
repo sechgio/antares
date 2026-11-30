@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createSupabaseAdminFetch } from '../api/supabaseAdminApi';
 import { reportFrontendError } from '../utils/observability';
 
 export type { AppUser } from '../auth/types';
@@ -99,10 +100,12 @@ export function createSecureSupabaseStorage(): {
 }
 
 const secureStorage = createSecureSupabaseStorage();
+const packagedBridge = globalThis.window?.location.protocol === 'file:' ? electronBridge() : null;
 
 export const supabase: SupabaseClient | null =
   supabaseUrl && supabaseAnonKey
     ? createClient(supabaseUrl, supabaseAnonKey, {
+        ...(packagedBridge ? { global: { fetch: createSupabaseAdminFetch(supabaseUrl, packagedBridge.invoke) } } : {}),
         auth: {
           persistSession: true,
           autoRefreshToken: true,

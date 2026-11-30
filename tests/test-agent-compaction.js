@@ -274,8 +274,8 @@ function makeBridge() {
 }
 
 function makeScript(faux) {
-  const script = { requests: [], summaries: [], queue: [], summary: null };
-  const step = async (context) => {
+  const script = { requests: [], summaries: [], summaryModels: [], queue: [], summary: null };
+  const step = async (context, _options, _state, model) => {
     faux.appendResponses([step]);
     const messages = (context && context.messages) || [];
     const first = messages[0] && messages[0].content;
@@ -283,6 +283,7 @@ function makeScript(faux) {
     const requestText = JSON.stringify(messages);
     if (system.includes(SUMMARIZER_MARKER)) {
       script.summaries.push(requestText);
+      script.summaryModels.push(model.id);
       if (script.summaryReply) return script.summaryReply();
       return fauxAssistantMessage(script.summary || '## Encargo actual\n(resumen de prueba)');
     }
@@ -318,7 +319,8 @@ async function openCompaction({ window = WINDOW, policy = POLICY, retry, results
   });
   const faux = fauxProvider({
     models: [
-      { id: 'faux-1', name: 'faux-1', reasoning: false, input: ['text'], contextWindow: window, maxTokens: 2048 },
+      ...['faux-1', 'faux-internal'].map((id) =>
+        ({ id, name: id, reasoning: false, input: ['text'], contextWindow: window, maxTokens: 2048 })),
     ],
   });
   runtime._internal._providerOverrides.set('faux', faux.provider);
@@ -869,6 +871,7 @@ async function main() {
     const { script, state: bridgeState } = await openCompaction();
     const { profile } = await runtime.handlers.agent_profile_save({
       name: 'Sin memoria', instructions: 'Resume', tools: null, memory_scope: 'none',
+      internal_model: { provider: 'faux', model: 'faux-internal' },
     });
     script.summary = [
       '## Encargo actual',
@@ -888,6 +891,7 @@ async function main() {
     assert(await waitIdle(session.id), 'el primer turno termina');
     await fillUntilCompaction(session.id, script);
     assert(await waitIdle(session.id), 'el turno continúa después de compactar');
+    assert(script.summaryModels.includes('faux-internal'), 'la compactación usa el modelo interno del perfil');
     assert(
       await waitFor(() => (bridgeState.memoryCalls || []).some((call) => String(call.text).includes('Memoria candidata'))),
       'el agente sin memoria igualmente regenera su snapshot tras compactar',

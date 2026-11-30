@@ -20,6 +20,7 @@ async function toolBudget(api, context, completed = false) {
       budget.run = run;
       budget.rounds = 0;
       delete budget.lastRound;
+      delete budget.modelRoute;
     }
     if (completed && budget.lastRound !== api.taskId) {
       budget.rounds += 1;
@@ -30,6 +31,15 @@ async function toolBudget(api, context, completed = false) {
   shared.rounds.set(api.conversationId, rounds);
   shared.turnRuns.set(api.conversationId, submission_id);
   return rounds;
+}
+
+async function blockModelFallback(api, context) {
+  const { harness, BudgetDoc } = shared.state;
+  const route = (await api.snapshot(BudgetDoc, api.conversationId, context))?.modelRoute;
+  if (!route || route.blocked) return;
+  await harness.commit(async (tx) => {
+    (await tx.doc(BudgetDoc, api.conversationId)).modelRoute.blocked = true;
+  }, context);
 }
 
 async function pauseForBudget(api, context, reason = 'tool_budget') {
@@ -196,6 +206,7 @@ async function closeTurnLog(message, api) {
       turn_id: record.turn_id,
       session_id: record.session_id,
       agent: record.agent || '',
+      ...(record.routed_model ? { routed_model: record.routed_model } : {}),
       started_at: record.started_at,
       ended_at: new Date().toISOString(),
       status: stopReason === 'stop' && !error ? 'ok' : stopReason === 'aborted' ? 'failed' : 'error',
@@ -232,6 +243,7 @@ module.exports = {
   MAX_TOOL_STEPS,
   LIMIT_NOTE,
   toolBudget,
+  blockModelFallback,
   turnState,
   callSignature,
   noteToolResult,
