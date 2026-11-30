@@ -308,9 +308,8 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
           <div className="min-w-0 flex-1">
             <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">Encargos programados</h2>
             <p className="text-[12px] text-[var(--text-secondary)]">
-              Los programados se ejecutan a su hora y los atrasados se entregan una sola vez; si el cierre interrumpió una entrega,
-              se reanuda al abrir. Una rutina que encadena 3 fallos se detiene y avisa en la bandeja de atención. La cola ejecuta un encargo
-              a la vez por conversación, en orden, mientras Antares siga abierto.
+              Los encargos se ejecutan a su hora. Los atrasados se entregan una sola vez y los interrumpidos se reanudan al abrir.
+              Tras tres fallos seguidos, la rutina se detiene y aparece en «Encargos por atender». Con Antares abierto, la cola ejecuta un encargo a la vez por conversación, en orden.
             </p>
           </div>
           <Button variant="ghost" size="none" className="flex size-7 items-center justify-center" aria-label="Cerrar encargos programados" onClick={onClose}>
