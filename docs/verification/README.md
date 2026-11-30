@@ -89,9 +89,11 @@ Qué superficies automatizadas existen, qué cubren y —con la misma importanci
 | Agente: reintentos de despacho | `tests/test-agent-runtime.js` comprueba con reloj controlado el intervalo de cada reintento, el máximo de fallos y la liberación de listeners para despachos de backend y herramientas nativas. También comprueba con temporizadores reales la cancelación de una consulta pendiente y entre sondeos. |
 | Agente y enrutamiento de modelos | `tests/test-agent-runtime.js` simula 503 persistente, 401 y 429 después de un despacho aprobado. Comprueba el registro del respaldo y que la configuración se conserva al reabrir. `tests/test-agent-compaction.js` y `tests/test-agent-tasks.js` comprueban el modelo interno, `AgentEditor.test.tsx` añade y retira modelos, y `tests/test_ai_providers.py` valida la entrada de xAI. Las pruebas usan proveedores simulados. |
 | Empaquetado del backend | `tests/test_lazy_handlers_packaged.py`, `scripts/verify-frozen-backend.js`, `scripts/verify-backend-manifest.js` |
+| Escaneo de secretos | El job `gitleaks` escanea commits nuevos. `tests/test-gitleaks.ps1` prueba un fixture permitido, un valor distinto en la misma ruta y el mismo fixture en otra ruta. `tests/test-ci-workflows.js` prueba que el resultado del escaneo se exige en la compuerta final. |
 
 ## Límites declarados
 
+- La revocación de credenciales y la purga del historial requieren verificación operativa.
 - El envío y el consentimiento OAuth de Gmail y Outlook se prueban con respuestas simuladas. La suite no usa buzones reales.
 
 Nada de esto tiene cobertura automatizada hoy; verificar un cambio en estas áreas es manual y se reporta como tal:

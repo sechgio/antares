@@ -67,6 +67,7 @@ DESIGN.md
 .kiro/
 .agents/
 .openclaude-profile.json
+*-profile.json
 .mcp.json
 skills-lock.json
 opencode.json
