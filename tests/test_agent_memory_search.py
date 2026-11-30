@@ -27,6 +27,20 @@ def _indexed(tmp_path):
         return {row[0] for row in conn.execute("SELECT id FROM memory_fts")}
 
 
+def test_entity_aliases_are_indexed_and_follow_edits(store):
+    mem = memory.memory_for(store)
+    entity = mem.remember("s1", {"kind": "entity", "title": "La Ribera", "content": "Sector cuatro",
+                                 "entity_type": "OBRA", "aliases": ["Reservório", "R4"]})
+    for query in ("reservorio", "R4"):
+        assert _ids(mem.search(query, kind="entity")) == [entity["id"]]
+    assert "**Reservório**" in mem.search("reservorio")[0]["snippet"]
+    assert mem.search("reservorio", kind="fact") == []
+    edited = mem.update(entity["id"], {"action": "edit", "aliases": ["Cisterna"]})
+    reopened = memory.MemoryStore(store.base_dir)
+    assert reopened.search("reservorio") == []
+    assert _ids(reopened.search("cisterna")) == [edited["id"]]
+
+
 def test_search_tolerates_accents_plurals_prefixes_and_highlights(store):
     mem = memory.memory_for(store)
     billing = mem.remember("s1", {"kind": "fact", "title": "Facturación electrónica",

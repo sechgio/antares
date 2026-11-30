@@ -85,6 +85,7 @@ export interface AgentSession {
 
 export type AgentMemoryScope = 'shared-read' | 'own' | 'none';
 export type AgentBrowserMode = 'auto' | 'ephemeral' | 'persistent';
+export type AgentModelRef = { provider: string; model: string };
 
 export interface AgentProfile {
   id: string;
@@ -107,7 +108,9 @@ export interface AgentProfile {
   routine_min_minutes?: number;
   dreaming?: boolean;
   recency_half_life_days?: number;
-  model?: { provider: string; model: string } | null;
+  model?: AgentModelRef | null;
+  fallback_models?: AgentModelRef[];
+  internal_model?: AgentModelRef | null;
   created_at: number;
   updated_at: number;
 }
@@ -438,9 +441,8 @@ export interface AgentContext {
   workspace?: string | null;
 }
 
-export interface AgentMemoryItem {
+interface AgentMemoryBase {
   id: string;
-  kind: 'preference' | 'fact' | 'journal' | 'procedure';
   title: string;
   status: 'active' | 'disabled' | 'suspended' | 'superseded';
   reason: string | null;
@@ -458,8 +460,19 @@ export interface AgentMemoryItem {
   when?: string;
   steps?: { tool: string; purpose: string }[];
   source: { kind: 'user' | 'agent'; session_id?: string; op_ids?: string[]; artifact_ids?: string[]; reverted_to?: number; via?: string; journal_ids?: string[] };
-  versions: { version: number; created_at: number; source: AgentMemoryItem['source'] }[];
+  versions: { version: number; created_at: number; source: AgentMemoryBase['source'] }[];
 }
+
+export type AgentMemoryItem = AgentMemoryBase & (
+  | { kind: 'preference' | 'fact' | 'journal' | 'procedure' | 'rule' }
+  | { kind: 'workstream'; workstream_status: 'activo' | 'pausado' | 'hecho'; next_step: string }
+  | { kind: 'entity'; entity_type: 'persona' | 'obra' | 'ot' | 'nis'; aliases: string[] }
+);
+
+type WorkstreamMemory = Extract<AgentMemoryItem, { kind: 'workstream' }>;
+type EntityMemory = Extract<AgentMemoryItem, { kind: 'entity' }>;
+type AgentMemoryEditFields = Partial<Pick<WorkstreamMemory, 'workstream_status' | 'next_step'>
+  & Pick<EntityMemory, 'entity_type' | 'aliases'>>;
 
 export interface AgentSkill {
   id: string;
@@ -682,7 +695,7 @@ export const agentApi = {
 
   agentProfilesList: () => _invoke<{ profiles: AgentProfile[] }>('agent_profiles_list'),
 
-  agentProfileSave: (p: { id?: string; name: string; color?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; max_routines?: number | null; routine_min_minutes?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: { provider: string; model: string } | null }) =>
+  agentProfileSave: (p: { id?: string; name: string; color?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; max_routines?: number | null; routine_min_minutes?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: AgentModelRef | null; fallback_models?: AgentModelRef[]; internal_model?: AgentModelRef | null }) =>
     _invoke<{ profile: AgentProfile }>('agent_profile_save', p),
 
   agentProfileDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_profile_delete', { id }),
@@ -708,7 +721,7 @@ export const agentApi = {
   agentSkillApprove: (skill_id: string, hash: string) =>
     _invoke<{ skill: AgentSkill; approved: boolean }>('agent_skill_approve', { skill_id, hash }),
 
-  agentMemoryUpdate: (params: { id: string; action: 'edit' | 'disable' | 'enable' | 'revert' | 'confirm' | 'discard' | 'pin' | 'unpin'; content?: string; date?: string; when?: string; version?: number }) =>
+  agentMemoryUpdate: (params: AgentMemoryEditFields & { id: string; action: 'edit' | 'disable' | 'enable' | 'revert' | 'confirm' | 'discard' | 'pin' | 'unpin'; content?: string; date?: string; when?: string; version?: number }) =>
     _invoke<{ item: AgentMemoryItem }>('agent_memory_update', params),
 
   agentMemoryExplain: (id: string) =>

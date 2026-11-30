@@ -6,6 +6,46 @@ from tests.test_agent_memory import VERSIONS
 from tests.test_agent_memory import store as store
 
 
+def test_typed_snapshot_prioritizes_confirmed_rules_and_active_work(store):
+    mem = memory.memory_for(store)
+
+    def context(session="s1", profile="bot"):
+        return mem.context(session, "entrega", {}, profile_id=profile)
+
+    context()
+    rule = mem.remember("s1", {"kind": "rule", "title": "Formato", "content": "Usa PDF"})
+    work = mem.remember("s1", {"kind": "workstream", "title": "Entrega",
+                               "content": "Informe", "status": "activo", "next_step": "Revisar anexos"})
+    fact = mem.remember("s1", {"kind": "fact", "title": "Fecha de entrega", "content": "Hoy"})
+    assert context()["items"] == [work["id"], fact["id"]]
+    with pytest.raises(ValueError, match="La regla cambió"):
+        mem.update(rule["id"], {"action": "confirm", "version": 0})
+    mem.update(rule["id"], {"action": "confirm", "version": rule["version"]})
+    assert context()["items"] == [rule["id"], work["id"], fact["id"]]
+    assert "Usa PDF" in context("s2")["context"]
+    assert context("s3", "otro")["items"] == []
+    mem.update(work["id"], {"action": "edit", "workstream_status": "pausado"})
+    assert "Trabajos en curso activos" not in context()["context"]
+    mem.update(work["id"], {"action": "edit", "workstream_status": "activo"})
+    assert "Revisar anexos" in context()["context"]
+    reopened = memory.MemoryStore(store.base_dir)
+    assert reopened.context("s4", "hola", {}, profile_id="bot")["items"] == [rule["id"], work["id"]]
+    with pytest.raises(ValueError, match="espacio disponible"):
+        mem.update(rule["id"], {"action": "edit", "content": "á" * memory.RULES_MAX_BYTES})
+    mem.update(rule["id"], {"action": "disable"})
+    assert "Usa PDF" not in context()["context"]
+    mem.update(rule["id"], {"action": "enable"})
+    assert "Usa PDF" in context()["context"]
+
+
+def test_automatic_memory_cannot_create_a_rule(store):
+    mem = memory.memory_for(store)
+    proposal = {"kind": "rule", "title": "Formato", "content": "Usa PDF", "confidence": "confirmed"}
+    assert mem.promote("s1", [proposal])["rejected"] == 1
+    mem.capture("s1", None, [proposal], [proposal], 1)
+    assert {item["kind"] for item in mem.items()} <= {"fact", "preference"}
+
+
 def test_memory_write_tools_are_not_approval_gated():
     specs = {spec["name"]: spec for spec in memory.TOOL_SPECS}
     assert specs["memory_remember"]["gated"] is False

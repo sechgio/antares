@@ -5,7 +5,7 @@ const path = require('node:path');
 
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { clipMiddle, fitSummaryTranscript } = require('./agent-request-budget');
-const { shared, bridge, ctx, sessionForConversation } = require('./agent-shared');
+const { shared, bridge, ctx, sessions, sessionForConversation } = require('./agent-shared');
 
 const DEFAULT_POLICY = Object.freeze({
   enabled: true,
@@ -596,7 +596,10 @@ async function beforeCompact(compaction, runtime, context) {
   let summary;
   try {
     const agent = await runtime.agent(context);
-    const ref = agent.model;
+    const execution = require('./agent-execution');
+    const internal = (await execution.sessionProfile((await sessions())[sessionId]))?.internal_model;
+    if (internal) await execution.ensureProvider(internal.provider, internal.model);
+    const ref = internal ? { provider: internal.provider, modelId: internal.model } : agent.model;
     const model = ref && runtime.models.getModel(ref.provider, ref.modelId);
     if (!model) throw new Error('sin modelo');
     try {
