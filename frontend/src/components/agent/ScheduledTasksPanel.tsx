@@ -14,6 +14,7 @@ import Input from '../ui/Input';
 import Textarea from '../ui/Textarea';
 import ThemedSelect from '../ui/ThemedSelect';
 import AgentQueuePanel, { TaskReplyBox, type AgentQueueGroup } from './AgentQueuePanel';
+import { calendarText } from './agentTaskSchedule';
 import ScheduledTaskHistory, { STATUS_LABELS } from './ScheduledTaskHistory';
 
 const STATUS_CLASSES: Record<AgentTaskStatus, string> = {
@@ -74,6 +75,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
   const [sessionFilter, setSessionFilter] = useState(sessionId || '');
   const [form, setForm] = useState<TaskForm | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const calendarTask = form?.id ? tasks.find((task) => task.id === form.id && task.calendar) : undefined;
 
   useFocusTrap(dialogRef, true);
 
@@ -162,7 +164,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
     const queued = form.kind === 'queue';
     const due = new Date(form.due);
     const every = form.every.trim() ? Number(form.every.trim()) : null;
-    if (!form.sessionId || !content || (!queued && Number.isNaN(due.getTime()))) {
+    if (!form.sessionId || !content || (!queued && !calendarTask && Number.isNaN(due.getTime()))) {
       addToast({ message: queued ? 'Indica la conversación y el encargo' : 'Indica la conversación, el encargo y una fecha válida', type: 'error' });
       return;
     }
@@ -179,10 +181,8 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
           ...(form.id ? { id: form.id } : {}),
           kind: 'schedule',
           content,
-          due_at: due.toISOString(),
-          every_minutes: every,
+          ...(calendarTask ? {} : { due_at: due.toISOString(), every_minutes: every, timezone: localTimezone() }),
           silent: form.silent,
-          timezone: localTimezone(),
           ...(form.trialId ? { trial_id: form.trialId } : {}),
         });
       setForm(null);
@@ -353,13 +353,13 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                       value: session.id, label: session.title || 'Conversación',
                     }))} />
                 </label>
-                {form.kind === 'schedule' ? (
+                {form.kind === 'schedule' && !calendarTask ? (
                   <label className="space-y-1 text-[12px] text-[var(--text-secondary)]">
                     Fecha y hora
                     <Input type="datetime-local" aria-label="Fecha y hora" required value={form.due}
                       onChange={(event) => setForm({ ...form, due: event.target.value })} className="w-full" />
                   </label>
-                ) : (
+                ) : form.kind === 'queue' && (
                   <div className="space-y-1 text-[12px] text-[var(--text-secondary)]">
                     Ejecución
                     <p className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-[12px]">
@@ -376,18 +376,18 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
               {form.kind === 'schedule' && (
                 <>
                   <div className="grid items-end gap-3 sm:grid-cols-2">
-                    <label className="space-y-1 text-[12px] text-[var(--text-secondary)]">
+                    {!calendarTask && <label className="space-y-1 text-[12px] text-[var(--text-secondary)]">
                       Repetir cada (minutos)
                       <Input type="number" min={1} max={525600} aria-label="Repetición en minutos" value={form.every}
                         onChange={(event) => setForm({ ...form, every: event.target.value })} placeholder="Una sola vez" className="w-full" />
-                    </label>
+                    </label>}
                     <label className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
                       <input type="checkbox" aria-label="Sin aviso al iniciar" checked={form.silent}
                         onChange={(event) => setForm({ ...form, silent: event.target.checked })} />
                       Sin aviso al iniciar (token de silencio)
                     </label>
                   </div>
-                  <p className="text-[11px] text-[var(--text-muted)]">Zona horaria: {localTimezone()}</p>
+                  <p className="break-words text-[11px] text-[var(--text-muted)]">{calendarTask ? calendarText(calendarTask) : `Zona horaria: ${localTimezone()}`}</p>
                 </>
               )}
               <div className="flex justify-end gap-2">
@@ -437,8 +437,8 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-2 text-[11px] text-[var(--text-secondary)]">
-                          <span>{formatMoment(task.due_at, task.timezone)} · {task.timezone || localTimezone()}</span>
-                          <span>{repeatText(task.interval_ms)}</span>
+                          <span>{formatMoment(task.due_at, task.timezone)}{task.calendar ? '' : ` · ${task.timezone || localTimezone()}`}</span>
+                          <span>{task.calendar ? calendarText(task) : repeatText(task.interval_ms)}</span>
                           {task.silent && <span className="text-[var(--accent-yellow)]">Silencioso</span>}
                           {task.last_error && <span className="break-all text-[var(--accent-red)]">{task.last_error}</span>}
                         </div>

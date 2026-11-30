@@ -276,6 +276,7 @@ export interface AgentTaskRun {
   status: 'delivered' | 'failed' | 'uncertain' | 'needs_input' | 'blocked';
   silent?: boolean;
   noop?: boolean;
+  late?: boolean;
   error?: string;
 }
 
@@ -283,6 +284,8 @@ type AgentTaskTrigger =
   | { type: 'file_changed'; path: string; pattern?: string }
   | { type: 'task_completed'; task_id: string }
   | { type: 'sheet_row_added'; spreadsheet_id: string; range: string; key_column: string };
+
+export type AgentCalendarSchedule = { at_local_time: string; days_of_week?: number[] } | { cron: string };
 
 export interface AgentTask {
   id: string;
@@ -292,6 +295,8 @@ export interface AgentTask {
   content: string;
   due_at: number;
   interval_ms: number;
+  calendar?: AgentCalendarSchedule;
+  window_minutes?: number;
   status: AgentTaskStatus;
   created_at: number;
   updated_at?: number;
