@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 from datetime import date, timedelta
 
 import pytest
@@ -6,16 +7,31 @@ import pytest
 from backend.core.agent import agent, memory, memory_index
 
 VERSIONS = {"document_generate": "v1"}
+pytestmark = [
+    pytest.mark.filterwarnings("error::ResourceWarning"),
+    pytest.mark.filterwarnings("error::pytest.PytestUnraisableExceptionWarning"),
+]
 
 
 @pytest.fixture()
-def store(tmp_path, monkeypatch):
+def store(tmp_path, monkeypatch, request):
     instance = agent.AgentStore(tmp_path)
     monkeypatch.setattr(agent, "get_agent_store", lambda: instance)
     monkeypatch.setattr(memory, "_stores", {})
     monkeypatch.delenv("ANTARES_MEMORY_EMBEDDINGS", raising=False)
     monkeypatch.setattr(memory_index, "_embedder", None)
+    request.addfinalizer(memory.close_memory_stores)
     return instance
+
+
+@pytest.fixture()
+def reopen_memory(tmp_path, request):
+    def reopen():
+        reopened = memory.MemoryStore(tmp_path)
+        request.addfinalizer(reopened.close)
+        return reopened
+
+    return reopen
 
 
 def _ids(results):
@@ -23,11 +39,11 @@ def _ids(results):
 
 
 def _indexed(tmp_path):
-    with sqlite3.connect(tmp_path / "memory_index.sqlite") as conn:
+    with closing(sqlite3.connect(tmp_path / "memory_index.sqlite")) as conn:
         return {row[0] for row in conn.execute("SELECT id FROM memory_fts")}
 
 
-def test_entity_aliases_are_indexed_and_follow_edits(store):
+def test_entity_aliases_are_indexed_and_follow_edits(store, reopen_memory):
     mem = memory.memory_for(store)
     entity = mem.remember("s1", {"kind": "entity", "title": "La Ribera", "content": "Sector cuatro",
                                  "entity_type": "OBRA", "aliases": ["Reservório", "R4"]})
@@ -36,7 +52,7 @@ def test_entity_aliases_are_indexed_and_follow_edits(store):
     assert "**Reservório**" in mem.search("reservorio")[0]["snippet"]
     assert mem.search("reservorio", kind="fact") == []
     edited = mem.update(entity["id"], {"action": "edit", "aliases": ["Cisterna"]})
-    reopened = memory.MemoryStore(store.base_dir)
+    reopened = reopen_memory()
     assert reopened.search("reservorio") == []
     assert _ids(reopened.search("cisterna")) == [edited["id"]]
 
@@ -88,22 +104,40 @@ def test_index_follows_edit_expiry_delete_and_supersede(store, tmp_path):
     assert _indexed(tmp_path) == {new["id"]}
 
 
-def test_migration_rebuilds_the_index_from_memory_json(store, tmp_path):
+def test_migration_rebuilds_the_index_from_memory_json(store, tmp_path, reopen_memory):
     mem = memory.memory_for(store)
     fact = mem.remember("s1", {"kind": "fact", "title": "Sucursal", "content": "Arequipa"})
-    with sqlite3.connect(tmp_path / "memory_index.sqlite") as conn:
+    with closing(sqlite3.connect(tmp_path / "memory_index.sqlite")) as conn, conn:
         conn.execute("DELETE FROM memory_fts")
         conn.execute("PRAGMA user_version = 0")
-    reloaded = memory.MemoryStore(tmp_path)
+    reloaded = reopen_memory()
     assert _ids(reloaded.search("arequipa", session_id="s1")) == [fact["id"]]
     assert _indexed(tmp_path) == {fact["id"]}
-    with sqlite3.connect(tmp_path / "memory_index.sqlite") as conn:
+    with closing(sqlite3.connect(tmp_path / "memory_index.sqlite")) as conn, conn:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == memory_index.SCHEMA_VERSION
         conn.execute("DELETE FROM memory_fts")
     assert reloaded.rebuild_index() and _indexed(tmp_path) == {fact["id"]}
 
 
-def test_falls_back_to_word_search_without_fts5(store, monkeypatch):
+def test_closing_memory_stores_releases_the_index_and_persists_memory(store):
+    mem = memory.memory_for(store)
+    fact = mem.remember("s1", {"kind": "fact", "title": "Sucursal", "content": "Arequipa"})
+    conn = mem._index._conn
+    assert conn is not None
+    memory.close_memory_stores()
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        conn.execute("SELECT 1")
+    memory.close_memory_stores()
+
+    reopened = memory.memory_for(store)
+    assert reopened is not mem
+    assert _ids(reopened.search("arequipa", session_id="s1")) == [fact["id"]]
+
+
+def test_falls_back_to_word_search_without_fts5(store, monkeypatch, tmp_path, request):
+    conn = sqlite3.connect(tmp_path / "memory_index.sqlite", check_same_thread=False)
+    request.addfinalizer(conn.close)
+    monkeypatch.setattr(memory_index.sqlite3, "connect", lambda *args, **kwargs: conn)
     monkeypatch.setattr(memory_index, "SCHEMA", memory_index.SCHEMA.replace("fts5(", "fts_missing("))
     mem = memory.memory_for(store)
     report = mem.remember("s1", {"kind": "fact", "title": "Reporte mensual", "content": "Se envía el día 5"})
@@ -111,6 +145,8 @@ def test_falls_back_to_word_search_without_fts5(store, monkeypatch):
     assert _ids(found) == [report["id"]] and "snippet" not in found[0]
     assert mem.search("reportes", session_id="s1") == []
     assert report["id"] in mem.context("s1", "reporte mensual", VERSIONS)["items"]
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        conn.execute("SELECT 1")
 
 
 def test_context_uses_the_ranking_within_limits(store):
@@ -147,7 +183,7 @@ def test_optional_embeddings_fuse_semantic_matches(store, monkeypatch):
     assert _ids(mem.search("vehiculo", session_id="s1")) == [car["id"]]
 
 
-def test_share_confirmed_memory_to_selected_profiles_and_revoke_after_restart(store):
+def test_share_confirmed_memory_to_selected_profiles_and_revoke_after_restart(store, reopen_memory):
     mem = memory.memory_for(store)
     mem.context("owner", "", VERSIONS, profile_id="source")
     item = mem.remember("owner", {"kind": "fact", "title": "Unidades", "content": "Presentar en metros"})
@@ -160,7 +196,7 @@ def test_share_confirmed_memory_to_selected_profiles_and_revoke_after_restart(st
     assert mem.share(item["id"], item["version"], ["recipient"]) == saved
     assert mem.revision == revision
 
-    reopened = memory.MemoryStore(store.base_dir)
+    reopened = reopen_memory()
     assert "Presentar en metros" in reopened.context("dest", "Unidades", VERSIONS, profile_id="recipient")["context"]
     assert reopened.context("other", "Unidades", VERSIONS, profile_id="other")["context"] == ""
     assert reopened.context("own", "Unidades", VERSIONS, profile_id="recipient", memory_scope="own")["context"] == ""

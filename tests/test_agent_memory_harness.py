@@ -4,9 +4,11 @@ from backend.core.agent import agent, agent_tools, memory
 from backend.handlers import agent_internal
 from tests.test_agent_memory import VERSIONS
 from tests.test_agent_memory import store as store
+from tests.test_agent_memory_search import pytestmark as pytestmark
+from tests.test_agent_memory_search import reopen_memory as reopen_memory
 
 
-def test_typed_snapshot_prioritizes_confirmed_rules_and_active_work(store):
+def test_typed_snapshot_prioritizes_confirmed_rules_and_active_work(store, reopen_memory):
     mem = memory.memory_for(store)
 
     def context(session="s1", profile="bot"):
@@ -28,7 +30,7 @@ def test_typed_snapshot_prioritizes_confirmed_rules_and_active_work(store):
     assert "Trabajos en curso activos" not in context()["context"]
     mem.update(work["id"], {"action": "edit", "workstream_status": "activo"})
     assert "Revisar anexos" in context()["context"]
-    reopened = memory.MemoryStore(store.base_dir)
+    reopened = reopen_memory()
     assert reopened.context("s4", "hola", {}, profile_id="bot")["items"] == [rule["id"], work["id"]]
     with pytest.raises(ValueError, match="espacio disponible"):
         mem.update(rule["id"], {"action": "edit", "content": "á" * memory.RULES_MAX_BYTES})
@@ -57,7 +59,7 @@ def test_memory_write_tools_are_not_approval_gated():
 
 
 @pytest.mark.parametrize("action", ["edit", "confirm"])
-def test_agent_cannot_overwrite_or_supersede_a_human_confirmed_memory(store, action):
+def test_agent_cannot_overwrite_or_supersede_a_human_confirmed_memory(store, action, reopen_memory):
     original = {"kind": "preference", "title": "Formato del informe", "content": "Usa PDF"}
     created = agent_tools.run("memory_remember", original, store, "s1")["remembered"]
     confirmed = memory.memory_for(store).update(created["id"], {"action": action, "content": "Usa DOCX"})
@@ -68,7 +70,7 @@ def test_agent_cannot_overwrite_or_supersede_a_human_confirmed_memory(store, act
         with pytest.raises(ValueError, match="Propón el cambio en el chat"):
             agent_tools.run("memory_remember", params, store, "s2")
 
-    assert memory.MemoryStore(store.base_dir).items() == [confirmed]
+    assert reopen_memory().items() == [confirmed]
 
 
 def test_essential_memory_is_injected_without_relevance(store):

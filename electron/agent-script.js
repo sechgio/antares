@@ -280,6 +280,8 @@ async function runScript(options = {}) {
   let worker;
   try {
     worker = new Worker(workerEntry(), {
+      env: {},
+      execArgv: [],
       workerData: {
         [WORKER_FLAG]: true,
         code,
