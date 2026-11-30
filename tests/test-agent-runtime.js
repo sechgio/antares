@@ -20,6 +20,7 @@ stubModule('electron/agent-cua.js', {
 stubModule('electron/agent-browser.js', { ...realBrowserCatalog, TOOLS: {}, clearProfileStorage: async () => {} });
 const runtime = require('../electron/agent-runtime');
 const importer = require('../electron/agent-import');
+const { listTurns } = require('../electron/turn-log');
 const { METHODS, INTERNAL_METHODS: INTERNAL_SET, nativeDispatchFor } = require('../shared/ipc-method-catalog');
 
 const PUBLIC_METHODS = [
@@ -677,6 +678,65 @@ async function main() {
     await runtime.shutdown();
   }
   const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
+
+  {
+    const { fauxProvider } = await import('@earendil-works/pi-ai');
+    const { bridge, state } = makeBridge();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-routing-'));
+    const primary = fauxProvider();
+    const backup = fauxProvider({ provider: 'secondary' });
+    const backups = [{ provider: 'secondary', model: backup.getModel().id }];
+    const fields = { name: 'Ruta', instructions: 'Responde al usuario', tools: null };
+    const fail = (status) => fauxAssistantMessage([], { stopReason: 'error', errorMessage: `${status} Servicio agotado` });
+    const open = async () => {
+      runtime._internal._providerOverrides.set('faux', primary.provider);
+      runtime._internal._providerOverrides.set('secondary', backup.provider);
+      await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true,
+        retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 } });
+    };
+    try {
+      await open();
+      const { profile } = await runtime.handlers.agent_profile_save({ ...fields, fallback_models: backups, internal_model: backups[0] });
+      const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+      const send = async (content) => {
+        await runtime.handlers.agent_message_send({ session_id: session.id, content });
+        assert(await waitIdle(session.id), 'el turno con routing termina');
+        return (await runtime.handlers.agent_messages_list({ session_id: session.id })).messages.at(-1);
+      };
+      primary.setResponses([fail(503), fail(503)]);
+      backup.setResponses([fauxAssistantMessage('Respuesta de respaldo')]);
+      assert((await send('Responde')).content === 'Respuesta de respaldo', '503 persistente termina con el respaldo');
+      assert(primary.state.callCount === 2 && backup.state.callCount === 1, 'el respaldo espera el reintento principal');
+      assert((await listTurns({ session: session.id })).some((entry) =>
+        entry.status === 'ok' && entry.routed_model === `secondary/${backups[0].model}`), 'el registro identifica el respaldo');
+
+      primary.setResponses([fail(401)]);
+      await send('Comprueba credenciales');
+      assert(backup.state.callCount === 1, '401 nunca activa el respaldo');
+
+      primary.setResponses([fauxAssistantMessage([fauxToolCall('db_clear', {})], { stopReason: 'toolUse' }), fail(429), fail(429)]);
+      const sending = send('Borra los datos de prueba');
+      assert(await waitFor(() => [...state.approvals.values()].some((item) => item.status === 'pending')), 'el efecto exige aprobación');
+      const [approval] = state.approvals.values();
+      await runtime.handlers.agent_approve({ approval_id: approval.id, confirmed: true });
+      await sending;
+      assert(state.dispatches.filter((item) => item.method === 'db_clear').length === 1 && backup.state.callCount === 1,
+        '429 después de un efecto no cambia de modelo ni repite la herramienta');
+
+      await runtime.shutdown();
+      await open();
+      const saved = (await runtime.handlers.agent_profiles_list()).profiles.find((item) => item.id === profile.id);
+      assert(saved.fallback_models[0].provider === 'secondary' && saved.internal_model.provider === 'secondary',
+        'el perfil conserva ambos campos tras reiniciar');
+      const { profile: restored } = await runtime.handlers.agent_profile_save({
+        ...fields, id: profile.id, fallback_models: [], internal_model: null,
+      });
+      assert(!restored.fallback_models && !restored.internal_model, 'se puede retirar toda la configuración');
+    } finally {
+      await runtime.shutdown();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
 
   {
     const { bridge, state } = makeBridge();

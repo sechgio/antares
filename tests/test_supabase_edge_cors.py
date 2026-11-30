@@ -1,11 +1,8 @@
 """Disciplina CORS de las Edge Functions (supabase-data-006).
 
-El endurecimiento ya vive en `supabase/functions/_shared/cors.ts`: allowlist
-de orígenes (localhost de dev, SUPABASE_URL y extras por entorno) sin
-comodines, con el origen "null" reservado al renderer file:// de Electron;
-los admin además pasan por `requireAdmin` (auth.getUser + RLS) antes de
-cualquier efecto. Estos tests fijan ese modelo y evitan regresar a un
-comodín o a CORS ad-hoc por función.
+Las funciones comparten una allowlist de orígenes y todas las operaciones admin
+pasan por `requireAdmin` (auth.getUser + RLS) antes de cualquier efecto.
+`test-supabase-edge-cors.js` ejecuta el helper y comprueba el rechazo de `null`.
 """
 
 from __future__ import annotations
@@ -26,7 +23,6 @@ def test_shared_cors_never_answers_with_a_wildcard_origin() -> None:
     source = _cors_source()
     assert "*" not in source.split("Access-Control-Allow-Methods")[0], "sin comodines antes del allowlist"
     assert '"Access-Control-Allow-Origin": "*"' not in source, "el comodín Allow-Origin ya no existe"
-    assert "isElectronNull" in source, "el origen null queda reservado al renderer file:// de Electron"
     assert "SUPABASE_ALLOWED_ORIGINS" in source, "la extensión de orígenes sigue viniendo del entorno"
     assert "http://localhost:5173" in source, "el origen de dev sigue en la allowlist"
 

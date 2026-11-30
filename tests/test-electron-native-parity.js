@@ -30,6 +30,7 @@ function main() {
   const { CONNECTIONS_METHODS } = require('../electron/connections-ipc-methods');
   const { AGENT_METHODS } = require('../electron/agent-handlers');
   const { SESSION_METHODS } = require('../electron/supabase-session-handlers');
+  const { SUPABASE_ADMIN_METHODS } = require('../electron/supabase-admin-handlers');
 
   assert(
     Array.isArray(sourceNative) && new Set(sourceNative).size === sourceNative.length,
@@ -75,6 +76,7 @@ function main() {
     ['CONNECTIONS_METHODS', CONNECTIONS_METHODS, byHandler('native:connections')],
     ['AGENT_METHODS', AGENT_METHODS, byHandler('native:agent')],
     ['SESSION_METHODS', SESSION_METHODS, byHandler('native:session')],
+    ['SUPABASE_ADMIN_METHODS', SUPABASE_ADMIN_METHODS, byHandler('native:supabase_admin')],
   ];
   for (const [name, exported, expected] of buckets) {
     assert(setsEqual(exported, expected), `${name} coincide con su bucket del catálogo`);
