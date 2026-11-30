@@ -1,0 +1,318 @@
+import { type ComponentProps } from 'react';
+import { ArrowDown } from 'lucide-react';
+import {
+  agentApi,
+  type AgentChannel,
+  type AgentProfile,
+  type AgentPanel,
+  type AgentPanelResponse,
+  type AgentApproval,
+  type AgentSession,
+} from '../../api/agentApi';
+import { type AiProviderSpec } from '../../api/aiProvidersApi';
+import TranscriptSearch from './TranscriptSearch';
+import ArtifactShelf from './ArtifactShelf';
+import Button from '../ui/Button';
+import AgentAvatar from './AgentAvatar';
+import { ArtifactList } from './ArtifactCard';
+import QuestionCard from './QuestionCard';
+import { STATUS_LABELS } from './ScheduledTaskHistory';
+import { ApprovalCard, AssistantTurn, DaySeparator, MessageRow, dayLabel } from './AgentTimeline';
+import { PlanCard } from './AgentPlanCard';
+import type { useAgentTranscript } from './useAgentTranscript';
+
+export function AgentTranscript({
+  transcript,
+  session,
+  sessionId,
+  showHero,
+  agentIdentity,
+  readyProviders,
+  onConfigureProvider,
+  sessions,
+  selectSession,
+  undoEffect,
+  respondPanelStable,
+  planEvidenceAction,
+  deciding,
+  decide,
+  decideWithRule,
+  activeProfile,
+  onOpenModule,
+}: {
+  transcript: ReturnType<typeof useAgentTranscript>;
+  session: AgentSession | null;
+  sessionId: string;
+  showHero: boolean;
+  agentIdentity: ComponentProps<typeof AssistantTurn>['agent'];
+  readyProviders: AiProviderSpec[];
+  onConfigureProvider: (() => void) | undefined;
+  sessions: AgentSession[];
+  selectSession: (id: string) => void;
+  undoEffect: (callId: string) => Promise<void>;
+  respondPanelStable: (panel: AgentPanel, response: AgentPanelResponse) => Promise<void>;
+  planEvidenceAction: NonNullable<ComponentProps<typeof PlanCard>['evidenceAction']>;
+  deciding: { id: string; approved: boolean } | null;
+  decide: (id: string, ok: boolean, opts?: Parameters<typeof agentApi.agentApprove>[1]) => Promise<void>;
+  decideWithRule: (approval: AgentApproval, channel: AgentChannel, rule: 'allow' | 'deny') => Promise<void>;
+  activeProfile: AgentProfile | null;
+  onOpenModule: ((module: string, id?: string) => void) | undefined;
+}) {
+  const {
+    hasArtifacts,
+    earlier,
+    setArtifactShelfOpen,
+    jumpToEnd,
+    historySearchOpen,
+    visitHistory,
+    setHistorySearchOpen,
+    artifactShelfOpen,
+    artifacts,
+    jumpToOrigin,
+    listRef,
+    onListScroll,
+    before,
+    historyBusy,
+    loadingMessages,
+    changingSession,
+    messages,
+    turns,
+    turnArtifacts,
+    turnPanels,
+    messagesSessionId,
+    transcriptView,
+    compactTranscript,
+    questionTurn,
+    questions,
+    reloadVisibleMessages,
+    attention,
+    plan,
+    running,
+    messagesStale,
+    pending,
+    showJump,
+    announcement,
+  } = transcript;
+  return (
+    <>
+      {session && (hasArtifacts || earlier) && (
+        <div className="mx-auto flex w-full max-w-[768px] flex-wrap justify-end gap-1 px-4">
+          {hasArtifacts && (
+            <Button size="sm" variant="ghost" onClick={() => setArtifactShelfOpen(true)}>
+              Entregables
+            </Button>
+          )}
+          {earlier && (
+            <Button size="sm" variant="ghost" onClick={jumpToEnd}>
+              Volver a mensajes recientes
+            </Button>
+          )}
+        </div>
+      )}
+      {session && historySearchOpen && (
+        <TranscriptSearch
+          key={session.id}
+          sessionId={session.id}
+          onJump={(id) => void visitHistory(id)}
+          onClose={() => setHistorySearchOpen(false)}
+        />
+      )}
+      {session && artifactShelfOpen && (
+        <ArtifactShelf
+          artifacts={artifacts}
+          onClose={() => setArtifactShelfOpen(false)}
+          onJump={(id) => {
+            setArtifactShelfOpen(false);
+            void jumpToOrigin('artifact', id);
+          }}
+        />
+      )}
+      <div
+        ref={listRef}
+        onScroll={onListScroll}
+        role="region"
+        aria-label="Mensajes"
+        tabIndex={-1}
+        className="custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-4 pb-4 pt-3 [&>*]:mx-auto [&>*]:max-w-[768px]"
+      >
+        {(earlier ? earlier.before : before) !== null && (
+          <div className="flex justify-center">
+            <Button size="sm" variant="ghost" disabled={historyBusy} onClick={() => void visitHistory()}>
+              {historyBusy ? 'Cargando…' : 'Cargar mensajes anteriores'}
+            </Button>
+          </div>
+        )}
+        {loadingMessages && (changingSession || !messages.length) ? (
+          <p role="status" className="py-8 text-center text-sm text-[var(--text-secondary)]">
+            Cargando conversación…
+          </p>
+        ) : showHero ? (
+          <div className="flex h-full flex-col items-center justify-center gap-5 px-6 text-center">
+            <AgentAvatar
+              seed={agentIdentity?.seed ?? 'antares-agent'}
+              color={activeProfile?.color}
+              name={agentIdentity?.name ?? 'Agente de Antares'}
+              size={64}
+            />
+            <div>
+              <h2 className="text-[22px] font-medium leading-8 tracking-tight text-[var(--text-primary)]">
+                {activeProfile ? activeProfile.name : '¿En qué trabajamos hoy?'}
+              </h2>
+              <p className="mx-auto mt-2 max-w-sm text-[14px] leading-[22px] text-[var(--text-secondary)]">
+                {readyProviders.length === 0
+                  ? 'Configura un proveedor en «Proveedores» para empezar.'
+                  : activeProfile?.description ||
+                    'Puedo ayudarte a preparar informes, revisar documentos y organizar tu trabajo.'}
+              </p>
+            </div>
+            {readyProviders.length === 0 && onConfigureProvider && (
+              <Button size="sm" onClick={onConfigureProvider}>
+                Configurar IA
+              </Button>
+            )}
+          </div>
+        ) : (
+          turns.map((turn, i) => {
+            const first = turn.role === 'user' ? turn.message : turn.messages[0];
+            const label = first.ts ? dayLabel(first.ts) : '';
+            const before = turns[i - 1];
+            const previous =
+              before && (before.role === 'user' ? before.message : before.messages[before.messages.length - 1]);
+            const newDay = !!label && (!previous?.ts || dayLabel(previous.ts) !== label);
+            const results = turnArtifacts.get(turn.key);
+            const panels = turnPanels.get(turn.key);
+            const widePanel = panels?.some((panel) => panel.type === 'page' || panel.type === 'table') === true;
+            const entryIds = (turn.role === 'user' ? [turn.message] : turn.messages).flatMap((message) =>
+              message.id === undefined ? [] : [message.id],
+            );
+            const stableKey =
+              turn.role === 'assistant' && before?.role === 'user' && before.message.id !== undefined
+                ? `after-${before.message.id}`
+                : (first.id ?? turn.key);
+            return (
+              <div
+                key={`${sessionId}-${turn.role}-${stableKey}`}
+                id={`agent-turn-${turn.key}`}
+                data-entry-ids={entryIds.join(' ')}
+                tabIndex={-1}
+                className={`agent-transcript-turn space-y-4${widePanel ? ' agent-transcript-turn--panel' : ''}`}
+              >
+                {newDay && <DaySeparator label={label} />}
+                {first.handoff ? (
+                  <div className="space-y-1 text-sm text-[var(--text-secondary)]">
+                    <p className="break-words">{first.content}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {first.handoff.status && (
+                        <span className="text-xs">
+                          {first.handoff.status === 'pending' ? 'En cola' : STATUS_LABELS[first.handoff.status]}
+                        </span>
+                      )}
+                      {sessions.some((item) => item.id === first.handoff?.peer_session_id) && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            if (first.handoff) selectSession(first.handoff.peer_session_id);
+                          }}
+                        >
+                          Abrir conversación
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ) : turn.role === 'user' ? (
+                  <MessageRow msg={turn.message} />
+                ) : (
+                  <AssistantTurn
+                    messages={turn.messages}
+                    startedAt={turn.startedAt}
+                    agent={agentIdentity}
+                    onUndo={messagesSessionId === sessionId ? undoEffect : undefined}
+                    view={transcriptView}
+                    hideReasoning
+                    compact={compactTranscript}
+                    panels={panels}
+                    pendingQuestions={
+                      turn.key === questionTurn ? { items: questions, onAnswered: reloadVisibleMessages } : undefined
+                    }
+                    sessionId={sessionId}
+                    onPanelRespond={respondPanelStable}
+                    onOpenModule={onOpenModule}
+                    results={
+                      results && (
+                        <ArtifactList
+                          artifacts={results}
+                          sessionId={sessionId}
+                          onRefresh={reloadVisibleMessages}
+                          onOpenModule={onOpenModule}
+                        />
+                      )
+                    }
+                  />
+                )}
+              </div>
+            );
+          })
+        )}
+        {compactTranscript && !earlier && attention?.kind === 'working' && (
+          <div aria-hidden="true" className="flex items-center gap-2 text-sm leading-5 text-[var(--text-secondary)]">
+            <AgentAvatar
+              seed={agentIdentity?.seed ?? 'antares-agent'}
+              color={agentIdentity?.color}
+              name={agentIdentity?.name}
+              size={26}
+              className="shrink-0"
+              working
+            />
+            <span>{attention.text}</span>
+          </div>
+        )}
+        {!showHero && plan && (
+          <PlanCard plan={plan} running={running && !messagesStale} evidenceAction={planEvidenceAction} />
+        )}
+        {pending.map((a) => (
+          <div key={a.id} id={`agent-approval-${a.id}`}>
+            <ApprovalCard
+              approval={a}
+              busy={!!deciding}
+              decision={deciding?.id === a.id ? (deciding.approved ? 'approve' : 'deny') : undefined}
+              onDecide={(id, ok, opts) => void decide(id, ok, opts)}
+              onRule={(channel, rule) => void decideWithRule(a, channel, rule)}
+            />
+          </div>
+        ))}
+        {turnArtifacts.has(-1) && (
+          <div id="agent-turn--1" tabIndex={-1}>
+            <ArtifactList
+              artifacts={turnArtifacts.get(-1) ?? []}
+              sessionId={sessionId}
+              onRefresh={reloadVisibleMessages}
+              onOpenModule={onOpenModule}
+            />
+          </div>
+        )}
+        {questionTurn === null &&
+          questions.map((question) => (
+            <div key={question.id}>
+              <QuestionCard question={question} onAnswered={reloadVisibleMessages} />
+            </div>
+          ))}
+      </div>
+
+      <div className="relative h-0">
+        {showJump && !earlier && (
+          <button
+            type="button"
+            className="absolute -top-12 left-1/2 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 text-[12px] text-[var(--text-secondary)] shadow-[0_2px_10px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.3)] transition-colors hover:text-[var(--text-primary)]"
+            onClick={jumpToEnd}
+          >
+            <ArrowDown size={13} /> Ir al final
+          </button>
+        )}
+      </div>
+      <div role="status" aria-label="Avisos del agente" aria-live="polite" aria-atomic="true" className="sr-only">
+        {announcement && <span key={announcement.key}>{announcement.text}</span>}
+      </div>
+    </>
+  );
+}

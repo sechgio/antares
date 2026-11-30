@@ -254,16 +254,17 @@ async function main() {
       browser.run(
         'web_open',
         { url: 'https://cuenta.example', mode: 'persistent' },
-        { sessionId: 'tarea-6', browserMode: 'ephemeral' },
+        { sessionId: 'tarea-6', profileId: 'bot-6', browserMode: 'ephemeral' },
       ),
     );
     assert(forced && forced.code === 'BROWSER_MODE', 'un perfil ephemeral rechaza pedir el navegador persistente');
     await browser.run(
       'web_open',
       { url: 'https://publico.example' },
-      { sessionId: 'tarea-6', browserMode: 'ephemeral' },
+      { sessionId: 'tarea-6', profileId: 'bot-6', browserMode: 'ephemeral' },
     );
-    assert(views[views.length - 1].partition.includes('tarea-6'), 'un perfil ephemeral navega en memoria');
+    assert(views[views.length - 1].partition.startsWith(browser.EPHEMERAL_PREFIX) &&
+      !instances.has('persist:antares-agent-bot-6'), 'un perfil ephemeral navega en memoria');
     browser.release('tarea-6');
 
     let now = realNow();

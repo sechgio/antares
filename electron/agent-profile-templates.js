@@ -1,5 +1,7 @@
 'use strict';
 
+const { validateRoutineLimits } = require('./agent-profiles');
+
 // Plantillas portables de agentes: exporta un perfil a un paquete JSON sin
 // identidad local ni estado, y valida paquetes importados antes de crearlos.
 // Las credenciales nunca viajan: el modelo referencia proveedor+nombre, no llaves.
@@ -19,6 +21,8 @@ const PROFILE_FIELDS = [
   'starter',
   'memory_scope',
   'daily_tokens',
+  'max_routines',
+  'routine_min_minutes',
 ];
 
 // includeUser=false omite USER.md (datos del usuario) al compartir la plantilla.
@@ -60,6 +64,7 @@ function validateTemplate(raw) {
   if (raw.daily_tokens !== undefined && raw.daily_tokens !== null && !Number.isInteger(raw.daily_tokens)) {
     throw new Error('El presupuesto diario debe ser un entero o vacío');
   }
+  validateRoutineLimits(raw);
   if (raw.tools !== undefined && !validStringList(raw.tools))
     throw new Error('Las herramientas deben ser una lista de texto');
   if (raw.tools_deny !== undefined && !validStringList(raw.tools_deny))

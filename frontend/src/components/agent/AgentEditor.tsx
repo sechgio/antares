@@ -51,6 +51,8 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
   const [fallbackModels, setFallbackModels] = useState(profile?.fallback_models ?? []);
   const [internalModel, setInternalModel] = useState(profile?.internal_model ?? null);
   const [dailyTokens, setDailyTokens] = useState(profile?.daily_tokens ? String(profile.daily_tokens) : '');
+  const [maxRoutines, setMaxRoutines] = useState(profile?.max_routines?.toString() ?? '');
+  const [routineMinMinutes, setRoutineMinMinutes] = useState(profile?.routine_min_minutes?.toString() ?? '');
   const [dreaming, setDreaming] = useState(profile?.dreaming ?? false);
   const [recencyHalfLife, setRecencyHalfLife] = useState(String(profile?.recency_half_life_days ?? 14));
   const [instructions, setInstructions] = useState(profile?.instructions ?? '');
@@ -92,6 +94,12 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
         ...(profile ? { id: profile.id } : {}),
         name, color, description, role, memory_scope: memoryScope, instructions, starter,
         daily_tokens: dailyTokens.trim() ? Number(dailyTokens) : null,
+        ...(maxRoutines || profile?.max_routines !== undefined
+          ? { max_routines: maxRoutines ? Number(maxRoutines) : null }
+          : {}),
+        ...(routineMinMinutes || profile?.routine_min_minutes !== undefined
+          ? { routine_min_minutes: routineMinMinutes ? Number(routineMinMinutes) : null }
+          : {}),
         dreaming,
         recency_half_life_days: recencyDays,
         model: model ?? null,
@@ -349,6 +357,28 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
             </div>
           </label>
           <label className={FIELD}>
+            <span className={LABEL}>Máx. de rutinas</span>
+            <div className="space-y-1.5">
+              <Input type="number" inputMode="numeric" min={1} max={10} step={1} value={maxRoutines}
+                onChange={(e) => setMaxRoutines(e.target.value)} aria-label="Máximo de rutinas"
+                placeholder="3" className="w-full" />
+              <span className="block text-[11px] leading-relaxed text-[var(--text-muted)]">
+                De 1 a 10 rutinas activas. El valor predeterminado es 3.
+              </span>
+            </div>
+          </label>
+          <label className={FIELD}>
+            <span className={LABEL}>Intervalo mínimo</span>
+            <div className="space-y-1.5">
+              <Input type="number" inputMode="numeric" min={5} max={1440} step={1} value={routineMinMinutes}
+                onChange={(e) => setRoutineMinMinutes(e.target.value)} aria-label="Intervalo mínimo de rutinas en minutos"
+                placeholder="30" className="w-full" />
+              <span className="block text-[11px] leading-relaxed text-[var(--text-muted)]">
+                De 5 a 1440 minutos para las rutinas que programa el agente. El valor predeterminado es 30.
+              </span>
+            </div>
+          </label>
+          <label className={FIELD}>
             <span className={LABEL}>Mensaje inicial</span>
             <Input value={starter} onChange={(e) => setStarter(e.target.value)} maxLength={500}
               aria-label="Mensaje inicial del agente" placeholder="Opcional: se escribe al abrir el agente" className="w-full" />
@@ -388,7 +418,8 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
             ))}
           </div>
         </div>
-        {profile && <AgentRoutines profileId={profile.id} />}
+        {profile && <AgentRoutines profileId={profile.id} maxRoutines={profile.max_routines}
+          routineMinMinutes={profile.routine_min_minutes} />}
         <p className="mt-3 text-[11px] leading-relaxed text-[var(--text-muted)]">
           Tu pedido actual tiene prioridad sobre estas indicaciones; estas prevalecen sobre las preferencias de memoria.
         </p>
