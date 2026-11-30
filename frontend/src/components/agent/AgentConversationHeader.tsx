@@ -1,0 +1,129 @@
+import { CalendarClock, Globe, Paperclip, Wrench } from 'lucide-react';
+import { type AgentProfile, type AgentSession } from '../../api/agentApi';
+import { useToast } from '../../hooks/useToast';
+import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
+import Button from '../ui/Button';
+import MemoryMenu from './MemoryMenu';
+import ConversationMenu from './ConversationMenu';
+import type { useAgentTranscript } from './useAgentTranscript';
+import type { useAgentTools } from './AgentTools';
+import type { Dispatch, SetStateAction } from 'react';
+
+export function AgentConversationHeader({
+  transcript,
+  agentTools,
+  session,
+  sessionId,
+  contextMenu,
+  setTasksOpen,
+  browserOpen,
+  setBrowserOpen,
+  profiles,
+  renameSession,
+  removeSession,
+  addToast,
+  setIncognito,
+  setAttentionInboxOpen,
+}: {
+  transcript: ReturnType<typeof useAgentTranscript>;
+  agentTools: ReturnType<typeof useAgentTools>;
+  session: AgentSession | null;
+  sessionId: string;
+  contextMenu: ReturnType<typeof useAnchoredPopover<HTMLButtonElement, HTMLDivElement>>;
+  setTasksOpen: (open: boolean) => void;
+  browserOpen: boolean;
+  setBrowserOpen: Dispatch<SetStateAction<boolean>>;
+  profiles: AgentProfile[];
+  renameSession: (id: string, title: string) => Promise<void>;
+  removeSession: (id: string) => Promise<void>;
+  addToast: ReturnType<typeof useToast>['addToast'];
+  setIncognito: (id: string, incognito: boolean) => Promise<void>;
+  setAttentionInboxOpen: (open: boolean) => void;
+}) {
+  const { context, messages, transcriptView, setTranscriptView, setHistorySearchOpen } = transcript;
+  const { toolsMenu, setToolsQuery, setToolsFilter, toolCount } = agentTools;
+  return (
+    <>
+      {session && (
+        <header className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3 md:pl-12">
+          <div className="flex h-8 min-w-0 items-center">
+            <span className="truncate text-[14px] font-medium leading-5 text-[var(--text-primary)]">
+              {session.title || 'Conversación'}
+            </span>
+          </div>
+          <span className="min-w-0 flex-1" />
+          {context?.files.some((file) => file.path !== context.workspace) && (
+            <Button
+              ref={contextMenu.triggerRef}
+              variant="none"
+              size="none"
+              aria-label="Archivos y accesos"
+              aria-haspopup="dialog"
+              aria-expanded={contextMenu.isOpen}
+              title="Archivos y accesos"
+              onClick={contextMenu.toggle}
+              className="flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
+            >
+              <Paperclip size={14} />
+            </Button>
+          )}
+          <button
+            type="button"
+            aria-label="Encargos programados"
+            title="Encargos programados"
+            onClick={() => setTasksOpen(true)}
+            className="flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
+          >
+            <CalendarClock size={14} />
+          </button>
+          <button
+            type="button"
+            aria-label="Navegador del agente"
+            aria-pressed={browserOpen}
+            title={browserOpen ? 'Cerrar el navegador del agente' : 'Abrir el navegador del agente'}
+            onClick={() => setBrowserOpen((open) => !open)}
+            className={`flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] ${browserOpen ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
+          >
+            <Globe size={14} />
+          </button>
+          <MemoryMenu profiles={profiles} sessionId={sessionId} onTrialQueued={() => setTasksOpen(true)} />
+          <Button
+            ref={toolsMenu.triggerRef}
+            variant="none"
+            size="none"
+            aria-label="Herramientas del agente"
+            aria-haspopup="dialog"
+            aria-expanded={toolsMenu.isOpen}
+            title="Herramientas del agente"
+            onClick={() => {
+              setToolsQuery('');
+              setToolsFilter('all');
+              toolsMenu.toggle();
+            }}
+            className="relative flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
+          >
+            <Wrench size={14} />
+            {toolCount > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--accent-primary)] px-0.5 text-[8px] font-semibold text-[var(--text-on-accent)]">
+                {toolCount}
+              </span>
+            )}
+          </Button>
+          <ConversationMenu
+            session={session}
+            messages={messages}
+            view={transcriptView}
+            hideReasoning
+            onView={setTranscriptView}
+            onRename={(title) => renameSession(session.id, title)}
+            onDelete={() => void removeSession(session.id)}
+            onCopied={() => addToast({ message: 'Conversación copiada', type: 'success' })}
+            onIncognito={(incognito) => setIncognito(session.id, incognito)}
+            onSearchMessages={() => setHistorySearchOpen(true)}
+            onOpenAttentionInbox={() => setAttentionInboxOpen(true)}
+          />
+        </header>
+      )}
+    </>
+  );
+}

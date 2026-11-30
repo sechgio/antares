@@ -12,6 +12,23 @@ def _catalog() -> dict:
     return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
 
 
+def test_mcp_stdio_approval_is_internal_and_public_inputs_remain_compatible():
+    import jsonschema
+
+    methods = _catalog()["methods"]
+    prepare = methods["mcp_server_stdio_prepare"]
+    assert prepare["internal"] is True and prepare["handler"] == "backend:mcp"
+    jsonschema.validate({"server": "registered"}, prepare["inputSchema"])
+    jsonschema.validate({"command": "node", "args": ["server.js"]}, prepare["inputSchema"])
+    for method, legacy_params in (
+        ("mcp_server_add", {"name": "Local", "transport": "stdio", "command": "node"}),
+        ("mcp_server_tools", {"server": "registered"}),
+    ):
+        schema = methods[method]["inputSchema"]
+        jsonschema.validate(legacy_params, schema)
+        jsonschema.validate({**legacy_params, "stdio_approval": "receipt"}, schema)
+
+
 def test_agent_session_activity_is_optional_for_existing_clients():
     import jsonschema
 
@@ -246,6 +263,22 @@ def test_agent_daily_usage_is_read_only_from_renderer():
     for limit in (0, -1, "1"):
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({"name": "Bot", "instructions": "", "daily_usd": limit}, save)
+
+
+@pytest.mark.parametrize(
+    ("field", "minimum", "maximum"), [("max_routines", 1, 10), ("routine_min_minutes", 5, 1440)]
+)
+def test_agent_profile_routine_limits_are_optional_bounded_integers_or_null(field, minimum, maximum):
+    import jsonschema
+
+    schema = _catalog()["methods"]["agent_profile_save"]["inputSchema"]
+    params = {"name": "Revisor", "instructions": "Revisa documentos"}
+    jsonschema.validate(params, schema)
+    for value in (None, minimum, maximum):
+        jsonschema.validate({**params, field: value}, schema)
+    for value in (minimum - 1, maximum + 1, minimum + 0.5, str(minimum)):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**params, field: value}, schema)
 
 
 def test_agent_profile_memory_scope_accepts_only_known_scopes():
