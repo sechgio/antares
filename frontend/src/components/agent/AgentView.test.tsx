@@ -629,7 +629,7 @@ it('fija, agrupa, oculta y renombra conversaciones desde el menú contextual', a
   fireEvent.click(screen.getByRole('menuitem', { name: 'Organizar' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Ocultar de la barra lateral' }));
   expect(within(sidebar).queryByRole('button', { name: 'Primera' })).not.toBeInTheDocument();
-  fireEvent.click(within(sidebar).getByRole('button', { name: 'Mostrar ocultos (1)' }));
+  fireEvent.click(within(sidebar).getByRole('button', { name: 'Ocultos (1)' }));
   expect(within(sidebar).getByRole('button', { name: 'Primera' })).toBeInTheDocument();
   expect(JSON.parse(localStorage.getItem('antares-agent-sidebar') ?? '{}')).toMatchObject({ pinned: ['s2'], hidden: ['s1'], sections: { s1: 'Clientes' } });
 
@@ -638,6 +638,49 @@ it('fija, agrupa, oculta y renombra conversaciones desde el menú contextual', a
   fireEvent.change(screen.getByLabelText('Cambiar nombre'), { target: { value: '  Marzo ' } });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
   expect(rename).toHaveBeenCalledExactlyOnceWith('s2', 'Marzo');
+});
+
+it('muestra los bots fuera del límite y los chats plegados al abrir Ocultos', async () => {
+  const profiles = Array.from({ length: 7 }, (_, index) => ({
+    id: `bot-${index}`, name: `Bot ${index}`, description: '', instructions: 'x', starter: '', tools: null,
+    created_at: 1, updated_at: 1,
+  }));
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles });
+  vi.mocked(agentApi.agentSessionsList).mockResolvedValue({
+    sessions: [{ ...session, title: 'Chat oculto', profile: profiles[0] }],
+  });
+  localStorage.setItem('antares-agent-sidebar', JSON.stringify({ hidden: ['bot-6', session.id] }));
+  const view = render(<AgentView />);
+
+  const sidebar = within(screen.getByRole('complementary', { name: 'Bots' }));
+  const toggle = await sidebar.findByRole('button', { name: 'Ocultos (2)' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(sidebar.queryByTitle('Abrir conversación con Bot 6')).not.toBeInTheDocument();
+  expect(sidebar.queryByRole('button', { name: 'Chat oculto' })).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const hidden = within(sidebar.getByRole('group', { name: 'Elementos ocultos' }));
+  expect(hidden.getByTitle('Abrir conversación con Bot 6')).toBeVisible();
+  expect(hidden.getByRole('button', { name: 'Chat oculto' })).toBeVisible();
+  expect(sidebar.queryByRole('button', { name: /Ver todos/ })).not.toBeInTheDocument();
+
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(sidebar.queryByRole('group', { name: 'Elementos ocultos' })).not.toBeInTheDocument();
+  expect(sidebar.queryByTitle('Abrir conversación con Bot 6')).not.toBeInTheDocument();
+
+  fireEvent.click(toggle);
+  fireEvent.click(hidden.getByRole('button', { name: 'Opciones de Bot 6' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Organizar' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Mostrar en la barra lateral' }));
+  expect(sidebar.getByRole('button', { name: 'Ocultos (1)' })).toHaveAttribute('aria-expanded', 'true');
+  expect(hidden.queryByTitle('Abrir conversación con Bot 6')).not.toBeInTheDocument();
+  fireEvent.click(sidebar.getByRole('button', { name: 'Ver todos (7)' }));
+  expect(sidebar.getByTitle('Abrir conversación con Bot 6')).toBeVisible();
+
+  view.unmount();
+  render(<AgentView />);
+  expect(await screen.findByRole('button', { name: 'Ocultos (1)' })).toHaveAttribute('aria-expanded', 'false');
 });
 
 it('marca como no leído y cambia el nombre del agente desde su menú', async () => {

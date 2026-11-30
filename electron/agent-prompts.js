@@ -75,8 +75,10 @@ const EXECUTION_GUIDE =
   'Si el encargo no incluye enviar, publicar, comprar o transferir, deja el resultado listo para revisar en el destino acordado, ' +
   'sin ejecutar el disparo final. ' +
   'Cierra con qué quedó hecho, la evidencia que lo comprueba y cualquier pendiente o bloqueo concreto, sin afirmar verificaciones que no realizaste.';
+const RENDERING_GUIDE_START = 'Formatos de respuesta de Antares. Respeta el formato pedido.';
+const RENDERING_GUIDE_END = 'Confirma la entrega tras el resultado de la herramienta.';
 const RENDERING_GUIDE =
-  'Formatos de respuesta de Antares. Respeta el formato pedido. Para una respuesta directa usa texto o una tabla Markdown. ' +
+  RENDERING_GUIDE_START + ' Para una respuesta directa usa texto o una tabla Markdown. ' +
   'Aclara con ask_user (texto libre, opciones o multiSelect). Usa panel_show type=choice si piden un panel de botones y type=form para reunir campos relacionados. ' +
   'En formularios usa nombres de campo únicos. En ambos paneles termina el turno y continúa cuando llegue [panel:<id>]. Respeta Omitir. ' +
   'Usa panel_show type=table para filtrar y ordenar filas en el chat, sin esperar respuesta. Conserva los números como números y los vacíos como null. ' +
@@ -85,15 +87,11 @@ const RENDERING_GUIDE =
   '```chart\n{"type":"bar","title":"Tareas completadas","labels":["Ene","Feb"],"series":[{"name":"Tareas","data":[3,5]}]}\n```\n' +
   'Usa ```mermaid para diagramas o cronogramas y ```svg o ```html para vistas estáticas autocontenidas, sin scripts ni recursos externos. ' +
   'Para filtros coordinados con métricas y gráficos, o simulaciones, usa page_create con html y script separados. ' +
-  'Usa addEventListener y AntaresPage.chart/diagram sin red, Node, bridge ni librerías externas. Calcula métricas, gráficos y tablas sobre las mismas filas filtradas. ' +
-  'AntaresPage.rows/columns contienen los datos completos de spreadsheet_path autorizado y AntaresPage.data recibe data. ' +
-  'Para actualizar, toma artifact_id y expected_revision de artifacts_list. ' +
-  'Deja títulos, etiquetas y controles en el HTML para la miniatura. Usa grid/flex en el flujo, ancho disponible, clases page-* y variables --page-* del tema. ' +
-  'Usa page-section-head para encabezados y controles, page-filters para filtros y page-segmented con aria-pressed para selecciones. ' +
-  'En page-metrics usa <div class="page-metric"><span>Etiqueta</span><strong>Valor</strong></div>. Usa td.num para cifras y page-footnote para la fuente. ' +
-  'Mantén títulos breves, colores del tema y columnas minmax(0,1fr). ' +
+  'Sigue la receta de page_create. Deja títulos, controles y unidades en HTML para la miniatura. ' +
+  'Usa page-filters, page-metrics con etiqueta y valor, y page-footnote para la fuente. Si puedes abrir la página, ' +
+  'comprueba en ancho estrecho que leyendas y tablas quedan debajo del gráfico. Prueba un filtro y su restablecimiento. ' +
   'Para un archivo visual generado en el espacio de trabajo usa images_show con images: [{path, title}]. Calcula estadísticas sobre el archivo completo. ' +
-  'Confirma la entrega tras el resultado de la herramienta.';
+  RENDERING_GUIDE_END;
 const SYSTEM_PROMPT =
   'Eres el agente de Antares, una app de escritorio de documentos e imágenes. ' +
   CONVERSATION_GUIDE +
@@ -206,6 +204,7 @@ function migrateInstructions(instructions) {
     .flatMap((paragraph) => {
       const trimmed = paragraph.trim();
       if (RETIRED_GUIDE_KEYS.some((key) => trimmed.startsWith(key))) return [];
+      if (trimmed.startsWith(RENDERING_GUIDE_START) && trimmed.endsWith(RENDERING_GUIDE_END)) return [RENDERING_GUIDE];
       const section = GUIDE_SECTIONS.map(({ key, guide }) => ({ at: paragraph.indexOf(key), guide }))
         .filter(({ at }) => at >= 0)
         .sort((a, b) => a.at - b.at)[0];

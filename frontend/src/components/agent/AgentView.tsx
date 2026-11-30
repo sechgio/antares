@@ -22,6 +22,7 @@ import {
   ChevronRight,
   CornerDownLeft,
   CornerDownRight,
+  EyeOff,
   FolderOpen,
   Globe,
   ListOrdered,
@@ -377,6 +378,7 @@ export default function AgentView({
   const [sortBotsByActivity, setSortBotsByActivity] = useState(false);
   const [botClock, setBotClock] = useState(Date.now);
   const botListId = useId();
+  const hiddenItemsId = useId();
   const sessionSearchRef = useRef<HTMLInputElement | null>(null);
   const [toolsQuery, setToolsQuery] = useState('');
   const [toolsFilter, setToolsFilter] = useState<'all' | 'skills' | 'mcp'>('all');
@@ -1925,14 +1927,15 @@ export default function AgentView({
               const visibleProfiles = profiles.filter((profile) => matches(`${profile.name} ${profile.description}`) || chatsFor(profile.id).length > 0);
               const hasDefaultChatMatches = chatsFor(DEFAULT_BOT).length > 0;
               const activityFor = (profile: AgentProfile) => botChats.get(profile.id)?.find(
-                (item) => item.last_reply && !item.incognito && (showHidden || !sidebarPrefs.hidden.includes(item.id)),
+                (item) => item.last_reply && !item.incognito && !sidebarPrefs.hidden.includes(item.id),
               )?.last_reply;
               const orderedProfiles = sortBotsByActivity
                 ? [...visibleProfiles].sort((a, b) => (activityFor(b)?.at ?? 0) - (activityFor(a)?.at ?? 0))
                 : visibleProfiles;
-              const arrangedProfiles = arrangeSidebar(orderedProfiles, sidebarPrefs, showHidden || Boolean(query));
-              const hiddenCount = arrangedProfiles.hiddenCount + profiles.reduce((count, profile) =>
-                count + (botChats.get(profile.id) ?? []).filter((item) => sidebarPrefs.hidden.includes(item.id)).length, 0);
+              const arrangedProfiles = arrangeSidebar(orderedProfiles, sidebarPrefs, Boolean(query));
+              const hiddenChats = orderedProfiles.flatMap((profile) =>
+                (botChats.get(profile.id) ?? []).filter((item) => sidebarPrefs.hidden.includes(item.id)));
+              const hiddenCount = arrangedProfiles.hiddenCount + hiddenChats.length;
               const agentGroups = [
                 { label: '', items: arrangedProfiles.pinned, grid: true },
                 ...arrangedProfiles.sections,
@@ -1947,10 +1950,10 @@ export default function AgentView({
                   return { ...group, items };
                 })
                 .filter((group) => group.items.length > 0);
-              const historyFor = (id: string) => arrangeSidebar(chatsFor(id), sidebarPrefs, showHidden || Boolean(query));
+              const historyFor = (id: string) => arrangeSidebar(chatsFor(id), sidebarPrefs, Boolean(query));
               const historyExpanded = (id: string) => query ? chatsFor(id).length > 0 : expandedBotChats.includes(id);
               const historyToggle = (id: string, name: string, className: string) =>
-                !query && chatsFor(id).some((item) => showHidden || !sidebarPrefs.hidden.includes(item.id)) && (
+                !query && chatsFor(id).some((item) => !sidebarPrefs.hidden.includes(item.id)) && (
                   <button type="button" aria-label={`Historial de ${name}`} aria-expanded={historyExpanded(id)} className={className}
                     onClick={() => setExpandedBotChats((previous) => toggleId(previous, id, !previous.includes(id)))}>
                     {historyExpanded(id) ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
@@ -2145,13 +2148,26 @@ export default function AgentView({
                       </button>
                     )}
                     {hiddenCount > 0 && !query && (
-                      <button
-                        type="button"
-                        onClick={() => setShowHidden((v) => !v)}
-                        className="mt-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-secondary)]"
-                      >
-                        {showHidden ? 'Ocultar elementos ocultos' : `Mostrar ocultos (${hiddenCount})`}
-                      </button>
+                      <div className="mt-2 border-t border-[var(--agent-sidebar-divider)] pt-1">
+                        <Button
+                          variant="none"
+                          size="none"
+                          aria-label={`Ocultos (${hiddenCount})`}
+                          aria-expanded={showHidden}
+                          aria-controls={hiddenItemsId}
+                          onClick={() => setShowHidden((v) => !v)}
+                          className="agent-hidden-toggle flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] font-medium text-[var(--agent-sidebar-secondary)] hover:bg-[var(--agent-sidebar-hover)] hover:text-[var(--agent-sidebar-title)] aria-expanded:bg-[var(--agent-sidebar-hover)]"
+                        >
+                          <EyeOff size={14} aria-hidden="true" />
+                          <span className="flex-1">Ocultos</span>
+                          <span aria-hidden="true" className="rounded-md bg-[var(--bg-elevated)] px-1.5 tabular-nums">{hiddenCount}</span>
+                          {showHidden ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                        </Button>
+                        <div id={hiddenItemsId} role="group" aria-label="Elementos ocultos" hidden={!showHidden}>
+                          {showHidden && orderedProfiles.filter((profile) => sidebarPrefs.hidden.includes(profile.id)).map(profileRow)}
+                          {showHidden && hiddenChats.map(sessionRow)}
+                        </div>
+                      </div>
                     )}
                     </div>
                   </section>

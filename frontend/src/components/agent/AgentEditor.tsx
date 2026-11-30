@@ -12,6 +12,7 @@ import Textarea from '../ui/Textarea';
 import Toggle from '../ui/Toggle';
 import { AGENT_AVATAR_COLORS, BotAvatar } from './AgentAvatar';
 import AgentRoutines from './AgentRoutines';
+import BotTemplatePicker from './BotTemplatePicker';
 import ModelPicker from './ModelPicker';
 import { METHOD_LABELS } from './methodLabels';
 
@@ -56,6 +57,7 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
   const [denied, setDenied] = useState<Set<string>>(new Set(profile?.tools_deny ?? []));
   const [tools, setTools] = useState<AgentToolSpec[]>([]);
   const [saving, setSaving] = useState(false);
+  const [browsingTemplates, setBrowsingTemplates] = useState(false);
   const savingRef = useRef(false);
 
   useEffect(() => {
@@ -126,9 +128,9 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
     <form
       role="dialog"
       aria-modal="true"
-      aria-label={profile ? `Editar agente ${profile.name}` : 'Crear agente'}
+      aria-label={profile ? `Editar agente ${profile.name}` : browsingTemplates ? 'Plantillas de agentes' : 'Crear agente'}
       aria-busy={saving}
-      onSubmit={(e) => { e.preventDefault(); void save(); }}
+      onSubmit={(e) => { e.preventDefault(); if (!browsingTemplates) void save(); }}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !savingRef.current) {
           e.stopPropagation();
@@ -138,10 +140,12 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
       className="flex max-h-full w-full max-w-[520px] flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-[0_16px_40px_rgba(0,0,0,0.18),0_0_1px_rgba(0,0,0,0.32)]"
     >
       <header className="relative shrink-0 px-6 pb-1 pt-5">
-        <h2 className="pr-8 text-[17px] font-semibold leading-6 text-[var(--text-primary)]">{profile ? 'Editar agente' : 'Conoce a tu agente'}</h2>
-        <p className="mt-1 text-[13px] leading-5 text-[var(--text-secondary)]">
-          Dale un nombre. Si no escribes instrucciones, el agente te preguntará cómo quieres usarlo al empezar.
-        </p>
+        <h2 className="pr-8 text-[17px] font-semibold leading-6 text-[var(--text-primary)]">{profile ? 'Editar agente' : browsingTemplates ? 'Plantillas de agentes' : 'Conoce a tu agente'}</h2>
+        {!browsingTemplates && (
+          <p className="mt-1 text-[13px] leading-5 text-[var(--text-secondary)]">
+            Dale un nombre. Si no escribes instrucciones, el agente te preguntará cómo quieres usarlo al empezar.
+          </p>
+        )}
         <button
           type="button"
           className="absolute right-4 top-4 flex size-7 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
@@ -152,6 +156,18 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
           <X size={13} />
         </button>
       </header>
+      {browsingTemplates ? (
+        <BotTemplatePicker onBack={() => setBrowsingTemplates(false)} onPick={(template) => {
+          setName(template.name);
+          setColor(template.color);
+          setDescription(template.description);
+          setRole(template.role);
+          setInstructions(template.instructions);
+          setStarter(template.starter);
+          setBrowsingTemplates(false);
+        }} />
+      ) : (
+      <>
       <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-6 pb-2 pt-4">
       <fieldset disabled={saving} className="min-w-0 space-y-5">
         <div className="flex items-center gap-4">
@@ -332,12 +348,17 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
       </div>
       <footer className="flex shrink-0 items-center gap-2 border-t border-[var(--border-subtle)] px-6 py-4">
         {profile && <Button variant="ghost" size="sm" className="text-[var(--accent-red)]" disabled={saving} onClick={() => void remove()}>Borrar</Button>}
+        {!profile && (
+          <Button variant="ghost" size="sm" disabled={saving} onClick={() => setBrowsingTemplates(true)}>Plantillas</Button>
+        )}
         <span className="flex-1" />
         <Button variant="ghost" size="sm" disabled={saving} onClick={onClose}>Cancelar</Button>
         <Button type="submit" size="sm" className="rounded-lg px-4" disabled={saving || !name.trim()}>
           {saving ? 'Guardando…' : profile ? 'Guardar' : canStartChat ? 'Crear y chatear' : 'Crear agente'}
         </Button>
       </footer>
+      </>
+      )}
     </form>
     </div>
   );
