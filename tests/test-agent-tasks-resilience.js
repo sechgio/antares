@@ -164,6 +164,11 @@ async function main() {
     }
     const halted = await taskOf(fragile.id);
     assert.equal(halted.status, 'blocked', 'tres fallos consecutivos detienen la rutina');
+    assert.match(
+      halted.last_error,
+      /3 fallos consecutivos.*ejecútalo a mano/,
+      'la bandeja recibe el motivo y cómo reanudar',
+    );
     assert.ok(
       halted.events.some((event) => event.to === 'blocked' && /3 fallos consecutivos/.test(event.reason || '')),
       'el motivo explica la detención y cómo reanudar',

@@ -144,11 +144,10 @@ function completeDelivery(task, current, { noop = false } = {}) {
 function haltIfFailingStreak(current, error) {
   const streak = consecutiveFailures(current.runs);
   if (streak < MAX_CONSECUTIVE_FAILURES) return false;
-  transition(
-    current,
-    'blocked',
-    `Se detuvo tras ${streak} fallos consecutivos; ejecútalo a mano cuando esté resuelto. Último error: ${error}`,
+  current.last_error = `Se detuvo tras ${streak} fallos consecutivos; ejecútalo a mano cuando esté resuelto. Último error: ${error}`.slice(
+    0, MAX_STOP_REASON_CHARS,
   );
+  transition(current, 'blocked', current.last_error);
   return true;
 }
 
