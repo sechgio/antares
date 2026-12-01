@@ -455,7 +455,6 @@ export function AgentComposer({
           <span className="ml-auto" aria-hidden="true" />
           <ContextUsage
             usage={usage}
-            model={session?.model ?? model}
             contextWindow={contextWindow}
             thresholds={compactionThresholds}
             compacting={compacting}

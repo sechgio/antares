@@ -1,5 +1,7 @@
 'use strict';
 
+const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
+
 const KEEP_RECENT_MESSAGES = 8;
 const KEEP_RECENT_TOOL_RESULTS = 3;
 const KEEP_RECENT_USER_TURNS = 2;
@@ -7,14 +9,31 @@ const OLD_TEXT_CHARS = 1200;
 const HARD_TEXT_CHARS = 400;
 const SAFETY_MARGIN_CAP = 16384;
 const RESERVE_FLOOR = 2048;
+const MESSAGE_FRAMING_TOKENS = 4;
+const CONTROL_TOOL_RESULTS = new Set(CONTROL_TOOL_RESULT_NAMES);
+const COMPACTION_WRAPPER_RE =
+  /^The conversation history before this point was compacted into the following summary:\s*<summary>\s*([\s\S]*?)\s*<\/summary>\s*$/;
+
+function unwrapCompactionSummary(text) {
+  return String(text || '').match(COMPACTION_WRAPPER_RE)?.[1].trim() || null;
+}
 
 function requestBudget(contextWindow, maxTokens) {
   const window = Number(contextWindow) || 0;
   if (window <= 0) return 0;
   const answer = Math.max(0, Number(maxTokens) || 0);
   const margin = Math.min(SAFETY_MARGIN_CAP, Math.floor(window * 0.05));
-  const reserve = Math.max(RESERVE_FLOOR, answer + margin);
+  const reserve = Math.max(Math.min(RESERVE_FLOOR, Math.floor(window / 2)), answer + margin);
   return Math.max(1, window - reserve);
+}
+
+function estimateRequestMessage(message, estimator) {
+  return MESSAGE_FRAMING_TOKENS + estimator.estimateMessageTokens(message);
+}
+
+function estimateRequest({ messages = [], tools = [] }, estimator) {
+  const transcript = messages.reduce((total, message) => total + estimateRequestMessage(message, estimator), 0);
+  return transcript + (tools.length ? estimator.estimateTextTokens(JSON.stringify(tools)) : 0);
 }
 
 function clipMiddle(text, max, marker) {
@@ -59,6 +78,33 @@ function textOf(content) {
     .join('\n');
 }
 
+function isCheckpoint(message) {
+  return message.role === 'user' && !!unwrapCompactionSummary(textOf(message.content));
+}
+
+function deduplicateFileReads(messages) {
+  const seen = new Map([['fs_read', new Set()], ['file_read', new Set()]]);
+  let next = messages;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const result = messages[index];
+    if (result.role !== 'toolResult' || result.isError || !seen.has(result.toolName)) continue;
+    if (Array.isArray(result.content) && result.content.some((block) => block.type !== 'text')) continue;
+    const text = textOf(result.content);
+    if (text.length <= 160) continue;
+    const reads = seen.get(result.toolName);
+    if (!reads.has(text)) {
+      reads.add(text);
+      continue;
+    }
+    if (next === messages) next = messages.slice();
+    next[index] = {
+      ...result,
+      content: [{ type: 'text', text: '[Lectura idéntica a un resultado posterior]' }],
+    };
+  }
+  return next;
+}
+
 function contentChars(content) {
   if (typeof content === 'string') return content.length;
   if (!Array.isArray(content)) return 0;
@@ -75,11 +121,11 @@ function excerpt(text, max) {
   const clean = String(text || '')
     .replace(/\s+/g, ' ')
     .trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max)}…`;
+  return clipMiddle(clean, max, ' […] ');
 }
 
 function truncate(text, max) {
-  return text.length <= max ? text : `${text.slice(0, max)}… [recortado para ahorrar contexto]`;
+  return clipMiddle(text, max, '… [recortado para ahorrar contexto] ');
 }
 
 function trimUser(message, max) {
@@ -135,13 +181,20 @@ function toolResultCount(messages) {
   return messages.filter((message) => message.role === 'toolResult').length;
 }
 
+function canPruneToolResult(message) {
+  return (
+    !message.isError && !CONTROL_TOOL_RESULTS.has(message.toolName) &&
+    message.toolName !== 'fs_write' && message.toolName !== 'fs_edit'
+  );
+}
+
 function pruneOldToolResults(messages, cut) {
   const indexes = [];
   for (let index = 0; index < messages.length; index++) if (messages[index].role === 'toolResult') indexes.push(index);
   const pruned = new Set(indexes.slice(0, cut));
   let changed = false;
   const next = messages.map((message, index) => {
-    if (message.role !== 'toolResult' || !pruned.has(index)) return message;
+    if (!pruned.has(index) || !canPruneToolResult(message)) return message;
     const chars = contentChars(message.content);
     if (chars <= 160) return message;
     changed = true;
@@ -158,12 +211,16 @@ function pruneOldToolResults(messages, cut) {
   return changed ? next : null;
 }
 
+function canTrim(message, index, cutoff, activeUser) {
+  return index < cutoff && index !== activeUser && message.role !== 'system' && !isCheckpoint(message);
+}
+
 function trimOldMessages(messages, cutoff) {
   if (cutoff <= 0) return null;
   const activeUser = messages.findLastIndex((message) => message.role === 'user');
   let changed = false;
   const next = messages.map((message, index) => {
-    if (index >= cutoff || index === activeUser || message.role === 'system') return message;
+    if (!canTrim(message, index, cutoff, activeUser)) return message;
     const trimmed =
       message.role === 'user'
         ? trimUser(message, OLD_TEXT_CHARS)
@@ -215,16 +272,23 @@ function summaryOf(dropped) {
     '',
     'Resumen de lo omitido:',
     '- Peticiones del usuario:',
-    ...(asks.length ? asks : ['  - (sin peticiones registradas)']),
+    ...(asks.length ? [asks[0], ...asks.slice(Math.max(1, asks.length - 3))] : ['  - (sin peticiones registradas)']),
   ];
   if (answers.length) lines.push('- Últimas respuestas del agente:', ...answers.slice(-2));
-  if (tools.size) lines.push(`- Herramientas usadas: ${[...tools].join(', ')}`);
+  if (tools.size) lines.push(`- Herramientas usadas: ${[...tools].slice(-8).join(', ')}`);
   return lines.join('\n');
 }
 
-function foldOldTurns(messages, keepTurns) {
+function userTurnStarts(messages) {
   const starts = [];
-  for (let index = 0; index < messages.length; index++) if (messages[index].role === 'user') starts.push(index);
+  for (let index = 0; index < messages.length; index++) {
+    if (messages[index].role === 'user' && !isCheckpoint(messages[index])) starts.push(index);
+  }
+  return starts;
+}
+
+function foldOldTurns(messages, keepTurns) {
+  const starts = userTurnStarts(messages);
   if (starts.length <= keepTurns) return null;
   const cutoff = starts[starts.length - keepTurns];
   const dropped = [];
@@ -252,7 +316,7 @@ function hardTrim(messages) {
   const activeUser = messages.findLastIndex((message) => message.role === 'user');
   let changed = false;
   const next = messages.map((message, index) => {
-    if (index >= cutoff || index === activeUser || message.role === 'system') return message;
+    if (!canTrim(message, index, cutoff, activeUser)) return message;
     const trimmed =
       message.role === 'toolResult'
         ? trimToolResult(message, HARD_TEXT_CHARS)
@@ -299,6 +363,15 @@ function applyStableCuts(messages, cuts, fits) {
   return current;
 }
 
+function foldForBudget(messages, fits) {
+  let current = messages;
+  for (const keepTurns of [KEEP_RECENT_USER_TURNS, 1]) {
+    if (fits(current)) break;
+    current = foldOldTurns(messages, keepTurns) || current;
+  }
+  return current;
+}
+
 function compactMessages(messages, { budget, estimate, messageTokens = (message) => estimate([message]), cuts }) {
   if (!Array.isArray(messages) || !budget || typeof estimate !== 'function') return undefined;
   const measured = estimate(messages);
@@ -309,13 +382,8 @@ function compactMessages(messages, { budget, estimate, messageTokens = (message)
     original ??= visible(messages);
     return measured - original + visible(list) <= budget;
   };
-  let current = applyStableCuts(messages, cuts, fits);
-  for (const stage of [
-    (list) => foldOldTurns(list, KEEP_RECENT_USER_TURNS),
-    (list) => foldOldTurns(list, 1),
-    hardTrim,
-    trimRecentToolResults,
-  ]) {
+  let current = foldForBudget(applyStableCuts(deduplicateFileReads(messages), cuts, fits), fits);
+  for (const stage of [hardTrim, trimRecentToolResults]) {
     if (fits(current)) break;
     const next = stage(current);
     if (next) current = next;
@@ -323,4 +391,13 @@ function compactMessages(messages, { budget, estimate, messageTokens = (message)
   return current === messages ? undefined : current;
 }
 
-module.exports = { clipMiddle, compactMessages, fitSummaryTranscript, requestBudget };
+module.exports = {
+  clipMiddle,
+  compactMessages,
+  deduplicateFileReads,
+  estimateRequest,
+  estimateRequestMessage,
+  fitSummaryTranscript,
+  requestBudget,
+  unwrapCompactionSummary,
+};
