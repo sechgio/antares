@@ -20,6 +20,7 @@ const { noteDbOp } = require('./turn-log');
 const { sanitizeProviderError } = require('./agent-provider-registry');
 const {
   allToolSpecs,
+  loadTools,
   normal,
   nativeTools,
   browserProfileId,
@@ -35,6 +36,12 @@ const DISPATCH_POLL_ERROR_BACKOFF_MAX_MS = 4000;
 const DISPATCH_POLL_DEADLINE_MS = require('../shared/ipc-method-catalog').TIMEOUTS.heavy;
 
 const INTERRUPTED_RESULT = shared.INTERRUPTED_RESULT;
+const dispatchWaiters = new Map();
+
+function dispatchCatalogTool(name, args, sessionId, api, context) {
+  if (name === 'profile_propose') return require('./agent-profiles').profileProposal(args, sessionId, api);
+  return loadTools(args, sessionId, context);
+}
 
 async function searchSessions(args, currentSessionId, context) {
   const query = typeof args.query === 'string' ? args.query.trim() : '';
@@ -127,27 +134,41 @@ async function searchSessions(args, currentSessionId, context) {
   return { matches, searched_sessions: searched, truncated };
 }
 
+function notifyDispatchFinished(params) {
+  if (typeof params?.session_id !== 'string' || typeof params.call_id !== 'string') return;
+  for (const completion of dispatchWaiters.get(callKey(params.session_id, params.call_id)) || []) {
+    completion.ready = true;
+    completion.wake?.();
+  }
+}
+
 async function dispatchAndWait(request, context, api) {
-  const signal = context && context.abortSignal;
-  if (signal && signal.aborted) throw aborted();
-  const first = await bridge('agent_internal_dispatch', request);
-  if (signal && signal.aborted) {
-    bridge('agent_internal_dispatch_cancel', { session_id: request.session_id, call_id: request.call_id }).catch(
-      () => {},
-    );
-    throw aborted();
+  const signal = context?.abortSignal;
+  if (signal?.aborted) throw aborted();
+  const { session_id: sessionId, call_id: callId } = request;
+  const key = callKey(sessionId, callId);
+  const waiters = dispatchWaiters.get(key) || new Set();
+  const completion = { ready: false, wake: null };
+  waiters.add(completion);
+  dispatchWaiters.set(key, waiters);
+  try {
+    const first = await bridge('agent_internal_dispatch', request);
+    if (signal?.aborted) {
+      bridge('agent_internal_dispatch_cancel', { session_id: sessionId, call_id: callId }).catch(() => {});
+      throw aborted();
+    }
+    if (first.result != null) return String(first.result);
+    let shown = 0;
+    const onOutput = (output) => {
+      if (!api || output.length <= shown) return;
+      api.output(output.slice(shown));
+      shown = output.length;
+    };
+    return String(await pollDispatch(sessionId, callId, context, onOutput, completion));
+  } finally {
+    waiters.delete(completion);
+    if (!waiters.size) dispatchWaiters.delete(key);
   }
-  let result = first.result;
-  let shown = 0;
-  const onOutput = (output) => {
-    if (!api || output.length <= shown) return;
-    api.output(output.slice(shown));
-    shown = output.length;
-  };
-  if (result === null || result === undefined) {
-    result = await pollDispatch(request.session_id, request.call_id, context, onOutput);
-  }
-  return String(result);
 }
 
 async function dispatchMeta(spec, args, sessionId, api, context, options = {}) {
@@ -330,10 +351,10 @@ function dispatchLost(err) {
   return !!err && (err.code === -32004 || err.category === 'NOT_FOUND');
 }
 
-function pollDispatch(sessionId, callId, context, onOutput) {
-  const signal = context && context.abortSignal;
+function pollDispatch(sessionId, callId, context, onOutput, completion = {}) {
+  const signal = context?.abortSignal;
   return new Promise((resolve, reject) => {
-    if (signal && signal.aborted) return reject(aborted());
+    if (signal?.aborted) return reject(aborted());
     let settled = false;
     let timer;
     let failures = 0;
@@ -342,7 +363,7 @@ function pollDispatch(sessionId, callId, context, onOutput) {
       if (settled) return false;
       settled = true;
       clearTimeout(timer);
-      if (signal) signal.removeEventListener('abort', onAbort);
+      signal?.removeEventListener('abort', onAbort);
       if (error) reject(error);
       else resolve(result);
       return true;
@@ -353,15 +374,18 @@ function pollDispatch(sessionId, callId, context, onOutput) {
       }
     };
     const poll = async () => {
+      timer = undefined;
       if (settled) return;
+      completion.ready = false;
       try {
         const next = await bridge('agent_internal_dispatch_result', { session_id: sessionId, call_id: callId });
         if (settled) return;
         failures = 0;
         if (onOutput && typeof next.output === 'string') onOutput(next.output);
         if (settled) return;
-        if (next.result !== null && next.result !== undefined) return void done(null, next.result);
+        if (next.result != null) return void done(null, next.result);
         if (Date.now() >= deadline) return void done(null, INTERRUPTED_RESULT);
+        if (completion.ready) return void poll();
         timer = setTimeout(poll, DISPATCH_POLL_INTERVAL_MS);
       } catch (err) {
         failures += 1;
@@ -373,14 +397,22 @@ function pollDispatch(sessionId, callId, context, onOutput) {
         }
       }
     };
-    if (signal) signal.addEventListener('abort', onAbort, { once: true });
-    timer = setTimeout(poll, DISPATCH_POLL_INTERVAL_MS);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    completion.wake = () => {
+      if (timer === undefined || failures || settled) return;
+      clearTimeout(timer);
+      void poll();
+    };
+    if (completion.ready) void poll();
+    else timer = setTimeout(poll, DISPATCH_POLL_INTERVAL_MS);
   });
 }
 
 module.exports = {
+  dispatchCatalogTool,
   searchSessions,
   dispatchAndWait,
+  notifyDispatchFinished,
   dispatchMeta,
   dispatchNative,
   dispatchApproved,

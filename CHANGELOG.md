@@ -8,6 +8,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Puedes pedir un agente nuevo en el chat de Agentes. Revisa y ajusta la propuesta antes de guardar y abre el agente desde la misma tarjeta.
 - Cada Bot puede guardar hasta tres modelos de respaldo en orden y elegir un modelo para capturar recuerdos, consolidar el diario y compactar conversaciones. Si el proveedor sigue devolviendo un 429 o un 5xx antes de ejecutar efectos, el turno puede continuar con un respaldo y registra qué modelo usó. Complementos admite conectar xAI (Grok).
 - Un Bot puede activarse cuando llega una fila nueva a una hoja
 - Cada Bot tiene su propia sesión de navegador. Las conversaciones sin perfil, incluido el chat de Antares, conservan el acceso a la sesión histórica. Al borrar un Bot se elimina su almacenamiento del navegador integrado y de los motores externos dedicados.
@@ -59,6 +60,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los agentes pueden crearse solo con nombre. Si no tienen instrucciones, su primera conversación empieza con una presentación y una tarjeta de pregunta («¿Para qué te gustaría usar este agente principalmente?») cuya respuesta orienta solo esa conversación, sin guardarse como memoria ni instrucción permanente.
 
 ### Changed
+- Los Bots reciben el resultado de las herramientas locales de Python en cuanto queda guardado. Esto acorta la espera entre pasos de un encargo.
 - El Agente busca herramientas por tarea cuando le falta una. Entre coincidencias igual de relevantes, carga primero las que aún no tiene disponibles.
 - Búsqueda en conversaciones más rápida.
 - Las herramientas MCP locales responden más rápido.
@@ -193,6 +195,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El navegador de Agent resuelve el DNS de cada destino antes de salir: un dominio público que resuelva a una dirección privada o local (DNS del atacante o rebinding) se bloquea en `web_open`, `web_download` y en cada petición de la sesión del navegador (redirecciones y subrecursos incluidos); sin resolución verificable no navega.
 
 ### Fixed
+
+- Agent conserva la poda de resultados entre peticiones y el marcador de caché de Claude vía OpenRouter al limitar herramientas. La compactación tiene en cuenta el espacio reservado para la respuesta, respeta el foco manual, conserva más del checkpoint anterior si falla el resumidor y guarda las entradas válidas de memoria que devuelve el modelo.
 
 - Los conectores MCP locales ya no dejan procesos abiertos.
 - Un turno que agota los 40 pasos o deja un plan abierto muestra Reanudar y continúa desde el checkpoint. Una rutina que responde sin `task_report`, o que declara hecho con pasos del plan abiertos, queda incierta y conserva su fecha. El último `task_report` del turno es el que cuenta. La cola, al agotar las 3 continuaciones automáticas, deja el encargo pendiente y pausada. Reanudarla sigue ese encargo. Una delegación con `max_rounds` sigue abierta si el plan no cerró, si el turno se cortó por presupuesto o, cuando hay `done_when`, si no hubo un cierre declarado. El aviso de reanudación incluye el checkpoint.

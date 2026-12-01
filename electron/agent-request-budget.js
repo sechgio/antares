@@ -7,7 +7,6 @@ const OLD_TEXT_CHARS = 1200;
 const HARD_TEXT_CHARS = 400;
 const SAFETY_MARGIN_CAP = 16384;
 const RESERVE_FLOOR = 2048;
-const CUT_SLACK = 4;
 
 function requestBudget(contextWindow, maxTokens) {
   const window = Number(contextWindow) || 0;
@@ -280,34 +279,44 @@ function trimRecentToolResults(messages) {
   return changed ? next : null;
 }
 
+function applyStableCuts(messages, cuts, fits) {
+  if (fits(messages) && !cuts?.toolResults && !cuts?.messages) return messages;
+  const stableStages = [
+    [pruneOldToolResults, 'toolResults', Math.max(0, toolResultCount(messages) - KEEP_RECENT_TOOL_RESULTS)],
+    [trimOldMessages, 'messages', Math.max(0, messages.length - KEEP_RECENT_MESSAGES)],
+  ];
+  let current = messages;
+  // Reapply both cuts before comparing against the budget. Together they can still fit without moving either.
+  for (const [stage, key, fresh] of stableStages) {
+    const previous = cuts?.[key];
+    if (Number.isInteger(previous) && previous > 0 && previous <= fresh) current = stage(current, previous) || current;
+  }
+  for (const [stage, key, fresh] of stableStages) {
+    if (fits(current)) break;
+    if (cuts) cuts[key] = fresh;
+    current = stage(current, fresh) || current;
+  }
+  return current;
+}
+
 function compactMessages(messages, { budget, estimate, messageTokens = (message) => estimate([message]), cuts }) {
   if (!Array.isArray(messages) || !budget || typeof estimate !== 'function') return undefined;
   const measured = estimate(messages);
-  if (measured <= budget) return undefined;
   const visible = (list) => list.reduce((sum, message) => sum + messageTokens(message), 0);
-  const original = visible(messages);
-  const size = (list) => measured - original + visible(list);
-  const stable = (stage, key, count, keep) => (list) => {
-    const fresh = Math.max(0, count(list) - keep);
-    const previous = cuts && cuts[key];
-    if (Number.isInteger(previous) && previous < fresh && previous >= fresh - CUT_SLACK) {
-      const reused = stage(list, previous);
-      if (size(reused || list) <= budget) return reused;
-    }
-    if (cuts) cuts[key] = fresh;
-    return stage(list, fresh);
+  let original;
+  const fits = (list) => {
+    if (list === messages) return measured <= budget;
+    original ??= visible(messages);
+    return measured - original + visible(list) <= budget;
   };
-  let current = messages;
-  const stages = [
-    stable(pruneOldToolResults, 'toolResults', toolResultCount, KEEP_RECENT_TOOL_RESULTS),
-    stable(trimOldMessages, 'messages', (list) => list.length, KEEP_RECENT_MESSAGES),
+  let current = applyStableCuts(messages, cuts, fits);
+  for (const stage of [
     (list) => foldOldTurns(list, KEEP_RECENT_USER_TURNS),
     (list) => foldOldTurns(list, 1),
     hardTrim,
     trimRecentToolResults,
-  ];
-  for (const stage of stages) {
-    if (size(current) <= budget) break;
+  ]) {
+    if (fits(current)) break;
     const next = stage(current);
     if (next) current = next;
   }

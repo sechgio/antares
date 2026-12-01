@@ -131,6 +131,10 @@ function modelDefinition(info, id, api, verified, catalogModel) {
         : supportsReasoning(info.style, id);
   const thinkingLevelMap =
     catalog.thinkingLevelMap || (reasoning && DEEPSEEK_V4_MODEL.test(id) ? DEEPSEEK_V4_LEVEL_MAP : undefined);
+  const maxTokens = Math.min(
+    Number(catalog.maxTokens) || (reasoning ? REASONING_MAX_TOKENS : DEFAULT_MAX_TOKENS),
+    Math.floor(contextWindow / 4),
+  );
   return {
     id,
     name: id,
@@ -150,12 +154,10 @@ function modelDefinition(info, id, api, verified, catalogModel) {
     contextWindow: compaction.compactionWindow(
       working,
       (shared.state && shared.state.compaction) || compaction.DEFAULT_POLICY,
+      requestBudget(working, maxTokens),
     ),
     workingWindow: working,
-    maxTokens: Math.min(
-      Number(catalog.maxTokens) || (reasoning ? REASONING_MAX_TOKENS : DEFAULT_MAX_TOKENS),
-      Math.floor(contextWindow / 4),
-    ),
+    maxTokens,
     reasoning,
     ...(reasoning && thinkingLevelMap ? { thinkingLevelMap } : {}),
     ...(Object.keys(compat).length ? { compat } : {}),
@@ -251,6 +253,15 @@ function withWorkingWindow(api) {
   return { ...api, stream: wrap(api.stream), streamSimple: wrap(api.streamSimple) };
 }
 
+function preserveToolBreakpoint(tools, retained) {
+  const breakpoint = tools.at(-1)?.cache_control;
+  const last = retained.at(-1);
+  if (breakpoint && !last?.cache_control) {
+    retained[retained.length - 1] = { ...last, cache_control: breakpoint };
+  }
+  return retained;
+}
+
 function capOpenAITools(payload) {
   const tools = payload && payload.tools;
   if (!Array.isArray(tools) || tools.length <= MAX_OPENAI_TOOLS) return payload;
@@ -281,7 +292,7 @@ function capOpenAITools(payload) {
       dropped_tools: dropped.slice(0, 40).join(','),
     });
   } catch {}
-  return { ...payload, tools: tools.filter((_, index) => kept.has(index)) };
+  return { ...payload, tools: preserveToolBreakpoint(tools, tools.filter((_, index) => kept.has(index))) };
 }
 
 function cappedOpenAIApi(api) {
@@ -345,7 +356,12 @@ async function compactRequest(messages, prepared, api, context) {
   return compactMessages(messages, {
     cuts: current.cuts,
     budget,
-    estimate: () => tokenEstimator.estimateContextTokens(prepared).tokens,
+    // Usage can describe an earlier pruned request, while prepared still contains the full tool results.
+    estimate: () =>
+      Math.max(
+        tokenEstimator.estimateContextTokens(prepared).tokens,
+        prepared.reduce((total, message) => total + tokenEstimator.estimateMessageTokens(message), 0),
+      ),
     messageTokens: tokenEstimator.estimateMessageTokens,
   });
 }

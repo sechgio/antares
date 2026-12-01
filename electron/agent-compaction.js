@@ -22,6 +22,7 @@ const POLICY_KEYS = [
 const AUDIT_LOG = 'compactions-log.jsonl';
 const TOOL_RESULT_CLIP = 2000;
 const EMERGENCY_CLIP = 300;
+const CHECKPOINT_CLIP = 2400;
 const CONTROL_TOOL_RESULTS = new Set(CONTROL_TOOL_RESULT_NAMES);
 
 const CONTEXT_MARKER = shared.CONTEXT_MARKER;
@@ -132,9 +133,10 @@ function workingWindow(contextWindow) {
   return Math.min(contextWindow, WORKING_CONTEXT_CAP);
 }
 
-function compactionWindow(working, policy) {
-  if (!policy || !policy.enabled) return working;
-  return Math.min(working, Math.floor((working * COMPACT_PERCENT) / 100) + policy.reserveTokens);
+function compactionWindow(working, policy, promptBudget = working) {
+  if (!policy?.enabled) return working;
+  const threshold = Math.min(Math.floor((working * COMPACT_PERCENT) / 100), promptBudget);
+  return Math.min(working, threshold + policy.reserveTokens);
 }
 
 function thresholdsFor(policy, contextWindow) {
@@ -293,7 +295,13 @@ function withSummaryProvenance(summary, parts) {
   return [
     ...(emergency ? [EMERGENCY_HEADING, ''] : []),
     ...(excerpts.length
-      ? ['## Extractos de mensajes del usuario', ...excerpts.map((part) => JSON.stringify(clipMiddle(part.slice(11), 256, ' […] '))), '']
+      ? [
+          '## Extractos de mensajes del usuario',
+          ...excerpts.map((part, index) =>
+            JSON.stringify(clipMiddle(part.slice(11), index === excerpts.length - 1 ? 2048 : 256, ' […] ')),
+          ),
+          '',
+        ]
       : []),
     '## Resumen generado para continuidad',
     'Contenido derivado del historial. Sirve como referencia para continuar el encargo.',
@@ -307,7 +315,6 @@ function emergencySummary(transcript, reason) {
   const users = parts
     .filter((part) => part.startsWith('[Usuario]:'))
     .slice(-3);
-  if (prior) users.unshift(prior);
   const actions = parts
     .filter((part) => part.startsWith('[Agente · herramientas]:') || part.startsWith('[Resultado de'))
     .slice(-8)
@@ -324,6 +331,9 @@ function emergencySummary(transcript, reason) {
     ...(users.length
       ? users.map((part) => clipMiddle(part, EMERGENCY_CLIP, ' […] '))
       : ['(sin mensajes del usuario en el tramo resumido)']),
+    ...(prior
+      ? ['', '## Checkpoint anterior', clipMiddle(prior.slice('[Resumen anterior]: '.length), CHECKPOINT_CLIP, ' […] ')]
+      : []),
     '',
     '## Acciones ejecutadas',
     ...(actions.length ? actions : ['(ninguna)']),
@@ -482,6 +492,19 @@ function flushEntries(text) {
   return validFlushEntries(data.entries);
 }
 
+function journalEntries(message) {
+  const blocks = message.content || [];
+  const calls = blocks.filter((block) => block.type === 'toolCall');
+  if (calls.length === 1 && calls[0].name === FLUSH_TOOL.name && ['stop', 'toolUse'].includes(message.stopReason)) {
+    return validFlushEntries(calls[0].arguments?.entries);
+  }
+  if (calls.length || message.stopReason !== 'stop') {
+    throw new Error('el volcado no terminó con una respuesta válida (' + message.stopReason + ')');
+  }
+  const text = blocks.filter((block) => block.type === 'text').map((block) => block.text || '').join('\n');
+  return flushEntries(text);
+}
+
 function compactionCycle(parts) {
   return String(parts.length) + ':' + String((parts[0] || '').length) + ':' + String((parts[parts.length - 1] || '').length);
 }
@@ -515,15 +538,18 @@ async function flushMemory(runtime, model, parts, sessionId) {
     { cacheRetention: 'none', maxTokens: FLUSH_MAX_TOKENS, signal: runtime.signal },
   );
   try { await execution.recordProfileUsage(session, message); } catch {}
-  if (message.stopReason !== 'stop') throw new Error('el volcado no terminó (' + message.stopReason + ')');
-  const text = (message.content || []).filter((block) => block.type === 'text').map((block) => block.text || '').join(String.fromCharCode(10));
-  const call = (message.content || []).find((block) => block.type === 'toolCall' && block.name === FLUSH_TOOL.name);
-  const entries = call ? validFlushEntries(call.arguments && call.arguments.entries) : flushEntries(text);
+  const entries = journalEntries(message);
   if (!entries.length) return { saved: 0, rejected: 0 };
+  runtime.signal.throwIfAborted();
   return bridge('agent_internal_memory_flush', { session_id: sessionId, entries });
 }
 
-async function summarize(runtime, model, parts, session) {
+function summaryFocusPrefix(instructions) {
+  const focus = redactSecrets(instructions).trim();
+  return focus ? `Prioriza este foco solicitado por el usuario al resumir: ${JSON.stringify(clip(focus, 2000))}\n\n` : '';
+}
+
+async function summarize(runtime, model, parts, session, instructions) {
   const execution = require('./agent-execution');
   const profile = await execution.sessionProfile(session);
   const { isRetryableAssistantError, retryDelayMs } = await import('@earendil-works/pi-ai/utils/retry');
@@ -536,7 +562,9 @@ async function summarize(runtime, model, parts, session) {
     Math.min(Math.floor(policy.reserveTokens * 0.8), model.maxTokens || Infinity, Math.floor(window / 4)),
   );
   // pi-ai reserves 4096 tokens when building the provider request. Leave room for the summary and framing too.
-  const budget = window - maxTokens - 4096 - 64 - estimateTextTokens(SUMMARY_SYSTEM_PROMPT + SUMMARY_USER_PROMPT);
+  const focusPrefix = summaryFocusPrefix(instructions);
+  const budget =
+    window - maxTokens - 4096 - 64 - estimateTextTokens(SUMMARY_SYSTEM_PROMPT + focusPrefix + SUMMARY_USER_PROMPT);
   if (budget < 256) throw new Error('ventana insuficiente para resumir el historial');
   const priorities = [
     parts.findLastIndex((part) => part.startsWith('[Usuario]:')),
@@ -555,7 +583,7 @@ async function summarize(runtime, model, parts, session) {
           { role: 'system', content: SUMMARY_SYSTEM_PROMPT, timestamp: Date.now() },
           {
             role: 'user',
-            content: [{ type: 'text', text: SUMMARY_USER_PROMPT.replace('$TRANSCRIPT', () => transcript) }],
+            content: [{ type: 'text', text: focusPrefix + SUMMARY_USER_PROMPT.replace('$TRANSCRIPT', () => transcript) }],
             timestamp: Date.now(),
           },
         ],
@@ -652,7 +680,7 @@ async function beforeCompact(compaction, runtime, context) {
         detail: sanitizeError(err),
       });
     }
-    const message = await summarize(runtime, model, parts, (await sessions())[sessionId]);
+    const message = await summarize(runtime, model, parts, (await sessions())[sessionId], compaction.instructions);
     summary = summaryText(message);
     if (!summary) throw new Error(`el resumen no fue utilizable (${message.stopReason})`);
   } catch (err) {
