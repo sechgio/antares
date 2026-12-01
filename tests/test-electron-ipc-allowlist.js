@@ -70,6 +70,9 @@ if (pageAction.handler !== 'native:agent' || !pageAction.inputSchema.properties.
 if (JSON.stringify(pageAction.inputSchema.properties.color_scheme.enum) !== '["light","dark"]') {
   throw new Error('La apariencia de las páginas debe limitarse a claro u oscuro');
 }
+if (!pageAction.inputSchema.properties.action.enum.includes('open_in_browser')) {
+  throw new Error('Los informes PDF deben abrirse mediante agent_artifact_action');
+}
 
 function extractApiMethods(source, calleePattern = /_invoke(?:Invalidating)?\b/g) {
   const methods = new Set();

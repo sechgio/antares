@@ -570,7 +570,7 @@ function closeTab(id) {
   if (activeTab === id) activeTab = order[index] || order[index - 1];
   const tab = tabs.get(id);
   tabs.delete(id);
-  if (tab?.pageUrl) preview.releasePage(tab.pageUrl);
+  tab?.releasePreview?.();
   if (tab && tab.view) {
     if (alive(tab.parent)) tab.parent.contentView.removeChildView(tab.view);
     if (alive(tab.view.webContents)) tab.view.webContents.close();
@@ -593,21 +593,37 @@ async function navigate(action, url, id = activeTab) {
   return state();
 }
 
-async function openPage(page, colorScheme) {
+async function openPreviewTab(createUrl, releaseUrl) {
   const previous = activeTab;
   const id = newTab().active_tab;
   try {
-    const url = await preview.openPage(page, colorScheme);
+    const url = await createUrl();
+    if (!order.includes(id)) {
+      releaseUrl(url);
+      return state();
+    }
+    const entry = tabEntry(id);
+    entry.releasePreview = () => releaseUrl(url);
     const tab = ensureTab(id);
-    tab.pageUrl = url;
     notify('agent-open');
     await load(tab.view.webContents, url);
     return state();
   } catch (error) {
-    closeTab(id);
-    activateTab(previous);
+    if (order.includes(id)) {
+      const restore = activeTab === id && order.includes(previous);
+      closeTab(id);
+      if (restore) activateTab(previous);
+    }
     throw error;
   }
+}
+
+function openPage(page, colorScheme) {
+  return openPreviewTab(() => preview.openPage(page, colorScheme), preview.releasePage);
+}
+
+function openDocument(file, sha256) {
+  return openPreviewTab(() => preview.openDocument(file, sha256), preview.releaseDocument);
 }
 
 function current(id = AGENT_TAB, sessionId, profileKey) {
@@ -737,7 +753,7 @@ async function inspect(x, y, id = activeTab) {
 function reloadPreview() {
   for (const tab of tabs.values()) {
     const contents = tabContents(tab);
-    if (contents && preview.owns(contents.getURL())) contents.reload();
+    if (contents && preview.owns(contents.getURL(), false)) contents.reload();
   }
 }
 
@@ -815,6 +831,7 @@ module.exports = {
   closeTab,
   navigate,
   openPage,
+  openDocument,
   capture,
   inspect,
   close,

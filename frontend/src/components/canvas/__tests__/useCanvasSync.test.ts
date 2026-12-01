@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi, beforeEach } from 'vitest';
 import { useRef } from 'react';
 import type { SyncConflict, SyncResult } from '../sync/syncCompare';
 import { useCanvasSync } from '../hooks/useCanvasSync';
@@ -72,6 +72,10 @@ vi.mock('../../../api', () => ({
 }));
 
 describe('useCanvasSync conflict handling', () => {
+  beforeAll(async () => {
+    await import('../sync/canvasCloudSync');
+  });
+
   beforeEach(() => {
     syncCanvasDocuments.mockReset();
     pullCanvasDocument.mockReset();
@@ -865,7 +869,7 @@ describe('useCanvasSync conflict handling', () => {
     act(() => {
       syncDone = result.current.runCloudSync();
     });
-    await act(async () => Promise.resolve());
+    await waitFor(() => expect(api.canvasGet).toHaveBeenCalledWith('doc-1'));
 
     act(() => {
       openDirtyRef.current = true;
