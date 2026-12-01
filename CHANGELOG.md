@@ -59,6 +59,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los agentes pueden crearse solo con nombre. Si no tienen instrucciones, su primera conversación empieza con una presentación y una tarjeta de pregunta («¿Para qué te gustaría usar este agente principalmente?») cuya respuesta orienta solo esa conversación, sin guardarse como memoria ni instrucción permanente.
 
 ### Changed
+- Arranque y navegación más rápidos: la vista inicial aparece interactiva alrededor de 2,6 veces antes y el cambio entre secciones es de 3 a 4 veces más rápido en la primera visita, sin cambios visuales ni de comportamiento.
 - Búsqueda en conversaciones más rápida.
 - Las herramientas MCP locales responden más rápido.
 - Límites de rutinas configurables por Bot desde las opciones avanzadas. El máximo admite de 1 a 10 rutinas y el intervalo mínimo para las que programa el Bot, de 5 a 1440 minutos. Los valores predeterminados siguen siendo 3 rutinas y 30 minutos.
