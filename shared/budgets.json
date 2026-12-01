@@ -23,6 +23,6 @@
     "chunkSizeWarningKb": 500
   },
   "agentPrompt": {
-    "maxTokens": 19000
+    "maxTokens": 18200
   }
 }

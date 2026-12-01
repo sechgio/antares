@@ -22,7 +22,7 @@ function tool(name, description, properties, required = ['action']) {
     kind: 'meta',
     module: 'agent',
     gated: false,
-    replay_safe: true,
+    replay_safe: name === 'skills_guide',
     description,
     inputSchema: { type: 'object', properties, required },
   };
@@ -52,8 +52,8 @@ const WORK_ITEM_TOOL = tool(
 
 const MAIL_TOOL = tool(
   'agent_mail',
-  'Correo entre agentes de Antares. question despierta y el turno termina. status no despierta. ' +
-    'handoff cede el ítem; un worker o una delegación no ceden. reply responde. No da permisos.',
+  'Correo de Antares. question y reply se llaman solas y terminan el turno. status no despierta. ' +
+    'handoff cede el ítem si eres dueño y no eres worker ni delegado. Con item_id indica expected_version.',
   {
     action: { type: 'string', enum: ['send', 'reply', 'read'] },
     type: { type: 'string', enum: ['question', 'handoff', 'status'] },
@@ -78,7 +78,7 @@ const GUIDE_TOOL = tool('skills_guide', 'Protocolo de correo, expediente, memori
 
 const REPORT_TOOL = tool(
   'agent_report',
-  'Cierre único del delegado: succeeded o failed, y summary. failed es no terminar. Otro outcome se rechaza. El silencio no cierra.',
+  'Cierre único del delegado. Llama sola con succeeded o failed y summary. El silencio no cierra.',
   { outcome: { type: 'string', enum: ['succeeded', 'failed'] }, summary: str },
   ['outcome', 'summary'],
 );
@@ -197,7 +197,7 @@ async function deliver(wake, fromName) {
   if (!wake) return;
   const map = await sessions();
   const target = map[wake.sessionId];
-  if (!target || target.deleted) return;
+  if (!target || target.deleted) throw validation('El chat de destino ya no está abierto.');
   await require('./agent-projection').ensureWatcher(target);
   const conv = await conversation(target.id);
   const mail = wake.mail;
@@ -234,10 +234,38 @@ async function deliver(wake, fromName) {
     ctx(),
   );
   await commit((doc) => {
-    policy.markDelivered(doc, mail.id);
+    policy.markDelivered(doc, mail.id, wake.kind);
     return null;
   });
   wakeWaiters();
+}
+
+async function deliverPending(state) {
+  if (!state.WorkDoc) return;
+  const doc = await state.harness.snapshot(state.WorkDoc, ctx());
+  const map = await sessions();
+  for (const mail of Object.values(doc.mail)) {
+    if (shared.state !== state) return;
+    if (mail.type !== 'status' && !mail.delivered && map[mail.to_session] && !map[mail.to_session].deleted) {
+      await retryDelivery(mail.to_session, mail, mail.type, mail.from_name);
+    }
+    if (
+      mail.status === 'answered' &&
+      !mail.answer_delivered &&
+      map[mail.from_session] &&
+      !map[mail.from_session].deleted
+    ) {
+      await retryDelivery(mail.from_session, mail, 'answer', mail.to_name);
+    }
+  }
+}
+
+async function retryDelivery(sessionId, mail, kind, fromName) {
+  try {
+    await deliver({ sessionId, mail, kind }, fromName);
+  } catch {
+    // Durable request IDs deduplicate delivery on the next scheduler tick.
+  }
 }
 
 async function act(name, args, sessionId) {
@@ -298,9 +326,22 @@ function handles(name) {
   return name === 'agent_room' || NAMES.has(name);
 }
 
-async function dispatch(name, args, sessionId) {
+function endsTurn(name, args) {
+  return (
+    name === 'agent_report' ||
+    (name === 'agent_mail' && (args.action === 'reply' || (args.action === 'send' && args.type === 'question')))
+  );
+}
+
+async function dispatch(name, args, sessionId, api, context) {
   if (name === 'agent_room') return require('./agent-rooms').act(args || {}, sessionId);
-  return act(name, args, sessionId);
+  const terminal = endsTurn(name, args || {});
+  if (terminal) {
+    const live = await api.snapshot(shared.deps.pi.LiveDoc, api.conversationId, context);
+    if (live?.tools?.length !== 1) throw validation(`Llama ${name} sola en una ronda para cerrar el turno.`);
+  }
+  const result = await act(name, args, sessionId);
+  return terminal ? { ...result, end_turn: true } : result;
 }
 
 module.exports = {
@@ -315,6 +356,7 @@ module.exports = {
   GUIDE_TOOL,
   REPORT_TOOL,
   act,
+  deliverPending,
   inboxList,
   dismissSuggestion,
   pickProfile,

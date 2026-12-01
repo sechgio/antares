@@ -34,8 +34,9 @@ async function main() {
   );
   assert.match(failed, /no pudo terminar/);
   assert.match(failed, /Cierre registrado una vez: failed/);
+  assert.match(failed, /Faltó el anexo/);
 
-  const { fauxProvider, fauxAssistantMessage } = await import('@earendil-works/pi-ai');
+  const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
   const tasks = require('../electron/agent-tasks');
   const work = require('../electron/agent-work');
@@ -122,7 +123,15 @@ async function main() {
     const before = (await messages(chatB.id)).messages.length;
     const status = await work.act(
       'agent_mail',
-      { action: 'send', type: 'status', to: beto.id, subject: 'Nota', body: 'Sin despertar', item_id: added.item.id },
+      {
+        action: 'send',
+        type: 'status',
+        to: beto.id,
+        subject: 'Nota',
+        body: 'Sin despertar',
+        item_id: added.item.id,
+        expected_version: 1,
+      },
       chatA.id,
     );
     assert.equal(status.woke, false);
@@ -136,6 +145,7 @@ async function main() {
         subject: 'Duda',
         body: '¿Cierro el mes?',
         item_id: added.item.id,
+        expected_version: 2,
       },
       chatA.id,
     );
@@ -152,13 +162,43 @@ async function main() {
     assert.equal(answer.end_turn, true);
     await until(async () => textOf(await messages(chatA.id)).includes('Sí, ciérralo'));
 
+    await until(async () => (await messages(chatA.id)).running === false);
+    await runtime.handlers.agent_tools_set({ session_id: chatA.id, names: ['agent_mail'] });
+    faux.setResponses([
+      fauxAssistantMessage(
+        [
+          fauxToolCall('agent_mail', {
+            action: 'send',
+            type: 'question',
+            to: beto.id,
+            subject: 'Prueba',
+            body: '¿Cuadra también febrero?',
+          }),
+        ],
+        { stopReason: 'toolUse' },
+      ),
+      ({ context }) =>
+        fauxAssistantMessage(
+          JSON.stringify(context.messages).includes('Correo question de') ? 'Beto recibió' : 'Ana siguió',
+        ),
+      fauxAssistantMessage('Ana siguió'),
+    ]);
+    await runtime.handlers.agent_message_send({ session_id: chatA.id, content: 'Consulta febrero y espera.' });
+    await until(async () => textOf(await messages(chatB.id)).includes('¿Cuadra también febrero?'));
+    await until(async () => (await messages(chatA.id)).running === false);
+    assert.doesNotMatch(textOf(await messages(chatA.id)), /Ana siguió/);
+    faux.setResponses(Array.from({ length: 30 }, () => () => fauxAssistantMessage('Enterado')));
+
     const child = await tasks.delegate(
       beto,
-      { agent: beto.id, task: 'Revisa el anexo' },
+      { agent: beto.id, task: 'Revisa el anexo', exclude_tools: ['agent_mail'] },
       chatA.id,
       { taskId: 'work-child', agent: async () => ({ tools: [{ name: 'canvas_list' }] }) },
       {},
     );
+    const childTools = (await runtime.handlers.agent_tools_list({ session_id: child.session_id })).tools;
+    assert.equal(childTools.find((tool) => tool.name === 'agent_mail').enabled, false);
+    assert.equal(childTools.find((tool) => tool.name === 'agent_report').enabled, true);
     await assert.rejects(
       work.act(
         'agent_mail',
@@ -231,6 +271,33 @@ async function main() {
     );
     const guide = await work.act('skills_guide', {}, chatA.id);
     assert.match(guide.protocol, /versión 1/);
+
+    const projection = require('../electron/agent-projection');
+    const { ensureWatcher } = projection;
+    const undelivered = {
+      action: 'send',
+      type: 'question',
+      to: beto.id,
+      subject: 'Recuperación',
+      body: '¿Recibiste el último anexo?',
+    };
+    try {
+      projection.ensureWatcher = async () => {
+        throw new Error('Entrega interrumpida');
+      };
+      await assert.rejects(work.act('agent_mail', undelivered, chatA.id), /Entrega interrumpida/);
+    } finally {
+      projection.ensureWatcher = ensureWatcher;
+    }
+    await runtime.shutdown();
+    await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
+    await tasks.stop();
+    await work.deliverPending(runtime._internal.state());
+    await work.deliverPending(runtime._internal.state());
+    const recoveredMail = (await messages(chatB.id)).messages.filter((message) =>
+      String(message.content).includes(undelivered.body),
+    );
+    assert.equal(recoveredMail.length, 1, 'se recupera un único mensaje tras reiniciar');
     console.log('work ok');
   } finally {
     await runtime.shutdown();

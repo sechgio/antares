@@ -96,7 +96,15 @@ function main() {
   const target = { profileId: 'profile-b', name: 'Beto', sessionId: 'chat-b' };
   const question = policy.applyMail(
     handoffDoc,
-    { action: 'send', type: 'question', to: 'Beto', subject: 'Duda', body: '¿Cierro enero?', item_id: open.id },
+    {
+      action: 'send',
+      type: 'question',
+      to: 'Beto',
+      subject: 'Duda',
+      body: '¿Cierro enero?',
+      item_id: open.id,
+      expected_version: 1,
+    },
     actor(),
     target,
   );
@@ -104,7 +112,14 @@ function main() {
   assert.equal(question.wake.kind, 'question');
   const duplicate = policy.applyMail(
     handoffDoc,
-    { action: 'send', type: 'question', subject: 'Duda', body: '¿Cierro enero?', item_id: open.id },
+    {
+      action: 'send',
+      type: 'question',
+      subject: 'Duda',
+      body: '¿Cierro enero?',
+      item_id: open.id,
+      expected_version: 1,
+    },
     actor(),
     target,
   );
@@ -113,7 +128,14 @@ function main() {
 
   const status = policy.applyMail(
     handoffDoc,
-    { action: 'send', type: 'status', subject: 'Avance', body: 'Falta el anexo', item_id: open.id },
+    {
+      action: 'send',
+      type: 'status',
+      subject: 'Avance',
+      body: 'Falta el anexo',
+      item_id: open.id,
+      expected_version: 2,
+    },
     actor(),
     target,
   );
@@ -149,15 +171,20 @@ function main() {
     target,
   );
   assert.match(delegated.error, /quien lo inició/);
-  const handed = policy.applyMail(
-    handoffDoc,
-    { action: 'send', type: 'handoff', subject: 'Toma', body: 'Sigue tú', item_id: open.id },
-    actor(),
-    target,
-  );
+  const handoff = { action: 'send', type: 'handoff', subject: 'Toma', body: 'Sigue tú', item_id: open.id };
+  const staleMail = policy.applyMail(handoffDoc, { ...handoff, expected_version: 2 }, actor(), target);
+  assert.match(staleMail.error, /versión 3/);
+  assert.equal(handoffDoc.items[open.id].owner_profile_id, 'profile-a');
+  const handed = policy.applyMail(handoffDoc, { ...handoff, expected_version: 3 }, actor(), target);
   assert.equal(handed.ok, true);
   assert.equal(handoffDoc.items[open.id].owner_profile_id, 'profile-b');
   assert.equal(handoffDoc.items[open.id].home, 'profile-b');
+  const retried = policy.applyMail(handoffDoc, { ...handoff, expected_version: 3 }, actor(), target);
+  assert.equal(retried.result.mail_id, handed.result.mail_id);
+  assert.equal(retried.wake.kind, 'handoff');
+  assert.equal(handoffDoc.items[open.id].version, 4);
+  const oldOwner = policy.applyItem(handoffDoc, { action: 'done', id: open.id, expected_version: 4 }, actor());
+  assert.match(oldOwner.error, /dueño/);
 
   const reply = policy.applyMail(
     handoffDoc,
@@ -168,6 +195,13 @@ function main() {
   assert.equal(reply.result.end_turn, true);
   assert.equal(reply.wake.sessionId, 'chat-a');
   assert.equal(handoffDoc.mail[question.result.mail_id].status, 'answered');
+  const retriedReply = policy.applyMail(
+    handoffDoc,
+    { action: 'reply', mail_id: question.result.mail_id, body: 'Sí, ciérralo' },
+    actor({ sessionId: 'chat-b', home: 'profile-b', name: 'Beto', profileId: 'profile-b' }),
+    null,
+  );
+  assert.equal(retriedReply.wake.kind, 'answer');
 
   const suggestions = policy.emptyDoc();
   for (let index = 0; index < 5; index += 1) {

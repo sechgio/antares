@@ -4,6 +4,8 @@ const {
   ensure,
   actorOf,
   findItem,
+  ownsItem,
+  versionError,
   comment,
   bump,
   clip,
@@ -17,13 +19,72 @@ const {
 
 function sameMail(mail, draft) {
   return (
-    mail.status !== 'answered' &&
     mail.from_session === draft.from_session &&
-    mail.to_profile === draft.to_profile &&
+    mail.to_session === draft.to_session &&
     mail.type === draft.type &&
+    mail.subject === draft.subject &&
     mail.body === draft.body &&
-    (mail.item_id || '') === (draft.item_id || '')
+    mail.item_id === draft.item_id &&
+    mail.item_version === draft.item_version &&
+    (mail.type !== 'question' || mail.status === 'pending')
   );
+}
+
+function replyToMail(doc, args, who, at) {
+  const mail = doc.mail[String(args.mail_id || '')];
+  if (!mail || mail.to_session !== who.sessionId || mail.type !== 'question') {
+    return fail('Responde con agent_mail action=reply solo la question pendiente que te llegó en este chat.');
+  }
+  const answer = clip(args.body || args.answer, 'la respuesta', MAX_TEXT, true);
+  if (!answer.ok) return answer;
+  if (mail.status === 'answered' && mail.answer !== answer.value) return fail('La pregunta ya tiene otra respuesta.');
+  if (mail.status === 'pending') {
+    mail.status = 'answered';
+    mail.answer = answer.value;
+    mail.answered_at = at;
+  }
+  return {
+    ok: true,
+    result: {
+      mail_id: mail.id,
+      end_turn: true,
+      message: 'Respuesta registrada. Termina el turno: el otro agente la recibe como un mensaje nuevo.',
+    },
+    wake: mail.answer_delivered ? null : { sessionId: mail.from_session, mail, kind: 'answer' },
+  };
+}
+
+function existingMail(prior) {
+  const endTurn = prior.type === 'question';
+  return {
+    ok: true,
+    result: {
+      mail_id: prior.id,
+      duplicate: true,
+      end_turn: endTurn,
+      message: endTurn
+        ? 'Esa question ya está enviada. Termina el turno. La respuesta llegará como un mensaje nuevo. No la sondees.'
+        : 'Ese mensaje ya estaba registrado.',
+    },
+    wake:
+      prior.type !== 'status' && !prior.delivered
+        ? { sessionId: prior.to_session, mail: prior, kind: prior.type }
+        : null,
+  };
+}
+
+function itemForMail(doc, draft, who) {
+  if (!draft.item_id)
+    return draft.type === 'question'
+      ? { ok: true, item: null }
+      : fail(`${draft.type} exige item_id de un expediente abierto.`);
+  const found = findItem(doc, draft.item_id, who);
+  if (!found.ok) return found;
+  const { item } = found;
+  if (draft.type === 'handoff' && !ownsItem(item, who)) return fail('Solo el agente dueño puede ceder el expediente.');
+  if (!OPEN.has(item.status)) return fail(`El expediente #${item.number} ya está ${item.status}.`);
+  const stale = versionError(item, draft.item_version);
+  return stale ? fail(stale) : found;
 }
 
 function applyMail(doc, args, actor, target, at = Date.now()) {
@@ -39,27 +100,7 @@ function applyMail(doc, args, actor, target, at = Date.now()) {
       .slice(0, 20);
     return { ok: true, result: { mail: rows } };
   }
-  if (action === 'reply') {
-    const mail = doc.mail[String(args.mail_id || '')];
-    if (!mail || mail.to_session !== who.sessionId || mail.type !== 'question' || mail.status !== 'pending') {
-      return fail('Responde con agent_mail action=reply solo la question pendiente que te llegó en este chat.');
-    }
-    const answer = clip(args.body || args.answer, 'la respuesta', MAX_TEXT, true);
-    if (!answer.ok) return answer;
-    mail.status = 'answered';
-    mail.answer = answer.value;
-    mail.answered_at = at;
-    return {
-      ok: true,
-      result: {
-        mail_id: mail.id,
-        end_turn: true,
-        message: 'Respuesta registrada. Termina el turno: el otro agente la recibe como un mensaje nuevo.',
-      },
-      doc,
-      wake: { sessionId: mail.from_session, mail, kind: 'answer' },
-    };
-  }
+  if (action === 'reply') return replyToMail(doc, args, who, at);
   if (action !== 'send') return fail('agent_mail admite send, reply o read.');
   const type = String(args.type || '');
   if (!MAIL_TYPES.has(type)) return fail('type admite question, handoff o status.');
@@ -74,41 +115,20 @@ function applyMail(doc, args, actor, target, at = Date.now()) {
   if (!subject.ok) return subject;
   const body = clip(args.body, 'el mensaje', MAX_TEXT, true);
   if (!body.ok) return body;
-  let item = null;
-  if (args.item_id) {
-    const found = findItem(doc, args.item_id, who);
-    if (!found.ok) return found;
-    item = found.item;
-  }
-  if (type === 'handoff' && !item) return fail('handoff exige item_id de un expediente abierto.');
-  if ((type === 'status' || type === 'handoff') && item && !OPEN.has(item.status)) {
-    return fail(`El expediente #${item.number} ya está ${item.status}. No admito ${type} sobre un ítem cerrado.`);
-  }
-  if (type === 'status' && !item) return fail('status exige item_id de un expediente abierto. No despierta a nadie.');
   const draft = {
     from_session: who.sessionId,
-    to_profile: target.profileId,
+    to_session: target.sessionId,
     type,
+    subject: subject.value,
     body: body.value,
-    item_id: item ? item.id : '',
+    item_id: String(args.item_id || ''),
+    item_version: args.item_id ? args.expected_version : undefined,
   };
   const prior = Object.values(doc.mail).find((mail) => sameMail(mail, draft));
-  if (prior) {
-    return {
-      ok: true,
-      result: {
-        mail_id: prior.id,
-        duplicate: true,
-        end_turn: type === 'question',
-        message:
-          type === 'question'
-            ? 'Esa question ya está enviada. Termina el turno. La respuesta llegará como un mensaje nuevo. No la sondees.'
-            : 'Ese mensaje ya estaba registrado.',
-      },
-      wake:
-        type === 'question' && !prior.delivered ? { sessionId: prior.to_session, mail: prior, kind: 'question' } : null,
-    };
-  }
+  if (prior) return existingMail(prior);
+  const found = itemForMail(doc, draft, who);
+  if (!found.ok) return found;
+  const { item } = found;
   if (Object.keys(doc.mail).length >= MAX_MAIL)
     return fail(`El correo entre agentes admite hasta ${MAX_MAIL} mensajes.`);
   doc.seq += 1;
@@ -124,6 +144,7 @@ function applyMail(doc, args, actor, target, at = Date.now()) {
     subject: subject.value,
     body: body.value,
     item_id: item ? item.id : '',
+    ...(item ? { item_version: item.version } : {}),
     status: type === 'question' ? 'pending' : 'recorded',
     answer: '',
     delivered: false,

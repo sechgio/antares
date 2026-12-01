@@ -15,6 +15,7 @@ const TOOLS_LOAD = 'tools_load';
 const CORE_MODULES = new Set(['computer', 'documents', 'drafts', 'agent', 'plan']);
 const CORE_TOOLS = new Set([SUBAGENT_TOOL, TOOLS_LOAD, 'task_schedule', ...mcpProxy.META]);
 const MEMORY_TOOLS = ['memory_search', 'memory_explain', 'memory_remember', 'memory_forget', 'memory_tidy', 'procedure_learn'];
+const ON_DEMAND = new Set([...require('./agent-work').NAMES, 'memory_forget', 'memory_tidy']);
 
 const MAX_LOADED_TOOLS = 25;
 
@@ -169,9 +170,10 @@ async function allToolSpecs() {
 }
 
 function defaultToolNames(specs) {
-  const visible = specs.filter((spec) => !spec.proxied);
-  if (specs.length <= MAX_DEFAULT_TOOLS && visible.length === specs.length) return null;
-  if (visible.length < specs.length && visible.length <= MAX_DEFAULT_TOOLS) return visible.map((spec) => spec.name);
+  const initial = specs.filter((spec) => !ON_DEMAND.has(spec.name));
+  const visible = initial.filter((spec) => !spec.proxied);
+  if (visible.length <= MAX_DEFAULT_TOOLS && visible.length === initial.length) return null;
+  if (visible.length <= MAX_DEFAULT_TOOLS) return visible.map((spec) => spec.name);
   return visible.filter((spec) => CORE_MODULES.has(spec.module) || CORE_TOOLS.has(spec.name)).map((spec) => spec.name).filter((name) => name !== 'profile_propose');
 }
 
@@ -463,7 +465,12 @@ function profileInitialTools(profile, specs) {
     profile && Array.isArray(profile.tools)
       ? profile.tools.filter((name) => available.has(name))
       : defaultToolNames(specs);
-  return allows ? (base || [...available]).filter(allows) : base;
+  return allows ? (base || [...available].filter((name) => !ON_DEMAND.has(name))).filter(allows) : base;
+}
+
+function toolSelection(names) {
+  const refs = (names || [...ON_DEMAND]).map((name) => ({ name }));
+  return names ? refs : { remove: refs };
 }
 
 async function toolEnabled(sessionId, name, context) {
@@ -490,6 +497,7 @@ module.exports = {
   recordProfileUsage,
   TOOLS_LOAD,
   defaultToolNames,
+  toolSelection,
   moduleToolNames,
   rankTools,
   localDay,

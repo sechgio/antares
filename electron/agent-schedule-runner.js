@@ -413,6 +413,7 @@ async function tick() {
     }
     await queue.tickQueue(state, claimToken);
     await require('./agent-rooms').tickRooms(state);
+    await require('./agent-work').deliverPending(state);
     await collectDelegations(state);
     void dreamTick(state);
     void captureTick(state);

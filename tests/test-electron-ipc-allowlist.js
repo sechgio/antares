@@ -206,6 +206,12 @@ function main() {
     || catalog.METHODS.agent_session_reasoning_set.handler !== 'native:agent') {
     throw new Error('El selector de razonamiento debe usar el método nativo permitido del agente.');
   }
+  for (const method of ['agent_inbox_list', 'agent_suggestion_dismiss']) {
+    if (!apiMethods.has(method) || !allowed.has(method) || catalog.METHODS[method].handler !== 'native:agent'
+      || catalog.IDEMPOTENT_METHODS.has(method) !== (method === 'agent_inbox_list')) {
+      throw new Error('La bandeja usa el puente nativo y reintenta solo la lectura.');
+    }
+  }
   const refreshMethod = 'connections_token_refresh';
   if (!catalog.INTERNAL_METHODS.has(refreshMethod) || knownUsedMethods.has(refreshMethod)) {
     throw new Error('El refresco de conexiones debe ser interno, sin acceso del renderer.');

@@ -12,6 +12,21 @@ def _catalog() -> dict:
     return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
 
 
+def test_agent_inbox_only_retries_reads():
+    import jsonschema
+
+    methods = _catalog()["methods"]
+    inbox = methods["agent_inbox_list"]
+    dismiss = methods["agent_suggestion_dismiss"]
+    assert inbox["handler"] == dismiss["handler"] == "native:agent"
+    assert inbox["idempotent"] is True
+    assert dismiss["idempotent"] is False
+    jsonschema.validate({}, inbox["inputSchema"])
+    jsonschema.validate({"id": "s1"}, dismiss["inputSchema"])
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({}, dismiss["inputSchema"])
+
+
 def test_external_triggers_extend_task_save_without_a_renderer_secret():
     import jsonschema
 

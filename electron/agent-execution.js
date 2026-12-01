@@ -20,6 +20,7 @@ const {
   TOOLS_LOAD,
   allToolSpecs,
   defaultToolNames,
+  toolSelection,
   moduleToolNames,
   rankTools,
   sessionProfile,
@@ -52,6 +53,7 @@ const {
 module.exports = {
   allToolSpecs,
   defaultToolNames,
+  toolSelection,
   budgetWarningText,
   planReminderText,
   reminderTexts,

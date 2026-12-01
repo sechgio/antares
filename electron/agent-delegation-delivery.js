@@ -53,6 +53,12 @@ async function delegationAnswer(child) {
   return delegationReport(child, await require('./agent-projection').allEntries(await conversation(child.id)));
 }
 
+function delegationOutcome(child, entries) {
+  const filed = child.delegation?.report;
+  if (!filed) return latestTaskOutcome(entries);
+  return { kind: filed.outcome === 'succeeded' ? 'done' : 'blocked', output: filed.summary, reported: true };
+}
+
 function delegationCompletion(child, outcome) {
   let kind = child.last_error ? 'error' : outcome.kind === 'done' && !outcome.output ? 'empty' : outcome.kind;
   if (
@@ -77,7 +83,7 @@ function delegationCompletion(child, outcome) {
 
 async function delegationSnapshot(child) {
   const entries = await require('./agent-projection').allEntries(await conversation(child.id));
-  const outcome = latestTaskOutcome(entries);
+  const outcome = delegationOutcome(child, entries);
   return {
     child,
     report: delegationReport(child, entries),
@@ -105,7 +111,7 @@ function appendFiledClose(lines, child) {
 }
 
 function delegationReport(child, entries) {
-  const result = latestTaskOutcome(entries);
+  const result = delegationOutcome(child, entries);
   const text = result.output;
   const question = !child.last_error && result.question;
   const blocked = !child.last_error && result.reason;
@@ -173,7 +179,9 @@ async function delegationState(state, child) {
     return !live.run && !inbox.items.length;
   }, ctx());
   if (!idle) return 'running';
-  return continuationStep(state, (await sessions())[child.id] || child);
+  const current = (await sessions())[child.id] || child;
+  if (current.delegation?.report) return 'settled';
+  return continuationStep(state, current);
 }
 
 function planStillOpen(plan) {

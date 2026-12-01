@@ -566,10 +566,8 @@ async function sessionCreate(params) {
     ctx(),
   );
   const initialTools = execution.profileInitialTools(profile, [...shared.toolSpecs.values()]);
-  if (initialTools) {
-    const tools = needsOnboarding ? [...new Set([...initialTools, 'profile_onboarding_save'])] : initialTools;
-    await conv.configure({ tools: tools.map((name) => ({ name })) }, ctx());
-  }
+  const tools = initialTools && needsOnboarding ? [...new Set([...initialTools, 'profile_onboarding_save'])] : initialTools;
+  await conv.configure({ tools: execution.toolSelection(tools) }, ctx());
   const now = Date.now();
   const session = {
     id: crypto.randomBytes(6).toString('hex'),
@@ -1687,7 +1685,7 @@ async function toolsSet(params) {
     names !== null
       ? [...new Set(names)]
       : execution.profileInitialTools(await execution.sessionProfile(session), [...shared.toolSpecs.values()]);
-  await conv.configure({ tools: selected && selected.map((name) => ({ name })) }, ctx());
+  await conv.configure({ tools: execution.toolSelection(selected) }, ctx());
   return toolsList(params);
 }
 

@@ -295,7 +295,10 @@ async function delegate(profile, args, sessionId, api, context) {
         (!allows || allows(tool.name)) &&
         !excluded.has(tool.name),
     );
-    tools.push(WAKE_TOOL, PROGRESS_NOTE_TOOL, require('./agent-rooms').TOOL, TASK_REPORT_TOOL, ...require('./agent-work').DELEGATED_TOOLS);
+    const coordination = require('./agent-work').DELEGATED_TOOLS.filter(
+      (tool) => !excluded.has(tool.name) && (!allows || allows(tool.name)),
+    );
+    tools.push(WAKE_TOOL, PROGRESS_NOTE_TOOL, require('./agent-rooms').TOOL, TASK_REPORT_TOOL, ...coordination);
     const now = Date.now();
     const origin = userRequest(await require('./agent-projection').allEntries(await conversation(sessionId)));
     const live = await state.harness.snapshot(shared.deps.pi.LiveDoc, parent.conversationId, ctx());

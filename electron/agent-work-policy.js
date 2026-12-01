@@ -90,11 +90,11 @@ function actorOf(actor) {
 }
 
 function visible(item, actor) {
-  return (
-    item.home === actor.home ||
-    (actor.profileId && item.owner_profile_id === actor.profileId) ||
-    (item.links || []).includes(actor.sessionId)
-  );
+  return ownsItem(item, actor) || (item.links || []).includes(actor.sessionId);
+}
+
+function ownsItem(item, actor) {
+  return item.home === actor.home;
 }
 
 function findItem(doc, id, actor) {
@@ -284,6 +284,7 @@ function applyItem(doc, args, actor, at = Date.now()) {
   const found = findItem(doc, args.id || args.item_id, who);
   if (!found.ok) return found;
   const item = found.item;
+  if (!ownsItem(item, who)) return fail('Solo el agente dueño puede cambiar ese expediente.');
   const stale = versionError(item, args.expected_version);
   if (stale) return fail(stale);
   if (!OPEN.has(item.status) && action !== 'show') {
@@ -381,9 +382,9 @@ function applyReport(existing, args, at = Date.now()) {
   };
 }
 
-function markDelivered(doc, mailId) {
+function markDelivered(doc, mailId, kind) {
   const mail = doc.mail[mailId];
-  if (mail) mail.delivered = true;
+  if (mail) mail[kind === 'answer' ? 'answer_delivered' : 'delivered'] = true;
 }
 
 function inbox(doc) {
@@ -437,6 +438,8 @@ module.exports = {
   clip,
   actorOf,
   findItem,
+  ownsItem,
+  versionError,
   comment,
   bump,
   applyItem,
