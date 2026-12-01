@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { AlertCircle, ChevronDown, ChevronRight, Lock, Pencil, PlugZap, Plus, Trash2 } from 'lucide-react';
+import contextPolicy from '../../../../shared/agent-context.json';
 import {
   aiProvidersApi,
   type AiProviderApiFormat,
@@ -547,7 +548,7 @@ function CustomModelEditor({
                       inputMode="numeric"
                       disabled={form.saving}
                       onChange={(event) => patch({ contextWindow: event.target.value })}
-                      placeholder="128000"
+                      placeholder={String(contextPolicy.workingWindow)}
                       spellCheck={false}
                       aria-label="Ventana de contexto del modelo personalizado"
                     />

@@ -1,20 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import type { AgentUsage } from '../../api/agentApi';
 
-const CONTEXT_WINDOWS: [RegExp, number][] = [
-  [/gemini/i, 1_048_576],
-  [/gpt-4\.1/i, 1_047_576],
-  [/gpt-5/i, 400_000],
-  [/claude/i, 200_000],
-  [/gpt-4o|^o[134](-|$)/i, 128_000],
-  [/llama-?3\.[1-3]|deepseek/i, 128_000],
-  [/qwen|mistral|mixtral/i, 32_768],
-];
-
-export function contextWindowFor(model: string): number | null {
-  return CONTEXT_WINDOWS.find(([pattern]) => pattern.test(model))?.[1] ?? null;
-}
-
 export function formatTokens(value: number): string {
   const compact = (n: number) => n.toFixed(1).replace(/\.0$/, '').replace('.', ',');
   if (value >= 1_000_000) return `${compact(value / 1_000_000)} M`;
@@ -60,9 +46,8 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export default function ContextUsage({ usage, model, contextWindow, thresholds, compacting }: {
+export default function ContextUsage({ usage, contextWindow, thresholds, compacting }: {
   usage: AgentUsage | null;
-  model: string;
   contextWindow?: number | null;
   thresholds?: { warn: number; compact: number } | null;
   compacting?: boolean;
@@ -71,9 +56,8 @@ export default function ContextUsage({ usage, model, contextWindow, thresholds, 
   const cardId = useId();
   if (!usage && !compacting) return null;
   const used = usage ? (usage.context ?? usage.input + usage.output) : 0;
-  const max = (usage?.window && usage.window > 0 ? usage.window : 0)
-    || (contextWindow && contextWindow > 0 ? contextWindow : 0)
-    || contextWindowFor(model);
+  const max = (contextWindow && contextWindow > 0 ? contextWindow : 0)
+    || (usage?.window && usage.window > 0 ? usage.window : 0);
   const ratio = max ? Math.min(1, used / max) : 0;
   const percent = `${new Intl.NumberFormat('es', { maximumFractionDigits: 1 }).format(ratio * 100)}%`;
   const level: 'ok' | 'warn' | 'critical' = thresholds && max && used >= thresholds.compact

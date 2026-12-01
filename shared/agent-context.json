@@ -1,0 +1,7 @@
+{
+  "workingWindow": 256000,
+  "compactRatio": 0.8,
+  "reserveRatio": 0.032768,
+  "keepRecentRatio": 0.04,
+  "backgroundRatio": 0.065536
+}

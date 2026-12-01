@@ -17,6 +17,7 @@ const runtime = require('../electron/agent-runtime');
 const projection = require('../electron/agent-projection');
 const compactionModule = require('../electron/agent-compaction');
 const shared = require('../electron/agent-shared').shared;
+const { workingWindow: WORKING_WINDOW } = require('../shared/agent-context.json');
 
 const WINDOW = 8192;
 const BIG_WINDOW = 32768;
@@ -482,9 +483,37 @@ async function main() {
   assert(requestBudget(128000, 8192) > 100000, 'una ventana grande conserva la mayor parte del historial');
   assert(requestBudget(0) === 0 && requestBudget(undefined) === 0, 'sin ventana no se compacta');
   assert(
-    requestBudget(128000, 32768) === 88832 && requestBudget(1024, 256) < 1024,
+    requestBudget(128000, 32768) === 88832 && requestBudget(1024, 256) === 512,
     'el presupuesto reserva toda la salida del modelo y no excede una ventana pequeña',
   );
+
+  {
+    const body = 'Lectura exacta ' + 'á'.repeat(120000);
+    const history = [
+      user('Conserva el encargo'),
+      assistant('', 2, [toolCall('first', 'fs_read')]),
+      toolResult('first', 'fs_read', body),
+      assistant('', 4, [toolCall('second', 'fs_read')]),
+      toolResult('second', 'fs_read', body),
+      assistant('', 6, [toolCall('changed', 'fs_read')]),
+      toolResult('changed', 'fs_read', body + ' modificación'),
+    ];
+    const compacted = compactMessages(history, { budget: 256000, estimate });
+    assert(
+      compacted && estimate(history) - estimate(compacted) > 29000 &&
+        compacted[2].toolCallId === 'first' && compacted[4] === history[4] && compacted[6] === history[6],
+      'antes de agotar el presupuesto se omite una lectura idéntica y se preservan la última y el archivo modificado',
+    );
+  }
+
+  {
+    const checkpoint = user(`The conversation history before this point was compacted into the following summary:\n<summary>\n${'trabajo '.repeat(200)}\nNo publicar. Ruta informes/final.csv. Sigue pendiente validar totales.\n</summary>`);
+    const current = user('Continúa', 10);
+    const history = [checkpoint, user('o'.repeat(6000), 3), assistant('a'.repeat(6000), 4), current];
+    const compacted = compactMessages(history, { budget: 800, estimate });
+    assert(compacted?.includes(checkpoint) && compacted.includes(current) && estimate(compacted) <= 800,
+      'el recorte de la petición conserva literalmente el checkpoint completo y el mensaje actual');
+  }
 
   {
     const messages = [system('sys'), user('hola')];
@@ -1348,7 +1377,7 @@ async function main() {
     const correction = 'Corrección literal: usa $& y $` como valores';
     const source = [
       checkpoint,
-      ...Array.from({ length: 40 }, (_, index) => toolResult(`old-${index}`, 'fs_read', 'x'.repeat(8000))),
+      ...Array.from({ length: 40 }, (_, index) => toolResult(`old-${index}`, 'fs_read', `${index}: ${'x'.repeat(8000)}`)),
       user(correction),
       toolResult('last', 'fs_read', `Inicio ${'x'.repeat(3000)} código de salida 17`),
     ];
@@ -1389,6 +1418,41 @@ async function main() {
         decision.summary.includes('> ## Encargo actual\n> Seguir con final.csv.'),
       'el checkpoint separa la cita del historial y el texto generado aunque el modelo escriba encabezados',
     );
+    await runtime.shutdown();
+  }
+
+  {
+    await openCompaction();
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const state = runtime._internal.state();
+    const { sessions } = await state.harness.snapshot(state.SessionsDoc, state.ctx);
+    const run = {
+      ...fakeRuntime(sessions[session.id].conversationId),
+      settings: { compaction: POLICY },
+      agent: async () => ({ model: { provider: 'faux', modelId: 'faux-1' } }),
+      models: {
+        getModel: () => ({ workingWindow: WINDOW, maxTokens: 2048 }),
+        completeSimple: async () => ({ stopReason: 'stop', content: [{ type: 'text', text: '## Encargo actual\nContinuar.' }] }),
+      },
+    };
+    const goal = 'Entrega el informe en PDF. No lo publiques sin mi aprobación.';
+    const failed = { ...assistant(''), stopReason: 'error', errorMessage: 'EACCES: salida/final.pdf' };
+    const edit = toolResult('edit', 'fs_edit', JSON.stringify({ path: 'salida/datos.csv', replacements: 1 }));
+    const source = [user(goal), edit];
+    let decision = await compactionModule.beforeCompact(
+      { ...fakeCompaction(), messages: source, entries: [...source, failed].map((model) => ({ model: [model] })) }, run, state.ctx,
+    );
+    for (let index = 0; index < 6; index++) {
+      const checkpoint = user(`The conversation history before this point was compacted into the following summary:\n<summary>\n${decision.summary}\n</summary>`);
+      decision = await compactionModule.beforeCompact(
+        { ...fakeCompaction(), entries: [{ kind: 'pi.compaction', model: [checkpoint] }],
+          messages: [checkpoint, user(`Corrección ${index}: usa la nueva cifra`)] }, run, state.ctx,
+      );
+    }
+    assert(decision?.summary.includes(goal) && decision.summary.includes('Corrección 5') &&
+      decision.summary.includes('salida/datos.csv') && decision.summary.includes(failed.errorMessage) &&
+      decision.summary.length < 1500 && decision.summary.split(goal).length === 2,
+      'seis relevos conservan encargo, corrección, archivo y error aunque el resumidor los omita, sin acumular checkpoints');
     await runtime.shutdown();
   }
 
@@ -1477,19 +1541,22 @@ async function main() {
   {
     const policy = compactionModule.DEFAULT_POLICY;
     assert(
-      compactionModule.workingWindow(1000000) === 500000 && compactionModule.workingWindow(200000) === 200000,
-      'la ventana de trabajo nunca pasa de 500 k',
+      WORKING_WINDOW === 256000 &&
+        compactionModule.workingWindow(1000000) === WORKING_WINDOW && compactionModule.workingWindow(200000) === 200000,
+      'la ventana por defecto y el tope son 256 k y se respeta una capacidad inferior',
     );
     assert(
-      compactionModule.thresholdsFor(policy, compactionModule.compactionWindow(500000, policy)).compact === 400000 &&
+      compactionModule.thresholdsFor(policy, compactionModule.compactionWindow(WORKING_WINDOW, policy)).compact === 204800 &&
         compactionModule.thresholdsFor(policy, compactionModule.compactionWindow(200000, policy)).compact === 160000,
       'la compactación empieza al 80 % de la ventana de trabajo',
     );
     assert(
-      compactionModule.compactionWindow(8192, policy) === 8192 &&
-        compactionModule.compactionWindow(500000, { ...policy, enabled: false }) === 500000,
-      'una ventana pequeña o la compactación desactivada no inventan sitio',
+      compactionModule.thresholdsFor(policy, compactionModule.compactionWindow(8192, policy, 5735)).compact === 5735 &&
+        compactionModule.compactionWindow(WORKING_WINDOW, { ...policy, enabled: false }) === WORKING_WINDOW,
+      'la ventana pequeña compacta según el presupuesto de petición, incluso con la reserva global mayor',
     );
+    assert(policy.reserveTokens === 8389 && policy.keepRecentTokens === 10240 && policy.backgroundTokens === 16777,
+      'la reserva, la cola y el aviso escalan con la ventana de trabajo');
     for (const window of [32768, 128000, 200000]) {
       const thresholds = compactionModule.thresholdsFor(compactionModule.DEFAULT_POLICY, window);
       assert(
