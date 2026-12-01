@@ -439,21 +439,35 @@ def _submit_handler(handler, params, msg_id, method_name) -> Future | None:
     return future
 
 def main() -> None:
-    try:
-        init_db()
-    except Exception as exc:
-        logger.exception("init_db failed during startup: %s", exc)
+    # init_db (SQLite) y warm_core (imports puros) solapan con el preload de numpy,
+    # que debe quedarse en el hilo principal por el loader lock de Windows/OpenBLAS.
+    startup: dict[str, Any] = {}
+
+    def _init_and_warm_core() -> None:
         try:
-            send_notification("db_init_failed", {"message": str(exc)})
+            init_db()
+        except Exception as exc:
+            startup["init_exc"] = exc
+            logger.exception("init_db failed during startup: %s", exc)
+            return
+        startup["warm_failed_core"] = HANDLERS.warm_core()
+
+    startup_thread = threading.Thread(target=_init_and_warm_core, name="startup-init-warm", daemon=True)
+    startup_thread.start()
+    _preload_numpy_before_ready()
+    startup_thread.join()
+
+    init_exc = startup.get("init_exc")
+    if init_exc is not None:
+        try:
+            send_notification("db_init_failed", {"message": str(init_exc)})
         except Exception:
             logger.exception("Failed to emit db_init_failed notification")
         sys.exit(1)
 
-    _warm_failed_core = HANDLERS.warm_core()
+    _warm_failed_core = startup.get("warm_failed_core", [])
     if os.environ.get("ANTARES_WARM_DEFERRED", "").strip().lower() in {"1", "true", "yes"}:
         HANDLERS.warm_deferred()
-
-    _preload_numpy_before_ready()
 
     scheduler = get_scheduler()
 
