@@ -9,6 +9,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 - Al detener el cursor sobre un Bot en la barra lateral aparece una tarjeta con su avatar, descripción y la última respuesta con su antigüedad.
+- La página de Habilidades ocupa todo el ancho con una rejilla de tarjetas. Filtra por Todas, Pendientes o Activas, agrupa primero las pendientes de revisión y muestra el origen de cada habilidad.
+- El panel de cada Bot tiene una pestaña «Conectores» con los complementos y servidores MCP conectados. Un interruptor por conector permite o bloquea sus herramientas para ese Bot, y los que piden volver a autorizar muestran «Reconectar».
 - El agente puede listar los canales públicos de Slack y publicar un mensaje. Publicar pide aprobación manual. Acceso completo, la regla del canal y una regla con alcance no la conceden solos.
 - Puedes pedir un agente nuevo en el chat de Agentes. Revisa y ajusta la propuesta antes de guardar y abre el agente desde la misma tarjeta.
 - Los informes PDF del chat se pueden abrir en una pestaña del navegador integrado con zoom y navegación por páginas. El servidor de vista previa admite lecturas parciales de archivos locales.
@@ -209,6 +211,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- «Ir al final» tiene su propio espacio encima del campo de mensaje del Agente. El historial sigue la respuesta cuando crece y conserva la posición al leer mensajes anteriores.
 - Las páginas embebidas en el chat se muestran aunque nunca informen su altura y reciben el tema al cargar. La captura de recuerdos usa marcas de tiempo enteras, la bandeja de atención no falla con un expediente sin crear y la inicial del avatar respeta emojis y letras compuestas.
 - En la vista Normal, el avatar de actividad sigue visible mientras el agente escribe durante un turno.
 - Agent conserva la poda de resultados entre peticiones y el marcador de caché de Claude vía OpenRouter al limitar herramientas. La compactación tiene en cuenta el espacio reservado para la respuesta, respeta el foco manual, conserva más del checkpoint anterior si falla el resumidor y guarda las entradas válidas de memoria que devuelve el modelo.

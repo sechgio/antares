@@ -96,7 +96,7 @@ export default function ContextUsage({ usage, model, contextWindow, thresholds, 
         type="button"
         aria-label="Contexto usado"
         aria-describedby={open ? cardId : undefined}
-        className={`inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-full px-1.5 text-[12px] tabular-nums transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] ${level === 'warn' ? 'text-[var(--accent-yellow)]' : level === 'critical' ? 'text-[var(--accent-red)]' : 'text-[var(--text-muted)]'}`}
+        className={`inline-flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-full px-1.5 text-[12px] tabular-nums transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] ${level === 'warn' ? 'text-[var(--accent-yellow)]' : level === 'critical' ? 'text-[var(--accent-red)]' : 'text-[var(--text-muted)]'}`}
       >
         {(max || compacting) && <Ring ratio={ratio} level={level} spinning={compacting} />}
         {compacting ? <span className="sr-only">Compactando…</span> : max ? <span className="sr-only">{percent}</span> : formatTokens(used)}

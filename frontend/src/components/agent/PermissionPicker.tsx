@@ -66,7 +66,7 @@ export default function PermissionPicker({ value, onChange, disabled, pending, r
       ref={menu.triggerRef}
       variant="none"
       size="none"
-      className={`flex h-8 min-w-8 items-center justify-center gap-1 rounded-full px-2 text-[12px] transition-colors hover:bg-[var(--bg-input)] disabled:opacity-50 ${value === 'full' ? 'text-orange-500' : 'text-[var(--text-muted)]'}`}
+      className={`flex h-7 min-w-7 items-center justify-center gap-1 rounded-full px-2 text-[12px] transition-colors hover:bg-[var(--bg-input)] disabled:opacity-50 ${value === 'full' ? 'text-orange-500' : 'text-[var(--text-muted)]'}`}
       aria-label={`Permisos: ${selected.label}${ruleSummary ? `, ${ruleSummary}` : ''}`}
       aria-haspopup="menu"
       aria-expanded={isOpen}

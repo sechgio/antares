@@ -122,3 +122,26 @@ it('muestra el diff de una habilidad pendiente y la aprueba con su hash', async 
   await waitFor(() => expect(approve).toHaveBeenCalledWith(skill.id, 'e'.repeat(64)));
   expect(review).toHaveBeenCalledWith(skill.id);
 });
+
+it('agrupa las pendientes y filtra por estado de revisión', async () => {
+  vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValue({
+    skills: [
+      { id: 'f'.repeat(24), name: 'pdf-review', description: 'Revisa PDF', review_status: 'pending' },
+      { id: 'g'.repeat(24), name: 'minutas', description: 'Redacta minutas', review_status: 'approved', provenance: 'library' },
+    ],
+    library: 'C:/skills', warnings: [], truncated: false,
+  });
+  render(<ComplementosView />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades' }));
+  const skills = await screen.findByRole('region', { name: 'Habilidades disponibles' });
+  expect(within(skills).getByRole('heading', { name: /Pendientes de revisión/ })).toBeInTheDocument();
+  expect(within(skills).getByText('Biblioteca')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /^Pendientes/ }));
+  expect(within(skills).getByText('pdf-review')).toBeInTheDocument();
+  expect(within(skills).queryByText('minutas')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /^Activas/ }));
+  expect(screen.queryByText('pdf-review')).not.toBeInTheDocument();
+  expect(screen.getByText('minutas')).toBeInTheDocument();
+});

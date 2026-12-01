@@ -190,7 +190,7 @@ export function AgentSidebar({
                           {...hover}
                           onClick={() => void openProfileSession(profile)}
                         >
-                          <BotAvatar seed={profile.id} name={profile.name} color={profile.color} size={32} />
+                          <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={32} />
                           <span className="flex min-w-0 flex-1 flex-col">
                             <span className="flex min-w-0 items-center justify-between gap-1.5">
                               <span
@@ -252,7 +252,7 @@ export function AgentSidebar({
                         onClick={() => void openProfileSession(profile)}
                       >
                         <span className="relative">
-                          <BotAvatar seed={profile.id} name={profile.name} color={profile.color} size={48} />
+                          <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={48} />
                           {menu.unread && (
                             <span
                               aria-hidden="true"
