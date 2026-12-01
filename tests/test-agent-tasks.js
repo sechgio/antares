@@ -845,7 +845,10 @@ async function dreamingRoutine() {
       return { promoted: 1, updated: 0, deduplicated: 0, rejected: 0, insufficient: 0, obsoleted: 0, archived: 1, superseded: 0 };
     }
     if (method === 'agent_internal_memory_capture_input') return { since_ts: 0, memories: [] };
-    if (method === 'agent_internal_memory_capture') return { promoted: 0, updated: 0, deduplicated: 0 };
+    if (method === 'agent_internal_memory_capture') {
+      assert.ok(Number.isInteger(params.up_to_ts), `up_to_ts debe ser entero: ${params.up_to_ts}`);
+      return { promoted: 0, updated: 0, deduplicated: 0 };
+    }
     throw new Error(`Puente inesperado: ${method}`);
   };
   const open = async () => {

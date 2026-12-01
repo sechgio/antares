@@ -64,6 +64,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+- Los botones de la cabecera de Bots y de la conversación muestran el mismo tooltip oscuro que el resto de la app, con el atajo `Ctrl+K` en la búsqueda. «Entregables» pasa a ser un icono de la cabecera, y la lista de Bots solo se pliega cuando quedan dos o más ocultos («Ver N más»).
 - Las delegaciones que usan la API directa de Claude piden cinco minutos de caché. El diagnóstico local registra el tiempo al primer token, la duración de la llamada y los tokens nuevos, leídos y escritos en caché.
 - Antares carga antes la fuente de la interfaz y evita inicializar el motor de conversaciones al abrir las herramientas locales. Reportes de Campo muestra de inmediato la hoja del panel seleccionado.
 - Antares ocupa menos y reserva menos memoria: el backend deja de incluir pandas y numpy (unos 375 MB menos de memoria reservada al arrancar), la app carga menos JavaScript al abrirse y el agente se empaqueta con solo los módulos que usa. Los PDF de Padrones y Volantes se ven igual.
@@ -207,6 +208,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Las páginas embebidas en el chat se muestran aunque nunca informen su altura y reciben el tema al cargar. La captura de recuerdos usa marcas de tiempo enteras, la bandeja de atención no falla con un expediente sin crear y la inicial del avatar respeta emojis y letras compuestas.
 - Agent conserva la poda de resultados entre peticiones y el marcador de caché de Claude vía OpenRouter al limitar herramientas. La compactación tiene en cuenta el espacio reservado para la respuesta, respeta el foco manual, conserva más del checkpoint anterior si falla el resumidor y guarda las entradas válidas de memoria que devuelve el modelo.
 - Los chats muestran la misma mascota que el panel Bots. La mascota gira y rebota mientras trabaja y permanece quieta con movimiento reducido.
 - En chats estrechos, los controles pueden bajar de fila. El historial de un Bot fijado queda fuera de su mascota, y si falla la imagen aparece su inicial.

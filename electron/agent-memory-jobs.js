@@ -265,7 +265,7 @@ async function captureSession(state, session, now, signal) {
   const window = (messages || []).filter((msg) => Number(msg.ts) > since);
   const last = window[window.length - 1];
   if (!last || last.role !== 'assistant') return null;
-  const lastTs = Number(last.ts) || 0;
+  const lastTs = Math.ceil(Number(last.ts) || 0);
   if (now - lastTs < CAPTURE_QUIET_MS || lastTs <= since) return null;
   const recent = window.slice(-CAPTURE_MAX_MESSAGES);
   const { serializeTranscript } = require('./agent-compaction');

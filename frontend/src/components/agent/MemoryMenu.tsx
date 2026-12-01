@@ -7,6 +7,7 @@ import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { useDialog } from '../../hooks/useDialog';
 import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
+import { WithHoverTooltip } from '../ui/HoverTooltip';
 import Input from '../ui/Input';
 import Textarea from '../ui/Textarea';
 import { METHOD_LABELS } from './methodLabels';
@@ -149,19 +150,20 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
 
   return (
     <>
-      <Button
-        ref={menu.triggerRef}
-        variant="none"
-        size="none"
-        aria-label="Memoria del agente"
-        aria-haspopup="dialog"
-        aria-expanded={menu.isOpen}
-        title="Memoria del agente"
-        onClick={toggle}
-        className="flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
-      >
-        <Brain size={14} />
-      </Button>
+      <WithHoverTooltip label="Memoria del agente">
+        <Button
+          ref={menu.triggerRef}
+          variant="none"
+          size="none"
+          aria-label="Memoria del agente"
+          aria-haspopup="dialog"
+          aria-expanded={menu.isOpen}
+          onClick={toggle}
+          className="flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
+        >
+          <Brain size={14} />
+        </Button>
+      </WithHoverTooltip>
       {menu.isOpen && createPortal(
         <div
           ref={menu.popupRef}

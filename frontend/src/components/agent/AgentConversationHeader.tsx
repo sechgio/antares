@@ -1,8 +1,9 @@
-import { CalendarClock, Globe, Paperclip, Wrench } from 'lucide-react';
+import { CalendarClock, Globe, Package, Paperclip, Wrench } from 'lucide-react';
 import { type AgentProfile, type AgentSession } from '../../api/agentApi';
 import { useToast } from '../../hooks/useToast';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Button from '../ui/Button';
+import { WithHoverTooltip } from '../ui/HoverTooltip';
 import MemoryMenu from './MemoryMenu';
 import ConversationMenu from './ConversationMenu';
 import type { useAgentTranscript } from './useAgentTranscript';
@@ -40,7 +41,7 @@ export function AgentConversationHeader({
   setIncognito: (id: string, incognito: boolean) => Promise<void>;
   setAttentionInboxOpen: (open: boolean) => void;
 }) {
-  const { context, messages, transcriptView, setTranscriptView, setHistorySearchOpen } = transcript;
+  const { context, messages, transcriptView, setTranscriptView, setHistorySearchOpen, hasArtifacts, setArtifactShelfOpen } = transcript;
   const { toolsMenu, setToolsQuery, setToolsFilter, toolCount } = agentTools;
   return (
     <>
@@ -53,62 +54,78 @@ export function AgentConversationHeader({
           </div>
           <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
             {context?.files.some((file) => file.path !== context.workspace) && (
-              <Button
-                ref={contextMenu.triggerRef}
-                variant="none"
-                size="none"
-                aria-label="Archivos y accesos"
-                aria-haspopup="dialog"
-                aria-expanded={contextMenu.isOpen}
-                title="Archivos y accesos"
-                onClick={contextMenu.toggle}
+              <WithHoverTooltip label="Archivos y accesos">
+                <Button
+                  ref={contextMenu.triggerRef}
+                  variant="none"
+                  size="none"
+                  aria-label="Archivos y accesos"
+                  aria-haspopup="dialog"
+                  aria-expanded={contextMenu.isOpen}
+                  onClick={contextMenu.toggle}
+                  className="flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
+                >
+                  <Paperclip size={14} />
+                </Button>
+              </WithHoverTooltip>
+            )}
+            {hasArtifacts && (
+              <WithHoverTooltip label="Entregables">
+                <button
+                  type="button"
+                  aria-label="Entregables"
+                  onClick={() => setArtifactShelfOpen(true)}
+                  className="flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
+                >
+                  <Package size={14} />
+                </button>
+              </WithHoverTooltip>
+            )}
+            <WithHoverTooltip label="Encargos programados">
+              <button
+                type="button"
+                aria-label="Encargos programados"
+                onClick={() => setTasksOpen(true)}
                 className="flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
               >
-                <Paperclip size={14} />
-              </Button>
-            )}
-            <button
-              type="button"
-              aria-label="Encargos programados"
-              title="Encargos programados"
-              onClick={() => setTasksOpen(true)}
-              className="flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
-            >
-              <CalendarClock size={14} />
-            </button>
-            <button
-              type="button"
-              aria-label="Navegador del agente"
-              aria-pressed={browserOpen}
-              title={browserOpen ? 'Cerrar el navegador del agente' : 'Abrir el navegador del agente'}
-              onClick={() => setBrowserOpen((open) => !open)}
-              className={`flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] ${browserOpen ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
-            >
-              <Globe size={14} />
-            </button>
+                <CalendarClock size={14} />
+              </button>
+            </WithHoverTooltip>
+            <WithHoverTooltip label={browserOpen ? 'Cerrar el navegador del agente' : 'Abrir el navegador del agente'}>
+              <button
+                type="button"
+                aria-label="Navegador del agente"
+                aria-pressed={browserOpen}
+                onClick={() => setBrowserOpen((open) => !open)}
+                className={`flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] ${browserOpen ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
+              >
+                <Globe size={14} />
+              </button>
+            </WithHoverTooltip>
             <MemoryMenu profiles={profiles} sessionId={sessionId} onTrialQueued={() => setTasksOpen(true)} />
-            <Button
-              ref={toolsMenu.triggerRef}
-              variant="none"
-              size="none"
-              aria-label="Herramientas del agente"
-              aria-haspopup="dialog"
-              aria-expanded={toolsMenu.isOpen}
-              title="Herramientas del agente"
-              onClick={() => {
-                setToolsQuery('');
-                setToolsFilter('all');
-                toolsMenu.toggle();
-              }}
-              className="relative flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
-            >
-              <Wrench size={14} />
-              {toolCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--accent-primary)] px-0.5 text-[8px] font-semibold text-[var(--text-on-accent)]">
-                  {toolCount}
-                </span>
-              )}
-            </Button>
+            <WithHoverTooltip label="Herramientas del agente">
+              <Button
+                ref={toolsMenu.triggerRef}
+                variant="none"
+                size="none"
+                aria-label="Herramientas del agente"
+                aria-haspopup="dialog"
+                aria-expanded={toolsMenu.isOpen}
+                onClick={() => {
+                  setToolsQuery('');
+                  setToolsFilter('all');
+                  toolsMenu.toggle();
+                }}
+                className="relative flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
+              >
+                <Wrench size={14} />
+                {toolCount > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--accent-primary)] px-0.5 text-[8px] font-semibold text-[var(--text-on-accent)]">
+                    {toolCount}
+                  </span>
+                )}
+              </Button>
+            </WithHoverTooltip>
             <ConversationMenu
               session={session}
               messages={messages}

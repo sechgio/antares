@@ -724,7 +724,7 @@ it('muestra los bots fuera del límite y los chats plegados al abrir Ocultos', a
   const hidden = within(sidebar.getByRole('group', { name: 'Elementos ocultos' }));
   expect(hidden.getByTitle('Abrir conversación con Bot 6')).toBeVisible();
   expect(hidden.getByRole('button', { name: 'Chat oculto' })).toBeVisible();
-  expect(sidebar.queryByRole('button', { name: /Ver todos/ })).not.toBeInTheDocument();
+  expect(sidebar.queryByRole('button', { name: /^Ver \d+ más$/ })).not.toBeInTheDocument();
 
   fireEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -737,7 +737,7 @@ it('muestra los bots fuera del límite y los chats plegados al abrir Ocultos', a
   fireEvent.click(screen.getByRole('menuitem', { name: 'Mostrar en la barra lateral' }));
   expect(sidebar.getByRole('button', { name: 'Ocultos (1)' })).toHaveAttribute('aria-expanded', 'true');
   expect(hidden.queryByTitle('Abrir conversación con Bot 6')).not.toBeInTheDocument();
-  fireEvent.click(sidebar.getByRole('button', { name: 'Ver todos (7)' }));
+  expect(sidebar.queryByRole('button', { name: /^Ver \d+ más$/ })).not.toBeInTheDocument();
   expect(sidebar.getByTitle('Abrir conversación con Bot 6')).toBeVisible();
 
   view.unmount();
@@ -874,7 +874,28 @@ it('muestra la última respuesta y permite plegar y desplegar el historial de un
   expect(bots.getByRole('img', { name: 'Kai' })).toBeVisible();
 });
 
-it('muestra seis agentes y despliega el resto con Ver todos', async () => {
+it('ofrece crear un bot cuando no hay ninguno', async () => {
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [] });
+  render(<AgentView />);
+  const agents = within(await screen.findByRole('region', { name: 'Agentes' }));
+  expect(await agents.findByText(/Todavía no tienes bots/)).toBeVisible();
+  expect(agents.getByRole('button', { name: 'Crear bot' })).toBeVisible();
+});
+
+it('no pliega si solo sobraría un agente', async () => {
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: Array.from({ length: 7 }, (_, index) => ({
+    id: `a${index}`, name: `Agente ${index}`, description: '', instructions: 'x', starter: '', tools: null, created_at: 1, updated_at: 1,
+  })) });
+  render(<AgentView />);
+  const agents = within(await screen.findByRole('region', { name: 'Agentes' }));
+  await agents.findByRole('img', { name: 'Agente 6' });
+  expect(agents.getAllByRole('img')).toHaveLength(7);
+  expect(agents.queryByRole('button', { name: /^Ver \d+ más$/ })).not.toBeInTheDocument();
+});
+
+it('muestra seis agentes y despliega el resto con Ver más', async () => {
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
   vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: Array.from({ length: 8 }, (_, index) => ({
     id: `a${index}`, name: `Agente ${index}`, description: '', instructions: 'x', starter: '', tools: null, created_at: 1, updated_at: 1,
@@ -884,7 +905,7 @@ it('muestra seis agentes y despliega el resto con Ver todos', async () => {
   await agents.findByRole('img', { name: 'Agente 0' });
   expect(agents.getAllByRole('img')).toHaveLength(6);
   expect(agents.queryByRole('img', { name: 'Agente 6' })).not.toBeInTheDocument();
-  const more = agents.getByRole('button', { name: 'Ver todos (8)' });
+  const more = agents.getByRole('button', { name: 'Ver 2 más' });
   expect(more).toHaveAttribute('aria-expanded', 'false');
   fireEvent.click(more);
   expect(agents.getAllByRole('img')).toHaveLength(8);
@@ -893,7 +914,7 @@ it('muestra seis agentes y despliega el resto con Ver todos', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Buscar en Bots' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Buscar en Bots' }), { target: { value: 'Agente 7' } });
   expect(agents.getByRole('img', { name: 'Agente 7' })).toBeInTheDocument();
-  expect(agents.queryByRole('button', { name: /Ver todos/ })).not.toBeInTheDocument();
+  expect(agents.queryByRole('button', { name: /^Ver \d+ más$/ })).not.toBeInTheDocument();
 });
 
 it('fija agentes en una cuadrícula y los desfija desde el menú', async () => {

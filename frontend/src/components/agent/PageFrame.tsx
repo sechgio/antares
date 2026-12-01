@@ -5,6 +5,7 @@ const adjustmentsSchema = z.record(z.string(), z.record(z.string(), z.union([z.s
 export type PageAdjustments = z.infer<typeof adjustmentsSchema>;
 
 const PAGE_HEIGHT = { initial: 360, min: 120, max: 20000 };
+const PAGE_REVEAL_MS = 1500;
 export const PAGE_INLINE_MAX = 640;
 const PAGE_THEME = {
   '--page-text': '--text-primary',
@@ -13,6 +14,11 @@ const PAGE_THEME = {
   '--page-field': '--bg-input',
   '--page-accent': '--accent-primary',
 } as const;
+
+function reveal(frame: HTMLIFrameElement) {
+  frame.classList.remove('is-loading');
+  frame.setAttribute('aria-busy', 'false');
+}
 
 function seatFrame(slot: HTMLElement, frame: HTMLIFrameElement) {
   if (frame.parentElement === slot) return;
@@ -37,7 +43,7 @@ export function useAgentPageFrame(
   const schemeRef = useRef(colorScheme);
   const onHeightRef = useRef(onHeight);
   const onAdjustmentsRef = useRef(onAdjustments);
-  const api = useRef({ seat(_slot: HTMLDivElement | null) {} });
+  const api = useRef({ seat(_slot: HTMLDivElement | null) {}, sendTheme() {} });
   urlRef.current = url;
   titleRef.current = title;
   schemeRef.current = colorScheme;
@@ -55,6 +61,12 @@ export function useAgentPageFrame(
       frame.style.height = `${PAGE_HEIGHT.initial}px`;
       frame.style.colorScheme = schemeRef.current;
       frame.setAttribute('src', urlRef.current);
+      const created = frame;
+      created.addEventListener('load', () => {
+        api.current.sendTheme();
+        // A page that never reports its height would stay invisible as an empty box.
+        window.setTimeout(() => reveal(created), PAGE_REVEAL_MS);
+      });
       frameRef.current = frame;
     }
     frame.title = titleRef.current;
@@ -93,19 +105,23 @@ export function useAgentPageFrame(
     frame.setAttribute('src', url);
   }, [url]);
 
-  useEffect(() => {
+  api.current.sendTheme = () => {
     const frame = frameRef.current;
     if (!frame) return;
-    const sendTheme = () => {
-      frame.style.colorScheme = colorScheme;
-      const tokens = getComputedStyle(document.documentElement);
-      const vars = Object.fromEntries(
-        Object.entries(PAGE_THEME).map(([name, token]) => [name, tokens.getPropertyValue(token).trim()]),
-      );
-      frame.contentWindow?.postMessage({ type: 'antares-page-theme', colorScheme, vars }, '*');
-    };
+    frame.style.colorScheme = schemeRef.current;
+    const tokens = getComputedStyle(document.documentElement);
+    const vars = Object.fromEntries(
+      Object.entries(PAGE_THEME).map(([name, token]) => [name, tokens.getPropertyValue(token).trim()]),
+    );
+    frame.contentWindow?.postMessage({ type: 'antares-page-theme', colorScheme: schemeRef.current, vars }, '*');
+  };
+
+  useEffect(() => api.current.sendTheme(), [colorScheme, url]);
+
+  useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+      const frame = frameRef.current;
+      if (!frame?.contentWindow || event.source !== frame.contentWindow) return;
       if (event.data?.type === 'antares-design-adjustments' && onAdjustmentsRef.current) {
         const parsed = adjustmentsSchema.safeParse(event.data.adjustments);
         if (parsed.success) onAdjustmentsRef.current(parsed.data);
@@ -115,21 +131,17 @@ export function useAgentPageFrame(
       if (!Number.isFinite(next)) return;
       const clamped = Math.min(PAGE_HEIGHT.max, Math.max(PAGE_HEIGHT.min, Math.ceil(next)));
       frame.style.height = `${clamped}px`;
-      frame.classList.remove('is-loading');
-      frame.setAttribute('aria-busy', 'false');
+      reveal(frame);
       onHeightRef.current?.(clamped);
     };
-    sendTheme();
-    frame.addEventListener('load', sendTheme);
     window.addEventListener('message', onMessage);
-    const observer = new MutationObserver(() => sendTheme());
+    const observer = new MutationObserver(() => api.current.sendTheme());
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
     return () => {
-      frame.removeEventListener('load', sendTheme);
       window.removeEventListener('message', onMessage);
       observer.disconnect();
     };
-  }, [colorScheme, url]);
+  }, []);
 
   useEffect(() => () => drop(), []);
 

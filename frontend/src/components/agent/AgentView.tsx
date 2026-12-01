@@ -24,6 +24,7 @@ import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { useConversationDrafts } from './useConversationDrafts';
 import AgentAttentionInbox from './AgentAttentionInbox';
 import Button from '../ui/Button';
+import { WithHoverTooltip } from '../ui/HoverTooltip';
 import ContextChips from './ContextChips';
 import { toggleId } from './SidebarItemMenu';
 import AgentBrowserPanel from './AgentBrowserPanel';
@@ -561,17 +562,21 @@ export default function AgentView({
           aria-label="Conversación del agente"
           className="agent-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-base)] max-md:pt-9"
         >
-          <Button
-            variant="none"
-            size="none"
-            className="absolute left-3 top-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:top-2 md:size-7"
-            aria-label={sidebarOpen ? 'Ocultar barra lateral' : 'Mostrar barra lateral'}
-            title={sidebarOpen ? 'Ocultar barra lateral' : 'Mostrar barra lateral'}
-            aria-expanded={sidebarOpen}
-            onClick={() => setSidebarOpen((open) => !open)}
+          <WithHoverTooltip
+            label={sidebarOpen ? 'Ocultar barra lateral' : 'Mostrar barra lateral'}
+            className="absolute left-3 top-1.5 z-10 md:top-2"
           >
-            {sidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
-          </Button>
+            <Button
+              variant="none"
+              size="none"
+              className="flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:size-7"
+              aria-label={sidebarOpen ? 'Ocultar barra lateral' : 'Mostrar barra lateral'}
+              aria-expanded={sidebarOpen}
+              onClick={() => setSidebarOpen((open) => !open)}
+            >
+              {sidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+            </Button>
+          </WithHoverTooltip>
           {onConfigureProvider && (
             <Button variant="none" size="none" aria-label="Configurar proveedor" onClick={onConfigureProvider}
               className="absolute left-11 top-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:hidden">

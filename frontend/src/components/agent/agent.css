@@ -1049,6 +1049,12 @@ textarea.agent-panel__input {
   position: relative;
   overflow: hidden;
 }
+.agent-panel__clip:has(iframe.is-loading) {
+  border-radius: 12px;
+  background: linear-gradient(90deg, var(--bg-input), var(--bg-elevated), var(--bg-input));
+  background-size: 200% 100%;
+  animation: agentPanelShimmer 1.2s linear infinite;
+}
 .agent-panel__clip.is-clipped::after {
   content: '';
   position: absolute;

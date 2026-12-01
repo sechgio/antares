@@ -387,8 +387,8 @@ function markDelivered(doc, mailId, kind) {
   if (mail) mail[kind === 'answer' ? 'answer_delivered' : 'delivered'] = true;
 }
 
-function inbox(doc) {
-  ensure(doc);
+function inbox(snapshot) {
+  const doc = ensure(snapshot);
   return {
     needs_you: Object.values(doc.items)
       .filter((item) => item.status === 'needs_you')

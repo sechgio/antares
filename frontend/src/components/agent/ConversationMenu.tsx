@@ -5,6 +5,7 @@ import type { AgentMessage, AgentSession } from '../../api/agentApi';
 import type { TranscriptView } from './AgentTimeline';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Button from '../ui/Button';
+import { WithHoverTooltip } from '../ui/HoverTooltip';
 import Input from '../ui/Input';
 
 const VIEWS: { value: TranscriptView; label: string; hint: string }[] = [
@@ -49,19 +50,20 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
 
   return (
     <>
-      <Button
-        ref={menu.triggerRef}
-        variant="none"
-        size="none"
-        aria-label="Opciones de la conversación"
-        aria-haspopup="menu"
-        aria-expanded={menu.isOpen}
-        title="Opciones de la conversación"
-        onClick={menu.toggle}
-        className="flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
-      >
-        <MoreHorizontal size={15} />
-      </Button>
+      <WithHoverTooltip label="Opciones de la conversación">
+        <Button
+          ref={menu.triggerRef}
+          variant="none"
+          size="none"
+          aria-label="Opciones de la conversación"
+          aria-haspopup="menu"
+          aria-expanded={menu.isOpen}
+          onClick={menu.toggle}
+          className="flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
+        >
+          <MoreHorizontal size={15} />
+        </Button>
+      </WithHoverTooltip>
       {menu.isOpen && createPortal(
         <div
           ref={menu.popupRef}

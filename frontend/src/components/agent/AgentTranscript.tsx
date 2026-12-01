@@ -68,7 +68,6 @@ export function AgentTranscript({
   onOpenProfile: (profile: AgentProfile) => Promise<void>;
 }) {
   const {
-    hasArtifacts,
     earlier,
     setArtifactShelfOpen,
     jumpToEnd,
@@ -104,18 +103,11 @@ export function AgentTranscript({
   } = transcript;
   return (
     <>
-      {session && (hasArtifacts || earlier) && (
-        <div className="mx-auto flex w-full max-w-[768px] flex-wrap justify-end gap-1 px-4">
-          {hasArtifacts && (
-            <Button size="sm" variant="ghost" onClick={() => setArtifactShelfOpen(true)}>
-              Entregables
-            </Button>
-          )}
-          {earlier && (
-            <Button size="sm" variant="ghost" onClick={jumpToEnd}>
-              Volver a mensajes recientes
-            </Button>
-          )}
+      {session && earlier && (
+        <div className="mx-auto flex w-full max-w-[768px] justify-end px-4">
+          <Button size="sm" variant="ghost" onClick={jumpToEnd}>
+            Volver a mensajes recientes
+          </Button>
         </div>
       )}
       {session && historySearchOpen && (

@@ -4,6 +4,7 @@ import { ChartNoAxesColumn, ChevronDown, ChevronRight, EyeOff, Plus, Search, Sli
 import { type AgentProfile, type AgentSession } from '../../api/agentApi';
 import { type AiProviderSpec } from '../../api/aiProvidersApi';
 import Button from '../ui/Button';
+import { WithHoverTooltip } from '../ui/HoverTooltip';
 import { BotAvatar } from './AgentAvatar';
 import AgentEditor from './AgentEditor';
 import SidebarItemMenu, { arrangeSidebar, toggleId } from './SidebarItemMenu';
@@ -172,7 +173,8 @@ export function AgentSidebar({
               { label: '', items: arrangedProfiles.rest },
             ];
             const agentTotal = agentGroups.reduce((total, group) => total + group.items.length, 0);
-            let agentBudget = agentsExpanded || query ? agentTotal : AGENT_LIMIT;
+            const agentsCollapsible = agentTotal > AGENT_LIMIT + 1 && !query;
+            let agentBudget = agentsExpanded || !agentsCollapsible ? agentTotal : AGENT_LIMIT;
             const shownAgentGroups = agentGroups
               .map((group) => {
                 const items = group.items.slice(0, agentBudget);
@@ -284,12 +286,12 @@ export function AgentSidebar({
                       )}
                     </span>
                     <span
-                      className={`w-full truncate pr-[18px] text-center text-[12px] leading-4 text-[var(--text-primary)] ${menu.unread ? 'font-semibold' : 'font-medium'}`}
+                      className={`line-clamp-2 w-full px-0.5 text-center text-[12px] leading-4 text-[var(--text-primary)] [overflow-wrap:anywhere] ${menu.unread ? 'font-semibold' : 'font-medium'}`}
                     >
                       {profile.name}
                     </span>
                   </button>
-                  {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} absolute bottom-1.5 right-0.5 !size-5`)}
+                  {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} absolute left-1 top-1.5 !size-5`)}
                 </SidebarItemMenu>
               );
             };
@@ -341,47 +343,51 @@ export function AgentSidebar({
                     {agentsCollapsed && !searchOpen ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                     Bots
                   </button>
-                  <button
-                    type="button"
-                    className={BOT_HEADER_BUTTON}
-                    aria-label="Buscar en Bots"
-                    title="Buscar en Bots (Ctrl+K)"
-                    onClick={() => setSearchOpen(true)}
-                  >
-                    <Search size={14} />
-                  </button>
-                  <button
-                    ref={botOptions.triggerRef}
-                    type="button"
-                    className={BOT_HEADER_BUTTON}
-                    aria-label="Opciones de Bots"
-                    title="Opciones de Bots"
-                    aria-expanded={botOptions.isOpen}
-                    onClick={botOptions.toggle}
-                  >
-                    <SlidersHorizontal size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className={BOT_HEADER_BUTTON}
-                    aria-label="Uso y costo"
-                    title="Uso y costo"
-                    onClick={() => setUsageOpen(true)}
-                  >
-                    <ChartNoAxesColumn size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className={BOT_HEADER_BUTTON}
-                    aria-label="Crear agente"
-                    title="Crear un agente para una tarea repetitiva"
-                    onClick={() => {
-                      setAgentsCollapsed(false);
-                      setEditing('new');
-                    }}
-                  >
-                    <Plus size={13} />
-                  </button>
+                  <WithHoverTooltip label="Buscar en Bots" shortcut="Ctrl+K">
+                    <button
+                      type="button"
+                      className={BOT_HEADER_BUTTON}
+                      aria-label="Buscar en Bots"
+                      onClick={() => setSearchOpen(true)}
+                    >
+                      <Search size={14} />
+                    </button>
+                  </WithHoverTooltip>
+                  <WithHoverTooltip label="Opciones de Bots">
+                    <button
+                      ref={botOptions.triggerRef}
+                      type="button"
+                      className={BOT_HEADER_BUTTON}
+                      aria-label="Opciones de Bots"
+                      aria-expanded={botOptions.isOpen}
+                      onClick={botOptions.toggle}
+                    >
+                      <SlidersHorizontal size={14} />
+                    </button>
+                  </WithHoverTooltip>
+                  <WithHoverTooltip label="Uso y costo">
+                    <button
+                      type="button"
+                      className={BOT_HEADER_BUTTON}
+                      aria-label="Uso y costo"
+                      onClick={() => setUsageOpen(true)}
+                    >
+                      <ChartNoAxesColumn size={14} />
+                    </button>
+                  </WithHoverTooltip>
+                  <WithHoverTooltip label="Crear un agente para una tarea repetitiva">
+                    <button
+                      type="button"
+                      className={BOT_HEADER_BUTTON}
+                      aria-label="Crear agente"
+                      onClick={() => {
+                        setAgentsCollapsed(false);
+                        setEditing('new');
+                      }}
+                    >
+                      <Plus size={13} />
+                    </button>
+                  </WithHoverTooltip>
                 </div>
                 {botOptions.isOpen &&
                   botOptions.position &&
@@ -427,6 +433,19 @@ export function AgentSidebar({
                   {query && !hasDefaultChatMatches && visibleProfiles.length === 0 && (
                     <p className="px-2.5 py-2 text-[12px] text-[var(--text-muted)]">Sin resultados para «{query}».</p>
                   )}
+                  {!query && profiles.length === 0 && (
+                    <div className="flex flex-col items-start gap-2 px-2.5 py-3 text-[12px] text-[var(--agent-sidebar-secondary)]">
+                      <p>Todavía no tienes bots. Crea uno para una tarea que repites a menudo.</p>
+                      <button
+                        type="button"
+                        className="flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-[var(--agent-sidebar-title)] hover:bg-[var(--agent-sidebar-hover)]"
+                        onClick={() => setEditing('new')}
+                      >
+                        <Plus size={13} aria-hidden="true" />
+                        Crear bot
+                      </button>
+                    </div>
+                  )}
                   {query && renderHistory(DEFAULT_BOT, 'Antares')}
                   {shownAgentGroups.map((group, index) =>
                     group.label ? (
@@ -447,15 +466,15 @@ export function AgentSidebar({
                       </div>
                     ),
                   )}
-                  {agentTotal > AGENT_LIMIT && !query && (
+                  {agentsCollapsible && (
                     <button
                       type="button"
                       aria-expanded={agentsExpanded}
                       onClick={() => setAgentsExpanded((v) => !v)}
-                      className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-left text-[12px] text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)] hover:text-[var(--text-primary)]"
+                      className="flex h-8 w-full shrink-0 items-center gap-2 rounded-lg px-2.5 text-left text-[12px] text-[var(--agent-sidebar-secondary)] transition-colors hover:bg-[var(--agent-sidebar-hover)] hover:text-[var(--agent-sidebar-title)]"
                     >
-                      <ChevronDown size={14} className={agentsExpanded ? 'rotate-180' : ''} />
-                      {agentsExpanded ? 'Ver menos' : `Ver todos (${agentTotal})`}
+                      <ChevronDown size={14} aria-hidden="true" className={agentsExpanded ? 'rotate-180' : ''} />
+                      {agentsExpanded ? 'Ver menos' : `Ver ${agentTotal - AGENT_LIMIT} más`}
                     </button>
                   )}
                   {hiddenCount > 0 && !query && (
