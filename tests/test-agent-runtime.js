@@ -2217,6 +2217,8 @@ async function main() {
     await runtime.open({ storage: await openNodeSqliteStorage(dbPath), bridge: toolsBridge, skipImport: true });
     const { session: first } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const { session: second } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const { toolSelection } = require('../electron/agent-execution');
+    const onDemand = new Set(toolSelection(null).remove.map((tool) => tool.name));
     const selected = await runtime.handlers.agent_tools_set({ session_id: first.id, names: ['canvas_list'] });
     assert(
       selected.tools
@@ -2226,8 +2228,8 @@ async function main() {
       'selección exacta por conversación',
     );
     assert(
-      (await runtime.handlers.agent_tools_list({ session_id: second.id })).tools.every((t) => t.enabled),
-      'otra conversación conserva todas las herramientas',
+      (await runtime.handlers.agent_tools_list({ session_id: second.id })).tools.every((t) => t.enabled === !onDemand.has(t.name)),
+      'otra conversación conserva el catálogo inicial y ofrece coordinación bajo demanda',
     );
     assert(
       (await runtime.handlers.agent_tools_list({})).tools.every((t) => !('enabled' in t)),
@@ -2278,8 +2280,8 @@ async function main() {
     );
     await runtime.handlers.agent_tools_set({ session_id: first.id, names: null });
     assert(
-      (await runtime.handlers.agent_tools_list({ session_id: first.id })).tools.every((t) => t.enabled),
-      'null restablece las herramientas globales',
+      (await runtime.handlers.agent_tools_list({ session_id: first.id })).tools.every((t) => t.enabled === !onDemand.has(t.name)),
+      'null restablece el catálogo inicial',
     );
     await runtime.shutdown();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -3811,7 +3813,9 @@ async function main() {
     const defaults = require('../electron/agent-execution').defaultToolNames([
       ...runtime._internal.shared.toolSpecs.values(),
     ]);
-    const expected = new Set(defaults || plainTools.map((t) => t.name));
+    const { toolSelection } = require('../electron/agent-execution');
+    const removed = new Set(toolSelection(null).remove.map((tool) => tool.name));
+    const expected = new Set(defaults || plainTools.filter((t) => !removed.has(t.name)).map((t) => t.name));
     assert(
       plainTools.every((t) => t.enabled === expected.has(t.name)),
       'una conversación normal no hereda el agente',

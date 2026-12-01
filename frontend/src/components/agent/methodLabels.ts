@@ -218,7 +218,14 @@ export const METHOD_LABELS: Record<string, string> = {
   excel_update_range: 'Actualizar un rango de un libro de Excel',
   memory_search: 'Buscar en la memoria del agente',
   memory_remember: 'Guardar una preferencia o un hecho',
+  memory_forget: 'Olvidar un hecho no confirmado',
+  memory_tidy: 'Ordenar la memoria sin añadir líneas',
   procedure_learn: 'Guardar un procedimiento comprobado',
+  work_item: 'Anotar el expediente del agente',
+  agent_mail: 'Escribir a otro agente',
+  look_around: 'Proponer una mejora',
+  skills_guide: 'Ver el protocolo de esta versión',
+  agent_report: 'Cerrar el encargo delegado',
 };
 
 const MCP_TOOL = /^mcp2__(.+)-[0-9a-f]{12}__(.+)-[0-9a-f]{12}$/;

@@ -9,6 +9,7 @@ import AgentEditor from './AgentEditor';
 import SidebarItemMenu, { arrangeSidebar, toggleId } from './SidebarItemMenu';
 import type { useAgentSidebar } from './useAgentSidebar';
 import { DEFAULT_BOT, profileEditorProps } from './useAgentSidebar';
+import { AgentNeedsYou } from './AgentNeedsYou';
 import { SessionRow, SidebarGroupLabel, botActivityAge } from './AgentSidebarRows';
 
 const AGENT_LIMIT = 6;
@@ -141,6 +142,7 @@ export function AgentSidebar({
         )}
 
         <div className="flex min-h-0 flex-1 flex-col px-1">
+          <AgentNeedsYou onOpen={selectSession} />
           {(() => {
             const query = search.trim();
             const textQuery = query.toLocaleLowerCase('es');

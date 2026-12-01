@@ -26,6 +26,25 @@ export interface AgentScopedRule {
 
 export type AgentRunState = 'queued' | 'running' | 'waiting_approval' | 'blocked' | 'done' | 'failed' | 'cancelled' | 'uncertain';
 
+export interface AgentInboxItem {
+  id: string;
+  number: number;
+  title: string;
+  ask: string;
+  options?: string[];
+  recommended?: string;
+  owner_name?: string;
+  session_id?: string;
+}
+
+export interface AgentInboxSuggestion {
+  id: string;
+  title: string;
+  why: string;
+  ask?: string;
+  session_id?: string;
+}
+
 export interface AgentRunNode {
   id: string;
   kind: 'session' | 'delegation';
@@ -606,6 +625,11 @@ export const agentApi = {
     _invoke<{ id: number | null }>('agent_message_origin', { session_id, kind, ref }),
 
   agentRoomsList: (session_id: string) => _invoke<{ rooms: AgentRoom[] }>('agent_rooms_list', { session_id }),
+
+  agentInboxList: () => _invoke<{ needs_you: AgentInboxItem[]; suggestions: AgentInboxSuggestion[] }>('agent_inbox_list'),
+
+  agentSuggestionDismiss: (id: string) =>
+    _invoke<{ dismissed: boolean; id: string }>('agent_suggestion_dismiss', { id }),
 
   agentContextRemoveFile: (session_id: string, path: string) =>
     _invoke<{ removed: number }>('agent_context_remove_file', { session_id, path }),
