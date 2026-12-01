@@ -1,11 +1,12 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleX, House, Loader2, MessagesSquare, Moon, Plus, Search, Settings } from 'lucide-react';
+import { ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleX, House, Loader2, MessagesSquare, Moon, Plug, Plus, Search, Settings } from 'lucide-react';
 import { agentApi, type AgentProfile, type AgentSession, type AgentTask } from '../../api/agentApi';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
 import { BotAvatar } from './AgentAvatar';
+import AgentBotConnectors from './AgentBotConnectors';
 import { botActivityAge } from './AgentSidebarRows';
 
-type Tab = 'home' | 'chats';
+type Tab = 'home' | 'chats' | 'connectors';
 
 const ICON_BUTTON =
   'flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]';
@@ -98,6 +99,8 @@ export default function AgentBotPanel({
   onSelect,
   onNewChat,
   onSettings,
+  onOpenComplementos,
+  onProfileSaved,
 }: {
   profile: AgentProfile;
   chats: AgentSession[];
@@ -106,6 +109,8 @@ export default function AgentBotPanel({
   onSelect: (id: string) => void;
   onNewChat: () => void;
   onSettings: () => void;
+  onOpenComplementos?: (id?: string) => void;
+  onProfileSaved?: (profile: AgentProfile) => void;
 }) {
   const [tab, setTab] = useState<Tab>('home');
   const [tasks, setTasks] = useState<AgentTask[]>([]);
@@ -135,6 +140,9 @@ export default function AgentBotPanel({
   const tabs: { id: Tab; label: string; icon: ReactNode }[] = [
     { id: 'home', label: 'Inicio', icon: <House size={14} aria-hidden="true" /> },
     { id: 'chats', label: 'Chats', icon: <MessagesSquare size={14} aria-hidden="true" /> },
+    ...(onOpenComplementos && onProfileSaved
+      ? [{ id: 'connectors' as const, label: 'Conectores', icon: <Plug size={14} aria-hidden="true" /> }]
+      : []),
   ];
 
   return (
@@ -212,6 +220,15 @@ export default function AgentBotPanel({
               <p className={NOTE}>Pide a {profile.name} en el chat que ejecute algo según una programación o cuando ocurra algo.</p>
             )}
           </PanelSection>
+        </div>
+      ) : tab === 'connectors' && onOpenComplementos && onProfileSaved ? (
+        <div
+          role="tabpanel"
+          id={`${tabsId}-connectors-panel`}
+          aria-labelledby={`${tabsId}-connectors`}
+          className="custom-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-3 pt-2"
+        >
+          <AgentBotConnectors profile={profile} onOpenComplementos={onOpenComplementos} onProfileSaved={onProfileSaved} />
         </div>
       ) : (
         <div

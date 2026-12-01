@@ -739,6 +739,8 @@ export default function AgentView({
               void newSession(activeProfile);
             }}
             onSettings={() => sidebar.setEditing(activeProfile)}
+            onOpenComplementos={onOpenModule ? (id) => onOpenModule('complementos', id) : undefined}
+            onProfileSaved={(saved) => sidebar.saveProfile(saved)}
           />
         )}
         {filePreview && filePreview.sessionId === sessionId && !browserOpen && (

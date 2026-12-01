@@ -1,7 +1,12 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { agentApi, type AgentProfile, type AgentSession, type AgentTask } from '../../api/agentApi';
+import { connectionsApi, type ConnectionProviderSpec } from '../../api/connectionsApi';
+import { mcpApi } from '../../api/mcpApi';
 import AgentBotPanel, { partitionBotTasks } from './AgentBotPanel';
+import { withConnectorAccess } from './AgentBotConnectors';
+
+vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast: vi.fn() }) }));
 
 const DAY = 86_400_000;
 const NOW = 10 * DAY;
@@ -75,4 +80,52 @@ it('filtra los chats y crea uno nuevo desde la pestaña Chats', async () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Nuevo chat' }));
   expect(onNewChat).toHaveBeenCalled();
+});
+
+const provider = (id: string, label: string, extra: Partial<ConnectionProviderSpec>): ConnectionProviderSpec => ({
+  id, label, description: `Usa ${label}`, docs: '', auth_type: 'oauth_pkce', requires_client_secret: false, scopes: [],
+  redirect_hint: '', provider: id, configured: true, connected: false, ...extra,
+});
+
+it('cambia el acceso a un conector sobre la lista permitida o la de bloqueadas', () => {
+  expect(withConnectorAccess({ tools: null, tools_deny: ['x'] }, ['a', 'b'], false)).toEqual({ tools: null, tools_deny: ['x', 'a', 'b'] });
+  expect(withConnectorAccess({ tools: null, tools_deny: ['a', 'x'] }, ['a'], true)).toEqual({ tools: null, tools_deny: ['x'] });
+  expect(withConnectorAccess({ tools: ['x'] }, ['a'], true)).toEqual({ tools: ['x', 'a'], tools_deny: [] });
+  expect(withConnectorAccess({ tools: ['x', 'a'] }, ['a'], false)).toEqual({ tools: ['x'], tools_deny: [] });
+});
+
+it('lista los conectores del agente, bloquea uno y lleva a reconectar el que lo necesita', async () => {
+  vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ queues: [], tasks: [] });
+  vi.spyOn(connectionsApi, 'connectionsProviders').mockResolvedValue({
+    providers: [
+      provider('github', 'GitHub', { connected: true, account: 'octo' }),
+      provider('slack', 'Slack', { state: 'reauth_required' }),
+      provider('google', 'Google', {}),
+    ],
+    categories: [],
+  });
+  vi.spyOn(mcpApi, 'mcpServersList').mockResolvedValue({ servers: [] });
+  vi.spyOn(agentApi, 'agentToolsList').mockResolvedValue({
+    tools: [{ name: 'github_workflow_runs', gated: false, kind: 'native' }, { name: 'slack_post', gated: true, kind: 'native' }],
+  });
+  const saved = { ...profile, tools_deny: ['github_workflow_runs'] };
+  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
+  const onOpenComplementos = vi.fn();
+  const onProfileSaved = vi.fn();
+  render(<AgentBotPanel profile={profile} chats={chats} sessionId="home" now={NOW} onSelect={vi.fn()} onNewChat={vi.fn()}
+    onSettings={vi.fn()} onOpenComplementos={onOpenComplementos} onProfileSaved={onProfileSaved} />);
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Conectores' }));
+  const list = await screen.findByRole('region', { name: 'Conectores' });
+  expect(within(list).getByText('octo')).toBeTruthy();
+  expect(within(list).queryByText('Google')).toBeNull();
+
+  const toggle = within(list).getByRole('switch', { name: 'Permitir a Reva usar GitHub' });
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(toggle);
+  await waitFor(() => expect(onProfileSaved).toHaveBeenCalledWith(saved));
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ id: 'reva', tools: null, tools_deny: ['github_workflow_runs'] }));
+
+  fireEvent.click(within(list).getByRole('button', { name: 'Reconectar' }));
+  expect(onOpenComplementos).toHaveBeenCalledWith('slack');
 });
