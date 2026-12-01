@@ -58,11 +58,11 @@ function createWindow(isDev) {
   };
 
   mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
-    if (details.url.startsWith('http://127.0.0.1:') && require('./agent-preview').isPage(details.url)) {
+    if (require('./agent-preview').isPage(details.url)) {
       return callback({ responseHeaders: details.responseHeaders });
     }
     const previewOrigin = require('./agent-preview').originUrl();
-    const previewFrameSrc = previewOrigin || 'http://127.0.0.1:*';
+    const previewFrameSrc = `${previewOrigin || 'http://127.0.0.1:*'} antares-page:`;
     callback({
       responseHeaders: {
         ...details.responseHeaders,
