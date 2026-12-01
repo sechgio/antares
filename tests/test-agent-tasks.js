@@ -306,7 +306,10 @@ async function main() {
     }, internal.ctx);
     await runtime.shutdown();
     faux = await open();
-    faux.setResponses([fauxAssistantMessage('Recuperado calendario')]);
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Recuperado calendario'),
+    ]);
     const routine = async () => (await runtime.handlers.agent_tasks_list({ session_id: session.id })).tasks.find((item) => item.id === calendarRoutine.id);
     await until(async () => (await routine()).runs.length > 0);
     const caughtUp = await routine();

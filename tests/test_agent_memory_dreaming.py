@@ -5,19 +5,22 @@ import pytest
 from backend.core.agent import agent, memory
 from backend.core.exceptions import ValidationError
 from backend.handlers import agent_internal
+from tests.test_agent_memory_search import pytestmark as pytestmark
+from tests.test_agent_memory_search import reopen_memory as reopen_memory
 
 VERSIONS = {"document_generate": "v1", "artifact_print": "v1", "drafts_list": "v1"}
 
 
 @pytest.fixture()
-def store(tmp_path, monkeypatch):
+def store(tmp_path, monkeypatch, request):
     instance = agent.AgentStore(tmp_path)
     monkeypatch.setattr(agent, "get_agent_store", lambda: instance)
     monkeypatch.setattr(memory, "_stores", {})
+    request.addfinalizer(memory.close_memory_stores)
     return instance
 
 
-def test_compaction_candidates_become_expiring_inferred_memories(store, monkeypatch):
+def test_compaction_candidates_become_expiring_inferred_memories(store, monkeypatch, reopen_memory):
     mem = memory.memory_for(store)
     mem.context("s1", "inicio", VERSIONS)
     candidate = {"kind": "preference", "title": "Formato", "content": "Prefiere los informes en PDF"}
@@ -39,7 +42,7 @@ def test_compaction_candidates_become_expiring_inferred_memories(store, monkeypa
     assert len(mem.items()) == 1 and mem.items()[0]["expires_at"] > later
     edited = mem.update(item["id"], {"action": "edit", "content": "Prefiere los informes en PDF"})
     assert edited["expires_at"] is None and edited["confidence"] == "confirmed"
-    reloaded = memory.MemoryStore(store.base_dir)
+    reloaded = reopen_memory()
     assert reloaded.items()[0]["expires_at"] is None
     monkeypatch.setattr(memory, "MAX_ITEMS", len(mem.items()) + memory.AUTO_HEADROOM)
     assert mem.promote("s1", [{"kind": "fact", "title": "Sede", "content": "La sede está en Lima"}])["rejected"] == 1
@@ -49,7 +52,7 @@ def test_compaction_candidates_become_expiring_inferred_memories(store, monkeypa
         mem.promote("s3", [candidate])
 
 
-def test_dreaming_promotes_corroborated_journal_facts_and_archives_the_batch(store):
+def test_dreaming_promotes_corroborated_journal_facts_and_archives_the_batch(store, reopen_memory):
     mem = memory.memory_for(store)
     mem.context("s1", "inicio", VERSIONS, profile_id="p1")
     mem.context("s2", "inicio", VERSIONS, profile_id="p2")
@@ -98,7 +101,7 @@ def test_dreaming_promotes_corroborated_journal_facts_and_archives_the_batch(sto
     rerun = mem.consolidate("p1", None, both,
                             [{"title": "Oficina", "content": "La oficina está en Lima", "sources": both}], [], [])
     assert rerun["promoted"] == 0 and rerun["deduplicated"] == 1 and rerun["archived"] == 0
-    reloaded = memory.MemoryStore(store.base_dir).dream_input("p1", 7)
+    reloaded = reopen_memory().dream_input("p1", 7)
     assert all(entry["archived"] for entry in reloaded["journals"])
     assert mem.update(stale["id"], {"action": "enable"})["status"] == "active"
 
@@ -232,7 +235,7 @@ def test_dreaming_does_not_supersede_user_confirmed_memory(store):
     assert view[old["id"]]["status"] == "active" and not view[old["id"]].get("superseded_by")
 
 
-def test_rejection_list_blocks_repromotion(store):
+def test_rejection_list_blocks_repromotion(store, reopen_memory):
     mem = memory.memory_for(store)
     mem.context("s1", "inicio", VERSIONS, profile_id="p1")
     candidate = {"kind": "preference", "title": "Formato", "content": "Prefiere los informes en PDF"}
@@ -240,7 +243,7 @@ def test_rejection_list_blocks_repromotion(store):
     item = mem.items()[0]
     assert mem.update(item["id"], {"action": "discard"})["status"] == "disabled"
     assert mem.promote("s1", [candidate])["rejected"] == 1
-    reloaded = memory.MemoryStore(store.base_dir)
+    reloaded = reopen_memory()
     reloaded.context("s1", "inicio", VERSIONS, profile_id="p1")
     assert reloaded.promote("s1", [candidate])["rejected"] == 1
     rephrased = {"kind": "preference", "title": "Entregables", "content": "Prefiere informes en PDF para entregas"}
@@ -287,7 +290,7 @@ def test_private_memory_is_not_injected_into_delegated_sessions(store):
     assert fact["id"] in direct["items"] or journal["id"] in direct["items"]
 
 
-def test_consolidation_rolls_back_when_it_fails_midway(store, monkeypatch):
+def test_consolidation_rolls_back_when_it_fails_midway(store, monkeypatch, reopen_memory):
     mem = memory.memory_for(store)
     mem.context("s1", "inicio", VERSIONS, profile_id="p1")
     first = mem.remember("s1", {
@@ -316,7 +319,7 @@ def test_consolidation_rolls_back_when_it_fails_midway(store, monkeypatch):
         mem.consolidate("p1", None, both, entries, [], [])
     assert [item["id"] for item in mem.items()] == [item["id"] for item in before]
     assert not any(item.get("consolidated_at") for item in mem.items())
-    assert not any(item["title"] == "Formato" for item in memory.MemoryStore(store.base_dir).items())
+    assert not any(item["title"] == "Formato" for item in reopen_memory().items())
 
 
 def test_context_applies_mmr_decay_and_user_budget(store):

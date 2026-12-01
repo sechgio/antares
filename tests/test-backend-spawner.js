@@ -1,9 +1,14 @@
 const path = require('path');
 
-const { assert, finish, stubBackendCommand, evictModule } = require('./helpers/harness');
+const { assert, finish, stubBackendCommand, evictModule, makeTempDir, redirectUserData } = require('./helpers/harness');
 
 async function run() {
   console.log('Testing backend spawner PATH fallback...\n');
+
+  redirectUserData(makeTempDir('backend-spawner-'));
+  const venv = process.env.UV_PROJECT_ENVIRONMENT || path.join(__dirname, '..', '.venv');
+  const bin = path.resolve(venv, process.platform === 'win32' ? 'Scripts' : 'bin');
+  process.env.PATH = [bin, process.env.PATH].join(path.delimiter);
 
   stubBackendCommand({
     getBackendCommand: () => ({

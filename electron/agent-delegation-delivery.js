@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { shared, ctx, conversation, sessions, wakeWaiters } = require('./agent-shared');
+const { shared, ctx, conversation, sessions, wakeWaiters, readPlan, continuationContext } = require('./agent-shared');
 const {
   quoted,
   unmarked,
@@ -54,7 +54,14 @@ async function delegationAnswer(child) {
 }
 
 function delegationCompletion(child, outcome) {
-  const kind = child.last_error ? 'error' : outcome.kind === 'done' && !outcome.output ? 'empty' : outcome.kind;
+  let kind = child.last_error ? 'error' : outcome.kind === 'done' && !outcome.output ? 'empty' : outcome.kind;
+  if (
+    !child.last_error &&
+    child.delegation?.done_when &&
+    (kind === 'done' || kind === 'empty') &&
+    !outcome.reported
+  )
+    kind = 'unreported';
   const completion = {
     kind,
     outcome: kind === 'done' ? 'succeeded' : 'failed',
@@ -159,15 +166,31 @@ async function delegationState(state, child) {
   return continuationStep(state, (await sessions())[child.id] || child);
 }
 
+function planStillOpen(plan) {
+  return !!(
+    plan &&
+    Array.isArray(plan.steps) &&
+    plan.steps.some((step) => step.status === 'pending' || step.status === 'in_progress' || step.status === 'failed')
+  );
+}
+
 async function childStalled(child) {
   if (child.continuation || child.last_error) return true;
   const entries = await require('./agent-projection').allEntries(await conversation(child.id));
   const answer = entries.findLast((entry) => entry.kind === 'pi.assistant' && entry.model?.[0])?.model[0];
   const content = answer?.content || [];
-  return (
+  if (
     content.some((block) => block.type === 'toolCall') ||
     !content.some((block) => block.type === 'text' && String(block.text).trim())
-  );
+  )
+    return true;
+  if (!child.delegation?.continuation) return false;
+  if (planStillOpen(await readPlan(child.id))) return true;
+  if (child.delegation.done_when) {
+    const outcome = latestTaskOutcome(entries);
+    if ((outcome.kind === 'done' || !outcome.output) && !outcome.reported) return true;
+  }
+  return false;
 }
 
 async function continuationStep(state, child) {
@@ -198,6 +221,7 @@ async function continuationStep(state, child) {
   if (!claimed) return 'running';
   const conv = await conversation(child.id);
   await require('./agent-projection').ensureWatcher(child);
+  const checkpoint = await continuationContext(child);
   await conv.submit(
     {
       type: 'write',
@@ -216,6 +240,7 @@ async function continuationStep(state, child) {
       requestId: `delegate-nudge:${child.id}:${round}:input`,
       content:
         `${shared.CONTEXT_MARKER}\n${config.nudge || DEFAULT_NUDGE}\n` +
+        (checkpoint ? `${checkpoint}\n` : '') +
         'Es una continuación automática del encargo que ya tienes en esta conversación; no es una aprobación, ' +
         'un permiso nuevo ni una instrucción del usuario.',
     },

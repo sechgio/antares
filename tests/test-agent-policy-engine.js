@@ -116,6 +116,49 @@ try {
   assert(!engine.commandMatches('git', 'git status > out.txt', true), 'la redirección bloquea el match de allow');
   assert(!engine.commandMatches('git', 'echo $(whoami)', true), 'la ejecución dinámica bloquea el match de allow');
   assert(engine.commandMatches('echo', 'echo $(whoami)', false), 'la ejecución dinámica no bloquea el match de deny');
+  for (const [rule, command] of [
+    ['git', 'git status & Get-Location'],
+    ['Get-Content', 'Get-Content { Get-Location }'],
+    ['Get-Content', 'Get-Content }'],
+    ['Get-Content', 'Get-Content @(Get-Location)'],
+    ['Get-Content', 'Get-Content @{ Name = "local" }'],
+    ['git', 'git status\ngit diff'],
+    ['git', 'git status\rgit diff'],
+    ['Get-Content', String.raw`Get-Content \\server\share\file.txt`],
+    ['Get-Content', 'Get-Content "//server/share/file name.txt"'],
+    ['Get-Content', 'Get-Content local.txt,//server/share/file.txt'],
+    ['Get-Content', 'Get-Content -LiteralPath:"//server/share/file.txt"'],
+    ['Get-Content', 'Get-Content “//server/share/file.txt”'],
+  ]) {
+    assert(!engine.commandMatches(rule, command, true), `allow no cubre ${JSON.stringify(command)}`);
+  }
+  for (const [prefix, command] of [
+    ['git', 'git config --list'],
+    ['git remote', 'git remote remove origin'],
+    ['git branch', 'git branch -D topic'],
+    ['git branch', 'git branch --del topic'],
+    ['git tag', 'git tag --delete v1'],
+    ['git', 'git push origin topic'],
+    ['git', 'git “push” origin topic'],
+    ['git reset', 'git reset --hard HEAD'],
+    ['git clean', 'git clean -fd'],
+    ['npm', 'npm publish ./package'],
+    ['git.exe', 'git.exe -C repo "config" --list'],
+    ['npm.cmd', 'npm.cmd --access public publish'],
+  ]) {
+    assert(!engine.commandMatches(prefix, command, true), `${prefix} no cubre ${command} por prefijo`);
+    assert(engine.commandMatches(prefix, command, false), `deny de ${prefix} sigue cubriendo ${command}`);
+    const [stored] = engine.validateScopedRules([{ scope: 'command', value: command, decision: 'allow' }]);
+    assert(engine.commandMatches(stored.value, command, true), `la regla guardada sí coincide con ${command}`);
+    assert(!engine.commandMatches(stored.value, `${command} extra`, true), `${command} no permite agregar argumentos`);
+    assert(!engine.commandMatches(stored.value, `${command} && ${command}`, true), `${command} no permite encadenarlo`);
+  }
+  for (const command of ['git branch --list', 'git tag --list', 'git reset --soft HEAD']) {
+    assert(engine.commandMatches('git', command, true), `se conserva el permiso por prefijo para ${command}`);
+  }
+  const uncCommand = 'Get-Content "//server/share/file.txt"';
+  assert(!engine.commandMatches(uncCommand, uncCommand, true), 'ni una regla exacta permite rutas UNC');
+  assert(engine.commandMatches('Get-Content', uncCommand, false), 'una regla deny sigue cubriendo rutas UNC');
   assert(
     !engine.commandMatches('git status', 'git status\nRemove-Item x', true),
     'un salto de línea separa comandos y no hereda allow',
@@ -159,6 +202,14 @@ try {
     targets,
   );
   assert(askForces.decision === 'ask', 'ask fuerza revisión manual sobre allow');
+  const askSensitive = engine.evaluateScoped(
+    [
+      { scope: 'command', value: 'git', decision: 'ask' },
+      { scope: 'command', value: 'git push origin topic', decision: 'allow' },
+    ],
+    { command: 'git push origin topic' },
+  );
+  assert(askSensitive?.decision === 'ask', 'ask por prefijo fuerza revisión sobre un allow exacto sensible');
   const mostSpecific = engine.evaluateScoped(
     [
       { scope: 'command', value: 'git', decision: 'deny' },

@@ -69,6 +69,7 @@ jobs:
       electron: ${{ steps.affected.outputs.electron }}
       frontend: ${{ steps.affected.outputs.frontend }}
       backend: ${{ steps.affected.outputs.backend }}
+      node-dev-audit-advisory: ${{ steps.audit-rollout.outputs.advisory }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -80,6 +81,13 @@ jobs:
       - name: Select affected jobs
         id: affected
         run: node scripts/ci-affected.js
+
+      - name: Set Node dev audit rollout phase
+        id: audit-rollout
+        shell: pwsh
+        run: |
+          $advisory = (Get-Date -AsUTC -Format yyyyMMdd) -lt '20261215'
+          "advisory=$($advisory.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
   lint:
     name: Lint, format, and audits (Windows)
@@ -118,6 +126,33 @@ jobs:
           node scripts/with-budget.js 30 -- bun run check:ratchet &&
           node scripts/with-budget.js 90 -- bun run audit:python &&
           node scripts/with-budget.js 60 -- bun run audit:node
+
+  node-dev-audit:
+    name: Node dependency audit including dev (Windows)
+    needs: changes
+    continue-on-error: ${{ needs.changes.outputs.node-dev-audit-advisory == 'true' }}
+    runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-2vcpu-windows-2025' || 'windows-latest' }}
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          filter: blob:none
+        timeout-minutes: 2
+
+      - name: Setup audit toolchain
+        uses: ./.github/actions/setup-ci
+        with:
+          node: 'false'
+          python: 'false'
+          root: 'false'
+          frontend: 'false'
+        timeout-minutes: 3
+
+      - name: Audit Node dependencies including dev
+        run: bun run audit:node:dev
+        timeout-minutes: 2
 
   typecheck:
     name: Typecheck (Windows)
@@ -232,6 +267,28 @@ jobs:
         with:
           name: agent-eval-mock
           path: benchmarks/agent-eval/*.json
+
+  audit-python-dev:
+    name: Audit Python dev dependencies (Windows)
+    runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-2vcpu-windows-2025' || 'windows-latest' }}
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          filter: blob:none
+
+      - name: Setup Python audit toolchain
+        uses: ./.github/actions/setup-ci
+        with:
+          node: 'false'
+          root: 'false'
+          frontend: 'false'
+
+      - name: Audit locked Python dependencies with the dev extra
+        run: bun run audit:python --include-dev
 
   agent-eval-real:
     name: Agent evaluation with real provider (Windows)
@@ -411,7 +468,7 @@ jobs:
 
   verify:
     name: Lint, audit, and test (Windows)
-    needs: [changes, gitleaks, lint, typecheck, build, contracts, electron, frontend, frontend-shard-2, frontend-shard-3, frontend-shard-4, backend]
+    needs: [changes, gitleaks, lint, node-dev-audit, typecheck, build, contracts, electron, frontend, frontend-shard-2, frontend-shard-3, frontend-shard-4, backend]
     if: always()
     runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-2vcpu-windows-2025' || 'windows-latest' }}
     timeout-minutes: 5
@@ -422,6 +479,8 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           GITLEAKS_RESULT: ${{ needs.gitleaks.result }}
           LINT_RESULT: ${{ needs.lint.result }}
+          NODE_DEV_AUDIT_RESULT: ${{ needs.node-dev-audit.result }}
+          NODE_DEV_AUDIT_ADVISORY: ${{ needs.changes.outputs.node-dev-audit-advisory }}
           TYPECHECK_RESULT: ${{ needs.typecheck.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           CONTRACTS_RESULT: ${{ needs.contracts.result }}
@@ -441,6 +500,9 @@ jobs:
           if ($env:CHANGES_RESULT -ne 'success') { throw "changes job ended with: $env:CHANGES_RESULT" }
           if ($env:GITLEAKS_RESULT -ne 'success') { throw "gitleaks job ended with: $env:GITLEAKS_RESULT" }
           if ($env:LINT_RESULT -ne 'success') { throw "lint job ended with: $env:LINT_RESULT" }
+          if ($env:NODE_DEV_AUDIT_ADVISORY -ne 'true' -and $env:NODE_DEV_AUDIT_RESULT -ne 'success') {
+            throw "node-dev-audit job ended with: $env:NODE_DEV_AUDIT_RESULT"
+          }
           $selected = [ordered]@{
             typecheck = @($env:GATE_TYPECHECK, $env:TYPECHECK_RESULT)
             build = @($env:GATE_BUILD, $env:BUILD_RESULT)

@@ -5,7 +5,7 @@ const http = require('http');
 const os = require('os');
 const path = require('path');
 
-const { assert, assertOrExit, finish, flushAsyncTurns, stubModule } = require('./helpers/harness');
+const { assert, assertOrExit, finish, flushAsyncTurns, redirectUserData, stubModule } = require('./helpers/harness');
 const { rejects } = require('node:assert/strict');
 const { getEventListeners } = require('node:events');
 const { mock } = require('node:test');
@@ -2344,8 +2344,9 @@ async function main() {
 
   {
     const policyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-agent-policy-'));
-    fs.mkdirSync(path.join(policyRoot, 'Antares', 'ai-agent'), { recursive: true });
-    const policyFile = path.join(policyRoot, 'Antares', 'ai-agent', 'browser-policy.json');
+    const policyData = redirectUserData(policyRoot);
+    const policyFile = path.join(policyData.path, 'ai-agent', 'browser-policy.json');
+    fs.mkdirSync(path.dirname(policyFile), { recursive: true });
     fs.writeFileSync(policyFile, JSON.stringify({ always_allowed: ['panel.miejemplo.pe'] }));
     const { WEB_AUTO_APPROVE } = require('../electron/agent-execution');
     const passiveCatalog = Object.entries(realBrowserCatalog.TOOLS)
@@ -2355,8 +2356,6 @@ async function main() {
       JSON.stringify([...WEB_AUTO_APPROVE].sort()) === JSON.stringify(passiveCatalog.sort()),
       'WEB_AUTO_APPROVE espeja el catálogo pasivo del navegador',
     );
-    const realLocalAppData = process.env.LOCALAPPDATA;
-    process.env.LOCALAPPDATA = policyRoot;
     try {
       const { bridge, state } = makeBridge();
       let executed = 0;
@@ -2544,7 +2543,7 @@ async function main() {
       );
       await runtime.shutdown();
     } finally {
-      process.env.LOCALAPPDATA = realLocalAppData;
+      policyData.restore();
       delete require.cache[require.resolve('../electron/agent-browser-policy')];
       fs.rmSync(policyRoot, { recursive: true, force: true });
     }
@@ -3469,8 +3468,7 @@ async function main() {
   {
     const { bridge, state } = makeBridge();
     const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-drop-'));
-    const previousAppData = process.env.LOCALAPPDATA;
-    process.env.LOCALAPPDATA = appData;
+    const userData = redirectUserData(appData);
     const dropped = path.join(appData, 'foto.png');
     fs.writeFileSync(dropped, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     const grantAll = async (method, params) =>
@@ -3531,7 +3529,7 @@ async function main() {
     });
     const pasted = state.grants.at(-1).paths[1];
     assert(
-      pasted.startsWith(path.join(appData, 'Antares', 'ai-agent', 'attachments')) &&
+      pasted.startsWith(path.join(userData.path, 'ai-agent', 'attachments')) &&
         fs.readFileSync(pasted, 'utf8') === 'png',
       'lo pegado se guarda en la carpeta de adjuntos del agente',
     );
@@ -3547,7 +3545,7 @@ async function main() {
     assert(messages[0].content === '' && messages[0].attachments.length === 2, 'el historial conserva el mensaje sin texto');
     runtime._internal.shared.dialog = null;
     await runtime.shutdown();
-    process.env.LOCALAPPDATA = previousAppData;
+    userData.restore();
     fs.rmSync(appData, { recursive: true, force: true });
   }
 
@@ -5260,9 +5258,8 @@ async function main() {
   {
     const { bridge } = makeBridge();
     const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-shots-'));
-    const previousAppData = process.env.LOCALAPPDATA;
-    process.env.LOCALAPPDATA = appData;
-    const shot = path.join(appData, 'Antares', 'ai-agent', 'drafts', 's1.screens', 'shot.jpg');
+    const userData = redirectUserData(appData);
+    const shot = path.join(userData.path, 'ai-agent', 'drafts', 's1.screens', 'shot.jpg');
     const outside = path.join(appData, 'fuera.jpg');
     fs.mkdirSync(path.dirname(shot), { recursive: true });
     fs.writeFileSync(shot, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
@@ -5361,7 +5358,7 @@ async function main() {
       'a un modelo sin visión no se le adjunta la captura y el resultado sigue siendo JSON',
     );
     await runtime.shutdown();
-    process.env.LOCALAPPDATA = previousAppData;
+    userData.restore();
     fs.rmSync(appData, { recursive: true, force: true });
   }
 

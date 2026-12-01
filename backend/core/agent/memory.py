@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import atexit
 import copy
 import json
 import os
@@ -420,6 +421,10 @@ class MemoryStore:
         self._capture: dict[str, int] = {str(k): int(v) for k, v in dict(data.get("capture") or {}).items()}
         self.revision = int(data.get("revision") or 0)
         self._index = MemoryIndex(base_dir / "memory_index.sqlite")
+
+    def close(self) -> None:
+        with self._lock:
+            self._index.close()
 
     def _write(self, *, refresh_snapshot: bool = False) -> None:
         revision = self.revision + int(refresh_snapshot)
@@ -1415,6 +1420,14 @@ class MemoryStore:
 
 _stores: dict[str, MemoryStore] = {}
 _stores_lock = threading.Lock()
+
+
+@atexit.register
+def close_memory_stores() -> None:
+    with _stores_lock:
+        for store in _stores.values():
+            store.close()
+        _stores.clear()
 
 
 def memory_for(store: AgentStore) -> MemoryStore:

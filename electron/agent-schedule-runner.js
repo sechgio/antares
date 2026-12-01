@@ -7,6 +7,7 @@ const {
   recordRun,
   transition,
   submissionOutcome,
+  deliveryAcceptance,
   MAX_STOP_REASON_CHARS,
   MAX_TASK_CONTINUATIONS,
   submitContinuation,
@@ -100,6 +101,11 @@ async function settleScheduledTask(state, session, task) {
   const at = Date.now();
   if (submission.status === 'done') {
     const outcome = await submissionOutcome(session, submission);
+    const turn = shared.turns.get(session.conversationId);
+    const acceptance = deliveryAcceptance(outcome, {
+      recurring: isRecurring(task),
+      openSteps: (turn?.remaining || []).length > 0 || (turn?.failed || []).length > 0,
+    });
     await state.harness.commit(async (tx) => {
       const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
       if (!current || current.status !== 'delivering') return;
@@ -107,7 +113,7 @@ async function settleScheduledTask(state, session, task) {
       delete current.claimed_at;
       delete current.current_request_id;
       delete current.continuation_rounds;
-      if (outcome.kind === 'needs_input') {
+      if (acceptance === 'needs_input') {
         transition(current, 'needs_input');
         current.question = outcome.question;
         if (outcome.output) current.output = outcome.output;
@@ -115,7 +121,7 @@ async function settleScheduledTask(state, session, task) {
         recordRun(current, { at, due_at: task.due_at, status: 'needs_input', silent: !!current.silent });
         return;
       }
-      if (outcome.kind === 'blocked') {
+      if (acceptance === 'blocked') {
         transition(current, 'blocked', outcome.reason);
         delete current.question;
         if (outcome.output) current.output = outcome.output;
@@ -128,12 +134,23 @@ async function settleScheduledTask(state, session, task) {
         });
         return;
       }
+      if (acceptance !== 'complete') {
+        const error =
+          acceptance === 'open'
+            ? 'Quedaron pasos del plan sin cerrar.'
+            : 'La rutina terminó sin registrar task_report.';
+        delete current.question;
+        current.last_error = error;
+        recordRun(current, { at, due_at: task.due_at, status: 'uncertain', silent: !!current.silent, error });
+        transition(current, 'uncertain', error);
+        return;
+      }
       delete current.question;
       if (outcome.kind !== 'noop' && outcome.output) current.output = outcome.output;
       delete current.last_error;
       completeDelivery(task, current, { noop: outcome.kind === 'noop' });
     }, ctx());
-    if (outcome.kind === 'done' || outcome.kind === 'noop') {
+    if (acceptance === 'complete') {
       fireTaskCompleted(task.id).catch((err) =>
         console.warn('[agent] trigger task_completed falló:', err && err.message),
       );

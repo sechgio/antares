@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -851,14 +852,35 @@ def test_grant_app_ignora_metodos_que_no_son_ui(store):
     assert store.grants_for("s1") == {}
 
 
-@pytest.mark.parametrize(("command", "risk"), [("Get-Date", "low"), ("Remove-Item file.txt", "high")])
-def test_shell_risk_is_persisted_without_autoapproval(store, command, risk):
-    approval = agent_internal.HANDLERS["agent_internal_approval_ensure"](
-        {"session_id": "s1", "call_id": "risk", "method": "shell_run", "params": {"command": command}})["approval"]
+def test_guard_autoapproval_allowlist_stays_empty():
+    assert not agent_internal._GUARD_AUTOAPPROVE_METHODS
+
+
+@pytest.mark.parametrize(
+    ("command", "risk", "reason"),
+    [
+        ("Get-Date", "low", "Lectura pura: get-date"),
+        ("Remove-Item file.txt", "high", "Requiere revisión"),
+        ("git tag example", "medium", "Requiere revisión"),
+        ('Get-Content "README.md', "medium", "Requiere revisión"),
+    ],
+)
+def test_shell_risk_is_persisted_without_autoapproval(store, command, risk, reason):
+    ensure = agent_internal.HANDLERS["agent_internal_approval_ensure"]
+    params = {"session_id": "s1", "call_id": "risk", "method": "shell_run", "params": {"command": command}}
+    approval = ensure(params)["approval"]
     assert approval["status"] == "pending"
     persisted = agent.AgentStore(store.base_dir).get_approval(approval["id"])
     assert persisted["status"] == "pending"
-    assert persisted["risk"] == risk and persisted["risk_reason"]
+    assert persisted["risk"] == risk
+    assert str(persisted["risk_reason"]).startswith(reason)
+    store.note_approval_risk(approval["id"], "low", "Lectura pura: registro anterior")
+    pending = agent_internal.HANDLERS["agent_internal_approvals_pending"]({"session_id": "s1"})["approvals"]
+    assert pending[0]["risk"] == risk
+    if risk != "low":
+        assert pending == [persisted]
+    assert store.get_approval(approval["id"])["risk_reason"] == "Lectura pura: registro anterior"
+    assert ensure(params)["approval"] == persisted
 
 
 @pytest.mark.parametrize("method", ["shell_run", "shell_job_start"])
@@ -944,17 +966,18 @@ def test_cua_grant_se_agota_y_recordar_lo_renueva(store):
     first = _cua_ensure("c-cua-cap")
     agent_internal.HANDLERS["agent_internal_approval_decide"](
         {"approval_id": first["id"], "approve": True, "grant_app": True})
-    grant = store.grants_for("s1")["app:notepad.exe"]
+    app_key = f"app:{os.path.normcase(first['context']['computer']['app'])}"
+    grant = store.grants_for("s1")[app_key]
     assert grant["max_uses"] == agent.COMPUTER_APP_GRANT_MAX_USES
     assert grant["uses"] == 0
     assert _cua_ensure("c-cua-cap2", "cua_type_text")["status"] == "approved"
-    outcomes = [store.consume_computer_app_grant("s1", "app:notepad.exe") for _ in range(grant["max_uses"])]
+    outcomes = [store.consume_computer_app_grant("s1", app_key) for _ in range(grant["max_uses"])]
     assert outcomes.count(False) == 1 and outcomes[-1] is False
     assert _cua_ensure("c-cua-cap3", "cua_type_text")["status"] == "pending"
     refreshed = _cua_ensure("c-cua-cap4", "cua_type_text")
     agent_internal.HANDLERS["agent_internal_approval_decide"](
         {"approval_id": refreshed["id"], "approve": True, "grant_app": True})
-    assert store.grants_for("s1")["app:notepad.exe"]["uses"] == 0
+    assert store.grants_for("s1")[app_key]["uses"] == 0
     assert _cua_ensure("c-cua-cap5", "cua_hotkey")["status"] == "approved"
 
 

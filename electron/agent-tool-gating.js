@@ -2,21 +2,19 @@
 
 const { channelFor, channelLabel } = require('./agent-channels');
 const { clampRetryAfterMs } = require('./agent-http');
-const { connectionErrorResult } = require('./cloud-connector-common');
-const { shared, bridge, aborted, sessionForConversation, requireSession, dispatchCallId } = require('./agent-shared');
+const { shared, aborted, sessionForConversation, requireSession } = require('./agent-shared');
 const policyEngine = require('./agent-policy-engine');
 const mcpProxy = require('./agent-mcp-proxy');
 const { MAX_CALLS_PER_SIGNATURE } = require('./agent-turn-policy');
+const { resolveToolApproval } = require('./agent-tool-approval');
 const { ensureProvider } = require('./agent-provider-registry');
-const { redactText: redactTurnSecrets } = require('./turn-log');
-const { nativeContext, profileToolFilter, toolEnabled, recordProfileUsage } = require('./agent-tool-registry');
+const { profileToolFilter, toolEnabled, recordProfileUsage } = require('./agent-tool-registry');
 const {
   MAX_TOOL_STEPS,
   LIMIT_NOTE,
   toolBudget,
   turnState,
   callSignature,
-  noteSecurityReview,
 } = require('./agent-turn-state');
 
 const MAX_REPEATS = 3;
@@ -143,22 +141,69 @@ async function mailRunAllowsSend(conversationId, context) {
 }
 
 async function beforeTool(call, api, context) {
-  // mcp_call se evalúa como la herramienta MCP real: mismas reglas, permisos y aprobación que una llamada directa.
-  const enabledName = call.name;
-  if (call.name === mcpProxy.MCP_CALL) {
-    const target = mcpProxy.resolveCall([...shared.toolSpecs.values()], call.arguments);
-    if (target.error) return { block: target.error };
-    call = { ...call, name: target.spec.name, arguments: target.args };
+  const admitted = await admitToolCall(call, api, context);
+  if (admitted.block) return admitted.block;
+  const repeated = guardRepetition(admitted, api);
+  if (repeated) return repeated;
+  const policy = await guardToolPolicy(admitted, api, context);
+  if (policy.block) return policy.block;
+  if (policy.allow) return undefined;
+  return resolveToolApproval(
+    { NEVER_AUTO_APPROVE, webAlwaysAllowed, securityReviewWithModel, callKey, waitForDecision, scopedDenyBlock },
+    admitted,
+    policy,
+    api,
+    context,
+  );
+}
+
+function gateBlock(block) {
+  return { block };
+}
+
+// mcp_call se evalúa como la herramienta MCP real: mismas reglas, permisos y aprobación que una llamada directa.
+function rewriteMcpCall(call) {
+  if (call.name !== mcpProxy.MCP_CALL) return { call };
+  const target = mcpProxy.resolveCall([...shared.toolSpecs.values()], call.arguments);
+  if (target.error) return gateBlock({ block: target.error });
+  return { call: { ...call, name: target.spec.name, arguments: target.args } };
+}
+
+async function blockMcpProfileTool(session, enabledName, call) {
+  if (enabledName === call.name) return null;
+  const allows = await profileToolFilter(session);
+  if (allows && !allows(call.name)) {
+    return gateBlock({ block: `Herramienta deshabilitada en esta conversación: ${call.name}` });
   }
+  return null;
+}
+
+function isWebTool(name) {
+  return name.startsWith('web_');
+}
+
+function webSessionOpen(call) {
+  return call.name === 'web_open' && !!require('./agent-browser').sessionOpenContext(call.arguments || {});
+}
+
+function isWebClickRepeat(spec) {
+  return spec.name === 'web_click';
+}
+
+async function admitToolCall(call, api, context) {
+  const enabledName = call.name;
+  const mcp = rewriteMcpCall(call);
+  if (mcp.block) return mcp;
+  call = mcp.call;
   const spec = shared.toolSpecs.get(call.name);
   const rounds = await toolBudget(api, context);
-  if (rounds >= MAX_TOOL_STEPS) return { block: LIMIT_NOTE };
-  if (!spec) return { block: `Herramienta no disponible para el agente: ${call.name}` };
+  if (rounds >= MAX_TOOL_STEPS) return gateBlock({ block: LIMIT_NOTE });
+  if (!spec) return gateBlock({ block: `Herramienta no disponible para el agente: ${call.name}` });
   const skillId = requiredSkills.get(api.conversationId);
   if (skillId && !(call.name === 'skills_read' && (call.arguments || {}).skill_id === skillId)) {
-    return {
+    return gateBlock({
       block: `Antes de cualquier otra herramienta carga la skill elegida por el usuario con skills_read y skill_id "${skillId}".`,
-    };
+    });
   }
   const sessionId = await sessionForConversation(api.conversationId, api, context);
   const session = await requireSession(sessionId);
@@ -173,23 +218,26 @@ async function beforeTool(call, api, context) {
         (task) => task.session_id === sessionId && task.status === 'delivering' && task.procedure_trial,
       )
     ) {
-      return { block: 'La prueba de un procedimiento solo admite lecturas. Describe cómo ejecutarías este paso.' };
+      return gateBlock({ block: 'La prueba de un procedimiento solo admite lecturas. Describe cómo ejecutarías este paso.' });
     }
   }
   if (call.name === 'mail_send' && !(await mailRunAllowsSend(api.conversationId, context))) {
-    return {
+    return gateBlock({
       block:
         'Una rutina no puede enviar correo. Guarda el borrador con mail_draft e informa al usuario de que quedó pendiente.',
-    };
+    });
   }
   const childControl = !!session.delegation && CHILD_CONTROL_TOOLS.has(call.name);
   if (!childControl && !(await toolEnabled(sessionId, enabledName, context))) {
-    return { block: `Herramienta deshabilitada en esta conversación: ${enabledName}` };
+    return gateBlock({ block: `Herramienta deshabilitada en esta conversación: ${enabledName}` });
   }
-  if (enabledName !== call.name) {
-    const allows = await profileToolFilter(session);
-    if (allows && !allows(call.name)) return { block: `Herramienta deshabilitada en esta conversación: ${call.name}` };
-  }
+  const profileBlock = await blockMcpProfileTool(session, enabledName, call);
+  if (profileBlock) return profileBlock;
+  return { call, enabledName, spec, sessionId, session, childControl };
+}
+
+function guardRepetition(admitted, api) {
+  const { call, spec } = admitted;
   const calls = turnState(api.conversationId).calls;
   const signature = callSignature(call.name, call.arguments);
   let repeated = calls.get(signature);
@@ -216,12 +264,11 @@ async function beforeTool(call, api, context) {
     };
   }
   if (repeated.count >= MAX_REPEATS && !repeated.exempt) {
-    const detail =
-      spec.name === 'web_click'
-        ? 'sin cambiar de página'
-        : !spec.gated || spec.name === 'desktop_observe'
-          ? 'con el mismo resultado o error'
-          : 'con los mismos argumentos';
+    const detail = isWebClickRepeat(spec)
+      ? 'sin cambiar de página'
+      : !spec.gated || spec.name === 'desktop_observe'
+        ? 'con el mismo resultado o error'
+        : 'con los mismos argumentos';
     return {
       block:
         `Ya llamaste a ${call.name} ${MAX_REPEATS} veces en este turno ${detail}. No la repitas: ` +
@@ -243,23 +290,30 @@ async function beforeTool(call, api, context) {
         'o informa al usuario de qué te bloquea, qué comprobaste y qué necesitas.',
     };
   }
+  admitted.repeated = repeated;
+  admitted.failing = failing;
+  return null;
+}
+
+async function guardToolPolicy(admitted, api, context) {
+  const { call, spec, session, sessionId, enabledName, childControl, repeated, failing } = admitted;
   if (session.delegation && !childControl && spec.delegable !== true) {
-    return { block: 'El agente delegado solo puede usar lecturas idempotentes autorizadas' };
+    return gateBlock({ block: 'El agente delegado solo puede usar lecturas idempotentes autorizadas' });
   }
   const retryDelay = Math.max(repeated.retryAt || 0, failing?.retryAt || 0) - Date.now();
   if (retryDelay > 0) {
     await waitResource(context, clampRetryAfterMs(retryDelay));
     if (!childControl && !(await toolEnabled(sessionId, enabledName, context))) {
-      return { block: `Herramienta deshabilitada en esta conversación: ${enabledName}` };
+      return gateBlock({ block: `Herramienta deshabilitada en esta conversación: ${enabledName}` });
     }
   }
   const mode = session.permission_mode || 'auto';
   const rules = { ...shared.globalRules, ...(session.approval_rules || {}) };
   const channel = spec.channel || channelFor(call.name, spec.module);
   const rule = rules[channel];
-  const web = call.name.startsWith('web_');
+  const web = isWebTool(call.name);
   const reading = spec.name === 'task_schedule' && (call.arguments || {}).action === 'list';
-  const sessionOpen = call.name === 'web_open' && !!require('./agent-browser').sessionOpenContext(call.arguments || {});
+  const sessionOpen = webSessionOpen(call);
   const scopedRules = scopedRulesFor(session, api.conversationId);
   const mcpIdentity =
     typeof spec.mcp_server === 'string' ? { mcp_server: spec.mcp_server, mcp_tool: spec.mcp_tool } : null;
@@ -268,7 +322,7 @@ async function beforeTool(call, api, context) {
       scopedRules,
       policyEngine.extractTargets(call.name, call.arguments || {}, mcpIdentity || undefined),
     );
-    if (early && early.decision === 'deny') return scopedDenyBlock(early);
+    if (early && early.decision === 'deny') return gateBlock(scopedDenyBlock(early));
   }
   if (
     reading ||
@@ -277,128 +331,34 @@ async function beforeTool(call, api, context) {
       !(web && (mode === 'ask' || rule !== undefined)) &&
       !(call.name === 'mail_draft' && rule === 'deny'))
   )
-    return undefined;
+    return { allow: true };
   if (rule === 'deny') {
-    return {
+    return gateBlock({
       block:
         `El usuario bloqueó el canal «${channelLabel(channel)}» en esta conversación. ` +
         'No repitas esta acción: pide permiso, cambia la regla en Permisos o propone otra vía.',
-    };
+    });
   }
   const unattendedApps = await unattendedAllowlist(api, context, mode, spec);
   if (unattendedApps && DESKTOP_ACTION_TOOLS.has(call.name)) {
-    return {
+    return gateBlock({
       block:
         'En un encargo programado las acciones desktop_* no se aprueban porque no identifican la aplicación. ' +
         'Usa cua_launch_app y las herramientas cua_* sobre una app de la lista blanca del encargo.',
-    };
+    });
   }
   if (unattendedApps && UNATTENDED_ACTION_TOOLS.has(call.name)) {
     const turn = turnState(api.conversationId);
     turn.uiActions = (turn.uiActions || 0) + 1;
     if (turn.uiActions > MAX_UNATTENDED_ACTIONS) {
-      return {
+      return gateBlock({
         block:
           `Alcanzaste el techo de ${MAX_UNATTENDED_ACTIONS} acciones sobre apps de este encargo programado. ` +
           'Detente e informa de lo hecho y de lo que quedó pendiente.',
-      };
+      });
     }
   }
-
-  const callId = dispatchCallId(call.id, api.taskId);
-  let approval;
-  try {
-    const approvedContext =
-      spec.kind === 'native' ? await nativeContext(spec.name, sessionId, call.arguments || {}) : undefined;
-    const scoped = scopedRules.length
-      ? policyEngine.evaluateScoped(
-          scopedRules,
-          policyEngine.extractTargets(call.name, call.arguments || {}, { ...approvedContext, ...mcpIdentity }),
-        )
-      : null;
-    if (scoped && scoped.decision === 'deny') return scopedDenyBlock(scoped);
-    ({ approval } = await bridge('agent_internal_approval_ensure', {
-      session_id: sessionId,
-      call_id: callId,
-      method: call.name,
-      params: call.arguments || {},
-      channel,
-      ...(approvedContext ? { context: approvedContext } : {}),
-      ...(unattendedApps ? { unattended_apps: unattendedApps } : {}),
-    }));
-    let autoSource =
-      rule === 'allow' && !NEVER_AUTO_APPROVE.has(call.name)
-        ? 'rule'
-        : mode === 'full' && !NEVER_AUTO_APPROVE.has(call.name) && rule !== 'ask'
-          ? 'full'
-          : rule !== 'ask' && webAlwaysAllowed(call.name, approvedContext)
-            ? 'web'
-            : null;
-    // Una regla con alcance es más específica que el canal o el modo:
-    // ask fuerza revisión manual; allow auto-aprueba incluso herramientas NEVER_AUTO_APPROVE
-    // porque el usuario acotó exactamente la operación (comando, ruta, app o dominio).
-    if (scoped && scoped.decision === 'ask') autoSource = null;
-    else if (scoped && scoped.decision === 'allow') autoSource = 'scoped';
-    if (call.name !== 'mail_send' && autoSource && approval.status === 'pending') {
-      ({ approval } = await bridge('agent_internal_approval_decide', {
-        approval_id: approval.id,
-        approve: true,
-        source: autoSource,
-      }));
-    }
-    if (!autoSource && approval.status === 'pending') {
-      const reviewInput = policyEngine.securityReviewInput(
-        call.name,
-        call.arguments || {},
-        { ...approvedContext, ...mcpIdentity },
-        channel,
-      );
-      if (approval.risk) reviewInput.guard_risk = String(approval.risk).slice(0, 20);
-      if (approval.risk_reason) reviewInput.guard_reason = String(approval.risk_reason).slice(0, 160);
-      const review = await policyEngine.reviewSecurity(reviewInput, (prompt, _input, reviewOptions) =>
-        securityReviewWithModel(session, prompt, context, reviewOptions),
-      );
-      if (review) {
-        review.reason = redactTurnSecrets(review.reason);
-        noteSecurityReview(api, call.name, review);
-        if (review.verdict === 'block') {
-          await bridge('agent_internal_approval_decide', {
-            approval_id: approval.id,
-            approve: false,
-            source: 'reviewer',
-          });
-          return {
-            block: `El revisor de seguridad bloqueó esta acción: ${review.reason || 'riesgo claramente peligroso'}`,
-          };
-        }
-        if (review.verdict === 'caution' && review.reason) shared.approvalReviews.set(approval.id, review);
-      }
-    }
-  } catch (err) {
-    return { block: connectionErrorResult(err) || String((err && err.message) || err) };
-  }
-  shared.approvalsByCall.set(callKey(sessionId, callId), approval.id);
-  shared.liveApprovals.add(approval.id);
-  require('./agent-projection').notifyChanged(api.conversationId);
-  try {
-    let current = approval;
-    while (current && current.status === 'pending') {
-      await waitForDecision(current.id, context);
-      if (context && context.abortSignal && context.abortSignal.aborted) throw aborted();
-      const next = (await bridge('agent_internal_approval_status', { approval_id: current.id })).approval;
-      current = next || { status: 'expired' };
-    }
-    if (current.status === 'approved') {
-      return (await toolEnabled(sessionId, enabledName, context))
-        ? undefined
-        : { block: `Herramienta deshabilitada en esta conversación: ${enabledName}` };
-    }
-    if (current.status === 'denied') return { block: 'El usuario rechazó esta acción' };
-    return { block: 'La aprobación expiró; vuelve a pedírselo al agente' };
-  } finally {
-    shared.liveApprovals.delete(approval.id);
-    shared.approvalReviews.delete(approval.id);
-  }
+  return { mode, rule, channel, scopedRules, mcpIdentity, unattendedApps };
 }
 
 function callKey(sessionId, callId) {

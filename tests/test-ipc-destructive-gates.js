@@ -292,6 +292,16 @@ async function main() {
     assert.strictEqual(calls.length, 0, 'la regla allow cancelada no llega al runtime');
     assert.match(dialogs[0].detail, /C:\\Docs/, 'el diálogo muestra el alcance permitido');
 
+    handlers = loadAgentHandlers(0);
+    const commandRules = [
+      { scope: 'command', value: 'git', decision: 'allow' },
+      { scope: 'command', value: 'npm view', decision: 'allow' },
+    ];
+    await handlers.handleAgentCall('agent_policy_rules_set', { scoped_rules: commandRules });
+    assert.deepStrictEqual(calls, [['policy', { scoped_rules: commandRules }]]);
+    assert.match(dialogs[0].detail, /«git»[^\n]*Esta regla cubre cualquier subcomando/i);
+    assert.doesNotMatch(dialogs[0].detail, /«npm view»[^\n]*cubre cualquier subcomando/i);
+
     const approval = { status: 'pending', method: 'copy_document', channel: 'files', params: { path: 'fixture.txt' } };
     stubModule('electron/ipc-router', {
       _callBackend: async (method, params) => {

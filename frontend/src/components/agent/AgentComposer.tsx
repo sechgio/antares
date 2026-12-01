@@ -82,7 +82,7 @@ export function AgentComposer({
   setFilePreview: (preview: { sessionId: string; target: AgentFilePreviewTarget } | null) => void;
   setBrowserOpen: (open: boolean) => void;
 }) {
-  const { context, running, pending, usage, contextWindow, compactionThresholds, compacting } = transcript;
+  const { context, running, pending, usage, contextWindow, compactionThresholds, compacting, canResume } = transcript;
   const {
     canAttach,
     attachFiles,
@@ -104,6 +104,21 @@ export function AgentComposer({
     <>
       {session && (
         <ContextChips context={context} showFiles={false} onRemoveFile={removeFile} onSetWorkspace={setWorkspace} />
+      )}
+      {canResume && !running && pending.length === 0 && (
+        <div className="mb-2 flex justify-end">
+          <Button
+            variant="none"
+            size="none"
+            className="flex h-8 items-center rounded-full border border-[var(--border-subtle)] px-3 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
+            onClick={() => void send(false, 'Continúa el encargo pendiente')}
+            disabled={sending || modelBusy || !sessionId}
+            aria-label="Reanudar"
+            title="Reanudar el encargo desde el último punto"
+          >
+            Reanudar
+          </Button>
+        </div>
       )}
       <div
         role="group"

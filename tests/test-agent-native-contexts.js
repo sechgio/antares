@@ -1,6 +1,6 @@
 'use strict';
 
-const { assert, finish, stubModule } = require('./helpers/harness');
+const { assert, finish, redirectUserData, stubModule } = require('./helpers/harness');
 
 const Module = require('node:module');
 const originalLoad = Module._load;
@@ -36,7 +36,7 @@ async function contextTests() {
   const os = require('os');
   const path = require('path');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-export-'));
-  process.env.LOCALAPPDATA = root;
+  const userData = redirectUserData(root);
   const calls = [];
   const stub = (request, exportsValue) => {
     const id = require.resolve(request);
@@ -53,7 +53,7 @@ async function contextTests() {
   });
   const { runNativeTool } = require('../electron/agent-native-tools');
   const single = await runNativeTool('technical_reports_export_pdf', { id: '7', filename: 'informe-7' }, { sessionId: 'abc123' });
-  const expected = path.join(root, 'Antares', 'ai-agent', 'drafts', 'abc123');
+  const expected = path.join(userData.path, 'ai-agent', 'drafts', 'abc123');
   assert(path.dirname(single.saved_path) === expected && fs.readFileSync(single.saved_path, 'utf8') === '%PDF render', 'el PDF queda en los borradores de la conversación');
   const repeated = await runNativeTool('technical_reports_export_pdf', { id: '7', filename: 'informe-7' }, { sessionId: 'abc123' });
   assert(repeated.saved_path !== single.saved_path && fs.existsSync(single.saved_path), 'otro borrador no reemplaza el PDF revisado');

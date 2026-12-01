@@ -929,6 +929,7 @@ async function messagesList(params, paged = false) {
   const delegations = await require('./agent-tasks').roster(sessionId);
   const plan = _latestPlan(messages, await readPlan(sessionId));
   const stopped = messages.length > 0 && messages[messages.length - 1].content === CANCELLED_NOTE;
+  const planOpen = !!(plan && plan.steps.some((step) => step.status !== 'done'));
   const contextWindow = execution.contextWindowFor(session);
   const budget = await execution.profileBudget(await execution.sessionProfile(session));
   return {
@@ -940,7 +941,8 @@ async function messagesList(params, paged = false) {
     resumable:
       !running &&
       pending.length === 0 &&
-      (!!session.continuation || stopped || !!(plan && plan.steps.some((step) => step.status !== 'done'))),
+      (!!session.continuation || stopped || planOpen),
+    can_resume: !running && pending.length === 0 && !stopped && (!!session.continuation || planOpen),
     pending_approvals: pending,
     artifacts,
     questions,

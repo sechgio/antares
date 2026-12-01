@@ -3,8 +3,12 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { mock } = require('node:test');
+const workerThreads = require('node:worker_threads');
 const { assert, finish } = require('./helpers/harness');
+const workerConstructor = mock.method(workerThreads, 'Worker');
 const script = require('../electron/agent-script');
+workerConstructor.mock.restore();
 const native = require('../electron/agent-native-tools');
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -47,6 +51,7 @@ async function main() {
         Buffer: typeof Buffer, module: typeof module, exports: typeof exports,
         setTimeout: typeof setTimeout, setInterval: typeof setInterval,
         globalRequire: typeof globalThis.require, globalProcess: typeof globalThis.process,
+        envKeys: Object.keys(globalThis.process?.env ?? {}),
         finish: typeof __finish, print: typeof print, tools: typeof tools.call, console: typeof console.log,
         dynamicImport,
       };`,
@@ -54,6 +59,13 @@ async function main() {
       callTool: async () => null,
     });
     assert(!isolated.error && isolated.result, `el sandbox devuelve un resultado: ${isolated.error || ''}`);
+    assert(isolated.result.envKeys.length === 0, 'el código del script no ve variables de entorno');
+    const workerOptions = workerConstructor.mock.calls[0].arguments[1];
+    assert(workerOptions.env && Reflect.ownKeys(workerOptions.env).length === 0,
+      'el Worker recibe un entorno vacío');
+    assert(Array.isArray(workerOptions.execArgv) && workerOptions.execArgv.length === 0,
+      'el Worker inicia sin heredar las opciones de Node');
+    workerConstructor.mock.resetCalls();
     for (const key of ['require', 'process', 'fetch', 'Buffer', 'module', 'exports', 'setTimeout', 'setInterval',
       'globalRequire', 'globalProcess', 'finish']) {
       assert(isolated.result[key] === 'undefined', `el sandbox no expone ${key}`);

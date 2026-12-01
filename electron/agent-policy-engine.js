@@ -26,6 +26,10 @@ const SECURITY_REVIEW_MAX_ACTION_CHARS = 500;
 const SEGMENT_SPLIT = /&&|\|\||[;|]/;
 const COMMAND_LINE_BREAKS = /[\r\n\v\f\u2028\u2029]+/g;
 const DYNAMIC_OR_REDIRECT = /[`$<>]/;
+const EXACT_SUBCOMMANDS = {
+  git: new Set(['config', 'remote', 'push', 'clean']),
+  npm: new Set(['publish']),
+};
 const WINDOWS = process.platform === 'win32';
 
 function normalizeWhitespace(value) {
@@ -174,22 +178,58 @@ function tokensOf(text) {
   return normalizeCommandValue(text).split(' ').filter(Boolean);
 }
 
+function isDynamic(command) {
+  return (
+    DYNAMIC_OR_REDIRECT.test(command) ||
+    command.search(COMMAND_LINE_BREAKS) !== -1 ||
+    /[{}]|@\(|(?<!&)&(?!&)|&&&/.test(command)
+  );
+}
+
+function needsExactCommand(tokens) {
+  const [executable = '', ...args] = tokens;
+  const binary = executable.split(/[\\/]/).at(-1).replace(/\.(?:exe|cmd|bat|ps1)$/, '');
+  if (binary !== 'git' && binary !== 'npm') return false;
+  return args.some((subcommand, index) => {
+    if (index > 0 && !args[0].startsWith('-')) return false;
+    if (EXACT_SUBCOMMANDS[binary].has(subcommand)) return true;
+    const separator = args.indexOf('--', index + 1);
+    const options = args.slice(index + 1, separator === -1 ? undefined : separator);
+    if (binary === 'git' && (subcommand === 'branch' || subcommand === 'tag')) {
+      return options.some(
+        (option) => /^-[a-z]*d[a-z]*$/.test(option) || (option.length > 2 && '--delete'.startsWith(option)),
+      );
+    }
+    return binary === 'git' && subcommand === 'reset' && options.includes('--hard');
+  });
+}
+
 function segmentMatches(ruleTokens, segment) {
   const segmentTokens = tokensOf(segment);
   if (!segmentTokens.length || ruleTokens.length > segmentTokens.length) return false;
   return ruleTokens.every((token, index) => segmentTokens[index] === token);
 }
 
-function commandMatches(rule, command, strict) {
+function commandMatches(rule, command, strict, exactSensitive = strict) {
   const value = normalizeCommandValue(rule);
   const text = normalizeCommandText(command);
   if (!value || !text) return false;
   const ruleTokens = tokensOf(value);
   if (!ruleTokens.length) return false;
-  if (strict && DYNAMIC_OR_REDIRECT.test(text)) return false;
+  if (strict && isDynamic(String(command || ''))) return false;
   const segments = segmentsOf(text);
   if (!segments.length) return false;
-  if (strict) return segments.every((segment) => segmentMatches(ruleTokens, segment));
+  if (strict) {
+    return segments.every((segment) => {
+      const quoted = segment.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"');
+      const args = (quoted.match(/(?:'[^']*'|"[^"]*"|[^\s,'"])+/g) || []).map((token) =>
+        token.replace(/['"]/g, '').toLowerCase(),
+      );
+      if (args.some((arg) => /^(?:--?[\w-]+[:=])?(?:\\\\|\/\/)/.test(arg))) return false;
+      if (exactSensitive && needsExactCommand(args) && value !== normalizeCommandValue(text)) return false;
+      return segmentMatches(ruleTokens, segment);
+    });
+  }
   return segments.some((segment) => segmentMatches(ruleTokens, segment));
 }
 
@@ -221,7 +261,9 @@ function specificity(rule, targets) {
   if (rule.scope === 'command') {
     if (!targets.command) return 0;
     const strict = rule.decision !== 'deny';
-    return commandMatches(rule.value, targets.command, strict) ? tokensOf(rule.value).length : 0;
+    return commandMatches(rule.value, targets.command, strict, rule.decision === 'allow')
+      ? tokensOf(rule.value).length
+      : 0;
   }
   if (rule.scope === 'path') {
     let best = 0;
