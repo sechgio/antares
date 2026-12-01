@@ -21,7 +21,7 @@
     flex-direction: column;
     height: 100%;
     overflow: hidden;
-    font-family: "Inter", -apple-system, sans-serif;
+    font-family: var(--app-interface-font);
     color: var(--rcampo-primary);
     background: var(--rcampo-base);
 }
@@ -76,7 +76,7 @@
     width: 24px;
     height: 24px;
     background: var(--rcampo-accent);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -90,8 +90,8 @@
 }
 
 .rcampo-brand h1 {
-    font-size: 0.8rem;
-    font-weight: 500;
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-medium);
     color: var(--rcampo-primary);
     white-space: nowrap;
     letter-spacing: 0;
@@ -102,15 +102,15 @@
     gap: 1px;
     background: var(--rcampo-elevated);
     border: 1px solid var(--rcampo-border);
-    border-radius: 7px;
+    border-radius: var(--radius-md);
     padding: 2px;
 }
 
 .rcampo-type-pill {
     padding: 4px 10px;
-    border-radius: 5px;
-    font-size: 0.68rem;
-    font-weight: 500;
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
     color: var(--rcampo-secondary);
     background: transparent;
     border: none;
@@ -160,7 +160,7 @@
     padding: 10px;
     margin-bottom: 10px;
     border: 1px solid var(--rcampo-border);
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
     background: color-mix(in srgb, var(--rcampo-surface) 82%, var(--rcampo-base) 18%);
 }
 
@@ -173,17 +173,17 @@
 }
 
 .rcampo-panels-actions-title {
-    font-size: 0.62rem;
-    font-weight: 600;
-    letter-spacing: 0.05em;
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: var(--tracking-eyebrow);
     text-transform: uppercase;
     color: var(--rcampo-primary);
 }
 
 .rcampo-panels-actions-status {
-    font-size: 0.6rem;
+    font-size: var(--font-size-2xs);
     color: var(--rcampo-muted);
-    font-family: "SF Mono", "Cascadia Code", monospace;
+    font-family: var(--app-code-font);
     white-space: nowrap;
 }
 
@@ -228,9 +228,9 @@
     align-items: center;
     gap: 5px;
     padding: 4px 10px;
-    border-radius: 5px;
-    font-size: 0.68rem;
-    font-weight: 500;
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
     color: var(--rcampo-secondary);
     background: var(--rcampo-elevated);
     border: 1px solid var(--rcampo-border);
@@ -278,7 +278,7 @@
 .rcampo-panel-list {
     margin-bottom: 8px;
     border: 1px solid var(--rcampo-border);
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
     background: var(--rcampo-surface);
     overflow: hidden;
 }
@@ -292,15 +292,15 @@
 }
 
 .rcampo-panel-list-title {
-    font-size: 0.68rem;
-    font-weight: 600;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
     color: var(--rcampo-primary);
 }
 
 .rcampo-panel-list-count {
-    font-size: 0.62rem;
+    font-size: var(--font-size-2xs);
     color: var(--rcampo-muted);
-    font-family: "SF Mono", "Cascadia Code", monospace;
+    font-family: var(--app-code-font);
 }
 
 .rcampo-panel-list-items {
@@ -340,15 +340,15 @@
 }
 
 .rcampo-panel-item-index {
-    font-size: 0.58rem;
-    font-weight: 600;
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-semibold);
     color: var(--rcampo-muted);
-    font-family: "SF Mono", "Cascadia Code", monospace;
+    font-family: var(--app-code-font);
 }
 
 .rcampo-panel-item-label {
-    font-size: 0.68rem;
-    font-weight: 500;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
     color: var(--rcampo-primary);
     white-space: nowrap;
     overflow: hidden;
@@ -356,7 +356,7 @@
 }
 
 .rcampo-panel-item-meta {
-    font-size: 0.58rem;
+    font-size: var(--font-size-2xs);
     color: var(--rcampo-muted);
 }
 
@@ -411,7 +411,7 @@
     height: 100%;
     background: transparent;
     cursor: col-resize;
-    z-index: 100;
+    z-index: var(--z-modal);
 }
 
 .sash-vertical {
@@ -440,7 +440,7 @@
 
 .rcampo-section {
     margin-bottom: 2px;
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     border: 1px solid transparent;
     transition: border-color 0.2s ease, background 0.2s ease;
 }
@@ -459,7 +459,7 @@
     background: transparent;
     border: none;
     width: 100%;
-    border-radius: 5px;
+    border-radius: var(--radius-sm);
     transition: background 0.12s ease;
 }
 
@@ -468,9 +468,9 @@
 }
 
 .rcampo-section-title {
-    font-size: 0.62rem;
-    font-weight: 600;
-    letter-spacing: 0.05em;
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: var(--tracking-eyebrow);
     text-transform: uppercase;
     color: var(--rcampo-secondary);
     display: flex;
@@ -484,7 +484,7 @@
     justify-content: center;
     width: 18px;
     height: 18px;
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     background: color-mix(in srgb, var(--rcampo-accent) 15%, transparent);
     color: var(--rcampo-accent);
     flex-shrink: 0;
@@ -511,15 +511,15 @@
 }
 
 .rcampo-section-badge {
-    font-size: 0.56rem;
-    font-weight: 500;
-    font-family: "SF Mono", "Cascadia Code", monospace;
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-medium);
+    font-family: var(--app-code-font);
     padding: 1px 5px;
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
     background: color-mix(in srgb, var(--rcampo-accent) 12%, transparent);
     color: var(--rcampo-accent);
-    letter-spacing: 0.02em;
-    line-height: 1.4;
+    letter-spacing: var(--tracking-wide);
+    line-height: var(--leading-normal);
 }
 
 .rcampo-section-title svg {
@@ -556,7 +556,7 @@
     gap: 3px;
     padding: 4px 0 4px 8px;
     border-left: 2px solid transparent;
-    border-radius: 1px;
+    border-radius: var(--radius-sm);
     transition: border-color 0.15s ease;
 }
 
@@ -565,9 +565,9 @@
 }
 
 .rcampo-field-label {
-    font-size: 0.66rem;
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: var(--tracking-eyebrow);
     text-transform: uppercase;
     color: var(--rcampo-secondary);
     display: flex;
@@ -588,7 +588,7 @@
     border-bottom: 1px solid var(--rcampo-border);
     border-radius: 0;
     padding: 5px 0;
-    font-size: 0.75rem;
+    font-size: var(--font-size-sm);
     color: var(--rcampo-primary);
     transition: border-color 0.2s ease, background 0.2s ease;
     outline: none;
@@ -609,7 +609,7 @@
 .rcampo-textarea::placeholder {
     color: color-mix(in srgb, var(--rcampo-muted) 50%, transparent);
     font-style: italic;
-    font-weight: 400;
+    font-weight: var(--font-weight-regular);
 }
 
 .rcampo-input:hover,
@@ -625,7 +625,7 @@
 
 .rcampo-textarea {
     resize: none;
-    line-height: 1.4;
+    line-height: var(--leading-normal);
 }
 
 .rcampo-input.error,
@@ -640,7 +640,7 @@
     margin-top: 6px;
     height: 28px;
     padding: 2px;
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
     background: color-mix(in srgb, var(--rcampo-soft) 70%, transparent);
     border: 1px solid color-mix(in srgb, var(--rcampo-border) 80%, transparent);
 }
@@ -659,7 +659,7 @@
     width: 22px;
     height: 22px;
     border: none;
-    border-radius: 5px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--rcampo-secondary);
     cursor: pointer;
@@ -684,12 +684,12 @@
 .rcampo-titulo-size-value {
     min-width: 1.6rem;
     text-align: center;
-    font-size: 0.72rem;
-    font-weight: 600;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
     font-variant-numeric: tabular-nums;
     color: var(--rcampo-primary);
     user-select: none;
-    line-height: 1;
+    line-height: var(--leading-none);
 }
 
 .rcampo-titulo-chip {
@@ -699,7 +699,7 @@
     gap: 4px;
     height: 24px;
     padding: 0 8px;
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     cursor: pointer;
     transition: background 0.12s ease;
 }
@@ -749,7 +749,7 @@
     width: 24px;
     height: 24px;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     background: transparent;
     color: var(--rcampo-muted);
     cursor: pointer;
@@ -775,11 +775,11 @@
 }
 
 .rcampo-logo-label {
-    font-size: 0.58rem;
+    font-size: var(--font-size-2xs);
     color: var(--rcampo-secondary);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
-    font-weight: 500;
+    letter-spacing: var(--tracking-wide);
+    font-weight: var(--font-weight-medium);
     display: flex;
     align-items: center;
     gap: 3px;
@@ -793,7 +793,7 @@
     width: 100%;
     height: 44px;
     border: 1px dashed var(--rcampo-border-strong);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     background: var(--rcampo-input);
     color: var(--rcampo-secondary);
     display: flex;
@@ -816,10 +816,10 @@
 }
 
 .rcampo-logo-placeholder span {
-    font-size: 0.52rem;
+    font-size: var(--font-size-2xs);
     text-transform: uppercase;
-    letter-spacing: 0.05em;
-    font-weight: 500;
+    letter-spacing: var(--tracking-eyebrow);
+    font-weight: var(--font-weight-medium);
 }
 
 .rcampo-logo-btn:hover {
@@ -895,7 +895,7 @@
 
 .rcampo-dropzone {
     border: 1px dashed var(--rcampo-border-strong);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     padding: 10px 8px;
     text-align: center;
     cursor: pointer;
@@ -931,14 +931,14 @@
 }
 
 .rcampo-dropzone-text {
-    font-size: 0.7rem;
-    font-weight: 500;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
     color: currentColor;
     transition: color 0.15s ease;
 }
 
 .rcampo-photos-count {
-    font-size: 0.6rem;
+    font-size: var(--font-size-2xs);
     color: var(--rcampo-secondary);
 }.rcampo-photos-clear{
     color: var(--rcampo-muted);
@@ -948,11 +948,11 @@
     display: flex;
     align-items: center;
     transition: color 0.15s ease, background 0.15s ease;
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
 }
 
 .rcampo-photos-clear {
-    font-size: 0.58rem;
+    font-size: var(--font-size-2xs);
     gap: 2px;
     padding: 1px 4px;
 }.rcampo-photos-clear:hover{
@@ -1018,7 +1018,7 @@
     .rcampo-type-pill {
         flex: 0 0 auto;
         padding: 3px 8px;
-        font-size: 0.64rem;
+        font-size: var(--font-size-2xs);
     }
 
     .rcampo-workspace {

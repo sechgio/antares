@@ -150,7 +150,7 @@ export default function RenameExportPanel({ onDone }: RenameExportPanelProps) {
         title="Renombrar a SGIO"
         subtitle="Copia renombrada por SGIO en subcarpetas según la columna DESTINO de BD_IMG."
       >
-        <div className="mb-3 space-y-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 py-2.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
+        <div className="mb-3 space-y-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 py-2.5 text-xs leading-relaxed text-[var(--text-muted)]">
           <p>
             Nombre:{' '}
             <span className="font-mono text-[var(--text-secondary)]">6553447_1.jpg</span>
@@ -165,7 +165,7 @@ export default function RenameExportPanel({ onDone }: RenameExportPanelProps) {
           </p>
         </div>
 
-        <label className="mb-1.5 block text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+        <label className="mb-1.5 block text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">
           Carpeta raíz (parent)
         </label>
         <input
@@ -179,13 +179,13 @@ export default function RenameExportPanel({ onDone }: RenameExportPanelProps) {
             setError('');
           }}
           placeholder="URL o Folder ID de Drive (raíz)"
-          className={`${INPUT_CLASS} font-mono text-xs`}
+          className={`${INPUT_CLASS} font-mono text-sm`}
           disabled={running}
         />
         {resolvedId && folderInput.includes('/') && (
-          <p className="mt-1 truncate font-mono text-[10px] text-[var(--text-muted)]">ID: {resolvedId}</p>
+          <p className="mt-1 truncate font-mono text-2xs text-[var(--text-muted)]">ID: {resolvedId}</p>
         )}
-        <p className="mt-1.5 text-[10px] text-[var(--text-muted)]">
+        <p className="mt-1.5 text-2xs text-[var(--text-muted)]">
           Dentro de esta carpeta se crean automáticamente subcarpetas con el nombre de DESTINO.
         </p>
 
@@ -195,16 +195,16 @@ export default function RenameExportPanel({ onDone }: RenameExportPanelProps) {
             onClick={handleVerify}
             disabled={verifying || running || !resolvedId}
           >
-            {verifying ? <Loader2 size={13} className="animate-spin" /> : <FolderOpen size={13} />}
+            {verifying ? <Loader2 size={14} className="animate-spin" /> : <FolderOpen size={14} />}
             Verificar raíz
           </ActionButton>
-          <label className="ml-auto flex cursor-pointer items-center gap-2 text-[11px] text-[var(--text-muted)]">
+          <label className="ml-auto flex cursor-pointer items-center gap-2 text-xs text-[var(--text-muted)]">
             <input
               type="checkbox"
               checked={onlyCompletos}
               onChange={(e) => setOnlyCompletos(e.target.checked)}
               disabled={running}
-              className="rounded accent-[var(--accent-primary)]"
+              className="rounded-sm accent-[var(--accent-primary)]"
             />
             Solo NIS completos (3 fotos)
           </label>
@@ -214,8 +214,8 @@ export default function RenameExportPanel({ onDone }: RenameExportPanelProps) {
           <div className="mt-3 flex items-start gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 py-2">
             <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-[var(--accent-green)]" />
             <div className="min-w-0">
-              <p className="truncate text-[12px] text-[var(--text-primary)]">{verified.name}</p>
-              <p className="text-[10px] text-[var(--text-muted)]">
+              <p className="truncate text-sm text-[var(--text-primary)]">{verified.name}</p>
+              <p className="text-2xs text-[var(--text-muted)]">
                 Raíz lista · subcarpetas por DESTINO
               </p>
             </div>
@@ -226,7 +226,7 @@ export default function RenameExportPanel({ onDone }: RenameExportPanelProps) {
           variant="primary"
           onClick={handleRun}
           disabled={running || !(verified?.folder_id || resolvedId)}
-          className="mt-4 w-full py-2.5 text-[13px]"
+          className="mt-4 w-full py-2.5 text-base"
         >
           {running ? (
             <>
@@ -250,13 +250,13 @@ export default function RenameExportPanel({ onDone }: RenameExportPanelProps) {
               />
             </div>
             <div className="flex items-center justify-between gap-3">
-              <p className="min-w-0 truncate text-[11px] text-[var(--text-muted)]">
+              <p className="min-w-0 truncate text-xs text-[var(--text-muted)]">
                 {progress && progress.total > 0
                   ? `${progress.current}/${progress.total}${progress.last ? ` · ${progress.last}` : ''}`
                   : 'Escaneo + carpetas DESTINO…'}
               </p>
-              <ActionButton variant="danger" onClick={handleCancel} className="px-2 py-1 text-[10px]">
-                <Square size={10} />
+              <ActionButton variant="danger" onClick={handleCancel} className="px-2 py-1 text-2xs">
+                <Square size={12} />
                 Cancelar
               </ActionButton>
             </div>
@@ -283,14 +283,14 @@ export default function RenameExportPanel({ onDone }: RenameExportPanelProps) {
                 key={item.label}
                 className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 py-2"
               >
-                <p className="text-[10px] text-[var(--text-muted)]">{item.label}</p>
-                <p className="mt-0.5 text-lg font-light tabular-nums text-[var(--text-primary)]">
+                <p className="text-2xs text-[var(--text-muted)]">{item.label}</p>
+                <p className="mt-0.5 text-lg font-normal tabular-nums text-[var(--text-primary)]">
                   {item.value}
                 </p>
               </div>
             ))}
           </div>
-          <p className="mt-3 text-[11px] text-[var(--text-muted)]">
+          <p className="mt-3 text-xs text-[var(--text-muted)]">
             Raíz: <span className="text-[var(--text-secondary)]">{result.dest_name}</span>
             {result.destinos.length > 0 && (
               <>
@@ -302,7 +302,7 @@ export default function RenameExportPanel({ onDone }: RenameExportPanelProps) {
             )}
           </p>
           {result.destinos.length > 0 && (
-            <p className="mt-1 text-[10px] text-[var(--text-muted)]">
+            <p className="mt-1 text-2xs text-[var(--text-muted)]">
               {result.destinos.slice(0, 12).join(' · ')}
               {result.destinos.length > 12 ? '…' : ''}
             </p>
@@ -310,7 +310,7 @@ export default function RenameExportPanel({ onDone }: RenameExportPanelProps) {
           {result.samples.length > 0 && (
             <ul className="mt-2 space-y-0.5 border-t border-[var(--border-subtle)] pt-2">
               {result.samples.map((line) => (
-                <li key={line} className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                <li key={line} className="truncate font-mono text-2xs text-[var(--text-muted)]">
                   {line}
                 </li>
               ))}
@@ -319,7 +319,7 @@ export default function RenameExportPanel({ onDone }: RenameExportPanelProps) {
           {result.failSamples.length > 0 && (
             <ul className="mt-2 space-y-0.5">
               {result.failSamples.map((line) => (
-                <li key={line} className="truncate text-[10px] text-[var(--accent-red)]">
+                <li key={line} className="truncate text-2xs text-[var(--accent-red)]">
                   {line}
                 </li>
               ))}
@@ -328,7 +328,7 @@ export default function RenameExportPanel({ onDone }: RenameExportPanelProps) {
           {result.skipSamples.length > 0 && (
             <ul className="mt-2 space-y-0.5">
               {result.skipSamples.map((line) => (
-                <li key={line} className="truncate text-[10px] text-[var(--text-muted)]">
+                <li key={line} className="truncate text-2xs text-[var(--text-muted)]">
                   {line}
                 </li>
               ))}

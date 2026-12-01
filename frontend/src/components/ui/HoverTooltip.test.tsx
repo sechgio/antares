@@ -74,8 +74,8 @@ describe('WithHoverTooltip', () => {
     const tip = screen.getByRole('tooltip');
     expect(tip).toHaveTextContent('Renombrar');
     expect(tip).toHaveClass('fixed');
-    expect(tip.className).toMatch(/z-\[11000\]/);
-    expect(tip.className).toMatch(/bg-\[#1e1e1e\]/);
+    expect(tip).toHaveClass('z-tooltip');
+    expect(tip.className).toMatch(/bg-\[var\(--text-primary\)\]/);
     expect(tip.querySelector('span[aria-hidden="true"]')).toBeInTheDocument();
     expect(tip.style.transform).not.toMatch(/translateX\(-50%\)/);
     expect(document.body.contains(tip)).toBe(true);
@@ -112,9 +112,9 @@ describe('WithHoverTooltip', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
-  it('renders dark Figma-style tooltip with shortcut', () => {
+  it('renders the inverted tooltip with shortcut', () => {
     render(
-      <WithHoverTooltip label="Acciones" shortcut="Ctrl+," placement="top" variant="dark">
+      <WithHoverTooltip label="Acciones" shortcut="Ctrl+," placement="top">
         <button type="button" aria-label="Acciones">
           *
         </button>
@@ -125,7 +125,7 @@ describe('WithHoverTooltip', () => {
     const tip = screen.getByRole('tooltip');
     expect(tip).toHaveTextContent('Acciones');
     expect(tip).toHaveTextContent('Ctrl+,');
-    expect(tip.className).toMatch(/bg-\[#1e1e1e\]/);
+    expect(tip.className).toMatch(/bg-\[var\(--text-primary\)\]/);
     expect(tip).toHaveClass('fixed');
     expect(tip).not.toHaveClass('relative');
   });

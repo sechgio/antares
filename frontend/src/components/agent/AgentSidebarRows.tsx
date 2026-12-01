@@ -29,7 +29,7 @@ export function SessionRow({
     >
       <button
         type="button"
-        className={`flex h-full min-w-0 flex-1 items-center gap-1.5 text-left text-[13px] leading-[18px] group-hover:pr-6 group-focus-within:pr-6 group-data-[open]:pr-6 ${active || menu.unread ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'} ${menu.unread ? 'font-medium' : ''}`}
+        className={`flex h-full min-w-0 flex-1 items-center gap-1.5 text-left text-base leading-normal group-hover:pr-6 group-focus-within:pr-6 group-data-[open]:pr-6 ${active || menu.unread ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'} ${menu.unread ? 'font-medium' : ''}`}
         title={session.title || 'Conversación'}
         aria-current={active ? 'page' : undefined}
         onClick={onSelect}
@@ -47,7 +47,7 @@ export function SessionRow({
 }
 
 export function SidebarGroupLabel({ children }: { children: string }) {
-  return <span className="px-1.5 pb-1 pt-3 text-[12px] font-medium text-[var(--text-muted)]">{children}</span>;
+  return <span className="px-1.5 pb-1 pt-3 text-sm font-medium text-[var(--text-muted)]">{children}</span>;
 }
 
 export function SidebarSearch({
@@ -73,7 +73,7 @@ export function SidebarSearch({
           }}
           placeholder="Buscar…"
           aria-label="Buscar en Bots"
-          className="min-w-0 flex-1 bg-transparent text-[14px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+          className="min-w-0 flex-1 bg-transparent text-base text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
         />
         <button
           type="button"

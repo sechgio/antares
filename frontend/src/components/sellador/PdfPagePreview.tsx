@@ -176,7 +176,7 @@ export default function PdfPagePreview({
   const showSpinner = loading && !pageImageUrl;
 
   return (
-    <div className={`relative w-full overflow-hidden rounded-lg border border-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)] bg-white ${className}`}>
+    <div className={`relative w-full overflow-hidden rounded-lg border border-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)] bg-paper ${className}`}>
       {pageImageUrl ? (
         <div className="relative">
           <img
@@ -192,18 +192,18 @@ export default function PdfPagePreview({
       ) : null}
 
       {showSpinner ? (
-        <div className="flex min-h-[420px] items-center justify-center bg-white text-[var(--text-muted)]">
-          <Loader2 size={18} className="animate-spin" />
+        <div className="flex min-h-[420px] items-center justify-center bg-paper text-[var(--text-muted)]">
+          <Loader2 size={20} className="animate-spin" />
         </div>
       ) : null}
 
       {!loading && error ? (
         <div className="flex min-h-[320px] flex-col items-center justify-center gap-3 px-6 text-center text-[var(--text-muted)]">
-          <AlertCircle size={24} className="text-[var(--accent-primary)] opacity-70" />
-          <p className="text-sm">{error}</p>
+          <AlertCircle size={24} className="text-[var(--accent-text)] opacity-70" />
+          <p className="text-base">{error}</p>
           <Button variant="none" size="none"
             onClick={retry}
-            className="inline-flex items-center gap-2 rounded-full border border-[var(--border-medium)] px-4 py-2 text-[10px] font-mono uppercase tracking-widest hover:bg-[var(--bg-elevated)]"
+            className="inline-flex items-center gap-2 rounded-full border border-[var(--border-medium)] px-4 py-2 text-2xs font-mono uppercase tracking-eyebrow hover:bg-[var(--bg-elevated)] font-semibold"
           >
             <RefreshCw size={12} />
             Reintentar

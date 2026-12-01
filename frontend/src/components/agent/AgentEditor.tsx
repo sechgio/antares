@@ -18,7 +18,7 @@ import { METHOD_LABELS } from './methodLabels';
 import type { AgentProfileProposal } from './AgentProfileProposalCard';
 
 const FIELD = 'grid grid-cols-[96px_1fr] items-start gap-3 px-3 py-2.5';
-const LABEL = 'pt-1.5 text-[13px] text-[var(--text-secondary)]';
+const LABEL = 'pt-1.5 text-base text-[var(--text-secondary)]';
 const NO_MODEL = { provider: '', model: '' };
 
 const ROLE_HINT: Record<AgentRole, string> = {
@@ -169,7 +169,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
   };
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center p-4"
+    <div className="fixed inset-0 z-float flex items-center justify-center p-4"
       style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 72%, transparent)', backdropFilter: 'blur(4px)' }}>
     <form
       role="dialog"
@@ -183,10 +183,10 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
           if (pickingLook) setPickingLook(false); else onClose();
         }
       }}
-      className="flex max-h-full w-full max-w-[520px] flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-[0_16px_40px_rgba(0,0,0,0.18),0_0_1px_rgba(0,0,0,0.32)]"
+      className="flex max-h-full w-full max-w-[520px] flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-lg"
     >
       <header className="relative shrink-0 px-6 pb-1 pt-5">
-        <h2 className="pr-8 text-[17px] font-semibold leading-6 text-[var(--text-primary)]">{profile ? 'Editar agente' : browsingTemplates ? 'Plantillas de agentes' : 'Nuevo agente'}</h2>
+        <h2 className="pr-8 text-lg font-semibold leading-snug text-[var(--text-primary)]">{profile ? 'Editar agente' : browsingTemplates ? 'Plantillas de agentes' : 'Nuevo agente'}</h2>
         <button
           type="button"
           className="absolute right-4 top-4 flex size-7 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
@@ -194,7 +194,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
           disabled={saving}
           onClick={onClose}
         >
-          <X size={13} />
+          <X size={14} />
         </button>
       </header>
       {browsingTemplates ? (
@@ -247,7 +247,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
                     checked={color === item.from} onChange={() => setColor(item.from)} className="peer sr-only" />
                   <span style={{ backgroundColor: item.from || 'var(--bg-input)' }}
                     className="flex size-5 items-center justify-center rounded-full ring-offset-1 ring-offset-[var(--bg-base)] peer-checked:ring-2 peer-checked:ring-[var(--text-primary)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent-primary)]">
-                    {color === item.from && <Check size={11} aria-hidden="true" className={item.from ? 'text-white' : 'text-[var(--text-primary)]'} />}
+                    {color === item.from && <Check size={11} aria-hidden="true" className={item.from ? 'text-on-color' : 'text-[var(--text-primary)]'} />}
                   </span>
                 </label>
               ))}
@@ -255,10 +255,10 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
           </div>
         )}
         <Textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} maxLength={4000} rows={5}
-          aria-label="Indicaciones del agente" className="w-full resize-none text-[13px] leading-5"
+          aria-label="Indicaciones del agente" className="w-full resize-none text-base leading-relaxed"
           placeholder="Quién es y qué hace (opcional)" />
         {profile && <details open className="group">
-          <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg py-1 text-[13px] text-[var(--text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]">
+          <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg py-1 text-base text-[var(--text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]">
             Opciones avanzadas <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
           </summary>
           <div className="mt-3 divide-y divide-[var(--border-subtle)] rounded-2xl bg-[var(--bg-base)]">
@@ -280,7 +280,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
                   { value: 'worker', label: 'Worker' },
                 ]}
               />
-              <span className={`block text-[11px] leading-relaxed ${role === 'worker' ? 'text-[var(--accent-yellow)]' : 'text-[var(--text-muted)]'}`}>
+              <span className={`block text-xs leading-relaxed ${role === 'worker' ? 'text-[var(--accent-yellow)]' : 'text-[var(--text-muted)]'}`}>
                 {ROLE_HINT[role]}
               </span>
             </div>
@@ -289,7 +289,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
             <span className={LABEL}>Modelo</span>
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[13px] text-[var(--text-primary)]">Modelo propio al delegar</span>
+                <span className="text-base text-[var(--text-primary)]">Modelo propio al delegar</span>
                 <Toggle
                   checked={Boolean(model)}
                   disabled={!model && providers.length === 0}
@@ -300,25 +300,25 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
                 />
               </div>
               {model && <ModelPicker providers={providers} value={model} onChange={setModel} />}
-              <span className="block text-[11px] leading-relaxed text-[var(--text-muted)]">
+              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
                 Se usa cuando este agente recibe un encargo delegado en segundo plano; sin él hereda el modelo de la
                 conversación que delega.
               </span>
               {(providers.length > 0 || fallbackModels.length > 0 || internalModel) && (
                 <>
                   <div className="space-y-1 pt-2">
-                    <span className="text-[13px] text-[var(--text-primary)]">Modelos de respaldo</span>
-                    <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                    <span className="text-base text-[var(--text-primary)]">Modelos de respaldo</span>
+                    <p className="text-xs leading-relaxed text-[var(--text-muted)]">
                       Se prueban en este orden si el proveedor falla y el turno aún puede cambiar de modelo.
                     </p>
                     {fallbackModels.map((ref, index) => (
                       <div className="flex items-center gap-2" key={index}>
-                        <span className="text-xs text-[var(--text-muted)]">{index + 1}.</span>
+                        <span className="text-sm text-[var(--text-muted)]">{index + 1}.</span>
                         <ModelPicker providers={providers} value={ref} label={`Modelo de respaldo ${index + 1}`}
                           onChange={(next) => selectFallback(next, index)} />
                         <Button variant="ghost" size="none" className="p-1.5" aria-label={`Quitar respaldo ${index + 1}`}
                           onClick={() => setFallbackModels((items) => items.filter((_, i) => i !== index))}>
-                          <X size={13} aria-hidden="true" />
+                          <X size={14} aria-hidden="true" />
                         </Button>
                       </div>
                     ))}
@@ -328,8 +328,8 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
                     )}
                   </div>
                   <div className="space-y-1 pt-2">
-                    <span className="text-[13px] text-[var(--text-primary)]">Modelo interno</span>
-                    <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                    <span className="text-base text-[var(--text-primary)]">Modelo interno</span>
+                    <p className="text-xs leading-relaxed text-[var(--text-muted)]">
                       Para capturar recuerdos, consolidar el diario y resumir conversaciones largas.
                     </p>
                     <div className="flex items-center gap-2">
@@ -337,7 +337,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
                         placeholder="Predeterminado" label="Elegir modelo interno" onChange={setInternalModel} />
                       {internalModel && (
                         <Button variant="ghost" size="none" className="p-1.5" aria-label="Quitar modelo interno" onClick={() => setInternalModel(null)}>
-                          <X size={13} aria-hidden="true" />
+                          <X size={14} aria-hidden="true" />
                         </Button>
                       )}
                     </div>
@@ -359,21 +359,21 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
                   { value: 'none', label: 'Ninguna' },
                 ]}
               />
-              <span className="block text-[11px] leading-relaxed text-[var(--text-muted)]">{MEMORY_HINT[memoryScope]}</span>
+              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">{MEMORY_HINT[memoryScope]}</span>
               <div className="flex items-center justify-between gap-3 pt-1">
-                <span className="text-[13px] text-[var(--text-primary)]">Consolidar el diario cada noche</span>
+                <span className="text-base text-[var(--text-primary)]">Consolidar el diario cada noche</span>
                 <Toggle checked={dreaming} disabled={memoryScope === 'none'} aria-label="Consolidar el diario cada noche"
                   onChange={setDreaming} />
               </div>
               {dreaming && (
                 <label className="block pt-1">
-                  <span className="mb-1 block text-[11px] text-[var(--text-muted)]">Vida media de recencia (días)</span>
+                  <span className="mb-1 block text-xs text-[var(--text-muted)]">Vida media de recencia (días)</span>
                   <Input type="number" inputMode="numeric" min={1} max={365} step={1} value={recencyHalfLife}
                     onChange={(e) => setRecencyHalfLife(e.target.value)} aria-label="Vida media de recencia en días"
                     className="w-full" />
                 </label>
               )}
-              <span className="block text-[11px] leading-relaxed text-[var(--text-muted)]">
+              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
                 A las 3:00 consolida el diario en tres fases: agrupa menciones, puntúa recurrencia y recencia
                 (vida media configurable, 14 días por defecto) y usa el modelo solo para verdades duraderas,
                 fusiones y contradicciones. Gasta tokens de su presupuesto diario.
@@ -386,7 +386,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
               <Input type="number" inputMode="numeric" min={1000} step={1000} value={dailyTokens}
                 onChange={(e) => setDailyTokens(e.target.value)} aria-label="Presupuesto diario de tokens"
                 placeholder="Sin límite" className="w-full" />
-              <span className="block text-[11px] leading-relaxed text-[var(--text-muted)]">
+              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
                 Tokens de entrada y salida de todas sus conversaciones. Al agotarlos se detiene en un punto reanudable hasta el día siguiente.
               </span>
             </div>
@@ -397,7 +397,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
               <Input type="number" inputMode="decimal" min={0} step="any" value={dailyUsd}
                 onChange={(e) => setDailyUsd(e.target.value)} aria-label="Presupuesto diario en USD"
                 placeholder="Sin límite" className="w-full" />
-              <span className="block text-[11px] leading-relaxed text-[var(--text-muted)]">
+              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
                 Al alcanzar este importe estimado, el Bot se detiene hasta el día siguiente. El uso sin tarifa no suma al límite.
               </span>
             </div>
@@ -408,7 +408,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
               <Input type="number" inputMode="numeric" min={1} max={10} step={1} value={maxRoutines}
                 onChange={(e) => setMaxRoutines(e.target.value)} aria-label="Máximo de rutinas"
                 placeholder="3" className="w-full" />
-              <span className="block text-[11px] leading-relaxed text-[var(--text-muted)]">
+              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
                 De 1 a 10 rutinas activas. El valor predeterminado es 3.
               </span>
             </div>
@@ -419,7 +419,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
               <Input type="number" inputMode="numeric" min={5} max={1440} step={1} value={routineMinMinutes}
                 onChange={(e) => setRoutineMinMinutes(e.target.value)} aria-label="Intervalo mínimo de rutinas en minutos"
                 placeholder="30" className="w-full" />
-              <span className="block text-[11px] leading-relaxed text-[var(--text-muted)]">
+              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
                 De 5 a 1440 minutos para las rutinas que programa el agente. El valor predeterminado es 30.
               </span>
             </div>
@@ -432,21 +432,21 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         </div>
         <div className="mt-3 rounded-2xl bg-[var(--bg-base)] px-3 py-2.5">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[13px] text-[var(--text-primary)]">Todas las herramientas</span>
+            <span className="text-base text-[var(--text-primary)]">Todas las herramientas</span>
             <Toggle checked={allTools} onChange={setAllTools} aria-label="Usar todas las herramientas" />
           </div>
           {allTools && (
-            <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">
+            <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
               Bloquea las que el agente nunca debe usar, también las que se añadan después.
             </p>
           )}
           <div className="mt-2 space-y-2">
             {groups.map((group) => (
               <div key={group.label}>
-                <p className="text-[11px] font-medium text-[var(--text-muted)]">{group.label}</p>
+                <p className="text-xs font-medium text-[var(--text-muted)]">{group.label}</p>
                 <ul className="mt-1 max-h-40 space-y-1 overflow-auto">
                   {group.items.map((tool) => (
-                    <li key={tool.name} className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]" title={tool.name}>
+                    <li key={tool.name} className="flex items-center gap-2 text-sm text-[var(--text-secondary)]" title={tool.name}>
                       <span className="min-w-0 flex-1 truncate">{METHOD_LABELS[tool.name] ?? tool.name}</span>
                       <Toggle
                         checked={allTools ? denied.has(tool.name) : selected.has(tool.name)}
@@ -466,13 +466,13 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         </div>
         {profile && <AgentRoutines profileId={profile.id} maxRoutines={profile.max_routines}
           routineMinMinutes={profile.routine_min_minutes} />}
-        <p className="mt-3 text-[11px] leading-relaxed text-[var(--text-muted)]">
+        <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
           Tu pedido actual tiene prioridad sobre estas indicaciones; estas prevalecen sobre las preferencias de memoria.
         </p>
-        <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
+        <p className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">
           Estas indicaciones se copian al crear una conversación. Las conversaciones existentes conservan las indicaciones con las que se crearon.
         </p>
-        <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
+        <p className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">
           El agente no se ejecuta solo: lo abres cuando lo necesitas y sus acciones siguen el modo de permisos de la conversación.
         </p>
         </details>}

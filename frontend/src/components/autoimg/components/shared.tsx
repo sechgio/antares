@@ -21,9 +21,9 @@ export function SectionCard({
     >
       <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-3">
         <div className="min-w-0">
-          <h3 className="text-[12px] font-medium tracking-tight text-[var(--text-primary)]">{title}</h3>
+          <h3 className="text-sm font-medium tracking-tight text-[var(--text-primary)]">{title}</h3>
           {subtitle && (
-            <p className="mt-0.5 text-[10px] leading-relaxed text-[var(--text-muted)]">{subtitle}</p>
+            <p className="mt-0.5 text-2xs leading-relaxed text-[var(--text-muted)]">{subtitle}</p>
           )}
         </div>
         {action && <div className="shrink-0 pt-0.5">{action}</div>}
@@ -64,7 +64,7 @@ export function PanelHeader({
     <div className="flex flex-wrap items-center gap-3 border-b border-[var(--border-subtle)] px-4 py-3">
       <div className="flex min-w-0 items-center gap-2">
         {Icon && <Icon size={14} className="shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />}
-        <span className="text-[12px] font-medium text-[var(--text-primary)]">{title}</span>
+        <span className="text-sm font-medium text-[var(--text-primary)]">{title}</span>
         {meta}
       </div>
       {action && <div className="ml-auto shrink-0">{action}</div>}
@@ -108,12 +108,12 @@ const ESTADO_STYLES: Record<EstadoTone, { label: string; className: string; dot:
 export function EstadoBadge({ estado }: { estado: string }) {
   const tone = resolveEstadoTone(estado);
   if (tone === 'neutral') {
-    return <span className="text-[11px] text-[var(--text-muted)]">{estado || '—'}</span>;
+    return <span className="text-xs text-[var(--text-muted)]">{estado || '—'}</span>;
   }
   const style = ESTADO_STYLES[tone];
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[10px] font-medium ${style.className}`}
+      className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-2xs font-medium ${style.className}`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
       {style.label}
@@ -125,7 +125,7 @@ export function ImgSlot({ value }: { value: string }) {
   const ok = value === '✅' || value === '1' || value?.toLowerCase() === 'true';
   return (
     <span
-      className={`mx-auto block h-2.5 w-2.5 rounded-[3px] ring-1 ring-inset ${
+      className={`mx-auto block h-2.5 w-2.5 rounded-sm ring-1 ring-inset ${
         ok
           ? 'bg-[var(--accent-secondary)] ring-[color-mix(in_srgb,var(--accent-secondary)_40%,transparent)]'
           : 'bg-transparent ring-[var(--border-medium)]'
@@ -154,8 +154,8 @@ export function EmptyState({
           <Icon size={18} strokeWidth={1.5} />
         </div>
       )}
-      <p className="text-[13px] font-medium text-[var(--text-secondary)]">{title}</p>
-      <p className="mt-1.5 max-w-[300px] text-[11px] leading-relaxed text-[var(--text-muted)]">
+      <p className="text-base font-medium text-[var(--text-secondary)]">{title}</p>
+      <p className="mt-1.5 max-w-[300px] text-xs leading-relaxed text-[var(--text-muted)]">
         {description}
       </p>
       {action && <div className="mt-4">{action}</div>}
@@ -164,16 +164,16 @@ export function EmptyState({
 }
 
 export const INPUT_CLASS =
-  'w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 py-2 text-sm text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--border-active)] focus:shadow-[0_0_0_3px_var(--accent-primary-glow)]';
+  'w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 py-2 text-base text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--border-active)] focus:shadow-focus';
 
 export const INPUT_SM_CLASS =
-  'w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] px-2.5 py-1.5 text-[11px] text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--border-active)] focus:shadow-[0_0_0_2px_var(--accent-primary-glow)]';
+  'w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--border-active)] focus:shadow-focus';
 
 export function SidebarShell({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
       <div className="border-b border-[var(--border-subtle)] px-3.5 py-2">
-        <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-muted)]">
+        <p className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">
           {title}
         </p>
       </div>
@@ -199,7 +199,7 @@ export function SidebarSection({
     <section className={`px-3.5 py-3 ${muted ? 'opacity-50' : ''}`}>
       <div className="mb-2 flex items-center gap-2">
         <Icon size={12} className="shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
-        <span className="text-[11px] font-medium text-[var(--text-secondary)]">{title}</span>
+        <span className="text-xs font-medium text-[var(--text-secondary)]">{title}</span>
         {badge && <span className="ml-auto shrink-0">{badge}</span>}
       </div>
       {children}
@@ -210,7 +210,7 @@ export function SidebarSection({
 export function StatusChip({ ok, label }: { ok: boolean; label: string }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
+      className={`inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-2xs font-medium ${
         ok
           ? 'bg-[color-mix(in_srgb,var(--accent-green)_12%,transparent)] text-[var(--accent-green)]'
           : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
@@ -236,7 +236,7 @@ export function InlineMessage({
     info: 'border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-muted)]',
   };
   return (
-    <p className={`mt-2.5 rounded-lg border px-2.5 py-1.5 text-[10px] leading-relaxed ${styles[tone]}`}>
+    <p className={`mt-2.5 rounded-lg border px-2.5 py-1.5 text-2xs leading-relaxed ${styles[tone]}`}>
       {children}
     </p>
   );
@@ -308,7 +308,7 @@ export function ActionButton({
   };
   return (
     <Button variant="none" size="none"
-      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--bg-base)] ${variants[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--bg-base)] ${variants[variant]} ${className}`}
       {...props}
     >
       {children}

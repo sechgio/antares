@@ -12,7 +12,7 @@ const SECTIONS: { id: Section; label: string; icon: ComponentType<{ size?: numbe
   { id: 'habilidades', label: 'Habilidades', icon: Sparkles },
 ];
 
-const NAV_ROW = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors duration-150';
+const NAV_ROW = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-base transition-colors duration-150';
 const NAV_IDLE = 'text-[var(--text-secondary)] hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)] hover:text-[var(--text-primary)]';
 const NAV_ON = 'bg-[var(--bg-input)] text-[var(--text-primary)]';
 
@@ -38,7 +38,7 @@ export default function ComplementosView() {
   return (
     <div className="flex h-full bg-[var(--bg-base)]">
       <aside aria-label="Personalizar" className="hidden w-56 shrink-0 flex-col border-r border-[var(--border-subtle)] px-2 py-4 md:flex">
-        <h2 className="px-2.5 pb-2 text-[13px] font-semibold text-[var(--text-primary)]">Personalizar</h2>
+        <h2 className="px-2.5 pb-2 text-md font-semibold text-[var(--text-primary)]">Personalizar</h2>
         <nav aria-label="Secciones de personalización" className="flex flex-col gap-0.5">
           {SECTIONS.map(({ id, label, icon: Icon }) => (
             <button
@@ -53,7 +53,7 @@ export default function ComplementosView() {
             </button>
           ))}
         </nav>
-        <div className="mt-5 px-2.5 pb-1 text-[12px] font-medium text-[var(--text-muted)]">Instalados</div>
+        <div className="mt-5 px-2.5 pb-1 text-sm font-medium text-[var(--text-muted)]">Instalados</div>
         <ul aria-label="Complementos instalados" className="custom-scrollbar flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
           {installed.map((p) => (
             <li key={p.id}>
@@ -70,7 +70,7 @@ export default function ComplementosView() {
               </button>
             </li>
           ))}
-          {!installed.length && <li className="px-2.5 text-[12px] text-[var(--text-muted)]">Ninguno todavía</li>}
+          {!installed.length && <li className="px-2.5 text-sm text-[var(--text-muted)]">Ninguno todavía</li>}
         </ul>
       </aside>
 

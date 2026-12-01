@@ -55,7 +55,7 @@ export function AgentMessageQueue({
           aria-label="Mensajes en cola"
           className="agent-queue mb-2 overflow-hidden rounded-xl border border-[var(--border-subtle)]"
         >
-          <div className="flex items-center gap-2 px-3 py-2 text-[12px] text-[var(--text-secondary)]">
+          <div className="flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-secondary)]">
             <ListOrdered size={14} aria-hidden="true" />
             <span className="font-medium">En cola</span>
             <span
@@ -64,7 +64,7 @@ export function AgentMessageQueue({
             >
               {queuedForSession.length}
             </span>
-            <span className="ml-auto text-[11px] text-[var(--text-muted)]">
+            <span className="ml-auto text-xs text-[var(--text-muted)]">
               {queuePaused ? 'En pausa' : 'Pendientes de envío'}
             </span>
             <Button
@@ -73,7 +73,7 @@ export function AgentMessageQueue({
               aria-label={pausedQueues.includes(sessionId) ? 'Reanudar mensajes en cola' : 'Pausar mensajes en cola'}
               onClick={() => setPausedQueues((ids) => toggleId(ids, sessionId, !ids.includes(sessionId)))}
             >
-              {pausedQueues.includes(sessionId) ? <Play size={13} /> : <Pause size={13} />}
+              {pausedQueues.includes(sessionId) ? <Play size={14} /> : <Pause size={14} />}
             </Button>
           </div>
           {queueEdit?.session === sessionId && (
@@ -99,11 +99,11 @@ export function AgentMessageQueue({
             {queuedForSession.map((item, idx) => (
               <li
                 key={item.requestId}
-                className="agent-queue-item flex min-w-0 items-start gap-2 rounded-lg px-2 py-2 text-[12px] text-[var(--text-secondary)]"
+                className="agent-queue-item flex min-w-0 items-start gap-2 rounded-lg px-2 py-2 text-sm text-[var(--text-secondary)]"
               >
                 <span
                   aria-hidden="true"
-                  className="w-4 shrink-0 pt-0.5 text-center text-[11px] tabular-nums text-[var(--text-muted)]"
+                  className="w-4 shrink-0 pt-0.5 text-center text-xs tabular-nums text-[var(--text-muted)]"
                 >
                   {idx + 1}
                 </span>
@@ -130,6 +130,7 @@ export function AgentMessageQueue({
                             requestId: item.requestId,
                             attachments: item.attachments ?? [],
                             correction: item.correction === true,
+                            delivery: item.delivery,
                           });
                       }}
                     >
@@ -138,7 +139,7 @@ export function AgentMessageQueue({
                   ) : (
                     <details className="group/queued">
                       <summary
-                        className="flex cursor-pointer list-none items-start gap-1 rounded-sm"
+                        className="flex cursor-pointer list-none items-start gap-1 rounded-md"
                         title="Ver mensaje completo"
                       >
                         <span className="min-w-0 flex-1 line-clamp-2 break-words [overflow-wrap:anywhere] group-open/queued:line-clamp-none group-open/queued:whitespace-pre-wrap">
@@ -152,7 +153,7 @@ export function AgentMessageQueue({
                       </summary>
                     </details>
                   )}
-                  <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                  <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--text-muted)]">
                     <span>
                       {requestsInFlightRef.current.has(JSON.stringify([item.session, item.requestId]))
                         ? 'Enviando…'
@@ -166,7 +167,7 @@ export function AgentMessageQueue({
                     </span>
                     {!!item.attachments?.length && (
                       <span className="inline-flex items-center gap-1">
-                        <Paperclip size={10} aria-hidden="true" />
+                        <Paperclip size={12} aria-hidden="true" />
                         {item.attachments.length} adjunto{item.attachments.length === 1 ? '' : 's'}
                       </span>
                     )}
@@ -219,7 +220,7 @@ export function AgentMessageQueue({
                       onClick={() => void sendCorrection(item)}
                     >
                       <CornerDownRight size={12} />
-                      <span className="hidden text-[11px] sm:inline">Indicar ahora</span>
+                      <span className="hidden text-xs sm:inline">Indicar ahora</span>
                     </button>
                   )}
                   <button
@@ -233,7 +234,7 @@ export function AgentMessageQueue({
                     }
                     onClick={() => setQueued((q) => q.filter((i) => i !== item))}
                   >
-                    <X size={13} />
+                    <X size={14} />
                   </button>
                 </div>
               </li>
@@ -265,7 +266,7 @@ export function AgentSendReceipts({
           {visibleReceipts.map((receipt) => (
             <div
               key={receipt.intent.requestId}
-              className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[12px] leading-5 text-[var(--text-secondary)]"
+              className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm leading-relaxed text-[var(--text-secondary)]"
             >
               <p role="status" aria-live="polite" aria-atomic="true" className="min-w-0 flex-1">
                 {receipt.phase === 'sending'
@@ -298,7 +299,7 @@ export function AgentSendReceipts({
                   >
                     Reintentar
                   </Button>
-                  <p className="w-full text-[11px] text-[var(--text-muted)]">{receipt.reason}</p>
+                  <p className="w-full text-xs text-[var(--text-muted)]">{receipt.reason}</p>
                 </>
               )}
             </div>

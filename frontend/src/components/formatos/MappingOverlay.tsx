@@ -250,7 +250,7 @@ export default function MappingOverlay({
         }}
       >
         <div
-          className={`pointer-events-none absolute inset-0 rounded transition-opacity ${
+          className={`pointer-events-none absolute inset-0 rounded-sm transition-opacity ${
             showEditChrome
               ? 'border-2 border-dashed border-[var(--accent-primary)] bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] opacity-100'
               : 'border border-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)] opacity-0 hover:opacity-100'
@@ -273,10 +273,10 @@ export default function MappingOverlay({
         />
       </div>
 
-      <div className="pointer-events-none absolute left-4 top-4 z-30 max-w-[280px] rounded-md border border-[var(--border-subtle)] px-3 py-2 text-[10px] text-[var(--text-secondary)]" style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 80%, transparent)' }}>
+      <div className="pointer-events-none absolute left-4 top-4 z-30 max-w-[280px] rounded-md border border-[var(--border-subtle)] px-3 py-2 text-2xs text-[var(--text-secondary)]" style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 80%, transparent)' }}>
         <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1"><Move size={11} /> Mover</span>
-          <span className="inline-flex items-center gap-1"><ZoomIn size={11} /> Redimensionar</span>
+          <span className="inline-flex items-center gap-1"><Move size={12} /> Mover</span>
+          <span className="inline-flex items-center gap-1"><ZoomIn size={12} /> Redimensionar</span>
         </div>
       </div>
     </div>

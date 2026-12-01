@@ -133,7 +133,7 @@ export default function TableView({
             style={style}
             data-virtual-row
             {...ariaAttributes}
-            className={`grid min-w-[920px] grid-cols-[40px_40px_40px_minmax(220px,2fr)_minmax(160px,1fr)_minmax(140px,1fr)_minmax(120px,0.8fr)_minmax(110px,0.7fr)_96px] items-center gap-1 border-b border-[var(--border-subtle)] px-2 text-sm transition-colors hover:bg-[color:color-mix(in_srgb,var(--bg-elevated)_60%,transparent)] ${
+            className={`grid min-w-[920px] grid-cols-[40px_40px_40px_minmax(220px,2fr)_minmax(160px,1fr)_minmax(140px,1fr)_minmax(120px,0.8fr)_minmax(110px,0.7fr)_96px] items-center gap-1 border-b border-[var(--border-subtle)] px-2 text-base transition-colors hover:bg-[color:color-mix(in_srgb,var(--bg-elevated)_60%,transparent)] ${
               overdue && !done ? 'bg-[var(--accent-red)]/[0.03]' : ''
             } ${isSelected ? 'bg-[var(--accent-primary)]/[0.06]' : ''}`}
           >
@@ -192,9 +192,9 @@ export default function TableView({
     <div className="flex h-full min-h-0 flex-col px-2" data-virtualized-table={useVirtual ? 'true' : 'false'}>
       <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-[var(--border-subtle)]">
         {!useVirtual ? (
-        <table className="w-full min-w-[920px] border-collapse text-left text-sm">
+        <table className="w-full min-w-[920px] border-collapse text-left text-base">
           <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)]">
-            <tr className="border-b border-[var(--border-subtle)] text-[11px] uppercase tracking-wide">
+            <tr className="border-b border-[var(--border-subtle)] text-2xs uppercase tracking-eyebrow font-semibold">
               {selectable && (
                 <th className="w-10 px-2 py-2.5 text-center">
                   <SelectAllCheckbox
@@ -210,7 +210,7 @@ export default function TableView({
                 <Button variant="none" size="none" className={thBtn} onClick={() => toggleSort('title')}>
                   Name
                   {sortKey === 'title' && (
-                    <span className="text-[10px]">{sortDir === 'asc' ? '↑' : '↓'}</span>
+                    <span className="text-2xs">{sortDir === 'asc' ? '↑' : '↓'}</span>
                   )}
                 </Button>
               </th>
@@ -218,7 +218,7 @@ export default function TableView({
                 <Button variant="none" size="none" className={thBtn} onClick={() => toggleSort('assignee')}>
                   Persona asignada
                   {sortKey === 'assignee' && (
-                    <span className="text-[10px]">{sortDir === 'asc' ? '↑' : '↓'}</span>
+                    <span className="text-2xs">{sortDir === 'asc' ? '↑' : '↓'}</span>
                   )}
                 </Button>
               </th>
@@ -226,7 +226,7 @@ export default function TableView({
                 <Button variant="none" size="none" className={thBtn} onClick={() => toggleSort('status')}>
                   Estado
                   {sortKey === 'status' && (
-                    <span className="text-[10px]">{sortDir === 'asc' ? '↑' : '↓'}</span>
+                    <span className="text-2xs">{sortDir === 'asc' ? '↑' : '↓'}</span>
                   )}
                 </Button>
               </th>
@@ -234,7 +234,7 @@ export default function TableView({
                 <Button variant="none" size="none" className={thBtn} onClick={() => toggleSort('due_date')}>
                   Fecha límite
                   {sortKey === 'due_date' && (
-                    <span className="text-[10px]">{sortDir === 'asc' ? '↑' : '↓'}</span>
+                    <span className="text-2xs">{sortDir === 'asc' ? '↑' : '↓'}</span>
                   )}
                 </Button>
               </th>
@@ -242,7 +242,7 @@ export default function TableView({
                 <Button variant="none" size="none" className={thBtn} onClick={() => toggleSort('priority')}>
                   Prioridad
                   {sortKey === 'priority' && (
-                    <span className="text-[10px]">{sortDir === 'asc' ? '↑' : '↓'}</span>
+                    <span className="text-2xs">{sortDir === 'asc' ? '↑' : '↓'}</span>
                   )}
                 </Button>
               </th>
@@ -285,7 +285,7 @@ export default function TableView({
         </table>
         ) : (
           <div className="flex h-full min-h-[320px] flex-col">
-            <div className="grid min-w-[920px] shrink-0 grid-cols-[40px_40px_40px_minmax(220px,2fr)_minmax(160px,1fr)_minmax(140px,1fr)_minmax(120px,0.8fr)_minmax(110px,0.7fr)_96px] items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-2.5 text-[11px] uppercase tracking-wide">
+            <div className="grid min-w-[920px] shrink-0 grid-cols-[40px_40px_40px_minmax(220px,2fr)_minmax(160px,1fr)_minmax(140px,1fr)_minmax(120px,0.8fr)_minmax(110px,0.7fr)_96px] items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-2.5 text-2xs uppercase tracking-eyebrow font-semibold">
               {selectable ? (
                 <div className="flex justify-center">
                   <SelectAllCheckbox
@@ -301,23 +301,23 @@ export default function TableView({
               <span />
               <Button variant="none" size="none" className={thBtn} onClick={() => toggleSort('title')}>
                 Name
-                {sortKey === 'title' && <span className="text-[10px]">{sortDir === 'asc' ? '↑' : '↓'}</span>}
+                {sortKey === 'title' && <span className="text-2xs">{sortDir === 'asc' ? '↑' : '↓'}</span>}
               </Button>
               <Button variant="none" size="none" className={thBtn} onClick={() => toggleSort('assignee')}>
                 Persona asignada
-                {sortKey === 'assignee' && <span className="text-[10px]">{sortDir === 'asc' ? '↑' : '↓'}</span>}
+                {sortKey === 'assignee' && <span className="text-2xs">{sortDir === 'asc' ? '↑' : '↓'}</span>}
               </Button>
               <Button variant="none" size="none" className={thBtn} onClick={() => toggleSort('status')}>
                 Estado
-                {sortKey === 'status' && <span className="text-[10px]">{sortDir === 'asc' ? '↑' : '↓'}</span>}
+                {sortKey === 'status' && <span className="text-2xs">{sortDir === 'asc' ? '↑' : '↓'}</span>}
               </Button>
               <Button variant="none" size="none" className={thBtn} onClick={() => toggleSort('due_date')}>
                 Fecha límite
-                {sortKey === 'due_date' && <span className="text-[10px]">{sortDir === 'asc' ? '↑' : '↓'}</span>}
+                {sortKey === 'due_date' && <span className="text-2xs">{sortDir === 'asc' ? '↑' : '↓'}</span>}
               </Button>
               <Button variant="none" size="none" className={thBtn} onClick={() => toggleSort('priority')}>
                 Prioridad
-                {sortKey === 'priority' && <span className="text-[10px]">{sortDir === 'asc' ? '↑' : '↓'}</span>}
+                {sortKey === 'priority' && <span className="text-2xs">{sortDir === 'asc' ? '↑' : '↓'}</span>}
               </Button>
               <span className="sr-only">Acciones</span>
             </div>
@@ -343,7 +343,7 @@ export default function TableView({
       {onAddTask && (
         <Button variant="none" size="none"
           onClick={onAddTask}
-          className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
         >
           <Plus className="h-3.5 w-3.5" />
           Añadir tarea

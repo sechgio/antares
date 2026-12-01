@@ -208,7 +208,7 @@ export default function AutoIMGApp() {
                 <WithHoverTooltip key={tab.id} label={tab.hint} placement="bottom">
                   <Button variant="none" size="none"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-[12px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                    className={`relative flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                       isActive
                         ? 'bg-[var(--bg-elevated)] font-medium text-[var(--text-primary)] shadow-[inset_0_0_0_1px_var(--border-medium)]'
                         : 'text-[var(--text-muted)] hover:bg-[color:color-mix(in_srgb,var(--bg-elevated)_50%,transparent)] hover:text-[var(--text-secondary)]'
@@ -262,7 +262,7 @@ export default function AutoIMGApp() {
 
         <main className="min-h-0 min-w-0 flex-1 overflow-hidden p-4 md:p-5">
           {(bootstrapError || globalError) && (
-            <div className="mb-4 rounded-xl border border-[color-mix(in_srgb,var(--accent-red)_25%,transparent)] bg-[color-mix(in_srgb,var(--accent-red)_8%,transparent)] px-3.5 py-2.5 text-[11px] text-[var(--accent-red)]">
+            <div className="mb-4 rounded-xl border border-[color-mix(in_srgb,var(--accent-red)_25%,transparent)] bg-[color-mix(in_srgb,var(--accent-red)_8%,transparent)] px-3.5 py-2.5 text-xs text-[var(--accent-red)]">
               {bootstrapError || globalError}
             </div>
           )}

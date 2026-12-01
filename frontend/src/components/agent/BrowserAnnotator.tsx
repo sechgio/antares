@@ -14,7 +14,7 @@ const SHAPES: { id: ShapeKind; label: string; icon: ReactElement }[] = [
   { id: 'arrow', label: 'Flecha', icon: <ArrowUpRight size={14} /> },
   { id: 'rect', label: 'Rectángulo', icon: <Square size={14} /> },
   { id: 'ellipse', label: 'Elipse', icon: <Circle size={14} /> },
-  { id: 'step', label: 'Paso', icon: <span aria-hidden="true" className="flex size-[14px] items-center justify-center rounded-full border border-current text-[9px] leading-none">1</span> },
+  { id: 'step', label: 'Paso', icon: <span aria-hidden="true" className="flex size-[14px] items-center justify-center rounded-full border border-current text-2xs leading-none">1</span> },
 ];
 const COLORS = [
   { value: '#ef4444', label: 'Rojo' },
@@ -38,7 +38,7 @@ function Menu({ label, trigger, children }: { label: string; trigger: ReactEleme
     </button>
     {menu.isOpen && createPortal(
       <div ref={menu.popupRef} role="menu" aria-label={label}
-        className="fixed z-[300] rounded-xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-1 shadow-[0_8px_24px_rgba(0,0,0,0.2)]"
+        className="fixed z-menu-raised rounded-xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-1 shadow-md"
         style={{ top: menu.position?.top ?? -9999, left: menu.position?.left ?? -9999, visibility: menu.position ? 'visible' : 'hidden' }}>
         {children(menu.close)}
       </div>, document.body,
@@ -307,25 +307,25 @@ export default function BrowserAnnotator({ source, onPick, onSubmit, onClose }: 
       )}
         </div>
       ) : (
-        <Loader2 size={18} className="animate-spin text-[var(--text-muted)]" aria-label="Cargando la página" />
+        <Loader2 size={20} className="animate-spin text-[var(--text-muted)]" aria-label="Cargando la página" />
       )}
       <div role="toolbar" aria-label="Herramientas de anotación"
-        className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-1 shadow-[0_8px_24px_rgba(0,0,0,0.3)]">
+        className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-1 shadow-md">
         {source.count > 1 && <>
           <button type="button" aria-label="Página anterior" disabled={index === 0} className={`${button(false)} disabled:opacity-40`} onClick={() => goTo(index - 1)}>
-            <ChevronLeft size={15} />
+            <ChevronLeft size={16} />
           </button>
-          <span className="min-w-[44px] text-center text-[12px] tabular-nums text-[var(--text-secondary)]">{index + 1} / {source.count}</span>
+          <span className="min-w-[44px] text-center text-sm tabular-nums text-[var(--text-secondary)]">{index + 1} / {source.count}</span>
           <button type="button" aria-label="Página siguiente" disabled={index === source.count - 1} className={`${button(false)} disabled:opacity-40`} onClick={() => goTo(index + 1)}>
-            <ChevronRight size={15} />
+            <ChevronRight size={16} />
           </button>
           <span className="mx-1 h-5 w-px bg-[var(--border-medium)]" aria-hidden="true" />
         </>}
         <button type="button" title={selectLabel} aria-label={selectLabel} aria-pressed={tool === 'select'} className={button(tool === 'select')} onClick={() => setTool('select')}>
-          <MousePointer2 size={15} />
+          <MousePointer2 size={16} />
         </button>
         <button type="button" title="Lápiz" aria-label="Lápiz" aria-pressed={tool === 'pen'} className={button(tool === 'pen')} onClick={() => setTool('pen')}>
-          <Pencil size={15} />
+          <Pencil size={16} />
         </button>
         <div className={`flex items-center rounded-md ${SHAPES.some((item) => item.id === tool) ? 'bg-[color-mix(in_srgb,var(--accent-primary)_28%,transparent)]' : ''}`}>
           <button type="button" title={current.label} aria-label={current.label} aria-pressed={tool === shape} className={button(false)} onClick={() => setTool(shape)}>
@@ -336,7 +336,7 @@ export default function BrowserAnnotator({ source, onPick, onSubmit, onClose }: 
               {SHAPES.map((item) => (
                 <button key={item.id} type="button" role="menuitem"
                   onClick={() => { setShape(item.id); setTool(item.id); close(); }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-[var(--text-primary)] hover:bg-[var(--bg-input)]">
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-base text-[var(--text-primary)] hover:bg-[var(--bg-input)]">
                   {item.icon}{item.label}
                 </button>
               ))}
@@ -344,7 +344,7 @@ export default function BrowserAnnotator({ source, onPick, onSubmit, onClose }: 
           </Menu>
         </div>
         <button type="button" title="Texto" aria-label="Texto" aria-pressed={tool === 'text'} className={button(tool === 'text')} onClick={() => setTool('text')}>
-          <Type size={15} />
+          <Type size={16} />
         </button>
         <Menu label="Color y grosor" trigger={<span className="size-3.5 rounded-full border border-[var(--border-medium)]" style={{ background: color }} />}>
           {(close) => <div className="w-[152px]">
@@ -360,7 +360,7 @@ export default function BrowserAnnotator({ source, onPick, onSubmit, onClose }: 
             {WIDTHS.map((item) => (
               <button key={item.value} type="button" role="menuitemradio" aria-checked={item.value === stroke}
                 onClick={() => { setStroke(item.value); close(); }}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-[var(--text-primary)] hover:bg-[var(--bg-input)]">
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-base text-[var(--text-primary)] hover:bg-[var(--bg-input)]">
                 <span className="block w-6 rounded-full bg-current" style={{ height: Math.max(2, item.value / 2) }} />{item.label}
               </button>
             ))}
@@ -368,11 +368,11 @@ export default function BrowserAnnotator({ source, onPick, onSubmit, onClose }: 
         </Menu>
         <span className="mx-1 h-5 w-px bg-[var(--border-medium)]" aria-hidden="true" />
         <button type="button" onClick={() => void submit()} disabled={!page || sending}
-          className="h-7 whitespace-nowrap rounded-md bg-[var(--text-primary)] px-2.5 text-[12.5px] font-medium text-[var(--bg-base)] transition-opacity hover:opacity-90 disabled:opacity-50">
+          className="h-7 whitespace-nowrap rounded-md bg-[var(--text-primary)] px-2.5 text-sm font-medium text-[var(--bg-base)] transition-opacity hover:opacity-90 disabled:opacity-50">
           Agregar al chat
         </button>
         <button type="button" title="Cerrar la anotación" aria-label="Cerrar la anotación" className={button(false)} onClick={onClose}>
-          <X size={15} />
+          <X size={16} />
         </button>
       </div>
     </div>

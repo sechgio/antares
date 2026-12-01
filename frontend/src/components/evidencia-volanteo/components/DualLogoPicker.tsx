@@ -24,7 +24,7 @@ function LogoSlot({
 }) {
   return (
     <div className="flex flex-col gap-1.5 flex-1 min-w-0">
-      <span className="text-[10px] font-medium text-[var(--text-muted)] pl-1">{label}</span>
+      <span className="text-2xs font-medium text-[var(--text-muted)] pl-1">{label}</span>
       <div
         role="button"
         tabIndex={0}
@@ -59,7 +59,7 @@ function LogoSlot({
         ) : (
           <div className="flex flex-col items-center gap-1.5 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-colors">
             <ImagePlus size={16} />
-            <span className="text-[9px] font-medium">Añadir logo</span>
+            <span className="text-2xs font-medium">Añadir logo</span>
           </div>
         )}
       </div>
@@ -79,7 +79,7 @@ export default function DualLogoPicker({ logoLeft, logoRight, onLogoChange, erro
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-1.5 text-[var(--text-muted)]">
         <Briefcase size={14} />
-        <span className="text-[11px] font-semibold uppercase tracking-wider">Logotipos Institucionales</span>
+        <span className="text-2xs font-semibold uppercase tracking-eyebrow">Logotipos Institucionales</span>
       </div>
       
       <div className="flex gap-3">
@@ -112,7 +112,7 @@ export default function DualLogoPicker({ logoLeft, logoRight, onLogoChange, erro
       />
       {errorMessage && (
         <div className="px-2 py-1.5 rounded-md bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] border border-[color:color-mix(in_srgb,var(--accent-red)_20%,transparent)]">
-           <p role="alert" className="text-[10px] text-[var(--accent-red)] font-medium">{errorMessage}</p>
+           <p role="alert" className="text-2xs text-[var(--accent-red)] font-medium">{errorMessage}</p>
         </div>
       )}
     </div>

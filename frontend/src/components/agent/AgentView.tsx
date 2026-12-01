@@ -670,7 +670,7 @@ export default function AgentView({
                 aria-label="Atención del agente"
                 className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-2"
               >
-                <p className="min-w-0 flex-1 text-[13px] text-[var(--text-secondary)]">{attention.text}</p>
+                <p className="min-w-0 flex-1 text-base text-[var(--text-secondary)]">{attention.text}</p>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -729,7 +729,7 @@ export default function AgentView({
             />
             <AgentSendReceipts queue={queue} modelBusy={modelBusy} />
             {tokenBudget && tokenBudget.used >= tokenBudget.limit * 0.8 && (
-              <p role="status" className="mt-1.5 text-right text-[12px] text-[var(--accent-yellow)]">
+              <p role="status" className="mt-1.5 text-right text-sm text-[var(--accent-yellow)]">
                 {tokenBudget.used >= tokenBudget.limit
                   ? 'Este agente agotó su presupuesto diario'
                   : `Este agente usó el ${Math.floor((tokenBudget.used / tokenBudget.limit) * 100)} % de su presupuesto diario`}
@@ -758,7 +758,7 @@ export default function AgentView({
         {activePreview && (
           <Suspense
             fallback={
-              <p role="status" className="p-4 text-sm text-[var(--text-muted)]">
+              <p role="status" className="p-4 text-base text-[var(--text-muted)]">
                 Abriendo vista previa…
               </p>
             }
@@ -816,7 +816,7 @@ export default function AgentView({
               ref={contextMenu.popupRef}
               role="dialog"
               aria-label="Archivos y accesos"
-              className="fixed z-[300] overflow-y-auto rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-3 shadow-lg"
+              className="fixed z-menu-raised overflow-y-auto rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-3 shadow-lg"
               style={{
                 top: contextMenu.position?.top ?? -9999,
                 left: contextMenu.position?.left ?? -9999,
@@ -826,7 +826,7 @@ export default function AgentView({
               }}
             >
               <div className="mb-3 flex items-center justify-between gap-2">
-                <h2 className="text-[13px] font-medium text-[var(--text-primary)]">Archivos y accesos</h2>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Archivos y accesos</h2>
                 <Button
                   variant="ghost"
                   size="none"
@@ -834,7 +834,7 @@ export default function AgentView({
                   aria-label="Cerrar archivos y accesos"
                   onClick={contextMenu.close}
                 >
-                  <X size={13} />
+                  <X size={14} />
                 </Button>
               </div>
               <ContextChips

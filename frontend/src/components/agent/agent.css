@@ -31,9 +31,9 @@
   overflow: auto;
   padding: 5px;
   border: 1px solid var(--agent-bot-menu-border);
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   background: var(--bg-surface);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 22%);
+  box-shadow: var(--shadow-md);
   color: var(--agent-bot-menu-fg);
 }
 .agent-bot-menu-item {
@@ -42,11 +42,11 @@
   min-height: 26px;
   align-items: center;
   gap: 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 3px 10px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 20px;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-relaxed);
   text-align: left;
 }
 .agent-bot-menu-item:is(:hover, :focus-visible) {
@@ -76,7 +76,7 @@ button.agent-sidebar-delete > svg {
 }
 .agent-workspace .agent-turn--compact .agent-message-answer:not(:has(.chat-visual, .agent-markdown-table, pre)) {
   max-width: min(100%, 37.5rem);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
 }
 .agent-workspace .agent-transcript-turn:has(> .agent-turn--compact:only-child:empty) {
   display: none;
@@ -85,10 +85,10 @@ button.agent-sidebar-delete > svg {
   width: min(100%, 34rem);
   padding: 12px 14px;
   border: 1px solid var(--border-subtle);
-  border-radius: 16px;
+  border-radius: var(--radius-2xl);
   background: var(--bg-surface);
-  font-size: 14px;
-  line-height: 22px;
+  font-size: var(--font-size-base);
+  line-height: var(--leading-relaxed);
   overflow-wrap: anywhere;
 }
 .agent-workspace .agent-question--open {
@@ -100,7 +100,7 @@ button.agent-sidebar-delete > svg {
 }
 .agent-workspace .agent-question__icon {
   margin-top: 3px;
-  color: var(--accent-primary);
+  color: var(--accent-text);
 }
 .agent-workspace .agent-question-option {
   display: flex;
@@ -110,7 +110,7 @@ button.agent-sidebar-delete > svg {
   min-height: 36px;
   padding: 6px 10px;
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--bg-surface);
   color: var(--text-primary);
   text-align: left;
@@ -136,13 +136,13 @@ button.agent-sidebar-delete > svg {
 }
 .agent-workspace .agent-markdown > :is(h3, h4) {
   margin-top: 1.5rem;
-  line-height: 1.4;
+  line-height: var(--leading-normal);
 }
 .agent-workspace .agent-markdown > h3 {
-  font-size: 1.125rem;
+  font-size: var(--font-size-lg);
 }
 .agent-workspace .agent-markdown > h4 {
-  font-size: 1rem;
+  font-size: var(--font-size-md);
 }
 .agent-workspace .agent-markdown > :first-child {
   margin-top: 0;
@@ -165,8 +165,8 @@ button.agent-sidebar-delete > svg {
   vertical-align: top;
 }
 .agent-workspace .agent-markdown-table th {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
   color: var(--text-muted);
 }
 .agent-workspace .agent-markdown-table :is(tbody tr, thead) {
@@ -177,7 +177,7 @@ button.agent-sidebar-delete > svg {
 }
 .agent-workspace .agent-composer {
   border-color: var(--border-medium);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 8px 24px -12px rgb(0 0 0 / 0.35);
+  box-shadow: var(--shadow-md);
   transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 .agent-workspace .agent-composer:has(.agent-composer-input:focus-visible),
@@ -262,7 +262,7 @@ button.agent-sidebar-delete > svg {
   max-width: 100%;
   padding-inline-start: 19px;
   color: color-mix(in srgb, var(--accent-green) 65%, var(--text-primary));
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 .agent-workspace .agent-composer-mention-icon {
   position: absolute;
@@ -294,7 +294,7 @@ button.agent-sidebar-delete > svg {
 .agent-effort-track {
   position: relative;
   height: 24px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
 }
 .agent-effort-steps {
   position: absolute;
@@ -318,7 +318,7 @@ button.agent-sidebar-delete > svg {
   width: 100%;
   height: 24px;
   margin: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: transparent;
   cursor: pointer;
 }
@@ -333,7 +333,7 @@ button.agent-sidebar-delete > svg {
   margin-top: -2px;
   border-radius: 50%;
   background: var(--text-primary);
-  box-shadow: 0 1px 4px var(--border-medium);
+  box-shadow: var(--shadow-sm);
 }
 .agent-effort-slider::-moz-range-track {
   height: 24px;
@@ -607,7 +607,7 @@ button.agent-sidebar-delete > svg {
 }
 .agent-activity-icons > span + span {
   margin-left: -5px;
-  box-shadow: 0 0 0 2px var(--agent-panel, var(--bg-surface));
+  box-shadow: var(--shadow-sm);
 }
 .agent-activity-body {
   animation: agentActivityIn 160ms var(--ease-out) both;
@@ -627,7 +627,7 @@ button.agent-sidebar-delete > svg {
   position: relative;
   width: 100%;
   overflow: hidden;
-  border-radius: 18px;
+  border-radius: var(--radius-2xl);
   background: var(--bg-elevated);
 }
 .agent-page-card__button {
@@ -667,8 +667,8 @@ button.agent-sidebar-delete > svg {
 .agent-page-card__placeholder {
   padding: 28px 30px;
   color: var(--text-primary);
-  font-size: 18px;
-  font-weight: 550;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-medium);
 }
 .agent-page-card__skeleton {
   display: grid;
@@ -678,7 +678,7 @@ button.agent-sidebar-delete > svg {
 }
 .agent-page-card__skeleton i {
   height: 24px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--bg-input);
 }
 .agent-page-card__footer {
@@ -693,7 +693,7 @@ button.agent-sidebar-delete > svg {
   flex-shrink: 0;
   width: 38px;
   height: 38px;
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   color: var(--text-secondary);
   background: var(--bg-input);
 }
@@ -715,27 +715,27 @@ button.agent-sidebar-delete > svg {
 .agent-panel__title {
   margin: 0 0 10px;
   color: var(--text-primary);
-  font-size: 15px;
-  font-weight: 550;
-  line-height: 24px;
-  letter-spacing: -0.01em;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-relaxed);
+  letter-spacing: var(--tracking-tight);
 }
 .agent-panel__meta {
   margin-left: 8px;
   color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 400;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
 }
 .agent-panel__dismiss {
   margin-left: 8px;
   padding: 0 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 20px;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--leading-relaxed);
   cursor: pointer;
   transition: color 120ms var(--ease-out), background-color 120ms var(--ease-out);
 }
@@ -762,11 +762,11 @@ button.agent-sidebar-delete > svg {
   min-height: 34px;
   padding: 6px 14px;
   border: 1px solid var(--border-subtle);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--text-primary);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: var(--font-size-base);
+  line-height: var(--leading-relaxed);
   cursor: pointer;
   transition:
     background-color 120ms var(--ease-out),
@@ -788,12 +788,12 @@ button.agent-sidebar-delete > svg {
 .agent-panel__key {
   margin-left: -4px;
   min-width: 16px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--bg-input);
   color: var(--text-muted);
   font: inherit;
-  font-size: 11px;
-  line-height: 16px;
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-normal);
   text-align: center;
 }
 .agent-panel[data-panel-state='answered'] .agent-panel__option[aria-pressed='false'] {
@@ -812,13 +812,13 @@ button.agent-sidebar-delete > svg {
 .agent-panel__other .agent-panel__input {
   min-height: 34px;
   padding: 6px 40px 6px 14px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
 }
 .agent-panel__other .agent-panel__tool {
   position: absolute;
   top: 3px;
   right: 3px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
 }
 .agent-panel__other .agent-panel__tool:disabled {
   opacity: 0.4;
@@ -837,9 +837,9 @@ button.agent-sidebar-delete > svg {
   display: block;
   margin-bottom: 6px;
   color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 16px;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-snug);
 }
 .agent-panel__label span {
   color: var(--text-muted);
@@ -849,11 +849,11 @@ button.agent-sidebar-delete > svg {
   min-height: 36px;
   padding: 8px 12px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--bg-input);
   color: var(--text-primary);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: var(--font-size-base);
+  line-height: var(--leading-relaxed);
   outline: none;
   transition:
     border-color 120ms var(--ease-out),
@@ -889,9 +889,9 @@ textarea.agent-panel__input {
   min-height: 36px;
   padding: 8px 12px;
   border-color: transparent;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 400;
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-regular);
 }
 .agent-panel__check {
   display: flex;
@@ -902,9 +902,9 @@ textarea.agent-panel__input {
   min-height: 36px;
   padding: 0 10px 0 12px;
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--font-size-base);
 }
 .agent-panel__check label {
   flex: 1;
@@ -918,11 +918,11 @@ textarea.agent-panel__input {
   margin-top: 2px;
   padding: 6px 14px 6px 16px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--text-primary);
   color: var(--bg-base);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition:
     opacity 120ms var(--ease-out),
@@ -944,13 +944,13 @@ textarea.agent-panel__input {
 .agent-panel__summary dt {
   margin-bottom: 2px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 .agent-panel__summary dd {
   margin: 0;
   color: var(--text-primary);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--font-size-base);
+  line-height: var(--leading-relaxed);
   overflow-wrap: anywhere;
 }
 .agent-panel__summary dd.is-empty {
@@ -978,7 +978,7 @@ textarea.agent-panel__input {
   width: 180px;
   height: 30px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--bg-input);
   color: var(--text-muted);
 }
@@ -988,7 +988,7 @@ textarea.agent-panel__input {
   border: 0;
   background: transparent;
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   outline: none;
 }
 .agent-panel__table {
@@ -998,7 +998,7 @@ textarea.agent-panel__input {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-  font-size: 13px;
+  font-size: var(--font-size-base);
   font-variant-numeric: tabular-nums;
 }
 .agent-panel__table th {
@@ -1009,8 +1009,8 @@ textarea.agent-panel__input {
   background: var(--bg-base);
   box-shadow: inset 0 -1px var(--border-subtle);
   color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
   white-space: nowrap;
 }
 .agent-panel__table td {
@@ -1058,11 +1058,11 @@ textarea.agent-panel__input {
 .agent-panel__note {
   margin: 8px 0 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 .agent-panel__page {
   position: relative;
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
 }
 .agent-panel__page iframe,
 .agent-panel-viewer iframe {
@@ -1104,11 +1104,11 @@ textarea.agent-panel__input {
   margin-top: 8px;
   padding: 4px 12px;
   border: 1px solid var(--border-subtle);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--bg-base);
   color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition:
     color 120ms var(--ease-out),
@@ -1130,7 +1130,7 @@ textarea.agent-panel__input {
   z-index: 1;
   margin: 0;
   transform: translateX(-50%);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+  box-shadow: var(--shadow-md);
 }
 .agent-panel-viewer.agent-panel-viewer {
   position: fixed;
@@ -1161,10 +1161,10 @@ textarea.agent-panel__input {
   margin: 0;
   padding: 6px 14px;
   border: 1px solid var(--border-subtle);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
 }
 .agent-panel-viewer__title svg {
   flex-shrink: 0;
@@ -1202,7 +1202,7 @@ textarea.agent-panel__input {
   display: flex;
   gap: 2px;
   padding: 2px;
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
   box-shadow: 0 0 0 1px var(--border-subtle);
   opacity: 0;
@@ -1218,7 +1218,7 @@ textarea.agent-panel__input {
   width: 28px;
   height: 28px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -1233,14 +1233,14 @@ textarea.agent-panel__input {
 }
 .agent-panel__skeleton {
   height: 160px;
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   background: linear-gradient(90deg, var(--bg-input), var(--bg-elevated), var(--bg-input));
   background-size: 200% 100%;
   animation: agentPanelShimmer 1.2s linear infinite;
 }
 .agent-panel__fallback summary {
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-base);
   cursor: pointer;
 }
 .agent-panel__fallback summary:hover {
@@ -1251,7 +1251,7 @@ textarea.agent-panel__input {
   overflow: auto;
   margin: 8px 0 0;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--bg-input);
   color: var(--text-secondary);
   font:
@@ -1313,7 +1313,7 @@ textarea.agent-panel__input {
 }
 .agent-tool-row {
   min-height: 28px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   transition:
     color 120ms var(--ease-out),
     background-color 120ms var(--ease-out);
@@ -1412,11 +1412,11 @@ textarea.agent-panel__input {
   opacity: 0.7;
 }
 .agent-diff-line[data-kind='add'] .agent-diff-word {
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--accent-green) 32%, transparent);
 }
 .agent-diff-line[data-kind='remove'] .agent-diff-word {
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--accent-red) 30%, transparent);
 }
 .agent-diff-fold {

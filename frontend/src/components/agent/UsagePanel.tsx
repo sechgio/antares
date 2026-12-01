@@ -83,10 +83,10 @@ export default function UsagePanel({
     >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 id={titleId} className="text-base font-semibold">
+          <h2 id={titleId} className="text-md font-semibold">
             Uso y costo
           </h2>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">Últimos 30 días · Costo estimado en USD</p>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">Últimos 30 días · Costo estimado en USD</p>
         </div>
         <Button size="sm" variant="ghost" aria-label="Cerrar uso y costo" onClick={onClose}>
           <X size={16} />
@@ -133,15 +133,15 @@ export default function UsagePanel({
       </div>
       {rows.length ? (
         <>
-          <p className="text-sm tabular-nums">
+          <p className="text-base tabular-nums">
             <strong>{integer.format(tokens)} tokens</strong> · {tokens === unpriced ? 'Sin tarifa' : formatCost(cost)}
             {unpriced > 0 && (
               <span className="text-[var(--text-secondary)]"> · {integer.format(unpriced)} tokens sin tarifa</span>
             )}
           </p>
           <div className="custom-scrollbar min-h-0 overflow-auto rounded-lg border border-[var(--border-subtle)]">
-            <table className="w-full min-w-[39rem] table-fixed text-left text-sm">
-              <thead className="sticky top-0 bg-[var(--bg-surface)] text-xs text-[var(--text-secondary)]">
+            <table className="w-full min-w-[39rem] table-fixed text-left text-base">
+              <thead className="sticky top-0 bg-[var(--bg-surface)] text-sm text-[var(--text-secondary)]">
                 <tr>
                   <th scope="col" className="w-28 px-3 py-2">
                     Día
@@ -187,7 +187,7 @@ export default function UsagePanel({
           </div>
         </>
       ) : (
-        <p className="py-5 text-sm text-[var(--text-secondary)]" role={error ? 'alert' : 'status'}>
+        <p className="py-5 text-base text-[var(--text-secondary)]" role={error ? 'alert' : 'status'}>
           {error
             ? 'No se pudo cargar el uso.'
             : !result

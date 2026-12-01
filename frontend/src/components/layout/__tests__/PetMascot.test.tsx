@@ -29,7 +29,7 @@ describe('PetMascot', () => {
 
     const mascot = await screen.findByTestId('pet-mascot-container');
     expect(mascot).toBeInTheDocument();
-    expect(mascot.className).toContain('z-[90]');
+    expect(mascot.className).toContain('z-float');
     expect(mascot.style.opacity).toBe('0.8');
     expect(mascot.style.width).toBe(`${192 * 1.25}px`);
   });

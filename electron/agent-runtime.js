@@ -171,6 +171,7 @@ async function _open(options = {}) {
     });
     const registry = pi.createRegistry();
     const settings = {
+      steeringMode: 'all',
       ...(options.settings || {}),
       stream: { cacheRetention: 'long', ...(options.settings && options.settings.stream) },
       compaction:
@@ -981,6 +982,10 @@ async function messagesList(params, paged = false) {
   const revision = projection.liveFor(session.conversationId).transcriptRevision ?? 0;
   const page = paged ? await projection.transcriptEntries(conv) : null;
   const { messages, pending, usage } = await projection.projectMessages(conv, session, page?.entries);
+  if (paged) {
+    const queuedSteers = await projection.projectQueuedSteers(session.conversationId, messages.at(-1)?.ts ?? Date.now());
+    messages.push(...queuedSteers);
+  }
   const { artifacts, questions, panels, context } = await bridge('agent_internal_artifacts', { session_id: sessionId });
   const partial = projection.partialText(session.conversationId);
   const partialReasoning = projection.partialReasoning(session.conversationId);
@@ -1138,6 +1143,11 @@ async function workspaceSet(params) {
   return bridge('agent_internal_workspace_set', { session_id: sessionId, ...(folder ? { path: folder } : {}) });
 }
 
+function chatDelivery(params) {
+  const correction = params.correction === true;
+  return { correction, whenBusy: correction || params.delivery === 'steer' ? 'steer' : 'followUp' };
+}
+
 async function messageSend(params) {
   const sessionId = String((params && params.session_id) || '');
   const session = await requireSession(sessionId);
@@ -1150,7 +1160,7 @@ async function messageSend(params) {
     typeof params.request_id === 'string' && params.request_id
       ? params.request_id.slice(0, MAX_REQUEST_ID_CHARS)
       : undefined;
-  const correction = params.correction === true;
+  const { correction, whenBusy } = chatDelivery(params);
   const admitted = requestId && (await _admittedRequest(session, requestId));
   if (admitted) {
     if (correction && admitted.status === 'queued') {
@@ -1161,7 +1171,7 @@ async function messageSend(params) {
   }
   resolvePortableProfile(shared.state.portableProfiles, session.conversationId);
   const pending = (await bridge('agent_internal_approvals_pending', { session_id: sessionId })).approvals;
-  if (pending.length && !correction)
+  if (pending.length && whenBusy !== 'steer')
     throw validation('Resuelve primero las aprobaciones pendientes de esta conversación');
   const budget = await execution.profileBudget(await execution.sessionProfile(session));
   if (budget && budget.exhausted) {
@@ -1345,7 +1355,7 @@ async function messageSend(params) {
         {
           type: 'input',
           content: input,
-          whenBusy: correction ? 'steer' : 'followUp',
+          whenBusy,
           ...(requestId ? { requestId } : {}),
         },
         ctx(),
@@ -1363,7 +1373,7 @@ async function messageSend(params) {
   try {
     require('./agent-browser').resetUserActivity();
   } catch {}
-  if (pending.length) {
+  if (correction && pending.length) {
     const { denied } = await bridge('agent_internal_approvals_deny_session', { session_id: sessionId });
     for (const id of denied || []) execution.notifyDecision(id);
   }

@@ -22,6 +22,7 @@ const runtime = require('../electron/agent-runtime');
 const importer = require('../electron/agent-import');
 const { listTurns } = require('../electron/turn-log');
 const { METHODS, INTERNAL_METHODS: INTERNAL_SET, nativeDispatchFor } = require('../shared/ipc-method-catalog');
+const { workingWindow: WORKING_WINDOW } = require('../shared/agent-context.json');
 
 const PUBLIC_METHODS = [
   'agent_sessions_list',
@@ -326,7 +327,7 @@ async function main() {
       'gpt-4o',
     );
     assert(
-      local.input.join() === 'text' && local.contextWindow === 8192 && local.maxTokens === 2048,
+      local.input.join() === 'text' && local.workingWindow === 8192 && local.maxTokens === 2048,
       'las capacidades declaradas del modelo personalizado mandan sobre el nombre',
     );
     assert(
@@ -543,17 +544,19 @@ async function main() {
       'un modelo del catálogo lleva sus precios reales por millón de tokens',
     );
     const huge = modelDefinition(openai, 'gpt-4.1', 'openai-completions', undefined, OPENAI_MODELS['gpt-4.1']);
+    const { reserveTokens } = require('../electron/agent-compaction').DEFAULT_POLICY;
     assert(
-      priced.workingWindow === 128000 && huge.workingWindow === 500000,
-      'la ventana del catálogo sustituye al valor por defecto, con un tope de trabajo de 500 k',
+      priced.workingWindow === 128000 && huge.workingWindow === WORKING_WINDOW &&
+        define({}, 'modelo-sin-catálogo').workingWindow === WORKING_WINDOW,
+      'la ventana del catálogo sustituye al valor por defecto con un tope de trabajo de 256 k',
     );
     assert(
-      priced.contextWindow === 102400 + 16384 && huge.contextWindow === 400000 + 16384,
+      priced.contextWindow === 102400 + reserveTokens && huge.contextWindow === 204800 + reserveTokens,
       'pi-durable compacta al 80 % de la ventana de trabajo',
     );
     const reasoningWindow = define({ capabilities: { context_window: 128000, reasoning: true } }, 'reasoner');
     assert(
-      reasoningWindow.maxTokens === 32000 && reasoningWindow.contextWindow - 16384 === 89600,
+      reasoningWindow.maxTokens === 32000 && reasoningWindow.contextWindow - reserveTokens === 89600,
       'la compactación durable puede actuar antes de la poda al reservar la salida de razonamiento',
     );
     const { withWorkingWindow } = require('../electron/agent-execution');
@@ -565,7 +568,7 @@ async function main() {
     wrappedApi.streamSimple(huge, {}, {});
     wrappedApi.stream({ contextWindow: 9000 }, {}, {});
     assert(
-      seen.join() === '500000,9000' && huge.contextWindow === 416384,
+      seen.join() === `${WORKING_WINDOW},9000` && huge.contextWindow === 204800 + reserveTokens,
       'el proveedor recorta la salida con la ventana de trabajo, no con la de compactación',
     );
     let requests = 0;
@@ -579,7 +582,11 @@ async function main() {
     const overflow = await guarded.streamSimple(small, {
       messages: [{ role: 'user', content: 'x'.repeat(200) }],
     }, {}).catch((error) => error.message);
-    assert(requests === 1 && overflow?.includes('context_length_exceeded'),
+    const toolOverflow = await guarded.streamSimple(small, {
+      messages: [{ role: 'user', content: 'hola' }],
+      tools: [{ name: 'tool', description: 'x'.repeat(200), parameters: {} }],
+    }, {}).catch((error) => error.message);
+    assert(requests === 1 && overflow?.includes('context_length_exceeded') && toolOverflow?.includes('context_length_exceeded'),
       'una petición que ni siquiera cabe tras recortar falla antes de enviarse y activa la ruta de desborde');
     assert(
       modelDefinition(
@@ -588,9 +595,9 @@ async function main() {
         'anthropic-messages',
         ANTHROPIC_MODELS['claude-sonnet-5-5'],
         ANTHROPIC_MODELS['claude-sonnet-5-5'],
-      ).maxTokens === 128000 &&
+      ).maxTokens === WORKING_WINDOW / 4 &&
         modelDefinition(openai, 'gpt-5.5', 'openai-completions', undefined, OPENAI_MODELS['gpt-5.5']).maxTokens ===
-          68000,
+          WORKING_WINDOW / 4,
       'el techo de salida del catálogo deja sitio al razonamiento y a la respuesta',
     );
     const declared = modelDefinition(
@@ -601,12 +608,12 @@ async function main() {
       OPENAI_MODELS['gpt-4o'],
     );
     assert(
-      declared.contextWindow === 32000 && declared.maxTokens === 8000,
+      declared.workingWindow === 32000 && declared.maxTokens === 8000,
       'la ventana declarada por el usuario manda sobre el catálogo',
     );
     assert(
       define({ custom: true, base_url: 'https://api.example.com/v1' }, 'deepseek-ai/DeepSeek-V4.1-Flash').maxTokens ===
-        32000 && define({ custom: true, base_url: 'https://api.example.com/v1' }, 'mi-modelo').maxTokens === 8192,
+        32768 && define({ custom: true, base_url: 'https://api.example.com/v1' }, 'mi-modelo').maxTokens === 8192,
       'un modelo con razonamiento sin techo de catálogo deja sitio a pensar y responder',
     );
     assert(
@@ -3973,6 +3980,7 @@ async function main() {
     };
     await openFaux([reply('primero'), reply('segundo'), reply('tercero')], bridge, {
       faux: { models: [{ id: 'faux-1', contextWindow: 8192, maxTokens: 2048 }] },
+      settings: { compaction: { enabled: false } },
     });
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'primer turno ' + 'a'.repeat(30000) });
@@ -4073,6 +4081,70 @@ async function main() {
       error = err;
     }
     assert(!!error, 'retirar exige un archivo concreto');
+    await runtime.shutdown();
+  }
+
+  {
+    const { bridge, state } = makeBridge();
+    let nextMessages;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-mensajes-en-curso-'));
+    const { fauxProvider } = await import('@earendil-works/pi-ai');
+    const faux = fauxProvider();
+    const open = async () => {
+      runtime._internal._providerOverrides.set('faux', faux.provider);
+      await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
+    };
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('db_clear', {})], { stopReason: 'toolUse' }),
+      (context) => {
+        nextMessages = JSON.stringify(context.messages);
+        return fauxAssistantMessage('Incluí las dos indicaciones.');
+      },
+    ]);
+    await open();
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const send = (content, requestId) =>
+      runtime.handlers.agent_message_send({
+        session_id: session.id,
+        content,
+        ...(requestId ? { request_id: requestId, delivery: 'steer' } : {}),
+      });
+    await send('Revisa el informe');
+    assert(await waitFor(() => state.approvals.size === 1), 'la herramienta espera la decisión del usuario');
+    const [approval] = state.approvals.values();
+    const updates = ['¿Cómo vas?', 'Incluye los anexos'];
+    for (const [index, content] of updates.entries()) {
+      const requestId = 'update-' + index;
+      assert((await send(content, requestId)).accepted, 'acepta el mensaje durante la aprobación');
+      assert((await send(content, requestId)).duplicate, 'el mismo envío solo se registra una vez');
+    }
+    const visible = await runtime.handlers.agent_messages_page({ session_id: session.id });
+    assert(
+      JSON.stringify(visible.messages.filter((message) => message.received).map((message) => message.content)) ===
+        JSON.stringify(updates),
+      'la vista reciente muestra las dos indicaciones recibidas antes de que el modelo las procese',
+    );
+    assert(state.approvals.get(approval.id).status === 'pending', 'los mensajes mantienen la aprobación');
+    assert(state.dispatches.length === 0, 'la herramienta sigue esperando la decisión');
+    await runtime.handlers.agent_deny({ approval_id: approval.id });
+    assert(await waitIdle(session.id), 'el encargo termina tras resolver la aprobación');
+    assert(
+      nextMessages?.includes(updates[0]) && nextMessages.indexOf(updates[0]) < nextMessages.indexOf(updates[1]),
+      'el modelo recibe ambas indicaciones en orden en su siguiente paso',
+    );
+    const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    const userMessages = messages.filter((message) => message.role === 'user').map((message) => message.content);
+    assert(JSON.stringify(userMessages) === JSON.stringify(['Revisa el informe', ...updates]), 'el historial conserva el orden sin duplicados');
+    assert(state.dispatches.length === 0, 'rechazar la aprobación impide ejecutar la herramienta');
+    await runtime.shutdown();
+    await open();
+    const reopened = await runtime.handlers.agent_messages_page({ session_id: session.id });
+    assert(
+      JSON.stringify(reopened.messages.filter((message) => message.role === 'user').map((message) => message.content)) ===
+        JSON.stringify(userMessages),
+      'al reabrir SQLite el historial conserva las indicaciones',
+    );
+    assert(!reopened.messages.some((message) => message.received), 'el historial consolidado no repite las indicaciones');
     await runtime.shutdown();
   }
 

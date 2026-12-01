@@ -93,14 +93,14 @@ export default function Thumbnail({ path, fileToken, file, size = 48, variant = 
       ref={containerRef}
       className={`relative shrink-0 group overflow-hidden bg-dark-input ${
         isCard
-          ? 'w-full h-full rounded-[10px] border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
-          : 'rounded-[10px]'
+          ? 'w-full h-full rounded-lg border border-[var(--border-subtle)]'
+          : 'rounded-lg'
       }`}
       style={isCard ? undefined : { width: size, height: size }}
     >
       {isImageLoading && (
         <div className="absolute inset-0 animate-pulse bg-dark-elevated">
-          <div className="h-full w-full bg-gradient-to-r from-transparent via-white/5 to-transparent animate-shimmer" />
+          <div className="h-full w-full bg-gradient-to-r from-transparent via-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)] to-transparent animate-shimmer" />
         </div>
       )}
 
@@ -110,7 +110,7 @@ export default function Thumbnail({ path, fileToken, file, size = 48, variant = 
           alt=""
           loading="lazy"
           className={`h-full w-full object-cover transition duration-300 group-hover:scale-105 ${
-            isCard ? 'rounded-[10px]' : 'rounded-[10px] border border-bdr-subtle shadow-sm'
+            isCard ? 'rounded-lg' : 'rounded-lg border border-bdr-subtle shadow-sm'
           } ${state.imageLoaded ? 'opacity-100' : 'opacity-0'}`}
           onLoad={handleLoad}
           onError={handleError}
@@ -127,10 +127,10 @@ export default function Thumbnail({ path, fileToken, file, size = 48, variant = 
 
       <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[color:color-mix(in_srgb,var(--bg-base)_70%,transparent)] to-transparent opacity-80" />
       <span
-        className={`absolute text-[var(--text-primary)] font-bold shadow-sm border border-[color:color-mix(in_srgb,var(--text-primary)_10%,transparent)] backdrop-blur-sm ${
+        className={`absolute text-[var(--text-primary)] font-semibold shadow-sm border border-[color:color-mix(in_srgb,var(--text-primary)_10%,transparent)] backdrop-blur-sm ${
           isCard
-            ? 'bottom-2 right-2 rounded-[6px] px-2 py-1 text-[10px]'
-            : '-bottom-0.5 -right-0.5 rounded-pill px-1.5 py-0.5 text-[8px]'
+            ? 'bottom-2 right-2 rounded-md px-2 py-1 text-2xs'
+            : '-bottom-0.5 -right-0.5 rounded-full px-1.5 py-0.5 text-2xs'
         }`}
         style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 70%, transparent)' }}
       >

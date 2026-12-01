@@ -112,7 +112,7 @@ export default function FillSection({
           )}
         </div>
       ) : (
-        <p className="text-[11px]" style={{ color: 'var(--cv-text-muted)' }}>
+        <p className="text-xs" style={{ color: 'var(--cv-text-muted)' }}>
           Sin relleno
         </p>
       )}

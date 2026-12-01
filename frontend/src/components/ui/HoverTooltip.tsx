@@ -15,7 +15,6 @@ import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 
 type Placement = 'right' | 'bottom' | 'top' | 'left';
-type TooltipVariant = 'default' | 'dark';
 
 type TooltipBox = { width: number; height: number };
 type ViewportBox = { width: number; height: number };
@@ -31,21 +30,16 @@ const MARGIN = 8;
 const CARET_INSET = 10;
 
 const CARET_CLASS: Record<Placement, string> = {
-  top: 'pointer-events-none absolute top-full h-0 w-0 border-[5px] border-transparent border-t-[#1e1e1e]',
+  top: 'pointer-events-none absolute top-full h-0 w-0 border-[5px] border-transparent border-t-[var(--text-primary)]',
   bottom:
-    'pointer-events-none absolute bottom-full h-0 w-0 border-[5px] border-transparent border-b-[#1e1e1e]',
-  left: 'pointer-events-none absolute left-full h-0 w-0 border-[5px] border-transparent border-l-[#1e1e1e]',
+    'pointer-events-none absolute bottom-full h-0 w-0 border-[5px] border-transparent border-b-[var(--text-primary)]',
+  left: 'pointer-events-none absolute left-full h-0 w-0 border-[5px] border-transparent border-l-[var(--text-primary)]',
   right:
-    'pointer-events-none absolute right-full h-0 w-0 border-[5px] border-transparent border-r-[#1e1e1e]',
+    'pointer-events-none absolute right-full h-0 w-0 border-[5px] border-transparent border-r-[var(--text-primary)]',
 };
 
 const TOOLTIP_SURFACE =
-  'pointer-events-none z-[11000] flex w-max max-w-[calc(100vw-16px)] items-center gap-2 rounded-[6px] bg-[#1e1e1e] px-2 py-[5px] text-[11px] font-semibold leading-none text-white shadow-[0_2px_10px_rgba(0,0,0,0.28)]';
-
-const SURFACE: Record<TooltipVariant, string> = {
-  default: TOOLTIP_SURFACE,
-  dark: TOOLTIP_SURFACE,
-};
+  'pointer-events-none z-tooltip flex w-max max-w-[calc(100vw-16px)] items-center gap-2 rounded-md bg-[var(--text-primary)] px-2 py-[5px] text-xs font-medium leading-none text-[var(--bg-base)] shadow-md';
 
 // Tailwind emite `relative` e `inline-flex` después de las variantes que los reemplazan.
 const POSITION_CLASS = /(?:^|\s)(?:absolute|fixed|sticky|static)(?=\s|$)/;
@@ -179,7 +173,6 @@ function useTooltipPosition(
 function TooltipBubble({
   label,
   shortcut,
-  variant = 'dark',
   placement,
   caretOffset,
   coords,
@@ -188,7 +181,6 @@ function TooltipBubble({
 }: {
   label: ReactNode;
   shortcut?: string;
-  variant?: TooltipVariant;
   placement: Placement;
   caretOffset: number;
   coords: CSSProperties | null;
@@ -206,7 +198,7 @@ function TooltipBubble({
       role="tooltip"
       className={cn(
         'fixed',
-        SURFACE[variant],
+        TOOLTIP_SURFACE,
         'transition-opacity duration-100 ease-[var(--ease-out)] motion-reduce:transition-none',
         visible && coords ? 'opacity-100' : 'opacity-0',
       )}
@@ -214,7 +206,7 @@ function TooltipBubble({
     >
       <span className="min-w-0 break-words">{label}</span>
       {shortcut ? (
-        <span className="shrink-0 font-normal text-white/55">
+        <span className="shrink-0 font-normal opacity-70">
           {shortcut}
         </span>
       ) : null}
@@ -227,12 +219,10 @@ export function HoverTooltip({
   label,
   placement = 'right',
   shortcut,
-  variant = 'dark',
 }: {
   label: ReactNode;
   placement?: Placement;
   shortcut?: string;
-  variant?: TooltipVariant;
 }) {
   const markerRef = useRef<HTMLSpanElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -270,7 +260,6 @@ export function HoverTooltip({
             <TooltipBubble
               label={label}
               shortcut={shortcut}
-              variant={variant}
               placement={resolvedPlacement}
               caretOffset={caretOffset}
               coords={coords}
@@ -288,7 +277,6 @@ export function WithHoverTooltip({
   label,
   shortcut,
   placement = 'bottom',
-  variant = 'dark',
   className,
   style,
   children,
@@ -296,7 +284,6 @@ export function WithHoverTooltip({
   label: ReactNode;
   shortcut?: string;
   placement?: Placement;
-  variant?: TooltipVariant;
   className?: string;
   style?: CSSProperties;
   children: ReactElement;
@@ -336,7 +323,6 @@ export function WithHoverTooltip({
             <TooltipBubble
               label={label}
               shortcut={shortcut}
-              variant={variant}
               placement={resolvedPlacement}
               caretOffset={caretOffset}
               coords={coords}

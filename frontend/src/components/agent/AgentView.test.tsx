@@ -501,6 +501,7 @@ it('conserva el bot seleccionado en la cola restaurada aunque cambie su nombre',
   await act(async () => {});
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Consulta @Rev');
   fireEvent.click(screen.getByRole('option', { name: /Revisor/ }));
+  openComposerOptions();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Dejar para después' })); });
   expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
   view.unmount();
@@ -1814,6 +1815,38 @@ it('un envío fallido conserva el borrador y termina el indicador de ejecución'
   expect(vi.mocked(agentApi.agentMessageSend).mock.calls[2][2]).not.toBe(first[2]);
 });
 
+it('envía indicaciones consecutivas por Intro y Enviar mientras el agente trabaja', async () => {
+  localStorage.setItem('antares-agent-session', session.id);
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true });
+  const first = deferred<{ accepted: boolean }>();
+  const send = vi.mocked(agentApi.agentMessageSend);
+  send.mockReturnValueOnce(first.promise);
+  render(<AgentView />);
+  const stop = await screen.findByRole('button', { name: 'Detener' });
+  const input = screen.getByRole('textbox', { name: 'Mensaje para el agente' });
+  const button = screen.getByRole('button', { name: 'Enviar', exact: true });
+
+  editComposer(input, '¿Cómo vas?');
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(send).toHaveBeenCalledExactlyOnceWith('s1', '¿Cómo vas?', expect.any(String), [], false, undefined, 'steer');
+  expect(input).toHaveTextContent('');
+
+  editComposer(input, 'Incluye los anexos');
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  expect(input.textContent).toBe('');
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('region', { name: 'Mensajes en cola' })).not.toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Estado de los envíos' })).toHaveTextContent('Incluye los anexos');
+
+  await act(async () => first.resolve({ accepted: false }));
+  expect(send).toHaveBeenNthCalledWith(2, 's1', 'Incluye los anexos', expect.any(String), [], false, undefined, 'steer');
+  expect(stop).toBeVisible();
+  const original = send.mock.calls[0];
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Reintentar envío: ¿Cómo vas?' })));
+  expect(send.mock.calls[2]).toEqual(original);
+});
+
 it('presenta la cola en orden y permite quitar un pendiente sin perder el borrador ni sus adjuntos', async () => {
   localStorage.setItem('antares-agent-session', session.id);
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true });
@@ -1823,8 +1856,8 @@ it('presenta la cola en orden y permite quitar un pendiente sin perder el borrad
   const composer = within(screen.getByRole('group', { name: 'Redactar mensaje' }));
   const input = composer.getByRole('textbox', { name: 'Mensaje para el agente' });
   editComposer(input, 'Primero revisa las firmas');
-  await act(async () => { fireEvent.click(composer.getByRole('button', { name: 'Dejar para después' })); });
   openComposerOptions();
+  await act(async () => { fireEvent.click(composer.getByRole('button', { name: 'Dejar para después' })); });
   await act(async () => { fireEvent.click(composer.getByRole('button', { name: 'Adjuntar archivos' })); });
   editComposer(input, 'Después compara el informe');
   await act(async () => { fireEvent.click(composer.getByRole('button', { name: 'Dejar para después' })); });
@@ -1852,6 +1885,7 @@ it('pausa y reordena la cola, cancela una edición y envía el texto guardado al
   localStorage.setItem('antares-agent-session', session.id);
   const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true });
   render(<AgentView />);
+  openComposerOptions();
   const later = await screen.findByRole('button', { name: 'Dejar para después' });
   const input = screen.getByRole('textbox', { name: 'Mensaje para el agente' });
   for (const value of ['Primero', 'Segundo']) {
@@ -1881,6 +1915,7 @@ it('permite desplegar un mensaje largo en cola sin enviarlo ni alterar el borrad
   await act(async () => {});
   const text = 'Revisa el informe completo, conserva los nombres de archivo y compara cada tabla con su versión anterior.\nIncluye también los anexos y las observaciones de la última página.';
   const input = screen.getByRole('textbox', { name: 'Mensaje para el agente' });
+  openComposerOptions();
   editComposer(input, text);
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Dejar para después' })); });
   editComposer(input, 'Sigo escribiendo');
@@ -1948,6 +1983,7 @@ it('detener pausa la cola y conserva las tareas pendientes para un envío explí
   });
   render(<AgentView />);
   await act(async () => {});
+  openComposerOptions();
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Siguiente tarea');
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Dejar para después' })); });
   expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
@@ -2147,6 +2183,7 @@ it('envía un mensaje en cola como corrección del encargo en curso', async () =
   render(<AgentView />);
   await act(async () => {});
   await clickChat('Primera');
+  openComposerOptions();
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Usa la plantilla B');
   fireEvent.click(screen.getByRole('button', { name: 'Dejar para después' }));
   expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
@@ -2162,6 +2199,7 @@ it('admite una indicación inmediata una sola vez y confirma recepción después
   render(<AgentView />);
   await act(async () => {});
   await clickChat('Primera');
+  openComposerOptions();
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Usa la plantilla B');
   const indicate = screen.getByRole('button', { name: 'Indicar ahora' });
   fireEvent.click(indicate);
@@ -3055,6 +3093,7 @@ it('conserva una indicación fallida de la cola y la recupera con su misma inten
   vi.mocked(agentApi.agentMessageSend).mockResolvedValueOnce({ accepted: false });
   const first = render(<AgentView />);
   await act(async () => {});
+  openComposerOptions();
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Usa la plantilla B');
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Dejar para después' })); });
   await act(async () => { fireEvent.click(screen.getByLabelText('Enviar como corrección')); });
@@ -3140,6 +3179,7 @@ it('un ACK anterior no sustituye el recibo de una indicación más reciente', as
   await act(async () => { fireEvent.click(screen.getByTitle('Reintentar el envío pendiente')); });
   expect(screen.getByText('Enviando mensaje…')).toBeVisible();
   list.mockResolvedValue({ ...empty, running: true });
+  openComposerOptions();
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Indicación B');
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Indicar ahora' })); });
   expect(screen.getByText('Indicación recibida.')).toBeVisible();

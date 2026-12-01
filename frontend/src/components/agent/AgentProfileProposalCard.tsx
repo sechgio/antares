@@ -62,14 +62,14 @@ export function AgentProfileProposalCard({
       <div className="flex items-start gap-3">
         <BotAvatar seed={profile?.id ?? proposal.id} mascot={profile?.mascot} color={profile?.color} name={name} size={36} />
         <div className="min-w-0 flex-1">
-          <h3 className="break-words text-sm font-medium text-[var(--text-primary)]">{name}</h3>
-          <p className="break-words text-[13px] text-[var(--text-secondary)]">{proposal.description}</p>
+          <h3 className="break-words text-base font-medium text-[var(--text-primary)]">{name}</h3>
+          <p className="break-words text-base text-[var(--text-secondary)]">{proposal.description}</p>
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {acceptedId ? (
           <>
-            <span className="mr-auto text-xs text-[var(--text-secondary)]">
+            <span className="mr-auto text-sm text-[var(--text-secondary)]">
               {profile ? 'Agente creado' : 'Agente borrado'}
             </span>
             {profile && (

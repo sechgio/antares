@@ -41,7 +41,7 @@ const TINT_LABELS: Record<StickyTint, string> = {
 };
 
 const iconBtn =
-  'flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-secondary)]';
+  'flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-secondary)]';
 
 export function StackCard({ ready }: { ready: boolean }) {
   const notes = useAtomValue($notes);
@@ -79,7 +79,7 @@ export function StackCard({ ready }: { ready: boolean }) {
   };
 
   if (!ready) {
-    return <div className="p-3 text-xs text-[var(--text-muted)]">Cargando…</div>;
+    return <div className="p-3 text-sm text-[var(--text-muted)]">Cargando…</div>;
   }
 
   return (
@@ -88,20 +88,20 @@ export function StackCard({ ready }: { ready: boolean }) {
       style={{ background: 'color-mix(in srgb, var(--accent-primary) 12%, transparent)' }}
     >
       <div className="flex items-center gap-1" data-floating-no-drag>
-        <div className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--text-secondary)]">
+        <div className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--text-secondary)]">
           {deskWindows
             ? `Notas · ${stacked.length} · ${deskWindows} fuera`
             : `Notas · ${stacked.length}`}
         </div>
         <WithHoverTooltip label="Nueva nota (Ctrl+Shift+N)" placement="bottom">
           <button type="button" className={iconBtn} onClick={() => createNote()} aria-label="Nueva nota">
-            <Plus size={13} />
+            <Plus size={14} />
           </button>
         </WithHoverTooltip>
         {deskWindows ? (
           <WithHoverTooltip label="Recoger todas (Ctrl+Alt+S)" placement="bottom">
             <button type="button" className={iconBtn} onClick={stackAll} aria-label="Recoger todas">
-              <Layers size={13} />
+              <Layers size={14} />
             </button>
           </WithHoverTooltip>
         ) : null}
@@ -113,7 +113,7 @@ export function StackCard({ ready }: { ready: boolean }) {
               onClick={() => void requestClearAll()}
               aria-label="Eliminar todas"
             >
-              <Trash2 size={13} />
+              <Trash2 size={14} />
             </button>
           </WithHoverTooltip>
         ) : null}
@@ -121,8 +121,8 @@ export function StackCard({ ready }: { ready: boolean }) {
 
       {stacked.length === 0 ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-3 text-center">
-          <div className="text-xs font-medium text-[var(--text-secondary)]">Sin notas</div>
-          <div className="text-[10px] leading-relaxed text-[var(--text-muted)]">
+          <div className="text-sm font-medium text-[var(--text-secondary)]">Sin notas</div>
+          <div className="text-2xs leading-relaxed text-[var(--text-muted)]">
             Nueva agrega una nota aquí. Separar (↗) la fija en su propia ventana. Arrastra ventanas
             hasta solaparlas para apilarlas.
           </div>
@@ -139,7 +139,7 @@ export function StackCard({ ready }: { ready: boolean }) {
                     key={n.id}
                     type="button"
                     className={cn(
-                      'flex items-start gap-1 rounded px-1.5 py-1 text-left text-[0.7rem] transition-colors',
+                      'flex items-start gap-1 rounded-sm px-1.5 py-1 text-left text-xs transition-colors',
                       n.id === active?.id
                         ? 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
                         : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]',
@@ -153,7 +153,7 @@ export function StackCard({ ready }: { ready: boolean }) {
                         {topic}
                       </span>
                       {sub ? (
-                        <span className="block truncate text-[0.62rem] text-[var(--text-muted)]">
+                        <span className="block truncate text-2xs text-[var(--text-muted)]">
                           {sub}
                         </span>
                       ) : null}
@@ -215,7 +215,7 @@ export function StackCard({ ready }: { ready: boolean }) {
       )}
 
       {deskWindows ? (
-        <div className="text-[0.6rem] text-[var(--text-muted)]" data-floating-no-drag>
+        <div className="text-2xs text-[var(--text-muted)]" data-floating-no-drag>
           {`${deskWindows} en el escritorio — Recoger para volver`}
         </div>
       ) : null}
@@ -251,7 +251,7 @@ function StackEditor({ note }: { note: StickyNote }) {
     >
       <div className="flex items-center gap-1">
         <input
-          className="min-w-0 flex-1 bg-transparent text-xs font-medium text-[var(--text-secondary)] outline-none placeholder:text-[var(--text-muted)]"
+          className="min-w-0 flex-1 bg-transparent text-sm font-medium text-[var(--text-secondary)] outline-none placeholder:text-[var(--text-muted)]"
           value={isDefaultTitle(note.title) ? '' : note.title}
           placeholder={titlePlaceholder || 'Título'}
           onChange={(e) => patchNote(note.id, { title: e.target.value || 'Nota' })}
@@ -275,14 +275,14 @@ function StackEditor({ note }: { note: StickyNote }) {
       <textarea
         value={draft}
         placeholder="Escribe algo…"
-        className="min-h-0 flex-1 resize-none border-0 bg-transparent p-0 text-sm text-[var(--text-secondary)] shadow-none outline-none placeholder:text-[var(--text-muted)] focus-visible:ring-0"
+        className="min-h-0 flex-1 resize-none border-0 bg-transparent p-0 text-base text-[var(--text-secondary)] shadow-none outline-none placeholder:text-[var(--text-muted)] focus-visible:ring-0"
         onChange={(e) => {
           setDraft(e.target.value);
           saveBody(e.target.value);
         }}
         onBlur={(e) => saveNoteBody(note.id, e.target.value)}
       />
-      <div className="flex flex-wrap gap-1 text-[0.6rem] text-[var(--text-muted)]">
+      <div className="flex flex-wrap gap-1 text-2xs text-[var(--text-muted)]">
         <button
           type="button"
           className="hover:text-[var(--text-secondary)]"
@@ -319,7 +319,7 @@ export function PileCard({ pileId }: { pileId: string }) {
   }, [note?.body, note?.id]);
 
   if (!members.length || !note) {
-    return <div className="p-3 text-xs text-[var(--text-muted)]">No encontrada</div>;
+    return <div className="p-3 text-sm text-[var(--text-muted)]">No encontrada</div>;
   }
 
   return (
@@ -328,10 +328,10 @@ export function PileCard({ pileId }: { pileId: string }) {
       style={{ background: TINTS[note.tint] || TINTS.classic }}
     >
       <div className="flex items-center gap-1" data-floating-no-drag>
-        <span className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[0.65rem] font-semibold text-[var(--text-secondary)]">
+        <span className="rounded-sm bg-[var(--bg-elevated)] px-1.5 py-0.5 text-2xs font-semibold text-[var(--text-secondary)]">
           {members.length}
         </span>
-        <div className="min-w-0 flex-1 truncate text-[0.7rem] font-medium text-[var(--text-secondary)]">
+        <div className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--text-secondary)]">
           {`Pila · ${members.length}`}
         </div>
         <Button
@@ -357,7 +357,7 @@ export function PileCard({ pileId }: { pileId: string }) {
               key={m.id}
               type="button"
               className={cn(
-                'flex items-center gap-1 rounded px-1.5 py-1 text-left text-[0.68rem]',
+                'flex items-center gap-1 rounded-sm px-1.5 py-1 text-left text-xs',
                 m.id === note.id
                   ? 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
                   : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]',
@@ -415,7 +415,7 @@ export function PileCard({ pileId }: { pileId: string }) {
       <textarea
         value={draft}
         placeholder="Escribe algo…"
-        className="min-h-0 flex-1 resize-none border-0 bg-transparent p-0 text-sm text-[var(--text-secondary)] shadow-none outline-none placeholder:text-[var(--text-muted)] focus-visible:ring-0"
+        className="min-h-0 flex-1 resize-none border-0 bg-transparent p-0 text-base text-[var(--text-secondary)] shadow-none outline-none placeholder:text-[var(--text-muted)] focus-visible:ring-0"
         data-floating-no-drag
         onChange={(e) => {
           setDraft(e.target.value);
@@ -440,7 +440,7 @@ export function BreakoutCard({ noteId }: { noteId: string }) {
   }, [note?.body, noteId]);
 
   if (!note) {
-    return <div className="p-3 text-xs text-[var(--text-muted)]">No encontrada</div>;
+    return <div className="p-3 text-sm text-[var(--text-muted)]">No encontrada</div>;
   }
 
   return (
@@ -452,7 +452,7 @@ export function BreakoutCard({ noteId }: { noteId: string }) {
         <WithHoverTooltip label="Volver a la bandeja" placement="left">
           <button
             type="button"
-            className="rounded px-1.5 py-0.5 text-[0.65rem] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-secondary)]"
+            className="rounded-sm px-1.5 py-0.5 text-2xs text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-secondary)]"
             onClick={() => returnToStack(noteId)}
           >
             ↙ bandeja
@@ -461,7 +461,7 @@ export function BreakoutCard({ noteId }: { noteId: string }) {
         <WithHoverTooltip label="Eliminar" placement="left">
           <button
             type="button"
-            className="rounded px-1.5 py-0.5 text-[0.65rem] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-secondary)]"
+            className="rounded-sm px-1.5 py-0.5 text-2xs text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-secondary)]"
             onClick={() => removeNote(noteId)}
           >
             ×
@@ -471,7 +471,7 @@ export function BreakoutCard({ noteId }: { noteId: string }) {
       <textarea
         value={draft}
         placeholder="Escribe algo…"
-        className="min-h-0 flex-1 resize-none border-0 bg-transparent p-0 text-sm text-[var(--text-secondary)] shadow-none outline-none placeholder:text-[var(--text-muted)] focus-visible:ring-0"
+        className="min-h-0 flex-1 resize-none border-0 bg-transparent p-0 text-base text-[var(--text-secondary)] shadow-none outline-none placeholder:text-[var(--text-muted)] focus-visible:ring-0"
         data-floating-no-drag
         onChange={(e) => {
           setDraft(e.target.value);

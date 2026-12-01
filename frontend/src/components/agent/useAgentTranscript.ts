@@ -100,7 +100,7 @@ export function useAgentTranscript({
     [turns, artifacts, panels, before, earlier],
   );
   const turnPanels = useMemo(() => placePanels(turns, panels), [turns, panels]);
-  const lastTurn = turns[turns.length - 1];
+  const [lastTurn] = turns.filter((turn) => turn.role !== 'user' || !turn.message.received).slice(-1);
   const questionTurn =
     questions.length &&
     lastTurn?.role === 'assistant' &&

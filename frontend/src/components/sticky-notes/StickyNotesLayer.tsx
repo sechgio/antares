@@ -151,12 +151,12 @@ function FloatingCard({
     <div
       ref={rootRef}
       data-floating-pane={mergeTracked ? paneId : undefined}
-      className="pointer-events-auto fixed flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[0_8px_28px_rgba(0,0,0,0.45)]"
+      className="pointer-events-auto fixed flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-md"
       style={{ left: shown.x, top: shown.y, width, height }}
       onPointerDown={onPointerDown}
     >
       <div className="flex h-6 shrink-0 cursor-grab items-center border-b border-[var(--border-subtle)] px-2">
-        <span className="min-w-0 flex-1 truncate text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+        <span className="min-w-0 flex-1 truncate text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">
           {chrome}
         </span>
       </div>
@@ -207,7 +207,7 @@ export default function StickyNotesLayer() {
   ].sort((a, b) => a.z - b.z || a.created - b.created);
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-[80]">
+    <div className="pointer-events-none fixed inset-0 z-sticky">
       <FloatingCard
         paneId="stack"
         anchor={STACK_ANCHOR}

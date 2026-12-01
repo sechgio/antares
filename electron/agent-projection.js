@@ -281,6 +281,23 @@ function userAttachmentsOf(message) {
   }
 }
 
+async function projectQueuedSteers(convId, ts) {
+  if (!liveFor(convId).inbox?.some((item) => item.mode === 'steer')) return [];
+  const inbox = await shared.state.harness.snapshot(shared.deps.pi.InboxDoc, convId, ctx());
+  return (inbox?.items || []).flatMap((item) => {
+    if (
+      item.mode !== 'steer' ||
+      !Array.isArray(item.content) ||
+      !item.content.some((block) => block?.type === 'text' && block.text.startsWith(shared.CONTEXT_MARKER))
+    ) return [];
+    const content = userTextOf(item);
+    const attachments = userAttachmentsOf(item);
+    return content || attachments.length
+      ? [{ role: 'user', content, ...(attachments.length ? { attachments } : {}), received: true, ts }]
+      : [];
+  });
+}
+
 function entryTs(entry, message) {
   if (message && typeof message.timestamp === 'number') return message.timestamp;
   if (entry.data && typeof entry.data.ts === 'number') return entry.data.ts;
@@ -688,4 +705,5 @@ module.exports = {
   transcriptOrigin,
   allEntries,
   projectMessages,
+  projectQueuedSteers,
 };

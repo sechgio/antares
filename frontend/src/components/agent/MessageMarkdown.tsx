@@ -18,14 +18,14 @@ function VisualPlaceholder({ lang }: { lang: string }) {
       role="status"
       className="w-full overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"
     >
-      <p className="border-b border-[var(--border-subtle)] px-4 py-2.5 text-[12.5px] text-[var(--text-muted)]">
+      <p className="border-b border-[var(--border-subtle)] px-4 py-2.5 text-sm text-[var(--text-muted)]">
         Generando {VISUAL_LABELS[lang]}…
       </p>
       <div className="flex h-[188px] items-end gap-2 px-4 pb-4 pt-3.5 motion-safe:animate-pulse" aria-hidden="true">
         {[45, 70, 55, 85, 40, 65].map((height, i) => (
           <span
             key={i}
-            className="flex-1 rounded-t bg-[color:color-mix(in_srgb,var(--text-primary)_7%,transparent)]"
+            className="flex-1 rounded-t-sm bg-[color:color-mix(in_srgb,var(--text-primary)_7%,transparent)]"
             style={{ height: `${height}%` }}
           />
         ))}
@@ -53,7 +53,7 @@ function inline(text: string, keyPrefix: string, onPreview: ((resource: string) 
       const value = token.slice(1, -1);
       const resource = localPreviewResource(value);
       const code = (
-        <code className="rounded-md bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] px-1 py-px font-mono text-[12.5px]">
+        <code className="rounded-md bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] px-1 py-px font-mono text-sm">
           {value}
         </code>
       );
@@ -365,7 +365,7 @@ function MarkdownPart({ text, streaming, references }: { text: string; streaming
                   tabIndex={0}
                   className="agent-markdown-table overflow-x-auto"
                 >
-                  <table className="w-full border-collapse text-left text-[13px] leading-[21px]">
+                  <table className="w-full border-collapse text-left text-base leading-relaxed">
                     <thead>
                       <tr>
                         {block.headers.map((cell, n) => (
@@ -391,7 +391,7 @@ function MarkdownPart({ text, streaming, references }: { text: string; streaming
                 </div>
                 {clipboard && block.rows.length > 8 && (
                   <Button size="sm" variant="ghost" onClick={() => setExpandedTable(index)}>
-                    <Maximize2 size={13} /> Ampliar tabla
+                    <Maximize2 size={14} /> Ampliar tabla
                   </Button>
                 )}
                 {expandedTable === index && (
@@ -417,7 +417,7 @@ function MarkdownPart({ text, streaming, references }: { text: string; streaming
             const pre = (
               <pre
                 key={key}
-                className={`overflow-x-auto whitespace-pre p-2.5 font-mono text-[12.5px] leading-[18px] ${framed ? '' : 'rounded-xl bg-[color:color-mix(in_srgb,var(--text-primary)_7%,transparent)]'}`}
+                className={`overflow-x-auto whitespace-pre p-2.5 font-mono text-sm leading-normal ${framed ? '' : 'rounded-xl bg-[color:color-mix(in_srgb,var(--text-primary)_7%,transparent)]'}`}
               >
                 {block.text}
                 {cursor}

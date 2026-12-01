@@ -140,7 +140,7 @@ export default function BooleanMaskSection({
             </PropRow>
             <div className="canvas-boolean-ops" role="group" aria-label="Operación booleana">
               {OP_OPTS.map(({ value, label, icon: Icon }) => (
-                <WithHoverTooltip key={value} label={label} placement="bottom" variant="dark">
+                <WithHoverTooltip key={value} label={label} placement="bottom">
                   <Button variant="none" size="none"
                     className="canvas-icon-btn"
                     aria-label={label}

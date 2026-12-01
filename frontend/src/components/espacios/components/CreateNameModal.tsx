@@ -88,7 +88,7 @@ export default function CreateNameModal({ open, variant, onClose, onSubmit }: Cr
       }
     >
       <form id="create-name-form" onSubmit={handleSubmit} noValidate>
-        <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+        <label className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">
           {config.label}
         </label>
         <Input
@@ -100,7 +100,7 @@ export default function CreateNameModal({ open, variant, onClose, onSubmit }: Cr
           className="w-full bg-[var(--bg-input)]"
         />
         {error && (
-          <p className="mt-2.5 text-xs text-[var(--accent-red)]">{error}</p>
+          <p className="mt-2.5 text-sm text-[var(--accent-red)]">{error}</p>
         )}
       </form>
     </ModalShell>

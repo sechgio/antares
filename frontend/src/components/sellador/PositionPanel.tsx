@@ -39,7 +39,7 @@ function RectField({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+    <label className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
       <span className="w-10 shrink-0 text-[var(--text-muted)]">{label}</span>
       <input
         type="number"
@@ -53,7 +53,7 @@ function RectField({
         }}
         onBlur={() => setDraft(null)}
         aria-label={ariaLabel}
-        className="w-full min-w-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+        className="w-full min-w-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
       />
     </label>
   );
@@ -78,15 +78,15 @@ export default function PositionPanel({
   return (
     <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-mono uppercase tracking-widest text-[var(--text-muted)]">
+        <span className="text-2xs font-mono uppercase tracking-eyebrow text-[var(--text-muted)] font-semibold">
           Posiciones del sello
         </span>
         <Button variant="none" size="none"
           disabled={!canAdd}
           onClick={onAddPosition}
-          className="inline-flex items-center gap-1 rounded-md border border-[var(--border-medium)] px-2 py-1 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] disabled:opacity-30"
+          className="inline-flex items-center gap-1 rounded-md border border-[var(--border-medium)] px-2 py-1 text-2xs text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] disabled:opacity-30"
         >
-          <Plus size={11} />
+          <Plus size={12} />
           Añadir
         </Button>
       </div>
@@ -96,9 +96,9 @@ export default function PositionPanel({
           <Button variant="none" size="none"
             key={pos.id}
             onClick={() => onSelectPosition(index)}
-            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-mono transition-colors ${
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-2xs font-mono transition-colors ${
               index === activeIndex
-                ? 'border-[var(--accent-primary)] bg-[color:color-mix(in_srgb,var(--accent-primary)_15%,transparent)] text-[var(--accent-primary)]'
+                ? 'border-[var(--accent-primary)] bg-[color:color-mix(in_srgb,var(--accent-primary)_15%,transparent)] text-[var(--accent-text)]'
                 : 'border-[var(--border-medium)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -121,7 +121,7 @@ export default function PositionPanel({
                 className="rounded-full p-0.5 hover:bg-[color:color-mix(in_srgb,var(--accent-red)_20%,transparent)] hover:text-[var(--accent-red)]"
                 aria-label={`Eliminar ${pos.name}`}
               >
-                <Trash2 size={10} />
+                <Trash2 size={12} />
               </span>
             ) : null}
           </Button>
@@ -130,7 +130,7 @@ export default function PositionPanel({
 
       {active ? (
         <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
-          <span className="text-[10px] font-mono uppercase tracking-widest text-[var(--text-muted)]">
+          <span className="text-2xs font-mono uppercase tracking-eyebrow text-[var(--text-muted)] font-semibold">
             {active.name} (pt)
           </span>
           <div className="grid grid-cols-2 gap-1.5">
@@ -149,10 +149,10 @@ export default function PositionPanel({
 
       {positions.length > 1 ? (
         <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2">
-          <span className="text-[10px] font-mono uppercase tracking-widest text-[var(--text-muted)]">
+          <span className="text-2xs font-mono uppercase tracking-eyebrow text-[var(--text-muted)] font-semibold">
             Asignación
           </span>
-          <label className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+          <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
             <input
               type="radio"
               name="assignment-mode"
@@ -161,7 +161,7 @@ export default function PositionPanel({
             />
             Rotar posiciones (1→2→3…)
           </label>
-          <label className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+          <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
             <input
               type="radio"
               name="assignment-mode"
@@ -173,7 +173,7 @@ export default function PositionPanel({
           {assignmentMode === 'manual' ? (
             <div className="max-h-36 space-y-1 overflow-y-auto pr-1">
               {Array.from({ length: stampCount }, (_, stampIndex) => (
-                <label key={stampIndex} className="flex items-center justify-between gap-2 text-[11px]">
+                <label key={stampIndex} className="flex items-center justify-between gap-2 text-xs">
                   <span className="text-[var(--text-muted)]">Sello {stampIndex + 1}</span>
                   <ThemedSelect
                     value={String(slotIndices[stampIndex] ?? 0)}

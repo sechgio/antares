@@ -155,11 +155,11 @@ function ElectronOnlyNotice() {
   return (
     <main className="flex h-screen w-screen items-center justify-center bg-[var(--bg-base)] px-6 text-[var(--text-primary)]">
       <div className="max-w-md text-center">
-        <h1 className="text-2xl font-semibold">Abre Antares desde la aplicacion de escritorio</h1>
-        <p className="mt-3 text-sm text-[var(--text-secondary)]">
+        <h1 className="text-xl font-semibold">Abre Antares desde la aplicacion de escritorio</h1>
+        <p className="mt-3 text-base text-[var(--text-secondary)]">
           Esta interfaz necesita el puente de Electron para comunicarse con el backend.
         </p>
-        <div className="mt-6 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-4 text-left text-xs font-mono">
+        <div className="mt-6 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-4 text-left text-sm font-mono">
           <div className="mb-2 font-sans font-semibold text-[var(--text-primary)]">Diagnóstico:</div>
           <div>
             Es Electron:{' '}
@@ -384,7 +384,7 @@ function AppContent() {
               ) : (
                 <Suspense
                   fallback={
-                    <div className="flex h-full items-center justify-center text-sm text-[var(--text-muted)]">
+                    <div className="flex h-full items-center justify-center text-base text-[var(--text-muted)]">
                       Cargando...
                     </div>
                   }

@@ -18,7 +18,7 @@ export function TaskSelectCheckbox({
       checked={selected}
       onChange={() => onToggle?.(tarea.id)}
       aria-label={`Seleccionar ${tarea.title}`}
-      className="h-3.5 w-3.5 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)]"
+      className="h-3.5 w-3.5 rounded-sm border-[var(--border-subtle)] accent-[var(--accent-primary)]"
     />
   );
 }

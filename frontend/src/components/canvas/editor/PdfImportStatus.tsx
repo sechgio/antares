@@ -18,14 +18,14 @@ export default function PdfImportStatus({
 }: PdfImportStatusProps) {
   if (!importing && !report && !error) return null;
   return (
-    <aside className="absolute bottom-3 left-1/2 z-30 w-[min(28rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-md border border-[var(--cv-border)] bg-[color:color-mix(in_srgb,var(--cv-bg)_95%,transparent)] p-3 text-xs shadow-lg" role="status">
+    <aside className="absolute bottom-3 left-1/2 z-30 w-[min(28rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-md border border-[var(--cv-border)] bg-[color:color-mix(in_srgb,var(--cv-bg)_95%,transparent)] p-3 text-sm shadow-lg" role="status">
       {progress ? (
         <div className="flex items-center justify-between gap-3">
           <span>
             PDF: {progress.stage} · página {progress.page}/{progress.totalPages || '…'} · {progress.layers} capas · {progress.skipped} omitidos
           </span>
           {importing ? (
-            <Button variant="none" size="none" className="shrink-0 rounded border px-2 py-1" onClick={onCancel}>
+            <Button variant="none" size="none" className="shrink-0 rounded-sm border px-2 py-1" onClick={onCancel}>
               Cancelar
             </Button>
           ) : null}
@@ -34,12 +34,12 @@ export default function PdfImportStatus({
       {!progress && importing ? (
         <div className="flex items-center justify-between gap-3">
           <span>Procesando PDF…</span>
-          <Button variant="none" size="none" className="shrink-0 rounded border px-2 py-1" onClick={onCancel}>
+          <Button variant="none" size="none" className="shrink-0 rounded-sm border px-2 py-1" onClick={onCancel}>
             Cancelar
           </Button>
         </div>
       ) : null}
-      {error ? <p className="text-red-600">{error}</p> : null}
+      {error ? <p className="text-accent-red">{error}</p> : null}
       {report && !importing ? (
         <p className="mt-1 text-[var(--cv-text-muted)]">
           {report.importedCount} importados · {report.skippedCount} aproximados u omitidos

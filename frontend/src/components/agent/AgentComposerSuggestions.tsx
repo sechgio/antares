@@ -14,9 +14,9 @@ export function AgentComposerSuggestions({
   return (
     <>
       {autocomplete && (
-        <div className="agent-command-palette absolute bottom-full left-0 z-20 mb-2 w-[min(440px,100%)] rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-surface)] p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.18),0_2px_6px_rgba(0,0,0,0.06)]">
+        <div className="agent-command-palette absolute bottom-full left-0 z-20 mb-2 w-[min(440px,100%)] rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-surface)] p-1.5 shadow-lg">
           {autocomplete.id === 'skill' && (
-            <p className="px-2.5 pb-1 pt-0.5 text-[11px] text-[var(--text-muted)]">
+            <p className="px-2.5 pb-1 pt-0.5 text-xs text-[var(--text-muted)]">
               Usar una skill · instrucciones, no permisos
             </p>
           )}
@@ -38,7 +38,7 @@ export function AgentComposerSuggestions({
               return (
                 <Fragment key={optionId(option)}>
                   {heading && (
-                    <p aria-hidden="true" className="px-2.5 pb-1 pt-1.5 text-[11px] text-[var(--text-muted)]">
+                    <p aria-hidden="true" className="px-2.5 pb-1 pt-1.5 text-xs text-[var(--text-muted)]">
                       {heading}
                     </p>
                   )}
@@ -56,9 +56,9 @@ export function AgentComposerSuggestions({
                     {option.kind === 'skill' ? (
                       <>
                         <span className="flex size-5 shrink-0 items-center justify-center text-[var(--text-secondary)]">
-                          <Sparkles size={15} />
+                          <Sparkles size={16} />
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-[13px]">
+                        <span className="min-w-0 flex-1 truncate text-base">
                           <span className="font-medium text-[var(--text-primary)]">/{option.skill.name}</span>
                           <span className="ml-2.5 text-[var(--text-muted)]">{option.skill.description}</span>
                         </span>
@@ -77,10 +77,10 @@ export function AgentComposerSuggestions({
                           ) : option.brand ? (
                             <ProviderGlyph providerId={option.brand} size={16} />
                           ) : (
-                            <Plug size={15} />
+                            <Plug size={16} />
                           )}
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-[13px]">
+                        <span className="min-w-0 flex-1 truncate text-base">
                           <span className="text-[var(--text-primary)]">
                             {option.kind === 'bot' ? option.profile.name : option.label}
                           </span>
@@ -95,7 +95,7 @@ export function AgentComposerSuggestions({
                         aria-hidden="true"
                         className="flex size-5 shrink-0 items-center justify-center rounded-md bg-[var(--bg-base)] text-[var(--text-muted)]"
                       >
-                        <CornerDownLeft size={11} />
+                        <CornerDownLeft size={12} />
                       </kbd>
                     )}
                   </Button>
@@ -103,7 +103,7 @@ export function AgentComposerSuggestions({
               );
             })}
             {autocomplete.options.length === 0 && (
-              <p className="px-2.5 py-1.5 text-[12px] text-[var(--text-secondary)]">
+              <p className="px-2.5 py-1.5 text-sm text-[var(--text-secondary)]">
                 {autocomplete.id === 'bot'
                   ? 'Sin bots ni conectores coincidentes. Continúa con tu mensaje.'
                   : skills === null

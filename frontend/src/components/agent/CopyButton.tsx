@@ -26,7 +26,7 @@ export default function CopyButton({ text, html, label = 'Copiar respuesta', cla
         }).catch(() => {});
       }}
     >
-      {copied ? <Check size={13} className="text-[var(--accent-green)]" /> : <Copy size={13} />}
+      {copied ? <Check size={14} className="text-[var(--accent-green)]" /> : <Copy size={14} />}
     </button>
   );
 }

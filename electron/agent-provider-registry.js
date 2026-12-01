@@ -2,7 +2,7 @@
 
 const { withDelegationRole, withCacheTelemetry } = require('./agent-cache-telemetry');
 const { shared, bridge } = require('./agent-shared');
-const { compactMessages, requestBudget } = require('./agent-request-budget');
+const { compactMessages, estimateRequest, estimateRequestMessage, requestBudget } = require('./agent-request-budget');
 const mcpProxy = require('./agent-mcp-proxy');
 const compaction = require('./agent-compaction');
 const { turnState } = require('./agent-turn-state');
@@ -24,7 +24,6 @@ const DEEPSEEK_V4_LEVEL_MAP = {
 const VISION_MODEL =
   /gpt-4o|gpt-4\.1|gpt-5|\bo[34]\b|\bo[34]-|claude|gemini|vision|[-_/]vl\b|\bvl[-_]|llava|pixtral|grok-4|llama-4|gemma-3/i;
 
-const DEFAULT_CONTEXT_WINDOW = 128000;
 const DEFAULT_MAX_TOKENS = 8192;
 const REASONING_MAX_TOKENS = 32768;
 
@@ -102,8 +101,9 @@ const LONG_CACHE_HOST = /(^|\.)(openai\.com|openrouter\.ai|anthropic\.com)$/i;
 function modelDefinition(info, id, api, verified, catalogModel) {
   const capabilities = info.capabilities || {};
   const catalog = catalogModel || verified || {};
-  const contextWindow = Number(capabilities.context_window) || Number(catalog.contextWindow) || DEFAULT_CONTEXT_WINDOW;
-  const working = compaction.workingWindow(contextWindow);
+  const working = compaction.workingWindow(
+    Number(capabilities.context_window) || Number(catalog.contextWindow) || compaction.WORKING_CONTEXT_CAP,
+  );
   const rates = catalog.cost || {};
   let host = '';
   try {
@@ -133,7 +133,7 @@ function modelDefinition(info, id, api, verified, catalogModel) {
     catalog.thinkingLevelMap || (reasoning && DEEPSEEK_V4_MODEL.test(id) ? DEEPSEEK_V4_LEVEL_MAP : undefined);
   const maxTokens = Math.min(
     Number(catalog.maxTokens) || (reasoning ? REASONING_MAX_TOKENS : DEFAULT_MAX_TOKENS),
-    Math.floor(contextWindow / 4),
+    Math.floor(working / 4),
   );
   return {
     id,
@@ -237,10 +237,7 @@ function withWorkingWindow(api) {
       ...options,
       onPayload: async (payload, target) => {
         tokenEstimator ||= await import('@earendil-works/pi-ai/utils/estimate');
-        const input = (context.messages || []).reduce(
-          (sum, message) => sum + tokenEstimator.estimateMessageTokens(message),
-          0,
-        );
+        const input = estimateRequest(context, tokenEstimator);
         if (input >= model.workingWindow) {
           throw new Error(
             'context_length_exceeded: el encargo y su contexto superan la ventana del modelo. Reduce los adjuntos o divide el encargo.',
@@ -321,7 +318,7 @@ function contextWindowFor(session) {
   if (model && Number(model.contextWindow) > 0) return Number(model.workingWindow || model.contextWindow);
   const record = shared.providers.get(session && session.provider);
   const window = Number(record && record.info && record.info.capabilities && record.info.capabilities.context_window);
-  return compaction.workingWindow(window > 0 ? window : DEFAULT_CONTEXT_WINDOW);
+  return compaction.workingWindow(window > 0 ? window : compaction.WORKING_CONTEXT_CAP);
 }
 
 function compactionWindowFor(session) {
@@ -330,7 +327,13 @@ function compactionWindowFor(session) {
     shared.state.models &&
     shared.state.models.getModel(session && session.provider, session && session.model);
   if (model && Number(model.contextWindow) > 0) return Number(model.contextWindow);
-  return compaction.compactionWindow(contextWindowFor(session), shared.state && shared.state.compaction);
+  const window = contextWindowFor(session);
+  const output = Math.min(DEFAULT_MAX_TOKENS, Math.floor(window / 4));
+  return compaction.compactionWindow(
+    window,
+    shared.state?.compaction || compaction.DEFAULT_POLICY,
+    requestBudget(window, output),
+  );
 }
 
 let tokenEstimator;
@@ -360,9 +363,9 @@ async function compactRequest(messages, prepared, api, context) {
     estimate: () =>
       Math.max(
         tokenEstimator.estimateContextTokens(prepared).tokens,
-        prepared.reduce((total, message) => total + tokenEstimator.estimateMessageTokens(message), 0),
+        estimateRequest({ messages: prepared }, tokenEstimator),
       ),
-    messageTokens: tokenEstimator.estimateMessageTokens,
+    messageTokens: (message) => estimateRequestMessage(message, tokenEstimator),
   });
 }
 

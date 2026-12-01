@@ -85,36 +85,36 @@ export default function AgentProgress({ items, cancelling, onCancel }: {
   const active = items.filter(isActiveProgress).length;
   return (
     <section aria-label="Progreso en vivo" className="agent-progress mb-2 overflow-hidden rounded-xl border border-[var(--border-subtle)]">
-      <div className="flex items-center gap-2 px-3 py-2 text-[12px] text-[var(--text-secondary)]">
+      <div className="flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-secondary)]">
         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)]" />
         <span className="font-medium">Progreso</span>
-        <span className="text-[11px] text-[var(--text-muted)]">{active > 0 ? `${active} en curso` : 'sin actividad'}</span>
+        <span className="text-xs text-[var(--text-muted)]">{active > 0 ? `${active} en curso` : 'sin actividad'}</span>
       </div>
       <ul className="custom-scrollbar max-h-40 overflow-y-auto px-1 pb-1">
         {items.map((item) => {
           return (
             <li key={item.key} className="agent-progress-item flex min-w-0 items-start gap-2 rounded-lg px-2 py-1.5">
-              <span className="mt-0.5 shrink-0 rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+              <span className="mt-0.5 shrink-0 rounded-sm bg-[var(--bg-elevated)] px-1.5 py-0.5 text-2xs font-medium text-[var(--text-muted)]">
                 {item.source === 'shell_job' ? 'Job' : 'Subagente'}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[12px] font-medium text-[var(--text-primary)]" title={progressName(item)}>{progressName(item)}</p>
-                <p className="truncate text-[11px] text-[var(--text-muted)]" title={progressLabel(item)}>{progressLabel(item)}</p>
+                <p className="truncate text-sm font-medium text-[var(--text-primary)]" title={progressName(item)}>{progressName(item)}</p>
+                <p className="truncate text-xs text-[var(--text-muted)]" title={progressLabel(item)}>{progressLabel(item)}</p>
                 {item.output && (
-                  <pre className="mt-0.5 max-h-16 overflow-hidden whitespace-pre-wrap break-words font-mono text-[10px] leading-4 text-[var(--text-muted)]">{item.output.slice(-400)}</pre>
+                  <pre className="mt-0.5 max-h-16 overflow-hidden whitespace-pre-wrap break-words font-mono text-2xs leading-relaxed text-[var(--text-muted)]">{item.output.slice(-400)}</pre>
                 )}
               </div>
               {item.cancellable && (
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="shrink-0 text-[11px]"
+                  className="shrink-0 text-xs"
                   aria-label={`Cancelar ${progressName(item)}`}
                   title="Cancelar"
                   disabled={cancelling === item.key}
                   onClick={() => onCancel(item)}
                 >
-                  <X size={11} aria-hidden="true" />
+                  <X size={12} aria-hidden="true" />
                   {cancelling === item.key ? 'Cancelando…' : 'Cancelar'}
                 </Button>
               )}

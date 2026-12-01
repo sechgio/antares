@@ -66,18 +66,18 @@ const PreviewVirtualRow = React.memo(function PreviewVirtualRowInner({
       }`}
     >
       <div
-        className={`flex h-full w-12 shrink-0 items-center justify-center border-r border-[var(--border-subtle)] font-mono text-[11px] tabular-nums ${
+        className={`flex h-full w-12 shrink-0 items-center justify-center border-r border-[var(--border-subtle)] font-mono text-xs tabular-nums ${
           isSelected
-            ? 'bg-[var(--bg-base)] font-bold text-[var(--accent-primary)] shadow-[inset_2px_0_0_var(--accent-primary)]'
+            ? 'bg-[var(--bg-base)] font-semibold text-[var(--accent-text)] shadow-[inset_2px_0_0_var(--accent-primary)]'
             : isFocused
               ? 'bg-[var(--bg-elevated)]'
               : 'bg-[var(--bg-base)] text-[var(--text-muted)]'
         }`}
       >
         <span
-          className={`inline-flex h-5 w-5 items-center justify-center rounded tabular-nums ${
+          className={`inline-flex h-5 w-5 items-center justify-center rounded-sm tabular-nums ${
             isSelected
-              ? 'font-bold text-[var(--accent-primary)]'
+              ? 'font-semibold text-[var(--accent-text)]'
               : isFocused
                 ? 'text-[var(--text-primary)]'
                 : 'text-[var(--text-muted)]'
@@ -104,7 +104,7 @@ const PreviewVirtualRow = React.memo(function PreviewVirtualRowInner({
               renderStatusBadge(cellText, query)
             ) : (
               <div
-                className={`${isMono ? 'font-mono text-[11.5px] tabular-nums text-[var(--text-primary)]' : ''} ${
+                className={`${isMono ? 'font-mono text-xs tabular-nums text-[var(--text-primary)]' : ''} ${
                   wText ? 'whitespace-normal break-words leading-snug' : 'truncate max-w-xs'
                 } w-full`}
               >
@@ -120,12 +120,12 @@ const PreviewVirtualRow = React.memo(function PreviewVirtualRowInner({
         }`}
       >
         {photoInfo.count > 0 ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-[color:color-mix(in_srgb,var(--accent-green)_15%,transparent)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-green)] whitespace-nowrap">
-            <ImageIcon size={11} />
+          <span className="inline-flex items-center gap-1 rounded-full bg-[color:color-mix(in_srgb,var(--accent-green)_15%,transparent)] px-2 py-0.5 text-2xs font-semibold text-[var(--accent-green)] whitespace-nowrap">
+            <ImageIcon size={12} />
             {photoInfo.count}
           </span>
         ) : (
-          <span className="text-[11px] text-[var(--text-muted)] opacity-50">—</span>
+          <span className="text-xs text-[var(--text-muted)] opacity-50">—</span>
         )}
       </div>
     </div>

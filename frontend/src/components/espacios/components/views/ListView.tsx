@@ -116,9 +116,9 @@ function ListRowTable({
 }) {
   return (
     <div className="overflow-x-auto px-2">
-      <table className="w-full min-w-[720px] text-left text-sm">
+      <table className="w-full min-w-[720px] text-left text-base">
         <thead>
-          <tr className="border-b border-[var(--border-subtle)] text-[11px] uppercase tracking-wide text-[var(--text-muted)]">
+          <tr className="border-b border-[var(--border-subtle)] text-2xs uppercase tracking-eyebrow text-[var(--text-muted)] font-semibold">
             {selectable && (
               <th className="w-10 px-3 py-3">
                 <SelectAllCheckbox
@@ -234,7 +234,7 @@ export default function ListView({
 
   return (
     <div className="flex h-full min-h-0 flex-col px-2" data-virtualized-list>
-      <div className={`${ROW_GRID} shrink-0 border-b border-[var(--border-subtle)] px-3 py-3 text-[11px] uppercase tracking-wide text-[var(--text-muted)]`}>
+      <div className={`${ROW_GRID} shrink-0 border-b border-[var(--border-subtle)] px-3 py-3 text-2xs uppercase tracking-eyebrow text-[var(--text-muted)] font-semibold`}>
         {selectable ? (
           <div className="px-1">
             <SelectAllCheckbox

@@ -49,8 +49,8 @@ function Row({
     >
       <ProviderIcon providerId={p.id} label={p.label} size={32} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14px] font-medium leading-5 text-[var(--text-primary)]">{p.label}</span>
-        <span className="block truncate text-[12px] leading-[18px] text-[var(--text-muted)]">{p.description}</span>
+        <span className="block truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">{p.label}</span>
+        <span className="block truncate text-sm leading-snug text-[var(--text-muted)]">{p.description}</span>
       </span>
       <span
         title={label}
@@ -63,11 +63,11 @@ function Row({
         }`}
       >
         {p.connected ? (
-          <Check size={16} strokeWidth={2.25} />
+          <Check size={16} />
         ) : attention ? (
           <AlertCircle size={16} />
         ) : (
-          <Plus size={18} strokeWidth={1.75} />
+          <Plus size={20} />
         )}
         <span className="sr-only">{label}</span>
       </span>
@@ -226,7 +226,7 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
 
   if (loading) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-[var(--text-secondary)]">
+      <div className="flex h-full items-center justify-center text-base text-[var(--text-secondary)]">
         Cargando complementos…
       </div>
     );
@@ -238,7 +238,7 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
       type="button"
       onClick={() => setFilter(id)}
       aria-pressed={filter === id}
-      className={`rounded-full px-3 py-1 text-[12.5px] font-medium transition-colors duration-150 ${
+      className={`rounded-full px-3 py-1 text-sm font-medium transition-colors duration-150 ${
         filter === id
           ? 'bg-[var(--bg-input)] text-[var(--text-primary)]'
           : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -254,7 +254,7 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
       <div className="custom-scrollbar h-full overflow-y-auto">
         <div className="mx-auto max-w-[860px] px-6 pb-10 pt-6 lg:px-10">
           <header className="flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-[20px] font-semibold leading-8 tracking-tight text-[var(--text-primary)]">Complementos</h1>
+            <h1 className="text-xl font-semibold leading-8 tracking-tight text-[var(--text-primary)]">Complementos</h1>
             <div className="flex items-center gap-1.5">
               <label className="flex h-8 w-56 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 focus-within:border-[var(--border-active)]">
                 <Search size={13} className="shrink-0 text-[var(--text-muted)]" />
@@ -264,7 +264,7 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
                   placeholder="Buscar complementos"
                   aria-label="Buscar complementos"
                   spellCheck={false}
-                  className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+                  className="min-w-0 flex-1 bg-transparent text-base text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
                 />
               </label>
               <button
@@ -287,7 +287,7 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
 
           {groups.map((g) => (
             <section key={g.id} aria-label={g.label} className="mt-6">
-              <h2 className="mb-1 px-3 text-[12px] font-medium text-[var(--text-muted)]">{g.label}</h2>
+              <h2 className="mb-1 px-3 text-sm font-medium text-[var(--text-muted)]">{g.label}</h2>
               <div className="grid grid-cols-1 gap-x-4 lg:grid-cols-2">
                 {g.items.map((p) => (
                   <Row
@@ -302,7 +302,7 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
           ))}
 
           {!groups.length && (
-            <p className="mt-10 text-center text-[13px] text-[var(--text-muted)]">
+            <p className="mt-10 text-center text-base text-[var(--text-muted)]">
               {providers.length
                 ? search.trim()
                   ? `Sin resultados para «${search.trim()}».`

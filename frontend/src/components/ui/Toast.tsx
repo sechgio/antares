@@ -34,12 +34,12 @@ const ToastCard = memo(function ToastCard({ toast, onRemove }: { toast: ToastIte
         )}
       </div>
       <div className="min-w-0 flex-1">
-        <p className="text-[12px] leading-snug text-[var(--text-primary)]">{toast.message}</p>
+        <p className="text-sm leading-snug text-[var(--text-primary)]">{toast.message}</p>
         {toast.action && (
           <button
             type="button"
             onClick={() => { toast.action?.onClick(); onRemove(toast.id); }}
-            className="mt-1 text-[11px] font-semibold text-[var(--accent-primary)] underline hover:text-[var(--accent-primary-hover)]"
+            className="mt-1 text-xs font-semibold text-[var(--accent-text)] underline hover:text-[var(--accent-primary-hover)]"
           >
             {toast.action.label}
           </button>
@@ -102,7 +102,7 @@ export default function ToastContainer() {
   return (
     <div
       data-testid="app-toast-container"
-      className="pointer-events-none fixed top-20 right-4 z-[200] flex flex-col items-end"
+      className="pointer-events-none fixed top-20 right-4 z-dropdown flex flex-col items-end"
     >
       {rendered.map(({ toast, leaving }) => (
         <div

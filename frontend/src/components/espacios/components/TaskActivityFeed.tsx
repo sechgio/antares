@@ -81,7 +81,7 @@ export default function TaskActivityFeed({ tareaId, userId, members, columns }: 
     <section className="mt-6 border-t border-[var(--border-subtle)] pt-5" aria-labelledby={`activity-${tareaId}`}>
       <div className="mb-3 flex items-center gap-2">
         <History className="h-4 w-4 text-[var(--text-muted)]" />
-        <h3 id={`activity-${tareaId}`} className="text-sm font-semibold text-[var(--text-primary)]">Actividad</h3>
+        <h3 id={`activity-${tareaId}`} className="text-md font-semibold text-[var(--text-primary)]">Actividad</h3>
       </div>
 
       <form onSubmit={(event) => void submit(event)} className="mb-5">
@@ -95,10 +95,10 @@ export default function TaskActivityFeed({ tareaId, userId, members, columns }: 
           className="w-full resize-none bg-[var(--bg-surface)]"
         />
         {(localError || feed.sendError) && (
-          <p role="alert" className="mb-2 text-xs text-[var(--accent-red)]">{localError || feed.sendError}</p>
+          <p role="alert" className="mb-2 text-sm text-[var(--accent-red)]">{localError || feed.sendError}</p>
         )}
         <div className="flex items-center justify-between gap-3">
-          <span className="text-[10px] text-[var(--text-muted)]">Ctrl/Cmd + Enter</span>
+          <span className="text-2xs text-[var(--text-muted)]">Ctrl/Cmd + Enter</span>
           <Button type="submit" size="sm" disabled={feed.sending || !draft.trim()}>
             {feed.sending ? 'Enviando…' : 'Enviar'}
           </Button>
@@ -106,33 +106,33 @@ export default function TaskActivityFeed({ tareaId, userId, members, columns }: 
       </form>
 
       {feed.loading && feed.timeline.length === 0 ? (
-        <div className="flex items-center gap-2 py-3 text-xs text-[var(--text-muted)]">
+        <div className="flex items-center gap-2 py-3 text-sm text-[var(--text-muted)]">
           <Loader2 className="h-4 w-4 animate-spin" /> Cargando actividad…
         </div>
       ) : feed.error ? (
         <div className="rounded-xl border border-[var(--border-subtle)] p-3">
-          <p role="alert" className="text-xs text-[var(--accent-red)]">{feed.error}</p>
+          <p role="alert" className="text-sm text-[var(--accent-red)]">{feed.error}</p>
           <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => void feed.retry()}>
             <RefreshCw className="h-3.5 w-3.5" /> Reintentar
           </Button>
         </div>
       ) : feed.timeline.length === 0 ? (
-        <p className="py-3 text-xs text-[var(--text-muted)]">Aún no hay actividad en esta tarea.</p>
+        <p className="py-3 text-sm text-[var(--text-muted)]">Aún no hay actividad en esta tarea.</p>
       ) : (
         <ol className="space-y-3">
           {feed.timeline.map((item) => {
             if (item.kind === 'comment') {
               return (
                 <li key={`comment-${item.id}`} className="flex gap-3">
-                  <MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
+                  <MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-text)]" />
                   <div className="min-w-0 flex-1 rounded-xl bg-[var(--bg-surface)] px-3 py-2.5">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <span className="text-xs font-semibold text-[var(--text-primary)]">
+                      <span className="text-sm font-semibold text-[var(--text-primary)]">
                         {personName(item.comment.author_id, item.comment.author_name, members)}
                       </span>
-                      <time className="text-[10px] text-[var(--text-muted)]">{formatTime(item.createdAt)}</time>
+                      <time className="text-2xs text-[var(--text-muted)]">{formatTime(item.createdAt)}</time>
                     </div>
-                    <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[var(--text-secondary)]">{item.comment.body}</p>
+                    <p className="mt-1 whitespace-pre-wrap break-words text-base text-[var(--text-secondary)]">{item.comment.body}</p>
                   </div>
                 </li>
               );
@@ -143,16 +143,16 @@ export default function TaskActivityFeed({ tareaId, userId, members, columns }: 
                 <ActivityIcon activity={item.activity} />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <p className="text-xs text-[var(--text-secondary)]">
+                    <p className="text-sm text-[var(--text-secondary)]">
                       <span className="font-semibold text-[var(--text-primary)]">
                         {personName(item.activity.actor_id, item.activity.actor_name, members)}
                       </span>{' '}
                       {description.label.toLocaleLowerCase('es')}
                     </p>
-                    <time className="text-[10px] text-[var(--text-muted)]">{formatTime(item.createdAt)}</time>
+                    <time className="text-2xs text-[var(--text-muted)]">{formatTime(item.createdAt)}</time>
                   </div>
                   {description.oldValue !== undefined && description.newValue !== undefined && (
-                    <div className="mt-1 flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                    <div className="mt-1 flex items-center gap-1.5 text-sm text-[var(--text-muted)]">
                       <span className="truncate">{description.oldValue}</span>
                       <ArrowRight className="h-3 w-3 shrink-0" />
                       <span className="truncate text-[var(--text-secondary)]">{description.newValue}</span>

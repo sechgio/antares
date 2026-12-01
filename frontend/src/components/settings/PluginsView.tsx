@@ -56,12 +56,12 @@ function PluginRow({ plugin }: { plugin: NativePluginDef }) {
       className="flex items-center gap-3 border-b border-[var(--border-subtle)] px-4 py-3 last:border-b-0"
       data-testid={`plugin-row-${plugin.id}`}
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-elevated)] text-[var(--accent-primary)]">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-elevated)] text-[var(--accent-text)]">
         <Icon size={17} strokeWidth={1.8} />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium text-[var(--text-primary)]">{plugin.name}</div>
-        <div className="truncate text-xs text-[var(--text-muted)]">{plugin.description}</div>
+        <div className="text-base font-medium text-[var(--text-primary)]">{plugin.name}</div>
+        <div className="truncate text-sm text-[var(--text-muted)]">{plugin.description}</div>
       </div>
       <Toggle
         checked={enabled}
@@ -75,7 +75,7 @@ function PluginRow({ plugin }: { plugin: NativePluginDef }) {
 export default function PluginsView() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-6">
-      <p className="text-xs text-[var(--text-muted)]">
+      <p className="text-sm text-[var(--text-muted)]">
         Activa o desactiva plugins de Antares. Los cambios se aplican al instante.
       </p>
       <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
@@ -83,9 +83,9 @@ export default function PluginsView() {
           <PluginRow key={plugin.id} plugin={plugin} />
         ))}
       </div>
-      <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-        Sticky Notes: <kbd className="rounded bg-[var(--bg-elevated)] px-1 py-0.5 font-mono">Ctrl+Shift+N</kbd> nueva nota,{' '}
-        <kbd className="rounded bg-[var(--bg-elevated)] px-1 py-0.5 font-mono">Ctrl+Alt+S</kbd> recoger todas.
+      <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+        Sticky Notes: <kbd className="rounded-sm bg-[var(--bg-elevated)] px-1 py-0.5 font-mono">Ctrl+Shift+N</kbd> nueva nota,{' '}
+        <kbd className="rounded-sm bg-[var(--bg-elevated)] px-1 py-0.5 font-mono">Ctrl+Alt+S</kbd> recoger todas.
       </p>
     </div>
   );

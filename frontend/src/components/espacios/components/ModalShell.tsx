@@ -73,7 +73,7 @@ export default function ModalShell({
         ref={dialogRef}
         className={`flex w-full min-h-0 flex-col border-[var(--border-subtle)] bg-[var(--bg-base)] ${
           isDrawer
-            ? 'h-full max-w-xl border-l shadow-2xl'
+            ? 'h-full max-w-xl border-l shadow-lg'
             : `${maxWidth} max-h-[calc(100dvh-2rem)] animate-scale-in rounded-2xl border`
         }`}
         data-placement={placement}
@@ -96,11 +96,11 @@ export default function ModalShell({
             </div>
           )}
           <div className="min-w-0 flex-1 pt-0.5">
-            <h2 id={titleId} className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
+            <h2 id={titleId} className="text-md font-semibold tracking-tight text-[var(--text-primary)]">
               {title}
             </h2>
             {description && (
-              <p id={descriptionId} className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{description}</p>
+              <p id={descriptionId} className="mt-1 text-sm leading-relaxed text-[var(--text-muted)]">{description}</p>
             )}
           </div>
           <Button

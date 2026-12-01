@@ -61,7 +61,7 @@ function LineText({ line }: { line: DiffLine }) {
 export function DiffStats({ change, applied = false }: { change: FileChange; applied?: boolean }) {
   return (
     <span data-applied={applied || undefined} aria-label={`${change.added} líneas añadidas, ${change.removed} eliminadas`}
-      className="agent-diff-stats shrink-0 font-mono text-[11.5px] tabular-nums">
+      className="agent-diff-stats shrink-0 font-mono text-xs tabular-nums">
       {change.added > 0 && <span className="text-[var(--accent-green)]">+{change.added}</span>}
       {change.added > 0 && change.removed > 0 && ' '}
       {change.removed > 0 && <span className="text-[var(--accent-red)]">−{change.removed}</span>}
@@ -80,7 +80,7 @@ export function FileDiff({ change, applied = false, className = 'max-h-72' }: {
   let hidden = 0;
   return (
     <div role="group" aria-label="Cambios del archivo" data-applied={applied || undefined}
-      className={`agent-terminal agent-diff overflow-auto rounded-lg py-1.5 font-mono text-[11.5px] leading-[18px] text-[var(--text-secondary)] ${className}`}>
+      className={`agent-terminal agent-diff overflow-auto rounded-lg py-1.5 font-mono text-xs leading-relaxed text-[var(--text-secondary)] ${className}`}>
       {change.hunks.map((hunk, h) => (
         <div key={h}>
           {h > 0 && <div className="agent-diff-gap select-none px-3 text-[var(--text-muted)]" aria-hidden="true">⋯</div>}
@@ -93,7 +93,7 @@ export function FileDiff({ change, applied = false, className = 'max-h-72' }: {
                 <button key={row.key} type="button" style={style}
                   onClick={() => setUnfolded((current) => new Set(current).add(row.key))}
                   className="agent-diff-line agent-diff-fold flex w-full items-center gap-2 px-3 text-left text-[var(--text-muted)]">
-                  <ChevronRight size={11} className="shrink-0" aria-hidden="true" />
+                  <ChevronRight size={12} className="shrink-0" aria-hidden="true" />
                   {row.count} líneas sin cambios
                 </button>
               );
@@ -176,12 +176,12 @@ export function FileChangeStep({ call, status, className }: {
         <Icon size={14} aria-hidden="true"
           className={`shrink-0 ${live ? 'animate-spin text-[var(--text-secondary)]' : failed ? 'text-[var(--accent-red)]' : 'text-[var(--text-muted)]'}`} />
         <span title={path} className={`min-w-0 truncate transition-colors ${failed ? 'text-[var(--accent-red)]' : denied ? 'text-[var(--text-muted)]' : 'group-hover:text-[var(--text-primary)]'}`}>
-          {verb(call, change)} <span className="font-mono text-[12px]">{name}</span>
+          {verb(call, change)} <span className="font-mono text-sm">{name}</span>
         </span>
         <DiffStats change={change} applied={applied} />
         {call.gated && <ShieldCheck size={12} className="shrink-0 text-[var(--text-muted)]" aria-label="Acción sensible" />}
         {['pending', 'queued', 'submitted', 'interrupted'].includes(call.status) && (
-          <span className="shrink-0 text-[12px] text-[var(--text-muted)]">{status}</span>
+          <span className="shrink-0 text-sm text-[var(--text-muted)]">{status}</span>
         )}
         <ChevronRight size={14} aria-hidden="true"
           className={`shrink-0 text-[var(--text-muted)] transition-transform duration-200 ${open ? 'rotate-90' : ''}`} />
@@ -191,7 +191,7 @@ export function FileChangeStep({ call, status, className }: {
           {mounted && (
             <div className="agent-diff-body mb-1.5 ml-[6.5px] mt-1 space-y-1.5 border-l border-[var(--border-subtle)] pl-[15px]">
               <FileDiff change={change} applied={applied} />
-              {error && <p className="whitespace-pre-wrap break-words text-[12px] leading-[18px] text-[var(--accent-red)]">{error}</p>}
+              {error && <p className="whitespace-pre-wrap break-words text-sm leading-normal text-[var(--accent-red)]">{error}</p>}
             </div>
           )}
         </div>

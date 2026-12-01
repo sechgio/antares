@@ -26,13 +26,13 @@ export default function ScheduledTaskHistory({ task }: { task: AgentTask }) {
   return (
     <div className="border-t border-[var(--border-subtle)] px-3 py-2">
       {runs.length === 0 ? (
-        <p className="text-[12px] text-[var(--text-secondary)]">Todavía no se ejecutó.</p>
+        <p className="text-sm text-[var(--text-secondary)]">Todavía no se ejecutó.</p>
       ) : (
         <ul className="space-y-1">
           {runs.map((run, index) => (
             <li
               key={`${run.at}-${index}`}
-              className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]"
+              className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]"
             >
               <span
                 className={
@@ -57,7 +57,7 @@ export default function ScheduledTaskHistory({ task }: { task: AgentTask }) {
           {events.map((event, index) => (
             <li
               key={`${event.at}-${index}`}
-              className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]"
+              className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]"
             >
               <span className="text-[var(--text-muted)]">{formatMoment(event.at, task.timezone)}</span>
               <span>{STATUS_LABELS[event.to] || event.to}</span>

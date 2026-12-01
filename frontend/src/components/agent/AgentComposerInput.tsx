@@ -202,7 +202,7 @@ export default function AgentComposerInput({ ref, value, profiles, placeholder, 
         data-placeholder={placeholder}
         data-empty={value.length === 0}
         title="Intro para enviar · Mayús+Intro para otra línea · @ para mencionar · / para usar una skill"
-        className="agent-composer-input block w-full bg-transparent text-[14px] leading-5 text-[var(--text-primary)] outline-none"
+        className="agent-composer-input block w-full bg-transparent text-base leading-relaxed text-[var(--text-primary)] outline-none"
         onInput={(event) => {
           if (replacingRef.current) return;
           const editor = event.currentTarget;

@@ -20,7 +20,6 @@ export default function FieldSection({ layer, onChange, emitLive, onCommitLive }
                 label={f.label}
                 shortcut={f.key}
                 placement="top"
-                variant="dark"
               >
                 <Button variant="none" size="none"
                   className="canvas-chip canvas-field-chip"

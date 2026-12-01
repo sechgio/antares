@@ -19,7 +19,7 @@ function AssigneeAvatar({ name }: { name: string }) {
     .join('');
   return (
     <span
-      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-input)] text-[9px] font-bold tracking-tight text-[var(--text-secondary)] ring-1 ring-[var(--border-medium)]"
+      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-input)] text-2xs font-semibold tracking-tight text-[var(--text-secondary)] ring-1 ring-[var(--border-medium)]"
       title={name}
     >
       {initials || '?'}
@@ -43,7 +43,7 @@ function MetaRow({
         ? 'text-[var(--accent-yellow)]'
         : 'text-[var(--text-muted)]';
   return (
-    <div className={`flex items-center gap-1.5 text-[11px] leading-none ${toneClass}`}>
+    <div className={`flex items-center gap-1.5 text-xs leading-none ${toneClass}`}>
       <Icon className="h-3 w-3 shrink-0 opacity-80" strokeWidth={2} aria-hidden />
       <span className="min-w-0 truncate">{children}</span>
     </div>
@@ -84,8 +84,8 @@ export function TaskCard({
 
   return (
     <div
-      className={`group/card relative rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 shadow-[0_1px_2px_color-mix(in_srgb,var(--text-primary)_6%,transparent)] transition-shadow hover:border-[var(--border-medium)] hover:shadow-[0_4px_14px_color-mix(in_srgb,var(--text-primary)_8%,transparent)] ${
-        isOverlay ? 'rotate-[1.5deg] opacity-95 shadow-xl ring-1 ring-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)]' : ''
+      className={`group/card relative rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 shadow-sm transition-shadow hover:border-[var(--border-medium)] hover:shadow-md ${
+        isOverlay ? 'rotate-[1.5deg] opacity-95 shadow-lg ring-1 ring-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)]' : ''
       }`}
       onDoubleClick={() => onEdit?.()}
     >
@@ -105,15 +105,15 @@ export function TaskCard({
       <div className="flex items-start gap-1.5">
         {dragHandle}
         <div className="min-w-0 flex-1">
-          <div className="text-[13px] font-semibold leading-snug text-[var(--text-primary)]">{tarea.title}</div>
+          <div className="text-base font-semibold leading-snug text-[var(--text-primary)]">{tarea.title}</div>
 
           {(location || tarea.description) && (
-            <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
+            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--text-muted)]">
               {location ?? tarea.description}
             </p>
           )}
           {location && tarea.description && (
-            <p className="mt-0.5 line-clamp-1 text-[11px] text-[color:color-mix(in_srgb,var(--text-muted)_80%,transparent)]">{tarea.description}</p>
+            <p className="mt-0.5 line-clamp-1 text-xs text-[color:color-mix(in_srgb,var(--text-muted)_80%,transparent)]">{tarea.description}</p>
           )}
         </div>
       </div>
@@ -153,7 +153,7 @@ export function TaskCard({
         {(tarea.status === 'urgent' || overdue) && (
           <MetaRow icon={Flag} tone="danger">
             <span className="inline-flex items-center gap-1 font-medium">
-              <span className="inline-block h-2 w-2 rounded-[2px] bg-[var(--accent-red)]" aria-hidden />
+              <span className="inline-block h-2 w-2 rounded-sm bg-[var(--accent-red)]" aria-hidden />
               {tarea.status === 'urgent' ? 'Urgente' : 'Atrasada'}
             </span>
           </MetaRow>
@@ -215,7 +215,7 @@ export function SortableTaskCard({
               {...attributes}
               {...listeners}
             >
-              <GripVertical className="h-4 w-4" strokeWidth={2} />
+              <GripVertical className="h-4 w-4" />
             </Button>
           </WithHoverTooltip>
         }

@@ -148,21 +148,21 @@ export default function SidebarItemMenu({
         {icon} {label}
       </button>
     );
-    const newChat = onNewConversation && item(<Plus size={15} />, 'Nueva conversación', act(onNewConversation));
-    const pin = item(pinned ? <PinOff size={15} /> : <Pin size={15} />, pinned ? 'Desfijar' : 'Fijar', act(() => onPin(!pinned)));
-    const move = item(<FolderInput size={15} />, 'Mover a nueva sección', () => setForm({ kind: 'section', value: '' }));
-    const removeSection = section && item(<FolderMinus size={15} />, `Quitar de «${section}»`, act(() => onSection(null)));
-    const mark = item(<BellDot size={15} />, unread ? 'Marcar como leído' : 'Marcar como no leído', act(() => onUnread(!unread)));
-    const rename = item(<Pencil size={15} />, bot ? 'Renombrar' : renameLabel, () => setForm({ kind: 'rename', value: name }));
-    const copy = item(<Copy size={15} />, noun === 'agente' ? 'Copiar ID del agente' : 'Copiar ID de la conversación', act(() => {
+    const newChat = onNewConversation && item(<Plus size={16} />, 'Nueva conversación', act(onNewConversation));
+    const pin = item(pinned ? <PinOff size={16} /> : <Pin size={16} />, pinned ? 'Desfijar' : 'Fijar', act(() => onPin(!pinned)));
+    const move = item(<FolderInput size={16} />, 'Mover a nueva sección', () => setForm({ kind: 'section', value: '' }));
+    const removeSection = section && item(<FolderMinus size={16} />, `Quitar de «${section}»`, act(() => onSection(null)));
+    const mark = item(<BellDot size={16} />, unread ? 'Marcar como leído' : 'Marcar como no leído', act(() => onUnread(!unread)));
+    const rename = item(<Pencil size={16} />, bot ? 'Renombrar' : renameLabel, () => setForm({ kind: 'rename', value: name }));
+    const copy = item(<Copy size={16} />, noun === 'agente' ? 'Copiar ID del agente' : 'Copiar ID de la conversación', act(() => {
       void navigator.clipboard?.writeText(id).then(onCopied).catch(() => {});
     }));
-    const hide = item(hidden ? <Eye size={15} /> : <EyeOff size={15} />, hidden ? 'Mostrar en la barra lateral' : 'Ocultar de la barra lateral', act(() => onHidden(!hidden)));
-    const remove = item(<Trash2 size={15} />, bot ? 'Eliminar bot' : 'Eliminar', act(onDelete), true);
+    const hide = item(hidden ? <Eye size={16} /> : <EyeOff size={16} />, hidden ? 'Mostrar en la barra lateral' : 'Ocultar de la barra lateral', act(() => onHidden(!hidden)));
+    const remove = item(<Trash2 size={16} />, bot ? 'Eliminar bot' : 'Eliminar', act(onDelete), true);
     if (organizing) {
       return (
         <>
-          {item(<ChevronLeft size={15} />, 'Volver', () => setOrganizing(false))}
+          {item(<ChevronLeft size={16} />, 'Volver', () => setOrganizing(false))}
           {SEPARATOR}
           {pin}
           {move}
@@ -174,12 +174,12 @@ export default function SidebarItemMenu({
     return (
       <>
         {rename}
-        {onSettings && item(<Settings size={15} />, 'Configurar bot', act(onSettings))}
+        {onSettings && item(<Settings size={16} />, 'Configurar bot', act(onSettings))}
         {newChat}
         {SEPARATOR}
         {copy}
         {mark}
-        {item(<ChevronRight size={15} />, 'Organizar', () => setOrganizing(true))}
+        {item(<ChevronRight size={16} />, 'Organizar', () => setOrganizing(true))}
         {SEPARATOR}
         {remove}
       </>
@@ -216,7 +216,7 @@ export default function SidebarItemMenu({
         }}
         className={`absolute right-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] group-hover:visible group-focus-within:visible ${menu.isOpen ? 'visible' : 'invisible'}`}
       >
-        <MoreHorizontal size={15} />
+        <MoreHorizontal size={16} />
       </Button>
       {menu.isOpen &&
         createPortal(
@@ -224,7 +224,7 @@ export default function SidebarItemMenu({
             ref={menu.popupRef}
             role="menu"
             aria-label={`Opciones de ${name}`}
-            className="agent-bot-menu fixed z-[300]"
+            className="agent-bot-menu fixed z-menu-raised"
             style={{
               top: menu.position?.top ?? -9999,
               left: menu.position?.left ?? -9999,
@@ -261,7 +261,7 @@ export default function SidebarItemMenu({
                   } else void onRename(value).then(close);
                 }}
               >
-                <p className="px-0.5 text-[12px] text-[var(--text-muted)]">
+                <p className="px-0.5 text-sm text-[var(--text-muted)]">
                   {form.kind === 'rename' ? renameLabel : 'Nombre de la sección'}
                 </p>
                 <Input

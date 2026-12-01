@@ -158,7 +158,7 @@ export default function TemplatePickerModal({
   if (!isOpen) return null;
 
   return (
-    <div className="canvas-app tpl-overlay z-[120]" role="presentation">
+    <div className="canvas-app tpl-overlay z-modal-raised" role="presentation">
       <div
         ref={dialogRef}
         className="tpl-modal"

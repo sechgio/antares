@@ -48,7 +48,7 @@ export default function ExportSection({
         </Button>
       </div>
       {error ? (
-        <p role="alert" className="canvas-export-error mt-1 text-[10px] text-[var(--accent-red)]">
+        <p role="alert" className="canvas-export-error mt-1 text-2xs text-[var(--accent-red)]">
           {error}
         </p>
       ) : null}

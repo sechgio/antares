@@ -93,7 +93,7 @@ export default function InstanceSection({
       <div className="canvas-section">
         <SectionHeader title="Componente" />
         <Button variant="none" size="none"
-          className="canvas-btn w-full rounded-md px-3 py-2 text-[12px]"
+          className="canvas-btn w-full rounded-md px-3 py-2 text-sm"
           onClick={() => {
             const stub = layers.length
               ? { ...createEmptyDocument(), layers }
@@ -118,7 +118,7 @@ export default function InstanceSection({
         )}
         {onInstantiateComponent && (
           <Button variant="none" size="none"
-            className="canvas-btn w-full rounded-md px-3 py-2 text-[12px]"
+            className="canvas-btn w-full rounded-md px-3 py-2 text-sm"
             onClick={() => onInstantiateComponent()}
           >
             Crear instancia
@@ -180,7 +180,7 @@ export default function InstanceSection({
               />
               {isOverridden && (
                 <Button variant="none" size="none"
-                  className="absolute right-0 top-0 text-[10px] text-[var(--cv-accent)]"
+                  className="absolute right-0 top-0 text-2xs text-[var(--cv-accent-text)]"
                   title="Quitar override"
                   onClick={() => clearOverride(layer, key, master, onChange)}
                 >
@@ -217,7 +217,7 @@ export default function InstanceSection({
                 />
                 {isOverridden && (
                   <Button variant="none" size="none"
-                    className="canvas-btn px-2 text-[11px]"
+                    className="canvas-btn px-2 text-xs"
                     title="Quitar override"
                     onClick={() => clearOverride(layer, key, master, onChange)}
                   >
@@ -233,7 +233,7 @@ export default function InstanceSection({
       <div className="mt-3 space-y-1.5">
         {master && onSelectLayer && (
           <Button variant="none" size="none"
-            className="canvas-btn w-full rounded-md px-3 py-1.5 text-[12px]"
+            className="canvas-btn w-full rounded-md px-3 py-1.5 text-sm"
             onClick={() => onSelectLayer(master.id)}
           >
             Ir al maestro
@@ -241,14 +241,14 @@ export default function InstanceSection({
         )}
         {Object.keys(overrides).length > 0 && (
           <Button variant="none" size="none"
-            className="canvas-btn w-full rounded-md px-3 py-1.5 text-[12px]"
+            className="canvas-btn w-full rounded-md px-3 py-1.5 text-sm"
             onClick={() => onChange(resetInstanceOverrides(layer, master))}
           >
             Restablecer overrides
           </Button>
         )}
         <Button variant="none" size="none"
-          className="canvas-btn w-full rounded-md px-3 py-1.5 text-[12px]"
+          className="canvas-btn w-full rounded-md px-3 py-1.5 text-sm"
           onClick={() => onChange(detachInstance(layer))}
         >
           Desvincular instancia

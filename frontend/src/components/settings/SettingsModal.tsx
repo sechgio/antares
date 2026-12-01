@@ -15,7 +15,7 @@ const PluginsView = React.lazy(() => import('./PluginsView'));
 const ProvidersView = React.lazy(() => import('../connections/ProvidersView'));
 
 const sectionFallback = (
-  <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
+  <div className="flex h-full items-center justify-center text-sm text-[var(--text-muted)]">
     Cargando...
   </div>
 );
@@ -135,7 +135,7 @@ export default function SettingsModal({ isOpen, section, onSectionChange, onClos
     <div
       ref={overlayRef}
       data-testid="settings-modal-overlay"
-      className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 animate-fade-in"
+      className="fixed inset-0 z-modal-raised flex items-center justify-center p-3 sm:p-6 animate-fade-in"
       style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 85%, transparent)' }}
       onClick={handleOverlayClick}
     >
@@ -153,7 +153,7 @@ export default function SettingsModal({ isOpen, section, onSectionChange, onClos
           className="flex w-[230px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)]"
         >
           <div className="flex h-14 shrink-0 items-center border-b border-[var(--border-subtle)] px-4">
-            <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--text-muted)]">Configuración</div>
+            <div className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">Configuración</div>
           </div>
 
           <nav className="flex flex-col gap-1 p-2" aria-label="Secciones">
@@ -166,7 +166,7 @@ export default function SettingsModal({ isOpen, section, onSectionChange, onClos
                   onClick={() => onSectionChange(def.id)}
                   aria-current={isActive ? 'page' : undefined}
                   data-testid={`settings-section-${def.id}`}
-                  className={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium transition duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                  className={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-base font-medium transition duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                     isActive
                       ? 'bg-[var(--accent-primary-glow)] text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
@@ -190,7 +190,7 @@ export default function SettingsModal({ isOpen, section, onSectionChange, onClos
             })}
           </nav>
 
-          <div className="mt-auto flex h-8 shrink-0 items-center border-t border-[var(--border-subtle)] px-4 text-[10px] leading-none text-[var(--text-muted)]">
+          <div className="mt-auto flex h-8 shrink-0 items-center border-t border-[var(--border-subtle)] px-4 text-2xs leading-none text-[var(--text-muted)]">
             <span className="font-mono">Esc</span> para cerrar
           </div>
         </aside>
@@ -198,10 +198,10 @@ export default function SettingsModal({ isOpen, section, onSectionChange, onClos
         <div className="relative flex min-w-0 flex-1 flex-col bg-[var(--bg-base)]">
           <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6">
             <div className="flex min-w-0 items-center gap-3">
-              <h2 className="truncate text-[15px] font-semibold text-[var(--text-primary)]">
+              <h2 className="truncate text-md font-semibold text-[var(--text-primary)]">
                 {t(SECTION_LABEL_KEYS[section])}
               </h2>
-              <span className="hidden text-[11px] font-medium text-[var(--text-muted)] sm:inline">
+              <span className="hidden text-xs font-medium text-[var(--text-muted)] sm:inline">
                 {SECTION_HINTS[section]}
               </span>
             </div>
@@ -212,7 +212,7 @@ export default function SettingsModal({ isOpen, section, onSectionChange, onClos
                 data-testid="settings-modal-close"
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               >
-                <X size={16} strokeWidth={1.9} />
+                <X size={16} />
               </Button>
             </WithHoverTooltip>
           </header>

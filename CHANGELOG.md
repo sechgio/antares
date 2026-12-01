@@ -67,6 +67,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+- En el chat de un agente, **Enviar** e Intro añaden indicaciones al encargo en curso en el orden en que las envías. Las aprobaciones pendientes siguen a la espera de tu decisión.
+- La ventana de trabajo del agente llega a 256.000 tokens según el modelo. Al compactar, conserva extractos del encargo y de las correcciones recientes junto con rutas editadas y errores registrados. Las lecturas de archivo idénticas se abrevian en el contexto.
+- El sistema visual usa una sola escala: Inter como fuente, pesos 400/500/600, tamaños que siguen «Tamaño de fuente de la interfaz», y espaciados que siguen «Densidad». El texto secundario y el atenuado vuelven a distinguirse, los colores de estado y de acento cumplen contraste AA en claro y oscuro, y los acentos muestran su nombre real. Los temas guardados se conservan.
 - Los botones de la cabecera de Bots y de la conversación muestran el mismo tooltip oscuro que el resto de la app, con el atajo `Ctrl+K` en la búsqueda. «Entregables» pasa a ser un icono de la cabecera, y la lista de Bots solo se pliega cuando quedan dos o más ocultos («Ver N más»). Los bots fijados muestran el nombre en dos líneas, la lista vacía ofrece «Crear bot», la actividad antigua se indica en semanas o años y la inicial del avatar respeta emojis compuestos.
 - Las delegaciones que usan la API directa de Claude piden cinco minutos de caché. El diagnóstico local registra el tiempo al primer token, la duración de la llamada y los tokens nuevos, leídos y escritos en caché.
 - Antares carga antes la fuente de la interfaz y evita inicializar el motor de conversaciones al abrir las herramientas locales. Reportes de Campo muestra de inmediato la hoja del panel seleccionado.

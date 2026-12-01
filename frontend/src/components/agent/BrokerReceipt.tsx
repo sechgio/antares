@@ -46,16 +46,16 @@ export default function BrokerReceipt({ call, onUndo }: {
   return (
     <div role="group" aria-label="Recibo de la acción"
       className="ml-[6.5px] border-l border-[var(--border-subtle)] pb-1 pl-[15px]">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4 text-[var(--text-muted)]">
-        <ShieldCheck size={11} className="shrink-0" aria-hidden="true" />
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-normal text-[var(--text-muted)]">
+        <ShieldCheck size={12} className="shrink-0" aria-hidden="true" />
         {channel && <span>{channel}</span>}
         <span aria-hidden="true">·</span>
         <span>{receiptState(call)}</span>
         {undone && <span className="text-[var(--accent-green)]">· Deshecho</span>}
         {canUndo && (
-          <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[11px]" disabled={busy}
+          <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs" disabled={busy}
             aria-label={`Deshacer ${METHOD_LABELS[call.name] ?? call.name}`} onClick={() => void undo()}>
-            {busy ? <Loader2 size={11} className="animate-spin" aria-hidden="true" /> : <Undo2 size={11} aria-hidden="true" />}
+            {busy ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <Undo2 size={12} aria-hidden="true" />}
             Deshacer
           </Button>
         )}

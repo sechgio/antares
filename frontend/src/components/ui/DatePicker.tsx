@@ -172,7 +172,7 @@ export default function DatePicker({
         <Calendar
           className="app-date-picker-trigger-icon"
           size={size === 'sm' ? 13 : size === 'lg' ? 16 : 15}
-          strokeWidth={2}
+
         />
         <span className={`app-date-picker-trigger-value ${value ? '' : 'is-placeholder'}`}>
           {formatIsoDate(value, placeholder)}
@@ -206,7 +206,7 @@ export default function DatePicker({
                 }}
                 aria-label="Mes anterior"
               >
-                <ChevronLeft size={15} strokeWidth={2} />
+                <ChevronLeft size={16} />
               </button>
 
               <div className="app-date-picker-month">
@@ -223,7 +223,7 @@ export default function DatePicker({
                 }}
                 aria-label="Mes siguiente"
               >
-                <ChevronRight size={15} strokeWidth={2} />
+                <ChevronRight size={16} />
               </button>
             </div>
 

@@ -131,12 +131,12 @@ export default function StampPlacementEditor({
     return (
       <div
         key={pos.id}
-        className="pointer-events-none absolute rounded border-2 border-dashed opacity-60"
+        className="pointer-events-none absolute rounded-sm border-2 border-dashed opacity-60"
         style={style}
         title={pos.name}
       >
         <span
-          className="absolute -top-5 left-0 rounded px-1 text-[9px] font-mono uppercase"
+          className="absolute -top-5 left-0 rounded-sm px-1 text-2xs font-mono uppercase font-semibold tracking-eyebrow"
           style={{ color, background: 'rgba(255,255,255,0.9)' }}
         >
           {pos.name}
@@ -157,10 +157,10 @@ export default function StampPlacementEditor({
         className="pointer-events-none h-full w-full select-none object-contain"
         draggable={false}
       />
-      <div className="pointer-events-none absolute inset-0 rounded border-2 border-[var(--accent-primary)] bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)]" />
+      <div className="pointer-events-none absolute inset-0 rounded-sm border-2 border-[var(--accent-primary)] bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)]" />
       <div
         aria-label="Redimensionar sello"
-        className="absolute -bottom-2 -right-2 h-4 w-4 cursor-nwse-resize rounded-full border-2 border-white bg-[var(--accent-primary)] shadow"
+        className="absolute -bottom-2 -right-2 h-4 w-4 cursor-nwse-resize rounded-full border-2 border-[var(--bg-surface)] bg-[var(--accent-primary)] shadow"
         onMouseDown={startResize}
       />
     </div>
@@ -174,14 +174,14 @@ export default function StampPlacementEditor({
       onDragOver={(event) => event.preventDefault()}
       onDrop={handleDrop}
     >
-      <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+      <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
         <span>
           Editando <strong className="text-[var(--text-primary)]">{activePosition.name}</strong>
           . Las demás posiciones se muestran en guía punteada.
         </span>
         <div className="flex shrink-0 items-center gap-3">
-          <span className="inline-flex items-center gap-1"><Move size={11} /> Mover</span>
-          <span className="inline-flex items-center gap-1"><ZoomIn size={11} /> Redimensionar</span>
+          <span className="inline-flex items-center gap-1"><Move size={12} /> Mover</span>
+          <span className="inline-flex items-center gap-1"><ZoomIn size={12} /> Redimensionar</span>
         </div>
       </div>
       <PdfPagePreview

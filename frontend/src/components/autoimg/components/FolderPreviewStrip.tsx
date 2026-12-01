@@ -83,10 +83,10 @@ export function FolderPreviewStrip({
   if (status === 'ready' && visibleThumbs.length === 0) {
     return (
       <div
-        className="mt-2 flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]"
+        className="mt-2 flex items-center gap-1.5 text-2xs text-[var(--text-muted)]"
         aria-label={`Vista previa de ${folderName}`}
       >
-        <ImageOff size={12} strokeWidth={1.5} />
+        <ImageOff size={12} />
         Sin miniaturas
       </div>
     );
@@ -95,10 +95,10 @@ export function FolderPreviewStrip({
   if (status === 'error') {
     return (
       <div
-        className="mt-2 flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]"
+        className="mt-2 flex items-center gap-1.5 text-2xs text-[var(--text-muted)]"
         aria-label={`Vista previa de ${folderName}`}
       >
-        <ImageOff size={12} strokeWidth={1.5} />
+        <ImageOff size={12} />
         Preview no disponible
       </div>
     );

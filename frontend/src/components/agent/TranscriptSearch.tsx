@@ -62,7 +62,7 @@ export default function TranscriptSearch({
         </Button>
       </div>
       {term && (
-        <p role="status" className="mt-1 text-xs text-[var(--text-secondary)]">
+        <p role="status" className="mt-1 text-sm text-[var(--text-secondary)]">
           {error
             ? 'No se pudo buscar.'
             : !result

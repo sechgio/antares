@@ -122,46 +122,46 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
             <Terminal size={14} />
           </span>
           <div className="min-w-0">
-            <div className="truncate text-[13px] font-medium text-[var(--text-primary)]">{server.name}</div>
-            <div className="truncate font-mono text-[11px] text-[var(--text-muted)]" title={endpoint}>
+            <div className="truncate text-base font-medium text-[var(--text-primary)]">{server.name}</div>
+            <div className="truncate font-mono text-xs text-[var(--text-muted)]" title={endpoint}>
               {endpoint}
             </div>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <span className="rounded bg-[var(--bg-input)] px-1.5 py-0.5 text-[10px] uppercase text-[var(--text-secondary)]">
+          <span className="rounded bg-[var(--bg-input)] px-1.5 py-0.5 text-2xs uppercase text-[var(--text-secondary)]">
             {server.transport}
           </span>
           {server.oauth && (
-            <span className="rounded bg-[var(--bg-input)] px-1.5 py-0.5 text-[10px] uppercase text-[var(--text-secondary)]" title={`OAuth client_credentials · ${server.oauth.client_id}`}>
+            <span className="rounded-sm bg-[var(--bg-input)] px-1.5 py-0.5 text-2xs uppercase text-[var(--text-secondary)] font-semibold tracking-eyebrow" title={`OAuth client_credentials · ${server.oauth.client_id}`}>
               OAuth
             </span>
           )}
           <Button size="sm" variant="ghost" onClick={() => void remove()} aria-label={`Eliminar ${server.name}`}>
-            <Trash2 size={13} />
+            <Trash2 size={14} />
           </Button>
         </div>
       </div>
 
-      <div className="mt-2 flex items-center gap-3 pl-11 text-[11px] text-[var(--text-secondary)]">
+      <div className="mt-2 flex items-center gap-3 pl-11 text-xs text-[var(--text-secondary)]">
         <button
           type="button"
           onClick={() => void toggleTools()}
           className="flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
           {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-          <Wrench size={11} />
+          <Wrench size={12} />
           {server.tools_count != null ? `${server.tools_count} herramientas` : 'Ver herramientas'}
           {loadingTools && '…'}
         </button>
         {server.secret_keys.length > 0 && <span>Claves: {server.secret_keys.join(', ')}</span>}
       </div>
-      {connectionError && <p className="mt-1.5 pl-11 text-[11px] text-[var(--accent-yellow)]" role="status">No se pudo conectar; vuelve a verificar</p>}
+      {connectionError && <p className="mt-1.5 pl-11 text-xs text-[var(--accent-yellow)]" role="status">No se pudo conectar; vuelve a verificar</p>}
 
       {expanded && tools && (
         <ul className="mt-2 max-h-44 space-y-1 overflow-y-auto rounded-lg bg-[var(--bg-input)] p-2">
           {tools.map((t) => (
-            <li key={t.name} className="flex items-center gap-3 py-1 text-[11px]">
+            <li key={t.name} className="flex items-center gap-3 py-1 text-xs">
               <div className="min-w-0 flex-1 break-words">
                 <code className="text-[var(--text-primary)]">{t.name}</code>
                 {t.description && <p className="text-[var(--text-secondary)]">{t.description}</p>}
@@ -170,11 +170,11 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
                 aria-label={`Habilitar ${t.name}`} onChange={(enabled) => void setEnabled(t, enabled)} />
             </li>
           ))}
-          {!tools.length && <li className="text-[11px] text-[var(--text-secondary)]">Sin herramientas publicadas</li>}
+          {!tools.length && <li className="text-xs text-[var(--text-secondary)]">Sin herramientas publicadas</li>}
         </ul>
       )}
-      {server.transport === 'stdio' && <p className="mt-1.5 pl-11 text-[11px] text-[var(--text-muted)]">
-        Se ejecuta con tu usuario de Windows, fuera del sandbox de Antares.
+      {server.transport === 'stdio' && <p className="mt-1.5 pl-11 text-xs text-[var(--text-muted)]">
+        Este proceso se ejecuta con tu usuario de Windows. Puede acceder al sistema; los permisos de archivos de Antares no lo aíslan.
       </p>}
     </section>
   );
@@ -273,7 +273,7 @@ export default function McpServersView() {
   return (
     <div>
       <div className="mb-2 flex items-center justify-between px-3">
-        <h2 className="text-[12px] font-medium text-[var(--text-muted)]">Servidores MCP</h2>
+        <h2 className="text-sm font-medium text-[var(--text-muted)]">Servidores MCP</h2>
         <Button size="sm" variant="ghost" onClick={() => setShowForm((v) => !v)}>
           <Plus size={13} className="mr-1" />
           Añadir servidor
@@ -305,7 +305,7 @@ export default function McpServersView() {
           </div>
           {jsonMode ? <textarea value={jsonConfig} onChange={(event) => setJsonConfig(event.target.value)} rows={8}
             aria-label="Configuración JSON del servidor" spellCheck={false}
-            className="w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-input)] p-2 font-mono text-xs text-[var(--text-primary)]" /> : <>
+            className="w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-input)] p-2 font-mono text-sm text-[var(--text-primary)]" /> : <>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Input
               value={name}
@@ -361,11 +361,11 @@ export default function McpServersView() {
             rows={3}
             spellCheck={false}
             aria-label="Secretos del servidor"
-            className="w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-input)] px-3 py-2 font-mono text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
+            className="w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-input)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
           />
           {transport === 'http' && (
             <details className="rounded-md border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-2">
-              <summary className="cursor-pointer text-[11px] font-medium text-[var(--text-secondary)]">
+              <summary className="cursor-pointer text-xs font-medium text-[var(--text-secondary)]">
                 OAuth (opcional): token automático para este servidor
               </summary>
               <div className="mt-2 space-y-2">
@@ -399,7 +399,7 @@ export default function McpServersView() {
                   spellCheck={false}
                   aria-label="Scopes OAuth"
                 />
-                <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
                   Si el servidor exige OAuth (client_credentials), Antares pedirá un bearer token y lo
                   renovará solo. El secreto se guarda cifrado en el vault.
                 </p>
@@ -418,7 +418,7 @@ export default function McpServersView() {
         ))}
       </div>
       {!servers.length && !showForm && (
-        <p className="px-3 text-[12px] text-[var(--text-muted)]">Ningún servidor MCP registrado todavía.</p>
+        <p className="px-3 text-sm text-[var(--text-muted)]">Ningún servidor MCP registrado todavía.</p>
       )}
     </div>
   );

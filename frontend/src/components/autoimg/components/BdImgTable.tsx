@@ -41,7 +41,7 @@ const BdImgRow = React.memo(function BdImgRow({ index, style, filtered }: RowCom
       style={style}
       className={`${ROW_GRID} border-b border-[color:color-mix(in_srgb,var(--border-subtle)_50%,transparent)] px-4 transition-colors hover:bg-[color:color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]`}
     >
-      <span className="truncate font-mono text-[12px] text-[var(--text-primary)]">{row[0]}</span>
+      <span className="truncate font-mono text-sm text-[var(--text-primary)]">{row[0]}</span>
       <span className="truncate text-[var(--text-muted)]">{row[1] || '—'}</span>
       <span className="truncate text-[var(--text-secondary)]">{row[3] || '—'}</span>
       <span className="flex justify-center"><ImgSlot value={row[5]} /></span>
@@ -96,13 +96,13 @@ export default function BdImgTable({ rows, showTitle = true }: BdImgTableProps) 
 
   const searchField = (
     <div className={`relative min-w-[180px] max-w-xs flex-1 ${showTitle ? '' : ''}`}>
-      <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
       <input
         type="text"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         placeholder="Buscar NIS, SGIO, nombre…"
-        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--border-active)] focus:shadow-[0_0_0_2px_var(--accent-primary-glow)]"
+        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] py-1.5 pl-8 pr-3 text-sm text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--border-active)] focus:shadow-focus"
       />
     </div>
   );
@@ -115,7 +115,7 @@ export default function BdImgTable({ rows, showTitle = true }: BdImgTableProps) 
           title="Padrón de imágenes"
           meta={
             hasData ? (
-              <span className="rounded-md bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+              <span className="rounded-md bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-2xs tabular-nums text-[var(--text-muted)]">
                 {filtered.length}
                 {filter !== 'all' || search ? ` / ${counts.all}` : ''}
               </span>
@@ -136,7 +136,7 @@ export default function BdImgTable({ rows, showTitle = true }: BdImgTableProps) 
             <Button variant="none" size="none"
               key={f.id}
               onClick={() => setFilter(f.id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                 active
                   ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[inset_0_0_0_1px_var(--border-medium)]'
                   : 'text-[var(--text-muted)] hover:bg-[color:color-mix(in_srgb,var(--bg-elevated)_50%,transparent)] hover:text-[var(--text-secondary)]'
@@ -151,7 +151,7 @@ export default function BdImgTable({ rows, showTitle = true }: BdImgTableProps) 
               {f.label}
               {hasData && (
                 <span
-                  className={`min-w-[1.25rem] rounded px-1 text-center font-mono text-[10px] tabular-nums ${
+                  className={`min-w-[1.25rem] rounded-sm px-1 text-center font-mono text-2xs tabular-nums ${
                     active ? 'bg-[var(--bg-base)] text-[var(--text-secondary)]' : 'text-[var(--text-muted)]'
                   }`}
                 >
@@ -171,7 +171,7 @@ export default function BdImgTable({ rows, showTitle = true }: BdImgTableProps) 
             {COLUMNS.map((col) => (
               <span
                 key={col}
-                className={`text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)] ${
+                className={`text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)] ${
                   ['1', '2', '3', 'Cant.'].includes(col) ? 'text-center' : ''
                 }`}
               >
