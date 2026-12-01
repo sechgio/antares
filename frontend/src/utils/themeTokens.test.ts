@@ -3,7 +3,14 @@ import { resolve } from 'node:path';
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 import type { ThemeConfig } from '../types';
-import { ACCENTS, DEFAULT_INTERFACE_FONT, DEFAULT_THEME, accentKeyForTheme, computeThemeVars, interfaceFontFor } from './themeApplier';
+import {
+  ACCENTS,
+  DEFAULT_INTERFACE_FONT,
+  DEFAULT_THEME,
+  accentKeyForTheme,
+  computeThemeVars,
+  interfaceFontFor,
+} from './themeApplier';
 
 function luminance(hex: string) {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -31,7 +38,16 @@ function rootDeclarations(selector: string) {
 }
 
 const MODES = ['dark', 'light'] as const;
-const TEXT_TOKENS = ['--text-secondary', '--text-muted', '--accent-text', '--accent-red', '--accent-yellow', '--accent-green', '--accent-blue', '--accent-secondary'];
+const TEXT_TOKENS = [
+  '--text-secondary',
+  '--text-muted',
+  '--accent-text',
+  '--accent-red',
+  '--accent-yellow',
+  '--accent-green',
+  '--accent-blue',
+  '--accent-secondary',
+];
 const SURFACES = ['--bg-base', '--bg-surface', '--bg-elevated'];
 
 describe('index.css mirrors the default theme', () => {

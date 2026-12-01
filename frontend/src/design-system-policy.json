@@ -7,7 +7,5 @@
     "components/evidencia-volanteo/components/SheetPreview.tsx",
     "components/reportes-campo/components/SheetPreview.tsx"
   ],
-  "illustrationFiles": [
-    "components/espacios/components/espaciosWelcomePreviews.tsx"
-  ]
+  "illustrationFiles": ["components/espacios/components/espaciosWelcomePreviews.tsx"]
 }
