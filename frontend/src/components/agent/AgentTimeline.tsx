@@ -920,7 +920,9 @@ function sameItems<T>(left: readonly T[] | undefined, right: readonly T[] | unde
 }
 
 function sameAgent(left: AgentIdentity | undefined, right: AgentIdentity | undefined): boolean {
-  return left === right || (!!left && !!right && left.seed === right.seed && left.name === right.name && left.color === right.color && left.isBot === right.isBot);
+  return left === right || (
+    left?.seed === right?.seed && left?.name === right?.name && left?.color === right?.color && left?.isBot === right?.isBot
+  );
 }
 
 function sameAssistantTurn(prev: AssistantTurnProps, next: AssistantTurnProps): boolean {

@@ -30,12 +30,11 @@ function hashSeed(seed: string): number {
 
 const BOT_MASCOTS = [mascotK2, mascotN1, mascotH1, mascotG1];
 
-export function BotAvatar({ seed, name, color, size, className, working }: {
+export function BotAvatar({ seed, name, color, size, working }: {
   seed: string;
   name: string;
   color?: string;
   size: number;
-  className?: string;
   working?: boolean;
 }) {
   return (
@@ -45,15 +44,19 @@ export function BotAvatar({ seed, name, color, size, className, working }: {
       width={size}
       height={size}
       draggable={false}
-      className={`agent-bot-avatar shrink-0 rounded-lg object-cover ${className ?? ''}`}
-      data-working={working || undefined}
+      className="agent-bot-avatar shrink-0 rounded-lg object-cover"
+      data-working={working}
       style={{ backgroundColor: color || '#b3dbf4' }}
     />
   );
 }
 
+function agentAvatarHash(seed: string): number {
+  return hashSeed(seed.trim() || 'antares-agent');
+}
+
 export function agentAvatarVariant(seed: string): { palette: AgentAvatarPalette; mirrored: boolean } {
-  const hash = hashSeed(seed.trim() || 'antares-agent');
+  const hash = agentAvatarHash(seed);
   return {
     palette: AGENT_AVATAR_COLORS[hash % AGENT_AVATAR_COLORS.length],
     mirrored: ((hash >>> 3) & 1) === 1,
@@ -85,17 +88,18 @@ export default function AgentAvatar({
   isBot?: boolean;
 }) {
   const gradientId = `agent-avatar-${useId().replace(/[^a-zA-Z0-9-]/g, '')}`;
+  const label = name?.trim() || 'Agente';
   if (isBot) {
-    return <BotAvatar seed={seed} name={name?.trim() || 'Agente'} color={color} size={size} className={className} working={working} />;
+    return <BotAvatar seed={seed} name={label} color={color} size={size} working={working} />;
   }
   const variant = agentAvatarVariant(seed);
-  const hash = hashSeed(seed.trim() || 'antares-agent');
+  const hash = agentAvatarHash(seed);
   const { mirrored } = variant;
   const palette = color ? AGENT_AVATAR_COLORS.find((item) => item.from === color) ?? { from: color, to: color } : variant.palette;
   return (
     <svg
       role="img"
-      aria-label={name?.trim() || 'Agente'}
+      aria-label={label}
       width={size}
       height={size}
       viewBox="0 0 48 48"
