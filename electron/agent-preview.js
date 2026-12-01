@@ -81,18 +81,6 @@ async function handle(req, res) {
   };
   if (req.method !== 'GET' && req.method !== 'HEAD') return deny(405);
   if (!hosts().has(String(req.headers.host || '').toLowerCase())) return deny(403);
-  const page = pages.get(String(req.url || '').split(/[?#]/)[0]);
-  if (page) {
-    res.writeHead(200, {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': page.csp,
-      'Referrer-Policy': 'no-referrer',
-      'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': 'no-store',
-      'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=()',
-    });
-    return res.end(req.method === 'HEAD' ? undefined : page.html);
-  }
   const prefix = `/${token}/`;
   const pathname = String(req.url || '').split(/[?#]/)[0];
   if (!root || !pathname.startsWith(prefix)) return deny(404);
@@ -227,34 +215,81 @@ function owns(url) {
   return isPage(url) || (!!server && !!root && parsed.origin === origin && parsed.pathname.startsWith(`/${token}/`));
 }
 
+const PAGE_SCHEME = 'antares-page';
+const PAGE_HOST = 'frame';
+const PAGE_PATH = /^\/[0-9a-f]{32}\/(index|content)\.html$/;
+const boundPageProtocols = new WeakSet();
+
+function pageRecord(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== `${PAGE_SCHEME}:` ||
+    parsed.hostname !== PAGE_HOST ||
+    parsed.username ||
+    parsed.password ||
+    parsed.port ||
+    parsed.search ||
+    parsed.hash ||
+    !PAGE_PATH.test(parsed.pathname)
+  ) {
+    return null;
+  }
+  return pages.get(parsed.pathname) || null;
+}
+
+function pageResponse(url, method = 'GET') {
+  const headers = { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' };
+  const verb = String(method || 'GET').toUpperCase();
+  if (verb !== 'GET' && verb !== 'HEAD') return { status: 405, headers, body: '405' };
+  try {
+    new URL(url);
+  } catch {
+    return { status: 400, headers, body: '400' };
+  }
+  const page = pageRecord(url);
+  if (!page) return { status: 404, headers, body: '404' };
+  return {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': page.csp,
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+      'Permissions-Policy': PREVIEW_PERMISSIONS_POLICY,
+    },
+    body: verb === 'HEAD' ? '' : page.html,
+  };
+}
+
+function rememberPage(pathname, html, csp) {
+  pages.set(pathname, { html, csp });
+  while (pages.size > 16) pages.delete(pages.keys().next().value);
+}
+
 async function openPage(page, colorScheme) {
   const { documents, CSP, SHELL_CSP } = require('./agent-pages');
   const rendered = documents(page, colorScheme);
-  await listen();
-  const prefix = `/page/${crypto.randomBytes(16).toString('hex')}/`;
-  pages.set(`${prefix}index.html`, { html: rendered.shell, csp: SHELL_CSP });
-  pages.set(`${prefix}content.html`, { html: rendered.content, csp: CSP });
-  while (pages.size > 16) pages.delete(pages.keys().next().value);
-  return `${origin}${prefix}index.html`;
+  const id = crypto.randomBytes(16).toString('hex');
+  rememberPage(`/${id}/index.html`, rendered.shell, SHELL_CSP);
+  rememberPage(`/${id}/content.html`, rendered.content, CSP);
+  return `${PAGE_SCHEME}://${PAGE_HOST}/${id}/index.html`;
 }
 
 async function embedPage(page, colorScheme) {
   const { embedded, CSP } = require('./agent-pages');
-  const html = embedded(page, colorScheme);
-  await listen();
-  const pathname = `/page/${crypto.randomBytes(16).toString('hex')}/content.html`;
-  pages.set(pathname, { html, csp: CSP });
-  while (pages.size > 16) pages.delete(pages.keys().next().value);
-  return `${origin}${pathname}`;
+  const id = crypto.randomBytes(16).toString('hex');
+  rememberPage(`/${id}/content.html`, embedded(page, colorScheme), CSP);
+  return `${PAGE_SCHEME}://${PAGE_HOST}/${id}/content.html`;
 }
 
 function isPage(url) {
-  try {
-    const parsed = new URL(url);
-    return !!server && parsed.origin === origin && pages.has(parsed.pathname);
-  } catch {
-    return false;
-  }
+  return String(url).startsWith(`${PAGE_SCHEME}://${PAGE_HOST}/`) && !!pageRecord(url);
 }
 
 function releasePage(url) {
@@ -262,6 +297,35 @@ function releasePage(url) {
   const prefix = new URL(url).pathname.replace(/[^/]+$/, '');
   pages.delete(`${prefix}index.html`);
   pages.delete(`${prefix}content.html`);
+}
+
+function registerPageScheme() {
+  let protocol;
+  try {
+    protocol = require('electron').protocol;
+  } catch {
+    return;
+  }
+  if (!protocol || typeof protocol.registerSchemesAsPrivileged !== 'function') return;
+  // registerSchemesAsPrivileged only takes effect before Electron's ready event.
+  protocol.registerSchemesAsPrivileged([
+    { scheme: PAGE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  ]);
+}
+
+function installPageProtocol(ses) {
+  let protocol;
+  try {
+    protocol = ses ? ses.protocol : require('electron').protocol;
+  } catch {
+    return;
+  }
+  if (!protocol || typeof protocol.handle !== 'function' || boundPageProtocols.has(protocol)) return;
+  protocol.handle(PAGE_SCHEME, (request) => {
+    const result = pageResponse(request.url, request.method);
+    return new Response(result.body, { status: result.status, headers: result.headers });
+  });
+  boundPageProtocols.add(protocol);
 }
 
 function close() {
@@ -280,4 +344,6 @@ function originUrl() {
   return origin || '';
 }
 
-module.exports = { open, owns, openPage, embedPage, isPage, releasePage, close, originUrl };
+module.exports = {
+  open, owns, openPage, embedPage, isPage, releasePage, close, originUrl, pageResponse, registerPageScheme, installPageProtocol,
+};

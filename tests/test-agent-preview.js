@@ -174,9 +174,10 @@ async function browserTest() {
     pageTab.id = 99;
     assert(openedPage.active_tab !== 'agent' && preview.isPage(pageTab.getURL()),
       'la tarjeta abre la página en una pestaña propia y conserva la pestaña del agente');
-    const pageRes = await get(new URL('content.html', pageTab.getURL()).href);
-    assert(/script-src 'unsafe-inline' blob:/.test(String(pageRes.headers['content-security-policy']))
-      && pageRes.headers['referrer-policy'] === 'no-referrer',
+    const pageRes = preview.pageResponse(new URL('content.html', pageTab.getURL()).href);
+    assert(pageRes.status === 200
+      && /script-src 'unsafe-inline' blob:/.test(String(pageRes.headers['Content-Security-Policy']))
+      && pageRes.headers['Referrer-Policy'] === 'no-referrer',
       'las páginas sintetizadas mantienen su CSP con scripts inline y sin referrer');
     let external = null;
     beforeRequest({ url: 'https://example.com/leak', webContentsId: 99, resourceType: 'subFrame' },

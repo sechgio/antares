@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState, type ComponentType, type KeyboardEvent, type ReactNode } from 'react';
 import { AppWindow, ArrowDown, ArrowRight, ArrowUp, Check, Copy, ExternalLink, Maximize2, Save, Search, Table2, X, type LucideIcon } from 'lucide-react';
 import { z } from 'zod';
 import { agentApi, type AgentPanel, type AgentPanelResponse } from '../../api/agentApi';
@@ -8,6 +8,7 @@ import { DialogSurface } from '../ui/Dialog';
 import ErrorBoundary from '../ui/ErrorBoundary';
 import ThemedSelect from '../ui/ThemedSelect';
 import Toggle from '../ui/Toggle';
+import { PAGE_INLINE_MAX, useAgentPageFrame, type PageAdjustments } from './PageFrame';
 
 export type PanelRespond = (panel: AgentPanel, response: AgentPanelResponse) => Promise<void>;
 type PanelViewProps<P> = { panel: AgentPanel; props: P; sessionId: string; onRespond: PanelRespond };
@@ -33,10 +34,6 @@ const pageSchema = z.object({ artifact_id: z.string().min(1), sha256: z.string()
 
 const TABLE_ROW_LIMIT = 500;
 const TABLE_PREVIEW_ROWS = 8;
-const PAGE_HEIGHT = { initial: 360, min: 120, max: 20000 };
-const PAGE_INLINE_MAX = 640;
-const PAGE_THEME = { '--page-text': '--text-primary', '--page-muted': '--text-secondary', '--page-line': '--border-subtle',
-  '--page-field': '--bg-input', '--page-accent': '--accent-primary' };
 const NUMBER = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
 const COLLATOR = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
 const formDrafts = new Map<string, Record<string, string | number | boolean>>();
@@ -284,56 +281,11 @@ export function TablePanel({ props, onCloseFull }: { props: z.infer<typeof table
   </section>;
 }
 
-const adjustmentsSchema = z.record(z.string(), z.record(z.string(), z.union([z.string().max(2000), z.number()])));
-type Adjustments = z.infer<typeof adjustmentsSchema>;
-
-function PageFrame({ url, title, colorScheme, onHeight, onAdjustments }: {
-  url: string; title: string; colorScheme: 'light' | 'dark';
-  onHeight?: (height: number) => void; onAdjustments?: (values: Adjustments) => void;
-}) {
-  const frame = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState(PAGE_HEIGHT.initial);
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      const frameWindow = frame.current?.contentWindow;
-      if (!frameWindow || event.source !== frameWindow) return;
-      if (event.data?.type === 'antares-design-adjustments' && onAdjustments) {
-        const parsed = adjustmentsSchema.safeParse(event.data.adjustments);
-        if (parsed.success) onAdjustments(parsed.data);
-      }
-      if (event.data?.type !== 'antares-page-height') return;
-      const next = Number(event.data.height);
-      if (!Number.isFinite(next)) return;
-      const clamped = Math.min(PAGE_HEIGHT.max, Math.max(PAGE_HEIGHT.min, Math.ceil(next)));
-      setHeight(clamped);
-      setReady(true);
-      onHeight?.(clamped);
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [onHeight, onAdjustments]);
-  const sendTheme = useCallback(() => {
-    const tokens = getComputedStyle(document.documentElement);
-    const vars = Object.fromEntries(Object.entries(PAGE_THEME).map(([name, token]) => [name, tokens.getPropertyValue(token).trim()]));
-    frame.current?.contentWindow?.postMessage({ type: 'antares-page-theme', colorScheme, vars }, '*');
-  }, [colorScheme]);
-  useEffect(() => {
-    sendTheme();
-    const observer = new MutationObserver(() => sendTheme());
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
-    return () => observer.disconnect();
-  }, [sendTheme]);
-  return <iframe ref={frame} title={title} src={url} sandbox="allow-scripts" referrerPolicy="no-referrer" className={ready ? undefined : 'is-loading'}
-    aria-busy={!ready} style={{ height, colorScheme }} onLoad={sendTheme} />;
-}
-
 function PagePanel({ props, sessionId }: PanelViewProps<z.infer<typeof pageSchema>>) {
   const { addToast } = useToast();
   const [page, setPage] = useState<{ url: string; sha256?: string; design_current?: boolean }>();
   const [selectedRevision, setSelectedRevision] = useState<{ original: string; sha256?: string }>();
-  const [inlineAdjustments, setInlineAdjustments] = useState<Adjustments>({});
-  const [fullAdjustments, setFullAdjustments] = useState<Adjustments>({});
+  const [adjustments, setAdjustments] = useState<PageAdjustments>({});
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const [clipped, setClipped] = useState(false);
@@ -352,8 +304,7 @@ function PagePanel({ props, sessionId }: PanelViewProps<z.infer<typeof pageSchem
     let active = true;
     setPage(undefined);
     setFailed(false);
-    setInlineAdjustments({});
-    setFullAdjustments({});
+    setAdjustments({});
     void agentApi.agentArtifactAction({ ...request, action: 'embed' }).then(
       (result) => { if (active) { if (result.url) setPage({ ...result, url: result.url }); else setFailed(true); } },
       () => { if (active) setFailed(true); });
@@ -361,11 +312,13 @@ function PagePanel({ props, sessionId }: PanelViewProps<z.infer<typeof pageSchem
   }, [sessionId, props.artifact_id, sha256]);
   const url = page?.url;
   const onHeight = useCallback((height: number) => setClipped(height > PAGE_INLINE_MAX), []);
-  const saveAdjustments = async (adjustments: Adjustments) => {
+  const { clipSeat, viewerSeat } = useAgentPageFrame(url ?? '', props.title, colorScheme, onHeight,
+    page?.design_current ? setAdjustments : undefined);
+  const saveAdjustments = async (next: PageAdjustments) => {
     if (!page?.design_current || !page.sha256) return;
     setSaving(true);
     try {
-      const result = await agentApi.agentArtifactAction({ ...request, sha256: page.sha256, action: 'save_design_adjustments', adjustments });
+      const result = await agentApi.agentArtifactAction({ ...request, sha256: page.sha256, action: 'save_design_adjustments', adjustments: next });
       if (!result.sha256) throw new Error('El guardado no devolvió la revisión del diseño');
       setSelectedRevision({ original: props.sha256, sha256: result.sha256 });
       addToast({ message: 'Ajustes de diseño guardados', type: 'success' });
@@ -375,7 +328,7 @@ function PagePanel({ props, sessionId }: PanelViewProps<z.infer<typeof pageSchem
       setSaving(false);
     }
   };
-  const saveButton = (adjustments: Adjustments) => page?.design_current && Object.keys(adjustments).length > 0 && (
+  const saveButton = page?.design_current && Object.keys(adjustments).length > 0 && (
     <button type="button" className="agent-panel__tool" aria-label="Guardar ajustes" title="Guardar ajustes" disabled={saving}
       onClick={() => void saveAdjustments(adjustments)}><Save size={14} aria-hidden="true" /></button>
   );
@@ -386,7 +339,7 @@ function PagePanel({ props, sessionId }: PanelViewProps<z.infer<typeof pageSchem
   };
   return <section aria-label={`Página ${props.title}`} className="agent-panel agent-panel__page">
     {url && <div className="agent-panel__toolbar">
-      {saveButton(inlineAdjustments)}
+      {!full && saveButton}
       {page?.design_current === false && <button type="button" className="agent-panel__more"
         onClick={() => setSelectedRevision({ original: props.sha256 })}>Abrir versión actual</button>}
       <button type="button" className="agent-panel__tool" aria-label={`Abrir página ${props.title} en vista completa`} title="Pantalla completa"
@@ -396,18 +349,16 @@ function PagePanel({ props, sessionId }: PanelViewProps<z.infer<typeof pageSchem
       ? <p role="status" className="agent-panel__note">Esta versión de la página ya no está disponible.</p>
       : url
         ? <div className={`agent-panel__clip${clipped ? ' is-clipped' : ''}`} style={{ maxHeight: PAGE_INLINE_MAX }}>
-          <PageFrame url={url} title={props.title} colorScheme={colorScheme} onHeight={onHeight}
-            onAdjustments={page?.design_current ? setInlineAdjustments : undefined} />
+          <div ref={clipSeat} />
           {clipped && <button type="button" className="agent-panel__more is-floating" onClick={() => setFull(true)}>
             Ver todo<Maximize2 size={12} aria-hidden="true" />
           </button>}
         </div>
         : <div className="agent-panel__skeleton" aria-busy="true" />}
-    {full && url && <PanelViewer title={props.title} icon={AppWindow} onClose={() => { setFull(false); setFullAdjustments({}); }}
-      actions={<>{saveButton(fullAdjustments)}<button type="button" className="agent-panel__tool" aria-label="Abrir en una ventana aparte" title="Abrir en una ventana aparte"
+    {full && url && <PanelViewer title={props.title} icon={AppWindow} onClose={() => setFull(false)}
+      actions={<>{saveButton}<button type="button" className="agent-panel__tool" aria-label="Abrir en una ventana aparte" title="Abrir en una ventana aparte"
         onClick={() => void openWindow()}><ExternalLink size={15} aria-hidden="true" /></button></>}>
-      <div className="agent-panel-viewer__content"><PageFrame url={url} title={`${props.title} (pantalla completa)`} colorScheme={colorScheme}
-        onAdjustments={page?.design_current ? setFullAdjustments : undefined} /></div>
+      <div ref={viewerSeat} className="agent-panel-viewer__content" />
     </PanelViewer>}
   </section>;
 }
