@@ -7,8 +7,6 @@ evita martillear servidores caídos sin impedir el reintento manual.
 
 from __future__ import annotations
 
-STATES = frozenset({"disconnected", "connecting", "needs_auth", "degraded", "healthy", "disabled", "unverified"})
-
 BACKOFF_BASE_S = 5
 BACKOFF_CAP_S = 300
 BACKOFF_MAX_FAILURES = 8

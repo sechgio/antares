@@ -1,12 +1,11 @@
 {
   "version": 1,
-  "description": "Contrato compartido del sanitizador HTML para exportación PDF. Cada adaptador (pdf / preview / cmyk) debe cumplir TODOS los casos: absent/present globales aplican a los tres; la clave adapters.<id> añade expectativas específicas del adaptador. El drift entre los twins (shared/html-sanitizer.js y backend/utils/html_sanitizer.py) se convierte en build rojo: el mismo corpus lo ejecutan tests/test-html-sanitizer-spec.js (JS) y tests/test_html_sanitizer_spec.py (Python).",
+  "description": "Contrato compartido del sanitizador HTML para exportación PDF. Cada adaptador (pdf / preview / cmyk) debe cumplir TODOS los casos: absent/present globales aplican a los tres; la clave adapters.<id> añade expectativas específicas del adaptador. El contrato no exige salidas byte-idénticas: la diferencia Google Fonts (pdf sí / cmyk no) es intencional. El drift entre los twins (shared/html-sanitizer.js y backend/utils/html_sanitizer.py) se convierte en build rojo: el mismo corpus lo ejecutan tests/test-html-sanitizer-spec.js (JS) y tests/test_html_sanitizer_spec.py (Python).",
   "adapters": {
     "pdf": "sanitizeHtmlForPdf — Chromium printToPDF (Electron dialog-handlers + preview-panel pdfExport). Allowlist: data:image/* + Google Fonts (WYSIWYG del canvas RGB).",
     "preview": "sanitizeHtmlForPreview — iframe de vista previa (frontend). Allowlist: data:image/* + blob:. Borra base/meta/link.",
     "canvasPreview": "sanitizeHtmlForCanvasPreview. Iframe de preview del editor Canvas (GeneratePanel). Allowlist: data:image/* + blob: + Google Fonts (WYSIWYG). Sin scripts.",
-    "cmyk": "sanitize_html_for_pdf — WeasyPrint (canvas CMYK, evidencia volanteo, panel aviso corte). Sin red: deny_external_url_fetcher es el guardia real; la CSP es decorativa.",
-    "policy_note": "El contrato NO exige salidas byte-idénticas: la diferencia Google Fonts (pdf sí / cmyk no) es intencional y está modelada aquí como política por adaptador."
+    "cmyk": "sanitize_html_for_pdf — WeasyPrint (canvas CMYK, evidencia volanteo, panel aviso corte). Sin red: deny_external_url_fetcher es el guardia real; la CSP es decorativa."
   },
   "cases": [
     {
