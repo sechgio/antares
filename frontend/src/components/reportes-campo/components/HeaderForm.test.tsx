@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import HeaderForm from './HeaderForm';
 import { REPORT_TYPES } from '../constants';
@@ -70,4 +70,33 @@ describe('HeaderForm in reportes-campo', () => {
 
         expect(onFieldChange).toHaveBeenCalledWith('FECHA_TRABAJO', '');
     });
+});
+
+it('muestra el título de cada panel en la misma hoja al editarlo y volver a seleccionarlo', async () => {
+    const [{ DialogProvider }, { ToastProvider }, { default: ReportesCampoApp }] = await Promise.all([
+        import('../../../hooks/useDialog'),
+        import('../../../hooks/useToast'),
+        import('../ReportesCampoApp'),
+    ]);
+    const { container } = render(
+        <ToastProvider>
+            <DialogProvider>
+                <ReportesCampoApp />
+            </DialogProvider>
+        </ToastProvider>,
+    );
+    const sheet = container.querySelector<HTMLElement>('.preview-paper-scope')!;
+    const titles = within(sheet);
+    const titleInput = screen.getByPlaceholderText('Panel Fotográfico');
+
+    fireEvent.change(titleInput, { target: { value: 'Primer título' } });
+    expect(titles.getByText('Primer título')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo panel' }));
+    expect(titles.getByText('Panel Fotográfico')).toBeVisible();
+    expect(titles.queryByText('Primer título')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /#1/ }));
+    expect(titles.getByText('Primer título')).toBeVisible();
+    expect(titleInput).toHaveValue('Primer título');
 });

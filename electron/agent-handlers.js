@@ -135,22 +135,26 @@ async function _approveAgentAction(params, handler) {
 }
 
 async function handleAgentCall(method, params) {
-  if (method === 'agent_tasks_save' && params?.apps !== undefined) {
+  const input = params || {};
+  if (method === 'agent_tasks_save' && input.apps !== undefined) {
     throw new Error('La lista de aplicaciones desatendidas requiere la aprobación del encargo');
   }
   if (method === 'agent_artifact_action') {
-    return { handled: true, result: await artifactAction(params || {}) };
+    return { handled: true, result: await artifactAction(input) };
   }
   if (method === 'agent_renderer_result') {
-    return { handled: true, result: require('./agent-renderer-tools').acceptRendererResult(params || {}) };
+    return { handled: true, result: require('./agent-renderer-tools').acceptRendererResult(input) };
+  }
+  if (method === 'agent_browser') {
+    return { handled: true, result: await require('./agent-browser').browserAction(input) };
   }
   const runtime = require('./agent-runtime');
-  if (method !== 'agent_browser') await runtime.open();
-  await _confirmAgentPrivilegeEscalation(method, params || {}, runtime);
+  await runtime.open();
+  await _confirmAgentPrivilegeEscalation(method, input, runtime);
   const handler = runtime.handlers[method];
   if (!handler) throw new Error(`Método de agente no soportado: ${method}`);
-  if (method === 'agent_approve') return { handled: true, result: await _approveAgentAction(params || {}, handler) };
-  return { handled: true, result: await handler(params || {}) };
+  if (method === 'agent_approve') return { handled: true, result: await _approveAgentAction(input, handler) };
+  return { handled: true, result: await handler(input) };
 }
 
 async function artifactAction(params) {

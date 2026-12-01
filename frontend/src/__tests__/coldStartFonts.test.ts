@@ -18,4 +18,13 @@ describe('cold-start font loading', () => {
     expect(css).not.toMatch(/inter-vietnamese/);
     expect(css).not.toMatch(/inter-latin-ext/);
   });
+
+  it('preloads the same font file used by the shell stylesheet', () => {
+    const html = fs.readFileSync(path.join(srcRoot, '..', 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(srcRoot, 'index.css'), 'utf8');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const preload = doc.querySelector('link[rel="preload"][as="font"][type="font/woff2"][crossorigin]');
+
+    expect(preload?.getAttribute('href')).toBe(`/node_modules/${css.match(/url\('([^']+\.woff2)'\)/)?.[1]}`);
+  });
 });

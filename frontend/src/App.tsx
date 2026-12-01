@@ -227,22 +227,18 @@ function AppContent() {
     [handleTabChange],
   );
 
+  const agentActive = activeTab === 'agent';
   useEffect(() => {
-    const hideBrowser = () => {
-      void agentApi.agentBrowser('bounds', { bounds: null }).catch((err) => {
-        reportFrontendError({
-          kind: 'api_error',
-          view: 'app:agentBrowser.hide',
-          name: err instanceof Error ? err.name : 'AgentBrowserHideError',
-          message: errorMessage(err, 'No se pudo retirar la vista del navegador del agente'),
-        });
+    if (agentActive) return;
+    void agentApi.agentBrowser('bounds', { bounds: null }).catch((err) => {
+      reportFrontendError({
+        kind: 'api_error',
+        view: 'app:agentBrowser.hide',
+        name: err instanceof Error ? err.name : 'AgentBrowserHideError',
+        message: errorMessage(err, 'No se pudo retirar la vista del navegador del agente'),
       });
-    };
-    if (activeTab !== 'agent') hideBrowser();
-    return () => {
-      if (activeTab !== 'agent') hideBrowser();
-    };
-  }, [activeTab]);
+    });
+  }, [agentActive]);
 
   useEffect(() => {
     if (!canvasMounted || activeTab === 'canvas') return;
