@@ -245,6 +245,14 @@ function textOf(message) {
     .join('');
 }
 
+function toolResultText(name, message) {
+  if (name === 'profile_propose' && !message.isError && Array.isArray(message.content)) {
+    const proposal = message.content.find((block) => block?.type === 'text' && block.text?.startsWith('{"profile_proposal":'));
+    if (proposal) return proposal.text;
+  }
+  return textOf(message);
+}
+
 function userTextOf(message) {
   if (!message || typeof message.content === 'string') return textOf(message);
   return (message.content || [])
@@ -628,7 +636,7 @@ function projectCall(call, resultByCall, slotByCall, pendingByCall, effectByCall
       base.status = 'done';
       return base;
     }
-    base.result = textOf(result.msg);
+    base.result = toolResultText(call.name, result.msg);
     const diagnostics = (result.entry.data && result.entry.data.diagnostics) || [];
     const blocked =
       result.msg.isError && diagnostics.some((d) => d && (d.code === 'blocked' || d.code === 'tool_unavailable'));

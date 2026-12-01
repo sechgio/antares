@@ -684,6 +684,55 @@ async function main() {
 
   {
     const { fauxProvider } = await import('@earendil-works/pi-ai');
+    const { bridge } = makeBridge();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-proposal-'));
+    const provider = fauxProvider();
+    const open = async () => {
+      runtime._internal._providerOverrides.set('faux', provider.provider);
+      await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
+    };
+    const fields = { name: 'Revisor', description: 'Revisa informes', instructions: 'Señala datos faltantes.' };
+    try {
+      await open();
+      provider.setResponses([
+        fauxAssistantMessage([fauxToolCall('tools_load', { names: ['profile_propose'] })], { stopReason: 'toolUse' }),
+        fauxAssistantMessage([fauxToolCall('profile_propose', fields)], { stopReason: 'toolUse' }),
+        fauxAssistantMessage('Revisa la propuesta.'),
+      ]);
+      const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+      await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Crea un agente que revise informes.' });
+      assert(await waitIdle(session.id), 'el turno de propuesta termina');
+      const proposal = async () => {
+        const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
+        const call = messages.flatMap((message) => message.tool_calls || []).find((tool) => tool.name === 'profile_propose');
+        if (call?.status !== 'done') throw new Error(`Propuesta: ${call?.status} ${call?.result}`);
+        return JSON.parse(call.result).profile_proposal;
+      };
+      const draft = await proposal();
+      assert(draft.name === fields.name && /^[a-f0-9]{64}$/.test(draft.id), 'la propuesta se proyecta en el historial');
+      assert((await runtime.handlers.agent_profiles_list()).profiles.length === 0, 'el modelo no crea perfiles');
+      const edited = { ...fields, name: 'Revisor técnico', proposal_id: draft.id };
+      const [first, second] = await Promise.all([
+        runtime.handlers.agent_profile_save(edited),
+        runtime.handlers.agent_profile_save(edited),
+      ]);
+      assert(first.profile.id === second.profile.id, 'dos confirmaciones crean un solo perfil');
+      await runtime.shutdown();
+      await open();
+      const saved = await runtime.handlers.agent_profiles_list();
+      assert((await proposal()).id === draft.id && saved.accepted_proposals[draft.id] === first.profile.id &&
+        saved.profiles.length === 1 && saved.profiles[0].name === edited.name, 'la propuesta y su aceptación sobreviven al reinicio');
+      await runtime.handlers.agent_profile_delete({ id: first.profile.id });
+      await require('node:assert/strict').rejects(runtime.handlers.agent_profile_save(edited), /fue borrado/);
+      assert((await runtime.handlers.agent_profiles_list()).profiles.length === 0, 'la propuesta aceptada no recrea un perfil borrado');
+    } finally {
+      await runtime.shutdown();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  {
+    const { fauxProvider } = await import('@earendil-works/pi-ai');
     const { bridge, state } = makeBridge();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-routing-'));
     const primary = fauxProvider();

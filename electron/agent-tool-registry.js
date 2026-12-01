@@ -25,7 +25,7 @@ async function allToolSpecs() {
   for (const tool of tools) {
     if (tool.delegable === undefined) tool.delegable = tool.kind === 'backend' && tool.replay_safe === true;
   }
-  const merged = new Map(tools.map((tool) => [tool.name, tool]));
+  const merged = new Map([...tools, require('./agent-profiles').PROFILE_PROPOSAL_TOOL].map((tool) => [tool.name, tool]));
   const scheduleTool = require('./agent-tasks').TOOL;
   merged.set(scheduleTool.name, scheduleTool);
   const reportTool = require('./agent-task-utils').TASK_REPORT_TOOL;
@@ -122,9 +122,8 @@ async function allToolSpecs() {
   merged.set(TOOLS_LOAD, {
     name: TOOLS_LOAD,
     description:
-      'Catálogo · tools_load (sin efectos): busca herramientas de Antares que aún no tienes por texto o por módulo y ' +
-      'las habilita desde la siguiente ronda. Sin argumentos lista los módulos disponibles. Úsala cuando el encargo ' +
-      'necesite un módulo de Antares (reportes, Canvas, AutoIMG, Espacios, conexiones, MCP…).',
+      'Catálogo · tools_load (sin efectos): busca herramientas de Antares por nombre, texto o módulo ' +
+      'y las habilita desde la siguiente ronda. Sin argumentos lista los módulos. Para crear un agente, carga profile_propose.',
     gated: false,
     kind: 'meta',
     module: 'agent',
@@ -173,7 +172,7 @@ function defaultToolNames(specs) {
   const visible = specs.filter((spec) => !spec.proxied);
   if (specs.length <= MAX_DEFAULT_TOOLS && visible.length === specs.length) return null;
   if (visible.length < specs.length && visible.length <= MAX_DEFAULT_TOOLS) return visible.map((spec) => spec.name);
-  return visible.filter((spec) => CORE_MODULES.has(spec.module) || CORE_TOOLS.has(spec.name)).map((spec) => spec.name);
+  return visible.filter((spec) => CORE_MODULES.has(spec.module) || CORE_TOOLS.has(spec.name)).map((spec) => spec.name).filter((name) => name !== 'profile_propose');
 }
 
 function moduleToolNames(modules) {
@@ -282,6 +281,7 @@ async function loadTools(args, sessionId, context) {
           'agent_check',
           'agent_stop',
           'agent_room',
+          'profile_propose',
           'wait_event',
           ...mcpProxy.META,
         ].includes(spec.name)) &&

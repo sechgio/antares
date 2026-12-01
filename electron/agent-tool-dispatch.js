@@ -20,6 +20,7 @@ const { noteDbOp } = require('./turn-log');
 const { sanitizeProviderError } = require('./agent-provider-registry');
 const {
   allToolSpecs,
+  loadTools,
   normal,
   nativeTools,
   browserProfileId,
@@ -35,6 +36,11 @@ const DISPATCH_POLL_ERROR_BACKOFF_MAX_MS = 4000;
 const DISPATCH_POLL_DEADLINE_MS = require('../shared/ipc-method-catalog').TIMEOUTS.heavy;
 
 const INTERRUPTED_RESULT = shared.INTERRUPTED_RESULT;
+
+function dispatchCatalogTool(name, args, sessionId, api, context) {
+  if (name === 'profile_propose') return require('./agent-profiles').profileProposal(args, sessionId, api);
+  return loadTools(args, sessionId, context);
+}
 
 async function searchSessions(args, currentSessionId, context) {
   const query = typeof args.query === 'string' ? args.query.trim() : '';
@@ -379,6 +385,7 @@ function pollDispatch(sessionId, callId, context, onOutput) {
 }
 
 module.exports = {
+  dispatchCatalogTool,
   searchSessions,
   dispatchAndWait,
   dispatchMeta,

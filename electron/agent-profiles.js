@@ -19,6 +19,43 @@ const HOOK_TOOL_EVENTS = new Set(['preToolUse', 'postToolUse']);
 const DEFAULT_MAX_ROUTINES = 3;
 const DEFAULT_ROUTINE_MIN_MINUTES = 30;
 
+const PROFILE_PROPOSAL_TOOL = {
+  name: 'profile_propose',
+  module: 'agent',
+  kind: 'meta',
+  gated: false,
+  replay_safe: true,
+  description: 'Propone un agente nuevo en el chat cuando el usuario pide crearlo. Aclara su propósito si falta. Redacta instrucciones permanentes concretas, sin secretos. Solo el usuario puede revisar y guardar la propuesta.',
+  inputSchema: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      name: { type: 'string', minLength: 1, maxLength: 60 },
+      description: { type: 'string', minLength: 1, maxLength: 200 },
+      instructions: { type: 'string', minLength: 1, maxLength: 4000 },
+    },
+    required: ['name', 'description', 'instructions'],
+  },
+};
+
+async function profileProposal(args, sessionId, { taskId, callId }) {
+  const { requireSession, validation } = require('./agent-shared');
+  if ((await requireSession(sessionId)).delegation) {
+    throw validation('Propón un agente desde una conversación directa con el usuario');
+  }
+  const { createHash } = require('node:crypto');
+  const id = createHash('sha256').update(JSON.stringify([sessionId, taskId, callId])).digest('hex');
+  const proposal = { id };
+  for (const [field, { maxLength }] of Object.entries(PROFILE_PROPOSAL_TOOL.inputSchema.properties)) {
+    const value = typeof args?.[field] === 'string' ? args[field].trim() : '';
+    if (!value || value.length > maxLength || ONBOARDING_SECRET_RE.test(value)) {
+      throw new Error(`Usa texto sin secretos de 1 a ${maxLength} caracteres en ${field}. Ejemplo: {"name":"Revisor","description":"Revisa informes","instructions":"Señala datos faltantes y explica cómo verificarlos."}`);
+    }
+    proposal[field] = value;
+  }
+  return { text: JSON.stringify({ profile_proposal: proposal, message: 'Propuesta lista para revisar. El agente aún no se ha creado.' }) };
+}
+
 function validateRoutineLimits({ max_routines, routine_min_minutes }) {
   const { validation } = require('./agent-shared');
   if (max_routines != null && (!Number.isInteger(max_routines) || max_routines < 1 || max_routines > 10)) {
@@ -333,6 +370,8 @@ async function resolveTargetSession(agent) {
 }
 
 module.exports = {
+  PROFILE_PROPOSAL_TOOL,
+  profileProposal,
   DEFAULT_MAX_ROUTINES,
   DEFAULT_ROUTINE_MIN_MINUTES,
   validateRoutineLimits,
