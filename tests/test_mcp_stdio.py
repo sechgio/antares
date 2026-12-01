@@ -22,7 +22,7 @@ from tests.conftest import await_ready, spawn_backend
 
 
 @pytest.fixture()
-def mcp_root(tmp_path, monkeypatch):
+def mcp_root(tmp_path, monkeypatch, test_vault_cipher):
     monkeypatch.setattr(mcp_servers, "user_data_path", lambda rel: tmp_path / rel)
     monkeypatch.setattr(vault, "user_data_path", lambda rel: tmp_path / rel)
     monkeypatch.setattr(mcp_servers, "_tools_cache", {})
@@ -43,7 +43,7 @@ def test_stdio_env_secrets_cannot_override_runtime_keys(mcp_root):
     assert env == {"API_KEY": "s3cr3t"}
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="SystemRoot es específico de Windows")
+@pytest.mark.windows_only(reason="Variable SystemRoot de Windows")
 def test_stdio_system_root_must_be_declared_and_match_windows(monkeypatch):
     monkeypatch.setenv("SystemRoot", r"C:\Windows")
     assert mcp_stdio.declared_env({}) == {}
@@ -119,7 +119,11 @@ for line in sys.stdin:
     assert mcp._stdio_prepare({"server": server_id}) == {}
     assert mcp_servers.get_server(server_id)["stdio_approval"] == candidate
     env = mcp._server_tools({"server": server_id})["tools"][0]["description"]
-    assert json.loads(env) == {"MCP_DECLARED": "<REDACTED>"}
+    observed_env = json.loads(env)
+    # CPython can set LC_CTYPE at startup on POSIX (PEP 538).
+    if sys.platform != "win32" and observed_env.get("LC_CTYPE") in {"C.UTF-8", "C.utf8", "UTF-8"}:
+        del observed_env["LC_CTYPE"]
+    assert observed_env == {"MCP_DECLARED": "<REDACTED>"}
 
     with script.open("a", encoding="utf-8") as stream:
         stream.write("\n# Actualización\n")
@@ -365,8 +369,8 @@ def test_stdio_discard_reaps_twenty_process_trees(rpc_stdio):
                         process.kill()
 
 
-@pytest.mark.parametrize("force", [False, pytest.param(True, marks=pytest.mark.skipif(
-    sys.platform != "win32", reason="Job Objects son específicos de Windows",
+@pytest.mark.parametrize("force", [False, pytest.param(True, marks=pytest.mark.windows_only(
+    reason="Job Objects de Windows",
 ))])
 def test_stdio_backend_exit_reaps_server_and_descendant(tmp_path, force):
     script = tmp_path / "server.py"

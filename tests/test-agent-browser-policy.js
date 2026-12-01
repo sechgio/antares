@@ -3,10 +3,10 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { assert, finish } = require('./helpers/harness');
+const { assert, finish, redirectUserData } = require('./helpers/harness');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-browser-policy-'));
-process.env.LOCALAPPDATA = root;
+const userData = redirectUserData(root);
 const policy = require('../electron/agent-browser-policy');
 
 assert(policy.hostOf('https://Mail.Ejemplo.com/ruta?x=1') === 'mail.ejemplo.com', 'hostOf extrae el host en minúsculas sin puerto ni ruta');
@@ -27,16 +27,16 @@ assert(!policy.isAlwaysAllowed('app.otro.com') && !policy.isAlwaysAllowed('faker
   'permitir siempre no se filtra a dominios vecinos');
 policy.addAlwaysAllowed('app.ejemplo.com');
 policy.addAlwaysAllowed('');
-const stored = JSON.parse(fs.readFileSync(path.join(root, 'Antares', 'ai-agent', 'browser-policy.json'), 'utf8'));
+const stored = JSON.parse(fs.readFileSync(path.join(userData.path, 'ai-agent', 'browser-policy.json'), 'utf8'));
 assert(JSON.stringify(stored.always_allowed) === JSON.stringify(['app.ejemplo.com']),
   'permitir siempre persiste sin duplicados ni entradas vacías');
 assert(policy.isBlocked('app.ejemplo.com') === false, 'permitir siempre no bloquea nada por sí mismo');
 
 const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-browser-policy-user-'));
-fs.mkdirSync(path.join(root2, 'Antares', 'ai-agent'), { recursive: true });
-fs.writeFileSync(path.join(root2, 'Antares', 'ai-agent', 'browser-policy.json'),
+const userData2 = redirectUserData(root2);
+fs.mkdirSync(path.join(userData2.path, 'ai-agent'), { recursive: true });
+fs.writeFileSync(path.join(userData2.path, 'ai-agent', 'browser-policy.json'),
   JSON.stringify({ blocked: ['mi-banco.pe'], always_allowed: ['panel.miejemplo.pe'] }));
-process.env.LOCALAPPDATA = root2;
 delete require.cache[require.resolve('../electron/agent-browser-policy')];
 const userPolicy = require('../electron/agent-browser-policy');
 assert(userPolicy.isBlocked('portal.mi-banco.pe'), 'la lista blocked del usuario amplía la semilla');
@@ -44,10 +44,10 @@ assert(userPolicy.isAlwaysAllowed('panel.miejemplo.pe'), 'la lista siempre-permi
 assert(!userPolicy.isAlwaysAllowed('app.ejemplo.com'), 'un perfil nuevo no hereda los permisos del anterior');
 
 const root3 = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-browser-policy-conflict-'));
-fs.mkdirSync(path.join(root3, 'Antares', 'ai-agent'), { recursive: true });
-fs.writeFileSync(path.join(root3, 'Antares', 'ai-agent', 'browser-policy.json'),
+const userData3 = redirectUserData(root3);
+fs.mkdirSync(path.join(userData3.path, 'ai-agent'), { recursive: true });
+fs.writeFileSync(path.join(userData3.path, 'ai-agent', 'browser-policy.json'),
   JSON.stringify({ blocked: ['bazar.miejemplo.pe'], always_allowed: ['miejemplo.pe', 'bazar.miejemplo.pe', 'bcp.pe'] }));
-process.env.LOCALAPPDATA = root3;
 delete require.cache[require.resolve('../electron/agent-browser-policy')];
 const conflictoPolicy = require('../electron/agent-browser-policy');
 assert(!conflictoPolicy.isAlwaysAllowed('bcp.pe') && !conflictoPolicy.isAlwaysAllowed('www.bcp.pe'),

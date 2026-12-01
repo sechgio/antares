@@ -69,6 +69,7 @@ export function useAgentTranscript({
   const [delegations, setDelegations] = useState<AgentDelegation[]>([]);
   const [rooms, setRooms] = useState<AgentRoom[]>([]);
   const [plan, setPlan] = useState<AgentPlan | null>(null);
+  const [canResume, setCanResume] = useState(false);
   const [tokenBudget, setTokenBudget] = useState<{ limit: number; used: number } | null>(null);
 
   const [messagesStale, setMessagesStale] = useState(false);
@@ -181,6 +182,7 @@ export function useAgentTranscript({
           setPending(res.pending_approvals);
           setRunning(res.running);
           setPlan(res.plan ?? null);
+          setCanResume(res.can_resume === true);
           setTokenBudget(res.token_budget ?? null);
         }
       } catch (err) {
@@ -234,6 +236,7 @@ export function useAgentTranscript({
     setDelegations([]);
     setRooms([]);
     setPlan(null);
+    setCanResume(false);
     setMessagesStale(false);
     if (sessionId) void loadMessages(sessionId, false);
     else setRunning(false);
@@ -463,6 +466,7 @@ export function useAgentTranscript({
     delegations,
     rooms,
     plan,
+    canResume,
     tokenBudget,
     messagesStale,
     messageCacheRef,

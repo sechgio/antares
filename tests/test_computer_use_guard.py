@@ -47,6 +47,7 @@ class _FakeUser32:
         return 0
 
 
+@pytest.mark.windows_only(reason="Callbacks de hooks Win32 mediante ctypes.WINFUNCTYPE")
 def test_guard_instala_y_desinstala_los_dos_hooks(monkeypatch):
     fake = _FakeUser32()
     monkeypatch.setattr(input_guard, "_user32", lambda: fake)
@@ -67,6 +68,7 @@ def test_guard_rechaza_sin_windows(monkeypatch):
     assert guard.broken is True
 
 
+@pytest.mark.windows_only(reason="Callbacks de hooks Win32 mediante ctypes.WINFUNCTYPE")
 @pytest.mark.parametrize("failed_hook", [0, 1, 2])
 def test_guard_rechaza_hooks_fallidos_y_limpia_instalaciones_parciales(monkeypatch, failed_hook):
     fake = _FakeUser32()

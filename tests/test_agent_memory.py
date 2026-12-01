@@ -6,15 +6,18 @@ import pytest
 from backend.core.agent import agent, agent_tools, memory
 from backend.core.exceptions import ValidationError
 from backend.handlers import agent_internal
+from tests.test_agent_memory_search import pytestmark as pytestmark
+from tests.test_agent_memory_search import reopen_memory as reopen_memory
 
 VERSIONS = {"document_generate": "v1", "artifact_print": "v1", "drafts_list": "v1"}
 
 
 @pytest.fixture()
-def store(tmp_path, monkeypatch):
+def store(tmp_path, monkeypatch, request):
     instance = agent.AgentStore(tmp_path)
     monkeypatch.setattr(agent, "get_agent_store", lambda: instance)
     monkeypatch.setattr(memory, "_stores", {})
+    request.addfinalizer(memory.close_memory_stores)
     return instance
 
 
@@ -141,14 +144,14 @@ def test_repeated_failures_of_an_applied_procedure_suspend_it(store):
     assert next(i for i in mem.items() if i["id"] == learned["id"])["status"] == "suspended"
 
 
-def test_delete_removes_versions_and_derived_references_and_persists(store, tmp_path):
+def test_delete_removes_versions_and_derived_references_and_persists(store, tmp_path, reopen_memory):
     _receipt(store, "s1", "c1", "document_generate", "succeeded")
     _receipt(store, "s1", "c2", "artifact_print", "submitted")
     mem = memory.memory_for(store)
     learned = _learn(store)
     mem.context("s2", "informe mensual", VERSIONS)
     assert mem.delete(learned["id"]) is True
-    reloaded = memory.MemoryStore(tmp_path)
+    reloaded = reopen_memory()
     assert reloaded.items() == [] and reloaded.search("informe") == []
     raw = (tmp_path / "memory.json").read_text(encoding="utf-8")
     assert learned["id"] not in raw and "Imprimir" not in raw
@@ -212,12 +215,12 @@ def test_preference_scope_is_global_and_keeps_the_human_correction(store):
     assert mem.items()[0]["content"] == "Incluye un ejemplo cuando ayude"
 
 
-def test_profile_memory_survives_restart_without_crossing_profiles(store, tmp_path):
+def test_profile_memory_survives_restart_without_crossing_profiles(store, reopen_memory):
     mem = memory.memory_for(store)
     shared = mem.remember("general", {"kind": "preference", "title": "Idioma", "content": "Español"})
     mem.context("a", "", VERSIONS, profile_id="role-a")
     own = mem.remember("a", {"kind": "preference", "title": "Formato", "content": "Usa azul"})
-    reloaded = memory.MemoryStore(tmp_path)
+    reloaded = reopen_memory()
     for session_id, profile_id, expected in (("b", "role-b", False), ("a2", "role-a", True), ("general", None, False)):
         context = reloaded.context(session_id, "formato", VERSIONS, profile_id=profile_id)
         assert shared["id"] in context["items"]
@@ -227,7 +230,7 @@ def test_profile_memory_survives_restart_without_crossing_profiles(store, tmp_pa
     assert "Usa azul" in reloaded.context("a2", "formato", VERSIONS, profile_id="role-a")["context"]
 
 
-def test_memory_scope_limits_what_a_profile_reads_and_writes(store, tmp_path):
+def test_memory_scope_limits_what_a_profile_reads_and_writes(store, tmp_path, reopen_memory):
     mem = memory.memory_for(store)
     shared = mem.remember("general", {"kind": "preference", "title": "Idioma", "content": "Español"})
     mem.context("a", "", VERSIONS, profile_id="role-a")
@@ -235,7 +238,7 @@ def test_memory_scope_limits_what_a_profile_reads_and_writes(store, tmp_path):
     context = mem.context("a", "formato idioma", VERSIONS, profile_id="role-a", memory_scope="own")
     assert context["items"] == [own["id"]]
     assert [item["id"] for item in mem.search("", session_id="a")] == [own["id"]]
-    reloaded = memory.MemoryStore(tmp_path)
+    reloaded = reopen_memory()
     assert [item["id"] for item in reloaded.search("", session_id="a")] == [own["id"]]
     assert reloaded.context("n", "formato idioma", VERSIONS, profile_id="role-a", memory_scope="none") == {"context": "", "items": []}
     assert reloaded.search("", session_id="n") == []
@@ -256,7 +259,7 @@ def test_memory_context_handler_rejects_unknown_scope(store):
         agent_internal._memory_context({"session_id": "s1", "text": "x", "profile_id": "p", "memory_scope": "all"})
 
 
-def test_human_memory_changes_advance_a_persisted_revision(store, monkeypatch):
+def test_human_memory_changes_advance_a_persisted_revision(store):
     item = memory.memory_for(store).remember("s1", {"kind": "preference", "title": "Formato", "content": "PDF"})
     revision = agent_internal._memory_revision({})["revision"]
     assert revision == 0
@@ -265,7 +268,7 @@ def test_human_memory_changes_advance_a_persisted_revision(store, monkeypatch):
         revision += 1
         assert agent_internal._memory_revision({})["revision"] == revision
     agent_internal._memory_delete({"id": item["id"]})
-    monkeypatch.setattr(memory, "_stores", {})
+    memory.close_memory_stores()
     assert agent_internal._memory_revision({})["revision"] == revision + 1
 
 
@@ -279,7 +282,7 @@ def test_relevant_fact_is_not_starved_by_long_preferences(store):
     assert len(context["context"]) <= memory.CONTEXT_CHARS + 200
 
 
-def test_journal_stores_date_and_source_and_appears_in_context_and_search(store, tmp_path):
+def test_journal_stores_date_and_source_and_appears_in_context_and_search(store, reopen_memory):
     mem = memory.memory_for(store)
     today = date.today().isoformat()
     journal = mem.remember("s1", {"kind": "journal", "title": "Reunión de obra",
@@ -293,7 +296,7 @@ def test_journal_stores_date_and_source_and_appears_in_context_and_search(store,
     assert [item["id"] for item in found] == [journal["id"]]
     assert found[0]["date"] == today
     assert mem.search(today, session_id="s1")[0]["id"] == journal["id"]
-    reloaded = memory.MemoryStore(tmp_path)
+    reloaded = reopen_memory()
     assert next(item for item in reloaded.items() if item["id"] == journal["id"])["date"] == today
 
 
@@ -335,14 +338,14 @@ def test_only_the_journal_accepts_a_date(store):
     assert mem.search("duradero", session_id="s1")[0]["content"] == "Sin fecha"
 
 
-def test_search_degrades_a_journal_entry_without_a_valid_date(store, tmp_path):
+def test_search_degrades_a_journal_entry_without_a_valid_date(store, tmp_path, reopen_memory):
     mem = memory.memory_for(store)
     journal = mem.remember("s1", {"kind": "journal", "title": "Bitácora", "content": "Revisión de avance"})
     path = tmp_path / "memory.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     data["items"][journal["id"]]["versions"][-1]["date"] = "no-es-una-fecha"
     path.write_text(json.dumps(data), encoding="utf-8")
-    reloaded = memory.MemoryStore(tmp_path)
+    reloaded = reopen_memory()
     found = reloaded.search("revisión", session_id="s1")
     assert [item["id"] for item in found] == [journal["id"]]
 

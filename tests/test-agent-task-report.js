@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { latestTaskOutcome } = require('../electron/agent-task-utils');
+const { latestTaskOutcome, deliveryAcceptance, queueBudgetHold } = require('../electron/agent-task-utils');
 
 function report(result, isError = false) {
   return {
@@ -14,13 +14,15 @@ function answer(text) {
   return { kind: 'pi.assistant', model: [{ content: [{ type: 'text', text }] }] };
 }
 
-const first = latestTaskOutcome([
+const last = latestTaskOutcome([
   report(JSON.stringify({ kind: 'done' })),
-  report(JSON.stringify({ kind: 'blocked', reason: 'El segundo no sustituye' })),
+  report(JSON.stringify({ kind: 'blocked', reason: 'El segundo sustituye al primero' })),
   answer('Resultado definitivo'),
 ]);
-assert.equal(first.kind, 'done', 'el primer reporte terminal válido es el que cuenta');
-assert.equal(first.output, 'Resultado definitivo');
+assert.equal(last.kind, 'blocked', 'el último reporte terminal válido es el que cuenta');
+assert.equal(last.reason, 'El segundo sustituye al primero');
+assert.equal(last.reported, true);
+assert.equal(last.output, 'Resultado definitivo');
 
 const corrected = latestTaskOutcome([
   report('error de validación', true),
@@ -29,19 +31,38 @@ const corrected = latestTaskOutcome([
 ]);
 assert.equal(corrected.kind, 'blocked', 'un reporte inválido no consume el terminal válido');
 assert.equal(corrected.reason, 'Sin acceso');
+assert.equal(corrected.reported, true);
 
 const fallback = latestTaskOutcome([answer('Revisé parte.\nBLOQUEADO: Falta una credencial')]);
 assert.equal(fallback.kind, 'blocked', 'el marcador textual sigue siendo fallback');
 assert.equal(fallback.reason, 'Falta una credencial');
+assert.equal(fallback.reported, true);
 
-console.log('[PASS] task_report: primer terminal válido, corrección tras error y fallback textual.');
+const prose = latestTaskOutcome([answer('Listo, sin reporte')]);
+assert.equal(prose.kind, 'done');
+assert.equal(prose.reported, false, 'un párrafo suelto no cuenta como cierre declarado');
+
+console.log('[PASS] task_report: último terminal válido, corrección tras error y fallback textual.');
 
 const noopOutcome = latestTaskOutcome([
   report(JSON.stringify({ kind: 'noop' })),
   answer('Repasé el panel; no hay nada nuevo.'),
 ]);
 assert.equal(noopOutcome.kind, 'noop', 'el reporte noop se reconoce como salida terminal');
+assert.equal(noopOutcome.reported, true);
 assert.equal(noopOutcome.output, 'Repasé el panel; no hay nada nuevo.');
+
+assert.equal(deliveryAcceptance({ kind: 'done', reported: true }, { openSteps: true }), 'open');
+assert.equal(deliveryAcceptance({ kind: 'done', reported: false }, { recurring: true }), 'unreported');
+assert.equal(deliveryAcceptance({ kind: 'done', reported: false }), 'complete');
+assert.equal(deliveryAcceptance({ kind: 'noop', reported: true }, { recurring: true, openSteps: true }), 'complete');
+assert.equal(deliveryAcceptance({ kind: 'needs_input', reported: true }), 'needs_input');
+assert.equal(deliveryAcceptance({ kind: 'blocked', reported: true }), 'blocked');
+assert.equal(queueBudgetHold(true, { reason: 'tool_budget' }, 3), true);
+assert.equal(queueBudgetHold(true, { reason: 'tool_budget' }, 2), false);
+assert.equal(queueBudgetHold(true, { reason: 'token_budget' }, 3), false);
+assert.equal(queueBudgetHold(true, { reason: 'usd_budget' }, 3), false);
+assert.equal(queueBudgetHold(false, { reason: 'tool_budget' }, 3), false);
 
 const { normalizeTaskReport, consecutiveFailures } = require('../electron/agent-task-utils');
 assert.deepEqual(normalizeTaskReport({ status: 'noop' }), { kind: 'noop' }, 'noop no exige detail');

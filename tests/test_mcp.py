@@ -14,7 +14,7 @@ from backend.core.integrations import mcp_client, mcp_servers, mcp_stdio, vault
 
 
 @pytest.fixture()
-def mcp_root(tmp_path, monkeypatch):
+def mcp_root(tmp_path, monkeypatch, test_vault_cipher):
     monkeypatch.setattr(mcp_servers, "user_data_path", lambda rel: tmp_path / rel)
     monkeypatch.setattr(vault, "user_data_path", lambda rel: tmp_path / rel)
     return tmp_path
@@ -154,7 +154,7 @@ def test_stdio_tools_list_and_call(mcp_root):
     assert err["isError"] is True
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="La resolución PATHEXT es específica de Windows")
+@pytest.mark.windows_only(reason="Resolución PATHEXT de Windows")
 def test_stdio_resolves_cmd_from_path(mcp_root, monkeypatch):
     command, args = _fake_stdio(mcp_root)
     shim = mcp_root / "fake-mcp.cmd"

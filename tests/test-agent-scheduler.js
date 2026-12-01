@@ -8,6 +8,7 @@ const runtime = require('../electron/agent-runtime');
 const scheduler = require('../electron/agent-tasks');
 const { ctx } = require('../electron/agent-shared');
 const verifyHandoff = require('./helpers/agent-scheduler-handoff');
+const verifyContinuationLimit = require('./helpers/agent-scheduler-continuation');
 
 async function until(check, timeout = 12000) {
   const deadline = Date.now() + timeout;
@@ -131,10 +132,13 @@ async function main() {
     assert.equal((await list()).length, 1);
 
     const contexts = [];
-    faux.setResponses([(context) => {
-      contexts.push(JSON.stringify(context.messages));
-      return fauxAssistantMessage('Bandeja revisada');
-    }]);
+    faux.setResponses([
+      (context) => {
+        contexts.push(JSON.stringify(context.messages));
+        return fauxAssistantMessage([fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' });
+      },
+      fauxAssistantMessage('Bandeja revisada'),
+    ]);
     await runtime.handlers.agent_tasks_run({ id: created.scheduled.id });
     await until(async () => (await list())[0].runs?.length === 1);
     assert.match(contexts[0], /Consulta la bandeja actualizada/);
@@ -147,6 +151,17 @@ async function main() {
     assert.equal(delivered.last_status, 'delivered');
     assert.ok(delivered.due_at > Date.now(), 'la siguiente ejecución se reprograma en el futuro');
     assert.equal(delivered.claim_id, undefined, 'el reclamo se libera al entregar');
+
+    const loose = await runtime.handlers.agent_tasks_save({
+      session_id: session.id, content: 'Revisa la bandeja sin cerrar', due_at: future, every_minutes: 30, timezone: 'America/Lima',
+    });
+    faux.setResponses([fauxAssistantMessage('Revisé la bandeja')]);
+    const ranLoose = await runtime.handlers.agent_tasks_run({ id: loose.scheduled.id });
+    await until(async () => (await list()).find((task) => task.id === loose.scheduled.id)?.status === 'uncertain');
+    const looseDone = (await list()).find((task) => task.id === loose.scheduled.id);
+    assert.match(looseDone.last_error, /task_report/, 'una rutina sin cierre declarado queda incierta');
+    assert.equal(looseDone.runs.at(-1).status, 'uncertain');
+    assert.equal(looseDone.due_at, ranLoose.scheduled.due_at, 'una rutina sin cierre no reprograma la siguiente corrida');
 
     const silent = await runtime.handlers.agent_tasks_save({
       session_id: session.id, content: 'Informe silencioso', due_at: future, silent: true,
@@ -227,30 +242,7 @@ async function main() {
     assert.equal(contDone.runs.at(-1).status, 'delivered', 'la continuación automática completa el encargo');
     assert.equal(contDone.current_request_id, undefined, 'el seguimiento de la entrega se limpia al terminar');
 
-    const capTask = await runtime.handlers.agent_tasks_save({
-      session_id: session.id, content: 'Encargo que agota sus continuaciones', due_at: future,
-    });
-    let capHanging = false;
-    faux.setResponses([
-      (_, { signal }) => waitForAbort(signal, () => { capHanging = true; }),
-    ]);
-    await runtime.handlers.agent_tasks_run({ id: capTask.scheduled.id });
-    await until(() => capHanging);
-    await stateForContinuation.harness.commit(async (tx) => {
-      const sdoc = await tx.doc(stateForContinuation.SessionsDoc);
-      sdoc.sessions[session.id].continuation = { reason: 'tool_budget', rounds: 40, pending_steps: [], created_at: Date.now() };
-      const tdoc = await tx.doc(stateForContinuation.TasksDoc);
-      tdoc.tasks[capTask.scheduled.id].continuation_rounds = 3;
-    }, ctx());
-    await runtime.handlers.agent_turn_cancel({ session_id: session.id });
-    await until(async () => (await list()).find((task) => task.id === capTask.scheduled.id)?.status === 'uncertain');
-    const capDone = (await list()).find((task) => task.id === capTask.scheduled.id);
-    assert.match(capDone.last_error, /se detuvo antes de completar/, 'agotadas las continuaciones el encargo queda incierto');
-    assert.equal(capDone.runs.at(-1).status, 'uncertain');
-    await stateForContinuation.harness.commit(async (tx) => {
-      const sdoc = await tx.doc(stateForContinuation.SessionsDoc);
-      delete sdoc.sessions[session.id].continuation;
-    }, ctx());
+    await verifyContinuationLimit({ faux, fauxAssistantMessage, until, waitForAbort, session, future, list });
 
     await scheduler.stop();
     const state = runtime._internal.state();
@@ -270,7 +262,11 @@ async function main() {
         timezone: 'UTC', silent: false, runs: [],
       };
     }, ctx());
-    faux.setResponses([fauxAssistantMessage('Recuperado A'), fauxAssistantMessage('Recuperado B')]);
+    faux.setResponses([
+      fauxAssistantMessage('Recuperado A'),
+      fauxAssistantMessage([fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Recuperado B'),
+    ]);
     scheduler.start();
     const interrupted = async () => (await list()).filter((task) => ['stale_once', 'stale_every'].includes(task.id));
     await until(async () => (await interrupted()).filter((task) => task.runs.at(-1)?.status === 'delivered').length === 2);

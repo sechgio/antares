@@ -25,6 +25,7 @@ const execution = require('./agent-execution');
 const projection = require('./agent-projection');
 const { validateRules } = require('./agent-channels');
 const compactionPolicy = require('./agent-compaction');
+const { noteDbOp } = require('./turn-log');
 const { loadAgentProfile, resolvePortableProfile, validateRoutineLimits } = require('./agent-profiles');
 const {
   SKILLS_GUIDE,
@@ -171,7 +172,7 @@ async function _open(options = {}) {
       ...(options.retry ? { retry: options.retry } : {}),
     };
     execution.routeModelRequests(models, { ...pi.DEFAULT_RETRY_POLICY, ...settings.retry });
-    const harness = await pi.Harness.open(storage, { models, registry, settings }, ctx());
+    const harness = instrumentHarness(await pi.Harness.open(storage, { models, registry, settings }, ctx()));
     shared.boot = crypto.randomUUID();
     shared.state = {
       harness,
@@ -929,6 +930,7 @@ async function messagesList(params, paged = false) {
   const delegations = await require('./agent-tasks').roster(sessionId);
   const plan = _latestPlan(messages, await readPlan(sessionId));
   const stopped = messages.length > 0 && messages[messages.length - 1].content === CANCELLED_NOTE;
+  const planOpen = !!(plan && plan.steps.some((step) => step.status !== 'done'));
   const contextWindow = execution.contextWindowFor(session);
   const budget = await execution.profileBudget(await execution.sessionProfile(session));
   return {
@@ -940,7 +942,8 @@ async function messagesList(params, paged = false) {
     resumable:
       !running &&
       pending.length === 0 &&
-      (!!session.continuation || stopped || !!(plan && plan.steps.some((step) => step.status !== 'done'))),
+      (!!session.continuation || stopped || planOpen),
+    can_resume: !running && pending.length === 0 && !stopped && (!!session.continuation || planOpen),
     pending_approvals: pending,
     artifacts,
     questions,
@@ -1941,8 +1944,35 @@ async function _resultEntryFor(conv, callId) {
     );
 }
 
+function timeCall(op, fn) {
+  return (...args) => {
+    const started = performance.now();
+    return Promise.resolve(fn(...args)).finally(() => noteDbOp(op, performance.now() - started));
+  };
+}
+
+function timeConversation(conv) {
+  if (!conv || conv.submit.__timed) return conv;
+  const submit = timeCall('submit', conv.submit.bind(conv));
+  submit.__timed = true;
+  conv.submit = submit;
+  return conv;
+}
+
+function instrumentHarness(harness) {
+  harness.commit = timeCall('commit', harness.commit.bind(harness));
+  const conversation = harness.conversation.bind(harness);
+  harness.conversation = async (...args) => timeConversation(await conversation(...args));
+  const createConversation = harness.createConversation.bind(harness);
+  harness.createConversation = async (...args) => timeConversation(await createConversation(...args));
+  return harness;
+}
+
 async function shutdown() {
   shared.state?.keepAwake?.dispose();
+  await require('./session-search').closeSearchIndex();
+  compactionPolicy.flushAuditSync();
+  await compactionPolicy.flushAudit();
   await require('./agent-tasks').stop();
   for (const stream of shared.watchers.values()) {
     try {

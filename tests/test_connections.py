@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import json
 import os
-import sys
 import threading
 
 import pytest
@@ -21,12 +20,12 @@ _RANDOM_KEY_VAULT_DATA = (
 )
 
 
+@pytest.mark.windows_only(reason="Cifrado y descifrado con DPAPI real")
 def test_vault_roundtrip(tmp_path):
     path = tmp_path / "conn.json"
     vault.seal("github", path, {"access_token": "abc", "refresh_token": "r"})
     assert vault.open_sealed("github", path) == {"access_token": "abc", "refresh_token": "r"}
-    if sys.platform == "win32":
-        assert json.loads(path.read_text(encoding="utf-8"))["kind"] == "dpapi"
+    assert json.loads(path.read_text(encoding="utf-8"))["kind"] == "dpapi"
 
 
 def test_vault_seal_requires_dpapi(monkeypatch, tmp_path):
@@ -58,7 +57,7 @@ def legacy_vault(tmp_path, monkeypatch):
     return path
 
 
-def test_vault_migrates_legacy_hmac_envelope_once(legacy_vault, monkeypatch, caplog):
+def test_vault_migrates_legacy_hmac_envelope_once(legacy_vault, monkeypatch, caplog, test_vault_cipher):
     original = json.loads(legacy_vault.read_text(encoding="utf-8"))
     key_path = legacy_vault.parent / ".vault-key"
     key_path.write_bytes(bytes(range(32)))
@@ -93,8 +92,13 @@ def test_vault_reads_random_key_without_legacy_fallback(legacy_vault, monkeypatc
     assert legacy_vault.read_text(encoding="utf-8") == original
 
 
-@pytest.mark.parametrize("failure", ["dpapi", "replace"])
-def test_vault_preserves_legacy_envelope_on_migration_failure(legacy_vault, monkeypatch, caplog, failure):
+@pytest.mark.parametrize("failure", [
+    pytest.param("dpapi", marks=pytest.mark.windows_only(reason="Fallo del adaptador DPAPI al migrar")),
+    "replace",
+])
+def test_vault_preserves_legacy_envelope_on_migration_failure(
+    legacy_vault, monkeypatch, caplog, failure, test_vault_cipher,
+):
     original = legacy_vault.read_bytes()
     caplog.set_level("INFO", logger=vault.__name__)
     with monkeypatch.context() as patch:
@@ -133,6 +137,7 @@ def test_vault_rejects_tampered_legacy_payload(legacy_vault):
     assert legacy_vault.read_bytes() == original
 
 
+@pytest.mark.windows_only(reason="Rechazo de un blob de DPAPI real manipulado")
 def test_vault_rejects_tampered_payload(tmp_path):
     path = tmp_path / "conn.json"
     vault.seal("github", path, {"access_token": "abc"})
@@ -154,7 +159,7 @@ def test_provider_specs_loaded():
     assert specs["github"]["auth"]["token_url"].startswith("https://")
 
 
-def test_tokens_roundtrip(tmp_path, monkeypatch):
+def test_tokens_roundtrip(tmp_path, monkeypatch, test_vault_cipher):
     monkeypatch.setattr(connections, "user_data_path", lambda rel: tmp_path / rel)
     connections.put_tokens("github", {"access_token": "tok", "refresh_token": "r", "expiry_date": 9_999_999_999_999})
     loaded = connections.get_tokens("github")
@@ -169,7 +174,7 @@ def test_unknown_provider_rejected():
         connections.put_tokens("nope", {"access_token": "x"})
 
 
-def test_fresh_access_token_refreshes(tmp_path, monkeypatch):
+def test_fresh_access_token_refreshes(tmp_path, monkeypatch, test_vault_cipher):
     monkeypatch.setattr(connections, "user_data_path", lambda rel: tmp_path / rel)
     connections.put_tokens(
         "github",
@@ -201,7 +206,7 @@ def test_fresh_access_token_requires_connection(tmp_path, monkeypatch):
 
 
 @pytest.fixture()
-def expired_connection(tmp_path, monkeypatch):
+def expired_connection(tmp_path, monkeypatch, test_vault_cipher):
     monkeypatch.setattr(connections, "user_data_path", lambda rel: tmp_path / rel)
     monkeypatch.setattr(vault, "user_data_path", lambda rel: tmp_path / rel)
     connections.put_tokens("zoom", {

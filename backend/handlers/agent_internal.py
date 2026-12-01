@@ -448,6 +448,16 @@ def _approval_ensure(params: JsonObject) -> JsonObject:
     return {"approval": approval}
 
 
+def _guard_verdict(method: str, params: JsonObject) -> JsonObject | None:
+    command = approval_guard.command_of(method, params)
+    if command is None:
+        return None
+    verdict = approval_guard.classify(command)
+    if verdict["decision"] != "approve":
+        verdict["reason"] = f"Requiere revisión: {verdict['reason']}"
+    return verdict
+
+
 def _guard_decision(
     store: _agent.AgentStore, approval: JsonObject, method: str, params: JsonObject
 ) -> JsonObject | None:
@@ -457,16 +467,14 @@ def _guard_decision(
     auto-aprobación respeta la garantía existente de que los comandos de shell no
     se conceden solos: solo se auto-aprueba un método declarado apto.
     """
-    command = approval_guard.command_of(method, params)
-    if command is None:
+    verdict = _guard_verdict(method, params)
+    if verdict is None:
         return None
-    verdict = approval_guard.classify(command)
-    store.note_approval_risk(str(approval["id"]), str(verdict["risk"]), str(verdict["reason"]))
-    if verdict["decision"] != "approve":
-        return None
-    if method not in _GUARD_AUTOAPPROVE_METHODS:
-        return None
-    return store.decide_approval(str(approval["id"]), True, "smart")
+    approval_id = str(approval["id"])
+    store.note_approval_risk(approval_id, str(verdict["risk"]), str(verdict["reason"]))
+    if verdict["decision"] != "approve" or method not in _GUARD_AUTOAPPROVE_METHODS:
+        return store.get_approval(approval_id)
+    return store.decide_approval(approval_id, True, "smart")
 
 
 @with_locale
@@ -496,7 +504,14 @@ def _approval_decide(params: JsonObject) -> JsonObject:
 @with_locale
 @validate_params("session_id")
 def _approvals_pending(params: JsonObject) -> JsonObject:
-    return {"approvals": _store().pending_approvals(str(params["session_id"]))}
+    approvals = _store().pending_approvals(str(params["session_id"]))
+    for approval in approvals:
+        command_params = approval.get("params")
+        if approval.get("risk") == "low" and isinstance(command_params, dict):
+            verdict = _guard_verdict(str(approval.get("method")), command_params)
+            if verdict is not None and verdict["decision"] != "approve":
+                approval.update(risk=verdict["risk"], risk_reason=verdict["reason"])
+    return {"approvals": approvals}
 
 
 @with_locale

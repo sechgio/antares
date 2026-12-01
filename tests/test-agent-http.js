@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const { mock } = require('node:test');
 const {
   check,
   validate,
@@ -50,7 +51,12 @@ async function main() {
     await rejects(validate('http://example.com/health'), /https/);
     await rejects(validate('https://10.0.0.1/health'), /privada/);
     await rejects(validate('https://192.168.1.10/health'), /privada/);
-    await rejects(validate('https://[fe80::1]/health'), /privada/);
+    const lookup = mock.method(require('node:dns').promises, 'lookup', async () => [{ address: 'fe80::1', family: 6 }]);
+    try {
+      await rejects(validate('https://[fe80::1]/health'), /privada/);
+    } finally {
+      lookup.mock.restore();
+    }
     await rejects(validate('https://user:pass@example.com/health'), /credenciales/);
     await rejects(validate('ftp://127.0.0.1/health'), /https/);
     await rejects(validate('https://example.invalid/health'), /resolver/);
