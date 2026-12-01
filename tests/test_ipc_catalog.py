@@ -468,6 +468,14 @@ def test_agent_reasoning_selection_is_a_renderer_command_not_an_agent_tool():
     assert "agent_session_reasoning_set" not in ORCHESTRATABLE_METHODS
 
 
+def test_agent_message_delivery_is_optional():
+    from backend.core.ipc_catalog import input_schema_for
+
+    schema = input_schema_for("agent_message_send")
+    assert schema["properties"]["delivery"] == {"type": "string", "enum": ["steer"]}
+    assert "delivery" not in schema.get("required", [])
+
+
 def test_agent_methods_have_explicit_schemas_and_internal_refresh_hides_client_secrets(monkeypatch):
     from backend.core.agent import agent_chat
     from backend.core.integrations import connections

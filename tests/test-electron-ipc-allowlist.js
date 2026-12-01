@@ -45,6 +45,12 @@ if (!['agent', 'user', 'tab-1', 'tab-27'].every((id) => browserTab.test(id))
   throw new Error('El catálogo del navegador debe admitir las pestañas que crea Electron');
 }
 
+const messageSend = memoryShare.agent_message_send;
+if (messageSend.handler !== 'native:agent' || messageSend.internal || messageSend.idempotent ||
+  messageSend.inputSchema.required?.includes('delivery') ||
+  JSON.stringify(messageSend.inputSchema.properties.delivery.enum) !== '["steer"]') {
+  throw new Error('La entrega durante un encargo debe ser opcional y conservar la ruta pública de escritura');
+}
 const transcript = require('../shared/ipc-method-catalog.json').methods.agent_messages_list;
 const sessionList = memoryShare.agent_sessions_list;
 if (sessionList.handler !== 'native:agent' || !sessionList.idempotent

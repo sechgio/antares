@@ -153,6 +153,7 @@ export interface AgentToolCall {
 }
 
 export interface AgentMessage {
+  received?: true;
   id?: number;
   role: 'user' | 'assistant' | 'tool_result';
   content: string;
@@ -637,11 +638,11 @@ export const agentApi = {
       { session_id },
     ),
 
-  agentMessageSend: (session_id: string, content: string, request_id: string, attachments: string[] = [], correction = false, skill_id?: string) =>
+  agentMessageSend: (session_id: string, content: string, request_id: string, attachments: string[] = [], correction = false, skill_id?: string, delivery?: 'steer') =>
     _invoke<{ accepted: boolean; duplicate?: boolean; files?: AgentMessageFiles; mentions?: AgentMessageMentions }>(
       'agent_message_send',
       { session_id, content, request_id, ...(attachments.length ? { attachments } : {}), ...(correction ? { correction: true } : {}),
-        ...(skill_id ? { skill_id } : {}) },
+        ...(skill_id ? { skill_id } : {}), delivery },
     ),
 
   agentAttach: (kind: 'files' | 'folder', dropped?: { paths?: string[]; data?: { name: string; data: string }[] }) =>

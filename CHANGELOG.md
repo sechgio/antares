@@ -64,6 +64,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+- En el chat de un agente, **Enviar** e Intro añaden indicaciones al encargo en curso en el orden en que las envías. Las aprobaciones pendientes siguen a la espera de tu decisión.
 - La ventana de trabajo del agente llega a 256.000 tokens según el modelo. Al compactar, conserva extractos del encargo y de las correcciones recientes junto con rutas editadas y errores registrados. Las lecturas de archivo idénticas se abrevian en el contexto.
 - El sistema visual usa una sola escala: Inter como fuente, pesos 400/500/600, tamaños que siguen «Tamaño de fuente de la interfaz», y espaciados que siguen «Densidad». El texto secundario y el atenuado vuelven a distinguirse, los colores de estado y de acento cumplen contraste AA en claro y oscuro, y los acentos muestran su nombre real. Los temas guardados se conservan.
 - Las delegaciones que usan la API directa de Claude piden cinco minutos de caché. El diagnóstico local registra el tiempo al primer token, la duración de la llamada y los tokens nuevos, leídos y escritos en caché.
