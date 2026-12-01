@@ -1,7 +1,7 @@
-import { fetchJson, httpsUrl, openExternal, useValue } from '../radio/core';
+import { fetchJson, httpsUrl, useValue } from '../radio/core';
 import type { Atom } from '../radio/core';
 
-export { openExternal, useValue };
+export { useValue };
 export type { Atom };
 
 export const T = {

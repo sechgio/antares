@@ -2,7 +2,6 @@
 
 const {
   redactUrlSecrets,
-  isWeb,
   isPrivateHostname,
   isAllowedWebUrl,
   isPublicResolution,
@@ -75,7 +74,6 @@ module.exports = {
   release,
   normalizeUrl,
   redactUrlSecrets,
-  isWeb,
   isPrivateHostname,
   isAllowedWebUrl,
   isPublicResolution,

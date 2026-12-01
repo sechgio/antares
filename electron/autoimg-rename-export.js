@@ -235,4 +235,4 @@ async function renameExport(params = {}) {
   return runLocked('rename', () => _renameExportCore(params));
 }
 
-module.exports = { renameExport, resolveRenameCopyConcurrency };
+module.exports = { renameExport };

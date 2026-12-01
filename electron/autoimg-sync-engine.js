@@ -49,7 +49,7 @@ const {
   fetchSheetBatch,
   clearScanResults,
 } = require('./autoimg-scan-sync');
-const { renameExport, resolveRenameCopyConcurrency } = require('./autoimg-rename-export');
+const { renameExport } = require('./autoimg-rename-export');
 const { createAutoSync } = require('./autoimg-autosync');
 
 const autoSync = createAutoSync({ tick: syncFromSheet });
@@ -205,7 +205,6 @@ module.exports = {
   listLogs,
   buildFolderErrorSummary,
   formatFolderErrorScan,
-  resolveRenameCopyConcurrency,
   clearSessionCaches,
   SHEET_CACHE_BUDGET_BYTES,
   __setSheetCacheBudgetForTests: setSheetCacheBudget,

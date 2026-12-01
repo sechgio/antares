@@ -82,11 +82,6 @@ function bidiTransport(socket) {
   };
 }
 
-function header(headers = [], name) {
-  const found = headers.find((item) => String(item.name).toLowerCase() === name);
-  return found ? String(found.value && typeof found.value === 'object' ? found.value.value : found.value || '') : '';
-}
-
 function wrap(code) {
   return `(async () => JSON.stringify(await (${String(code).trim().replace(/;+$/, '')}\n)))()`;
 }
@@ -373,4 +368,4 @@ async function createBidiContents(
   return contents;
 }
 
-module.exports = { createBidiContents, bidiTransport, wrap, keyValue, header };
+module.exports = { createBidiContents, bidiTransport, wrap, keyValue };
