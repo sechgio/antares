@@ -154,7 +154,8 @@ RENDERER_TOOLS.espacios_comment_create = ['espacios', 'Añadir un comentario a u
 
 const CLOUD = {};
 for (const service of [require('./google-workspace-service'), require('./microsoft-files-service'),
-  require('./gmail-service'), require('./microsoft-mail-service'), require('./agent-mail'), require('./github-service')]) {
+  require('./gmail-service'), require('./microsoft-mail-service'), require('./agent-mail'), require('./github-service'),
+  require('./slack-service')]) {
   for (const name of Object.keys(service.TOOLS)) CLOUD[name] = service;
 }
 

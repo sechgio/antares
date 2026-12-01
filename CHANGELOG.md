@@ -8,6 +8,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- El agente puede listar los canales públicos de Slack y publicar un mensaje. Publicar pide aprobación manual. Acceso completo, la regla del canal y una regla con alcance no la conceden solos.
 - Puedes pedir un agente nuevo en el chat de Agentes. Revisa y ajusta la propuesta antes de guardar y abre el agente desde la misma tarjeta.
 - Cada Bot puede guardar hasta tres modelos de respaldo en orden y elegir un modelo para capturar recuerdos, consolidar el diario y compactar conversaciones. Si el proveedor sigue devolviendo un 429 o un 5xx antes de ejecutar efectos, el turno puede continuar con un respaldo y registra qué modelo usó. Complementos admite conectar xAI (Grok).
 - Un Bot puede activarse cuando llega una fila nueva a una hoja

@@ -207,6 +207,8 @@ export const METHOD_LABELS: Record<string, string> = {
   outlook_get: 'Leer un correo de Microsoft',
   github_workflow_runs: 'Consultar ejecuciones de GitHub Actions',
   github_run_get: 'Consultar una ejecución de GitHub Actions',
+  slack_channels: 'Listar canales públicos de Slack',
+  slack_post: 'Publicar un mensaje en Slack',
   onedrive_search: 'Buscar archivos en OneDrive',
   onedrive_get: 'Consultar un archivo de OneDrive',
   onedrive_download: 'Descargar un archivo de OneDrive a borradores',
