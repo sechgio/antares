@@ -19,6 +19,7 @@ import { errorMessage } from '@/utils/errors';
 import { bootThemeFromBackend } from './utils/themeApplier';
 import { usePluginEnabled } from './plugins';
 import { KEEP_ALIVE_VIEWS, useKeepAliveViews } from './hooks/useKeepAliveViews';
+import PreviewPanelView from './components/preview-panel/PreviewPanelView';
 
 const LoginScreen = React.lazy(() => import('./auth/LoginScreen'));
 const SettingsModal = React.lazy(() => import('./components/settings/SettingsModal'));
@@ -53,7 +54,6 @@ const PadronView = React.lazy(loadPadronView);
 const VolantesView = React.lazy(loadVolantesView);
 const ReportesCampoView = React.lazy(loadReportesCampoView);
 const ImageOptimizerView = React.lazy(loadImageOptimizerView);
-const PreviewPanelView = React.lazy(loadPreviewPanelView);
 const TechnicalReportsView = React.lazy(loadTechnicalReportsView);
 const InformesV2View = React.lazy(loadInformesV2View);
 const PanelAvisoCorteView = React.lazy(loadPanelAvisoCorteView);
@@ -114,7 +114,8 @@ function isPetMascotEnabled(): boolean {
   }
 }
 
-const VIEWS: Record<TabId, React.LazyExoticComponent<React.ComponentType<{ active?: boolean }>>> = {
+type ViewComponent = React.ComponentType<{ active?: boolean }>;
+const VIEWS: Record<TabId, ViewComponent | React.LazyExoticComponent<ViewComponent>> = {
   espacios: EspaciosView,
   convert: ConversionView,
   formatos: FormatosView,
@@ -286,21 +287,34 @@ function AppContent() {
 
   useEffect(() => {
     if (import.meta.env.MODE === 'test') return;
-    const prefetch = () => {
-      prefetchSettingsModal();
-      prefetchCanvasView();
+    const prefetchQueue: Array<() => unknown> = [
+      ...TAB_DEFINITIONS.map((tab) => VIEW_LOADERS[tab.id]),
+      prefetchCanvasView,
+      prefetchSettingsModal,
+    ];
+    let index = 0;
+    const prefetchNext = () => {
+      const loader = prefetchQueue[index];
+      index += 1;
+      if (!loader) return;
+      void loader();
+      schedule();
     };
     let idleId: number | undefined;
-    const t = window.setTimeout(() => {
+    let timerId: number | undefined;
+    const schedule = () => {
+      if (index >= prefetchQueue.length) return;
       const ric = window.requestIdleCallback?.bind(window);
       if (ric) {
-        idleId = ric(prefetch, { timeout: 2500 });
+        idleId = ric(prefetchNext, { timeout: 1200 });
       } else {
-        prefetch();
+        timerId = window.setTimeout(prefetchNext, 200);
       }
-    }, 5000);
+    };
+    const t = window.setTimeout(schedule, 2000);
     return () => {
       window.clearTimeout(t);
+      if (timerId !== undefined) window.clearTimeout(timerId);
       if (idleId !== undefined) window.cancelIdleCallback?.(idleId);
     };
   }, []);
