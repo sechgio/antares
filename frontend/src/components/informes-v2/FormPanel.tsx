@@ -92,7 +92,7 @@ export default function FormPanel({
             value={report.header.photo_id}
             onChange={(value) => patchHeader('photo_id', value)}
           />
-          <p className="tr-hint" style={{ margin: '4px 0 8px', fontSize: 11, opacity: 0.75 }}>
+          <p className="tr-hint mb-2 mt-1 text-xs text-[var(--text-muted)]">
             Archivos: {'{ID}.jpg'}, {'{ID}-1.jpg'}, {'{ID}_2.png'} · grid 3×2 (máx. 6)
           </p>
           <div className="tr-logos-bar" style={{ gap: 8 }}>
@@ -198,8 +198,8 @@ function DiameterRowEditor({
   onChange: (row: DiameterRow) => void;
 }) {
   return (
-    <div className="tr-section" style={{ padding: '8px 0', borderBottom: '1px solid rgba(0,0,0,0.06)' }}>
-      <strong style={{ fontSize: 12 }}>{title}</strong>
+    <div className="tr-section border-b border-[var(--border-subtle)] py-2">
+      <strong className="text-sm font-semibold">{title}</strong>
       <div className="tr-grid-4" style={{ marginTop: 6 }}>
         {DIAMETERS.map((d) => (
           <Field

@@ -137,7 +137,7 @@ function AudiusBar({ player }: { player: AudiusPlayer }) {
         <div
           ref={popover.popupRef}
           data-audius-status={status}
-          className="antares-audius-panel rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 shadow-xl"
+          className="antares-audius-panel rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 shadow-lg"
           role="dialog"
           aria-label={T.audius}
           style={streamPanelStyle(popover.position, 292)}

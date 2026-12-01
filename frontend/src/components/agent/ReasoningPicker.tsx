@@ -60,7 +60,7 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
       ref={menu.triggerRef}
       variant="none"
       size="none"
-      className={`flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-[12px] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50 ${isOpen ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
+      className={`flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-sm transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50 ${isOpen ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
       aria-label={`Razonamiento: ${LABELS[levels[current]]}`}
       aria-haspopup="dialog"
       aria-expanded={isOpen}
@@ -78,7 +78,7 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
         id={id}
         role="dialog"
         aria-label="Nivel de razonamiento"
-        className="agent-popover-in agent-effort-menu fixed z-[300] rounded-[20px] border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-3 shadow-md"
+        className="agent-popover-in agent-effort-menu fixed z-menu-raised rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-3 shadow-md"
         style={{ top: menu.position?.top ?? -9999, left: menu.position?.left ?? -9999, width: menu.position?.width ?? 260, visibility: menu.position ? 'visible' : 'hidden', transformOrigin: 'bottom right' }}
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return;
@@ -95,8 +95,8 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
         <div className="mb-2 flex items-start gap-2">
           <Zap size={14} className="mt-1 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
           <div className="min-w-0 flex-1 text-center">
-            <p className="text-[13px] font-medium text-[var(--accent-blue)]" aria-hidden="true">{LABELS[levels[index]]}</p>
-            <p className="truncate text-[12px] text-[var(--text-secondary)]" title={model}>{model}</p>
+            <p className="text-base font-medium text-[var(--accent-blue)]" aria-hidden="true">{LABELS[levels[index]]}</p>
+            <p className="truncate text-sm text-[var(--text-secondary)]" title={model}>{model}</p>
           </div>
           <Button
             variant="none"

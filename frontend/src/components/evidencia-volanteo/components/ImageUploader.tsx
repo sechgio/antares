@@ -22,7 +22,7 @@ export default function ImageUploader({ images, onAdd, onRemove, onClear }: Prop
       header={
         <div className="flex items-center gap-1.5 text-[var(--text-muted)]">
           <ImageIconSVG size={14} />
-          <span className="text-[11px] font-semibold uppercase tracking-wider">Imágenes de Evidencia</span>
+          <span className="text-2xs font-semibold uppercase tracking-eyebrow">Imágenes de Evidencia</span>
         </div>
       }
       labels={{

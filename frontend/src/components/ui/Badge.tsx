@@ -11,7 +11,7 @@ export default function Badge({
   className = '',
   children,
 }: BadgeProps) {
-  const base = 'inline-flex items-center px-2.5 py-0.5 rounded-pill text-xs font-bold tracking-wide';
+  const base = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-semibold tracking-wide';
   const variants = {
     default: 'bg-dark-elevated text-txt-secondary border border-bdr-subtle',
     success: 'bg-accent-green/10 text-accent-green border border-accent-green/20',

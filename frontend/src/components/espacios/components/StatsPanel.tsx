@@ -26,7 +26,7 @@ function StatItem({
         : 'text-[var(--text-primary)]';
 
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-[var(--text-muted)]">
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm text-[var(--text-muted)]">
       <Icon className="h-3.5 w-3.5 shrink-0 opacity-80" strokeWidth={1.75} aria-hidden />
       <span>{label}</span>
       <span className={`tabular-nums font-medium ${toneClass}`}>{value}</span>
@@ -45,7 +45,7 @@ export default function StatsPanel({ stats, filteredCount, totalCount }: StatsPa
       role="group"
       aria-label="Resumen del proyecto"
     >
-      <span className="inline-flex items-center gap-2 whitespace-nowrap text-xs text-[var(--text-muted)]">
+      <span className="inline-flex items-center gap-2 whitespace-nowrap text-sm text-[var(--text-muted)]">
         <span>Progreso</span>
         <span className="tabular-nums font-medium text-[var(--text-primary)]">{stats.progress}%</span>
         <span className="h-1.5 w-16 overflow-hidden rounded-full bg-[var(--bg-input)] sm:w-20">
@@ -71,7 +71,7 @@ export default function StatsPanel({ stats, filteredCount, totalCount }: StatsPa
       {filteredCount !== totalCount && (
         <>
           <Divider />
-          <span className="whitespace-nowrap text-[11px] text-[var(--text-muted)]">
+          <span className="whitespace-nowrap text-xs text-[var(--text-muted)]">
             Mostrando {filteredCount} de {totalCount}
           </span>
         </>

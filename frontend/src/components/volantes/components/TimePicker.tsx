@@ -118,7 +118,7 @@ export default function TimePicker({
         aria-expanded={isOpen}
         aria-label={label ? `${label}: ${formatDisplayTime(value)}` : formatDisplayTime(value)}
       >
-        <Clock className="vgen-time-picker-trigger-icon" size={13} />
+        <Clock className="vgen-time-picker-trigger-icon" size={14} />
         <span className="vgen-time-picker-trigger-value">
           {formatDisplayTime(value)}
         </span>

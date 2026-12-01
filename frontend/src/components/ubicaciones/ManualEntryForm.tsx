@@ -2,8 +2,8 @@ import React from 'react';
 import type { ManualData } from './ubicacionesTypes';
 
 const inputClass =
-  'bg-[var(--bg-input)] border border-[var(--border-medium)] rounded text-[11px] px-2 py-1 text-[var(--text-primary)] w-full outline-none focus:border-[var(--accent-primary)] transition-colors';
-const labelClass = 'text-[9px] font-semibold text-[var(--text-muted)] uppercase';
+  'bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-sm text-xs px-2 py-1 text-[var(--text-primary)] w-full outline-none focus:border-[var(--accent-primary)] transition-colors';
+const labelClass = 'text-2xs font-semibold text-[var(--text-muted)] uppercase tracking-eyebrow';
 
 interface ManualEntryFormProps {
   manualData: ManualData;
@@ -26,7 +26,7 @@ export const ManualEntryForm: React.FC<ManualEntryFormProps> = ({ manualData, on
         />
       </div>
       <div className="flex flex-col gap-1">
-        <label className="text-[9px] text-[var(--text-muted)] uppercase">
+        <label className="text-2xs text-[var(--text-muted)] uppercase font-semibold tracking-eyebrow">
           {geocodeEnabled ? 'Longitud' : 'Longitud*'}
         </label>
         <input

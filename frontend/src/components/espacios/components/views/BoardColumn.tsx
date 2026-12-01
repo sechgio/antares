@@ -19,7 +19,7 @@ function StatusPill({ column, count }: { column: BoardColumn; count: number }) {
   return (
     <div className="flex min-w-0 items-center gap-2">
       <span
-        className="inline-flex max-w-full items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide"
+        className="inline-flex max-w-full items-center gap-1.5 rounded-md px-2 py-0.5 text-2xs font-semibold uppercase tracking-eyebrow"
         style={
           filled
             ? { background: color, color: '#fff' }
@@ -243,10 +243,10 @@ export function Column({
       {onAddTask && (
         <Button variant="none" size="none"
           onClick={() => onAddTask(column.key)}
-          className="mt-2 flex items-center gap-1 rounded-lg px-2 py-1.5 text-left text-[12px] font-medium transition-colors hover:bg-[color:color-mix(in_srgb,var(--bg-elevated)_70%,transparent)]"
+          className="mt-2 flex items-center gap-1 rounded-lg px-2 py-1.5 text-left text-sm font-medium transition-colors hover:bg-[color:color-mix(in_srgb,var(--bg-elevated)_70%,transparent)]"
           style={{ color }}
         >
-          <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={2.25} />
+          <Plus className="h-3.5 w-3.5 shrink-0" />
           Añadir Tarea
         </Button>
       )}
@@ -288,9 +288,9 @@ export function AddColumnCard({ onAdd }: { onAdd: (name: string) => Promise<void
     return (
       <Button variant="none" size="none"
         onClick={() => setOpen(true)}
-        className="flex h-fit w-[260px] shrink-0 items-center gap-2 rounded-2xl border border-dashed border-[var(--border-medium)] bg-[color:color-mix(in_srgb,var(--bg-surface)_60%,transparent)] px-4 py-3 text-left text-[13px] font-medium text-[var(--text-muted)] transition-colors hover:border-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-secondary)]"
+        className="flex h-fit w-[260px] shrink-0 items-center gap-2 rounded-2xl border border-dashed border-[var(--border-medium)] bg-[color:color-mix(in_srgb,var(--bg-surface)_60%,transparent)] px-4 py-3 text-left text-base font-medium text-[var(--text-muted)] transition-colors hover:border-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-secondary)]"
       >
-        <Plus className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+        <Plus className="h-4 w-4 shrink-0" />
         Agregar tablero
       </Button>
     );
@@ -298,7 +298,7 @@ export function AddColumnCard({ onAdd }: { onAdd: (name: string) => Promise<void
 
   return (
     <div className="flex w-[260px] shrink-0 flex-col gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 shadow-sm">
-      <label className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+      <label className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">
         Nueva columna
       </label>
       <input
@@ -318,15 +318,15 @@ export function AddColumnCard({ onAdd }: { onAdd: (name: string) => Promise<void
         }}
         placeholder="Ej. En revisión"
         disabled={saving}
-        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:shadow-[0_0_0_3px_var(--accent-primary-glow)]"
+        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-base text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:shadow-focus"
         aria-label="Nombre de la columna"
       />
-      {error && <p className="text-[11px] text-[var(--accent-red)]">{error}</p>}
+      {error && <p className="text-xs text-[var(--accent-red)]">{error}</p>}
       <div className="flex items-center gap-2">
         <Button variant="none" size="none"
           disabled={saving || !name.trim()}
           onClick={() => void submit()}
-          className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-on-accent)] transition-colors hover:bg-[var(--accent-primary-hover)] disabled:opacity-50"
+          className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-sm font-medium text-[var(--text-on-accent)] transition-colors hover:bg-[var(--accent-primary-hover)] disabled:opacity-50"
         >
           {saving ? 'Creando…' : 'Crear'}
         </Button>
@@ -337,7 +337,7 @@ export function AddColumnCard({ onAdd }: { onAdd: (name: string) => Promise<void
             setName('');
             setError(null);
           }}
-          className="rounded-lg px-3 py-1.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-secondary)]"
+          className="rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-secondary)]"
         >
           Cancelar
         </Button>

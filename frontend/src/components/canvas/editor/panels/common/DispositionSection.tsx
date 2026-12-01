@@ -50,7 +50,6 @@ export default function DispositionSection({
         <WithHoverTooltip
           label={isAspectLocked(layer.cssVars) ? 'Desbloquear proporciones' : 'Bloquear proporciones'}
           placement="bottom"
-          variant="dark"
         >
           <Button variant="none" size="none"
             className="canvas-icon-btn shrink-0"
@@ -68,7 +67,7 @@ export default function DispositionSection({
       </div>
       <div className="canvas-resize-anchor-row">
         <span className="canvas-sublabel">Anclaje</span>
-        <WithHoverTooltip label="Anclaje de redimensión" placement="bottom" variant="dark">
+        <WithHoverTooltip label="Anclaje de redimensión" placement="bottom">
           <div
             className="canvas-resize-anchor"
             role="radiogroup"

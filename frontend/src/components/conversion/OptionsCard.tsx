@@ -60,12 +60,12 @@ export default function OptionsCard({
     <Card className="space-y-5">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] text-[var(--accent-primary)]">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] text-[var(--accent-text)]">
             <SlidersHorizontal className="h-4 w-4" />
           </div>
           <div>
-            <span className="block text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)]">Conversión</span>
-            <span className="text-xs text-[var(--text-secondary)]">
+            <span className="block text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">Conversión</span>
+            <span className="text-sm text-[var(--text-secondary)]">
               {conversionEnabled ? `${formato} · ${calidad}%` : 'Desactivada · solo renombrar'}
             </span>
           </div>
@@ -73,11 +73,11 @@ export default function OptionsCard({
         <div className="flex items-center gap-3">
           {hasVideos && conversionEnabled && (
             <div className="rounded-lg border border-[color:color-mix(in_srgb,var(--accent-yellow)_25%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-yellow)_10%,transparent)] px-2.5 py-1">
-              <p className="text-[11px] font-medium text-[var(--accent-yellow)]">Videos: copia directa</p>
+              <p className="text-xs font-medium text-[var(--accent-yellow)]">Videos: copia directa</p>
             </div>
           )}
           <div className="flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5">
-            <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+            <span className="text-xs font-semibold text-[var(--text-secondary)]">
               {conversionEnabled ? 'Activa' : 'Solo renombrar'}
             </span>
             <Toggle checked={conversionEnabled} onChange={onToggleConversion} aria-label="Activar conversión" />
@@ -87,7 +87,7 @@ export default function OptionsCard({
 
       {!conversionEnabled && (
         <div className="rounded-xl border border-[color:color-mix(in_srgb,var(--accent-secondary)_25%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-secondary)_10%,transparent)] px-3 py-2.5">
-          <p className="text-xs font-medium text-[var(--accent-secondary)]">
+          <p className="text-sm font-medium text-[var(--accent-secondary)]">
             La conversión está desactivada. Los archivos se copiarán al destino con el nuevo nombre y conservarán su formato original.
           </p>
         </div>
@@ -97,12 +97,12 @@ export default function OptionsCard({
         <>
           <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <label className="text-xs font-medium text-[var(--text-secondary)]">Formato de salida</label>
+          <label className="text-sm font-medium text-[var(--text-secondary)]">Formato de salida</label>
           <WithHoverTooltip label="Información del formato" placement="bottom">
             <Button variant="none" size="none"
               onClick={() => setShowFormatInfo((v) => !v)}
               aria-label="Información del formato"
-              className="text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors"
+              className="text-[var(--text-muted)] hover:text-[var(--accent-text)] transition-colors"
             >
               <Info className="h-3.5 w-3.5" />
             </Button>
@@ -119,11 +119,11 @@ export default function OptionsCard({
                   aria-label={info?.desc || f}
                   className={`relative flex flex-col items-center gap-1 px-2 py-2.5 rounded-xl border text-center transition duration-200 ${
                     active
-                      ? 'bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] border-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] text-[var(--accent-primary)]'
+                      ? 'bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] border-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] text-[var(--accent-text)]'
                       : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-medium)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                <span className="text-[10px] font-bold">{f}</span>
+                <span className="text-2xs font-semibold">{f}</span>
                 {active && (
                   <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[var(--accent-primary)]">
                     <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -138,15 +138,15 @@ export default function OptionsCard({
         </div>
         {showFormatInfo && (
           <div className="rounded-lg border border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--bg-elevated)_50%,transparent)] px-3 py-2.5 space-y-1 animate-fade-in">
-            <p className="text-[11px] text-[var(--text-secondary)]">{formatInfo.desc}</p>
+            <p className="text-xs text-[var(--text-secondary)]">{formatInfo.desc}</p>
             <div className="flex flex-wrap gap-2">
               {formatInfo.lossless && (
-                <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[color:color-mix(in_srgb,var(--accent-green)_10%,transparent)] text-[var(--accent-green)] border border-[color:color-mix(in_srgb,var(--accent-green)_20%,transparent)]">Sin pérdida</span>
+                <span className="text-2xs font-medium px-2 py-0.5 rounded-full bg-[color:color-mix(in_srgb,var(--accent-green)_10%,transparent)] text-[var(--accent-green)] border border-[color:color-mix(in_srgb,var(--accent-green)_20%,transparent)]">Sin pérdida</span>
               )}
               {formatInfo.supportsAlpha && (
-                <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[color:color-mix(in_srgb,var(--accent-blue)_10%,transparent)] text-[var(--accent-blue)] border border-[color:color-mix(in_srgb,var(--accent-blue)_20%,transparent)]">Transparencia</span>
+                <span className="text-2xs font-medium px-2 py-0.5 rounded-full bg-[color:color-mix(in_srgb,var(--accent-blue)_10%,transparent)] text-[var(--accent-blue)] border border-[color:color-mix(in_srgb,var(--accent-blue)_20%,transparent)]">Transparencia</span>
               )}
-              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[var(--bg-input)] text-[var(--text-muted)] border border-[var(--border-subtle)]">{formatInfo.bestFor}</span>
+              <span className="text-2xs font-medium px-2 py-0.5 rounded-full bg-[var(--bg-input)] text-[var(--text-muted)] border border-[var(--border-subtle)]">{formatInfo.bestFor}</span>
             </div>
           </div>
         )}
@@ -154,8 +154,8 @@ export default function OptionsCard({
 
           <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <label className="text-xs font-medium text-[var(--text-secondary)]">Calidad de compresión</label>
-          <span className="text-sm font-bold text-[var(--accent-primary)]">{calidad}%</span>
+          <label className="text-sm font-medium text-[var(--text-secondary)]">Calidad de compresión</label>
+          <span className="text-md font-semibold text-[var(--accent-text)]">{calidad}%</span>
         </div>
 
         <div className="grid grid-cols-4 gap-1.5">
@@ -173,8 +173,8 @@ export default function OptionsCard({
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" style={{ color: active ? 'var(--accent-primary)' : preset.color }} />
-                <span className={`text-[10px] font-bold ${active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'}`}>{preset.label}</span>
-                <span className="text-[9px] text-[var(--text-muted)]">{preset.desc}</span>
+                <span className={`text-2xs font-semibold ${active ? 'text-[var(--accent-text)]' : 'text-[var(--text-secondary)]'}`}>{preset.label}</span>
+                <span className="text-2xs text-[var(--text-muted)]">{preset.desc}</span>
               </Button>
             );
           })}
@@ -192,7 +192,7 @@ export default function OptionsCard({
               background: `linear-gradient(to right, var(--accent-primary) 0%, var(--accent-primary) ${calidad}%, var(--bg-elevated) ${calidad}%, var(--bg-elevated) 100%)`,
             }}
           />
-          <div className="flex justify-between text-[10px] text-[var(--text-muted)] mt-1.5">
+          <div className="flex justify-between text-2xs text-[var(--text-muted)] mt-1.5">
             <span>1%</span>
             <span>50%</span>
             <span>100%</span>
@@ -208,8 +208,8 @@ export default function OptionsCard({
                 <Maximize2 className="h-4 w-4" />
               </div>
               <div>
-                <span className="text-sm font-medium text-[var(--text-primary)] block">Redimensionar</span>
-                <span className="text-[11px] text-[var(--text-muted)]">Ajustar dimensiones de salida</span>
+                <span className="text-base font-medium text-[var(--text-primary)] block">Redimensionar</span>
+                <span className="text-xs text-[var(--text-muted)]">Ajustar dimensiones de salida</span>
               </div>
             </div>
             <Toggle checked={resizeEnabled} onChange={onToggleResize} aria-label="Activar redimensionado" />
@@ -218,7 +218,7 @@ export default function OptionsCard({
           {resizeEnabled && (
             <div className="flex items-center gap-3 pl-[42px] animate-fade-in">
               <div className="flex-1">
-                <label className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] mb-1 block">Ancho (px)</label>
+                <label className="text-2xs uppercase tracking-eyebrow text-[var(--text-muted)] mb-1 block font-semibold">Ancho (px)</label>
                 <Input
                   type="number"
                   placeholder="1920"
@@ -227,9 +227,9 @@ export default function OptionsCard({
                   className="text-center"
                 />
               </div>
-              <span className="text-[var(--text-muted)] font-bold mt-5">×</span>
+              <span className="text-[var(--text-muted)] font-semibold mt-5">×</span>
               <div className="flex-1">
-                <label className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] mb-1 block">Alto (px)</label>
+                <label className="text-2xs uppercase tracking-eyebrow text-[var(--text-muted)] mb-1 block font-semibold">Alto (px)</label>
                 <Input
                   type="number"
                   placeholder="1080"
@@ -248,8 +248,8 @@ export default function OptionsCard({
               <Camera className="h-4 w-4" />
             </div>
             <div>
-              <span className="text-sm font-medium text-[var(--text-primary)] block">Preservar metadatos</span>
-              <span className="text-[11px] text-[var(--text-muted)]">Cámara, fecha y GPS (EXIF)</span>
+              <span className="text-base font-medium text-[var(--text-primary)] block">Preservar metadatos</span>
+              <span className="text-xs text-[var(--text-muted)]">Cámara, fecha y GPS (EXIF)</span>
             </div>
           </div>
           <Toggle checked={keepExif} onChange={onToggleExif} aria-label="Conservar metadatos EXIF" />

@@ -321,10 +321,10 @@ export default function DataPreviewModal({
 
   const densityPadding =
     density === "compact"
-      ? "px-3 py-1 text-[11px]"
+      ? "px-3 py-1 text-xs"
       : density === "spacious"
-        ? "px-4 py-3 text-[13px]"
-        : "px-3.5 py-2 text-[12px]";
+        ? "px-4 py-3 text-base"
+        : "px-3.5 py-2 text-sm";
 
   const virtualRowProps = useMemo<VirtualRowData>(
     () => ({
@@ -377,27 +377,27 @@ export default function DataPreviewModal({
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--bg-surface)_80%,transparent)] px-5 py-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[color:color-mix(in_srgb,var(--accent-primary)_15%,transparent)] text-[var(--accent-primary)] border border-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)] shadow-sm">
-              <Table2 size={18} />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[color:color-mix(in_srgb,var(--accent-primary)_15%,transparent)] text-[var(--accent-text)] border border-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)] shadow-sm">
+              <Table2 size={20} />
             </div>
             <div>
               <div className="flex items-center gap-2.5">
                 <h3
                   id="data-preview-modal-title"
-                  className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]"
+                  className="text-md font-semibold tracking-tight text-[var(--text-primary)]"
                 >
                   Vista previa de datos
                 </h3>
-                <span className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                <span className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
                   {data.length} {data.length === 1 ? "registro" : "registros"}
                 </span>
                 {sheetName && (
-                  <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
-                    <Layers size={11} /> {sheetName}
+                  <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-0.5 text-xs font-medium text-[var(--text-muted)]">
+                    <Layers size={12} /> {sheetName}
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-[var(--text-muted)]">
+              <p className="text-xs text-[var(--text-muted)]">
                 {visibleHeaders.length} de {headers.length} columnas visibles
               </p>
             </div>
@@ -416,17 +416,17 @@ export default function DataPreviewModal({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Buscar en todas las columnas..."
                 aria-label="Buscar en todas las columnas"
-                className="h-8 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] pl-8 pr-7 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary-glow)]"
+                className="h-8 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] pl-8 pr-7 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary-glow)]"
               />
               {searchQuery && (
                 <Button
                   variant="none"
                   size="none"
                   onClick={() => setSearchQuery("")}
-                  className="absolute right-2 rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+                  className="absolute right-2 rounded-sm p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
                   aria-label="Limpiar búsqueda"
                 >
-                  <X size={13} />
+                  <X size={14} />
                 </Button>
               )}
             </div>
@@ -440,17 +440,17 @@ export default function DataPreviewModal({
                   variant="none"
                   size="none"
                   onClick={() => setShowColumnDropdown((v) => !v)}
-                  className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition-colors ${
+                  className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
                     showColumnDropdown || hiddenColumns.size > 0
-                      ? "border-[var(--accent-primary)] bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] text-[var(--accent-primary)]"
+                      ? "border-[var(--accent-primary)] bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] text-[var(--accent-text)]"
                       : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-medium)] hover:text-[var(--text-primary)]"
                   }`}
                   aria-label="Gestionar columnas"
                 >
-                  <SlidersHorizontal size={13} />
+                  <SlidersHorizontal size={14} />
                   <span className="hidden md:inline">Columnas</span>
                   {hiddenColumns.size > 0 && (
-                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent-primary)] px-1 text-[9px] font-bold text-[var(--text-on-accent)]">
+                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent-primary)] px-1 text-2xs font-semibold text-[var(--text-on-accent)]">
                       {visibleHeaders.length}
                     </span>
                   )}
@@ -458,17 +458,17 @@ export default function DataPreviewModal({
               </WithHoverTooltip>
 
               {showColumnDropdown && (
-                <div className="absolute right-0 top-full z-50 mt-1.5 w-64 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3 shadow-xl animate-fade-in">
+                <div className="absolute right-0 top-full z-50 mt-1.5 w-64 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3 shadow-lg animate-fade-in">
                   <div className="flex items-center justify-between pb-2 border-b border-[var(--border-subtle)]">
-                    <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                    <span className="text-sm font-semibold text-[var(--text-primary)]">
                       Columnas ({visibleHeaders.length}/{headers.length})
                     </span>
-                    <div className="flex gap-1 text-[10px]">
+                    <div className="flex gap-1 text-2xs">
                       <Button
                         variant="none"
                         size="none"
                         onClick={() => setHiddenColumns(new Set())}
-                        className="text-[var(--accent-primary)] hover:underline"
+                        className="text-[var(--accent-text)] hover:underline"
                       >
                         Todas
                       </Button>
@@ -496,7 +496,7 @@ export default function DataPreviewModal({
                       onChange={(e) => setColumnFilterQuery(e.target.value)}
                       placeholder="Filtrar columna..."
                       aria-label="Filtrar columna"
-                      className="h-7 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+                      className="h-7 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
                     />
                   </div>
 
@@ -512,14 +512,14 @@ export default function DataPreviewModal({
                         return (
                           <label
                             key={header}
-                            className="flex items-center justify-between gap-2 px-2 py-1 rounded-md text-[11px] hover:bg-[var(--bg-elevated)] cursor-pointer select-none text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                            className="flex items-center justify-between gap-2 px-2 py-1 rounded-md text-xs hover:bg-[var(--bg-elevated)] cursor-pointer select-none text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           >
                             <span className="truncate">{header}</span>
                             <input
                               type="checkbox"
                               checked={isVisible}
                               onChange={() => toggleColumnVisibility(header)}
-                              className="rounded border-[var(--border-medium)] accent-[var(--accent-primary)]"
+                              className="rounded-sm border-[var(--border-medium)] accent-[var(--accent-primary)]"
                             />
                           </label>
                         );
@@ -546,7 +546,7 @@ export default function DataPreviewModal({
                   size="none"
                   key={opt.d}
                   onClick={() => setDensity(opt.d)}
-                  className={`h-7 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
+                  className={`h-7 rounded-md px-2.5 text-xs font-medium transition-colors ${
                     density === opt.d
                       ? "bg-[var(--bg-base)] text-[var(--text-primary)] shadow-sm"
                       : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -572,7 +572,7 @@ export default function DataPreviewModal({
                   variant="none"
                   size="none"
                   onClick={() => setWrapText(true)}
-                  className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
+                  className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
                     wrapText
                       ? "bg-[var(--bg-base)] text-[var(--text-primary)] shadow-sm"
                       : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -580,7 +580,7 @@ export default function DataPreviewModal({
                   aria-label="Modo ajustado"
                   aria-pressed={wrapText}
                 >
-                  <WrapText size={13} />
+                  <WrapText size={14} />
                   <span className="hidden lg:inline">Ajustado</span>
                 </Button>
               </WithHoverTooltip>
@@ -589,7 +589,7 @@ export default function DataPreviewModal({
                   variant="none"
                   size="none"
                   onClick={() => setWrapText(false)}
-                  className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
+                  className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
                     !wrapText
                       ? "bg-[var(--bg-base)] text-[var(--text-primary)] shadow-sm"
                       : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -597,7 +597,7 @@ export default function DataPreviewModal({
                   aria-label="Modo una línea"
                   aria-pressed={!wrapText}
                 >
-                  <AlignLeft size={13} />
+                  <AlignLeft size={14} />
                   <span className="hidden lg:inline">Una línea</span>
                 </Button>
               </WithHoverTooltip>
@@ -615,17 +615,17 @@ export default function DataPreviewModal({
                 variant="none"
                 size="none"
                 onClick={() => setShowDetailPane((v) => !v)}
-                className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition-colors ${
+                className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
                   showDetailPane
-                    ? "border-[var(--accent-primary)] bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] text-[var(--accent-primary)]"
+                    ? "border-[var(--accent-primary)] bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] text-[var(--accent-text)]"
                     : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-medium)] hover:text-[var(--text-primary)]"
                 }`}
                 aria-label="Alternar panel de detalle"
               >
                 {showDetailPane ? (
-                  <PanelRightClose size={13} />
+                  <PanelRightClose size={14} />
                 ) : (
-                  <PanelRight size={13} />
+                  <PanelRight size={14} />
                 )}
                 <span className="hidden lg:inline">Detalle</span>
               </Button>
@@ -717,7 +717,7 @@ export default function DataPreviewModal({
                 key={opt.f}
                 onClick={() => setPhotoFilter(opt.f)}
                 aria-pressed={photoFilter === opt.f}
-                className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
+                className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
                   photoFilter === opt.f
                     ? "bg-[var(--bg-base)] text-[var(--text-primary)] shadow-sm"
                     : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -726,9 +726,9 @@ export default function DataPreviewModal({
                 {opt.icon && <opt.icon size={12} />}
                 <span>{opt.label}</span>
                 <span
-                  className={`rounded-full px-1.5 text-[10px] font-semibold tabular-nums ${
+                  className={`rounded-full px-1.5 text-2xs font-semibold tabular-nums ${
                     photoFilter === opt.f
-                      ? "bg-[color:color-mix(in_srgb,var(--accent-primary)_15%,transparent)] text-[var(--accent-primary)]"
+                      ? "bg-[color:color-mix(in_srgb,var(--accent-primary)_15%,transparent)] text-[var(--accent-text)]"
                       : "bg-[var(--bg-input)] text-[var(--text-muted)]"
                   }`}
                 >
@@ -738,7 +738,7 @@ export default function DataPreviewModal({
             ))}
           </div>
 
-          <div className="flex items-center gap-3 text-[11px] text-[var(--text-muted)]">
+          <div className="flex items-center gap-3 text-xs text-[var(--text-muted)]">
             {copiedNotification && (
               <span className="flex items-center gap-1 text-[var(--accent-green)] font-medium animate-fade-in">
                 <CheckCheck size={12} /> {copiedNotification}
@@ -763,9 +763,9 @@ export default function DataPreviewModal({
                   setSortCol(null);
                   setSortDir("asc");
                 }}
-                className="flex items-center gap-1 text-[var(--accent-primary)] hover:underline"
+                className="flex items-center gap-1 text-[var(--accent-text)] hover:underline"
               >
-                <RotateCcw size={10} /> Quitar orden ({sortCol})
+                <RotateCcw size={12} /> Quitar orden ({sortCol})
               </Button>
             )}
           </div>
@@ -779,12 +779,12 @@ export default function DataPreviewModal({
             {filteredAndSortedRows.length === 0 ? (
               <div className="flex h-64 flex-col items-center justify-center p-6 text-center">
                 <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]">
-                  <Search size={22} />
+                  <Search size={24} />
                 </div>
-                <h4 className="text-[14px] font-semibold text-[var(--text-primary)]">
+                <h4 className="text-md font-semibold text-[var(--text-primary)]">
                   No se encontraron resultados
                 </h4>
-                <p className="mt-1 max-w-sm text-[12px] text-[var(--text-muted)]">
+                <p className="mt-1 max-w-sm text-sm text-[var(--text-muted)]">
                   No hay ningún registro que coincida con los filtros aplicados{" "}
                   {searchQuery && (
                     <span className="font-medium text-[var(--text-primary)]">
@@ -799,7 +799,7 @@ export default function DataPreviewModal({
                       variant="none"
                       size="none"
                       onClick={() => setSearchQuery("")}
-                      className="rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition-colors"
+                      className="rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-3 py-1.5 text-sm text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition-colors"
                     >
                       Limpiar búsqueda
                     </Button>
@@ -809,7 +809,7 @@ export default function DataPreviewModal({
                       variant="none"
                       size="none"
                       onClick={() => setPhotoFilter("all")}
-                      className="rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition-colors"
+                      className="rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-3 py-1.5 text-sm text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition-colors"
                     >
                       Ver todos
                     </Button>
@@ -823,7 +823,7 @@ export default function DataPreviewModal({
                     <th
                       scope="col"
                       aria-sort={sortCol === "#" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
-                      className="sticky left-0 z-30 w-12 px-3 py-2.5 text-center font-semibold text-[11px] uppercase tracking-wider text-[var(--text-secondary)] bg-[color:color-mix(in_srgb,var(--bg-elevated)_95%,transparent)] border-r border-[var(--border-subtle)] cursor-pointer hover:text-[var(--text-primary)] select-none transition-colors"
+                      className="sticky left-0 z-30 w-12 px-3 py-2.5 text-center font-semibold text-2xs uppercase tracking-eyebrow text-[var(--text-secondary)] bg-[color:color-mix(in_srgb,var(--bg-elevated)_95%,transparent)] border-r border-[var(--border-subtle)] cursor-pointer hover:text-[var(--text-primary)] select-none transition-colors"
                       onClick={() => handleHeaderClick("#")}
                       title="Ordenar por número de fila"
                     >
@@ -833,12 +833,12 @@ export default function DataPreviewModal({
                           (sortDir === "asc" ? (
                             <ChevronUp
                               size={12}
-                              className="text-[var(--accent-primary)]"
+                              className="text-[var(--accent-text)]"
                             />
                           ) : (
                             <ChevronDown
                               size={12}
-                              className="text-[var(--accent-primary)]"
+                              className="text-[var(--accent-text)]"
                             />
                           ))}
                       </div>
@@ -852,7 +852,7 @@ export default function DataPreviewModal({
                           scope="col"
                           aria-sort={isSorted ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
                           onClick={() => handleHeaderClick(header)}
-                          className={`group/th px-3.5 py-2.5 font-semibold text-[11px] uppercase tracking-wider text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer select-none transition-colors ${getColumnWidthClass(
+                          className={`group/th px-3.5 py-2.5 font-semibold text-2xs uppercase tracking-eyebrow text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer select-none transition-colors ${getColumnWidthClass(
                             header,
                           )}`}
                           title={`Ordenar por ${header}`}
@@ -865,18 +865,18 @@ export default function DataPreviewModal({
                               {isSorted ? (
                                 sortDir === "asc" ? (
                                   <ChevronUp
-                                    size={13}
-                                    className="font-bold text-[var(--accent-primary)]"
+                                    size={14}
+                                    className="font-semibold text-[var(--accent-text)]"
                                   />
                                 ) : (
                                   <ChevronDown
-                                    size={13}
-                                    className="font-bold text-[var(--accent-primary)]"
+                                    size={14}
+                                    className="font-semibold text-[var(--accent-text)]"
                                   />
                                 )
                               ) : (
                                 <ArrowUpDown
-                                  size={11}
+                                  size={12}
                                   className="opacity-0 group-hover/th:opacity-60 transition-opacity"
                                 />
                               )}
@@ -890,22 +890,22 @@ export default function DataPreviewModal({
                       scope="col"
                       aria-sort={sortCol === "__fotos__" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
                       onClick={() => handleHeaderClick("__fotos__")}
-                      className="sticky right-0 z-20 w-28 px-3 py-2.5 text-center font-semibold text-[11px] uppercase tracking-wider text-[var(--text-secondary)] bg-[color:color-mix(in_srgb,var(--bg-elevated)_95%,transparent)] border-l border-[var(--border-subtle)] cursor-pointer hover:text-[var(--text-primary)] select-none transition-colors"
+                      className="sticky right-0 z-20 w-28 px-3 py-2.5 text-center font-semibold text-2xs uppercase tracking-eyebrow text-[var(--text-secondary)] bg-[color:color-mix(in_srgb,var(--bg-elevated)_95%,transparent)] border-l border-[var(--border-subtle)] cursor-pointer hover:text-[var(--text-primary)] select-none transition-colors"
                       title="Ordenar por cantidad de fotos vinculadas"
                     >
                       <div className="flex items-center justify-center gap-1.5">
-                        <ImageIcon size={13} />
+                        <ImageIcon size={14} />
                         <span>Fotos</span>
                         {sortCol === "__fotos__" &&
                           (sortDir === "asc" ? (
                             <ChevronUp
                               size={12}
-                              className="text-[var(--accent-primary)]"
+                              className="text-[var(--accent-text)]"
                             />
                           ) : (
                             <ChevronDown
                               size={12}
-                              className="text-[var(--accent-primary)]"
+                              className="text-[var(--accent-text)]"
                             />
                           ))}
                       </div>
@@ -955,18 +955,18 @@ export default function DataPreviewModal({
                             }`}
                           >
                             <td
-                              className={`sticky left-0 z-10 px-2 py-2 text-center font-mono text-[11px] tabular-nums border-r border-[var(--border-subtle)] transition-colors ${
+                              className={`sticky left-0 z-10 px-2 py-2 text-center font-mono text-xs tabular-nums border-r border-[var(--border-subtle)] transition-colors ${
                                 isSelected
-                                  ? "bg-[var(--bg-base)] font-bold text-[var(--accent-primary)] shadow-[inset_2px_0_0_var(--accent-primary)]"
+                                  ? "bg-[var(--bg-base)] font-semibold text-[var(--accent-text)] shadow-[inset_2px_0_0_var(--accent-primary)]"
                                   : isFocused
                                     ? "bg-[var(--bg-elevated)]"
                                     : "bg-[var(--bg-base)] group-hover:bg-[var(--bg-surface)] text-[var(--text-muted)]"
                               }`}
                             >
                               <span
-                                className={`inline-flex h-5 w-5 items-center justify-center rounded tabular-nums ${
+                                className={`inline-flex h-5 w-5 items-center justify-center rounded-sm tabular-nums ${
                                   isSelected
-                                    ? "font-bold text-[var(--accent-primary)]"
+                                    ? "font-semibold text-[var(--accent-text)]"
                                     : isFocused
                                       ? "text-[var(--text-primary)]"
                                       : "text-[var(--text-muted)]"
@@ -1000,7 +1000,7 @@ export default function DataPreviewModal({
                                     <div
                                       className={`${
                                         isMono
-                                          ? "font-mono text-[11.5px] tabular-nums text-[var(--text-primary)]"
+                                          ? "font-mono text-xs tabular-nums text-[var(--text-primary)]"
                                           : ""
                                       } ${
                                         wrapText
@@ -1034,12 +1034,12 @@ export default function DataPreviewModal({
                               }`}
                             >
                               {photoInfo.count > 0 ? (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-[color:color-mix(in_srgb,var(--accent-green)_15%,transparent)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-green)] whitespace-nowrap">
-                                  <ImageIcon size={11} />
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[color:color-mix(in_srgb,var(--accent-green)_15%,transparent)] px-2 py-0.5 text-2xs font-semibold text-[var(--accent-green)] whitespace-nowrap">
+                                  <ImageIcon size={12} />
                                   {photoInfo.count}
                                 </span>
                               ) : (
-                                <span className="text-[11px] text-[var(--text-muted)] opacity-50">
+                                <span className="text-xs text-[var(--text-muted)] opacity-50">
                                   —
                                 </span>
                               )}
@@ -1058,10 +1058,10 @@ export default function DataPreviewModal({
             <aside className="w-80 sm:w-96 border-l border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--bg-surface)_60%,transparent)] flex flex-col overflow-hidden animate-fade-in">
               <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                 <div className="flex items-center gap-2">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--accent-primary)] font-mono text-xs font-bold text-[var(--text-on-accent)]">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--accent-primary)] font-mono text-sm font-semibold text-[var(--text-on-accent)]">
                     #{focusedRowIndex + 1}
                   </span>
-                  <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+                  <span className="text-base font-semibold text-[var(--text-primary)]">
                     Detalle del Registro
                   </span>
                 </div>
@@ -1087,7 +1087,7 @@ export default function DataPreviewModal({
                     className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors"
                     aria-label="Cerrar panel de detalle"
                   >
-                    <X size={15} />
+                    <X size={16} />
                   </Button>
                 </div>
               </div>
@@ -1095,15 +1095,15 @@ export default function DataPreviewModal({
               <div className="flex-1 overflow-y-auto p-4 space-y-4 pp-data-table-scroll">
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+                    <span className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)] flex items-center gap-1.5">
                       <ImageIcon
-                        size={13}
-                        className="text-[var(--accent-primary)]"
+                        size={14}
+                        className="text-[var(--accent-text)]"
                       />
                       Fotos Vinculadas
                     </span>
                     <span
-                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                      className={`text-2xs font-semibold px-2 py-0.5 rounded-full ${
                         focusedRowPhotoInfo.count > 0
                           ? "bg-[color:color-mix(in_srgb,var(--accent-green)_15%,transparent)] text-[var(--accent-green)]"
                           : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
@@ -1119,19 +1119,19 @@ export default function DataPreviewModal({
                       {focusedRowPhotoInfo.files.map((file, i) => (
                         <div
                           key={i}
-                          className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] bg-[color:color-mix(in_srgb,var(--bg-elevated)_60%,transparent)] px-2 py-1 rounded"
+                          className="flex items-center justify-between text-xs text-[var(--text-secondary)] bg-[color:color-mix(in_srgb,var(--bg-elevated)_60%,transparent)] px-2 py-1 rounded-sm"
                         >
                           <span className="truncate font-mono">
                             {file.name}
                           </span>
-                          <span className="text-[9px] text-[var(--text-muted)] shrink-0 font-mono ml-2">
+                          <span className="text-2xs text-[var(--text-muted)] shrink-0 font-mono ml-2">
                             {(file.size / 1024).toFixed(0)} KB
                           </span>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-[11px] text-[var(--text-muted)] italic">
+                    <p className="text-xs text-[var(--text-muted)] italic">
                       No se encontraron fotos que coincidan con el ID de este
                       registro.
                     </p>
@@ -1139,7 +1139,7 @@ export default function DataPreviewModal({
                 </div>
 
                 <div className="space-y-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] block">
+                  <span className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)] block">
                     Campos de Datos
                   </span>
                   {headers.map((header) => {
@@ -1150,21 +1150,21 @@ export default function DataPreviewModal({
                         key={header}
                         className="group/field relative rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] p-2.5 hover:border-[var(--border-medium)] transition-colors"
                       >
-                        <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                        <div className="flex items-center justify-between text-2xs uppercase tracking-eyebrow text-[var(--text-muted)] mb-1 font-semibold">
                           <span className="font-semibold">{header}</span>
                           {text && (
                             <Button
                               variant="none"
                               size="none"
                               onClick={() => copyToClipboard(text, header)}
-                              className="opacity-0 group-hover/field:opacity-100 p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] transition"
+                              className="opacity-0 group-hover/field:opacity-100 p-0.5 rounded-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] transition"
                               title={`Copiar ${header}`}
                             >
-                              <Copy size={11} />
+                              <Copy size={12} />
                             </Button>
                           )}
                         </div>
-                        <div className="text-[12px] text-[var(--text-primary)] font-medium break-words leading-snug">
+                        <div className="text-sm text-[var(--text-primary)] font-medium break-words leading-snug">
                           {text || (
                             <span className="text-[var(--text-muted)] opacity-50 italic">
                               Vacío
@@ -1182,22 +1182,22 @@ export default function DataPreviewModal({
                   variant="none"
                   size="none"
                   onClick={() => handleRowClick(focusedRowIndex)}
-                  className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[var(--text-on-accent)] text-[12px] font-semibold transition-colors shadow-sm"
+                  className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[var(--text-on-accent)] text-sm font-semibold transition-colors shadow-sm"
                 >
-                  <Check size={13} /> Cargar este registro en el visor
+                  <Check size={14} /> Cargar este registro en el visor
                 </Button>
               </div>
             </aside>
           )}
         </div>
 
-        <div className="relative z-20 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3 text-[11px]">
+        <div className="relative z-20 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3 text-xs">
           <div className="flex items-center gap-3 text-[var(--text-secondary)]">
             <span className="flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
-              <Info size={13} className="text-[var(--accent-primary)]" />
+              <Info size={14} className="text-[var(--accent-text)]" />
               <span>
                 Doble clic en una fila o presiona{" "}
-                <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono text-[10px]">
+                <kbd className="px-1.5 py-0.5 rounded-sm bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono text-2xs">
                   Enter
                 </kbd>{" "}
                 para seleccionarla
@@ -1205,8 +1205,8 @@ export default function DataPreviewModal({
             </span>
 
             {selectedRecordId && (
-              <span className="hidden sm:inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] px-2 py-0.5 font-medium text-[var(--accent-primary)]">
-                <Check size={11} />
+              <span className="hidden sm:inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] px-2 py-0.5 font-medium text-[var(--accent-text)]">
+                <Check size={12} />
                 Seleccionado: #{currentSelectedOriginalIdx + 1} (
                 {selectedRecordId})
               </span>
@@ -1218,7 +1218,7 @@ export default function DataPreviewModal({
               variant="none"
               size="none"
               onClick={onClose}
-              className="rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-4 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)] transition-colors"
+              className="rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-4 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)] transition-colors"
             >
               Cerrar
             </Button>
@@ -1231,9 +1231,9 @@ export default function DataPreviewModal({
                   onClose();
                 }
               }}
-              className="flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-4 py-1.5 text-[12px] font-semibold text-[var(--text-on-accent)] shadow-sm hover:bg-[var(--accent-primary-hover)] transition-colors"
+              className="flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-4 py-1.5 text-sm font-semibold text-[var(--text-on-accent)] shadow-sm hover:bg-[var(--accent-primary-hover)] transition-colors"
             >
-              <Check size={13} />
+              <Check size={14} />
               Cargar registro #{focusedRowIndex + 1}
             </Button>
           </div>

@@ -25,8 +25,8 @@ function ImagePreview({ sessionId, artifactId, fileIndex, file, fullSize = false
     return () => { cancelled = true; };
   }, [sessionId, artifactId, fileIndex, file.sha256, fullSize, retry]);
 
-  if (preview.status === 'loading') return <span role="status" className="block p-4 text-xs text-[var(--text-muted)]">Cargando imagen…</span>;
-  if (preview.status === 'error') return <span className="block p-4 text-xs text-[var(--text-muted)]">
+  if (preview.status === 'loading') return <span role="status" className="block p-4 text-sm text-[var(--text-muted)]">Cargando imagen…</span>;
+  if (preview.status === 'error') return <span className="block p-4 text-sm text-[var(--text-muted)]">
     <span role="alert">{preview.message}</span>
     {fullSize && <Button size="sm" variant="ghost" onClick={() => setRetry((value) => value + 1)}>Reintentar</Button>}
   </span>;
@@ -69,10 +69,10 @@ export default function ImageGallery({ artifact, sessionId, onRefresh }: { artif
           className="flex h-40 w-full items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 hover:border-[var(--accent-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]">
           <ImagePreview sessionId={sessionId} artifactId={artifact.id} fileIndex={index} file={item} />
         </button>
-        <figcaption className="flex min-w-0 items-center gap-1 pt-1 text-xs text-[var(--text-muted)]">
+        <figcaption className="flex min-w-0 items-center gap-1 pt-1 text-sm text-[var(--text-muted)]">
           <span className="min-w-0 flex-1 truncate" title={item.title}>{item.title}</span>
           <Button size="none" variant="ghost" className="size-7 shrink-0" aria-label={`Descargar ${item.title}`}
-            disabled={saving} onClick={() => void save(index)}><Download size={13} aria-hidden="true" /></Button>
+            disabled={saving} onClick={() => void save(index)}><Download size={14} aria-hidden="true" /></Button>
         </figcaption>
       </figure>)}
     </div>
@@ -82,8 +82,8 @@ export default function ImageGallery({ artifact, sessionId, onRefresh }: { artif
         if (event.key === 'ArrowRight' && selected + 1 < artifact.files.length) { event.preventDefault(); open(selected + 1); }
       }}>
         <div className="mb-3 flex min-w-0 flex-wrap items-center gap-2">
-          <h2 id={titleId} className="min-w-0 flex-1 truncate text-sm font-medium">{file.title}</h2>
-          <span className="text-xs text-[var(--text-muted)]">{selected + 1} / {artifact.files.length}</span>
+          <h2 id={titleId} className="min-w-0 flex-1 truncate text-base font-medium">{file.title}</h2>
+          <span className="text-sm text-[var(--text-muted)]">{selected + 1} / {artifact.files.length}</span>
           <Button size="sm" variant="ghost" aria-label="Imagen anterior" disabled={selected === 0} onClick={() => open(selected - 1)}><ChevronLeft size={16} /></Button>
           <Button size="sm" variant="ghost" aria-label="Imagen siguiente" disabled={selected + 1 === artifact.files.length} onClick={() => open(selected + 1)}><ChevronRight size={16} /></Button>
           <Button size="sm" variant="ghost" aria-label={zoom ? 'Ajustar imagen' : 'Ampliar imagen'} aria-pressed={zoom} onClick={() => setZoom((value) => !value)}>

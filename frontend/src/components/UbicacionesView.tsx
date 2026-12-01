@@ -402,15 +402,15 @@ export const UbicacionesView: React.FC = () => {
     <div data-surface="ubicaciones" className="flex h-full overflow-hidden">
       <div data-surface-part="sidebar" className="w-[340px] flex flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-base)] overflow-hidden">
         <div className="shrink-0 flex items-center gap-2.5 px-4 h-11 border-b border-[var(--border-subtle)]">
-          <MapPin size={16} className="text-[var(--accent-primary)] shrink-0" />
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">Generador de Ubicaciones</h2>
+          <MapPin size={16} className="text-[var(--accent-text)] shrink-0" />
+          <h2 className="text-md font-semibold text-[var(--text-primary)]">Generador de Ubicaciones</h2>
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-3">
           <div className="flex flex-col gap-3">
 
             <section className="flex flex-col gap-1.5">
-              <label className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <label className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">
                 Origen de Datos
               </label>
               <SegmentedControl
@@ -440,16 +440,16 @@ export const UbicacionesView: React.FC = () => {
                 excelFile ? (
                   <div className="flex items-center gap-2 rounded-lg border border-[color:color-mix(in_srgb,var(--accent-green)_25%,transparent)] bg-[var(--accent-green)]/[0.06] px-3 py-2 transition mt-1">
                     <CheckCircle2 size={14} className="text-[var(--accent-green)] shrink-0" />
-                    <span className="text-[11px] font-medium text-[var(--text-primary)] truncate flex-1">
+                    <span className="text-xs font-medium text-[var(--text-primary)] truncate flex-1">
                       {excelFile.name}
                     </span>
-                    <span className="text-[10px] text-[var(--text-muted)] shrink-0">
+                    <span className="text-2xs text-[var(--text-muted)] shrink-0">
                       {(excelFile.size / 1024).toFixed(0)} KB
                     </span>
                     <Button variant="none" size="none"
                       onClick={handleRemoveExcel}
                       aria-label="Quitar archivo Excel"
-                      className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0"
+                      className="p-1 rounded-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0"
                     >
                       <X size={12} />
                     </Button>
@@ -469,15 +469,15 @@ export const UbicacionesView: React.FC = () => {
                       size={16}
                       className={`shrink-0 transition-colors ${
                         isDragging
-                          ? 'text-[var(--accent-primary)]'
-                          : 'text-[var(--text-muted)] group-hover:text-[color:color-mix(in_srgb,var(--accent-primary)_80%,transparent)]'
+                          ? 'text-[var(--accent-text)]'
+                          : 'text-[var(--text-muted)] group-hover:text-[var(--accent-text)]'
                       }`}
                     />
                     <div className="min-w-0">
-                      <span className="text-[11px] font-medium text-[var(--text-secondary)] block leading-tight">
+                      <span className="text-xs font-medium text-[var(--text-secondary)] block leading-tight">
                         Arrastra o haz clic para subir
                       </span>
-                      <span className="text-[10px] text-[var(--text-muted)] leading-tight">.xlsx, .xls</span>
+                      <span className="text-2xs text-[var(--text-muted)] leading-tight">.xlsx, .xls</span>
                     </div>
                     <input type="file" accept=".xlsx,.xls" className="hidden" onChange={handleFileChange} />
                   </label>
@@ -497,15 +497,15 @@ export const UbicacionesView: React.FC = () => {
                     type="checkbox"
                     checked={geocode}
                     onChange={(e) => updateGeocode(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-[var(--border-medium)] accent-[var(--accent-primary)]"
+                    className="h-3.5 w-3.5 rounded-sm border-[var(--border-medium)] accent-[var(--accent-primary)]"
                   />
-                  <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                  <span className="text-xs font-medium text-[var(--text-secondary)]">
                     Geocodificar direcciones sin coordenadas
                   </span>
                 </label>
                 {geocode && (
                   <div className="flex items-center gap-2 pl-5">
-                    <label htmlFor="ubicaciones-geocode-country" className="text-[9px] font-semibold text-[var(--text-muted)] uppercase shrink-0">
+                    <label htmlFor="ubicaciones-geocode-country" className="text-2xs font-semibold text-[var(--text-muted)] uppercase shrink-0 tracking-eyebrow">
                       País (ISO)
                     </label>
                     <input
@@ -513,11 +513,11 @@ export const UbicacionesView: React.FC = () => {
                       type="text"
                       value={geocodeCountry}
                       onChange={(e) => updateGeocodeCountry(e.target.value)}
-                      className="bg-[var(--bg-input)] border border-[var(--border-medium)] rounded text-[11px] px-2 py-1 text-[var(--text-primary)] w-16 outline-none focus:border-[var(--accent-primary)] transition-colors"
+                      className="bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-sm text-xs px-2 py-1 text-[var(--text-primary)] w-16 outline-none focus:border-[var(--accent-primary)] transition-colors"
                       placeholder="pe"
                       maxLength={30}
                     />
-                    <span className="text-[9px] text-[var(--text-muted)] leading-tight">
+                    <span className="text-2xs text-[var(--text-muted)] leading-tight">
                       Envía la dirección a Nominatim y conserva la consulta en caché local. Úsalo solo en lotes ocasionales; evita datos personales o confidenciales. © OpenStreetMap contributors.
                     </span>
                   </div>
@@ -526,7 +526,7 @@ export const UbicacionesView: React.FC = () => {
             </section>
 
             <section className="flex flex-col gap-1.5">
-              <label className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <label className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">
                 Carpeta de Destino
               </label>
               <Button variant="none" size="none"
@@ -543,14 +543,14 @@ export const UbicacionesView: React.FC = () => {
                 />
                 <div className="flex flex-col min-w-0 flex-1">
                   <span
-                    className={`text-[11px] font-medium truncate ${
+                    className={`text-xs font-medium truncate ${
                       outputDir ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
                     }`}
                   >
                     {folderName || 'Seleccionar carpeta...'}
                   </span>
                   {outputDir && (
-                    <span className="text-[9px] text-[var(--text-muted)] truncate">{outputDir}</span>
+                    <span className="text-2xs text-[var(--text-muted)] truncate">{outputDir}</span>
                   )}
                 </div>
               </Button>
@@ -558,7 +558,7 @@ export const UbicacionesView: React.FC = () => {
 
             <section className="flex flex-col gap-2">
               <div className="flex flex-col gap-1.5">
-                <label className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <label className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">
                   Orientación
                 </label>
                 <SegmentedControl
@@ -571,7 +571,7 @@ export const UbicacionesView: React.FC = () => {
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <label className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <label className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">
                   Modo de Salida
                 </label>
                 <SegmentedControl

@@ -42,7 +42,7 @@ export default function TitleBar() {
             onClick={() => handleWindowAction('minimizeWindow')}
             className={cn(WINDOW_BUTTON, 'hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]')}
           >
-            <Minus size={14} strokeWidth={1.8} />
+            <Minus size={14} />
           </Button>
           <HoverTooltip label="Minimizar" placement="bottom" />
         </div>
@@ -52,7 +52,7 @@ export default function TitleBar() {
             onClick={() => handleWindowAction('maximizeWindow')}
             className={cn(WINDOW_BUTTON, 'hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]')}
           >
-            <Square size={11} strokeWidth={1.8} />
+            <Square size={12} />
           </Button>
           <HoverTooltip label="Maximizar" placement="bottom" />
         </div>
@@ -62,7 +62,7 @@ export default function TitleBar() {
             onClick={() => handleWindowAction('closeWindow')}
             className={cn(WINDOW_BUTTON, 'hover:bg-[var(--accent-red)] hover:text-[var(--text-on-accent)]')}
           >
-            <X size={15} strokeWidth={1.8} />
+            <X size={16} />
           </Button>
           <HoverTooltip label="Cerrar" placement="bottom" />
         </div>

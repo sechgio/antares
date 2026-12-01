@@ -247,8 +247,7 @@ describe('AppearanceView', () => {
       expect(document.documentElement.style.getPropertyValue('--border-medium')).toBeTruthy();
       expect(document.documentElement.style.getPropertyValue('--scrollbar-thumb')).toBeTruthy();
       expect(document.documentElement.style.getPropertyValue('--selection-bg')).toBeTruthy();
-      expect(document.documentElement.style.getPropertyValue('--mc-canvas')).toBe('#070713');
-      expect(document.documentElement.style.getPropertyValue('--mc-lifted')).toBeTruthy();
+      expect(document.documentElement.style.getPropertyValue('--border-control')).toBeTruthy();
       expect(document.documentElement.style.getPropertyValue('--accent-red')).toBe('#FF4D8D');
       expect(document.documentElement.style.getPropertyValue('--accent-yellow')).toBe('#FACC15');
       expect(document.documentElement.style.getPropertyValue('--accent-green')).toBe('#34D399');
@@ -288,7 +287,8 @@ describe('AppearanceView', () => {
     await screen.findByTestId('appearance-view');
 
     expect(document.documentElement.style.getPropertyValue('--text-primary')).toBe('#111827');
-    expect(document.documentElement.style.getPropertyValue('--text-secondary')).toBe('#475467');
+    expect(document.documentElement.style.getPropertyValue('--text-secondary')).toBe('#555555');
+    expect(document.documentElement.style.getPropertyValue('--text-muted')).not.toBe('#F7F7F7');
   });
 
   it('uses dark text on light accent colors', async () => {

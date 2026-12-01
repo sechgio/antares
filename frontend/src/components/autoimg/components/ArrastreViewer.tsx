@@ -48,7 +48,7 @@ export default function ArrastreViewer({ entries: externalEntries, onRefresh }: 
         title="Casos de arrastre"
         meta={
           entries.length > 0 ? (
-            <span className="rounded-md bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+            <span className="rounded-md bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-2xs tabular-nums text-[var(--text-muted)]">
               {entries.length}
             </span>
           ) : undefined
@@ -58,22 +58,22 @@ export default function ArrastreViewer({ entries: externalEntries, onRefresh }: 
             variant="ghost"
             onClick={() => load(true)}
             disabled={loading}
-            className="px-2 py-1 text-[11px]"
+            className="px-2 py-1 text-xs"
           >
-            {loading ? <Loader2 size={13} className="animate-spin" /> : 'Actualizar'}
+            {loading ? <Loader2 size={14} className="animate-spin" /> : 'Actualizar'}
           </ActionButton>
         }
       />
 
       <div className="flex-1 overflow-auto">
         {entries.length > 0 ? (
-          <table className="w-full min-w-[640px] text-left text-xs">
+          <table className="w-full min-w-[640px] text-left text-sm">
             <thead className="sticky top-0 border-b border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--bg-base)_95%,transparent)] backdrop-blur-sm">
               <tr>
                 {['NIS', 'SGIO', 'Motivo', 'Fecha', 'Observación'].map((col) => (
                   <th
                     key={col}
-                    className="px-4 py-2.5 text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                    className="px-4 py-2.5 text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]"
                   >
                     {col}
                   </th>
@@ -86,7 +86,7 @@ export default function ArrastreViewer({ entries: externalEntries, onRefresh }: 
                   key={`${entry.nis}-${entry.fecha}`}
                   className="border-b border-[color:color-mix(in_srgb,var(--border-subtle)_50%,transparent)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--bg-elevated)_40%,transparent)]"
                 >
-                  <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--text-primary)]">
+                  <td className="px-4 py-2.5 font-mono text-sm text-[var(--text-primary)]">
                     {entry.nis}
                   </td>
                   <td className="px-4 py-2.5 text-[var(--text-muted)]">{entry.sgio || '—'}</td>

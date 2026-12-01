@@ -729,7 +729,7 @@ export default function PreviewPanelView() {
                 />
               ))}
             </div>
-            <span className="text-[9px] font-semibold text-[var(--text-muted)] tabular-nums shrink-0 leading-none">
+            <span className="text-2xs font-semibold text-[var(--text-muted)] tabular-nums shrink-0 leading-none">
               {completedCount}/6
             </span>
           </div>
@@ -761,7 +761,7 @@ export default function PreviewPanelView() {
                         alt={`Logo ${side}`}
                       />
                     ) : (
-                      <span className="text-[9px] text-[var(--text-muted)]">
+                      <span className="text-2xs text-[var(--text-muted)]">
                         {side === "left" ? "Logo Izq" : "Logo Der"}
                       </span>
                     )}
@@ -799,9 +799,9 @@ export default function PreviewPanelView() {
             icon={<FileCode size={12} />}
             badge={
               templateStatus === "valid" ? (
-                <CheckCircle size={11} className="text-[var(--accent-green)]" />
+                <CheckCircle size={12} className="text-[var(--accent-green)]" />
               ) : templateStatus === "invalid" ? (
-                <AlertCircle size={11} className="text-[var(--accent-red)]" />
+                <AlertCircle size={12} className="text-[var(--accent-red)]" />
               ) : null
             }
             status={stepStates[1] ? "done" : "pending"}
@@ -809,7 +809,7 @@ export default function PreviewPanelView() {
             <div className="space-y-1.5">
               <label className="block w-full cursor-pointer">
                 <div
-                  className={`border border-dashed rounded-md py-1.5 px-2 text-center transition-colors text-[10px] ${templateStatus === "valid" ? "border-[color:color-mix(in_srgb,var(--accent-green)_50%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-green)_5%,transparent)] text-[var(--accent-green)]" : templateStatus === "invalid" ? "border-[color:color-mix(in_srgb,var(--accent-red)_50%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-red)_5%,transparent)] text-[var(--accent-red)]" : "border-[var(--border-medium)] hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)]"}`}
+                  className={`border border-dashed rounded-md py-1.5 px-2 text-center transition-colors text-2xs ${templateStatus === "valid" ? "border-[color:color-mix(in_srgb,var(--accent-green)_50%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-green)_5%,transparent)] text-[var(--accent-green)]" : templateStatus === "invalid" ? "border-[color:color-mix(in_srgb,var(--accent-red)_50%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-red)_5%,transparent)] text-[var(--accent-red)]" : "border-[var(--border-medium)] hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)]"}`}
                 >
                   {customTemplate
                     ? customTemplate.name
@@ -850,14 +850,14 @@ export default function PreviewPanelView() {
               />
 
               {templateStatus === "invalid" && templateError && (
-                <div className="text-[9px] text-[var(--accent-red)] px-0.5">
+                <div className="text-2xs text-[var(--accent-red)] px-0.5">
                   ⚠️ {templateError}
                 </div>
               )}
 
               <div className="flex items-center justify-between gap-2">
                 <div
-                  className={`flex-1 flex items-center justify-between px-2 py-1 rounded-md text-[9px] border ${customTemplate ? "bg-[color:color-mix(in_srgb,var(--accent-green)_5%,transparent)] border-[color:color-mix(in_srgb,var(--accent-green)_20%,transparent)]" : "bg-[var(--bg-elevated)] border-[var(--border-medium)]"}`}
+                  className={`flex-1 flex items-center justify-between px-2 py-1 rounded-md text-2xs border ${customTemplate ? "bg-[color:color-mix(in_srgb,var(--accent-green)_5%,transparent)] border-[color:color-mix(in_srgb,var(--accent-green)_20%,transparent)]" : "bg-[var(--bg-elevated)] border-[var(--border-medium)]"}`}
                 >
                   <span className="text-[var(--text-muted)]">Activa:</span>
                   <span
@@ -891,14 +891,14 @@ export default function PreviewPanelView() {
               <div className="flex items-center justify-between px-2 py-1 rounded-md border border-[var(--border-medium)] bg-[var(--bg-elevated)]">
                 <div className="flex items-center gap-1.5">
                   <ImageIcon
-                    size={10}
+                    size={12}
                     className={
                       requiresImages
                         ? "text-[var(--text-muted)]"
                         : "text-[var(--accent-yellow)]"
                     }
                   />
-                  <span className="text-[9px] text-[var(--text-muted)]">
+                  <span className="text-2xs text-[var(--text-muted)]">
                     Requiere imágenes
                   </span>
                 </div>
@@ -922,7 +922,7 @@ export default function PreviewPanelView() {
             icon={<FileSpreadsheet size={12} />}
             badge={
               data.length > 0 ? (
-                <span className="text-[9px] text-[var(--accent-green)] font-medium">
+                <span className="text-2xs text-[var(--accent-green)] font-medium">
                   {data.length}
                 </span>
               ) : null
@@ -961,7 +961,7 @@ export default function PreviewPanelView() {
                   className={`border border-dashed rounded-md py-1.5 text-center transition-colors ${dragStep2 ? "border-[var(--accent-primary)] bg-[var(--bg-elevated)]" : "border-[var(--border-medium)] hover:bg-[var(--bg-elevated)]"}`}
                 >
                   <span
-                    className={`text-[10px] ${dragStep2 ? "text-[var(--text-primary)]" : "text-[var(--text-secondary)]"}`}
+                    className={`text-2xs ${dragStep2 ? "text-[var(--text-primary)]" : "text-[var(--text-secondary)]"}`}
                   >
                     {dragStep2
                       ? "Soltar aquí"
@@ -979,7 +979,7 @@ export default function PreviewPanelView() {
               </label>
               {sheets.length > 1 && (
                 <div>
-                  <label className="block text-[var(--text-muted)] text-[9px] mb-0.5 font-semibold uppercase">
+                  <label className="block text-[var(--text-muted)] text-2xs mb-0.5 font-semibold uppercase tracking-eyebrow">
                     Hoja
                   </label>
                   <TemplatePicker
@@ -1005,7 +1005,7 @@ export default function PreviewPanelView() {
                   variant="none"
                   size="none"
                   onClick={() => setShowDataPreview(true)}
-                  className="w-full flex items-center justify-center gap-1.5 border border-[var(--border-medium)] hover:border-[var(--text-secondary)] rounded-md py-1 text-center hover:bg-[var(--bg-elevated)] transition text-[10px] text-[var(--text-secondary)]"
+                  className="w-full flex items-center justify-center gap-1.5 border border-[var(--border-medium)] hover:border-[var(--text-secondary)] rounded-md py-1 text-center hover:bg-[var(--bg-elevated)] transition text-2xs text-[var(--text-secondary)]"
                 >
                   <Table2 size={12} /> Ver Datos
                 </Button>
@@ -1023,7 +1023,7 @@ export default function PreviewPanelView() {
           >
             <div className="space-y-1.5">
               <div>
-                <label className="block text-[var(--text-muted)] text-[9px] mb-0.5 font-semibold uppercase">
+                <label className="block text-[var(--text-muted)] text-2xs mb-0.5 font-semibold uppercase tracking-eyebrow">
                   Columna ID (Clave)
                 </label>
                 <TemplatePicker
@@ -1044,7 +1044,7 @@ export default function PreviewPanelView() {
                       className="grid grid-cols-[80px_1fr] gap-1.5 items-center"
                     >
                       <span
-                        className="text-[var(--text-muted)] text-[9px] uppercase font-medium truncate"
+                        className="text-[var(--text-muted)] text-2xs uppercase font-semibold truncate tracking-eyebrow"
                         title={field.label}
                       >
                         {field.label}
@@ -1072,10 +1072,10 @@ export default function PreviewPanelView() {
                   return (
                     <div
                       key={col.id}
-                      className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] gap-1.5 items-center bg-[var(--bg-elevated)] rounded px-1.5 py-0.5"
+                      className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] gap-1.5 items-center bg-[var(--bg-elevated)] rounded-sm px-1.5 py-0.5"
                     >
                       <span
-                        className="text-[var(--text-primary)] text-[9px] uppercase font-medium truncate"
+                        className="text-[var(--text-primary)] text-2xs uppercase font-semibold truncate tracking-eyebrow"
                         title={col.name}
                       >
                         {col.name}
@@ -1100,7 +1100,7 @@ export default function PreviewPanelView() {
                           size="none"
                           aria-label="Eliminar"
                           onClick={() => removeCustomColumn(col.id)}
-                          className="text-[var(--accent-red)] hover:opacity-80 text-[9px] px-0.5 hover:bg-[color:color-mix(in_srgb,var(--accent-red)_20%,transparent)] rounded transition-colors"
+                          className="text-[var(--accent-red)] hover:opacity-80 text-2xs px-0.5 hover:bg-[color:color-mix(in_srgb,var(--accent-red)_20%,transparent)] rounded-sm transition-colors"
                         >
                           ✕
                         </Button>
@@ -1114,7 +1114,7 @@ export default function PreviewPanelView() {
                 variant="none"
                 size="none"
                 onClick={() => setShowColumnModal(true)}
-                className="w-full border border-dashed border-[var(--border-medium)] hover:border-[var(--text-secondary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-md py-1 text-center hover:bg-[var(--bg-elevated)] transition flex items-center justify-center gap-1.5 text-[10px]"
+                className="w-full border border-dashed border-[var(--border-medium)] hover:border-[var(--text-secondary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-md py-1 text-center hover:bg-[var(--bg-elevated)] transition flex items-center justify-center gap-1.5 text-2xs"
               >
                 + Columna Personalizada
               </Button>
@@ -1128,7 +1128,7 @@ export default function PreviewPanelView() {
             disabled={!idColumn || !requiresImages}
             badge={
               images.length > 0 ? (
-                <span className="text-[9px] text-[var(--accent-green)] font-medium">
+                <span className="text-2xs text-[var(--accent-green)] font-medium">
                   {images.length}
                 </span>
               ) : null
@@ -1162,7 +1162,7 @@ export default function PreviewPanelView() {
                   className={`border border-dashed rounded-md py-1.5 text-center transition-colors ${dragStep4 ? "border-[var(--accent-primary)] bg-[var(--bg-elevated)]" : "border-[var(--border-medium)] hover:bg-[var(--bg-elevated)]"}`}
                 >
                   <span
-                    className={`text-[10px] ${dragStep4 ? "text-[var(--text-primary)]" : "text-[var(--text-secondary)]"}`}
+                    className={`text-2xs ${dragStep4 ? "text-[var(--text-primary)]" : "text-[var(--text-secondary)]"}`}
                   >
                     {dragStep4
                       ? "Soltar aquí"
@@ -1185,7 +1185,7 @@ export default function PreviewPanelView() {
               </label>
             ) : (
               <div className="border border-dashed border-[var(--border-medium)] rounded-md py-1.5 text-center bg-[var(--bg-elevated)]">
-                <span className="text-[var(--text-muted)] text-[10px]">
+                <span className="text-[var(--text-muted)] text-2xs">
                   No requerido
                 </span>
               </div>
@@ -1226,7 +1226,7 @@ export default function PreviewPanelView() {
                       if (matchIdx !== -1) setSelectedIndex(String(matchIdx));
                     }
                   }}
-                  className="w-full pl-7 pr-2 py-1 bg-[var(--bg-elevated)] border border-[var(--border-medium)] rounded-md text-[var(--text-primary)] text-[10px] outline-none focus:border-[var(--accent-primary)] placeholder:text-[var(--text-muted)]"
+                  className="w-full pl-7 pr-2 py-1 bg-[var(--bg-elevated)] border border-[var(--border-medium)] rounded-md text-[var(--text-primary)] text-2xs outline-none focus:border-[var(--accent-primary)] placeholder:text-[var(--text-muted)]"
                 />
               </div>
               <TemplatePicker
@@ -1244,10 +1244,10 @@ export default function PreviewPanelView() {
               <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-1.5">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="text-[9px] font-medium text-[var(--text-muted)]">
+                    <span className="text-2xs font-medium text-[var(--text-muted)]">
                       Alcance
                     </span>
-                    <span className="text-[9px] text-[var(--text-muted)]">
+                    <span className="text-2xs text-[var(--text-muted)]">
                       {exportScope === "all" ? "Consolidado" : "Individual"}
                     </span>
                   </div>
@@ -1263,7 +1263,7 @@ export default function PreviewPanelView() {
                 </div>
 
                 <div className="space-y-1">
-                  <span className="text-[9px] font-medium text-[var(--text-muted)]">
+                  <span className="text-2xs font-medium text-[var(--text-muted)]">
                     Calidad
                   </span>
                   <SegmentedControl
@@ -1288,7 +1288,7 @@ export default function PreviewPanelView() {
                       data.length === 0 ||
                       isPdfLoading
                     }
-                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] py-2 px-3 text-[11px] font-semibold text-[var(--text-on-accent)] shadow-[0_0_0_1px_color-mix(in_srgb,var(--accent-primary)_40%,transparent)] transition-colors hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] py-2 px-3 text-xs font-semibold text-[var(--text-on-accent)] shadow-[0_0_0_1px_color-mix(in_srgb,var(--accent-primary)_40%,transparent)] transition-colors hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
                   >
                     {isPdfLoading ? (
                       <Loader2 size={14} className="animate-spin" />
@@ -1306,7 +1306,7 @@ export default function PreviewPanelView() {
                     size="none"
                     onClick={handlePrint}
                     disabled={selectedIndex === "" || exportScope === "all"}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-md border border-[var(--border-medium)] bg-[var(--bg-elevated)] py-1.5 text-[10px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-active)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                    className="flex w-full items-center justify-center gap-1.5 rounded-md border border-[var(--border-medium)] bg-[var(--bg-elevated)] py-1.5 text-2xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-active)] hover:text-[var(--text-primary)] disabled:opacity-40"
                   >
                     <Printer size={12} /> Imprimir
                   </Button>
@@ -1370,18 +1370,18 @@ export default function PreviewPanelView() {
             >
               <h3
                 id="preview-column-modal-title"
-                className="text-[var(--text-primary)] font-semibold text-sm mb-4 flex items-center gap-2"
+                className="text-[var(--text-primary)] font-semibold text-md mb-4 flex items-center gap-2"
               >
                 <span>+</span> Agregar Columna Personalizada
               </h3>
               {columnError && (
-                <div className="bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] border border-[color:color-mix(in_srgb,var(--accent-red)_30%,transparent)] text-[var(--accent-red)] text-[11px] rounded-lg p-2 mb-3 flex items-center gap-2">
+                <div className="bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] border border-[color:color-mix(in_srgb,var(--accent-red)_30%,transparent)] text-[var(--accent-red)] text-xs rounded-lg p-2 mb-3 flex items-center gap-2">
                   <AlertCircle size={14} /> {columnError}
                 </div>
               )}
               <div className="space-y-3">
                 <div>
-                  <label className="block text-[var(--text-secondary)] text-[11px] mb-1 font-medium uppercase">
+                  <label className="block text-[var(--text-secondary)] text-2xs mb-1 font-semibold uppercase tracking-eyebrow">
                     Nombre de la Columna
                   </label>
                   <input
@@ -1390,11 +1390,11 @@ export default function PreviewPanelView() {
                     value={newColumnName}
                     onChange={(e) => setNewColumnName(e.target.value)}
                     placeholder="Ej: FECHA CORTE"
-                    className="w-full h-8 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-3 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+                    className="w-full h-8 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[var(--text-secondary)] text-[11px] mb-1 font-medium uppercase">
+                  <label className="block text-[var(--text-secondary)] text-2xs mb-1 font-semibold uppercase tracking-eyebrow">
                     Columna del Excel a Mapear
                   </label>
                   <TemplatePicker
@@ -1411,7 +1411,7 @@ export default function PreviewPanelView() {
                   variant="none"
                   size="none"
                   onClick={resetColumnModal}
-                  className="flex-1 border border-[var(--border-medium)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--text-secondary)] rounded-lg py-2 text-[12px] transition-colors"
+                  className="flex-1 border border-[var(--border-medium)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--text-secondary)] rounded-lg py-2 text-sm transition-colors"
                 >
                   Cancelar
                 </Button>
@@ -1419,7 +1419,7 @@ export default function PreviewPanelView() {
                   variant="none"
                   size="none"
                   type="submit"
-                  className="flex-1 bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[var(--text-on-accent)] rounded-lg py-2 text-[12px] font-semibold transition-colors"
+                  className="flex-1 bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[var(--text-on-accent)] rounded-lg py-2 text-sm font-semibold transition-colors"
                 >
                   Agregar
                 </Button>
@@ -1440,9 +1440,9 @@ export default function PreviewPanelView() {
               }
               onClick={goToPrevRow}
               disabled={!canPrevRow}
-              className={`fixed left-4 top-1/2 -translate-y-1/2 p-2 transition-colors z-[100] ${!canPrevRow ? "text-[var(--text-muted)] opacity-30 cursor-not-allowed" : "text-[var(--accent-primary)] hover:opacity-100 opacity-70"}`}
+              className={`fixed left-4 top-1/2 -translate-y-1/2 p-2 transition-colors z-modal ${!canPrevRow ? "text-[var(--text-muted)] opacity-30 cursor-not-allowed" : "text-[var(--accent-text)] hover:opacity-100 opacity-70"}`}
             >
-              <ChevronLeft size={64} strokeWidth={1.5} />
+              <ChevronLeft size={64} />
             </Button>
             <Button
               variant="none"
@@ -1454,12 +1454,12 @@ export default function PreviewPanelView() {
               }
               onClick={goToNextRow}
               disabled={!canNextRow}
-              className={`fixed right-4 top-1/2 -translate-y-1/2 p-2 transition-colors z-[100] ${!canNextRow ? "text-[var(--text-muted)] opacity-30 cursor-not-allowed" : "text-[var(--accent-primary)] hover:opacity-100 opacity-70"}`}
+              className={`fixed right-4 top-1/2 -translate-y-1/2 p-2 transition-colors z-modal ${!canNextRow ? "text-[var(--text-muted)] opacity-30 cursor-not-allowed" : "text-[var(--accent-text)] hover:opacity-100 opacity-70"}`}
             >
-              <ChevronRight size={64} strokeWidth={1.5} />
+              <ChevronRight size={64} />
             </Button>
             <div
-              className="fixed top-4 right-4 z-[100] text-[var(--text-muted)] text-[10px] font-mono pointer-events-none select-none px-3 py-1 rounded-full"
+              className="fixed top-4 right-4 z-modal text-[var(--text-muted)] text-2xs font-mono pointer-events-none select-none px-3 py-1 rounded-full"
               style={{
                 backgroundColor:
                   "color-mix(in srgb, var(--bg-base) 40%, transparent)",
@@ -1468,7 +1468,7 @@ export default function PreviewPanelView() {
               MODO FOCUS (CTRL + .)
             </div>
             <div
-              className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[100] text-[var(--text-muted)] text-sm font-mono px-4 py-2 rounded-full"
+              className="fixed bottom-4 left-1/2 -translate-x-1/2 z-modal text-[var(--text-muted)] text-base font-mono px-4 py-2 rounded-full"
               style={{
                 backgroundColor:
                   "color-mix(in srgb, var(--bg-base) 40%, transparent)",

@@ -16,7 +16,7 @@ export default function SelectAllCheckbox({
       }}
       onChange={() => onToggleSelectAll?.()}
       aria-label="Seleccionar todas las tareas"
-      className="h-3.5 w-3.5 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)]"
+      className="h-3.5 w-3.5 rounded-sm border-[var(--border-subtle)] accent-[var(--accent-primary)]"
     />
   );
 }

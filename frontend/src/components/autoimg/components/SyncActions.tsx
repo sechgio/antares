@@ -98,7 +98,7 @@ export default function SyncActions({ onSynced, onStatus }: SyncActionsProps) {
   const canCancel = syncing === 'scan-sync' || syncing === 'to' || syncing === 'from';
 
   const btn =
-    'inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[11px] transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]';
+    'inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]';
 
   return (
     <div className="flex shrink-0 items-center gap-1 px-3" role="toolbar" aria-label="Operaciones de sincronización">
@@ -111,7 +111,7 @@ export default function SyncActions({ onSynced, onStatus }: SyncActionsProps) {
           {syncing === 'scan-sync' ? (
             <Loader2 size={12} className="animate-spin" />
           ) : (
-            <RefreshCw size={12} strokeWidth={2} />
+            <RefreshCw size={12} />
           )}
           <span className="hidden xl:inline">
             {syncing === 'scan-sync' ? 'Escaneando…' : 'Escanear'}
@@ -148,7 +148,7 @@ export default function SyncActions({ onSynced, onStatus }: SyncActionsProps) {
             onClick={handleCancel}
             className={`${btn} text-[var(--accent-red)] hover:bg-[color-mix(in_srgb,var(--accent-red)_10%,transparent)]`}
           >
-            <Square size={11} />
+            <Square size={12} />
             Cancelar
           </Button>
         </WithHoverTooltip>

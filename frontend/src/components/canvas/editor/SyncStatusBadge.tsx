@@ -14,12 +14,12 @@ export default memo(function SyncStatusBadge({ status }: SyncStatusBadgeProps) {
 
   if (isSyncing) {
     return (
-      <WithHoverTooltip label="Sincronizando cambios en la nube" placement="bottom" variant="dark">
+      <WithHoverTooltip label="Sincronizando cambios en la nube" placement="bottom">
         <div
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-sky-500/25 bg-sky-500/[0.08] text-sky-400 select-none transition duration-150 hover:bg-sky-500/15"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-accent-blue/25 bg-accent-blue/[0.08] text-accent-blue select-none transition duration-150 hover:bg-accent-blue/15"
           aria-label="Sincronizando cambios en la nube"
         >
-          <RefreshCw className="h-3.5 w-3.5 animate-spin text-sky-400 shrink-0" />
+          <RefreshCw className="h-3.5 w-3.5 animate-spin text-accent-blue shrink-0" />
         </div>
       </WithHoverTooltip>
     );
@@ -27,14 +27,14 @@ export default memo(function SyncStatusBadge({ status }: SyncStatusBadgeProps) {
 
   if (isError) {
     return (
-      <WithHoverTooltip label="Error al sincronizar con la nube — reintentando" placement="bottom" variant="dark">
+      <WithHoverTooltip label="Error al sincronizar con la nube — reintentando" placement="bottom">
         <div
-          className="relative inline-flex h-7 w-7 items-center justify-center rounded-md border border-amber-500/25 bg-amber-500/[0.08] text-amber-400 select-none transition duration-150 hover:bg-amber-500/15"
+          className="relative inline-flex h-7 w-7 items-center justify-center rounded-md border border-accent-yellow/25 bg-accent-yellow/[0.08] text-accent-yellow select-none transition duration-150 hover:bg-accent-yellow/15"
           aria-label="Error al sincronizar con la nube — reintentando"
         >
-          <AlertCircle className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+          <AlertCircle className="h-3.5 w-3.5 text-accent-yellow shrink-0" />
           <span className="absolute top-0.5 right-0.5 flex h-1.5 w-1.5">
-            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-amber-400 animate-pulse" />
+            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-accent-yellow animate-pulse" />
           </span>
         </div>
       </WithHoverTooltip>
@@ -42,9 +42,9 @@ export default memo(function SyncStatusBadge({ status }: SyncStatusBadgeProps) {
   }
 
   return (
-    <WithHoverTooltip label="Sincronizado con la nube" placement="bottom" variant="dark">
+    <WithHoverTooltip label="Sincronizado con la nube" placement="bottom">
       <div
-        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-emerald-500/20 bg-emerald-500/[0.06] text-emerald-400/90 select-none transition duration-150 hover:bg-emerald-500/10 hover:text-emerald-400"
+        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-accent-green/20 bg-accent-green/[0.06] text-accent-green/90 select-none transition duration-150 hover:bg-accent-green/10 hover:text-accent-green"
         aria-label="Sincronizado con la nube"
       >
         <CloudCheck className="h-3.5 w-3.5 shrink-0" />

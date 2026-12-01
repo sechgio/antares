@@ -20,16 +20,16 @@ const STATUS_PRESENTATION: Record<CanvasRealtimeStatus, {
   iconClass: string;
   compactLabel: string;
 }> = {
-  idle: { label: 'Canvas sin conexión', Icon: WifiOff, iconClass: 'text-amber-400', compactLabel: 'Sin conexión' },
-  live: { label: 'Canvas en vivo', Icon: Radio, iconClass: 'text-emerald-400', compactLabel: 'En vivo' },
+  idle: { label: 'Canvas sin conexión', Icon: WifiOff, iconClass: 'text-accent-yellow', compactLabel: 'Sin conexión' },
+  live: { label: 'Canvas en vivo', Icon: Radio, iconClass: 'text-accent-green', compactLabel: 'En vivo' },
   connecting: {
     label: 'Conectando colaboración en vivo',
     Icon: Radio,
-    iconClass: 'text-emerald-400 animate-pulse',
+    iconClass: 'text-accent-green animate-pulse',
     compactLabel: 'Sin conexión',
   },
-  error: { label: 'Error de colaboración, reintentando', Icon: AlertCircle, iconClass: 'text-amber-400', compactLabel: 'Sin conexión' },
-  offline: { label: 'Canvas sin conexión', Icon: WifiOff, iconClass: 'text-amber-400', compactLabel: 'Sin conexión' },
+  error: { label: 'Error de colaboración, reintentando', Icon: AlertCircle, iconClass: 'text-accent-yellow', compactLabel: 'Sin conexión' },
+  offline: { label: 'Canvas sin conexión', Icon: WifiOff, iconClass: 'text-accent-yellow', compactLabel: 'Sin conexión' },
 };
 
 function labelFor(collaborators: CanvasCollaborator[], status: CanvasRealtimeStatus): string {
@@ -50,9 +50,9 @@ export default memo(function CanvasPresenceBadge({
   const { Icon, iconClass, compactLabel } = STATUS_PRESENTATION[status];
 
   return (
-    <WithHoverTooltip label={names ? `${label}: ${names}` : label} placement="bottom" variant="dark">
+    <WithHoverTooltip label={names ? `${label}: ${names}` : label} placement="bottom">
       <div
-        className="inline-flex h-7 items-center gap-1.5 rounded-md border border-emerald-500/20 bg-emerald-500/[0.06] px-2 text-emerald-400/90 select-none transition duration-150 hover:bg-emerald-500/10 hover:text-emerald-400"
+        className="inline-flex h-7 items-center gap-1.5 rounded-md border border-accent-green/20 bg-accent-green/[0.06] px-2 text-accent-green/90 select-none transition duration-150 hover:bg-accent-green/10 hover:text-accent-green"
         aria-label={label}
         data-testid="canvas-presence-badge"
         data-status={status}
@@ -63,13 +63,13 @@ export default memo(function CanvasPresenceBadge({
             {collaborators.slice(0, 3).map((collaborator) => (
               <span
                 key={`${collaborator.presenceKey}-${collaborator.userId}`}
-                className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-[var(--cv-panel)] bg-[var(--cv-accent)] text-[8px] font-semibold text-white"
+                className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--cv-panel)] bg-[var(--cv-accent)] text-2xs font-semibold text-[var(--text-on-accent)]"
               >
                 {initials(collaborator.displayName)}
               </span>
             ))}
             {collaborators.length > 3 ? (
-              <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-[var(--cv-panel)] bg-[var(--cv-hover)] text-[8px] font-semibold text-[var(--cv-text-muted)]">
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--cv-panel)] bg-[var(--cv-hover)] text-2xs font-semibold text-[var(--cv-text-muted)]">
                 +{collaborators.length - 3}
               </span>
             ) : null}
@@ -77,7 +77,7 @@ export default memo(function CanvasPresenceBadge({
         ) : (
           <Icon className={`h-3 w-3 shrink-0 ${iconClass}`} aria-hidden />
         )}
-        <span className="text-[11px] font-medium">{collaborators.length || compactLabel}</span>
+        <span className="text-xs font-medium">{collaborators.length || compactLabel}</span>
       </div>
     </WithHoverTooltip>
   );

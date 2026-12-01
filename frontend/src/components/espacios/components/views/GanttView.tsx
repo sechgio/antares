@@ -77,7 +77,7 @@ function StatusDot({ status, color, isDone }: { status: TareaStatus; color: stri
         style={{ background: color }}
         aria-hidden
       >
-        <span className="h-1 w-1 rounded-full bg-white" />
+        <span className="h-1 w-1 rounded-full bg-on-color" />
       </span>
     );
   }
@@ -435,7 +435,7 @@ export default function GanttView({
               <ChevronLeft className="h-3.5 w-3.5" />
             </Button>
           </WithHoverTooltip>
-          <Button variant="none" size="none" onClick={goToday} className="gantt-tool-btn px-2.5 text-[11px] font-medium">
+          <Button variant="none" size="none" onClick={goToday} className="gantt-tool-btn px-2.5 text-xs font-medium">
             Hoy
           </Button>
           <WithHoverTooltip label="Siguiente" placement="bottom">
@@ -468,7 +468,7 @@ export default function GanttView({
                 aria-pressed={zoom === id && colWManual == null}
                 data-gantt-zoom={id}
                 data-col-w={zoom === id ? colW : undefined}
-                className={`px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                className={`px-2.5 py-1 text-xs font-medium transition-colors ${
                   zoom === id && colWManual == null
                     ? 'bg-[var(--text-primary)] text-[var(--bg-elevated)]'
                     : zoom === id
@@ -489,7 +489,7 @@ export default function GanttView({
                 className="gantt-zoom-step border-r border-[var(--border-subtle)]"
                 aria-label="Acercar"
               >
-                <Plus className="h-3 w-3" strokeWidth={2.5} />
+                <Plus className="h-3 w-3" />
               </Button>
             </WithHoverTooltip>
             <WithHoverTooltip label="Alejar (Ctrl + rueda)" placement="bottom">
@@ -499,7 +499,7 @@ export default function GanttView({
                 className="gantt-zoom-step"
                 aria-label="Alejar"
               >
-                <Minus className="h-3 w-3" strokeWidth={2.5} />
+                <Minus className="h-3 w-3" />
               </Button>
             </WithHoverTooltip>
           </div>
@@ -507,7 +507,7 @@ export default function GanttView({
       </div>
 
       {scheduledCount === 0 && (
-        <div className="shrink-0 border-b border-dashed border-[var(--border-subtle)] px-4 py-2 text-center text-xs text-[var(--text-muted)]">
+        <div className="shrink-0 border-b border-dashed border-[var(--border-subtle)] px-4 py-2 text-center text-sm text-[var(--text-muted)]">
           Ninguna tarea tiene fecha. Haz clic en un día del cronograma o en «Nueva tarea» para crear.
         </div>
       )}
@@ -528,7 +528,7 @@ export default function GanttView({
                   className="absolute top-0 flex h-full items-center border-r border-[var(--border-subtle)] px-2"
                   style={{ left: w.startIndex * colW, width: w.span * colW }}
                 >
-                  <span className="truncate text-[10px] font-medium tracking-wide text-[var(--text-muted)]">
+                  <span className="truncate text-2xs font-medium tracking-wide text-[var(--text-muted)]">
                     {w.label}
                   </span>
                 </div>
@@ -567,14 +567,14 @@ export default function GanttView({
                       aria-label={`Crear tarea el ${day.date}`}
                     >
                       <span
-                        className={`text-[10px] leading-none ${
+                        className={`text-2xs leading-none ${
                           day.isToday ? 'font-semibold text-[var(--accent-red)]' : 'text-[var(--text-muted)]'
                         }`}
                       >
                         {weekday}
                       </span>
                       <span
-                        className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] leading-none ${
+                        className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs leading-none ${
                           day.isToday
                             ? 'bg-[var(--accent-red)] font-semibold text-[var(--text-on-accent)]'
                             : 'font-medium text-[var(--text-secondary)]'
@@ -584,7 +584,7 @@ export default function GanttView({
                       </span>
                       {hoverDate === day.date && !day.isToday && (onAddTask || onAddTaskOnDate) && (
                         <span className="pointer-events-none absolute right-0.5 top-0.5 text-[var(--text-muted)]">
-                          <Plus className="h-2.5 w-2.5" strokeWidth={2.5} />
+                          <Plus className="h-2.5 w-2.5" />
                         </span>
                       )}
                     </Button>
@@ -765,7 +765,7 @@ export default function GanttView({
                   </div>
 
                   <span
-                    className="gantt-bar-label pointer-events-none absolute z-[6] truncate text-[10px] font-medium"
+                    className="gantt-bar-label pointer-events-none absolute z-[6] truncate text-2xs font-medium"
                     style={{
                       left: labelLeft,
                       top,
@@ -784,13 +784,13 @@ export default function GanttView({
 
             {hoverDate && (onAddTask || onAddTaskOnDate) && (
               <div
-                className="pointer-events-none absolute bottom-2 z-[1] flex items-center justify-center text-[10px] text-[var(--text-muted)]"
+                className="pointer-events-none absolute bottom-2 z-[1] flex items-center justify-center text-2xs text-[var(--text-muted)]"
                 style={{
                   left: Math.max(0, dayIndex(hoverDate)) * colW,
                   width: colW,
                 }}
               >
-                <span className="rounded bg-[color:color-mix(in_srgb,var(--bg-elevated)_90%,transparent)] px-1 py-0.5 opacity-70">+</span>
+                <span className="rounded-sm bg-[color:color-mix(in_srgb,var(--bg-elevated)_90%,transparent)] px-1 py-0.5 opacity-70">+</span>
               </div>
             )}
           </div>
@@ -799,7 +799,7 @@ export default function GanttView({
 
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[var(--border-subtle)] px-3 py-2">
         {pickerColumns(columns).map((col) => (
-          <span key={col.key} className="inline-flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+          <span key={col.key} className="inline-flex items-center gap-1.5 text-2xs text-[var(--text-muted)]">
             <span
               className="h-2 w-2 shrink-0 rounded-full"
               style={{ background: col.color }}
@@ -807,11 +807,11 @@ export default function GanttView({
             {col.name}
           </span>
         ))}
-        <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+        <span className="inline-flex items-center gap-1.5 text-2xs text-[var(--text-muted)]">
           <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: OVERDUE_COLOR }} />
           Atrasada
         </span>
-        <span className="ml-auto text-[10px] text-[var(--text-muted)]">
+        <span className="ml-auto text-2xs text-[var(--text-muted)]">
           Ctrl+rueda = zoom · Clic día = nueva · Arrastra = mover · Bordes = duración · Clic barra = editar
         </span>
       </div>

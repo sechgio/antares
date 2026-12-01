@@ -168,7 +168,7 @@ export default function FolioControls({
           aria-expanded={open}
           aria-haspopup="dialog"
         >
-          <Hash size={15} strokeWidth={2} aria-hidden />
+          <Hash size={16} aria-hidden />
           Foleado
           {!isDefault && totalPages > 0 && (
             <span className="vpad-folio-summary tabular-nums">{summary}</span>

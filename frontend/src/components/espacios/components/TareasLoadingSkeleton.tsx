@@ -12,7 +12,7 @@ function ListSkeleton() {
           key={i}
           className="flex items-center gap-3 rounded-lg border border-[var(--border-subtle)] px-3 py-2.5"
         >
-          <Pulse className="h-4 w-4 shrink-0 rounded" />
+          <Pulse className="h-4 w-4 shrink-0 rounded-sm" />
           <Pulse className="h-3.5 flex-1" />
           <Pulse className="h-5 w-16 shrink-0 rounded-full" />
           <Pulse className="h-3.5 w-20 shrink-0" />

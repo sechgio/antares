@@ -162,11 +162,11 @@ export default function CropEditor({ image, aspectRatio, cropOrigin, onClose, on
             <Crop size={16} className="text-[var(--text-primary)]" />
             <h3
               id="crop-editor-title"
-              className="font-mono text-[11px] uppercase tracking-widest text-[var(--text-primary)]"
+              className="font-mono text-2xs uppercase tracking-eyebrow text-[var(--text-primary)] font-semibold"
             >
               Ajustar Recorte
             </h3>
-            <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-mono text-[var(--text-muted)] border border-[var(--border-medium)]">
+            <span className="rounded-sm bg-[var(--bg-surface)] px-2 py-0.5 text-2xs font-mono text-[var(--text-muted)] border border-[var(--border-medium)]">
               {aspectRatio}
             </span>
           </div>
@@ -175,7 +175,7 @@ export default function CropEditor({ image, aspectRatio, cropOrigin, onClose, on
               variant="none"
               size="none"
               onClick={handleReset}
-              className="flex items-center gap-1.5 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] px-3 py-1.5 text-[10px] font-mono uppercase tracking-widest text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+              className="flex items-center gap-1.5 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] px-3 py-1.5 text-2xs font-mono uppercase tracking-eyebrow text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] font-semibold"
             >
               <RotateCw size={12} />
               Resetear
@@ -248,22 +248,22 @@ export default function CropEditor({ image, aspectRatio, cropOrigin, onClose, on
         </div>
 
         <div className="mt-4 flex flex-col gap-5 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-base)] p-4 shadow-sm md:flex-row md:items-center md:justify-between">
-          <div className="flex flex-wrap gap-5 text-[10px] uppercase font-mono tracking-widest text-[var(--text-muted)]">
+          <div className="flex flex-wrap gap-5 text-2xs uppercase font-mono tracking-eyebrow text-[var(--text-muted)] font-semibold">
             <span className="flex items-center gap-2">
               Original{' '}
-              <span className="text-[var(--text-primary)] border border-[var(--border-medium)] bg-[var(--bg-surface)] px-1.5 py-0.5 rounded">
+              <span className="text-[var(--text-primary)] border border-[var(--border-medium)] bg-[var(--bg-surface)] px-1.5 py-0.5 rounded-sm">
                 {image.sourceWidth}x{image.sourceHeight}
               </span>
             </span>
             <span className="flex items-center gap-2">
               Resultado{' '}
-              <span className="text-[var(--accent-primary)] border border-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-primary)_5%,transparent)] px-1.5 py-0.5 rounded">
+              <span className="text-[var(--accent-text)] border border-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-primary)_5%,transparent)] px-1.5 py-0.5 rounded-sm">
                 {currentCrop?.width}x{currentCrop?.height}
               </span>
             </span>
             <span className="flex items-center gap-2">
               Offset{' '}
-              <span className="text-amber-400 border border-amber-500/10 bg-amber-500/5 px-1.5 py-0.5 rounded">
+              <span className="text-accent-yellow border border-accent-yellow/10 bg-accent-yellow/5 px-1.5 py-0.5 rounded-sm">
                 {cropInfo.cropType === 'vertical'
                   ? `X ${Math.round(offset.x * 100)}%`
                   : `Y ${Math.round(offset.y * 100)}%`}
@@ -275,7 +275,7 @@ export default function CropEditor({ image, aspectRatio, cropOrigin, onClose, on
               variant="none"
               size="none"
               onClick={onClose}
-              className="rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] px-4 py-2 text-[11px] font-mono uppercase tracking-widest text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+              className="rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] px-4 py-2 text-2xs font-mono uppercase tracking-eyebrow text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] font-semibold"
             >
               Cancelar
             </Button>
@@ -283,7 +283,7 @@ export default function CropEditor({ image, aspectRatio, cropOrigin, onClose, on
               variant="none"
               size="none"
               onClick={handleSave}
-              className="inline-flex items-center gap-2 rounded-lg bg-[var(--text-primary)] px-4 py-2 text-[11px] font-bold uppercase tracking-widest text-[var(--bg-base)] transition-colors hover:opacity-90"
+              className="inline-flex items-center gap-2 rounded-lg bg-[var(--text-primary)] px-4 py-2 text-2xs font-semibold uppercase tracking-eyebrow text-[var(--bg-base)] transition-colors hover:opacity-90"
             >
               <Check size={14} />
               Aplicar

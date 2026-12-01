@@ -100,14 +100,14 @@ export default function CanvasSelect({
           {selectedOption?.icon}
           <span className="truncate">{selectedOption?.label || value}</span>
           {selectedOption?.badge && (
-            <span className="ml-auto shrink-0 rounded px-1 text-[9px] font-semibold bg-[var(--cv-hover)] text-[var(--cv-text-muted)]">
+            <span className="ml-auto shrink-0 rounded-sm px-1 text-2xs font-semibold bg-[var(--cv-hover)] text-[var(--cv-text-muted)]">
               {selectedOption.badge}
             </span>
           )}
         </span>
         <ChevronDown
           className={`h-3.5 w-3.5 shrink-0 text-[var(--cv-text-muted)] transition-transform duration-150 ${
-            isOpen ? 'rotate-180 text-[var(--cv-accent)]' : ''
+            isOpen ? 'rotate-180 text-[var(--cv-accent-text)]' : ''
           }`}
         />
       </Button>
@@ -119,7 +119,7 @@ export default function CanvasSelect({
           panelRef={menuRef}
           ariaLabel={ariaLabel}
           position={menuBox}
-          className="fixed z-[300] overflow-y-auto rounded-lg border p-1 shadow-lg"
+          className="fixed z-menu-raised overflow-y-auto rounded-lg border p-1 shadow-lg"
           positionStyle={(position) => ({
             top: position.top,
             left: position.left,
@@ -148,7 +148,7 @@ export default function CanvasSelect({
                   role="option"
                   aria-selected={isSelected}
                   onClick={() => handleSelect(opt.value)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] text-left transition-colors ${
+                  className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs text-left transition-colors ${
                     isSelected
                       ? 'bg-[var(--cv-active,#e8f3fb)] font-medium text-[var(--cv-accent,#0d99ff)]'
                       : 'text-[var(--cv-text,#1a2332)] hover:bg-[var(--cv-hover,#f0f3f7)]'

@@ -54,7 +54,7 @@ function SortablePlugin({ id, children }: { id: TitleBarPluginId; children: Reac
       data-dragging={isDragging || undefined}
       className={`flex h-full items-stretch outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)] ${
         isDragging
-          ? 'z-20 cursor-grabbing shadow-[0_4px_14px_rgba(0,0,0,0.45)]'
+          ? 'z-20 cursor-grabbing shadow-md'
           : 'cursor-grab'
       } ${isOver && !isDragging ? 'shadow-[inset_0_0_0_1px_var(--accent-primary)]' : ''}`}
       style={{

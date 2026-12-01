@@ -62,7 +62,7 @@ export default function AgentTaskToEspacios({
   };
 
   return (
-    <form className="space-y-3 text-sm" onSubmit={(event) => void save(event)}>
+    <form className="space-y-3 text-base" onSubmit={(event) => void save(event)}>
       <label className="block space-y-1">
         <span>Título en Espacios</span>
         <Input

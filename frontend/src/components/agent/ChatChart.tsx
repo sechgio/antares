@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { chartToMermaid, pieSlices, type ChartSpec } from '../../../../shared/chart-spec.js';
 
-export const PALETTE = ['#5E6AD2', '#22C7A9', '#F59E0B', '#EF4444', '#3B82F6', '#A855F7', '#22C55E', '#EC4899'];
+export const PALETTE = [
+  'var(--accent-primary)',
+  'var(--accent-secondary)',
+  'var(--accent-yellow)',
+  'var(--accent-red)',
+  'var(--accent-green)',
+  'var(--chart-violet)',
+  'var(--chart-pink)',
+  'var(--accent-blue)',
+];
 
 export const PELE_THEME = {
   '--pele-bg': 'var(--bg-elevated)',
@@ -157,8 +166,8 @@ export function PeleChart({ spec }: { spec: ChartSpec }) {
     >
       {error && (
         <div>
-          <p className="mb-1 text-[11.5px] text-[var(--accent-red)]">No se pudo dibujar el gráfico: {error}</p>
-          <pre className="overflow-auto whitespace-pre-wrap font-mono text-[12px] leading-[18px] text-[var(--text-secondary)]">
+          <p className="mb-1 text-xs text-[var(--accent-red)]">No se pudo dibujar el gráfico: {error}</p>
+          <pre className="overflow-auto whitespace-pre-wrap font-mono text-sm leading-normal text-[var(--text-secondary)]">
             {source}
           </pre>
         </div>
@@ -167,7 +176,7 @@ export function PeleChart({ spec }: { spec: ChartSpec }) {
       {hover !== null && !error && (
         <div
           role="tooltip"
-          className="pointer-events-none absolute z-10 min-w-[132px] rounded-lg border border-[color:color-mix(in_srgb,var(--text-primary)_12%,transparent)] bg-[var(--bg-input)] px-3 py-2 text-[11.5px] shadow-lg"
+          className="pointer-events-none absolute z-10 min-w-[132px] rounded-lg border border-[color:color-mix(in_srgb,var(--text-primary)_12%,transparent)] bg-[var(--bg-input)] px-3 py-2 text-xs shadow-lg"
           style={{
             left: `${Math.min(Math.max(hover.xp, 14), 86)}%`,
             top: Math.max(hover.y - 8, 0),

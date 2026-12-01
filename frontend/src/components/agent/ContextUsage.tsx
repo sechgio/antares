@@ -80,7 +80,7 @@ export default function ContextUsage({ usage, contextWindow, thresholds, compact
         type="button"
         aria-label="Contexto usado"
         aria-describedby={open ? cardId : undefined}
-        className={`inline-flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-full px-1.5 text-[12px] tabular-nums transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] ${level === 'warn' ? 'text-[var(--accent-yellow)]' : level === 'critical' ? 'text-[var(--accent-red)]' : 'text-[var(--text-muted)]'}`}
+        className={`inline-flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-full px-1.5 text-sm tabular-nums transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] ${level === 'warn' ? 'text-[var(--accent-yellow)]' : level === 'critical' ? 'text-[var(--accent-red)]' : 'text-[var(--text-muted)]'}`}
       >
         {(max || compacting) && <Ring ratio={ratio} level={level} spinning={compacting} />}
         {compacting ? <span className="sr-only">Compactando…</span> : max ? <span className="sr-only">{percent}</span> : formatTokens(used)}
@@ -89,12 +89,12 @@ export default function ContextUsage({ usage, contextWindow, thresholds, compact
         <div
           id={cardId}
           role="tooltip"
-          className="agent-popover-in absolute bottom-full right-0 z-[300] mb-2 w-64 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12px] shadow-[0_16px_40px_rgba(0,0,0,0.18),0_2px_6px_rgba(0,0,0,0.06)]"
+          className="agent-popover-in absolute bottom-full right-0 z-menu-raised mb-2 w-64 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-sm shadow-lg"
         >
           <div className="p-3.5">
-            {compacting && <p className="mb-1 text-[11px] text-[var(--text-muted)]">Compactando el contexto…</p>}
+            {compacting && <p className="mb-1 text-xs text-[var(--text-muted)]">Compactando el contexto…</p>}
             <div className="flex items-baseline justify-between gap-3 tabular-nums">
-              <span className={`text-[22px] font-semibold leading-7 ${level === 'critical' ? 'text-[var(--accent-red)]' : level === 'warn' ? 'text-[var(--accent-yellow)]' : 'text-[var(--text-primary)]'}`}>{max ? percent : 'Tokens'}</span>
+              <span className={`text-xl font-semibold leading-snug ${level === 'critical' ? 'text-[var(--accent-red)]' : level === 'warn' ? 'text-[var(--accent-yellow)]' : 'text-[var(--text-primary)]'}`}>{max ? percent : 'Tokens'}</span>
               <span className="text-[var(--text-muted)]">
                 {formatTokens(used)}{max ? ` / ${formatTokens(max)}` : ''}
               </span>

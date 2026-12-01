@@ -120,7 +120,7 @@ function RoleChip({ role }: { role?: string }) {
   if (!role) return null;
   return (
     <span
-      className={`shrink-0 rounded-full px-1.5 py-px text-[9.5px] font-medium ${
+      className={`shrink-0 rounded-full px-1.5 py-px text-2xs font-medium ${
         role === 'worker'
           ? 'bg-[color:color-mix(in_srgb,var(--accent-yellow)_16%,transparent)] text-[var(--accent-yellow)]'
           : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
@@ -139,16 +139,16 @@ function Steps({ steps }: { steps: SubagentStep[] }) {
       {steps.map((step, index) => (
         <li
           key={`${step.name}-${index}`}
-          className="agent-trace-in relative flex items-start gap-2 text-[11px] leading-4"
+          className="agent-trace-in relative flex items-start gap-2 text-xs leading-normal"
           style={{ animationDelay: `${Math.min(index, 8) * 30}ms` }}
         >
           <span className={`relative z-10 mt-px flex size-[15px] shrink-0 items-center justify-center rounded-full border border-[var(--border-medium)] bg-[var(--bg-surface)] ${step.status === 'done' ? 'text-[var(--accent-green)]' : step.status === 'failed' ? 'text-[var(--accent-red)]' : 'text-[var(--text-muted)]'}`}>
-            {step.status === 'done' ? <Check size={8} /> : step.status === 'failed' ? <AlertTriangle size={8} /> : <Waypoints size={8} />}
+            {step.status === 'done' ? <Check size={12} /> : step.status === 'failed' ? <AlertTriangle size={12} /> : <Waypoints size={12} />}
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[var(--text-secondary)]">{METHOD_LABELS[step.name] ?? step.name}</span>
             {step.detail && (
-              <span className="block truncate text-[10.5px] text-[var(--text-muted)]" title={step.detail}>{step.detail}</span>
+              <span className="block truncate text-2xs text-[var(--text-muted)]" title={step.detail}>{step.detail}</span>
             )}
           </span>
         </li>
@@ -168,19 +168,19 @@ function OutputContract({ result }: { result: Pick<SubagentResult, 'output' | 's
           : 'border-[color:color-mix(in_srgb,var(--accent-red)_35%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-red)_8%,transparent)]'
       }`}
     >
-      <div className={`flex items-center gap-1 text-[10px] font-medium ${valid ? 'text-[var(--text-muted)]' : 'text-[var(--accent-red)]'}`}>
-        <FileJson size={10} />
+      <div className={`flex items-center gap-1 text-2xs font-medium ${valid ? 'text-[var(--text-muted)]' : 'text-[var(--accent-red)]'}`}>
+        <FileJson size={12} />
         <span>Contrato de salida</span>
         <span aria-hidden="true">·</span>
         <span>{valid ? 'validado' : 'incumplido'}</span>
       </div>
       {valid && result.output !== undefined && (
-        <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words text-[10.5px] leading-[15px] text-[var(--text-secondary)] custom-scrollbar">
+        <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words text-2xs leading-normal text-[var(--text-secondary)] custom-scrollbar">
           {JSON.stringify(result.output, null, 2)}
         </pre>
       )}
       {!valid && result.schemaError && (
-        <p className="mt-1 break-words text-[10.5px] leading-relaxed text-[var(--accent-red)]">{result.schemaError}</p>
+        <p className="mt-1 break-words text-2xs leading-relaxed text-[var(--accent-red)]">{result.schemaError}</p>
       )}
     </div>
   );
@@ -191,7 +191,7 @@ function ResultBody({ result }: { result: SubagentResult }) {
     <>
       <Steps steps={result.steps} />
       {result.text && (
-        <p className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--bg-base)] px-2 py-1.5 text-[11.5px] leading-[17px] text-[var(--text-secondary)] custom-scrollbar">
+        <p className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--bg-base)] px-2 py-1.5 text-xs leading-relaxed text-[var(--text-secondary)] custom-scrollbar">
           {result.text}
         </p>
       )}
@@ -208,14 +208,14 @@ function GroupResult({ result, index }: { result: SubagentResult; index: number 
       style={{ animationDelay: `${Math.min(index, 8) * 30}ms` }}
     >
       <div className="flex items-baseline gap-1.5">
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[var(--text-primary)]" title={result.task ?? `Encargo ${index + 1}`}>
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--text-primary)]" title={result.task ?? `Encargo ${index + 1}`}>
           {result.task ?? `Encargo ${index + 1}`}
         </span>
         <RoleChip role={result.role} />
-        <span className={`shrink-0 text-[10px] ${statusTone(result.status, false)}`}>
+        <span className={`shrink-0 text-2xs ${statusTone(result.status, false)}`}>
           {STATUS_LABEL[result.status] ?? result.status}
         </span>
-        {elapsed && <span className="shrink-0 tabular-nums text-[9.5px] text-[var(--text-muted)]">{elapsed}</span>}
+        {elapsed && <span className="shrink-0 tabular-nums text-2xs text-[var(--text-muted)]">{elapsed}</span>}
       </div>
       <ResultBody result={result} />
     </li>
@@ -252,33 +252,33 @@ export default function SubagentTrace({ call }: { call: AgentToolCall }) {
           <AgentAvatar seed={receipt?.agent.id ?? name} name={name} size={22} working={live} />
         </span>
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-          <span className="truncate text-[12px] font-medium text-[var(--text-primary)]">{name}</span>
-          <span className="shrink-0 text-[11px] text-[var(--text-muted)]">subagente</span>
+          <span className="truncate text-sm font-medium text-[var(--text-primary)]">{name}</span>
+          <span className="shrink-0 text-xs text-[var(--text-muted)]">subagente</span>
           {!grouped && <RoleChip role={receipt?.role} />}
         </span>
-        <span className={`flex shrink-0 items-center gap-1 text-[11px] ${statusTone(status, live)}`}>
+        <span className={`flex shrink-0 items-center gap-1 text-xs ${statusTone(status, live)}`}>
           {live
-            ? <Loader2 size={11} className="animate-spin" />
+            ? <Loader2 size={12} className="animate-spin" />
             : status === 'done'
-              ? <Check size={11} />
+              ? <Check size={12} />
               : status === 'pending'
-                ? <ShieldCheck size={11} />
+                ? <ShieldCheck size={12} />
                 : status === 'queued' || status === 'submitted'
-                  ? <Clock3 size={11} />
-                  : <AlertTriangle size={11} />}
+                  ? <Clock3 size={12} />
+                  : <AlertTriangle size={12} />}
           {live ? 'delegando' : STATUS_LABEL[status] ?? status}
         </span>
-        {elapsed && <span className="shrink-0 tabular-nums text-[10px] text-[var(--text-muted)]">{elapsed}</span>}
+        {elapsed && <span className="shrink-0 tabular-nums text-2xs text-[var(--text-muted)]">{elapsed}</span>}
         {hasBody && (
           <ChevronRight
-            size={11}
+            size={12}
             className={`shrink-0 text-[var(--text-muted)] transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}
           />
         )}
       </button>
 
       {task && (
-        <p className={`mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--text-muted)] ${open ? '' : 'truncate'}`}>
+        <p className={`mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--text-muted)] ${open ? '' : 'truncate'}`}>
           {task}
         </p>
       )}
@@ -297,7 +297,7 @@ export default function SubagentTrace({ call }: { call: AgentToolCall }) {
             <>
               <Steps steps={steps} />
               {receipt?.text && (
-                <p className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--bg-base)] px-2 py-1.5 text-[11.5px] leading-[17px] text-[var(--text-secondary)] custom-scrollbar">
+                <p className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--bg-base)] px-2 py-1.5 text-xs leading-relaxed text-[var(--text-secondary)] custom-scrollbar">
                   {receipt.text}
                 </p>
               )}
@@ -305,7 +305,7 @@ export default function SubagentTrace({ call }: { call: AgentToolCall }) {
             </>
           )}
           {error && (
-            <p className="mt-2 break-words rounded-lg bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] px-2 py-1.5 text-[11px] leading-relaxed text-[var(--accent-red)]">
+            <p className="mt-2 break-words rounded-lg bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] px-2 py-1.5 text-xs leading-relaxed text-[var(--accent-red)]">
               {error}
             </p>
           )}

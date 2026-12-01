@@ -219,38 +219,38 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
       <div className="flex w-[320px] shrink-0 flex-col gap-3 overflow-y-auto">
         <div>
           <h1 className="text-lg font-semibold">Design</h1>
-          <p className="text-xs text-[var(--text-muted)]">
+          <p className="text-sm text-[var(--text-muted)]">
             Genera una presentación con el modelo que tú configures.
           </p>
         </div>
 
         {providers.length === 0 && (
-          <p className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs text-[var(--text-muted)]">
+          <p className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-sm text-[var(--text-muted)]">
             No hay ningún proveedor con clave guardada. Añade una en Ajustes → IA.
           </p>
         )}
 
-        <label className="flex flex-col gap-1 text-xs">
+        <label className="flex flex-col gap-1 text-sm">
           <span className="text-[var(--text-muted)]">Proveedor</span>
           <ThemedSelect value={provider} onChange={setProvider} options={providerOptions} placeholder="Sin proveedor" />
         </label>
 
-        <label className="flex flex-col gap-1 text-xs">
+        <label className="flex flex-col gap-1 text-sm">
           <span className="text-[var(--text-muted)]">Modelo</span>
           <input
             value={model}
             onChange={(e) => setModel(e.target.value)}
             placeholder={selectedProvider?.default_model ?? 'nombre del modelo'}
-            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-sm outline-none focus:border-[var(--accent-primary)]"
+            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-base outline-none focus:border-[var(--accent-primary)]"
           />
         </label>
 
-        <label className="flex flex-col gap-1 text-xs">
+        <label className="flex flex-col gap-1 text-sm">
           <span className="text-[var(--text-muted)]">Formato</span>
           <ThemedSelect value={preset} onChange={(v) => setPreset(v as DesignPagePreset)} options={presetOptions} />
         </label>
 
-        <label className="flex flex-col gap-1 text-xs">
+        <label className="flex flex-col gap-1 text-sm">
           <span className="text-[var(--text-muted)]">Qué quieres presentar</span>
           <Textarea
             value={prompt}
@@ -265,13 +265,13 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
           {busy ? 'Generando…' : 'Generar diseño'}
         </Button>
 
-        {error && <p className="text-xs text-red-400">{error}</p>}
+        {error && <p className="text-sm text-accent-red">{error}</p>}
 
         <div className="flex flex-col gap-1 border-t border-[var(--border-subtle)] pt-3">
           <button
             onClick={() => setMemoryOpen((open) => !open)}
             aria-expanded={memoryOpen}
-            className="flex items-center justify-between text-xs text-[var(--text-muted)]"
+            className="flex items-center justify-between text-sm text-[var(--text-muted)]"
           >
             <span>Preferencias de diseño</span>
             <span>{memory.notes.length > 0 ? `${memory.notes.length}` : ''}</span>
@@ -286,7 +286,7 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
                     if (e.key === 'Enter') void handleMemoryAdd();
                   }}
                   placeholder="p.ej. nada de degradados"
-                  className="flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-xs"
+                  className="flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-sm"
                 />
                 <Button variant="ghost" size="sm" onClick={() => void handleMemoryAdd()} disabled={!memoryDraft.trim()}>
                   Añadir
@@ -294,19 +294,19 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
               </div>
               <ul className="flex flex-col gap-1">
                 {memory.notes.map((note) => (
-                  <li key={note.id} className="group flex items-center gap-1 text-xs">
+                  <li key={note.id} className="group flex items-center gap-1 text-sm">
                     <span className="flex-1 text-[var(--text-muted)]">{note.text}</span>
                     <button
                       onClick={() => void handleMemoryDelete(note.id)}
                       aria-label={`Borrar preferencia: ${note.text}`}
-                      className="rounded-md p-1 text-[var(--text-muted)] opacity-0 hover:text-red-400 group-hover:opacity-100"
+                      className="rounded-md p-1 text-[var(--text-muted)] opacity-0 hover:text-accent-red group-hover:opacity-100"
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
                   </li>
                 ))}
                 {memory.notes.length === 0 && (
-                  <li className="text-xs text-[var(--text-muted)]">
+                  <li className="text-sm text-[var(--text-muted)]">
                     Aún no hay preferencias. Se aplican a todas las generaciones.
                   </li>
                 )}
@@ -317,12 +317,12 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
 
         {items.length > 0 && (
           <div className="flex flex-col gap-1 border-t border-[var(--border-subtle)] pt-3">
-            <span className="text-xs text-[var(--text-muted)]">Diseños guardados</span>
+            <span className="text-sm text-[var(--text-muted)]">Diseños guardados</span>
             {items.map((item) => (
               <div key={item.id} className="group flex items-center gap-1">
                 <button
                   onClick={() => void handleOpen(item.id)}
-                  className="flex-1 truncate rounded-md px-2 py-1.5 text-left text-xs hover:bg-[var(--bg-elevated)]"
+                  className="flex-1 truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-[var(--bg-elevated)]"
                 >
                   {item.name}
                   <span className="ml-1 text-[var(--text-muted)]">
@@ -332,7 +332,7 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
                 <button
                   onClick={() => void handleDelete(item.id)}
                   aria-label={`Eliminar ${item.name}`}
-                  className="rounded-md p-1 text-[var(--text-muted)] opacity-0 hover:text-red-400 group-hover:opacity-100"
+                  className="rounded-md p-1 text-[var(--text-muted)] opacity-0 hover:text-accent-red group-hover:opacity-100"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -350,7 +350,7 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
                 <Button variant="ghost" size="sm" onClick={() => setSlideIndex((i) => Math.max(0, i - 1))} disabled={slideIndex === 0}>
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
-                <span className="text-xs text-[var(--text-muted)]">
+                <span className="text-sm text-[var(--text-muted)]">
                   {slideIndex + 1} / {slideCount}
                   {currentSlide?.title ? ` · ${currentSlide.title}` : ''}
                 </span>
@@ -369,7 +369,7 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
               <div className="flex items-center gap-2">
                 {findings.length > 0 && (
                   <span
-                    className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs"
+                    className="flex items-center gap-1 rounded-full px-2 py-0.5 text-sm"
                     style={{
                       color: findings.some((f) => f.severity === 'error') ? '#F87171' : 'var(--text-muted)',
                       background: 'var(--bg-base)',
@@ -380,7 +380,7 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
                     {findings.length}
                   </span>
                 )}
-                <label className="flex items-center gap-1 text-xs text-[var(--text-muted)]" title="Incluir las notas del ponente bajo cada diapositiva">
+                <label className="flex items-center gap-1 text-sm text-[var(--text-muted)]" title="Incluir las notas del ponente bajo cada diapositiva">
                   <input
                     type="checkbox"
                     checked={withNotes}
@@ -396,7 +396,7 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
               </div>
             </div>
             {findings.length > 0 && (
-              <ul className="max-h-24 overflow-y-auto border-b border-[var(--border-subtle)] px-3 py-2 text-xs">
+              <ul className="max-h-24 overflow-y-auto border-b border-[var(--border-subtle)] px-3 py-2 text-sm">
                 {findings.slice(0, 8).map((finding, index) => (
                   <li key={`${finding.kind}-${finding.slide}-${index}`} className="flex gap-2 py-0.5">
                     <span style={{ color: finding.severity === 'error' ? '#F87171' : 'var(--text-muted)' }}>
@@ -412,7 +412,7 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
                 srcDoc={activeSlideHtml}
                 sandbox="allow-same-origin"
                 title={`Vista previa del diseño: ${document?.name ?? ''}`}
-                className="h-full min-h-[420px] w-full rounded border border-[var(--border-subtle)] bg-white"
+                className="h-full min-h-[420px] w-full rounded-sm border border-[var(--border-subtle)] bg-paper"
               />
             </div>
             <div className="flex gap-1 overflow-x-auto border-t border-[var(--border-subtle)] px-3 py-2">
@@ -424,14 +424,14 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
                     onClick={() => setSlideIndex(index)}
                     aria-current={index === slideIndex}
                     aria-label={`Diapositiva ${index + 1}${slide.title ? `: ${slide.title}` : ''}`}
-                    className="flex h-9 min-w-[72px] shrink-0 items-center justify-center gap-1 rounded border px-2 text-[11px]"
+                    className="flex h-9 min-w-[72px] shrink-0 items-center justify-center gap-1 rounded-sm border px-2 text-xs"
                     style={{
                       borderColor: index === slideIndex ? 'var(--accent-primary)' : 'var(--border-subtle)',
                       background: index === slideIndex ? 'var(--bg-elevated)' : 'transparent',
                       color: 'var(--text-muted)',
                     }}
                   >
-                    {slideIssues > 0 && <span className="h-1.5 w-1.5 rounded-full bg-red-400" aria-hidden />}
+                    {slideIssues > 0 && <span className="h-1.5 w-1.5 rounded-full bg-accent-red" aria-hidden />}
                     {index + 1}
                   </button>
                 );
@@ -439,7 +439,7 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
             </div>
           </>
         ) : (
-          <div className="flex flex-1 items-center justify-center text-sm text-[var(--text-muted)]">
+          <div className="flex flex-1 items-center justify-center text-base text-[var(--text-muted)]">
             Escribe una descripción y genera tu primer diseño.
           </div>
         )}

@@ -255,7 +255,7 @@ export default function DesignStage({
           className="pointer-events-auto absolute left-3 top-3 z-30"
           style={showRulers ? { top: 'calc(20px + 0.75rem)', left: 'calc(20px + 0.75rem)' } : undefined}
         >
-          <WithHoverTooltip label="Mostrar panel izquierdo" placement="bottom" variant="dark">
+          <WithHoverTooltip label="Mostrar panel izquierdo" placement="bottom">
             <Button variant="none" size="none"
               className="canvas-icon-btn canvas-panel-reopen"
               data-testid="canvas-reopen-left-panel"
@@ -278,7 +278,7 @@ export default function DesignStage({
             <div ref={zoomFallbackSlotRef} data-testid="canvas-zoom-slot-fallback" />
           ) : null}
           {showRightReopen && onShowRightPanel ? (
-            <WithHoverTooltip label="Mostrar panel derecho" placement="bottom" variant="dark">
+            <WithHoverTooltip label="Mostrar panel derecho" placement="bottom">
               <Button variant="none" size="none"
                 className="canvas-icon-btn canvas-panel-reopen"
                 data-testid="canvas-reopen-right-panel"

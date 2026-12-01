@@ -47,7 +47,7 @@ export default function LogsViewer({ rows: externalRows, onRefresh }: LogsViewer
         title="Historial de operaciones"
         meta={
           data.length > 0 ? (
-            <span className="rounded-md bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+            <span className="rounded-md bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-2xs tabular-nums text-[var(--text-muted)]">
               {data.length}
             </span>
           ) : undefined
@@ -57,9 +57,9 @@ export default function LogsViewer({ rows: externalRows, onRefresh }: LogsViewer
             variant="ghost"
             onClick={() => load(true)}
             disabled={loading}
-            className="px-2 py-1 text-[11px]"
+            className="px-2 py-1 text-xs"
           >
-            {loading ? <Loader2 size={13} className="animate-spin" /> : 'Actualizar'}
+            {loading ? <Loader2 size={14} className="animate-spin" /> : 'Actualizar'}
           </ActionButton>
         }
       />
@@ -70,14 +70,14 @@ export default function LogsViewer({ rows: externalRows, onRefresh }: LogsViewer
             {data.map((row, i) => (
               <div key={i} className="px-4 py-3 transition-colors hover:bg-[color:color-mix(in_srgb,var(--bg-elevated)_30%,transparent)]">
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-[12px] font-medium text-[var(--text-primary)]">
+                  <span className="text-sm font-medium text-[var(--text-primary)]">
                     {row[1]}
                   </span>
-                  <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                  <span className="shrink-0 font-mono text-2xs tabular-nums text-[var(--text-muted)]">
                     {row[0]}
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">{row[2]}</p>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{row[2]}</p>
               </div>
             ))}
           </div>

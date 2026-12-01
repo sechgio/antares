@@ -136,11 +136,11 @@ const TAB_BY_ID = Object.fromEntries(TAB_DEFINITIONS.map((tab) => [tab.id, tab])
 >;
 
 const RAIL_BG = 'bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-base))]';
-const RAIL_ICON = 'flex size-9 items-center justify-center rounded-[10px] transition-[color,background-color,box-shadow,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.96] motion-reduce:active:scale-100';
+const RAIL_ICON = 'flex size-9 items-center justify-center rounded-lg transition-[color,background-color,box-shadow,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.96] motion-reduce:active:scale-100';
 const RAIL_ICON_IDLE = 'text-[var(--text-secondary)] hover:bg-[color:color-mix(in_srgb,var(--text-primary)_6%,transparent)] hover:text-[var(--text-primary)]';
 const RAIL_ICON_ON = 'bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] text-[var(--text-primary)]';
-const PANEL_ROW = 'flex h-8 w-full shrink-0 items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] transition-[color,background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.99] motion-reduce:active:scale-100';
-const MENU_ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-[var(--text-primary)] transition-colors duration-150 hover:bg-[color:color-mix(in_srgb,var(--text-primary)_7%,transparent)] disabled:pointer-events-none disabled:opacity-45';
+const PANEL_ROW = 'flex h-8 w-full shrink-0 items-center gap-2.5 rounded-md px-2.5 text-left text-base transition-[color,background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.99] motion-reduce:active:scale-100';
+const MENU_ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-base text-[var(--text-primary)] transition-colors duration-150 hover:bg-[color:color-mix(in_srgb,var(--text-primary)_7%,transparent)] disabled:pointer-events-none disabled:opacity-45';
 const MENU_ICON = 'size-[15px] shrink-0 text-[var(--text-secondary)]';
 
 function initialsOf(name: string | null, email: string) {
@@ -267,7 +267,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
   const renderPanelBody = (pinned: boolean) => (
     <>
       <div className="flex h-11 shrink-0 items-center justify-between pl-3.5 pr-1.5">
-        <h2 className="truncate text-[13.5px] font-semibold tracking-[-0.01em]">{shownGroup.label}</h2>
+        <h2 className="truncate text-base font-semibold tracking-tight">{shownGroup.label}</h2>
         <div className="relative shrink-0">
           <Button variant="none" size="none"
             data-testid="sidebar-toggle"
@@ -276,7 +276,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
             onClick={toggleExpanded}
             className="flex size-7 items-center justify-center rounded-md text-[var(--text-muted)] transition-[color,background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] active:scale-[0.94] motion-reduce:active:scale-100"
           >
-            {pinned ? <PanelLeft className="size-[15px]" strokeWidth={1.75} /> : <Pin className="size-[15px]" strokeWidth={1.75} />}
+            {pinned ? <PanelLeft className="size-[15px]" /> : <Pin className="size-[15px]" />}
           </Button>
           <HoverTooltip label={pinned ? 'Ocultar panel' : 'Fijar panel'} shortcut="Ctrl+B" />
         </div>
@@ -302,7 +302,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
                   : 'text-[var(--text-secondary)] hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)] hover:text-[var(--text-primary)]',
               )}
             >
-              <Icon className={cn('size-[15px] shrink-0', isActive && 'text-[var(--accent-primary)]')} strokeWidth={1.75} />
+              <Icon className={cn('size-[15px] shrink-0', isActive && 'text-[var(--accent-text)]')} strokeWidth={1.75} />
               <span className="min-w-0 truncate">{tab.label}</span>
             </Button>
           );
@@ -367,11 +367,11 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
               aria-expanded={account.isOpen}
               onClick={account.toggle}
               className={cn(
-                'flex size-7 items-center justify-center rounded-full bg-[var(--accent-primary)] text-[11px] font-semibold text-[var(--text-on-accent)] transition-[filter,box-shadow,transform] duration-150 ease-[var(--ease-out)] hover:brightness-110 active:scale-[0.96] motion-reduce:active:scale-100',
+                'flex size-7 items-center justify-center rounded-full bg-[var(--accent-primary)] text-xs font-semibold text-[var(--text-on-accent)] transition-[filter,box-shadow,transform] duration-150 ease-[var(--ease-out)] hover:brightness-110 active:scale-[0.96] motion-reduce:active:scale-100',
                 account.isOpen && 'ring-2 ring-[color:color-mix(in_srgb,var(--accent-primary)_45%,transparent)] ring-offset-2 ring-offset-transparent',
               )}
             >
-              {user ? initials : <User className="size-[15px]" strokeWidth={1.9} />}
+              {user ? initials : <User className="size-[15px]" />}
             </Button>
             {!account.isOpen && <HoverTooltip label="Cuenta" />}
           </div>
@@ -410,7 +410,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
           onMouseEnter={cancelPeekClose}
           onMouseLeave={schedulePeekClose}
           className={cn(
-            'absolute z-40 flex flex-col rounded-[10px] [-webkit-app-region:no-drag] border border-[color:color-mix(in_srgb,var(--text-primary)_7%,transparent)] bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-surface))] text-[var(--sidebar-foreground)] shadow-[0_16px_48px_rgba(0,0,0,0.28),0_2px_8px_rgba(0,0,0,0.10)] transition-[opacity,transform] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none',
+            'absolute z-40 flex flex-col rounded-lg [-webkit-app-region:no-drag] border border-[color:color-mix(in_srgb,var(--text-primary)_7%,transparent)] bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-surface))] text-[var(--sidebar-foreground)] shadow-lg transition-[opacity,transform] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none',
             peeking ? 'translate-x-0 opacity-100' : 'pointer-events-none -translate-x-2 opacity-0',
           )}
           style={{ top: PEEK_INSET, bottom: PEEK_INSET + 8, left: RAIL_WIDTH + PEEK_INSET, width: PANEL_WIDTH }}
@@ -425,7 +425,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
           role="menu"
           aria-label="Cuenta"
           data-testid="sidebar-account-menu"
-          className="fixed z-50 flex flex-col rounded-xl border border-[var(--border-medium)] bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-surface))] p-1 text-[var(--popover-foreground)] shadow-[0_16px_40px_rgba(0,0,0,0.22),0_2px_6px_rgba(0,0,0,0.08)]"
+          className="fixed z-50 flex flex-col rounded-xl border border-[var(--border-medium)] bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-surface))] p-1 text-[var(--popover-foreground)] shadow-lg"
           style={{
             top: account.position?.top ?? -9999,
             left: account.position?.left ?? -9999,
@@ -435,31 +435,31 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
         >
           <div className="flex items-center gap-2.5 px-2.5 pb-2.5 pt-2">
             <span
-              className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-primary)] text-[12px] font-semibold text-[var(--text-on-accent)]"
+              className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-primary)] text-sm font-semibold text-[var(--text-on-accent)]"
               aria-hidden="true"
             >
-              {user ? initials : <User className="size-4" strokeWidth={1.9} />}
+              {user ? initials : <User className="size-4" />}
             </span>
             {user ? (
               <div className="flex min-w-0 flex-col">
-                {user.displayName && <span className="truncate text-[13.5px] font-semibold">{user.displayName}</span>}
-                <span className="truncate text-[12px] text-[var(--text-secondary)]">{user.email}</span>
+                {user.displayName && <span className="truncate text-base font-semibold">{user.displayName}</span>}
+                <span className="truncate text-sm text-[var(--text-secondary)]">{user.email}</span>
               </div>
             ) : (
               <div className="flex min-w-0 flex-col">
-                <span className="truncate text-[13.5px] font-semibold">Sin sesión</span>
-                <span className="truncate text-[12px] text-[var(--text-secondary)]">Inicia sesión para usar Espacios</span>
+                <span className="truncate text-base font-semibold">Sin sesión</span>
+                <span className="truncate text-sm text-[var(--text-secondary)]">Inicia sesión para usar Espacios</span>
               </div>
             )}
           </div>
           <div className="-mx-1 mb-1 h-px bg-[var(--border-subtle)]" />
           <Button variant="none" size="none" role="menuitem" disabled className={MENU_ITEM}>
-            <User className={MENU_ICON} strokeWidth={1.75} />
+            <User className={MENU_ICON} />
             Cuenta
           </Button>
           {onOpenSettings && (
             <Button variant="none" size="none" role="menuitem" onClick={() => runFromMenu(onOpenSettings)} className={MENU_ITEM}>
-              <Settings className={MENU_ICON} strokeWidth={1.75} />
+              <Settings className={MENU_ICON} />
               Configuración
             </Button>
           )}
@@ -470,9 +470,9 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
             data-testid="sidebar-signout-button"
             disabled={signingOut}
             onClick={handleSignOut}
-            className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-[var(--accent-red)] transition-colors duration-150 hover:bg-[color:color-mix(in_srgb,var(--accent-red)_12%,transparent)] disabled:opacity-50"
+            className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-base text-[var(--accent-red)] transition-colors duration-150 hover:bg-[color:color-mix(in_srgb,var(--accent-red)_12%,transparent)] disabled:opacity-50"
           >
-            <LogOut className="size-[15px]" strokeWidth={1.75} />
+            <LogOut className="size-[15px]" />
             {t('auth.signOut')}
           </Button>
           ) : (
@@ -482,7 +482,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
               onClick={() => runFromMenu(() => onTabChange('espacios'))}
               className={MENU_ITEM}
             >
-              <LogIn className={MENU_ICON} strokeWidth={1.75} />
+              <LogIn className={MENU_ICON} />
               Iniciar sesión
             </Button>
           )}

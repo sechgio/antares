@@ -1,8 +1,8 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState } from 'react';
 import type { PdfImportOptionsValue, PdfImportPreflight } from '../import/pdfImportTypes';
 import { DEFAULT_PDF_IMPORT_LIMITS } from '../import/pdfImportLimits';
-import { useFocusTrap } from '../../../hooks/useFocusTrap';
 import Button from '@/components/ui/Button';
+import { DialogSurface } from '@/components/ui/Dialog';
 
 interface PdfImportOptionsDialogProps {
   preflight: PdfImportPreflight;
@@ -15,20 +15,6 @@ export default function PdfImportOptionsDialog({
   onCancel,
   onConfirm,
 }: PdfImportOptionsDialogProps) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(dialogRef, true);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onCancel();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onCancel]);
-
   const maxSelectablePage = Math.min(preflight.pageCount, DEFAULT_PDF_IMPORT_LIMITS.maxPages);
   const [pageStart, setPageStart] = useState(1);
   const [pageEnd, setPageEnd] = useState(Math.max(1, maxSelectablePage));
@@ -40,23 +26,16 @@ export default function PdfImportOptionsDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 p-4" role="presentation">
-      <section
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="pdf-import-options-title"
-        className="w-full max-w-md rounded-lg border border-[var(--cv-border)] bg-[var(--cv-bg)] p-5 shadow-xl"
-      >
-        <h2 id="pdf-import-options-title" className="text-sm font-semibold">Importar PDF</h2>
-        <p className="mt-1 text-xs text-[var(--cv-text-muted)]">
+    <DialogSurface onClose={onCancel} onBackdropClose={() => {}} labelledBy="pdf-import-options-title" className="max-w-md p-5">
+        <h2 id="pdf-import-options-title" className="text-md font-semibold">Importar PDF</h2>
+        <p className="mt-1 text-sm text-[var(--cv-text-muted)]">
           {preflight.pageCount} páginas detectadas. Selecciona el rango editable.
         </p>
         <div className="mt-4 grid grid-cols-2 gap-3">
-          <label className="text-xs">
+          <label className="text-sm">
             Desde
             <input
-              className="mt-1 w-full rounded border px-2 py-1 text-sm"
+              className="mt-1 w-full rounded-lg border border-[var(--border-control)] bg-[var(--bg-input)] px-2 py-1 text-base"
               type="number"
               min={1}
               max={maxSelectablePage}
@@ -64,10 +43,10 @@ export default function PdfImportOptionsDialog({
               onChange={(event) => setPageStart(clampPage(Number(event.target.value), pageStart))}
             />
           </label>
-          <label className="text-xs">
+          <label className="text-sm">
             Hasta
             <input
-              className="mt-1 w-full rounded border px-2 py-1 text-sm"
+              className="mt-1 w-full rounded-lg border border-[var(--border-control)] bg-[var(--bg-input)] px-2 py-1 text-base"
               type="number"
               min={1}
               max={maxSelectablePage}
@@ -77,7 +56,7 @@ export default function PdfImportOptionsDialog({
           </label>
         </div>
         {preflight.hasMixedPageSizes ? (
-          <fieldset className="mt-4 space-y-2 text-xs">
+          <fieldset className="mt-4 space-y-2 text-sm">
             <legend className="font-medium">Tamaños de página diferentes</legend>
             <label className="flex items-center gap-2">
               <input
@@ -100,18 +79,18 @@ export default function PdfImportOptionsDialog({
           </fieldset>
         ) : null}
         <div className="mt-5 flex justify-end gap-2">
-          <Button variant="none" size="none" className="rounded px-3 py-1.5 text-xs" onClick={onCancel}>
+          <Button variant="secondary" size="sm" onClick={onCancel}>
             Cancelar
           </Button>
-          <Button variant="none" size="none"
-            className="rounded bg-[var(--cv-accent)] px-3 py-1.5 text-xs text-white"
+          <Button
+            variant="primary"
+            size="sm"
             disabled={pageStart > pageEnd}
             onClick={() => onConfirm({ pageStart, pageEnd, mixedPagePolicy })}
           >
             Importar
           </Button>
         </div>
-      </section>
-    </div>
+    </DialogSurface>
   );
 }

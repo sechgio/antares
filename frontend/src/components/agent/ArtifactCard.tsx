@@ -32,8 +32,8 @@ export function ArtifactList({ artifacts, sessionId, onRefresh, onOpenModule }: 
     <div role="group" aria-label="Resultados" className="space-y-1.5 pt-1">
       {hidden > 0 && (
         <button type="button" onClick={() => setShowAll(true)}
-          className="agent-tool-row flex items-center gap-1.5 px-1 text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)]">
-          <ChevronRight size={13} aria-hidden="true" />
+          className="agent-tool-row flex items-center gap-1.5 px-1 text-sm text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+          <ChevronRight size={14} aria-hidden="true" />
           {hidden === 1 ? 'Mostrar 1 resultado anterior' : `Mostrar ${hidden} resultados anteriores`}
         </button>
       )}
@@ -124,18 +124,18 @@ function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: 
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 p-2.5">
         <span className="agent-artifact-icon flex size-10 shrink-0 flex-col items-center justify-center rounded-lg" aria-hidden="true">
           <FileText size={16} />
-          <span className="text-[8.5px] font-semibold leading-none tracking-wide">PDF</span>
+          <span className="text-2xs font-semibold leading-none tracking-wide">PDF</span>
         </span>
         <div className="min-w-0 flex-1 basis-40">
-          <p className="truncate text-[13px] font-medium leading-5 text-[var(--text-primary)]" title={file.name}>{file.name}</p>
-          <p className="truncate text-[11.5px] leading-4 text-[var(--text-muted)]">
+          <p className="truncate text-base font-medium leading-relaxed text-[var(--text-primary)]" title={file.name}>{file.name}</p>
+          <p className="truncate text-xs leading-normal text-[var(--text-muted)]">
             {file.pages} pág. · {Math.ceil(file.size / 1024)} KB · <span className={isReviewed ? 'text-[var(--accent-green)]' : ''}>{isReviewed ? 'PDF revisado' : 'Pendiente de revisión'}</span>
           </p>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <Button size="sm" variant="secondary" disabled={busy} aria-expanded={!!preview}
             onClick={() => { if (preview) setPreview(''); else void action('preview'); }}>
-            <Eye size={13} aria-hidden="true" />Vista previa
+            <Eye size={14} aria-hidden="true" />Vista previa
           </Button>
           <ArtifactAction label="Ver PDF en el navegador" icon={Globe} disabled={busy} onClick={() => void action('open_in_browser')} />
           <ArtifactAction label="Abrir PDF" icon={ExternalLink} disabled={busy} onClick={() => void action('open')} />
@@ -151,8 +151,8 @@ function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: 
           onChange={(value) => { setFileIndex(Number(value)); setPage(0); setPreview(''); setReviewed(''); }} />}
         {receipt && (
           <div role="group" aria-label="Recibo de la acción"
-            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4 text-[var(--text-muted)]">
-            <ShieldCheck size={11} className="shrink-0" aria-hidden="true" />
+            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-normal text-[var(--text-muted)]">
+            <ShieldCheck size={12} className="shrink-0" aria-hidden="true" />
             <span>{channelLabel(receipt.channel) ?? 'Documentos'}</span>
             <span aria-hidden="true">·</span>
             <span>{receiptText}</span>
@@ -164,13 +164,13 @@ function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: 
         <img src={`data:image/png;base64,${preview}`} alt={`Página ${page + 1} de ${file.name}`} className="max-h-[65vh] w-full object-contain" />
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="ghost" disabled={busy || page === 0} aria-label="Página anterior" onClick={() => void action('preview', page - 1)}><ChevronLeft size={14} /></Button>
-          <span className="text-xs text-[var(--text-secondary)]">{page + 1} / {file.pages}</span>
+          <span className="text-sm text-[var(--text-secondary)]">{page + 1} / {file.pages}</span>
           <Button size="sm" variant="ghost" disabled={busy || page + 1 >= file.pages} aria-label="Página siguiente" onClick={() => void action('preview', page + 1)}><ChevronRight size={14} /></Button>
           <Button size="sm" disabled={busy || isReviewed} onClick={() => void action('review')}>He revisado este PDF</Button>
         </div>
       </div>}
       {showPrint && <div className="space-y-2 border-t border-[var(--border-subtle)] p-2.5">
-        {!printers.length ? <p className="text-xs text-[var(--text-secondary)]">Añade una impresora en Windows para continuar.</p> : <>
+        {!printers.length ? <p className="text-sm text-[var(--text-secondary)]">Añade una impresora en Windows para continuar.</p> : <>
           <ThemedSelect value={printer} onChange={setPrinter} aria-label="Impresora" options={printers.map((item) => ({ value: item.name, label: item.name }))} />
           <div className="grid grid-cols-2 gap-2">
             <Input type="number" min={1} max={99} value={copies} aria-label="Copias" onChange={(event) => setCopies(event.target.value)} />

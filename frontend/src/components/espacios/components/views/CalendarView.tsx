@@ -77,7 +77,7 @@ function StatusGlyph({ status, color, isDone }: { status: TareaStatus; color: st
   if (isDone || status === 'done' || status === 'closed') {
     return (
       <span className="fc-chip-glyph" style={{ background: color }}>
-        <Check className="h-2 w-2" strokeWidth={3} />
+        <Check className="h-2 w-2" />
       </span>
     );
   }
@@ -205,7 +205,7 @@ export default function CalendarView({
                   openCreateForDate(dateStr);
                 }}
               >
-                <Plus className="h-3 w-3" strokeWidth={2.5} />
+                <Plus className="h-3 w-3" />
               </Button>
             </WithHoverTooltip>
           )}
@@ -219,7 +219,7 @@ export default function CalendarView({
   return (
     <div className="espacios-calendar flex h-full min-h-0 flex-1 flex-col bg-[var(--bg-elevated)]">
       {scheduledCount === 0 && tareas.length > 0 && (
-        <div className="shrink-0 border-b border-dashed border-[var(--border-subtle)] px-4 py-2 text-center text-xs text-[var(--text-muted)]">
+        <div className="shrink-0 border-b border-dashed border-[var(--border-subtle)] px-4 py-2 text-center text-sm text-[var(--text-muted)]">
           Ninguna tarea tiene fecha. Haz clic en un día o en el + para crear/asignar fechas.
         </div>
       )}
@@ -278,7 +278,7 @@ export default function CalendarView({
         <aside className="hidden shrink-0 flex-row items-center justify-end gap-4 border-t border-[var(--border-subtle)] px-3 py-1.5 sm:flex">
           {overdueCount > 0 && (
             <div
-              className="inline-flex items-center gap-1.5 text-[11px] text-[var(--accent-red)]"
+              className="inline-flex items-center gap-1.5 text-xs text-[var(--accent-red)]"
               title={`${overdueCount} retrasadas`}
             >
               <span className="font-semibold">{overdueCount}</span>
@@ -287,7 +287,7 @@ export default function CalendarView({
           )}
           {unscheduledCount > 0 && (
             <div
-              className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]"
+              className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
               title={`${unscheduledCount} sin programar`}
             >
               <span className="font-semibold">{unscheduledCount}</span>
@@ -296,7 +296,7 @@ export default function CalendarView({
           )}
           {overdueCount === 0 && unscheduledCount === 0 && scheduledCount > 0 && (
             <div
-              className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]"
+              className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
               title={`${scheduledCount} programadas`}
             >
               <span className="font-semibold">{scheduledCount}</span>

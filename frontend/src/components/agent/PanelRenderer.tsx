@@ -61,7 +61,7 @@ function PanelFrame({ title, answered, dismissed, onDismiss, meta, children }: {
 }) {
   return <section aria-label={title} data-panel-state={answered ? 'answered' : dismissed ? 'dismissed' : 'open'} className="agent-panel">
     <p className="agent-panel__title">{title}{answered
-      ? <span className="agent-panel__meta"><Check size={11} className="mr-0.5 inline" aria-hidden="true" />Respondido</span>
+      ? <span className="agent-panel__meta"><Check size={12} className="mr-0.5 inline" aria-hidden="true" />Respondido</span>
       : dismissed
         ? <span className="agent-panel__meta">Omitido</span>
         : meta && <span className="agent-panel__meta">{meta}</span>}
@@ -96,11 +96,11 @@ function ChoicePanel({ panel, props, onRespond }: PanelViewProps<z.infer<typeof 
     <div className="agent-panel__options" onKeyDown={onKeyDown}>
       {props.options.map((option, index) => <button key={option} type="button" className="agent-panel__option" aria-pressed={chosen === option}
         aria-keyshortcuts={shortcuts ? String(index + 1) : undefined} disabled={closed || pending !== null} onClick={() => void choose(option)}>
-        {chosen === option && <Check size={13} strokeWidth={2.5} aria-hidden="true" />}
+        {chosen === option && <Check size={14} aria-hidden="true" />}
         {shortcuts && <kbd aria-hidden="true" className="agent-panel__key">{index + 1}</kbd>}{option}
       </button>)}
       {custom && <button type="button" className="agent-panel__option" aria-pressed="true" disabled>
-        <Check size={13} strokeWidth={2.5} aria-hidden="true" />{custom}
+        <Check size={14} aria-hidden="true" />{custom}
       </button>}
     </div>
     {!closed && <form className="agent-panel__other" onSubmit={(event) => {
@@ -275,7 +275,7 @@ export function TablePanel({ props, onCloseFull }: { props: z.infer<typeof table
     <div className="agent-panel__table"><DataTable columns={props.columns} rows={rows} numeric={numeric} limit={TABLE_PREVIEW_ROWS} sort={sort} onSort={onSort} /></div>
     {empty}
     {rows.length > TABLE_PREVIEW_ROWS && <button type="button" className="agent-panel__more" onClick={() => setFull(true)}>
-      Ver las {rows.length} filas<ArrowRight size={13} aria-hidden="true" />
+      Ver las {rows.length} filas<ArrowRight size={14} aria-hidden="true" />
     </button>}
     {viewer}
   </section>;
@@ -365,7 +365,7 @@ function PagePanel({ props, sessionId }: PanelViewProps<z.infer<typeof pageSchem
     {pagePreview(failed, url, clipped, clipSeat, () => setFull(true))}
     {full && url && <PanelViewer title={props.title} icon={AppWindow} onClose={() => setFull(false)}
       actions={<>{saveButton}<button type="button" className="agent-panel__tool" aria-label="Abrir en una ventana aparte" title="Abrir en una ventana aparte"
-        onClick={() => void openWindow()}><ExternalLink size={15} aria-hidden="true" /></button></>}>
+        onClick={() => void openWindow()}><ExternalLink size={16} aria-hidden="true" /></button></>}>
       <div ref={viewerSeat} className="agent-panel-viewer__content" />
     </PanelViewer>}
   </section>;

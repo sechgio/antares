@@ -54,7 +54,7 @@ function BotAvatarImage({ src, name, color, size, working }: BotAvatarProps & { 
         data-working={working}
         style={{ width: size, height: size, color: 'white', backgroundColor: color }}
       >
-        <span aria-hidden="true" className="rounded bg-black/55 px-0.5 font-semibold" style={{ fontSize: size / 2 }}>
+        <span aria-hidden="true" className="rounded-sm bg-[color:color-mix(in_srgb,var(--bg-base)_55%,transparent)] px-0.5 font-semibold text-[var(--text-primary)]" style={{ fontSize: size / 2 }}>
           {Array.from(name.trim())[0]?.toLocaleUpperCase('es') || '?'}
         </span>
       </span>

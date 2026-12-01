@@ -68,7 +68,7 @@ export default function TextSection({
         <div className="flex items-center gap-1.5">
           <input
             type="color"
-            className="h-7 w-7 shrink-0 cursor-pointer rounded border-0 bg-transparent"
+            className="h-7 w-7 shrink-0 cursor-pointer rounded-sm border-0 bg-transparent"
             value={v['--color'] || '#1e1e1e'}
             onChange={(e) => setVarLive('--color', e.target.value)}
             onBlur={() => onCommitLive?.()}
@@ -98,7 +98,7 @@ export default function TextSection({
           />
           <div className="canvas-z-order canvas-z-order--compact shrink-0">
             {TEXT_STYLE_TOGGLES.map(({ icon: Icon, key, on, label }) => (
-              <WithHoverTooltip key={on} label={label} placement="bottom" variant="dark">
+              <WithHoverTooltip key={on} label={label} placement="bottom">
                 <Button variant="none" size="none"
                   className="canvas-icon-btn"
                   aria-label={label}
@@ -130,7 +130,7 @@ export default function TextSection({
         <div className="canvas-text-align-tools">
           <div role="group" aria-label="Alineación horizontal">
             {TEXT_H_ALIGN.map(({ icon: Icon, align, label }) => (
-              <WithHoverTooltip key={align} label={label} placement="bottom" variant="dark">
+              <WithHoverTooltip key={align} label={label} placement="bottom">
                 <Button variant="none" size="none"
                   className="canvas-icon-btn"
                   aria-label={label}
@@ -145,7 +145,7 @@ export default function TextSection({
           <div className="canvas-text-align-tools-sep" aria-hidden />
           <div role="group" aria-label="Alineación vertical">
             {TEXT_V_ALIGN.map(({ icon: Icon, align, label }) => (
-              <WithHoverTooltip key={align} label={label} placement="bottom" variant="dark">
+              <WithHoverTooltip key={align} label={label} placement="bottom">
                 <Button variant="none" size="none"
                   className="canvas-icon-btn"
                   aria-label={label}

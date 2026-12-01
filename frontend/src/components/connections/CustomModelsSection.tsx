@@ -214,10 +214,10 @@ function ModelCombobox({
               aria-selected={item.model === value.trim()}
               onMouseDown={(event) => { event.preventDefault(); onChange(item.model); setOpen(false); }}
               onMouseEnter={() => setHighlighted(index)}
-              className={`flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-xs ${index === highlighted ? 'bg-[var(--bg-input)]' : ''}`}
+              className={`flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-sm ${index === highlighted ? 'bg-[var(--bg-input)]' : ''}`}
             >
               <span className="truncate font-mono text-[var(--text-primary)]">{item.model}</span>
-              {item.label && <span className="shrink-0 text-[11px] text-[var(--text-muted)]">{item.label}</span>}
+              {item.label && <span className="shrink-0 text-xs text-[var(--text-muted)]">{item.label}</span>}
             </div>
           ))}
         </div>
@@ -322,14 +322,14 @@ function CustomModelEditor({
     { value: 'none', label: 'Sin clave' },
   ];
 
-  const fieldLabel = 'block text-xs font-medium text-[var(--text-secondary)]';
-  const helper = 'mt-1 block text-[11px] font-normal text-[var(--text-muted)]';
+  const fieldLabel = 'block text-sm font-medium text-[var(--text-secondary)]';
+  const helper = 'mt-1 block text-xs font-normal text-[var(--text-muted)]';
   const fieldError = (message: string | null) =>
-    message ? <span role="alert" className="mt-1 block text-[11px] font-normal text-[var(--accent-red)]">{message}</span> : null;
+    message ? <span role="alert" className="mt-1 block text-xs font-normal text-[var(--accent-red)]">{message}</span> : null;
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 animate-fade-in"
+      className="fixed inset-0 z-modal flex items-center justify-center p-4 animate-fade-in"
       style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 88%, transparent)', backdropFilter: 'blur(6px)' }}
       onMouseDown={(event) => { if (event.target === event.currentTarget && !form.saving) onClose(); }}
     >
@@ -339,7 +339,7 @@ function CustomModelEditor({
         aria-modal="true"
         aria-labelledby={`${baseId}-title`}
         tabIndex={-1}
-        className="flex max-h-[min(90vh,720px)] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--bg-base)] shadow-xl animate-scale-in"
+        className="flex max-h-[min(90vh,720px)] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--bg-base)] shadow-lg animate-scale-in"
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !form.saving) {
             event.stopPropagation();
@@ -348,10 +348,10 @@ function CustomModelEditor({
         }}
       >
         <div className="border-b border-[var(--border-subtle)] px-5 py-4">
-          <h3 id={`${baseId}-title`} className="text-sm font-semibold text-[var(--text-primary)]">
+          <h3 id={`${baseId}-title`} className="text-md font-semibold text-[var(--text-primary)]">
             {form.id ? 'Editar modelo personalizado' : 'Añadir modelo personalizado'}
           </h3>
-          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">Configura un proveedor y un modelo en este equipo.</p>
+          <p className="mt-0.5 text-sm text-[var(--text-secondary)]">Configura un proveedor y un modelo en este equipo.</p>
         </div>
 
         <form
@@ -411,7 +411,7 @@ function CustomModelEditor({
             <div>
               <span className={fieldLabel}>Autenticación</span>
               <SegmentedControl
-                className="mt-1.5 flex gap-0.5 rounded-lg bg-[var(--bg-input)] p-0.5 [&>button]:text-[11px]"
+                className="mt-1.5 flex gap-0.5 rounded-lg bg-[var(--bg-input)] p-0.5 [&>button]:text-xs"
                 aria-label="Autenticación del modelo personalizado"
                 options={authOptions}
                 value={form.auth}
@@ -465,13 +465,13 @@ function CustomModelEditor({
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="px-0 text-xs text-[var(--text-secondary)] hover:bg-transparent hover:text-[var(--text-primary)]"
+                className="px-0 text-sm text-[var(--text-secondary)] hover:bg-transparent hover:text-[var(--text-primary)]"
                 aria-expanded={form.advanced}
                 aria-controls={`${baseId}-advanced`}
                 disabled={form.saving}
                 onClick={() => patch({ advanced: !form.advanced })}
               >
-                {form.advanced ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                {form.advanced ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 Opciones avanzadas
               </Button>
               {form.advanced && (
@@ -560,7 +560,7 @@ function CustomModelEditor({
             </div>
 
             {form.error && (
-              <p role="alert" className="flex items-start gap-1.5 rounded-lg border border-[color:color-mix(in_srgb,var(--accent-red)_35%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-red)_8%,transparent)] px-3 py-2 text-[11px] text-[var(--accent-red)]">
+              <p role="alert" className="flex items-start gap-1.5 rounded-lg border border-[color:color-mix(in_srgb,var(--accent-red)_35%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-red)_8%,transparent)] px-3 py-2 text-xs text-[var(--accent-red)]">
                 <AlertCircle size={12} className="mt-px shrink-0" />
                 <span className="break-words">{form.error}</span>
               </p>
@@ -655,21 +655,21 @@ export default function CustomModelsSection({
     }
   };
 
-  const rowAction = 'h-7 gap-1 px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]';
+  const rowAction = 'h-7 gap-1 px-2 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)]';
 
   return (
     <section className="mt-8" aria-label="Modelos personalizados">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+          <h3 className="text-md font-semibold text-[var(--text-primary)]">
             Modelos personalizados · {providers.length}
           </h3>
-          <p className="mt-1 max-w-2xl text-xs text-[var(--text-secondary)]">
+          <p className="mt-1 max-w-2xl text-sm text-[var(--text-secondary)]">
             Usa modelos con tus propias claves. Las claves se guardan cifradas en este equipo y aparecen en el selector de modelos del Agente.
           </p>
         </div>
         <Button size="sm" variant="primary" onClick={openCreate}>
-          <Plus size={13} />
+          <Plus size={14} />
           Añadir modelo
         </Button>
       </div>
@@ -689,27 +689,27 @@ export default function CustomModelsSection({
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="truncate text-sm font-medium text-[var(--text-primary)]">{p.label}</span>
+                    <span className="truncate text-base font-medium text-[var(--text-primary)]">{p.label}</span>
                     {p.invalid ? (
                       <span
-                        className="text-[11px] font-medium text-[var(--accent-red)]"
+                        className="text-xs font-medium text-[var(--accent-red)]"
                         title="Esta configuración está incompleta o no es válida y no aparece en el selector de modelos."
                       >
                         No válido
                       </span>
                     ) : (
-                      <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                      <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-[var(--text-secondary)]">
                         <span className="h-1.5 w-1.5 rounded-full" style={{ background: TONE_COLOR[tone] }} />
                         {providerStatusText(p, st)}
                       </span>
                     )}
                   </div>
                   {p.invalid ? (
-                    <p className="mt-0.5 break-words text-[11px] text-[var(--text-secondary)]">
+                    <p className="mt-0.5 break-words text-xs text-[var(--text-secondary)]">
                       No se pudo leer su configuración guardada ({p.id}). Elimínalo y vuelve a crearlo.
                     </p>
                   ) : (
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-secondary)]">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-secondary)]">
                       <span className="truncate font-mono text-[var(--text-primary)]">{p.default_model}</span>
                       <span aria-hidden>·</span>
                       <span>{apiFormatLabel(p.api)}</span>
@@ -719,7 +719,7 @@ export default function CustomModelsSection({
                         <>
                           <span aria-hidden>·</span>
                           <span className="inline-flex items-center gap-1 font-mono">
-                            <Lock size={10} />
+                            <Lock size={12} />
                             {p.key_masked}
                           </span>
                         </>
@@ -727,7 +727,7 @@ export default function CustomModelsSection({
                     </div>
                   )}
                   {st && !st.reachable && st.error && (
-                    <p role="alert" className="mt-1.5 flex items-start gap-1.5 text-[11px] text-[var(--accent-red)]">
+                    <p role="alert" className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--accent-red)]">
                       <AlertCircle size={12} className="mt-px shrink-0" />
                       <span className="break-words">{st.error}</span>
                     </p>
@@ -744,7 +744,7 @@ export default function CustomModelsSection({
                         disabled={busy || (p.needs_key && !p.has_key)}
                         onClick={() => void probe(p)}
                       >
-                        <PlugZap size={13} />
+                        <PlugZap size={14} />
                         {busy ? 'Probando…' : 'Probar'}
                       </Button>
                       <Button
@@ -755,7 +755,7 @@ export default function CustomModelsSection({
                         disabled={busy}
                         onClick={() => openEdit(p)}
                       >
-                        <Pencil size={13} />
+                        <Pencil size={14} />
                         Editar
                       </Button>
                     </>
@@ -768,7 +768,7 @@ export default function CustomModelsSection({
                     disabled={busy}
                     onClick={() => void remove(p)}
                   >
-                    <Trash2 size={13} />
+                    <Trash2 size={14} />
                     Eliminar
                   </Button>
                 </div>
@@ -777,7 +777,7 @@ export default function CustomModelsSection({
           })}
         </ul>
       ) : (
-        <p className="mt-4 rounded-xl border border-dashed border-[var(--border-subtle)] px-4 py-6 text-center text-xs text-[var(--text-muted)]">
+        <p className="mt-4 rounded-xl border border-dashed border-[var(--border-subtle)] px-4 py-6 text-center text-sm text-[var(--text-muted)]">
           Todavía no hay modelos personalizados. Añade uno para usar tus propias claves en el Agente.
         </p>
       )}

@@ -50,7 +50,7 @@ export default function PathEditToolbar({
       {ITEMS.map(({ id, icon: Icon, title }) => {
         const isActive = active === id;
         return (
-          <WithHoverTooltip key={id} label={title} variant="dark">
+          <WithHoverTooltip key={id} label={title}>
             <Button variant="none" size="none"
               className={`canvas-path-edit-btn${isActive ? ' is-active' : ''}`}
               aria-label={title}
@@ -65,7 +65,7 @@ export default function PathEditToolbar({
       {canClosePath && onToggleClosed && (
         <>
           <span className="canvas-path-edit-sep" aria-hidden />
-          <WithHoverTooltip label={pathClosed ? 'Abrir trazo' : 'Cerrar trazo'} variant="dark">
+          <WithHoverTooltip label={pathClosed ? 'Abrir trazo' : 'Cerrar trazo'}>
             <Button variant="none" size="none"
               className={`canvas-path-edit-btn${pathClosed ? ' is-active' : ''}`}
               aria-label={pathClosed ? 'Abrir trazo' : 'Cerrar trazo'}

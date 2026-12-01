@@ -63,15 +63,15 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
                 <h3 className="text-lg font-semibold text-[var(--text-primary)]">
                   Ocurrió un error inesperado en la interfaz
                 </h3>
-                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                <p className="mt-1 text-sm text-[var(--text-muted)]">
                   Se ha producido una excepción no capturada en esta sección de la aplicación.
                 </p>
 
                 {this.state.error && (
-                  <div className="mt-4 max-h-36 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 font-mono text-xs text-[var(--accent-red)]">
+                  <div className="mt-4 max-h-36 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 font-mono text-sm text-[var(--accent-red)]">
                     <p className="font-semibold">{this.state.error.name}: {this.state.error.message}</p>
                     {this.state.error.stack && (
-                      <pre className="mt-1 whitespace-pre-wrap text-[11px] text-[var(--text-secondary)]">
+                      <pre className="mt-1 whitespace-pre-wrap text-xs text-[var(--text-secondary)]">
                         {this.state.error.stack.split('\n').slice(0, 4).join('\n')}
                       </pre>
                     )}

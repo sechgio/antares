@@ -683,7 +683,7 @@ const PreviewPanel = forwardRef<HTMLIFrameElement, PreviewPanelProps>(
     if (!renderedHtml) {
       return (
         <div className={`flex-1 p-2 overflow-auto flex justify-center items-start ${bgClass}`}>
-          <div className="text-[var(--text-muted)] text-sm">Seleccione datos y una plantilla para ver la vista previa</div>
+          <div className="text-[var(--text-muted)] text-base">Seleccione datos y una plantilla para ver la vista previa</div>
         </div>
       );
     }
@@ -695,7 +695,7 @@ const PreviewPanel = forwardRef<HTMLIFrameElement, PreviewPanelProps>(
           srcDoc={renderedHtml}
           sandbox="allow-same-origin"
           title="Vista previa de plantilla"
-          className="bg-white text-black shadow-2xl"
+          className="bg-paper text-paper-ink shadow-lg"
           scrolling={isFixedA4TemplatePreview(customTemplate) ? 'no' : undefined}
           onLoad={handleIframeLoad}
           style={{

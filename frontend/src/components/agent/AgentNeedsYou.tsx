@@ -39,12 +39,12 @@ export function AgentNeedsYou({ onOpen, hidden }: { onOpen?: (sessionId: string)
   if (hidden || !inbox || (!inbox.needs_you.length && !inbox.suggestions.length)) return null;
   return (
     <section aria-label="Te necesita" className="mb-2 space-y-2">
-      <h3 className="px-1 text-xs font-medium text-[var(--text-secondary)]">Te necesita</h3>
+      <h3 className="px-1 text-sm font-medium text-[var(--text-secondary)]">Te necesita</h3>
       <ul className="space-y-2">
         {inbox.needs_you.map((item) => (
           <li
             key={item.id}
-            className="space-y-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1.5 text-[13px]"
+            className="space-y-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1.5 text-base"
           >
             <p className="break-words font-medium text-[var(--text-primary)]">
               #{item.number} {item.title}
@@ -63,7 +63,7 @@ export function AgentNeedsYou({ onOpen, hidden }: { onOpen?: (sessionId: string)
         {inbox.suggestions.map((item) => (
           <li
             key={item.id}
-            className="space-y-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1.5 text-[13px]"
+            className="space-y-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1.5 text-base"
           >
             <p className="break-words font-medium text-[var(--text-primary)]">{item.title}</p>
             <p className="break-words text-[var(--text-secondary)]">{item.why}</p>

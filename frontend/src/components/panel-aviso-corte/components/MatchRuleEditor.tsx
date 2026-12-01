@@ -26,10 +26,10 @@ export default function MatchRuleEditor({ rule, columns, onChange }: Props) {
     <div className="flex flex-col gap-2">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-[var(--text-secondary)]">Columna clave</label>
+          <label className="text-sm font-medium text-[var(--text-secondary)]">Columna clave</label>
           <ThemedSelect
             aria-label={ARIA_LABELS.matchKeyColumn}
-            triggerClassName="rounded-lg border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-sm"
+            triggerClassName="rounded-lg border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-base"
             value={rule.keyColumn}
             onChange={(value) => onChange({ ...rule, keyColumn: value })}
             options={[
@@ -39,10 +39,10 @@ export default function MatchRuleEditor({ rule, columns, onChange }: Props) {
           />
         </div>
         <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-[var(--text-secondary)]">Estrategia</label>
+          <label className="text-sm font-medium text-[var(--text-secondary)]">Estrategia</label>
           <ThemedSelect
             aria-label={ARIA_LABELS.matchStrategy}
-            triggerClassName="rounded-lg border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-sm"
+            triggerClassName="rounded-lg border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-base"
             value={rule.strategy}
             onChange={(value) => onChange({ ...rule, strategy: value as MatchRule['strategy'] })}
             options={[
@@ -56,16 +56,16 @@ export default function MatchRuleEditor({ rule, columns, onChange }: Props) {
       </div>
       {rule.strategy === 'regex' && (
         <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-[var(--text-secondary)]">Patrón regex</label>
+          <label className="text-sm font-medium text-[var(--text-secondary)]">Patrón regex</label>
           <input
             aria-label={ARIA_LABELS.regexPattern}
             type="text"
-            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)] font-mono"
+            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-base text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)] font-mono"
             value={rule.regexPattern || ''}
             onChange={(e) => onChange({ ...rule, regexPattern: e.target.value })}
             placeholder="(?P&lt;clave&gt;...)"
           />
-          {regexInvalid && <span className="text-xs text-[var(--accent-red)]">{regexInvalid}</span>}
+          {regexInvalid && <span className="text-sm text-[var(--accent-red)]">{regexInvalid}</span>}
         </div>
       )}
     </div>

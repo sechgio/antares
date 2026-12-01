@@ -149,8 +149,8 @@ export default function PanelAvisoCorteApp() {
           </div>
 
           {session.isMatching && (
-            <div role="status" className="flex items-center gap-2 px-1 text-[11px] text-[var(--text-muted)]">
-              <Loader2 size={13} className="animate-spin" />
+            <div role="status" className="flex items-center gap-2 px-1 text-xs text-[var(--text-muted)]">
+              <Loader2 size={14} className="animate-spin" />
               Emparejando imágenes…
             </div>
           )}
@@ -167,12 +167,12 @@ export default function PanelAvisoCorteApp() {
         {session.errors.length > 0 && (
           <div role="alert" className="mt-auto px-4 py-2 border-t border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--accent-red)_5%,transparent)]">
             <div className="flex items-start gap-2">
-              <AlertTriangle size={13} className="text-[var(--accent-red)] mt-0.5 shrink-0" />
+              <AlertTriangle size={14} className="text-[var(--accent-red)] mt-0.5 shrink-0" />
               <div className="flex flex-col gap-0.5 flex-1">
                 {session.errors.map((err, i) => (
-                  <span key={i} className="text-[11px] text-[var(--accent-red)]">{err}</span>
+                  <span key={i} className="text-xs text-[var(--accent-red)]">{err}</span>
                 ))}
-                <Button variant="none" size="none" className="text-[11px] text-[var(--text-muted)] self-start hover:underline" onClick={session.clearErrors}>Descartar</Button>
+                <Button variant="none" size="none" className="text-xs text-[var(--text-muted)] self-start hover:underline" onClick={session.clearErrors}>Descartar</Button>
               </div>
             </div>
           </div>

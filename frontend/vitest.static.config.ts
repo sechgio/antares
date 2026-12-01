@@ -9,6 +9,7 @@ const STATIC_CSS_TESTS = [
   'src/components/padron/vpad-styles.test.ts',
   'src/__tests__/perfHarnessPage.test.ts',
   'src/components/canvas/__tests__/guides.test.ts',
+  'src/__tests__/designSystemCompliance.test.ts',
 ];
 
 export default defineConfig({
