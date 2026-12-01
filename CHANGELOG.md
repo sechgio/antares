@@ -62,6 +62,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - Los Bots reciben el resultado de las herramientas locales de Python en cuanto queda guardado. Esto acorta la espera entre pasos de un encargo.
+- Las frases de trabajo y razonamiento del chat se animan suavemente mientras el Bot está activo. Movimiento reducido conserva una breve entrada en opacidad.
 - Búsqueda en conversaciones más rápida.
 - Las herramientas MCP locales responden más rápido.
 - Límites de rutinas configurables por Bot desde las opciones avanzadas. El máximo admite de 1 a 10 rutinas y el intervalo mínimo para las que programa el Bot, de 5 a 1440 minutos. Los valores predeterminados siguen siendo 3 rutinas y 30 minutos.
@@ -197,6 +198,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - Agent conserva la poda de resultados entre peticiones y el marcador de caché de Claude vía OpenRouter al limitar herramientas. La compactación tiene en cuenta el espacio reservado para la respuesta, respeta el foco manual, conserva más del checkpoint anterior si falla el resumidor y guarda las entradas válidas de memoria que devuelve el modelo.
+- Los chats muestran la misma mascota que el panel Bots. La mascota gira y rebota mientras trabaja y permanece quieta con movimiento reducido.
+- En chats estrechos, los controles pueden bajar de fila. El historial de un Bot fijado queda fuera de su mascota, y si falla la imagen aparece su inicial.
 
 - Los conectores MCP locales ya no dejan procesos abiertos.
 - Un turno que agota los 40 pasos o deja un plan abierto muestra Reanudar y continúa desde el checkpoint. Una rutina que responde sin `task_report`, o que declara hecho con pasos del plan abiertos, queda incierta y conserva su fecha. El último `task_report` del turno es el que cuenta. La cola, al agotar las 3 continuaciones automáticas, deja el encargo pendiente y pausada. Reanudarla sigue ese encargo. Una delegación con `max_rounds` sigue abierta si el plan no cerró, si el turno se cortó por presupuesto o, cuando hay `done_when`, si no hubo un cierre declarado. El aviso de reanudación incluye el checkpoint.

@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from 'react';
+import { useId, useState, type CSSProperties } from 'react';
 import mascotK2 from '../../assets/orca-bot-mascots/K2.webp';
 import mascotN1 from '../../assets/orca-bot-mascots/N1.webp';
 import mascotH1 from '../../assets/orca-bot-mascots/H1.webp';
@@ -30,27 +30,57 @@ function hashSeed(seed: string): number {
 
 const BOT_MASCOTS = [mascotK2, mascotN1, mascotH1, mascotG1];
 
-export function BotAvatar({ seed, name, color, size }: {
-  seed: string;
+interface BotAvatarProps {
   name: string;
   color?: string;
   size: number;
-}) {
+  working?: boolean;
+}
+
+export function BotAvatar({ seed, color, ...props }: BotAvatarProps & { seed: string }) {
+  const src = BOT_MASCOTS[hashSeed(seed) % BOT_MASCOTS.length];
+  return <BotAvatarImage key={src} src={src} color={color || '#b3dbf4'} {...props} />;
+}
+
+function BotAvatarImage({ src, name, color, size, working }: BotAvatarProps & { src: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <span
+        role="img"
+        aria-label={name}
+        aria-hidden={!name}
+        className="agent-bot-avatar inline-flex shrink-0 items-center justify-center rounded-lg"
+        data-working={working}
+        style={{ width: size, height: size, color: 'white', backgroundColor: color }}
+      >
+        <span aria-hidden="true" className="rounded bg-black/55 px-0.5 font-semibold" style={{ fontSize: size / 2 }}>
+          {Array.from(name.trim())[0]?.toLocaleUpperCase('es') || '?'}
+        </span>
+      </span>
+    );
+  }
   return (
     <img
-      src={BOT_MASCOTS[hashSeed(seed) % BOT_MASCOTS.length]}
+      src={src}
       alt={name}
       width={size}
       height={size}
       draggable={false}
-      className="shrink-0 rounded-lg object-cover"
-      style={{ backgroundColor: color || '#b3dbf4' }}
+      onError={() => setFailed(true)}
+      className="agent-bot-avatar shrink-0 rounded-lg object-cover"
+      data-working={working}
+      style={{ backgroundColor: color }}
     />
   );
 }
 
+function agentAvatarHash(seed: string): number {
+  return hashSeed(seed.trim() || 'antares-agent');
+}
+
 export function agentAvatarVariant(seed: string): { palette: AgentAvatarPalette; mirrored: boolean } {
-  const hash = hashSeed(seed.trim() || 'antares-agent');
+  const hash = agentAvatarHash(seed);
   return {
     palette: AGENT_AVATAR_COLORS[hash % AGENT_AVATAR_COLORS.length],
     mirrored: ((hash >>> 3) & 1) === 1,
@@ -71,6 +101,7 @@ export default function AgentAvatar({
   className,
   working = false,
   color,
+  isBot,
 }: {
   seed: string;
   name?: string;
@@ -78,16 +109,21 @@ export default function AgentAvatar({
   className?: string;
   working?: boolean;
   color?: string;
+  isBot?: boolean;
 }) {
+  const gradientId = `agent-avatar-${useId().replace(/[^a-zA-Z0-9-]/g, '')}`;
+  const label = name?.trim() || 'Agente';
+  if (isBot) {
+    return <BotAvatar seed={seed} name={label} color={color} size={size} working={working} />;
+  }
   const variant = agentAvatarVariant(seed);
-  const hash = hashSeed(seed.trim() || 'antares-agent');
+  const hash = agentAvatarHash(seed);
   const { mirrored } = variant;
   const palette = color ? AGENT_AVATAR_COLORS.find((item) => item.from === color) ?? { from: color, to: color } : variant.palette;
-  const gradientId = `agent-avatar-${useId().replace(/[^a-zA-Z0-9-]/g, '')}`;
   return (
     <svg
       role="img"
-      aria-label={name?.trim() || 'Agente'}
+      aria-label={label}
       width={size}
       height={size}
       viewBox="0 0 48 48"

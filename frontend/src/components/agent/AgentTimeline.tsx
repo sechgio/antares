@@ -27,6 +27,7 @@ interface AgentIdentity {
   seed: string;
   color?: string;
   name: string;
+  isBot?: boolean;
 }
 
 const DAY_FORMAT = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'long' });
@@ -647,6 +648,7 @@ function Activity({ entries, agent, working, answering, duration, onUndo, view, 
   }
   const icons = [...new Set(calls.map((call) => (call.name === 'shell_run' ? Terminal : toolIcon(call.name))))].slice(0, 4);
   const steps = [stepsSummary(calls), notes.length > 0 ? count(notes.length, 'nota', 'notas') : ''].filter(Boolean).join(' · ');
+  const label = live ? liveActivity(entries) : duration ? `${steps} · ${workDuration(duration)}` : steps;
   return (
     <div className="w-full space-y-1.5">
       {leadNote && <AssistantBubble text={leadNote.text} />}
@@ -657,7 +659,7 @@ function Activity({ entries, agent, working, answering, duration, onUndo, view, 
         className={`agent-tool-row group ${TASK_ROW} w-fit max-w-full pr-2 text-left hover:text-[var(--text-primary)]`}
       >
         {live ? (agent
-          ? <AgentAvatar seed={agent.seed} color={agent.color} name={agent.name} size={22} className="shrink-0" working />
+          ? <AgentAvatar seed={agent.seed} color={agent.color} name={agent.name} size={22} className="shrink-0" isBot={agent.isBot} working />
           : <Loader2 size={14} className="shrink-0 animate-spin text-[var(--text-secondary)]" aria-hidden="true" />)
           : (
             <span className="agent-activity-icons flex shrink-0 items-center" aria-hidden="true">
@@ -668,8 +670,8 @@ function Activity({ entries, agent, working, answering, duration, onUndo, view, 
               ))}
             </span>
           )}
-        <span className={`min-w-0 truncate ${live ? 'agent-shimmer' : ''}`}>
-          {live ? liveActivity(entries) : duration ? `${steps} · ${workDuration(duration)}` : steps}
+        <span key={label} className={`min-w-0 truncate ${live ? 'agent-activity-label' : ''}`}>
+          {label}
         </span>
         {review > 0 && <span className="shrink-0 text-[var(--accent-red)]">· {review} por revisar</span>}
         <ChevronRight size={14} className={`shrink-0 text-[var(--text-muted)] transition-transform duration-200 ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
@@ -919,7 +921,9 @@ function sameItems<T>(left: readonly T[] | undefined, right: readonly T[] | unde
 }
 
 function sameAgent(left: AgentIdentity | undefined, right: AgentIdentity | undefined): boolean {
-  return left === right || (!!left && !!right && left.seed === right.seed && left.name === right.name && left.color === right.color);
+  return left === right || (
+    left?.seed === right?.seed && left?.name === right?.name && left?.color === right?.color && left?.isBot === right?.isBot
+  );
 }
 
 function sameAssistantTurn(prev: AssistantTurnProps, next: AssistantTurnProps): boolean {
