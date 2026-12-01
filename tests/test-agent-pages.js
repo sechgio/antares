@@ -106,9 +106,15 @@ const page = { version: 1, title: 'Trabajos', html: '<h1>Trabajos</h1><input id=
       assert.equal(params.artifact_id, 'p1');
       return { page };
     } });
-    stubModule('electron/agent-browser', { openPage: async (value, scheme) => {
-      assert.equal(value, page); assert.equal(scheme, 'dark'); opened += 1;
-    } });
+    let openedPdf = 0;
+    stubModule('electron/agent-browser', {
+      openPage: async (value, scheme) => {
+        assert.equal(value, page); assert.equal(scheme, 'dark'); opened += 1;
+      },
+      openDocument: async (filename, hash) => {
+        assert.equal(filename, 'Informe.pdf'); assert.equal(hash, 'revision'); openedPdf += 1;
+      },
+    });
     stubModule('electron', { shell: { openPath: () => { shellOpens += 1; } } });
     const { handleAgentCall } = require('../electron/agent-handlers');
     const miniature = await handleAgentCall('agent_artifact_action', {
@@ -133,11 +139,18 @@ const page = { version: 1, title: 'Trabajos', html: '<h1>Trabajos</h1><input id=
     const pdfActions = [];
     stubModule('electron/ipc-router', { _callBackend: async (_method, params) => {
       pdfActions.push(params.action);
-      return params.action === 'file' ? { path: 'Informe.pdf' } : { png_base64: 'png' };
+      return params.action === 'file' ? { path: 'Informe.pdf', sha256: 'revision' } : { png_base64: 'png' };
     } });
     const pdf = await handleAgentCall('agent_artifact_action', { session_id: 's1', artifact_id: 'pdf', action: 'preview' });
     assert.equal(pdf.result.png_base64, 'png');
     assert.deepEqual(pdfActions, ['file', 'preview']);
+    const request = { session_id: 's1', artifact_id: 'pdf', action: 'open_in_browser' };
+    await assert.rejects(handleAgentCall('agent_artifact_action', { ...request, sha256: 'anterior' }), /PDF cambió/);
+    assert.equal(openedPdf, 0);
+    const openedDocument = await handleAgentCall('agent_artifact_action', { ...request, sha256: 'revision' });
+    assert.deepEqual(openedDocument.result, { opened: true });
+    assert.equal(openedPdf, 1);
+    assert.equal(shellOpens, 0);
     console.log('Páginas: esquema privilegiado, aislamiento, reapertura y acción IPC aprobados.');
   } finally {
     preview.close();

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { pipeline } = require('node:stream/promises');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 
 const HOST = '127.0.0.1';
@@ -51,6 +52,7 @@ let watcher = null;
 let reloadTimer = null;
 let onChange = null;
 const pages = new Map();
+const documents = new Map();
 
 const LOCAL_PREVIEW_CSP =
   "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; " +
@@ -74,15 +76,56 @@ function hosts() {
   return new Set([`${HOST}:${port}`, `localhost:${port}`]);
 }
 
-async function handle(req, res) {
-  const deny = (status) => {
-    res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end(String(status));
+function fileRange(header, size) {
+  const range = /^bytes=(\d*)-(\d*)$/i.exec(header || '');
+  if (!range || (!range[1] && !range[2])) return null;
+  const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+  const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+  return start < size && start <= end && (range[1] || Number(range[2]) > 0) ? { start, end } : false;
+}
+
+async function serveFile(req, res, file, stat, type) {
+  const range = req.method === 'GET' ? fileRange(req.headers.range, stat.size) : null;
+  const headers = {
+    'Content-Type': type,
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': LOCAL_PREVIEW_CSP,
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': PREVIEW_PERMISSIONS_POLICY,
   };
-  if (req.method !== 'GET' && req.method !== 'HEAD') return deny(405);
-  if (!hosts().has(String(req.headers.host || '').toLowerCase())) return deny(403);
+  if (range === false) {
+    res.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}` });
+    return res.end();
+  }
+  const length = range ? range.end - range.start + 1 : stat.size;
+  res.writeHead(range ? 206 : 200, {
+    ...headers,
+    'Content-Length': length,
+    ...(range ? { 'Content-Range': `bytes ${range.start}-${range.end}/${stat.size}` } : {}),
+  });
+  if (req.method === 'HEAD' || !length) return res.end();
+  await pipeline(file.createReadStream({ ...range, autoClose: false }), res);
+}
+
+function fileIdentity(stat) {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+}
+
+async function servePath(req, res, filename, identity, type, isCurrent) {
+  const file = await fs.promises.open(filename, 'r');
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || fileIdentity(stat) !== identity || !isCurrent()) throw new Error('Archivo no disponible');
+    await serveFile(req, res, file, stat, type);
+  } finally {
+    await file.close();
+  }
+}
+
+async function serveLocal(req, res, pathname, deny) {
   const prefix = `/${token}/`;
-  const pathname = String(req.url || '').split(/[?#]/)[0];
   if (!root || !pathname.startsWith(prefix)) return deny(404);
   let rel;
   try {
@@ -91,35 +134,39 @@ async function handle(req, res) {
     return deny(400);
   }
   if (rel.includes('\0')) return deny(400);
-  let target = path.resolve(root, rel || '.');
-  if (!inside(target, root)) return deny(404);
-  try {
-    const realRoot = await fs.promises.realpath(root);
-    let real = await fs.promises.realpath(target);
+  const dir = root;
+  const target = path.resolve(dir, rel || '.');
+  if (!inside(target, dir)) return deny(404);
+  const realRoot = await fs.promises.realpath(dir);
+  let real = await fs.promises.realpath(target);
+  if (!inside(real, realRoot)) return deny(404);
+  let stat = await fs.promises.stat(real);
+  if (stat.isDirectory()) {
+    real = await fs.promises.realpath(path.join(real, 'index.html'));
     if (!inside(real, realRoot)) return deny(404);
-    let stat = await fs.promises.stat(real);
-    if (stat.isDirectory()) {
-      target = path.join(real, 'index.html');
-      real = await fs.promises.realpath(target);
-      if (!inside(real, realRoot)) return deny(404);
-      stat = await fs.promises.stat(real);
-    }
-    if (!stat.isFile()) return deny(404);
-    res.writeHead(200, {
-      'Content-Type': TYPES[path.extname(real).toLowerCase()] || 'application/octet-stream',
-      'Content-Length': stat.size,
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': LOCAL_PREVIEW_CSP,
-      'Referrer-Policy': 'no-referrer',
-      'Permissions-Policy': PREVIEW_PERMISSIONS_POLICY,
-    });
-    if (req.method === 'HEAD') return res.end();
-    fs.createReadStream(real)
-      .on('error', () => res.destroy())
-      .pipe(res);
+    stat = await fs.promises.stat(real);
+  }
+  if (!stat.isFile()) return deny(404);
+  await servePath(req, res, real, fileIdentity(stat), TYPES[path.extname(real).toLowerCase()] || 'application/octet-stream',
+    () => pathname.startsWith(`/${token}/`));
+}
+
+async function handle(req, res) {
+  const deny = (status) => {
+    res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(String(status));
+  };
+  if (req.method !== 'GET' && req.method !== 'HEAD') return deny(405);
+  if (!hosts().has(String(req.headers.host || '').toLowerCase())) return deny(403);
+  const pathname = String(req.url || '').split(/[?#]/)[0];
+  const document = documents.get(pathname);
+  try {
+    if (document) await servePath(req, res, document.path, document.identity, TYPES['.pdf'],
+      () => documents.get(pathname) === document);
+    else await serveLocal(req, res, pathname, deny);
   } catch {
-    deny(404);
+    if (res.headersSent) res.destroy();
+    else deny(404);
   }
 }
 
@@ -197,7 +244,13 @@ async function open(file, { onReload } = {}) {
   return { url: `${origin}/${token}/${rel}`, root: dir, server: true };
 }
 
-function owns(url) {
+function ownsHttp(parsed, includeDocuments) {
+  return !!server && parsed.origin === origin &&
+    ((includeDocuments && documents.has(parsed.pathname)) ||
+      (!!root && parsed.pathname.startsWith(`/${token}/`)));
+}
+
+function owns(url, includeDocuments = true) {
   let parsed;
   try {
     parsed = new URL(url);
@@ -212,7 +265,30 @@ function owns(url) {
       return false;
     }
   }
-  return isPage(url) || (!!server && !!root && parsed.origin === origin && parsed.pathname.startsWith(`/${token}/`));
+  return isPage(url) || ownsHttp(parsed, includeDocuments);
+}
+
+async function openDocument(filename, sha256) {
+  const file = await fs.promises.open(filename, 'r');
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > 100 * 1024 * 1024) throw new Error('El PDF ya no está disponible');
+    const hash = crypto.createHash('sha256');
+    for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk);
+    const identity = fileIdentity(stat);
+    if (hash.digest('hex') !== sha256 || identity !== fileIdentity(await file.stat()))
+      throw new Error('El PDF cambió; vuelve a generarlo antes de abrirlo');
+    await listen();
+    const pathname = `/document/${crypto.randomBytes(16).toString('hex')}/${encodeURIComponent(path.basename(filename))}`;
+    documents.set(pathname, { path: filename, identity });
+    return `${origin}${pathname}#view=FitH`;
+  } finally {
+    await file.close();
+  }
+}
+
+function releaseDocument(url) {
+  documents.delete(new URL(url).pathname);
 }
 
 const PAGE_SCHEME = 'antares-page';
@@ -338,6 +414,7 @@ function close() {
   fileRoot = '';
   onChange = null;
   pages.clear();
+  documents.clear();
 }
 
 function originUrl() {
@@ -345,5 +422,6 @@ function originUrl() {
 }
 
 module.exports = {
-  open, owns, openPage, embedPage, isPage, releasePage, close, originUrl, pageResponse, registerPageScheme, installPageProtocol,
+  open, owns, openPage, embedPage, isPage, releasePage, openDocument, releaseDocument,
+  close, originUrl, pageResponse, registerPageScheme, installPageProtocol,
 };

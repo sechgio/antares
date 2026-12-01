@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const { createHash } = require('node:crypto');
 const http = require('node:http');
 const Module = require('node:module');
 const os = require('node:os');
@@ -64,6 +65,9 @@ async function serverTest() {
   const css = await get(new URL('css/app.css', opened.url).href);
   assert(css.status === 200 && css.type.startsWith('text/css'), 'sirve los recursos relativos de la carpeta');
   assert(String(css.headers['content-security-policy']).startsWith("default-src 'none'"), 'los recursos servidos también llevan la CSP');
+  const partial = await fetch(new URL('informe.pdf', opened.url), { headers: { Range: 'bytes=0-7' } });
+  assert(partial.status === 206 && partial.headers.get('content-range') === 'bytes 0-7/13'
+    && await partial.text() === '%PDF-1.7', 'sirve solo el tramo solicitado de un PDF local');
   const folder = await get(new URL('./', opened.url).href);
   assert(folder.status === 200 && folder.body === '<h1>Hola</h1>', 'una carpeta sirve su index.html');
   const prefix = url.pathname.split('/')[1];
@@ -83,6 +87,37 @@ async function serverTest() {
   while (!reloads && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
   assert(reloads === 1, 'guardar un archivo de la carpeta recarga la vista previa una vez');
   return opened.url;
+}
+
+async function documentTest() {
+  const file = path.join(site, 'Documento de prueba.pdf');
+  const bytes = Buffer.alloc(2 * 1024 * 1024, 'a');
+  bytes.write('%PDF-1.7');
+  fs.writeFileSync(file, bytes);
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const url = await preview.openDocument(file, digest);
+  const size = bytes.length;
+  const head = await fetch(url, { method: 'HEAD' });
+  assert(head.status === 200 && head.headers.get('accept-ranges') === 'bytes'
+    && Number(head.headers.get('content-length')) === size && !(await head.text()), 'HEAD anuncia tamaño y rangos sin enviar el documento');
+  for (const [range, status, expected, length] of [
+    ['bytes=0-65535', 206, `bytes 0-65535/${size}`, 65536],
+    ['bytes=-32', 206, `bytes ${size - 32}-${size - 1}/${size}`, 32],
+    [`bytes=${size - 8}-`, 206, `bytes ${size - 8}-${size - 1}/${size}`, 8],
+    [`bytes=${size}-`, 416, `bytes */${size}`, 0],
+    ['bytes=-0', 416, `bytes */${size}`, 0],
+    ['bytes=0-2,4-6', 200, null, size],
+  ]) {
+    const response = await fetch(url, { headers: { Range: range } });
+    assert(response.status === status && response.headers.get('content-range') === expected
+      && (await response.arrayBuffer()).byteLength === length, `responde al rango ${range} con ${length} bytes`);
+  }
+  assert((await get(new URL('index.html', url).href)).status === 404, 'la URL del documento no concede acceso a archivos hermanos');
+  fs.writeFileSync(file, Buffer.alloc(size, 'b'));
+  assert((await get(url)).status === 404, 'una revisión abierta deja de servirse si el PDF fue sustituido');
+  await require('node:assert/strict').rejects(preview.openDocument(file, digest), /PDF cambió/);
+  preview.releaseDocument(url);
+  assert(!preview.owns(url), 'cerrar la vista revoca su URL');
 }
 
 async function browserTest() {
@@ -197,6 +232,14 @@ async function browserTest() {
     await browser.run('web_open', { url: path.join(site, 'informe.pdf') }, { sessionId: 's1', resolvePath });
     assert(/^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}\/informe\.pdf$/.test(loaded[loaded.length - 1]),
       'web_open con un .pdf local abre la vista previa');
+    const pdf = path.join(site, 'informe.pdf');
+    const pdfTab = await browser.openDocument(pdf, createHash('sha256').update(fs.readFileSync(pdf)).digest('hex'));
+    browser.release('s1');
+    assert(pdfTab.active_tab !== 'agent' && browser.state().url === pdfTab.url
+      && new URL(pdfTab.url).hash === '#view=FitH'
+      && (await get(pdfTab.url)).type === 'application/pdf', 'el PDF sigue abierto al terminar la sesión efímera del agente');
+    browser.closeTab(pdfTab.active_tab);
+    assert((await get(pdfTab.url)).status === 404, 'cerrar la pestaña retira el PDF del servidor');
     await browser.run('web_open', { url: 'foto.png' }, { sessionId: 's1', resolvePath });
     assert(/\/foto\.png$/.test(loaded[loaded.length - 1]), 'una ruta relativa a una imagen también se previsualiza');
     let pdfWeb = null;
@@ -237,6 +280,7 @@ async function fallbackTest() {
     const url = await serverTest();
     preview.close();
     assert(!preview.owns(url), 'cerrar detiene la vista previa');
+    await documentTest();
     await browserTest();
     await fallbackTest();
   } finally {

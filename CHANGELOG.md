@@ -7,11 +7,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Changed
-- La página interactiva del chat se muestra en un solo iframe aislado (`antares-page`). Al abrirla a pantalla completa se mueve ese iframe, así que filtros y gráficos siguen donde estaban, y el documento deja de publicarse en el servidor local de archivos.
-
 ### Added
 - Puedes pedir un agente nuevo en el chat de Agentes. Revisa y ajusta la propuesta antes de guardar y abre el agente desde la misma tarjeta.
+- Los informes PDF del chat se pueden abrir en una pestaña del navegador integrado con zoom y navegación por páginas. El servidor de vista previa admite lecturas parciales de archivos locales.
 - Cada Bot puede guardar hasta tres modelos de respaldo en orden y elegir un modelo para capturar recuerdos, consolidar el diario y compactar conversaciones. Si el proveedor sigue devolviendo un 429 o un 5xx antes de ejecutar efectos, el turno puede continuar con un respaldo y registra qué modelo usó. Complementos admite conectar xAI (Grok).
 - Un Bot puede activarse cuando llega una fila nueva a una hoja
 - Cada Bot tiene su propia sesión de navegador. Las conversaciones sin perfil, incluido el chat de Antares, conservan el acceso a la sesión histórica. Al borrar un Bot se elimina su almacenamiento del navegador integrado y de los motores externos dedicados.
@@ -82,6 +80,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - La guía del agente pide avisos breves cuando un hallazgo, un cambio de plan o una espera afecten la entrega. El agente puede consultar el origen de un recuerdo y debe proponer en el chat los cambios a recuerdos que el usuario confirmó o corrigió. La memoria impide sobrescribirlos o sustituirlos desde la herramienta del agente.
 - En «Acceso completo» los comandos de terminal de Agent (`shell_run`, `shell_job_start`) se ejecutan sin pedir aprobación; en los demás modos cada comando la sigue pidiendo. Desaparece la barra «Hay una acción pendiente de tu aprobación»: la tarjeta de aprobación de la conversación basta.
 - Las páginas interactivas de Agent siguen el tema claro u oscuro del chat con un estilo base renovado (encabezado, métricas, secciones, chips, selector segmentado, barras, tablas, leyenda, etiquetas y nota de fuente), y la guía del agente le pide no fijar colores ni fondos. `page_create` rechaza un script con error de sintaxis e indica la línea para que el agente lo corrija antes de guardar la página.
+- La página interactiva del chat se muestra en un solo iframe aislado (`antares-page`). Al abrirla a pantalla completa se mueve ese iframe, así que filtros y gráficos siguen donde estaban, y el documento deja de publicarse en el servidor local de archivos.
 - Agent actualiza la memoria tras confirmar el checkpoint durable, separa las citas del usuario del resumen generado, cuenta los avisos y envoltorios en el presupuesto de contexto y distingue reconstrucciones esperadas de caché en el diagnóstico local.
 - Agent reserva la salida completa del modelo y conserva el último encargo con sus adjuntos durante el recorte de contexto. La compactación acota lo que envía al resumidor y prioriza el checkpoint anterior, las correcciones recientes y el final de los resultados largos. La caché de xAI usa una clave estable por conversación y la telemetría compara peticiones del mismo destino y modelo.
 - El chat de Agent ya no muestra bajo la conversación la barra «Ejecutando algunos comandos» con su cronómetro ni el botón «Ver detalles» mientras el agente trabaja; el estado sigue anunciándose a lectores de pantalla y los avisos de aprobación, preguntas, resultados y errores de actualización se mantienen.
