@@ -79,10 +79,10 @@ export default function TaskNotificationsBell({ onOpenEspacios, triggerClassName
           onClick={toggle}
           className={`relative ${triggerClassName ?? ''}`}
         >
-          <Bell size={18} strokeWidth={1.75} />
+          <Bell size={20} />
           {count > 0 && (
             <span
-              className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--accent-red)] px-0.5 text-[9px] font-semibold leading-none text-[var(--text-on-accent)]"
+              className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--accent-red)] px-0.5 text-2xs font-semibold leading-none text-[var(--text-on-accent)]"
               aria-hidden
             >
               {badgeLabel}
@@ -101,7 +101,7 @@ export default function TaskNotificationsBell({ onOpenEspacios, triggerClassName
             id={panelId}
             role="dialog"
             aria-label="Tareas cercanas a vencer"
-            className="fixed z-[220] w-[320px] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)] shadow-[0_16px_48px_color-mix(in_srgb,var(--bg-base)_60%,transparent),0_0_0_1px_color-mix(in_srgb,var(--border-subtle)_80%,transparent)]"
+            className="fixed z-menu w-[320px] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)] shadow-lg"
             style={
               position
                 ? { top: position.top, left: position.left }
@@ -111,11 +111,11 @@ export default function TaskNotificationsBell({ onOpenEspacios, triggerClassName
           >
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2.5">
               <div>
-                <p className="text-[12px] font-semibold text-[var(--text-primary)]">Vencimientos</p>
-                <p className="text-[11px] text-[var(--text-muted)]">Tareas de Espacios · próximos 3 días</p>
+                <p className="text-sm font-semibold text-[var(--text-primary)]">Vencimientos</p>
+                <p className="text-xs text-[var(--text-muted)]">Tareas de Espacios · próximos 3 días</p>
               </div>
               {count > 0 && (
-                <span className="rounded-full bg-[color-mix(in_srgb,var(--accent-primary)_14%,transparent)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent-primary)]">
+                <span className="rounded-full bg-[color-mix(in_srgb,var(--accent-primary)_14%,transparent)] px-2 py-0.5 text-2xs font-medium text-[var(--accent-text)]">
                   {count}
                 </span>
               )}
@@ -126,7 +126,7 @@ export default function TaskNotificationsBell({ onOpenEspacios, triggerClassName
                 <Button key={option.value} variant="none" size="none"
                   aria-pressed={scope === option.value}
                   onClick={() => setScope(option.value)}
-                  className={`flex-1 rounded-md px-2 py-1.5 text-[11px] font-medium ${scope === option.value ? 'bg-[var(--bg-elevated)] text-[var(--accent-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'}`}
+                  className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium ${scope === option.value ? 'bg-[var(--bg-elevated)] text-[var(--accent-text)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'}`}
                 >
                   {option.label}
                 </Button>
@@ -135,15 +135,15 @@ export default function TaskNotificationsBell({ onOpenEspacios, triggerClassName
 
             <div className="max-h-[360px] overflow-y-auto p-1">
               {loading && items.length === 0 && (
-                <p className="px-3 py-6 text-center text-[12px] text-[var(--text-muted)]">Cargando…</p>
+                <p className="px-3 py-6 text-center text-sm text-[var(--text-muted)]">Cargando…</p>
               )}
 
               {!loading && error && (
                 <div className="px-3 py-4 text-center">
-                  <p className="text-[12px] text-[var(--text-secondary)]">{error}</p>
+                  <p className="text-sm text-[var(--text-secondary)]">{error}</p>
                   <Button variant="none" size="none"
                     onClick={() => void refresh()}
-                    className="mt-2 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
+                    className="mt-2 text-xs font-medium text-[var(--accent-text)] hover:underline"
                   >
                     Reintentar
                   </Button>
@@ -152,9 +152,9 @@ export default function TaskNotificationsBell({ onOpenEspacios, triggerClassName
 
               {!loading && !error && items.length === 0 && (
                 <div className="px-3 py-8 text-center">
-                  <Bell className="mx-auto mb-2 h-5 w-5 text-[var(--text-muted)] opacity-50" strokeWidth={1.5} />
-                  <p className="text-[12px] font-medium text-[var(--text-secondary)]">Todo al día</p>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                  <Bell className="mx-auto mb-2 h-5 w-5 text-[var(--text-muted)] opacity-50" />
+                  <p className="text-sm font-medium text-[var(--text-secondary)]">Todo al día</p>
+                  <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                     No hay tareas vencidas ni por vencer
                   </p>
                 </div>
@@ -172,10 +172,10 @@ export default function TaskNotificationsBell({ onOpenEspacios, triggerClassName
                     aria-hidden
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[12px] font-medium text-[var(--text-primary)]">
+                    <span className="block truncate text-sm font-medium text-[var(--text-primary)]">
                       {item.title}
                     </span>
-                    <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
+                    <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--text-muted)]">
                       <span className="truncate">{item.proyecto_name}</span>
                       <span aria-hidden>·</span>
                       <span
@@ -189,7 +189,7 @@ export default function TaskNotificationsBell({ onOpenEspacios, triggerClassName
                       >
                         {formatRelativeDate(item.due_date)}
                       </span>
-                      <span className="rounded px-1 text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                      <span className="rounded-sm px-1 text-2xs uppercase tracking-eyebrow text-[var(--text-muted)] font-semibold">
                         {URGENCY_LABEL[item.urgency]}
                       </span>
                     </span>
@@ -205,7 +205,7 @@ export default function TaskNotificationsBell({ onOpenEspacios, triggerClassName
                     close();
                     onOpenEspacios();
                   }}
-                  className="w-full rounded-lg px-2.5 py-2 text-center text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--bg-base)_70%,transparent)] hover:text-[var(--text-primary)]"
+                  className="w-full rounded-lg px-2.5 py-2 text-center text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--bg-base)_70%,transparent)] hover:text-[var(--text-primary)]"
                 >
                   Ir a Espacios
                 </Button>

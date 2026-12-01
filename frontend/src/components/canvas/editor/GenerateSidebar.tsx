@@ -119,7 +119,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
             />
           ))}
         </div>
-        <span className="shrink-0 text-[9px] font-semibold tabular-nums leading-none" style={{ color: 'var(--cv-text-muted)' }}>
+        <span className="shrink-0 text-2xs font-semibold tabular-nums leading-none" style={{ color: 'var(--cv-text-muted)' }}>
           {completedCount}/6
         </span>
       </div>
@@ -140,7 +140,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
                     {logo ? (
                       <img src={logo} className="h-full object-contain" alt={`Logo ${side}`} />
                     ) : (
-                      <span className="text-[9px]" style={{ color: 'var(--cv-text-muted)' }}>
+                      <span className="text-2xs" style={{ color: 'var(--cv-text-muted)' }}>
                         {side === 'left' ? 'Logo Izq' : 'Logo Der'}
                       </span>
                     )}
@@ -169,8 +169,8 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
           icon={<FileCode size={12} />}
           badge={
             templateValid
-              ? <CheckCircle size={11} style={{ color: 'var(--cv-accent)' }} />
-              : <AlertCircle size={11} style={{ color: 'var(--cv-danger)' }} />
+              ? <CheckCircle size={12} style={{ color: 'var(--cv-accent)' }} />
+              : <AlertCircle size={12} style={{ color: 'var(--cv-danger)' }} />
           }
           status={stepStates[1] ? 'done' : 'pending'}
           statusLabel={stepStates[1] ? 'Listo' : 'Pendiente'}
@@ -184,7 +184,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
             />
 
             <div
-              className="flex items-center justify-between rounded-md border px-2 py-1 text-[9px]"
+              className="flex items-center justify-between rounded-md border px-2 py-1 text-2xs"
               style={{
                 borderColor: templateValid ? 'color-mix(in srgb, var(--cv-accent) 25%, transparent)' : 'var(--cv-border)',
                 background: templateValid ? 'var(--cv-accent-soft)' : 'var(--cv-hover)',
@@ -207,8 +207,8 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
               style={{ borderColor: 'var(--cv-border)', background: 'var(--cv-hover)' }}
             >
               <div className="flex items-center gap-1.5">
-                <ImageIcon size={10} style={{ color: requiresImages ? 'var(--cv-text-muted)' : 'var(--cv-warn-text)' }} />
-                <span className="text-[9px]" style={{ color: 'var(--cv-text-muted)' }}>Requiere imágenes</span>
+                <ImageIcon size={12} style={{ color: requiresImages ? 'var(--cv-text-muted)' : 'var(--cv-warn-text)' }} />
+                <span className="text-2xs" style={{ color: 'var(--cv-text-muted)' }}>Requiere imágenes</span>
               </div>
               <CanvasToggle checked={requiresImages} onChange={onRequiresImages} />
             </div>
@@ -222,7 +222,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
           number="2"
           title="Datos"
           icon={<FileSpreadsheet size={12} />}
-          badge={rows.length > 0 ? <span className="text-[9px] font-medium" style={{ color: 'var(--cv-accent)' }}>{rows.length}</span> : null}
+          badge={rows.length > 0 ? <span className="text-2xs font-medium" style={{ color: 'var(--cv-accent)' }}>{rows.length}</span> : null}
           status={stepStates[2] ? 'done' : 'pending'}
           statusLabel={stepStates[2] ? 'Listo' : 'Pendiente'}
         >
@@ -244,7 +244,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
               className="rounded-md border border-dashed py-1.5 text-center transition-colors"
               style={dashedStyle(dragData || rows.length > 0)}
             >
-              <span className="text-[10px]">
+              <span className="text-2xs">
                 {dragData ? 'Soltar aquí' : rows.length > 0 ? `${rows.length} registros cargados` : 'Seleccionar Excel / CSV'}
               </span>
             </div>
@@ -284,9 +284,9 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
               <div className="space-y-1 pr-0.5">
                 {fieldKeys.map((key) => (
                   <div key={key} className="grid grid-cols-[minmax(0,88px)_1fr] items-center gap-1.5">
-                    <WithHoverTooltip label={key} placement="top" variant="dark" className="min-w-0">
+                    <WithHoverTooltip label={key} placement="top" className="min-w-0">
                       <span
-                        className="block truncate text-[9px] font-medium uppercase"
+                        className="block truncate text-2xs font-semibold uppercase tracking-eyebrow"
                         style={{ color: 'var(--cv-text-muted)' }}
                       >
                         {key}
@@ -317,7 +317,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
           title={requiresImages ? 'Imágenes' : 'Imágenes (Opcional)'}
           icon={<ImageIcon size={12} />}
           disabled={!idColumn || !requiresImages}
-          badge={images.length > 0 ? <span className="text-[9px] font-medium" style={{ color: 'var(--cv-accent)' }}>{images.length}</span> : null}
+          badge={images.length > 0 ? <span className="text-2xs font-medium" style={{ color: 'var(--cv-accent)' }}>{images.length}</span> : null}
           status={stepStates[4] ? 'done' : 'pending'}
           statusLabel={stepStates[4] ? 'Listo' : 'Pendiente'}
         >
@@ -336,7 +336,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
                 className="rounded-md border border-dashed py-1.5 text-center transition-colors"
                 style={dashedStyle(dragImages || images.length > 0)}
               >
-                <span className="text-[10px]">
+                <span className="text-2xs">
                   {dragImages ? 'Soltar aquí' : images.length > 0 ? `${images.length} imágenes` : 'Subir Carpeta de Fotos'}
                 </span>
               </div>
@@ -350,7 +350,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
             </label>
           ) : (
             <div className="rounded-md border border-dashed py-1.5 text-center" style={{ borderColor: 'var(--cv-border)', background: 'var(--cv-hover)' }}>
-              <span className="text-[10px]" style={{ color: 'var(--cv-text-muted)' }}>No requerido</span>
+              <span className="text-2xs" style={{ color: 'var(--cv-text-muted)' }}>No requerido</span>
             </div>
           )}
         </GenerateStep>
@@ -402,8 +402,8 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
             <div className="space-y-1.5 border-t pt-1.5" style={{ borderColor: 'var(--cv-border)' }}>
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-[9px] font-medium" style={{ color: 'var(--cv-text-muted)' }}>Alcance</span>
-                  <span className="text-[9px]" style={{ color: 'var(--cv-text-muted)' }}>
+                  <span className="text-2xs font-medium" style={{ color: 'var(--cv-text-muted)' }}>Alcance</span>
+                  <span className="text-2xs" style={{ color: 'var(--cv-text-muted)' }}>
                     {exportScope === 'all' ? 'Consolidado' : 'Individual'}
                   </span>
                 </div>
@@ -419,7 +419,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
               </div>
 
               <div className="space-y-1">
-                <span className="text-[9px] font-medium" style={{ color: 'var(--cv-text-muted)' }}>Espacio de Color</span>
+                <span className="text-2xs font-medium" style={{ color: 'var(--cv-text-muted)' }}>Espacio de Color</span>
                 <GenerateSegmented
                   aria-label="Espacio de Color PDF"
                   value={colorMode}
@@ -433,11 +433,11 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
 
               {colorMode === 'cmyk' ? (
                 <div className="space-y-1.5 rounded-md border p-1.5" style={{ borderColor: 'var(--cv-border-strong)', background: 'var(--cv-hover)' }}>
-                  <p className="text-[9px] leading-snug" style={{ color: 'var(--cv-text-muted)' }}>
+                  <p className="text-2xs leading-snug" style={{ color: 'var(--cv-text-muted)' }}>
                     Formas recortadas, tablas y grids se imprimen como caja; usa RGB si necesitas fidelidad total.
                   </p>
                   <div className="space-y-1">
-                    <span className="text-[9px] font-medium" style={{ color: 'var(--cv-text-muted)' }}>Perfil ICC Imprenta</span>
+                    <span className="text-2xs font-medium" style={{ color: 'var(--cv-text-muted)' }}>Perfil ICC Imprenta</span>
                     <CanvasSelect
                       value={colorProfile}
                       onChange={onColorProfile}
@@ -451,7 +451,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
                   </div>
 
                   <div className="space-y-1">
-                    <span className="text-[9px] font-medium" style={{ color: 'var(--cv-text-muted)' }}>Sangrado (Bleed)</span>
+                    <span className="text-2xs font-medium" style={{ color: 'var(--cv-text-muted)' }}>Sangrado (Bleed)</span>
                     <GenerateSegmented
                       aria-label="Sangrado Bleed"
                       value={String(bleedMm)}
@@ -472,7 +472,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
                 </div>
               ) : (
                 <div className="space-y-1">
-                  <span className="text-[9px] font-medium" style={{ color: 'var(--cv-text-muted)' }}>Calidad</span>
+                  <span className="text-2xs font-medium" style={{ color: 'var(--cv-text-muted)' }}>Calidad</span>
                   <GenerateSegmented
                     aria-label="Calidad del PDF"
                     value={pdfQuality}
@@ -507,7 +507,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
                 </Button>
                 <Button variant="none" size="none"
                   disabled={rows.length === 0 || exportScope === 'all'}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-md border py-1.5 text-[10px] font-medium transition-colors disabled:opacity-40"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-md border py-1.5 text-2xs font-medium transition-colors disabled:opacity-40"
                   style={{
                     borderColor: 'var(--cv-border-strong)',
                     background: 'var(--cv-hover)',
@@ -523,7 +523,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
         </GenerateStep>
 
         {error && (
-          <p className="px-1 text-[12px]" style={{ color: 'var(--cv-danger)' }}>
+          <p className="px-1 text-sm" style={{ color: 'var(--cv-danger)' }}>
             {error}
           </p>
         )}

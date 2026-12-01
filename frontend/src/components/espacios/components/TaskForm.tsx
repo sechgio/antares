@@ -13,7 +13,7 @@ import SelectPicker from './filters/SelectPicker';
 import { errorMessage } from '@/utils/errors';
 
 const FIELD_CLASS =
-  'w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-sm text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:shadow-[0_0_0_3px_var(--accent-primary-glow)]';
+  'w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-base text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:shadow-focus';
 
 interface TaskFormProps {
   open: boolean;
@@ -193,7 +193,7 @@ function TaskEditor({
       size="md"
       footer={discardRequested ? (
         <div ref={discardRef} className="w-full" role="alert">
-          <p className="mb-3 text-sm text-[var(--text-primary)]">Tienes cambios sin guardar. ¿Descartarlos?</p>
+          <p className="mb-3 text-base text-[var(--text-primary)]">Tienes cambios sin guardar. ¿Descartarlos?</p>
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={() => {
               setDiscardRequested(false);
@@ -204,7 +204,7 @@ function TaskEditor({
         </div>
       ) : (
         <>
-          {dirty && <span className="mr-auto text-xs text-[var(--text-muted)]">Cambios sin guardar</span>}
+          {dirty && <span className="mr-auto text-sm text-[var(--text-muted)]">Cambios sin guardar</span>}
           <Button type="button" variant="ghost" size="sm" onClick={handleClose} disabled={saving}>
             {isEdit ? 'Cerrar' : 'Cancelar'}
           </Button>
@@ -215,14 +215,14 @@ function TaskEditor({
       )}
     >
       <form id={formId} onSubmit={handleSubmit} noValidate aria-busy={saving} className="space-y-3.5">
-        {error && <p role="alert" className="text-xs text-[var(--accent-red)]">{error}</p>}
+        {error && <p role="alert" className="text-sm text-[var(--accent-red)]">{error}</p>}
         {conflict && onReload && (
           <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={() => void reloadCurrent()}>
             Cargar versión actual y descartar borrador
           </Button>
         )}
         <div>
-          <label htmlFor={`${formId}-title`} className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">Título</label>
+          <label htmlFor={`${formId}-title`} className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">Título</label>
           <Input
             ref={titleRef}
             id={`${formId}-title`}
@@ -235,7 +235,7 @@ function TaskEditor({
           />
         </div>
         <div>
-          <label htmlFor={`${formId}-description`} className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">Descripción</label>
+          <label htmlFor={`${formId}-description`} className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">Descripción</label>
           <textarea
             id={`${formId}-description`}
             value={description}
@@ -248,7 +248,7 @@ function TaskEditor({
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <p className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">Estado</p>
+            <p className="mb-1.5 text-sm font-medium text-[var(--text-secondary)]">Estado</p>
             <StatusPicker
               value={status}
               columns={columns}
@@ -260,7 +260,7 @@ function TaskEditor({
             />
           </div>
           <div>
-            <p className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">Asignado</p>
+            <p className="mb-1.5 text-sm font-medium text-[var(--text-secondary)]">Asignado</p>
             <SelectPicker
               value={assigneeId}
               options={assigneeOptions}
@@ -273,7 +273,7 @@ function TaskEditor({
           </div>
         </div>
         <div>
-          <p className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">Prioridad</p>
+          <p className="mb-1.5 text-sm font-medium text-[var(--text-secondary)]">Prioridad</p>
           <ThemedSelect
             value={priority}
             options={PRIORITY_OPTIONS}
@@ -282,14 +282,14 @@ function TaskEditor({
             aria-label="Prioridad de la tarea"
           />
           {status === 'urgent' && (
-            <p className="mt-1.5 text-xs text-[var(--text-muted)]">
+            <p className="mt-1.5 text-sm text-[var(--text-muted)]">
               El estado «Urgente» se conserva por compatibilidad. La prioridad se gestiona por separado; cambiarla no mueve la tarea de columna.
             </p>
           )}
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <p className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">Inicio</p>
+            <p className="mb-1.5 text-sm font-medium text-[var(--text-secondary)]">Inicio</p>
             <DatePicker
               value={startDate}
               onChange={(value) => change({ startDate: value })}
@@ -301,7 +301,7 @@ function TaskEditor({
             />
           </div>
           <div>
-            <p className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">Vencimiento</p>
+            <p className="mb-1.5 text-sm font-medium text-[var(--text-secondary)]">Vencimiento</p>
             <DatePicker
               value={dueDate}
               onChange={(value) => change({ dueDate: value })}

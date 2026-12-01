@@ -29,8 +29,8 @@ export function Mermaid({ source }: { source: string }) {
     <>
       {error && (
         <div>
-          <p className="mb-1 text-[11.5px] text-[var(--accent-red)]">No se pudo dibujar el diagrama: {error}</p>
-          <pre className="overflow-auto whitespace-pre-wrap font-mono text-[12px] leading-[18px] text-[var(--text-secondary)]">
+          <p className="mb-1 text-xs text-[var(--accent-red)]">No se pudo dibujar el diagrama: {error}</p>
+          <pre className="overflow-auto whitespace-pre-wrap font-mono text-sm leading-normal text-[var(--text-secondary)]">
             {source}
           </pre>
         </div>

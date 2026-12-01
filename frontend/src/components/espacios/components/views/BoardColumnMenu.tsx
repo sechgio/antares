@@ -119,7 +119,7 @@ export function ColumnMenu({
                   }
                 }}
                 disabled={busy}
-                className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+                className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
                 aria-label="Nuevo nombre de columna"
                 autoFocus
               />
@@ -127,7 +127,7 @@ export function ColumnMenu({
                 <Button variant="none" size="none"
                   disabled={busy || !name.trim()}
                   onClick={() => void submitRename()}
-                  className="rounded-md bg-[var(--accent-primary)] px-2 py-1 text-[11px] font-medium text-[var(--text-on-accent)] disabled:opacity-50"
+                  className="rounded-md bg-[var(--accent-primary)] px-2 py-1 text-xs font-medium text-[var(--text-on-accent)] disabled:opacity-50"
                 >
                   Guardar
                 </Button>
@@ -138,7 +138,7 @@ export function ColumnMenu({
                     setName(column.name);
                     setError(null);
                   }}
-                  className="rounded-md px-2 py-1 text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-input)]"
+                  className="rounded-md px-2 py-1 text-xs text-[var(--text-muted)] hover:bg-[var(--bg-input)]"
                 >
                   Cancelar
                 </Button>
@@ -150,7 +150,7 @@ export function ColumnMenu({
                 <Button variant="none" size="none"
                   role="menuitem"
                   onClick={() => setRenaming(true)}
-                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                   Renombrar
@@ -170,7 +170,7 @@ export function ColumnMenu({
                     role="menuitem"
                     disabled={busy || taskCount > 0}
                     onClick={() => void submitDelete()}
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-[var(--accent-red)] hover:bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] disabled:opacity-50"
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm text-[var(--accent-red)] hover:bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] disabled:opacity-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     Eliminar{taskCount > 0 ? ' (vacía primero)' : ''}
@@ -178,11 +178,11 @@ export function ColumnMenu({
                 </WithHoverTooltip>
               )}
               {column.is_system && (
-                <p className="px-2.5 py-1.5 text-[10px] text-[var(--text-muted)]">Columna del sistema</p>
+                <p className="px-2.5 py-1.5 text-2xs text-[var(--text-muted)]">Columna del sistema</p>
               )}
             </>
           )}
-          {error && <p className="px-2.5 pb-1.5 text-[11px] text-[var(--accent-red)]">{error}</p>}
+          {error && <p className="px-2.5 pb-1.5 text-xs text-[var(--accent-red)]">{error}</p>}
         </div>
       )}
     </div>

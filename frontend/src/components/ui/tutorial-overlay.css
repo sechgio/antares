@@ -2,7 +2,7 @@
 .tutorial-backdrop-container {
     position: fixed;
     inset: 0;
-    z-index: 9998;
+    z-index: calc(var(--z-tutorial) - 1);
     pointer-events: auto;
 }
 
@@ -12,8 +12,8 @@
     top: 0;
     pointer-events: none;
     border: 2px solid var(--accent-primary);
-    border-radius: 12px;
-    z-index: 9999;
+    border-radius: var(--radius-xl);
+    z-index: var(--z-tutorial);
     animation: tutorial-spotlight-pulse 2s infinite ease-in-out;
 }
 
@@ -39,13 +39,12 @@
     position: fixed;
     top: 50%;
     left: 50%;
-    z-index: 9999;
+    z-index: var(--z-tutorial);
     background: var(--bg-base);
     border: 1px solid var(--border-subtle);
-    border-radius: 16px;
+    border-radius: var(--radius-2xl);
     box-shadow:
-        0 16px 48px color-mix(in srgb, var(--bg-base) 55%, transparent),
-        0 0 0 1px color-mix(in srgb, var(--border-subtle) 80%, transparent);
+        var(--shadow-lg);
     width: 90%;
     max-width: 480px;
     padding: 24px;
@@ -72,7 +71,7 @@
     background: transparent;
     color: var(--text-secondary);
     cursor: pointer;
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
     transition: 0.2s;
     transition-property: color, background-color, border-color, box-shadow, opacity, transform;
 }
@@ -83,8 +82,8 @@
 }
 
 .tutorial-step-counter {
-    font-size: 0.8rem;
-    font-weight: 600;
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-semibold);
     color: var(--text-secondary);
 }
 
@@ -92,14 +91,14 @@
     width: 100%;
     height: 4px;
     background: var(--bg-elevated);
-    border-radius: 2px;
+    border-radius: var(--radius-sm);
     overflow: hidden;
 }
 
 .tutorial-progress-fill {
     height: 100%;
     background: var(--accent-primary);
-    border-radius: 2px;
+    border-radius: var(--radius-sm);
 }
 
 .tutorial-content {
@@ -113,21 +112,21 @@
 }
 
 .tutorial-icon {
-    color: var(--accent-primary);
+    color: var(--accent-text);
     margin-bottom: 8px;
 }
 
 .tutorial-title {
-    font-size: 1.25rem;
-    font-weight: 700;
+    font-size: var(--font-size-xl);
+    font-weight: var(--font-weight-semibold);
     color: var(--text-primary);
     margin: 0;
 }
 
 .tutorial-description {
-    font-size: 0.9rem;
+    font-size: var(--font-size-base);
     color: var(--text-secondary);
-    line-height: 1.5;
+    line-height: var(--leading-normal);
     margin: 0;
     max-width: 400px;
 }
@@ -143,9 +142,9 @@
 
 .tutorial-btn {
     padding: 8px 16px;
-    border-radius: 8px;
-    font-size: 0.85rem;
-    font-weight: 600;
+    border-radius: var(--radius-lg);
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-semibold);
     cursor: pointer;
     transition: 0.2s;
     transition-property: color, background-color, border-color, box-shadow, opacity, transform;
@@ -204,7 +203,7 @@
 .tutorial-dot.active {
     background: var(--accent-primary);
     width: 20px;
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
 }
 
 .tutorial-nav-btns {
@@ -219,12 +218,12 @@
     gap: 6px;
     padding: 6px 12px;
     border: 1px solid var(--border-subtle);
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
     background: transparent;
     color: var(--text-secondary);
     cursor: pointer;
-    font-size: 0.8rem;
-    font-weight: 500;
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-medium);
     transition: 0.2s;
     transition-property: color, background-color, border-color, box-shadow, opacity, transform;
     font-family: inherit;
@@ -232,7 +231,7 @@
 
 .tutorial-trigger-btn:hover {
     background: var(--bg-elevated);
-    color: var(--accent-primary);
+    color: var(--accent-text);
     border-color: var(--accent-primary);
 }
 

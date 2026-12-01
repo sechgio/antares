@@ -7,35 +7,88 @@
   unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
 
+/* Generado desde shared/default-theme.json vía computeThemeVars; themeTokens.test.ts verifica la paridad. */
 :root {
-  --bg-base: #0A0A0A;
-  --bg-surface: #111111;
-  --bg-elevated: #1A1A1A;
-  --bg-input: #222222;
-  --text-primary: #FFFFFF;
-  --text-secondary: #A0A0A0;
-  --text-muted: #666666;
-  --accent-primary: #5E6AD2;
-  --accent-primary-hover: #8B93FF;
-  --accent-primary-glow: rgba(94, 106, 210, 0.28);
-  --text-on-accent: #FFFFFF;
-  --text-on-danger: #FFFFFF;
-  --accent-secondary: #22C7A9;
-  --accent-orange: var(--accent-primary);
-  --accent-orange-hover: var(--accent-primary-hover);
-  --accent-orange-glow: var(--accent-primary-glow);
-  --accent-blue: #3B82F6;
-  --accent-green: #22C55E;
-  --accent-red: #EF4444;
+  --bg-base: #0F172A;
+  --bg-surface: #1E293B;
+  --bg-elevated: #283345;
+  --bg-input: #303B4D;
+  --text-primary: #F8FAFC;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --text-tertiary: #64748B;
+  --text-on-accent: #111827;
+  --text-on-danger: #111827;
+  --accent-primary: #3B82F6;
+  --accent-primary-hover: #93C5FD;
+  --accent-primary-glow: #3B82F633;
+  --accent-text: #619AF7;
+  --accent-secondary: #06B6D4;
+  --accent-blue: #619AF7;
+  --accent-green: #10B981;
+  --accent-red: #F27778;
   --accent-yellow: #F59E0B;
-  --border-subtle: #1A1A1A;
-  --border-medium: #2A2A2A;
-  --border-active: var(--accent-primary);
-  --scrollbar-thumb: rgba(255, 255, 255, 0.12);
-  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.25);
-  --selection-bg: rgba(94, 106, 210, 0.35);
-  --selection-fg: #FFFFFF;
+  --border-subtle: #334155;
+  --border-medium: #526074;
+  --border-control: #727C8A;
+  --border-active: #3B82F6;
+  --chart-violet: #A855F7;
+  --chart-pink: #EC4899;
+  --shadow-color: color-mix(in srgb, #000000 45%, transparent);
+  --scrollbar-thumb: #94A3B855;
+  --scrollbar-thumb-hover: #94A3B888;
+  --selection-bg: #3B82F655;
+  --selection-fg: #111827;
+  --app-interface-font: Inter, "Segoe UI", system-ui, sans-serif;
+  --app-code-font: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --app-font-size: 13px;
+  --app-code-font-size: 12px;
+  --app-contrast: 60;
   --app-density-scale: 1;
+
+  --font-size-2xs: calc(var(--app-font-size) - 3px);
+  --font-size-xs: calc(var(--app-font-size) - 2px);
+  --font-size-sm: calc(var(--app-font-size) - 1px);
+  --font-size-base: var(--app-font-size);
+  --font-size-md: calc(var(--app-font-size) + 2px);
+  --font-size-lg: calc(var(--app-font-size) + 5px);
+  --font-size-xl: calc(var(--app-font-size) + 9px);
+  --font-size-2xl: calc(var(--app-font-size) + 15px);
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --leading-none: 1;
+  --leading-tight: 1.2;
+  --leading-snug: 1.3;
+  --leading-normal: 1.4;
+  --leading-relaxed: 1.6;
+  --tracking-tight: -0.02em;
+  --tracking-wide: 0.02em;
+  --tracking-eyebrow: 0.08em;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-full: 9999px;
+  --shadow-sm: 0 1px 2px var(--shadow-color);
+  --shadow-md: 0 8px 24px var(--shadow-color);
+  --shadow-lg: 0 16px 48px var(--shadow-color);
+  --shadow-focus: 0 0 0 3px var(--accent-primary-glow);
+  --z-sticky: 80;
+  --z-float: 90;
+  --z-modal: 100;
+  --z-modal-raised: 120;
+  --z-popover: 130;
+  --z-dropdown: 200;
+  --z-menu: 220;
+  --z-menu-raised: 300;
+  --z-panel: 1000;
+  --z-tutorial: 9999;
+  --z-tooltip: 11000;
+  --z-drag: 12000;
+  --z-max: 99999;
+
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
@@ -44,24 +97,32 @@
   --sidebar: var(--bg-base);
   --sidebar-foreground: var(--text-primary);
   --sidebar-border: var(--border-subtle);
+}
 
-  --mc-canvas: #0A0A0A;
-  --mc-lifted: #1A1A1A;
-  --mc-white: #FFFFFF;
-  --mc-bone: #111111;
-  --mc-ink: #FFFFFF;
-  --mc-charcoal: #A0A0A0;
-  --mc-slate: #666666;
-  --mc-granite: #333333;
-  --mc-graphite: #A0A0A0;
-  --mc-dust: #333333;
-  --mc-signal: var(--accent-primary);
-  --mc-signalLight: var(--accent-primary-hover);
-  --mc-clay: #4D57BE;
-  --mc-linkBlue: #3B82F6;
-  --mc-red: #EF4444;
-  --mc-yellow: #F59E0B;
-  --mc-ghost: #1A1A1A;
+html.theme-light {
+  --bg-base: #F6F7FB;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #EEF1F6;
+  --bg-input: #E6EAF1;
+  --text-primary: #121826;
+  --text-secondary: #475467;
+  --text-muted: #5B6577;
+  --text-tertiary: #848D9E;
+  --text-on-danger: #FFFFFF;
+  --accent-text: #3169C4;
+  --accent-secondary: #0B778E;
+  --accent-blue: #3169C4;
+  --accent-green: #11795D;
+  --accent-red: #C33B3E;
+  --accent-yellow: #916317;
+  --border-subtle: #D9DEE8;
+  --border-medium: #BABFC9;
+  --border-control: #818793;
+  --shadow-color: color-mix(in srgb, #000000 14%, transparent);
+  --scrollbar-thumb: #5B657755;
+  --scrollbar-thumb-hover: #5B657788;
+  --chart-violet: #7E22CE;
+  --chart-pink: #BE185D;
 }
 
 @tailwind base;
@@ -78,10 +139,10 @@
   body {
     background-color: var(--bg-base);
     color: var(--text-primary);
-    font-family: var(--app-interface-font, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif);
-    font-size: var(--app-font-size, 13px);
-    font-weight: 450;
-    line-height: 1.4;
+    font-family: var(--app-interface-font);
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-regular);
+    line-height: var(--leading-normal);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -94,7 +155,7 @@
   }
   ::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
-    border-radius: 999px;
+    border-radius: var(--radius-full);
   }
   ::-webkit-scrollbar-thumb:hover {
     background: var(--scrollbar-thumb-hover);
@@ -104,8 +165,8 @@
     color: var(--selection-fg);
   }
   code, pre, kbd, samp {
-    font-family: var(--app-code-font, ui-monospace, SFMono-Regular, Consolas, monospace);
-    font-size: var(--app-code-font-size, 12px);
+    font-family: var(--app-interface-font);
+    font-size: var(--app-code-font-size);
   }
   html[data-pointer-cursors="true"] button,
   html[data-pointer-cursors="true"] select,
@@ -144,7 +205,7 @@
 
 @layer components {
   .eyebrow {
-    @apply text-[11px] font-bold uppercase tracking-[0.15em] text-[var(--text-muted)];
+    @apply text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)];
   }
 
   .app-date-picker {
@@ -155,8 +216,8 @@
   .app-date-picker-label {
     display: block;
     margin-bottom: 0.25rem;
-    font-size: 11px;
-    font-weight: 500;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
     color: var(--text-muted);
   }
 
@@ -165,8 +226,8 @@
     width: 100%;
     align-items: center;
     gap: 0.5rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: 0.5rem;
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-lg);
     background: var(--bg-elevated);
     color: var(--text-primary);
     cursor: pointer;
@@ -179,7 +240,7 @@
   }
 
   .app-date-picker-trigger:hover:not(:disabled) {
-    border-color: var(--border-medium);
+    border-color: var(--text-muted);
   }
 
   .app-date-picker-trigger:focus-visible,
@@ -199,17 +260,17 @@
 
   .app-date-picker-trigger-sm {
     padding: calc(0.25rem * var(--app-density-scale, 1)) calc(0.5rem * var(--app-density-scale, 1));
-    font-size: 11px;
+    font-size: var(--font-size-xs);
   }
 
   .app-date-picker-trigger-md {
     padding: calc(0.375rem * var(--app-density-scale, 1)) calc(0.625rem * var(--app-density-scale, 1));
-    font-size: 12px;
+    font-size: var(--font-size-sm);
   }
 
   .app-date-picker-trigger-lg {
     padding: calc(0.5rem * var(--app-density-scale, 1)) calc(0.75rem * var(--app-density-scale, 1));
-    font-size: 0.875rem;
+    font-size: var(--font-size-base);
   }
 
   .app-date-picker-trigger-icon {
@@ -219,16 +280,16 @@
 
   .app-date-picker-trigger.is-open .app-date-picker-trigger-icon,
   .app-date-picker-trigger:hover:not(:disabled) .app-date-picker-trigger-icon {
-    color: var(--accent-primary);
+    color: var(--accent-text);
   }
 
   .app-date-picker-trigger-value {
     flex: 1;
     min-width: 0;
     text-align: left;
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.01em;
+    letter-spacing: var(--tracking-tight);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -236,21 +297,20 @@
 
   .app-date-picker-trigger-value.is-placeholder {
     color: var(--text-muted);
-    font-weight: 450;
+    font-weight: var(--font-weight-regular);
   }
 
   .app-date-picker-popup {
     position: fixed;
-    z-index: 200;
+    z-index: var(--z-dropdown);
     width: 248px;
     padding: 10px;
     border: 1px solid color-mix(in srgb, var(--border-medium) 55%, transparent);
-    border-radius: 12px;
+    border-radius: var(--radius-xl);
     background: var(--bg-elevated);
     color: var(--text-primary);
     box-shadow:
-      0 12px 28px color-mix(in srgb, var(--bg-base) 62%, transparent),
-      0 0 0 0.5px color-mix(in srgb, var(--text-primary) 8%, transparent);
+      var(--shadow-md);
     animation: appDatePickerIn 160ms var(--ease-out) forwards;
     transform-origin: top center;
   }
@@ -288,11 +348,11 @@
   .app-date-picker-month {
     flex: 1;
     text-align: center;
-    font-size: 0.8125rem;
-    font-weight: 600;
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-semibold);
     color: var(--text-primary);
-    letter-spacing: -0.02em;
-    line-height: 1.2;
+    letter-spacing: var(--tracking-tight);
+    line-height: var(--leading-tight);
   }
 
   .app-date-picker-nav {
@@ -302,7 +362,7 @@
     width: 26px;
     height: 26px;
     border: none;
-    border-radius: 7px;
+    border-radius: var(--radius-md);
     background: transparent;
     color: var(--text-secondary);
     cursor: pointer;
@@ -335,9 +395,9 @@
   .app-date-picker-weekday {
     padding: 2px 0;
     text-align: center;
-    font-size: 0.5625rem;
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: var(--tracking-eyebrow);
     color: var(--text-muted);
     text-transform: uppercase;
   }
@@ -348,13 +408,13 @@
     align-items: center;
     justify-content: center;
     border: none;
-    border-radius: 999px;
+    border-radius: var(--radius-full);
     background: transparent;
     color: var(--text-primary);
-    font-size: 0.75rem;
-    font-weight: 500;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.01em;
+    letter-spacing: var(--tracking-tight);
     cursor: pointer;
     padding: 0;
     font-family: inherit;
@@ -380,20 +440,20 @@
     left: 50%;
     width: 3px;
     height: 3px;
-    border-radius: 999px;
+    border-radius: var(--radius-full);
     background: var(--accent-primary);
     transform: translateX(-50%);
   }
 
   .app-date-picker-day.is-today:not(.is-selected) {
-    color: var(--accent-primary);
-    font-weight: 600;
+    color: var(--accent-text);
+    font-weight: var(--font-weight-semibold);
   }
 
   .app-date-picker-day.is-selected {
     background: var(--accent-primary);
     color: var(--text-on-accent);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
   }
 
   .app-date-picker-day.is-selected:hover {
@@ -418,13 +478,13 @@
     border: none;
     background: transparent;
     color: var(--text-secondary);
-    font-size: 0.6875rem;
-    font-weight: 550;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
     cursor: pointer;
     padding: 3px 6px;
-    border-radius: 5px;
+    border-radius: var(--radius-sm);
     font-family: inherit;
-    letter-spacing: -0.01em;
+    letter-spacing: var(--tracking-tight);
     transition:
       background-color 120ms var(--ease-out),
       color 120ms var(--ease-out);
@@ -437,7 +497,7 @@
 
   .app-date-picker-action.is-primary {
     margin-left: auto;
-    color: var(--accent-primary);
+    color: var(--accent-text);
   }
 
   .app-date-picker-action.is-primary:hover {
@@ -479,7 +539,7 @@
   }
   .custom-scrollbar::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
-    border-radius: 999px;
+    border-radius: var(--radius-full);
   }
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
     background: var(--scrollbar-thumb-hover);
@@ -513,15 +573,6 @@
 @keyframes agentTraceIn {
   from { opacity: 0; transform: translateY(3px); }
   to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
-
-.animate-pulse {
-  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
 @keyframes appDialogOverlayOut {
@@ -593,14 +644,14 @@
   height: 55%;
   top: 10%;
   left: 5%;
-  background: color-mix(in srgb, #5E6AD2 30%, transparent);
+  background: color-mix(in srgb, var(--accent-primary) 30%, transparent);
 }
 .lg-aurora-blob--teal {
   width: 45%;
   height: 50%;
   bottom: 15%;
   right: 10%;
-  background: color-mix(in srgb, #22C7A9 30%, transparent);
+  background: color-mix(in srgb, var(--accent-secondary) 30%, transparent);
   animation-delay: -9s;
   animation-duration: 32s;
 }
@@ -669,7 +720,7 @@
   appearance: none;
   width: 64px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   background: var(--border-medium);
   outline: none;
   cursor: pointer;
@@ -695,7 +746,7 @@
 
 .zoom-slider::-webkit-slider-thumb:hover {
   transform: scale(1.25);
-  box-shadow: 0 0 0 3px var(--accent-primary-glow);
+  box-shadow: var(--shadow-focus);
 }
 
 .zoom-slider::-moz-range-thumb {
@@ -710,7 +761,7 @@
 
 .zoom-slider::-moz-range-track {
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   background: var(--border-medium);
 }
 

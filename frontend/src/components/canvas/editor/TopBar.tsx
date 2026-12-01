@@ -79,7 +79,7 @@ function TopBar({
           <BrandFace />
         </div>
         <input
-          className="min-w-0 flex-1 border-0 bg-transparent text-[13px] font-semibold leading-none outline-none placeholder:text-[var(--cv-text-muted)]"
+          className="min-w-0 flex-1 border-0 bg-transparent text-base font-semibold leading-none outline-none placeholder:text-[var(--cv-text-muted)]"
           style={{ color: 'var(--cv-text)' }}
           value={name}
           title={name || undefined}
@@ -100,7 +100,7 @@ function TopBar({
       </div>
 
       <div className="canvas-topbar-tools px-1.5">
-        <WithHoverTooltip label="Deshacer" shortcut="Ctrl+Z" placement="bottom" variant="dark">
+        <WithHoverTooltip label="Deshacer" shortcut="Ctrl+Z" placement="bottom">
           <Button variant="none" size="none"
             className="canvas-icon-btn"
             disabled={!canUndo}
@@ -110,7 +110,7 @@ function TopBar({
             <Undo2 className="h-3.5 w-3.5" />
           </Button>
         </WithHoverTooltip>
-        <WithHoverTooltip label="Rehacer" shortcut="Ctrl+Shift+Z" placement="bottom" variant="dark">
+        <WithHoverTooltip label="Rehacer" shortcut="Ctrl+Shift+Z" placement="bottom">
           <Button variant="none" size="none"
             className="canvas-icon-btn"
             disabled={!canRedo}
@@ -122,13 +122,13 @@ function TopBar({
         </WithHoverTooltip>
         <TopBarDivider />
         <div className="canvas-topbar-secondary">
-          <WithHoverTooltip label="Duplicar" placement="bottom" variant="dark">
+          <WithHoverTooltip label="Duplicar" placement="bottom">
             <Button variant="none" size="none" className="canvas-icon-btn" onClick={onDuplicate} aria-label="Duplicar documento">
               <Copy className="h-3.5 w-3.5" />
             </Button>
           </WithHoverTooltip>
           {onImportPdf ? (
-            <WithHoverTooltip label="Importar PDF" placement="bottom" variant="dark">
+            <WithHoverTooltip label="Importar PDF" placement="bottom">
               <Button variant="none" size="none"
                 className="canvas-icon-btn"
                 onClick={onImportPdf}
@@ -140,7 +140,7 @@ function TopBar({
             </WithHoverTooltip>
           ) : null}
           {mode === 'design' && onToggleShortcuts && (
-            <WithHoverTooltip label="Atajos" shortcut="?" placement="bottom" variant="dark">
+            <WithHoverTooltip label="Atajos" shortcut="?" placement="bottom">
               <Button variant="none" size="none"
                 className="canvas-icon-btn"
                 data-active={showShortcuts}
@@ -159,7 +159,6 @@ function TopBar({
             <WithHoverTooltip
               label={uiLocked ? 'Desbloquear UI' : 'Bloquear UI'}
               placement="bottom"
-              variant="dark"
             >
               <Button variant="none" size="none"
                 className="canvas-icon-btn"
@@ -204,7 +203,7 @@ function TopBar({
         <span className="canvas-save-state select-none" data-dirty={dirty} data-testid="canvas-save-state">
           <span
             className={`h-1.5 w-1.5 rounded-full transition-colors duration-200 ${
-              dirty ? 'bg-amber-400' : 'bg-emerald-400/80'
+              dirty ? 'bg-accent-yellow' : 'bg-accent-green/80'
             }`}
             aria-hidden="true"
           />
@@ -215,7 +214,7 @@ function TopBar({
           <PreviewButton active={Boolean(previewOpen)} onToggle={onTogglePreview} />
         )}
 
-        <WithHoverTooltip label="Guardar" shortcut="Ctrl+S" placement="bottom" variant="dark">
+        <WithHoverTooltip label="Guardar" shortcut="Ctrl+S" placement="bottom">
           <SaveButton onSave={onSave} dirty={dirty} />
         </WithHoverTooltip>
       </div>

@@ -88,7 +88,7 @@ function JamendoBar({ player }: { player: StreamPlayer }) {
         <div
           ref={popover.popupRef}
           data-jamendo-status={status}
-          className="antares-jamendo-panel rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl"
+          className="antares-jamendo-panel rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg"
           role="dialog"
           aria-label={jamendoSource.name}
           style={streamPanelStyle(popover.position, 292)}

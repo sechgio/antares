@@ -162,13 +162,13 @@ export default function DatabasePanel({ fichas, selectedId, onSelect }: Props) {
           <div className="ft-db-empty">
             {fichas.length === 0 ? (
               <>
-                <FileText size={18} strokeWidth={1.5} />
+                <FileText size={20} />
                 <p>No hay fichas</p>
                 <span>Importa un archivo o crea una nueva.</span>
               </>
             ) : (
               <>
-                <Search size={18} strokeWidth={1.5} />
+                <Search size={20} />
                 <p>Sin resultados</p>
                 <span>Prueba otro término o filtro.</span>
               </>

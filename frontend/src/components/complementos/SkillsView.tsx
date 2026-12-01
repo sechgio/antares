@@ -139,14 +139,14 @@ export default function SkillsView() {
       <div className="mx-auto max-w-[880px] px-8 pb-12 pt-8">
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="text-[22px] font-semibold tracking-tight text-[var(--text-primary)]">Habilidades</h1>
-            <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+            <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">Habilidades</h1>
+            <p className="mt-1 text-base text-[var(--text-secondary)]">
               Instrucciones que el agente consulta para tareas especializadas. No otorgan permisos ni ejecutan scripts.
             </p>
           </div>
           <div className="flex items-center gap-1.5">
             <Button variant="primary" size="sm" onClick={openCreate} className="h-9 rounded-full px-4">
-              <Plus size={15} />
+              <Plus size={16} />
               Nueva habilidad
             </Button>
             <label className="flex h-9 w-64 items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3.5 focus-within:border-[var(--border-active)]">
@@ -157,7 +157,7 @@ export default function SkillsView() {
                 placeholder="Buscar habilidades"
                 aria-label="Buscar habilidades"
                 spellCheck={false}
-                className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+                className="min-w-0 flex-1 bg-transparent text-base text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
               />
             </label>
             <button
@@ -168,13 +168,13 @@ export default function SkillsView() {
               title="Actualizar"
               className="flex size-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
             >
-              <RefreshCw size={15} className={refreshing ? 'animate-spin' : undefined} />
+              <RefreshCw size={16} className={refreshing ? 'animate-spin' : undefined} />
             </button>
           </div>
         </header>
 
         {loading ? (
-          <p className="mt-12 text-center text-sm text-[var(--text-secondary)]">Cargando habilidades…</p>
+          <p className="mt-12 text-center text-base text-[var(--text-secondary)]">Cargando habilidades…</p>
         ) : (
           <>
             {visible.length > 0 && (
@@ -186,12 +186,12 @@ export default function SkillsView() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2">
-                        <span className="block min-w-0 truncate text-[14px] font-medium leading-5 text-[var(--text-primary)]">{skill.name}</span>
+                        <span className="block min-w-0 truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">{skill.name}</span>
                         {skill.review_status === 'pending' && (
-                          <span className="shrink-0 text-[11px] font-medium text-[var(--accent-yellow)]">Pendiente de revisión</span>
+                          <span className="shrink-0 text-xs font-medium text-[var(--accent-yellow)]">Pendiente de revisión</span>
                         )}
                       </span>
-                      <span className="line-clamp-2 text-[12.5px] leading-5 text-[var(--text-secondary)]">{skill.description}</span>
+                      <span className="line-clamp-2 text-sm leading-relaxed text-[var(--text-secondary)]">{skill.description}</span>
                     </span>
                     {skill.review_status === 'pending' && (
                       <Button variant="secondary" size="sm" className="shrink-0" disabled={reviewLoadingId !== null}
@@ -205,11 +205,11 @@ export default function SkillsView() {
             )}
             {!visible.length && (
               <div className="mt-12 text-center">
-                <p className="text-sm text-[var(--text-secondary)]">
+                <p className="text-base text-[var(--text-secondary)]">
                   {skills.length ? `Sin resultados para «${search.trim()}».` : 'Todavía no hay habilidades instaladas.'}
                 </p>
                 {!skills.length && library && (
-                  <p className="mt-2 text-[12px] text-[var(--text-muted)]">
+                  <p className="mt-2 text-sm text-[var(--text-muted)]">
                     Usa «Nueva habilidad» o añade una carpeta con un SKILL.md en <span className="font-mono">{library}</span>
                   </p>
                 )}
@@ -217,10 +217,10 @@ export default function SkillsView() {
             )}
             {warnings.length > 0 && (
               <div role="note" aria-label="Habilidades omitidas" className="mt-10 border-t border-[var(--border-subtle)] px-3 pt-5">
-                <p className="text-[12px] font-medium text-[var(--text-secondary)]">Omitidas por formato no válido</p>
+                <p className="text-sm font-medium text-[var(--text-secondary)]">Omitidas por formato no válido</p>
                 <ul className="mt-1.5 space-y-1">
                   {warnings.map((w) => (
-                    <li key={w} className="truncate text-[12px] text-[var(--text-muted)]" title={w}>{w}</li>
+                    <li key={w} className="truncate text-sm text-[var(--text-muted)]" title={w}>{w}</li>
                   ))}
                 </ul>
               </div>
@@ -231,27 +231,27 @@ export default function SkillsView() {
 
       {reviewing && (
         <DialogSurface portal onClose={() => setReviewing(null)} labelledBy="review-skill-title" className="max-w-[44rem] p-6">
-          <h3 id="review-skill-title" className="text-[16px] font-semibold text-[var(--text-primary)]">Revisar habilidad</h3>
-          <p className="mt-1 text-[13px] leading-5 text-[var(--text-secondary)]">
+          <h3 id="review-skill-title" className="text-md font-semibold text-[var(--text-primary)]">Revisar habilidad</h3>
+          <p className="mt-1 text-base leading-relaxed text-[var(--text-secondary)]">
             Revisa los cambios de «{reviewing.skill.name}» antes de permitir que el agente la use.
           </p>
           <div className="custom-scrollbar mt-4 max-h-[55vh] space-y-4 overflow-y-auto pr-1">
             {reviewing.files.map((file) => (
               <section key={file.path} aria-label={`Cambios en ${file.path}`} className="space-y-1.5">
-                <h4 className="font-mono text-[12px] text-[var(--text-secondary)]">{file.path}</h4>
+                <h4 className="font-mono text-sm text-[var(--text-secondary)]">{file.path}</h4>
                 {file.preview ? (
                   <FileDiff change={parseUnifiedDiff({ ...file, unchanged: false })} className="max-h-64" />
                 ) : (
-                  <p className="text-[12px] text-[var(--text-muted)]">Cambio en un archivo que no es texto legible.</p>
+                  <p className="text-sm text-[var(--text-muted)]">Cambio en un archivo que no es texto legible.</p>
                 )}
-                {file.truncated && <p className="text-[11.5px] text-[var(--text-muted)]">Diff truncado; revisa el archivo completo antes de aprobar.</p>}
+                {file.truncated && <p className="text-xs text-[var(--text-muted)]">Diff truncado; revisa el archivo completo antes de aprobar.</p>}
               </section>
             ))}
             {!reviewing.files.length && (
-              <p className="text-[13px] text-[var(--text-secondary)]">No hay diff textual disponible para esta revisión.</p>
+              <p className="text-base text-[var(--text-secondary)]">No hay diff textual disponible para esta revisión.</p>
             )}
           </div>
-          {reviewError && <p role="alert" className="mt-3 text-[12.5px] text-[var(--accent-red)]">{reviewError}</p>}
+          {reviewError && <p role="alert" className="mt-3 text-sm text-[var(--accent-red)]">{reviewError}</p>}
           <div className="mt-5 flex items-center justify-end gap-3">
             <Button variant="secondary" type="button" onClick={() => setReviewing(null)}>Cancelar</Button>
             <Button variant="primary" type="button" disabled={approving} onClick={() => void approveReview()}>
@@ -263,13 +263,13 @@ export default function SkillsView() {
 
       {creating && (
         <DialogSurface portal onClose={() => setCreating(false)} labelledBy="new-skill-title" className="max-w-[30rem] p-6">
-          <h3 id="new-skill-title" className="text-[16px] font-semibold text-[var(--text-primary)]">Nueva habilidad</h3>
-          <p className="mt-1 text-[13px] leading-5 text-[var(--text-secondary)]">
+          <h3 id="new-skill-title" className="text-md font-semibold text-[var(--text-primary)]">Nueva habilidad</h3>
+          <p className="mt-1 text-base leading-relaxed text-[var(--text-secondary)]">
             Se creará una carpeta con un SKILL.md en la biblioteca de habilidades.
           </p>
           <form className="mt-5 space-y-4" onSubmit={handleCreate}>
             <div className="space-y-1.5">
-              <label htmlFor="new-skill-name" className="block text-[12px] font-medium text-[var(--text-secondary)]">Nombre</label>
+              <label htmlFor="new-skill-name" className="block text-sm font-medium text-[var(--text-secondary)]">Nombre</label>
               <Input
                 id="new-skill-name"
                 value={name}
@@ -279,10 +279,10 @@ export default function SkillsView() {
                 spellCheck={false}
                 className="w-full"
               />
-              <p className="text-[11.5px] text-[var(--text-muted)]">Se autoformatea: minúsculas, números y guiones simples.</p>
+              <p className="text-xs text-[var(--text-muted)]">Se autoformatea: minúsculas, números y guiones simples.</p>
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="new-skill-description" className="block text-[12px] font-medium text-[var(--text-secondary)]">Descripción</label>
+              <label htmlFor="new-skill-description" className="block text-sm font-medium text-[var(--text-secondary)]">Descripción</label>
               <Textarea
                 id="new-skill-description"
                 value={description}
@@ -294,7 +294,7 @@ export default function SkillsView() {
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="new-skill-body" className="block text-[12px] font-medium text-[var(--text-secondary)]">Instrucciones (opcional)</label>
+              <label htmlFor="new-skill-body" className="block text-sm font-medium text-[var(--text-secondary)]">Instrucciones (opcional)</label>
               <Textarea
                 id="new-skill-body"
                 value={body}
@@ -305,7 +305,7 @@ export default function SkillsView() {
                 className="w-full font-mono"
               />
             </div>
-            {formError && <p role="alert" className="text-[12.5px] text-[var(--accent-red)]">{formError}</p>}
+            {formError && <p role="alert" className="text-sm text-[var(--accent-red)]">{formError}</p>}
             <div className="flex items-center justify-end gap-3 pt-1">
               <Button variant="secondary" type="button" onClick={() => setCreating(false)}>Cancelar</Button>
               <Button variant="primary" type="submit" disabled={submitting}>

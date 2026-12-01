@@ -13,7 +13,7 @@ const VIEWS: { value: TranscriptView; label: string; hint: string }[] = [
   { value: 'verbose', label: 'Detallado', hint: 'Todos los pasos abiertos' },
 ];
 
-const ITEM = 'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)]';
+const ITEM = 'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-base text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)]';
 
 export function conversationText(title: string, messages: AgentMessage[]): string {
   const lines = [`# ${title}`];
@@ -60,14 +60,14 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
         onClick={menu.toggle}
         className="flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
       >
-        <MoreHorizontal size={15} />
+        <MoreHorizontal size={16} />
       </Button>
       {menu.isOpen && createPortal(
         <div
           ref={menu.popupRef}
           role="menu"
           aria-label="Opciones de la conversación"
-          className="fixed z-[300] w-[240px] rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-surface)] p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.18),0_2px_6px_rgba(0,0,0,0.06)]"
+          className="fixed z-menu-raised w-[240px] rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-surface)] p-1.5 shadow-lg"
           style={{ top: menu.position?.top ?? -9999, left: menu.position?.left ?? -9999, visibility: menu.position ? 'visible' : 'hidden' }}
         >
           {renaming !== null ? (
@@ -118,17 +118,17 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
                   onClick={() => { void onIncognito(session.incognito !== true); close(); }}>
                   <EyeOff size={14} className="text-[var(--text-secondary)]" />
                   <span className="min-w-0 flex-1">Modo incógnito</span>
-                  <span className="text-[11.5px] text-[var(--text-muted)]">{session.incognito === true ? 'activo' : 'inactivo'}</span>
+                  <span className="text-xs text-[var(--text-muted)]">{session.incognito === true ? 'activo' : 'inactivo'}</span>
                 </button>
               )}
               <div role="group" aria-label="Vista del chat" className="my-1 border-y border-[var(--border-subtle)] py-1">
-                <p className="px-2.5 py-1 text-[11.5px] text-[var(--text-muted)]">Vista del chat</p>
+                <p className="px-2.5 py-1 text-xs text-[var(--text-muted)]">Vista del chat</p>
                 {VIEWS.filter((option) => !hideReasoning || option.value !== 'thinking').map((option) => (
                   <button key={option.value} type="button" role="menuitemradio" aria-checked={view === option.value} className={ITEM}
                     onClick={() => { onView(option.value); close(); }}>
                     <Check size={14} className={view === option.value ? 'text-[var(--text-secondary)]' : 'invisible'} aria-hidden="true" />
                     <span className="min-w-0 flex-1">{option.label}</span>
-                    <span className="text-[11.5px] text-[var(--text-muted)]">
+                    <span className="text-xs text-[var(--text-muted)]">
                       {option.hint}
                     </span>
                   </button>

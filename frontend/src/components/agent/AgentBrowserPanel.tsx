@@ -44,7 +44,7 @@ const EMPTY: AgentBrowserState = {
 
 const MAX_USER_TABS = 8;
 const MENU_ITEM =
-  'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)] disabled:pointer-events-none disabled:opacity-40';
+  'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-base text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)] disabled:pointer-events-none disabled:opacity-40';
 
 export default function AgentBrowserPanel({
   onClose,
@@ -271,7 +271,7 @@ export default function AgentBrowserPanel({
               return (
                 <div
                   key={tab.id}
-                  className={`group flex h-6 min-w-0 max-w-[180px] shrink items-center rounded-[4px] transition-colors ${
+                  className={`group flex h-6 min-w-0 max-w-[180px] shrink items-center rounded-sm transition-colors ${
                     tab.active
                       ? 'bg-[var(--bg-input)] text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-input)_60%,transparent)] hover:text-[var(--text-primary)]'
@@ -287,14 +287,14 @@ export default function AgentBrowserPanel({
                     onAuxClick={(event) => {
                       if (event.button === 1 && !agent) void run('close', { tab: tab.id });
                     }}
-                    className={`flex h-6 min-w-0 flex-1 items-center gap-1.5 pl-2 pr-1 text-left text-[12.5px] ${tab.active ? 'font-semibold' : 'font-medium'}`}
+                    className={`flex h-6 min-w-0 flex-1 items-center gap-1.5 pl-2 pr-1 text-left text-sm ${tab.active ? 'font-semibold' : 'font-medium'}`}
                   >
                     {tab.loading ? (
-                      <Loader2 size={11} className="shrink-0 animate-spin text-[var(--text-muted)]" />
+                      <Loader2 size={12} className="shrink-0 animate-spin text-[var(--text-muted)]" />
                     ) : agent ? (
-                      <Bot size={11} className="shrink-0 text-[var(--text-muted)]" />
+                      <Bot size={12} className="shrink-0 text-[var(--text-muted)]" />
                     ) : (
-                      <Globe size={11} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                      <Globe size={12} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
                     )}
                     <span className="min-w-0 truncate">{name}</span>
                     {tab.user_control && (
@@ -312,9 +312,9 @@ export default function AgentBrowserPanel({
                       aria-label={`Cerrar ${name}`}
                       title="Cerrar pestaña"
                       onClick={() => void run('close', { tab: tab.id })}
-                      className={`mr-1 flex size-4 shrink-0 items-center justify-center rounded text-[var(--text-muted)] transition-opacity hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover:opacity-100 ${tab.active ? 'opacity-100' : 'opacity-0'}`}
+                      className={`mr-1 flex size-4 shrink-0 items-center justify-center rounded-sm text-[var(--text-muted)] transition-opacity hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover:opacity-100 ${tab.active ? 'opacity-100' : 'opacity-0'}`}
                     >
-                      <X size={11} />
+                      <X size={12} />
                     </button>
                   )}
                 </div>
@@ -328,7 +328,7 @@ export default function AgentBrowserPanel({
               disabled={atTabCap}
               onClick={() => void newTab()}
             >
-              <Plus size={15} />
+              <Plus size={16} />
             </button>
           </div>
           <button
@@ -349,10 +349,10 @@ export default function AgentBrowserPanel({
             title={expanded ? 'Restaurar' : 'Expandir'}
             onClick={() => setWidth(expanded ? null : maxWidth)}
           >
-            {expanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
           <button type="button" className={iconButton} aria-label="Cerrar el navegador" onClick={onClose}>
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
         {menu.isOpen &&
@@ -361,7 +361,7 @@ export default function AgentBrowserPanel({
               ref={menu.popupRef}
               role="menu"
               aria-label="Opciones del navegador"
-              className="fixed z-[300] w-[240px] rounded-xl border border-[var(--border-medium)] bg-[var(--bg-surface)] p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.18),0_2px_6px_rgba(0,0,0,0.06)]"
+              className="fixed z-menu-raised w-[240px] rounded-xl border border-[var(--border-medium)] bg-[var(--bg-surface)] p-1.5 shadow-lg"
               style={{
                 top: menu.position?.top ?? -9999,
                 left: menu.position?.left ?? -9999,
@@ -429,7 +429,7 @@ export default function AgentBrowserPanel({
                   aria-label="Navegador del agente"
                   className="mt-1 border-t border-[var(--border-subtle)] pt-1"
                 >
-                  <p className="px-2.5 pb-0.5 pt-1 text-[11px] text-[var(--text-muted)]">Navegador del agente</p>
+                  <p className="px-2.5 pb-0.5 pt-1 text-xs text-[var(--text-muted)]">Navegador del agente</p>
                   {[{ id: 'integrado', label: 'Integrado' }, ...engines].map((engine) => {
                     const checked = (state.engine?.id ?? 'integrado') === engine.id;
                     return (
@@ -483,7 +483,7 @@ export default function AgentBrowserPanel({
             disabled={!state.open}
             onClick={() => void run('reload')}
           >
-            {state.loading ? <Loader2 size={13} className="animate-spin" /> : <RotateCw size={13} />}
+            {state.loading ? <Loader2 size={14} className="animate-spin" /> : <RotateCw size={14} />}
           </button>
           <form
             className="mx-1 min-w-0 flex-1"
@@ -507,7 +507,7 @@ export default function AgentBrowserPanel({
               placeholder="Busca o escribe una URL"
               aria-label="Dirección del navegador del agente"
               spellCheck={false}
-              className={`agent-browser-address h-6 w-full rounded-md bg-transparent px-2 text-[12px] outline-none transition-colors placeholder:text-[var(--text-muted)] hover:bg-[color-mix(in_srgb,var(--bg-input)_22%,transparent)] focus:bg-[color-mix(in_srgb,var(--bg-input)_35%,transparent)] focus:shadow-[inset_0_-1px_0_0_var(--border-medium)] ${
+              className={`agent-browser-address h-6 w-full rounded-md bg-transparent px-2 text-sm outline-none transition-colors placeholder:text-[var(--text-muted)] hover:bg-[color-mix(in_srgb,var(--bg-input)_22%,transparent)] focus:bg-[color-mix(in_srgb,var(--bg-input)_35%,transparent)] focus:shadow-[inset_0_-1px_0_0_var(--border-medium)] ${
                 editing && address ? 'text-left text-[var(--text-primary)]' : 'text-center text-[var(--text-secondary)]'
               }`}
             />
@@ -516,7 +516,7 @@ export default function AgentBrowserPanel({
         {!userTab && state.user_control && (
           <div
             role="status"
-            className="flex shrink-0 items-center gap-2 border-t border-[var(--border-subtle)] px-3 py-1.5 text-[12px] text-[var(--accent-yellow)]"
+            className="flex shrink-0 items-center gap-2 border-t border-[var(--border-subtle)] px-3 py-1.5 text-sm text-[var(--accent-yellow)]"
           >
             <span className="min-w-0 flex-1">
               Tienes el control: el agente no usará el navegador hasta que se lo devuelvas.
@@ -524,7 +524,7 @@ export default function AgentBrowserPanel({
             <button
               type="button"
               onClick={() => void run('control', { user: false })}
-              className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-[var(--bg-input)]"
+              className="shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium hover:bg-[var(--bg-input)]"
             >
               Devolver
             </button>
@@ -533,7 +533,7 @@ export default function AgentBrowserPanel({
         {!userTab && !state.user_control && busySeconds > 0 && (
           <div
             role="status"
-            className="flex shrink-0 items-center gap-2 border-t border-[var(--border-subtle)] px-3 py-1.5 text-[12px] text-[var(--text-secondary)]"
+            className="flex shrink-0 items-center gap-2 border-t border-[var(--border-subtle)] px-3 py-1.5 text-sm text-[var(--text-secondary)]"
           >
             <span className="min-w-0 flex-1">
               El agente espera porque usaste la página. Se reanudará en {busySeconds} s.
@@ -541,7 +541,7 @@ export default function AgentBrowserPanel({
             <button
               type="button"
               onClick={() => void run('allow')}
-              className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent-primary-hover)] hover:bg-[var(--bg-input)]"
+              className="shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium text-[var(--accent-primary-hover)] hover:bg-[var(--bg-input)]"
             >
               Permitir al agente
             </button>
@@ -564,17 +564,17 @@ export default function AgentBrowserPanel({
           )}
           {pagePaused && !frozenPage && state.open && !shot && (
             <div className="pointer-events-none absolute inset-0 z-[1] flex flex-col items-center justify-center gap-1 bg-[var(--bg-surface)] px-6 text-center">
-              <Globe size={20} strokeWidth={1.5} className="text-[var(--text-muted)]" />
-              <p className="text-[12px] text-[var(--text-muted)]">Vista en pausa</p>
+              <Globe size={20} className="text-[var(--text-muted)]" />
+              <p className="text-sm text-[var(--text-muted)]">Vista en pausa</p>
             </div>
           )}
           {externalAgent && (
             <div role="status" className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-              <Globe size={22} strokeWidth={1.5} className="mb-1.5 text-[var(--text-muted)]" />
-              <p className="text-[13px] font-medium text-[var(--text-primary)]">
+              <Globe size={24} className="mb-1.5 text-[var(--text-muted)]" />
+              <p className="text-base font-medium text-[var(--text-primary)]">
                 El agente navega en {state.engine?.label}
               </p>
-              <p className="max-w-xs text-[12px] text-[var(--text-muted)]">
+              <p className="max-w-xs text-sm text-[var(--text-muted)]">
                 {state.engine?.id === 'chrome-session'
                   ? 'Usa su propia pestaña en tu Chrome, con tus sesiones; no ve tus otras pestañas.'
                   : 'Abre las páginas en una ventana aparte, con un perfil propio separado de tus perfiles.'}
@@ -583,11 +583,11 @@ export default function AgentBrowserPanel({
           )}
           {!state.open && !externalAgent && (
             <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-              <Globe size={22} strokeWidth={1.5} className="mb-1.5 text-[var(--text-muted)]" />
-              <p className="text-[13px] font-medium text-[var(--text-primary)]">
+              <Globe size={24} className="mb-1.5 text-[var(--text-muted)]" />
+              <p className="text-base font-medium text-[var(--text-primary)]">
                 {userTab ? 'Explorar la web' : 'Pestaña del agente'}
               </p>
-              <p className="max-w-xs text-[12px] text-[var(--text-muted)]">
+              <p className="max-w-xs text-sm text-[var(--text-muted)]">
                 {userTab
                   ? 'Busca algo o escribe una URL para abrir un sitio.'
                   : 'Aquí verás las páginas que abra el agente.'}

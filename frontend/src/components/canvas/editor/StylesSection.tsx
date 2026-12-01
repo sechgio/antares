@@ -77,7 +77,6 @@ export default function StylesSection({
                   <WithHoverTooltip
                     label={`Crear estilo ${label.toLowerCase()} desde selección`}
                     placement="left"
-                    variant="dark"
                   >
                     <Button variant="none" size="none"
                       className="canvas-paint-icon"
@@ -116,7 +115,6 @@ export default function StylesSection({
                             <WithHoverTooltip
                               label={linked ? 'Desvincular' : 'Aplicar a selección'}
                               placement="left"
-                              variant="dark"
                             >
                               <Button variant="none" size="none"
                                 className="canvas-paint-icon"
@@ -127,7 +125,7 @@ export default function StylesSection({
                               </Button>
                             </WithHoverTooltip>
                           )}
-                          <WithHoverTooltip label="Eliminar estilo" placement="left" variant="dark">
+                          <WithHoverTooltip label="Eliminar estilo" placement="left">
                             <Button variant="none" size="none"
                               className="canvas-paint-icon"
                               aria-label="Eliminar estilo"

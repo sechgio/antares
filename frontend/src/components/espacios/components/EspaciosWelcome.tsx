@@ -100,18 +100,18 @@ export default function EspaciosWelcome({ onCreateEspacio }: EspaciosWelcomeProp
       <section className="relative border-b border-[var(--border-subtle)] px-6 py-10 lg:px-10 lg:py-16">
         <div className="relative mx-auto grid max-w-6xl items-center gap-10 lg:grid-cols-[1fr_1.15fr] lg:gap-16">
           <motion.div {...fadeUp(0, reducedMotion)} className="space-y-7">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] px-3.5 py-1.5 text-xs font-medium text-[var(--accent-primary-hover)]">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] px-3.5 py-1.5 text-sm font-medium text-[var(--accent-primary-hover)]">
               <Sparkles className="h-3.5 w-3.5" />
               Gestión de proyectos
             </div>
 
             <div className="space-y-4">
-              <h1 className="text-3xl font-semibold leading-[1.15] tracking-tight text-[var(--text-primary)] lg:text-4xl">
+              <h1 className="text-2xl font-semibold leading-tight tracking-tight text-[var(--text-primary)] lg:text-2xl">
                 Organiza tu trabajo
                 <br />
                 <span className="lg-shimmer-text">en espacios</span>
               </h1>
-              <p className="max-w-md text-sm leading-relaxed text-[var(--text-secondary)] lg:text-[15px]">
+              <p className="max-w-md text-base leading-relaxed text-[var(--text-secondary)] lg:text-md">
                 Los espacios agrupan proyectos y tareas de tu equipo. Crea el primero para empezar
                 a planificar con listas, tableros, calendario y Gantt.
               </p>
@@ -126,7 +126,7 @@ export default function EspaciosWelcome({ onCreateEspacio }: EspaciosWelcomeProp
                 <Plus className="h-4 w-4" />
                 Crear primer espacio
               </Button>
-              <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+              <span className="inline-flex items-center gap-1.5 text-sm text-[var(--text-muted)]">
                 <Zap className="h-3.5 w-3.5 text-[var(--accent-yellow)]" />
                 Toma menos de 1 minuto
               </span>
@@ -144,7 +144,7 @@ export default function EspaciosWelcome({ onCreateEspacio }: EspaciosWelcomeProp
       <section className="relative px-6 py-10 lg:px-10">
         <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1.1fr_1fr]">
           <motion.div {...fadeUp(0.2, reducedMotion)}>
-            <h2 className="mb-6 text-sm font-semibold text-[var(--text-primary)]">Empieza en 3 pasos</h2>
+            <h2 className="mb-6 text-md font-semibold text-[var(--text-primary)]">Empieza en 3 pasos</h2>
             <div className="relative space-y-3">
               <div className="absolute bottom-4 left-[18px] top-4 hidden w-px bg-gradient-to-b from-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] via-[color:color-mix(in_srgb,var(--accent-secondary)_30%,transparent)] to-[color:color-mix(in_srgb,var(--accent-blue)_40%,transparent)] sm:block" />
               {STEPS.map((item, index) => (
@@ -154,7 +154,7 @@ export default function EspaciosWelcome({ onCreateEspacio }: EspaciosWelcomeProp
                   className="group relative flex gap-4 rounded-xl border border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--bg-elevated)_80%,transparent)] p-4 backdrop-blur-sm transition hover:border-[var(--border-medium)] hover:bg-[var(--bg-elevated)]"
                 >
                   <span
-                    className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold ring-1 ring-[var(--border-subtle)] transition-transform group-hover:scale-105"
+                    className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-semibold ring-1 ring-[var(--border-subtle)] transition-transform group-hover:scale-105"
                     style={{
                       background: `color-mix(in srgb, ${item.color} 18%, var(--bg-base))`,
                       color: item.color,
@@ -163,13 +163,13 @@ export default function EspaciosWelcome({ onCreateEspacio }: EspaciosWelcomeProp
                     {item.step}
                   </span>
                   <div className="min-w-0 flex-1 pt-0.5">
-                    <h3 className="mb-1 text-sm font-medium text-[var(--text-primary)]">{item.title}</h3>
-                    <p className="text-xs leading-relaxed text-[var(--text-muted)]">{item.description}</p>
+                    <h3 className="mb-1 text-base font-medium text-[var(--text-primary)]">{item.title}</h3>
+                    <p className="text-sm leading-relaxed text-[var(--text-muted)]">{item.description}</p>
                   </div>
                   {index === 0 && (
                     <Button variant="none" size="none"
                       onClick={onCreateEspacio}
-                      className="shrink-0 self-center rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--accent-primary)] opacity-0 transition-opacity hover:bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] group-hover:opacity-100"
+                      className="shrink-0 self-center rounded-lg px-2 py-1 text-xs font-medium text-[var(--accent-text)] opacity-0 transition-opacity hover:bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] group-hover:opacity-100"
                     >
                       Empezar →
                     </Button>
@@ -180,7 +180,7 @@ export default function EspaciosWelcome({ onCreateEspacio }: EspaciosWelcomeProp
           </motion.div>
 
           <motion.div {...fadeUp(0.3, reducedMotion)}>
-            <h2 className="mb-6 text-sm font-semibold text-[var(--text-primary)]">Vistas disponibles</h2>
+            <h2 className="mb-6 text-md font-semibold text-[var(--text-primary)]">Vistas disponibles</h2>
             <div className="grid grid-cols-2 gap-3">
               {VIEWS.map((view) => {
                 const isActive = activeView === view.id;
@@ -204,11 +204,11 @@ export default function EspaciosWelcome({ onCreateEspacio }: EspaciosWelcomeProp
                       <view.icon className="h-4 w-4" strokeWidth={1.75} />
                     </div>
                     <div>
-                      <p className="text-sm font-medium text-[var(--text-primary)]">{view.label}</p>
-                      <p className="text-[11px] text-[var(--text-muted)]">{view.description}</p>
+                      <p className="text-base font-medium text-[var(--text-primary)]">{view.label}</p>
+                      <p className="text-xs text-[var(--text-muted)]">{view.description}</p>
                     </div>
                     {isActive && (
-                      <span className="text-[10px] font-medium text-[var(--accent-primary-hover)]">Vista activa en preview</span>
+                      <span className="text-2xs font-medium text-[var(--accent-primary-hover)]">Vista activa en preview</span>
                     )}
                   </Button>
                 );

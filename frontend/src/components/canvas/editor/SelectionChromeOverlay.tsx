@@ -187,7 +187,6 @@ export const SelectionChromeOverlay = memo(function SelectionChromeOverlay({
             label="Rotar"
             shortcut="Shift · 15°"
             placement="top"
-            variant="dark"
             className="!absolute"
             style={{
               left: rotateHandleX,

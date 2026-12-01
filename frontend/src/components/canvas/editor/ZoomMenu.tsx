@@ -178,7 +178,7 @@ export default function ZoomMenu({
 
   return (
     <div ref={rootRef} className="relative shrink-0">
-      <WithHoverTooltip label="Zoom" placement="bottom" variant="dark">
+      <WithHoverTooltip label="Zoom" placement="bottom">
         <Button variant="none" size="none"
           className="canvas-zoom-trigger"
           aria-label="Zoom"
@@ -188,7 +188,7 @@ export default function ZoomMenu({
           onClick={toggle}
         >
           <span>{pct}%</span>
-          <ChevronDown className="h-2.5 w-2.5 opacity-70" strokeWidth={2.5} aria-hidden />
+          <ChevronDown className="h-2.5 w-2.5 opacity-70" aria-hidden />
         </Button>
       </WithHoverTooltip>
 
@@ -240,7 +240,7 @@ export default function ZoomMenu({
                   onClick={() => runAndClose(item.run)}
                 >
                   <span className="canvas-zoom-menu-check" aria-hidden>
-                    {item.checked ? <Check className="h-3 w-3" strokeWidth={2.5} /> : null}
+                    {item.checked ? <Check className="h-3 w-3" /> : null}
                   </span>
                   <span className="min-w-0 flex-1 text-left">{item.label}</span>
                   {item.tip ? <span className="canvas-zoom-menu-tip">{item.tip}</span> : null}

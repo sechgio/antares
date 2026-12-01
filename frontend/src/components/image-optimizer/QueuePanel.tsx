@@ -31,7 +31,7 @@ interface QueuePanelProps {
 }
 
 const chipBtn =
-  'h-7 rounded-md bg-[var(--bg-input)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-[color,background-color,transform] duration-150 hover:text-[var(--text-primary)] active:scale-[0.97] motion-reduce:active:scale-100';
+  'h-7 rounded-md bg-[var(--bg-input)] px-2.5 text-sm font-medium text-[var(--text-secondary)] transition-[color,background-color,transform] duration-150 hover:text-[var(--text-primary)] active:scale-[0.97] motion-reduce:active:scale-100';
 
 const iconBtn =
   'flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] transition-[color,background-color,transform] duration-150 hover:bg-[var(--border-medium)] hover:text-[var(--text-primary)] active:scale-[0.97] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-25';
@@ -236,10 +236,10 @@ export default function QueuePanel({
           </div>
 
           <div className="min-w-0 flex-1 overflow-hidden">
-            <p className={`truncate text-[13px] leading-tight text-[var(--text-primary)] ${item.excluded ? 'line-through' : ''}`}>
+            <p className={`truncate text-base leading-tight text-[var(--text-primary)] ${item.excluded ? 'line-through' : ''}`}>
               {outputName}
             </p>
-            <p className="mt-1 truncate whitespace-nowrap font-mono text-[12px] tabular-nums leading-tight text-[var(--text-secondary)]">
+            <p className="mt-1 truncate whitespace-nowrap font-mono text-sm tabular-nums leading-tight text-[var(--text-secondary)]">
               {formatBytes(item.originalSize)}
               {hasResult && item.resultSize != null && (
                 <span className="text-[var(--accent-green)]">{' → '}{formatBytes(item.resultSize)}</span>
@@ -294,8 +294,8 @@ export default function QueuePanel({
     <section data-surface-part="queue" className={`relative flex h-full flex-col overflow-hidden ${glassPanelClass}`}>
       <header className="flex shrink-0 flex-col gap-2 px-5 pb-3 pt-4">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-[14px] font-medium text-[var(--text-primary)]">
-            {t('optimizer.queue.title')} <span className="ml-1 font-mono text-[12px] font-normal tabular-nums text-[var(--text-muted)]">{items.length}</span>
+          <p className="text-base font-medium text-[var(--text-primary)]">
+            {t('optimizer.queue.title')} <span className="ml-1 font-mono text-sm font-normal tabular-nums text-[var(--text-muted)]">{items.length}</span>
           </p>
           <div className="flex items-center gap-1">
             <Button variant="none" size="none" onClick={onSelectAll} className={chipBtn}>
@@ -308,7 +308,7 @@ export default function QueuePanel({
             )}
           </div>
         </div>
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] tabular-nums text-[var(--text-secondary)]">
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm tabular-nums text-[var(--text-secondary)]">
           <span>{t('optimizer.queue.included', { count: includedCount })}</span>
           {pendingCount > 0 && <span>{t('optimizer.queue.pending', { count: pendingCount })}</span>}
           {downloadableItems.length > 0 && (
@@ -322,7 +322,7 @@ export default function QueuePanel({
             <Button variant="none" size="none" onClick={onToggleExcludeSelected} className={chipBtn}>{t('optimizer.queue.exclude')}</Button>
             <Button variant="none" size="none"
               onClick={onRemoveSelected}
-              className="h-7 rounded-md bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] px-2.5 text-[12px] font-medium text-[var(--accent-red)] transition-[background-color,transform] duration-150 hover:bg-[color:color-mix(in_srgb,var(--accent-red)_16%,transparent)] active:scale-[0.97] motion-reduce:active:scale-100"
+              className="h-7 rounded-md bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] px-2.5 text-sm font-medium text-[var(--accent-red)] transition-[background-color,transform] duration-150 hover:bg-[color:color-mix(in_srgb,var(--accent-red)_16%,transparent)] active:scale-[0.97] motion-reduce:active:scale-100"
             >
               {t('optimizer.queue.remove')}
             </Button>
@@ -351,8 +351,8 @@ export default function QueuePanel({
 
           {items.length === 0 && (
             <div className="flex h-full min-h-[7rem] w-full flex-1 flex-col items-center justify-center gap-2 text-center">
-              <ImageIcon size={18} className="text-[var(--text-muted)]" />
-              <p className="text-[13px] text-[var(--text-secondary)]">{t('optimizer.queue.empty')}</p>
+              <ImageIcon size={20} className="text-[var(--text-muted)]" />
+              <p className="text-base text-[var(--text-secondary)]">{t('optimizer.queue.empty')}</p>
             </div>
           )}
         </div>

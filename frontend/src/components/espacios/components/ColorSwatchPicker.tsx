@@ -51,7 +51,7 @@ export default function ColorSwatchPicker({ color, label, onChange }: ColorSwatc
           className="flex h-6 w-6 items-center justify-center rounded-full transition-transform duration-150 ease-[var(--ease-out)] hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)]"
         >
           <span
-            className="h-3.5 w-3.5 rounded-full border border-black/15 shadow-sm"
+            className="h-3.5 w-3.5 rounded-full border border-[color:color-mix(in_srgb,var(--text-primary)_20%,transparent)] shadow-sm"
             style={{ backgroundColor: safeColor }}
           />
         </Button>
@@ -64,7 +64,7 @@ export default function ColorSwatchPicker({ color, label, onChange }: ColorSwatc
             id={panelId}
             role="dialog"
             aria-label={`Paleta de color para ${label}`}
-            className="fixed z-[200] w-[148px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 shadow-xl"
+            className="fixed z-dropdown w-[148px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 shadow-lg"
             style={
               position
                 ? { top: position.top, left: position.left }
@@ -94,7 +94,7 @@ export default function ColorSwatchPicker({ color, label, onChange }: ColorSwatc
             </div>
             <label className="mt-2 flex items-center gap-2 rounded-md border border-[var(--border-subtle)] px-2 py-1">
               <span
-                className="h-4 w-4 shrink-0 rounded-full ring-1 ring-black/10"
+                className="h-4 w-4 shrink-0 rounded-full ring-1 ring-[color:color-mix(in_srgb,var(--text-primary)_15%,transparent)]"
                 style={{ backgroundColor: safeColor }}
               />
               <input

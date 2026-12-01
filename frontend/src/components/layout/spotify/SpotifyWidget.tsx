@@ -94,7 +94,7 @@ function NowPlaying({ playback }: { playback: PlaybackSnapshot }) {
       </div>
       {playback.device && (
         <div className="antares-spotify-device" title={playback.device.type || ''}>
-          <MonitorSpeaker size={10} aria-hidden={true} />
+          <MonitorSpeaker size={12} aria-hidden={true} />
           <span>{playback.device.name}</span>
         </div>
       )}
@@ -720,7 +720,7 @@ function SetupPanel({ controller }: { controller: SpotifyController }) {
       {awaiting && (
         <div className="antares-spotify-awaiting">
           <div className="antares-spotify-awaiting-line">
-            <LoaderCircle size={11} className="animate-spin" aria-hidden={true} />
+            <LoaderCircle size={12} className="animate-spin" aria-hidden={true} />
             <span>{T.awaiting}</span>
           </div>
           {shownRedirect && (
@@ -739,7 +739,7 @@ function SetupPanel({ controller }: { controller: SpotifyController }) {
                 openExternal(authUrl);
               }}
             >
-              <ExternalLink size={10} aria-hidden={true} /> {T.connect}
+              <ExternalLink size={12} aria-hidden={true} /> {T.connect}
             </a>
           )}
           <Button variant="none" size="none" className="antares-spotify-link" onClick={() => void cancel()}>
@@ -786,13 +786,13 @@ function SpotifyBar({ controller }: { controller: SpotifyController }) {
         aria-label={`${T.browse}: ${chipLabel}`}
         onClick={onTriggerClick}
       >
-        <Music size={10} className="antares-spotify-mark" aria-hidden={true} />
+        <Music size={12} className="antares-spotify-mark" aria-hidden={true} />
         <span className="radio-name">{chipLabel}</span>
       </Button>
       {popover.isOpen && (
         <div
           ref={popover.popupRef}
-          className="antares-spotify-panel rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 shadow-xl"
+          className="antares-spotify-panel rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 shadow-lg"
           role="dialog"
           aria-label={T.spotify}
           style={streamPanelStyle(popover.position, 300)}

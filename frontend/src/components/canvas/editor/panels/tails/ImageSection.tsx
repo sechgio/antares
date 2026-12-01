@@ -11,7 +11,7 @@ export default function ImageSection({ layer, onChange, setVar, setVarLive, onCo
         <input
           type="file"
           accept="image/*"
-          className="canvas-input text-[11px]"
+          className="canvas-input text-xs"
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (!file) return;

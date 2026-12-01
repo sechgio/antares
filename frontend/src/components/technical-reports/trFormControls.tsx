@@ -21,7 +21,7 @@ export function LogoInput({
       <WithHoverTooltip label={value ? `Cambiar ${title.toLowerCase()}` : `Subir ${title.toLowerCase()}`} placement="bottom">
         <label className="tr-logo-chip-hit">
           <span className={`tr-logo-chip-thumb${value ? '' : ' tr-logo-chip-thumb--empty'}`}>
-            {value ? <img src={value} alt={title} /> : <Upload size={13} strokeWidth={2} />}
+            {value ? <img src={value} alt={title} /> : <Upload size={14} />}
           </span>
           <span className="tr-logo-chip-meta">
             <span className="tr-logo-chip-label">Logo {side}</span>
@@ -45,7 +45,7 @@ export function LogoInput({
             }}
             aria-label={`Quitar ${title.toLowerCase()}`}
           >
-            <X size={12} strokeWidth={2.25} />
+            <X size={12} />
           </Button>
         </WithHoverTooltip>
       )}
@@ -82,7 +82,7 @@ export function Section({ title, meta, children, defaultOpen = false }: { title:
         <h3>{title}</h3>
         <span className="tr-section-side">
           {meta ? <span className="tr-section-meta">{meta}</span> : null}
-          <ChevronDown size={13} strokeWidth={2.25} className="tr-section-chevron" />
+          <ChevronDown size={14} className="tr-section-chevron" />
         </span>
       </Button>
       <div className="tr-section-body" aria-hidden={!open}>

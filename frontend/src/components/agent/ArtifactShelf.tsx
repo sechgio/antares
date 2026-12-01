@@ -22,7 +22,7 @@ export default function ArtifactShelf({
   return (
     <DialogSurface portal labelledBy={titleId} onClose={onClose} className="max-w-lg p-4">
       <header className="mb-2 flex items-center justify-between">
-        <h2 id={titleId} className="text-sm font-semibold">
+        <h2 id={titleId} className="text-md font-semibold">
           Entregables de la conversación
         </h2>
         <Button size="sm" variant="ghost" aria-label="Cerrar entregables" onClick={onClose}>
@@ -41,7 +41,7 @@ export default function ArtifactShelf({
               <span className="truncate">
                 {artifact.kind === 'page' ? artifact.title : artifact.files.map((file) => file.name).join(', ')}
               </span>
-              <ArrowRight size={13} />
+              <ArrowRight size={14} />
             </Button>
           </li>
         ))}

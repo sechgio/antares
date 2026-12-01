@@ -107,22 +107,22 @@ export function ZOrderButtons({
 }) {
   return (
     <>
-      <WithHoverTooltip label="Al frente" placement="bottom" variant="dark">
+      <WithHoverTooltip label="Al frente" placement="bottom">
         <Button variant="none" size="none" className="canvas-icon-btn" aria-label="Al frente" onClick={onBringFront}>
           <ArrowUpToLine className="h-3.5 w-3.5" />
         </Button>
       </WithHoverTooltip>
-      <WithHoverTooltip label="Adelante" placement="bottom" variant="dark">
+      <WithHoverTooltip label="Adelante" placement="bottom">
         <Button variant="none" size="none" className="canvas-icon-btn" aria-label="Adelante" onClick={onBringForward}>
           <ChevronUp className="h-3.5 w-3.5" />
         </Button>
       </WithHoverTooltip>
-      <WithHoverTooltip label="Atrás" placement="bottom" variant="dark">
+      <WithHoverTooltip label="Atrás" placement="bottom">
         <Button variant="none" size="none" className="canvas-icon-btn" aria-label="Atrás" onClick={onSendBackward}>
           <ChevronDown className="h-3.5 w-3.5" />
         </Button>
       </WithHoverTooltip>
-      <WithHoverTooltip label="Al fondo" placement="bottom" variant="dark">
+      <WithHoverTooltip label="Al fondo" placement="bottom">
         <Button variant="none" size="none" className="canvas-icon-btn" aria-label="Al fondo" onClick={onSendBack}>
           <ArrowDownToLine className="h-3.5 w-3.5" />
         </Button>
@@ -180,7 +180,7 @@ export function AlignmentButtons({
   return (
     <div className="canvas-alignment-tools" role="group" aria-label={ariaLabel}>
       {ALIGN_ITEMS.map(({ align, icon: Icon, label }) => (
-        <WithHoverTooltip key={align} label={label} placement="bottom" variant="dark">
+        <WithHoverTooltip key={align} label={label} placement="bottom">
           <Button variant="none" size="none"
             className="canvas-icon-btn"
             aria-label={label}

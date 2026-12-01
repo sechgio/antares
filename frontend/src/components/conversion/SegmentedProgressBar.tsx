@@ -15,7 +15,7 @@ export default function SegmentedProgressBar({ progress, completed, total }: Seg
       data-testid="conversion-progress-row"
       className="flex min-w-0 max-w-[min(100%,22rem)] items-center gap-2"
     >
-      <span className="hidden shrink-0 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-base)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)] sm:inline">
+      <span className="hidden shrink-0 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-base)] px-2 py-0.5 text-2xs font-medium text-[var(--text-muted)] sm:inline">
         {completed}/{total}
       </span>
 
@@ -31,7 +31,7 @@ export default function SegmentedProgressBar({ progress, completed, total }: Seg
           {Array.from({ length: SEGMENT_COUNT }, (_, index) => (
             <span
               key={index}
-              className={`w-[3px] shrink-0 rounded-[1px] transition-colors duration-200 ${
+              className={`w-[3px] shrink-0 rounded-sm transition-colors duration-200 ${
                 index < filled
                   ? 'h-3 bg-[var(--text-secondary)]'
                   : 'h-2.5 bg-[var(--border-medium)] opacity-50'
@@ -39,7 +39,7 @@ export default function SegmentedProgressBar({ progress, completed, total }: Seg
             />
           ))}
         </div>
-        <span className="shrink-0 text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
+        <span className="shrink-0 text-xs font-medium tabular-nums text-[var(--text-muted)]">
           {pct}%
         </span>
       </div>

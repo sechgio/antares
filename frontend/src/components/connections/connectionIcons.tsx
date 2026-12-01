@@ -47,7 +47,7 @@ export function ProviderIcon({ providerId, label, size = 34 }: Props) {
   const glyph = BRAND_GLYPHS[providerId];
   return (
     <span
-      className="flex shrink-0 items-center justify-center rounded-lg text-white"
+      className="flex shrink-0 items-center justify-center rounded-lg text-on-color"
       style={{ width: size, height: size, background: glyph ? glyph.color : 'var(--bg-input)' }}
       aria-hidden
     >
@@ -56,7 +56,7 @@ export function ProviderIcon({ providerId, label, size = 34 }: Props) {
           <path d={glyph.path} />
         </svg>
       ) : (
-        <span className="text-xs font-bold uppercase text-[var(--text-secondary)]">
+        <span className="text-sm font-semibold uppercase text-[var(--text-secondary)]">
           {label.slice(0, 2)}
         </span>
       )}

@@ -124,7 +124,7 @@ export function AgentSidebar({
                 }}
                 placeholder="Buscar…"
                 aria-label="Buscar en Bots"
-                className="min-w-0 flex-1 bg-transparent text-[14px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+                className="min-w-0 flex-1 bg-transparent text-base text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
               />
               <button
                 type="button"
@@ -192,7 +192,7 @@ export function AgentSidebar({
                   className={className}
                   onClick={() => setExpandedBotChats((previous) => toggleId(previous, id, !previous.includes(id)))}
                 >
-                  {historyExpanded(id) ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  {historyExpanded(id) ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 </button>
               );
             const profileRow = (profile: AgentProfile) => {
@@ -222,20 +222,20 @@ export function AgentSidebar({
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="flex min-w-0 items-center justify-between gap-1.5">
                           <span
-                            className={`truncate text-[13px] leading-[18px] text-[var(--agent-sidebar-title)] ${menu.unread ? 'font-semibold' : ''}`}
+                            className={`truncate text-base leading-normal text-[var(--agent-sidebar-title)] ${menu.unread ? 'font-semibold' : ''}`}
                           >
                             {profile.name}
                           </span>
                           {reply && (
                             <time
                               dateTime={new Date(reply.at).toISOString()}
-                              className="shrink-0 text-[10px] leading-none tabular-nums text-[var(--agent-sidebar-secondary)]"
+                              className="shrink-0 text-2xs leading-none tabular-nums text-[var(--agent-sidebar-secondary)]"
                             >
                               {botActivityAge(reply.at, botClock)}
                             </time>
                           )}
                         </span>
-                        <span className="truncate text-[12px] leading-4 text-[var(--agent-sidebar-secondary)]">
+                        <span className="truncate text-sm leading-snug text-[var(--agent-sidebar-secondary)]">
                           {reply?.text.replace(/\s+/g, ' ') || profile.description || 'Agente personalizado'}
                         </span>
                       </span>
@@ -284,7 +284,7 @@ export function AgentSidebar({
                       )}
                     </span>
                     <span
-                      className={`w-full truncate pr-[18px] text-center text-[12px] leading-4 text-[var(--text-primary)] ${menu.unread ? 'font-semibold' : 'font-medium'}`}
+                      className={`w-full truncate pr-[18px] text-center text-sm leading-snug text-[var(--text-primary)] ${menu.unread ? 'font-semibold' : 'font-medium'}`}
                     >
                       {profile.name}
                     </span>
@@ -329,7 +329,7 @@ export function AgentSidebar({
                     type="button"
                     aria-expanded={!agentsCollapsed || searchOpen}
                     aria-controls={botListId}
-                    className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-1 text-left text-[12px] font-semibold text-[var(--agent-sidebar-muted)] hover:text-[var(--agent-sidebar-title)]"
+                    className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-1 text-left text-sm font-semibold text-[var(--agent-sidebar-muted)] hover:text-[var(--agent-sidebar-title)]"
                     onClick={() => {
                       if (searchOpen) {
                         setSearch('');
@@ -380,7 +380,7 @@ export function AgentSidebar({
                       setEditing('new');
                     }}
                   >
-                    <Plus size={13} />
+                    <Plus size={14} />
                   </button>
                 </div>
                 {botOptions.isOpen &&
@@ -388,7 +388,7 @@ export function AgentSidebar({
                   createPortal(
                     <div
                       ref={botOptions.popupRef}
-                      className="fixed z-[300] grid gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[13px] text-[var(--text-primary)] shadow-lg"
+                      className="fixed z-menu-raised grid gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-base text-[var(--text-primary)] shadow-lg"
                       style={{
                         top: botOptions.position.top,
                         left: botOptions.position.left,
@@ -425,7 +425,7 @@ export function AgentSidebar({
                   className="custom-scrollbar min-h-0 overflow-y-auto"
                 >
                   {query && !hasDefaultChatMatches && visibleProfiles.length === 0 && (
-                    <p className="px-2.5 py-2 text-[12px] text-[var(--text-muted)]">Sin resultados para «{query}».</p>
+                    <p className="px-2.5 py-2 text-sm text-[var(--text-muted)]">Sin resultados para «{query}».</p>
                   )}
                   {query && renderHistory(DEFAULT_BOT, 'Antares')}
                   {shownAgentGroups.map((group, index) =>
@@ -452,7 +452,7 @@ export function AgentSidebar({
                       type="button"
                       aria-expanded={agentsExpanded}
                       onClick={() => setAgentsExpanded((v) => !v)}
-                      className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-left text-[12px] text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)] hover:text-[var(--text-primary)]"
+                      className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-left text-sm text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)] hover:text-[var(--text-primary)]"
                     >
                       <ChevronDown size={14} className={agentsExpanded ? 'rotate-180' : ''} />
                       {agentsExpanded ? 'Ver menos' : `Ver todos (${agentTotal})`}
@@ -467,7 +467,7 @@ export function AgentSidebar({
                         aria-expanded={showHidden}
                         aria-controls={hiddenItemsId}
                         onClick={() => setShowHidden((v) => !v)}
-                        className="agent-hidden-toggle flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] font-medium text-[var(--agent-sidebar-secondary)] hover:bg-[var(--agent-sidebar-hover)] hover:text-[var(--agent-sidebar-title)] aria-expanded:bg-[var(--agent-sidebar-hover)]"
+                        className="agent-hidden-toggle flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm font-medium text-[var(--agent-sidebar-secondary)] hover:bg-[var(--agent-sidebar-hover)] hover:text-[var(--agent-sidebar-title)] aria-expanded:bg-[var(--agent-sidebar-hover)]"
                       >
                         <EyeOff size={14} aria-hidden="true" />
                         <span className="flex-1">Ocultos</span>

@@ -7,6 +7,7 @@ import { formatBytes } from '../../utils/format';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { useRovingListbox } from '../../hooks/useRovingListbox';
 import Button from '@/components/ui/Button';
+import { SwitchVisual } from '@/components/ui/Toggle';
 
 export const glassPanelClass = 'rounded-xl bg-[var(--bg-surface)]';
 
@@ -69,7 +70,7 @@ export function ThemeSelect({
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         onClick={toggle}
-        className={`flex h-9 w-full items-center gap-2 rounded-lg border bg-[var(--bg-input)] px-3 text-left text-[13px] text-[var(--text-primary)] outline-none transition-[border-color] duration-150 focus-visible:border-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-40 ${open ? 'border-[var(--accent-primary)]' : 'border-transparent'}`}
+        className={`flex h-9 w-full items-center gap-2 rounded-lg border bg-[var(--bg-input)] px-3 text-left text-base text-[var(--text-primary)] outline-none transition-[border-color] duration-150 focus-visible:border-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-40 ${open ? 'border-[var(--accent-primary)]' : 'border-transparent'}`}
       >
         <span className="min-w-0 flex-1 truncate">{selected?.label ?? '—'}</span>
         <ChevronDown
@@ -91,7 +92,7 @@ export function ThemeSelect({
             width: menuBox.width,
             height: menuBox.maxHeight,
           }}
-          className="fixed z-[200] box-border overflow-y-auto overscroll-contain rounded-xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] py-1 shadow-[0_12px_40px_-8px_rgba(0,0,0,0.45)] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+          className="fixed z-dropdown box-border overflow-y-auto overscroll-contain rounded-xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] py-1 shadow-lg [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
         >
           {options.map((opt) => {
             const active = opt.value === value;
@@ -105,7 +106,7 @@ export function ThemeSelect({
                   onChange(opt.value);
                   close();
                 }}
-                className={`flex h-8 w-full shrink-0 items-center gap-2 px-3 text-left text-[13px] transition-colors ${
+                className={`flex h-8 w-full shrink-0 items-center gap-2 px-3 text-left text-base transition-colors ${
                   active
                     ? 'bg-[var(--bg-input)] text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]'
@@ -114,8 +115,8 @@ export function ThemeSelect({
                 <span className="min-w-0 flex-1 truncate">{opt.label}</span>
                 <Check
                   size={12}
-                  strokeWidth={2.5}
-                  className={`shrink-0 text-[var(--accent-primary)] ${active ? 'opacity-100' : 'opacity-0'}`}
+
+                  className={`shrink-0 text-[var(--accent-text)] ${active ? 'opacity-100' : 'opacity-0'}`}
                   aria-hidden
                 />
               </Button>
@@ -162,10 +163,10 @@ export function BeforeAfterSlider({ before, after, alt }: { before: string; afte
         <div className="absolute inset-y-0" style={{ left: `calc(${position}% - 0.5px)` }}>
           <div className="h-full w-px bg-[color:color-mix(in_srgb,var(--text-primary)_70%,transparent)]" />
         </div>
-        <div className="absolute left-3 top-3 rounded-md bg-[color:color-mix(in_srgb,var(--bg-base)_80%,transparent)] px-2 py-1 text-[12px] text-[var(--text-primary)]">
+        <div className="absolute left-3 top-3 rounded-md bg-[color:color-mix(in_srgb,var(--bg-base)_80%,transparent)] px-2 py-1 text-sm text-[var(--text-primary)]">
           {t('optimizer.preview.original')}
         </div>
-        <div className="absolute right-3 top-3 rounded-md bg-[color:color-mix(in_srgb,var(--bg-base)_80%,transparent)] px-2 py-1 text-[12px] text-[var(--text-primary)]">
+        <div className="absolute right-3 top-3 rounded-md bg-[color:color-mix(in_srgb,var(--bg-base)_80%,transparent)] px-2 py-1 text-sm text-[var(--text-primary)]">
           {t('optimizer.preview.result')}
         </div>
       </div>
@@ -220,8 +221,8 @@ export function ItemSummary({ item }: { item: ImageItem }) {
     <div className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
       {stats.map((stat) => (
         <div key={stat.label} className="min-w-0">
-          <p className="text-[12px] text-[var(--text-secondary)]">{stat.label}</p>
-          <p className="mt-0.5 truncate font-mono text-[13px] tabular-nums text-[var(--text-primary)]" title={String(stat.value)}>
+          <p className="text-sm text-[var(--text-secondary)]">{stat.label}</p>
+          <p className="mt-0.5 truncate font-mono text-base tabular-nums text-[var(--text-primary)]" title={String(stat.value)}>
             {stat.value}
           </p>
         </div>
@@ -231,7 +232,7 @@ export function ItemSummary({ item }: { item: ImageItem }) {
 }
 
 const formControlClassName =
-  'w-full h-9 rounded-lg border border-transparent bg-[var(--bg-input)] px-3 text-[13px] text-[var(--text-primary)] outline-none transition-[border-color] duration-150 placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)]';
+  'w-full h-9 rounded-lg border border-transparent bg-[var(--bg-input)] px-3 text-base text-[var(--text-primary)] outline-none transition-[border-color] duration-150 placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)]';
 
 export function FormField({
   label,
@@ -242,7 +243,7 @@ export function FormField({
 }) {
   return (
     <div className="block space-y-1.5">
-      <span className="text-[12px] text-[var(--text-secondary)]">{label}</span>
+      <span className="text-sm text-[var(--text-secondary)]">{label}</span>
       {children}
     </div>
   );
@@ -268,12 +269,9 @@ export function SettingSwitch({
       aria-checked={checked}
       aria-label={ariaLabel}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors duration-150 ease-out ${pressable}`}
-      style={checked ? { backgroundColor: accentColor } : { backgroundColor: 'var(--border-medium)' }}
+      className={`inline-flex shrink-0 rounded-full ${pressable}`}
     >
-      <span
-        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${checked ? 'translate-x-4' : 'translate-x-0.5'}`}
-      />
+      <SwitchVisual checked={checked} color={accentColor} />
     </Button>
   );
 }
@@ -297,7 +295,7 @@ export function SettingSwitchRow({
     <div className="flex items-center gap-2.5">
       <label
         htmlFor={switchId}
-        className={`cursor-pointer text-[13px] ${labelClassName ?? 'text-[var(--text-secondary)]'}`}
+        className={`cursor-pointer text-base ${labelClassName ?? 'text-[var(--text-secondary)]'}`}
       >
         {label}
       </label>
@@ -332,18 +330,11 @@ export function OperationSection({
 
   const headerContent = (
     <>
-      <span className={`flex-1 text-[14px] font-medium transition-colors duration-150 ${enabled ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}>
+      <span className={`flex-1 text-base font-medium transition-colors duration-150 ${enabled ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}>
         {title}
       </span>
       {isCollapsible && (
-        <span
-          className="relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors duration-150"
-          style={{ backgroundColor: enabled ? 'var(--accent-primary)' : 'var(--border-medium)' }}
-        >
-          <span
-            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${enabled ? 'translate-x-4' : 'translate-x-0.5'}`}
-          />
-        </span>
+        <SwitchVisual checked={enabled} />
       )}
     </>
   );
@@ -390,7 +381,7 @@ export function PillPreset({
     <Button variant="none" size="none"
       onClick={onClick}
       aria-pressed={active}
-      className={`flex h-8 shrink-0 items-center rounded-lg px-3.5 text-[13px] transition-[color,background-color,transform] duration-150 ${pressable} ${active
+      className={`flex h-8 shrink-0 items-center rounded-lg px-3.5 text-base transition-[color,background-color,transform] duration-150 ${pressable} ${active
         ? 'bg-[var(--bg-input)] font-medium text-[var(--text-primary)]'
         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
         }`}

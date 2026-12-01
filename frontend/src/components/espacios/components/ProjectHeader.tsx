@@ -19,16 +19,16 @@ function RealtimeBadge({ status }: { status: RealtimeStatus }) {
 
   const config =
     status === 'live'
-      ? { label: 'En vivo', dot: 'bg-emerald-500', title: 'Sincronización en tiempo real activa' }
+      ? { label: 'En vivo', dot: 'bg-accent-green', title: 'Sincronización en tiempo real activa' }
       : status === 'connecting'
-        ? { label: 'Conectando…', dot: 'bg-amber-400 animate-pulse', title: 'Conectando a sincronización en vivo' }
+        ? { label: 'Conectando…', dot: 'bg-accent-yellow animate-pulse', title: 'Conectando a sincronización en vivo' }
         : status === 'offline'
           ? { label: 'Sin conexión', dot: 'bg-[var(--accent-red)]', title: 'Sin conexión a sincronización en vivo' }
           : { label: 'Sin sync', dot: 'bg-[var(--accent-red)]', title: 'No se pudo conectar al tiempo real' };
 
   return (
     <span
-      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)]"
+      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-2xs font-medium text-[var(--text-muted)]"
       title={config.title}
       aria-label={config.title}
     >
@@ -57,10 +57,10 @@ export default function ProjectHeader({
           <h1 className="truncate text-xl font-semibold text-[var(--text-primary)]">{proyecto.name}</h1>
           <Button variant="none" size="none"
             onClick={onToggleFavorite}
-            className="shrink-0 rounded-md p-1 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-amber-400"
+            className="shrink-0 rounded-md p-1 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-accent-yellow"
             aria-label={proyecto.is_favorite ? 'Quitar favorito' : 'Marcar favorito'}
           >
-            <Star className={`h-4 w-4 ${proyecto.is_favorite ? 'fill-amber-400 text-amber-400' : ''}`} />
+            <Star className={`h-4 w-4 ${proyecto.is_favorite ? 'fill-accent-yellow text-accent-yellow' : ''}`} />
           </Button>
           <RealtimeBadge status={realtimeStatus} />
         </div>

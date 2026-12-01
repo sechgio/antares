@@ -715,9 +715,9 @@ export default function ConversionView() {
             <ConversionPresets currentConfig={currentConfig} onLoadConfig={handleLoadConfig} className="hidden sm:block shrink-0" />
             <Button variant="none" size="none"
               onClick={selectDest}
-              className="inline-flex min-w-0 max-w-[min(280px,100%)] items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2 text-sm font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-medium)] hover:text-[var(--text-primary)] group"
+              className="inline-flex min-w-0 max-w-[min(280px,100%)] items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2 text-base font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-medium)] hover:text-[var(--text-primary)] group"
             >
-              <FolderOpen className="h-4 w-4 shrink-0 text-[var(--text-muted)] group-hover:text-[var(--accent-primary)] transition-colors" />
+              <FolderOpen className="h-4 w-4 shrink-0 text-[var(--text-muted)] group-hover:text-[var(--accent-text)] transition-colors" />
               <span className="min-w-0 truncate">
                 {destino ? destinoLabel : 'carpeta de destino'}
               </span>
@@ -759,14 +759,14 @@ export default function ConversionView() {
                 <div className="flex items-center gap-3">
                   <div className="flex items-center gap-2">
                     <Image className="h-4 w-4 text-[var(--text-muted)]" />
-                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">Archivos</span>
+                    <span className="text-sm font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">Archivos</span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-[11px] font-semibold border border-[var(--border-subtle)]">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs font-semibold border border-[var(--border-subtle)]">
                       {files.length}
                     </span>
                     {videoCount > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-[color:color-mix(in_srgb,var(--accent-yellow)_10%,transparent)] text-[var(--accent-yellow)] text-[10px] font-semibold border border-[color:color-mix(in_srgb,var(--accent-yellow)_20%,transparent)] flex items-center gap-1">
+                      <span className="px-2 py-0.5 rounded-full bg-[color:color-mix(in_srgb,var(--accent-yellow)_10%,transparent)] text-[var(--accent-yellow)] text-2xs font-semibold border border-[color:color-mix(in_srgb,var(--accent-yellow)_20%,transparent)] flex items-center gap-1">
                         <Film className="h-2.5 w-2.5" />
                         {videoCount}
                       </span>
@@ -777,14 +777,14 @@ export default function ConversionView() {
                   {selectedFiles.size > 0 && (
                     <Button variant="none" size="none"
                       onClick={removeSelectedFiles}
-                      className="text-[11px] font-medium text-[var(--accent-red)] hover:bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] px-2.5 py-1 rounded-lg transition-colors"
+                      className="text-xs font-medium text-[var(--accent-red)] hover:bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] px-2.5 py-1 rounded-lg transition-colors"
                     >
                       Eliminar {selectedFiles.size}
                     </Button>
                   )}
                   <Button variant="none" size="none"
                     onClick={selectAllFiles}
-                    className="text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2.5 py-1 rounded-lg hover:bg-[var(--bg-elevated)] transition-colors"
+                    className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2.5 py-1 rounded-lg hover:bg-[var(--bg-elevated)] transition-colors"
                   >
                     {selectedFiles.size === files.length ? 'Deseleccionar todo' : 'Seleccionar todo'}
                   </Button>
@@ -807,23 +807,23 @@ export default function ConversionView() {
 
               <div className="shrink-0 flex items-center justify-between border-t border-[var(--border-subtle)] px-5 py-2 bg-[color:color-mix(in_srgb,var(--bg-elevated)_30%,transparent)]">
                 <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
                     <Image className="h-3 w-3" />
                     <span className="font-semibold text-[var(--text-primary)]">{imageCount}</span>
                     <span>imagen{imageCount !== 1 ? 'es' : ''}</span>
                   </div>
                   {videoCount > 0 && (
-                    <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                    <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
                       <Film className="h-3 w-3" />
                       <span className="font-semibold text-[var(--text-primary)]">{videoCount}</span>
                       <span>video{videoCount !== 1 ? 's' : ''}</span>
                     </div>
                   )}
                 </div>
-                <div className="flex items-center gap-3 text-[11px]">
+                <div className="flex items-center gap-3 text-xs">
                   <span className="hidden text-[var(--text-muted)] sm:inline">Click para seleccionar</span>
                   {selectedFiles.size > 0 && (
-                    <span className="text-[var(--accent-primary)] font-medium">
+                    <span className="text-[var(--accent-text)] font-medium">
                       {selectedFiles.size} seleccionado{selectedFiles.size !== 1 ? 's' : ''}
                     </span>
                   )}
@@ -834,7 +834,7 @@ export default function ConversionView() {
 
           <div className="grid min-h-0 content-start gap-4 xl:col-span-5 2xl:col-span-4 overflow-y-auto pr-1">
             <div className="flex items-center gap-2">
-              <div className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition-colors ${
+              <div className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-medium transition-colors ${
                 optionsReady
                   ? 'bg-[color:color-mix(in_srgb,var(--accent-green)_5%,transparent)] border-[color:color-mix(in_srgb,var(--accent-green)_20%,transparent)] text-[var(--accent-green)]'
                   : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
@@ -843,7 +843,7 @@ export default function ConversionView() {
                 <span>Opciones</span>
                 <ArrowRight className="h-3 w-3 ml-auto opacity-60" />
               </div>
-              <div className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition-colors ${
+              <div className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-medium transition-colors ${
                 renameReady
                   ? 'bg-[color:color-mix(in_srgb,var(--accent-green)_5%,transparent)] border-[color:color-mix(in_srgb,var(--accent-green)_20%,transparent)] text-[var(--accent-green)]'
                   : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
@@ -852,7 +852,7 @@ export default function ConversionView() {
                 <span>Nombres</span>
                 <ArrowRight className="h-3 w-3 ml-auto opacity-60" />
               </div>
-              <div className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition-colors ${
+              <div className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-medium transition-colors ${
                 outputReady
                   ? 'bg-[color:color-mix(in_srgb,var(--accent-green)_5%,transparent)] border-[color:color-mix(in_srgb,var(--accent-green)_20%,transparent)] text-[var(--accent-green)]'
                   : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'

@@ -161,7 +161,7 @@ export default function PanelView() {
       <div className="flex h-full items-center justify-center p-8 text-center">
         <div>
           <ShieldOff size={48} className="mx-auto text-[var(--text-muted)]" />
-          <p className="mt-4 text-sm text-[var(--text-muted)]">{t('panel.accessDenied')}</p>
+          <p className="mt-4 text-base text-[var(--text-muted)]">{t('panel.accessDenied')}</p>
         </div>
       </div>
     );
@@ -178,17 +178,17 @@ export default function PanelView() {
     confirmPassword.length >= MIN_PASSWORD_LENGTH;
 
   const inputClassName =
-    'w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] py-2 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]';
+    'w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] py-2 text-base text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]';
 
   return (
     <div className="flex h-full flex-col p-6">
       <header className="mb-4">
         <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t('panel.title')}</h2>
-        <p className="text-xs text-[var(--text-muted)]">{t('panel.subtitle')}</p>
+        <p className="text-sm text-[var(--text-muted)]">{t('panel.subtitle')}</p>
       </header>
 
       <div className="mb-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-        <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">{t('panel.createUser')}</h3>
+        <h3 className="mb-3 text-md font-semibold text-[var(--text-primary)]">{t('panel.createUser')}</h3>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <div className="relative min-w-0">
             <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
@@ -213,7 +213,7 @@ export default function PanelView() {
             />
             <Button variant="none" size="none"
               onClick={() => setShowPassword((v) => !v)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-sm p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               aria-label={showPassword ? t('panel.hidePassword') : t('panel.showPassword')}
             >
               {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -231,7 +231,7 @@ export default function PanelView() {
             />
             <Button variant="none" size="none"
               onClick={() => setShowConfirmPassword((v) => !v)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-sm p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               aria-label={showConfirmPassword ? t('panel.hidePassword') : t('panel.showPassword')}
             >
               {showConfirmPassword ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -250,14 +250,14 @@ export default function PanelView() {
             <Button variant="none" size="none"
               onClick={handleCreateUser}
               disabled={!canCreateUser || actionLoading === 'create'}
-              className="flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 py-2 text-xs font-semibold text-[var(--text-on-accent)] hover:bg-[var(--accent-primary-glow)] disabled:opacity-50"
+              className="flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 py-2 text-sm font-semibold text-[var(--text-on-accent)] hover:bg-[var(--accent-primary-glow)] disabled:opacity-50"
             >
               {actionLoading === 'create' ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />}
               {t('panel.create')}
             </Button>
           </div>
         </div>
-        <p className="mt-2 text-xs text-[var(--text-muted)]">
+        <p className="mt-2 text-sm text-[var(--text-muted)]">
           {t('panel.createUserHint', { min: MIN_PASSWORD_LENGTH })}
         </p>
       </div>
@@ -269,7 +269,7 @@ export default function PanelView() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t('panel.searchPlaceholder')}
-          className="w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] py-2 pl-9 pr-3 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+          className="w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] py-2 pl-9 pr-3 text-base text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
         />
       </div>
 
@@ -278,13 +278,13 @@ export default function PanelView() {
           <Loader2 className="animate-spin text-[var(--text-muted)]" />
         </div>
       ) : error ? (
-        <div className="rounded-lg border border-[var(--accent-red)] bg-[color-mix(in_srgb,var(--accent-red)_10%,transparent)] p-4 text-sm text-[var(--accent-red)]">
+        <div className="rounded-lg border border-[var(--accent-red)] bg-[color-mix(in_srgb,var(--accent-red)_10%,transparent)] p-4 text-base text-[var(--accent-red)]">
           {error}
         </div>
       ) : (
         <div className="flex-1 overflow-y-auto rounded-lg border border-[var(--border-subtle)]">
-          <table className="w-full text-sm">
-            <thead className="sticky top-0 bg-[var(--bg-surface)] text-left text-xs text-[var(--text-muted)]">
+          <table className="w-full text-base">
+            <thead className="sticky top-0 bg-[var(--bg-surface)] text-left text-sm text-[var(--text-muted)]">
               <tr>
                 <th className="px-3 py-2 font-medium">{t('panel.colUser')}</th>
                 <th className="px-3 py-2 font-medium">{t('panel.colRole')}</th>
@@ -298,29 +298,29 @@ export default function PanelView() {
                 <tr key={u.user_id} className="border-t border-[var(--border-subtle)]">
                   <td className="px-3 py-2.5">
                     <div className="font-medium text-[var(--text-primary)]">{u.display_name ?? u.email}</div>
-                    <div className="text-xs text-[var(--text-muted)]">{u.email}</div>
+                    <div className="text-sm text-[var(--text-muted)]">{u.email}</div>
                   </td>
                   <td className="px-3 py-2.5">
                     {u.is_admin ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-primary)]">
+                      <span className="inline-flex items-center gap-1 text-sm font-medium text-[var(--accent-text)]">
                         <ShieldCheck size={14} /> {t('panel.admin')}
                       </span>
                     ) : (
-                      <span className="text-xs text-[var(--text-muted)]">{t('panel.user')}</span>
+                      <span className="text-sm text-[var(--text-muted)]">{t('panel.user')}</span>
                     )}
                   </td>
                   <td className="px-3 py-2.5">
                     {u.is_disabled ? (
-                      <span className="inline-flex items-center gap-1 text-xs text-[var(--accent-red)]">
+                      <span className="inline-flex items-center gap-1 text-sm text-[var(--accent-red)]">
                         <Ban size={14} /> {t('panel.disabled')}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-xs text-[var(--accent-green)]">
+                      <span className="inline-flex items-center gap-1 text-sm text-[var(--accent-green)]">
                         <CheckCircle size={14} /> {t('panel.active')}
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 text-xs text-[var(--text-muted)]">
+                  <td className="px-3 py-2.5 text-sm text-[var(--text-muted)]">
                     {u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleDateString() : '—'}
                   </td>
                   <td className="px-3 py-2.5">
@@ -330,7 +330,7 @@ export default function PanelView() {
                           onClick={() => handleToggleAdmin(u)}
                           disabled={u.user_id === currentUser?.id || actionLoading === `admin-${u.user_id}`}
                           aria-label={u.is_admin ? t('panel.removeAdmin') : t('panel.makeAdmin')}
-                          className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--accent-primary)] disabled:opacity-30"
+                          className="rounded-sm p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--accent-text)] disabled:opacity-30"
                         >
                           {actionLoading === `admin-${u.user_id}` ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
                         </Button>
@@ -340,7 +340,7 @@ export default function PanelView() {
                           onClick={() => handleToggleDisabled(u)}
                           disabled={u.user_id === currentUser?.id || actionLoading === `disable-${u.user_id}`}
                           aria-label={u.is_disabled ? t('panel.enable') : t('panel.disable')}
-                          className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--accent-yellow)] disabled:opacity-30"
+                          className="rounded-sm p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--accent-yellow)] disabled:opacity-30"
                         >
                           {actionLoading === `disable-${u.user_id}` ? <Loader2 size={14} className="animate-spin" /> : <Ban size={14} />}
                         </Button>
@@ -350,7 +350,7 @@ export default function PanelView() {
                           onClick={() => handleDelete(u)}
                           disabled={u.user_id === currentUser?.id || actionLoading === `delete-${u.user_id}`}
                           aria-label={t('panel.delete')}
-                          className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--accent-red)] disabled:opacity-30"
+                          className="rounded-sm p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--accent-red)] disabled:opacity-30"
                         >
                           {actionLoading === `delete-${u.user_id}` ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
                         </Button>
@@ -361,7 +361,7 @@ export default function PanelView() {
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-3 py-8 text-center text-sm text-[var(--text-muted)]">
+                  <td colSpan={5} className="px-3 py-8 text-center text-base text-[var(--text-muted)]">
                     {t('panel.noUsers')}
                   </td>
                 </tr>

@@ -15,6 +15,8 @@ import { openExternal, useValue } from '../radio/core';
 import type { StreamItem, StreamResolve, StreamSource, StreamTrack } from './core';
 import { createStreamPlayer, type StreamPlayer } from './player';
 
+const STREAM_WIDGET_Z = 'calc(var(--z-tutorial) + 1)';
+
 export const STREAM_STRINGS = {
   play: 'Reproducir',
   pause: 'Pausar',
@@ -71,9 +73,9 @@ export function streamPanelStyle(position: PopoverPosition | null, width: number
         left: position.left,
         width: position.width,
         ...(position.maxHeight !== undefined ? { maxHeight: position.maxHeight } : {}),
-        zIndex: 10000,
+        zIndex: STREAM_WIDGET_Z,
       }
-    : { position: 'fixed', top: -10000, left: -10000, width, zIndex: 10000 };
+    : { position: 'fixed', top: -10000, left: -10000, width, zIndex: STREAM_WIDGET_Z };
 }
 
 interface StreamActionProps {

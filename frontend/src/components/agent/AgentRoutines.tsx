@@ -95,11 +95,11 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
   const full = routines.length >= maxRoutines;
   return (
     <div className="mt-3 space-y-2 rounded-2xl bg-[var(--bg-base)] px-3 py-2.5">
-      <p className="text-[13px] text-[var(--text-primary)]">Rutinas</p>
+      <p className="text-base text-[var(--text-primary)]">Rutinas</p>
       {routines.length > 0 && (
         <ul className="space-y-1" aria-label="Rutinas del agente">
           {routines.map((task) => (
-            <li key={task.id} className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
+            <li key={task.id} className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
               <div className="min-w-0 flex-1">
                 <div className="truncate" title={task.content}>{task.content}</div>
                 <div className="truncate text-[var(--text-muted)]">
@@ -121,9 +121,9 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
         </ul>
       )}
       {!sessions.length ? (
-        <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">Abre una conversación con este agente para programarle rutinas.</p>
+        <p className="text-xs leading-relaxed text-[var(--text-muted)]">Abre una conversación con este agente para programarle rutinas.</p>
       ) : full ? (
-        <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">El agente ya tiene {maxRoutines} {maxRoutines === 1 ? 'rutina' : 'rutinas'}; cancela alguna para crear otra.</p>
+        <p className="text-xs leading-relaxed text-[var(--text-muted)]">El agente ya tiene {maxRoutines} {maxRoutines === 1 ? 'rutina' : 'rutinas'}; cancela alguna para crear otra.</p>
       ) : (
         <div className="space-y-2">
           <ThemedSelect aria-label="Conversación de la rutina" value={destination?.value ?? ''}
@@ -145,7 +145,7 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
               maxLength={triggerType === 'email_received' ? 500 : 200} />
           )}
           {triggerType === 'webhook' && (
-            <p className="break-all text-[11px] text-[var(--text-muted)]">
+            <p className="break-all text-xs text-[var(--text-muted)]">
               Envía un archivo con <code>Antares.exe --agent-webhook-post {filter.trim() || '/pedidos'} pedido.json</code>.
             </p>
           )}
@@ -162,7 +162,7 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
           </div>
         </div>
       )}
-      <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+      <p className="text-xs leading-relaxed text-[var(--text-muted)]">
         Cada rutina se ejecuta en la conversación elegida, con su presupuesto y sus permisos. Máximo {maxRoutines}. Las que programe el propio agente se repiten como mucho cada {routineMinMinutes} minutos.
       </p>
     </div>

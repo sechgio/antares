@@ -66,14 +66,14 @@ export default function SelectPicker({
         aria-controls={open ? menuId : undefined}
         onClick={() => !disabled && toggle()}
         className={`group inline-flex items-center gap-1.5 rounded-full border bg-[var(--bg-elevated)] outline-none transition duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
-          isSm ? 'h-8 max-w-[200px] pl-2.5 pr-2 text-xs' : 'px-3 py-1.5 text-sm'
+          isSm ? 'h-8 max-w-[200px] pl-2.5 pr-2 text-sm' : 'px-3 py-1.5 text-base'
         } ${
           open
-            ? 'border-[var(--accent-primary)] text-[var(--text-primary)] shadow-[0_0_0_3px_var(--accent-primary-glow)]'
+            ? 'border-[var(--accent-primary)] text-[var(--text-primary)] shadow-focus'
             : isFiltered
               ? 'border-[var(--border-medium)] text-[var(--text-primary)] hover:border-[color:color-mix(in_srgb,var(--accent-primary)_50%,transparent)]'
               : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-medium)] hover:text-[var(--text-primary)]'
-        } focus-visible:border-[var(--accent-primary)] focus-visible:shadow-[0_0_0_3px_var(--accent-primary-glow)]`}
+        } focus-visible:border-[var(--accent-primary)] focus-visible:shadow-focus`}
       >
         {selected?.color && (
           <span
@@ -97,7 +97,7 @@ export default function SelectPicker({
           panelRef={menuRef}
           ariaLabel={ariaLabel}
           position={position}
-          className="fixed z-[200] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-[0_12px_40px_color-mix(in_srgb,var(--bg-base)_55%,transparent),0_0_0_1px_color-mix(in_srgb,var(--border-medium)_40%,transparent)]"
+          className="fixed z-dropdown overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-lg"
           positionStyle={(position) => ({
             top: position.top,
             left: position.left,
@@ -112,7 +112,7 @@ export default function SelectPicker({
                   role="option"
                   aria-selected={isSelected}
                   onClick={() => pick(opt.value)}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px] transition-colors duration-100 ${
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors duration-100 ${
                     isSelected
                       ? 'bg-[color-mix(in_srgb,var(--accent-primary)_12%,transparent)] text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)] hover:bg-[color:color-mix(in_srgb,var(--bg-base)_70%,transparent)] hover:text-[var(--text-primary)]'
@@ -142,8 +142,8 @@ export default function SelectPicker({
                   <span className="min-w-0 flex-1 font-medium">{opt.label}</span>
                   {isSelected && (
                     <Check
-                      className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]"
-                      strokeWidth={2.5}
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--accent-text)]"
+
                       aria-hidden
                     />
                   )}

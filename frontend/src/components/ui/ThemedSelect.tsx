@@ -202,16 +202,16 @@ export default function ThemedSelect({
         aria-activedescendant={
           isOpen && options[highlightedIndex] ? `${menuId}-${options[highlightedIndex].value}` : undefined
         }
-        className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-[11px] font-medium transition-[background-color,border-color,box-shadow] duration-150 ease-[var(--ease-out)] disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none ${
+        className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium transition-[background-color,border-color,box-shadow] duration-150 ease-[var(--ease-out)] disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none ${
           isOpen
             ? 'bg-[var(--bg-elevated)] border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary-glow)]'
-            : 'bg-[var(--bg-input)] border-[var(--border-subtle)] hover:border-[var(--border-medium)] focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary-glow)]'
+            : 'bg-[var(--bg-input)] border-[var(--border-control)] hover:border-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary-glow)]'
         } ${disabled ? '' : 'cursor-pointer'} ${triggerClassName ?? ''}`}
       >
         <span className="truncate text-[var(--text-primary)]">{selected?.label ?? placeholder ?? value}</span>
         <ChevronDown
           className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
-            isOpen ? 'rotate-180 text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
+            isOpen ? 'rotate-180 text-[var(--accent-text)]' : 'text-[var(--text-muted)]'
           }`}
         />
       </button>
@@ -222,7 +222,7 @@ export default function ThemedSelect({
           panelRef={menuRef}
           ariaLabel={ariaLabel}
           position={menuBox}
-          className="fixed z-[300] overflow-y-auto rounded-lg border p-1 shadow-xl custom-scrollbar"
+          className="fixed z-menu-raised overflow-y-auto rounded-lg border p-1 shadow-lg custom-scrollbar"
           positionStyle={(position) => ({
             top: position.top,
             left: position.left,
@@ -256,7 +256,7 @@ export default function ThemedSelect({
                 data-highlighted={index === highlightedIndex ? 'true' : undefined}
                 onMouseEnter={() => setHighlightedIndex(index)}
                 onClick={() => handleSelect(opt.value)}
-                className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[11px] transition-colors ${
+                className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
                   index === highlightedIndex
                     ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)] font-semibold'
                     : 'text-[var(--text-primary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]'

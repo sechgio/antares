@@ -90,7 +90,7 @@ export default function QuestionCard({ question, onAnswered }: { question: Agent
             else setAnswer(item.id, { kind: 'option', selected: [option] });
           };
           return <fieldset key={item.id} className="min-w-0">
-            {item.header && <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">{item.header}</p>}
+            {item.header && <p className="mb-1 text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">{item.header}</p>}
             <legend className="mb-2 font-semibold text-[var(--text-primary)]">
               <label htmlFor={inputId}>{item.prompt}</label>
             </legend>
@@ -114,7 +114,7 @@ export default function QuestionCard({ question, onAnswered }: { question: Agent
                   {shortcut && <kbd aria-hidden="true" className="agent-panel__key">{shortcut}</kbd>}
                   <span className="min-w-0 flex-1">
                     {label}
-                    {description && <span className="block text-[11px] font-normal text-[var(--text-muted)]">{description}</span>}
+                    {description && <span className="block text-xs font-normal text-[var(--text-muted)]">{description}</span>}
                   </span>
                   {single && !multi && <ArrowRight size={14} className="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />}
                   {selected && <Check size={14} className="shrink-0" aria-hidden="true" />}

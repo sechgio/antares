@@ -3,6 +3,7 @@ import { api, onNotify } from '../../../api';
 import { CoverageRail } from './shared';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import Button from '@/components/ui/Button';
+import { SwitchVisual } from '@/components/ui/Toggle';
 import { errorMessage } from '@/utils/errors';
 
 interface SyncPanelProps {
@@ -86,7 +87,7 @@ export default function SyncPanel({
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
           <p
-            className={`min-w-0 truncate text-[11px] leading-none ${
+            className={`min-w-0 truncate text-xs leading-none ${
               displayError ? 'text-[var(--accent-red)]' : 'text-[var(--text-secondary)]'
             }`}
           >
@@ -102,7 +103,7 @@ export default function SyncPanel({
             )}
           </p>
           {!displayError && total > 0 && (
-            <span className="shrink-0 text-[11px] tabular-nums leading-none tracking-tight text-[var(--text-primary)]">
+            <span className="shrink-0 text-xs tabular-nums leading-none tracking-tight text-[var(--text-primary)]">
               {completionPct}
               <span className="text-[var(--text-muted)]">%</span>
             </span>
@@ -122,14 +123,14 @@ export default function SyncPanel({
       <div className="flex shrink-0 items-center gap-2">
         {lastSync && (
           <span
-            className="hidden text-[10px] text-[var(--text-muted)] 2xl:inline"
+            className="hidden text-2xs text-[var(--text-muted)] 2xl:inline"
             title={sheetName || undefined}
           >
             {lastSync}
           </span>
         )}
         <label className="flex cursor-pointer items-center gap-1.5 active:opacity-80">
-          <span className="text-[10px] tracking-wide text-[var(--text-muted)]">Auto</span>
+          <span className="text-2xs tracking-wide text-[var(--text-muted)]">Auto</span>
           <WithHoverTooltip label="Lee el Sheet cada 5 min (no re-escanea Drive)" placement="bottom">
             <Button variant="none" size="none"
               role="switch"
@@ -137,15 +138,9 @@ export default function SyncPanel({
               aria-label="Actualizar desde Sheet cada 5 minutos"
               disabled={togglingAuto}
               onClick={handleAutoSyncToggle}
-              className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-200 ease-out disabled:opacity-40 ${
-                autoSync ? 'bg-[var(--accent-green)]' : 'bg-[var(--border-medium)]'
-              }`}
+              className="inline-flex shrink-0 rounded-full disabled:opacity-40"
             >
-              <span
-                className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-transform duration-200 ease-out ${
-                  autoSync ? 'translate-x-3.5' : 'translate-x-0.5'
-                }`}
-              />
+              <SwitchVisual checked={autoSync} size="sm" />
             </Button>
           </WithHoverTooltip>
         </label>

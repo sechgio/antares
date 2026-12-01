@@ -13,7 +13,7 @@ interface SettingsPanelProps {
   onOpenCropEditor: () => void;
 }
 
-const fieldLabel = 'text-[12px] text-[var(--text-secondary)]';
+const fieldLabel = 'text-sm text-[var(--text-secondary)]';
 
 const FORMAT_OPTIONS = [
   { value: 'original', label: 'Original' },
@@ -73,7 +73,7 @@ export default function SettingsPanel({
         <Button variant="none" size="none"
           onClick={onOpenCropEditor}
           disabled={!activeItem || !settings.operations.cropEnabled || settings.crop.aspectRatio === 'original'}
-          className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-[var(--bg-input)] px-3 text-[13px] text-[var(--text-primary)] transition-[background-color,transform] duration-150 hover:bg-[var(--border-medium)] active:scale-[0.97] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-40"
+          className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-[var(--bg-input)] px-3 text-base text-[var(--text-primary)] transition-[background-color,transform] duration-150 hover:bg-[var(--border-medium)] active:scale-[0.97] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-40"
         >
           <Crop size={14} />
           {t('optimizer.fields.adjustCrop')}
@@ -109,7 +109,7 @@ export default function SettingsPanel({
           </label>
         </div>
         <label className="flex cursor-pointer items-center justify-between gap-3">
-          <span className="text-[13px] text-[var(--text-secondary)]">{t('optimizer.fields.noUpscale')}</span>
+          <span className="text-base text-[var(--text-secondary)]">{t('optimizer.fields.noUpscale')}</span>
           <input
             type="checkbox"
             checked={settings.resize.noUpscale}
@@ -201,7 +201,7 @@ export default function SettingsPanel({
             />
           </label>
         </div>
-        <p className="truncate font-mono text-[12px] text-[var(--text-muted)]">{previewNames.join(', ')}</p>
+        <p className="truncate font-mono text-sm text-[var(--text-muted)]">{previewNames.join(', ')}</p>
       </OperationSection>
 
       <OperationSection

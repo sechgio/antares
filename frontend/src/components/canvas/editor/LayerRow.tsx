@@ -51,7 +51,7 @@ function layerIcon(type: CanvasLayer['type'], value?: string) {
   if (type === 'image' && value) {
     const thumb = getThumbnailUrl(value);
     if (thumb) {
-      return <img src={thumb} className="h-3 w-3 object-cover rounded-[2px]" alt="" />;
+      return <img src={thumb} className="h-3 w-3 object-cover rounded-sm" alt="" />;
     }
   }
   if (isTextualLayerType(type)) return <Type className="h-3 w-3" />;

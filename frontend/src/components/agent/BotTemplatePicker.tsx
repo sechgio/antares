@@ -37,25 +37,25 @@ export default function BotTemplatePicker({
                 variant="none"
                 size="none"
                 aria-pressed={current === item}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-[var(--bg-input)] aria-pressed:bg-[var(--bg-input)]"
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-base hover:bg-[var(--bg-input)] aria-pressed:bg-[var(--bg-input)]"
                 onClick={() => setSelected(item.name)}
               >
                 <BotAvatar seed={item.name} color={item.color} name="" size={32} />
                 <span>
                   <span className="block leading-tight">{item.name}</span>
-                  <span className="text-xs text-[var(--text-muted)]">{item.category}</span>
+                  <span className="text-sm text-[var(--text-muted)]">{item.category}</span>
                 </span>
               </Button>
             ))}
           </div>
           {current ? (
-            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4 text-[13px] leading-5">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4 text-base leading-relaxed">
               <h3 className="font-semibold">{current.name}</h3>
               <p className="mt-1 text-[var(--text-secondary)]">{current.description}</p>
               <p className="mt-3 text-[var(--text-secondary)]">{current.instructions}</p>
             </div>
           ) : (
-            <p role="status" className="text-sm text-[var(--text-muted)] sm:col-span-2">
+            <p role="status" className="text-base text-[var(--text-muted)] sm:col-span-2">
               No se encontraron plantillas.
             </p>
           )}

@@ -268,7 +268,7 @@ export default function HistoryView() {
 
           <div className="flex items-center gap-3 min-w-0">
 
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-primary-glow)] text-[var(--accent-primary)]">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-primary-glow)] text-[var(--accent-text)]">
 
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 
@@ -280,9 +280,9 @@ export default function HistoryView() {
 
             <div className="min-w-0">
 
-              <h2 className="text-[15px] font-semibold leading-tight text-[var(--text-primary)]">{t('history.title')}</h2>
+              <h2 className="text-md font-semibold leading-tight text-[var(--text-primary)]">{t('history.title')}</h2>
 
-              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
 
                 {filteredRuns.length > 0
 
@@ -302,7 +302,7 @@ export default function HistoryView() {
 
             <div className="relative">
 
-              <Search size={14} strokeWidth={2} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
 
               <input
 
@@ -314,7 +314,7 @@ export default function HistoryView() {
 
                 placeholder={t('history.search.placeholder')}
 
-                className="w-56 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2 pl-9 pr-3 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition focus:border-[var(--accent-primary)] focus:outline-none focus:shadow-[0_0_0_3px_var(--accent-primary-glow)]"
+                className="w-56 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2 pl-9 pr-3 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition focus:border-[var(--accent-primary)] focus:outline-none focus:shadow-focus"
 
               />
 
@@ -333,7 +333,7 @@ export default function HistoryView() {
 
               aria-label="Filtros"
 
-              className={`inline-flex h-9 items-center gap-2 rounded-full border px-3 text-[12px] font-medium transition ${
+              className={`inline-flex h-9 items-center gap-2 rounded-full border px-3 text-sm font-medium transition ${
 
                 filtersOpen || hasActiveFilters
 
@@ -345,13 +345,13 @@ export default function HistoryView() {
 
             >
 
-              <SlidersHorizontal size={14} strokeWidth={2} />
+              <SlidersHorizontal size={14} />
 
               <span className="hidden sm:inline">Filtros</span>
 
               {hasActiveFilters && (
 
-                <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent-primary)] px-1 text-[10px] font-bold text-[var(--text-on-accent)]">
+                <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent-primary)] px-1 text-2xs font-semibold text-[var(--text-on-accent)]">
 
                   1
 
@@ -374,11 +374,11 @@ export default function HistoryView() {
 
                 aria-label={t('history.actions.exportCsv')}
 
-                className="inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-medium)] hover:text-[var(--text-primary)] disabled:opacity-40 disabled:cursor-not-allowed"
+                className="inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-medium)] hover:text-[var(--text-primary)] disabled:opacity-40 disabled:cursor-not-allowed"
 
               >
 
-                <Download size={14} strokeWidth={2} />
+                <Download size={14} />
 
                 <span className="hidden sm:inline">{exporting ? t('history.exporting') : t('history.actions.exportCsv')}</span>
 
@@ -394,7 +394,7 @@ export default function HistoryView() {
 
           <div className="mt-3 animate-fade-in rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
 
-            <p className="mb-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+            <p className="mb-2.5 text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">
 
               Tipo de ejecución
 
@@ -411,7 +411,7 @@ export default function HistoryView() {
 
                   onClick={() => setActiveType(filter.value)}
 
-                  className={`shrink-0 rounded-lg border px-3 py-1.5 text-[11px] font-medium transition ${
+                  className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
 
                     activeType === filter.value
 
@@ -447,11 +447,11 @@ export default function HistoryView() {
 
         >
 
-          <div className="flex items-center justify-between gap-3 text-[12px]">
+          <div className="flex items-center justify-between gap-3 text-sm">
 
             <div className="flex items-center gap-2 text-[var(--text-primary)]">
 
-              <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-[var(--accent-primary)] px-2 text-[11px] font-bold text-[var(--text-on-accent)]">
+              <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-[var(--accent-primary)] px-2 text-xs font-semibold text-[var(--text-on-accent)]">
 
                 {selectedIds.size}
 
@@ -469,11 +469,11 @@ export default function HistoryView() {
 
                 disabled={exporting}
 
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-surface)] disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-surface)] disabled:opacity-40"
 
               >
 
-                <Download size={12} strokeWidth={2} />
+                <Download size={12} />
 
                 {exporting ? t('history.exporting') : t('history.actions.exportCsv')}
 
@@ -483,11 +483,11 @@ export default function HistoryView() {
 
                 onClick={() => void delMany()}
 
-                className="inline-flex items-center gap-1.5 rounded-full border border-[color:color-mix(in_srgb,var(--accent-red)_30%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] px-3 py-1.5 text-[11px] font-medium text-[var(--accent-red)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--accent-red)_20%,transparent)]"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[color:color-mix(in_srgb,var(--accent-red)_30%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-red)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--accent-red)_20%,transparent)]"
 
               >
 
-                <Trash2 size={12} strokeWidth={2} />
+                <Trash2 size={12} />
 
                 {t('history.actions.deleteSelected', { count: selectedIds.size })}
 
@@ -497,11 +497,11 @@ export default function HistoryView() {
 
                 onClick={clearSelection}
 
-                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
 
               >
 
-                <X size={12} strokeWidth={2} />
+                <X size={12} />
 
                 {t('history.actions.clearSelection')}
 
@@ -542,13 +542,13 @@ export default function HistoryView() {
               <Button variant="none" size="none"
                 onClick={() => void loadPage(false)}
                 disabled={loadingRuns}
-                className="inline-flex h-6 items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-6 items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {loadingRuns ? t('history.loading') : t('history.loadMore')}
               </Button>
             )}
             {loadingRuns && runs.length === 0 && (
-              <p className="text-[10px] text-[var(--text-muted)]">{t('history.loadingRuns')}</p>
+              <p className="text-2xs text-[var(--text-muted)]">{t('history.loadingRuns')}</p>
             )}
           </div>
         </div>
@@ -595,9 +595,9 @@ export default function HistoryView() {
 
               </div>
 
-              <p className="text-[14px] font-medium text-[var(--text-secondary)]">{t('history.empty')}</p>
+              <p className="text-base font-medium text-[var(--text-secondary)]">{t('history.empty')}</p>
 
-              <p className="mt-1 text-[12px] text-[var(--text-muted)]">Selecciona una ejecución del listado para revisar su detalle</p>
+              <p className="mt-1 text-sm text-[var(--text-muted)]">Selecciona una ejecución del listado para revisar su detalle</p>
 
             </div>
 

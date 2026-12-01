@@ -47,7 +47,7 @@ export function AgentConversationHeader({
       {session && (
         <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 px-4 pb-2 pt-3 md:py-0">
           <div className="flex h-8 min-w-[min(9rem,100%)] flex-1 items-center md:pl-8">
-            <span title={session.title} className="truncate text-[14px] font-medium leading-5 text-[var(--text-primary)]">
+            <span title={session.title} className="truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">
               {session.title || 'Conversación'}
             </span>
           </div>
@@ -104,7 +104,7 @@ export function AgentConversationHeader({
             >
               <Wrench size={14} />
               {toolCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--accent-primary)] px-0.5 text-[8px] font-semibold text-[var(--text-on-accent)]">
+                <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--accent-primary)] px-0.5 text-2xs font-semibold text-[var(--text-on-accent)]">
                   {toolCount}
                 </span>
               )}

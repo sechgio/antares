@@ -13,13 +13,13 @@ export default function AutoImgSidebarHeader({
         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"
         aria-hidden
       >
-        <span className="font-mono text-[9px] font-semibold tracking-tight text-[var(--accent-primary-hover)]">
+        <span className="font-mono text-2xs font-semibold tracking-tight text-[var(--accent-primary-hover)]">
           AI
         </span>
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <h1 className="text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">
+          <h1 className="text-md font-semibold tracking-tight text-[var(--text-primary)]">
             AutoIMG
           </h1>
           <span
@@ -33,7 +33,7 @@ export default function AutoImgSidebarHeader({
           />
         </div>
         {sheetName && (
-          <p className="mt-0.5 truncate text-[10px] text-[var(--text-muted)]" title={sheetName}>
+          <p className="mt-0.5 truncate text-2xs text-[var(--text-muted)]" title={sheetName}>
             {sheetName}
           </p>
         )}

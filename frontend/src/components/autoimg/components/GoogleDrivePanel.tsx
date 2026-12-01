@@ -99,13 +99,13 @@ export default function GoogleDrivePanel({ googleConnected, onFolderAdded }: Goo
         className={`${INPUT_SM_CLASS} font-mono`}
       />
       {parsedId && folderInput.includes('/') && (
-        <p className="mt-1 truncate font-mono text-[10px] text-[var(--text-muted)]">ID: {parsedId}</p>
+        <p className="mt-1 truncate font-mono text-2xs text-[var(--text-muted)]">ID: {parsedId}</p>
       )}
 
       <Button variant="none" size="none"
         onClick={handleVerify}
         disabled={loading || !folderInput.trim()}
-        className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md border border-[var(--border-medium)] bg-[var(--bg-base)] py-1.5 text-[11px] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-active)] hover:text-[var(--text-primary)] disabled:opacity-40"
+        className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md border border-[var(--border-medium)] bg-[var(--bg-base)] py-1.5 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-active)] hover:text-[var(--text-primary)] disabled:opacity-40"
       >
         {loading ? <Loader2 size={12} className="animate-spin" /> : <FolderOpen size={12} />}
         Verificar
@@ -114,10 +114,10 @@ export default function GoogleDrivePanel({ googleConnected, onFolderAdded }: Goo
       {verified && (
         <div className="mt-2.5 space-y-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-base)] p-2.5">
           <div className="flex items-start gap-2">
-            <CheckCircle2 size={13} className="mt-0.5 shrink-0 text-[var(--accent-green)]" />
+            <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-[var(--accent-green)]" />
             <div className="min-w-0">
-              <p className="truncate text-[11px] text-[var(--text-primary)]">{verified.name}</p>
-              <p className="text-[10px] text-[var(--text-muted)]">
+              <p className="truncate text-xs text-[var(--text-primary)]">{verified.name}</p>
+              <p className="text-2xs text-[var(--text-muted)]">
                 {verified.image_count}{verified.has_more ? '+' : ''} imagen
                 {verified.image_count !== 1 || verified.has_more ? 'es' : ''}
               </p>
@@ -133,7 +133,7 @@ export default function GoogleDrivePanel({ googleConnected, onFolderAdded }: Goo
           <Button variant="none" size="none"
             onClick={handleAddFolder}
             disabled={adding}
-            className="flex w-full items-center justify-center gap-1.5 rounded-md bg-[var(--accent-primary)] py-1.5 text-[11px] font-medium text-[var(--text-on-accent)] transition-colors hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+            className="flex w-full items-center justify-center gap-1.5 rounded-md bg-[var(--accent-primary)] py-1.5 text-xs font-medium text-[var(--text-on-accent)] transition-colors hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
           >
             {adding ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
             Agregar

@@ -958,13 +958,13 @@ export default function PadronView() {
                 onClick={handleGeneratePdf}
                 disabled={isGeneratingPdf || !logosLoaded}
               >
-                <Download size={15} strokeWidth={2.25} />
+                <Download size={16} />
                 {isGeneratingPdf
                   ? pdfProgress || "Generando..."
                   : "Descargar PDF"}
               </Button>
               {pdfError && (
-                <p role="alert" className="mt-2 text-[11px] font-medium text-[var(--accent-red)]">
+                <p role="alert" className="mt-2 text-xs font-medium text-[var(--accent-red)]">
                   {pdfError}
                 </p>
               )}
@@ -975,7 +975,7 @@ export default function PadronView() {
                   className="vpad-btn vpad-btn-secondary"
                   onClick={handlePrint}
                 >
-                  <Printer size={14} strokeWidth={2} />
+                  <Printer size={14} />
                   Imprimir
                 </Button>
                 <Button
@@ -984,7 +984,7 @@ export default function PadronView() {
                   className="vpad-btn vpad-btn-ghost"
                   onClick={handleReset}
                 >
-                  <Trash2 size={14} strokeWidth={2} />
+                  <Trash2 size={14} />
                   Limpiar
                 </Button>
               </div>
@@ -1005,7 +1005,7 @@ export default function PadronView() {
               className="vpad-btn vpad-btn-nav"
               onClick={() => setSidebarVisible((v) => !v)}
             >
-              <PanelLeft size={18} />
+              <PanelLeft size={20} />
             </Button>
           </WithHoverTooltip>
           <div className="vpad-badges">
@@ -1079,7 +1079,7 @@ export default function PadronView() {
                   className="vpad-tool-chip vpad-btn-excel"
                   onClick={() => setIsExcelModalOpen(true)}
                 >
-                  <FileSpreadsheet size={15} strokeWidth={2} aria-hidden />
+                  <FileSpreadsheet size={16} aria-hidden />
                   Excel
                 </Button>
               </WithHoverTooltip>
@@ -1131,7 +1131,7 @@ export default function PadronView() {
                 className="vpad-tool-chip vpad-tool-chip-quiet tutorial-trigger-btn"
                 onClick={openTutorial}
               >
-                <HelpCircle size={15} strokeWidth={2} aria-hidden />
+                <HelpCircle size={16} aria-hidden />
                 Cómo usar
               </Button>
             </WithHoverTooltip>
