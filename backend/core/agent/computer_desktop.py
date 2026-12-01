@@ -223,7 +223,7 @@ def _elements(window: JsonObject) -> list[JsonObject]:
     def walk() -> tuple[list[JsonObject], dict[str, str]]:
         from pywinauto.uia_defines import IUIA
 
-        elements, _raws, _truncated = driver._walk_elements(hwnd, driver._MAX_ELEMENTS_CAP, _UIA_TIMEOUT_S, control_view=True)
+        elements, _raws, _truncated = driver._walk_elements(hwnd, driver._MAX_ELEMENTS_CAP, control_view=True)
         canonical = {str(control_type).lower(): str(control_type) for control_type in IUIA().known_control_type_ids.values()}
         return elements, canonical
 

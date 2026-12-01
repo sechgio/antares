@@ -78,10 +78,6 @@ export const reportsApi = {
     _invoke<{ success: boolean; deleted_count: number; message: string }>('technical_reports_clear'),
   technicalReportsImportFile: (body: TechnicalReportsImportBody) =>
     _invoke<ReportImportEnvelope>('technical_reports_import_file', body),
-  technicalReportsAutocompleteCs: () =>
-    _invoke<{ options: string[] }>('technical_reports_autocomplete_cs'),
-  technicalReportsAutocompleteContratista: (cs?: string) =>
-    _invoke<{ options: string[] }>('technical_reports_autocomplete_contratista', cs ? { cs } : {}),
   technicalReportsRenderHtml: (body: TechnicalReportsRenderBody) =>
     _invoke<{ html: string; filename: string }>('technical_reports_render_html', body),
   technicalReportsRenderConsolidatedHtml: (body?: { report_ids?: string[]; logo_left?: string | null; logo_right?: string | null }) =>

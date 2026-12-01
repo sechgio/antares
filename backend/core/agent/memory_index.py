@@ -38,7 +38,6 @@ _STOP = frozenset({"los", "las", "del", "una", "uno", "unos", "unas", "para", "p
                    "and", "for"})
 
 Embedder = Callable[[list[str]], list[list[float]]]
-_embedder: Embedder | None = None
 
 
 class Doc(NamedTuple):
@@ -47,12 +46,6 @@ class Doc(NamedTuple):
     body: str
     age_days: float
     key: str
-
-
-def set_embedder(embedder: Embedder | None) -> None:
-    """Registra el proveedor de embeddings; solo se usa con ANTARES_MEMORY_EMBEDDINGS activo."""
-    global _embedder
-    _embedder = embedder
 
 
 def _http_embedder(url: str) -> Embedder:
@@ -73,8 +66,6 @@ def _http_embedder(url: str) -> Embedder:
 def active_embedder() -> Embedder | None:
     if os.environ.get("ANTARES_MEMORY_EMBEDDINGS", "").strip().lower() not in {"1", "true", "on"}:
         return None
-    if _embedder is not None:
-        return _embedder
     url = os.environ.get("ANTARES_MEMORY_EMBEDDINGS_URL", "").strip()
     return _http_embedder(url) if url.startswith(("http://", "https://")) else None
 
@@ -157,19 +148,6 @@ class MemoryIndex:
         except sqlite3.Error as err:
             logger.warning("No se pudo sincronizar el índice de memoria: %s", err)
             return False
-
-    def rebuild(self, docs: dict[str, Doc]) -> bool:
-        conn = self._connect()
-        if conn is None:
-            return False
-        try:
-            with conn:
-                conn.execute("DELETE FROM memory_fts")
-                conn.execute("DELETE FROM memory_vec")
-        except sqlite3.Error as err:
-            logger.warning("No se pudo reconstruir el índice de memoria: %s", err)
-            return False
-        return self.sync(docs)
 
     def rank(self, query: str, query_key: str, docs: dict[str, Doc],
              allowed: set[str]) -> dict[str, tuple[float, str]] | None:

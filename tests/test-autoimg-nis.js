@@ -5,10 +5,13 @@ const { assertOrExit: assert } = require('./helpers/harness');
 const {
   extractNis,
   extractSlot,
-  buildNisMap,
+  accumulateNisFiles,
+  finalizeNisMap,
   mergeNisMaps,
   computeEstado,
 } = require('../electron/autoimg-nis');
+
+const buildNisMap = (files, folderName) => finalizeNisMap(accumulateNisFiles({}, files, folderName));
 
 assert(extractNis('6553447_1.jpg') === '6553447', '6553447_1.jpg');
 assert(extractNis('6553447_2.jpeg') === '6553447', '6553447_2.jpeg');
@@ -68,10 +71,6 @@ assert(map['6553447'].slots.join(',') === '1,2,3', 'slots agregados coinciden co
 assert(map['9999999']?.count === 1, 'otro NIS separado');
 assert(!map['noise'], 'ignora nombres sin NIS');
 
-const {
-  accumulateNisFiles,
-  finalizeNisMap,
-} = require('../electron/autoimg-nis');
 const acc = {};
 accumulateNisFiles(acc, [
   { id: 'a', name: '6553447_1.jpg' },

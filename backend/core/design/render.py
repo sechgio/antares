@@ -83,7 +83,7 @@ def _bullets_html(items: list[str]) -> str:
     return f"<ul>{''.join(parts)}</ul>" if parts else ""
 
 
-def _slide_html(slide: JsonObject, theme: JsonObject, *, notes: bool = False) -> str:
+def _slide_html(slide: JsonObject, *, notes: bool = False) -> str:
     layout = str(slide.get("layout") or "")
     if layout not in LAYOUTS:
         layout = "bullets"
@@ -197,7 +197,7 @@ def render_html(document: JsonObject, *, notes: bool = False) -> str:
     slides = slides_raw if isinstance(slides_raw, list) else []
     body_class = "notes-on" if notes else ""
     rendered = "".join(
-        _slide_html(dict(slide), theme, notes=notes) for slide in slides if isinstance(slide, dict)
+        _slide_html(dict(slide), notes=notes) for slide in slides if isinstance(slide, dict)
     )
     return (
         "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\">"

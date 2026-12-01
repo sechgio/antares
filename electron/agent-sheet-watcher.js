@@ -47,7 +47,7 @@ async function canRead(session, trigger) {
   const allows = await execution.profileToolFilter(session);
   const { evaluateScoped, extractTargets } = require('./agent-policy-engine');
   const rule = evaluateScoped(
-    execution.scopedRulesFor(session, session.conversationId),
+    execution.scopedRulesFor(session),
     extractTargets('gsheets_read', trigger),
   );
   return (

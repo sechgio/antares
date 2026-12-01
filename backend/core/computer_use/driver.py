@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import ctypes
 import io
-import os
 import queue
 import sys
 import threading
@@ -21,8 +20,6 @@ from backend.core.integrations.types import JsonObject
 
 _MAX_ELEMENTS_DEFAULT = 300
 _MAX_ELEMENTS_CAP = 800
-_WALK_BUDGET_S = 8.0
-_WALK_BUDGET_ACTION_S = 6.0
 _MAX_TEXT = 5_000
 _TYPE_CHUNK_DELAY_S = 0.048
 _RawElements = dict[str, Any]  # allowlist
@@ -335,22 +332,19 @@ def _entry_from_cached(el: Any, control_type_names: dict[int, str]) -> JsonObjec
 
 
 def _walk_elements(
-    hwnd: int, max_nodes: int, budget_s: float, control_view: bool = False
+    hwnd: int, max_nodes: int, control_view: bool = False
 ) -> tuple[list[JsonObject], _RawElements, bool]:
     """Recorre el árbol UIA en una sola llamada con todas las propiedades cacheadas.
 
     El coste está dominado por la navegación del proveedor en el proceso destino;
-    las propiedades se leen sin round-trips extra. budget_s acotaba el recorrido
-    incremental anterior; la llamada agregada es atómica y no puede interrumpirse,
-    pero en la práctica termina antes que el recorrido clásico al costar cada nodo
-    una fracción del coste anterior.
+    las propiedades se leen sin round-trips extra. La llamada agregada
+    es atómica y no puede interrumpirse.
     """
     import comtypes.gen.UIAutomationClient as uia_client
     from pywinauto.uia_defines import IUIA
 
     iuia = _iuia()
     control_type_names = IUIA().known_control_type_ids
-    del budget_s  # la llamada agregada es atómica; ver docstring
     out: list[JsonObject] = []
     raws: _RawElements = {}
     try:
@@ -520,7 +514,7 @@ def _resolve_element(hwnd: int, window_id: str, element_id: str) -> tuple[JsonOb
             raise DriverError(_STALE_MESSAGE)
         fresh["element_id"] = element_id
         return fresh, raw
-    elements, raws, _ = _walk_elements(hwnd, _MAX_ELEMENTS_CAP, _WALK_BUDGET_ACTION_S)
+    elements, raws, _ = _walk_elements(hwnd, _MAX_ELEMENTS_CAP)
     by_runtime = {str(e["runtime_id"]): e for e in elements}
     current = _CACHE.check_element(window_id, element_id, by_runtime)
     return current, raws.get(str(current["runtime_id"]))
@@ -722,7 +716,7 @@ def window_state(window_id: str, screenshot: bool = False, max_elements: int = _
         if was_minimized:
             user32.ShowWindow(hwnd, _SW_RESTORE)
             time.sleep(0.4)
-        elements, raws, truncated = _walk_elements(hwnd, max_elements, _WALK_BUDGET_S)
+        elements, raws, truncated = _walk_elements(hwnd, max_elements)
         _CACHE.remember_elements(window_id, _CACHE.generation, elements, raws)
         result: JsonObject = {
             "window": {**window, "minimized": False, "was_minimized": was_minimized},
@@ -770,31 +764,3 @@ def approval_context(params: JsonObject) -> JsonObject:
                 name = str(element.get("name") or "")
                 info["element"] = f"{role} «{name}»" if name else role
     return info
-
-
-def launch_app(app: str, args: str | None = None) -> JsonObject:
-    raw = str(app or "").strip()
-    name = raw.lower()
-    if not name or "\x00" in name or len(name) > 260:
-        raise ValueError("Nombre de aplicación no válido")
-    target = _KNOWN_ALIASES.get(name, raw)
-    if args is not None and (not isinstance(args, str) or "\x00" in args or len(args) > 500):
-        raise ValueError("Argumentos no válidos")
-    classification = policy.classify_launch()
-
-    def run() -> JsonObject:
-        _ensure_dpi()
-        if not hasattr(os, "startfile"):
-            raise DriverError("Abrir aplicaciones solo está disponible en Windows")
-        _check_worker_active()
-        try:
-            os.startfile(target, arguments=args or "")
-        except FileNotFoundError as exc:
-            quoted = target.replace("'", "''")
-            raise DriverError(
-                f"No se encontró el ejecutable «{raw}». Prueba abrirla vía shell con: Start-Process '{quoted}'"
-            ) from exc
-        time.sleep(1.2)
-        return {"launched": name, "policy": classification}
-
-    return cast(JsonObject, _run_on_worker(run, 15.0))

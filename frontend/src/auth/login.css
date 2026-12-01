@@ -1,12 +1,9 @@
 .at-login {
   --at-bg: #ffffff;
   --at-text: #000000;
-  --at-text-secondary: #000000;
   --at-text-muted: rgba(0, 0, 0, 0.55);
-  --at-border: rgba(0, 0, 0, 0.35);
   --at-border-soft: rgba(0, 0, 0, 0.12);
   --at-pill-bg: #f4f4f6;
-  --at-pill-text: #000000;
   --at-active-bg: #000000;
   --at-active-fg: #ffffff;
   --at-surface: rgba(255, 255, 255, 0.86);
@@ -44,12 +41,9 @@ html.theme-dark .at-login,
 html[data-theme-mode="dark"] .at-login {
   --at-bg: #0a0a0a;
   --at-text: #ffffff;
-  --at-text-secondary: #ffffff;
   --at-text-muted: rgba(255, 255, 255, 0.55);
-  --at-border: rgba(255, 255, 255, 0.35);
   --at-border-soft: rgba(255, 255, 255, 0.14);
   --at-pill-bg: #1c1c1c;
-  --at-pill-text: #ffffff;
   --at-active-bg: #ffffff;
   --at-active-fg: #000000;
   --at-surface: rgba(10, 10, 10, 0.84);

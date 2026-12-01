@@ -12,7 +12,6 @@ const designPreflight = vi.fn();
 const designMemoryGet = vi.fn();
 const designMemoryAdd = vi.fn();
 const designMemoryDelete = vi.fn();
-const designMemoryClear = vi.fn();
 const designExportPdf = vi.fn();
 const designDelete = vi.fn();
 const aiProvidersList = vi.fn();
@@ -29,7 +28,6 @@ vi.mock('@/api', () => ({
     designMemoryGet: () => designMemoryGet(),
     designMemoryAdd: (text: string) => designMemoryAdd(text),
     designMemoryDelete: (id: string) => designMemoryDelete(id),
-    designMemoryClear: () => designMemoryClear(),
     designExportPdf: (body: unknown) => designExportPdf(body),
     designDelete: (id: string) => designDelete(id),
   },
@@ -70,7 +68,6 @@ describe('DesignApp', () => {
     designMemoryGet.mockResolvedValue({ memory: { version: 1, notes: [] } });
     designMemoryAdd.mockResolvedValue({ memory: { version: 1, notes: [] }, noteCount: 1 });
     designMemoryDelete.mockResolvedValue({ memory: { version: 1, notes: [] } });
-    designMemoryClear.mockResolvedValue({ memory: { version: 1, notes: [] } });
     aiProvidersList.mockResolvedValue({
       providers: [
         { provider: 'openai', label: 'OpenAI', configured: true, default_model: 'gpt-4o-mini', has_key: true, key_masked: '••••1234', base_url: '', needs_key: true, description: '', docs: '', editable_base_url: true },

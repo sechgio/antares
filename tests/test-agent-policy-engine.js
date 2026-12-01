@@ -242,12 +242,6 @@ try {
   );
   assert(mcpExact.decision === 'deny', 'la regla exacta de herramienta MCP gana');
 
-  engine.addTurnRule('conv1', { scope: 'command', value: 'git', decision: 'allow' });
-  assert(engine.turnRulesFor('conv1').length === 1, 'la regla de turno se guarda en memoria');
-  assert(engine.turnRulesFor('conv2').length === 0, 'otra conversación no la ve');
-  engine.clearTurnRules('conv1');
-  assert(engine.turnRulesFor('conv1').length === 0, 'limpiar el turno elimina sus reglas');
-
   // --- MCP mcp2: la identidad real del spec gana al alias con hashes ---
   const realTargets = engine.extractTargets(
     'mcp2__github-a1b2c3d4e5f6__create_issue-f6e5d4c3b2a1',

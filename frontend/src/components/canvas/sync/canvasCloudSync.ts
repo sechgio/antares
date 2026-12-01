@@ -272,13 +272,6 @@ export async function pushCanvasDocumentResult(
   return pushResult(doc, true, updatedAt, uid);
 }
 
-export async function pushCanvasDocument(
-  doc: CanvasDocument,
-  options?: { forceResurrect?: boolean },
-): Promise<boolean> {
-  return (await pushCanvasDocumentResult(doc, options)).accepted;
-}
-
 export async function markRemoteCanvasDeleted(id: string): Promise<boolean> {
   const supabase = await getSupabaseClient();
   if (!supabase) return false;

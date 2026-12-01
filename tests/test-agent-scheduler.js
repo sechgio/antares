@@ -305,7 +305,7 @@ async function main() {
     await scheduler.schedule({ action: 'pause' }, session.id, { taskId: 'queue-pause' });
     const firstQueued = await scheduler.schedule({ action: 'enqueue', content: 'Primero en cola' }, session.id, { taskId: 'queue-turn' });
     const duplicateQueued = await scheduler.schedule({ action: 'enqueue', content: 'Primero en cola' }, session.id, { taskId: 'queue-turn' });
-    const secondQueued = await scheduler.schedule({ action: 'enqueue', content: 'Segundo en cola' }, session.id, { taskId: 'queue-turn' });
+    await scheduler.schedule({ action: 'enqueue', content: 'Segundo en cola' }, session.id, { taskId: 'queue-turn' });
     assert.equal(duplicateQueued.scheduled.id, firstQueued.scheduled.id, 'reintentar el encolado no duplica el ítem');
     const firstItems = await queueItems();
     assert.deepEqual(firstItems.map((task) => task.content), ['Primero en cola', 'Segundo en cola'],

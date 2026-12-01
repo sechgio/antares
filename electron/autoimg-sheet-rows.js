@@ -94,26 +94,12 @@ function countScanFueraPadron(nisList, existingNisSet) {
   return nisList.filter((nis) => !existingNisSet.has(nis)).length;
 }
 
-function countScanSinSgio(nisList, existingNisSet) {
-  return countScanFueraPadron(nisList, existingNisSet);
-}
-
 function findNisRowIndex(values, nis) {
   const start = _bdImgStartIndex(values);
   for (let i = start; i < values.length; i++) {
     if (String(values[i][0] || '').trim() === nis) return i;
   }
   return -1;
-}
-
-function buildNisRowIndexMap(values) {
-  const map = new Map();
-  const start = _bdImgStartIndex(values);
-  for (let i = start; i < values.length; i++) {
-    const nis = String(values[i][0] || '').trim();
-    if (nis) map.set(nis, i);
-  }
-  return map;
 }
 
 function buildNisRowIndexesMap(values) {
@@ -284,8 +270,6 @@ module.exports = {
   countSinSgioRows,
   countBdImgEstadoMetrics,
   countScanFueraPadron,
-  countScanSinSgio,
-  buildNisRowIndexMap,
   buildNisRowIndexesMap,
   applyScanResultsToRows,
   buildScanResultRow,

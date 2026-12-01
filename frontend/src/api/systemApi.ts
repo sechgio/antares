@@ -8,8 +8,6 @@ export interface FileDialogResult {
 export const systemApi = {
   version: () => _invoke<{ version: string }>('version'),
   formats: () => cachedInvoke('formats', () => _invoke<{ formats: string[] }>('formats')),
-  diagnosticsSnapshot: (params?: Record<string, unknown>) =>
-    _invoke<Record<string, unknown>>('diagnostics_snapshot', params ?? {}),
   diagnosticsExport: (params?: { title?: string; defaultPath?: string }) =>
     _invoke<{ exported: boolean; canceled?: boolean; path?: string }>('diagnostics_export', params),
   logsOpenFolder: () => _invoke<{ opened: boolean; path: string }>('logs_open_folder'),

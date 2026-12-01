@@ -154,11 +154,6 @@ def is_idempotent(method: str) -> bool:
     return method in IDEMPOTENT_METHODS
 
 
-def is_native(method: str) -> bool:
-    entry = _entry(method)
-    return entry is not None and str(entry.get("handler", "")).startswith("native:")
-
-
 def file_tokens_for(method: str) -> tuple[tuple[str, ...], ...]:
     entry = _entry(method)
     raw = entry.get("fileTokens") if entry else None

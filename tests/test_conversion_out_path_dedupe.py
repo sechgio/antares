@@ -35,7 +35,9 @@ def test_dedupe_renames_when_other_job_holds_path(monkeypatch) -> None:
         job_id="job_mine",
     )
     assert result[0][1] == Path("out/same-2.jpg")
-    assert mgr.get_out_path_owner(_out_path_key(Path("out/same-2.jpg"))) == "job_mine"
+    reserved_key = _out_path_key(Path("out/same-2.jpg"))
+    assert mgr.try_reserve_out_path("job_mine", reserved_key)
+    assert not mgr.try_reserve_out_path("job_other", reserved_key)
 
 
 def test_dedupe_leaves_unique_paths_unchanged() -> None:

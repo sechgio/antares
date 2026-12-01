@@ -4,25 +4,20 @@ from backend.core.exceptions import AntaresError
 
 
 class PanelAvisoCorteError(AntaresError, ValueError):
-
-    ERROR_CODE: str = "PANEL_AVISO_CORTE_ERROR"
+    pass
 
 
 class InvalidExcelError(PanelAvisoCorteError):
-
-    ERROR_CODE: str = "PANEL_AVISO_CORTE_INVALID_EXCEL"
+    pass
 
 
 class InvalidMatchRuleError(PanelAvisoCorteError):
-
-    ERROR_CODE: str = "PANEL_AVISO_CORTE_INVALID_MATCH_RULE"
+    pass
 
 
 class InvalidPanelError(PanelAvisoCorteError):
-
-    ERROR_CODE: str = "PANEL_AVISO_CORTE_INVALID_PANEL"
+    pass
 
 
 class RenderingError(PanelAvisoCorteError):
-
-    ERROR_CODE: str = "PANEL_AVISO_CORTE_RENDERING_ERROR"
+    pass

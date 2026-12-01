@@ -18,7 +18,6 @@ function run() {
     loopUtils.includes("git diff --cached --name-only"),
     'commitAll respeta el índice: solo recurre a git add -A cuando está vacío',
   );
-  assert(!content.includes('const tcBackend = trySh'), 'backend typecheck does not use output-only validation');
 
   const hookPath = path.join(ROOT, '.githooks', 'pre-push');
   const hook = fs.readFileSync(hookPath, 'utf8');

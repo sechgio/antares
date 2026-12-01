@@ -59,7 +59,7 @@ function service(provider) {
 async function authorized(provider) {
   const current = service(provider);
   const { id } = current;
-  const { label, auth } = providers.getProvider(id);
+  const { auth } = providers.getProvider(id);
   const tokens = await connections.getValidTokens(id);
   if (
     !tokens?.mail_enabled ||

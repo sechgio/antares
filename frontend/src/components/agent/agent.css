@@ -561,19 +561,6 @@ button.agent-sidebar-delete > svg {
   }
 }
 
-.agent-thinking-dots span {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: agentDotWorking 1.4s ease-in-out infinite;
-}
-.agent-thinking-dots span:nth-child(2) {
-  animation-delay: 160ms;
-}
-.agent-thinking-dots span:nth-child(3) {
-  animation-delay: 320ms;
-}
 .agent-subagent-body[inert] {
   visibility: hidden;
 }
@@ -1480,25 +1467,12 @@ textarea.agent-panel__input {
     transform: scaleY(0.15);
   }
 }
-@keyframes agentDotWorking {
-  0%,
-  70%,
-  100% {
-    opacity: 0.35;
-    transform: translateY(0);
-  }
-  35% {
-    opacity: 1;
-    transform: translateY(-2px);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .agent-activity-label {
     --agent-activity-label-offset: 0px;
     animation: agentActivityLabelIn 180ms var(--ease-out);
   }
   .agent-avatar[data-working='true'] .agent-avatar-eyes,
-  .agent-thinking-dots span,
   .agent-shimmer,
   .agent-terminal-cursor,
   [role='log'][data-live] > .agent-terminal-line,

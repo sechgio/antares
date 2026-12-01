@@ -93,8 +93,6 @@ export const designApi = {
 
   designGet: (id: string) => _invoke<{ document: DesignDocument }>('design_get', { id }),
 
-  designCreateEmpty: (name?: string) => _invoke<{ document: DesignDocument }>('design_create_empty', { name }),
-
   designDelete: (id: string) => _invoke<{ deleted: boolean; id: string }>('design_delete', { id }),
 
   designGenerate: (body: { prompt: string; provider: string; model?: string; page_preset?: DesignPagePreset }) =>
@@ -111,8 +109,6 @@ export const designApi = {
   designMemoryAdd: (text: string) => _invoke<DesignMemoryResponse>('design_memory_add', { text }),
 
   designMemoryDelete: (id: string) => _invoke<DesignMemoryResponse>('design_memory_delete', { id }),
-
-  designMemoryClear: () => _invoke<DesignMemoryResponse>('design_memory_clear'),
 
   designExportPdf: (body: { id?: string; document?: DesignDocument; outputPath?: string; overwrite?: boolean; notes?: boolean }) => {
     const { outputPath, ...params } = body;

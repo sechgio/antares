@@ -59,10 +59,6 @@ function finalizeNisMap(nisMap) {
   return nisMap || {};
 }
 
-function buildNisMap(files, folderName) {
-  return finalizeNisMap(accumulateNisFiles({}, files, folderName));
-}
-
 function parseDedupStrategy(value) {
   return String(value || '').trim().toUpperCase() === 'MAX' ? 'MAX' : 'SUM';
 }
@@ -110,7 +106,6 @@ module.exports = {
   extractSlot,
   accumulateNisFiles,
   finalizeNisMap,
-  buildNisMap,
   parseDedupStrategy,
   mergeNisMaps,
   computeEstado,

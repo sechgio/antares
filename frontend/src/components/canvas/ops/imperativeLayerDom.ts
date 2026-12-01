@@ -96,15 +96,6 @@ export function clearPlaneDomGestureStyles(plane: GestureDomPlane): void {
   }
 }
 
-export function applyLayerDomTransforms(
-  root: HTMLElement,
-  layers: CanvasLayer[],
-  ids: string[],
-  options?: { scale?: number; willChange?: boolean },
-): void {
-  applyPlaneDomTransforms(prepareGestureDomPlane(root, layers, ids), layers, options);
-}
-
 export function applyLayerDomGeometry(
   root: HTMLElement,
   layers: CanvasLayer[],

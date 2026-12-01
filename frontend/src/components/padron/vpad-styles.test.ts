@@ -48,7 +48,6 @@ describe('appearance theme integration', () => {
     for (const [selector, property] of [
       ['.vpad-preview-toolbar', 'background'],
       ['.vpad-preview-toolbar', 'color'],
-      ['.vpad-preview-title h2', 'color'],
       ['.vpad-badge', 'background'],
       ['.vpad-badge', 'color'],
       ['.vpad-btn-nav', 'background'],

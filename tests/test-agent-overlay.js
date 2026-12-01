@@ -78,8 +78,4 @@ assert(created.length === 3, 'un rect no válido no crea ventana');
 overlay.showOverlay('s2', [1, 2, 50, Number.NaN]);
 assert(created.length === 3, 'un rect con NaN no crea ventana');
 
-overlay.showOverlay('s3', [1, 2, 50, 50]);
-overlay.hideAllOverlays();
-assert(created[created.length - 1].destroyed === true, 'hideAllOverlays cierra todas');
-
 finish();

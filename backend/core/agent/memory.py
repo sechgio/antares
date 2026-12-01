@@ -478,10 +478,6 @@ class MemoryStore:
     def _ranked(self, query: str, allowed: set[str]) -> dict[str, tuple[float, str]] | None:
         return self._index.rank(query, _key(query), self._docs(), allowed)
 
-    def rebuild_index(self) -> bool:
-        with self._lock:
-            return self._index.rebuild(self._docs())
-
     @staticmethod
     def _view(item: JsonObject) -> JsonObject:
         current = next(v for v in item["versions"] if v["version"] == item["version"])
