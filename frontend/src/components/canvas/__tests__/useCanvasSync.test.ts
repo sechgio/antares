@@ -1,15 +1,15 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi, beforeEach } from 'vitest';
 import { useRef } from 'react';
 import type { SyncConflict, SyncResult } from '../sync/syncCompare';
 import { useCanvasSync } from '../hooks/useCanvasSync';
 import { createEmptyDocument } from '../types';
-import { api } from '../../../api';
 
 const { syncCanvasDocuments, pullCanvasDocument } = vi.hoisted(() => ({
   syncCanvasDocuments: vi.fn(),
   pullCanvasDocument: vi.fn(),
 }));
+const canvasGet = vi.fn<(id: unknown) => Promise<unknown>>();
 
 const realtimeMock = vi.hoisted(() => {
   const state: {
@@ -63,19 +63,21 @@ vi.mock('../utils/imageBlobStore', () => ({
   getThumbnailUrl: vi.fn((v: string) => v),
 }));
 
-vi.mock('../../../api', () => ({
-  api: {
-    canvasGet: vi.fn(),
-    canvasSave: vi.fn(),
-    canvasList: vi.fn(),
-  },
-}));
-
 describe('useCanvasSync conflict handling', () => {
+  beforeAll(async () => {
+    await import('../sync/canvasCloudSync');
+  });
+
   beforeEach(() => {
     syncCanvasDocuments.mockReset();
     pullCanvasDocument.mockReset();
-    vi.mocked(api.canvasGet).mockReset();
+    canvasGet.mockReset();
+    const bridge = window.electronAPI;
+    if (!bridge) throw new Error('Falta el puente IPC de pruebas');
+    const { invoke } = bridge;
+    const bridgeInvoke = vi.spyOn(bridge, 'invoke').mockImplementation((method, params) =>
+      method === 'canvas_get' ? canvasGet(params?.id) : invoke(method, params),
+    );
     realtimeMock.getCanvasPresenceIdentity.mockClear();
     realtimeMock.subscribeCanvasDocument.mockClear();
     realtimeMock.subscription.updatePresence.mockClear();
@@ -84,6 +86,7 @@ describe('useCanvasSync conflict handling', () => {
     realtimeMock.state.presenceHandler = undefined;
     realtimeMock.state.statusHandler = undefined;
     pullCanvasDocument.mockResolvedValue({ kind: 'unchanged' });
+    return () => { bridgeInvoke.mockRestore(); };
   });
 
   afterEach(() => {
@@ -178,7 +181,7 @@ describe('useCanvasSync conflict handling', () => {
         reloadOpenId: 'doc-1',
       };
     });
-    vi.mocked(api.canvasGet).mockResolvedValue({ document: remoteDoc });
+    canvasGet.mockResolvedValue({ document: remoteDoc });
 
     const onConflict = vi.fn();
     const replaceDocument = vi.fn();
@@ -730,7 +733,7 @@ describe('useCanvasSync conflict handling', () => {
     });
 
     expect(replaceDocument).not.toHaveBeenCalled();
-    expect(api.canvasGet).not.toHaveBeenCalled();
+    expect(canvasGet).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(result.current.syncing).toBe(false);
     });
@@ -849,7 +852,7 @@ describe('useCanvasSync conflict handling', () => {
       reloadOpenId: 'doc-1',
     });
     let resolveGet!: (value: unknown) => void;
-    vi.mocked(api.canvasGet).mockImplementation(
+    canvasGet.mockImplementation(
       () => new Promise((resolve) => { resolveGet = resolve; }),
     );
 
@@ -865,7 +868,7 @@ describe('useCanvasSync conflict handling', () => {
     act(() => {
       syncDone = result.current.runCloudSync();
     });
-    await act(async () => Promise.resolve());
+    await waitFor(() => expect(canvasGet).toHaveBeenCalledWith('doc-1'));
 
     act(() => {
       openDirtyRef.current = true;

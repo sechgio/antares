@@ -7,6 +7,8 @@ const { nativeContext, toolEnabled } = require('./agent-tool-registry');
 const { noteSecurityReview } = require('./agent-turn-state');
 const { redactText: redactTurnSecrets } = require('./turn-log');
 
+const MANUAL_ONLY = new Set(['mail_send', 'slack_post']);
+
 async function resolveToolApproval(deps, admitted, policy, api, context) {
   const { NEVER_AUTO_APPROVE, webAlwaysAllowed, securityReviewWithModel, callKey, waitForDecision, scopedDenyBlock } =
     deps;
@@ -46,7 +48,7 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
     // porque el usuario acotó exactamente la operación (comando, ruta, app o dominio).
     if (scoped && scoped.decision === 'ask') autoSource = null;
     else if (scoped && scoped.decision === 'allow') autoSource = 'scoped';
-    if (call.name !== 'mail_send' && autoSource && approval.status === 'pending') {
+    if (!MANUAL_ONLY.has(call.name) && autoSource && approval.status === 'pending') {
       ({ approval } = await bridge('agent_internal_approval_decide', {
         approval_id: approval.id,
         approve: true,

@@ -26,6 +26,25 @@ export interface AgentScopedRule {
 
 export type AgentRunState = 'queued' | 'running' | 'waiting_approval' | 'blocked' | 'done' | 'failed' | 'cancelled' | 'uncertain';
 
+export interface AgentInboxItem {
+  id: string;
+  number: number;
+  title: string;
+  ask: string;
+  options?: string[];
+  recommended?: string;
+  owner_name?: string;
+  session_id?: string;
+}
+
+export interface AgentInboxSuggestion {
+  id: string;
+  title: string;
+  why: string;
+  ask?: string;
+  session_id?: string;
+}
+
 export interface AgentRunNode {
   id: string;
   kind: 'session' | 'delegation';
@@ -158,6 +177,8 @@ interface AgentTranscript {
   plan?: AgentPlan | null;
   resumable?: boolean;
   can_resume?: boolean;
+  can_resume_summary?: boolean;
+  summary_hold?: { provider: string; model: string; internal: boolean; reason: string; at: number } | null;
   pending_approvals: AgentApproval[];
   artifacts?: AgentArtifact[];
   questions?: AgentQuestion[];
@@ -605,6 +626,11 @@ export const agentApi = {
 
   agentRoomsList: (session_id: string) => _invoke<{ rooms: AgentRoom[] }>('agent_rooms_list', { session_id }),
 
+  agentInboxList: () => _invoke<{ needs_you: AgentInboxItem[]; suggestions: AgentInboxSuggestion[] }>('agent_inbox_list'),
+
+  agentSuggestionDismiss: (id: string) =>
+    _invoke<{ dismissed: boolean; id: string }>('agent_suggestion_dismiss', { id }),
+
   agentContextRemoveFile: (session_id: string, path: string) =>
     _invoke<{ removed: number }>('agent_context_remove_file', { session_id, path }),
 
@@ -613,6 +639,12 @@ export const agentApi = {
 
   agentWorkspaceSelect: (session_id: string) =>
     _invoke<{ workspace: string | null }>('agent_workspace_set', { session_id, select: true }),
+
+  agentSummaryResume: (session_id: string) =>
+    _invoke<{ resumed: boolean; summary_hold?: { provider: string; model: string; internal: boolean; reason: string; at: number } | null }>(
+      'agent_summary_resume',
+      { session_id },
+    ),
 
   agentMessageSend: (session_id: string, content: string, request_id: string, attachments: string[] = [], correction = false, skill_id?: string) =>
     _invoke<{ accepted: boolean; duplicate?: boolean; files?: AgentMessageFiles; mentions?: AgentMessageMentions }>(
@@ -711,7 +743,7 @@ export const agentApi = {
   agentCanvasApplyLayers: (params: Record<string, unknown>) =>
     _invoke<CanvasLayersResult>('agent_canvas_apply_layers', params),
 
-  agentArtifactAction: (params: { session_id: string; artifact_id: string; file_index: number; action: 'preview' | 'embed' | 'review' | 'open' | 'save' | 'print' | 'versions' | 'restore' | 'save_design_adjustments';
+  agentArtifactAction: (params: { session_id: string; artifact_id: string; file_index: number; action: 'preview' | 'embed' | 'review' | 'open' | 'open_in_browser' | 'save' | 'print' | 'versions' | 'restore' | 'save_design_adjustments';
     color_scheme?: 'light' | 'dark';
     adjustments?: Record<string, Record<string, string | number>>;
     request_id?: string; sha256?: string; page?: number; full_size?: boolean; printer_name?: string; copies?: number; pages?: string; duplex?: string; quality?: string; revision?: number }) =>

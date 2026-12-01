@@ -71,6 +71,7 @@ const READ_ONLY_NATIVE_TOOLS = new Set([
   'outlook_get',
   'github_workflow_runs',
   'github_run_get',
+  'slack_channels',
   'padron_describe',
   'volantes_describe',
 ]);

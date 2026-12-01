@@ -11,6 +11,7 @@ const microsoft = require('../electron/microsoft-files-service');
 const gmail = require('../electron/gmail-service');
 const outlook = require('../electron/microsoft-mail-service');
 const github = require('../electron/github-service');
+const slack = require('../electron/slack-service');
 const { nativeToolSpecs } = require('../electron/agent-native-tools');
 
 const TOKEN = 'token-secreto-123';
@@ -18,6 +19,7 @@ const SCOPES = {
   google: 'openid https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/gmail.readonly',
   microsoft: 'User.Read Files.ReadWrite Mail.Read',
   github: 'repo read:user workflow',
+  slack: 'channels:read chat:write',
 };
 
 function setup(routes, scopes = SCOPES, session = {}) {
@@ -42,6 +44,10 @@ function setup(routes, scopes = SCOPES, session = {}) {
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 const has = (text, method = 'GET') => (url, options) => url.includes(text) && (options.method || 'GET') === method;
 
+async function slackPost(params) {
+  return slack.run('slack_post', params, { approvedContext: await slack.context('slack_post') });
+}
+
 async function rejects(promise) {
   try { await promise; } catch (err) { return err; }
   return null;
@@ -57,9 +63,9 @@ async function main() {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-cloud-')));
   try {
     const specs = nativeToolSpecs().filter((spec) => spec.module === 'connections');
-    assert(specs.length === 23, 'veintitrés herramientas cloud registradas en Conexiones');
+    assert(specs.length === 25, 'veinticinco herramientas cloud registradas en Conexiones');
     assert(specs.filter((spec) => spec.gated).map((spec) => spec.name).sort().join() ===
-      'excel_update_range,gdrive_upload,gsheets_append,gsheets_update_range,mail_send,onedrive_upload', 'las escrituras protegidas y el envío requieren aprobación');
+      'excel_update_range,gdrive_upload,gsheets_append,gsheets_update_range,mail_send,onedrive_upload,slack_post', 'las escrituras protegidas y el envío requieren aprobación');
 
     setup([]);
     const ctx = await google.context('gsheets_update_range');
@@ -259,6 +265,75 @@ async function main() {
     ]);
     const confirmed = await microsoft.run('onedrive_upload', { draft: 'salida.pdf' }, { dir });
     assert(confirmed.item.reconciled === true && calls[0].url.includes('conflictBehavior=fail'), 'una subida sin respuesta se confirma por su hash y nunca sobrescribe un archivo nuevo');
+
+    setup([], { ...SCOPES, slack: 'chat:write' });
+    assert(/channels:read/.test((await rejects(slack.context('slack_channels')))?.message || ''),
+      'listar canales exige el permiso de lectura');
+    assert(/channels:read/.test((await rejects(slack.context('slack_post')))?.message || ''),
+      'publicar exige permiso para verificar el canal');
+    setup([], { ...SCOPES, slack: 'channels:read' });
+    assert(/chat:write/.test((await rejects(slack.context('slack_post')))?.message || ''),
+      'publicar exige el permiso de escritura');
+    calls = setup([
+      [has('/conversations.list?'), () => json({
+        ok: true,
+        channels: [{ id: 'C0123456789', name: 'obra', is_member: true, num_members: 4 }, { id: 'D999', name: 'dm' }],
+        response_metadata: { next_cursor: 'cur-1' },
+      })],
+    ]);
+    const listed = await slack.run('slack_channels', { limit: 20 });
+    assert(listed.channels.length === 1 && listed.channels[0].name === 'obra' && listed.next_cursor === 'cur-1',
+      'solo devuelve canales públicos con id válido');
+    assert(new URL(calls[0].url).searchParams.get('types') === 'public_channel'
+      && calls[0].headers.Authorization === `Bearer ${TOKEN}`, 'la lista pide canales públicos y el token va en la cabecera');
+    assert(!JSON.stringify(listed).includes(TOKEN), 'la lista no contiene el token');
+    assert(await rejects(slack.run('slack_channels', { cursor: 'cur 1' })), 'un cursor con espacio se rechaza');
+    const revoked = setup([[has('/conversations.list?'), () => json({ ok: false, error: 'invalid_auth' })]]);
+    const reauth = JSON.parse(cloud.connectionErrorResult(await rejects(slack.run('slack_channels', {}))));
+    assert(reauth.code === 'connection_reauth_required' && reauth.provider === 'slack' && revoked.length === 1,
+      'una autorización inválida de Slack pide reconectar');
+    calls = setup([
+      [has('/conversations.info?channel=C0123456789'), () => json({
+        ok: true, channel: { id: 'C0123456789', is_channel: true, is_private: false },
+      })],
+      [has('/chat.postMessage', 'POST'), () => json({ ok: true, channel: 'C0123456789', ts: '1700000000.000100' })],
+    ]);
+    const posted = await slackPost({ channel: 'C0123456789', text: 'Listo el informe' });
+    assert(posted.ts === '1700000000.000100' && JSON.parse(calls[1].body).text === 'Listo el informe',
+      'el mensaje publicado es el texto indicado');
+    assert(!JSON.stringify(posted).includes(TOKEN), 'la publicación no contiene el token');
+    const direct = setup([[has('/chat.postMessage', 'POST'), () => json({ ok: true })]]);
+    assert(await rejects(slackPost({ channel: 'D0123456789', text: 'hola' })) && direct.length === 0,
+      'no publica en un mensaje directo');
+    const privateChannel = setup([
+      [has('/conversations.info?channel=C0123456789'), () => json({
+        ok: true, channel: { id: 'C0123456789', is_channel: true, is_private: true },
+      })],
+    ]);
+    assert(/canales públicos/.test((await rejects(slackPost({ channel: 'C0123456789', text: 'hola' })))?.message || '')
+      && privateChannel.length === 1, 'no publica en un canal privado con prefijo C');
+    setup([[has('/conversations.info?channel=C0123456789'), () => json({ ok: false, error: 'channel_not_found' })]]);
+    const missingChannel = await rejects(slackPost({ channel: 'C0123456789', text: 'hola' }));
+    assert(cloud.connectionErrorResult(missingChannel) === null && /channel_not_found/.test(missingChannel?.message || ''),
+      'un canal inexistente no se convierte en reautorización');
+    const publicChannel = { id: 'C0123456789', is_channel: true, is_private: false };
+    let accessToken = TOKEN;
+    const replaced = setup([
+      [has('/conversations.info?'), () => {
+        accessToken = 'otra-autorizacion';
+        return json({ ok: true, channel: publicChannel });
+      }],
+    ], SCOPES, { getValidTokens: async () => ({ access_token: accessToken }) });
+    const reconnected = await rejects(slackPost({ channel: publicChannel.id, text: 'hola' }));
+    assert(/nueva aprobación/.test(reconnected?.message || '') && replaced.length === 1,
+      'una reconexión después de verificar el canal invalida la aprobación antes del POST');
+    const lostSlackResponse = setup([
+      [has('/conversations.info?'), () => json({ ok: true, channel: publicChannel })],
+      [has('/chat.postMessage', 'POST'), () => { throw new Error('socket closed'); }],
+    ]);
+    const uncertain = await rejects(slackPost({ channel: publicChannel.id, text: 'hola' }));
+    assert(uncertain?.uncertain === true && lostSlackResponse.filter((call) => call.method === 'POST').length === 1,
+      'perder la respuesta de publicación deja el resultado incierto sin repetir el POST');
   } finally {
     cloud._setDeps(null);
     fs.rmSync(dir, { recursive: true, force: true });

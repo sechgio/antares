@@ -70,6 +70,9 @@ if (pageAction.handler !== 'native:agent' || !pageAction.inputSchema.properties.
 if (JSON.stringify(pageAction.inputSchema.properties.color_scheme.enum) !== '["light","dark"]') {
   throw new Error('La apariencia de las páginas debe limitarse a claro u oscuro');
 }
+if (!pageAction.inputSchema.properties.action.enum.includes('open_in_browser')) {
+  throw new Error('Los informes PDF deben abrirse mediante agent_artifact_action');
+}
 
 function extractApiMethods(source, calleePattern = /_invoke(?:Invalidating)?\b/g) {
   const methods = new Set();
@@ -194,6 +197,11 @@ function main() {
     || catalog.METHODS.agent_session_model_set.handler !== 'native:agent') {
     throw new Error('El selector de modelos debe usar el método nativo permitido del agente.');
   }
+  if (!apiMethods.has('agent_summary_resume') || !allowed.has('agent_summary_resume')
+    || catalog.METHODS.agent_summary_resume.handler !== 'native:agent'
+    || catalog.IDEMPOTENT_METHODS.has('agent_summary_resume')) {
+    throw new Error('Reanudar la compactación usa el puente nativo sin reintentos de escritura.');
+  }
   if (!apiMethods.has('agent_session_permissions_set') || !allowed.has('agent_session_permissions_set')
     || catalog.METHODS.agent_session_permissions_set.handler !== 'native:agent') {
     throw new Error('El selector de permisos debe usar el método nativo permitido del agente.');
@@ -205,6 +213,12 @@ function main() {
   if (!apiMethods.has('agent_session_reasoning_set') || !allowed.has('agent_session_reasoning_set')
     || catalog.METHODS.agent_session_reasoning_set.handler !== 'native:agent') {
     throw new Error('El selector de razonamiento debe usar el método nativo permitido del agente.');
+  }
+  for (const method of ['agent_inbox_list', 'agent_suggestion_dismiss']) {
+    if (!apiMethods.has(method) || !allowed.has(method) || catalog.METHODS[method].handler !== 'native:agent'
+      || catalog.IDEMPOTENT_METHODS.has(method) !== (method === 'agent_inbox_list')) {
+      throw new Error('La bandeja usa el puente nativo y reintenta solo la lectura.');
+    }
   }
   const refreshMethod = 'connections_token_refresh';
   if (!catalog.INTERNAL_METHODS.has(refreshMethod) || knownUsedMethods.has(refreshMethod)) {

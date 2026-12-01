@@ -135,6 +135,7 @@ function prepareSession(electron, partition, tabs) {
   let ses = sessionCache.get(partition);
   if (!ses) ses = electron.session.fromPartition(partition);
   if (barrierSessions.has(partition)) return ses;
+  require('./agent-preview').installPageProtocol(ses);
   ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   ses.setPermissionCheckHandler(() => false);
   ses.setUserAgent(siteUserAgent(ses.getUserAgent()));

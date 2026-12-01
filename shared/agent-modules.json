@@ -132,7 +132,7 @@
       "label": "Memoria del agente",
       "aliases": ["memoria", "procedimientos", "recuerdos"],
       "handlers": [],
-      "methods": ["memory_search", "memory_remember", "procedure_learn", "skill_create"]
+      "methods": ["memory_search", "memory_remember", "procedure_learn", "memory_forget", "memory_tidy", "skill_create"]
     },
     "plan": {
       "label": "Plan del encargo",
@@ -150,12 +150,12 @@
     "connections": {
       "label": "Conexiones",
       "aliases": ["conexiones", "drive", "google-drive", "sheets", "hojas-de-google", "onedrive", "excel", "gmail", "correo",
-        "outlook", "github"],
+        "outlook", "github", "slack"],
       "handlers": [],
       "methods": ["gdrive_search", "gdrive_get", "gdrive_download", "gdrive_upload", "gsheets_metadata", "gsheets_read",
         "gsheets_update_range", "gsheets_append", "onedrive_search", "onedrive_get", "onedrive_download", "onedrive_upload",
         "excel_worksheets", "excel_read_range", "excel_update_range", "gmail_search", "gmail_get", "mail_draft", "mail_send", "outlook_search",
-        "outlook_get", "github_workflow_runs", "github_run_get", "mcp_status"],
+        "outlook_get", "github_workflow_runs", "github_run_get", "slack_channels", "slack_post", "mcp_status"],
       "native": true
     },
     "computer": {

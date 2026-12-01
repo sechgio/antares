@@ -16,7 +16,7 @@ export function ThinkingStatus({ seed }: { seed: string }) {
   return (
     <p className="flex min-h-6 items-center gap-2 py-0.5 text-[13px] leading-5 text-[var(--text-muted)]" role="status">
       <Brain size={14} aria-hidden="true" className="shrink-0 text-[var(--text-secondary)]" />
-      <span className="agent-shimmer">{label}</span>
+      <span key={label} className="agent-activity-label">{label}</span>
     </p>
   );
 }
@@ -43,7 +43,7 @@ export default function Reasoning({ text, streaming, ms, defaultOpen = false }: 
         aria-controls={bodyId}
       >
         <Brain size={14} aria-hidden="true" className={`shrink-0 ${streaming ? 'text-[var(--text-secondary)]' : ''}`} />
-        {streaming ? <span className="agent-shimmer shrink-0">Pensando…</span> : (
+        {streaming ? <span className="agent-activity-label shrink-0">Pensando…</span> : (
           <span className="shrink-0 tabular-nums">
             <span className="text-[var(--text-secondary)]">{verb}</span>{duration}
           </span>

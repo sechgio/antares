@@ -36,17 +36,18 @@ function run() {
   const prodFrameSources = prodCsp.match(/(?:^|;)\s*frame-src\s+([^;]+)/)?.[1] ?? '';
   assert(prodFrameSources.includes("'self'"), 'production frames include self');
   assert(
-    /(\$\{previewFrameSrc\}|127\.0\.0\.1:\*)/.test(prodFrameSources),
-    'production frames only self and the pinned loopback page server',
+    prodFrameSources.includes("'self'") && prodFrameSources.includes('${previewFrameSrc}'),
+    'production frames include self and the preview frame sources',
   );
   assert(
     /\.originUrl\(\)/.test(source) &&
       /previewOrigin \|\| 'http:\/\/127\.0\.0\.1:\*'/.test(source) &&
+      source.includes('antares-page:') &&
       /frame-src 'self' http:\/\/localhost:5173 \$\{previewFrameSrc\}/.test(source),
-    'dev and prod CSP pin the loopback preview in frame-src',
+    'dev and prod CSP name the page scheme and the loopback preview',
   );
   assert(
-    /startsWith\('http:\/\/127\.0\.0\.1:'\) && require\('\.\/agent-preview'\)\.isPage\(details\.url\)/.test(source),
+    /if \(require\('\.\/agent-preview'\)\.isPage\(details\.url\)\)/.test(source),
     'only registered agent pages keep their own CSP',
   );
 

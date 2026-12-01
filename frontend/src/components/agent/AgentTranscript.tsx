@@ -162,6 +162,7 @@ export function AgentTranscript({
               color={activeProfile?.color}
               name={agentIdentity?.name ?? 'Agente de Antares'}
               size={64}
+              isBot={agentIdentity?.isBot}
             />
             <div>
               <h2 className="text-[22px] font-medium leading-8 tracking-tight text-[var(--text-primary)]">
@@ -288,9 +289,10 @@ export function AgentTranscript({
               name={agentIdentity?.name}
               size={26}
               className="shrink-0"
+              isBot={agentIdentity?.isBot}
               working
             />
-            <span>{attention.text}</span>
+            <span key={attention.text} className="agent-activity-label">{attention.text}</span>
           </div>
         )}
         {!showHero && plan && (

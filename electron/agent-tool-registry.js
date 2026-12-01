@@ -14,11 +14,11 @@ const TOOLS_LOAD = 'tools_load';
 
 const CORE_MODULES = new Set(['computer', 'documents', 'drafts', 'agent', 'plan']);
 const CORE_TOOLS = new Set([SUBAGENT_TOOL, TOOLS_LOAD, 'task_schedule', ...mcpProxy.META]);
-const MEMORY_TOOLS = ['memory_search', 'memory_explain', 'memory_remember', 'procedure_learn'];
+const MEMORY_TOOLS = ['memory_search', 'memory_explain', 'memory_remember', 'memory_forget', 'memory_tidy', 'procedure_learn'];
 
 const MAX_LOADED_TOOLS = 25;
 
-const MAX_DEFAULT_TOOLS = 100;
+const MAX_DEFAULT_TOOLS = 102;
 
 async function allToolSpecs() {
   const { tools } = await bridge('agent_internal_tools', {});
@@ -32,7 +32,7 @@ async function allToolSpecs() {
   merged.set(reportTool.name, reportTool);
   const eventTool = require('./agent-events').TOOL;
   merged.set(eventTool.name, eventTool);
-  for (const tool of nativeTools().nativeToolSpecs()) {
+  for (const tool of [...nativeTools().nativeToolSpecs(), ...require('./agent-work').TOOLS]) {
     const current = merged.get(tool.name);
     merged.set(tool.name, {
       ...current,
@@ -169,10 +169,7 @@ async function allToolSpecs() {
 }
 
 function defaultToolNames(specs) {
-  const visible = specs.filter((spec) => !spec.proxied);
-  if (specs.length <= MAX_DEFAULT_TOOLS && visible.length === specs.length) return null;
-  if (visible.length < specs.length && visible.length <= MAX_DEFAULT_TOOLS) return visible.map((spec) => spec.name);
-  return visible.filter((spec) => CORE_MODULES.has(spec.module) || CORE_TOOLS.has(spec.name)).map((spec) => spec.name).filter((name) => name !== 'profile_propose');
+  return require('./agent-work').defaultToolNames(specs, CORE_MODULES, CORE_TOOLS, MAX_DEFAULT_TOOLS);
 }
 
 function moduleToolNames(modules) {
@@ -238,7 +235,7 @@ const SEARCH_STOPWORDS = new Set([
   'with',
 ]);
 
-function rankTools(specs, args) {
+function rankTools(specs, args, enabled) {
   const modules = Array.isArray(args.modules) ? args.modules.map(String) : [];
   const query = normal(args.query);
   const words = query.split(/[^a-z0-9_]+/).filter((word) => word.length > 2 && !SEARCH_STOPWORDS.has(word));
@@ -257,9 +254,9 @@ function rankTools(specs, args) {
     );
   };
   const scored = specs
-    .map((spec) => [spec, score(spec)])
+    .map((spec) => [spec, score(spec), Number(enabled.has(spec.name))])
     .filter(([, value]) => value > 0)
-    .sort((a, b) => b[1] - a[1]);
+    .sort(([, aScore, aLoaded], [, bScore, bLoaded]) => bScore - aScore + (aLoaded - bLoaded) / 2);
   const floor = scored.length ? Math.ceil(scored[0][1] / 2) : 0;
   return scored
     .filter(([, value]) => value >= floor)
@@ -280,7 +277,7 @@ async function loadTools(args, sessionId, context) {
           'agent_message',
           'agent_check',
           'agent_stop',
-          'agent_room',
+          'agent_room', 'work_item', 'agent_mail', 'look_around', 'skills_guide', 'agent_report',
           'profile_propose',
           'wait_event',
           ...mcpProxy.META,
@@ -307,7 +304,7 @@ async function loadTools(args, sessionId, context) {
   }
   const found = names.length
     ? specs.filter((spec) => names.includes(spec.name)).slice(0, MAX_LOADED_TOOLS)
-    : rankTools(specs, args);
+    : rankTools(specs, args, enabled);
   const added = found.filter((spec) => !enabled.has(spec.name)).map((spec) => spec.name);
   const text = JSON.stringify({
     loaded: added,
@@ -320,7 +317,7 @@ async function loadTools(args, sessionId, context) {
     })),
     ...(found.length ? {} : { note: 'Sin coincidencias; llama a tools_load sin argumentos para ver los módulos' }),
   });
-  return { text, added };
+  return { text, control: { addTools: added } };
 }
 
 function nativeTools() {
@@ -463,7 +460,7 @@ function profileInitialTools(profile, specs) {
     profile && Array.isArray(profile.tools)
       ? profile.tools.filter((name) => available.has(name))
       : defaultToolNames(specs);
-  return allows ? (base || [...available]).filter(allows) : base;
+  return allows ? (base || [...available].filter(require('./agent-work').isInitialTool)).filter(allows) : base;
 }
 
 async function toolEnabled(sessionId, name, context) {

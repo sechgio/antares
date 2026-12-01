@@ -12,6 +12,21 @@ def _catalog() -> dict:
     return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
 
 
+def test_agent_inbox_only_retries_reads():
+    import jsonschema
+
+    methods = _catalog()["methods"]
+    inbox = methods["agent_inbox_list"]
+    dismiss = methods["agent_suggestion_dismiss"]
+    assert inbox["handler"] == dismiss["handler"] == "native:agent"
+    assert inbox["idempotent"] is True
+    assert dismiss["idempotent"] is False
+    jsonschema.validate({}, inbox["inputSchema"])
+    jsonschema.validate({"id": "s1"}, dismiss["inputSchema"])
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({}, dismiss["inputSchema"])
+
+
 def test_external_triggers_extend_task_save_without_a_renderer_secret():
     import jsonschema
 
@@ -74,6 +89,18 @@ def test_supabase_admin_invoke_allows_only_the_two_admin_functions() -> None:
             jsonschema.validate({**params, "function_name": "admin-create-user", **extra}, entry["inputSchema"])
 
 
+def test_agent_summary_resume_is_native_and_requires_a_session():
+    import jsonschema
+
+    entry = _catalog()["methods"]["agent_summary_resume"]
+    assert entry["handler"] == "native:agent"
+    assert entry.get("idempotent") is not True
+    jsonschema.validate({"session_id": "s1"}, entry["inputSchema"])
+    for invalid in ({}, {"session_id": ""}, {"session_id": "s1", "model": "otro"}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(invalid, entry["inputSchema"])
+
+
 def test_agent_session_activity_is_optional_for_existing_clients():
     import jsonschema
 
@@ -122,6 +149,8 @@ def test_page_open_reuses_artifact_action_contract():
     entry = _catalog()["methods"]["agent_artifact_action"]
     assert entry["handler"] == "native:agent" and entry["timeout"] == "long"
     jsonschema.validate({"session_id": "s1", "artifact_id": "page", "action": "open", "sha256": "revision"},
+                        entry["inputSchema"])
+    jsonschema.validate({"session_id": "s1", "artifact_id": "pdf", "action": "open_in_browser", "sha256": "revision"},
                         entry["inputSchema"])
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({"session_id": "s1", "artifact_id": "page", "action": "execute"}, entry["inputSchema"])

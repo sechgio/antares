@@ -105,6 +105,7 @@ async function refreshTools() {
         pi.hook(pi.CompactionTask, { beforeCompact: (c, r, context) => compaction.beforeCompact(c, r, context) }),
         pi.hook(pi.GenerationTask, {
           beforeRequest: async ({ messages }, api, context) => {
+            await compaction.blockHeldTurn(api, context);
             resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
             const rounds = await toolBudget(api, context);
             if (rounds >= MAX_TOOL_STEPS) await pauseForBudget(api, context);

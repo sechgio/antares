@@ -30,6 +30,7 @@ const {
   closeTab,
   navigate,
   openPage,
+  openDocument,
   approvalContext,
   clearProfileStorage,
   capture,
@@ -39,7 +40,25 @@ const {
 const { TOOLS } = require('./agent-browser-tool-specs');
 const { run } = require('./agent-browser-tools');
 
+async function browserAction(params, browser = module.exports) {
+  const action = String(params?.action || 'state');
+  if (action === 'state') return browser.state();
+  if (action === 'bounds') return browser.dock(params.bounds || null);
+  if (action === 'tab') return browser.activateTab(params.tab);
+  if (action === 'new') return browser.newTab();
+  if (action === 'close') return browser.closeTab(params.tab);
+  if (action === 'control') return browser.setUserControl(params.user === true, params.tab);
+  if (action === 'allow') return browser.allowAgent(params.tab);
+  if (action === 'capture') return browser.capture(params.tab);
+  if (action === 'inspect') return browser.inspect(params.x, params.y, params.tab);
+  if (action === 'engines') return browser.engines();
+  if (action === 'engine') return browser.setEngine(params.engine);
+  if (['open', 'back', 'forward', 'reload'].includes(action)) return browser.navigate(action, params.url, params.tab);
+  throw require('./agent-shared').validation(`Acción del navegador no válida: ${action}`);
+}
+
 module.exports = {
+  browserAction,
   engines,
   setEngine,
   sessionOpenContext,
@@ -66,6 +85,7 @@ module.exports = {
   inspect,
   navigate,
   openPage,
+  openDocument,
   setUserControl,
   allowAgent,
   resetUserActivity,

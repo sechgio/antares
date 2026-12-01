@@ -112,9 +112,11 @@ function runCanvasAssetGc() {
 
 registerRendererObservability(ipcMain);
 registerIpcHandlers();
+require('./agent-preview').registerPageScheme();
 
 app.whenReady().then(async () => {
   if (!ownsRuntime) return;
+  require('./agent-preview').installPageProtocol();
   try {
     setAppContext({ appVersion: app.getVersion() });
     const logsDir = initAppLogs();

@@ -29,6 +29,7 @@ const PUBLIC_METHODS = [
   'agent_session_delete',
   'agent_messages_list',
   'agent_message_send',
+  'agent_summary_resume',
   'agent_tools_list',
   'agent_tools_set',
   'agent_rooms_list',
@@ -643,7 +644,8 @@ async function main() {
       { name: 'document_generate', module: 'documents', description: 'Genera un documento desde una plantilla' },
       { name: 'canvas_apply_layers', module: 'canvas', description: 'Aplica capas al lienzo' },
     ];
-    const ranked = (query) => rankTools(searchable, { query }).map((spec) => spec.name);
+    const enabled = new Set();
+    const ranked = (query) => rankTools(searchable, { query }, enabled).map((spec) => spec.name);
     assert(
       JSON.stringify(ranked('programar un recordatorio para mañana')) === '["task_schedule"]',
       'los alias del módulo encuentran la herramienta y las palabras vacías no cargan herramientas ajenas',
@@ -659,8 +661,13 @@ async function main() {
       'el nombre exacto selecciona una sola herramienta y una consulta sin términos útiles no carga nada',
     );
     assert(
-      rankTools(searchable, { modules: ['printing'] }).length === 2,
+      rankTools(searchable, { modules: ['printing'] }, enabled).length === 2,
       'pedir un módulo sigue cargando todas sus herramientas',
+    );
+    enabled.add('canvas_apply_layers');
+    assert(
+      ranked('canvas_apply_layers')[0] === 'canvas_apply_layers',
+      'una coincidencia exacta que ya está activa conserva la prioridad',
     );
   }
   {
@@ -2210,6 +2217,8 @@ async function main() {
     await runtime.open({ storage: await openNodeSqliteStorage(dbPath), bridge: toolsBridge, skipImport: true });
     const { session: first } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const { session: second } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const { toolSelection } = require('../electron/agent-execution');
+    const onDemand = new Set(toolSelection(null).remove.map((tool) => tool.name));
     const selected = await runtime.handlers.agent_tools_set({ session_id: first.id, names: ['canvas_list'] });
     assert(
       selected.tools
@@ -2219,8 +2228,8 @@ async function main() {
       'selección exacta por conversación',
     );
     assert(
-      (await runtime.handlers.agent_tools_list({ session_id: second.id })).tools.every((t) => t.enabled),
-      'otra conversación conserva todas las herramientas',
+      (await runtime.handlers.agent_tools_list({ session_id: second.id })).tools.every((t) => t.enabled === !onDemand.has(t.name)),
+      'otra conversación conserva el catálogo inicial y ofrece coordinación bajo demanda',
     );
     assert(
       (await runtime.handlers.agent_tools_list({})).tools.every((t) => !('enabled' in t)),
@@ -2271,8 +2280,8 @@ async function main() {
     );
     await runtime.handlers.agent_tools_set({ session_id: first.id, names: null });
     assert(
-      (await runtime.handlers.agent_tools_list({ session_id: first.id })).tools.every((t) => t.enabled),
-      'null restablece las herramientas globales',
+      (await runtime.handlers.agent_tools_list({ session_id: first.id })).tools.every((t) => t.enabled === !onDemand.has(t.name)),
+      'null restablece el catálogo inicial',
     );
     await runtime.shutdown();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -3804,7 +3813,9 @@ async function main() {
     const defaults = require('../electron/agent-execution').defaultToolNames([
       ...runtime._internal.shared.toolSpecs.values(),
     ]);
-    const expected = new Set(defaults || plainTools.map((t) => t.name));
+    const { toolSelection } = require('../electron/agent-execution');
+    const removed = new Set(toolSelection(null).remove.map((tool) => tool.name));
+    const expected = new Set(defaults || plainTools.filter((t) => !removed.has(t.name)).map((t) => t.name));
     assert(
       plainTools.every((t) => t.enabled === expected.has(t.name)),
       'una conversación normal no hereda el agente',
@@ -3977,7 +3988,11 @@ async function main() {
 
   {
     const { bridge } = makeBridge();
-    await openFaux([fauxAssistantMessage('listo'), fauxAssistantMessage('Resumen del encargo')], bridge, {
+    await openFaux([
+      fauxAssistantMessage('listo'),
+      fauxAssistantMessage('{"entries":[]}'),
+      fauxAssistantMessage('## Encargo actual\nOrganizar el encargo'),
+    ], bridge, {
       settings: { compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 100, backgroundTokens: 0 } },
     });
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
@@ -4659,6 +4674,12 @@ async function main() {
         },
         (context) => {
           offered.push(getCurrentTools(context.messages).map((tool) => tool.name));
+          return fauxAssistantMessage([fauxToolCall('tools_load', { modules: ['formatos'] })], {
+            stopReason: 'toolUse',
+          });
+        },
+        (context) => {
+          offered.push(getCurrentTools(context.messages).map((tool) => tool.name));
           return fauxAssistantMessage('formatos listos');
         },
         fauxAssistantMessage('sellador listo'),
@@ -4684,13 +4705,14 @@ async function main() {
     assert(await waitIdle(session.id), 'el turno con tools_load termina');
     const loaded = await enabledNames();
     assert(
-      loaded.filter((name) => name.startsWith('formatos_')).length === 25 &&
+      loaded.filter((name) => name.startsWith('formatos_')).length === 50 &&
         !loaded.some((name) => name.startsWith('sellador_')),
-      'tools_load habilita las herramientas del módulo pedido, con tope por llamada',
+      'la segunda carga habilita otras herramientas del módulo pedido',
     );
     assert(
-      offered.length === 2 && !offered[0].includes('formatos_t0') && offered[1].includes('formatos_t0'),
-      'el modelo recibe el núcleo y, en la ronda siguiente, las herramientas cargadas',
+      JSON.stringify(offered.map((names) => names.filter((name) => name.startsWith('formatos_')).length)) ===
+        '[0,25,50]',
+      'el modelo recibe como máximo 25 herramientas nuevas en cada ronda',
     );
     assert(offered[0].length < 60, 'la primera petición no envía el catálogo completo');
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'usa @sellador' });

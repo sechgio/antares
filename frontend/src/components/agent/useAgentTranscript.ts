@@ -24,9 +24,7 @@ import { useAgentProgress } from './useAgentProgress';
 const POLL_MS = 1500;
 const CHAT_CACHE_LIMIT = 6;
 export const SESSION_KEY = 'antares-agent-session';
-
 const VIEW_KEY = 'antares-agent-transcript-view';
-
 const parseView = (raw: string): TranscriptView => (raw === 'verbose' ? raw : 'normal');
 
 export function useAgentTranscript({
@@ -70,8 +68,8 @@ export function useAgentTranscript({
   const [rooms, setRooms] = useState<AgentRoom[]>([]);
   const [plan, setPlan] = useState<AgentPlan | null>(null);
   const [canResume, setCanResume] = useState(false);
+  const [canResumeSummary, setCanResumeSummary] = useState(false);
   const [tokenBudget, setTokenBudget] = useState<{ limit: number; used: number } | null>(null);
-
   const [messagesStale, setMessagesStale] = useState(false);
 
   const timerRef = useRef<number | null>(null);
@@ -183,6 +181,7 @@ export function useAgentTranscript({
           setRunning(res.running);
           setPlan(res.plan ?? null);
           setCanResume(res.can_resume === true);
+          setCanResumeSummary(res.can_resume_summary === true);
           setTokenBudget(res.token_budget ?? null);
         }
       } catch (err) {
@@ -237,6 +236,7 @@ export function useAgentTranscript({
     setRooms([]);
     setPlan(null);
     setCanResume(false);
+    setCanResumeSummary(false);
     setMessagesStale(false);
     if (sessionId) void loadMessages(sessionId, false);
     else setRunning(false);
@@ -467,6 +467,7 @@ export function useAgentTranscript({
     rooms,
     plan,
     canResume,
+    canResumeSummary,
     tokenBudget,
     messagesStale,
     messageCacheRef,

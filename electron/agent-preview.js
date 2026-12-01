@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { pipeline } = require('node:stream/promises');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 
 const HOST = '127.0.0.1';
@@ -51,6 +52,7 @@ let watcher = null;
 let reloadTimer = null;
 let onChange = null;
 const pages = new Map();
+const documents = new Map();
 
 const LOCAL_PREVIEW_CSP =
   "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; " +
@@ -74,27 +76,56 @@ function hosts() {
   return new Set([`${HOST}:${port}`, `localhost:${port}`]);
 }
 
-async function handle(req, res) {
-  const deny = (status) => {
-    res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end(String(status));
+function fileRange(header, size) {
+  const range = /^bytes=(\d*)-(\d*)$/i.exec(header || '');
+  if (!range || (!range[1] && !range[2])) return null;
+  const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+  const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+  return start < size && start <= end && (range[1] || Number(range[2]) > 0) ? { start, end } : false;
+}
+
+async function serveFile(req, res, file, stat, type) {
+  const range = req.method === 'GET' ? fileRange(req.headers.range, stat.size) : null;
+  const headers = {
+    'Content-Type': type,
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': LOCAL_PREVIEW_CSP,
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': PREVIEW_PERMISSIONS_POLICY,
   };
-  if (req.method !== 'GET' && req.method !== 'HEAD') return deny(405);
-  if (!hosts().has(String(req.headers.host || '').toLowerCase())) return deny(403);
-  const page = pages.get(String(req.url || '').split(/[?#]/)[0]);
-  if (page) {
-    res.writeHead(200, {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': page.csp,
-      'Referrer-Policy': 'no-referrer',
-      'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': 'no-store',
-      'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=()',
-    });
-    return res.end(req.method === 'HEAD' ? undefined : page.html);
+  if (range === false) {
+    res.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}` });
+    return res.end();
   }
+  const length = range ? range.end - range.start + 1 : stat.size;
+  res.writeHead(range ? 206 : 200, {
+    ...headers,
+    'Content-Length': length,
+    ...(range ? { 'Content-Range': `bytes ${range.start}-${range.end}/${stat.size}` } : {}),
+  });
+  if (req.method === 'HEAD' || !length) return res.end();
+  await pipeline(file.createReadStream({ ...range, autoClose: false }), res);
+}
+
+function fileIdentity(stat) {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+}
+
+async function servePath(req, res, filename, identity, type, isCurrent) {
+  const file = await fs.promises.open(filename, 'r');
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || fileIdentity(stat) !== identity || !isCurrent()) throw new Error('Archivo no disponible');
+    await serveFile(req, res, file, stat, type);
+  } finally {
+    await file.close();
+  }
+}
+
+async function serveLocal(req, res, pathname, deny) {
   const prefix = `/${token}/`;
-  const pathname = String(req.url || '').split(/[?#]/)[0];
   if (!root || !pathname.startsWith(prefix)) return deny(404);
   let rel;
   try {
@@ -103,35 +134,39 @@ async function handle(req, res) {
     return deny(400);
   }
   if (rel.includes('\0')) return deny(400);
-  let target = path.resolve(root, rel || '.');
-  if (!inside(target, root)) return deny(404);
-  try {
-    const realRoot = await fs.promises.realpath(root);
-    let real = await fs.promises.realpath(target);
+  const dir = root;
+  const target = path.resolve(dir, rel || '.');
+  if (!inside(target, dir)) return deny(404);
+  const realRoot = await fs.promises.realpath(dir);
+  let real = await fs.promises.realpath(target);
+  if (!inside(real, realRoot)) return deny(404);
+  let stat = await fs.promises.stat(real);
+  if (stat.isDirectory()) {
+    real = await fs.promises.realpath(path.join(real, 'index.html'));
     if (!inside(real, realRoot)) return deny(404);
-    let stat = await fs.promises.stat(real);
-    if (stat.isDirectory()) {
-      target = path.join(real, 'index.html');
-      real = await fs.promises.realpath(target);
-      if (!inside(real, realRoot)) return deny(404);
-      stat = await fs.promises.stat(real);
-    }
-    if (!stat.isFile()) return deny(404);
-    res.writeHead(200, {
-      'Content-Type': TYPES[path.extname(real).toLowerCase()] || 'application/octet-stream',
-      'Content-Length': stat.size,
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': LOCAL_PREVIEW_CSP,
-      'Referrer-Policy': 'no-referrer',
-      'Permissions-Policy': PREVIEW_PERMISSIONS_POLICY,
-    });
-    if (req.method === 'HEAD') return res.end();
-    fs.createReadStream(real)
-      .on('error', () => res.destroy())
-      .pipe(res);
+    stat = await fs.promises.stat(real);
+  }
+  if (!stat.isFile()) return deny(404);
+  await servePath(req, res, real, fileIdentity(stat), TYPES[path.extname(real).toLowerCase()] || 'application/octet-stream',
+    () => pathname.startsWith(`/${token}/`));
+}
+
+async function handle(req, res) {
+  const deny = (status) => {
+    res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(String(status));
+  };
+  if (req.method !== 'GET' && req.method !== 'HEAD') return deny(405);
+  if (!hosts().has(String(req.headers.host || '').toLowerCase())) return deny(403);
+  const pathname = String(req.url || '').split(/[?#]/)[0];
+  const document = documents.get(pathname);
+  try {
+    if (document) await servePath(req, res, document.path, document.identity, TYPES['.pdf'],
+      () => documents.get(pathname) === document);
+    else await serveLocal(req, res, pathname, deny);
   } catch {
-    deny(404);
+    if (res.headersSent) res.destroy();
+    else deny(404);
   }
 }
 
@@ -209,7 +244,13 @@ async function open(file, { onReload } = {}) {
   return { url: `${origin}/${token}/${rel}`, root: dir, server: true };
 }
 
-function owns(url) {
+function ownsHttp(parsed, includeDocuments) {
+  return !!server && parsed.origin === origin &&
+    ((includeDocuments && documents.has(parsed.pathname)) ||
+      (!!root && parsed.pathname.startsWith(`/${token}/`)));
+}
+
+function owns(url, includeDocuments = true) {
   let parsed;
   try {
     parsed = new URL(url);
@@ -224,37 +265,107 @@ function owns(url) {
       return false;
     }
   }
-  return isPage(url) || (!!server && !!root && parsed.origin === origin && parsed.pathname.startsWith(`/${token}/`));
+  return isPage(url) || ownsHttp(parsed, includeDocuments);
+}
+
+async function openDocument(filename, sha256) {
+  const file = await fs.promises.open(filename, 'r');
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > 100 * 1024 * 1024) throw new Error('El PDF ya no está disponible');
+    const hash = crypto.createHash('sha256');
+    for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk);
+    const identity = fileIdentity(stat);
+    if (hash.digest('hex') !== sha256 || identity !== fileIdentity(await file.stat()))
+      throw new Error('El PDF cambió; vuelve a generarlo antes de abrirlo');
+    await listen();
+    const pathname = `/document/${crypto.randomBytes(16).toString('hex')}/${encodeURIComponent(path.basename(filename))}`;
+    documents.set(pathname, { path: filename, identity });
+    return `${origin}${pathname}#view=FitH`;
+  } finally {
+    await file.close();
+  }
+}
+
+function releaseDocument(url) {
+  documents.delete(new URL(url).pathname);
+}
+
+const PAGE_SCHEME = 'antares-page';
+const PAGE_HOST = 'frame';
+const PAGE_PATH = /^\/[0-9a-f]{32}\/(index|content)\.html$/;
+const boundPageProtocols = new WeakSet();
+
+function pageRecord(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== `${PAGE_SCHEME}:` ||
+    parsed.hostname !== PAGE_HOST ||
+    parsed.username ||
+    parsed.password ||
+    parsed.port ||
+    parsed.search ||
+    parsed.hash ||
+    !PAGE_PATH.test(parsed.pathname)
+  ) {
+    return null;
+  }
+  return pages.get(parsed.pathname) || null;
+}
+
+function pageResponse(url, method = 'GET') {
+  const headers = { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' };
+  const verb = String(method || 'GET').toUpperCase();
+  if (verb !== 'GET' && verb !== 'HEAD') return { status: 405, headers, body: '405' };
+  try {
+    new URL(url);
+  } catch {
+    return { status: 400, headers, body: '400' };
+  }
+  const page = pageRecord(url);
+  if (!page) return { status: 404, headers, body: '404' };
+  return {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': page.csp,
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+      'Permissions-Policy': PREVIEW_PERMISSIONS_POLICY,
+    },
+    body: verb === 'HEAD' ? '' : page.html,
+  };
+}
+
+function rememberPage(pathname, html, csp) {
+  pages.set(pathname, { html, csp });
+  while (pages.size > 16) pages.delete(pages.keys().next().value);
 }
 
 async function openPage(page, colorScheme) {
   const { documents, CSP, SHELL_CSP } = require('./agent-pages');
   const rendered = documents(page, colorScheme);
-  await listen();
-  const prefix = `/page/${crypto.randomBytes(16).toString('hex')}/`;
-  pages.set(`${prefix}index.html`, { html: rendered.shell, csp: SHELL_CSP });
-  pages.set(`${prefix}content.html`, { html: rendered.content, csp: CSP });
-  while (pages.size > 16) pages.delete(pages.keys().next().value);
-  return `${origin}${prefix}index.html`;
+  const id = crypto.randomBytes(16).toString('hex');
+  rememberPage(`/${id}/index.html`, rendered.shell, SHELL_CSP);
+  rememberPage(`/${id}/content.html`, rendered.content, CSP);
+  return `${PAGE_SCHEME}://${PAGE_HOST}/${id}/index.html`;
 }
 
 async function embedPage(page, colorScheme) {
   const { embedded, CSP } = require('./agent-pages');
-  const html = embedded(page, colorScheme);
-  await listen();
-  const pathname = `/page/${crypto.randomBytes(16).toString('hex')}/content.html`;
-  pages.set(pathname, { html, csp: CSP });
-  while (pages.size > 16) pages.delete(pages.keys().next().value);
-  return `${origin}${pathname}`;
+  const id = crypto.randomBytes(16).toString('hex');
+  rememberPage(`/${id}/content.html`, embedded(page, colorScheme), CSP);
+  return `${PAGE_SCHEME}://${PAGE_HOST}/${id}/content.html`;
 }
 
 function isPage(url) {
-  try {
-    const parsed = new URL(url);
-    return !!server && parsed.origin === origin && pages.has(parsed.pathname);
-  } catch {
-    return false;
-  }
+  return String(url).startsWith(`${PAGE_SCHEME}://${PAGE_HOST}/`) && !!pageRecord(url);
 }
 
 function releasePage(url) {
@@ -262,6 +373,35 @@ function releasePage(url) {
   const prefix = new URL(url).pathname.replace(/[^/]+$/, '');
   pages.delete(`${prefix}index.html`);
   pages.delete(`${prefix}content.html`);
+}
+
+function registerPageScheme() {
+  let protocol;
+  try {
+    protocol = require('electron').protocol;
+  } catch {
+    return;
+  }
+  if (!protocol || typeof protocol.registerSchemesAsPrivileged !== 'function') return;
+  // registerSchemesAsPrivileged only takes effect before Electron's ready event.
+  protocol.registerSchemesAsPrivileged([
+    { scheme: PAGE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  ]);
+}
+
+function installPageProtocol(ses) {
+  let protocol;
+  try {
+    protocol = ses ? ses.protocol : require('electron').protocol;
+  } catch {
+    return;
+  }
+  if (!protocol || typeof protocol.handle !== 'function' || boundPageProtocols.has(protocol)) return;
+  protocol.handle(PAGE_SCHEME, (request) => {
+    const result = pageResponse(request.url, request.method);
+    return new Response(result.body, { status: result.status, headers: result.headers });
+  });
+  boundPageProtocols.add(protocol);
 }
 
 function close() {
@@ -274,10 +414,14 @@ function close() {
   fileRoot = '';
   onChange = null;
   pages.clear();
+  documents.clear();
 }
 
 function originUrl() {
   return origin || '';
 }
 
-module.exports = { open, owns, openPage, embedPage, isPage, releasePage, close, originUrl };
+module.exports = {
+  open, owns, openPage, embedPage, isPage, releasePage, openDocument, releaseDocument,
+  close, originUrl, pageResponse, registerPageScheme, installPageProtocol,
+};

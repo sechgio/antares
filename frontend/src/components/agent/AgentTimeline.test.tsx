@@ -223,10 +223,12 @@ it('conserva la apertura elegida por el usuario cuando terminan las herramientas
     tool_calls: ['a', 'b', 'c'].map((id) => ({ id, name: 'canvas_list', params: {}, status: id === 'c' ? status : 'done' as const, gated: false })) });
   const { rerender } = render(<MessageRow msg={message('running')} />);
   const summary = screen.getByRole('button', { expanded: true, name: 'Trabajando en ello' });
+  expect(within(summary).getByText('Trabajando en ello')).toHaveClass('agent-activity-label');
   fireEvent.click(summary);
   fireEvent.click(summary);
   rerender(<MessageRow msg={message('done')} />);
   expect(screen.getByRole('button', { name: 'Usó 3 herramientas' })).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByText('Usó 3 herramientas')).not.toHaveClass('agent-activity-label');
   fireEvent.click(screen.getByRole('button', { name: 'Usó 3 herramientas' }));
   rerender(<MessageRow msg={message('failed')} />);
   expect(screen.getByRole('button', { name: /Usó 3 herramientas/ })).toHaveAttribute('aria-expanded', 'false');
@@ -425,7 +427,7 @@ it('oculta la cadena de un agente y conserva solo el estado genérico mientras p
     role: 'assistant', content: '', reasoning, partial: true, ts: 2,
   }]} />);
   expect(screen.queryByText(/Comparo/)).toBeNull();
-  expect(screen.getByRole('status')).toHaveTextContent(thinkingPhrase('reasoning-0'));
+  expect(within(screen.getByRole('status')).getByText(thinkingPhrase('reasoning-0'))).toHaveClass('agent-activity-label');
 });
 
 it('omite las trazas ocultas al agrupar la actividad del agente', () => {
@@ -1248,39 +1250,65 @@ it('muestra unas pocas filas en el chat y la tabla completa a pantalla completa'
 });
 
 it('embebe un panel page en un iframe aislado con altura por postMessage y vista completa', async () => {
+  const host = HTMLElement.prototype as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void };
+  const previousMove = Object.getOwnPropertyDescriptor(host, 'moveBefore');
+  const moveBefore = vi.fn(function (this: HTMLElement, node: Node) {
+    if (!this.isConnected || !node.isConnected) throw new DOMException('Cannot move a detached node', 'HierarchyRequestError');
+    this.appendChild(node);
+  });
+  Object.defineProperty(host, 'moveBefore', { configurable: true, value: moveBefore });
   const action = vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) =>
     params.action === 'embed' ? { url: 'http://127.0.0.1:4100/page/abc/content.html', sha256: 'h1' } : { opened: true });
-  renderPanel(makePanel('page', { artifact_id: 'a1', sha256: 'h1', title: 'Avance' }));
-  const frame = await screen.findByTitle('Avance') as HTMLIFrameElement;
-  expect(action).toHaveBeenCalledWith(expect.objectContaining({ action: 'embed', artifact_id: 'a1', sha256: 'h1', session_id: 's1' }));
-  expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
-  expect(frame).toHaveAttribute('src', 'http://127.0.0.1:4100/page/abc/content.html');
-  expect(frame).toHaveClass('is-loading');
-  document.documentElement.style.setProperty('--accent-primary', '#7c3aed');
-  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
-  fireEvent.load(frame);
-  expect(post).toHaveBeenCalledWith({ type: 'antares-page-theme', colorScheme: 'dark', vars: expect.objectContaining({ '--page-accent': '#7c3aed' }) }, '*');
-  document.documentElement.style.removeProperty('--accent-primary');
-  act(() => { window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, data: { type: 'antares-page-height', height: 500.2 } })); });
-  expect(frame.style.height).toBe('501px');
-  expect(frame).not.toHaveClass('is-loading');
-  act(() => { window.dispatchEvent(new MessageEvent('message', { source: window, data: { type: 'antares-page-height', height: 90 } })); });
-  expect(frame.style.height).toBe('501px');
-  expect(screen.queryByRole('button', { name: 'Ver todo' })).toBeNull();
-  act(() => { window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, data: { type: 'antares-page-height', height: 1800 } })); });
-  expect(frame.style.height).toBe('1800px');
-  fireEvent.click(screen.getByRole('button', { name: 'Ver todo' }));
-  const viewer = screen.getByRole('dialog', { name: 'Avance' });
-  expect(within(viewer).getByTitle('Avance (pantalla completa)')).toHaveAttribute('sandbox', 'allow-scripts');
-  fireEvent.click(within(viewer).getByRole('button', { name: 'Abrir en una ventana aparte' }));
-  await waitFor(() => expect(action).toHaveBeenCalledWith(expect.objectContaining({ action: 'open', artifact_id: 'a1' })));
-  fireEvent.keyDown(window, { key: 'Escape' });
-  expect(screen.queryByRole('dialog')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Abrir página Avance en vista completa' }));
-  expect(screen.getByRole('dialog', { name: 'Avance' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Cerrar vista completa' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  action.mockRestore();
+  try {
+    renderPanel(makePanel('page', { artifact_id: 'a1', sha256: 'h1', title: 'Avance' }));
+    const frame = await screen.findByTitle('Avance') as HTMLIFrameElement;
+    expect(action).toHaveBeenCalledWith(expect.objectContaining({ action: 'embed', artifact_id: 'a1', sha256: 'h1', session_id: 's1' }));
+    expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+    expect(frame).toHaveAttribute('src', 'http://127.0.0.1:4100/page/abc/content.html');
+    expect(frame).toHaveClass('is-loading');
+    document.documentElement.style.setProperty('--accent-primary', '#7c3aed');
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+    fireEvent.load(frame);
+    expect(post).toHaveBeenCalledWith({ type: 'antares-page-theme', colorScheme: 'dark', vars: expect.objectContaining({ '--page-accent': '#7c3aed' }) }, '*');
+    document.documentElement.style.removeProperty('--accent-primary');
+    act(() => { window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, data: { type: 'antares-page-height', height: 500.2 } })); });
+    expect(frame.style.height).toBe('501px');
+    expect(frame).not.toHaveClass('is-loading');
+    act(() => { window.dispatchEvent(new MessageEvent('message', { source: window, data: { type: 'antares-page-height', height: 90 } })); });
+    expect(frame.style.height).toBe('501px');
+    expect(screen.queryByRole('button', { name: 'Ver todo' })).toBeNull();
+    act(() => { window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, data: { type: 'antares-page-height', height: 1800 } })); });
+    expect(frame.style.height).toBe('1800px');
+    const page = screen.getByRole('region', { name: 'Página Avance' });
+    frame.dataset.live = '1';
+    fireEvent.click(screen.getByRole('button', { name: 'Ver todo' }));
+    const viewer = screen.getByRole('dialog', { name: 'Avance' });
+    expect(within(viewer).getByTitle('Avance')).toBe(frame);
+    expect(moveBefore).toHaveBeenCalled();
+    expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+    expect(frame).toHaveAttribute('src', 'http://127.0.0.1:4100/page/abc/content.html');
+    expect(frame.style.height).toBe('1800px');
+    expect(within(page).queryByTitle('Avance')).toBeNull();
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Abrir en una ventana aparte' }));
+    await waitFor(() => expect(action).toHaveBeenCalledWith(expect.objectContaining({ action: 'open', artifact_id: 'a1' })));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(page).getByTitle('Avance')).toBe(frame);
+    expect(frame.dataset.live).toBe('1');
+    expect(frame.isConnected).toBe(true);
+    act(() => { window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, data: { type: 'antares-page-height', height: 900 } })); });
+    expect(frame.style.height).toBe('900px');
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir página Avance en vista completa' }));
+    expect(within(screen.getByRole('dialog', { name: 'Avance' })).getByTitle('Avance')).toBe(frame);
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar vista completa' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(page).getByTitle('Avance')).toBe(frame);
+    expect(moveBefore).toHaveBeenCalledTimes(4);
+  } finally {
+    if (previousMove) Object.defineProperty(host, 'moveBefore', previousMove);
+    else delete host.moveBefore;
+    action.mockRestore();
+  }
 });
 
 it('actualiza una página embebida cuando cambia la apariencia sin rehacer el embed', async () => {

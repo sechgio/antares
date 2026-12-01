@@ -7,6 +7,7 @@ import { errorMessage } from '../../utils/errors';
 import Button from '../ui/Button';
 import { DialogSurface } from '../ui/Dialog';
 import { TaskReplyBox } from './AgentQueuePanel';
+import { AgentNeedsYou } from './AgentNeedsYou';
 import AgentTaskToEspacios from './AgentTaskToEspacios';
 import { normalizeTrackedTaskStatus } from './trackedTaskStatus';
 
@@ -95,6 +96,7 @@ export default function AgentAttentionInbox({
         <AgentTaskToEspacios key={exportDraft.userId} userId={exportDraft.userId} taskTitle={exportDraft.title}
           onBack={() => setDraft(null)} onOpenEspacios={onOpenEspacios} />
       ) : null}
+      <AgentNeedsYou hidden={Boolean(exportDraft)} onOpen={onOpenSession} />
       {!exportDraft && loadFailed && <p role="alert" className="mb-2 text-sm text-[var(--accent-red)]">No se pudieron cargar todas las tareas.</p>}
       {!exportDraft && !loadFailed && !rows.size && (
         <p role="status" className="text-sm text-[var(--text-secondary)]">

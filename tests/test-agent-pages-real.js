@@ -25,6 +25,7 @@ if (!process.versions.electron) {
     process.exitCode = code ?? 1;
   });
 } else {
+  require('../electron/agent-preview').registerPageScheme();
   const { app, BrowserWindow, webContents } = require('electron');
   app.setPath('userData', process.env.ANTARES_PAGES_TEST_DIR);
   const verifyDesignNavigation = async (window) => {
@@ -60,6 +61,7 @@ if (!process.versions.electron) {
     console.log('Electron real: los enlaces de Design navegan con clic en ambos sentidos.');
   };
   app.whenReady().then(async () => {
+    require('../electron/agent-preview').installPageProtocol();
     const main = new BrowserWindow({ width: 1100, height: 850, show: false });
     const { stubModule } = require('./helpers/harness');
     stubModule('electron/window-manager', { getMainWindow: () => main });

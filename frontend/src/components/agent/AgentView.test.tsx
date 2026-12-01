@@ -1329,6 +1329,9 @@ it('abre otro chat sin esperar una lectura anterior y revalida el historial reco
 });
 
 it('muestra una línea de actividad sin trazas en Normal y permite volver desde Detallado', async () => {
+  const profile = { id: 'revisor', name: 'Revisor', color: '#0E7490', description: '', instructions: '', starter: '', tools: null, created_at: 1, updated_at: 1 };
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [profile] });
+  vi.spyOn(agentApi, 'agentSessionsList').mockResolvedValue({ sessions: [{ ...session, profile: { id: profile.id, name: profile.name } }] });
   localStorage.setItem('antares-agent-session', session.id);
   const update = agentUpdates();
   const assistant = { role: 'assistant', content: '', ts: 1 } as const;
@@ -1338,7 +1341,15 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
   render(<AgentView />);
   await act(async () => {});
   const transcript = within(screen.getByRole('region', { name: 'Mensajes' }));
-  expect(transcript.getByText('Trabajando en ello')).toBeVisible();
+  const firstStatus = transcript.getByText('Trabajando en ello');
+  expect(firstStatus).toBeVisible();
+  expect(firstStatus).toHaveClass('agent-activity-label');
+  const sidebarAvatar = within(screen.getByTitle('Abrir conversación con Revisor')).getByRole('img', { name: 'Revisor' });
+  const workingAvatar = transcript.getByAltText('Revisor');
+  expect(workingAvatar).toHaveAttribute('src', sidebarAvatar.getAttribute('src'));
+  expect(workingAvatar.style.backgroundColor).toBe(sidebarAvatar.style.backgroundColor);
+  expect(workingAvatar).toHaveAttribute('data-working', 'true');
+  expect(sidebarAvatar).not.toHaveAttribute('data-working', 'true');
   expect(screen.queryByText('Cadena privada')).not.toBeInTheDocument();
 
   list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant,
@@ -1346,8 +1357,13 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
   }] });
   await act(async () => { update(); });
   expect(transcript.getAllByText('Buscando el archivo')).toHaveLength(1);
-  expect(transcript.getByText('Buscando el archivo').parentElement?.querySelector('svg[data-working="true"]')).toBeInTheDocument();
+  const searchStatus = transcript.getByText('Buscando el archivo');
+  expect(firstStatus).not.toBeInTheDocument();
+  expect(searchStatus).toHaveClass('agent-activity-label');
+  expect(transcript.getByAltText('Revisor')).toBe(workingAvatar);
   expect(screen.queryByText('informe.txt')).not.toBeInTheDocument();
+  await act(async () => { update(); });
+  expect(transcript.getByText('Buscando el archivo')).toBe(searchStatus);
 
   list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant,
     tool_calls: [{ ...call, name: 'shell_run', params: { command: 'npm test' }, result: '{"stdout":"Salida interna"}' }],
@@ -1376,6 +1392,7 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
   await act(async () => { update(); });
   expect(transcript.getByText('El informe está en Documentos.')).toBeVisible();
   expect(transcript.queryByText('Trabajando en ello')).not.toBeInTheDocument();
+  expect(transcript.queryByAltText('Revisor')).not.toBeInTheDocument();
 });
 
 it('no aplica running=false de una lectura antigua mientras el envío sigue pendiente', async () => {
@@ -1932,6 +1949,19 @@ it('reanudar envía la continuación del encargo pendiente', async () => {
   expect(agentApi.agentMessageSend).toHaveBeenCalledExactlyOnceWith(
     session.id, 'Continúa el encargo pendiente', expect.any(String), [],
   );
+});
+
+it('reanudar reintenta solo el resumen cuando el modelo cambió', async () => {
+  localStorage.setItem('antares-agent-session', session.id);
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
+    ...empty, can_resume: true, can_resume_summary: true,
+  });
+  const resume = vi.spyOn(agentApi, 'agentSummaryResume').mockResolvedValue({ resumed: true });
+  render(<AgentView />);
+  const button = await screen.findByRole('button', { name: 'Reanudar', exact: true });
+  await act(async () => { fireEvent.click(button); });
+  expect(resume).toHaveBeenCalledExactlyOnceWith(session.id);
+  expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
 });
 
 it('muestra el progreso en vivo de subagentes y jobs y permite cancelarlos', async () => {
