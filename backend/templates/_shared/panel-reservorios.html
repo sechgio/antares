@@ -1,0 +1,213 @@
+{% extends "_shared/base.html" %}
+{% block closing %}
+
+</html>{% endblock %}
+{% block styles %}{% from "_shared/reservorios-styles.html" import reservoir_heading, reservoir_photo_grid, reservoir_print_footer, reservoir_photo_cells %}
+{% set reset_css %}{% include "_shared/_styles.css" %}{% endset %}[[ reset_css | replace('\n  ', '\n    ') | indent(8, true) ]]
+        .page {
+            width: 210mm;
+            height: 297mm;
+            max-height: 297mm;
+            margin: 0 auto;
+            padding: 8mm;
+            background: #fff;
+            display: flex;
+            flex-direction: column;
+            page-break-after: always;
+            page-break-inside: avoid;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        .page:last-child {
+            page-break-after: auto;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            height: 22mm;
+            padding-bottom: 4mm;
+            border-bottom: 2px solid #333;
+[[ reservoir_heading() ]]        .header-title h1 {
+            font-size: 14px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #000;
+            line-height: 1.4;
+        }
+
+        .data-fields {
+            display: grid;
+{% if compact | default(false) %}            grid-template-columns: 1fr 1fr;
+            gap: 3mm 8mm;
+{% else %}            grid-template-columns: 2fr 1fr;
+            gap: 3mm 4mm;
+{% endif %}            margin-bottom: 5mm;
+            flex-shrink: 0;
+{% if not compact | default(false) %}            padding: 0;
+{% endif %}        }
+
+        .data-field {
+            display: flex;
+            align-items: baseline;
+{% if not compact | default(false) %}            padding: 0;
+{% endif %}        }
+
+        .data-label {
+            font-size: 9pt;
+            font-weight: bold;
+            text-transform: uppercase;
+            color: #000;
+            margin-right: 6px;
+            white-space: nowrap;
+{% if not compact | default(false) %}            padding: 0;
+            margin-left: 0;
+{% endif %}        }
+
+        .data-value {
+            font-size: 9pt;
+            color: #333;
+{% if not compact | default(false) %}            padding: 0;
+            margin-left: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+{% endif %}        }
+
+        .panel-fotografico {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+        }
+
+        .photo-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            grid-template-rows: repeat(3, minmax(0, 1fr));
+            gap: 2mm;
+            flex: 1;
+            border: 2px solid #0066cc;
+            padding: 3mm;
+            min-height: 200mm;
+{% if not compact | default(false) %}        }
+
+        .photo-grid-3x2 {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            grid-template-rows: repeat(2, minmax(0, 1fr));
+            gap: 2mm;
+            flex: 1;
+            border: 2px solid #0066cc;
+            padding: 3mm;
+            min-height: 200mm;
+        }
+
+        .photo-grid-5 {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            grid-template-rows: repeat(2, minmax(0, 1fr));
+            gap: 2mm;
+            flex: 1;
+            border: 2px solid #0066cc;
+            padding: 3mm;
+            min-height: 200mm;
+        }
+
+        .photo-grid-5 .photo-cell:nth-child(1) {
+            grid-column: 1 / 3;
+        }
+
+        .photo-grid-5 .photo-cell:nth-child(2) {
+            grid-column: 3 / 5;
+        }
+
+        .photo-grid-5 .photo-cell:nth-child(3) {
+            grid-column: 5 / 7;
+        }
+
+        .photo-grid-5 .photo-cell:nth-child(4) {
+            grid-column: 2 / 4;
+        }
+
+        .photo-grid-5 .photo-cell:nth-child(5) {
+            grid-column: 4 / 6;
+{% endif %}[[ reservoir_photo_cells() ]]            object-fit: cover;
+[[ reservoir_photo_grid() ]]{% if compact | default(false) %}            .photo-grid {
+{% else %}            .photo-grid,
+            .photo-grid-3x2,
+            .photo-grid-5 {
+{% endif %}                min-height: 180mm;
+[[ reservoir_print_footer() ]]{% endblock %}
+{% block body %}{% from "_shared/reservorios-fotos.html" import photo_grid %}{% raw %}
+    {% for report in reports %}
+    <div class="page">
+        <header class="header">
+            <div class="header-logo">
+                {% if logo_left %}
+                <img src="{{ logo_left }}" alt="Logo Izquierdo">
+                {% else %}
+                <span class="header-logo-placeholder">LOGO 1</span>
+                {% endif %}
+            </div>
+            <div class="header-title">
+                <h1>Informe Técnico de Limpieza y Desinfección de Reservorios y Cisternas</h1>
+            </div>
+            <div class="header-logo">
+                {% if logo_right %}
+                <img src="{{ logo_right }}" alt="Logo Derecho">
+                {% else %}
+                <span class="header-logo-placeholder">LOGO 2</span>
+                {% endif %}
+            </div>
+        </header>
+
+        <section class="data-fields">
+            <div class="data-field">
+                <span class="data-label">Código de Infraestructura:</span>
+                <span class="data-value">{{ report.data.get('COD INFRAESTRUCT', '-') }}</span>
+            </div>
+            <div class="data-field">
+{% endraw %}{% if compact | default(false) %}                <span class="data-label">Centro:</span>
+{% else %}                <span class="data-label">Centro de Servicios:</span>
+{% endif %}{% raw %}                <span class="data-value">{{ report.data.get('CENTRO', '-') }}</span>
+            </div>
+            <div class="data-field">
+                <span class="data-label">Ubicación:</span>
+                <span class="data-value">{{ report.data.get('UBICACION', '-') }}</span>
+            </div>
+            <div class="data-field">
+                <span class="data-label">Suministro:</span>
+                <span class="data-value">{{ report.data.get('NIS', '-') }}</span>
+            </div>
+        </section>
+
+        <section class="panel-fotografico">
+            {% if report.images and report.images|length > 0 %}
+{% endraw %}{% if not compact | default(false) %}{% raw %}{% endraw %}[[ photo_grid('== 5', 'photo-grid-5', 5, false) ]]{% raw %}{% endraw %}[[ photo_grid('== 6', 'photo-grid-3x2', 6, false) ]]{% raw %}            {% if report.images|length != 5 and report.images|length != 6 %}
+{% endraw %}{% endif %}{% raw %}            <div class="photo-grid">
+                {% for img in report.images[:9] %}
+                <div class="photo-cell">
+                    <img src="{{ img.path }}" alt="Foto {{ loop.index }}">
+                </div>
+                {% endfor %}
+{% endraw %}{% if compact | default(false) %}
+{% endif %}{% raw %}                {% for i in range(report.images|length, 9) %}
+                <div class="photo-cell">
+                    <div class="photo-placeholder"></div>
+                </div>
+                {% endfor %}
+            </div>
+{% endraw %}{% if not compact | default(false) %}{% raw %}            {% endif %}
+{% endraw %}{% endif %}{% raw %}            {% else %}
+            <div class="no-photos">
+                No se encontraron imágenes asociadas a este registro.
+            </div>
+            {% endif %}
+        </section>
+    </div>
+    {% endfor %}
+{% endraw %}{% endblock %}

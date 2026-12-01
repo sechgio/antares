@@ -1,11 +1,5 @@
-<!DOCTYPE html>
-<html lang="es">
-
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ title }}</title>
-    <style>
+{% extends "_shared/base.html" %}
+{% block styles %}
         * {
             margin: 0;
             padding: 0;
@@ -310,10 +304,8 @@
                 print-color-adjust: exact;
             }
         }
-    </style>
-</head>
-
-<body>
+    {% endblock %}
+{% block body %}{% raw %}
     {% for report in reports %}
     <div class="page">
         <header class="header">
@@ -413,6 +405,4 @@
         </section>
     </div>
     {% endfor %}
-</body>
-
-</html>
+{% endraw %}{% endblock %}

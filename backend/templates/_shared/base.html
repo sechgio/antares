@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="es">
+{% block before_head %}
+{% endblock %}<head>
+    <meta charset="UTF-8">
+{% block viewport %}    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+{% endblock %}    <title>{% block title %}{{ title }}{% endblock %}</title>
+    <style>{% block styles %}{% endblock %}</style>{% block before_body %}
+</head>
+
+{% endblock %}<body>{% block body %}{% endblock %}</body>{% block closing %}
+
+</html>
+{% endblock %}

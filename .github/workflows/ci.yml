@@ -116,6 +116,9 @@ jobs:
           node scripts/with-budget.js 60 -- bun run lint &&
           node scripts/with-budget.js 30 -- bun run format:check
 
+      - name: Check duplication in bundled templates
+        run: node scripts/with-budget.js 30 -- bun run check:templates
+
       - name: Run guards and dependency audits
         shell: bash
         run: >-

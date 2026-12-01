@@ -1,11 +1,6 @@
-<!DOCTYPE html>
-<html lang="es">
-
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Informe Técnico SEDAPAL - Limpieza y Desinfección</title>
-    <style>
+{% extends "_shared/base.html" %}
+{% block title %}Informe Técnico SEDAPAL - Limpieza y Desinfección{% endblock %}
+{% block styles %}
         @page {
             size: A4 portrait;
             margin: 0;
@@ -309,10 +304,8 @@
                 box-shadow: none;
             }
         }
-    </style>
-</head>
-
-<body>
+    {% endblock %}
+{% block body %}{% from "_shared/informe-tecnico-tablas.html" import inspection_cells, diameter_cells %}{% raw %}
     {% for report in reports %}
     <div class="page-container">
 
@@ -412,115 +405,43 @@
 
                 <tr>
                     <td colspan="2" class="row-label">CAJA DE REGISTRO</td>
-                    <td class="center">{% if report.inspeccion.caja_registro == 'normal' %}<span
-                            class="check-normal">X</span>{% endif %}</td>
-                    <td class="center">{% if report.inspeccion.caja_registro == 'critico' %}<span
-                            class="check-critico">X</span>{% endif %}</td>
-                    <td class="center">{{ report.inspeccion.observaciones_caja_registro }}</td>
-                    <td class="center">{{ report.inspeccion.sugerencias_caja_registro }}</td>
-                </tr>
+{% endraw %}[[ inspection_cells('caja_registro', 'observaciones_caja_registro', 'sugerencias_caja_registro') ]]                </tr>
                 <tr>
                     <td colspan="2" class="row-label">MARCO Y TAPA SANITARIA</td>
-                    <td class="center">{% if report.inspeccion.marco_tapa == 'normal' %}<span
-                            class="check-normal">X</span>{% endif %}</td>
-                    <td class="center">{% if report.inspeccion.marco_tapa == 'critico' %}<span
-                            class="check-critico">X</span>{% endif %}</td>
-                    <td class="center">{{ report.inspeccion.observaciones_marco_tapa }}</td>
-                    <td class="center">{{ report.inspeccion.sugerencias_marco_tapa }}</td>
-                </tr>
+[[ inspection_cells('marco_tapa', 'observaciones_marco_tapa', 'sugerencias_marco_tapa') ]]                </tr>
                 <tr>
                     <td rowspan="2" class="row-label center" style="width:11%">ESCALERA</td>
                     <td class="sub-label">INTERIOR</td>
-                    <td class="center">{% if report.inspeccion.escalera_interior == 'normal' %}<span
-                            class="check-normal">X</span>{% endif %}</td>
-                    <td class="center">{% if report.inspeccion.escalera_interior == 'critico' %}<span
-                            class="check-critico">X</span>{% endif %}</td>
-                    <td class="center">{{ report.inspeccion.observaciones_escalera_int }}</td>
-                    <td class="center">{{ report.inspeccion.sugerencias_escalera_int }}</td>
-                </tr>
+[[ inspection_cells('escalera_interior', 'observaciones_escalera_int', 'sugerencias_escalera_int') ]]                </tr>
                 <tr>
                     <td class="sub-label">EXTERIOR</td>
-                    <td class="center">{% if report.inspeccion.escalera_exterior == 'normal' %}<span
-                            class="check-normal">X</span>{% endif %}</td>
-                    <td class="center">{% if report.inspeccion.escalera_exterior == 'critico' %}<span
-                            class="check-critico">X</span>{% endif %}</td>
-                    <td class="center">{{ report.inspeccion.observaciones_escalera_ext }}</td>
-                    <td class="center">{{ report.inspeccion.sugerencias_escalera_ext }}</td>
-                </tr>
+[[ inspection_cells('escalera_exterior', 'observaciones_escalera_ext', 'sugerencias_escalera_ext') ]]                </tr>
                 <tr>
                     <td rowspan="2" class="row-label center">CUBA</td>
                     <td class="sub-label">INTERIOR</td>
-                    <td class="center">{% if report.inspeccion.cuba_interior == 'normal' %}<span
-                            class="check-normal">X</span>{% endif %}</td>
-                    <td class="center">{% if report.inspeccion.cuba_interior == 'critico' %}<span
-                            class="check-critico">X</span>{% endif %}</td>
-                    <td class="center">{{ report.inspeccion.observaciones_cuba_int }}</td>
-                    <td class="center">{{ report.inspeccion.sugerencias_cuba_int }}</td>
-                </tr>
+[[ inspection_cells('cuba_interior', 'observaciones_cuba_int', 'sugerencias_cuba_int') ]]                </tr>
                 <tr>
                     <td class="sub-label">EXTERIOR</td>
-                    <td class="center">{% if report.inspeccion.cuba_exterior == 'normal' %}<span
-                            class="check-normal">X</span>{% endif %}</td>
-                    <td class="center">{% if report.inspeccion.cuba_exterior == 'critico' %}<span
-                            class="check-critico">X</span>{% endif %}</td>
-                    <td class="center">{{ report.inspeccion.observaciones_cuba_ext }}</td>
-                    <td class="center">{{ report.inspeccion.sugerencias_cuba_ext }}</td>
-                </tr>
+[[ inspection_cells('cuba_exterior', 'observaciones_cuba_ext', 'sugerencias_cuba_ext') ]]                </tr>
                 <tr>
                     <td colspan="2" class="row-label">LOZA DE FONDO</td>
-                    <td class="center">{% if report.inspeccion.loza_fondo == 'normal' %}<span
-                            class="check-normal">X</span>{% endif %}</td>
-                    <td class="center">{% if report.inspeccion.loza_fondo == 'critico' %}<span
-                            class="check-critico">X</span>{% endif %}</td>
-                    <td class="center">{{ report.inspeccion.observaciones_loza_fondo }}</td>
-                    <td class="center">{{ report.inspeccion.sugerencias_loza_fondo }}</td>
-                </tr>
+[[ inspection_cells('loza_fondo', 'observaciones_loza_fondo', 'sugerencias_loza_fondo') ]]                </tr>
                 <tr>
                     <td rowspan="2" class="row-label center">LOZA DE TECHO</td>
                     <td class="sub-label">INTERIOR</td>
-                    <td class="center">{% if report.inspeccion.loza_techo_interior == 'normal' %}<span
-                            class="check-normal">X</span>{% endif %}</td>
-                    <td class="center">{% if report.inspeccion.loza_techo_interior == 'critico' %}<span
-                            class="check-critico">X</span>{% endif %}</td>
-                    <td class="center">{{ report.inspeccion.observaciones_loza_techo_int }}</td>
-                    <td class="center">{{ report.inspeccion.sugerencias_loza_techo_int }}</td>
-                </tr>
+[[ inspection_cells('loza_techo_interior', 'observaciones_loza_techo_int', 'sugerencias_loza_techo_int') ]]                </tr>
                 <tr>
                     <td class="sub-label">EXTERIOR</td>
-                    <td class="center">{% if report.inspeccion.loza_techo_exterior == 'normal' %}<span
-                            class="check-normal">X</span>{% endif %}</td>
-                    <td class="center">{% if report.inspeccion.loza_techo_exterior == 'critico' %}<span
-                            class="check-critico">X</span>{% endif %}</td>
-                    <td class="center">{{ report.inspeccion.observaciones_loza_techo_ext }}</td>
-                    <td class="center">{{ report.inspeccion.sugerencias_loza_techo_ext }}</td>
-                </tr>
+[[ inspection_cells('loza_techo_exterior', 'observaciones_loza_techo_ext', 'sugerencias_loza_techo_ext') ]]                </tr>
                 <tr>
                     <td colspan="2" class="row-label">DUCTO DE VENTILACIÓN</td>
-                    <td class="center">{% if report.inspeccion.ducto_ventilacion == 'normal' %}<span
-                            class="check-normal">X</span>{% endif %}</td>
-                    <td class="center">{% if report.inspeccion.ducto_ventilacion == 'critico' %}<span
-                            class="check-critico">X</span>{% endif %}</td>
-                    <td class="center">{{ report.inspeccion.observaciones_ducto }}</td>
-                    <td class="center">{{ report.inspeccion.sugerencias_ducto }}</td>
-                </tr>
+[[ inspection_cells('ducto_ventilacion', 'observaciones_ducto', 'sugerencias_ducto') ]]                </tr>
                 <tr>
                     <td colspan="2" class="row-label">CERCO PERIMÉTRICO</td>
-                    <td class="center">{% if report.inspeccion.cerco_perimetrico == 'normal' %}<span
-                            class="check-normal">X</span>{% endif %}</td>
-                    <td class="center">{% if report.inspeccion.cerco_perimetrico == 'critico' %}<span
-                            class="check-critico">X</span>{% endif %}</td>
-                    <td class="center">{{ report.inspeccion.observaciones_cerco }}</td>
-                    <td class="center">{{ report.inspeccion.sugerencias_cerco }}</td>
-                </tr>
+[[ inspection_cells('cerco_perimetrico', 'observaciones_cerco', 'sugerencias_cerco') ]]                </tr>
                 <tr>
                     <td colspan="2" class="row-label">DESCARGA</td>
-                    <td class="center">{% if report.inspeccion.descarga == 'normal' %}<span
-                            class="check-normal">X</span>{% endif %}</td>
-                    <td class="center">{% if report.inspeccion.descarga == 'critico' %}<span
-                            class="check-critico">X</span>{% endif %}</td>
-                    <td class="center">{{ report.inspeccion.observaciones_descarga }}</td>
-                    <td class="center">{{ report.inspeccion.sugerencias_descarga }}</td>
-                </tr>
+[[ inspection_cells('descarga', 'observaciones_descarga', 'sugerencias_descarga') ]]{% raw %}                </tr>
             </tbody>
         </table>
 
@@ -697,21 +618,7 @@
             <tbody>
                 <tr>
                     <td class="row-label">ADUCCION</td>
-                    <td class="center">{{ report.canastillas.aduccion['2'] if report.canastillas.aduccion['2'] else ''
-                        }}</td>
-                    <td class="center">{{ report.canastillas.aduccion['3'] if report.canastillas.aduccion['3'] else ''
-                        }}</td>
-                    <td class="center">{{ report.canastillas.aduccion['4'] if report.canastillas.aduccion['4'] else ''
-                        }}</td>
-                    <td class="center">{{ report.canastillas.aduccion['6'] if report.canastillas.aduccion['6'] else ''
-                        }}</td>
-                    <td class="center">{{ report.canastillas.aduccion['8'] if report.canastillas.aduccion['8'] else ''
-                        }}</td>
-                    <td class="center">{{ report.canastillas.aduccion['10'] if report.canastillas.aduccion['10'] else ''
-                        }}</td>
-                    <td class="center">{{ report.canastillas.aduccion['14'] if report.canastillas.aduccion['14'] else ''
-                        }}</td>
-                    <td class="center">{{ sum_diameter_row(report.canastillas.aduccion, canastillas_diameter_sizes) or '' }}</td>
+{% endraw %}[[ diameter_cells('report.canastillas.aduccion', ['2', '3', '4', '6', '8', '10', '14']) ]]                    <td class="center">{{ sum_diameter_row(report.canastillas.aduccion, canastillas_diameter_sizes) or '' }}</td>
                     <td class="center"></td>
                     <td class="center">{{ report.canastillas.observaciones_aduccion }}</td>
                     <td class="center">{{ report.canastillas.sugerencias_aduccion }}</td>
@@ -728,11 +635,7 @@
                     </td>
                     <td class="center">{{ report.canastillas.succion['8'] if report.canastillas.succion['8'] else '' }}
                     </td>
-                    <td class="center">{{ report.canastillas.succion['10'] if report.canastillas.succion['10'] else ''
-                        }}</td>
-                    <td class="center">{{ report.canastillas.succion['14'] if report.canastillas.succion['14'] else ''
-                        }}</td>
-                    <td class="center">{{ sum_diameter_row(report.canastillas.succion, canastillas_diameter_sizes) or '' }}</td>
+[[ diameter_cells('report.canastillas.succion', ['10', '14']) ]]                    <td class="center">{{ sum_diameter_row(report.canastillas.succion, canastillas_diameter_sizes) or '' }}</td>
                     <td class="center"></td>
                     <td class="center">{{ report.canastillas.observaciones_succion }}</td>
                     <td class="center">{{ report.canastillas.sugerencias_succion }}</td>
@@ -749,11 +652,7 @@
                     </td>
                     <td class="center">{{ report.canastillas.desague['8'] if report.canastillas.desague['8'] else '' }}
                     </td>
-                    <td class="center">{{ report.canastillas.desague['10'] if report.canastillas.desague['10'] else ''
-                        }}</td>
-                    <td class="center">{{ report.canastillas.desague['14'] if report.canastillas.desague['14'] else ''
-                        }}</td>
-                    <td class="center">{{ sum_diameter_row(report.canastillas.desague, canastillas_diameter_sizes) or '' }}</td>
+[[ diameter_cells('report.canastillas.desague', ['10', '14']) ]]{% raw %}                    <td class="center">{{ sum_diameter_row(report.canastillas.desague, canastillas_diameter_sizes) or '' }}</td>
                     <td class="center"></td>
                     <td class="center">{{ report.canastillas.observaciones_desague }}</td>
                     <td class="center">{{ report.canastillas.sugerencias_desague }}</td>
@@ -879,6 +778,4 @@
     </div>
     {% endfor %}
 
-</body>
-
-</html>
+{% endraw %}{% endblock %}

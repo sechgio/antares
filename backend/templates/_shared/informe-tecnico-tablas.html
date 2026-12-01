@@ -1,0 +1,10 @@
+{% macro inspection_cells(condition, observations, suggestions) %}{% raw %}                    <td class="center">{% if report.inspeccion.{% endraw %}[[ condition ]]{% raw %} == 'normal' %}<span
+                            class="check-normal">X</span>{% endif %}</td>
+                    <td class="center">{% if report.inspeccion.{% endraw %}[[ condition ]]{% raw %} == 'critico' %}<span
+                            class="check-critico">X</span>{% endif %}</td>
+                    <td class="center">{{ report.inspeccion.{% endraw %}[[ observations ]] }}</td>
+                    <td class="center">{{ report.inspeccion.[[ suggestions ]] }}</td>
+{% endmacro %}
+{% macro diameter_cells(row, diameters) %}{% for diameter in diameters %}                    <td class="center">{{ [[ row ]]['[[ diameter ]]'] if [[ row ]]['[[ diameter ]]'] else ''
+                        }}</td>
+{% endfor %}{% endmacro %}

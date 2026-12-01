@@ -3,16 +3,28 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from backend.core.jinja_environment import SHARED_TEMPLATE_DIR, compose_bundled_template
 from backend.handlers.common import validate_params, with_locale
 from backend.utils.paths import resource_path, user_data_path
 
 
-def _preview_template_dirs() -> list[Path]:
-    bundled = [
+def _bundled_template_dirs() -> list[Path]:
+    candidates = [
         resource_path("backend/templates"),
         resource_path("templates"),
         Path(__file__).resolve().parent.parent / "templates",
     ]
+    bundled: list[Path] = []
+    for directory in candidates:
+        try:
+            if directory.is_dir():
+                bundled.append(directory.resolve())
+        except (OSError, RuntimeError):
+            continue
+    return bundled
+
+
+def _preview_template_dirs() -> list[Path]:
     candidates: list[Path] = []
     user_dir = user_data_path("templates")
     try:
@@ -20,7 +32,7 @@ def _preview_template_dirs() -> list[Path]:
             candidates.append(user_dir)
     except OSError:
         pass
-    candidates.extend(bundled)
+    candidates.extend(_bundled_template_dirs())
 
     existing: list[Path] = []
     seen: set[Path] = set()
@@ -35,19 +47,25 @@ def _preview_template_dirs() -> list[Path]:
     return existing
 
 
+def _is_nested_template_file(path: Path, root: Path) -> bool:
+    return not path.is_symlink() and root in path.resolve().parents and not any(p.is_symlink() for p in path.parents)
+
+
 @with_locale
 def templates_list(params: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
     dirs = _preview_template_dirs()
     recursive = params.get("recursive") is True
     seen_names: set[str] = set()
     templates: list[dict[str, str]] = []
+    bundled = set(_bundled_template_dirs())
     for templates_dir in dirs:
         for f in sorted(templates_dir.rglob("*.html") if recursive else templates_dir.glob("*.html")):
             name = f.relative_to(templates_dir).as_posix() if recursive else f.name
-            if name not in seen_names and f.is_file() and (not recursive or (
-                not f.is_symlink() and templates_dir in f.resolve().parents
-                and not any(p.is_symlink() for p in f.parents)
-            )):
+            if templates_dir in bundled and name.startswith(f"{SHARED_TEMPLATE_DIR}/"):
+                continue
+            if name not in seen_names and f.is_file() and (
+                not recursive or _is_nested_template_file(f, templates_dir)
+            ):
                 seen_names.add(name)
                 templates.append(
                     {
@@ -61,26 +79,37 @@ def templates_list(params: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
     return {"templates": templates}
 
 
+def _resolve_template_file(root: Path, name: str, *, bundled: bool) -> Path | None:
+    try:
+        target = (root / name).resolve(strict=True)
+        relative = target.relative_to(root)
+        if not target.is_file():
+            return None
+    except (ValueError, OSError, RuntimeError):
+        return None
+    if bundled and relative.parts[0] == SHARED_TEMPLATE_DIR:
+        return None
+    return target
+
+
 @with_locale
 @validate_params("name")
 def template_get(params: dict[str, Any]) -> dict[str, Any]:
     name = params.get("name", "")
     dirs = _preview_template_dirs()
-    target_file: Path | None = None
+    bundled = set(_bundled_template_dirs())
     for templates_dir in dirs:
-        try:
-            target = (templates_dir / name).resolve(strict=True)
-            target.relative_to(templates_dir)
-            if target.is_file():
-                target_file = target
-                break
-        except (ValueError, OSError, RuntimeError):
+        is_bundled = templates_dir in bundled
+        target = _resolve_template_file(templates_dir, name, bundled=is_bundled)
+        if target is None:
             continue
+        content = target.read_text(encoding="utf-8")
+        if is_bundled:
+            content = compose_bundled_template(templates_dir, content)
+        return {"name": name, "source": "html", "content": content}
 
-    if target_file is None:
-        msg = f"Template not found: {name}"
-        raise ValueError(msg)
-    return {"name": name, "source": "html", "content": target_file.read_text(encoding="utf-8")}
+    msg = f"Template not found: {name}"
+    raise ValueError(msg)
 
 
 HANDLERS = {

@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const { spawnSync } = require('child_process');
 const { load: parseYaml } = require('js-yaml');
 
@@ -115,6 +116,39 @@ function run() {
       secretScan.steps.some((step) => step.run === './tests/test-gitleaks.ps1'),
     'Gitleaks scans the event commit range with redaction, runs the scanner regression, and publishes no report',
   );
+
+  const templateCheck = workflow.jobs.lint.steps.find((step) => step.run?.includes('bun run check:templates'));
+  const [templateBinary, templateDirectory, ...templateOptions] = packageJson.scripts['check:templates'].split(' ');
+  assert(
+    Boolean(templateCheck) &&
+      templateBinary === 'jscpd' &&
+      templateDirectory === 'backend/templates' &&
+      templateOptions.join(' ') === '--min-tokens 70 --threshold 3' &&
+      packageJson.scripts.ci.includes('bun run check:templates'),
+    'Local and GitHub CI enforce the 3% duplication threshold on bundled templates',
+  );
+  const templateFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-template-duplication-'));
+  try {
+    const css = Array.from(
+      { length: 24 },
+      (_, i) => `.fixture-${i} { width: ${i}px; height: ${i + 24}px; margin: ${i + 48}px; }`,
+    ).join('\n');
+    const cli = path.join(ROOT, 'node_modules', 'jscpd', 'bin', 'jscpd');
+    const scan = () => spawnSync(process.execPath, [cli, '.', ...templateOptions], {
+      cwd: templateFixture,
+      encoding: 'utf8',
+    });
+    fs.writeFileSync(path.join(templateFixture, 'original.css'), css);
+    assert(scan().status === 0, 'The template duplication check accepts a single stylesheet');
+    fs.writeFileSync(path.join(templateFixture, 'duplicate.css'), css);
+    const duplicateScan = scan();
+    assert(
+      duplicateScan.status === 1 && /threshold/i.test(duplicateScan.stdout + duplicateScan.stderr),
+      'The template duplication check rejects repeated stylesheet content',
+    );
+  } finally {
+    fs.rmSync(templateFixture, { recursive: true, force: true });
+  }
   const mockEval = workflow.jobs.electron.steps.find((step) => step.run?.includes('agent-eval.js --mock'));
   const realEval = workflow.jobs['agent-eval-real'];
   const realStep = realEval.steps.find((step) => step.run?.includes('agent-eval.js --provider openai'));

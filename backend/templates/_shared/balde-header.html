@@ -1,0 +1,23 @@
+{% macro header(default_title, page_label='') %}{% raw %}        <header class="header">
+            <div class="header-logo">
+                {% if logo_left %}
+                <img src="{{ logo_left }}" alt="Logo Izquierdo">
+                {% else %}
+                <span class="header-logo-placeholder"></span>
+                {% endif %}
+            </div>
+            <div class="header-title">
+                <h1>{{ row.get('titulo', title | default('{% endraw %}[[ default_title ]]', true)) }}</h1>
+{% if page_label %}{% raw %}                {% if total_pages > 1 %}
+                <div class="page-label">{% endraw %}[[ page_label ]]{% raw %} {{ page_num + 1 }}/{{ total_pages }}</div>
+                {% endif %}
+{% endraw %}{% endif %}{% raw %}            </div>
+            <div class="header-logo">
+                {% if logo_right %}
+                <img src="{{ logo_right }}" alt="Logo Derecho">
+                {% else %}
+                <span class="header-logo-placeholder"></span>
+                {% endif %}
+            </div>
+        </header>
+{% endraw %}{% endmacro %}

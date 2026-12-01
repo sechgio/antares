@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { renderPreviewHtml } from './PreviewPanel';
 
 describe('report.html adaptive photo grid layout', () => {
-  const templatePath = path.resolve(__dirname, '../../../../backend/templates/report.html');
+  const templatePath = path.resolve(__dirname, '../../../../tests/fixtures/report-preview.html');
   const templateContent = fs.readFileSync(templatePath, 'utf8');
   const customTemplate = { name: 'report.html', content: templateContent };
 

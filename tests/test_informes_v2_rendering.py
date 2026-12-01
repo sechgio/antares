@@ -190,7 +190,7 @@ def _css_rules(text: str) -> dict[str, dict[str, str]]:
 
 def test_reservorios2_template_css_is_mirrored_in_the_preview() -> None:
     root = pathlib.Path(__file__).resolve().parent.parent
-    template = (root / "backend" / "templates" / "informes_v2" / "reservorios_2.html").read_text(encoding="utf-8")
+    template = render_report_html(_reservorios2_report())
     preview = (
         root / "frontend" / "src" / "components" / "informes-v2" / "informes-v2.css"
     ).read_text(encoding="utf-8")
@@ -213,9 +213,8 @@ def test_reservorios2_template_css_is_mirrored_in_the_preview() -> None:
 
 
 def test_shared_selectors_between_plantillas_no_se_pisan() -> None:
-    templates = pathlib.Path(__file__).resolve().parent.parent / "backend" / "templates" / "informes_v2"
-    clasica = _css_rules((templates / "informe_v2.html").read_text(encoding="utf-8"))
-    r2 = _css_rules((templates / "reservorios_2.html").read_text(encoding="utf-8"))
+    clasica = _css_rules(render_report_html(create_empty_report(1)))
+    r2 = _css_rules(render_report_html(_reservorios2_report()))
     for selector in sorted(set(clasica) & set(r2)):
         for prop in sorted(set(clasica[selector]) & set(r2[selector])):
             assert clasica[selector][prop] == r2[selector][prop], (

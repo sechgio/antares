@@ -1,0 +1,277 @@
+{% extends "_shared/base.html" %}
+{% block styles %}{% from "_shared/reservorios-styles.html" import reservoir_photo_grid, reservoir_print_footer, reservoir_photo_cells %}
+{% set reset_css %}{% include "_shared/_styles.css" %}{% endset %}[[ reset_css | replace('\n  ', '\n    ') | indent(8, true) ]]
+        .page {
+            width: 210mm;
+            height: 297mm;
+            max-height: 297mm;
+            margin: 0 auto;
+            padding: 8mm;
+            background: #fff;
+            display: flex;
+            flex-direction: column;
+            page-break-after: always;
+            page-break-inside: avoid;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        .page:last-child {
+            page-break-after: auto;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            height: 22mm;
+            padding-bottom: 4mm;
+            margin-bottom: 0;
+            flex-shrink: 0;
+        }
+
+        .header-logo {
+            width: 55mm;
+            height: 18mm;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #fff;
+        }
+
+        .header-title {
+            flex: 1;
+            text-align: center;
+            font-size: 14pt;
+            font-weight: bold;
+            color: #0066cc;
+            text-transform: uppercase;
+            white-space: nowrap;
+        }
+
+        .header-logo img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+
+
+
+        .info-bar {
+            display: flex;
+            border: 1px solid #999;
+            margin-bottom: 3mm;
+            flex-shrink: 0;
+            background: #f0f0f0;
+        }
+
+        .info-item {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            padding: 1.5mm 3mm;
+            border-right: 1px solid #999;
+            gap: 2mm;
+            white-space: nowrap;
+            font-size: 8pt;
+        }
+
+        .info-item:last-child {
+            border-right: none;
+        }
+
+        .info-label {
+            font-weight: bold;
+            text-transform: uppercase;
+            color: #000;
+            font-size: 8pt;
+        }
+
+        .info-value {
+            font-weight: normal;
+            color: #000;
+            font-size: 8pt;
+        }
+
+        .section-title {
+            font-size: 9pt;
+            font-weight: bold;
+            color: #0066cc;
+            text-transform: uppercase;
+            margin-bottom: 2mm;
+            padding-bottom: 2px;
+            border-bottom: 1px solid #0066cc;
+            flex-shrink: 0;
+        }
+
+        .data-fields {
+            margin-bottom: 3mm;
+            flex-shrink: 0;
+        }
+
+        .data-row {
+            display: flex;
+            align-items: baseline;
+            padding: 1px 0;
+        }
+
+        .data-label {
+            font-size: 9pt;
+            font-weight: bold;
+            text-transform: uppercase;
+            color: #000;
+            margin-right: 10px;
+            white-space: nowrap;
+            padding: 0;
+            margin-left: 0;
+        }
+
+        .data-value {
+            font-size: 9pt;
+            color: #333;
+            padding: 0;
+            margin-left: 0;
+        }
+
+        .trabajo-section {
+            margin-bottom: 3mm;
+            flex-shrink: 0;
+        }
+
+        .trabajo-row {
+            display: flex;
+            align-items: baseline;
+            padding: 1px 0;
+            gap: 6mm;
+        }
+
+        .trabajo-item {
+            display: flex;
+            align-items: baseline;
+        }
+
+        .trabajo-item-full {
+            display: flex;
+            align-items: baseline;
+            flex: 1;
+        }
+
+        .panel-fotografico {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+        }
+
+        .photo-grid-3x2 {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            grid-template-rows: repeat(2, minmax(0, 1fr));
+            gap: 2mm;
+            flex: 1;
+            border: 2px solid #0066cc;
+            padding: 3mm;
+            min-height: 200mm;
+        }
+
+        .photo-grid-3x3 {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            grid-template-rows: repeat(3, minmax(0, 1fr));
+            gap: 2mm;
+            flex: 1;
+            border: 2px solid #0066cc;
+            padding: 3mm;
+            min-height: 200mm;
+        }
+
+        .photo-grid-2x2 {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            grid-template-rows: repeat(2, minmax(0, 1fr));
+            gap: 2mm;
+            flex: 1;
+            border: 2px solid #0066cc;
+            padding: 3mm;
+            min-height: 200mm;
+[[ reservoir_photo_cells() ]]            object-fit: [[ photo_fit | default('fill') ]];
+[[ reservoir_photo_grid() ]]            .photo-grid-3x2,
+            .photo-grid-3x3,
+            .photo-grid-2x2 {
+                min-height: 180mm;
+[[ reservoir_print_footer() ]]{% endblock %}
+{% block body %}{% from "_shared/reservorios-fotos.html" import photo_grid %}{% raw %}
+    {% for report in reports %}
+    <div class="page">
+        <header class="header">
+            <div class="header-logo">
+                {% if logo_left %}
+                <img src="{{ logo_left }}" alt="Logo Izquierdo">
+                {% else %}
+                {% endif %}
+            </div>
+            <div class="header-title">PANEL FOTOGRÁFICO</div>
+            <div class="header-logo">
+                {% if logo_right %}
+                <img src="{{ logo_right }}" alt="Logo Derecho">
+                {% else %}
+                {% endif %}
+            </div>
+        </header>
+
+        <div class="info-bar">
+            <div class="info-item">
+                <span class="info-label">Centro de Servicios:</span>
+                <span class="info-value">{{ report.data.get('CENTRO', '-') }}</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Fecha de Trabajo:</span>
+                <span class="info-value">{{ report.data.get('FECHA_TRABAJO', report.data.get('FECHA DE TRABAJO', '-')) }}</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Estado:</span>
+                <span class="info-value">{{ report.data.get('ESTADO', '-') }}</span>
+            </div>
+        </div>
+
+        <section class="data-fields">
+            <div class="section-title">1.0 Localización</div>
+            <div class="data-row">
+                <span class="data-label">Código de Infraestructura:</span>
+                <span class="data-value">{{ report.data.get('COD INFRAESTRUCT', report.data.get('COD_INFRAESTRUCT', '-')) }}</span>
+            </div>
+            <div class="data-row">
+                <span class="data-label">Distrito:</span>
+                <span class="data-value">{{ report.data.get('DISTRITO', '-') }}</span>
+            </div>
+        </section>
+
+        <section class="trabajo-section">
+            <div class="section-title">2.0 Detalles de Orden de Trabajo</div>
+            <div class="trabajo-row">
+                <div class="trabajo-item-full">
+                    <span class="data-label">Actividad:</span>
+                    <span class="data-value">{{ report.data.get('ACTIVIDAD', '-') }}</span>
+                </div>
+                <div class="trabajo-item">
+                    <span class="data-label">{% endraw %}[[ code_label | default('SGIO') ]]:</span>
+                    <span class="data-value">{{ report.data.get('[[ code_label | default('SGIO') ]]',{% raw %} report.data.get('NIS', '-')) }}</span>
+                </div>
+                <div class="trabajo-item">
+                    <span class="data-label">NIS:</span>
+                    <span class="data-value">{{ report.data.get('NIS', '-') }}</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel-fotografico">
+            <div class="section-title">3.0 Panel Fotográfico</div>
+            {% if report.images|length == 0 %}
+            <div class="no-photos">
+                No se encontraron imágenes asociadas a este registro.
+            </div>
+            {% endif %}
+{% endraw %}[[ photo_grid('== 1', 'photo-grid-2x2', 4, true) ]]{% raw %}{% endraw %}[[ photo_grid('== 2', 'photo-grid-2x2', 4, true) ]]{% raw %}{% endraw %}[[ photo_grid('== 3', 'photo-grid-2x2', 4, true) ]]{% raw %}{% endraw %}[[ photo_grid('== 4', 'photo-grid-2x2', 4, true) ]]{% raw %}{% endraw %}[[ photo_grid('== 5', 'photo-grid-3x2', 6, true) ]]{% raw %}{% endraw %}[[ photo_grid('== 6', 'photo-grid-3x2', 6, true) ]]{% raw %}{% endraw %}[[ photo_grid('> 6', 'photo-grid-3x3', 9, true) ]]{% raw %}        </section>
+    </div>
+    {% endfor %}
+{% endraw %}{% endblock %}

@@ -1,0 +1,388 @@
+{% extends "_shared/base.html" %}
+{% block viewport %}{% endblock %}
+{% block styles %}
+        @page {
+            size: A4 portrait;
+            margin: 0;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html,
+        body {
+            width: 210mm;
+            height: 297mm;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #fff;
+        }
+
+{% if aniegos | default(false) %}        @media print {
+
+            html,
+            body {
+                width: 210mm;
+                height: 297mm;
+                overflow: hidden;
+                margin: 0;
+                padding: 0;
+            }
+
+            .page {
+                page-break-after: always;
+                page-break-inside: avoid;
+                margin: 0;
+            }
+        }
+
+        @media screen {
+
+            html,
+            body {
+                width: 100%;
+                height: auto;
+                background: transparent;
+                overflow: visible;
+            }
+
+            .page {
+                margin: 0 auto;
+                background: white;
+            }
+        }
+
+{% endif %}        body {
+            font-family: 'Segoe UI', Arial, sans-serif;
+            font-size: 8pt;
+            color: #222;
+            line-height: 1.15;
+        }
+
+        .page {
+            width: 210mm;
+            height: 297mm;
+            margin: 0 auto;
+            padding: 8mm;
+            box-sizing: border-box;
+{% if not aniegos | default(false) %}            background: #fff;
+{% endif %}            display: flex;
+            flex-direction: column;
+{% if not aniegos | default(false) %}            page-break-after: always;
+            page-break-inside: avoid;
+{% endif %}            overflow: hidden;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            height: 20mm;
+            border-bottom: 1.5px solid #ddd;
+            margin-bottom: 2mm;
+            flex-shrink: 0;
+        }
+
+        .logo {
+            width: 55mm;
+            height: 18mm;
+            display: flex;
+            align-items: center;
+        }
+
+        .logo img,
+        .logo svg {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+
+        .title {
+            flex: 1;
+            text-align: center;
+            font-size: 15pt;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #0056b3;
+        }
+
+        .info-bar {
+            display: flex;
+{% if aniegos | default(false) %}            flex-wrap: nowrap;
+{% endif %}            justify-content: space-between;
+{% if aniegos | default(false) %}            align-items: center;
+{% endif %}            background: #f5f5f5;
+            border: 1px solid #ddd;
+            padding: 1.5mm 3mm;
+            margin-bottom: 2mm;
+            font-size: 7.5pt;
+            flex-shrink: 0;
+{% if aniegos | default(false) %}            white-space: nowrap;
+{% endif %}        }
+
+        .info-item {
+            display: flex;
+            gap: 1mm;
+{% if aniegos | default(false) %}            white-space: nowrap;
+{% endif %}        }
+
+        .info-label {
+            font-weight: 700;
+            color: #555;
+        }
+
+        .section-title {
+            font-size: 7.5pt;
+            color: #0056b3;
+            font-weight: 700;
+            text-transform: uppercase;
+            border-bottom: 1px solid #0056b3;
+            padding-bottom: 0.5mm;
+            margin: 1.5mm 0 1mm 0;
+            flex-shrink: 0;
+        }
+
+        .grid-6 {
+            display: grid;
+            grid-template-columns: auto 1fr auto 1fr auto 1fr;
+            gap: 1mm 2mm;
+            margin-bottom: 1.5mm;
+            flex-shrink: 0;
+        }
+
+        .grid-4 {
+            display: grid;
+            grid-template-columns: auto 1fr auto 1fr;
+            gap: 1mm 2mm;
+            margin-bottom: 1.5mm;
+            flex-shrink: 0;
+        }
+
+        .lbl {
+            font-weight: 600;
+            text-align: right;
+            font-size: 6.5pt;
+            color: #555;
+            white-space: nowrap;
+            align-self: center;
+        }
+
+        .val {
+            border: 1px dotted #888;
+            background: #fefefe;
+            padding: 0.8mm 1.5mm;
+            font-size: 7pt;
+            min-height: 4mm;
+            display: flex;
+            align-items: center;
+        }
+
+        .span3 {
+            grid-column: span 3;
+        }
+
+        .photo-section {
+            flex: 1;
+            border: 2px solid #333;
+            padding: 2mm;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        .photo-grid {
+            flex: 1;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            grid-template-rows: repeat(2, minmax(0, 1fr));
+            gap: 2mm;
+            width: 100%;
+            height: 100%;
+        }
+
+        .layout-3 {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            grid-template-rows: repeat(2, minmax(0, 1fr));
+        }
+
+        .layout-2 {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: repeat(2, minmax(0, 1fr));
+            align-items: center;
+        }
+
+        .layout-2 .photo-item {
+            width: 100%;
+            height: calc(50% - 1mm);
+        }
+
+        .layout-3 .photo-item:nth-child(3) {
+            grid-column: 1 / -1;
+            justify-self: center;
+            width: calc(50% - 1mm);
+        }
+
+        .layout-4 {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            grid-template-rows: repeat(2, minmax(0, 1fr));
+        }
+
+        .layout-6 .photo-item img {
+            object-fit: fill;
+        }
+
+        .layout-5 {
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            grid-template-rows: repeat(2, minmax(0, 1fr));
+        }
+
+        .layout-5 .photo-item:nth-child(-n+3) {
+            grid-column: span 2;
+        }
+
+        .layout-5 .photo-item:nth-child(4) {
+            grid-column: 2 / span 2;
+        }
+
+        .layout-5 .photo-item:nth-child(5) {
+            grid-column: 4 / span 2;
+        }
+
+        .layout-5 .photo-item img {
+            object-fit: fill;
+        }
+
+        .photo-item {
+            border: 1px solid #ddd;
+            background: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            width: 100%;
+            height: 100%;
+            min-height: 0;
+            padding: 0;
+        }
+
+        .photo-item img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            object-position: center;
+            display: block;
+        }
+
+        .photo-placeholder {
+            width: 100%;
+            height: 100%;
+        }
+
+        .no-photos {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px dashed #ccc;
+            color: #999;
+            font-style: italic;
+        }
+    {% endblock %}
+{% block body %}{% raw %}
+    {% set report_list = reports if reports else [{'data': data, 'images': images, 'layout_mode': layout_mode,
+    'img_count': img_count}] %}
+
+    {% for report in report_list %}
+    <div class="page" style="page-break-after: always;">
+
+        <div class="header">
+            <div class="logo">
+                {% if logo_left %}
+                <img src="{{ logo_left }}" alt="Logo">
+                {% else %}
+                <svg width="100%" height="100%" viewBox="0 0 200 60" xmlns="http://www.w3.org/2000/svg">
+                </svg>
+                {% endif %}
+            </div>
+            <div class="title">PANEL FOTOGRÁFICO</div>
+            <div class="logo" style="justify-content: flex-end;">
+                {% if logo_right %}
+                <img src="{{ logo_right }}" alt="Logo">
+                {% else %}
+                <svg width="100%" height="100%" viewBox="0 0 140 50" xmlns="http://www.w3.org/2000/svg">
+                </svg>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="info-bar">
+            <div class="info-item"><span class="info-label">CENTRO DE SERVICIOS:</span> {{ report.data.get('CENTRO',
+                '-') }}</div>
+            <div class="info-item"><span class="info-label">NIS:</span> {{ report.data.get('NIS', '-') }}</div>
+{% endraw %}{% if aniegos | default(false) %}            <div class="info-item"><span class="info-label">SGIO:</span> {{ report.data.get('Nro OT', '-') }}</div>
+{% else %}            <div class="info-item"><span class="info-label">SGIO:</span> {{ report.data.get('Nro OT',
+                report.data.get('OT',
+                '-')) }}
+            </div>
+{% endif %}        </div>
+
+        <div class="section-title">1.0 LOCALIZACIÓN</div>
+        <div class="grid-6">
+            <span class="lbl">DIRECCION:</span>
+            <div class="val">{{ report.data.get('DIRECCION', '-') }}</div>
+            <span class="lbl">LOCALIDAD:</span>
+            <div class="val">{{ report.data.get('LOCALIDAD', '-') }}</div>
+            <span class="lbl">DISTRITO:</span>
+            <div class="val">{{ report.data.get('DISTRITO', '-') }}</div>
+            <span class="lbl">ESTADO:</span>
+            <div class="val">{{ report.data.get('ESTADO', '-') }}</div>
+{% if aniegos | default(false) %}            <span class="lbl">TIPO:</span>
+            <div class="val">{{ report.data.get('TIPO', '-') }}</div>
+            <span class="lbl">FECHA:</span>
+            <div class="val">{{ report.data.get('FECHA', '-') }}</div>
+{% else %}            <span class="lbl">TIPO RED:</span>
+            <div class="val">{{ report.data.get('TIPO RED', '-') }}</div>
+            <span class="lbl">SECTOR:</span>
+            <div class="val">{{ report.data.get('SECTOR', '-') }}</div>
+{% endif %}        </div>
+
+        <div class="section-title">2.0 DETALLES DE ORDEN DE TRABAJO</div>
+        <div class="grid-4">
+            <span class="lbl">ACTIVIDAD:</span>
+            <div class="val">{{ report.data.get('ACTIVIDAD', '-') }}</div>
+            <span class="lbl">CONTRATA:</span>
+            <div class="val">{{ report.data.get('CONTRATA', '-') }}</div>
+            <span class="lbl">SUBACTIVIDAD:</span>
+            <div class="val">{{ report.data.get('SUBACTIVIDAD', '-') }}</div>
+            <span class="lbl">CUADRILLA:</span>
+            <div class="val">{{ report.data.get('CUADRILLA', '-') }}</div>
+{% if not aniegos | default(false) %}            <span class="lbl">OBS. SEDAPAL:</span>
+            <div class="val span3">{{ report.data.get('OBSERVACION SEDAPAL', '-') }}</div>
+            <span class="lbl">OBS. CONTRATA:</span>
+            <div class="val span3">{{ report.data.get('OBSERVACION CONTRATA', '-') }}</div>
+{% endif %}{% raw %}        </div>
+
+        <div class="section-title">3.0 PANEL FOTOGRÁFICO</div>
+        <div class="photo-section">
+            {% set img_count = report.images|length %}
+            {% if img_count == 0 %}
+            <div class="no-photos">No se encontraron imágenes asociadas a esta orden.</div>
+            {% else %}
+            <div class="photo-grid layout-{{ img_count if img_count in [1, 2, 3, 4, 5, 6] else '6' }}">
+                {% for img in report.images[:6] %}
+                <div class="photo-item">
+                    <img src="{{ img.path }}" alt="{{ img.name }}">
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+
+    </div>
+    {% endfor %}
+{% endraw %}{% endblock %}
