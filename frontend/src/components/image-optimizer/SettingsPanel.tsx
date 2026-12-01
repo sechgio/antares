@@ -1,5 +1,5 @@
 import { Crop } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
+import { useTranslation } from '../../i18n';
 import { ASPECT_RATIO_OPTIONS, BatchSettings, ImageItem } from './types';
 import { OperationSection, SegmentedControl, ThemeSelect, formControlClassName } from './ui';
 import Button from '@/components/ui/Button';

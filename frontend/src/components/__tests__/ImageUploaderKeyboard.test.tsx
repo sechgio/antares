@@ -7,10 +7,12 @@ import PhotoManager from '../reportes-campo/components/PhotoManager';
 
 vi.mock('framer-motion', () => ({
   AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
+  useReducedMotion: () => false,
+}));
+vi.mock('../../lib/motion', () => ({
   motion: {
     div: ({ children, ...props }: { children: ReactNode; [key: string]: unknown }) => <div {...props}>{children}</div>,
   },
-  useReducedMotion: () => false,
 }));
 
 function expectKeyboardOpensFilePicker(dropzone: HTMLElement) {

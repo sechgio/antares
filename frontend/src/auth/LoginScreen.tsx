@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useTranslation } from 'react-i18next';
-import { motion } from 'framer-motion';
+import { useTranslation } from '../i18n';
+import { motion } from '../lib/motion';
 import {
   AlertCircle,
   ArrowRight,

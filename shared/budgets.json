@@ -2,7 +2,7 @@
   "canvasAppear": {
     "incrementalBudgetKb": 500,
     "forbiddenStatic": [
-      "vendor-jspdf",
+      "vendor-react-server",
       "vendor-dnd",
       "vendor-pdfjs",
       "vendor-data",
@@ -14,7 +14,7 @@
     "forbiddenShell": [
       "vendor-supabase",
       "vendor-framer",
-      "vendor-jspdf",
+      "vendor-react-server",
       "vendor-pdfjs",
       "vendor-fullcalendar"
     ]

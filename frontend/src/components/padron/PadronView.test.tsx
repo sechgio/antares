@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import PadronView, { getRenderableExportSheets, paginateLuriganchoItems } from './PadronView';
 import { MAX_PADRON_ITEMS, createInitialItems } from './data';
 import { clearImageBase64Cache } from './pdfHelpers';
+import { JpegPdf } from '../../utils/jpegPdf';
 
 describe('PadronView output formats', () => {
   it('switches to the volante lurigancho layout while keeping padron controls', async () => {
@@ -171,16 +172,9 @@ describe('padron count safeguards', () => {
 });
 
 describe('padron PDF export guards', () => {
-  it('uses a unique image alias for each exported sheet across batches', async () => {
-    const addImage = vi.fn<(...args: unknown[]) => void>();
-    const save = vi.fn();
-    vi.doMock('jspdf', () => ({
-      default: class {
-        addImage = addImage;
-        addPage() {}
-        save = save;
-      },
-    }));
+  it('adds every exported sheet across batches to the PDF', async () => {
+    const addPage = vi.spyOn(JpegPdf.prototype, 'addPage').mockImplementation(() => {});
+    const save = vi.spyOn(JpegPdf.prototype, 'save').mockImplementation(() => {});
     vi.doMock('html-to-image', () => ({
       getFontEmbedCSS: async () => '',
       toCanvas: async () => ({
@@ -208,12 +202,12 @@ describe('padron PDF export guards', () => {
       await waitFor(() => expect(save).toHaveBeenCalledWith('padron-1-198.pdf'));
       await waitFor(() => expect(download).toBeEnabled());
 
-      const aliases = addImage.mock.calls.map((args) => args[6]);
-      expect(aliases).toHaveLength(11);
-      expect(aliases).toEqual(Array.from({ length: 11 }, () => expect.any(String)));
-      expect(new Set(aliases).size).toBe(11);
+      expect(addPage.mock.calls.map(([jpeg, ...size]) => [jpeg.length, ...size])).toEqual(
+        Array.from({ length: 11 }, () => [1, 297, 210]),
+      );
     } finally {
-      vi.doUnmock('jspdf');
+      addPage.mockRestore();
+      save.mockRestore();
       vi.doUnmock('html-to-image');
       width.mockRestore();
       invoke.mockRestore();

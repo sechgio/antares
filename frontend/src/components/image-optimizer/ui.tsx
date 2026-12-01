@@ -1,8 +1,7 @@
 import React, { useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
-import '../../i18n';
+import { useTranslation } from '../../i18n';
 import { ImageItem } from './types';
 import { formatBytes } from '../../utils/format';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';

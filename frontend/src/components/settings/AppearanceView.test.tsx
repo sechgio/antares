@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import '../../i18n';
 import AppearanceView from './AppearanceView';
 import { ToastProvider } from '../../hooks/useToast';
 import ToastContainer from '../ui/Toast';

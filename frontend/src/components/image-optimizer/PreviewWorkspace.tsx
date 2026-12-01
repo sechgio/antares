@@ -1,6 +1,6 @@
 import type { DragEvent, KeyboardEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useTranslation } from '../../i18n';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import { CheckCircle2, Crop, Download, Eye, Loader2, Sparkles, Trash2 } from 'lucide-react';
 import { BatchSettings, CropRectangle, ImageItem, PreviewTab, PresetId } from './types';

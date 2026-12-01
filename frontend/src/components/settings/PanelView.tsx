@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useTranslation } from '../../i18n';
 import { UserPlus, Trash2, ShieldCheck, ShieldOff, Ban, CheckCircle, Loader2, Mail, Search, Lock, Eye, EyeOff } from 'lucide-react';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import ThemedSelect from '../ui/ThemedSelect';

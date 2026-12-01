@@ -20,18 +20,12 @@ if (typeof realSetImmediate === 'function') {
   });
 }
 
-async function resetI18nLanguage() {
-  const current = (await import('./i18n')).default;
-  await current.changeLanguage('es');
-}
-
 afterEach(async () => {
   cleanup();
   vi.clearAllTimers();
   vi.useRealTimers();
   if (typeof localStorage !== 'undefined') localStorage.clear();
   if (typeof sessionStorage !== 'undefined') sessionStorage.clear();
-  await resetI18nLanguage();
 });
 
 if (typeof window !== 'undefined') {
@@ -321,5 +315,4 @@ afterAll(async () => {
     }
     window.history.replaceState(null, '', '/');
   }
-  await resetI18nLanguage();
 });

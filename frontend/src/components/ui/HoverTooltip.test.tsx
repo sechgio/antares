@@ -145,3 +145,20 @@ describe('WithHoverTooltip', () => {
     expect(screen.getByRole('tooltip')).toHaveTextContent('Actualizar vista previa');
   });
 });
+
+describe('clases de WithHoverTooltip', () => {
+  it.each([
+    [undefined, 'relative inline-flex'],
+    ['min-w-0', 'relative inline-flex min-w-0'],
+    ['absolute -right-1.5', 'inline-flex absolute -right-1.5'],
+    ['fixed left-3 flex', 'fixed left-3 flex'],
+    ['hover:flex', 'relative inline-flex hover:flex'],
+  ])('deja que %s sustituya a la posición o el display base', (className, expected) => {
+    render(
+      <WithHoverTooltip label="Ayuda" className={className}>
+        <button type="button">Abrir</button>
+      </WithHoverTooltip>,
+    );
+    expect(screen.getByRole('button', { name: 'Abrir' }).parentElement).toHaveClass(expected, { exact: true });
+  });
+});

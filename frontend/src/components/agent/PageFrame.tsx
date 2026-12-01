@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type RefCallback } from 'react';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
-const adjustmentsSchema = z.record(z.string(), z.record(z.string(), z.union([z.string().max(2000), z.number()])));
+const adjustmentsSchema = z.record(z.string(), z.record(z.string(), z.union([z.string().check(z.maxLength(2000)), z.number()])));
 export type PageAdjustments = z.infer<typeof adjustmentsSchema>;
 
 const PAGE_HEIGHT = { initial: 360, min: 120, max: 20000 };

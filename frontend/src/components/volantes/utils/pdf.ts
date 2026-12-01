@@ -1,15 +1,15 @@
 import type { LayoutMode } from '../types';
-import type { jsPDF as JsPDF } from 'jspdf';
+import { base64ToBytes } from '../../../utils/bytesToBase64';
 import {
   a4PageSizeMm,
   a4TargetPixelWidth,
   chunkExportItems,
-  createA4Pdf,
   PDF_EXPORT_BATCH_SIZE,
   waitForFonts,
   waitForImages,
   waitForPaint,
 } from '../../../utils/htmlToPdf';
+import { JpegPdf } from '../../../utils/jpegPdf';
 
 export { chunkExportItems, PDF_EXPORT_BATCH_SIZE };
 
@@ -35,12 +35,11 @@ const rasterizeNode = async (node: HTMLElement): Promise<string> => {
   });
 };
 
-export const createPdfDocument = (): Promise<JsPDF> => createA4Pdf({ orientation: 'landscape' });
+export const createPdfDocument = async (): Promise<JpegPdf> => new JpegPdf();
 
 export const appendPagesToPdf = async (
   container: HTMLElement,
-  pdf: JsPDF,
-  hasPreviousPages = false,
+  pdf: JpegPdf,
   settleDelayMs = 0,
 ): Promise<number> => {
   await waitForImages(container);
@@ -85,11 +84,7 @@ export const appendPagesToPdf = async (
       pageNode.scrollLeft = 0;
       const imageData = await rasterizeNode(pageNode);
 
-      if (hasPreviousPages || index > 0) {
-        pdf.addPage('a4', 'landscape');
-      }
-
-      pdf.addImage(imageData, 'JPEG', 0, 0, A4_WIDTH_MM, A4_HEIGHT_MM, undefined, 'MEDIUM');
+      pdf.addPage(base64ToBytes(imageData.split(',')[1] || ''), A4_WIDTH_MM, A4_HEIGHT_MM);
       if (index < pageNodes.length - 1) {
         await new Promise((r) => setTimeout(r, 0));
       }
@@ -100,7 +95,7 @@ export const appendPagesToPdf = async (
   }
 };
 
-export const savePdfDocument = (pdf: JsPDF, layoutMode: LayoutMode, customFileName?: string): void => {
+export const savePdfDocument = (pdf: JpegPdf, layoutMode: LayoutMode, customFileName?: string): void => {
   const layoutName = layoutMode === '2-up' ? '2-por-hoja' : '3-por-hoja';
   const fileName = customFileName ? `${customFileName}.pdf` : `volantes-${layoutName}.pdf`;
   pdf.save(fileName);
@@ -112,6 +107,6 @@ export const exportPagesToPdf = async (
   customFileName?: string,
 ): Promise<void> => {
   const pdf = await createPdfDocument();
-  await appendPagesToPdf(container, pdf, false, 300);
+  await appendPagesToPdf(container, pdf, 300);
   savePdfDocument(pdf, layoutMode, customFileName);
 };
