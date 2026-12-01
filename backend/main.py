@@ -33,7 +33,7 @@ import time
 import warnings
 import zlib
 from concurrent.futures import Future
-from typing import Any
+from typing import Any, TypedDict
 
 from backend.core import ipc_phase_telemetry
 from backend.core.database import init_db
@@ -438,10 +438,15 @@ def _submit_handler(handler, params, msg_id, method_name) -> Future | None:
         _release_method_heavy(method_name)
     return future
 
+class _StartupState(TypedDict, total=False):
+    init_exc: Exception
+    warm_failed_core: list[str]
+
+
 def main() -> None:
     # init_db (SQLite) y warm_core (imports puros) solapan con el preload de numpy,
     # que debe quedarse en el hilo principal por el loader lock de Windows/OpenBLAS.
-    startup: dict[str, Any] = {}
+    startup: _StartupState = {}
 
     def _init_and_warm_core() -> None:
         try:

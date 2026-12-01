@@ -19,6 +19,7 @@ import { errorMessage } from '@/utils/errors';
 import { bootThemeFromBackend } from './utils/themeApplier';
 import { usePluginEnabled } from './plugins';
 import { KEEP_ALIVE_VIEWS, useKeepAliveViews } from './hooks/useKeepAliveViews';
+import { runStaggeredIdle } from './utils/staggeredIdle';
 import PreviewPanelView from './components/preview-panel/PreviewPanelView';
 
 const LoginScreen = React.lazy(() => import('./auth/LoginScreen'));
@@ -287,36 +288,12 @@ function AppContent() {
 
   useEffect(() => {
     if (import.meta.env.MODE === 'test') return;
-    const prefetchQueue: Array<() => unknown> = [
+    const tasks = [
       ...TAB_DEFINITIONS.map((tab) => VIEW_LOADERS[tab.id]),
       prefetchCanvasView,
       prefetchSettingsModal,
     ];
-    let index = 0;
-    const prefetchNext = () => {
-      const loader = prefetchQueue[index];
-      index += 1;
-      if (!loader) return;
-      void loader();
-      schedule();
-    };
-    let idleId: number | undefined;
-    let timerId: number | undefined;
-    const schedule = () => {
-      if (index >= prefetchQueue.length) return;
-      const ric = window.requestIdleCallback?.bind(window);
-      if (ric) {
-        idleId = ric(prefetchNext, { timeout: 1200 });
-      } else {
-        timerId = window.setTimeout(prefetchNext, 200);
-      }
-    };
-    const t = window.setTimeout(schedule, 2000);
-    return () => {
-      window.clearTimeout(t);
-      if (timerId !== undefined) window.clearTimeout(timerId);
-      if (idleId !== undefined) window.cancelIdleCallback?.(idleId);
-    };
+    return runStaggeredIdle(tasks, 2000);
   }, []);
 
   useEffect(() => bootThemeFromBackend(api.getTheme), []);
