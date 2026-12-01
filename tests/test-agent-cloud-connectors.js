@@ -44,6 +44,10 @@ function setup(routes, scopes = SCOPES, session = {}) {
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 const has = (text, method = 'GET') => (url, options) => url.includes(text) && (options.method || 'GET') === method;
 
+async function slackPost(params) {
+  return slack.run('slack_post', params, { approvedContext: await slack.context('slack_post') });
+}
+
 async function rejects(promise) {
   try { await promise; } catch (err) { return err; }
   return null;
@@ -294,24 +298,42 @@ async function main() {
       })],
       [has('/chat.postMessage', 'POST'), () => json({ ok: true, channel: 'C0123456789', ts: '1700000000.000100' })],
     ]);
-    const posted = await slack.run('slack_post', { channel: 'C0123456789', text: 'Listo el informe' });
+    const posted = await slackPost({ channel: 'C0123456789', text: 'Listo el informe' });
     assert(posted.ts === '1700000000.000100' && JSON.parse(calls[1].body).text === 'Listo el informe',
       'el mensaje publicado es el texto indicado');
     assert(!JSON.stringify(posted).includes(TOKEN), 'la publicación no contiene el token');
     const direct = setup([[has('/chat.postMessage', 'POST'), () => json({ ok: true })]]);
-    assert(await rejects(slack.run('slack_post', { channel: 'D0123456789', text: 'hola' })) && direct.length === 0,
+    assert(await rejects(slackPost({ channel: 'D0123456789', text: 'hola' })) && direct.length === 0,
       'no publica en un mensaje directo');
     const privateChannel = setup([
       [has('/conversations.info?channel=C0123456789'), () => json({
         ok: true, channel: { id: 'C0123456789', is_channel: true, is_private: true },
       })],
     ]);
-    assert(/canales públicos/.test((await rejects(slack.run('slack_post', { channel: 'C0123456789', text: 'hola' })))?.message || '')
+    assert(/canales públicos/.test((await rejects(slackPost({ channel: 'C0123456789', text: 'hola' })))?.message || '')
       && privateChannel.length === 1, 'no publica en un canal privado con prefijo C');
     setup([[has('/conversations.info?channel=C0123456789'), () => json({ ok: false, error: 'channel_not_found' })]]);
-    const missingChannel = await rejects(slack.run('slack_post', { channel: 'C0123456789', text: 'hola' }));
+    const missingChannel = await rejects(slackPost({ channel: 'C0123456789', text: 'hola' }));
     assert(cloud.connectionErrorResult(missingChannel) === null && /channel_not_found/.test(missingChannel?.message || ''),
       'un canal inexistente no se convierte en reautorización');
+    const publicChannel = { id: 'C0123456789', is_channel: true, is_private: false };
+    let accessToken = TOKEN;
+    const replaced = setup([
+      [has('/conversations.info?'), () => {
+        accessToken = 'otra-autorizacion';
+        return json({ ok: true, channel: publicChannel });
+      }],
+    ], SCOPES, { getValidTokens: async () => ({ access_token: accessToken }) });
+    const reconnected = await rejects(slackPost({ channel: publicChannel.id, text: 'hola' }));
+    assert(/nueva aprobación/.test(reconnected?.message || '') && replaced.length === 1,
+      'una reconexión después de verificar el canal invalida la aprobación antes del POST');
+    const lostSlackResponse = setup([
+      [has('/conversations.info?'), () => json({ ok: true, channel: publicChannel })],
+      [has('/chat.postMessage', 'POST'), () => { throw new Error('socket closed'); }],
+    ]);
+    const uncertain = await rejects(slackPost({ channel: publicChannel.id, text: 'hola' }));
+    assert(uncertain?.uncertain === true && lostSlackResponse.filter((call) => call.method === 'POST').length === 1,
+      'perder la respuesta de publicación deja el resultado incierto sin repetir el POST');
   } finally {
     cloud._setDeps(null);
     fs.rmSync(dir, { recursive: true, force: true });

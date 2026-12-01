@@ -84,7 +84,22 @@ async function bearerRequest({
   return res;
 }
 
-async function request(provider, label, url, options = {}, { raw = false, account, pinnedTokens, fetchOpts } = {}) {
+function credentialId(tokens) {
+  const value = tokens?.refresh_token || tokens?.access_token;
+  return value ? crypto.createHash('sha256').update(value).digest('hex') : null;
+}
+
+function connectionCredentialId(provider) {
+  return credentialId(_deps().session.loadTokens(provider));
+}
+
+function assertCredential(tokens, expected, label) {
+  if (expected && credentialId(tokens) !== expected) {
+    throw new Error(`La conexión de ${label} cambió. Solicita una nueva aprobación.`);
+  }
+}
+
+async function request(provider, label, url, options = {}, { raw = false, account, pinnedTokens, fetchOpts, expectedCredential } = {}) {
   const { session, fetch } = _deps();
   const res = await bearerRequest({
     fetch,
@@ -97,6 +112,7 @@ async function request(provider, label, url, options = {}, { raw = false, accoun
     fetchOpts: { provider: `connections:${provider}`, timeoutMs: 120_000, ...fetchOpts },
     getTokens: async () => {
       const tokens = pinnedTokens || (await session.getValidTokens(provider));
+      assertCredential(tokens, expectedCredential, label);
       return account === undefined || tokens?.account === account ? tokens : null;
     },
     assertSessionCurrent: pinnedTokens ? () => {
@@ -299,6 +315,7 @@ function sameValues(actual, expected) {
 module.exports = {
   request,
   accountContext,
+  connectionCredentialId,
   ConnectionError,
   connectionErrorResult,
   assertSize,

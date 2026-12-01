@@ -61,10 +61,10 @@ function _text(value) {
   return text;
 }
 
-function _request(path, options) {
+function _request(path, options, expectedCredential) {
   const url = `${API}${path}`;
   if (!url.startsWith(API) || url.includes('..')) throw new Error('Dirección de Slack no permitida');
-  return cloud.request('slack', 'Slack', url, options);
+  return cloud.request('slack', 'Slack', url, options, { expectedCredential });
 }
 
 async function _ok(body) {
@@ -93,8 +93,9 @@ function _row(channel) {
 
 async function context(name) {
   const account = cloud.accountContext('slack', 'Slack', TOOLS[name][3]);
-  if (name === 'slack_post') cloud.accountContext('slack', 'Slack', TOOLS.slack_channels[3]);
-  return account;
+  if (name !== 'slack_post') return account;
+  cloud.accountContext('slack', 'Slack', TOOLS.slack_channels[3]);
+  return { ...account, account_id: cloud.connectionCredentialId('slack') };
 }
 
 async function channels(params = {}) {
@@ -116,27 +117,34 @@ async function channels(params = {}) {
   };
 }
 
-async function post(params = {}) {
+async function post(params, expectedCredential) {
   const channel = _channel(params.channel);
   const text = _text(params.text);
+  if (!expectedCredential) throw new Error('Publicar en Slack requiere aprobación individual');
   const query = new URLSearchParams({ channel });
-  const info = await _ok(await _request(`conversations.info?${query}`));
+  const info = await _ok(await _request(`conversations.info?${query}`, undefined, expectedCredential));
   if (info.channel?.id !== channel || info.channel.is_channel !== true || info.channel.is_private !== false) {
     throw new Error('Slack solo permite publicar en canales públicos');
   }
-  const body = await _ok(
-    await _request('chat.postMessage', {
+  const body = await cloud.write(async () => {
+    const result = await _request('chat.postMessage', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ channel, text }),
-    }),
-  );
+    }, expectedCredential);
+    if (['fatal_error', 'internal_error'].includes(result?.error)) {
+      const error = new Error(`Slack no confirmó la publicación (${result.error})`);
+      error.uncertain = true;
+      throw error;
+    }
+    return _ok(result);
+  });
   return { channel: String(body.channel || channel), ts: String(body.ts || '') };
 }
 
-async function run(name, params = {}) {
+async function run(name, params = {}, { approvedContext } = {}) {
   if (name === 'slack_channels') return channels(params);
-  if (name === 'slack_post') return post(params);
+  if (name === 'slack_post') return post(params, approvedContext?.account_id);
   throw new Error(`Herramienta de Slack no disponible: ${name}`);
 }
 
