@@ -5571,8 +5571,8 @@ async function main() {
     );
     const texts = listed.messages.filter((m) => m.role === 'assistant').map((m) => m.content);
     assert(
-      texts.includes('Listo, ya está publicado.') && texts.at(-1).startsWith('No pude subirlo'),
-      'una respuesta final con pasos sin verificar continúa hasta declarar el resultado real',
+      !texts.includes('Listo, ya está publicado.') && texts.at(-1).startsWith('No pude subirlo'),
+      'un cierre provisional no queda en el chat y el turno declara el resultado real',
     );
     assert(
       !listed.messages.some((m) => m.role === 'user' && String(m.content).includes('Comprobación de Antares')),
@@ -5593,14 +5593,14 @@ async function main() {
     const recheckBridge = async (method, params) => {
       if (method === 'agent_internal_tools') {
         const result = await bridge(method, params);
-        result.tools.push({
-          name: 'task_plan',
-          gated: false,
-          kind: 'backend',
-          module: 'computer',
-          inputSchema: schema,
-        });
+        result.tools.push(
+          { name: 'task_plan', gated: false, kind: 'backend', module: 'plan', inputSchema: schema },
+          { name: 'read_check', gated: false, kind: 'backend', module: 'computer', replay_safe: true, inputSchema: schema },
+        );
         return result;
+      }
+      if (method === 'agent_internal_dispatch' && params.name === 'read_check') {
+        return { result: JSON.stringify({ content: 'Informe en disco' }) };
       }
       if (method === 'agent_internal_dispatch' && params.name === 'task_plan') {
         plans += 1;
@@ -5685,9 +5685,30 @@ async function main() {
     const pending = await runtime.handlers.agent_messages_list({ session_id: stalled.id });
     assert(
       pending.resumable &&
-        pending.messages.at(-1).content === 'Necesito el archivo de origen para continuar.' &&
+        pending.messages.at(-1).content.startsWith('Necesito el archivo de origen para continuar.') &&
+        pending.messages.at(-1).content.includes('Quedan pasos pendientes') &&
         faux.getPendingResponseCount() === 1,
       'un plan cíclico queda reanudable sin pedir otra respuesta automáticamente',
+    );
+
+    faux.setResponses([
+      publishPlan(0),
+      fauxAssistantMessage('Informe listo antes de leerlo.'),
+      fauxAssistantMessage([fauxToolCall('read_check', {})], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Informe listo antes de actualizar el plan.'),
+      publishPlan(3),
+      fauxAssistantMessage('Informe completo y verificado.'),
+    ]);
+    const { session: progressed } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_message_send({ session_id: progressed.id, content: 'verifica el informe' });
+    assert(await waitIdle(progressed.id), 'el turno con evidencia nueva termina');
+    const finished = await runtime.handlers.agent_messages_list({ session_id: progressed.id });
+    assert(
+      !finished.resumable &&
+        !finished.messages.some((message) => message.content.startsWith('Informe listo antes')) &&
+        finished.messages.at(-1).content === 'Informe completo y verificado.' &&
+        faux.getPendingResponseCount() === 0,
+      'la evidencia nueva permite reintentar un plan igual y terminar sin mostrar los cierres provisionales',
     );
     await runtime.shutdown();
   }
@@ -5695,6 +5716,8 @@ async function main() {
   {
     const { bridge } = makeBridge();
     const schema = { type: 'object', properties: {} };
+    const released = [];
+    const browserRelease = mock.method(require('../electron/agent-browser'), 'release', (id) => released.push(id));
     const verifyBridge = async (method, params) => {
       if (method === 'agent_internal_tools') {
         const result = await bridge(method, params);
@@ -5708,6 +5731,7 @@ async function main() {
         return { result: JSON.stringify({ written: true }) };
       }
       if (method === 'agent_internal_dispatch' && params.name === 'read_check') {
+        assert(released.length === 0, 'la verificación conserva el navegador de la acción original');
         return { result: JSON.stringify({ content: 'datos verificados' }) };
       }
       return bridge(method, params);
@@ -5729,14 +5753,17 @@ async function main() {
     const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
     const texts = listed.messages.filter((m) => m.role === 'assistant').map((m) => m.content);
     assert(
-      texts.includes('Listo, informe escrito.') && texts.at(-1).startsWith('Verificado:'),
-      'un cierre con efectos sin observar exige verificación antes de terminar',
+      !texts.includes('Listo, informe escrito.') && texts.at(-1).startsWith('Verificado:'),
+      'el chat muestra solo el cierre verificado',
     );
     assert(
       listed.messages.filter((m) => m.role === 'user').length === 1,
       'la verificación de cierre no aparece como mensaje del usuario',
     );
     assert(faux.getPendingResponseCount() === 0, 'la verificación de cierre se pide una sola vez');
+    assert(await waitFor(() => released.length === 1), 'el navegador se libera al terminar el turno');
+    assert(released[0] === session.id, 'se libera el navegador de esta conversación');
+    browserRelease.mock.restore();
     await runtime.shutdown();
   }
 
@@ -5806,7 +5833,7 @@ async function main() {
     );
     const texts = listed.messages.filter((m) => m.role === 'assistant').map((m) => m.content);
     assert(
-      texts.includes('No pude subirlo, pero lo dejo así.') && texts.at(-1).startsWith('Replanteado'),
+      !texts.includes('No pude subirlo, pero lo dejo así.') && texts.at(-1).startsWith('Replanteado'),
       'un paso fallido cuenta como trabajo sin resolver y continúa el encargo',
     );
     assert(

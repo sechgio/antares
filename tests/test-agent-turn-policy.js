@@ -24,7 +24,7 @@ async function main() {
   }
   {
     const turn = { silentTurns: 1, pendingSilent: false, roundProgress: true };
-    policy.trackSilentTurn({ content: [{ type: 'toolCall' }], stopReason: 'toolUse' }, turn, false);
+    policy.trackSilentTurn({ content: [{ type: 'text', text: 'Voy a revisar' }, { type: 'toolCall' }], stopReason: 'toolUse' }, turn, true);
     assert.equal(turn.silentTurns, 1);
     assert.equal(turn.pendingSilent, true);
     assert.equal(turn.roundProgress, false);
@@ -44,7 +44,7 @@ async function main() {
     policy.trackSilentTurn(message, turn, false);
     assert.equal(turn.silentTurns, policy.MAX_SILENT_TURNS);
     assert.equal(message.stopReason, 'error');
-    assert.match(message.errorMessage, /turnos seguidos sin salida visible/);
+    assert.match(message.errorMessage, /rondas seguidas sin avance comprobable/);
     assert.deepEqual(message.content.at(-1), { type: 'text', text: message.errorMessage });
   }
   {

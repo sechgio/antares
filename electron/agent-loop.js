@@ -24,6 +24,9 @@ const { requiredSkills, beforeTool } = require('./agent-tool-gating');
 const { executeTool } = require('./agent-tool-execution');
 
 const BUDGET_WARNING_STEPS = 32;
+const FINAL_ROUND_NOTE =
+  'Alcanzaste el límite de herramientas del turno. Si el último resultado completa el encargo, presenta la entrega ' +
+  'con su evidencia. Si queda trabajo por hacer, indica qué falta para poder retomarlo.';
 
 const PLAN_REMINDER_STEPS = 10;
 
@@ -46,8 +49,8 @@ const VERIFY_CHECK_TEXT =
 function budgetWarningText(rounds) {
   return (
     `Aviso de Antares: llevas ${rounds} de ${MAX_TOOL_STEPS} pasos de herramienta en este turno. ` +
-    'Actualiza task_plan con lo verificado y prioriza lo pendiente; al llegar al límite el turno se pausa y el usuario ' +
-    `puede Reanudar. No te detengas solo por este aviso. ${shared.PLAN_TITLE_TRUST}`
+    'Actualiza task_plan con lo verificado y prioriza lo pendiente. Al llegar al límite, entrega si completaste el ' +
+    `encargo. Si falta trabajo, el turno se pausa y el usuario puede Reanudar. ${shared.PLAN_TITLE_TRUST}`
   );
 }
 
@@ -109,7 +112,6 @@ async function refreshTools() {
             await compaction.blockHeldTurn(api, context);
             resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
             const rounds = await toolBudget(api, context);
-            if (rounds >= MAX_TOOL_STEPS) await pauseForBudget(api, context);
             const session = (await sessions())[await sessionForConversation(api.conversationId, api, context)];
             const profile = await sessionProfile(session);
             const budget = await profileBudget(profile);
@@ -119,6 +121,7 @@ async function refreshTools() {
             const currentMemory = withoutOldMemorySnapshots(messages);
             const turn = shared.turns.get(api.conversationId);
             const prepared = withSentNotices(api.conversationId, envelopeToolResults(currentMemory), (list) => {
+              if (rounds >= MAX_TOOL_STEPS) return appendToolNotice(list, FINAL_ROUND_NOTE);
               const planned = planReminder(list, turn, rounds);
               return budgetWarning(planned || list, rounds) || planned;
             });
@@ -130,11 +133,8 @@ async function refreshTools() {
             const request = markDelegatedRequest(session, routed, input);
             return request ? { messages: request } : arranged || (next !== messages ? { messages: next } : undefined);
           },
-          afterTools: async (_output, results, api, context) => {
-            await trackSilentToolRound(turnState(api.conversationId), results, api, context);
-            await countRound(api, context);
-          },
-          onYield: (answer, api) => planCheck(answer, api),
+          afterTools: settleToolRound,
+          onYield: finishAnswer,
           afterResponse: async (message, api, context) => {
             try {
               const sessionId = await sessionForConversation(api.conversationId, api, context);
@@ -146,28 +146,13 @@ async function refreshTools() {
                   'El proveedor terminó sin una respuesta visible después de volver a pedir el resultado. Intenta enviar el encargo de nuevo.';
                 message.content.push({ type: 'text', text: message.errorMessage });
               }
-              await recordProfileUsage((await sessions())[sessionId], message);
-              if (message.stopReason !== 'toolUse') {
-                try {
-                  require('./agent-browser').release(sessionId);
-                } catch {}
-              }
-              if (message.stopReason === 'aborted') return;
+              const session = (await sessions())[sessionId];
+              await recordProfileUsage(session, message);
+              await pauseUnfinishedAtLimit(message, turn, api, context);
               if (message.errorMessage) message.errorMessage = sanitizeProviderError(message.errorMessage);
-              await commitSessions((sessions) => {
-                if (sessions[sessionId])
-                  sessions[sessionId].last_error = message.errorMessage ? message.errorMessage.slice(0, 300) : null;
-                if (
-                  sessions[sessionId] &&
-                  !message.errorMessage &&
-                  message.stopReason === 'stop' &&
-                  (shared.rounds.get(api.conversationId) || 0) < MAX_TOOL_STEPS
-                )
-                  delete sessions[sessionId].continuation;
-              });
+              await recordSessionError(session, message);
             } finally {
-              if (message.stopReason !== 'toolUse' && !emptyAnswer(message)) requiredSkills.delete(api.conversationId);
-              await closeTurnLog(message, api);
+              if (['error', 'aborted'].includes(message.stopReason)) await closeTurnLog(message, api);
             }
           },
         }),
@@ -257,10 +242,13 @@ function envelopeToolResults(messages) {
 }
 
 function budgetWarning(messages, rounds) {
+  if (rounds < BUDGET_WARNING_STEPS || rounds >= MAX_TOOL_STEPS) return undefined;
+  return appendToolNotice(messages, budgetWarningText(rounds));
+}
+
+function appendToolNotice(messages, notice) {
   const last = messages[messages.length - 1];
-  if (rounds < BUDGET_WARNING_STEPS || rounds >= MAX_TOOL_STEPS || !last || last.role !== 'toolResult')
-    return undefined;
-  const notice = budgetWarningText(rounds);
+  if (last?.role !== 'toolResult') return undefined;
   const content = Array.isArray(last.content) ? last.content : [{ type: 'text', text: String(last.content || '') }];
   return [...messages.slice(0, -1), { ...last, content: [...content, { type: 'text', text: notice }] }];
 }
@@ -302,8 +290,30 @@ function withSentNotices(conversationId, messages, notify) {
   return present.size || notified ? next : messages;
 }
 
-async function countRound(api, context) {
-  if ((await toolBudget(api, context, true)) >= MAX_TOOL_STEPS) await pauseForBudget(api, context);
+function needsBudgetPause(answer, turn) {
+  if (answer.stopReason === 'toolUse' || answer.stopReason === 'length') return true;
+  return answer.stopReason === 'stop' &&
+    (emptyAnswer(answer) || turn.remaining?.length || turn.failed?.length || needsVerification(turn));
+}
+
+async function settleToolRound(_output, results, api, context) {
+  await trackSilentToolRound(turnState(api.conversationId), results, api, context);
+  if ((await toolBudget(api, context, true)) < MAX_TOOL_STEPS) return;
+  const inbox = await api.snapshot(shared.deps.pi.InboxDoc, api.conversationId, context);
+  if (inbox?.items.length) await pauseForBudget(api, context);
+}
+
+async function pauseUnfinishedAtLimit(answer, turn, api, context) {
+  if ((shared.rounds.get(api.conversationId) || 0) < MAX_TOOL_STEPS || !needsBudgetPause(answer, turn)) return;
+  await pauseForBudget(api, context);
+}
+
+async function recordSessionError(session, message) {
+  const error = message.errorMessage?.slice(0, 300) || null;
+  if (!session || message.stopReason === 'aborted' || (session.last_error || null) === error) return;
+  await commitSessions((sessions) => {
+    if (sessions[session.id]) sessions[session.id].last_error = error;
+  });
 }
 
 function emptyAnswer(answer) {
@@ -313,6 +323,37 @@ function emptyAnswer(answer) {
     !messageText(answer.content).trim() &&
     !(answer.content || []).some((block) => block && block.type === 'toolCall')
   );
+}
+
+async function finishAnswer(answer, api, context) {
+  const check = planCheck(answer, api);
+  if (check) {
+    answer.content = [];
+    return check;
+  }
+  const turn = turnState(api.conversationId);
+  if (turn.remaining?.length || turn.failed?.length) {
+    answer.content.push({ type: 'text', text: '\n\nQuedan pasos pendientes en el plan. Puedes usar Reanudar para continuar.' });
+  } else if (needsVerification(turn)) {
+    answer.content.push({ type: 'text', text: '\n\nAntares no pudo confirmar el resultado de las últimas acciones.' });
+  }
+  if (
+    answer.stopReason === 'stop' && !answer.errorMessage && !turn.remaining?.length &&
+    !turn.failed?.length && !needsVerification(turn)
+  ) {
+    const sessionId = await sessionForConversation(api.conversationId, api, context);
+    if ((await sessions())[sessionId]?.continuation) {
+      await commitSessions((sessions) => {
+        if (sessions[sessionId]) delete sessions[sessionId].continuation;
+      });
+    }
+  }
+  await closeTurnLog(answer, api);
+  return undefined;
+}
+
+function needsVerification(turn) {
+  return turn.lastObserveSeq < turn.lastEffectSeq && (turn.planPublished || turn.effects >= 2);
 }
 
 function planCheck(answer, api) {
@@ -333,8 +374,9 @@ function planCheck(answer, api) {
   const failed = turn.failed || [];
   if (remaining.length || failed.length) {
     const signature = JSON.stringify([[...remaining].sort(), [...failed].sort()]);
-    if (turn.checkedPlans.has(signature)) return undefined;
-    turn.checkedPlans.add(signature);
+    const prior = turn.checkedPlans.get(signature);
+    if (prior && (!remaining.length || prior.progress === turn.workProgress || prior.retried)) return undefined;
+    turn.checkedPlans.set(signature, { progress: turn.workProgress, retried: !!prior });
     if (failed.length && !remaining.length) {
       const steps = failed.map((title) => `«${title}»`).join(', ');
       return { continue: `${shared.CHECK_MARKER} ${FAILED_PLAN_CHECK_TEXT.replace('{steps}', () => steps)}` };
@@ -344,11 +386,7 @@ function planCheck(answer, api) {
     const notice = PLAN_CHECK_TEXT.replace('{steps}', () => steps).replace('{next}', () => next);
     return { continue: `${shared.CHECK_MARKER} ${notice}` };
   }
-  const needsVerification =
-    turn.lastEffectSeq > 0 &&
-    (turn.lastObserveSeq || 0) < turn.lastEffectSeq &&
-    (turn.planPublished || (turn.effects || 0) >= 2);
-  if (!needsVerification) return undefined;
+  if (!needsVerification(turn)) return undefined;
   const verifySignature = `verify:${turn.lastEffectSeq}`;
   if (turn.lastVerifyCheck === verifySignature) return undefined;
   turn.lastVerifyCheck = verifySignature;
