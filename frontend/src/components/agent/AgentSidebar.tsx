@@ -284,12 +284,12 @@ export function AgentSidebar({
                       )}
                     </span>
                     <span
-                      className={`w-full truncate text-center text-[12px] leading-4 text-[var(--text-primary)] ${menu.unread ? 'font-semibold' : 'font-medium'}`}
+                      className={`w-full truncate pr-[18px] text-center text-[12px] leading-4 text-[var(--text-primary)] ${menu.unread ? 'font-semibold' : 'font-medium'}`}
                     >
                       {profile.name}
                     </span>
                   </button>
-                  {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} absolute left-1 top-1`)}
+                  {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} absolute bottom-1.5 right-0.5 !size-5`)}
                 </SidebarItemMenu>
               );
             };
@@ -324,7 +324,7 @@ export function AgentSidebar({
             };
             return (
               <section aria-label="Agentes" className="flex min-h-0 flex-1 flex-col">
-                <div className="mb-[5px] flex h-6 shrink-0 items-center justify-between gap-1 pr-0.5">
+                <div className="mb-[5px] flex h-6 shrink-0 items-center justify-between gap-1 pr-0.5 md:h-8">
                   <button
                     type="button"
                     aria-expanded={!agentsCollapsed || searchOpen}

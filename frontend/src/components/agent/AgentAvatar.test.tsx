@@ -1,8 +1,19 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
-import AgentAvatar, { agentAvatarVariant } from './AgentAvatar';
+import AgentAvatar, { agentAvatarVariant, BotAvatar } from './AgentAvatar';
+
+it('conserva la identidad y el tamaño tras fallar la mascota y carga otra al cambiar de Bot', () => {
+  const { rerender } = render(<BotAvatar seed="a" name="Ólafur" size={32} color="#0E7490" working />);
+  fireEvent.error(screen.getByRole('img', { name: 'Ólafur' }));
+  const fallback = screen.getByRole('img', { name: 'Ólafur' });
+  expect(fallback).toHaveTextContent('Ó');
+  expect(fallback).toHaveStyle({ width: '32px', height: '32px', backgroundColor: 'rgb(14, 116, 144)' });
+  expect(fallback).toHaveAttribute('data-working', 'true');
+  rerender(<BotAvatar seed="b" name="Revisor" size={32} />);
+  expect(screen.getByAltText('Revisor')).toBeInstanceOf(HTMLImageElement);
+});
 
 it('es determinista para la misma semilla', () => {
   expect(agentAvatarVariant('sesion-1')).toEqual(agentAvatarVariant('sesion-1'));

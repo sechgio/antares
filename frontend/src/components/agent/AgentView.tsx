@@ -564,7 +564,7 @@ export default function AgentView({
           <Button
             variant="none"
             size="none"
-            className="absolute left-3 top-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:top-3 md:size-7"
+            className="absolute left-3 top-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:top-2 md:size-7"
             aria-label={sidebarOpen ? 'Ocultar barra lateral' : 'Mostrar barra lateral'}
             title={sidebarOpen ? 'Ocultar barra lateral' : 'Mostrar barra lateral'}
             aria-expanded={sidebarOpen}

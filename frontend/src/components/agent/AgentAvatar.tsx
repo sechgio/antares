@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from 'react';
+import { useId, useState, type CSSProperties } from 'react';
 import mascotK2 from '../../assets/orca-bot-mascots/K2.webp';
 import mascotN1 from '../../assets/orca-bot-mascots/N1.webp';
 import mascotH1 from '../../assets/orca-bot-mascots/H1.webp';
@@ -30,23 +30,47 @@ function hashSeed(seed: string): number {
 
 const BOT_MASCOTS = [mascotK2, mascotN1, mascotH1, mascotG1];
 
-export function BotAvatar({ seed, name, color, size, working }: {
-  seed: string;
+interface BotAvatarProps {
   name: string;
   color?: string;
   size: number;
   working?: boolean;
-}) {
+}
+
+export function BotAvatar({ seed, color, ...props }: BotAvatarProps & { seed: string }) {
+  const src = BOT_MASCOTS[hashSeed(seed) % BOT_MASCOTS.length];
+  return <BotAvatarImage key={src} src={src} color={color || '#b3dbf4'} {...props} />;
+}
+
+function BotAvatarImage({ src, name, color, size, working }: BotAvatarProps & { src: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <span
+        role="img"
+        aria-label={name}
+        aria-hidden={!name}
+        className="agent-bot-avatar inline-flex shrink-0 items-center justify-center rounded-lg"
+        data-working={working}
+        style={{ width: size, height: size, color: 'white', backgroundColor: color }}
+      >
+        <span aria-hidden="true" className="rounded bg-black/55 px-0.5 font-semibold" style={{ fontSize: size / 2 }}>
+          {Array.from(name.trim())[0]?.toLocaleUpperCase('es') || '?'}
+        </span>
+      </span>
+    );
+  }
   return (
     <img
-      src={BOT_MASCOTS[hashSeed(seed) % BOT_MASCOTS.length]}
+      src={src}
       alt={name}
       width={size}
       height={size}
       draggable={false}
+      onError={() => setFailed(true)}
       className="agent-bot-avatar shrink-0 rounded-lg object-cover"
       data-working={working}
-      style={{ backgroundColor: color || '#b3dbf4' }}
+      style={{ backgroundColor: color }}
     />
   );
 }

@@ -195,6 +195,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - Los chats muestran la misma mascota que el panel Bots. La mascota gira y rebota mientras trabaja y permanece quieta con movimiento reducido.
+- En chats estrechos, los controles pueden bajar de fila. El historial de un Bot fijado queda fuera de su mascota, y si falla la imagen aparece su inicial.
 
 - Los conectores MCP locales ya no dejan procesos abiertos.
 - Un turno que agota los 40 pasos o deja un plan abierto muestra Reanudar y continúa desde el checkpoint. Una rutina que responde sin `task_report`, o que declara hecho con pasos del plan abiertos, queda incierta y conserva su fecha. El último `task_report` del turno es el que cuenta. La cola, al agotar las 3 continuaciones automáticas, deja el encargo pendiente y pausada. Reanudarla sigue ese encargo. Una delegación con `max_rounds` sigue abierta si el plan no cerró, si el turno se cortó por presupuesto o, cuando hay `done_when`, si no hubo un cierre declarado. El aviso de reanudación incluye el checkpoint.
