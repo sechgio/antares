@@ -265,7 +265,7 @@ async function deliverPending(state) {
   if (!state.WorkDoc) return;
   const doc = await state.harness.snapshot(state.WorkDoc, ctx());
   const map = await sessions();
-  for (const mail of Object.values(doc.mail)) {
+  for (const mail of Object.values(doc?.mail ?? {})) {
     if (shared.state !== state) return;
     if (mail.type !== 'status' && !mail.delivered && map[mail.to_session] && !map[mail.to_session].deleted) {
       await retryDelivery(mail.to_session, mail, mail.type, mail.from_name);

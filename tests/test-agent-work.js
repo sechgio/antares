@@ -76,6 +76,7 @@ async function main() {
   const messages = (id) => runtime.handlers.agent_messages_list({ session_id: id });
   try {
     await tasks.stop();
+    await work.deliverPending(runtime._internal.state());
     const ana = (await runtime.handlers.agent_profile_save({ name: 'Ana', instructions: 'Coordina', tools: null }))
       .profile;
     const beto = (await runtime.handlers.agent_profile_save({ name: 'Beto', instructions: 'Revisa', tools: null }))
