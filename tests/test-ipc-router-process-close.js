@@ -1,6 +1,8 @@
 const { EventEmitter } = require('events');
+const { setImmediate: flushIpc } = require('node:timers/promises');
+const { mock } = require('node:test');
 
-const { assert, finish, evictModule } = require('./helpers/harness');
+const { assert, assertOrExit, finish, evictModule } = require('./helpers/harness');
 const { loadIpcRouter: loadRouterFixture } = require('./helpers/ipc-router');
 
 function makeFakeProc(pid) {
@@ -385,6 +387,75 @@ async function run() {
     };
     await _sendRequest('version', {});
     assert(noteCalls === 0, 'noteJobActivity not called for unrelated methods');
+  }
+
+  {
+    const proc = makeFakeProc(4001);
+    const rendererMessages = [];
+    const { _sendRequest, _ensureListeners } = loadRouterFixture({
+      backend: { getProcess: () => proc },
+      windowManager: {
+        getMainWindow: () => ({
+          isDestroyed: () => false,
+          webContents: { send: (...args) => rendererMessages.push(args) },
+        }),
+      },
+    });
+    const { dispatchAndWait } = require('../electron/agent-tool-dispatch');
+    const { shared } = require('../electron/agent-shared');
+    const previousDeps = shared.deps;
+    shared.deps = { bridge: _sendRequest };
+    const requests = [];
+    proc.stdin.write = (payload) => {
+      requests.push(JSON.parse(String(payload).trim()));
+      return true;
+    };
+    const emit = (message) => proc.stdout.emit('data', Buffer.from(`${JSON.stringify(message)}\n`));
+    const finished = (params) => emit({ method: 'agent.dispatch_finished', params });
+    const reply = (request, result) => emit({ id: request.id, result });
+    _ensureListeners();
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const params = { session_id: 'session', call_id: 'tool', name: 'canvas_list' };
+      for (const phase of ['before', 'after', 'during']) {
+        const waiting = dispatchAndWait(params, {});
+        await flushIpc();
+        const request = requests.shift();
+        assert(request.method === 'agent_internal_dispatch', 'inicia el despacho una sola vez');
+        if (phase === 'before') finished(params);
+        reply(request, { result: null });
+        await flushIpc();
+        if (phase === 'after') {
+          finished({ ...params, session_id: 'otra' });
+          await flushIpc();
+          assert(requests.length === 0, 'el aviso de otra conversación no adelanta la consulta');
+          finished(params);
+          await flushIpc();
+        }
+        if (phase === 'during') {
+          mock.timers.tick(400);
+          await flushIpc();
+          const pendingRead = requests.shift();
+          finished(params);
+          await flushIpc();
+          assert(requests.length === 0, 'el aviso no inicia una consulta simultánea');
+          reply(pendingRead, { result: null });
+          await flushIpc();
+        }
+        const read = requests.shift();
+        assertOrExit(read?.method === 'agent_internal_dispatch_result', 'consulta el resultado sin esperar el sondeo');
+        reply(read, { result: '{"ok":true}' });
+        assert((await waiting) === '{"ok":true}', 'entrega el resultado de la consulta durable');
+        finished(params);
+        mock.timers.tick(400);
+        await flushIpc();
+        assert(requests.length === 0, 'limpia la espera tras entregar el resultado');
+      }
+      assert(rendererMessages.length === 0, 'el aviso de despacho es interno al proceso principal');
+    } finally {
+      mock.timers.reset();
+      shared.deps = previousDeps;
+    }
   }
 
   {

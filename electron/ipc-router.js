@@ -184,6 +184,24 @@ function _consumeStdoutLines(pending, chunk, maxPendingBytes = Infinity) {
   return { pending, lines, dropped };
 }
 
+function _handleBackendNotification(method, params) {
+  if (method === 'agent.dispatch_finished') {
+    require('./agent-tool-dispatch').notifyDispatchFinished(params);
+    return;
+  }
+  if (
+    method === 'process.progress' ||
+    method === 'process.heartbeat' ||
+    (typeof method === 'string' && /^job\..+\.(progress|heartbeat)$/.test(method))
+  ) {
+    noteJobActivity();
+  } else if (method === 'process.complete' || (typeof method === 'string' && /^job\..+\.complete$/.test(method))) {
+    clearJobActivity();
+  }
+  const win = getMainWindow();
+  if (win && !win.isDestroyed()) win.webContents.send('ipc-notify', method, params);
+}
+
 function _ensureListeners() {
   const proc = getProcess();
   if (!proc) return false;
@@ -216,21 +234,7 @@ function _ensureListeners() {
       try {
         const msg = JSON.parse(line);
         if (msg.method && msg.params !== undefined && msg.id === undefined) {
-          if (getProcess() !== proc) continue;
-          if (
-            msg.method === 'process.progress' ||
-            msg.method === 'process.heartbeat' ||
-            (typeof msg.method === 'string' && /^job\..+\.(progress|heartbeat)$/.test(msg.method))
-          ) {
-            noteJobActivity();
-          } else if (
-            msg.method === 'process.complete' ||
-            (typeof msg.method === 'string' && /^job\..+\.complete$/.test(msg.method))
-          ) {
-            clearJobActivity();
-          }
-          const win = getMainWindow();
-          if (win && !win.isDestroyed()) win.webContents.send('ipc-notify', msg.method, msg.params);
+          if (getProcess() === proc) _handleBackendNotification(msg.method, msg.params);
           continue;
         }
         if (msg.id !== undefined && _pendingRequests.has(String(msg.id))) {
