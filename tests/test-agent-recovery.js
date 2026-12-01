@@ -167,14 +167,18 @@ async function main() {
     async silent_turn_cap() {
       const f = await fixture();
       try {
-        f.faux.setResponses([...Array.from({ length: 7 }, () => f.read(1)),
+        f.faux.setResponses([...Array.from({ length: 7 }, () => () => {
+          const response = f.read(1)();
+          response.content.unshift({ type: 'text', text: 'Voy a revisar de nuevo' });
+          return response;
+        }),
           () => { throw new Error('No debe pedir otra respuesta'); }]);
         await f.send('Sondea el mismo resultado');
         await f.idle();
         assert.equal(f.state.reads, 3, 'el tope de silencio detiene el sondeo repetido');
         assert.equal(f.state.requests, 7, 'no se pide una respuesta adicional');
         const session = (await runtime.handlers.agent_sessions_list()).sessions.find((s) => s.id === f.session.id);
-        assert.match(session.last_error, /turnos seguidos sin salida visible/,
+        assert.match(session.last_error, /rondas seguidas sin avance comprobable/,
           'la conversación muestra por qué se detuvo el sondeo');
         assert.equal((await runtime.activitySnapshot()).find((s) => s.id === f.session.id).status, 'failed');
       } finally { await f.close(); }
@@ -323,7 +327,7 @@ async function main() {
           }]);
           await f.send('Consulta todas las páginas');
           await f.idle();
-          assert.equal(f.state.requests, 40, 'el motor se detiene, incluso si las llamadas son inválidas');
+          assert.equal(f.state.requests, 41, 'el proveedor recibe una última petición sin poder ejecutar otra ronda');
           assert.equal(f.state.reads, mode === 'invalid' ? 0 : mode === 'parallel' ? 80 : 40);
           await until(async () => (await f.messages()).messages.some((m) => /punto de continuación/.test(m.content)));
           assert.equal((await f.messages()).resumable, true);
@@ -333,6 +337,23 @@ async function main() {
           assert.equal((await f.messages()).resumable, false, 'un nuevo run recibe su propio presupuesto');
         } finally { await f.close(); }
       }
+    },
+    async completed_at_budget() {
+      const f = await fixture();
+      try {
+        f.faux.setResponses([...Array.from({ length: 40 }, (_, page) => f.read(page + 1)), (context) => {
+          const request = JSON.stringify(context.messages.at(-1));
+          assert.match(request, /página|page/);
+          assert.match(request, /Alcanzaste el límite de herramientas del turno/);
+          return fauxAssistantMessage('Las 40 consultas concluyeron');
+        }]);
+        await f.send('Consulta todas las páginas y entrega el resultado');
+        await f.idle();
+        const result = await f.messages();
+        assert.equal(f.state.reads, 40);
+        assert.equal(result.messages.at(-1).content, 'Las 40 consultas concluyeron');
+        assert.equal(result.resumable, false, 'la última ronda permite entregar sin reanudar');
+      } finally { await f.close(); }
     },
     async queued_follow_up() {
       const f = await fixture();

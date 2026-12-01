@@ -208,7 +208,7 @@ async function settleTaskPlanResult(spec, args, api, sessionId, text) {
   return { text, parsed, isError, planWarning };
 }
 async function trackToolProgress(spec, api, context, parsed, isError) {
-  const image = isError || NO_ATTACH_IMAGE.test(spec.name) || !(await acceptsImages(api, context)) ? null : await resultImage(parsed);
+  const image = await attachToolImage(spec, api, context, parsed, isError);
   const turn = turnState(api.conversationId);
   turn.toolSeq = (turn.toolSeq || 0) + 1;
   if (!isError) {
@@ -241,9 +241,7 @@ function accountCallSignature(spec, args, turn, parsed, text, isError, image) {
   const trackOutcome = !spec.gated || spec.name === 'desktop_observe' || spec.name === 'web_click';
   const progress = spec.name === 'web_click' ? stableJson({ url: parsed && parsed.page && parsed.page.url ? String(parsed.page.url) : '' }) : outcome;
   const hash = crypto.createHash('sha256').update(progress).digest('hex');
-  if (!isError && (!trackOutcome || repeated.outcome === undefined || repeated.outcome !== hash)) {
-    turn.roundProgress = true;
-  }
+  noteWorkProgress(turn, spec, !isError && (!trackOutcome || repeated.outcome === undefined || repeated.outcome !== hash));
   repeated.uncertain = !!(parsed && parsed.uncertain === true && (spec.gated || spec.replay_safe !== true));
   const exempt = !!(!spec.gated && spec.replay_safe === true && isError && parsed && typeof parsed === 'object' && (parsed.retryable === true || parsed.recoverable === true) && parsed.uncertain !== true );
   if (exempt) {
@@ -264,6 +262,11 @@ function accountCallSignature(spec, args, turn, parsed, text, isError, image) {
     repeated.retryAt = 0;
   }
   return { repeated, exempt };
+}
+function noteWorkProgress(turn, spec, progressed) {
+  if (!progressed) return;
+  turn.roundProgress = true;
+  if (spec.name !== 'task_plan' && (spec.gated || countsAsObservation(spec))) turn.workProgress += 1;
 }
 function rememberToolFailure(spec, api, parsed, text, isError, exempt, repeated) {
   const failures = turnState(api.conversationId).failures;
@@ -451,15 +454,13 @@ async function dispatchTool(spec, args, sessionId, api, context) {
   }
 }
 
-async function acceptsImages(api, context) {
-  const ref = (await api.agent(context)).model;
-  const model = ref && shared.state.models.getModel(ref.provider, ref.modelId);
-  return !!(model && model.input.includes('image'));
+async function attachToolImage(spec, api, context, parsed, isError) {
+  const ref = parsed?.image || parsed?.observation?.image;
+  if (isError || NO_ATTACH_IMAGE.test(spec.name) || ref?.mime !== 'image/jpeg' || typeof ref.path !== 'string') return null;
+  const model = (await api.agent(context)).model;
+  return model && shared.state.models.getModel(model.provider, model.modelId)?.input.includes('image') ? resultImage(ref) : null;
 }
-
-async function resultImage(parsed) {
-  const ref = parsed && (parsed.image || (parsed.observation && parsed.observation.image));
-  if (!ref || typeof ref.path !== 'string' || ref.mime !== 'image/jpeg') return null;
+async function resultImage(ref) {
   const fs = require('node:fs');
   const path = require('node:path');
   const { antaresUserData } = require('./canvas-assets');

@@ -69,6 +69,14 @@ function applySnapshot(convId, snapshot) {
   shared.live.set(convId, { ...snapshot, transcriptRevision: liveFor(convId).transcriptRevision ?? 0 });
 }
 
+function releaseTurnResources(convId) {
+  require('./agent-tool-gating').requireSkill(convId, null);
+  try {
+    const sessionId = shared.convToSession.get(convId);
+    if (sessionId) require('./agent-browser').release(sessionId);
+  } catch {}
+}
+
 function applyEvent(convId, event) {
   const live = shared.live.get(convId) || { tools: [], inbox: [] };
   switch (event.type) {
@@ -82,6 +90,7 @@ function applyEvent(convId, event) {
       break;
     case 'run_end':
       timing.clearThinkingSpans(convId);
+      releaseTurnResources(convId);
       delete live.run;
       delete live.generation;
       live.tools = [];
@@ -243,6 +252,11 @@ function textOf(message) {
     .filter((block) => block && block.type === 'text')
     .map((block) => block.text || '')
     .join('');
+}
+
+function projectsAssistant(entry, message) {
+  return entry.kind === 'pi.assistant' && message &&
+    (message.content?.length || message.errorMessage || Array.isArray(entry.data?.tool_calls));
 }
 
 function toolResultText(name, message) {
@@ -554,7 +568,7 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
       });
       continue;
     }
-    if (entry.kind === 'pi.assistant' && msg) {
+    if (projectsAssistant(entry, msg)) {
       const calls = (msg.content || []).filter((block) => block && block.type === 'toolCall');
       const tool_calls = calls.map((call) =>
         projectCall(call, resultByCall, slotByCall, pendingByCall, effectByCall, entry, entry.id === liveRound),
