@@ -63,6 +63,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los agentes pueden crearse solo con nombre. Si no tienen instrucciones, su primera conversación empieza con una presentación y una tarjeta de pregunta («¿Para qué te gustaría usar este agente principalmente?») cuya respuesta orienta solo esa conversación, sin guardarse como memoria ni instrucción permanente.
 
 ### Changed
+- Las delegaciones que usan la API directa de Claude piden cinco minutos de caché. El diagnóstico local registra el tiempo al primer token, la duración de la llamada y los tokens nuevos, leídos y escritos en caché.
 - Antares carga antes la fuente de la interfaz y evita inicializar el motor de conversaciones al abrir las herramientas locales. Reportes de Campo muestra de inmediato la hoja del panel seleccionado.
 - Los Bots reciben el resultado de las herramientas locales de Python en cuanto queda guardado. Esto acorta la espera entre pasos de un encargo.
 - Las frases de trabajo y razonamiento del chat se animan suavemente mientras el Bot está activo. Movimiento reducido conserva una breve entrada en opacidad.

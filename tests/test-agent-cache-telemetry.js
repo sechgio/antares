@@ -4,6 +4,7 @@ const appLog = require('../electron/app-log');
 const { assert, finish } = require('./helpers/harness');
 
 const { usageCounts, withCacheTelemetry } = require('../electron/agent-cache-telemetry');
+const { modelDefinition, withWorkingWindow } = require('../electron/agent-provider-registry');
 
 const USAGE = { input: 10, output: 2, cacheRead: 30, cacheWrite: 5, totalTokens: 47 };
 
@@ -13,7 +14,7 @@ function fakeApi(usage = USAGE) {
     const payload = queue.shift();
     return {
       result: async () => {
-        await options.onPayload(payload, {});
+        await options?.onPayload?.(payload, {});
         return { usage: { ...usage } };
       },
     };
@@ -31,6 +32,66 @@ function user(text, cached = false) {
 
 const assistant = { role: 'assistant', content: [{ type: 'text', text: 'respuesta' }] };
 const tools = [{ type: 'function', function: { name: 'fs_read', description: 'lee', parameters: { type: 'object' } } }];
+
+async function testClaudeCache(latest) {
+  const { anthropicMessagesApi } = await import('@earendil-works/pi-ai/api/anthropic-messages.lazy');
+  const api = withWorkingWindow(withCacheTelemetry(anthropicMessagesApi()));
+  const model = modelDefinition(
+    { provider: 'anthropic', style: 'anthropic_messages', base_url: 'https://api.anthropic.com' },
+    'claude-sonnet-4-6',
+    'anthropic-messages',
+  );
+  for (const [delegated, baseUrl, cacheRetention, expected] of [
+    [false, model.baseUrl, 'long', { type: 'ephemeral', ttl: '1h' }],
+    [true, model.baseUrl, 'long', { type: 'ephemeral' }],
+    [true, 'https://proxy.example/v1', 'long', { type: 'ephemeral', ttl: '1h' }],
+    [true, model.baseUrl, 'none', undefined],
+  ]) {
+    const sessionId = delegated ? 'cache-test-delegate' : 'cache-test-coordinator';
+    let cacheControl;
+    const fetch = async (_url, init) => {
+      cacheControl = JSON.parse(init.body).messages.at(-1).content.at(-1).cache_control;
+      const message = {
+        id: 'message-cache-test',
+        model: model.id,
+        usage: {
+          input_tokens: 10,
+          cache_read_input_tokens: 30,
+          cache_creation_input_tokens: 5,
+          cache_creation: { ephemeral_1h_input_tokens: cacheControl?.ttl === '1h' ? 5 : 0 },
+        },
+      };
+      const stream = [
+        { type: 'message_start', message },
+        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Listo' } },
+        { type: 'content_block_stop', index: 0 },
+        { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2 } },
+        { type: 'message_stop' },
+      ].map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('');
+      return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
+    };
+    const context = { messages: [{ role: 'user', content: 'Encargo de prueba', timestamp: 1 }] };
+    const events = api.streamSimple({ ...model, baseUrl }, context, {
+      apiKey: 'test-key', sessionId, delegated, cacheRetention, fetch,
+    });
+    const streamTypes = [];
+    for await (const event of events) streamTypes.push(event.type);
+    const result = await events.result();
+    const usage = latest('agent.cache_usage');
+    const prefix = latest('agent.cache_prefix');
+    assert(result.stopReason === 'stop' && streamTypes.includes('text_delta') && streamTypes.at(-1) === 'done',
+      'el adaptador sigue entregando los eventos y el resultado de Claude');
+    assert(JSON.stringify(cacheControl) === JSON.stringify(expected) &&
+      usage.cache_retention === (expected && !expected.ttl ? 'short' : cacheRetention),
+      'Claude directo pide cinco minutos al delegar, conserva una hora en el coordinador y respeta destino y none');
+    assert(usage.prompt === 45 && usage.input === 10 && usage.cache_read === 30 &&
+      usage.cache_write_1h === (expected?.ttl === '1h' ? 5 : 0) &&
+      usage.scope === prefix.scope && usage.request_hash === prefix.request_hash &&
+      Number.isFinite(usage.first_token_ms) && usage.first_token_ms >= 0 && usage.duration_ms >= usage.first_token_ms,
+      'el uso de Claude separa las escrituras de una hora y mide el primer token y la duración');
+  }
+}
 
 async function main() {
   const events = [];
@@ -99,8 +160,8 @@ async function main() {
     assert(usage && usage.event === 'agent.cache_usage' && usage.cache_read === 30 && usage.input === 10
       && usage.cache_write === 5 && usage.prompt === 45 && usage.cache_read_percent === 66.7,
     'el usage registra tokens y el porcentaje leído de caché');
-    assert(usage.request_hash === prefix.request_hash,
-      'usage y petición comparten el hash de la petición');
+    assert(usage.request_hash === prefix.request_hash && usage.request_id === prefix.request_id,
+      'uso y prefijo identifican la misma llamada');
     assert(JSON.stringify(usageCounts({ ...USAGE, cost: { total: 99 }, content: 'privado' })) ===
       JSON.stringify({ input: 10, output: 2, cache_read: 30, cache_write: 5 }),
     'la agregación recibe solo los cuatro contadores y no el costo del proveedor ni contenido');
@@ -123,7 +184,9 @@ async function main() {
     await send(api, queue, routed, { ...body, model: 'otro' }, {}, primary);
     assert(latest('agent.cache_prefix').break === 'initial', 'el modelo del payload también delimita la caché');
     await send(api, queue, routed, body, {}, primary);
-    assert(latest('agent.cache_prefix').break === 'none' && !JSON.stringify(events).includes('private-routing-key'),
+    const repeated = latest('agent.cache_prefix');
+    assert(repeated.break === 'none' && repeated.request_hash === original.request_hash &&
+      repeated.request_id !== original.request_id && !JSON.stringify(events).includes('private-routing-key'),
       'se retoma la comparación del destino original y la clave de caché queda fuera de los logs');
 
     const rebuilding = 'cache-telemetry-rebuilds';
@@ -161,6 +224,10 @@ async function main() {
     const zeroUsage = latest('agent.cache_usage');
     assert(zeroUsage.prompt === 0 && zeroUsage.cache_read_percent === null,
       'sin prompt el porcentaje de caché es null');
+    assert(zeroUsage.first_token_ms === null && Number.isFinite(zeroUsage.duration_ms),
+      'un resultado sin deltas no registra tiempo al primer token');
+
+    await testClaudeCache(latest);
 
     const caller = fakeApi();
     await send(caller.api, caller.queue, 'cache-telemetry-caller', { tools, messages: [] }, {
