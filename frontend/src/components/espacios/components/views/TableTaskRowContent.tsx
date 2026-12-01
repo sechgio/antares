@@ -24,7 +24,7 @@ function AssigneeCell({ members, id }: { members: TeamMember[]; id: string | nul
   return (
     <span className="inline-flex max-w-full items-center gap-2">
       <span
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--bg-input)] text-[10px] font-bold text-[var(--text-secondary)] ring-1 ring-[var(--border-medium)]"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--bg-input)] text-2xs font-semibold text-[var(--text-secondary)] ring-1 ring-[var(--border-medium)]"
         title={name}
       >
         {initials || '?'}
@@ -77,11 +77,11 @@ export default function TableTaskRowContent({
         className={`flex h-5 w-5 items-center justify-center rounded-full border transition-colors ${
           done
             ? 'border-[var(--accent-green)] bg-[var(--accent-green)] text-[var(--text-on-accent)]'
-            : 'border-[var(--border-medium)] text-transparent hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]'
+            : 'border-[var(--border-medium)] text-transparent hover:border-[var(--accent-primary)] hover:text-[var(--accent-text)]'
         }`}
         aria-label={done ? `Reabrir «${tarea.title}»` : `Completar «${tarea.title}»`}
       >
-        <Check className="h-3 w-3" strokeWidth={3} />
+        <Check className="h-3 w-3" />
       </Button>
     </WithHoverTooltip>
   );
@@ -92,14 +92,14 @@ export default function TableTaskRowContent({
       onClick={() => onEdit?.(tarea)}
     >
       <span
-        className={`block truncate font-medium hover:text-[var(--accent-primary)] ${
+        className={`block truncate font-medium hover:text-[var(--accent-text)] ${
           done ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text-primary)]'
         }`}
       >
         {tarea.title}
       </span>
       {isTable && tarea.description && (
-        <span className="mt-0.5 block truncate text-[11px] text-[var(--text-muted)]">
+        <span className="mt-0.5 block truncate text-xs text-[var(--text-muted)]">
           {tarea.description}
         </span>
       )}
@@ -117,7 +117,7 @@ export default function TableTaskRowContent({
   );
 
   const priorityCell = priority ? (
-    <span className="inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: priority.color }}>
+    <span className="inline-flex items-center gap-1.5 text-sm font-medium" style={{ color: priority.color }}>
       <Flag className="h-3 w-3 fill-current" strokeWidth={0} aria-hidden />
       {priority.label}
     </span>
@@ -137,7 +137,7 @@ export default function TableTaskRowContent({
         !isTable && <span />
       )}
       <Cell
-        className={`${isTable ? 'px-2 py-2.5 ' : ''}text-center text-xs tabular-nums text-[var(--text-muted)]`}
+        className={`${isTable ? 'px-2 py-2.5 ' : ''}text-center text-sm tabular-nums text-[var(--text-muted)]`}
       >
         {index + 1}
       </Cell>
@@ -152,7 +152,7 @@ export default function TableTaskRowContent({
       )}
       {isTable ? <Cell className="px-3 py-2.5">{statusPicker}</Cell> : statusPicker}
       <Cell
-        className={`${isTable ? 'px-3 py-2.5 ' : ''}text-xs ${
+        className={`${isTable ? 'px-3 py-2.5 ' : ''}text-sm ${
           overdue && !done ? 'font-medium text-[var(--accent-red)]' : 'text-[var(--text-secondary)]'
         }`}
       >

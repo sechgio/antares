@@ -1601,7 +1601,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
               <div className="canvas-shortcuts-panel" data-testid="canvas-shortcuts-panel">
                 <div className="canvas-section-title mb-2 flex items-center justify-between">
                   <span>Atajos</span>
-                  <WithHoverTooltip label="Cerrar" placement="left" variant="dark">
+                  <WithHoverTooltip label="Cerrar" placement="left">
                     <Button variant="none" size="none"
                       className="canvas-icon-btn !h-6 !w-6"
                       onClick={() => setShowShortcuts(false)}
@@ -1613,7 +1613,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
                 </div>
                 <ul className="space-y-1">
                   {CANVAS_SHORTCUTS.map((row) => (
-                    <li key={row.keys} className="flex items-baseline justify-between gap-3 text-[11px]">
+                    <li key={row.keys} className="flex items-baseline justify-between gap-3 text-xs">
                       <kbd className="canvas-kbd shrink-0">{row.keys}</kbd>
                       <span className="min-w-0 flex-1 text-right" style={{ color: 'var(--cv-text-secondary)' }}>
                         {row.action}

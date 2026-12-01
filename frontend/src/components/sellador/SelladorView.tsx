@@ -569,17 +569,17 @@ export default function SelladorView() {
   return (
     <div className="flex h-full flex-col gap-3 overflow-hidden bg-[var(--bg-base)] px-2 py-2 text-[var(--text-primary)]">
       <div className="grid min-h-0 flex-1 gap-3 xl:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-[14px] border border-[var(--border-medium)] bg-[var(--bg-surface)] p-4">
+        <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-xl border border-[var(--border-medium)] bg-[var(--bg-surface)] p-4">
           <div className="space-y-2">
-            <label className="text-[10px] font-mono uppercase tracking-widest text-[var(--text-muted)]">
+            <label className="text-2xs font-mono uppercase tracking-eyebrow text-[var(--text-muted)] font-semibold">
               PDF
             </label>
             <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
               {pdfFile ? (
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-sm">{pdfFile.name}</p>
-                    <p className="text-[11px] text-[var(--text-muted)]">
+                    <p className="truncate text-base">{pdfFile.name}</p>
+                    <p className="text-xs text-[var(--text-muted)]">
                       {pageCount} páginas
                       {pdfFile.size > 0
                         ? ` · ${formatBytes(pdfFile.size)}`
@@ -603,7 +603,7 @@ export default function SelladorView() {
                     variant="none"
                     size="none"
                     onClick={() => pdfInputRef.current?.click()}
-                    className="flex w-full items-center justify-center gap-2 rounded-md border border-dashed border-[var(--border-medium)] px-3 py-3 text-[11px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
+                    className="flex w-full items-center justify-center gap-2 rounded-md border border-dashed border-[var(--border-medium)] px-3 py-3 text-xs text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
                   >
                     <Upload size={14} />
                     Cargar PDF
@@ -612,7 +612,7 @@ export default function SelladorView() {
                     variant="none"
                     size="none"
                     onClick={() => void pickPdfFromDialog()}
-                    className="flex w-full items-center justify-center gap-2 rounded-md border border-[var(--border-medium)] px-3 py-2 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]"
+                    className="flex w-full items-center justify-center gap-2 rounded-md border border-[var(--border-medium)] px-3 py-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]"
                   >
                     <FolderOpen size={14} />
                     Explorar (archivos grandes)
@@ -632,14 +632,14 @@ export default function SelladorView() {
           </div>
 
           <div className="space-y-2">
-            <label className="text-[10px] font-mono uppercase tracking-widest text-[var(--text-muted)]">
+            <label className="text-2xs font-mono uppercase tracking-eyebrow text-[var(--text-muted)] font-semibold">
               Imagen del sello
             </label>
             <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
               {stampFile ? (
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
-                    <p className="truncate text-sm">{stampFile.name}</p>
+                    <p className="truncate text-base">{stampFile.name}</p>
                     <Button
                       variant="none"
                       size="none"
@@ -670,7 +670,7 @@ export default function SelladorView() {
                   variant="none"
                   size="none"
                   onClick={() => stampInputRef.current?.click()}
-                  className="flex w-full items-center justify-center gap-2 rounded-md border border-dashed border-[var(--border-medium)] px-3 py-4 text-[11px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
+                  className="flex w-full items-center justify-center gap-2 rounded-md border border-dashed border-[var(--border-medium)] px-3 py-4 text-xs text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
                 >
                   <Upload size={14} />
                   Cargar sello
@@ -689,7 +689,7 @@ export default function SelladorView() {
           </div>
 
           <label className="space-y-1">
-            <span className="text-[10px] font-mono uppercase tracking-widest text-[var(--text-muted)]">
+            <span className="text-2xs font-mono uppercase tracking-eyebrow text-[var(--text-muted)] font-semibold">
               Cantidad de sellos
             </span>
             <input
@@ -701,10 +701,10 @@ export default function SelladorView() {
                 const raw = Math.max(1, Number(e.target.value) || 1);
                 setStampCount(pageCount > 0 ? Math.min(raw, pageCount) : raw);
               }}
-              className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-sm"
+              className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-base"
             />
             {pageCount > 0 ? (
-              <p className="text-[10px] text-[var(--text-muted)]">
+              <p className="text-2xs text-[var(--text-muted)]">
                 Máximo {pageCount} (un sello por página).
               </p>
             ) : null}
@@ -743,9 +743,9 @@ export default function SelladorView() {
               size="none"
               onClick={() => setSeed(randomSeed())}
               disabled={!canApply}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[var(--border-medium)] px-4 py-2.5 text-[10px] font-mono uppercase tracking-[0.15em] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] disabled:opacity-30"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[var(--border-medium)] px-4 py-2.5 text-2xs font-mono uppercase tracking-eyebrow text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] disabled:opacity-30 font-semibold"
             >
-              <Shuffle size={13} />
+              <Shuffle size={14} />
               Reordenar
             </Button>
             <Button
@@ -753,19 +753,19 @@ export default function SelladorView() {
               size="none"
               onClick={handleApply}
               disabled={!canApply || applying}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[var(--border-medium)] bg-[var(--text-primary)] px-4 py-2.5 text-[10px] font-mono uppercase tracking-[0.15em] text-[var(--bg-base)] transition hover:opacity-90 disabled:opacity-30"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[var(--border-medium)] bg-[var(--text-primary)] px-4 py-2.5 text-2xs font-mono uppercase tracking-eyebrow text-[var(--bg-base)] transition hover:opacity-90 disabled:opacity-30 font-semibold"
             >
               {applying ? (
-                <Loader2 size={13} className="animate-spin" />
+                <Loader2 size={14} className="animate-spin" />
               ) : (
-                <FileDown size={13} />
+                <FileDown size={14} />
               )}
               Aplicar y guardar
             </Button>
           </div>
 
           {placement ? (
-            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-[11px] text-[var(--text-secondary)]">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs text-[var(--text-secondary)]">
               <p>
                 {effectiveCount} sello(s) en {placement.stampedPages.length}{" "}
                 página(s) distintas
@@ -779,15 +779,15 @@ export default function SelladorView() {
 
         <section
           ref={previewRef}
-          className="min-h-0 overflow-y-auto rounded-[14px] border border-[var(--border-medium)] bg-[var(--bg-surface)] p-4"
+          className="min-h-0 overflow-y-auto rounded-xl border border-[var(--border-medium)] bg-[var(--bg-surface)] p-4"
         >
           {!hasPdfSource ? (
             <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 text-[var(--text-muted)]">
               <Stamp size={36} className="opacity-40" />
-              <p className="text-sm">
+              <p className="text-base">
                 Carga un PDF para ubicar el sello con arrastre.
               </p>
-              <p className="max-w-md text-center text-[11px]">
+              <p className="max-w-md text-center text-xs">
                 PDFs de 50 MB o más: usa «Explorar» o arrastra desde el disco
                 (sin cargar todo en memoria).
               </p>
@@ -812,7 +812,7 @@ export default function SelladorView() {
                 />
               ) : (
                 <div className="space-y-2">
-                  <p className="text-[11px] text-[var(--text-muted)]">
+                  <p className="text-xs text-[var(--text-muted)]">
                     Vista previa del PDF. Carga el sello para ubicarlo sobre la
                     página.
                   </p>
@@ -831,8 +831,8 @@ export default function SelladorView() {
 
               {pageCount > 1 && primaryRect && pageSize ? (
                 <div className="space-y-3">
-                  <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-                    <span className="font-mono uppercase tracking-widest">
+                  <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                    <span className="font-mono uppercase tracking-eyebrow">
                       Otras páginas
                     </span>
                     {previewLoading ? (
@@ -847,12 +847,12 @@ export default function SelladorView() {
                       <div
                         key={pageNum}
                         data-other-page-preview={pageNum}
-                        className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-white"
+                        className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-paper"
                       >
-                        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[11px]">
+                        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
                           <span>Página {pageNum}</span>
                           {pageStampCount > 0 ? (
-                            <span className="rounded-full bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] px-2 py-0.5 text-[var(--accent-primary)]">
+                            <span className="rounded-full bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] px-2 py-0.5 text-[var(--accent-text)]">
                               {pageStampCount} sello
                               {pageStampCount > 1 ? "s" : ""}
                             </span>

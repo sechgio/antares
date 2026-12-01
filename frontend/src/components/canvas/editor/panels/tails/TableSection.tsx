@@ -6,7 +6,7 @@ export default function TableSection({ layer, setMeta }: SectionProps) {
     <div className="canvas-section">
       <SectionHeader title="Tabla (JSON)" />
       <textarea
-        className="canvas-input !h-auto py-1.5 font-mono text-[10px]"
+        className="canvas-input !h-auto py-1.5 font-mono text-2xs"
         rows={6}
         value={layer.meta?.rowsData || ''}
         onChange={(e) => setMeta({ rowsData: e.target.value })}

@@ -202,7 +202,7 @@ export default function FormPanel({ report, hasChanges, busy, logoLeft, logoRigh
               onClick={() => setShowAllInspection((value) => !value)}
               aria-expanded={showAllInspection}
             >
-              <ChevronDown size={12} strokeWidth={2.25} className={`tr-insp-more-chevron${showAllInspection ? ' tr-insp-more-chevron--open' : ''}`} />
+              <ChevronDown size={12} className={`tr-insp-more-chevron${showAllInspection ? ' tr-insp-more-chevron--open' : ''}`} />
               {showAllInspection ? 'Mostrar menos' : `${inspectionHiddenCount} elementos más`}
             </Button>
           )}

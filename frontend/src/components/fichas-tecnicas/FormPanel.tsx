@@ -35,7 +35,7 @@ function LogoSlot({
       <WithHoverTooltip label={url ? 'Cambiar logo' : 'Subir logo'} placement="bottom">
         <label className="tr-logo-chip-hit">
           <span className={`tr-logo-chip-thumb${url ? '' : ' tr-logo-chip-thumb--empty'}`}>
-            {url ? <img src={url} alt="" /> : <Upload size={12} strokeWidth={2} />}
+            {url ? <img src={url} alt="" /> : <Upload size={12} />}
           </span>
           <span className="tr-logo-chip-meta">
             <span className="tr-logo-chip-label">Logo</span>
@@ -56,7 +56,7 @@ function LogoSlot({
             onClick={() => onLogoChange(null)}
             aria-label="Quitar logo"
           >
-            <X size={11} strokeWidth={2.25} />
+            <X size={12} />
           </Button>
         </WithHoverTooltip>
       )}
@@ -87,12 +87,12 @@ function FormHeaderActions({
       {showSave && (
         <>
           <Button variant="none" size="none" className="tr-primary" disabled={!hasChanges || busy} onClick={onSave}>
-            <Save size={13} />
+            <Save size={14} />
             Guardar
           </Button>
           <WithHoverTooltip label="Eliminar" placement="left">
             <Button variant="none" size="none" className="tr-danger tr-icon-button" disabled={busy} onClick={onDelete}>
-              <Trash2 size={13} />
+              <Trash2 size={14} />
             </Button>
           </WithHoverTooltip>
         </>

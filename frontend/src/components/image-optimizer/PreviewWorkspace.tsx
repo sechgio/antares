@@ -44,7 +44,7 @@ interface PreviewWorkspaceProps {
 }
 
 const chromeBtn =
-  'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-[color,background-color,transform] duration-150 hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] active:scale-[0.97] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-40';
+  'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-[var(--text-secondary)] transition-[color,background-color,transform] duration-150 hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] active:scale-[0.97] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-40';
 
 const GRID_VIRTUALIZATION_THRESHOLD = 100;
 const GRID_CARD_MIN_WIDTH = 160;
@@ -183,7 +183,7 @@ export default function PreviewWorkspace({
           }
         }}
       >
-        <div className="relative aspect-[3/4] w-full overflow-hidden rounded-[7px] bg-[var(--bg-input)]">
+        <div className="relative aspect-[3/4] w-full overflow-hidden rounded-md bg-[var(--bg-input)]">
           {thumb ? (
             <img src={thumb} alt={item.originalName} loading="lazy" decoding="async" className="h-full w-full object-cover" />
           ) : (
@@ -218,12 +218,12 @@ export default function PreviewWorkspace({
         <div className="flex h-10 shrink-0 items-center gap-2 px-1.5">
           <div className="min-w-0 flex-1 overflow-hidden">
             <p
-              className={`truncate text-[12px] leading-tight text-[var(--text-primary)] ${item.excluded ? 'line-through opacity-50' : ''}`}
+              className={`truncate text-sm leading-tight text-[var(--text-primary)] ${item.excluded ? 'line-through opacity-50' : ''}`}
               title={outputName !== item.originalName ? item.originalName : undefined}
             >
               {outputName}
             </p>
-            <p className="mt-0.5 truncate whitespace-nowrap font-mono text-[11px] tabular-nums leading-tight text-[var(--text-secondary)]">
+            <p className="mt-0.5 truncate whitespace-nowrap font-mono text-xs tabular-nums leading-tight text-[var(--text-secondary)]">
               {item.sourceWidth && item.sourceHeight ? `${item.sourceWidth}×${item.sourceHeight} · ` : ''}
               {formatBytes(item.originalSize)}
               {item.resultSize != null ? <span className="text-[var(--accent-green)]"> → {formatBytes(item.resultSize)}</span> : null}
@@ -268,10 +268,10 @@ export default function PreviewWorkspace({
             className={isDragActive ? 'text-[var(--accent-blue)]' : 'text-[var(--text-secondary)]'}
           />
         </div>
-        <p className="text-[15px] font-medium tracking-tight text-[var(--text-primary)] text-balance">
+        <p className="text-md font-medium tracking-tight text-[var(--text-primary)] text-balance">
           {isDragActive ? t('optimizer.preview.dropHere') : t('optimizer.preview.selectImage')}
         </p>
-        <p className="mt-1.5 max-w-[18rem] text-[13px] leading-snug text-[var(--text-secondary)] text-pretty">
+        <p className="mt-1.5 max-w-[18rem] text-base leading-snug text-[var(--text-secondary)] text-pretty">
           {isDragActive ? t('optimizer.preview.dropHint') : t('optimizer.preview.clickOrDrop')}
         </p>
       </section>
@@ -338,16 +338,16 @@ export default function PreviewWorkspace({
         <div className="flex shrink-0 items-center justify-between gap-3 pl-2">
           <div className="flex min-w-0 items-center gap-2">
             <div className="min-w-0">
-              <p className="truncate text-[14px] font-medium text-[var(--text-primary)]">{activeItemOutputName}</p>
+              <p className="truncate text-base font-medium text-[var(--text-primary)]">{activeItemOutputName}</p>
               {activeItemOutputName !== activeItem.originalName && (
-                <p className="truncate text-[12px] text-[var(--text-secondary)]">{activeItem.originalName}</p>
+                <p className="truncate text-sm text-[var(--text-secondary)]">{activeItem.originalName}</p>
               )}
             </div>
             {activeItem.status === 'completed' && !activeItem.stale ? <CheckCircle2 size={14} className="shrink-0 text-[var(--accent-green)]" /> : null}
-            {activeItem.excluded && <span className="shrink-0 text-[12px] text-[var(--accent-red)]">{t('optimizer.status.excluded')}</span>}
-            {activeItem.stale && <span className="shrink-0 text-[12px] text-[var(--accent-yellow)]">{t('optimizer.status.stale')}</span>}
-            {activeItem.overrides.skipCompression && <span className="shrink-0 text-[12px] text-[var(--text-secondary)]">{t('optimizer.item.skipCompression')}</span>}
-            {activeItem.overrides.presetId && <span className="shrink-0 text-[12px] text-[var(--text-secondary)]">{t('optimizer.item.localPreset')}</span>}
+            {activeItem.excluded && <span className="shrink-0 text-sm text-[var(--accent-red)]">{t('optimizer.status.excluded')}</span>}
+            {activeItem.stale && <span className="shrink-0 text-sm text-[var(--accent-yellow)]">{t('optimizer.status.stale')}</span>}
+            {activeItem.overrides.skipCompression && <span className="shrink-0 text-sm text-[var(--text-secondary)]">{t('optimizer.item.skipCompression')}</span>}
+            {activeItem.overrides.presetId && <span className="shrink-0 text-sm text-[var(--text-secondary)]">{t('optimizer.item.localPreset')}</span>}
           </div>
           <div className="flex shrink-0 items-center">
             <Button variant="none" size="none" onClick={() => onViewModeChange('grid')} className={chromeBtn}>{t('optimizer.preview.backToGrid')}</Button>
@@ -373,7 +373,7 @@ export default function PreviewWorkspace({
               <Button variant="none" size="none"
                 key={tab.value}
                 onClick={() => onChangePreviewTab(tab.value)}
-                className={`h-7 rounded-md px-3 text-[12px] font-medium transition-[color,background-color,transform] duration-150 active:scale-[0.97] motion-reduce:active:scale-100 ${previewTab === tab.value
+                className={`h-7 rounded-md px-3 text-sm font-medium transition-[color,background-color,transform] duration-150 active:scale-[0.97] motion-reduce:active:scale-100 ${previewTab === tab.value
                   ? 'bg-[var(--border-medium)] text-[var(--text-primary)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
@@ -386,7 +386,7 @@ export default function PreviewWorkspace({
             <div className="min-w-[10rem] flex-1">
               <ProgressBar current={processingProgress.current} total={processingProgress.total} />
               {processingMessage && (
-                <p className="mt-1 truncate font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">{processingMessage}</p>
+                <p className="mt-1 truncate font-mono text-sm tabular-nums text-[var(--text-secondary)]">{processingMessage}</p>
               )}
             </div>
           )}
@@ -419,12 +419,12 @@ export default function PreviewWorkspace({
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center justify-between gap-2">
-                  <p className="font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+                  <p className="font-mono text-sm tabular-nums text-[var(--text-secondary)]">
                     {t('optimizer.preview.cropSize', { width: activeCropPreview.width, height: activeCropPreview.height })}
                   </p>
                   <Button variant="none" size="none"
                     onClick={() => onOpenCropEditor()}
-                    className="text-[12px] font-medium text-[var(--accent-primary-hover)] transition-colors hover:text-[var(--text-primary)]"
+                    className="text-sm font-medium text-[var(--accent-primary-hover)] transition-colors hover:text-[var(--text-primary)]"
                   >
                     {t('optimizer.preview.adjust')}
                   </Button>
@@ -433,8 +433,8 @@ export default function PreviewWorkspace({
             ) : (
               <div className={`${previewStageClass} flex-col gap-2 text-center`}>
                 <Crop size={20} className="text-[var(--text-muted)]" />
-                <p className="text-[14px] font-medium text-[var(--text-primary)]">{t('optimizer.preview.noActiveCrop')}</p>
-                <p className="max-w-[280px] text-[13px] leading-snug text-[var(--text-secondary)] text-pretty">
+                <p className="text-base font-medium text-[var(--text-primary)]">{t('optimizer.preview.noActiveCrop')}</p>
+                <p className="max-w-[280px] text-base leading-snug text-[var(--text-secondary)] text-pretty">
                   {t('optimizer.preview.enableCrop')}
                 </p>
               </div>
@@ -451,7 +451,7 @@ export default function PreviewWorkspace({
                     className={previewImageClass}
                   />
                 </div>
-                <p className="shrink-0 text-center text-[12px] text-[var(--text-secondary)]">
+                <p className="shrink-0 text-center text-sm text-[var(--text-secondary)]">
                   {activeIsDirect
                     ? t('optimizer.preview.directMode')
                     : t('optimizer.preview.readyForDownload')}
@@ -460,8 +460,8 @@ export default function PreviewWorkspace({
             ) : (
               <div className={`${previewStageClass} flex-col gap-2 text-center`}>
                 <Sparkles size={20} className="text-[var(--text-muted)]" />
-                <p className="text-[14px] font-medium text-[var(--text-primary)]">{t('optimizer.preview.noResult')}</p>
-                <p className="max-w-[280px] text-[13px] leading-snug text-[var(--text-secondary)] text-pretty">
+                <p className="text-base font-medium text-[var(--text-primary)]">{t('optimizer.preview.noResult')}</p>
+                <p className="max-w-[280px] text-base leading-snug text-[var(--text-secondary)] text-pretty">
                   {t('optimizer.preview.processToPreview')}
                 </p>
               </div>
@@ -476,8 +476,8 @@ export default function PreviewWorkspace({
             ) : (
               <div className={`${previewStageClass} flex-col gap-2 text-center`}>
                 <Eye size={20} className="text-[var(--text-muted)]" />
-                <p className="text-[14px] font-medium text-[var(--text-primary)]">{t('optimizer.preview.compareUnavailable')}</p>
-                <p className="max-w-[280px] text-[13px] leading-snug text-[var(--text-secondary)] text-pretty">
+                <p className="text-base font-medium text-[var(--text-primary)]">{t('optimizer.preview.compareUnavailable')}</p>
+                <p className="max-w-[280px] text-base leading-snug text-[var(--text-secondary)] text-pretty">
                   {t('optimizer.preview.compareHint')}
                 </p>
               </div>

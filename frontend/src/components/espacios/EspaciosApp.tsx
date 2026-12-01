@@ -727,8 +727,8 @@ export default function EspaciosApp() {
   if (sync.loading) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
-        <Loader2 className="h-6 w-6 animate-spin text-[var(--accent-primary)]" />
-        <p className="text-sm text-[var(--text-muted)]">Cargando espacios...</p>
+        <Loader2 className="h-6 w-6 animate-spin text-[var(--accent-text)]" />
+        <p className="text-base text-[var(--text-muted)]">Cargando espacios...</p>
       </div>
     );
   }
@@ -736,8 +736,8 @@ export default function EspaciosApp() {
   if (sync.error) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
-        <p className="text-sm text-[var(--accent-red)]">{sync.error}</p>
-        <p className="max-w-md text-xs leading-relaxed text-[var(--text-muted)]">
+        <p className="text-base text-[var(--accent-red)]">{sync.error}</p>
+        <p className="max-w-md text-sm leading-relaxed text-[var(--text-muted)]">
           Verifica la conexión a Supabase y que las migraciones{' '}
           <code className="text-[var(--text-secondary)]">0003_espacios</code>
           {', '}
@@ -748,7 +748,7 @@ export default function EspaciosApp() {
         </p>
         <Button variant="none" size="none"
           onClick={() => void sync.reloadAll()}
-          className="inline-flex items-center gap-2 rounded-full bg-[var(--accent-primary)] px-4 py-2 text-sm text-[var(--text-on-accent)] transition-colors hover:bg-[var(--accent-primary-hover)]"
+          className="inline-flex items-center gap-2 rounded-full bg-[var(--accent-primary)] px-4 py-2 text-base text-[var(--text-on-accent)] transition-colors hover:bg-[var(--accent-primary-hover)]"
         >
           <RefreshCw className="h-4 w-4" />
           Reintentar
@@ -766,7 +766,7 @@ export default function EspaciosApp() {
         style={{ width: sidebarWidth }}
       >
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+          <span className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">
             Espacios
           </span>
           <WithHoverTooltip label="Nuevo espacio" placement="right">
@@ -839,14 +839,14 @@ export default function EspaciosApp() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex h-11 shrink-0 items-center border-b border-[var(--border-subtle)] px-6">
           {showMyTasks ? (
-            <span className="text-xs font-medium text-[var(--text-secondary)]">Mis tareas</span>
+            <span className="text-sm font-medium text-[var(--text-secondary)]">Mis tareas</span>
           ) : hasEspacios && !sync.activeProyecto ? (
-            <p className="text-sm text-[var(--text-muted)]">
+            <p className="text-base text-[var(--text-muted)]">
               Selecciona un espacio y un proyecto para gestionar tareas.
             </p>
           ) : null}
           {!showMyTasks && sync.activeEspacio && sync.activeProyecto && (
-            <nav className="flex min-w-0 items-center gap-1 text-xs text-[var(--text-muted)]" aria-label="Ruta">
+            <nav className="flex min-w-0 items-center gap-1 text-sm text-[var(--text-muted)]" aria-label="Ruta">
               <span className="truncate">{sync.activeEspacio.name}</span>
               <ChevronRight className="h-3 w-3 shrink-0" />
               <span>Proyectos</span>
@@ -878,7 +878,7 @@ export default function EspaciosApp() {
             <>
               {(sync.espaciosError || sync.proyectosError || sync.tareasError || sync.columnsError) && (
                 <div role="alert" className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-6 py-3">
-                  <p className="flex-1 text-sm text-[var(--accent-red)]">
+                  <p className="flex-1 text-base text-[var(--accent-red)]">
                     {[sync.espaciosError, sync.proyectosError, sync.tareasError, sync.columnsError].filter(Boolean).join(' · ')}
                   </p>
                   <Button variant="secondary" size="sm" disabled={sync.refreshing} onClick={() => void sync.reloadAll(true)}>
@@ -887,7 +887,7 @@ export default function EspaciosApp() {
                 </div>
               )}
               {(sync.realtimeStatus === 'offline' || sync.realtimeStatus === 'error') && (
-                <p role="status" className="shrink-0 border-b border-[var(--border-subtle)] px-6 py-2 text-xs text-[var(--text-muted)]">
+                <p role="status" className="shrink-0 border-b border-[var(--border-subtle)] px-6 py-2 text-sm text-[var(--text-muted)]">
                   Los cambios de otras personas pueden tardar en aparecer. Se actualizarán al recuperar la conexión.
                 </p>
               )}
@@ -932,7 +932,7 @@ export default function EspaciosApp() {
                 }`}
               >
                 {sync.proyectosLoading && !sync.activeProyecto ? (
-                  <p role="status" className="p-6 text-sm text-[var(--text-muted)]">Cargando proyectos...</p>
+                  <p role="status" className="p-6 text-base text-[var(--text-muted)]">Cargando proyectos...</p>
                 ) : sync.proyectosError && !sync.activeProyecto ? null : !sync.activeProyecto ? (
                   <EmptyState
                     icon={FolderKanban}
@@ -998,8 +998,8 @@ export default function EspaciosApp() {
                   <Suspense
                     fallback={
                       <div className="flex h-full flex-col items-center justify-center gap-3">
-                        <Loader2 className="h-6 w-6 animate-spin text-[var(--accent-primary)]" />
-                        <p className="text-sm text-[var(--text-muted)]">Cargando calendario...</p>
+                        <Loader2 className="h-6 w-6 animate-spin text-[var(--accent-text)]" />
+                        <p className="text-base text-[var(--text-muted)]">Cargando calendario...</p>
                       </div>
                     }
                   >

@@ -27,7 +27,7 @@ export default function ImageUploader({ images, onAdd, onRemove, onClear }: Prop
         dismissErrors: 'Descartar',
         galleryTitle: (count) => (
           <>
-            <ImageIcon size={11} />
+            <ImageIcon size={12} />
             {count} imagen{count !== 1 && 'es'}
           </>
         ),

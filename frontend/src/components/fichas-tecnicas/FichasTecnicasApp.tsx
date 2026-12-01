@@ -206,7 +206,7 @@ export default function FichasTecnicasApp() {
                 onClick={() => goRelative(-1)}
                 aria-label="Anterior"
               >
-                <ChevronLeft size={28} />
+                <ChevronLeft size={32} />
               </Button>
             </WithHoverTooltip>
             <WithHoverTooltip
@@ -225,7 +225,7 @@ export default function FichasTecnicasApp() {
                 onClick={() => goRelative(1)}
                 aria-label="Siguiente"
               >
-                <ChevronRight size={28} />
+                <ChevronRight size={32} />
               </Button>
             </WithHoverTooltip>
           </>

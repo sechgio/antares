@@ -38,9 +38,9 @@ const sectionLabels: Record<string, string> = {
 };
 
 const sectionIcons: Record<string, React.ReactNode> = {
-    generales: <FileText size={11} />,
-    localizacion: <MapPin size={11} />,
-    trabajo: <Briefcase size={11} />,
+    generales: <FileText size={12} />,
+    localizacion: <MapPin size={12} />,
+    trabajo: <Briefcase size={12} />,
 };
 
 const collapseVariants: Variants = {
@@ -148,7 +148,7 @@ export default function HeaderForm({
                     <span className="rcampo-section-meta">
                         <span className="rcampo-section-badge">{generalesFilled}/{generalesTotal}</span>
                         <span className={`rcampo-section-toggle ${openSections.generales ? 'open' : ''}`}>
-                            <ChevronDown size={11} />
+                            <ChevronDown size={12} />
                         </span>
                     </span>
                 </Button>
@@ -185,7 +185,7 @@ export default function HeaderForm({
                                                         )
                                                     }
                                                 >
-                                                    <Minus size={11} strokeWidth={2.5} />
+                                                    <Minus size={12} />
                                                 </Button>
                                                 <span className="rcampo-titulo-size-value" aria-live="polite">
                                                     {tituloStyle.fontSizePx}
@@ -201,7 +201,7 @@ export default function HeaderForm({
                                                         )
                                                     }
                                                 >
-                                                    <Plus size={11} strokeWidth={2.5} />
+                                                    <Plus size={12} />
                                                 </Button>
                                             </div>
 
@@ -233,7 +233,7 @@ export default function HeaderForm({
                                                                 onFieldChange(TITULO_COLOR_KEY, DEFAULT_TITULO_COLOR);
                                                             }}
                                                         >
-                                                            <RotateCcw size={11} strokeWidth={2.25} />
+                                                            <RotateCcw size={12} />
                                                         </Button>
                                                     </WithHoverTooltip>
                                                 </>
@@ -245,7 +245,7 @@ export default function HeaderForm({
                                 <div className="rcampo-logos">
                                     <div className="rcampo-logo-slot">
                                         <span className="rcampo-logo-label">
-                                            <ImageIcon size={9} />
+                                            <ImageIcon size={12} />
                                             Logo Izquierdo
                                         </span>
                                         <div
@@ -275,7 +275,7 @@ export default function HeaderForm({
                                                     aria-label="Quitar logo izquierdo"
                                                     onClick={(e) => { e.stopPropagation(); onLogoRemove('left'); }}
                                                 >
-                                                    <X size={7} />
+                                                    <X size={12} />
                                                 </Button>
                                             )}
                                         </div>
@@ -283,7 +283,7 @@ export default function HeaderForm({
                                     </div>
                                     <div className="rcampo-logo-slot">
                                         <span className="rcampo-logo-label">
-                                            <ImageIcon size={9} />
+                                            <ImageIcon size={12} />
                                             Logo Derecho
                                         </span>
                                         <div
@@ -313,7 +313,7 @@ export default function HeaderForm({
                                                     aria-label="Quitar logo derecho"
                                                     onClick={(e) => { e.stopPropagation(); onLogoRemove('right'); }}
                                                 >
-                                                    <X size={7} />
+                                                    <X size={12} />
                                                 </Button>
                                             )}
                                         </div>
@@ -346,7 +346,7 @@ export default function HeaderForm({
                                     <span className="rcampo-section-meta">
                                         <span className="rcampo-section-badge">{sectionFilled}/{sectionFields.length}</span>
                                         <span className={`rcampo-section-toggle ${isOpen ? 'open' : ''}`}>
-                                            <ChevronDown size={11} />
+                                            <ChevronDown size={12} />
                                         </span>
                                     </span>
                                 </Button>

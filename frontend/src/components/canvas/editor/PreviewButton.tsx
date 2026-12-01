@@ -13,7 +13,7 @@ export default function PreviewButton({ active, onToggle }: PreviewButtonProps) 
   const showPause = active || hovered;
 
   return (
-    <WithHoverTooltip label="Vista previa" placement="bottom" variant="dark">
+    <WithHoverTooltip label="Vista previa" placement="bottom">
       <Button variant="none" size="none"
         data-testid="canvas-preview-btn"
         aria-label="Vista previa"

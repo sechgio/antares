@@ -68,7 +68,7 @@ const MemoizedRunListItem = React.memo(function RunListItem({
 
   return (
     <div
-      className={`w-full text-left px-4 py-3.5 text-sm transition border-l-[3px] flex gap-2.5 ${
+      className={`w-full text-left px-4 py-3.5 text-base transition border-l-[3px] flex gap-2.5 ${
         isSelected
           ? 'bg-[var(--bg-elevated)] border-[var(--accent-primary)]'
           : 'bg-transparent border-transparent hover:bg-[var(--bg-elevated)]'
@@ -90,16 +90,16 @@ const MemoizedRunListItem = React.memo(function RunListItem({
       >
         <div className="flex items-center justify-between gap-2 mb-1.5">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)] shrink-0">
+            <span className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)] shrink-0">
               #{run.id}
             </span>
-            <span className="truncate text-[12px] font-medium text-[var(--text-primary)]">
+            <span className="truncate text-sm font-medium text-[var(--text-primary)]">
               {formattedDate}{' '}
               <span className="text-[var(--text-muted)] font-normal">{formattedTime}</span>
             </span>
           </div>
           <span
-            className={`inline-flex h-5 shrink-0 items-center rounded-full px-1.5 text-[10px] font-bold ${
+            className={`inline-flex h-5 shrink-0 items-center rounded-full px-1.5 text-2xs font-semibold ${
               allErrors
                 ? 'bg-[color:color-mix(in_srgb,var(--accent-red)_15%,transparent)] text-[var(--accent-red)]'
                 : hasErrors
@@ -111,8 +111,8 @@ const MemoizedRunListItem = React.memo(function RunListItem({
             {run.ok_count}/{total}
           </span>
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)] flex-wrap">
-          <span className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}>
+        <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] flex-wrap">
+          <span className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-2xs font-semibold ${meta.badgeClass}`}>
             {t(meta.labelKey)}
           </span>
           {summary?.parts.map((part, index) => (
@@ -146,8 +146,8 @@ export default function RunList({ runs, selected, onSelect, selectedIds, onToggl
             </svg>
           </div>
         </div>
-        <p className="text-[13px] font-medium text-[var(--text-secondary)]">{t('history.noRuns')}</p>
-        <p className="mt-1 text-[11px] text-[var(--text-muted)]">Las ejecuciones aparecerán aquí</p>
+        <p className="text-base font-medium text-[var(--text-secondary)]">{t('history.noRuns')}</p>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">Las ejecuciones aparecerán aquí</p>
       </div>
     );
   }

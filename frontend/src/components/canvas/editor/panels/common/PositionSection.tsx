@@ -93,7 +93,7 @@ export default function PositionSection({
       </div>
       {!multiSelection && (
         <div className="canvas-z-order canvas-z-order--compact">
-          <WithHoverTooltip label="Voltear horizontal" placement="bottom" variant="dark">
+          <WithHoverTooltip label="Voltear horizontal" placement="bottom">
             <Button variant="none" size="none"
               className="canvas-icon-btn"
               data-active={parseScale(layer.cssVars['--scale-x']) === -1}
@@ -103,7 +103,7 @@ export default function PositionSection({
               <FlipHorizontal2 className="h-3.5 w-3.5" />
             </Button>
           </WithHoverTooltip>
-          <WithHoverTooltip label="Voltear vertical" placement="bottom" variant="dark">
+          <WithHoverTooltip label="Voltear vertical" placement="bottom">
             <Button variant="none" size="none"
               className="canvas-icon-btn"
               data-active={parseScale(layer.cssVars['--scale-y']) === -1}
@@ -113,7 +113,7 @@ export default function PositionSection({
               <FlipVertical2 className="h-3.5 w-3.5" />
             </Button>
           </WithHoverTooltip>
-          <WithHoverTooltip label="Restablecer rotación" placement="bottom" variant="dark">
+          <WithHoverTooltip label="Restablecer rotación" placement="bottom">
             <Button variant="none" size="none"
               className="canvas-icon-btn"
               aria-label="Restablecer rotación"

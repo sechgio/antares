@@ -18,7 +18,7 @@ import { calendarText } from './agentTaskSchedule';
 import ScheduledTaskHistory, { STATUS_LABELS } from './ScheduledTaskHistory';
 
 const STATUS_CLASSES: Record<AgentTaskStatus, string> = {
-  pending: 'bg-[color-mix(in_srgb,var(--accent-primary)_10%,transparent)] text-[var(--accent-primary)]',
+  pending: 'bg-[color-mix(in_srgb,var(--accent-primary)_10%,transparent)] text-[var(--accent-text)]',
   delivering: 'bg-[color-mix(in_srgb,var(--accent-yellow)_14%,transparent)] text-[var(--accent-yellow)]',
   delivered: 'bg-[color-mix(in_srgb,var(--accent-green)_12%,transparent)] text-[var(--accent-green)]',
   cancelled: 'bg-[var(--bg-input)] text-[var(--text-muted)]',
@@ -291,7 +291,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
   return (
     <div
       data-testid="agent-tasks-overlay"
-      className="fixed inset-0 z-[300] flex items-center justify-center bg-[color-mix(in_srgb,var(--bg-base)_88%,transparent)] p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-menu-raised flex items-center justify-center bg-[color-mix(in_srgb,var(--bg-base)_88%,transparent)] p-4 backdrop-blur-sm"
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
       <div
@@ -299,36 +299,36 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
         role="dialog"
         aria-modal="true"
         aria-label="Encargos programados"
-        className="flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-base)] shadow-[0_24px_80px_rgba(0,0,0,0.28)]"
+        className="flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-base)] shadow-lg"
       >
         <header className="flex items-center gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
-          <div className="flex size-9 items-center justify-center rounded-lg border border-[var(--accent-primary)] text-[var(--accent-primary)]">
-            <CalendarClock size={18} />
+          <div className="flex size-9 items-center justify-center rounded-lg border border-[var(--accent-primary)] text-[var(--accent-text)]">
+            <CalendarClock size={20} />
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">Encargos programados</h2>
-            <p className="text-[12px] text-[var(--text-secondary)]">
+            <h2 className="text-md font-semibold text-[var(--text-primary)]">Encargos programados</h2>
+            <p className="text-sm text-[var(--text-secondary)]">
               Los encargos se ejecutan a su hora. Los atrasados se entregan una sola vez y los interrumpidos se reanudan al abrir.
               Tras tres fallos seguidos, la rutina se detiene y aparece en «Tareas de los Bots». Con Antares abierto, la cola ejecuta un encargo a la vez por conversación, en orden.
             </p>
           </div>
           <Button variant="ghost" size="none" className="flex size-7 items-center justify-center" aria-label="Cerrar encargos programados" onClick={onClose}>
-            <X size={15} />
+            <X size={16} />
           </Button>
         </header>
 
         <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] px-5 py-3">
           <div className="w-56"><ThemedSelect aria-label="Filtrar encargos por conversación" value={sessionFilter}
             onChange={setSessionFilter} options={sessionOptions} /></div>
-          <span className="min-w-0 flex-1 text-[12px] text-[var(--text-secondary)]">{totalVisible} encargo{totalVisible === 1 ? '' : 's'}</span>
+          <span className="min-w-0 flex-1 text-sm text-[var(--text-secondary)]">{totalVisible} encargo{totalVisible === 1 ? '' : 's'}</span>
           <Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading} aria-label="Actualizar encargos">
-            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Actualizar
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Actualizar
           </Button>
           <Button variant="ghost" size="sm" onClick={() => createTask('queue')} disabled={!sessions.length}>
-            <Plus size={13} /> Añadir a la cola
+            <Plus size={14} /> Añadir a la cola
           </Button>
           <Button size="sm" onClick={() => createTask('schedule')} disabled={!sessions.length}>
-            <Plus size={13} /> Nuevo encargo
+            <Plus size={14} /> Nuevo encargo
           </Button>
         </div>
 
@@ -339,14 +339,14 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
               onSubmit={(event) => { event.preventDefault(); void save(); }}
             >
               <div className="flex items-center gap-2">
-                <h3 className="min-w-0 flex-1 text-[13px] font-semibold text-[var(--text-primary)]">
+                <h3 className="min-w-0 flex-1 text-base font-semibold text-[var(--text-primary)]">
                   {form.kind === 'queue' ? 'Nuevo encargo en cola' : form.id ? 'Editar encargo' : 'Nuevo encargo'}
                 </h3>
                 <Button variant="ghost" size="none" className="flex size-6 items-center justify-center"
-                  aria-label="Descartar borrador" onClick={() => setForm(null)}><X size={13} /></Button>
+                  aria-label="Descartar borrador" onClick={() => setForm(null)}><X size={14} /></Button>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1 text-[12px] text-[var(--text-secondary)]">
+                <label className="space-y-1 text-sm text-[var(--text-secondary)]">
                   Conversación
                   <ThemedSelect aria-label="Conversación del encargo" value={form.sessionId} disabled={!!form.id}
                     onChange={(value) => setForm({ ...form, sessionId: value })} options={sessions.map((session) => ({
@@ -354,21 +354,21 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                     }))} />
                 </label>
                 {form.kind === 'schedule' && !calendarTask ? (
-                  <label className="space-y-1 text-[12px] text-[var(--text-secondary)]">
+                  <label className="space-y-1 text-sm text-[var(--text-secondary)]">
                     Fecha y hora
                     <Input type="datetime-local" aria-label="Fecha y hora" required value={form.due}
                       onChange={(event) => setForm({ ...form, due: event.target.value })} className="w-full" />
                   </label>
                 ) : form.kind === 'queue' && (
-                  <div className="space-y-1 text-[12px] text-[var(--text-secondary)]">
+                  <div className="space-y-1 text-sm text-[var(--text-secondary)]">
                     Ejecución
-                    <p className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-[12px]">
+                    <p className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-sm">
                       En orden, cuando la conversación quede libre.
                     </p>
                   </div>
                 )}
               </div>
-              <label className="block space-y-1 text-[12px] text-[var(--text-secondary)]">
+              <label className="block space-y-1 text-sm text-[var(--text-secondary)]">
                 Contenido
                 <Textarea aria-label="Contenido del encargo" required rows={3} maxLength={12000} value={form.content}
                   onChange={(event) => setForm({ ...form, content: event.target.value })} className="w-full" />
@@ -376,18 +376,18 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
               {form.kind === 'schedule' && (
                 <>
                   <div className="grid items-end gap-3 sm:grid-cols-2">
-                    {!calendarTask && <label className="space-y-1 text-[12px] text-[var(--text-secondary)]">
+                    {!calendarTask && <label className="space-y-1 text-sm text-[var(--text-secondary)]">
                       Repetir cada (minutos)
                       <Input type="number" min={1} max={525600} aria-label="Repetición en minutos" value={form.every}
                         onChange={(event) => setForm({ ...form, every: event.target.value })} placeholder="Una sola vez" className="w-full" />
                     </label>}
-                    <label className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
+                    <label className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
                       <input type="checkbox" aria-label="Sin aviso al iniciar" checked={form.silent}
                         onChange={(event) => setForm({ ...form, silent: event.target.checked })} />
                       Sin aviso al iniciar (token de silencio)
                     </label>
                   </div>
-                  <p className="break-words text-[11px] text-[var(--text-muted)]">{calendarTask ? calendarText(calendarTask) : `Zona horaria: ${localTimezone()}`}</p>
+                  <p className="break-words text-xs text-[var(--text-muted)]">{calendarTask ? calendarText(calendarTask) : `Zona horaria: ${localTimezone()}`}</p>
                 </>
               )}
               <div className="flex justify-end gap-2">
@@ -400,7 +400,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
           )}
 
           {loading ? (
-            <p className="py-8 text-center text-[13px] text-[var(--text-secondary)]">Cargando encargos…</p>
+            <p className="py-8 text-center text-base text-[var(--text-secondary)]">Cargando encargos…</p>
           ) : (
             <>
               {queueGroups.length > 0 && (
@@ -421,29 +421,29 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                 />
               )}
               {scheduled.length === 0 && queueGroups.length === 0 ? (
-                <p className="py-8 text-center text-[13px] text-[var(--text-secondary)]">No hay encargos programados ni en cola.</p>
+                <p className="py-8 text-center text-base text-[var(--text-secondary)]">No hay encargos programados ni en cola.</p>
               ) : scheduled.length > 0 ? (
                 <ul className="space-y-2" aria-label="Lista de encargos programados">
                   {scheduled.map((task) => {
                     return (
                       <li key={task.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                         <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${STATUS_CLASSES[task.status]}`}>
+                          <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold uppercase tracking-eyebrow ${STATUS_CLASSES[task.status]}`}>
                             {STATUS_LABELS[task.status]}
                           </span>
-                          <span className="min-w-0 flex-1 break-words text-[13px] font-medium text-[var(--text-primary)]">{task.content}</span>
-                          <span className="max-w-48 truncate text-[11px] text-[var(--text-muted)]">
+                          <span className="min-w-0 flex-1 break-words text-base font-medium text-[var(--text-primary)]">{task.content}</span>
+                          <span className="max-w-48 truncate text-xs text-[var(--text-muted)]">
                             {sessions.find((session) => session.id === task.session_id)?.title || task.session_id}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-2 text-[11px] text-[var(--text-secondary)]">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-2 text-xs text-[var(--text-secondary)]">
                           <span>{formatMoment(task.due_at, task.timezone)}{task.calendar ? '' : ` · ${task.timezone || localTimezone()}`}</span>
                           <span>{task.calendar ? calendarText(task) : repeatText(task.interval_ms)}</span>
                           {task.silent && <span className="text-[var(--accent-yellow)]">Silencioso</span>}
                           {task.last_error && <span className="break-all text-[var(--accent-red)]">{task.last_error}</span>}
                         </div>
                         {task.output && task.status !== 'pending' && (
-                          <p className="line-clamp-3 break-words px-3 pb-2 text-[12px] text-[var(--text-secondary)]">{task.output}</p>
+                          <p className="line-clamp-3 break-words px-3 pb-2 text-sm text-[var(--text-secondary)]">{task.output}</p>
                         )}
                         {task.status === 'needs_input' && (
                           <div className="px-3 pb-2">

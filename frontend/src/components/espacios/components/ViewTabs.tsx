@@ -25,7 +25,7 @@ export default function ViewTabs({ active, onChange }: ViewTabsProps) {
           <Button variant="none" size="none"
             key={view.id}
             onClick={() => onChange(view.id)}
-            className={`relative flex items-center gap-1.5 px-3 py-2.5 text-[13px] font-medium transition-colors ${
+            className={`relative flex items-center gap-1.5 px-3 py-2.5 text-base font-medium transition-colors ${
               isActive
                 ? 'text-[var(--text-primary)]'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'

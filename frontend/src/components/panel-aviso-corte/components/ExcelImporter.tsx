@@ -50,12 +50,12 @@ export default function ExcelImporter({ source, onSource }: Props) {
     <div className="flex flex-col gap-2">
       {source ? (
         <div className="flex items-center gap-2 rounded-lg border border-[color:color-mix(in_srgb,var(--accent-green)_30%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-green)_5%,transparent)] px-2.5 py-2">
-          <CheckCircle2 size={15} className="text-[var(--accent-green)] shrink-0" />
+          <CheckCircle2 size={16} className="text-[var(--accent-green)] shrink-0" />
           <div className="flex flex-col flex-1 min-w-0">
-            <span className="text-[11px] font-medium text-[var(--text-primary)] truncate">{source.filename}</span>
-            <span className="text-[10px] text-[var(--text-muted)]">{source.rows.length} filas · {source.columns.length} columnas</span>
+            <span className="text-xs font-medium text-[var(--text-primary)] truncate">{source.filename}</span>
+            <span className="text-2xs text-[var(--text-muted)]">{source.rows.length} filas · {source.columns.length} columnas</span>
           </div>
-          <Button variant="none" size="none" onClick={() => onSource(null)} className="p-1 rounded hover:bg-[var(--bg-elevated)] transition-colors" aria-label="Quitar archivo Excel">
+          <Button variant="none" size="none" onClick={() => onSource(null)} className="p-1 rounded-sm hover:bg-[var(--bg-elevated)] transition-colors" aria-label="Quitar archivo Excel">
             <X size={14} className="text-[var(--text-muted)]" />
           </Button>
         </div>
@@ -66,21 +66,21 @@ export default function ExcelImporter({ source, onSource }: Props) {
           className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 hover:border-[color:color-mix(in_srgb,var(--accent-primary)_50%,transparent)] transition-colors disabled:opacity-50"
         >
           {loading ? (
-            <Loader2 size={15} className="text-[var(--accent-primary)] animate-spin" />
+            <Loader2 size={16} className="text-[var(--accent-text)] animate-spin" />
           ) : (
-            <FileSpreadsheet size={15} className="text-[var(--text-muted)]" />
+            <FileSpreadsheet size={16} className="text-[var(--text-muted)]" />
           )}
-          <span className="text-[11px] font-medium text-[var(--text-primary)]">
+          <span className="text-xs font-medium text-[var(--text-primary)]">
             {loading ? 'Leyendo...' : 'Importar Excel (.xlsx)'}
           </span>
         </Button>
       )}
       <input ref={inputRef} type="file" accept=".xlsx" className="hidden" onChange={(e) => handleFile(e.target.files?.[0] ?? null)} />
-      {error && <span role="alert" className="text-[11px] text-[var(--accent-red)] px-1">{error}</span>}
+      {error && <span role="alert" className="text-xs text-[var(--accent-red)] px-1">{error}</span>}
       {source && source.columns.length > 0 && (
         <div className="flex flex-wrap gap-1 px-0.5">
           {source.columns.map((col) => (
-            <span key={col} className="px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] text-[10px] text-[var(--text-secondary)] border border-[var(--border-subtle)]">{col}</span>
+            <span key={col} className="px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] text-2xs text-[var(--text-secondary)] border border-[var(--border-subtle)]">{col}</span>
           ))}
         </div>
       )}
@@ -102,7 +102,7 @@ export default function ExcelImporter({ source, onSource }: Props) {
               setError(errorMessage(err, 'Error al descargar la plantilla'));
             }
           }}
-          className="flex items-center justify-center gap-2 rounded-lg border border-[color:color-mix(in_srgb,var(--accent-green)_30%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-green)_5%,transparent)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--accent-green)] hover:bg-[color:color-mix(in_srgb,var(--accent-green)_10%,transparent)] transition-colors"
+          className="flex items-center justify-center gap-2 rounded-lg border border-[color:color-mix(in_srgb,var(--accent-green)_30%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-green)_5%,transparent)] px-2.5 py-1.5 text-xs font-medium text-[var(--accent-green)] hover:bg-[color:color-mix(in_srgb,var(--accent-green)_10%,transparent)] transition-colors"
         >
           <Download size={14} className="shrink-0" />
           <span>Descargar plantilla de ejemplo</span>

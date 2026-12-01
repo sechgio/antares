@@ -31,7 +31,7 @@ export default function MappingColorField({ mapping, originalMapping, showReset,
 
   return (
     <div>
-      <div className="text-center text-[8px] text-[var(--text-muted)] tracking-widest mb-1" style={{ fontFamily: "'Roboto Mono', monospace" }}>
+      <div className="text-center text-2xs text-[var(--text-muted)] tracking-eyebrow mb-1" style={{ fontFamily: 'var(--app-code-font)' }}>
         Color del número
       </div>
 
@@ -43,17 +43,17 @@ export default function MappingColorField({ mapping, originalMapping, showReset,
           aria-label="Color del número"
           value={currentHex}
           onChange={(event) => onChange(hexToMappingColor(event.target.value))}
-          className="h-5 w-5 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
+          className="h-5 w-5 shrink-0 cursor-pointer rounded-sm border-0 bg-transparent p-0"
         />
         <span
-          className="text-[11px] text-[var(--text-secondary)] tracking-wider"
-          style={{ fontFamily: "'Roboto Mono', monospace" }}
+          className="text-xs text-[var(--text-secondary)] tracking-eyebrow"
+          style={{ fontFamily: 'var(--app-code-font)' }}
         >
           Toca para elegir un color
         </span>
         <span
           aria-hidden
-          className="h-5 w-8 shrink-0 rounded border border-[var(--border-subtle)]"
+          className="h-5 w-8 shrink-0 rounded-sm border border-[var(--border-subtle)]"
           style={{ backgroundColor: mappingColorCss(mapping.color_r, mapping.color_g, mapping.color_b) }}
         />
       </label>
@@ -76,17 +76,17 @@ export default function MappingColorField({ mapping, originalMapping, showReset,
         })}
       </div>
 
-      <p className="mt-2 text-center text-[9px] leading-relaxed text-[var(--text-muted)]" style={{ fontFamily: "'Roboto Mono', monospace" }}>
+      <p className="mt-2 text-center text-2xs leading-relaxed text-[var(--text-muted)]" style={{ fontFamily: 'var(--app-code-font)' }}>
         Solo cambia el color del correlativo, no el de la plantilla.
       </p>
 
       {showReset && !isOriginal && (
         <Button variant="none" size="none"
           onClick={() => onChange({ ...originalMapping })}
-          className="mt-2 flex w-full items-center justify-center gap-1.5 text-[9px] text-[color:color-mix(in_srgb,var(--accent-primary)_70%,transparent)] hover:text-[var(--accent-primary)] tracking-wider transition-colors"
-          style={{ fontFamily: "'Roboto Mono', monospace" }}
+          className="mt-2 flex w-full items-center justify-center gap-1.5 text-2xs text-[var(--accent-text)] hover:text-[var(--accent-text)] tracking-eyebrow transition-colors"
+          style={{ fontFamily: 'var(--app-code-font)' }}
         >
-          <RotateCcw size={10} />
+          <RotateCcw size={12} />
           Restaurar color original
         </Button>
       )}

@@ -55,7 +55,7 @@ export default function ExcelImportModal({
         <div className="vpad-excel-modal-header">
           <h3 className="vpad-excel-modal-title" id="vpad-excel-modal-title">
             <FileSpreadsheet
-              size={18}
+              size={20}
               style={{ color: "var(--vpad-accent)" }}
             />
             Importar Excel
@@ -67,7 +67,7 @@ export default function ExcelImportModal({
             onClick={onClose}
             aria-label="Cerrar"
           >
-            <X size={18} />
+            <X size={20} />
           </Button>
         </div>
         <div className="vpad-excel-modal-body">

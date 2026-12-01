@@ -4,7 +4,7 @@ import { useContext } from 'react';
 import Button from '../ui/Button';
 import { FilePreviewContext } from './filePreviewContext';
 
-const CHIP = 'flex max-w-[45%] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1 pl-2 text-[12px] text-[var(--text-secondary)]';
+const CHIP = 'flex max-w-[45%] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1 pl-2 text-sm text-[var(--text-secondary)]';
 
 function baseName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() || path;
@@ -30,8 +30,8 @@ export function FileCard({ path, folder, preview }: { path: string; folder: bool
         {preview ? <img src={preview} alt="" className="size-full object-cover" /> : <Icon size={16} strokeWidth={1.75} />}
       </span>
       <span className="flex min-w-0 flex-col text-left leading-tight">
-        <span className="truncate text-[12.5px] font-medium text-[var(--text-primary)]">{baseName(path)}</span>
-        <span className="truncate text-[11px] text-[var(--text-muted)]">{label}</span>
+        <span className="truncate text-sm font-medium text-[var(--text-primary)]">{baseName(path)}</span>
+        <span className="truncate text-xs text-[var(--text-muted)]">{label}</span>
       </span>
     </>
   );
@@ -58,13 +58,13 @@ export default function ContextChips({ context, onRemoveFile, onSetWorkspace, sh
           title="Sin carpeta activa: el agente trabaja en sus borradores"
           aria-label="Espacio de trabajo activo"
         >
-          <FolderRoot size={11} className="shrink-0" />
+          <FolderRoot size={12} className="shrink-0" />
           <span className="truncate">Borradores</span>
         </span>
       )}
       {modules.map((module) => (
         <span key={module.id} className={`${CHIP} pr-2`} title={`Módulo: ${module.label}`}>
-          <Puzzle size={11} className="shrink-0" />
+          <Puzzle size={12} className="shrink-0" />
           <span className="truncate">{module.label}</span>
         </span>
       ))}
@@ -97,7 +97,7 @@ export default function ContextChips({ context, onRemoveFile, onSetWorkspace, sh
       ))}
       {accounts.map((account) => (
         <span key={account} className={`${CHIP} pr-2`} title={`Cuenta usada en aprobaciones: ${account}`}>
-          <UserRound size={11} className="shrink-0" />
+          <UserRound size={12} className="shrink-0" />
           <span className="truncate">{account}</span>
         </span>
       ))}

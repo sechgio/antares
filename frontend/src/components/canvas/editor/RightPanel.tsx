@@ -340,7 +340,7 @@ export default memo(function RightPanel({
         <div className="flex shrink-0 items-center">
           <div ref={zoomSlotRef} className="relative shrink-0" data-testid="canvas-zoom-slot" />
           {onHidePanel && (
-            <WithHoverTooltip label="Ocultar panel derecho" placement="bottom" variant="dark">
+            <WithHoverTooltip label="Ocultar panel derecho" placement="bottom">
               <Button variant="none" size="none"
                 className="canvas-icon-btn shrink-0"
                 data-testid="canvas-toggle-right-panel"
@@ -382,7 +382,6 @@ export default memo(function RightPanel({
                 <WithHoverTooltip
                   label={layer.visible !== false ? 'Ocultar' : 'Mostrar'}
                   placement="bottom"
-                  variant="dark"
                 >
                   <Button variant="none" size="none"
                     className="canvas-icon-btn"
@@ -395,7 +394,6 @@ export default memo(function RightPanel({
                 <WithHoverTooltip
                   label={layer.locked ? 'Desbloquear' : 'Bloquear'}
                   placement="bottom"
-                  variant="dark"
                 >
                   <Button variant="none" size="none"
                     className="canvas-icon-btn"
@@ -516,7 +514,6 @@ export default memo(function RightPanel({
                         : 'Espaciado uniforme horizontal (requiere al menos 3 objetos)'
                     }
                     placement="bottom"
-                    variant="dark"
                   >
                     <Button variant="none" size="none"
                       className="canvas-icon-btn"
@@ -535,7 +532,6 @@ export default memo(function RightPanel({
                         : 'Espaciado uniforme vertical (requiere al menos 3 objetos)'
                     }
                     placement="bottom"
-                    variant="dark"
                   >
                     <Button variant="none" size="none"
                       className="canvas-icon-btn"
@@ -561,22 +557,22 @@ export default memo(function RightPanel({
                   onSendBackward={onSendBackward}
                   onSendBack={onSendBack}
                 />
-                <WithHoverTooltip label="Mostrar" placement="bottom" variant="dark">
+                <WithHoverTooltip label="Mostrar" placement="bottom">
                   <Button variant="none" size="none" className="canvas-icon-btn" aria-label="Mostrar" onClick={() => onBulkVisible(true)}>
                     <VisibilityIcon visible className="h-3.5 w-3.5" />
                   </Button>
                 </WithHoverTooltip>
-                <WithHoverTooltip label="Ocultar" placement="bottom" variant="dark">
+                <WithHoverTooltip label="Ocultar" placement="bottom">
                   <Button variant="none" size="none" className="canvas-icon-btn" aria-label="Ocultar" onClick={() => onBulkVisible(false)}>
                     <EyeSlash className="h-3.5 w-3.5" />
                   </Button>
                 </WithHoverTooltip>
-                <WithHoverTooltip label="Bloquear" placement="bottom" variant="dark">
+                <WithHoverTooltip label="Bloquear" placement="bottom">
                   <Button variant="none" size="none" className="canvas-icon-btn" aria-label="Bloquear" onClick={() => onBulkLocked(true)}>
                     <Lock className="h-3.5 w-3.5" />
                   </Button>
                 </WithHoverTooltip>
-                <WithHoverTooltip label="Desbloquear" placement="bottom" variant="dark">
+                <WithHoverTooltip label="Desbloquear" placement="bottom">
                   <Button variant="none" size="none"
                     className="canvas-icon-btn"
                     aria-label="Desbloquear"
@@ -629,7 +625,7 @@ export default memo(function RightPanel({
                 </Button>
               </div>
               {exportError ? (
-                <p role="alert" className="mt-1 text-[10px] text-[var(--accent-red)]">
+                <p role="alert" className="mt-1 text-2xs text-[var(--accent-red)]">
                   {exportError}
                 </p>
               ) : null}
@@ -698,7 +694,7 @@ export default memo(function RightPanel({
 
             <div className="px-3 py-3">
               <Button variant="none" size="none"
-                className="canvas-danger-btn flex w-full items-center justify-center gap-2 rounded-md px-3 py-1.5 text-[11px] transition-colors"
+                className="canvas-danger-btn flex w-full items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs transition-colors"
                 onClick={() => onDelete(layer.id)}
               >
                 <Trash2 className="h-3.5 w-3.5" />

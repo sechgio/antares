@@ -121,18 +121,18 @@ export default function UpdateButton() {
         aria-label={ariaLabel}
       >
         <span className={iconWrapClass} data-testid={hasUpdate ? 'update-status-badge' : undefined}>
-          {update.status === 'checking' && <Loader2 size={14} strokeWidth={1.8} className="animate-spin" />}
-          {(update.status === 'available' || update.status === 'downloading') && <Download size={14} strokeWidth={1.8} />}
-          {update.status === 'ready' && <CheckCircle size={14} strokeWidth={1.8} />}
-          {update.status === 'error' && <AlertCircle size={14} strokeWidth={1.8} />}
-          {(update.status === 'idle' || update.status === 'up-to-date') && <Download size={14} strokeWidth={1.8} />}
+          {update.status === 'checking' && <Loader2 size={14} className="animate-spin" />}
+          {(update.status === 'available' || update.status === 'downloading') && <Download size={14} />}
+          {update.status === 'ready' && <CheckCircle size={14} />}
+          {update.status === 'error' && <AlertCircle size={14} />}
+          {(update.status === 'idle' || update.status === 'up-to-date') && <Download size={14} />}
         </span>
       </Button>
       <HoverTooltip label={title} placement="bottom" />
 
       {update.status === 'downloading' && (
         <div className="absolute left-1/2 top-full z-50 mt-1 -translate-x-1/2">
-          <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[10px] text-[var(--text-secondary)] shadow-lg">
+          <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-2xs text-[var(--text-secondary)] shadow-lg">
             {update.progress}%
           </div>
         </div>

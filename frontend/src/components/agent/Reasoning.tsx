@@ -14,7 +14,7 @@ function thoughtLabel(ms?: number): [string, string] {
 export function ThinkingStatus({ seed }: { seed: string }) {
   const label = thinkingPhrase(seed);
   return (
-    <p className="flex min-h-6 items-center gap-2 py-0.5 text-[13px] leading-5 text-[var(--text-muted)]" role="status">
+    <p className="flex min-h-6 items-center gap-2 py-0.5 text-base leading-relaxed text-[var(--text-muted)]" role="status">
       <Brain size={14} aria-hidden="true" className="shrink-0 text-[var(--text-secondary)]" />
       <span key={label} className="agent-activity-label">{label}</span>
     </p>
@@ -37,7 +37,7 @@ export default function Reasoning({ text, streaming, ms, defaultOpen = false }: 
     <div className="agent-trace-in w-full">
       <button
         type="button"
-        className="agent-tool-row group/reasoning flex min-h-6 w-full max-w-full items-center gap-2 py-0.5 text-left text-[13px] leading-5 text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+        className="agent-tool-row group/reasoning flex min-h-6 w-full max-w-full items-center gap-2 py-0.5 text-left text-base leading-relaxed text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
         onClick={() => setOpenOverride(!open)}
         aria-expanded={open}
         aria-controls={bodyId}
@@ -62,7 +62,7 @@ export default function Reasoning({ text, streaming, ms, defaultOpen = false }: 
             ref={bodyRef}
             id={bodyId}
             data-streaming={streaming || undefined}
-            className={`agent-reasoning-body custom-scrollbar mb-1 ml-[22px] mt-0.5 space-y-1.5 overflow-y-auto break-words text-[12.5px] leading-[19px] text-[var(--text-muted)] ${streaming ? 'max-h-24' : 'max-h-60'}`}
+            className={`agent-reasoning-body custom-scrollbar mb-1 ml-[22px] mt-0.5 space-y-1.5 overflow-y-auto break-words text-sm leading-relaxed text-[var(--text-muted)] ${streaming ? 'max-h-24' : 'max-h-60'}`}
           >
             <MessageMarkdown text={text} />
           </div>

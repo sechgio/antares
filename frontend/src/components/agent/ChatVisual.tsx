@@ -55,7 +55,7 @@ function Frame({ lang, source }: { lang: 'svg' | 'html'; source: string }) {
   );
 }
 
-const TAB = 'rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors';
+const TAB = 'rounded-md px-2 py-0.5 text-xs font-medium transition-colors';
 const ICON_BUTTON =
   'rounded-md p-1 text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_6%,transparent)] hover:text-[var(--text-primary)]';
 
@@ -70,7 +70,7 @@ function ChatVisual({ lang, source, fallback }: { lang: string; source: string; 
   if (lang === 'chart' && !spec)
     return (
       <div>
-        <p className="mb-1 text-[11.5px] text-[var(--text-muted)]">No se pudo dibujar el gráfico; se muestra su código.</p>
+        <p className="mb-1 text-xs text-[var(--text-muted)]">No se pudo dibujar el gráfico; se muestra su código.</p>
         {fallback}
       </div>
     );
@@ -121,7 +121,7 @@ function ChatVisual({ lang, source, fallback }: { lang: string; source: string; 
       className="chat-visual w-full overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"
     >
       <header className="flex items-center gap-2 border-b border-[var(--border-subtle)] py-2 pl-4 pr-2.5">
-        <p className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--text-primary)]">{title}</p>
+        <p className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--text-primary)]">{title}</p>
         <div className="flex rounded-lg bg-[color:color-mix(in_srgb,var(--text-primary)_6%,transparent)] p-0.5">
           {(['Vista', 'Código'] as const).map((label) => {
             const active = (label === 'Código') === showCode;
@@ -146,7 +146,7 @@ function ChatVisual({ lang, source, fallback }: { lang: string; source: string; 
             title={imaged ? 'Imagen copiada' : 'Copiar imagen (se pega en Word o Excel)'}
             className="rounded-md p-1 text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_6%,transparent)] hover:text-[var(--text-primary)]"
           >
-            {imaged ? <Check size={13} /> : <ImageIcon size={13} />}
+            {imaged ? <Check size={14} /> : <ImageIcon size={14} />}
           </button>
         )}
         {!showCode && (
@@ -157,7 +157,7 @@ function ChatVisual({ lang, source, fallback }: { lang: string; source: string; 
             title="Ampliar"
             className={ICON_BUTTON}
           >
-            <Maximize2 size={13} />
+            <Maximize2 size={14} />
           </button>
         )}
         <button
@@ -167,11 +167,11 @@ function ChatVisual({ lang, source, fallback }: { lang: string; source: string; 
           title={copied ? 'Copiado' : 'Copiar código'}
           className="rounded-md p-1 text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_6%,transparent)] hover:text-[var(--text-primary)]"
         >
-          {copied ? <Check size={13} /> : <Copy size={13} />}
+          {copied ? <Check size={14} /> : <Copy size={14} />}
         </button>
       </header>
       {showCode ? (
-        <pre className="max-h-[420px] overflow-auto whitespace-pre px-4 py-3 font-mono text-[12px] leading-[18px] text-[var(--text-secondary)]">
+        <pre className="max-h-[420px] overflow-auto whitespace-pre px-4 py-3 font-mono text-sm leading-normal text-[var(--text-secondary)]">
           {source}
         </pre>
       ) : (
@@ -183,7 +183,7 @@ function ChatVisual({ lang, source, fallback }: { lang: string; source: string; 
       {expanded && (
         <DialogSurface portal labelledBy={titleId} onClose={() => setExpanded(false)} className="max-w-5xl p-3">
           <div className="mb-3 flex items-center gap-2">
-            <h2 id={titleId} className="min-w-0 flex-1 truncate text-sm font-medium">
+            <h2 id={titleId} className="min-w-0 flex-1 truncate text-base font-medium">
               {title}
             </h2>
             <button

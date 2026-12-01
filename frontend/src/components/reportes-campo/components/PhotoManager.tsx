@@ -59,7 +59,7 @@ export default function PhotoManager({
                     )}
                 </span>
                 <span className={`rcampo-section-toggle ${isOpen ? 'open' : ''}`}>
-                    <ChevronDown size={11} />
+                    <ChevronDown size={12} />
                 </span>
             </Button>
 
@@ -115,7 +115,7 @@ export default function PhotoManager({
                                         {photos.length} foto{photos.length !== 1 ? 's' : ''} &middot; {totalPages} hoja{totalPages !== 1 ? 's' : ''}
                                     </span>
                                     <Button variant="none" size="none" className="rcampo-photos-clear" onClick={onClear}>
-                                        <Trash2 size={9} /> Limpiar
+                                        <Trash2 size={12} /> Limpiar
                                     </Button>
                                 </div>
                             )}

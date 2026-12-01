@@ -36,13 +36,13 @@
     border-bottom: 2px solid transparent;
     background: transparent;
     color: var(--text-muted);
-    font-size: 11px;
-    font-weight: 600;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
     cursor: pointer;
   }
 
   .iv2-app .tr-mobile-tab.is-active {
-    color: var(--accent-primary);
+    color: var(--accent-text);
     border-bottom-color: var(--accent-primary);
   }
 
@@ -84,7 +84,7 @@
   gap: 3px;
   padding: 3px;
   border: 1px solid var(--border-medium);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--bg-input);
 }
 
@@ -95,11 +95,11 @@
   flex: none;
   padding: 5px 13px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition-property: background-color, color;
   transition-duration: 140ms;
@@ -113,7 +113,7 @@
 .iv2-header-switch > button[aria-pressed='true'] {
   background: var(--accent-primary);
   color: var(--text-on-accent);
-  font-weight: 650;
+  font-weight: var(--font-weight-semibold);
   box-shadow: none;
 }
 
@@ -123,7 +123,7 @@
 }
 
 .iv2-app .tr-header h1 {
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 
 .iv2-paper {

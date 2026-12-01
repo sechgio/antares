@@ -26,7 +26,7 @@ export const VIEWS: { id: PreviewView; icon: LucideIcon; label: string; descript
 function SidebarMock() {
   return (
     <div className="w-[88px] shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-base)] p-2.5">
-      <p className="mb-2 text-[8px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Espacios</p>
+      <p className="mb-2 text-[8px] font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">Espacios</p>
       {['#5E6AD2', '#22C7A9', '#F59E0B'].map((color, i) => (
         <div
           key={color}
@@ -37,7 +37,7 @@ function SidebarMock() {
         </div>
       ))}
       <div className="mt-3 border-t border-[var(--border-subtle)] pt-2">
-        <p className="mb-1.5 text-[8px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Proyectos</p>
+        <p className="mb-1.5 text-[8px] font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">Proyectos</p>
         {[0, 1].map((i) => (
           <div key={i} className="mb-1 flex items-center gap-1 rounded-md px-1 py-0.5">
             <FolderKanban className="h-2.5 w-2.5 text-[var(--text-muted)]" />
@@ -69,7 +69,7 @@ function ListPreview() {
         <div key={i} className="flex items-center gap-2 rounded-md bg-[var(--bg-base)] px-1.5 py-1.5">
           <span className="h-1.5 flex-[2] rounded-full bg-[var(--border-medium)]" style={{ maxWidth: row.width }} />
           <span
-            className="flex-1 rounded px-1 py-0.5 text-center text-[7px] font-medium"
+            className="flex-1 rounded-sm px-1 py-0.5 text-center text-[7px] font-medium"
             style={{ background: `color-mix(in srgb, ${row.color} 15%, transparent)`, color: row.color }}
           >
             {row.status}
@@ -97,7 +97,7 @@ function BoardPreview() {
         >
           <div className="mb-1.5 flex items-center">
             <span
-              className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[7px] font-bold uppercase"
+              className="inline-flex items-center gap-1 rounded-sm px-1 py-0.5 text-[7px] font-semibold uppercase"
               style={
                 col.filled
                   ? { background: col.color, color: '#fff' }
@@ -139,11 +139,11 @@ function TablePreview() {
         ))}
       </div>
       {rows.map((row, i) => (
-        <div key={i} className="flex items-center gap-1 rounded bg-[var(--bg-base)] px-1 py-1">
+        <div key={i} className="flex items-center gap-1 rounded-sm bg-[var(--bg-base)] px-1 py-1">
           <span className="w-2 text-[6px] text-[var(--text-muted)]">{i + 1}</span>
           <span className="h-1 flex-[2] rounded-full bg-[var(--border-medium)]" />
           <span
-            className="flex-1 rounded px-0.5 py-0.5 text-center text-[6px] font-bold uppercase"
+            className="flex-1 rounded-sm px-0.5 py-0.5 text-center text-[6px] font-semibold uppercase"
             style={{ color: row.color, background: `color-mix(in srgb, ${row.color} 16%, transparent)` }}
           >
             {row.status.slice(0, 4)}
@@ -174,7 +174,7 @@ function CalendarPreview() {
         {events.map((count, i) => (
           <div
             key={i}
-            className={`flex h-5 items-center justify-center rounded text-[7px] ${
+            className={`flex h-5 items-center justify-center rounded-sm text-[7px] ${
               count > 0 ? 'bg-[color:color-mix(in_srgb,var(--accent-primary)_15%,transparent)] font-medium text-[var(--accent-primary-hover)]' : 'text-[var(--text-muted)]'
             }`}
           >
@@ -249,20 +249,20 @@ interface PreviewMockupProps {
 export function PreviewMockup({ activeView, onViewChange, reducedMotion }: PreviewMockupProps) {
   return (
     <div className="relative mx-auto w-full max-w-lg select-none" aria-hidden>
-      <div className="absolute -inset-6 rounded-[2rem] bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] blur-3xl" />
+      <div className="absolute -inset-6 rounded-2xl bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] blur-3xl" />
       <div className="absolute -right-4 -top-4 h-24 w-24 rounded-full bg-[color:color-mix(in_srgb,var(--accent-secondary)_8%,transparent)] blur-2xl" />
 
       <motion.div
         initial={reducedMotion ? false : { y: 16, scale: 0.98 }}
         animate={{ y: 0, scale: 1 }}
         transition={{ duration: 0.55, delay: 0.1, ease: MOTION_EASE }}
-        className="relative overflow-hidden rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] shadow-[0_32px_64px_color-mix(in_srgb,var(--bg-base)_70%,transparent),0_0_0_1px_color-mix(in_srgb,var(--accent-primary)_12%,transparent)]"
+        className="relative overflow-hidden rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] shadow-lg"
       >
         <div className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] px-4 py-2.5">
           <span className="h-2.5 w-2.5 rounded-full bg-[color:color-mix(in_srgb,var(--accent-red)_80%,transparent)]" />
           <span className="h-2.5 w-2.5 rounded-full bg-[color:color-mix(in_srgb,var(--accent-yellow)_80%,transparent)]" />
           <span className="h-2.5 w-2.5 rounded-full bg-[color:color-mix(in_srgb,var(--accent-green)_80%,transparent)]" />
-          <span className="ml-2 text-[10px] text-[var(--text-muted)]">Espacios — Vista previa</span>
+          <span className="ml-2 text-2xs text-[var(--text-muted)]">Espacios — Vista previa</span>
         </div>
 
         <div className="flex h-64">
@@ -274,8 +274,9 @@ export function PreviewMockup({ activeView, onViewChange, reducedMotion }: Previ
                 return (
                   <Button variant="none" size="none"
                     key={tab.id}
+                    tabIndex={-1}
                     onClick={() => onViewChange(tab.id)}
-                    className={`rounded-md px-2 py-0.5 text-[8px] transition-colors ${
+                    className={`rounded-md px-2 py-0.5 text-2xs transition-colors ${
                       isActive
                         ? 'bg-[color:color-mix(in_srgb,var(--accent-primary)_20%,transparent)] font-semibold text-[var(--accent-primary-hover)]'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'

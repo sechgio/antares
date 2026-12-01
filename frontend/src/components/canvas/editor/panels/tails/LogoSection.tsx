@@ -19,7 +19,7 @@ export default function LogoSection({ layer, logoSideConflict, setMeta }: Sectio
           />
         </PropRow>
         {logoSideConflict && (
-          <p className="text-[10px] leading-snug" style={{ color: 'var(--cv-text-muted)' }}>
+          <p className="text-2xs leading-snug" style={{ color: 'var(--cv-text-muted)' }}>
             Otra capa usa este lado; ambas mostrarán el mismo logo.
           </p>
         )}

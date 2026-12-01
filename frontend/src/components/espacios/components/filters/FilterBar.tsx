@@ -13,7 +13,7 @@ const PRIORITY_FILTER_OPTIONS = [
 ];
 
 const CTRL =
-  'h-8 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs text-[var(--text-secondary)] outline-none transition-colors placeholder:text-[var(--text-muted)] hover:border-[var(--border-medium)] hover:text-[var(--text-primary)] focus:border-[var(--border-medium)] focus:text-[var(--text-primary)]';
+  'h-8 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-sm text-[var(--text-secondary)] outline-none transition-colors placeholder:text-[var(--text-muted)] hover:border-[var(--border-medium)] hover:text-[var(--text-primary)] focus:border-[var(--border-medium)] focus:text-[var(--text-primary)]';
 
 interface FilterBarProps {
   filters: TareaFilters;
@@ -93,7 +93,7 @@ export default function FilterBar({
           type="checkbox"
           checked={filters.showClosed}
           onChange={(e) => onChange({ showClosed: e.target.checked })}
-          className="h-3 w-3 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)]"
+          className="h-3 w-3 rounded-sm border-[var(--border-subtle)] accent-[var(--accent-primary)]"
         />
         <span className="whitespace-nowrap">Incluir completadas</span>
       </label>
@@ -110,7 +110,7 @@ export default function FilterBar({
       )}
 
       <span
-        className="px-1 text-[11px] tabular-nums text-[var(--text-muted)]"
+        className="px-1 text-xs tabular-nums text-[var(--text-muted)]"
         title="Atajos: N nueva · / buscar · 1–5 vistas"
       >
         {resultCount} {resultCount === 1 ? 'tarea' : 'tareas'}
@@ -119,9 +119,9 @@ export default function FilterBar({
       <div className="ml-auto">
         <Button variant="none" size="none"
           onClick={onAddTask}
-          className="inline-flex h-8 items-center gap-1 rounded-full border border-[var(--text-primary)] bg-[var(--text-primary)] px-3 text-xs font-medium text-[var(--bg-elevated)] transition-opacity hover:opacity-90"
+          className="inline-flex h-8 items-center gap-1 rounded-full border border-[var(--text-primary)] bg-[var(--text-primary)] px-3 text-sm font-medium text-[var(--bg-elevated)] transition-opacity hover:opacity-90"
         >
-          <Plus className="h-3.5 w-3.5" strokeWidth={2.25} />
+          <Plus className="h-3.5 w-3.5" />
           Nueva tarea
         </Button>
       </div>

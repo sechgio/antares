@@ -195,17 +195,17 @@ function PdfMultiViewer({
       >
         <div className="w-16 h-16 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] flex items-center justify-center">
           <AlertCircle
-            size={28}
-            className="text-[var(--accent-primary)] opacity-60"
+            size={32}
+            className="text-[var(--accent-text)] opacity-60"
           />
         </div>
         <div className="text-center space-y-1.5">
-          <p className="text-[12px] font-medium text-[var(--text-primary)]">
+          <p className="text-sm font-medium text-[var(--text-primary)]">
             No se pudo renderizar la vista previa
           </p>
           <p
-            className="text-[10px] text-[var(--text-muted)] max-w-[280px] leading-relaxed"
-            style={{ fontFamily: "'Roboto Mono', monospace" }}
+            className="text-2xs text-[var(--text-muted)] max-w-[280px] leading-relaxed"
+            style={{ fontFamily: 'var(--app-code-font)' }}
           >
             {renderError}
           </p>
@@ -215,10 +215,10 @@ function PdfMultiViewer({
             variant="none"
             size="none"
             onClick={() => setRenderKey((value) => value + 1)}
-            className="flex items-center gap-1.5 bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] hover:bg-[color:color-mix(in_srgb,var(--accent-primary)_20%,transparent)] border border-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)] text-[var(--accent-primary)] rounded-md px-4 py-2 text-[10px] tracking-wider transition-colors"
-            style={{ fontFamily: "'Roboto Mono', monospace" }}
+            className="flex items-center gap-1.5 bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] hover:bg-[color:color-mix(in_srgb,var(--accent-primary)_20%,transparent)] border border-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)] text-[var(--accent-text)] rounded-md px-4 py-2 text-2xs tracking-eyebrow transition-colors"
+            style={{ fontFamily: 'var(--app-code-font)' }}
           >
-            <RefreshCw size={11} />
+            <RefreshCw size={12} />
             Reintentar
           </Button>
           <Button
@@ -232,10 +232,10 @@ function PdfMultiViewer({
               a.click();
               setTimeout(() => URL.revokeObjectURL(url), 5000);
             }}
-            className="flex items-center gap-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--bg-input)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-md px-4 py-2 text-[10px] tracking-wider transition-colors"
-            style={{ fontFamily: "'Roboto Mono', monospace" }}
+            className="flex items-center gap-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--bg-input)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-md px-4 py-2 text-2xs tracking-eyebrow transition-colors"
+            style={{ fontFamily: 'var(--app-code-font)' }}
           >
-            <FileDown size={11} />
+            <FileDown size={12} />
             Descargar PDF
           </Button>
         </div>
@@ -256,7 +256,7 @@ function PdfMultiViewer({
         {pageImgs.map((p) => (
           <div
             key={p.pageNum}
-            className="relative mx-auto bg-white rounded-xl shadow-2xl shadow-black/50"
+            className="relative mx-auto bg-paper rounded-xl shadow-lg"
             style={{ width: `${(zoom / 100) * 100}%`, maxWidth: "100%" }}
           >
             <img
@@ -268,15 +268,15 @@ function PdfMultiViewer({
               loading="lazy"
             />
             <div
-              className="absolute bottom-3 right-3 flex items-center gap-1.5 border border-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)] rounded px-2 py-1"
+              className="absolute bottom-3 right-3 flex items-center gap-1.5 border border-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)] rounded-sm px-2 py-1"
               style={{
-                fontFamily: "'Roboto Mono', monospace",
+                fontFamily: 'var(--app-code-font)',
                 backgroundColor:
                   "color-mix(in srgb, var(--bg-base) 80%, transparent)",
               }}
             >
-              <span className="text-[8px] text-[var(--text-muted)]">N°</span>
-              <span className="text-[10px] font-medium text-[var(--accent-primary)] tracking-widest">
+              <span className="text-2xs text-[var(--text-muted)]">N°</span>
+              <span className="text-2xs font-medium text-[var(--accent-text)] tracking-eyebrow">
                 {pad(desde + p.pageNum - 1, padLen)}
               </span>
             </div>
@@ -285,12 +285,12 @@ function PdfMultiViewer({
         {renderingPage > 0 && (
           <div className="flex items-center gap-2.5 py-4 text-[var(--text-muted)]">
             <RefreshCw
-              size={11}
-              className="animate-spin text-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] flex-shrink-0"
+              size={12}
+              className="animate-spin text-[var(--accent-text)] flex-shrink-0"
             />
             <span
-              className="text-[10px] tracking-widest"
-              style={{ fontFamily: "'Roboto Mono', monospace" }}
+              className="text-2xs tracking-eyebrow"
+              style={{ fontFamily: 'var(--app-code-font)' }}
             >
               renderizando {renderingPage} / {previewCount}…
             </span>
@@ -299,8 +299,8 @@ function PdfMultiViewer({
         {isCapped && renderingPage === 0 && pageImgs.length > 0 && (
           <div className="w-full border border-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] bg-[var(--accent-primary)]/[0.03] rounded-md px-4 py-3 text-center">
             <p
-              className="text-[10px] text-[color:color-mix(in_srgb,var(--accent-primary)_50%,transparent)] tracking-wider"
-              style={{ fontFamily: "'Roboto Mono', monospace" }}
+              className="text-2xs text-[var(--accent-text)] tracking-eyebrow"
+              style={{ fontFamily: 'var(--app-code-font)' }}
             >
               vista previa: {MAX_PREVIEW_PAGES} de {total} páginas
             </p>
@@ -318,12 +318,12 @@ function EmptyPreview({ loading }: { loading: boolean }) {
       {loading ? (
         <>
           <Loader2
-            size={22}
-            className="animate-spin text-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)]"
+            size={24}
+            className="animate-spin text-[var(--accent-text)]"
           />
           <span
-            className="text-[11px] tracking-widest"
-            style={{ fontFamily: "'Roboto Mono', monospace" }}
+            className="text-xs tracking-eyebrow"
+            style={{ fontFamily: 'var(--app-code-font)' }}
           >
             cargando formatos…
           </span>
@@ -332,13 +332,13 @@ function EmptyPreview({ loading }: { loading: boolean }) {
         <>
           <div className="w-20 h-20 border border-[var(--border-subtle)] rounded-lg flex items-center justify-center">
             <ScanLine
-              size={28}
+              size={32}
               className="text-[var(--text-muted)] opacity-70"
             />
           </div>
           <span
-            className="text-[11px] tracking-widest text-[var(--text-muted)]"
-            style={{ fontFamily: "'Roboto Mono', monospace" }}
+            className="text-xs tracking-eyebrow text-[var(--text-muted)]"
+            style={{ fontFamily: 'var(--app-code-font)' }}
           >
             sin vista previa
           </span>
@@ -371,10 +371,10 @@ function MappingEditor({
     <div className="space-y-3">
       <div className="flex items-center justify-between mb-2">
         <p
-          className="text-[9px] tracking-[0.25em] uppercase text-[var(--accent-primary)]"
-          style={{ fontFamily: "'Roboto Mono', monospace" }}
+          className="text-2xs tracking-eyebrow uppercase text-[var(--accent-text)] font-semibold"
+          style={{ fontFamily: 'var(--app-code-font)' }}
         >
-          <Move size={10} className="inline mr-1.5" />
+          <Move size={12} className="inline mr-1.5" />
           Mapping Visual
         </p>
       </div>
@@ -391,8 +391,8 @@ function MappingEditor({
         ].map(({ label, key, step }) => (
           <div key={key}>
             <div
-              className="text-[8px] text-[var(--text-muted)] tracking-widest mb-1"
-              style={{ fontFamily: "'Roboto Mono', monospace" }}
+              className="text-2xs text-[var(--text-muted)] tracking-eyebrow mb-1"
+              style={{ fontFamily: 'var(--app-code-font)' }}
             >
               {label}
             </div>
@@ -402,15 +402,15 @@ function MappingEditor({
               value={mapping[key] as number}
               onChange={(e) => set(key, parseFloat(e.target.value) || 0)}
               aria-label={label}
-              className="w-full bg-[var(--bg-base)] border border-[var(--border-subtle)] hover:border-[var(--border-medium)] focus:border-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] rounded px-2 py-1.5 text-[var(--text-primary)] text-[11px] focus:outline-none transition-colors"
-              style={{ fontFamily: "'Roboto Mono', monospace" }}
+              className="w-full bg-[var(--bg-base)] border border-[var(--border-subtle)] hover:border-[var(--border-medium)] focus:border-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] rounded-sm px-2 py-1.5 text-[var(--text-primary)] text-xs focus:outline-none transition-colors"
+              style={{ fontFamily: 'var(--app-code-font)' }}
             />
           </div>
         ))}
         <div>
           <div
-            className="text-[8px] text-[var(--text-muted)] tracking-widest mb-1"
-            style={{ fontFamily: "'Roboto Mono', monospace" }}
+            className="text-2xs text-[var(--text-muted)] tracking-eyebrow mb-1"
+            style={{ fontFamily: 'var(--app-code-font)' }}
           >
             Fuente
           </div>
@@ -438,13 +438,13 @@ function MappingEditor({
 
       <div className="border border-[var(--border-subtle)] bg-[var(--bg-elevated)] rounded-md p-3 text-center">
         <span
-          className="text-[9px] text-[var(--text-muted)] block mb-1"
-          style={{ fontFamily: "'Roboto Mono', monospace" }}
+          className="text-2xs text-[var(--text-muted)] block mb-1"
+          style={{ fontFamily: 'var(--app-code-font)' }}
         >
           Ejemplo
         </span>
         <span
-          className="font-bold"
+          className="font-semibold"
           style={{
             fontFamily: mappingFontNameToCss(mapping.font_name),
             fontWeight: mappingFontWeight(mapping.font_name),
@@ -465,20 +465,20 @@ function MappingEditor({
           variant="none"
           size="none"
           onClick={onSave}
-          className="flex-1 flex items-center justify-center gap-1.5 bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] hover:bg-[color:color-mix(in_srgb,var(--accent-primary)_20%,transparent)] border border-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)] text-[var(--accent-primary)] rounded-md py-2 text-[10px] tracking-wider transition-colors"
-          style={{ fontFamily: "'Roboto Mono', monospace" }}
+          className="flex-1 flex items-center justify-center gap-1.5 bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] hover:bg-[color:color-mix(in_srgb,var(--accent-primary)_20%,transparent)] border border-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)] text-[var(--accent-text)] rounded-md py-2 text-2xs tracking-eyebrow transition-colors"
+          style={{ fontFamily: 'var(--app-code-font)' }}
         >
-          <Check size={11} />
+          <Check size={12} />
           Guardar
         </Button>
         <Button
           variant="none"
           size="none"
           onClick={onCancel}
-          className="flex-1 flex items-center justify-center gap-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-md py-2 text-[10px] tracking-wider transition-colors"
-          style={{ fontFamily: "'Roboto Mono', monospace" }}
+          className="flex-1 flex items-center justify-center gap-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-md py-2 text-2xs tracking-eyebrow transition-colors"
+          style={{ fontFamily: 'var(--app-code-font)' }}
         >
-          <X size={11} />
+          <X size={12} />
           Cancelar
         </Button>
       </div>
@@ -545,7 +545,7 @@ function UploadModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+          <h3 className="text-md font-semibold text-[var(--text-primary)]">
             Subir Formato PDF
           </h3>
           <Button
@@ -560,8 +560,8 @@ function UploadModal({
 
         <div>
           <label
-            className="text-[9px] text-[var(--text-muted)] tracking-widest uppercase block mb-1.5"
-            style={{ fontFamily: "'Roboto Mono', monospace" }}
+            className="text-2xs text-[var(--text-muted)] tracking-eyebrow uppercase block mb-1.5 font-semibold"
+            style={{ fontFamily: 'var(--app-code-font)' }}
           >
             Nombre
           </label>
@@ -570,14 +570,14 @@ function UploadModal({
             value={nombre}
             onChange={(e) => setNombre(e.target.value)}
             placeholder="Ej: Formato Inspección"
-            className="w-full bg-[var(--bg-base)] border border-[var(--border-subtle)] hover:border-[var(--border-medium)] focus:border-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] rounded-md px-3 py-2.5 text-[var(--text-primary)] text-sm focus:outline-none transition-colors"
+            className="w-full bg-[var(--bg-base)] border border-[var(--border-subtle)] hover:border-[var(--border-medium)] focus:border-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] rounded-md px-3 py-2.5 text-[var(--text-primary)] text-base focus:outline-none transition-colors"
           />
         </div>
 
         <div>
           <label
-            className="text-[9px] text-[var(--text-muted)] tracking-widest uppercase block mb-1.5"
-            style={{ fontFamily: "'Roboto Mono', monospace" }}
+            className="text-2xs text-[var(--text-muted)] tracking-eyebrow uppercase block mb-1.5 font-semibold"
+            style={{ fontFamily: 'var(--app-code-font)' }}
           >
             Archivo PDF
           </label>
@@ -609,13 +609,13 @@ function UploadModal({
               size={14}
               className={
                 dragOver
-                  ? "text-[var(--accent-primary)]"
+                  ? "text-[var(--accent-text)]"
                   : "text-[var(--text-muted)]"
               }
             />
             <span
-              className={`text-[11px] truncate ${dragOver ? "text-[var(--accent-primary)]" : "text-[var(--text-secondary)]"}`}
-              style={{ fontFamily: "'Roboto Mono', monospace" }}
+              className={`text-xs truncate ${dragOver ? "text-[var(--accent-text)]" : "text-[var(--text-secondary)]"}`}
+              style={{ fontFamily: 'var(--app-code-font)' }}
             >
               {dragOver
                 ? "Suelta el PDF aquí"
@@ -644,8 +644,8 @@ function UploadModal({
             />
           </Button>
           <span
-            className="text-[11px] text-[var(--text-secondary)]"
-            style={{ fontFamily: "'Roboto Mono', monospace" }}
+            className="text-xs text-[var(--text-secondary)]"
+            style={{ fontFamily: 'var(--app-code-font)' }}
           >
             {persisted ? "Persistente" : "Temporal (se pierde al cerrar)"}
           </span>
@@ -654,12 +654,12 @@ function UploadModal({
         {error && (
           <div className="flex items-start gap-2 bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] border border-[color:color-mix(in_srgb,var(--accent-red)_30%,transparent)] rounded-md p-2.5">
             <AlertCircle
-              size={11}
+              size={12}
               className="text-[var(--accent-red)] mt-0.5 flex-shrink-0"
             />
             <p
-              className="text-[11px] text-[var(--accent-red)]"
-              style={{ fontFamily: "'Roboto Mono', monospace" }}
+              className="text-xs text-[var(--accent-red)]"
+              style={{ fontFamily: 'var(--app-code-font)' }}
             >
               {error}
             </p>
@@ -671,13 +671,13 @@ function UploadModal({
           size="none"
           onClick={handleUpload}
           disabled={!file || !nombre.trim() || uploading}
-          className="w-full flex items-center justify-center gap-2 bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] hover:bg-[color:color-mix(in_srgb,var(--accent-primary)_20%,transparent)] border border-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)] text-[var(--accent-primary)] disabled:opacity-30 disabled:pointer-events-none rounded-lg py-2.5 text-[11px] tracking-wider transition-colors"
-          style={{ fontFamily: "'Roboto Mono', monospace" }}
+          className="w-full flex items-center justify-center gap-2 bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] hover:bg-[color:color-mix(in_srgb,var(--accent-primary)_20%,transparent)] border border-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)] text-[var(--accent-text)] disabled:opacity-30 disabled:pointer-events-none rounded-lg py-2.5 text-xs tracking-eyebrow transition-colors"
+          style={{ fontFamily: 'var(--app-code-font)' }}
         >
           {uploading ? (
-            <Loader2 size={13} className="animate-spin" />
+            <Loader2 size={14} className="animate-spin" />
           ) : (
-            <Upload size={13} />
+            <Upload size={14} />
           )}
           {uploading ? "Subiendo…" : "Subir Formato"}
         </Button>
@@ -698,14 +698,14 @@ function Row({
   return (
     <div className="flex items-center justify-between px-3 py-2">
       <span
-        className="text-[10px] text-[var(--text-muted)]"
-        style={{ fontFamily: "'Roboto Mono', monospace" }}
+        className="text-2xs text-[var(--text-muted)]"
+        style={{ fontFamily: 'var(--app-code-font)' }}
       >
         {label}
       </span>
       <span
-        className={`text-[10px] font-medium ${valueClass}`}
-        style={{ fontFamily: "'Roboto Mono', monospace" }}
+        className={`text-2xs font-medium ${valueClass}`}
+        style={{ fontFamily: 'var(--app-code-font)' }}
       >
         {value}
       </span>
@@ -964,7 +964,6 @@ export default function FormatosView() {
     <div
       data-surface="formatos"
       className="flex h-full min-h-0 overflow-hidden bg-[var(--bg-base)] text-[var(--text-primary)]"
-      style={{ fontFamily: "'Outfit', sans-serif" }}
     >
       <div
         data-surface-part="preview"
@@ -981,10 +980,10 @@ export default function FormatosView() {
 
         <div className="relative z-10 flex h-11 items-center justify-between px-6 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-2.5">
-            <ScanLine size={13} className="text-[var(--accent-primary)]" />
+            <ScanLine size={14} className="text-[var(--accent-text)]" />
             <span
-              className="text-[10px] tracking-[0.22em] uppercase text-[var(--text-muted)]"
-              style={{ fontFamily: "'Roboto Mono', monospace" }}
+              className="text-2xs tracking-eyebrow uppercase text-[var(--text-muted)] font-semibold"
+              style={{ fontFamily: 'var(--app-code-font)' }}
             >
               {mappingMode
                 ? "Vista template · arrastra el recuadro"
@@ -994,11 +993,11 @@ export default function FormatosView() {
           <div className="flex items-center gap-3">
             <div
               data-testid="formatos-context-title"
-              className="flex items-center gap-1.5 border border-[var(--border-subtle)] rounded px-2.5 py-1 bg-[var(--bg-elevated)]"
-              style={{ fontFamily: "'Roboto Mono', monospace" }}
+              className="flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-2.5 py-1 bg-[var(--bg-elevated)]"
+              style={{ fontFamily: 'var(--app-code-font)' }}
             >
-              <FileText size={9} className="text-[color:color-mix(in_srgb,var(--accent-primary)_60%,transparent)]" />
-              <span className="text-[9px] font-medium tracking-[0.22em] uppercase text-[var(--text-secondary)]">
+              <FileText size={12} className="text-[var(--accent-text)]" />
+              <span className="text-2xs font-semibold tracking-eyebrow uppercase text-[var(--text-secondary)]">
                 FORMATOS PDF
               </span>
               {(mappingMode || previewBlob) && (
@@ -1008,7 +1007,7 @@ export default function FormatosView() {
                     variant="none"
                     size="none"
                     onClick={() => setZoom((z) => clampZoom(z - zoomStep))}
-                    className="w-4 h-4 rounded bg-[var(--bg-base)] hover:bg-[var(--bg-input)] text-[var(--accent-primary)] text-[10px] font-bold flex items-center justify-center transition-colors leading-none"
+                    className="w-4 h-4 rounded-sm bg-[var(--bg-base)] hover:bg-[var(--bg-input)] text-[var(--accent-text)] text-2xs font-semibold flex items-center justify-center transition-colors leading-none"
                   >
                     −
                   </Button>
@@ -1043,14 +1042,14 @@ export default function FormatosView() {
                         setZoom((z) => clampZoom(z - zoomStep));
                       }
                     }}
-                    className="w-[38px] text-center text-[9px] text-[var(--accent-primary)] font-medium bg-transparent outline-none border-b border-transparent hover:border-[var(--border-medium)] focus:border-[var(--accent-primary)] transition-colors"
+                    className="w-[38px] text-center text-2xs text-[var(--accent-text)] font-medium bg-transparent outline-none border-b border-transparent hover:border-[var(--border-medium)] focus:border-[var(--accent-primary)] transition-colors"
                     title={`Zoom (${ZOOM_MIN}–${ZOOM_MAX}%)`}
                   />
                   <Button
                     variant="none"
                     size="none"
                     onClick={() => setZoom((z) => clampZoom(z + zoomStep))}
-                    className="w-4 h-4 rounded bg-[var(--bg-base)] hover:bg-[var(--bg-input)] text-[var(--accent-primary)] text-[10px] font-bold flex items-center justify-center transition-colors leading-none"
+                    className="w-4 h-4 rounded-sm bg-[var(--bg-base)] hover:bg-[var(--bg-input)] text-[var(--accent-text)] text-2xs font-semibold flex items-center justify-center transition-colors leading-none"
                   >
                     +
                   </Button>
@@ -1058,7 +1057,7 @@ export default function FormatosView() {
                     variant="none"
                     size="none"
                     onClick={() => setZoom(100)}
-                    className="text-[8px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+                    className="text-2xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
                   >
                     reset
                   </Button>
@@ -1068,13 +1067,13 @@ export default function FormatosView() {
 
             {previewBlob && previewPagesShown > 0 && (
               <div
-                className="flex items-center gap-1.5 border border-[var(--border-subtle)] rounded px-2.5 py-1 bg-[var(--bg-elevated)]"
-                style={{ fontFamily: "'Roboto Mono', monospace" }}
+                className="flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-2.5 py-1 bg-[var(--bg-elevated)]"
+                style={{ fontFamily: 'var(--app-code-font)' }}
               >
-                <span className="text-[9px] tracking-wider text-[var(--text-muted)]">
+                <span className="text-2xs tracking-eyebrow text-[var(--text-muted)]">
                   N°
                 </span>
-                <span className="text-[10px] font-medium text-[var(--text-primary)] tracking-wider">
+                <span className="text-2xs font-medium text-[var(--text-primary)] tracking-eyebrow">
                   {pad(previewDesde, padLen)}
                   {previewTotal > 1
                     ? ` → ${pad(previewDesde + previewTotal - 1, padLen)}`
@@ -1085,12 +1084,12 @@ export default function FormatosView() {
             {previewLoading && (
               <div className="flex items-center gap-1.5">
                 <RefreshCw
-                  size={9}
-                  className="animate-spin text-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)]"
+                  size={12}
+                  className="animate-spin text-[var(--accent-text)]"
                 />
                 <span
-                  className="text-[9px] tracking-wider text-[var(--text-muted)]"
-                  style={{ fontFamily: "'Roboto Mono', monospace" }}
+                  className="text-2xs tracking-eyebrow text-[var(--text-muted)]"
+                  style={{ fontFamily: 'var(--app-code-font)' }}
                 >
                   actualizando…
                 </span>
@@ -1098,11 +1097,11 @@ export default function FormatosView() {
             )}
             {previewBlob && previewPagesShown > 0 && (
               <div
-                className="flex items-center gap-1.5 border border-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)] rounded px-2.5 py-1 bg-[var(--accent-primary)]/[0.04]"
-                style={{ fontFamily: "'Roboto Mono', monospace" }}
+                className="flex items-center gap-1.5 border border-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)] rounded-sm px-2.5 py-1 bg-[var(--accent-primary)]/[0.04]"
+                style={{ fontFamily: 'var(--app-code-font)' }}
               >
-                <Layers size={9} className="text-[color:color-mix(in_srgb,var(--accent-primary)_60%,transparent)]" />
-                <span className="text-[10px] font-medium text-[var(--accent-primary)] tracking-wider">
+                <Layers size={12} className="text-[var(--accent-text)]" />
+                <span className="text-2xs font-medium text-[var(--accent-text)] tracking-eyebrow">
                   {isCapped
                     ? `${MAX_PREVIEW_PAGES} / ${previewTotal}`
                     : previewPagesShown}{" "}
@@ -1157,8 +1156,8 @@ export default function FormatosView() {
           <section>
             <div className="flex items-center justify-between mb-3">
               <p
-                className="text-[9px] tracking-[0.25em] uppercase text-[var(--text-muted)]"
-                style={{ fontFamily: "'Roboto Mono', monospace" }}
+                className="text-2xs tracking-eyebrow uppercase text-[var(--text-muted)] font-semibold"
+                style={{ fontFamily: 'var(--app-code-font)' }}
               >
                 Formato
               </p>
@@ -1166,10 +1165,10 @@ export default function FormatosView() {
                 variant="none"
                 size="none"
                 onClick={() => setShowUpload(true)}
-                className="flex items-center gap-1 text-[9px] text-[color:color-mix(in_srgb,var(--accent-primary)_60%,transparent)] hover:text-[var(--accent-primary)] transition-colors"
-                style={{ fontFamily: "'Roboto Mono', monospace" }}
+                className="flex items-center gap-1 text-2xs text-[var(--accent-text)] hover:text-[var(--accent-text)] transition-colors"
+                style={{ fontFamily: 'var(--app-code-font)' }}
               >
-                <Plus size={10} />
+                <Plus size={12} />
                 subir
               </Button>
             </div>
@@ -1201,22 +1200,22 @@ export default function FormatosView() {
                   }`}
                 >
                   <FileText
-                    size={13}
+                    size={14}
                     className={
                       f.id === selectedId
-                        ? "text-[var(--accent-primary)]"
+                        ? "text-[var(--accent-text)]"
                         : "text-[var(--text-muted)]"
                     }
                   />
                   <div className="flex-1 min-w-0">
                     <div
-                      className={`text-[11px] font-medium truncate ${f.id === selectedId ? "text-[var(--accent-primary)]" : "text-[var(--text-primary)]"}`}
+                      className={`text-xs font-medium truncate ${f.id === selectedId ? "text-[var(--accent-text)]" : "text-[var(--text-primary)]"}`}
                     >
                       {f.nombre}
                     </div>
                     <div
-                      className="text-[8px] text-[var(--text-muted)] tracking-widest uppercase"
-                      style={{ fontFamily: "'Roboto Mono', monospace" }}
+                      className="text-2xs text-[var(--text-muted)] tracking-eyebrow uppercase font-semibold"
+                      style={{ fontFamily: 'var(--app-code-font)' }}
                     >
                       {f.origen}
                       {!f.has_mapping && f.strategy === "visual_overlay"
@@ -1243,8 +1242,8 @@ export default function FormatosView() {
               ))}
               {formats.length === 0 && !loadingFormats && (
                 <div
-                  className="text-center text-[10px] text-[var(--text-muted)] py-4"
-                  style={{ fontFamily: "'Roboto Mono', monospace" }}
+                  className="text-center text-2xs text-[var(--text-muted)] py-4"
+                  style={{ fontFamily: 'var(--app-code-font)' }}
                 >
                   Sin formatos
                 </div>
@@ -1281,18 +1280,18 @@ export default function FormatosView() {
                     <div className="flex items-center gap-2">
                       {mappingMode ? (
                         <Eye
-                          size={13}
-                          className="text-[var(--accent-primary)]"
+                          size={14}
+                          className="text-[var(--accent-text)]"
                         />
                       ) : (
                         <Settings2
-                          size={13}
+                          size={14}
                           className="text-[var(--text-muted)]"
                         />
                       )}
                       <span
-                        className="text-[10px] tracking-wider text-[var(--text-secondary)]"
-                        style={{ fontFamily: "'Roboto Mono', monospace" }}
+                        className="text-2xs tracking-eyebrow text-[var(--text-secondary)]"
+                        style={{ fontFamily: 'var(--app-code-font)' }}
                       >
                         {mappingMode
                           ? "Editando mapping"
@@ -1304,16 +1303,16 @@ export default function FormatosView() {
                     {!selected.has_mapping &&
                       selected.strategy === "visual_overlay" && (
                         <span
-                          className="text-[8px] text-[var(--accent-red)] tracking-wider"
-                          style={{ fontFamily: "'Roboto Mono', monospace" }}
+                          className="text-2xs text-[var(--accent-red)] tracking-eyebrow"
+                          style={{ fontFamily: 'var(--app-code-font)' }}
                         >
                           requerido
                         </span>
                       )}
                     {selected.strategy === "simple_overlay" && (
                       <span
-                        className="text-[8px] text-[color:color-mix(in_srgb,var(--accent-primary)_50%,transparent)] tracking-wider"
-                        style={{ fontFamily: "'Roboto Mono', monospace" }}
+                        className="text-2xs text-[var(--accent-text)] tracking-eyebrow"
+                        style={{ fontFamily: 'var(--app-code-font)' }}
                       >
                         opcional
                       </span>
@@ -1343,16 +1342,16 @@ export default function FormatosView() {
           {selected && !mappingMode && (
             <section>
               <p
-                className="text-[9px] tracking-[0.25em] uppercase text-[var(--text-muted)] mb-3"
-                style={{ fontFamily: "'Roboto Mono', monospace" }}
+                className="text-2xs tracking-eyebrow uppercase text-[var(--text-muted)] mb-3 font-semibold"
+                style={{ fontFamily: 'var(--app-code-font)' }}
               >
                 Rango de números
               </p>
               <div className="space-y-2.5">
                 <div>
                   <div
-                    className="text-[9px] text-[var(--text-muted)] tracking-widest mb-1.5"
-                    style={{ fontFamily: "'Roboto Mono', monospace" }}
+                    className="text-2xs text-[var(--text-muted)] tracking-eyebrow mb-1.5"
+                    style={{ fontFamily: 'var(--app-code-font)' }}
                   >
                     DESDE
                   </div>
@@ -1367,12 +1366,12 @@ export default function FormatosView() {
                           Math.max(numMin, parseInt(e.target.value) || numMin),
                         )
                       }
-                      className="w-full bg-[var(--bg-base)] border border-[var(--border-subtle)] hover:border-[var(--border-medium)] focus:border-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] rounded-md px-3 py-2.5 text-[var(--text-primary)] text-sm focus:outline-none transition-colors pr-24"
-                      style={{ fontFamily: "'Roboto Mono', monospace" }}
+                      className="w-full bg-[var(--bg-base)] border border-[var(--border-subtle)] hover:border-[var(--border-medium)] focus:border-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] rounded-md px-3 py-2.5 text-[var(--text-primary)] text-base focus:outline-none transition-colors pr-24"
+                      style={{ fontFamily: 'var(--app-code-font)' }}
                     />
                     <span
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[color:color-mix(in_srgb,var(--accent-primary)_50%,transparent)] tracking-wider pointer-events-none"
-                      style={{ fontFamily: "'Roboto Mono', monospace" }}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-[var(--accent-text)] tracking-eyebrow pointer-events-none"
+                      style={{ fontFamily: 'var(--app-code-font)' }}
                     >
                       {pad(desde, padLen)}
                     </span>
@@ -1381,15 +1380,15 @@ export default function FormatosView() {
                 <div className="flex items-center gap-2 px-1">
                   <div className="flex-1 h-px bg-[var(--bg-elevated)]" />
                   <ChevronRight
-                    size={10}
+                    size={12}
                     className="text-[var(--text-muted)]"
                   />
                   <div className="flex-1 h-px bg-[var(--bg-elevated)]" />
                 </div>
                 <div>
                   <div
-                    className="text-[9px] text-[var(--text-muted)] tracking-widest mb-1.5"
-                    style={{ fontFamily: "'Roboto Mono', monospace" }}
+                    className="text-2xs text-[var(--text-muted)] tracking-eyebrow mb-1.5"
+                    style={{ fontFamily: 'var(--app-code-font)' }}
                   >
                     HASTA
                   </div>
@@ -1404,12 +1403,12 @@ export default function FormatosView() {
                           Math.max(desde, parseInt(e.target.value) || desde),
                         )
                       }
-                      className="w-full bg-[var(--bg-base)] border border-[var(--border-subtle)] hover:border-[var(--border-medium)] focus:border-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] rounded-md px-3 py-2.5 text-[var(--text-primary)] text-sm focus:outline-none transition-colors pr-24"
-                      style={{ fontFamily: "'Roboto Mono', monospace" }}
+                      className="w-full bg-[var(--bg-base)] border border-[var(--border-subtle)] hover:border-[var(--border-medium)] focus:border-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] rounded-md px-3 py-2.5 text-[var(--text-primary)] text-base focus:outline-none transition-colors pr-24"
+                      style={{ fontFamily: 'var(--app-code-font)' }}
                     />
                     <span
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[color:color-mix(in_srgb,var(--accent-primary)_50%,transparent)] tracking-wider pointer-events-none"
-                      style={{ fontFamily: "'Roboto Mono', monospace" }}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-[var(--accent-text)] tracking-eyebrow pointer-events-none"
+                      style={{ fontFamily: 'var(--app-code-font)' }}
                     >
                       {pad(hasta, padLen)}
                     </span>
@@ -1424,8 +1423,8 @@ export default function FormatosView() {
               <div className="border-t border-[var(--border-subtle)]" />
               <section>
                 <p
-                  className="text-[9px] tracking-[0.25em] uppercase text-[var(--text-muted)] mb-3"
-                  style={{ fontFamily: "'Roboto Mono', monospace" }}
+                  className="text-2xs tracking-eyebrow uppercase text-[var(--text-muted)] mb-3 font-semibold"
+                  style={{ fontFamily: 'var(--app-code-font)' }}
                 >
                   Resumen
                 </p>
@@ -1441,7 +1440,7 @@ export default function FormatosView() {
                     valueClass={
                       total > maxPages
                         ? "text-[var(--accent-red)]"
-                        : "text-[var(--accent-primary)]"
+                        : "text-[var(--accent-text)]"
                     }
                   />
                   <Row
@@ -1474,12 +1473,12 @@ export default function FormatosView() {
           {error && (
             <div className="flex items-start gap-2 bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] border border-[color:color-mix(in_srgb,var(--accent-red)_30%,transparent)] rounded-md p-3">
               <AlertCircle
-                size={11}
+                size={12}
                 className="text-[var(--accent-red)] mt-0.5 flex-shrink-0"
               />
               <p
-                className="text-[11px] text-[var(--accent-red)] leading-relaxed"
-                style={{ fontFamily: "'Roboto Mono', monospace" }}
+                className="text-xs text-[var(--accent-red)] leading-relaxed"
+                style={{ fontFamily: 'var(--app-code-font)' }}
               >
                 {error}
               </p>
@@ -1494,16 +1493,16 @@ export default function FormatosView() {
               size="none"
               onClick={handleGenerate}
               disabled={loading || !canGenerate}
-              className="w-full flex items-center justify-between gap-2 bg-[var(--accent-primary)] hover:opacity-90 border border-[var(--accent-primary)] text-[var(--text-primary)] disabled:opacity-30 disabled:pointer-events-none font-medium rounded-lg py-3 px-4 transition-colors text-sm group"
-              style={{ fontFamily: "'Roboto Mono', monospace" }}
+              className="w-full flex items-center justify-between gap-2 bg-[var(--accent-primary)] hover:opacity-90 border border-[var(--accent-primary)] text-[var(--text-primary)] disabled:opacity-30 disabled:pointer-events-none font-medium rounded-lg py-3 px-4 transition-colors text-base group"
+              style={{ fontFamily: 'var(--app-code-font)' }}
             >
               <div className="flex items-center gap-2">
                 {loading ? (
-                  <Loader2 size={13} className="animate-spin" />
+                  <Loader2 size={14} className="animate-spin" />
                 ) : (
-                  <FileDown size={13} />
+                  <FileDown size={14} />
                 )}
-                <span className="text-[11px] tracking-wider">
+                <span className="text-xs tracking-eyebrow">
                   {loading
                     ? "Generando…"
                     : total <= 1

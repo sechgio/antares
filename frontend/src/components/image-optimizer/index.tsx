@@ -654,13 +654,13 @@ export default function ImageOptimizer() {
   const activeIsDirect = activeItem ? isItemDirectExport(activeItem, settings) : false;
 
   const toolbarBtn =
-    'inline-flex h-9 items-center gap-2 rounded-lg px-3.5 text-[13px] font-medium transition-[color,background-color,opacity,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:opacity-40';
+    'inline-flex h-9 items-center gap-2 rounded-lg px-3.5 text-base font-medium transition-[color,background-color,opacity,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:opacity-40';
 
   return (
     <div
       ref={rootRef}
       data-surface="image-optimizer"
-      className={`relative flex h-full flex-col overflow-hidden bg-[var(--bg-base)] p-4 text-[14px] text-[var(--text-primary)] antialiased transition-[box-shadow] duration-150 ${
+      className={`relative flex h-full flex-col overflow-hidden bg-[var(--bg-base)] p-4 text-base text-[var(--text-primary)] antialiased transition-[box-shadow] duration-150 ${
         isDragActive ? 'shadow-[inset_0_0_0_2px_var(--accent-blue)]' : ''
       }`}
       onDragEnter={handleDrag}
@@ -709,7 +709,7 @@ export default function ImageOptimizer() {
               disabled={isProcessing || items.length === 0}
               className={`${toolbarBtn} text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--accent-red)]`}
             >
-              <Trash2 size={15} />
+              <Trash2 size={16} />
               {t('optimizer.actions.clear')}
             </Button>
             <div
@@ -719,9 +719,9 @@ export default function ImageOptimizer() {
               <Button variant="none" size="none"
                 onClick={() => { downloadItems(downloadableItems); closeDownloadMenu(); }}
                 disabled={isProcessing || downloadableItems.length === 0}
-                className="inline-flex h-full items-center gap-2 px-3.5 text-[13px] font-medium text-[var(--text-primary)] transition-[opacity,transform] duration-150 active:scale-[0.97] motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-full items-center gap-2 px-3.5 text-base font-medium text-[var(--text-primary)] transition-[opacity,transform] duration-150 active:scale-[0.97] motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <FileDown size={15} />
+                <FileDown size={16} />
                 {downloadableItems.length > 1 ? 'ZIP' : t('optimizer.actions.download')}
               </Button>
               {downloadableItems.length > 0 && (
@@ -742,27 +742,27 @@ export default function ImageOptimizer() {
                   ref={downloadMenuRef}
                   role="menu"
                   style={{ top: downloadMenuPosition.top, left: downloadMenuPosition.left }}
-                  className="fixed z-[130] w-56 overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-1 shadow-lg"
+                  className="fixed z-popover w-56 overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-1 shadow-lg"
                 >
                   {downloadableItems.length > 1 && (
                     <Button variant="none" size="none"
                       role="menuitem"
                       onClick={() => { downloadItemsAsZip(downloadableItems); closeDownloadMenu(); }}
-                      className="flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[13px] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)]"
+                      className="flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-base text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)]"
                     >
-                      <FileDown size={15} className="shrink-0 text-[var(--text-secondary)]" />
+                      <FileDown size={16} className="shrink-0 text-[var(--text-secondary)]" />
                       {t('optimizer.actions.downloadZip')}
-                      <span className="ml-auto font-mono text-[12px] tabular-nums text-[var(--text-muted)]">{downloadableItems.length}</span>
+                      <span className="ml-auto font-mono text-sm tabular-nums text-[var(--text-muted)]">{downloadableItems.length}</span>
                     </Button>
                   )}
                   <Button variant="none" size="none"
                     role="menuitem"
                     onClick={() => { downloadItemsIndividually(downloadableItems); closeDownloadMenu(); }}
-                    className="flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[13px] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)]"
+                    className="flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-base text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)]"
                   >
-                    <FileDown size={15} className="shrink-0 text-[var(--text-secondary)]" />
+                    <FileDown size={16} className="shrink-0 text-[var(--text-secondary)]" />
                     {t('optimizer.actions.downloadIndividual')}
-                    <span className="ml-auto font-mono text-[12px] tabular-nums text-[var(--text-muted)]">{downloadableItems.length}</span>
+                    <span className="ml-auto font-mono text-sm tabular-nums text-[var(--text-muted)]">{downloadableItems.length}</span>
                   </Button>
                 </div>,
               document.body,
@@ -772,7 +772,7 @@ export default function ImageOptimizer() {
               disabled={isProcessing || stats.includedCount === 0}
               className={`${toolbarBtn} bg-[var(--text-primary)] font-semibold text-[var(--bg-base)] hover:opacity-90 disabled:opacity-30`}
             >
-              {isProcessing ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+              {isProcessing ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
               {primaryActionLabel}
             </Button>
           </div>
@@ -860,8 +860,8 @@ export default function ImageOptimizer() {
 
       {
         isProcessing ? (
-          <div className="fixed bottom-6 left-1/2 z-40 flex h-10 -translate-x-1/2 items-center gap-2.5 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-4 text-[13px] tabular-nums text-[var(--text-primary)] shadow-lg">
-            <Loader2 size={14} className="animate-spin text-[var(--accent-primary)]" />
+          <div className="fixed bottom-6 left-1/2 z-40 flex h-10 -translate-x-1/2 items-center gap-2.5 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-4 text-base tabular-nums text-[var(--text-primary)] shadow-lg">
+            <Loader2 size={14} className="animate-spin text-[var(--accent-text)]" />
             {processingMessage || t('optimizer.actions.processingImages', { count: processableItems.length })}
           </div>
         ) : null

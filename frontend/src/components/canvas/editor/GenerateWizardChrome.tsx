@@ -49,7 +49,7 @@ export function GenerateStep({
         className="flex w-full cursor-pointer select-none items-center gap-2 rounded-lg px-2 py-2"
       >
         <span
-          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold transition-colors"
+          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-2xs font-semibold transition-colors"
           style={{
             background: done || isOpen ? 'var(--cv-accent)' : 'var(--cv-accent-soft)',
             color: done || isOpen ? '#fff' : 'var(--cv-accent)',
@@ -57,7 +57,7 @@ export function GenerateStep({
         >
           {done ? <CheckCircle size={12} /> : number}
         </span>
-        <span className="truncate text-[11px] font-semibold" style={{ color: 'var(--cv-text)' }}>{title}</span>
+        <span className="truncate text-xs font-semibold" style={{ color: 'var(--cv-text)' }}>{title}</span>
         <span className="shrink-0" style={{ color: 'var(--cv-text-muted)' }}>{icon}</span>
         {(statusLabel || badge) && (
           <span className="ml-auto flex shrink-0 items-center gap-1">

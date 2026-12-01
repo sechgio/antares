@@ -53,11 +53,11 @@ export default function ItemOverridesPanel({
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] text-[var(--text-secondary)]">{t('optimizer.item.localPreset')}</span>
+            <span className="text-sm text-[var(--text-secondary)]">{t('optimizer.item.localPreset')}</span>
             {item.overrides.presetId ? (
               <Button variant="none" size="none"
                 onClick={() => onClearPresetOverride(item.id)}
-                className="text-[12px] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                className="text-sm text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
               >
                 {t('optimizer.queue.clearSelection')}
               </Button>
@@ -90,7 +90,7 @@ export default function ItemOverridesPanel({
           accentColor="var(--accent-red)"
         />
 
-        <p className="text-[12px] text-[var(--text-muted)] sm:ml-auto">
+        <p className="text-sm text-[var(--text-muted)] sm:ml-auto">
           {primaryActionLabel}
           <span className="mx-1 text-[var(--border-medium)]">·</span>
           {isDirect ? t('optimizer.item.direct') : t('optimizer.item.processed')}
@@ -98,7 +98,7 @@ export default function ItemOverridesPanel({
       </div>
 
       {item.error ? (
-        <p className="text-[12px] leading-snug text-[var(--accent-red)]">{item.error}</p>
+        <p className="text-sm leading-snug text-[var(--accent-red)]">{item.error}</p>
       ) : null}
     </div>
   );

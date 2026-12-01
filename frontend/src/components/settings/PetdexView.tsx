@@ -307,15 +307,15 @@ export default function PetdexView() {
       <div className="shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex items-center gap-2 pr-3 border-r border-[var(--border-subtle)]">
-            <PawPrint size={14} className="text-[var(--accent-primary)]" />
-            <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+            <PawPrint size={14} className="text-[var(--accent-text)]" />
+            <span className="text-xs font-medium text-[var(--text-secondary)]">
               {enabled ? 'Activa' : 'Inactiva'}
             </span>
             <Toggle id="petdex-enabled" aria-label="Activar mascota" checked={enabled} onChange={handleToggleEnabled} />
           </div>
 
           <div className="flex items-center gap-3 min-w-[140px]">
-            <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)] w-12">Escala</span>
+            <span className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)] w-12">Escala</span>
             <input
               aria-label="Escala"
               type="range"
@@ -326,11 +326,11 @@ export default function PetdexView() {
               onChange={(e) => handleChangeScale(Number(e.target.value))}
               className="w-20 accent-[var(--accent-primary)]"
             />
-            <span className="font-mono text-[10px] text-[var(--text-muted)] w-8">{scale}x</span>
+            <span className="font-mono text-2xs text-[var(--text-muted)] w-8">{scale}x</span>
           </div>
 
           <div className="flex items-center gap-3 min-w-[140px]">
-            <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)] w-12">Opacidad</span>
+            <span className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)] w-12">Opacidad</span>
             <input
               aria-label="Opacidad"
               type="range"
@@ -341,16 +341,16 @@ export default function PetdexView() {
               onChange={(e) => handleChangeOpacity(Number(e.target.value))}
               className="w-20 accent-[var(--accent-primary)]"
             />
-            <span className="font-mono text-[10px] text-[var(--text-muted)] w-8">{opacity}%</span>
+            <span className="font-mono text-2xs text-[var(--text-muted)] w-8">{opacity}%</span>
           </div>
 
           <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)] mr-1">Mov.</span>
+            <span className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)] mr-1">Mov.</span>
             {(['static', 'walk'] as const).map((mode) => (
               <Button variant="none" size="none"
                 key={mode}
                 onClick={() => handleChangeMovement(mode)}
-                className={`rounded-md px-2 py-1 text-[10px] font-medium transition-colors ${
+                className={`rounded-md px-2 py-1 text-2xs font-medium transition-colors ${
                   movement === mode
                     ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)]'
                     : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -362,13 +362,13 @@ export default function PetdexView() {
           </div>
 
           <div
-            className={`ml-auto flex items-center gap-1.5 rounded-md px-2 py-1 text-[10px] ${
+            className={`ml-auto flex items-center gap-1.5 rounded-md px-2 py-1 text-2xs ${
               catalogStatus.tone === 'ok'
                 ? 'text-[var(--accent-green)] bg-[color:color-mix(in_srgb,var(--accent-green)_10%,transparent)]'
                 : 'text-[var(--accent-yellow)] bg-[color:color-mix(in_srgb,var(--accent-yellow)_10%,transparent)]'
             }`}
           >
-            {catalogStatus.tone === 'ok' ? <Check size={11} /> : <AlertCircle size={11} />}
+            {catalogStatus.tone === 'ok' ? <Check size={12} /> : <AlertCircle size={12} />}
             <span className="font-medium">{catalogStatus.title}</span>
             <span className="hidden lg:inline text-[var(--text-muted)]">· {catalogStatus.detail}</span>
           </div>
@@ -378,20 +378,20 @@ export default function PetdexView() {
 
       <div className="shrink-0 flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[180px]">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
           <input
             type="text"
             placeholder="Buscar mascota..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-8 w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-surface)] pl-8 pr-3 text-[11px] outline-none focus:border-[var(--accent-primary)]"
+            className="h-8 w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-surface)] pl-8 pr-3 text-xs outline-none focus:border-[var(--accent-primary)]"
           />
         </div>
 
         <div className="flex items-center gap-1 overflow-x-auto max-w-full">
           <Button variant="none" size="none"
             onClick={() => setSelectedKind('all')}
-            className={`shrink-0 rounded-md px-2 py-1 text-[10px] font-medium transition-colors ${
+            className={`shrink-0 rounded-md px-2 py-1 text-2xs font-medium transition-colors ${
               selectedKind === 'all'
                 ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)]'
                 : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -403,7 +403,7 @@ export default function PetdexView() {
             <Button variant="none" size="none"
               key={k}
               onClick={() => setSelectedKind(k)}
-              className={`shrink-0 rounded-md px-2 py-1 text-[10px] font-medium capitalize transition-colors ${
+              className={`shrink-0 rounded-md px-2 py-1 text-2xs font-medium capitalize transition-colors ${
                 selectedKind === k
                   ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)]'
                   : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -421,12 +421,12 @@ export default function PetdexView() {
             disabled={loading}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] disabled:opacity-40"
           >
-            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </Button>
         </WithHoverTooltip>
 
         {!loading && pets.length > 0 && (
-          <span className="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">
+          <span className="shrink-0 font-mono text-2xs text-[var(--text-muted)]">
             {filteredPets.length.toLocaleString()}/{pets.length.toLocaleString()}
           </span>
         )}
@@ -434,15 +434,15 @@ export default function PetdexView() {
 
       <div className="flex-1 min-h-0 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         {loading ? (
-          <div className="flex h-full items-center justify-center gap-2 text-[11px] text-[var(--text-muted)]">
-            <RefreshCw size={13} className="animate-spin" />
+          <div className="flex h-full items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
+            <RefreshCw size={14} className="animate-spin" />
             Cargando catálogo de Petdex...
           </div>
         ) : filteredPets.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center p-6 text-center">
             <AlertCircle size={20} className="mb-2 text-[var(--text-muted)]" />
-            <p className="text-[11px] font-medium text-[var(--text-secondary)]">No se encontraron mascotas</p>
-            <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">Prueba con otra palabra clave o categoría</p>
+            <p className="text-xs font-medium text-[var(--text-secondary)]">No se encontraron mascotas</p>
+            <p className="mt-0.5 text-2xs text-[var(--text-muted)]">Prueba con otra palabra clave o categoría</p>
           </div>
         ) : (
           <div className="grid grid-cols-3 gap-1.5 p-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
@@ -461,11 +461,11 @@ export default function PetdexView() {
                 >
                   {isSelected && (
                     <div className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent-primary)] text-[var(--text-on-accent)]">
-                      <Check size={9} strokeWidth={3} />
+                      <Check size={12} />
                     </div>
                   )}
 
-                  <div className="relative mb-1.5 h-11 w-11 overflow-hidden rounded bg-[var(--bg-elevated)]">
+                  <div className="relative mb-1.5 h-11 w-11 overflow-hidden rounded-sm bg-[var(--bg-elevated)]">
                     <div
                       style={{
                         width: '192px',
@@ -480,13 +480,13 @@ export default function PetdexView() {
                     />
                   </div>
 
-                  <span className="w-full truncate text-center text-[10px] font-medium leading-tight text-[var(--text-primary)]">
+                  <span className="w-full truncate text-center text-2xs font-medium leading-tight text-[var(--text-primary)]">
                     {pet.displayName}
                   </span>
-                  <span className="mt-0.5 w-full truncate text-center text-[9px] text-[var(--text-muted)]">
+                  <span className="mt-0.5 w-full truncate text-center text-2xs text-[var(--text-muted)]">
                     {pet.submittedBy}
                   </span>
-                  <span className="mt-1 rounded px-1 py-px text-[8px] font-semibold uppercase tracking-wide text-[var(--text-muted)] bg-[var(--bg-elevated)] group-hover:text-[var(--text-secondary)]">
+                  <span className="mt-1 rounded-sm px-1 py-px text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)] bg-[var(--bg-elevated)] group-hover:text-[var(--text-secondary)]">
                     {pet.kind}
                   </span>
                 </Button>
@@ -500,7 +500,7 @@ export default function PetdexView() {
         <div className="shrink-0 flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5">
           <div className="flex items-center gap-2 min-w-0">
             {activePetData && (
-              <div className="relative h-7 w-7 shrink-0 overflow-hidden rounded bg-[var(--bg-elevated)]">
+              <div className="relative h-7 w-7 shrink-0 overflow-hidden rounded-sm bg-[var(--bg-elevated)]">
                 <div
                   style={{
                     width: '192px',
@@ -515,7 +515,7 @@ export default function PetdexView() {
                 />
               </div>
             )}
-            <span className="truncate text-[10px] text-[var(--text-muted)]">
+            <span className="truncate text-2xs text-[var(--text-muted)]">
               {activePetData ? (
                 <>
                   <span className="font-medium text-[var(--text-secondary)]">{activePetData.displayName}</span>
@@ -531,17 +531,17 @@ export default function PetdexView() {
               <Button variant="none" size="none"
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={currentPage === 1}
-                className="flex h-6 w-6 items-center justify-center rounded border border-[var(--border-medium)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] disabled:opacity-30"
+                className="flex h-6 w-6 items-center justify-center rounded-sm border border-[var(--border-medium)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] disabled:opacity-30"
               >
                 <ChevronLeft size={12} />
               </Button>
-              <span className="min-w-[48px] text-center font-mono text-[10px] text-[var(--text-muted)]">
+              <span className="min-w-[48px] text-center font-mono text-2xs text-[var(--text-muted)]">
                 {currentPage}/{totalPages}
               </span>
               <Button variant="none" size="none"
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 disabled={currentPage === totalPages}
-                className="flex h-6 w-6 items-center justify-center rounded border border-[var(--border-medium)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] disabled:opacity-30"
+                className="flex h-6 w-6 items-center justify-center rounded-sm border border-[var(--border-medium)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] disabled:opacity-30"
               >
                 <ChevronRight size={12} />
               </Button>

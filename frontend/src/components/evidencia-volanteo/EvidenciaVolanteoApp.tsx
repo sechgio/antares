@@ -88,7 +88,7 @@ export default function EvidenciaVolanteoApp() {
     <div className="ev-app flex h-full overflow-hidden" data-surface="evidencia-volanteo">
       <aside className={`${SIDEBAR_CLASS} ev-sidebar-left border-r relative`}>
         <div className={SIDEBAR_HEADER_CLASS}>
-          <span className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-widest">Activos del Documento</span>
+          <span className="text-2xs font-semibold text-[var(--text-muted)] uppercase tracking-eyebrow">Activos del Documento</span>
         </div>
 
         <div className="flex flex-col gap-6 p-4">
@@ -117,7 +117,7 @@ export default function EvidenciaVolanteoApp() {
           />
           <div className="relative pointer-events-auto flex flex-col gap-3 w-full px-4 pt-8 pb-4">
             <span
-              className={`text-[10px] font-medium uppercase tracking-wider ${session.persistenceStatus === 'error' || session.restoreFailed ? 'text-[var(--accent-red)]' : 'text-[var(--text-muted)]'}`}
+              className={`text-2xs font-semibold uppercase tracking-eyebrow ${session.persistenceStatus === 'error' || session.restoreFailed ? 'text-[var(--accent-red)]' : 'text-[var(--text-muted)]'}`}
               role="status"
               aria-live="polite"
             >
@@ -135,7 +135,7 @@ export default function EvidenciaVolanteoApp() {
             <Button variant="none" size="none"
               onClick={handleExport}
               disabled={session.isExporting}
-              className="flex items-center justify-center gap-2 rounded-md bg-[var(--accent-primary)] px-4 py-2.5 text-[13px] font-semibold text-[var(--text-on-accent)] hover:opacity-90 disabled:opacity-50 transition shadow-sm w-full"
+              className="flex items-center justify-center gap-2 rounded-md bg-[var(--accent-primary)] px-4 py-2.5 text-base font-semibold text-[var(--text-on-accent)] hover:opacity-90 disabled:opacity-50 transition shadow-sm w-full"
             >
               {session.isExporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
               Exportar documento
@@ -162,7 +162,7 @@ export default function EvidenciaVolanteoApp() {
 
       <aside className={`${SIDEBAR_CLASS} ev-sidebar-right border-l relative`}>
         <div className={SIDEBAR_HEADER_CLASS}>
-          <span className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-widest">Configuración del Documento</span>
+          <span className="text-2xs font-semibold text-[var(--text-muted)] uppercase tracking-eyebrow">Configuración del Documento</span>
         </div>
         
         <div className="flex flex-col gap-6 p-4">
@@ -190,13 +190,13 @@ export default function EvidenciaVolanteoApp() {
           />
           <div className="relative pointer-events-auto px-4 pt-8 pb-4 flex flex-col w-full">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">Vista Previa</span>
-            <span className="text-[10px] text-[var(--text-muted)] font-medium">
+            <span className="text-2xs font-semibold text-[var(--text-secondary)] uppercase tracking-eyebrow">Vista Previa</span>
+            <span className="text-2xs text-[var(--text-muted)] font-medium">
               {session.images.length} imagen{session.images.length !== 1 ? 'es' : ''}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-[var(--text-primary)]">
+            <span className="text-xs font-medium text-[var(--text-primary)]">
               Hoja {session.totalPages > 0 ? session.currentPageIndex + 1 : 0} <span className="text-[var(--text-muted)]">/ {session.totalPages || 0}</span>
             </span>
             {session.totalPages > 1 && (
@@ -205,7 +205,7 @@ export default function EvidenciaVolanteoApp() {
                   aria-label="Hoja anterior"
                   disabled={session.currentPageIndex <= 0}
                   onClick={() => session.setCurrentPageIndex(session.currentPageIndex - 1)}
-                  className="p-1 rounded hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] disabled:opacity-30 text-[var(--text-muted)] transition-colors"
+                  className="p-1 rounded-sm hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] disabled:opacity-30 text-[var(--text-muted)] transition-colors"
                 >
                   <ChevronLeft size={14} />
                 </Button>
@@ -213,7 +213,7 @@ export default function EvidenciaVolanteoApp() {
                   aria-label="Hoja siguiente"
                   disabled={session.currentPageIndex >= session.totalPages - 1}
                   onClick={() => session.setCurrentPageIndex(session.currentPageIndex + 1)}
-                  className="p-1 rounded hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] disabled:opacity-30 text-[var(--text-muted)] transition-colors"
+                  className="p-1 rounded-sm hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] disabled:opacity-30 text-[var(--text-muted)] transition-colors"
                 >
                   <ChevronRight size={14} />
                 </Button>

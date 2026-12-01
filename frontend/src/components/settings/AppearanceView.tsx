@@ -26,6 +26,8 @@ import {
   DEFAULT_THEME,
   DEFAULT_THEME_DENSITY,
   accentKeyForTheme,
+  codeFontFor,
+  interfaceFontFor,
   applyThemeToCSS,
   composeTheme,
   hasCachedThemeCSS,
@@ -106,8 +108,8 @@ function SettingRow({ label, hint, children }: { label: string; hint?: string; c
   return (
     <div className="grid min-h-[40px] grid-cols-[minmax(0,1fr)_minmax(120px,190px)] items-center gap-4 border-t border-[var(--border-subtle)] px-4 py-2.5 first:border-t-0 sm:grid-cols-[minmax(0,1fr)_160px]">
       <div className="min-w-0">
-        <div className="text-[12px] font-semibold leading-4 text-[var(--text-primary)]">{label}</div>
-        {hint && <div className="mt-0.5 text-[11px] leading-4 text-[var(--text-secondary)]">{hint}</div>}
+        <div className="text-sm font-semibold leading-snug text-[var(--text-primary)]">{label}</div>
+        {hint && <div className="mt-0.5 text-xs leading-normal text-[var(--text-secondary)]">{hint}</div>}
       </div>
       <div className="flex min-w-0 justify-end">{children}</div>
     </div>
@@ -252,8 +254,8 @@ export default function AppearanceView() {
       density,
       interface_font_size: String(interfaceFontSize),
       code_font_size: String(codeFontSize),
-      interface_font: base.interface_font || '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-      code_font: base.code_font || 'ui-monospace, SFMono-Regular, Consolas, monospace',
+      interface_font: interfaceFontFor(base.interface_font),
+      code_font: codeFontFor(base.code_font),
     };
   };
 
@@ -395,8 +397,8 @@ export default function AppearanceView() {
         <section className="overflow-visible rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)]">
           <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="text-[12px] font-semibold text-[var(--text-primary)]">Tema</div>
-              <div className="mt-1 text-[12px] text-[var(--text-secondary)]">Usa claro, oscuro o el tema del sistema</div>
+              <div className="text-sm font-semibold text-[var(--text-primary)]">Tema</div>
+              <div className="mt-1 text-sm text-[var(--text-secondary)]">Usa claro, oscuro o el tema del sistema</div>
             </div>
             <div className="inline-flex items-center rounded-full bg-[var(--bg-elevated)] p-0.5">
               {MODE_OPTIONS.map((option) => {
@@ -407,7 +409,7 @@ export default function AppearanceView() {
                     key={option.key}
                     onClick={() => updateMode(option.key)}
                     aria-pressed={active}
-                    className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition-colors ${
+                    className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors ${
                       active ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -419,36 +421,36 @@ export default function AppearanceView() {
             </div>
           </div>
 
-          <div className="grid overflow-hidden border-b border-[var(--border-subtle)] bg-black sm:grid-cols-2">
+          <div className="grid overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-base)] sm:grid-cols-2">
             <div className="border-b border-[var(--border-subtle)] sm:border-b-0 sm:border-r">
-              <div className="grid grid-cols-[34px_1fr] font-mono text-[11px] leading-[1.55]">
+              <div className="grid grid-cols-[34px_1fr] font-mono text-xs leading-relaxed">
                 {[1, 2, 3, 4, 5].map((line) => (
-                  <div key={`left-${line}`} className={`px-2 text-right ${line > 1 && line < 5 ? 'bg-red-950/45 text-red-300' : 'text-slate-400'}`}>{line}</div>
+                  <div key={`left-${line}`} className={`px-2 text-right ${line > 1 && line < 5 ? 'bg-accent-red/10 text-accent-red' : 'text-[var(--text-muted)]'}`}>{line}</div>
                 ))}
-                <code className="col-start-2 row-start-1 whitespace-pre px-3 text-[#c084fc]">const <span className="text-[#fb923c]">themePreview</span>: <span className="text-[#818cf8]">ThemeConfig</span> = {'{'}</code>
-                <code className="col-start-2 row-start-2 whitespace-pre bg-red-950/45 px-3 text-[#fb923c]">  surface: <span className="text-[#86efac]">"sidebar"</span>,</code>
-                <code className="col-start-2 row-start-3 whitespace-pre bg-red-950/45 px-3 text-[#fb923c]">  accent: <span className="text-[#86efac]">"{visibleTheme.accent}"</span>,</code>
-                <code className="col-start-2 row-start-4 whitespace-pre bg-red-950/45 px-3 text-[#fb923c]">  contrast: <span className="text-[#67e8f9]">{Math.max(1, Math.round(contrast * 0.7))}</span>,</code>
-                <code className="col-start-2 row-start-5 whitespace-pre px-3 text-slate-200">{'};'}</code>
+                <code className="col-start-2 row-start-1 whitespace-pre px-3 text-[var(--accent-text)]">const <span className="text-accent-yellow">themePreview</span>: <span className="text-accent-blue">ThemeConfig</span> = {'{'}</code>
+                <code className="col-start-2 row-start-2 whitespace-pre bg-accent-red/10 px-3 text-accent-yellow">  surface: <span className="text-accent-green">"sidebar"</span>,</code>
+                <code className="col-start-2 row-start-3 whitespace-pre bg-accent-red/10 px-3 text-accent-yellow">  accent: <span className="text-accent-green">"{visibleTheme.accent}"</span>,</code>
+                <code className="col-start-2 row-start-4 whitespace-pre bg-accent-red/10 px-3 text-accent-yellow">  contrast: <span className="text-accent-secondary">{Math.max(1, Math.round(contrast * 0.7))}</span>,</code>
+                <code className="col-start-2 row-start-5 whitespace-pre px-3 text-[var(--text-primary)]">{'};'}</code>
               </div>
             </div>
             <div>
-              <div className="grid grid-cols-[34px_1fr] font-mono text-[11px] leading-[1.55]">
+              <div className="grid grid-cols-[34px_1fr] font-mono text-xs leading-relaxed">
                 {[1, 2, 3, 4, 5].map((line) => (
-                  <div key={`right-${line}`} className={`px-2 text-right ${line > 1 && line < 5 ? 'bg-emerald-950/45 text-emerald-300' : 'text-slate-400'}`}>{line}</div>
+                  <div key={`right-${line}`} className={`px-2 text-right ${line > 1 && line < 5 ? 'bg-accent-green/10 text-accent-green' : 'text-[var(--text-muted)]'}`}>{line}</div>
                 ))}
-                <code className="col-start-2 row-start-1 whitespace-pre px-3 text-[#c084fc]">const <span className="text-[#fb923c]">themePreview</span>: <span className="text-[#818cf8]">ThemeConfig</span> = {'{'}</code>
-                <code className="col-start-2 row-start-2 whitespace-pre bg-emerald-950/45 px-3 text-[#fb923c]">  surface: <span className="text-[#86efac]">"sidebar-elevated"</span>,</code>
-                <code className="col-start-2 row-start-3 whitespace-pre bg-emerald-950/45 px-3 text-[#fb923c]">  accent: <span className="text-[#86efac]">"{visibleTheme.accent_light}"</span>,</code>
-                <code className="col-start-2 row-start-4 whitespace-pre bg-emerald-950/45 px-3 text-[#fb923c]">  contrast: <span className="text-[#67e8f9]">{contrast}</span>,</code>
-                <code className="col-start-2 row-start-5 whitespace-pre px-3 text-slate-200">{'};'}</code>
+                <code className="col-start-2 row-start-1 whitespace-pre px-3 text-[var(--accent-text)]">const <span className="text-accent-yellow">themePreview</span>: <span className="text-accent-blue">ThemeConfig</span> = {'{'}</code>
+                <code className="col-start-2 row-start-2 whitespace-pre bg-accent-green/10 px-3 text-accent-yellow">  surface: <span className="text-accent-green">"sidebar-elevated"</span>,</code>
+                <code className="col-start-2 row-start-3 whitespace-pre bg-accent-green/10 px-3 text-accent-yellow">  accent: <span className="text-accent-green">"{visibleTheme.accent_light}"</span>,</code>
+                <code className="col-start-2 row-start-4 whitespace-pre bg-accent-green/10 px-3 text-accent-yellow">  contrast: <span className="text-accent-secondary">{contrast}</span>,</code>
+                <code className="col-start-2 row-start-5 whitespace-pre px-3 text-[var(--text-primary)]">{'};'}</code>
               </div>
             </div>
           </div>
 
           <div className="m-1 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)]">
             <div className="flex min-h-[43px] flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] px-4 py-2">
-              <div className="mr-auto text-[12px] font-semibold text-[var(--text-secondary)]">Tema oscuro</div>
+              <div className="mr-auto text-sm font-semibold text-[var(--text-secondary)]">Tema oscuro</div>
               <input
                 ref={importInputRef}
                 aria-label="Importar tema"
@@ -457,27 +459,27 @@ export default function AppearanceView() {
                 onChange={(event) => importTheme(event.target.files?.[0])}
                 className="sr-only"
               />
-              <Button variant="none" size="none" onClick={() => importInputRef.current?.click()} className="inline-flex items-center gap-1.5 px-2 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-                <Upload size={13} />
+              <Button variant="none" size="none" onClick={() => importInputRef.current?.click()} className="inline-flex items-center gap-1.5 px-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                <Upload size={14} />
                 Importar
               </Button>
-              <Button variant="none" size="none" onClick={copyTheme} className="inline-flex items-center gap-1.5 px-2 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-                <Copy size={13} />
+              <Button variant="none" size="none" onClick={copyTheme} className="inline-flex items-center gap-1.5 px-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                <Copy size={14} />
                 Copiar tema
               </Button>
               <div className="relative min-w-[240px] flex-1 sm:flex-none">
                 <Button variant="none" size="none"
                   onClick={() => setPresetOpen((value) => !value)}
-                  className="flex h-8 w-full items-center gap-2 rounded-lg bg-[var(--bg-input)] px-3 text-left text-[12px] font-medium text-[var(--text-primary)]"
+                  className="flex h-8 w-full items-center gap-2 rounded-lg bg-[var(--bg-input)] px-3 text-left text-sm font-medium text-[var(--text-primary)]"
                 >
-                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-black text-[10px] font-bold text-white">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[var(--text-primary)] text-2xs font-semibold text-[var(--bg-base)]">
                     <Type size={12} />
                   </span>
                   <span className="min-w-0 flex-1 truncate">{displayPresetName(theme.name)}</span>
-                  <ChevronDown size={15} className={`text-[var(--text-secondary)] transition-transform ${presetOpen ? 'rotate-180' : ''}`} />
+                  <ChevronDown size={16} className={`text-[var(--text-secondary)] transition-transform ${presetOpen ? 'rotate-180' : ''}`} />
                 </Button>
                 {presetOpen && (
-                  <div ref={presetListRef} className="absolute right-0 z-20 mt-1 max-h-[320px] w-full overflow-auto rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-1 shadow-2xl">
+                  <div ref={presetListRef} className="absolute right-0 z-20 mt-1 max-h-[320px] w-full overflow-auto rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-1 shadow-lg">
                     {presets.map((name) => {
                       const active = theme.name === name;
                       return (
@@ -485,11 +487,11 @@ export default function AppearanceView() {
                           key={name}
                           data-selected={active ? 'true' : 'false'}
                           onClick={() => applyPreset(name)}
-                          className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] transition-colors ${
+                          className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm transition-colors ${
                             active ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]'
                           }`}
                         >
-                          <span className="inline-flex h-5 w-5 items-center justify-center rounded-md border border-[var(--border-medium)] text-[10px] font-bold" style={{ color: active ? visibleTheme.accent : undefined }}>
+                          <span className="inline-flex h-5 w-5 items-center justify-center rounded-md border border-[var(--border-medium)] text-2xs font-semibold" style={{ color: active ? visibleTheme.accent : undefined }}>
                             Aa
                           </span>
                           <span className="min-w-0 flex-1 truncate">{displayPresetName(name)}</span>
@@ -518,7 +520,7 @@ export default function AppearanceView() {
                       type="text"
                       value={value}
                       onChange={(event) => updateThemeColor(item.key, event.target.value)}
-                      className="min-w-0 flex-1 bg-transparent font-mono text-[11px] font-semibold text-[var(--text-primary)] outline-none"
+                      className="min-w-0 flex-1 bg-transparent font-mono text-xs font-semibold text-[var(--text-primary)] outline-none"
                     />
                   </label>
                 </SettingRow>
@@ -526,7 +528,7 @@ export default function AppearanceView() {
             })}
 
             <div className="flex min-h-[36px] items-center justify-between gap-3 border-t border-[var(--border-subtle)] px-4 py-2">
-              <div className="text-[12px] font-semibold leading-4 text-[var(--text-primary)]">Acentos rapidos</div>
+              <div className="text-sm font-semibold leading-snug text-[var(--text-primary)]">Acentos rapidos</div>
               <div className="flex flex-nowrap items-center justify-end gap-1">
                 {ACCENTS.map((item) => {
                   const isActive = accent === item.key;
@@ -547,13 +549,13 @@ export default function AppearanceView() {
                         setTheme(nextTheme);
                         applyThemeToCSS(nextTheme, mode, item.key);
                       }}
-                      aria-label={`Acento ${item.key}`}
+                      aria-label={`Acento ${item.label}`}
                       aria-pressed={isActive}
                       className={`h-4 w-4 shrink-0 rounded-full border transition ${
                         isActive ? 'border-[var(--text-primary)] scale-110' : 'border-transparent hover:border-[var(--text-secondary)]'
                       }`}
                       style={{ backgroundColor: item.color }}
-                      title={item.key}
+                      title={item.label}
                     />
                   );
                 })}
@@ -562,16 +564,16 @@ export default function AppearanceView() {
 
             <SettingRow label="Fuente de la interfaz">
               <input
-                value={theme.interface_font || '-apple-system, BlinkMacSystemFont'}
+                value={interfaceFontFor(theme.interface_font)}
                 onChange={(event) => patchTheme({ interface_font: event.target.value } as Partial<ThemeConfig>)}
-                className="h-7 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] px-2 text-[11px] text-[var(--text-secondary)] outline-none focus:border-[var(--accent-primary)]"
+                className="h-7 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] px-2 text-xs text-[var(--text-secondary)] outline-none focus:border-[var(--accent-primary)]"
               />
             </SettingRow>
             <SettingRow label="Fuente de codigo">
               <input
-                value={theme.code_font || 'ui-monospace, SFMono-Regular'}
+                value={codeFontFor(theme.code_font)}
                 onChange={(event) => patchTheme({ code_font: event.target.value } as Partial<ThemeConfig>)}
-                className="h-7 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] px-2 font-mono text-[11px] text-[var(--text-secondary)] outline-none focus:border-[var(--accent-primary)]"
+                className="h-7 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] px-2 font-mono text-xs text-[var(--text-secondary)] outline-none focus:border-[var(--accent-primary)]"
               />
             </SettingRow>
             <SettingRow label="Barra lateral translucida">
@@ -592,7 +594,7 @@ export default function AppearanceView() {
                   onChange={(event) => updateNumber('contrast', Number(event.target.value))}
                   className="min-w-0 flex-1 accent-[var(--accent-primary)]"
                 />
-                <span className="w-7 text-right text-[12px] font-medium text-[var(--text-primary)]">{contrast}</span>
+                <span className="w-7 text-right text-sm font-medium text-[var(--text-primary)]">{contrast}</span>
               </div>
             </SettingRow>
             <SettingRow label="Densidad de la interfaz" hint="Ajusta el espacio de controles y tarjetas">
@@ -605,7 +607,7 @@ export default function AppearanceView() {
                       aria-label={`Densidad ${option.label.toLowerCase()}`}
                       aria-pressed={active}
                       onClick={() => updateDensity(option.key)}
-                      className={`min-w-0 flex-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                      className={`min-w-0 flex-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
                         active
                           ? 'bg-[var(--bg-input)] text-[var(--text-primary)] shadow-sm'
                           : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -635,9 +637,9 @@ export default function AppearanceView() {
                 max={18}
                 value={interfaceFontSize}
                 onChange={(event) => updateNumber('interface_font_size', Number(event.target.value))}
-                className="h-7 w-16 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-2 text-center text-[12px] font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+                className="h-7 w-16 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-2 text-center text-sm font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
               />
-              <span className="text-[11px] text-[var(--text-secondary)]">px</span>
+              <span className="text-xs text-[var(--text-secondary)]">px</span>
             </div>
           </SettingRow>
           <SettingRow label="Tamano de fuente del codigo" hint="Ajusta el tamano base usado para el codigo en chats y diffs">
@@ -649,17 +651,17 @@ export default function AppearanceView() {
                 max={18}
                 value={codeFontSize}
                 onChange={(event) => updateNumber('code_font_size', Number(event.target.value))}
-                className="h-7 w-16 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-2 text-center text-[12px] font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+                className="h-7 w-16 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-2 text-center text-sm font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
               />
-              <span className="text-[11px] text-[var(--text-secondary)]">px</span>
+              <span className="text-xs text-[var(--text-secondary)]">px</span>
             </div>
           </SettingRow>
         </section>
 
         <section className="mt-3 overflow-visible rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)]">
           <div className="border-b border-[var(--border-subtle)] px-3 py-3">
-            <div className="text-[12px] font-semibold text-[var(--text-primary)]">Soporte y Diagnóstico</div>
-            <div className="mt-1 text-[12px] text-[var(--text-secondary)]">
+            <div className="text-sm font-semibold text-[var(--text-primary)]">Soporte y Diagnóstico</div>
+            <div className="mt-1 text-sm text-[var(--text-secondary)]">
               Accede a los archivos de registro o genera un informe técnico para resolución de incidencias
             </div>
           </div>
@@ -669,7 +671,7 @@ export default function AppearanceView() {
           >
             <Button variant="none" size="none"
               onClick={handleOpenLogsFolder}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-3 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)]"
             >
               <FolderOpen size={14} className="text-[var(--text-secondary)]" />
               Abrir carpeta
@@ -682,7 +684,7 @@ export default function AppearanceView() {
             <Button variant="none" size="none"
               onClick={handleExportDiagnostics}
               disabled={isExportingDiagnostics}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-3 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)] disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-3 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)] disabled:opacity-50"
             >
               <FileDown size={14} className="text-[var(--text-secondary)]" />
               {isExportingDiagnostics ? 'Exportando...' : 'Exportar diagnóstico'}
@@ -691,18 +693,18 @@ export default function AppearanceView() {
         </section>
 
         <div className="mt-3 flex justify-end gap-2">
-          <Button variant="none" size="none" onClick={reset} className="inline-flex h-8 items-center gap-2 rounded-lg px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]">
+          <Button variant="none" size="none" onClick={reset} className="inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]">
             <RotateCcw size={14} />
             Restaurar
           </Button>
-          <Button variant="none" size="none" onClick={save} className="inline-flex h-8 items-center gap-2 rounded-lg bg-[var(--accent-primary)] px-3 text-[12px] font-semibold text-[var(--text-on-accent)] hover:bg-[var(--accent-primary-hover)]">
+          <Button variant="none" size="none" onClick={save} className="inline-flex h-8 items-center gap-2 rounded-lg bg-[var(--accent-primary)] px-3 text-sm font-semibold text-[var(--text-on-accent)] hover:bg-[var(--accent-primary-hover)]">
             <Save size={14} />
             Guardar
           </Button>
         </div>
 
         <div className="sr-only">
-          <Laptop size={1} />
+          <Laptop size={12} />
         </div>
       </div>
     </div>

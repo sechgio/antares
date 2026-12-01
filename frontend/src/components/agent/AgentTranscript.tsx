@@ -152,7 +152,7 @@ export function AgentTranscript({
           </div>
         )}
         {loadingMessages && (changingSession || !messages.length) ? (
-          <p role="status" className="py-8 text-center text-sm text-[var(--text-secondary)]">
+          <p role="status" className="py-8 text-center text-base text-[var(--text-secondary)]">
             Cargando conversación…
           </p>
         ) : showHero ? (
@@ -165,10 +165,10 @@ export function AgentTranscript({
               isBot={agentIdentity?.isBot}
             />
             <div>
-              <h2 className="text-[22px] font-medium leading-8 tracking-tight text-[var(--text-primary)]">
+              <h2 className="text-xl font-medium leading-normal tracking-tight text-[var(--text-primary)]">
                 {activeProfile ? activeProfile.name : '¿En qué trabajamos hoy?'}
               </h2>
-              <p className="mx-auto mt-2 max-w-sm text-[14px] leading-[22px] text-[var(--text-secondary)]">
+              <p className="mx-auto mt-2 max-w-sm text-base leading-relaxed text-[var(--text-secondary)]">
                 {readyProviders.length === 0
                   ? 'Configura un proveedor en «Proveedores» para empezar.'
                   : activeProfile?.description ||
@@ -209,11 +209,11 @@ export function AgentTranscript({
               >
                 {newDay && <DaySeparator label={label} />}
                 {first.handoff ? (
-                  <div className="space-y-1 text-sm text-[var(--text-secondary)]">
+                  <div className="space-y-1 text-base text-[var(--text-secondary)]">
                     <p className="break-words">{first.content}</p>
                     <div className="flex flex-wrap items-center gap-2">
                       {first.handoff.status && (
-                        <span className="text-xs">
+                        <span className="text-sm">
                           {first.handoff.status === 'pending' ? 'En cola' : STATUS_LABELS[first.handoff.status]}
                         </span>
                       )}
@@ -282,7 +282,7 @@ export function AgentTranscript({
           })
         )}
         {compactTranscript && !earlier && attention?.kind === 'working' && (
-          <div aria-hidden="true" className="flex items-center gap-2 text-sm leading-5 text-[var(--text-secondary)]">
+          <div aria-hidden="true" className="flex items-center gap-2 text-base leading-relaxed text-[var(--text-secondary)]">
             <AgentAvatar
               seed={agentIdentity?.seed ?? 'antares-agent'}
               color={agentIdentity?.color}
@@ -331,10 +331,10 @@ export function AgentTranscript({
         {showJump && !earlier && (
           <button
             type="button"
-            className="absolute -top-12 left-1/2 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 text-[12px] text-[var(--text-secondary)] shadow-[0_2px_10px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.3)] transition-colors hover:text-[var(--text-primary)]"
+            className="absolute -top-12 left-1/2 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-secondary)] shadow-md transition-colors hover:text-[var(--text-primary)]"
             onClick={jumpToEnd}
           >
-            <ArrowDown size={13} /> Ir al final
+            <ArrowDown size={14} /> Ir al final
           </button>
         )}
       </div>

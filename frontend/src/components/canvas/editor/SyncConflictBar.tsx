@@ -39,7 +39,7 @@ export default function SyncConflictBar({ conflict, onResolve }: SyncConflictBar
 
       >
 
-        <WithHoverTooltip label={`Mantener mi versión · ${docName}`} placement="bottom" variant="dark">
+        <WithHoverTooltip label={`Mantener mi versión · ${docName}`} placement="bottom">
 
           <Button variant="none" size="none"
 
@@ -60,7 +60,7 @@ export default function SyncConflictBar({ conflict, onResolve }: SyncConflictBar
 
         </WithHoverTooltip>
 
-        <WithHoverTooltip label={`Eliminar localmente · ${docName}`} placement="bottom" variant="dark">
+        <WithHoverTooltip label={`Eliminar localmente · ${docName}`} placement="bottom">
 
           <Button variant="none" size="none"
 
@@ -103,7 +103,7 @@ export default function SyncConflictBar({ conflict, onResolve }: SyncConflictBar
 
     >
 
-      <WithHoverTooltip label={`Mantener mi versión · ${docName}`} placement="bottom" variant="dark">
+      <WithHoverTooltip label={`Mantener mi versión · ${docName}`} placement="bottom">
 
         <Button variant="none" size="none"
 
@@ -124,7 +124,7 @@ export default function SyncConflictBar({ conflict, onResolve }: SyncConflictBar
 
       </WithHoverTooltip>
 
-      <WithHoverTooltip label={`Usar versión en la nube · ${docName}`} placement="bottom" variant="dark">
+      <WithHoverTooltip label={`Usar versión en la nube · ${docName}`} placement="bottom">
 
         <Button variant="none" size="none"
 

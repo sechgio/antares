@@ -54,12 +54,12 @@ export default function ListTaskRowContent({
           onDoubleClick={isTable ? () => onEdit?.(tarea) : undefined}
         >
           <div
-            className={`${isTable ? '' : 'truncate '}font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)]`}
+            className={`${isTable ? '' : 'truncate '}font-medium text-[var(--text-primary)] hover:text-[var(--accent-text)]`}
           >
             {tarea.title}
           </div>
           {tarea.description && (
-            <div className="mt-0.5 line-clamp-1 text-xs text-[var(--text-muted)]">{tarea.description}</div>
+            <div className="mt-0.5 line-clamp-1 text-sm text-[var(--text-muted)]">{tarea.description}</div>
           )}
         </Button>
       </Cell>
@@ -72,11 +72,11 @@ export default function ListTaskRowContent({
           size="sm"
         />
       </Cell>
-      <Cell className={`${isTable ? 'px-4 py-3' : 'truncate text-sm'} text-[var(--text-secondary)]`}>
+      <Cell className={`${isTable ? 'px-4 py-3' : 'truncate text-base'} text-[var(--text-secondary)]`}>
         {memberLabel(members, tarea.assignee_id)}
       </Cell>
       <Cell
-        className={`${isTable ? 'px-4 py-3' : 'text-sm'} ${
+        className={`${isTable ? 'px-4 py-3' : 'text-base'} ${
           overdue ? 'font-medium text-[var(--accent-red)]' : 'text-[var(--text-secondary)]'
         }`}
       >

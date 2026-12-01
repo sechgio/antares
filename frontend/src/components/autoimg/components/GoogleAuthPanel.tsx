@@ -196,7 +196,7 @@ export default function GoogleAuthPanel({ onAuthChange, onSheetLinked }: GoogleA
         )}
         {oauthConfigured && !editingOAuth ? (
           <div className="flex items-center gap-2">
-            <p className="min-w-0 flex-1 truncate font-mono text-[10px] text-[var(--text-muted)]">
+            <p className="min-w-0 flex-1 truncate font-mono text-2xs text-[var(--text-muted)]">
               {savedClientIdMasked}
             </p>
             <Button variant="none" size="none"
@@ -204,9 +204,9 @@ export default function GoogleAuthPanel({ onAuthChange, onSheetLinked }: GoogleA
                 setEditingOAuth(true);
                 setClientId('');
               }}
-              className="inline-flex shrink-0 items-center gap-1 text-[10px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)]"
+              className="inline-flex shrink-0 items-center gap-1 text-2xs text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)]"
             >
-              <Pencil size={10} />
+              <Pencil size={12} />
               Editar
             </Button>
           </div>
@@ -226,14 +226,14 @@ export default function GoogleAuthPanel({ onAuthChange, onSheetLinked }: GoogleA
               <Button variant="none" size="none"
                 onClick={handleSaveOAuth}
                 disabled={loading || !clientId.trim()}
-                className="flex-1 rounded-md bg-[var(--accent-primary)] py-1.5 text-[11px] font-medium text-[var(--text-on-accent)] transition-colors hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+                className="flex-1 rounded-md bg-[var(--accent-primary)] py-1.5 text-xs font-medium text-[var(--text-on-accent)] transition-colors hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
               >
                 {loading ? 'Guardando…' : 'Guardar'}
               </Button>
               {oauthConfigured && (
                 <Button variant="none" size="none"
                   onClick={() => setEditingOAuth(false)}
-                  className="rounded-md px-2.5 py-1.5 text-[11px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)]"
+                  className="rounded-md px-2.5 py-1.5 text-xs text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)]"
                 >
                   Cancelar
                 </Button>
@@ -250,25 +250,25 @@ export default function GoogleAuthPanel({ onAuthChange, onSheetLinked }: GoogleA
         muted={!oauthConfigured}
       >
         {!oauthConfigured ? (
-          <p className="text-[10px] text-[var(--text-muted)]">Guarda OAuth primero.</p>
+          <p className="text-2xs text-[var(--text-muted)]">Guarda OAuth primero.</p>
         ) : connected ? (
           <div className="flex items-center gap-2">
-            <p className="min-w-0 flex-1 truncate text-[11px] text-[var(--text-primary)]">
+            <p className="min-w-0 flex-1 truncate text-xs text-[var(--text-primary)]">
               {email || 'Conectado'}
             </p>
             <Button variant="none" size="none"
               onClick={handleDisconnect}
               disabled={loading}
-              className="inline-flex shrink-0 items-center gap-1 text-[10px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)] disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-1 text-2xs text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)] disabled:opacity-50"
             >
-              {loading ? <Loader2 size={10} className="animate-spin" /> : <LogOut size={10} />}
+              {loading ? <Loader2 size={12} className="animate-spin" /> : <LogOut size={12} />}
               Salir
             </Button>
           </div>
         ) : awaitingAuth ? (
           <div className="space-y-2">
-            <div className="flex items-center gap-2 text-[10px] text-[var(--text-muted)]">
-              <Loader2 size={11} className="shrink-0 animate-spin" />
+            <div className="flex items-center gap-2 text-2xs text-[var(--text-muted)]">
+              <Loader2 size={12} className="shrink-0 animate-spin" />
               Esperando autorización…
             </div>
             {authUrl && (
@@ -276,16 +276,16 @@ export default function GoogleAuthPanel({ onAuthChange, onSheetLinked }: GoogleA
                 href={authUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[10px] text-[var(--accent-primary-hover)] underline-offset-2 hover:underline"
+                className="inline-flex items-center gap-1 text-2xs text-[var(--accent-primary-hover)] underline-offset-2 hover:underline"
               >
-                <ExternalLink size={10} />
+                <ExternalLink size={12} />
                 Reabrir enlace
               </a>
             )}
             <Button variant="none" size="none"
               onClick={handleCancelAuth}
               disabled={loading}
-              className="text-[10px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)] disabled:opacity-50"
+              className="text-2xs text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)] disabled:opacity-50"
             >
               Cancelar
             </Button>
@@ -294,7 +294,7 @@ export default function GoogleAuthPanel({ onAuthChange, onSheetLinked }: GoogleA
           <Button variant="none" size="none"
             onClick={handleStartAuth}
             disabled={loading}
-            className="flex w-full items-center justify-center gap-1.5 rounded-md border border-[var(--border-medium)] bg-[var(--bg-base)] py-2 text-[11px] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-active)] hover:text-[var(--text-primary)] disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-1.5 rounded-md border border-[var(--border-medium)] bg-[var(--bg-base)] py-2 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-active)] hover:text-[var(--text-primary)] disabled:opacity-50"
           >
             {loading ? <Loader2 size={12} className="animate-spin" /> : <ExternalLink size={12} />}
             Conectar con Google
@@ -319,13 +319,13 @@ export default function GoogleAuthPanel({ onAuthChange, onSheetLinked }: GoogleA
             <Button variant="none" size="none"
               onClick={handleOpenSheet}
               disabled={loading || !resolvedSheetId}
-              className="shrink-0 rounded-md border border-[var(--border-medium)] px-2.5 text-[11px] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-active)] hover:text-[var(--text-primary)] disabled:opacity-40"
+              className="shrink-0 rounded-md border border-[var(--border-medium)] px-2.5 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-active)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               Vincular
             </Button>
           </div>
           {sheetName && (
-            <p className="mt-1.5 truncate text-[10px] text-[var(--text-muted)]" title={sheetName}>
+            <p className="mt-1.5 truncate text-2xs text-[var(--text-muted)]" title={sheetName}>
               {sheetName}
             </p>
           )}

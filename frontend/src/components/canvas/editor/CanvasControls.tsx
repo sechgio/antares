@@ -32,7 +32,7 @@ export function CanvasToggle({ checked, onChange, label, disabled }: CanvasToggl
     >
       <SwitchButton checked={checked} onChange={onChange} disabled={disabled} />
       {label && (
-        <span className="text-[12px]" style={{ color: 'var(--cv-text-secondary)' }}>
+        <span className="text-sm" style={{ color: 'var(--cv-text-secondary)' }}>
           {label}
         </span>
       )}
@@ -97,8 +97,8 @@ export function CanvasSegmented<T extends string>({
             aria-pressed={active}
             className={
               compact
-                ? 'flex-1 rounded px-2 py-1.5 text-[10px] font-medium transition duration-150'
-                : 'rounded-md px-3 py-1 text-[11px] font-semibold transition duration-150'
+                ? 'flex-1 rounded-sm px-2 py-1.5 text-2xs font-medium transition duration-150'
+                : 'rounded-md px-3 py-1 text-xs font-semibold transition duration-150'
             }
             style={
               active
@@ -148,7 +148,7 @@ export function CanvasCheckbox({ checked, onChange, label, disabled }: CanvasChe
         )}
       </Button>
       {label && (
-        <span className="text-[11px]" style={{ color: 'var(--cv-text-secondary)' }}>
+        <span className="text-xs" style={{ color: 'var(--cv-text-secondary)' }}>
           {label}
         </span>
       )}

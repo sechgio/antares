@@ -40,7 +40,7 @@ export default function SaveButton({ onSave, dirty = false }: SaveButtonProps) {
           <span
             data-testid="canvas-save-dirty"
             aria-hidden
-            className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-amber-400"
+            className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-accent-yellow"
           />
         )}
       </span>

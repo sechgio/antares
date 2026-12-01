@@ -47,12 +47,12 @@ export default function PageArtifactCard({ artifact, sessionId }: { artifact: Ag
           </div>}
       </div>
       <div className="agent-page-card__footer">
-        <span className="agent-page-card__icon" aria-hidden="true"><AppWindow size={19} /></span>
+        <span className="agent-page-card__icon" aria-hidden="true"><AppWindow size={20} /></span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium leading-5 text-[var(--text-primary)]">{artifact.title}</span>
-          <span className="block text-[12px] leading-5 text-[var(--text-secondary)]">{busy ? 'Abriendo…' : 'Página interactiva'}</span>
+          <span className="block truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">{artifact.title}</span>
+          <span className="block text-sm leading-relaxed text-[var(--text-secondary)]">{busy ? 'Abriendo…' : 'Página interactiva'}</span>
         </span>
-        <ArrowUpRight className="agent-page-card__arrow" size={17} aria-hidden="true" />
+        <ArrowUpRight className="agent-page-card__arrow" size={20} aria-hidden="true" />
       </div>
       <Button variant="none" size="none" className="agent-page-card__button" disabled={busy} aria-busy={busy}
         aria-label={`Abrir página ${artifact.title}`} onClick={() => void open()} />

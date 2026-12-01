@@ -158,7 +158,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
 
   if (providers.length === 0) {
     return (
-      <span className={`flex h-7 items-center rounded-md px-2 text-[12px] text-[var(--text-muted)] ${className ?? ''}`}>
+      <span className={`flex h-7 items-center rounded-md px-2 text-sm text-[var(--text-muted)] ${className ?? ''}`}>
         Sin proveedor IA
       </span>
     );
@@ -180,7 +180,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
         aria-expanded={isOpen}
         aria-label={label ?? 'Elegir proveedor y modelo'}
         title={`${selectedProvider?.label ?? currentProvider?.label ?? ''} · ${value.model || modelLabel}`}
-        className={`inline-flex h-7 max-w-full items-center gap-1 rounded-full px-2 text-[12px] transition-colors disabled:pointer-events-none disabled:opacity-50 ${
+        className={`inline-flex h-7 max-w-full items-center gap-1 rounded-full px-2 text-sm transition-colors disabled:pointer-events-none disabled:opacity-50 ${
           isOpen
             ? 'bg-[var(--bg-input)] text-[var(--text-primary)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]'
@@ -195,7 +195,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
           ref={popupRef}
           role="dialog"
           aria-label="Modelos disponibles"
-          className="agent-popover-in agent-model-menu fixed z-[300] flex flex-col overflow-hidden rounded-[20px] border p-1.5 shadow-md"
+          className="agent-popover-in agent-model-menu fixed z-menu-raised flex flex-col overflow-hidden rounded-2xl border p-1.5 shadow-md"
           style={{
             top: position?.top ?? -9999,
             left: position?.left ?? -9999,
@@ -233,9 +233,9 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
               aria-expanded="true"
               aria-controls={listId}
               aria-activedescendant={items[highlighted] ? `${listId}-${highlighted}` : undefined}
-              className="min-w-0 flex-1 bg-transparent text-[12px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)]"
+              className="min-w-0 flex-1 bg-transparent text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)]"
             />
-            {loading && <Loader2 size={13} className="shrink-0 animate-spin text-[var(--text-muted)]" />}
+            {loading && <Loader2 size={14} className="shrink-0 animate-spin text-[var(--text-muted)]" />}
           </div>
 
           {!term && defaultProvider?.default_model && (
@@ -247,8 +247,8 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
               onClick={() => choose(defaultProvider.id, defaultProvider.default_model)}
               className="mb-1 rounded-xl px-2 py-1.5 text-left hover:bg-[var(--bg-input)]"
             >
-              <span className="block text-[13px] text-[var(--text-primary)]">Predeterminado</span>
-              <span className="block truncate text-[12px] text-[var(--text-secondary)]">Modelo recomendado de {defaultProvider.label}</span>
+              <span className="block text-base text-[var(--text-primary)]">Predeterminado</span>
+              <span className="block truncate text-sm text-[var(--text-secondary)]">Modelo recomendado de {defaultProvider.label}</span>
             </Button>
           )}
 
@@ -257,11 +257,11 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
               <Fragment key={id}>
                 {groupIndex > 0 && <div role="separator" className="my-1 h-px bg-[var(--border-subtle)]" />}
                 <div role="group" aria-label={label}>
-                  {(groups.length > 1 || custom) && <p className="px-2 py-1.5 text-[12px] text-[var(--text-muted)]">{label}</p>}
+                  {(groups.length > 1 || custom) && <p className="px-2 py-1.5 text-sm text-[var(--text-muted)]">{label}</p>}
                   {state.loading && state.models.length === 0 && (
                     <div className="space-y-1 px-2 pb-1" aria-hidden="true">
                       {[0, 1].map((row) => (
-                        <div key={row} className="h-5 animate-pulse rounded bg-[var(--bg-input)]" style={{ opacity: 1 - row * 0.3 }} />
+                        <div key={row} className="h-5 animate-pulse rounded-sm bg-[var(--bg-input)]" style={{ opacity: 1 - row * 0.3 }} />
                       ))}
                     </div>
                   )}
@@ -279,20 +279,20 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
                         tabIndex={-1}
                         onMouseMove={() => setHighlighted(itemIndex)}
                         onClick={() => choose(item.provider, item.model)}
-                        className={`relative flex w-full cursor-default select-none items-center rounded-xl py-1.5 pl-2 pr-8 text-left text-[13px] font-normal text-[var(--text-primary)] outline-none ${
+                        className={`relative flex w-full cursor-default select-none items-center rounded-xl py-1.5 pl-2 pr-8 text-left text-base font-normal text-[var(--text-primary)] outline-none ${
                           itemIndex === highlighted ? 'bg-[var(--bg-input)]' : ''
                         }`}
                       >
                         <span className="min-w-0">
                           <span className="block truncate">{item.label}</span>
-                          {item.detail && <span className="block truncate text-[12px] text-[var(--text-secondary)]">{item.detail}</span>}
+                          {item.detail && <span className="block truncate text-sm text-[var(--text-secondary)]">{item.detail}</span>}
                         </span>
                         {selected && <Check size={14} className="absolute right-2 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />}
                       </button>
                     );
                   })}
                   {!custom && !state.loading && entries.length === 0 && (
-                    <p className="px-2 pb-1.5 text-[12px] leading-relaxed text-[var(--text-muted)]">
+                    <p className="px-2 pb-1.5 text-sm leading-relaxed text-[var(--text-muted)]">
                       {state.error
                         ? state.error
                         : state.models.length === 0
@@ -301,7 +301,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
                     </p>
                   )}
                   {state.error && entries.length > 0 && (
-                    <p className="px-2 pb-1.5 text-[11px] leading-relaxed text-[var(--text-muted)]">{state.error}</p>
+                    <p className="px-2 pb-1.5 text-xs leading-relaxed text-[var(--text-muted)]">{state.error}</p>
                   )}
                   {custom && customs.map((item) => {
                     const fetched = models[item.id];
@@ -312,12 +312,12 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
                           onClick={() => void load(item.id)}
                           disabled={fetched?.loading}
                           aria-label={`Buscar modelos activos de ${item.label}`}
-                          className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[12px] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:opacity-60"
+                          className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-sm text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:opacity-60"
                         >
-                          {fetched?.loading ? <Loader2 size={11} className="shrink-0 animate-spin" /> : <RefreshCw size={11} className="shrink-0" />}
+                          {fetched?.loading ? <Loader2 size={12} className="shrink-0 animate-spin" /> : <RefreshCw size={12} className="shrink-0" />}
                           <span className="truncate">{customs.length > 1 ? `Buscar modelos activos · ${item.label}` : 'Buscar modelos activos'}</span>
                         </button>
-                        {fetched?.error && <p className="px-2 pb-1.5 text-[11px] leading-relaxed text-[var(--text-muted)]">{fetched.error}</p>}
+                        {fetched?.error && <p className="px-2 pb-1.5 text-xs leading-relaxed text-[var(--text-muted)]">{fetched.error}</p>}
                       </Fragment>
                     );
                   })}
@@ -325,9 +325,9 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
                     <button
                       type="button"
                       onClick={() => void load(id)}
-                      className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                      className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
                     >
-                      <RefreshCw size={11} /> Reintentar
+                      <RefreshCw size={12} /> Reintentar
                     </button>
                   )}
                 </div>

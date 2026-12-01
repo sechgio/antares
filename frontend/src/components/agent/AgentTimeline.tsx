@@ -45,7 +45,7 @@ export function dayLabel(ts: number, now = Date.now()): string {
 export function DaySeparator({ label }: { label: string }) {
   return (
     <div className="flex justify-center py-1" role="separator" aria-label={label}>
-      <span className="text-[12px] font-medium leading-[18px] text-[var(--text-muted)]">
+      <span className="text-sm font-medium leading-normal text-[var(--text-muted)]">
         {label}
       </span>
     </div>
@@ -165,13 +165,13 @@ function errorText(text: string): string {
 function ToolCode({ label, children, tone }: { label: string; children: string; tone?: 'error' }) {
   return (
     <div className="group/code">
-      <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-[var(--text-muted)]">
+      <div className="mb-1 flex items-center justify-between text-xs font-medium text-[var(--text-muted)]">
         {label}
         <CopyButton text={children} label={`Copiar ${label.toLowerCase()}`} className="group-hover/code:opacity-100" />
       </div>
       <pre className={`max-h-64 overflow-auto whitespace-pre-wrap rounded-lg px-3 py-2 ${tone === 'error'
-        ? 'bg-[color:color-mix(in_srgb,var(--accent-red)_9%,transparent)] break-words font-sans text-[12.5px] leading-5 text-[var(--accent-red)]'
-        : 'agent-terminal break-all font-mono text-[11.5px] leading-[18px] text-[var(--text-secondary)]'}`}>
+        ? 'bg-[color:color-mix(in_srgb,var(--accent-red)_9%,transparent)] break-words font-sans text-sm leading-relaxed text-[var(--accent-red)]'
+        : 'agent-terminal break-all font-mono text-xs leading-relaxed text-[var(--text-secondary)]'}`}>
         {children}
       </pre>
     </div>
@@ -185,7 +185,7 @@ function SkillOutput({ method, result }: { method: string; result: string }) {
   if (!data || typeof data !== 'object' || 'error' in data) return fallback;
   const original = (
     <details>
-      <summary className="cursor-pointer text-[12px] text-[var(--text-secondary)]">Datos originales</summary>
+      <summary className="cursor-pointer text-sm text-[var(--text-secondary)]">Datos originales</summary>
       <ToolCode label="JSON">{result}</ToolCode>
     </details>
   );
@@ -202,14 +202,14 @@ function SkillOutput({ method, result }: { method: string; result: string }) {
     const warnings: unknown[] = data.warnings;
     if (!skills.every((skill) => skill !== null) || !warnings.every((warning) => typeof warning === 'string')) return fallback;
     return (
-      <div className="space-y-2 text-[12px] leading-5 text-[var(--text-secondary)]">
+      <div className="space-y-2 text-sm leading-relaxed text-[var(--text-secondary)]">
         <p className="font-medium">{skills.length} de {data.total} skills{data.truncated ? ' · catálogo parcial' : ''}</p>
         {skills.length === 0 ? <p>No se encontraron skills en los recursos autorizados.</p> : (
           <ul className="space-y-2">
             {skills.map((skill) => <li key={skill.id} className="break-words">
               <p className="font-medium text-[var(--text-primary)]">{skill.name}</p>
               <p>{skill.description}</p>
-              <p className="break-all font-mono text-[11px]">{skill.location}</p>
+              <p className="break-all font-mono text-xs">{skill.location}</p>
             </li>)}
           </ul>
         )}
@@ -225,9 +225,9 @@ function SkillOutput({ method, result }: { method: string; result: string }) {
     && 'offset' in data && typeof data.offset === 'number' && 'total_chars' in data && typeof data.total_chars === 'number'
     && 'next_offset' in data && (data.next_offset === null || typeof data.next_offset === 'number')) {
     return (
-      <div className="space-y-2 text-[12px] leading-5 text-[var(--text-secondary)]">
+      <div className="space-y-2 text-sm leading-relaxed text-[var(--text-secondary)]">
         <p className="break-words font-medium text-[var(--text-primary)]">{data.name}</p>
-        <p className="break-all font-mono text-[11px]">{data.file_path}</p>
+        <p className="break-all font-mono text-xs">{data.file_path}</p>
         <p>Desde el carácter {data.offset} de {data.total_chars}</p>
         <ToolCode label="Contenido">{data.content}</ToolCode>
         <p>{data.next_offset === null ? `Fin del archivo · ${data.total_chars} caracteres en total` : `Lectura parcial · siguiente offset: ${data.next_offset}`}</p>
@@ -239,7 +239,7 @@ function SkillOutput({ method, result }: { method: string; result: string }) {
   return fallback;
 }
 
-const TASK_ROW = 'flex min-h-6 max-w-full items-center gap-2 py-0.5 text-[13px] leading-5 text-[var(--text-secondary)]';
+const TASK_ROW = 'flex min-h-6 max-w-full items-center gap-2 py-0.5 text-base leading-relaxed text-[var(--text-secondary)]';
 const TASK_BODY = 'ml-[6.5px] border-l border-[var(--border-subtle)] pl-[15px]';
 
 const TERMINAL_VERB: Record<string, string> = {
@@ -278,7 +278,7 @@ function Elapsed({ since }: { since?: number }) {
   }, [since]);
   if (!since) return null;
   const seconds = Math.max(0, Math.floor((now - since) / 1000));
-  return <span className="shrink-0 text-[12px] tabular-nums text-[var(--text-muted)]" aria-label={`En curso desde hace ${seconds} s`}>{seconds} s</span>;
+  return <span className="shrink-0 text-sm tabular-nums text-[var(--text-muted)]" aria-label={`En curso desde hace ${seconds} s`}>{seconds} s</span>;
 }
 
 function TerminalStep({ call, verbose }: { call: AgentToolCall; verbose?: boolean }) {
@@ -313,12 +313,12 @@ function TerminalStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
         {live ? <Loader2 size={14} className="shrink-0 animate-spin text-[var(--text-secondary)]" aria-hidden="true" />
           : <Terminal size={14} className={`shrink-0 ${failed ? 'text-[var(--accent-red)]' : 'text-[var(--text-muted)]'}`} aria-hidden="true" />}
         <span title={command} className={`min-w-0 truncate transition-colors ${failed ? 'text-[var(--accent-red)]' : 'group-hover:text-[var(--text-primary)]'}`}>
-          {TERMINAL_VERB[call.status] ? `${TERMINAL_VERB[call.status]} ` : ''}<span className="font-mono text-[12px]">{command}</span>
+          {TERMINAL_VERB[call.status] ? `${TERMINAL_VERB[call.status]} ` : ''}<span className="font-mono text-sm">{command}</span>
         </span>
         {call.gated && <ShieldCheck size={12} className="shrink-0 text-[var(--text-muted)]" aria-label="Acción sensible" />}
-        {!TERMINAL_VERB[call.status] && <span className="shrink-0 text-[12px] text-[var(--text-muted)]">{CALL_STATUS_LABEL[call.status] ?? call.status}</span>}
-        {exitFailed && <span className="shrink-0 text-[12px] text-[var(--accent-red)]">código {output?.exit}</span>}
-        {output?.duration != null && !live && <span className="shrink-0 text-[12px] tabular-nums text-[var(--text-muted)]">{output.duration} s</span>}
+        {!TERMINAL_VERB[call.status] && <span className="shrink-0 text-sm text-[var(--text-muted)]">{CALL_STATUS_LABEL[call.status] ?? call.status}</span>}
+        {exitFailed && <span className="shrink-0 text-sm text-[var(--accent-red)]">código {output?.exit}</span>}
+        {output?.duration != null && !live && <span className="shrink-0 text-sm tabular-nums text-[var(--text-muted)]">{output.duration} s</span>}
         {live && <Elapsed since={call.started_at} />}
         <ChevronRight size={14} className={`shrink-0 text-[var(--text-muted)] transition-transform duration-200 ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
       </button>
@@ -327,7 +327,7 @@ function TerminalStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
       {mounted && (
         <div className={`${TASK_BODY} group/term mb-1.5 mt-1`}>
           <div className="agent-terminal overflow-hidden rounded-lg">
-            <div className="flex min-h-7 items-center gap-2 px-3 text-[11px] text-[var(--text-muted)]">
+            <div className="flex min-h-7 items-center gap-2 px-3 text-xs text-[var(--text-muted)]">
               <Terminal size={12} className="shrink-0" aria-hidden="true" />
               <span className="shrink-0 font-medium">Terminal</span>
               {typeof call.params.cwd === 'string' && <span className="min-w-0 truncate font-mono" title={call.params.cwd}>{call.params.cwd}</span>}
@@ -339,7 +339,7 @@ function TerminalStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
             </div>
             <div ref={logRef} role="log" aria-label={`Salida de ${command}`} aria-busy={live} data-live={live || undefined}
               onScroll={(event) => { const log = event.currentTarget; followOutputRef.current = log.scrollHeight - log.scrollTop - log.clientHeight < 48; }}
-              className="max-h-72 overflow-auto px-3 py-2.5 font-mono text-[11.5px] leading-[18px] text-[var(--text-secondary)]">
+              className="max-h-72 overflow-auto px-3 py-2.5 font-mono text-xs leading-relaxed text-[var(--text-secondary)]">
               <div className="whitespace-pre-wrap break-all text-[var(--text-primary)]"><span className="select-none text-[var(--accent-green)]">$ </span>{command}</div>
               {lines.map((line, i) => (
                 <div key={i} className={`agent-terminal-line whitespace-pre-wrap break-all ${output && i >= output.errorFrom ? 'text-[var(--accent-red)]' : ''}`}>{line || ' '}</div>
@@ -375,12 +375,12 @@ function MemoryChangeStep({ call }: { call: AgentToolCall }) {
   if (!item) return null;
   const verb = call.name === 'procedure_learn' ? 'Procedimiento aprendido' : 'Recuerdo guardado';
   return (
-    <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] px-2.5 py-1.5 text-[12px]" aria-label={`${verb}: ${item.title}`}>
-      <BookOpen size={13} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+    <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] px-2.5 py-1.5 text-sm" aria-label={`${verb}: ${item.title}`}>
+      <BookOpen size={14} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
       <span className="shrink-0 text-[var(--text-muted)]">{verb}</span>
       <span className="shrink-0 text-[var(--text-muted)]">·</span>
       <span className="shrink-0 text-[var(--text-secondary)]">{MEMORY_WRITE_KIND[item.kind]}</span>
-      {item.essential && <span className="shrink-0 rounded bg-[var(--bg-input)] px-1 text-[9px] uppercase tracking-wide text-[var(--text-secondary)]">Fijado</span>}
+      {item.essential && <span className="shrink-0 rounded-sm bg-[var(--bg-input)] px-1 text-2xs uppercase tracking-eyebrow text-[var(--text-secondary)] font-semibold">Fijado</span>}
       <span className="min-w-0 truncate font-medium text-[var(--text-primary)]" title={item.title}>{item.title}</span>
     </div>
   );
@@ -414,7 +414,7 @@ function MailDraftContent({ draft }: { draft: MailDraftPreview }) {
     ['Asunto', draft.subject || '(Sin asunto)'],
   ];
   return (
-    <div className="space-y-2 text-xs text-[var(--text-secondary)]">
+    <div className="space-y-2 text-sm text-[var(--text-secondary)]">
       <dl className="space-y-1 break-words">
         {facts.filter(([, value]) => value).map(([label, value]) => (
           <div key={label}><dt className="inline font-medium">{label}</dt>{' · '}<dd className="inline">{value}</dd></div>
@@ -455,10 +455,10 @@ function ToolCallStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
       <Icon size={14} className={`shrink-0 ${live ? 'animate-spin text-[var(--text-secondary)]' : 'text-[var(--text-muted)]'}`} aria-hidden="true" />
       <span title={arg ?? undefined} className={`min-w-0 truncate transition-colors ${failed ? 'text-[var(--accent-red)]' : denied ? 'text-[var(--text-muted)]' : 'group-hover:text-[var(--text-primary)]'}`}>
         {methodLabel(call.name)}
-        {arg && <span className="ml-1.5 font-mono text-[12px] text-[var(--text-muted)]">{arg}</span>}
+        {arg && <span className="ml-1.5 font-mono text-sm text-[var(--text-muted)]">{arg}</span>}
       </span>
       {call.gated && <ShieldCheck size={12} className="shrink-0 text-[var(--text-muted)]" aria-label="Acción sensible" />}
-      <span className={call.status === 'done' || failed ? 'sr-only' : 'shrink-0 text-[12px] text-[var(--text-muted)]'}>
+      <span className={call.status === 'done' || failed ? 'sr-only' : 'shrink-0 text-sm text-[var(--text-muted)]'}>
         {CALL_STATUS_LABEL[call.status] ?? call.status}
       </span>
       {live && <Elapsed since={call.started_at} />}
@@ -494,7 +494,7 @@ function UserBubble({ msg }: { msg: AgentMessage }) {
       </div>}
       {msg.content && <div className="flex w-full min-w-0 items-start justify-end gap-1">
         <CopyButton text={msg.content} label="Copiar mensaje" />
-        <div className="agent-message-user min-w-0 max-w-[min(600px,88%)] rounded-[18px] px-3 py-2 text-sm leading-5">
+        <div className="agent-message-user min-w-0 max-w-[min(600px,88%)] rounded-2xl px-3 py-2 text-base leading-relaxed">
           <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{msg.content}</p>
         </div>
       </div>}
@@ -580,7 +580,7 @@ function liveActivity(entries: ActivityEntry[]): string {
 function AssistantBubble({ text, streaming = false }: { text: string; streaming?: boolean }) {
   return (
     <div className="group/answer flex min-w-0 items-start gap-1">
-      <div className="agent-message-answer w-fit min-w-0 max-w-full rounded-[18px] rounded-bl-md px-3 py-2 text-sm leading-5 text-[var(--text-primary)]">
+      <div className="agent-message-answer w-fit min-w-0 max-w-full rounded-2xl rounded-bl-md px-3 py-2 text-base leading-relaxed text-[var(--text-primary)]">
         <MessageMarkdown text={text} streaming={streaming} />
       </div>
       {!streaming && <CopyButton text={text} className="mt-2 shrink-0 group-hover/answer:opacity-100" />}
@@ -625,7 +625,7 @@ function Activity({ entries, agent, working, answering, duration, onUndo, view, 
   const review = calls.filter((call) => call.status === 'failed' || call.status === 'interrupted').length;
   if (compact) {
     return review > 0 ? (
-      <p className="text-[12px] text-[var(--text-secondary)]">{count(review, 'acción por revisar', 'acciones por revisar')}</p>
+      <p className="text-sm text-[var(--text-secondary)]">{count(review, 'acción por revisar', 'acciones por revisar')}</p>
     ) : null;
   }
   const notes = entries.filter((entry) => entry.kind === 'note');
@@ -681,8 +681,8 @@ function Activity({ entries, agent, working, answering, duration, onUndo, view, 
         <div className={`${TASK_BODY} agent-activity-body mt-0.5 space-y-0.5`}>
           {earlier > 0 && (
             <button type="button" aria-expanded={showEarlier} onClick={() => setShowEarlier(!showEarlier)}
-              className={`${TASK_ROW} w-fit text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)]`}>
-              <ChevronDown size={13} className={`shrink-0 transition-transform duration-200 ${showEarlier ? 'rotate-180' : ''}`} aria-hidden="true" />
+              className={`${TASK_ROW} w-fit text-sm text-[var(--text-muted)] hover:text-[var(--text-primary)]`}>
+              <ChevronDown size={14} className={`shrink-0 transition-transform duration-200 ${showEarlier ? 'rotate-180' : ''}`} aria-hidden="true" />
               {showEarlier ? 'Ocultar pasos anteriores' : count(earlier, 'paso anterior', 'pasos anteriores')}
             </button>
           )}
@@ -782,16 +782,16 @@ function TurnChanges({ calls }: { calls: AgentToolCall[] }) {
   const total = [...files.values()].reduce((sum, change) => ({ ...sum, added: sum.added + change.added, removed: sum.removed + change.removed }),
     { hunks: [], added: 0, removed: 0, whole: false, starts: [] } as FileChange);
   return (
-    <section aria-label="Archivos cambiados" className="agent-trace-in w-full rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-[12.5px] leading-5">
+    <section aria-label="Archivos cambiados" className="agent-trace-in w-full rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-sm leading-relaxed">
       <p className="flex items-center gap-2 text-[var(--text-secondary)]">
-        <FilePen size={13} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+        <FilePen size={14} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
         {count(files.size, 'archivo cambiado', 'archivos cambiados')}
         <DiffStats change={total} />
       </p>
       <ul className="mt-1 space-y-0.5">
         {[...files].map(([path, change]) => (
           <li key={path} className="flex min-w-0 items-center gap-2 pl-[21px]">
-            <span title={path} className="min-w-0 truncate font-mono text-[12px] text-[var(--text-secondary)]">{path.split(/[\\/]/).pop() || path}</span>
+            <span title={path} className="min-w-0 truncate font-mono text-sm text-[var(--text-secondary)]">{path.split(/[\\/]/).pop() || path}</span>
             <DiffStats change={change} />
           </li>
         ))}
@@ -892,14 +892,14 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
       {sessionId && onPanelRespond && panelEntries.map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
       {[...drafts].map(([id, draft]) => (
         <section key={id} aria-label="Borrador de correo" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
-          <p className="text-[13px] font-medium text-[var(--text-primary)]">Borrador guardado en {draft.provider === 'gmail' ? 'Gmail' : 'Outlook'} · Envío con aprobación</p>
+          <p className="text-base font-medium text-[var(--text-primary)]">Borrador guardado en {draft.provider === 'gmail' ? 'Gmail' : 'Outlook'} · Envío con aprobación</p>
           <MailDraftContent draft={draft} />
         </section>
       ))}
       {!compact && answer && <AssistantBubble text={answer.content} streaming={!!answer.partial} />}
       {onOpenModule && [...connectionIssues.values()].map(({ provider, error, action }) => (
         <div key={provider} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2">
-          <p className="min-w-0 break-words text-sm text-[var(--text-secondary)]">{error}</p>
+          <p className="min-w-0 break-words text-base text-[var(--text-secondary)]">{error}</p>
           <Button size="sm" variant="secondary" onClick={() => onOpenModule('complementos', provider)}>
             <Plug size={14} aria-hidden="true" />
             {action}
@@ -1035,8 +1035,8 @@ export function ApprovalCard({
           <div className="flex items-start gap-2.5">
             <Icon size={16} strokeWidth={1.75} aria-hidden="true" className="mt-0.5 shrink-0 text-[var(--text-secondary)]" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-medium leading-5 text-[var(--text-primary)]">{action ?? 'Acción sin descripción disponible'}</p>
-              <p className="flex min-w-0 items-center gap-1.5 text-[11.5px] leading-4 text-[var(--text-muted)]">
+              <p className="truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">{action ?? 'Acción sin descripción disponible'}</p>
+              <p className="flex min-w-0 items-center gap-1.5 text-xs leading-normal text-[var(--text-muted)]">
                 <span role={decision ? 'status' : undefined} aria-label={decision ? 'Estado de la aprobación' : undefined} className="shrink-0">
                   {decision === 'approve' ? 'Aprobando…' : decision === 'deny' ? 'Rechazando…' : 'Aprobación necesaria'}
                 </span>
@@ -1044,30 +1044,30 @@ export function ApprovalCard({
               </p>
             </div>
           </div>
-          {approval.method === 'shell_run' && <p className="flex gap-2 text-[12px] leading-[18px] text-[var(--text-secondary)]">
-            <TriangleAlert size={13} strokeWidth={1.75} aria-hidden="true" className="mt-[3px] shrink-0 text-[var(--accent-yellow)]" />
+          {approval.method === 'shell_run' && <p className="flex gap-2 text-sm leading-normal text-[var(--text-secondary)]">
+            <TriangleAlert size={14} aria-hidden="true" className="mt-[3px] shrink-0 text-[var(--accent-yellow)]" />
             <span>
               Este comando puede acceder al equipo completo con tus permisos, fuera de las carpetas adjuntas.
             </span>
           </p>}
-          {typeof params.command === 'string' && DESTRUCTIVE_COMMAND.test(params.command) && <p className="flex gap-2 text-[12px] leading-[18px] text-[var(--accent-red)]">
-            <TriangleAlert size={13} strokeWidth={1.75} aria-hidden="true" className="mt-[3px] shrink-0" />
+          {typeof params.command === 'string' && DESTRUCTIVE_COMMAND.test(params.command) && <p className="flex gap-2 text-sm leading-normal text-[var(--accent-red)]">
+            <TriangleAlert size={14} aria-hidden="true" className="mt-[3px] shrink-0" />
             <span>Este comando elimina o descarta archivos y Antares no puede deshacerlo. Comprueba las rutas antes de permitirlo.</span>
           </p>}
           {approval.risk && approval.risk_reason && (
-            <p className={`text-[12px] leading-[18px] ${approval.risk === 'low' ? 'text-[var(--text-secondary)]' : approval.risk === 'high' ? 'text-[var(--accent-red)]' : 'text-[var(--accent-yellow)]'}`}>
+            <p className={`text-sm leading-normal ${approval.risk === 'low' ? 'text-[var(--text-secondary)]' : approval.risk === 'high' ? 'text-[var(--accent-red)]' : 'text-[var(--accent-yellow)]'}`}>
               Riesgo {approval.risk === 'low' ? 'bajo' : approval.risk === 'high' ? 'alto' : 'medio'} · {approval.risk_reason}
             </p>
           )}
           {approval.security_review?.reason && approval.security_review.verdict !== 'ok' && (
             <p
-              className={`text-[12px] leading-[18px] ${approval.security_review.verdict === 'block' ? 'text-[var(--accent-red)]' : 'text-[var(--accent-yellow)]'}`}
+              className={`text-sm leading-normal ${approval.security_review.verdict === 'block' ? 'text-[var(--accent-red)]' : 'text-[var(--accent-yellow)]'}`}
             >
               Revisor de seguridad · {approval.security_review.reason}
             </p>
           )}
           {(typeof params.command === 'string' || facts.length > 0) && (
-            <ul className="space-y-0.5 rounded-lg bg-[var(--bg-base)] px-3 py-2 font-mono text-[11.5px] leading-[18px] text-[var(--text-secondary)]">
+            <ul className="space-y-0.5 rounded-lg bg-[var(--bg-base)] px-3 py-2 font-mono text-xs leading-relaxed text-[var(--text-secondary)]">
               {typeof params.command === 'string' && (
                 <li className="break-all text-[var(--text-primary)]"><span aria-hidden="true" className="select-none text-[var(--text-muted)]">$ </span><span>{params.command}</span></li>
               )}
@@ -1077,31 +1077,31 @@ export function ApprovalCard({
           {draft && <MailDraftContent draft={draft} />}
           {approval.method === 'skill_create' && typeof params.content === 'string' && (
             <div className="space-y-1">
-              <p className="text-[11.5px] leading-4 text-[var(--text-muted)]">Instrucciones que se guardarán (visibles completas antes de aprobar)</p>
+              <p className="text-xs leading-normal text-[var(--text-muted)]">Instrucciones que se guardarán (visibles completas antes de aprobar)</p>
               <ToolCode label="Instrucciones de la skill">{params.content}</ToolCode>
             </div>
           )}
           {change && (
             <div className="space-y-1">
-              <p className="flex items-center gap-2 text-[11.5px] leading-4 text-[var(--text-muted)]">
+              <p className="flex items-center gap-2 text-xs leading-normal text-[var(--text-muted)]">
                 {change.whole ? 'Contenido que se escribirá' : 'Cambios que se aplicarán'}
                 <DiffStats change={change} />
               </p>
               <FileDiff change={change} className="max-h-56" />
             </div>
           )}
-          <details className="group text-[11.5px] text-[var(--text-muted)]">
+          <details className="group text-xs text-[var(--text-muted)]">
             <summary aria-label="Ver detalles de la acción" className="flex w-fit cursor-pointer list-none items-center gap-1 transition-colors hover:text-[var(--text-secondary)]">
               <ChevronRight size={12} className="transition-transform duration-200 group-open:rotate-90" />
               Detalles
             </summary>
-            <p className="mt-1.5 leading-[17px] text-[var(--text-secondary)]">
+            <p className="mt-1.5 leading-snug text-[var(--text-secondary)]">
               {action ? 'Permitir autoriza solo esta acción.' : 'Revisa los detalles antes de permitir esta acción.'}
               {' '}Rechazar la omite e informa al agente.
             </p>
-            <code className="mt-1 block text-[11px]">{approval.method}</code>
+            <code className="mt-1 block text-xs">{approval.method}</code>
             {Object.keys(params).length > 0 && (
-              <pre className="agent-terminal mt-1.5 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-lg p-2 text-[11px] text-[var(--text-secondary)]">
+              <pre className="agent-terminal mt-1.5 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-lg p-2 text-xs text-[var(--text-secondary)]">
                 {JSON.stringify(params, null, 2)}
               </pre>
             )}
@@ -1112,13 +1112,13 @@ export function ApprovalCard({
             {ruleButtons && ruleChannel && (
               <>
                 {ruleChannel !== 'terminal' && ruleChannel !== 'other' && ruleChannel !== 'mensajes' && (
-                  <Button size="sm" variant="ghost" className="!text-[11.5px] !text-[var(--text-muted)] hover:!text-[var(--text-primary)]"
+                  <Button size="sm" variant="ghost" className="!text-xs !text-[var(--text-muted)] hover:!text-[var(--text-primary)]"
                     aria-label={`Permitir siempre este canal en esta conversación: ${channel}`}
                     disabled={busy || !!decision} onClick={() => onRule?.(ruleChannel, 'allow')}>
                     Siempre en este chat
                   </Button>
                 )}
-                <Button size="sm" variant="ghost" className="!text-[11.5px] !text-[var(--text-muted)] hover:!text-[var(--text-primary)]"
+                <Button size="sm" variant="ghost" className="!text-xs !text-[var(--text-muted)] hover:!text-[var(--text-primary)]"
                   aria-label="Bloquear este canal en esta conversación"
                   disabled={busy || !!decision} onClick={() => onRule?.(ruleChannel, 'deny')}>
                   Bloquear en este chat
@@ -1126,30 +1126,30 @@ export function ApprovalCard({
               </>
             )}
             {alwaysDomain ? (
-              <label className="flex cursor-pointer items-center gap-2 px-1 text-[11.5px] leading-5 text-[var(--text-secondary)]">
+              <label className="flex cursor-pointer items-center gap-2 px-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                 <Toggle checked={remember} disabled={busy} aria-label={`Permitir siempre en ${alwaysDomain}`}
                   onChange={setRemember} />
                 Permitir siempre en {alwaysDomain}
               </label>
             ) : !ruleButtons && (
-              <span className="px-1 text-[11.5px] leading-5">{appGrant ? 'Solo esta acción · o siempre en esta app' : 'Solo esta acción'}</span>
+              <span className="px-1 text-xs leading-relaxed">{appGrant ? 'Solo esta acción · o siempre en esta app' : 'Solo esta acción'}</span>
             )}
           </div>
           <div className="ml-auto flex items-center gap-1.5">
             <Button size="sm" variant="ghost" aria-label="Rechazar esta acción" disabled={busy} onClick={() => onDecide(approval.id, false)}>
-              {decision === 'deny' && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
+              {decision === 'deny' && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
               Rechazar
             </Button>
             {appGrant && (
               <Button size="sm" variant="secondary" aria-label={`Permitir esta acción y las siguientes sobre ${appGrant} durante la sesión`} disabled={busy}
                 onClick={() => onDecide(approval.id, true, { grantApp: true })}>
-                {decision === 'approve' && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
+                {decision === 'approve' && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
                 Siempre esta app
               </Button>
             )}
             <Button size="sm" aria-label={sendingMail ? 'Permitir envío' : 'Permitir esta acción'} disabled={busy || (sendingMail && !draft)}
               onClick={() => alwaysDomain ? onDecide(approval.id, true, { remember }) : onDecide(approval.id, true)}>
-              {decision === 'approve' && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
+              {decision === 'approve' && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
               {sendingMail ? 'Permitir envío' : 'Permitir'}
             </Button>
           </div>
@@ -1170,14 +1170,14 @@ export function ToolGroup({ label, names, enabledNames, onToggle, disabled, expa
   if (names.length === 0) return null;
   return (
     <details open={expanded || undefined} className="group">
-      <summary className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md px-1.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]">
+      <summary className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md px-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]">
         <ChevronRight size={12} className="shrink-0 transition-transform group-open:rotate-90" />
         {label}
-        <span className="ml-auto text-[11px] font-normal tabular-nums text-[var(--text-muted)]">{names.length}</span>
+        <span className="ml-auto text-xs font-normal tabular-nums text-[var(--text-muted)]">{names.length}</span>
       </summary>
       <ul className="space-y-1 pb-1.5 pl-6 pr-1.5 pt-0.5">
         {names.map((n) => (
-          <li key={n} className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]" title={n}>
+          <li key={n} className="flex items-center gap-2 text-sm text-[var(--text-secondary)]" title={n}>
             <span className="min-w-0 flex-1 truncate">{methodLabel(n)}</span>
             {onToggle && <Toggle checked={enabledNames?.has(n) ?? true} onChange={(enabled) => onToggle(n, enabled)} disabled={disabled} aria-label={`Habilitar ${n}`} />}
           </li>

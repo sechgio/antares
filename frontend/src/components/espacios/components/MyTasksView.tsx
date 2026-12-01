@@ -60,7 +60,7 @@ export default function MyTasksView({
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <header className="shrink-0 border-b border-[var(--border-subtle)] px-6 py-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] text-[var(--accent-primary)]">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] text-[var(--accent-text)]">
             <ListChecks className="h-5 w-5" />
           </div>
           <div>
@@ -106,12 +106,12 @@ export default function MyTasksView({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         {loading && tasks.length === 0 ? (
-          <div className="flex items-center justify-center gap-2 py-16 text-sm text-[var(--text-muted)]" aria-busy="true">
+          <div className="flex items-center justify-center gap-2 py-16 text-base text-[var(--text-muted)]" aria-busy="true">
             <Loader2 className="h-5 w-5 animate-spin" /> Cargando tus tareas…
           </div>
         ) : error ? (
           <div className="mx-auto max-w-md rounded-xl border border-[var(--border-subtle)] p-5 text-center">
-            <p role="alert" className="text-sm text-[var(--accent-red)]">{error}</p>
+            <p role="alert" className="text-base text-[var(--accent-red)]">{error}</p>
             <Button type="button" variant="ghost" size="sm" className="mt-3" onClick={onRetry}>
               <RefreshCw className="h-4 w-4" /> Reintentar
             </Button>
@@ -119,10 +119,10 @@ export default function MyTasksView({
         ) : tasks.length === 0 ? (
           <div className="flex flex-col items-center py-16 text-center">
             {hasAssignments ? <SearchX className="h-8 w-8 text-[var(--text-muted)]" /> : <CheckCircle2 className="h-8 w-8 text-[var(--accent-green)]" />}
-            <h2 className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
+            <h2 className="mt-3 text-md font-semibold text-[var(--text-primary)]">
               {hasAssignments ? 'Ninguna tarea coincide con los filtros' : 'No tienes tareas asignadas'}
             </h2>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
+            <p className="mt-1 text-sm text-[var(--text-muted)]">
               {hasAssignments ? 'Prueba con otros criterios.' : 'Las tareas que te asignen aparecerán aquí.'}
             </p>
           </div>
@@ -131,8 +131,8 @@ export default function MyTasksView({
             {groups.filter((group) => group.tasks.length > 0).map((group) => (
               <section key={group.key} aria-labelledby={`my-tasks-${group.key}`}>
                 <div className="mb-2 flex items-center gap-2">
-                  <h2 id={`my-tasks-${group.key}`} className="text-sm font-semibold text-[var(--text-primary)]">{group.label}</h2>
-                  <span className="rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] text-[var(--text-muted)]">{group.tasks.length}</span>
+                  <h2 id={`my-tasks-${group.key}`} className="text-md font-semibold text-[var(--text-primary)]">{group.label}</h2>
+                  <span className="rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-2xs text-[var(--text-muted)]">{group.tasks.length}</span>
                 </div>
                 <div className="grid gap-2 xl:grid-cols-2">
                   {group.tasks.map((task) => (
@@ -144,11 +144,11 @@ export default function MyTasksView({
                       onClick={() => onOpenTask(task)}
                       aria-label={`Abrir ${task.title}`}
                     >
-                      <p className="truncate text-sm font-semibold text-[var(--text-primary)]">{task.title}</p>
-                      <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      <p className="truncate text-md font-semibold text-[var(--text-primary)]">{task.title}</p>
+                      <p className="mt-1 text-sm text-[var(--text-secondary)]">
                         {task.status_name} · {priorityDetails(task).label} · {formatRelativeDate(task.due_date, today)}
                       </p>
-                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--text-muted)]">
+                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
                         <span>Proyecto: {task.proyecto_name}</span>
                         <span>Espacio: {task.espacio_name}</span>
                       </div>

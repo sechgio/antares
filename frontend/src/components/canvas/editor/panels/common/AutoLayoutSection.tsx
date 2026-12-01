@@ -120,7 +120,7 @@ export default function AutoLayoutSection({
       <SectionHeader title="Auto-layout" />
       <div className="canvas-inspector-stack">
         <div className="canvas-check-list">
-          <label className="inline-flex items-center gap-2 select-none text-[11px]" style={{ color: 'var(--cv-text)' }}>
+          <label className="inline-flex items-center gap-2 select-none text-xs" style={{ color: 'var(--cv-text)' }}>
             <input
               type="checkbox"
               checked={enabled}
@@ -142,7 +142,7 @@ export default function AutoLayoutSection({
               />
             </PropRow>
             <div className="canvas-check-list">
-              <label className="inline-flex items-center gap-2 select-none text-[11px]" style={{ color: 'var(--cv-text)' }}>
+              <label className="inline-flex items-center gap-2 select-none text-xs" style={{ color: 'var(--cv-text)' }}>
                 <input
                   type="checkbox"
                   checked={Boolean(layout.wrap)}
@@ -171,7 +171,7 @@ export default function AutoLayoutSection({
                 />
               ) : null}
               <Button variant="none" size="none"
-                className="inline-flex items-center justify-center p-1 rounded hover:bg-[var(--cv-hover)] select-none text-[11px] text-[var(--cv-text-muted)] hover:text-[var(--cv-text)]"
+                className="inline-flex items-center justify-center p-1 rounded-sm hover:bg-[var(--cv-hover)] select-none text-xs text-[var(--cv-text-muted)] hover:text-[var(--cv-text)]"
                 title={independentPad ? 'Usar padding uniforme' : 'Configurar padding por lados independientes'}
                 onClick={toggleIndependentPad}
                 style={{ height: 24, minWidth: 24 }}
