@@ -216,7 +216,7 @@ export default function AgentComposerInput({ ref, value, profiles, placeholder, 
         return profile
           ? createPortal(
               <span aria-hidden="true" className="agent-composer-mention-icon">
-                <BotAvatar seed={profile.id} color={profile.color} name={profile.name} size={15} />
+                <BotAvatar seed={profile.id} mascot={profile.mascot} color={profile.color} name={profile.name} size={15} />
               </span>,
               mention,
               String(index),

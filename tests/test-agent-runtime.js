@@ -3730,6 +3730,7 @@ async function main() {
       starter: 'Prepara el informe de este mes',
       tools: ['canvas_list'],
       color: '#0E7490',
+      mascot: 'H1',
     });
     assert(profile.id && profile.tools.join() === 'canvas_list', 'el agente guarda instrucciones y herramientas');
     for (const bad of [
@@ -3742,6 +3743,7 @@ async function main() {
         instructions: 'y',
         color,
       })),
+      ...[null, 'Z9', 'k2', '../x'].map((mascot) => ({ name: 'X', instructions: 'y', mascot })),
     ]) {
       let error;
       try {
@@ -3763,6 +3765,23 @@ async function main() {
     );
     const automatic = (await runtime.handlers.agent_profile_save({ ...legacyUpdate, color: '' })).profile;
     assert(!Object.hasOwn(automatic, 'color'), 'volver al color automático elimina la selección');
+    const { mascot, ...withoutMascot } = legacyUpdate;
+    assert(
+      mascot === 'H1' && (await runtime.handlers.agent_profile_save(withoutMascot)).profile.mascot === 'H1',
+      'la mascota elegida sobrevive al reinicio y a un cliente anterior',
+    );
+    const autoMascot = (await runtime.handlers.agent_profile_save({ ...withoutMascot, mascot: '' })).profile;
+    assert(!Object.hasOwn(autoMascot, 'mascot'), 'volver a la mascota automática elimina la selección');
+    const mascotAssets = fs.readdirSync(path.join(__dirname, '../frontend/src/assets/orca-bot-mascots'))
+      .map((file) => path.basename(file, '.webp')).sort();
+    const catalogMascots = require('../shared/ipc-method-catalog.json').methods.agent_profile_save.inputSchema.properties.mascot.enum;
+    assert(
+      mascotAssets.length === 20 && catalogMascots.join() === ['', ...mascotAssets].join(),
+      'el catálogo IPC admite exactamente las mascotas que trae la app',
+    );
+    for (const mascot of mascotAssets) {
+      assert((await runtime.handlers.agent_profile_save({ ...withoutMascot, mascot })).profile.mascot === mascot, `el runtime guarda la mascota ${mascot}`);
+    }
     const { session } = await runtime.handlers.agent_session_create({
       provider: 'faux',
       model: 'faux-1',

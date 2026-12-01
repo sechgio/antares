@@ -151,6 +151,7 @@ export function AgentTranscript({
           <div className="flex h-full flex-col items-center justify-center gap-5 px-6 text-center">
             <AgentAvatar
               seed={agentIdentity?.seed ?? 'antares-agent'}
+              mascot={agentIdentity?.mascot}
               color={activeProfile?.color}
               name={agentIdentity?.name ?? 'Agente de Antares'}
               size={64}
@@ -277,6 +278,7 @@ export function AgentTranscript({
           <div aria-hidden="true" className="flex items-center gap-2 text-sm leading-5 text-[var(--text-secondary)]">
             <AgentAvatar
               seed={agentIdentity?.seed ?? 'antares-agent'}
+              mascot={agentIdentity?.mascot}
               color={agentIdentity?.color}
               name={agentIdentity?.name}
               size={26}

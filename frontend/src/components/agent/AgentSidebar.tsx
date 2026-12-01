@@ -11,7 +11,7 @@ import SidebarItemMenu, { arrangeSidebar, toggleId } from './SidebarItemMenu';
 import type { useAgentSidebar } from './useAgentSidebar';
 import { DEFAULT_BOT, profileEditorProps } from './useAgentSidebar';
 import { AgentNeedsYou } from './AgentNeedsYou';
-import { SessionRow, SidebarGroupLabel, SidebarSearch, botActivityAge } from './AgentSidebarRows';
+import { BotHoverCard, SessionRow, SidebarGroupLabel, SidebarSearch, botActivityAge } from './AgentSidebarRows';
 
 const AGENT_LIMIT = 6;
 
@@ -181,13 +181,16 @@ export function AgentSidebar({
                     onDelete={() => void removeProfile(profile)}
                     className={`group relative flex h-12 shrink-0 items-center gap-1 rounded-lg pl-1 pr-8 transition-colors ${activeProfile?.id === profile.id ? 'bg-[var(--agent-sidebar-hover)]' : 'hover:bg-[var(--agent-sidebar-hover)]'} ${menu.hidden ? 'opacity-60' : ''}`}
                   >
+                    <BotHoverCard profile={profile} reply={reply} now={botClock}>
+                    {(hover) => (
                     <button
                       type="button"
                       className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
-                      title={`Abrir conversación con ${profile.name}`}
+                      aria-label={`Abrir conversación con ${profile.name}`}
+                      {...hover}
                       onClick={() => void openProfileSession(profile)}
                     >
-                      <BotAvatar seed={profile.id} name={profile.name} color={profile.color} size={32} />
+                      <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={32} />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="flex min-w-0 items-center justify-between gap-1.5">
                           <span
@@ -209,6 +212,8 @@ export function AgentSidebar({
                         </span>
                       </span>
                     </button>
+                    )}
+                    </BotHoverCard>
                     {historyToggle(profile.id, profile.name, BOT_HEADER_BUTTON)}
                     {menu.unread && (
                       <span
@@ -237,14 +242,17 @@ export function AgentSidebar({
                   onDelete={() => void removeProfile(profile)}
                   className={`group relative flex min-w-0 flex-col items-center rounded-2xl px-1 pb-2 pt-2.5 transition-colors ${active ? 'bg-[var(--bg-input)]' : 'hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)]'} ${menu.hidden ? 'opacity-60' : ''}`}
                 >
+                  <BotHoverCard profile={profile} reply={activityFor(profile)} now={botClock}>
+                  {(hover) => (
                   <button
                     type="button"
                     className="flex w-full min-w-0 flex-col items-center gap-1.5"
-                    title={`Abrir conversación con ${profile.name}`}
+                    aria-label={`Abrir conversación con ${profile.name}`}
+                    {...hover}
                     onClick={() => void openProfileSession(profile)}
                   >
                     <span className="relative">
-                      <BotAvatar seed={profile.id} name={profile.name} color={profile.color} size={48} />
+                      <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={48} />
                       {menu.unread && (
                         <span
                           aria-hidden="true"
@@ -258,6 +266,8 @@ export function AgentSidebar({
                       {profile.name}
                     </span>
                   </button>
+                  )}
+                  </BotHoverCard>
                   {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} absolute left-1 top-1.5 !size-5`)}
                 </SidebarItemMenu>
               );

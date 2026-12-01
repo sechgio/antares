@@ -28,6 +28,7 @@ import { WithHoverTooltip } from '../ui/HoverTooltip';
 import ContextChips from './ContextChips';
 import { toggleId } from './SidebarItemMenu';
 import AgentBrowserPanel from './AgentBrowserPanel';
+import AgentBotPanel from './AgentBotPanel';
 import ScheduledTasksPanel from './ScheduledTasksPanel';
 import SubagentRoster from './SubagentRoster';
 import RoomRoster from './RoomRoster';
@@ -47,6 +48,7 @@ import { AgentConversationHeader } from './AgentConversationHeader';
 export { reuseMessages } from './agentMessageSnapshot';
 
 const AgentFilePreview = lazy(() => import('./AgentFilePreview'));
+const BOT_PANEL_KEY = 'antares.agent.botPanel';
 
 export default function AgentView({
   onConfigureProvider,
@@ -137,6 +139,22 @@ export default function AgentView({
   }, [sessionId]);
   const [selectingWorkspace, setSelectingWorkspace] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
+  const [botPanelOpen, setBotPanelOpen] = useState(() => {
+    try {
+      return localStorage.getItem(BOT_PANEL_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const toggleBotPanel = () =>
+    setBotPanelOpen((open) => {
+      try {
+        localStorage.setItem(BOT_PANEL_KEY, open ? '0' : '1');
+      } catch {
+        // La preferencia es solo una comodidad local.
+      }
+      return !open;
+    });
   const [tasksOpen, setTasksOpen] = useState(false);
   const [attentionInboxOpen, setAttentionInboxOpen] = useState(false);
   const session = sessions.find((s) => s.id === sessionId) ?? null;
@@ -461,7 +479,7 @@ export default function AgentView({
   const activeProfile = session?.profile ? (profiles.find((item) => item.id === session.profile?.id) ?? null) : null;
   const agentIdentity = useMemo(
     () => (session
-      ? { seed: session.profile?.id ?? session.id, name: session.profile?.name ?? 'Antares', color: activeProfile?.color, isBot: !!session.profile }
+      ? { seed: session.profile?.id ?? session.id, name: session.profile?.name ?? 'Antares', color: activeProfile?.color, mascot: activeProfile?.mascot, isBot: !!session.profile }
       : undefined),
     [session, activeProfile],
   );
@@ -598,6 +616,7 @@ export default function AgentView({
             addToast={addToast}
             setIncognito={setIncognito}
             setAttentionInboxOpen={setAttentionInboxOpen}
+            botPanel={activeProfile ? { open: botPanelOpen, toggle: toggleBotPanel } : undefined}
           />
 
           <AgentTranscript
@@ -708,6 +727,20 @@ export default function AgentView({
           </div>
         </main>
 
+        {activeProfile && botPanelOpen && !browserOpen && !(filePreview && filePreview.sessionId === sessionId) && (
+          <AgentBotPanel
+            profile={activeProfile}
+            chats={sidebar.botChats.get(activeProfile.id) ?? []}
+            sessionId={sessionId}
+            now={sidebar.botClock}
+            onSelect={selectSession}
+            onNewChat={() => {
+              markRead(activeProfile.id);
+              void newSession(activeProfile);
+            }}
+            onSettings={() => sidebar.setEditing(activeProfile)}
+          />
+        )}
         {filePreview && filePreview.sessionId === sessionId && !browserOpen && (
           <Suspense
             fallback={

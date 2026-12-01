@@ -60,7 +60,7 @@ export function AgentProfileProposalCard({
       className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
     >
       <div className="flex items-start gap-3">
-        <BotAvatar seed={profile?.id ?? proposal.id} color={profile?.color} name={name} size={36} />
+        <BotAvatar seed={profile?.id ?? proposal.id} mascot={profile?.mascot} color={profile?.color} name={name} size={36} />
         <div className="min-w-0 flex-1">
           <h3 className="break-words text-sm font-medium text-[var(--text-primary)]">{name}</h3>
           <p className="break-words text-[13px] text-[var(--text-secondary)]">{proposal.description}</p>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, LayoutTemplate, Pencil, X } from 'lucide-react';
 import { agentApi, type AgentMemoryScope, type AgentModelRef, type AgentProfile, type AgentRole, type AgentToolSpec } from '../../api/agentApi';
 import type { AiProviderSpec } from '../../api/aiProvidersApi';
 import { errorMessage } from '../../utils/errors';
@@ -10,7 +10,7 @@ import Input from '../ui/Input';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import Textarea from '../ui/Textarea';
 import Toggle from '../ui/Toggle';
-import { AGENT_AVATAR_COLORS, BotAvatar } from './AgentAvatar';
+import { AGENT_AVATAR_COLORS, BOT_MASCOT_IDS, BotAvatar, botMascotFor } from './AgentAvatar';
 import AgentRoutines from './AgentRoutines';
 import BotTemplatePicker from './BotTemplatePicker';
 import ModelPicker from './ModelPicker';
@@ -77,7 +77,16 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
   const [tools, setTools] = useState<AgentToolSpec[]>([]);
   const [saving, setSaving] = useState(false);
   const [browsingTemplates, setBrowsingTemplates] = useState(false);
+  const [mascot, setMascot] = useState(profile?.mascot ?? '');
+  const [pickingLook, setPickingLook] = useState(false);
   const savingRef = useRef(false);
+  const seed = profile?.id ?? (name || 'nuevo-agente');
+  const shownMascot = botMascotFor(seed, mascot);
+  const nearMascot = (step: number) => {
+    const count = BOT_MASCOT_IDS.length;
+    return BOT_MASCOT_IDS[(BOT_MASCOT_IDS.indexOf(shownMascot) + step + count) % count];
+  };
+  const stepMascot = (step: number) => setMascot(nearMascot(step));
 
   useEffect(() => {
     let cancelled = false;
@@ -106,7 +115,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
     try {
       const res = await agentApi.agentProfileSave({
         ...draft.identity,
-        name, color, description, role, memory_scope: memoryScope, instructions, starter,
+        name, color, ...(mascot || profile?.mascot ? { mascot } : {}), description, role, memory_scope: memoryScope, instructions, starter,
         daily_tokens: dailyTokens.trim() ? Number(dailyTokens) : null,
         ...(dailyUsd || profile?.daily_usd !== undefined ? { daily_usd: dailyUsd ? Number(dailyUsd) : null } : {}),
         ...(maxRoutines || profile?.max_routines !== undefined
@@ -172,18 +181,13 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !savingRef.current) {
           e.stopPropagation();
-          onClose();
+          if (pickingLook) setPickingLook(false); else onClose();
         }
       }}
       className="flex max-h-full w-full max-w-[520px] flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-[0_16px_40px_rgba(0,0,0,0.18),0_0_1px_rgba(0,0,0,0.32)]"
     >
       <header className="relative shrink-0 px-6 pb-1 pt-5">
-        <h2 className="pr-8 text-[17px] font-semibold leading-6 text-[var(--text-primary)]">{profile ? 'Editar agente' : browsingTemplates ? 'Plantillas de agentes' : 'Conoce a tu agente'}</h2>
-        {!browsingTemplates && (
-          <p className="mt-1 text-[13px] leading-5 text-[var(--text-secondary)]">
-            Dale un nombre. Si no escribes instrucciones, el agente te preguntará cómo quieres usarlo al empezar.
-          </p>
-        )}
+        <h2 className="pr-8 text-[17px] font-semibold leading-6 text-[var(--text-primary)]">{profile ? 'Editar agente' : browsingTemplates ? 'Plantillas de agentes' : 'Nuevo agente'}</h2>
         <button
           type="button"
           className="absolute right-4 top-4 flex size-7 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
@@ -207,37 +211,54 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
       ) : (
       <>
       <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-6 pb-2 pt-4">
-      <fieldset disabled={saving} className="min-w-0 space-y-5">
+      <fieldset disabled={saving} className="min-w-0 space-y-4">
         <div className="flex items-center gap-4">
-          <BotAvatar seed={profile?.id ?? (name || 'nuevo-agente')} color={color} name={name || 'Agente'} size={64} />
-          <label className="min-w-0 flex-1 space-y-2">
-            <span className="block text-xs font-medium text-[var(--text-secondary)]">Nombre del agente</span>
-            <Input autoFocus required value={name} onChange={(e) => setName(e.target.value)} maxLength={60} aria-label="Nombre del agente"
-              placeholder="Por ejemplo, Revisor de informes" className="w-full" />
-          </label>
+          <button type="button" aria-label="Cambiar avatar" aria-expanded={pickingLook} onClick={() => setPickingLook((open) => !open)}
+            className="relative shrink-0 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]">
+            <BotAvatar seed={seed} mascot={shownMascot} color={color} name={name || 'Agente'} size={56} />
+            <span className="absolute -bottom-1 -right-1 flex size-5 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-primary)] ring-2 ring-[var(--bg-surface)]">
+              <Pencil size={10} aria-hidden="true" />
+            </span>
+          </button>
+          <Input autoFocus required value={name} onChange={(e) => setName(e.target.value)} maxLength={60} aria-label="Nombre del agente"
+            placeholder="Nombre" className="min-w-0 flex-1" />
         </div>
-        <fieldset>
-          <legend className="mb-2 text-xs font-medium text-[var(--text-secondary)]">Color</legend>
-          <div className="grid max-w-[280px] grid-cols-7 gap-1">
-            {[{ from: '', name: 'Automático' }, ...AGENT_AVATAR_COLORS].map((item) => (
-              <label key={item.from} title={item.name} className="flex min-h-9 cursor-pointer items-center justify-center">
-                <input type="radio" name="agent-color" aria-label={`Color ${item.name}`} value={item.from}
-                  checked={color === item.from} onChange={() => setColor(item.from)} className="peer sr-only" />
-                <span style={{ backgroundColor: item.from || 'var(--bg-input)' }}
-                  className="flex size-7 items-center justify-center rounded-full ring-offset-2 ring-offset-[var(--bg-surface)] peer-checked:ring-2 peer-checked:ring-[var(--text-primary)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-[var(--accent-primary)]">
-                  {color === item.from && <Check size={14} aria-hidden="true" className={item.from ? 'text-white' : 'text-[var(--text-primary)]'} />}
-                </span>
-              </label>
-            ))}
+        {pickingLook && (
+          <div role="group" aria-label="Avatar del agente" className="space-y-3 rounded-2xl bg-[var(--bg-base)] p-4">
+            <div className="flex items-center justify-center gap-3">
+              <Button variant="ghost" size="none" className="p-1.5" aria-label="Mascota anterior" onClick={() => stepMascot(-1)}>
+                <ChevronLeft size={16} aria-hidden="true" />
+              </Button>
+              <button type="button" tabIndex={-1} aria-hidden="true" className="opacity-50 transition-opacity hover:opacity-80" onClick={() => stepMascot(-1)}>
+                <BotAvatar seed={seed} mascot={nearMascot(-1)} color={color} name="" size={40} />
+              </button>
+              <BotAvatar seed={seed} mascot={shownMascot} color={color} name={`Mascota ${shownMascot}`} size={88} />
+              <button type="button" tabIndex={-1} aria-hidden="true" className="opacity-50 transition-opacity hover:opacity-80" onClick={() => stepMascot(1)}>
+                <BotAvatar seed={seed} mascot={nearMascot(1)} color={color} name="" size={40} />
+              </button>
+              <Button variant="ghost" size="none" className="p-1.5" aria-label="Mascota siguiente" onClick={() => stepMascot(1)}>
+                <ChevronRight size={16} aria-hidden="true" />
+              </Button>
+            </div>
+            <fieldset className="flex justify-center gap-1">
+              <legend className="sr-only">Color</legend>
+              {[{ from: '', name: 'Automático' }, ...AGENT_AVATAR_COLORS].map((item) => (
+                <label key={item.from} title={item.name} className="flex size-6 cursor-pointer items-center justify-center">
+                  <input type="radio" name="agent-color" aria-label={`Color ${item.name}`} value={item.from}
+                    checked={color === item.from} onChange={() => setColor(item.from)} className="peer sr-only" />
+                  <span style={{ backgroundColor: item.from || 'var(--bg-input)' }}
+                    className="flex size-5 items-center justify-center rounded-full ring-offset-1 ring-offset-[var(--bg-base)] peer-checked:ring-2 peer-checked:ring-[var(--text-primary)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent-primary)]">
+                    {color === item.from && <Check size={11} aria-hidden="true" className={item.from ? 'text-white' : 'text-[var(--text-primary)]'} />}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
           </div>
-        </fieldset>
-        <label className="block space-y-2">
-          <span className="block text-xs font-medium text-[var(--text-secondary)]">Instrucciones permanentes (opcional)</span>
-          <Textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} maxLength={4000} rows={5}
-            aria-label="Indicaciones del agente" className="w-full resize-y text-[13px] leading-5"
-            placeholder="Opcional: responde de forma breve y muestra tu trabajo." />
-        </label>
-        <details open={Boolean(profile)} className="group">
+        )}
+        <Textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} maxLength={4000} rows={5}
+          aria-label="Indicaciones del agente" className="w-full resize-none text-[13px] leading-5"
+          placeholder="Quién es y qué hace (opcional)" />
+        {profile && <details open className="group">
           <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg py-1 text-[13px] text-[var(--text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]">
             Opciones avanzadas <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
           </summary>
@@ -455,13 +476,15 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
           El agente no se ejecuta solo: lo abres cuando lo necesitas y sus acciones siguen el modo de permisos de la conversación.
         </p>
-        </details>
+        </details>}
       </fieldset>
       </div>
       <footer className="flex shrink-0 items-center gap-2 border-t border-[var(--border-subtle)] px-6 py-4">
         {profile && <Button variant="ghost" size="sm" className="text-[var(--accent-red)]" disabled={saving} onClick={() => void remove()}>Borrar</Button>}
         {!profile && (
-          <Button variant="ghost" size="sm" disabled={saving} onClick={() => setBrowsingTemplates(true)}>Plantillas</Button>
+          <Button variant="ghost" size="sm" disabled={saving} onClick={() => setBrowsingTemplates(true)}>
+            <LayoutTemplate size={14} aria-hidden="true" /> Plantillas
+          </Button>
         )}
         <span className="flex-1" />
         <Button variant="ghost" size="sm" disabled={saving} onClick={onClose}>Cancelar</Button>
