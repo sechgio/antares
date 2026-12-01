@@ -1,5 +1,5 @@
 import "./rcampo-styles.css";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   Camera,
@@ -17,7 +17,7 @@ import PhotoManager from "./components/PhotoManager";
 import PanelList from "./components/PanelList";
 import { useDialog } from "../../hooks/useDialog";
 import { useToast } from "../../hooks/useToast";
-import type { ReportType } from "./types";
+import type { PhotoFile, ReportType } from "./types";
 import { CHUNK_SIZE, getReportConfig, REPORT_TYPES } from "./constants";
 import { useCampoPanels } from "./hooks/useCampoPanels";
 import { useCampoBranding } from "./hooks/useCampoBranding";
@@ -36,6 +36,8 @@ const TYPE_ICONS: Record<string, React.ReactNode> = {
   droplet: <Droplet size={14} />,
   bucket: <PaintBucket size={14} />,
 };
+
+const EMPTY_PHOTOS: PhotoFile[] = [];
 
 export default function ReportesCampoApp() {
   const { addToast } = useToast();
@@ -71,15 +73,15 @@ export default function ReportesCampoApp() {
   const startWidthRef = useRef(0);
   const resizeSideRef = useRef<"left" | "right">("left");
 
-  const photos = selectedPanel?.photos ?? [];
+  const photos = selectedPanel?.photos ?? EMPTY_PHOTOS;
   const header = selectedPanel?.header ?? {};
 
   const itemsPerPage = config.photosPerPage || CHUNK_SIZE;
-  const { chunks: previewChunks, totalPages } = paginatePhotos(
-    photos,
-    itemsPerPage,
+  const { chunks: previewChunks, totalPages } = useMemo(
+    () => paginatePhotos(photos, itemsPerPage),
+    [photos, itemsPerPage],
   );
-  const currentChunk = previewChunks[currentPage] ?? [];
+  const currentChunk = previewChunks[currentPage] ?? EMPTY_PHOTOS;
 
   const exportablePanelCount = panels.filter(
     (panel) => panel.photos.length > 0,
@@ -290,9 +292,9 @@ export default function ReportesCampoApp() {
 
         <section className="rcampo-canvas">
           <div className="rcampo-canvas-inner">
-            <AnimatePresence mode="wait">
+            <AnimatePresence initial={false} mode="wait">
               <motion.div
-                key={`${reportType}-${selectedPanelId}-${currentPage}`}
+                key={reportType}
                 initial={reducedMotion ? false : { opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={reducedMotion ? undefined : { opacity: 0, y: -8 }}

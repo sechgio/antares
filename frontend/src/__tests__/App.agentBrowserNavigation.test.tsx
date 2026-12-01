@@ -11,7 +11,7 @@ vi.mock('../auth/AuthContext', () => ({
 vi.mock('../components/agent', () => ({ default: () => <p>Agent abierto</p> }));
 vi.mock('../components/design', () => ({ default: () => <p>Design abierto</p> }));
 
-it('retira un navegador nativo que quedó acoplado al iniciar fuera de Agent y al cambiar de pestaña', async () => {
+it('retira el navegador nativo al iniciar y al salir de Agent', async () => {
   const state: AgentBrowserState = {
     open: true, url: 'https://example.com', title: 'Página abierta', loading: false,
     can_go_back: false, can_go_forward: false, docked: true, user_control: false,
@@ -23,21 +23,25 @@ it('retira un navegador nativo que quedó acoplado al iniciar fuera de Agent y a
   try {
     render(<App />);
     await waitFor(() => expect(state.docked).toBe(false));
+    expect(browser).toHaveBeenCalledExactlyOnceWith('bounds', { bounds: null });
     expect(state.open).toBe(true);
     browser.mockClear();
 
     fireEvent.click(await findSidebarTab('Agent'));
     fireEvent.click(screen.getAllByRole('button', { name: 'Agent' }).at(-1)!);
     await screen.findByText('Agent abierto');
-    expect(browser).toHaveBeenCalledTimes(1);
-    expect(browser).toHaveBeenCalledWith('bounds', { bounds: null });
+    expect(browser).not.toHaveBeenCalled();
     state.docked = true;
 
     fireEvent.click(await findSidebarTab('Design'));
     await screen.findByText('Design abierto');
     await waitFor(() => expect(state.docked).toBe(false));
-    expect(browser).toHaveBeenLastCalledWith('bounds', { bounds: null });
+    expect(browser).toHaveBeenCalledExactlyOnceWith('bounds', { bounds: null });
     expect(state.open).toBe(true);
+
+    fireEvent.click(await findSidebarTab('Conversión'));
+    await screen.findByTestId('keep-alive-convert');
+    expect(browser).toHaveBeenCalledTimes(1);
   } finally {
     browser.mockRestore();
   }

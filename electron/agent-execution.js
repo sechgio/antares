@@ -34,6 +34,7 @@ const {
   recordProfileUsage,
   profileInitialTools,
 } = require('./agent-tool-registry');
+const { toolSelection } = require('./agent-work');
 const { WEB_AUTO_APPROVE, callKey, notifyDecision, requireSkill, scopedRulesFor } = require('./agent-tool-gating');
 const { dispatchApproved } = require('./agent-tool-dispatch');
 const {
@@ -52,6 +53,7 @@ const {
 module.exports = {
   allToolSpecs,
   defaultToolNames,
+  toolSelection,
   budgetWarningText,
   planReminderText,
   reminderTexts,

@@ -70,3 +70,14 @@ _Avoid_: Workspace (genérico), Project
 
 **AutoIMG**: Pipeline Drive/Sheets que sincroniza carpetas, autentica vía Google OAuth y renombra por `BdImgTable`.
 _Avoid_: Auto Imagen, Drive sync (genérico)
+
+## Agente
+
+**Expediente**: Entregable compartido por los chats de un mismo agente (`work_item`): título, criterio de terminado y estado `in_progress`, `needs_you`, `waiting`, `done` o `cancelled`.
+_Avoid_: Ticket, Issue, Tarea (reservado a los encargos programados)
+
+**Correo entre agentes**: Mensaje `question`, `handoff` o `status` de un agente a otro por el motor de Antares (`agent_mail`).
+_Avoid_: Email, Slack, Mensaje de chat (sin calificar)
+
+**Te necesita**: Bandeja de expedientes en `needs_you` y propuestas de `look_around` que el usuario aún no descartó.
+_Avoid_: Inbox (genérico), Notificación

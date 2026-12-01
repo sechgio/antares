@@ -157,6 +157,12 @@ async function _open(options = {}) {
       scope: 'session',
       initial: () => ({ rooms: {} }),
     });
+    const WorkDoc = pi.defineDoc({
+      kind: 'antares.agent.work',
+      version: 1,
+      scope: 'session',
+      initial: () => require('./agent-work-policy').emptyDoc(),
+    });
     const PlanDoc = pi.defineDoc({
       kind: 'antares.agent.plans',
       version: 1,
@@ -186,6 +192,7 @@ async function _open(options = {}) {
       WaitsDoc,
       BudgetDoc,
       RoomsDoc,
+      WorkDoc,
       PlanDoc,
       compaction: settings.compaction,
       dir,
@@ -559,10 +566,8 @@ async function sessionCreate(params) {
     ctx(),
   );
   const initialTools = execution.profileInitialTools(profile, [...shared.toolSpecs.values()]);
-  if (initialTools) {
-    const tools = needsOnboarding ? [...new Set([...initialTools, 'profile_onboarding_save'])] : initialTools;
-    await conv.configure({ tools: tools.map((name) => ({ name })) }, ctx());
-  }
+  const tools = initialTools && needsOnboarding ? [...new Set([...initialTools, 'profile_onboarding_save'])] : initialTools;
+  await conv.configure({ tools: execution.toolSelection(tools) }, ctx());
   const now = Date.now();
   const session = {
     id: crypto.randomBytes(6).toString('hex'),
@@ -1078,24 +1083,6 @@ async function latestPlan(sessionId) {
   const saved = await readPlan(sessionId);
   const { messages } = await projection.projectMessages(await conversation(sessionId), session);
   return _latestPlan(messages, saved);
-}
-
-async function browserAction(params) {
-  const browser = shared.browser || require('./agent-browser');
-  const action = String((params && params.action) || 'state');
-  if (action === 'state') return browser.state();
-  if (action === 'bounds') return browser.dock(params.bounds || null);
-  if (action === 'tab') return browser.activateTab(params.tab);
-  if (action === 'new') return browser.newTab();
-  if (action === 'close') return browser.closeTab(params.tab);
-  if (action === 'control') return browser.setUserControl(params.user === true, params.tab);
-  if (action === 'allow') return browser.allowAgent(params.tab);
-  if (action === 'capture') return browser.capture(params.tab);
-  if (action === 'inspect') return browser.inspect(params.x, params.y, params.tab);
-  if (action === 'engines') return browser.engines();
-  if (action === 'engine') return browser.setEngine(params.engine);
-  if (['open', 'back', 'forward', 'reload'].includes(action)) return browser.navigate(action, params.url, params.tab);
-  throw validation(`Acción del navegador no válida: ${action}`);
 }
 
 async function contextRemoveFile(params) {
@@ -1711,7 +1698,7 @@ async function toolsSet(params) {
     names !== null
       ? [...new Set(names)]
       : execution.profileInitialTools(await execution.sessionProfile(session), [...shared.toolSpecs.values()]);
-  await conv.configure({ tools: selected && selected.map((name) => ({ name })) }, ctx());
+  await conv.configure({ tools: execution.toolSelection(selected) }, ctx());
   return toolsList(params);
 }
 
@@ -2109,6 +2096,8 @@ module.exports = {
     agent_messages_search: messagesSearch,
     agent_message_origin: messageOrigin,
     agent_rooms_list: roomsList,
+    agent_inbox_list: () => require('./agent-work').inboxList(),
+    agent_suggestion_dismiss: (params) => require('./agent-work').dismissSuggestion(params),
     agent_memory_share: memoryShare,
     agent_message_send: messageSend,
     agent_summary_resume: (params) => compactionPolicy.resumeSummary(params && params.session_id),
@@ -2120,7 +2109,7 @@ module.exports = {
     agent_file_preview: filePreview,
     agent_context_remove_file: contextRemoveFile,
     agent_workspace_set: workspaceSet,
-    agent_browser: browserAction,
+    agent_browser: (params) => require('./agent-browser').browserAction(params, shared.browser),
     agent_profiles_list: profilesList,
     agent_profile_save: profileSave,
     agent_profile_delete: profileDelete,

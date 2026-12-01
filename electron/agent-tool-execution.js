@@ -139,7 +139,7 @@ async function executeTool(spec, args, api, context) {
   const settled = await settleTaskPlanResult(spec, args, api, sessionId, dispatched.text);
   const image = await rememberToolOutcome(spec, args, api, context, settled);
   const recorded = recordToolHooks(session, spec, api, settled.isError);
-  return assembleToolContent(recorded.pre, settled.text, settled.planWarning, image, recorded.post, settled.isError, dispatched.added);
+  return assembleToolContent(recorded.pre, settled.text, settled.planWarning, image, recorded.post, settled.isError, dispatched.control);
 }
 async function rejectBlockedExecution(spec, args, api, context, sessionId, session) {
   const childControl = !!session.delegation && CHILD_CONTROL_TOOLS.has(spec.name);
@@ -159,9 +159,9 @@ async function rejectBlockedExecution(spec, args, api, context, sessionId, sessi
 async function dispatchWithOverlay(spec, args, sessionId, api, context) {
   const uiAction = UI_ACTION_TOOLS.has(spec.name);
   if (uiAction) require('./agent-overlay').showOverlay(sessionId, turnState(api.conversationId).uiRect);
-  let text, added;
+  let text, control;
   try {
-    ({ text, added } = await dispatchTool(spec, args, sessionId, api, context));
+    ({ text, control } = await dispatchTool(spec, args, sessionId, api, context));
   } catch (err) {
     text = connectionErrorResult(err);
     if (!text) {
@@ -171,7 +171,7 @@ async function dispatchWithOverlay(spec, args, sessionId, api, context) {
   } finally {
     if (uiAction) require('./agent-overlay').hideOverlay(sessionId);
   }
-  return { text, added };
+  return { text, control };
 }
 async function settleTaskPlanResult(spec, args, api, sessionId, text) {
   let parsed = null;
@@ -305,7 +305,7 @@ function recordToolHooks(session, spec, api, isError) {
   }
   return { pre, post };
 }
-function assembleToolContent(pre, text, planWarning, image, post, isError, added) {
+function assembleToolContent(pre, text, planWarning, image, post, isError, control) {
   return {
     content: [
       ...(pre ? [{ type: 'text', text: pre }] : []),
@@ -315,7 +315,7 @@ function assembleToolContent(pre, text, planWarning, image, post, isError, added
       ...(post ? [{ type: 'text', text: post }] : []),
     ],
     isError,
-    ...(added && added.length ? { control: { addTools: added } } : {}),
+    ...(control ? { control } : {}),
   };
 }
 
@@ -363,8 +363,8 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     if (spec.name === 'agent_progress_note') {
       return { text: JSON.stringify(await require('./agent-tasks').progressNote(args || {}, sessionId)) };
     }
-    if (spec.name === 'agent_room') {
-      return { text: JSON.stringify(await require('./agent-rooms').act(args || {}, sessionId)) };
+    if (require('./agent-work').handles(spec.name)) {
+      return require('./agent-work').dispatch(spec.name, args || {}, sessionId, api, context);
     }
     if (spec.name === 'task_schedule') {
       if (spec.gated && (args || {}).action !== 'list') {
