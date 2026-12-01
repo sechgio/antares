@@ -1,0 +1,13 @@
+{
+  "documentSelectorPattern": "\\.(sheet-page|flyer|vpad-(sheet|cut|tbl|print|vline|vlabel|vval|dt|area|notes|cps|tb|tc|meta|volanteo|logo-[lr])|iv2-(?!app|header-switch)|r2-|pac-(cell|row|col|table|sheet)|tr-(paper|check-(normal|critico)))",
+  "documentFiles": [
+    "components/canvas/presets/",
+    "components/canvas/editor/LayerNode.tsx",
+    "components/fichas-tecnicas/PreviewPanel.tsx",
+    "components/evidencia-volanteo/components/SheetPreview.tsx",
+    "components/reportes-campo/components/SheetPreview.tsx"
+  ],
+  "illustrationFiles": [
+    "components/espacios/components/espaciosWelcomePreviews.tsx"
+  ]
+}
