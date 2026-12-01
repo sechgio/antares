@@ -1081,24 +1081,6 @@ async function latestPlan(sessionId) {
   return _latestPlan(messages, saved);
 }
 
-async function browserAction(params) {
-  const browser = shared.browser || require('./agent-browser');
-  const action = String((params && params.action) || 'state');
-  if (action === 'state') return browser.state();
-  if (action === 'bounds') return browser.dock(params.bounds || null);
-  if (action === 'tab') return browser.activateTab(params.tab);
-  if (action === 'new') return browser.newTab();
-  if (action === 'close') return browser.closeTab(params.tab);
-  if (action === 'control') return browser.setUserControl(params.user === true, params.tab);
-  if (action === 'allow') return browser.allowAgent(params.tab);
-  if (action === 'capture') return browser.capture(params.tab);
-  if (action === 'inspect') return browser.inspect(params.x, params.y, params.tab);
-  if (action === 'engines') return browser.engines();
-  if (action === 'engine') return browser.setEngine(params.engine);
-  if (['open', 'back', 'forward', 'reload'].includes(action)) return browser.navigate(action, params.url, params.tab);
-  throw validation(`Acción del navegador no válida: ${action}`);
-}
-
 async function contextRemoveFile(params) {
   const sessionId = String((params && params.session_id) || '');
   await requireSession(sessionId);
@@ -2121,7 +2103,7 @@ module.exports = {
     agent_file_preview: filePreview,
     agent_context_remove_file: contextRemoveFile,
     agent_workspace_set: workspaceSet,
-    agent_browser: browserAction,
+    agent_browser: (params) => require('./agent-browser').browserAction(params, shared.browser),
     agent_profiles_list: profilesList,
     agent_profile_save: profileSave,
     agent_profile_delete: profileDelete,

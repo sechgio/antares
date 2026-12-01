@@ -19,6 +19,7 @@ const { assert, finish, stubModule, installInertTimers } = require('./helpers/ha
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-browser-tabs-'));
 process.env.LOCALAPPDATA = root;
 const browser = require('../electron/agent-browser');
+const { handleAgentCall } = require('../electron/agent-handlers');
 
 async function tabsTest() {
   const pages = [];
@@ -77,10 +78,19 @@ async function tabsTest() {
   });
   const timers = installInertTimers();
   try {
-    browser.dock({ x: 10, y: 20, width: 400, height: 500 });
+    const response = await handleAgentCall('agent_browser', {
+      action: 'bounds', bounds: { x: 10, y: 20, width: 400, height: 500 },
+    });
+    assert(response.handled && response.result.docked, 'IPC acopla el navegador nativo');
     await browser.run('web_open', { url: 'https://agent.example' });
   } finally { timers.restore(); }
   const agentPage = pages[0];
+  const hidden = await handleAgentCall('agent_browser', { action: 'bounds', bounds: null });
+  assert(hidden.handled && hidden.result.open && !hidden.result.docked && hostChildren.has(agentPage),
+    'IPC retira la vista nativa sin cerrar su página');
+  assert(!require.cache[require.resolve('../electron/agent-runtime')],
+    'abrir y retirar el panel no carga el runtime de conversaciones');
+  browser.dock({ x: 10, y: 20, width: 400, height: 500 });
   let current = browser.state();
   assert(current.active_tab === 'agent' && current.tabs[0].url === 'https://agent.example',
     'el agente abre en su propia pestaña');

@@ -62,6 +62,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los agentes pueden crearse solo con nombre. Si no tienen instrucciones, su primera conversación empieza con una presentación y una tarjeta de pregunta («¿Para qué te gustaría usar este agente principalmente?») cuya respuesta orienta solo esa conversación, sin guardarse como memoria ni instrucción permanente.
 
 ### Changed
+- Antares carga antes la fuente de la interfaz y evita inicializar el motor de conversaciones al abrir las herramientas locales. Reportes de Campo muestra de inmediato la hoja del panel seleccionado.
 - Los Bots reciben el resultado de las herramientas locales de Python en cuanto queda guardado. Esto acorta la espera entre pasos de un encargo.
 - Las frases de trabajo y razonamiento del chat se animan suavemente mientras el Bot está activo. Movimiento reducido conserva una breve entrada en opacidad.
 - Búsqueda en conversaciones más rápida.
