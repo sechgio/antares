@@ -169,15 +169,7 @@ async function artifactAction(params) {
     return { opened: true };
   }
   if (params.action === 'preview') return _callBackend('agent_internal_artifact_action', params);
-  if (params.action === 'open') {
-    const extension = require('node:path').extname(file.path).toLowerCase();
-    if (FORBIDDEN_FALLBACK_EXTENSIONS.has(extension)) {
-      throw new Error(`Antares no abre artefactos ejecutables (${extension}); ábrelo tú desde el Explorador`);
-    }
-    const error = await require('electron').shell.openPath(file.path);
-    if (error) throw new Error(error);
-    return { opened: true };
-  }
+  if (['open', 'open_in_browser'].includes(params.action)) return openArtifact(params, file);
   let method;
   let args;
   if (params.action === 'save') {
@@ -199,6 +191,22 @@ async function artifactAction(params) {
   } else throw new Error('Acción de artefacto no disponible');
   return _callBackend('agent_internal_artifact_effect', { session_id: params.session_id,
     call_id: `artifact-${String(params.request_id || require('node:crypto').randomUUID()).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 100)}`, method, params: args });
+}
+
+async function openArtifact(params, file) {
+  const extension = require('node:path').extname(file.path).toLowerCase();
+  if (params.action === 'open_in_browser') {
+    if (extension !== '.pdf' || file.mime) throw new Error('La vista del navegador requiere un PDF');
+    if (!params.sha256 || params.sha256 !== file.sha256) throw new Error('El PDF cambió; vuelve a abrirlo desde el chat');
+    await require('./agent-browser').openDocument(file.path, file.sha256);
+  } else {
+    if (FORBIDDEN_FALLBACK_EXTENSIONS.has(extension)) {
+      throw new Error(`Antares no abre artefactos ejecutables (${extension}); ábrelo tú desde el Explorador`);
+    }
+    const error = await require('electron').shell.openPath(file.path);
+    if (error) throw new Error(error);
+  }
+  return { opened: true };
 }
 
 module.exports = { AGENT_METHODS, handleAgentCall };

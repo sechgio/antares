@@ -123,6 +123,8 @@ def test_page_open_reuses_artifact_action_contract():
     assert entry["handler"] == "native:agent" and entry["timeout"] == "long"
     jsonschema.validate({"session_id": "s1", "artifact_id": "page", "action": "open", "sha256": "revision"},
                         entry["inputSchema"])
+    jsonschema.validate({"session_id": "s1", "artifact_id": "pdf", "action": "open_in_browser", "sha256": "revision"},
+                        entry["inputSchema"])
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({"session_id": "s1", "artifact_id": "page", "action": "execute"}, entry["inputSchema"])
     for scheme in ("light", "dark"):

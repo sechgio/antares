@@ -11,6 +11,17 @@ const artifact: AgentArtifact = { id: 'a1', family: 'canvas', template_id: 'doc1
 
 beforeEach(() => { vi.restoreAllMocks(); addToast.mockClear(); document.documentElement.removeAttribute('data-theme'); });
 
+it('abre en el navegador la revisión del PDF seleccionado', async () => {
+  const action = vi.spyOn(agentApi, 'agentArtifactAction').mockResolvedValue({ opened: true });
+  const refresh = vi.fn();
+  render(<ArtifactCard artifact={artifact} sessionId="s1" onRefresh={refresh} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Ver PDF en el navegador' }));
+  await waitFor(() => expect(action).toHaveBeenCalledWith(expect.objectContaining({
+    session_id: 's1', artifact_id: 'a1', file_index: 0, sha256: 'hash', action: 'open_in_browser',
+  })));
+  expect(refresh).not.toHaveBeenCalled();
+});
+
 it('muestra el recibo de la acción y su fuente de aprobación', () => {
   render(<ArtifactCard artifact={{ ...artifact,
     receipt: { channel: 'documents', approval_source: 'manual', status: 'succeeded' } }}

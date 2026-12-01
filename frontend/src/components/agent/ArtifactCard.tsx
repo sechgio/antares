@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink, Eye, FileText, LayoutTemplate, Printer, Save, ShieldCheck } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Eye, FileText, Globe, LayoutTemplate, Printer, Save, ShieldCheck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { agentApi, type AgentArtifact, type AgentDocumentArtifact } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
@@ -85,7 +85,7 @@ function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: 
                 : receipt.approval_source === 'cancel' ? 'Cancelado' : 'Ejecutado'
     : '';
 
-  const action = async (operation: 'preview' | 'review' | 'open' | 'save' | 'print', requestedPage = page) => {
+  const action = async (operation: 'preview' | 'review' | 'open' | 'open_in_browser' | 'save' | 'print', requestedPage = page) => {
     if (busy) return;
     setBusy(true);
     const key = JSON.stringify({ operation, fileIndex, printer, copies, pages, duplex, quality });
@@ -99,7 +99,7 @@ function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: 
       if (result.png_base64) { setPreview(result.png_base64); setPage(requestedPage); }
       if (result.reviewed) setReviewed(file.sha256);
       if (result.approval) addToast({ message: 'Revisa la acción y apruébala en el chat', type: 'info' });
-      if (operation !== 'preview') onRefresh();
+      if (!['preview', 'open_in_browser'].includes(operation)) onRefresh();
     } catch (err) {
       if (operation === 'print' || operation === 'save') failedPrepare.current = { key, requestId };
       addToast({ message: errorMessage(err, 'No se pudo abrir el resultado'), type: 'error' });
@@ -137,6 +137,7 @@ function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: 
             onClick={() => { if (preview) setPreview(''); else void action('preview'); }}>
             <Eye size={13} aria-hidden="true" />Vista previa
           </Button>
+          <ArtifactAction label="Ver PDF en el navegador" icon={Globe} disabled={busy} onClick={() => void action('open_in_browser')} />
           <ArtifactAction label="Abrir PDF" icon={ExternalLink} disabled={busy} onClick={() => void action('open')} />
           {onOpenModule && <ArtifactAction label="Abrir módulo" icon={LayoutTemplate} onClick={() => onOpenModule(module, id)} />}
           <ArtifactAction label="Guardar" icon={Save} disabled={busy} onClick={() => void action('save')} />
