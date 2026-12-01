@@ -49,5 +49,8 @@ export function botActivityAge(at: number, now: number) {
   const minutes = Math.max(0, Math.floor((now - at) / 60_000));
   if (minutes < 60) return `${minutes}m`;
   if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
-  return `${Math.floor(minutes / 1440)}d`;
+  const days = Math.floor(minutes / 1440);
+  if (days < 30) return `${days}d`;
+  if (days < 365) return `${Math.floor(days / 7)}sem`;
+  return `${Math.floor(days / 365)}a`;
 }

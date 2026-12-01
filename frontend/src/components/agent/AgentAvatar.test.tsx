@@ -4,6 +4,12 @@ import path from 'node:path';
 import { expect, it } from 'vitest';
 import AgentAvatar, { agentAvatarVariant, BotAvatar } from './AgentAvatar';
 
+it('usa el primer grafema completo como inicial de respaldo', () => {
+  render(<BotAvatar seed="a" name="👩‍💻 Dev" size={32} />);
+  fireEvent.error(screen.getByAltText('👩‍💻 Dev'));
+  expect(screen.getByRole('img', { name: '👩‍💻 Dev' }).textContent).toBe('👩‍💻');
+});
+
 it('conserva la identidad y el tamaño tras fallar la mascota y carga otra al cambiar de Bot', () => {
   const { rerender } = render(<BotAvatar seed="a" name="Ólafur" size={32} color="#0E7490" working />);
   fireEvent.error(screen.getByRole('img', { name: 'Ólafur' }));

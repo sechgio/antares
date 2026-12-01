@@ -64,7 +64,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
-- Los botones de la cabecera de Bots y de la conversación muestran el mismo tooltip oscuro que el resto de la app, con el atajo `Ctrl+K` en la búsqueda. «Entregables» pasa a ser un icono de la cabecera, y la lista de Bots solo se pliega cuando quedan dos o más ocultos («Ver N más»).
+- Los botones de la cabecera de Bots y de la conversación muestran el mismo tooltip oscuro que el resto de la app, con el atajo `Ctrl+K` en la búsqueda. «Entregables» pasa a ser un icono de la cabecera, y la lista de Bots solo se pliega cuando quedan dos o más ocultos («Ver N más»). Los bots fijados muestran el nombre en dos líneas, la lista vacía ofrece «Crear bot», la actividad antigua se indica en semanas o años y la inicial del avatar respeta emojis compuestos.
 - Las delegaciones que usan la API directa de Claude piden cinco minutos de caché. El diagnóstico local registra el tiempo al primer token, la duración de la llamada y los tokens nuevos, leídos y escritos en caché.
 - Antares carga antes la fuente de la interfaz y evita inicializar el motor de conversaciones al abrir las herramientas locales. Reportes de Campo muestra de inmediato la hoja del panel seleccionado.
 - Antares ocupa menos y reserva menos memoria: el backend deja de incluir pandas y numpy (unos 375 MB menos de memoria reservada al arrancar), la app carga menos JavaScript al abrirse y el agente se empaqueta con solo los módulos que usa. Los PDF de Padrones y Volantes se ven igual.

@@ -55,7 +55,7 @@ function BotAvatarImage({ src, name, color, size, working }: BotAvatarProps & { 
         style={{ width: size, height: size, color: 'white', backgroundColor: color }}
       >
         <span aria-hidden="true" className="rounded bg-black/55 px-0.5 font-semibold" style={{ fontSize: size / 2 }}>
-          {Array.from(name.trim())[0]?.toLocaleUpperCase('es') || '?'}
+          {firstGrapheme(name)?.toLocaleUpperCase('es') || '?'}
         </span>
       </span>
     );
@@ -73,6 +73,13 @@ function BotAvatarImage({ src, name, color, size, working }: BotAvatarProps & { 
       style={{ backgroundColor: color }}
     />
   );
+}
+
+const graphemes = new Intl.Segmenter('es', { granularity: 'grapheme' });
+
+function firstGrapheme(name: string): string | undefined {
+  for (const { segment } of graphemes.segment(name.trim())) return segment;
+  return undefined;
 }
 
 function agentAvatarHash(seed: string): number {
