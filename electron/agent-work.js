@@ -13,6 +13,27 @@ const {
 } = require('./agent-shared');
 
 const NAMES = new Set(['work_item', 'agent_mail', 'look_around', 'skills_guide', 'agent_report']);
+const ON_DEMAND = new Set([...NAMES, 'memory_forget', 'memory_tidy']);
+
+function isInitialTool(name) {
+  return !ON_DEMAND.has(name);
+}
+
+function defaultToolNames(specs, coreModules, coreTools, limit) {
+  const initial = specs.filter((spec) => isInitialTool(spec.name));
+  const visible = initial.filter((spec) => !spec.proxied);
+  if (visible.length <= limit && visible.length === initial.length) return null;
+  if (visible.length <= limit) return visible.map((spec) => spec.name);
+  return visible
+    .filter((spec) => coreModules.has(spec.module) || coreTools.has(spec.name))
+    .map((spec) => spec.name)
+    .filter((name) => name !== 'profile_propose');
+}
+
+function toolSelection(names) {
+  const refs = (names || [...ON_DEMAND]).map((name) => ({ name }));
+  return names ? refs : { remove: refs };
+}
 
 const str = { type: 'string' };
 
@@ -334,18 +355,34 @@ function endsTurn(name, args) {
 }
 
 async function dispatch(name, args, sessionId, api, context) {
-  if (name === 'agent_room') return require('./agent-rooms').act(args || {}, sessionId);
+  if (name === 'agent_room') {
+    return { text: JSON.stringify(await require('./agent-rooms').act(args || {}, sessionId)) };
+  }
   const terminal = endsTurn(name, args || {});
   if (terminal) {
     const live = await api.snapshot(shared.deps.pi.LiveDoc, api.conversationId, context);
     if (live?.tools?.length !== 1) throw validation(`Llama ${name} sola en una ronda para cerrar el turno.`);
   }
   const result = await act(name, args, sessionId);
-  return terminal ? { ...result, end_turn: true } : result;
+  return terminal
+    ? { text: JSON.stringify({ ...result, end_turn: true }), control: { terminate: true } }
+    : { text: JSON.stringify(result) };
+}
+
+function reportHeadline(child, result) {
+  if (child.last_error) return 'error';
+  if (child.delegation?.report?.outcome === 'failed') return 'no pudo terminar';
+  if (result.question) return 'necesita al usuario';
+  if (result.reason) return 'bloqueado';
+  return result.output ? 'completado' : 'sin respuesta';
 }
 
 module.exports = {
   NAMES,
+  isInitialTool,
+  defaultToolNames,
+  toolSelection,
+  reportHeadline,
   TOOLS,
   handles,
   dispatch,

@@ -20,7 +20,6 @@ const {
   TOOLS_LOAD,
   allToolSpecs,
   defaultToolNames,
-  toolSelection,
   moduleToolNames,
   rankTools,
   sessionProfile,
@@ -35,6 +34,7 @@ const {
   recordProfileUsage,
   profileInitialTools,
 } = require('./agent-tool-registry');
+const { toolSelection } = require('./agent-work');
 const { WEB_AUTO_APPROVE, callKey, notifyDecision, requireSkill, scopedRulesFor } = require('./agent-tool-gating');
 const { dispatchApproved } = require('./agent-tool-dispatch');
 const {
