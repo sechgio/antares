@@ -221,10 +221,8 @@ def _elements(window: JsonObject) -> list[JsonObject]:
     hwnd = int(window["_hwnd"])
 
     def walk() -> tuple[list[JsonObject], dict[str, str]]:
-        from pywinauto.uia_defines import IUIA
-
         elements, _raws, _truncated = driver._walk_elements(hwnd, driver._MAX_ELEMENTS_CAP, _UIA_TIMEOUT_S, control_view=True)
-        canonical = {str(control_type).lower(): str(control_type) for control_type in IUIA().known_control_type_ids.values()}
+        canonical = {str(control_type).lower(): str(control_type) for control_type in driver.known_control_types().values()}
         return elements, canonical
 
     try:

@@ -13,11 +13,12 @@ const spec = readProjectFile('backend', 'backend.spec');
 for (const moduleName of ['scipy', 'numba', 'llvmlite', 'torch', 'tensorflow', 'cv2']) {
   assert(spec.includes(`'${moduleName}'`) || spec.includes(`"${moduleName}"`), `PyInstaller should exclude optional heavy module ${moduleName}`);
 }
-for (const moduleName of ['pandas._testing', 'pandas.io.json', 'pandas.io.parquet', 'pandas.io.sql']) {
-  const inExcludes = new RegExp(`excludes=\\[[\\s\\S]*?'${moduleName.replace(/\./g, '\\.').replace(/'/g, "\\'")}'`).test(spec);
-  assert(!inExcludes, `PyInstaller must NOT exclude ${moduleName} (pandas imports it internally)`);
+for (const moduleName of ['numpy', 'pandas']) {
+  assert(
+    new RegExp(`excludes=\\[[\\s\\S]*?'${moduleName}'`).test(spec),
+    `PyInstaller should exclude ${moduleName}: openpyxl would pull it in when the build env has it`,
+  );
 }
-assert(spec.includes("'pandas'") && spec.includes('collect_submodules'), 'PyInstaller should collect all pandas submodules via collect_submodules');
 assert(spec.includes("'openpyxl'") && spec.includes('collect_submodules'), 'PyInstaller should collect all openpyxl submodules via collect_submodules');
 assert(spec.includes("'weasyprint'") && spec.includes('collect_submodules'), 'PyInstaller should collect all weasyprint submodules via collect_submodules');
 assert(spec.includes("'docx'") && spec.includes('collect_submodules'), 'PyInstaller should collect all python-docx submodules via collect_submodules');
@@ -72,7 +73,7 @@ assert(packageJson.scripts['dist'] === 'bun run build:win', 'dist should delegat
 assert(packageJson.scripts['dist:dir'].includes('bun run clean:dist-electron && electron-builder'), 'dist:dir should clean stale Electron artifacts before packaging');
 assert(packageJson.scripts['dist:dir'].includes('electron-builder --win --dir'), 'dist:dir should produce an unpacked Windows build');
 assert(!packageJson.scripts['dist:dir'].includes('bun run clean:after-package'), 'dist:dir should keep unpacked output for inspection');
-assert(packageJson.scripts['dev:app'].includes('electron electron/main.js'), 'dev:app should run Vite + Electron without packaging an installer');
+assert(packageJson.scripts['dev:electron'].includes('electron electron/main.js'), 'dev:app should run Vite + Electron without packaging an installer');
 assert(packageJson.scripts['preview:unpacked'] === 'bun run dist:dir && node scripts/run-unpacked.js', 'preview:unpacked should package dir and launch without installer');
 const runUnpacked = readProjectFile('scripts', 'run-unpacked.js');
 assert(runUnpacked.includes('AntaresBackend.exe'), 'run-unpacked should refuse to launch without packaged backend exe');

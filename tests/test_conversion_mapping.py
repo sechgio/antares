@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from backend.core.excel_table import write_table
 from backend.core.jobs import Job
 from backend.handlers import conversion, conversion_job
 from tests.conftest import patch_field_names
@@ -306,12 +307,7 @@ def test_run_conversion_job_with_mapping_path_and_columns(monkeypatch, tmp_path)
     source_file.write_text("data")
 
     excel = tmp_path / "map.xlsx"
-    import pandas as pd
-    df = pd.DataFrame(
-        [("IMG_0001.jpg", "codigo_001", "fachada_norte")],
-        columns=["Archivo", "Codigo", "NuevoNombre"],
-    )
-    df.to_excel(excel, index=False, engine="openpyxl")
+    write_table(excel, ["Archivo", "Codigo", "NuevoNombre"], [("IMG_0001.jpg", "codigo_001", "fachada_norte")])
 
     scheduler = _RecordingScheduler()
 
@@ -349,12 +345,7 @@ def test_preview_with_mapping_path_and_columns(tmp_path) -> None:
     file_path.write_text("x")
 
     excel = tmp_path / "map.xlsx"
-    import pandas as pd
-    df = pd.DataFrame(
-        [("IMG_0001.jpg", "codigo_001", "fachada_norte")],
-        columns=["Archivo", "Codigo", "NuevoNombre"],
-    )
-    df.to_excel(excel, index=False, engine="openpyxl")
+    write_table(excel, ["Archivo", "Codigo", "NuevoNombre"], [("IMG_0001.jpg", "codigo_001", "fachada_norte")])
 
     result = conversion.preview({
         "files": [str(file_path)],
@@ -375,12 +366,7 @@ def test_preview_mapping_path_auto_detects_columns(tmp_path) -> None:
     file_path.write_text("x")
 
     excel = tmp_path / "map.xlsx"
-    import pandas as pd
-    df = pd.DataFrame(
-        [("IMG_0001.jpg", "fachada_norte")],
-        columns=["ID", "RENOMBRE"],
-    )
-    df.to_excel(excel, index=False, engine="openpyxl")
+    write_table(excel, ["ID", "RENOMBRE"], [("IMG_0001.jpg", "fachada_norte")])
 
     result = conversion.preview({
         "files": [str(file_path)],
@@ -397,12 +383,7 @@ def test_preview_inline_mapping_takes_precedence_over_mapping_path(tmp_path) -> 
     file_path.write_text("x")
 
     excel = tmp_path / "map.xlsx"
-    import pandas as pd
-    df = pd.DataFrame(
-        [("IMG_0001.jpg", "desde_excel")],
-        columns=["ID", "RENOMBRE"],
-    )
-    df.to_excel(excel, index=False, engine="openpyxl")
+    write_table(excel, ["ID", "RENOMBRE"], [("IMG_0001.jpg", "desde_excel")])
 
     result = conversion.preview({
         "files": [str(file_path)],

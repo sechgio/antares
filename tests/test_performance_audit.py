@@ -211,6 +211,7 @@ def test_cold_imports_are_serialized_against_cextension_deadlock() -> None:
     import inspect
 
     from backend.core import database as db
+    from backend.core import excel_table
     from backend.handlers import history as history_handlers
     from backend.utils import pdf_html
 
@@ -219,10 +220,11 @@ def test_cold_imports_are_serialized_against_cextension_deadlock() -> None:
     assert "load_workbook" in import_source
     assert "import pandas" not in import_source
     export_source = inspect.getsource(db.exportar_excel)
-    assert "serialized_import" in export_source
-    assert "import pandas" in export_source
+    assert "write_table" in export_source
     analyze_source = inspect.getsource(db.parse_id_rename_mapping_full)
-    assert "serialized_import" in analyze_source
+    assert "read_table" in analyze_source
+    assert "serialized_import" in inspect.getsource(excel_table.read_table)
+    assert "serialized_import" in inspect.getsource(excel_table.write_table)
     pdf_source = inspect.getsource(pdf_html.write_pdf_sanitized)
     assert "serialized_import" in pdf_source
     assert "from weasyprint import HTML" in pdf_source

@@ -16,6 +16,7 @@ from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
 
+from backend.core.excel_table import write_table
 from backend.core.spreadsheet_spill import SpreadsheetResultBuilder, is_indexed_sheet_cache, load_indexed_sheet_page
 from backend.handlers.common import with_locale
 from backend.utils.atomic_write import atomic_output_file
@@ -435,26 +436,19 @@ def spreadsheet_get_rows(params: dict[str, Any]) -> dict[str, Any]:
 def spreadsheet_export_volantes_template(params: dict[str, Any]) -> dict[str, Any]:
     output_path = str(params.get("output_path") or params.get("path") or "").strip() or None
     resolved = str(params.get("_resolved_output_path") or output_path or "").strip() or output_path
-    try:
-        import pandas as pd
-    except ImportError as exc:
-        msg = "pandas no está instalado."
-        raise ImportError(msg) from exc
-
     columns = ["item", "sgio", "distrito", "fecha", "hora_inicio", "hora_fin", "reservorio", "sector", "zonas_afectadas"]
     data = [[1, "454654001", "ATE VITARTE", "2026-02-26", "08:00", "20:00", "CR-121 HUASCAR", "SECTOR 411", "AH UPIS Huascar, AH Belen, AH Vista Alegre, AH San Lorenzo"]]
-    df = pd.DataFrame(data, columns=columns)
 
     if resolved:
         with atomic_output_file(
             resolved, extension=".xlsx", overwrite=bool(params.get("overwrite")), write_token=params.get("_write_token")
         ) as target:
-            df.to_excel(target.tmp_path, index=False, engine="openpyxl")
+            write_table(target.tmp_path, columns, data)
         dest = target.destination
         return {"path": str(dest), "filename": dest.name}
 
     buf = io.BytesIO()
-    df.to_excel(buf, index=False, engine="openpyxl")
+    write_table(buf, columns, data)
     b64 = base64.b64encode(buf.getvalue()).decode("ascii")
     return {"content_b64": b64, "filename": "plantilla-volantes.xlsx"}
 

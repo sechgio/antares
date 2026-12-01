@@ -5,6 +5,7 @@ import uuid
 from collections import OrderedDict
 from typing import Any, cast
 
+from backend.core.excel_table import write_table
 from backend.core.panel_aviso_corte import build_panels, parse_excel_bytes, render_docx, render_pdf
 from backend.core.panel_aviso_corte.models import MAX_EXCEL_ROWS, ExcelSource, ExportMode, MatchRule, MatchStrategy
 from backend.core.panel_aviso_corte.serialization import deserialize_panel
@@ -165,12 +166,6 @@ def panel_aviso_corte_template(params: dict[str, Any]) -> dict[str, Any]:
         write_token=params.get("_write_token"),
         exists_message="El archivo de destino ya existe: {path}",
     ) as target:
-        try:
-            import pandas as pd
-        except ImportError as exc:
-            msg = "pandas no está instalado."
-            raise ImportError(msg) from exc
-
         columns = [
             "ID",
             "DIRECCION",
@@ -178,8 +173,6 @@ def panel_aviso_corte_template(params: dict[str, Any]) -> dict[str, Any]:
             "CUADRANTE AFECTADO",
             "MOTIVO",
         ]
-        df = pd.DataFrame(columns=columns)
-
         data = [
             ["1001", "Calle Las Flores 123, Urbanización Santa Rosa", "2024-05-15", "CUADRANTE A-12", "Mantenimiento Preventivo de Redes"],
             ["1002", "Av. Principal 456, Sector 4", "2024-05-15", "CUADRANTE B-05", "Reparación de Tubería Matriz"],
@@ -187,10 +180,7 @@ def panel_aviso_corte_template(params: dict[str, Any]) -> dict[str, Any]:
             ["1004", "Pasaje El Olivo 101", "2024-05-17", "CUADRANTE D-11", "Conexión de Nuevas Redes"],
         ]
 
-        for i, row in enumerate(data):
-            df.loc[i] = row
-
-        df.to_excel(target.tmp_path, index=False, engine="openpyxl")
+        write_table(target.tmp_path, columns, data)
 
     return {"path": str(target.destination)}
 

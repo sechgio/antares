@@ -22,7 +22,6 @@ sys.path = adjust_backend_import_path(
     frozen=bool(getattr(sys, "frozen", False)),
 )
 
-import importlib
 import json
 import locale
 import logging
@@ -33,7 +32,7 @@ import time
 import warnings
 import zlib
 from concurrent.futures import Future
-from typing import Any, TypedDict
+from typing import Any
 
 from backend.core import ipc_phase_telemetry
 from backend.core.database import init_db
@@ -45,7 +44,6 @@ from backend.core.exceptions import (
     NotFoundError,
     ValidationError,
 )
-from backend.core.import_guard import serialized_import
 from backend.core.ipc_catalog import (
     HEAVY_METHODS,
     SYNC_METHODS,
@@ -127,18 +125,6 @@ def _release_method_heavy(method_name: str) -> None:
             _method_heavy_inflight[method_name] = remaining
         else:
             _method_heavy_inflight.pop(method_name, None)
-
-_PANDAS_METHODS = frozenset({
-    "db_export",
-    "db_parse_mapping",
-    "db_template",
-    "generar_ubicaciones",
-    "panel_aviso_corte_parse_excel",
-    "panel_aviso_corte_template",
-    "preview_ubicacion",
-    "spreadsheet_export_volantes_template",
-})
-_PANDAS_MAPPING_METHODS = frozenset({"preview", "process_start"})
 
 
 def _utf8_locale_candidates() -> list[str]:
@@ -255,7 +241,6 @@ def _dispatch(handler, params, msg_id, method_name) -> None:
 def _dispatch_with_context(handler, params, msg_id, method_name) -> None:
     if method_name in _WARM_WAIT_METHODS:
         WARM_CRITICAL_DONE.wait(timeout=_WARM_WAIT_TIMEOUT)
-    _preload_pandas_for_worker(method_name, params)
     ipc_phase_telemetry.mark(msg_id, "dispatch_start")
     ipc_phase_telemetry.set_fields(msg_id, method=method_name)
     t0 = time.perf_counter()
@@ -281,32 +266,6 @@ def _log_future_exception(future: Future) -> None:
         future.result()
     except BaseException as handler_exc:
         logger.exception("Handler raised: %s", handler_exc)
-
-
-def _preload_pandas_for_worker(method_name: str, params: dict[str, Any]) -> None:
-    if sys.platform != "win32":
-        return
-    if method_name not in _PANDAS_METHODS and not (
-        method_name in _PANDAS_MAPPING_METHODS
-        and params.get("mapping_path")
-        and not params.get("mapping")
-    ):
-        return
-    try:
-        with serialized_import():
-            importlib.import_module("pandas")
-    except Exception:
-        logger.debug("pandas preload before handler dispatch failed", exc_info=True)
-
-
-def _preload_numpy_before_ready() -> None:
-    if sys.platform != "win32":
-        return
-    try:
-        with serialized_import():
-            importlib.import_module("numpy")
-    except Exception:
-        logger.debug("numpy preload before ready failed", exc_info=True)
 
 
 def _reject_submit(
@@ -438,39 +397,19 @@ def _submit_handler(handler, params, msg_id, method_name) -> Future | None:
         _release_method_heavy(method_name)
     return future
 
-class _StartupState(TypedDict, total=False):
-    init_exc: Exception
-    warm_failed_core: list[str]
-
 
 def main() -> None:
-    # init_db (SQLite) y warm_core (imports puros) solapan con el preload de numpy,
-    # que debe quedarse en el hilo principal por el loader lock de Windows/OpenBLAS.
-    startup: _StartupState = {}
-
-    def _init_and_warm_core() -> None:
+    try:
+        init_db()
+    except Exception as exc:
+        logger.exception("init_db failed during startup: %s", exc)
         try:
-            init_db()
-        except Exception as exc:
-            startup["init_exc"] = exc
-            logger.exception("init_db failed during startup: %s", exc)
-            return
-        startup["warm_failed_core"] = HANDLERS.warm_core()
-
-    startup_thread = threading.Thread(target=_init_and_warm_core, name="startup-init-warm", daemon=True)
-    startup_thread.start()
-    _preload_numpy_before_ready()
-    startup_thread.join()
-
-    init_exc = startup.get("init_exc")
-    if init_exc is not None:
-        try:
-            send_notification("db_init_failed", {"message": str(init_exc)})
+            send_notification("db_init_failed", {"message": str(exc)})
         except Exception:
             logger.exception("Failed to emit db_init_failed notification")
         sys.exit(1)
 
-    _warm_failed_core = startup.get("warm_failed_core", [])
+    _warm_failed_core = HANDLERS.warm_core()
     if os.environ.get("ANTARES_WARM_DEFERRED", "").strip().lower() in {"1", "true", "yes"}:
         HANDLERS.warm_deferred()
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import ctypes
+import functools
 import io
 import os
 import queue
@@ -257,14 +258,37 @@ def enumerate_windows() -> JsonObject:
     return {"generation": generation, "windows": windows}
 
 
-def _iuia() -> Any:
-    from pywinauto.uia_defines import IUIA
+@functools.cache
+def uia_module() -> Any:
+    import comtypes.client
 
-    return IUIA().iuia
+    return comtypes.client.GetModule("UIAutomationCore.dll")
+
+
+@functools.cache
+def _iuia() -> Any:
+    import comtypes
+
+    uia_client = uia_module()
+    return comtypes.CoCreateInstance(
+        uia_client.CUIAutomation().IPersist_GetClassID(),
+        interface=uia_client.IUIAutomation,
+        clsctx=comtypes.CLSCTX_INPROC_SERVER,
+    )
+
+
+@functools.cache
+def known_control_types() -> dict[int, str]:
+    uia_client = uia_module()
+    names = {0: "InvalidControlType"}
+    for attr in dir(uia_client):
+        if attr.startswith("UIA_") and attr.endswith("ControlTypeId"):
+            names[getattr(uia_client, attr)] = attr.removeprefix("UIA_").removesuffix("ControlTypeId")
+    return names
 
 
 def _uia_cache_request(iuia: Any) -> Any:
-    import comtypes.gen.UIAutomationClient as uia_client
+    uia_client = uia_module()
 
     request = iuia.CreateCacheRequest()
     for prop in (
@@ -284,7 +308,7 @@ def _uia_cache_request(iuia: Any) -> Any:
 
 
 def _entry_from_cached(el: Any, control_type_names: dict[int, str]) -> JsonObject | None:
-    import comtypes.gen.UIAutomationClient as uia_client
+    uia_client = uia_module()
 
     try:
         rect = el.CachedBoundingRectangle
@@ -345,11 +369,9 @@ def _walk_elements(
     pero en la práctica termina antes que el recorrido clásico al costar cada nodo
     una fracción del coste anterior.
     """
-    import comtypes.gen.UIAutomationClient as uia_client
-    from pywinauto.uia_defines import IUIA
-
+    uia_client = uia_module()
     iuia = _iuia()
-    control_type_names = IUIA().known_control_type_ids
+    control_type_names = known_control_types()
     del budget_s  # la llamada agregada es atómica; ver docstring
     out: list[JsonObject] = []
     raws: _RawElements = {}
@@ -468,9 +490,7 @@ def _ensure_element_focus(ctx: _ActionContext, target: JsonObject) -> None:
     if raw is None:
         raise DriverError("Elemento obsoleto; reintenta la observación")
     try:
-        from pywinauto.uia_defines import IUIA
-
-        focused = IUIA().iuia.GetFocusedElement()
+        focused = _iuia().GetFocusedElement()
         if focused is not None and tuple(int(v) for v in focused.GetRuntimeId()) == tuple(
             int(v) for v in raw.GetRuntimeId()
         ):
@@ -484,9 +504,7 @@ def focused_is_password() -> bool:
     """Si el control con el foco del teclado es un campo de contraseña; desktop_type escribe ahí sin elemento."""
     def run() -> bool:
         try:
-            from pywinauto.uia_defines import IUIA
-
-            focused = IUIA().iuia.GetFocusedElement()
+            focused = _iuia().GetFocusedElement()
             return focused is not None and bool(focused.GetCurrentPropertyValue(UIA_ISPASSWORD))
         except Exception:
             return False
@@ -509,13 +527,11 @@ def _resolve_element(hwnd: int, window_id: str, element_id: str) -> tuple[JsonOb
     cached = _CACHE.element(window_id, element_id)
     raw = _CACHE.raw_element(window_id, element_id)
     if raw is not None:
-        from pywinauto.uia_defines import IUIA
-
         try:
             updated = raw.BuildUpdatedCache(_uia_cache_request(_iuia()))
         except Exception as exc:
             raise DriverError(_STALE_MESSAGE) from exc
-        fresh = _entry_from_cached(updated, IUIA().known_control_type_ids)
+        fresh = _entry_from_cached(updated, known_control_types())
         if fresh is None or fresh["runtime_id"] != str(cached["runtime_id"]):
             raise DriverError(_STALE_MESSAGE)
         fresh["element_id"] = element_id
@@ -687,7 +703,7 @@ def _act_set_value(hwnd: int, target: JsonObject | None, element_id: str | None,
     raw = ctx["raws"].get(str(target["runtime_id"]))
     if raw is None:
         raise DriverError("Elemento obsoleto; reintenta la observación")
-    import comtypes.gen.UIAutomationClient as uia_client
+    uia_client = uia_module()
 
     pattern = raw.GetCurrentPattern(uia_client.UIA_ValuePatternId)
     if not pattern:

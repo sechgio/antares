@@ -614,68 +614,6 @@ def test_main_resolves_deferred_method_in_worker_not_reader(monkeypatch) -> None
     assert reads == [], "el reader no debe importar módulos deferred"
 
 
-def test_pandas_preload_does_not_block_process_status(monkeypatch) -> None:
-    import_started = threading.Event()
-    status_received = threading.Event()
-    unblocked_by_status: list[bool] = []
-    responses: list[tuple[str, object]] = []
-
-    class Handlers:
-        def warm_core(self):
-            return []
-
-        def warm_post_ready(self):
-            pass
-
-        def get_loaded(self, method, default=None):
-            if method == "db_export":
-                return lambda _params: {"exported": True}
-            if method == "process_status":
-                return lambda _params: status_received.set() or {"running": True}
-            return default
-
-        def is_known(self, method):
-            return False
-
-    def slow_preload(method, _params):
-        if method == "db_export":
-            import_started.set()
-            unblocked_by_status.append(status_received.wait(0.5))
-
-    def read_next(messages):
-        message = next(messages)
-        if message is not None and message.method == "process_status":
-            assert import_started.wait(1), "el preload debe empezar antes del status"
-        return message
-
-    messages = iter([
-        type("Msg", (), {"method": "db_export", "params": {"path": "export.xlsx"}, "id": "export"})(),
-        type("Msg", (), {"method": "process_status", "params": {}, "id": "status"})(),
-        None,
-    ])
-    scheduler = WorkScheduler(light_workers=1, heavy_workers=1, heavy_queue_limit=1)
-    ready = threading.Event()
-    ready.set()
-    monkeypatch.setattr(backend_main, "_shutdown_requested", False)
-    monkeypatch.setenv("ANTARES_HEARTBEAT_INTERVAL_S", "0")
-    monkeypatch.delenv("ANTARES_WARM_DEFERRED", raising=False)
-    monkeypatch.setattr(backend_main, "init_db", lambda: None)
-    monkeypatch.setattr(backend_main, "HANDLERS", Handlers())
-    monkeypatch.setattr(backend_main, "WARM_CRITICAL_DONE", ready)
-    monkeypatch.setattr(backend_main, "get_scheduler", lambda: scheduler)
-    monkeypatch.setattr(backend_main, "_preload_pandas_for_worker", slow_preload)
-    monkeypatch.setattr(backend_main, "read_message", lambda: read_next(messages))
-    monkeypatch.setattr(backend_main, "send_notification", lambda *_args: None)
-    monkeypatch.setattr(backend_main, "send_response", lambda result, msg_id: responses.append((msg_id, result)))
-    monkeypatch.setattr(backend_main, "close_connection", lambda: None)
-
-    backend_main.main()
-
-    assert unblocked_by_status == [True]
-    assert ("status", {"running": True}) in responses
-    assert ("export", {"exported": True}) in responses
-
-
 def test_heavy_method_concurrency_cap_rejects_same_method(monkeypatch) -> None:
     responses: list[tuple[int, object, object]] = []
     holders: list[Future] = []
@@ -813,52 +751,6 @@ def test_main_unknown_method_rejected_without_import(monkeypatch) -> None:
     assert "Método desconocido" in str(responses[0][1])
 
 
-def test_main_preloads_numpy_before_ready(monkeypatch) -> None:
-    events: list[str] = []
-
-    monkeypatch.delenv("ANTARES_WARM_DEFERRED", raising=False)
-    monkeypatch.setattr(backend_main, "_shutdown_requested", False)
-    monkeypatch.setattr(backend_main, "init_db", lambda: None)
-    monkeypatch.setattr(backend_main.HANDLERS, "warm_core", lambda: None)
-    monkeypatch.setattr(backend_main.HANDLERS, "warm_post_ready", lambda: None)
-    monkeypatch.setattr(backend_main.threading, "Thread", _ImmediateThread)
-    monkeypatch.setattr(
-        backend_main,
-        "get_scheduler",
-        lambda: _ShutdownRecorderScheduler(events),
-    )
-    monkeypatch.setattr(
-        backend_main,
-        "_preload_numpy_before_ready",
-        lambda: events.append("numpy_preload"),
-    )
-    monkeypatch.setattr(
-        backend_main,
-        "send_notification",
-        lambda method, _params: events.append(method),
-    )
-    monkeypatch.setattr(backend_main, "read_message", lambda: None)
-    monkeypatch.setattr(backend_main, "close_connection", lambda: None)
-
-    backend_main.main()
-
-    assert events.index("numpy_preload") < events.index("ready")
-
-
-def test_preload_numpy_before_ready_imports_numpy_only_on_windows(monkeypatch) -> None:
-    imported: list[str] = []
-    monkeypatch.setattr(backend_main.importlib, "import_module", imported.append)
-
-    monkeypatch.setattr(backend_main.sys, "platform", "win32")
-    backend_main._preload_numpy_before_ready()
-    assert imported == ["numpy"]
-
-    imported.clear()
-    monkeypatch.setattr(backend_main.sys, "platform", "linux")
-    backend_main._preload_numpy_before_ready()
-    assert imported == []
-
-
 def test_heavy_deps_trigger_warms_only_deps_of_the_method(monkeypatch) -> None:
     warmed: list[tuple[str, ...]] = []
 
@@ -876,7 +768,7 @@ def test_heavy_deps_trigger_warms_only_deps_of_the_method(monkeypatch) -> None:
     assert warmed == [("openpyxl",), ("weasyprint",)]
 
     backend_main._trigger_heavy_deps_warm("db_export")
-    assert warmed[-1] == ("pandas", "openpyxl")
+    assert warmed[-1] == ("openpyxl",)
 
 
 def test_heavy_deps_trigger_skips_methods_without_deps(monkeypatch) -> None:
@@ -907,7 +799,7 @@ def test_heavy_deps_mapping_covers_every_heavy_method_with_known_modules() -> No
         f"faltan={sorted(set(HEAVY_METHODS) - set(HEAVY_METHOD_DEPS))} "
         f"sobran={sorted(set(HEAVY_METHOD_DEPS) - set(HEAVY_METHODS))}"
     )
-    known = {"pandas", "openpyxl", "pymupdf", "docx", "weasyprint"}
+    known = {"openpyxl", "pymupdf", "docx", "weasyprint"}
     for method, deps in HEAVY_METHOD_DEPS.items():
         assert all(dep in known for dep in deps), f"{method}: deps desconocidas {deps}"
         assert len(set(deps)) == len(deps), f"{method}: deps duplicadas {deps}"

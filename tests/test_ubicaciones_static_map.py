@@ -8,15 +8,19 @@ from pathlib import Path
 from unittest.mock import patch
 
 import openpyxl
-import pandas as pd
 import pytest
 from PIL import Image
 from pypdf import PdfReader
 
+from backend.core.excel_table import ExcelTable
 from backend.core.ubicaciones import cache as u_cache
 from backend.core.ubicaciones import client as u_client
 from backend.core.ubicaciones import composer as u_composer
 from backend.handlers import ubicaciones as ub
+
+
+def _table(columns: dict[str, list]) -> ExcelTable:
+    return ExcelTable(list(columns), [list(row) for row in zip(*columns.values(), strict=True)])
 
 
 def _png_bytes(size: tuple[int, int], color: tuple[int, int, int] = (70, 130, 180)) -> bytes:
@@ -339,11 +343,11 @@ def test_excel_cache_reloads_when_content_changes_without_mtime_change(tmp_path:
     second, _ = ub._load_excel_data(str(xlsx))
     ub._clear_ubicaciones_caches()
 
-    assert first.iloc[0]["direccion"] == "Avenida Roja"
-    assert second.iloc[0]["direccion"] == "Avenida Azul"
+    assert first.record(0)["direccion"] == "Avenida Roja"
+    assert second.record(0)["direccion"] == "Avenida Azul"
 
 
-def test_excel_cache_does_not_retain_oversized_dataframes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_excel_cache_does_not_retain_oversized_tables(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     xlsx = tmp_path / "large.xlsx"
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -595,7 +599,7 @@ def test_consolidated_export_uses_managed_temp_directory(monkeypatch: pytest.Mon
         Image.new("RGB", (10, 10), (1, 2, 3)).save(output_path, "PDF")
 
     def fake_load_excel_data(_path: str):
-        df = pd.DataFrame({
+        df = _table({
             "cod": ["1", "2", "3"],
             "latitud": [1.0, 2.0, 3.0],
             "longitud": [1.0, 2.0, 3.0],
@@ -645,7 +649,7 @@ def test_consolidated_mode_closes_rendered_images(monkeypatch: pytest.MonkeyPatc
         return img
 
     def fake_load_excel_data(path: str):
-        df = pd.DataFrame({
+        df = _table({
             "cod": ["1", "2", "3"],
             "direccion": ["A", "B", "C"],
             "distrito": ["D1", "D2", "D3"],
@@ -696,7 +700,7 @@ def test_consolidated_mode_failure_removes_temp_page_and_closes_images(
         return real_mkstemp(dir=str(tmp_path), **kw)
 
     def fake_load_excel_data(path: str):
-        df = pd.DataFrame({
+        df = _table({
             "cod": ["1", "2", "3"],
             "direccion": ["A", "B", "C"],
             "distrito": ["D1", "D2", "D3"],

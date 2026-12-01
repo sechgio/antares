@@ -2,6 +2,11 @@ import pytest
 
 from backend.core import database as db
 from backend.core.config_fields import load_fields, save_fields
+from backend.core.excel_table import write_table
+
+
+def _write_excel(path, records) -> None:
+    write_table(path, list(records[0]), [list(record.values()) for record in records])
 
 
 @pytest.fixture
@@ -278,12 +283,8 @@ class TestImportarExcel:
         ]
         save_fields(old_fields)
 
-        pandas = pytest.importorskip("pandas")
         excel_path = tmp_path / "migration-error.xlsx"
-        pandas.DataFrame([{"codigo": "C-1", "nuevo": "valor"}]).to_excel(
-            excel_path,
-            index=False,
-        )
+        _write_excel(excel_path, [{"codigo": "C-1", "nuevo": "valor"}])
 
         def fail_init(**_kwargs):
             raise RuntimeError("schema migration failed")
@@ -296,11 +297,10 @@ class TestImportarExcel:
         assert load_fields() == old_fields
 
     def test_importacion_no_desplaza_valores_con_columna_id_reservada(self, db_path, tmp_path, config_path) -> None:
-        pandas = pytest.importorskip("pandas")
         excel_path = tmp_path / "with_id.xlsx"
-        pandas.DataFrame([
+        _write_excel(excel_path, [
             {"id": "external-1", "codigo": "C-1", "nombre": "Nombre 1"},
-        ]).to_excel(excel_path, index=False)
+        ])
 
         imported = db.importar_excel(str(excel_path))
 
@@ -313,11 +313,10 @@ class TestImportarExcel:
             {"name": "marca", "type": "TEXT"},
         ])
 
-        pandas = pytest.importorskip("pandas")
         excel_path = tmp_path / "gio.xlsx"
-        pandas.DataFrame([
+        _write_excel(excel_path, [
             {"codigo": "1", "nombre": "69466481", "marca": "Marca X", "modelo": "Modelo 2024"},
-        ]).to_excel(excel_path, index=False)
+        ])
 
         imported = db.importar_excel(str(excel_path))
         rows = db.obtener_todos()
@@ -336,14 +335,13 @@ class TestImportarExcel:
             {"name": "nombre", "type": "TEXT"},
         ])
 
-        pandas = pytest.importorskip("pandas")
         excel_path = tmp_path / "mixed.xlsx"
-        pandas.DataFrame([
+        _write_excel(excel_path, [
             {"codigo": "OK1", "nombre": "Valido"},
             {"codigo": "", "nombre": "Sin codigo"},
             {"codigo": None, "nombre": "Nulo"},
             {"codigo": "OK2", "nombre": "Otro"},
-        ]).to_excel(excel_path, index=False)
+        ])
 
         db.init_db()
         import sqlite3
@@ -366,11 +364,10 @@ class TestImportarExcel:
             {"name": "columna_obsoleta", "type": "TEXT"},
         ])
 
-        pandas = pytest.importorskip("pandas")
         excel_path = tmp_path / "nueva_base.xlsx"
-        pandas.DataFrame([
+        _write_excel(excel_path, [
             {"archivo": "IMG-001.jpg", "cliente": "Cliente Norte"},
-        ]).to_excel(excel_path, index=False)
+        ])
 
         imported = db.importar_excel(str(excel_path))
 
@@ -381,7 +378,6 @@ class TestImportarExcel:
 
 class TestExportarExcel:
     def test_exportar_conserva_nombre_sin_extension(self, db_path, catalog, tmp_path) -> None:
-        pytest.importorskip("pandas")
         dest = tmp_path / "salida"
 
         assert db.exportar_excel(str(dest)) == 0
@@ -390,7 +386,6 @@ class TestExportarExcel:
         assert not (tmp_path / "salida.xlsx").exists()
 
     def test_exportar_sobrescribe_destino_y_no_deja_temporal(self, db_path, catalog, tmp_path) -> None:
-        pytest.importorskip("pandas")
         import sqlite3
 
         conn = sqlite3.connect(str(db_path))
@@ -406,14 +401,13 @@ class TestExportarExcel:
         assert not list(tmp_path.glob("salida.xlsx.*.tmp"))
 
     def test_fallo_de_escritura_conserva_destino_existente(self, db_path, catalog, tmp_path, monkeypatch) -> None:
-        pandas = pytest.importorskip("pandas")
         dest = tmp_path / "salida.xlsx"
         dest.write_bytes(b"old")
 
         def fail_write(*_args, **_kwargs) -> None:
             raise RuntimeError("write boom")
 
-        monkeypatch.setattr(pandas.DataFrame, "to_excel", fail_write)
+        monkeypatch.setattr(db, "write_table", fail_write)
         with pytest.raises(RuntimeError, match="write boom"):
             db.exportar_excel(str(dest))
 
@@ -423,7 +417,6 @@ class TestExportarExcel:
 
 class TestGenerarPlantillaExcel:
     def test_generar_sobrescribe_destino_y_no_deja_temporal(self, catalog, tmp_path) -> None:
-        pytest.importorskip("pandas")
         dest = tmp_path / "plantilla.xlsx"
         dest.write_bytes(b"old")
 

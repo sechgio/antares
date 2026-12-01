@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.core.excel_table import read_table
 from backend.handlers import panel_aviso_corte as handler_module
 
 
@@ -301,20 +302,15 @@ def test_template_writes_excel_with_expected_columns(tmp_path) -> None:
     assert saved.is_file()
     assert saved.stat().st_size > 0
 
-    try:
-        import pandas as pd
-    except ImportError:
-        pytest.skip("pandas no está instalado")
-
-    df = pd.read_excel(saved, engine="openpyxl")
-    assert list(df.columns) == [
+    table = read_table(saved)
+    assert table.columns == [
         "ID",
         "DIRECCION",
         "FECHA DE CORTE",
         "CUADRANTE AFECTADO",
         "MOTIVO",
     ]
-    assert len(df) == 4
+    assert len(table) == 4
 
 
 def test_template_rejects_existing_destination_without_overwrite(tmp_path) -> None:

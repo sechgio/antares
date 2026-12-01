@@ -16,6 +16,7 @@ from typing import Any, cast
 
 from PIL import Image, ImageFont
 
+from backend.core.excel_table import ExcelTable, read_table
 from backend.core.observability import bind_context
 from backend.core.ubicaciones.client import (
     _MAP_ZOOM,
@@ -262,11 +263,8 @@ def _excel_file_signature(excel_path: str) -> tuple[int, int, int]:
     return (int(stat.st_mtime_ns), int(stat.st_size), int(stat.st_ctime_ns))
 
 
-def _estimate_excel_cache_bytes(df: Any) -> int:
-    try:
-        return max(1, int(df.memory_usage(index=True, deep=True).sum()))
-    except (AttributeError, TypeError, ValueError):
-        return max(1, int(getattr(df, "nbytes", 0) or 0))
+def _estimate_excel_cache_bytes(df: ExcelTable) -> int:
+    return max(1, df.nbytes)
 
 
 def _trim_excel_cache() -> None:
@@ -284,9 +282,7 @@ def _load_excel_data(excel_path: str) -> tuple[Any, tuple[Any, ...]]:
         if cached and cached[0] == signature:
             _excel_cache.move_to_end(cache_key)
             return cached[1], cached[2]
-    import pandas as pd
-
-    df = pd.read_excel(excel_path, engine="openpyxl")
+    df = read_table(excel_path)
     cols = _parse_excel_columns(df)
     entry_bytes = _estimate_excel_cache_bytes(df)
     with _cache_lock:

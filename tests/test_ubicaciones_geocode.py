@@ -5,13 +5,17 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
-import pandas as pd
 import pytest
 from PIL import Image, ImageFont
 
+from backend.core.excel_table import write_table
 from backend.core.ubicaciones import composer
 from backend.core.ubicaciones import geocode as geo
 from backend.handlers import ubicaciones as ubi
+
+
+def _write_excel(path: Path, columns: dict[str, list]) -> None:
+    write_table(path, list(columns), zip(*columns.values(), strict=True))
 
 
 def _nominatim_payload(lat: float = -12.0464, lon: float = -77.0428) -> bytes:
@@ -247,11 +251,11 @@ def test_generar_ubicaciones_manual_without_geocode_keeps_error(tmp_path: Path) 
 
 def test_generar_ubicaciones_excel_without_coord_columns_geocodes(tmp_path: Path) -> None:
     excel_path = tmp_path / "solo_direcciones.xlsx"
-    pd.DataFrame({
+    _write_excel(excel_path, {
         "cod_componente": ["UBI-1", "UBI-2"],
         "direccion": ["Av A 100", "Av B 200"],
         "distrito": ["Lima", "Lima"],
-    }).to_excel(excel_path, index=False)
+    })
 
     with (
         patch.object(geo, "_http_get", return_value=_nominatim_payload()) as http,
@@ -269,16 +273,15 @@ def test_generar_ubicaciones_excel_without_coord_columns_geocodes(tmp_path: Path
     assert http.call_count == 2
 
 
-def test_generar_ubicaciones_excel_preserves_numeric_code_without_iterrows(tmp_path: Path) -> None:
+def test_generar_ubicaciones_excel_preserves_numeric_code(tmp_path: Path) -> None:
     excel_path = tmp_path / "numericos.xlsx"
-    pd.DataFrame({
+    _write_excel(excel_path, {
         "cod_componente": [1],
         "latitud": [-12.1],
         "longitud": [-77.1],
-    }).to_excel(excel_path, index=False)
+    })
 
     with (
-        patch.object(pd.DataFrame, "iterrows", side_effect=AssertionError("iterrows called")),
         patch.object(ubi, "generar_imagen_ubicacion") as render,
     ):
         resp = ubi.handle_generar_ubicaciones({
@@ -293,10 +296,10 @@ def test_generar_ubicaciones_excel_preserves_numeric_code_without_iterrows(tmp_p
 
 def test_generar_ubicaciones_excel_reuses_geocode_for_repeated_address(tmp_path: Path) -> None:
     excel_path = tmp_path / "repetidas.xlsx"
-    pd.DataFrame({
+    _write_excel(excel_path, {
         "cod_componente": ["UBI-1", "UBI-2"],
         "direccion": ["Av X 123", "Av X 123"],
-    }).to_excel(excel_path, index=False)
+    })
 
     with (
         patch.object(geo, "_http_get", return_value=_nominatim_payload()) as http,
@@ -315,7 +318,7 @@ def test_generar_ubicaciones_excel_reuses_geocode_for_repeated_address(tmp_path:
 
 def test_generar_ubicaciones_excel_without_coords_keeps_error(tmp_path: Path) -> None:
     excel_path = tmp_path / "solo_direcciones.xlsx"
-    pd.DataFrame({"direccion": ["Av A 100"], "distrito": ["Lima"]}).to_excel(excel_path, index=False)
+    _write_excel(excel_path, {"direccion": ["Av A 100"], "distrito": ["Lima"]})
 
     with patch.object(geo, "_http_get") as http, pytest.raises(ValueError, match="latitud"):
         ubi.handle_generar_ubicaciones({
@@ -327,12 +330,12 @@ def test_generar_ubicaciones_excel_without_coords_keeps_error(tmp_path: Path) ->
 
 def test_generar_ubicaciones_skips_rows_geocode_fails(tmp_path: Path) -> None:
     excel_path = tmp_path / "mixto.xlsx"
-    pd.DataFrame({
+    _write_excel(excel_path, {
         "cod_componente": ["UBI-1", "UBI-2", "UBI-3"],
         "direccion": ["", "Av B 200", "Av C 300"],
         "latitud": [-12.1, None, None],
         "longitud": [-77.1, None, None],
-    }).to_excel(excel_path, index=False)
+    })
 
     with (
         patch.object(geo, "_http_get", return_value=_nominatim_payload()) as http,
@@ -351,12 +354,12 @@ def test_generar_ubicaciones_skips_rows_geocode_fails(tmp_path: Path) -> None:
 
 def test_generar_ubicaciones_reports_each_unresolved_row(tmp_path: Path) -> None:
     excel_path = tmp_path / "fallidas.xlsx"
-    pd.DataFrame({
+    _write_excel(excel_path, {
         "cod_componente": ["UBI-1", "UBI-2", "UBI-3"],
         "direccion": ["Av A 100", "", "Av C 300"],
         "latitud": [-12.1, None, None],
         "longitud": [-77.1, None, None],
-    }).to_excel(excel_path, index=False)
+    })
 
     with (
         patch.object(geo, "_http_get", return_value=b"[]"),
@@ -422,7 +425,7 @@ def test_preview_ubicacion_manual_geocodes_when_enabled() -> None:
 
 def test_excel_preview_cache_changes_when_geocoded_coordinates_change(tmp_path: Path) -> None:
     excel_path = tmp_path / "preview.xlsx"
-    pd.DataFrame({"direccion": ["Av X 123"], "distrito": ["Lima"]}).to_excel(excel_path, index=False)
+    _write_excel(excel_path, {"direccion": ["Av X 123"], "distrito": ["Lima"]})
     preview_path = tmp_path / "preview.jpg"
     preview_path.write_bytes(b"preview")
     cap_w, cap_h = ubi._map_capture_size("horizontal", preview=True)

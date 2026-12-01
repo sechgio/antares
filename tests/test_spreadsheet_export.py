@@ -53,12 +53,6 @@ def test_export_volantes_template_respeta_overwrite(tmp_path: Path) -> None:
     assert Path(result["path"]).exists()
 
 
-def test_export_volantes_template_sin_pandas_lanza_importerror(monkeypatch) -> None:
-    monkeypatch.setitem(sys.modules, "pandas", None)
-    with pytest.raises(ImportError, match="pandas"):
-        ss.spreadsheet_export_volantes_template({})
-
-
 def _fake_xls_book(monkeypatch, sheets: list[tuple[str, list[list[object]]]]) -> None:
     class _Sheet:
         def __init__(self, name: str, rows: list[list[object]]) -> None:

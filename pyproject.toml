@@ -17,7 +17,6 @@ requires-python = ">=3.11"
 dependencies = [
     "Pillow>=13.0.0",
     "Jinja2>=3.1.0",
-    "pandas>=2.0.0,<3",
     "openpyxl>=3.1.0",
     "xlrd>=2.0.1",
     "pypdf>=6.21.1",
@@ -28,7 +27,7 @@ dependencies = [
     "lxml>=6.1.2",
     "psutil>=5.9.0",
     "PyYAML>=6.0.3",
-    "pywinauto>=0.6.9,<0.7",
+    "comtypes>=1.4.11; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
@@ -60,7 +59,6 @@ ignore = ["E501"]
 "backend/main.py" = ["E402"]
 
 [tool.mypy]
-# Stubs del venv (numpy sobre CPython 3.14) en sintaxis 3.12: un objetivo menor no parsea.
 python_version = "3.12"
 exclude = "(pytest-of-|antares-scalability-|antares-spreadsheet-results|antares-test-userdata-|antares_inline_)"
 warn_return_any = true
@@ -79,15 +77,7 @@ module = "weasyprint"
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = "pandas"
-ignore_missing_imports = true
-
-[[tool.mypy.overrides]]
 module = "pymupdf"
-ignore_missing_imports = true
-
-[[tool.mypy.overrides]]
-module = "pywinauto.*"
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
