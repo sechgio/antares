@@ -213,7 +213,7 @@ it('usa la vista del bot desde el historial y al restaurar una sesión del modo 
   await clickChat('Primera', 'Revisor');
   expect(screen.queryByText('Cadena interna')).not.toBeInTheDocument();
 
-  fireEvent.click(screen.getByTitle('Abrir conversación con Revisor'));
+  fireEvent.click(screen.getByLabelText('Abrir conversación con Revisor'));
   expect(screen.queryByText('Cadena interna')).not.toBeInTheDocument();
   expect(screen.getByText('Listo')).toBeVisible();
   const menu = screen.getByRole('button', { name: 'Opciones de la conversación' });
@@ -523,20 +523,20 @@ it('busca bots y chats en un panel sin perder el borrador', async () => {
   const sidebar = within(screen.getByRole('complementary', { name: 'Bots' }));
   expect(sidebar.queryByRole('group', { name: 'Vistas del agente' })).not.toBeInTheDocument();
   const agents = sidebar.getByRole('region', { name: 'Agentes' });
-  expect(within(agents).getByTitle('Abrir conversación con Revisor de PDFs')).toBeInTheDocument();
+  expect(within(agents).getByLabelText('Abrir conversación con Revisor de PDFs')).toBeInTheDocument();
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Borrador pendiente');
   fireEvent.click(sidebar.getByRole('button', { name: 'Buscar en Bots' }));
   fireEvent.change(sidebar.getByRole('textbox', { name: 'Buscar en Bots' }), { target: { value: 'firmas' } });
-  expect(sidebar.getByTitle('Abrir conversación con Revisor de PDFs')).toBeInTheDocument();
+  expect(sidebar.getByLabelText('Abrir conversación con Revisor de PDFs')).toBeInTheDocument();
   expect(sidebar.queryByRole('button', { name: 'Primera' })).not.toBeInTheDocument();
   fireEvent.change(sidebar.getByRole('textbox', { name: 'Buscar en Bots' }), { target: { value: 'Primera' } });
-  expect(sidebar.queryByTitle('Abrir conversación con Revisor de PDFs')).not.toBeInTheDocument();
+  expect(sidebar.queryByLabelText('Abrir conversación con Revisor de PDFs')).not.toBeInTheDocument();
   const chat = sidebar.getByRole('button', { name: 'Primera' });
   const list = chat.closest('.overflow-y-auto');
   expect(list).toContainElement(within(agents).getByRole('group', { name: 'Historial de Antares' }));
   expect(list).not.toContainElement(within(agents).getByRole('button', { name: 'Bots' }));
   fireEvent.click(sidebar.getByRole('button', { name: 'Cerrar búsqueda' }));
-  expect(sidebar.getByTitle('Abrir conversación con Revisor de PDFs')).toBeInTheDocument();
+  expect(sidebar.getByLabelText('Abrir conversación con Revisor de PDFs')).toBeInTheDocument();
   expect(screen.getByLabelText('Mensaje para el agente').textContent).toBe('Borrador pendiente');
   expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
 });
@@ -717,28 +717,28 @@ it('muestra los bots fuera del límite y los chats plegados al abrir Ocultos', a
   const sidebar = within(screen.getByRole('complementary', { name: 'Bots' }));
   const toggle = await sidebar.findByRole('button', { name: 'Ocultos (2)' });
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  expect(sidebar.queryByTitle('Abrir conversación con Bot 6')).not.toBeInTheDocument();
+  expect(sidebar.queryByLabelText('Abrir conversación con Bot 6')).not.toBeInTheDocument();
   expect(sidebar.queryByRole('button', { name: 'Chat oculto' })).not.toBeInTheDocument();
   fireEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-expanded', 'true');
   const hidden = within(sidebar.getByRole('group', { name: 'Elementos ocultos' }));
-  expect(hidden.getByTitle('Abrir conversación con Bot 6')).toBeVisible();
+  expect(hidden.getByLabelText('Abrir conversación con Bot 6')).toBeVisible();
   expect(hidden.getByRole('button', { name: 'Chat oculto' })).toBeVisible();
   expect(sidebar.queryByRole('button', { name: /^Ver \d+ más$/ })).not.toBeInTheDocument();
 
   fireEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
   expect(sidebar.queryByRole('group', { name: 'Elementos ocultos' })).not.toBeInTheDocument();
-  expect(sidebar.queryByTitle('Abrir conversación con Bot 6')).not.toBeInTheDocument();
+  expect(sidebar.queryByLabelText('Abrir conversación con Bot 6')).not.toBeInTheDocument();
 
   fireEvent.click(toggle);
   fireEvent.click(hidden.getByRole('button', { name: 'Opciones de Bot 6' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Organizar' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Mostrar en la barra lateral' }));
   expect(sidebar.getByRole('button', { name: 'Ocultos (1)' })).toHaveAttribute('aria-expanded', 'true');
-  expect(hidden.queryByTitle('Abrir conversación con Bot 6')).not.toBeInTheDocument();
+  expect(hidden.queryByLabelText('Abrir conversación con Bot 6')).not.toBeInTheDocument();
   expect(sidebar.queryByRole('button', { name: /^Ver \d+ más$/ })).not.toBeInTheDocument();
-  expect(sidebar.getByTitle('Abrir conversación con Bot 6')).toBeVisible();
+  expect(sidebar.getByLabelText('Abrir conversación con Bot 6')).toBeVisible();
 
   view.unmount();
   render(<AgentView />);
@@ -768,7 +768,7 @@ it('abre el menú compacto del bot con clic derecho y permite editarlo con tecla
     { id: 'revisor', name: 'Revisor', description: '', instructions: 'Revisa informes', starter: '', tools: null, created_at: 1, updated_at: 1 },
   ] });
   render(<AgentView />);
-  const row = await screen.findByTitle('Abrir conversación con Revisor');
+  const row = await screen.findByLabelText('Abrir conversación con Revisor');
   fireEvent.contextMenu(row, { clientX: 210, clientY: 35 });
   const menu = within(screen.getByRole('menu', { name: 'Opciones de Revisor' }));
   expect(menu.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
@@ -1365,7 +1365,7 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
   const firstStatus = transcript.getByText('Trabajando en ello');
   expect(firstStatus).toBeVisible();
   expect(firstStatus).toHaveClass('agent-activity-label');
-  const sidebarAvatar = within(screen.getByTitle('Abrir conversación con Revisor')).getByRole('img', { name: 'Revisor' });
+  const sidebarAvatar = within(screen.getByLabelText('Abrir conversación con Revisor')).getByRole('img', { name: 'Revisor' });
   const workingAvatar = transcript.getByAltText('Revisor');
   expect(workingAvatar).toHaveAttribute('src', sidebarAvatar.getAttribute('src'));
   expect(workingAvatar.style.backgroundColor).toBe(sidebarAvatar.style.backgroundColor);
@@ -2262,7 +2262,7 @@ it('reutiliza la conversación desde la tarjeta fijada y su historial', async ()
   render(<AgentView />);
   await act(async () => {});
 
-  const tile = within(screen.getByRole('group', { name: 'Agentes fijados' })).getByTitle(/conversación con Informe mensual/);
+  const tile = within(screen.getByRole('group', { name: 'Agentes fijados' })).getByLabelText(/conversación con Informe mensual/);
   await act(async () => { fireEvent.click(tile); });
   expect(create).not.toHaveBeenCalled();
   await waitFor(() => expect(list).toHaveBeenCalledWith('s9'));
@@ -2274,7 +2274,7 @@ it('reutiliza la conversación desde la tarjeta fijada y su historial', async ()
   expect(list).toHaveBeenLastCalledWith('s8');
   expect(create).not.toHaveBeenCalled();
 
-  await act(async () => { fireEvent.click(screen.getByTitle('Abrir conversación con Revisión')); });
+  await act(async () => { fireEvent.click(screen.getByLabelText('Abrir conversación con Revisión')); });
   expect(create).toHaveBeenCalledExactlyOnceWith({ provider: 'local', model: 'prueba', profile_id: 'p2' });
   expect(screen.getByLabelText('Mensaje para el agente').textContent).toBe('Revisa el documento');
 });
@@ -2291,7 +2291,7 @@ it('crea un solo primer chat ante clics rápidos y no cambia la selección al te
   const creation = deferred<{ session: AgentSession }>();
   const create = vi.spyOn(agentApi, 'agentSessionCreate').mockReturnValue(creation.promise);
   render(<AgentView />);
-  const profileButton = await screen.findByTitle('Abrir conversación con Revisión');
+  const profileButton = await screen.findByLabelText('Abrir conversación con Revisión');
   await act(async () => { fireEvent.click(profileButton); });
   await act(async () => { fireEvent.click(profileButton); });
   expect(create).toHaveBeenCalledExactlyOnceWith({ provider: 'local', model: 'prueba', profile_id: profile.id });
@@ -2301,7 +2301,7 @@ it('crea un solo primer chat ante clics rápidos y no cambia la selección al te
   expect(await findChat('Primera')).toHaveAttribute('aria-current', 'page');
   expect(screen.getByLabelText('Mensaje para el agente').textContent).toBe('');
   fireEvent.click(screen.getByRole('button', { name: 'Cerrar búsqueda' }));
-  await act(async () => { fireEvent.click(screen.getByTitle('Abrir conversación con Revisión')); });
+  await act(async () => { fireEvent.click(screen.getByLabelText('Abrir conversación con Revisión')); });
   expect((await openBotHistory(profile.name)).getByRole('button', { name: first.title })).toHaveAttribute('aria-current', 'page');
   expect(create).toHaveBeenCalledTimes(1);
 });
