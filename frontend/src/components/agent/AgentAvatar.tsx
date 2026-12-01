@@ -30,11 +30,13 @@ function hashSeed(seed: string): number {
 
 const BOT_MASCOTS = [mascotK2, mascotN1, mascotH1, mascotG1];
 
-export function BotAvatar({ seed, name, color, size }: {
+export function BotAvatar({ seed, name, color, size, className, working }: {
   seed: string;
   name: string;
   color?: string;
   size: number;
+  className?: string;
+  working?: boolean;
 }) {
   return (
     <img
@@ -43,7 +45,8 @@ export function BotAvatar({ seed, name, color, size }: {
       width={size}
       height={size}
       draggable={false}
-      className="shrink-0 rounded-lg object-cover"
+      className={`agent-bot-avatar shrink-0 rounded-lg object-cover ${className ?? ''}`}
+      data-working={working || undefined}
       style={{ backgroundColor: color || '#b3dbf4' }}
     />
   );
@@ -71,6 +74,7 @@ export default function AgentAvatar({
   className,
   working = false,
   color,
+  isBot,
 }: {
   seed: string;
   name?: string;
@@ -78,12 +82,16 @@ export default function AgentAvatar({
   className?: string;
   working?: boolean;
   color?: string;
+  isBot?: boolean;
 }) {
+  const gradientId = `agent-avatar-${useId().replace(/[^a-zA-Z0-9-]/g, '')}`;
+  if (isBot) {
+    return <BotAvatar seed={seed} name={name?.trim() || 'Agente'} color={color} size={size} className={className} working={working} />;
+  }
   const variant = agentAvatarVariant(seed);
   const hash = hashSeed(seed.trim() || 'antares-agent');
   const { mirrored } = variant;
   const palette = color ? AGENT_AVATAR_COLORS.find((item) => item.from === color) ?? { from: color, to: color } : variant.palette;
-  const gradientId = `agent-avatar-${useId().replace(/[^a-zA-Z0-9-]/g, '')}`;
   return (
     <svg
       role="img"

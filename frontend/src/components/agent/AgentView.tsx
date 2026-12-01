@@ -460,7 +460,7 @@ export default function AgentView({
   const activeProfile = session?.profile ? (profiles.find((item) => item.id === session.profile?.id) ?? null) : null;
   const agentIdentity = useMemo(
     () => (session
-      ? { seed: session.profile?.id ?? session.id, name: session.profile?.name ?? 'Antares', color: activeProfile?.color }
+      ? { seed: session.profile?.id ?? session.id, name: session.profile?.name ?? 'Antares', color: activeProfile?.color, isBot: !!session.profile }
       : undefined),
     [session, activeProfile],
   );

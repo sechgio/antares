@@ -369,6 +369,36 @@ button.agent-sidebar-delete > svg {
     opacity: 0.6;
   }
 }
+@media (prefers-reduced-motion: no-preference) {
+  .agent-bot-avatar[data-working='true'] {
+    animation: agentBotWorking 4s var(--ease-in-out) infinite;
+  }
+}
+
+@keyframes agentBotWorking {
+  0% {
+    transform: perspective(96px) translateY(0) rotateZ(0) rotateY(0) scale(1);
+  }
+  8% {
+    transform: perspective(96px) translateY(3%) rotateZ(-8deg) rotateY(-16deg) scale(0.94);
+  }
+  20% {
+    transform: perspective(96px) translateY(-12%) rotateZ(6deg) rotateY(165deg) scale(1.06);
+    animation-timing-function: var(--ease-out);
+  }
+  34% {
+    transform: perspective(96px) translateY(2%) rotateZ(0) rotateY(360deg) scale(0.96);
+  }
+  43%,
+  67%,
+  100% {
+    transform: perspective(96px) translateY(0) rotateZ(0) rotateY(360deg) scale(1);
+  }
+  80% {
+    transform: perspective(96px) translateY(-7%) rotateZ(-7deg) rotateY(360deg) scale(1.03);
+  }
+}
+
 .agent-avatar {
   overflow: visible;
   flex-shrink: 0;
