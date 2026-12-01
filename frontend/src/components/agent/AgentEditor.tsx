@@ -82,10 +82,9 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
   const savingRef = useRef(false);
   const seed = profile?.id ?? (name || 'nuevo-agente');
   const shownMascot = botMascotFor(seed, mascot);
-  const nearMascot = (step: number) => {
-    const count = BOT_MASCOT_IDS.length;
-    return BOT_MASCOT_IDS[(BOT_MASCOT_IDS.indexOf(shownMascot) + step + count) % count];
-  };
+  const mascotIndex = BOT_MASCOT_IDS.indexOf(shownMascot);
+  const mascotCount = BOT_MASCOT_IDS.length;
+  const nearMascot = (step: number) => BOT_MASCOT_IDS[(mascotIndex + step + mascotCount) % mascotCount];
   const stepMascot = (step: number) => setMascot(nearMascot(step));
 
   useEffect(() => {
