@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState, type ComponentType, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState, type ComponentType, type KeyboardEvent, type ReactNode, type RefCallback } from 'react';
 import { AppWindow, ArrowDown, ArrowRight, ArrowUp, Check, Copy, ExternalLink, Maximize2, Save, Search, Table2, X, type LucideIcon } from 'lucide-react';
 import { z } from 'zod';
 import { agentApi, type AgentPanel, type AgentPanelResponse } from '../../api/agentApi';
@@ -281,6 +281,23 @@ export function TablePanel({ props, onCloseFull }: { props: z.infer<typeof table
   </section>;
 }
 
+function pagePreview(
+  failed: boolean,
+  url: string | undefined,
+  clipped: boolean,
+  clipSeat: RefCallback<HTMLDivElement>,
+  onExpand: () => void,
+) {
+  if (failed) return <p role="status" className="agent-panel__note">Esta versión de la página ya no está disponible.</p>;
+  if (!url) return <div className="agent-panel__skeleton" aria-busy="true" />;
+  return <div className={`agent-panel__clip${clipped ? ' is-clipped' : ''}`} style={{ maxHeight: PAGE_INLINE_MAX }}>
+    <div ref={clipSeat} />
+    {clipped && <button type="button" className="agent-panel__more is-floating" onClick={onExpand}>
+      Ver todo<Maximize2 size={12} aria-hidden="true" />
+    </button>}
+  </div>;
+}
+
 function PagePanel({ props, sessionId }: PanelViewProps<z.infer<typeof pageSchema>>) {
   const { addToast } = useToast();
   const [page, setPage] = useState<{ url: string; sha256?: string; design_current?: boolean }>();
@@ -345,16 +362,7 @@ function PagePanel({ props, sessionId }: PanelViewProps<z.infer<typeof pageSchem
       <button type="button" className="agent-panel__tool" aria-label={`Abrir página ${props.title} en vista completa`} title="Pantalla completa"
         onClick={() => setFull(true)}><Maximize2 size={14} aria-hidden="true" /></button>
     </div>}
-    {failed
-      ? <p role="status" className="agent-panel__note">Esta versión de la página ya no está disponible.</p>
-      : url
-        ? <div className={`agent-panel__clip${clipped ? ' is-clipped' : ''}`} style={{ maxHeight: PAGE_INLINE_MAX }}>
-          <div ref={clipSeat} />
-          {clipped && <button type="button" className="agent-panel__more is-floating" onClick={() => setFull(true)}>
-            Ver todo<Maximize2 size={12} aria-hidden="true" />
-          </button>}
-        </div>
-        : <div className="agent-panel__skeleton" aria-busy="true" />}
+    {pagePreview(failed, url, clipped, clipSeat, () => setFull(true))}
     {full && url && <PanelViewer title={props.title} icon={AppWindow} onClose={() => setFull(false)}
       actions={<>{saveButton}<button type="button" className="agent-panel__tool" aria-label="Abrir en una ventana aparte" title="Abrir en una ventana aparte"
         onClick={() => void openWindow()}><ExternalLink size={15} aria-hidden="true" /></button></>}>

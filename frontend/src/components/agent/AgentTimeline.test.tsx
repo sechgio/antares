@@ -1249,11 +1249,12 @@ it('muestra unas pocas filas en el chat y la tabla completa a pantalla completa'
 
 it('embebe un panel page en un iframe aislado con altura por postMessage y vista completa', async () => {
   const host = HTMLElement.prototype as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void };
-  const previousMove = host.moveBefore;
+  const previousMove = Object.getOwnPropertyDescriptor(host, 'moveBefore');
   const moveBefore = vi.fn(function (this: HTMLElement, node: Node) {
+    if (!this.isConnected || !node.isConnected) throw new DOMException('Cannot move a detached node', 'HierarchyRequestError');
     this.appendChild(node);
   });
-  host.moveBefore = moveBefore;
+  Object.defineProperty(host, 'moveBefore', { configurable: true, value: moveBefore });
   const action = vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) =>
     params.action === 'embed' ? { url: 'http://127.0.0.1:4100/page/abc/content.html', sha256: 'h1' } : { opened: true });
   try {
@@ -1300,9 +1301,9 @@ it('embebe un panel page en un iframe aislado con altura por postMessage y vista
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar vista completa' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(within(page).getByTitle('Avance')).toBe(frame);
-    expect(moveBefore).toHaveBeenCalledTimes(5);
+    expect(moveBefore).toHaveBeenCalledTimes(4);
   } finally {
-    if (previousMove) host.moveBefore = previousMove;
+    if (previousMove) Object.defineProperty(host, 'moveBefore', previousMove);
     else delete host.moveBefore;
     action.mockRestore();
   }

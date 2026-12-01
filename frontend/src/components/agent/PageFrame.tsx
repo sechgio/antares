@@ -18,7 +18,7 @@ function seatFrame(slot: HTMLElement, frame: HTMLIFrameElement) {
   if (frame.parentElement === slot) return;
   // Element.moveBefore keeps the iframe document (Chromium 133+). appendChild can discard it.
   const host = slot as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void };
-  if (typeof host.moveBefore === 'function') host.moveBefore(frame, null);
+  if (frame.isConnected && slot.isConnected && typeof host.moveBefore === 'function') host.moveBefore(frame, null);
   else slot.appendChild(frame);
 }
 
