@@ -80,7 +80,7 @@ def record(base: Path, session_id: str, artifact: dict, drafts_dir: Path, proven
     with _lock:
         index = _read_index(base)
         session_bucket = index.setdefault(session_id, {})
-        entry = session_bucket.setdefault(artifact_id, {"revisions": []})
+        entry = session_bucket.setdefault(artifact_id, {"tombstoned": False, "tombstoned_at": None, "revisions": []})
         revisions = entry["revisions"]
         head = revisions[-1]["revision"] if revisions else 0
         revision = head + 1
@@ -132,7 +132,7 @@ def versions(base: Path, session_id: str, artifact_id: str) -> dict:
     with _lock:
         entry = (_read_index(base).get(session_id) or {}).get(_safe(artifact_id))
         if entry is None:
-            return {"revisions": []}
+            return {"revisions": [], "tombstoned": False}
         revisions = [
             {
                 "revision": item["revision"],
@@ -146,7 +146,7 @@ def versions(base: Path, session_id: str, artifact_id: str) -> dict:
             }
             for item in entry.get("revisions", [])
         ]
-        return {"revisions": revisions}
+        return {"revisions": revisions, "tombstoned": bool(entry.get("tombstoned")), "tombstoned_at": entry.get("tombstoned_at")}
 
 
 def read_file(base: Path, session_id: str, artifact_id: str, digest: str, limit: int) -> tuple[bytes, str] | None:

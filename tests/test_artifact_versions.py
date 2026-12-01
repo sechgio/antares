@@ -43,6 +43,8 @@ def test_record_captures_bytes_and_provenance(layout):
     assert revision["provenance"] == {"method": "document_generate"}
     assert revision["files"][0]["sha256"] == digest
     assert revision["files"][0]["available"] is True
+    assert listed["tombstoned"] is False
+    assert listed["tombstoned_at"] is None
 
 
 def test_restore_brings_back_exact_bytes(layout):
@@ -101,9 +103,21 @@ def test_sessions_are_isolated(layout):
     base, drafts = layout
     digest, pdf_path = _write(drafts, "reporte.pdf", b"v1")
     artifact_versions.record(base, "s1", _artifact("a1", "reporte.pdf", digest, pdf_path), drafts)
-    assert artifact_versions.versions(base, "s2", "a1")["revisions"] == []
+    assert artifact_versions.versions(base, "s2", "a1") == {"revisions": [], "tombstoned": False}
     with pytest.raises(ValueError, match="historial"):
         artifact_versions.restore(base, "s2", "a1", 1, drafts)
+
+
+def test_versions_preserve_tombstone_metadata_from_existing_index(layout):
+    base, drafts = layout
+    index_path = base / "artifact-versions.json"
+    index_path.write_text(json.dumps({"s1": {"a1": {"revisions": [], "tombstoned": True, "tombstoned_at": 123}}}), encoding="utf-8")
+    digest, pdf_path = _write(drafts, "reporte.pdf", b"v1")
+    artifact_versions.record(base, "s1", _artifact("a1", "reporte.pdf", digest, pdf_path), drafts)
+    listed = artifact_versions.versions(base, "s1", "a1")
+    assert len(listed["revisions"]) == 1
+    assert listed["tombstoned"] is True
+    assert listed["tombstoned_at"] == 123
 
 
 def test_record_skips_files_outside_the_drafts_root(layout, tmp_path):
