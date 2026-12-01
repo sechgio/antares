@@ -145,16 +145,6 @@ function migrateLegacyIntoActiveUser() {
   }
 }
 
-function getActiveUserPublic() {
-  const key = getActiveUserKey();
-  if (!key) return { active: false };
-  return {
-    active: true,
-    user_key: key,
-    email_masked: maskEmail(_activeEmail || ''),
-  };
-}
-
 module.exports = {
   normalizeEmail,
   userKeyFromEmail,
@@ -168,5 +158,4 @@ module.exports = {
   onActiveUserChange,
   scopedFilename,
   scopedNamespace,
-  getActiveUserPublic,
 };

@@ -3,7 +3,6 @@ const { fetchWithRetry } = require('./autoimg-google-fetch');
 const { neutralizeCells } = require('./sheets-formula-guard');
 const { AUTOIMG_SHEET_TABS, listMissingAutoImgTabs } = require('./autoimg-sheet-rows');
 const {
-  getOAuthConfig,
   getOAuthConfigStatus,
   saveOAuthConfig,
   requireOAuthConfig: _requireConfig,
@@ -11,7 +10,6 @@ const {
   isAuthSessionCurrent: _isAuthSessionCurrent,
   sessionStoreKey: _sessionStoreKey,
   getValidTokens,
-  refreshAccessToken,
   isInvalidGrantResponse,
   REAUTH_REQUIRED_MESSAGE,
 } = require('./google-session');
@@ -24,7 +22,6 @@ const { beginBrowserOAuthFlow: startBrowserOAuthFlow, createPendingFlow } = requ
 const {
   setActiveUser,
   clearActiveUser,
-  getActiveUserPublic,
   getActiveEmail,
   normalizeEmail,
   maskEmail,
@@ -445,7 +442,6 @@ async function _batchWriteRangesPinned(updates) {
 }
 
 module.exports = {
-  getOAuthConfig,
   getOAuthConfigStatus,
   saveOAuthConfig,
   beginBrowserOAuthFlow,
@@ -464,8 +460,6 @@ module.exports = {
   batchWriteRanges,
   withPinnedGoogleSession: _withPinnedSession,
   getValidTokens,
-  refreshAccessToken,
   isInvalidGrantResponse,
   REAUTH_REQUIRED_MESSAGE,
-  getActiveUserPublic,
 };

@@ -779,4 +779,4 @@ async function prune(state) {
   }, ctx());
 }
 
-module.exports = { TOOL, act, tickRooms, roomSummary, listRooms, _internal: { settle, transcript } };
+module.exports = { TOOL, act, tickRooms, roomSummary, listRooms };
