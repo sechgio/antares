@@ -26,6 +26,7 @@ const RUM_NAV_TYPES = new Set([
   'unknown',
 ]);
 const RUM_ID_RE = /^v\d+-\d{13}-\d{13}$/;
+const DURATION_FIELDS = new Set(['duration_ms', 'first_token_ms', 'request_gap_ms']);
 const EVENT_FIELDS = new Set([
   'backend_pid',
   'bytes',
@@ -58,13 +59,20 @@ const EVENT_FIELDS = new Set([
   'rum_navigation_type',
   'style',
   'prompt',
+  'input',
   'cache_read',
   'cache_write',
+  'cache_write_1h',
   'output',
   'cache_read_percent',
+  'cache_retention',
   'session',
+  'scope',
   'request_hash',
   'break',
+  'expected_rebuild',
+  'request_gap_ms',
+  'first_token_ms',
   'history_index',
   'messages',
   'previous_messages',
@@ -210,6 +218,11 @@ function _normaliseSafeToken(value) {
   return SAFE_VALUE_RE.test(safe) ? safe : null;
 }
 
+function _normaliseDuration(key, value) {
+  if (value === null && key !== 'duration_ms') return null;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined;
+}
+
 function _normaliseEventField(key, value) {
   if (!EVENT_FIELDS.has(key)) return undefined;
   if (key === 'message') return _redactText(value);
@@ -263,8 +276,10 @@ function _normaliseEventField(key, value) {
       'err_count',
       'timeout_ms',
       'prompt',
+      'input',
       'cache_read',
       'cache_write',
+      'cache_write_1h',
       'output',
       'messages',
       'previous_messages',
@@ -275,9 +290,7 @@ function _normaliseEventField(key, value) {
   ) {
     return Number.isInteger(value) && value >= 0 ? value : undefined;
   }
-  if (key === 'duration_ms') {
-    return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined;
-  }
+  if (DURATION_FIELDS.has(key)) return _normaliseDuration(key, value);
   return _normaliseSafeToken(value);
 }
 
