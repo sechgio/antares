@@ -25,6 +25,25 @@ const GRID = 'grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(10
 
 const isPending = (skill: AgentSkill) => skill.review_status === 'pending';
 
+function groupSkills(visible: AgentSkill[], filter: SkillFilter, pendingCount: number) {
+  if (filter === 'all' && pendingCount > 0) {
+    return [
+      { id: 'pending', label: 'Pendientes de revisión', items: visible.filter(isPending) },
+      { id: 'active', label: 'Activas', items: visible.filter((skill) => !isPending(skill)) },
+    ].filter((group) => group.items.length > 0);
+  }
+  const items = filter === 'all'
+    ? visible
+    : visible.filter((skill) => isPending(skill) === (filter === 'pending'));
+  return items.length ? [{ id: 'all', label: null, items }] : [];
+}
+
+function emptySkillsMessage(hasSkills: boolean, query: string, filter: SkillFilter) {
+  if (!hasSkills) return 'Todavía no hay habilidades instaladas.';
+  if (query) return `Sin resultados para «${query}».`;
+  return filter === 'pending' ? 'No hay habilidades pendientes de revisión.' : 'No hay habilidades activas.';
+}
+
 function SkillCard({ skill, reviewBusy, opening, onReview }: {
   skill: AgentSkill;
   reviewBusy: boolean;
@@ -182,13 +201,7 @@ export default function SkillsView() {
   }, [skills, search]);
 
   const pendingCount = useMemo(() => skills.filter(isPending).length, [skills]);
-  const filtered = filter === 'pending' ? visible.filter(isPending) : filter === 'approved' ? visible.filter((s) => !isPending(s)) : visible;
-  const groups = filter === 'all' && pendingCount > 0
-    ? [
-        { id: 'pending', label: 'Pendientes de revisión', items: filtered.filter(isPending) },
-        { id: 'active', label: 'Activas', items: filtered.filter((s) => !isPending(s)) },
-      ].filter((g) => g.items.length)
-    : [{ id: 'all', label: null, items: filtered }];
+  const groups = groupSkills(visible, filter, pendingCount);
 
   const filters: { id: SkillFilter; label: string; count: number }[] = [
     { id: 'all', label: 'Todas', count: skills.length },
@@ -269,7 +282,7 @@ export default function SkillsView() {
           </div>
         ) : (
           <>
-            {filtered.length > 0 && (
+            {groups.length > 0 && (
               <section aria-label="Habilidades disponibles" className="mt-5 space-y-7">
                 {groups.map((group) => (
                   <div key={group.id}>
@@ -294,17 +307,13 @@ export default function SkillsView() {
                 ))}
               </section>
             )}
-            {!filtered.length && (
+            {!groups.length && (
               <div className="mt-16 flex flex-col items-center text-center">
                 <span className="flex size-10 items-center justify-center rounded-xl bg-[var(--bg-input)] text-[var(--text-muted)]" aria-hidden>
                   <Sparkles size={18} />
                 </span>
                 <p className="mt-3 text-[14px] font-medium text-[var(--text-secondary)]">
-                  {!skills.length
-                    ? 'Todavía no hay habilidades instaladas.'
-                    : search.trim()
-                      ? `Sin resultados para «${search.trim()}».`
-                      : filter === 'pending' ? 'No hay habilidades pendientes de revisión.' : 'No hay habilidades activas.'}
+                  {emptySkillsMessage(skills.length > 0, search.trim(), filter)}
                 </p>
                 {!skills.length && library && (
                   <p className="mt-1 max-w-md text-[12.5px] leading-5 text-[var(--text-muted)]">
