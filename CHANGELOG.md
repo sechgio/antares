@@ -8,6 +8,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Puedes pedir un agente nuevo en el chat de Agentes. Revisa y ajusta la propuesta antes de guardar y abre el agente desde la misma tarjeta.
 - Cada Bot puede guardar hasta tres modelos de respaldo en orden y elegir un modelo para capturar recuerdos, consolidar el diario y compactar conversaciones. Si el proveedor sigue devolviendo un 429 o un 5xx antes de ejecutar efectos, el turno puede continuar con un respaldo y registra qué modelo usó. Complementos admite conectar xAI (Grok).
 - Un Bot puede activarse cuando llega una fila nueva a una hoja
 - Cada Bot tiene su propia sesión de navegador. Las conversaciones sin perfil, incluido el chat de Antares, conservan el acceso a la sesión histórica. Al borrar un Bot se elimina su almacenamiento del navegador integrado y de los motores externos dedicados.
@@ -59,6 +60,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los agentes pueden crearse solo con nombre. Si no tienen instrucciones, su primera conversación empieza con una presentación y una tarjeta de pregunta («¿Para qué te gustaría usar este agente principalmente?») cuya respuesta orienta solo esa conversación, sin guardarse como memoria ni instrucción permanente.
 
 ### Changed
+- Los Bots reciben el resultado de las herramientas locales de Python en cuanto queda guardado. Esto acorta la espera entre pasos de un encargo.
 - Las frases de trabajo y razonamiento del chat se animan suavemente mientras el Bot está activo. Movimiento reducido conserva una breve entrada en opacidad.
 - Búsqueda en conversaciones más rápida.
 - Las herramientas MCP locales responden más rápido.
@@ -194,6 +196,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Agent conserva la poda de resultados entre peticiones y el marcador de caché de Claude vía OpenRouter al limitar herramientas. La compactación tiene en cuenta el espacio reservado para la respuesta, respeta el foco manual, conserva más del checkpoint anterior si falla el resumidor y guarda las entradas válidas de memoria que devuelve el modelo.
 - Los chats muestran la misma mascota que el panel Bots. La mascota gira y rebota mientras trabaja y permanece quieta con movimiento reducido.
 - En chats estrechos, los controles pueden bajar de fila. El historial de un Bot fijado queda fuera de su mascota, y si falla la imagen aparece su inicial.
 

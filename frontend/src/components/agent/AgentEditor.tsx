@@ -15,6 +15,7 @@ import AgentRoutines from './AgentRoutines';
 import BotTemplatePicker from './BotTemplatePicker';
 import ModelPicker from './ModelPicker';
 import { METHOD_LABELS } from './methodLabels';
+import type { AgentProfileProposal } from './AgentProfileProposalCard';
 
 const FIELD = 'grid grid-cols-[96px_1fr] items-start gap-3 px-3 py-2.5';
 const LABEL = 'pt-1.5 text-[13px] text-[var(--text-secondary)]';
@@ -32,8 +33,19 @@ const MEMORY_HINT: Record<AgentMemoryScope, string> = {
   none: 'No recibe recuerdos ni puede guardarlos.',
 };
 
-export default function AgentEditor({ profile, canStartChat = true, providers = [], onClose, onSaved, onDeleted }: {
+function editorDraft(profile: AgentProfile | null, proposal?: AgentProfileProposal) {
+  const fields = profile ?? proposal;
+  return {
+    name: fields?.name ?? '',
+    description: fields?.description ?? '',
+    instructions: fields?.instructions ?? '',
+    identity: profile ? { id: profile.id } : proposal ? { proposal_id: proposal.id } : {},
+  };
+}
+
+export default function AgentEditor({ profile, proposal, canStartChat = true, providers = [], onClose, onSaved, onDeleted }: {
   profile: AgentProfile | null;
+  proposal?: AgentProfileProposal;
   canStartChat?: boolean;
   providers?: AiProviderSpec[];
   onClose: () => void;
@@ -42,9 +54,10 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
 }) {
   const { addToast } = useToast();
   const { confirm } = useDialog();
-  const [name, setName] = useState(profile?.name ?? '');
+  const draft = editorDraft(profile, proposal);
+  const [name, setName] = useState(draft.name);
   const [color, setColor] = useState(profile?.color ?? '');
-  const [description, setDescription] = useState(profile?.description ?? '');
+  const [description, setDescription] = useState(draft.description);
   const [role, setRole] = useState<AgentRole>(profile?.role ?? 'explorer');
   const [memoryScope, setMemoryScope] = useState<AgentMemoryScope>(profile?.memory_scope ?? 'shared-read');
   const [model, setModel] = useState<{ provider: string; model: string } | null>(profile?.model ?? null);
@@ -56,7 +69,7 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
   const [routineMinMinutes, setRoutineMinMinutes] = useState(profile?.routine_min_minutes?.toString() ?? '');
   const [dreaming, setDreaming] = useState(profile?.dreaming ?? false);
   const [recencyHalfLife, setRecencyHalfLife] = useState(String(profile?.recency_half_life_days ?? 14));
-  const [instructions, setInstructions] = useState(profile?.instructions ?? '');
+  const [instructions, setInstructions] = useState(draft.instructions);
   const [starter, setStarter] = useState(profile?.starter ?? '');
   const [allTools, setAllTools] = useState(profile ? profile.tools === null : true);
   const [selected, setSelected] = useState<Set<string>>(new Set(profile?.tools ?? []));
@@ -92,7 +105,7 @@ export default function AgentEditor({ profile, canStartChat = true, providers = 
     setSaving(true);
     try {
       const res = await agentApi.agentProfileSave({
-        ...(profile ? { id: profile.id } : {}),
+        ...draft.identity,
         name, color, description, role, memory_scope: memoryScope, instructions, starter,
         daily_tokens: dailyTokens.trim() ? Number(dailyTokens) : null,
         ...(dailyUsd || profile?.daily_usd !== undefined ? { daily_usd: dailyUsd ? Number(dailyUsd) : null } : {}),

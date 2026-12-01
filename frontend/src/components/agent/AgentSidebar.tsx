@@ -8,7 +8,7 @@ import { BotAvatar } from './AgentAvatar';
 import AgentEditor from './AgentEditor';
 import SidebarItemMenu, { arrangeSidebar, toggleId } from './SidebarItemMenu';
 import type { useAgentSidebar } from './useAgentSidebar';
-import { DEFAULT_BOT } from './useAgentSidebar';
+import { DEFAULT_BOT, profileEditorProps } from './useAgentSidebar';
 import { SessionRow, SidebarGroupLabel, botActivityAge } from './AgentSidebarRows';
 
 const AGENT_LIMIT = 6;
@@ -45,6 +45,7 @@ export function AgentSidebar({
     editing,
     setEditing,
     setProfiles,
+    saveProfile,
     sidebarOpen,
     searchOpen,
     sessionSearchRef,
@@ -77,24 +78,21 @@ export function AgentSidebar({
     hiddenItemsId,
   } = sidebar;
   const [usageOpen, setUsageOpen] = useState(false);
+  const editor = profileEditorProps(editing, provider);
   return (
     <>
       <Suspense fallback={null}>
         {usageOpen && <UsagePanel profiles={profiles} onClose={() => setUsageOpen(false)}
           onConfigure={(profile) => { setUsageOpen(false); setEditing(profile); }} />}
       </Suspense>
-      {editing && (
+      {editor && (
         <AgentEditor
-          key={editing === 'new' ? 'new' : editing.id}
-          profile={editing === 'new' ? null : editing}
-          canStartChat={Boolean(provider)}
+          {...editor.props}
+          key={editor.key}
           providers={readyProviders}
           onClose={() => setEditing(null)}
           onSaved={(saved) => {
-            setProfiles((prev) =>
-              [...prev.filter((p) => p.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name, 'es')),
-            );
-            setEditing(null);
+            saveProfile(saved, editor.props.proposal?.id);
             if (editing === 'new' && provider) void newSession(saved);
           }}
           onDeleted={(id) => {

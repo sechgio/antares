@@ -443,14 +443,21 @@ def test_concurrent_dispatches_start_a_single_worker(store, monkeypatch):
 def test_dispatch_result_reports_running_output_until_it_finishes(store, monkeypatch):
     started = threading.Event()
     release = threading.Event()
+    finished = threading.Event()
+    notifications = []
 
     def slow(params):
         started.set()
         release.wait(5)
         return {"ok": 1}
 
+    def notify(method, params):
+        notifications.append((method, params, _dispatch_result("c1")["result"]))
+        finished.set()
+
     monkeypatch.setattr(agent, "get_agent_runner", lambda: agent.AgentRunner(store, lambda name: slow))
     monkeypatch.setattr(agent_internal._agent_chat, "readonly_methods", lambda: ["lectura"])
+    monkeypatch.setattr(agent_internal, "send_notification", notify)
     op_id = _dispatch(session_id="s1", call_id="c1", name="lectura", params={})["dispatch"]["op_id"]
     assert started.wait(5)
     assert "output" not in _dispatch_result("c1")
@@ -458,7 +465,13 @@ def test_dispatch_result_reports_running_output_until_it_finishes(store, monkeyp
     agent_internal._inflight[op_id].report("línea 2\n")
     running = _dispatch_result("c1")
     assert running["result"] is None and running["output"] == "línea 1\nlínea 2\n"
+    assert not finished.is_set()
     release.set()
+    assert finished.wait(5)
+    [(method, params, result)] = notifications
+    assert method == "agent.dispatch_finished"
+    assert params == {"session_id": "s1", "call_id": "c1"}
+    assert json.loads(result) == {"ok": 1}
     assert "output" not in _wait_result("c1")
 
 

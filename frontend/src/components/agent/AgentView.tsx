@@ -613,6 +613,10 @@ export default function AgentView({
             decideWithRule={decideWithRule}
             activeProfile={activeProfile}
             onOpenModule={onOpenModule}
+            profiles={profiles}
+            acceptedProposals={sidebar.acceptedProposals}
+            onReviewProfile={(proposal) => sidebar.setEditing({ proposal })}
+            onOpenProfile={openProfileSession}
           />
           <div className="mx-auto w-full max-w-[800px] shrink-0 px-4 pb-3">
             {rooms.length > 0 && <RoomRoster rooms={rooms} />}

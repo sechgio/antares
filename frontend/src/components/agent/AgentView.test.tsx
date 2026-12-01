@@ -295,6 +295,51 @@ it('crea el agente y abre su conversación sin enviar mensajes ni duplicarla al 
   expect(create).toHaveBeenCalledTimes(1);
 });
 
+it('permite cancelar, editar y crear una propuesta de agente desde el historial', async () => {
+  const proposal = { id: 'a'.repeat(64), name: 'Revisor', description: 'Revisa informes', instructions: 'Señala datos faltantes.' };
+  const profile = { ...proposal, id: 'revisor', name: 'Revisor técnico', starter: '', tools: null, created_at: 1, updated_at: 1 };
+  vi.mocked(aiProvidersApi.aiProvidersList).mockResolvedValue({ providers: [suggestionProvider] });
+  const list = vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [] });
+  localStorage.setItem('antares-agent-session', session.id);
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, messages: [{
+    id: 1, role: 'assistant', content: 'Tengo una propuesta.', ts: 1,
+    tool_calls: [{ id: 'offer', name: 'profile_propose', params: {}, gated: false, status: 'done',
+      result: JSON.stringify({ profile_proposal: proposal }) }],
+  }] });
+  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile });
+  const create = vi.spyOn(agentApi, 'agentSessionCreate').mockResolvedValue({
+    session: { ...session, id: 'profile-chat', profile: { id: profile.id, name: profile.name } },
+  });
+  const { unmount } = render(<AgentView />);
+  const card = within(await screen.findByRole('region', { name: 'Propuesta de agente' }));
+  expect(card.getByText(proposal.description)).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(card.getByRole('button', { name: 'Revisar y crear' }));
+  const editor = within(screen.getByRole('dialog', { name: 'Crear agente' }));
+  expect(editor.getByLabelText('Indicaciones del agente')).toHaveValue(proposal.instructions);
+  fireEvent.click(editor.getByRole('button', { name: 'Cancelar' }));
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(card.getByRole('button', { name: 'Revisar y crear' }));
+  const reopened = within(screen.getByRole('dialog', { name: 'Crear agente' }));
+  fireEvent.change(reopened.getByLabelText('Nombre del agente'), { target: { value: profile.name } });
+  fireEvent.click(reopened.getByRole('button', { name: 'Crear agente' }));
+  await card.findByText('Agente creado');
+  expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    proposal_id: proposal.id, name: profile.name, description: proposal.description, instructions: proposal.instructions,
+  }));
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.click(card.getByRole('button', { name: 'Abrir agente' }));
+  await waitFor(() => expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ profile_id: profile.id })));
+
+  unmount();
+  localStorage.setItem('antares-agent-session', session.id);
+  list.mockResolvedValue({ profiles: [], accepted_proposals: { [proposal.id]: profile.id } });
+  render(<AgentView />);
+  const restored = within(await screen.findByRole('region', { name: 'Propuesta de agente' }));
+  expect(await restored.findByText('Agente borrado')).toBeVisible();
+  expect(restored.queryByRole('button')).not.toBeInTheDocument();
+});
+
 it('guarda el agente sin proveedor y muestra el perfil sin intentar abrir un chat', async () => {
   vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [] });
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);

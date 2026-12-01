@@ -65,6 +65,17 @@ async function main() {
     assert(prefix.break === 'none' && prefix.messages === 2 && prefix.previous_messages === 1,
       'mover cache_control y ampliar el historial conserva el prefijo');
 
+    const openRouter = 'cache-telemetry-openrouter-claude';
+    await send(api, queue, openRouter, { tools, messages: [user('encargo visible', true)] });
+    await send(api, queue, openRouter, {
+      tools,
+      messages: [{ role: 'user', content: 'encargo visible' }, assistant, user('continúa', true)],
+    });
+    assert(latest('agent.cache_prefix').break === 'none',
+      'mover un marcador de OpenRouter conserva el prefijo al volver a serializar como texto');
+    await send(api, queue, openRouter, { tools, messages: [user('encargo modificado'), assistant, user('continúa', true)] });
+    assert(latest('agent.cache_prefix').history_index === 0, 'un cambio real del texto sigue rompiendo el prefijo');
+
     await send(api, queue, session, { system: system('prompt cambiado'), tools, messages: [user('contenido privado'), assistant] });
     prefix = latest('agent.cache_prefix');
     assert(prefix.break === 'system' && prefix.history_index === null,
