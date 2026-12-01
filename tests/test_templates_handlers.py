@@ -209,7 +209,9 @@ def test_bundled_template_snapshots(name: str) -> None:
         assert source == fixture.read_text(encoding="utf-8")
 
     if name == "technical_reports/informe_tecnico.html":
-        rendered = render_report_html(create_empty_report(1))
+        report = create_empty_report(1)
+        report["metadata"].update(dia=30, anio=2026)
+        rendered = render_report_html(report)
     elif name.startswith("informes_v2/"):
         variant = "reservorios2" if name.endswith("reservorios_2.html") else "clasica"
         rendered = render_informe({**create_empty_informe(1), "plantilla": variant})
