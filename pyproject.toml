@@ -42,6 +42,7 @@ dev = [
     "types-psutil>=5.9.0",
     "types-PyYAML>=6.0.12",
     "lxml-stubs>=0.5.0",
+    "lizard>=1.26.1",
 ]
 build = [
     "pyinstaller==6.21.0",

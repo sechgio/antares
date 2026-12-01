@@ -1,0 +1,219 @@
+'use strict';
+
+const { parentPort, workerData } = require('node:worker_threads');
+const fs = require('node:fs');
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+const { fingerprintOf, matchExpr, scoreRows, terms } = require('./session-search');
+
+const SCHEMA =
+  "CREATE VIRTUAL TABLE IF NOT EXISTS m USING fts5(body, tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3')";
+
+function openDatabase(dbPath) {
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA journal_mode = WAL');
+  db.exec('PRAGMA synchronous = NORMAL');
+  db.exec(SCHEMA);
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, text_hash TEXT NOT NULL, ts INTEGER NOT NULL, fts_id INTEGER NOT NULL UNIQUE)',
+  );
+  db.exec('CREATE TABLE IF NOT EXISTS ord (pos INTEGER PRIMARY KEY, key TEXT NOT NULL)');
+  return db;
+}
+
+function loadState(db) {
+  const byKey = new Map();
+  for (const row of db.prepare('SELECT key, text_hash, ts, fts_id FROM meta').all()) {
+    byKey.set(row.key, { key: row.key, textHash: row.text_hash, ts: row.ts, ftsId: row.fts_id });
+  }
+  const order = db
+    .prepare('SELECT key FROM ord ORDER BY pos')
+    .all()
+    .map((row) => row.key);
+  let nextId = 0;
+  for (const row of byKey.values()) nextId = Math.max(nextId, row.ftsId);
+  return { byKey, order, nextId };
+}
+
+function rememberOrder(db, order) {
+  const insert = db.prepare('INSERT INTO ord (pos, key) VALUES (?, ?)');
+  db.exec('DELETE FROM ord');
+  order.forEach((key, pos) => insert.run(pos, key));
+}
+
+function corpusDocs(byKey, order) {
+  return order.map((key) => {
+    const row = byKey.get(key);
+    return { text: row.text, ts: row.ts };
+  });
+}
+
+function fingerprint(byKey, order) {
+  return fingerprintOf(order.map((key) => byKey.get(key)));
+}
+
+function positions(byKey, order) {
+  const posByFtsId = new Map();
+  order.forEach((key, pos) => posByFtsId.set(byKey.get(key).ftsId, pos));
+  return posByFtsId;
+}
+
+function main() {
+  const db = openDatabase(workerData.dbPath);
+  let { byKey, order, nextId } = loadState(db);
+  const insert = db.prepare('INSERT INTO m (rowid, body) VALUES (?, ?)');
+  const removeFts = db.prepare('DELETE FROM m WHERE rowid = ?');
+  const insertMeta = db.prepare('INSERT INTO meta (key, text_hash, ts, fts_id) VALUES (?, ?, ?, ?)');
+  const updateMeta = db.prepare('UPDATE meta SET text_hash = ?, ts = ? WHERE key = ?');
+  const updateTs = db.prepare('UPDATE meta SET ts = ? WHERE key = ?');
+  const deleteMeta = db.prepare('DELETE FROM meta WHERE key = ?');
+  const match = db.prepare('SELECT rowid AS id, bm25(m) AS bm FROM m WHERE m MATCH ?');
+
+  function wipe() {
+    db.exec('DELETE FROM m');
+    db.exec('DELETE FROM meta');
+    db.exec('DELETE FROM ord');
+    byKey = new Map();
+    order = [];
+    nextId = 0;
+  }
+
+  function upsert(row) {
+    const existing = byKey.get(row.key);
+    if (existing && !row.textChanged && existing.textHash === row.textHash) {
+      if (existing.ts !== row.ts) {
+        updateTs.run(row.ts, row.key);
+        existing.ts = row.ts;
+      }
+      return;
+    }
+    if (existing) {
+      removeFts.run(existing.ftsId);
+      insert.run(existing.ftsId, row.text);
+      updateMeta.run(row.textHash, row.ts, row.key);
+      existing.textHash = row.textHash;
+      existing.ts = row.ts;
+      existing.text = row.text;
+      return;
+    }
+    nextId += 1;
+    insert.run(nextId, row.text);
+    insertMeta.run(row.key, row.textHash, row.ts, nextId);
+    byKey.set(row.key, { key: row.key, textHash: row.textHash, ts: row.ts, ftsId: nextId, text: row.text });
+  }
+
+  function applyDeletes(keys) {
+    for (const key of keys) {
+      const existing = byKey.get(key);
+      if (!existing) continue;
+      removeFts.run(existing.ftsId);
+      deleteMeta.run(key);
+      byKey.delete(key);
+    }
+  }
+
+  function textsFor(keys) {
+    const missing = keys.filter((key) => byKey.get(key)?.text === undefined);
+    if (missing.length === 0) return;
+    const read = db.prepare('SELECT body FROM m WHERE rowid = ?');
+    for (const key of missing) {
+      const row = byKey.get(key);
+      row.text = read.get(row.ftsId)?.body || '';
+    }
+  }
+
+  function reply(id, result) {
+    parentPort.postMessage({ id, result });
+  }
+
+  parentPort.on('message', (message) => {
+    if (message.type === 'close') {
+      try {
+        db.exec('ROLLBACK');
+      } catch {}
+      try {
+        db.close();
+      } catch {}
+      process.exit(0);
+    }
+    try {
+      if (message.type === 'fingerprint') {
+        reply(message.id, fingerprint(byKey, order));
+        return;
+      }
+      if (message.type === 'replace') {
+        if (message.reset) {
+          db.exec('BEGIN');
+          wipe();
+        }
+        for (const row of message.rows) upsert({ ...row, textChanged: true });
+        if (message.done) {
+          order = message.order || [];
+          rememberOrder(db, order);
+          db.exec('COMMIT');
+          reply(message.id, fingerprint(byKey, order));
+        } else reply(message.id, null);
+        return;
+      }
+      if (message.type === 'patch') {
+        db.exec('BEGIN');
+        applyDeletes(message.deletes || []);
+        for (const row of message.upserts || []) upsert(row);
+        if (message.order) {
+          order = message.order;
+          rememberOrder(db, order);
+        }
+        db.exec('COMMIT');
+        reply(message.id, fingerprint(byKey, order));
+        return;
+      }
+      if (message.type === 'query') {
+        const list = terms(message.query);
+        if (!list.length) {
+          reply(message.id, null);
+          return;
+        }
+        textsFor(order);
+        const posByFtsId = positions(byKey, order);
+        const docs = corpusDocs(byKey, order);
+        const found = [];
+        for (const row of match.all(matchExpr(list))) {
+          const pos = posByFtsId.get(row.id);
+          if (pos !== undefined) found.push({ id: pos + 1, bm: row.bm });
+        }
+        const hits = scoreRows(message.query, docs, found, message.now);
+        const snippetUntil = message.limit == null ? hits.length : Math.min(hits.length, message.limit);
+        const ids = [];
+        for (let index = 0; index < snippetUntil; index += 1) {
+          const ftsId = byKey.get(order[hits[index].index]).ftsId;
+          if (Number.isInteger(ftsId)) ids.push(ftsId);
+        }
+        if (ids.length) {
+          // FTS5 ignora `rowid = ?` junto a MATCH. Una lista IN con nuestros ids sí filtra.
+          const sql = [
+            "SELECT rowid AS id, snippet(m, 0, '**', '**', '…', 24) AS snip",
+            `FROM m WHERE m MATCH ? AND rowid IN (${ids.join(',')})`,
+          ].join(' ');
+          const rows = db.prepare(sql).all(matchExpr(list));
+          const byId = new Map(rows.map((row) => [row.id, row.snip || '']));
+          for (let index = 0; index < snippetUntil; index += 1) {
+            const hit = hits[index];
+            hit.snippet = byId.get(byKey.get(order[hit.index]).ftsId) || '';
+          }
+        }
+        reply(message.id, hits);
+        return;
+      }
+      reply(message.id, null);
+    } catch {
+      try {
+        db.exec('ROLLBACK');
+      } catch {}
+      parentPort.postMessage({ id: message.id, error: 'session-search index failed' });
+    }
+  });
+  parentPort.postMessage({ type: 'ready' });
+}
+
+if (parentPort && workerData && workerData.role === 'session-search') main();

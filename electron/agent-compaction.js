@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { createAsyncLogWriter } = require('./async-log-writer');
 
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { clipMiddle, fitSummaryTranscript } = require('./agent-request-budget');
@@ -343,14 +344,38 @@ function summaryText(message) {
   return text || undefined;
 }
 
+let auditWriter = null;
+let auditDir = null;
+
+function compactionAuditWriter(dir) {
+  if (auditWriter && auditDir === dir) return auditWriter;
+  auditDir = dir;
+  auditWriter = createAsyncLogWriter({
+    getLogsDir: () => dir,
+    getMaxFileBytes: () => Number.MAX_SAFE_INTEGER,
+    managedLogPattern: /^compactions-log(?:\.\d+)?\.jsonl$/,
+    maxDirectoryBytes: Number.MAX_SAFE_INTEGER,
+    onDrop: () => {},
+  });
+  return auditWriter;
+}
+
 function audit(record) {
   try {
     const dir = shared.state && shared.state.dir;
     if (!dir) return;
-    fs.appendFileSync(path.join(dir, AUDIT_LOG), `${JSON.stringify({ ts: Date.now(), ...record })}\n`);
+    compactionAuditWriter(dir).append(path.join(dir, AUDIT_LOG), `${JSON.stringify({ ts: Date.now(), ...record })}\n`);
   } catch (err) {
     console.error(`[agent] no se pudo registrar la compactación: ${err.message}`);
   }
+}
+
+function flushAudit() {
+  return auditWriter ? auditWriter.flush() : Promise.resolve();
+}
+
+function flushAuditSync() {
+  auditWriter?.flushSync();
 }
 
 function recordCommittedCompaction(session, entry, summary) {
@@ -653,6 +678,8 @@ module.exports = {
   promotable,
   memoryCandidates,
   recordCommittedCompaction,
+  flushAudit,
+  flushAuditSync,
   flushEntries,
   flushMemory,
   beforeCompact,

@@ -106,7 +106,8 @@ function loggedTurns() {
   return fs.readFileSync(process.env.TURN_LOG_PATH, 'utf8')
     .split('\n')
     .filter((line) => line.trim() !== '')
-    .map((line) => JSON.parse(line));
+    .map((line) => JSON.parse(line))
+    .filter((entry) => entry.kind !== 'db_op');
 }
 
 async function main() {

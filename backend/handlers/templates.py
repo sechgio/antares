@@ -47,6 +47,10 @@ def _preview_template_dirs() -> list[Path]:
     return existing
 
 
+def _is_nested_template_file(path: Path, root: Path) -> bool:
+    return not path.is_symlink() and root in path.resolve().parents and not any(p.is_symlink() for p in path.parents)
+
+
 @with_locale
 def templates_list(params: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
     dirs = _preview_template_dirs()
@@ -59,10 +63,9 @@ def templates_list(params: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
             name = f.relative_to(templates_dir).as_posix() if recursive else f.name
             if templates_dir in bundled and name.startswith(f"{SHARED_TEMPLATE_DIR}/"):
                 continue
-            if name not in seen_names and f.is_file() and (not recursive or (
-                not f.is_symlink() and templates_dir in f.resolve().parents
-                and not any(p.is_symlink() for p in f.parents)
-            )):
+            if name not in seen_names and f.is_file() and (
+                not recursive or _is_nested_template_file(f, templates_dir)
+            ):
                 seen_names.add(name)
                 templates.append(
                     {
@@ -76,6 +79,19 @@ def templates_list(params: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
     return {"templates": templates}
 
 
+def _resolve_template_file(root: Path, name: str, *, bundled: bool) -> Path | None:
+    try:
+        target = (root / name).resolve(strict=True)
+        relative = target.relative_to(root)
+        if not target.is_file():
+            return None
+    except (ValueError, OSError, RuntimeError):
+        return None
+    if bundled and relative.parts[0] == SHARED_TEMPLATE_DIR:
+        return None
+    return target
+
+
 @with_locale
 @validate_params("name")
 def template_get(params: dict[str, Any]) -> dict[str, Any]:
@@ -83,15 +99,9 @@ def template_get(params: dict[str, Any]) -> dict[str, Any]:
     dirs = _preview_template_dirs()
     bundled = set(_bundled_template_dirs())
     for templates_dir in dirs:
-        try:
-            target = (templates_dir / name).resolve(strict=True)
-            relative = target.relative_to(templates_dir)
-            if not target.is_file():
-                continue
-        except (ValueError, OSError, RuntimeError):
-            continue
         is_bundled = templates_dir in bundled
-        if is_bundled and relative.parts[0] == SHARED_TEMPLATE_DIR:
+        target = _resolve_template_file(templates_dir, name, bundled=is_bundled)
+        if target is None:
             continue
         content = target.read_text(encoding="utf-8")
         if is_bundled:
