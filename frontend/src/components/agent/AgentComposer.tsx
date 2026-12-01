@@ -430,7 +430,7 @@ export function AgentComposer({
               <X size={12} />
             </button>
           )}
-          {(session || usage || compacting) && <span className="agent-composer-divider" aria-hidden="true" />}
+          {[session, usage, compacting].some(Boolean) && <span className="agent-composer-divider" aria-hidden="true" />}
           {session && (
             <PermissionPicker
               key={`permissions-${session.id}`}
