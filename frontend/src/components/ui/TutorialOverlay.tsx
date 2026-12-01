@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useId } from "react";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { AnimatePresence, useReducedMotion } from "framer-motion";
+import { motion } from "../../lib/motion";
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import "./tutorial-overlay.css";
 

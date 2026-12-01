@@ -47,6 +47,14 @@ const SURFACE: Record<TooltipVariant, string> = {
   dark: TOOLTIP_SURFACE,
 };
 
+// Tailwind emite `relative` e `inline-flex` después de las variantes que los reemplazan.
+const POSITION_CLASS = /(?:^|\s)(?:absolute|fixed|sticky|static)(?=\s|$)/;
+const DISPLAY_CLASS = /(?:^|\s)(?:block|inline-block|inline|flex|grid|inline-grid|contents|hidden)(?=\s|$)/;
+
+function triggerClass(className = ''): string {
+  return cn(!POSITION_CLASS.test(className) && 'relative', !DISPLAY_CLASS.test(className) && 'inline-flex', className);
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
@@ -315,7 +323,7 @@ export function WithHoverTooltip({
   return (
     <div
       ref={triggerRef}
-      className={cn('relative inline-flex', className)}
+      className={triggerClass(className)}
       style={style}
       onMouseEnter={show}
       onMouseLeave={hide}

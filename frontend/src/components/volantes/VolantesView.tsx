@@ -437,7 +437,7 @@ export default function VolantesView() {
           );
         });
 
-        await appendPagesToPdf(wrapper, pdf, batchIndex > 0);
+        await appendPagesToPdf(wrapper, pdf);
         flushSync(() => root?.render(null));
         await new Promise((resolve) => setTimeout(resolve, 0));
       }

@@ -5,11 +5,13 @@ import sys
 import pytest
 
 if sys.platform == "win32":
-    import comtypes
+    import comtypes.client
 
     # Los tests llaman al driver en el hilo principal; en produccion el worker
     # dedicado hace esta inicializacion COM al arrancar.
     comtypes.CoInitialize()
+    # En memoria: los workers de xdist corromperían la caché compartida de comtypes.gen.
+    comtypes.client.gen_dir = None
 
 from backend.core.computer_use import driver
 from backend.core.computer_use import win32_input as wxi
@@ -97,7 +99,7 @@ def _entry(element_id="e0", runtime_id="42,100"):
     return {"element_id": element_id, "runtime_id": runtime_id, "is_password": False}
 
 
-@pytest.mark.windows_only(reason="UI Automation requiere pywinauto y COM de Windows")
+@pytest.mark.windows_only(reason="UI Automation requiere comtypes y COM de Windows")
 def test_resolve_element_valida_solo_el_elemento_con_cache_viva(monkeypatch):
     monkeypatch.setattr(driver, "_CACHE", _ResolveCache(_entry(), _FakeRaw()))
 
@@ -113,7 +115,7 @@ def test_resolve_element_valida_solo_el_elemento_con_cache_viva(monkeypatch):
     assert raw is not None
 
 
-@pytest.mark.windows_only(reason="UI Automation requiere pywinauto y COM de Windows")
+@pytest.mark.windows_only(reason="UI Automation requiere comtypes y COM de Windows")
 def test_resolve_element_obsoleto_si_muere_o_cambia_runtime_id(monkeypatch):
     monkeypatch.setattr(driver, "_CACHE", _ResolveCache(_entry(), _FakeRaw(raises=True)))
     with pytest.raises(DriverError, match="obsoleto"):
@@ -191,7 +193,7 @@ def test_press_key_sin_objetivo_no_recorre_el_arbol(monkeypatch):
     assert result["performed"] is True
 
 
-@pytest.mark.windows_only(reason="UI Automation requiere pywinauto y COM de Windows")
+@pytest.mark.windows_only(reason="UI Automation requiere comtypes y COM de Windows")
 def test_accion_con_raw_en_cache_no_recorre_el_arbol(monkeypatch):
     _preparar_accion(monkeypatch, _ActionCache(raw=_FakeRaw()))
 
@@ -225,3 +227,16 @@ def test_type_text_batchado_respeta_el_orden_y_aborta_por_chunk(monkeypatch):
     with pytest.raises(Exception, match="entrada física"):
         driver._act_type_text(0x1111, {"runtime_id": "42", "center": [1, 1]}, "e0", {"text": "texto largo"}, {"raws": {}, "window_rect": [0, 0, 9, 9]})
     assert sent == []
+
+
+@pytest.mark.windows_only(reason="UI Automation requiere comtypes y COM de Windows")
+def test_uia_real_recorre_una_ventana_y_nombra_los_controles():
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    hwnd = user32.FindWindowW("Shell_TrayWnd", None) or user32.GetDesktopWindow()
+    elements, raws, _truncated = driver._run_on_worker(lambda: driver._walk_elements(hwnd, 5), 30.0)
+    assert len(elements) == len(raws) <= 5
+    names = driver._run_on_worker(driver.known_control_types, 30.0)
+    assert names[0] == "InvalidControlType"
+    assert names[50000] == "Button"

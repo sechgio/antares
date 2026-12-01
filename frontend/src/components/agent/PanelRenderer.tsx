@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState, type ComponentType, type KeyboardEvent, type ReactNode, type RefCallback } from 'react';
 import { AppWindow, ArrowDown, ArrowRight, ArrowUp, Check, Copy, ExternalLink, Maximize2, Save, Search, Table2, X, type LucideIcon } from 'lucide-react';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { agentApi, type AgentPanel, type AgentPanelResponse } from '../../api/agentApi';
 import { useToast } from '../../hooks/useToast';
 import { errorMessage } from '../../utils/errors';
@@ -13,24 +13,24 @@ import { PAGE_INLINE_MAX, useAgentPageFrame, type PageAdjustments } from './Page
 export type PanelRespond = (panel: AgentPanel, response: AgentPanelResponse) => Promise<void>;
 type PanelViewProps<P> = { panel: AgentPanel; props: P; sessionId: string; onRespond: PanelRespond };
 
-const choiceSchema = z.object({ prompt: z.string().min(1), options: z.array(z.string().min(1)).min(1).max(12) });
+const choiceSchema = z.object({ prompt: z.string().check(z.minLength(1)), options: z.array(z.string().check(z.minLength(1))).check(z.minLength(1), z.maxLength(12)) });
 const formSchema = z.object({
-  title: z.string().optional(),
-  submit_label: z.string().optional(),
+  title: z.optional(z.string()),
+  submit_label: z.optional(z.string()),
   fields: z.array(z.object({
-    name: z.string().min(1),
-    label: z.string().min(1),
-    type: z.enum(['text', 'number', 'textarea', 'select', 'checkbox']).default('text'),
-    options: z.array(z.string()).optional(),
-    required: z.boolean().optional(),
-  })).min(1).max(30),
+    name: z.string().check(z.minLength(1)),
+    label: z.string().check(z.minLength(1)),
+    type: z._default(z.enum(['text', 'number', 'textarea', 'select', 'checkbox']), 'text'),
+    options: z.optional(z.array(z.string())),
+    required: z.optional(z.boolean()),
+  })).check(z.minLength(1), z.maxLength(30)),
 });
 const tableSchema = z.object({
-  title: z.string().optional(),
-  columns: z.array(z.string()).min(1),
+  title: z.optional(z.string()),
+  columns: z.array(z.string()).check(z.minLength(1)),
   rows: z.array(z.array(z.union([z.string(), z.number(), z.null()]))),
 });
-const pageSchema = z.object({ artifact_id: z.string().min(1), sha256: z.string().min(1), title: z.string().min(1) });
+const pageSchema = z.object({ artifact_id: z.string().check(z.minLength(1)), sha256: z.string().check(z.minLength(1)), title: z.string().check(z.minLength(1)) });
 
 const TABLE_ROW_LIMIT = 500;
 const TABLE_PREVIEW_ROWS = 8;
@@ -371,7 +371,7 @@ function PagePanel({ props, sessionId }: PanelViewProps<z.infer<typeof pageSchem
   </section>;
 }
 
-function entry<S extends z.ZodTypeAny>(schema: S, View: ComponentType<PanelViewProps<z.infer<S>>>) {
+function entry<S extends z.ZodMiniType>(schema: S, View: ComponentType<PanelViewProps<z.infer<S>>>) {
   return (panel: AgentPanel, context: Omit<PanelViewProps<unknown>, 'panel' | 'props'>) => {
     const parsed = schema.safeParse(panel.props);
     return parsed.success ? <View panel={panel} props={parsed.data} {...context} /> : null;

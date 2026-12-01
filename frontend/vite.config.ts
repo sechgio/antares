@@ -86,7 +86,6 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),
-      canvg: path.resolve(import.meta.dirname, './src/empty-module.js'),
     },
   },
   base: mode === 'development' ? '/' : './',
@@ -120,18 +119,13 @@ export default defineConfig(({ mode }) => ({
           if (id.includes('\0vite/preload-helper')) return 'vite-preload';
           const n = id.replace(/\\/g, '/');
           if (n.includes('/node_modules/framer-motion/')) return 'vendor-framer';
+          if (/\/node_modules\/react-dom\/(?:server|cjs\/react-dom-server)/.test(n)) return 'vendor-react-server';
           if (n.includes('/node_modules/react-dom/') || n.includes('/node_modules/scheduler/')) {
             return 'vendor-react';
           }
           if (n.includes('/node_modules/react/')) return 'vendor-react';
-          if (n.includes('/node_modules/jspdf/') || n.includes('/node_modules/jspdf-')) {
-            return 'vendor-jspdf';
-          }
           if (n.includes('/node_modules/html-to-image/')) return 'vendor-html-to-image';
           if (n.includes('/node_modules/pdfjs-dist/')) return 'vendor-pdfjs';
-          if (n.includes('/node_modules/i18next/') || n.includes('/node_modules/react-i18next/')) {
-            return 'vendor-i18n';
-          }
           if (n.includes('/node_modules/web-vitals/')) return 'vendor-web-vitals';
           if (n.includes('/node_modules/@fullcalendar/')) return 'vendor-fullcalendar';
           if (n.includes('/node_modules/@supabase/')) return 'vendor-supabase';
@@ -168,7 +162,7 @@ export default defineConfig(({ mode }) => ({
     legalComments: 'none',
   },
   optimizeDeps: {
-    include: ['react', 'react-dom', 'lucide-react', 'i18next', 'react-i18next'],
+    include: ['react', 'react-dom', 'lucide-react'],
     exclude: ['pdfjs-dist'],
   },
   test: {

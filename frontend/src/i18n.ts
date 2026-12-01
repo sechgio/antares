@@ -1,21 +1,17 @@
-import i18n from 'i18next';
-import { initReactI18next } from 'react-i18next';
 import es from './locales/es.json';
 
-i18n
-  .use(initReactI18next)
-  .init({
-    resources: {
-      es: { translation: es },
-    },
-    lng: 'es',
-    fallbackLng: 'es',
-    supportedLngs: ['es'],
-    load: 'languageOnly',
-    nonExplicitSupportedLngs: false,
-    interpolation: {
-      escapeValue: false,
-    },
-  });
+type TOptions = Record<string, unknown> & { defaultValue?: string };
+export type TFunction = (key: string, options?: TOptions) => string;
 
-export default i18n;
+const messages = new Map<string, string>(Object.entries(es));
+
+export const t: TFunction = (key, options = {}) => {
+  const message = messages.get(key) ?? options.defaultValue ?? key;
+  return message.replace(/\{\{\s*(\w+)\s*\}\}/g, (_match, name: string) => String(options[name] ?? ''));
+};
+
+const translation = { t };
+
+export function useTranslation(): { t: TFunction } {
+  return translation;
+}

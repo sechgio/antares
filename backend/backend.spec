@@ -25,7 +25,7 @@ def _runtime_submodules(pkg: str) -> list[str]:
     ]
 
 
-for _pkg in ('pandas', 'openpyxl', 'weasyprint', 'PIL', 'lxml', 'pypdf',
+for _pkg in ('openpyxl', 'weasyprint', 'PIL', 'lxml', 'pypdf',
              'jinja2', 'jsonschema', 'docx', 'pymupdf'):
     _hidden += _runtime_submodules(_pkg)
 
@@ -83,13 +83,8 @@ a = Analysis(
         'scipy',
         'numba',
         'llvmlite',
-        'numpy.testing',
-        'numpy.distutils',
-        'numpy.f2py',
-        'pandas.tests',
-        'pandas.plotting._matplotlib',
-        'pandas.io.clipboard',
-        'pandas.io.feather',
+        'numpy',
+        'pandas',
         'matplotlib',
         'notebook',
         'IPython',

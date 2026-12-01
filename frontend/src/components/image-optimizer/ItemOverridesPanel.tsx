@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useTranslation } from '../../i18n';
 import { ImageItem, PresetId } from './types';
 import { IMAGE_OPTIMIZER_PRESETS } from './presets';
 import { FormField, SettingSwitchRow, ThemeSelect, formControlClassName } from './ui';

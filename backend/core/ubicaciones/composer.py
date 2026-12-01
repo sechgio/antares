@@ -212,6 +212,13 @@ def _unique_pdf_filename(cod_componente: str, used_stems: dict[str, int]) -> str
     return f"{stem}_{count + 1}.pdf"
 
 
+def _split_coord_column(df: Any, column: str) -> tuple[str, str]:
+    parsed = [_parse_combined_coord_value(value) for value in df.column(column)]
+    df.add_column("lat_tmp", [lat for lat, _lon in parsed])
+    df.add_column("lon_tmp", [lon for _lat, lon in parsed])
+    return "lat_tmp", "lon_tmp"
+
+
 def _parse_excel_columns(df: Any) -> tuple[Any, ...]:
     df.columns = [str(c).strip().lower() for c in df.columns]
 
@@ -225,11 +232,7 @@ def _parse_excel_columns(df: Any) -> tuple[Any, ...]:
     if not col_lat or not col_lon:
         col_coord = next((c for c in df.columns if "coord" in c or "link" in c), None)
         if col_coord:
-            parsed = df[col_coord].apply(_parse_combined_coord_value)
-            df["lat_tmp"] = parsed.apply(lambda pair: pair[0])
-            df["lon_tmp"] = parsed.apply(lambda pair: pair[1])
-            col_lat = "lat_tmp"
-            col_lon = "lon_tmp"
+            col_lat, col_lon = _split_coord_column(df, col_coord)
         else:
             return col_cod, col_dir, col_loc, col_dist, col_lat, col_lon
 

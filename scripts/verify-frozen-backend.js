@@ -286,7 +286,7 @@ async function verifyFrozenBackendTemplates(exePath, options = {}) {
             ) {
               finish(
                 new Error(
-                  `spreadsheet_export_volantes_template smoke failed (pandas/openpyxl import chain): ` +
+                  `spreadsheet_export_volantes_template smoke failed (openpyxl import chain): ` +
                     `${JSON.stringify(msg.error || result || null)}`,
                 ),
               );
@@ -294,7 +294,7 @@ async function verifyFrozenBackendTemplates(exePath, options = {}) {
             }
             console.log(
               `[build-backend] Post-build smoke OK: templates_list=${templateCount} ` +
-                'canvas_list=ok sellador_render_page=ok volantes_template=pandas+openpyxl',
+                'canvas_list=ok sellador_render_page=ok volantes_template=openpyxl',
             );
             finish(null, {
               count: templateCount,

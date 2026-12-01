@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion';
+import { motion } from '../../../lib/motion';
 import { Plus, Sparkles, Zap } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import Button from '../../ui/Button';

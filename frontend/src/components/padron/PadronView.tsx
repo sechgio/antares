@@ -536,14 +536,8 @@ export default function PadronView() {
       if (document.fonts?.ready) await document.fonts.ready;
 
       const isLandscape = !isWaterCutNotice && orientation === "landscape";
-      const { default: jsPDF } = await import("jspdf");
-      const pdf = new jsPDF({
-        unit: "mm",
-        format: "a4",
-        orientation: isLandscape ? "landscape" : "portrait",
-        compress: true,
-        putOnlyUsedFonts: true,
-      });
+      const { JpegPdf } = await import("../../utils/jpegPdf");
+      const pdf = new JpegPdf();
 
       const pdfW = isLandscape ? 297 : 210;
       const pdfH = isLandscape ? 210 : 297;
@@ -680,9 +674,7 @@ export default function PadronView() {
         for (let k = 0; k < pageResults.length; k++) {
           const jpegBytes = pageResults[k];
           if (!jpegBytes) continue;
-          const globalIdx = batchStart + k;
-          if (globalIdx > 0) pdf.addPage();
-          pdf.addImage(jpegBytes, "JPEG", 0, 0, pdfW, pdfH, `padron-page-${globalIdx}`);
+          pdf.addPage(jpegBytes, pdfW, pdfH);
         }
 
         await yieldToBrowser();

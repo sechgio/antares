@@ -81,7 +81,7 @@ function electronBinaryExists() {
 }
 
 try {
-  prepareDependencies(ROOT, ['concurrently', 'wait-on', 'electron']);
+  prepareDependencies(ROOT, ['electron']);
   prepareDependencies(FRONTEND, ['vite']);
   if (!electronBinaryExists()) {
     checkElectronUnlocked();

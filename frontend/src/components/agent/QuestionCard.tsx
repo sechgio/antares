@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { ArrowRight, Check, MessageCircleQuestion } from 'lucide-react';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { agentApi, type AgentQuestion, type AgentToolCall } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
 
-const questionItems = z.array(z.object({ id: z.string(), prompt: z.string() })).min(1).max(3);
+const questionItems = z.array(z.object({ id: z.string(), prompt: z.string() })).check(z.minLength(1), z.maxLength(3));
 
 export function optionLabel(option: import('../../api/agentApi').AgentQuestionOption): string {
   return typeof option === 'string' ? option : option.label;

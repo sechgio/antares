@@ -46,8 +46,8 @@ async function exportPadron(params: Data) {
   const pages = format.startsWith('volante') ? paginateLuriganchoItems(items as unknown as import('../padron/data').PadronItem[], typedOrientation)
     : chunkArray(items, resolveRowsPerPage(typedFormat, typedOrientation));
   const landscape = !water && orientation === 'landscape';
-  const { default: JsPDF } = await import('jspdf');
-  const pdf = new JsPDF({ unit: 'mm', format: 'a4', orientation: landscape ? 'landscape' : 'portrait', compress: true, putOnlyUsedFonts: true });
+  const { JpegPdf } = await import('../../utils/jpegPdf');
+  const pdf = new JpegPdf();
   const { toCanvas, getFontEmbedCSS } = await import('html-to-image');
   const host = document.createElement('div');
   host.className = 'vpad-pdf-export-root vpad-export-mode';
@@ -70,10 +70,9 @@ async function exportPadron(params: Data) {
       const pixelRatio = Math.round(width * 3.7795 * 2) / target.offsetWidth;
       const canvas = await toCanvas(target, { backgroundColor: '#ffffff', pixelRatio, width: target.offsetWidth,
         height: target.offsetHeight, fontEmbedCSS: await getFontEmbedCSS(target, { preferredFontFormat: 'woff2' }) });
-      if (i) pdf.addPage();
-      pdf.addImage(await canvasToJpegBytes(canvas, 0.92), 'JPEG', 0, 0, width, height);
+      pdf.addPage(await canvasToJpegBytes(canvas, 0.92), width, height);
     }
-    return { pdf_base64: pdf.output('datauristring').split(',')[1], count: pages.length, module: 'padron', template_revision: 'padron-v1' };
+    return { pdf_base64: await pdf.toBase64(), count: pages.length, module: 'padron', template_revision: 'padron-v1' };
   } finally { root.unmount(); host.remove(); }
 }
 
@@ -101,9 +100,9 @@ async function exportVolantes(params: Data) {
       flushSync(() => root.render(<SheetPreview brand={configuration?.brand ?? DEFAULT_BRAND} footer={configuration?.footer ?? DEFAULT_FOOTER}
         heading={configuration?.heading ?? DEFAULT_HEADING} encabezados={configuration?.encabezados ?? DEFAULT_ENCABEZADOS}
         layoutMode={layout as '2-up' | '3-up'} records={batches[i]} exportMode />));
-      await appendPagesToPdf(host, pdf, i > 0);
+      await appendPagesToPdf(host, pdf);
     }
-    return { pdf_base64: pdf.output('datauristring').split(',')[1], count: records.length, module: 'volantes', template_revision: 'volantes-v1' };
+    return { pdf_base64: await pdf.toBase64(), count: records.length, module: 'volantes', template_revision: 'volantes-v1' };
   } finally { root.unmount(); host.remove(); }
 }
 

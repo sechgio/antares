@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from backend.core.config_fields import get_field_names, load_fields, sanitize_field_defs, save_fields
+from backend.core.excel_table import read_table, write_table
 from backend.core.exceptions import DatabaseError
 from backend.core.repository import _db_lock, _db_read_lock, _db_schema_lock, get_connection, get_read_connection
 from backend.utils.atomic_write import atomic_output_file
@@ -425,20 +426,11 @@ def importar_excel(excel_path: str) -> dict[str, int]:
 
 
 def exportar_excel(excel_path: str) -> int:
-    try:
-        from backend.core.import_guard import serialized_import
-
-        with serialized_import():
-            import pandas as pd
-    except ImportError as exc:
-        msg = "pandas no está instalado."
-        raise ImportError(msg) from exc
-
     with _db_schema_lock.read(), _db_read_lock:
         conn = _get_read_connection()
         field_names = [_validate_identifier(fn) for fn in get_field_names()]
         cols = ", ".join(_qi(fn) for fn in field_names)
-        df = pd.read_sql_query(f"SELECT {cols} FROM imagenes ORDER BY id", conn)
+        rows = conn.execute(f"SELECT {cols} FROM imagenes ORDER BY id").fetchall()
 
     with atomic_output_file(
         excel_path,
@@ -446,8 +438,7 @@ def exportar_excel(excel_path: str) -> int:
         overwrite=True,
         write_token=True,
     ) as target:
-        df.to_excel(target.tmp_path, index=False, engine="openpyxl")
-    return len(df)
+        return write_table(target.tmp_path, field_names, rows)
 
 
 def _record_code_match(
@@ -684,29 +675,15 @@ def parse_id_rename_mapping_full(
     id_column: str | None = None,
     rename_column: str | None = None,
 ) -> dict[str, Any]:
-    try:
-        from backend.core.import_guard import serialized_import
-
-        with serialized_import():
-            import pandas as pd
-    except ImportError as exc:
-        msg = "pandas no está instalado. Ejecuta: pip install pandas openpyxl"
-        raise ImportError(msg) from exc
-
     from backend.utils.validators import sanitizar_nombre
 
     if not Path(excel_path).exists():
         msg = f"No se encontró el archivo: {excel_path}"
         raise FileNotFoundError(msg)
 
-    df = pd.read_excel(
-        excel_path,
-        dtype=str,
-        engine="openpyxl",
-        engine_kwargs={"read_only": True},
-    )
-    df.columns = _normalize_excel_columns(list(df.columns))
-    columns = list(df.columns)
+    table = read_table(excel_path, as_text=True)
+    columns = _normalize_excel_columns(table.columns)
+    table.columns = columns
 
     if len(columns) < 2:
         msg = (
@@ -718,8 +695,8 @@ def parse_id_rename_mapping_full(
     raw_id_column = id_column or _detect_column(columns, _MAPPING_ID_ALIASES)
     raw_rename_column = rename_column or _detect_column(columns, _MAPPING_RENAME_ALIASES)
 
-    chosen_id = raw_id_column if raw_id_column in df.columns else None
-    chosen_rename = raw_rename_column if raw_rename_column in df.columns else None
+    chosen_id = raw_id_column if raw_id_column in columns else None
+    chosen_rename = raw_rename_column if raw_rename_column in columns else None
 
     if not chosen_id:
         msg = (
@@ -740,12 +717,13 @@ def parse_id_rename_mapping_full(
     result: dict[str, str] = {}
     seen_ids: set[str] = set()
 
-    for excel_row, (raw_id, raw_rename) in enumerate(zip(df[chosen_id], df[chosen_rename], strict=True), start=2):
+    pairs = zip(table.column(chosen_id), table.column(chosen_rename), strict=True)
+    for excel_row, (raw_id, raw_rename) in enumerate(pairs, start=2):
 
-        if pd.isna(raw_id) or not str(raw_id).strip():
+        if not isinstance(raw_id, str) or not raw_id.strip():
             msg = f"ID vacío en la fila {excel_row} de la columna '{chosen_id}'"
             raise ValueError(msg)
-        if pd.isna(raw_rename) or not str(raw_rename).strip():
+        if not isinstance(raw_rename, str) or not raw_rename.strip():
             msg = f"Nuevo nombre vacío en la fila {excel_row} de la columna '{chosen_rename}'"
             raise ValueError(msg)
 
@@ -770,15 +748,8 @@ def parse_id_rename_mapping_full(
 
 
 def generar_plantilla_excel(ruta_salida: str) -> int:
-    try:
-        import pandas as pd
-    except ImportError as exc:
-        msg = "pandas no está instalado."
-        raise ImportError(msg) from exc
-
     fields = load_fields()
     columns = [f["name"] for f in fields]
-    df = pd.DataFrame(columns=columns)
     sample: list[str] = []
     for f in fields:
         fname: str = f["name"]
@@ -796,12 +767,10 @@ def generar_plantilla_excel(ruta_salida: str) -> int:
             sample.append("Descripción de prueba")
         else:
             sample.append(f"Ejemplo {fname}")
-    df.loc[0] = sample
     with atomic_output_file(
         ruta_salida,
         extension=".xlsx",
         overwrite=True,
         write_token=True,
     ) as target:
-        df.to_excel(target.tmp_path, index=False, engine="openpyxl")
-    return len(df)
+        return write_table(target.tmp_path, columns, [sample])

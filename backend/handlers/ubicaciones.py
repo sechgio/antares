@@ -157,7 +157,7 @@ def handle_preview_ubicacion(payload: dict) -> dict[str, Any]:  # allowlist: dic
         if row_index >= total_filas:
             raise ValueError("No hay mas filas para previsualizar.")
 
-        row = df.iloc[row_index]
+        row = df.record(row_index)
         datos = _extract_row_data(row, row_index, col_cod, col_dir, col_loc, col_dist, col_lat, col_lon)
         excel_ctx = _sync_excel_context(excel_path)
 
@@ -275,11 +275,7 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
         ):
             raise ValueError("El Excel debe tener columnas 'latitud' y 'longitud'.")
 
-        rows = df.iterrows() if not df.columns.is_unique else (
-            (index, dict(zip(df.columns, values, strict=True)))
-            for index, values in zip(df.index, df.to_numpy(), strict=True)
-        )
-        for index, row in rows:
+        for index, row in df.records():
             datos = _extract_row_data(row, index, col_cod, col_dir, col_loc, col_dist, col_lat, col_lon)
             lat = _coerce_coord(datos["lat"])
             lon = _coerce_coord(datos["lon"])

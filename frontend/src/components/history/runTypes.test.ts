@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import i18n from '../../i18n';
+import { t } from '../../i18n';
 import {
   formatRunStats,
   getRunType,
@@ -51,7 +51,6 @@ describe('runTypes registry', () => {
   });
 
   it('resolves stats for each registered type', () => {
-    const t = i18n.getFixedT('es');
     for (const id of BACKEND_RUN_TYPES) {
       const stats = formatRunStats(makeRun(id), t);
       expect(stats.length, id).toBeGreaterThan(0);
@@ -60,7 +59,6 @@ describe('runTypes registry', () => {
   });
 
   it('builds type filters from the registry', () => {
-    const t = i18n.getFixedT('es');
     const filters = getTypeFilters(t);
     expect(filters[0].value).toBe('all');
     expect(filters.some((f) => f.value === 'sellador')).toBe(true);

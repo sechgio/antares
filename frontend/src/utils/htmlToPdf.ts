@@ -1,4 +1,3 @@
-import type { jsPDF as JsPDF } from 'jspdf';
 import { base64ToBytes } from './bytesToBase64';
 import { chunkArray } from './chunk';
 
@@ -53,21 +52,6 @@ export async function waitForFonts(): Promise<void> {
 
 export function waitForPaint(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-}
-
-export async function createA4Pdf(options: {
-  orientation: PdfOrientation;
-  compress?: boolean;
-  putOnlyUsedFonts?: boolean;
-}): Promise<JsPDF> {
-  const { default: jsPDF } = await import('jspdf');
-  return new jsPDF({
-    orientation: options.orientation,
-    unit: 'mm',
-    format: 'a4',
-    ...(options.compress !== undefined ? { compress: options.compress } : {}),
-    ...(options.putOnlyUsedFonts !== undefined ? { putOnlyUsedFonts: options.putOnlyUsedFonts } : {}),
-  });
 }
 
 export function canvasToJpegBytes(canvas: HTMLCanvasElement, quality: number): Promise<Uint8Array> {
