@@ -17,6 +17,20 @@ function textDigest(value) {
   return crypto.createHash('sha256').update(String(value)).digest('hex');
 }
 
+function messageDigest(message) {
+  const content = message?.content;
+  const block = Array.isArray(content) && content.length === 1 ? content[0] : null;
+  // OpenRouter wraps a string in a text block when Pi moves the Anthropic cache breakpoint to it.
+  if (
+    block?.type === 'text' &&
+    typeof block.text === 'string' &&
+    Object.keys(block).every((key) => key === 'type' || key === 'text' || key === 'cache_control')
+  ) {
+    return digest({ ...message, content: block.text });
+  }
+  return digest(message);
+}
+
 function prefixSegments(payload) {
   const messages = payload && Array.isArray(payload.messages) ? payload.messages : [];
   const system = [];
@@ -32,9 +46,9 @@ function prefixSegments(payload) {
     system.push(messages[index]);
     index += 1;
   }
-  const historyHashes = messages.slice(index).map(digest);
+  const historyHashes = messages.slice(index).map(messageDigest);
   return {
-    systemHash: digest(system),
+    systemHash: digest(system.map(messageDigest)),
     systemBlocks: system.length,
     systemJsonChars: system.reduce((total, part) => total + stableJson(part, CACHE_CONTROL).length, 0),
     toolsHash: digest(payload && payload.tools !== undefined ? payload.tools : []),

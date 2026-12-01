@@ -550,6 +550,11 @@ async function main() {
       priced.contextWindow === 102400 + 16384 && huge.contextWindow === 400000 + 16384,
       'pi-durable compacta al 80 % de la ventana de trabajo',
     );
+    const reasoningWindow = define({ capabilities: { context_window: 128000, reasoning: true } }, 'reasoner');
+    assert(
+      reasoningWindow.maxTokens === 32000 && reasoningWindow.contextWindow - 16384 === 89600,
+      'la compactación durable puede actuar antes de la poda al reservar la salida de razonamiento',
+    );
     const { withWorkingWindow } = require('../electron/agent-execution');
     const seen = [];
     const wrappedApi = withWorkingWindow({
@@ -7240,6 +7245,8 @@ for line in sys.stdin:
     shared.toolSpecs.set('efecto_0', { name: 'efecto_0', gated: true });
     shared.toolSpecs.set('efecto_1', { name: 'efecto_1', gated: true });
     const many = [tool('efecto_0'), tool('efecto_1'), ...Array.from({ length: 140 }, (_, i) => tool(`lectura_${i}`))];
+    const breakpoint = { type: 'ephemeral', ttl: '1h' };
+    many.at(-1).cache_control = breakpoint;
     sent.push({
       tools: many,
       messages: [{ role: 'assistant', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'efecto_1' } }] }],
@@ -7250,6 +7257,11 @@ for line in sys.stdin:
     assert(
       names.includes('efecto_1') && !names.includes('efecto_0'),
       'se conservan las herramientas ya llamadas y se descartan antes las que tienen efecto',
+    );
+    assert(
+      !names.includes(many.at(-1).function.name) && capped.tools.at(-1).cache_control === breakpoint &&
+      many.at(-1).cache_control === breakpoint && !many.some((entry) => entry !== many.at(-1) && entry.cache_control),
+      'el corte mueve el marcador de Claude/OpenRouter a la última herramienta enviada sin modificar el original',
     );
     const few = { tools: many.slice(0, 5), messages: [] };
     sent.push(few);
