@@ -580,7 +580,7 @@ class AgentStore:
             approval = self._approvals.get(approval_id)
             if approval is None or approval.get("status") != "pending":
                 return None
-            if approved and approval.get("method") == "mail_send" and source != "manual":
+            if approved and approval.get("method") in {"mail_send", "slack_post"} and source != "manual":
                 return None
             approval["status"] = "approved" if approved else "denied"
             approval["source"] = source
@@ -750,8 +750,11 @@ class AgentStore:
                 elif (approval.get("fingerprint")
                       or fingerprint(str(approval.get("method")), approval.get("params") or {})) != intent:
                     error = "Los parámetros no coinciden con los aprobados; vuelve a pedir aprobación"
-                elif method == "mail_send" and approval.get("source") != "manual":
-                    error = "El envío de correo requiere aprobación individual"
+                elif method in {"mail_send", "slack_post"} and approval.get("source") != "manual":
+                    error = {
+                        "mail_send": "El envío de correo requiere aprobación individual",
+                        "slack_post": "Publicar en Slack requiere aprobación individual",
+                    }[method]
                 elif approval.get("consumed_by"):
                     error = "Esta aprobación ya se usó en otra ejecución"
                 if error:

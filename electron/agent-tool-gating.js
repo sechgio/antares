@@ -44,6 +44,7 @@ const DESKTOP_ACTION_TOOLS = new Set([
 ]);
 const NEVER_AUTO_APPROVE = new Set([
   'mail_send',
+  'slack_post',
   'cua_launch_app',
   'skill_create',
   ...UI_ACTION_TOOLS,

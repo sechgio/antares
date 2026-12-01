@@ -620,10 +620,27 @@ def test_native_tools_are_claimed_in_python_and_finished_by_electron(store):
 
 @pytest.mark.parametrize("method", [
     "gmail_search", "gmail_get", "outlook_search", "outlook_get", "github_workflow_runs", "github_run_get",
+    "slack_channels",
 ])
 def test_cloud_native_tools_pass_the_dispatch_prefix_gate(store, method):
     out = _dispatch(session_id="s1", call_id=f"cloud-{method}", name=method, params={}, native=True, gated=False)
     assert out["execute"] == "native"
+
+
+def test_slack_post_stays_gated_and_rejects_automatic_approval(store):
+    context = {"tool_version": "slack-v1"}
+    params = {"channel": "C0123456789", "text": "Listo el informe"}
+    request = {
+        "session_id": "s1", "call_id": "slack", "name": "slack_post", "method": "slack_post",
+        "params": params, "channel": "cloud", "native": True, "gated": False, "context": context,
+    }
+    assert "requiere una aprobación" in agent_internal._dispatch(request)["result"]
+    approval = agent_internal._approval_ensure(request)["approval"]
+    for source in ("rule", "scoped", "full", "smart"):
+        assert store.decide_approval(approval["id"], True, source) is None
+    assert store.decide_approval(approval["id"], True, "manual") is not None
+    claimed = agent_internal._dispatch({**request, "approval_id": approval["id"]})
+    assert claimed["execute"] == "native"
 
 
 def test_memory_write_is_ungated_and_keeps_its_receipt(store):

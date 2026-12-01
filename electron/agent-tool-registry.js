@@ -18,7 +18,7 @@ const MEMORY_TOOLS = ['memory_search', 'memory_explain', 'memory_remember', 'pro
 
 const MAX_LOADED_TOOLS = 25;
 
-const MAX_DEFAULT_TOOLS = 100;
+const MAX_DEFAULT_TOOLS = 102;
 
 async function allToolSpecs() {
   const { tools } = await bridge('agent_internal_tools', {});
