@@ -321,17 +321,19 @@ export function AgentTranscript({
           ))}
       </div>
 
-      <div className="relative h-0">
-        {showJump && !earlier && (
-          <button
-            type="button"
-            className="absolute -top-12 left-1/2 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 text-[12px] text-[var(--text-secondary)] shadow-[0_2px_10px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.3)] transition-colors hover:text-[var(--text-primary)]"
-            onClick={jumpToEnd}
-          >
-            <ArrowDown size={13} /> Ir al final
-          </button>
-        )}
-      </div>
+      {!earlier && (!showHero || showJump) && (
+        <div className="flex h-10 shrink-0 items-center justify-center">
+          {showJump && (
+            <button
+              type="button"
+              className="flex h-8 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 text-[12px] text-[var(--text-secondary)] shadow-[0_2px_10px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.3)] transition-colors hover:text-[var(--text-primary)]"
+              onClick={jumpToEnd}
+            >
+              <ArrowDown size={13} /> Ir al final
+            </button>
+          )}
+        </div>
+      )}
       <div role="status" aria-label="Avisos del agente" aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement && <span key={announcement.key}>{announcement.text}</span>}
       </div>

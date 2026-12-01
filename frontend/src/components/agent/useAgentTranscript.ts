@@ -303,7 +303,7 @@ export function useAgentTranscript({
     };
   }, [sessionId, running, pending.length, delegations.length, handoffPending, loadMessages]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (atBottomRef.current && !earlier) listRef.current?.scrollTo?.({ top: listRef.current.scrollHeight });
   }, [messages.length, messages[messages.length - 1]?.content, pending.length, attentionKey, artifactKey, earlier]);
 
@@ -325,7 +325,7 @@ export function useAgentTranscript({
     });
     const watch = () => {
       follow.disconnect();
-      for (const child of list.children) follow.observe(child);
+      for (const element of [list, ...list.children]) follow.observe(element);
     };
     watch();
     const children = new MutationObserver(watch);

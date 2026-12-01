@@ -209,6 +209,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- «Ir al final» tiene su propio espacio encima del campo de mensaje del Agente. El historial sigue la respuesta cuando crece y conserva la posición al leer mensajes anteriores.
 - Las páginas embebidas en el chat se muestran aunque nunca informen su altura y reciben el tema al cargar. La captura de recuerdos usa marcas de tiempo enteras, la bandeja de atención no falla con un expediente sin crear y la inicial del avatar respeta emojis y letras compuestas.
 - En la vista Normal, el avatar de actividad sigue visible mientras el agente escribe durante un turno.
 - Agent conserva la poda de resultados entre peticiones y el marcador de caché de Claude vía OpenRouter al limitar herramientas. La compactación tiene en cuenta el espacio reservado para la respuesta, respeta el foco manual, conserva más del checkpoint anterior si falla el resumidor y guarda las entradas válidas de memoria que devuelve el modelo.

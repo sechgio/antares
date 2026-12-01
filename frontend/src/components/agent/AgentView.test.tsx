@@ -2710,23 +2710,33 @@ it('respeta movimiento reducido al ir al final del historial', async () => {
     matches: query === '(prefers-reduced-motion: reduce)', media: query, onchange: null,
     addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
   }));
-  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty,
+    messages: [{ role: 'assistant', content: 'Respuesta larga', ts: 1 }],
+  });
   localStorage.setItem('antares-agent-session', 's1');
   render(<AgentView />);
   await act(async () => {});
   const transcript = screen.getByRole('region', { name: 'Mensajes' });
+  const jumpRow = transcript.nextElementSibling;
+  expect(jumpRow).toHaveClass('h-10', 'shrink-0');
   Object.defineProperties(transcript, { scrollHeight: { configurable: true, value: 1000 }, clientHeight: { configurable: true, value: 200 } });
   fireEvent.scroll(transcript);
   vi.mocked(transcript.scrollTo).mockClear();
-  fireEvent.click(screen.getByRole('button', { name: /Ir al final/ }));
+  const jump = screen.getByRole('button', { name: /Ir al final/ });
+  expect(jumpRow).toContainElement(jump);
+  expect(jump).not.toHaveClass('absolute');
+  fireEvent.click(jump);
   expect(transcript.scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: 'instant' });
+  expect(jump).not.toBeInTheDocument();
+  expect(transcript.nextElementSibling).toBe(jumpRow);
 });
 
 it.each([false, true])('sigue el final cuando un turno crece sin mensajes nuevos salvo si se lee arriba: %s', async (readingAbove) => {
   const resized: ResizeObserverCallback[] = [];
+  const observe = vi.fn<(element: Element) => void>();
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: ResizeObserverCallback) { resized.push(callback); }
-    observe() {}
+    observe = observe;
     disconnect() {}
   });
   vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => { callback(0); return 1; });
@@ -2736,6 +2746,7 @@ it.each([false, true])('sigue el final cuando un turno crece sin mensajes nuevos
   render(<AgentView />);
   await act(async () => {});
   const transcript = screen.getByRole('region', { name: 'Mensajes' });
+  expect(observe).toHaveBeenCalledWith(transcript);
   expect(transcript.querySelector('.agent-transcript-turn')).toHaveTextContent('Respuesta parcial');
   Object.defineProperties(transcript, { scrollHeight: { configurable: true, value: 1000 }, clientHeight: { configurable: true, value: 200 } });
   transcript.scrollTop = readingAbove ? 0 : 800;
