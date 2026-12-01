@@ -92,7 +92,9 @@ function _row(channel) {
 }
 
 async function context(name) {
-  return cloud.accountContext('slack', 'Slack', TOOLS[name][3]);
+  const account = cloud.accountContext('slack', 'Slack', TOOLS[name][3]);
+  if (name === 'slack_post') cloud.accountContext('slack', 'Slack', TOOLS.slack_channels[3]);
+  return account;
 }
 
 async function channels(params = {}) {
@@ -117,6 +119,11 @@ async function channels(params = {}) {
 async function post(params = {}) {
   const channel = _channel(params.channel);
   const text = _text(params.text);
+  const query = new URLSearchParams({ channel });
+  const info = await _ok(await _request(`conversations.info?${query}`));
+  if (info.channel?.id !== channel || info.channel.is_channel !== true || info.channel.is_private !== false) {
+    throw new Error('Slack solo permite publicar en canales públicos');
+  }
   const body = await _ok(
     await _request('chat.postMessage', {
       method: 'POST',
