@@ -17,7 +17,7 @@ stubModule('electron/google-session', {
   });
 
 const drive = require('../electron/google-drive-service');
-const { accumulateNisFiles, finalizeNisMap, buildNisMap } = require('../electron/autoimg-nis');
+const { accumulateNisFiles, finalizeNisMap } = require('../electron/autoimg-nis');
 
 const FOLDER_ID = '1AbCdEfGhIjKlMnOpQrSt';
 const originalFetch = global.fetch;
@@ -35,7 +35,7 @@ async function main() {
   accumulateNisFiles(streamed, files.slice(0, 2), 'A');
   accumulateNisFiles(streamed, files.slice(2), 'A');
   finalizeNisMap(streamed);
-  const batched = buildNisMap(files, 'A');
+  const batched = finalizeNisMap(accumulateNisFiles({}, files, 'A'));
   assert(streamed['6553447'].count === batched['6553447'].count, 'stream count matches batch');
   assert(streamed['6553447'].slots.join(',') === batched['6553447'].slots.join(','), 'stream slots match');
   assert(streamed['9999999'].count === 1, 'second page NIS present');

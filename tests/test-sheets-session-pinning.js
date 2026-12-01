@@ -1,6 +1,5 @@
 const { assertOrExit: assert, evictModule, stubModule } = require('./helpers/harness');
 
-const SESSION_CHANGED = 'La sesión de Google cambió durante la operación.';
 
 async function main() {
   const sheetsPath = require.resolve('../electron/google-sheets-service');

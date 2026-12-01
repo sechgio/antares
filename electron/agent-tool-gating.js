@@ -79,11 +79,10 @@ function webAlwaysAllowed(name, context) {
   return !!domain && require('./agent-browser-policy').isAlwaysAllowed(domain);
 }
 
-function scopedRulesFor(session, conversationId) {
+function scopedRulesFor(session) {
   return [
     ...(shared.globalScopedRules || []),
     ...((session && session.scoped_rules) || []),
-    ...policyEngine.turnRulesFor(conversationId),
   ];
 }
 
@@ -315,7 +314,7 @@ async function guardToolPolicy(admitted, api, context) {
   const web = isWebTool(call.name);
   const reading = spec.name === 'task_schedule' && (call.arguments || {}).action === 'list';
   const sessionOpen = webSessionOpen(call);
-  const scopedRules = scopedRulesFor(session, api.conversationId);
+  const scopedRules = scopedRulesFor(session);
   const mcpIdentity =
     typeof spec.mcp_server === 'string' ? { mcp_server: spec.mcp_server, mcp_tool: spec.mcp_tool } : null;
   if (scopedRules.length) {

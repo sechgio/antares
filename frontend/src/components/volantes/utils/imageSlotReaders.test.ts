@@ -72,14 +72,19 @@ describe("readImageAsDataUrl", () => {
 
 describe("abortAllImageReaders", () => {
   it("aborta los readers vivos y limpia el registro", () => {
+    abortAllImageReaders();
     readImageAsDataUrl(
       "logoIzquierdo",
       fileOf("image/png", 10),
       vi.fn(),
       vi.fn(),
     );
-    expect(() => abortAllImageReaders()).not.toThrow();
+    const abortSpy = vi.spyOn(FileReader.prototype, "abort");
     abortAllImageReaders();
+    expect(abortSpy).toHaveBeenCalledTimes(1);
+    abortAllImageReaders();
+    expect(abortSpy).toHaveBeenCalledTimes(1);
+    abortSpy.mockRestore();
   });
 });
 

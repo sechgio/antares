@@ -42,8 +42,4 @@ function hideOverlay(sessionId) {
   if (alive(win)) win.destroy();
 }
 
-function hideAllOverlays() {
-  for (const sessionId of [...overlays.keys()]) hideOverlay(sessionId);
-}
-
-module.exports = { showOverlay, hideOverlay, hideAllOverlays };
+module.exports = { showOverlay, hideOverlay };

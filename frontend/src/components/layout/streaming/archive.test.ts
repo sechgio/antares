@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   archiveSource,
   fetchItems,
-  fetchItemTracks,
   parseLength,
   toItem,
   toTracks,

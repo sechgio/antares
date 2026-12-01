@@ -4,8 +4,8 @@
 //
 // Una regla con scope es { scope, value, decision } donde scope es
 // path|command|domain|app|mcp y decision es allow|ask|deny. La duración la fija
-// dónde se guarda la regla: PolicyDoc (persistente global), sesión (conversación)
-// o memoria de turno (volátil). Una aprobación simple sin remember es el «once».
+// dónde se guarda la regla: PolicyDoc (persistente global) o sesión (conversación).
+// Una aprobación simple sin remember es el «once».
 //
 // Propiedades de seguridad del matching de comandos:
 // - allow/ask: TODOS los segmentos del comando deben coincidir con la regla.
@@ -389,24 +389,6 @@ async function reviewSecurity(input, provider, options = {}) {
   }
 }
 
-const turnRules = new Map();
-
-function addTurnRule(conversationId, rule) {
-  const key = String(conversationId || '');
-  if (!key) return;
-  const list = turnRules.get(key) || [];
-  list.push(rule);
-  turnRules.set(key, list.slice(-50));
-}
-
-function turnRulesFor(conversationId) {
-  return turnRules.get(String(conversationId || '')) || [];
-}
-
-function clearTurnRules(conversationId) {
-  turnRules.delete(String(conversationId || ''));
-}
-
 module.exports = {
   SCOPES,
   DECISIONS,
@@ -418,9 +400,6 @@ module.exports = {
   commandMatches,
   pathMatches,
   domainMatches,
-  addTurnRule,
-  turnRulesFor,
-  clearTurnRules,
   SECURITY_REVIEW_VERDICTS,
   SECURITY_REVIEW_TIMEOUT_MS,
   securityReviewInput,

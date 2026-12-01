@@ -66,6 +66,34 @@ async function main() {
     assert(!firstEvent.message.includes('alice@example.com'), 'redacta email');
     assert.strictEqual(firstEvent.token, undefined, 'omite campos no permitidos');
     assert.strictEqual(firstEvent.path, undefined, 'omite rutas como campos');
+
+    appLog.appendLogEvent('INFO', 'agent.cache_usage', {
+      scope: 'b5729b9fc8e23102',
+      input: 10,
+      cache_write: 25,
+      cache_write_1h: 5,
+      cache_retention: 'short',
+      first_token_ms: 12.7,
+      duration_ms: 34,
+    });
+    appLog.appendLogEvent('INFO', 'agent.cache_prefix', {
+      expected_rebuild: 'compaction',
+      request_gap_ms: 310_000,
+      first_token_ms: -1,
+    });
+    await appLog.flushLogQueue();
+    const cacheEvents = readEvents();
+    const usage = cacheEvents.find((event) => event.event === 'agent.cache_usage');
+    assert.strictEqual(usage.scope, 'b5729b9fc8e23102');
+    assert.strictEqual(usage.input, 10);
+    assert.strictEqual(usage.cache_write_1h, 5);
+    assert.strictEqual(usage.cache_retention, 'short');
+    assert.strictEqual(usage.first_token_ms, 13);
+    assert.strictEqual(usage.duration_ms, 34);
+    const prefix = cacheEvents.find((event) => event.event === 'agent.cache_prefix');
+    assert.strictEqual(prefix.expected_rebuild, 'compaction');
+    assert.strictEqual(prefix.request_gap_ms, 310_000);
+    assert.strictEqual(prefix.first_token_ms, undefined);
   
     for (let i = 0; i < 4; i += 1) {
       appLog.appendLogEvent('INFO', `test.rotation.${i}`, { message: 'x'.repeat(180) });

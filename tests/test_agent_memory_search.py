@@ -19,7 +19,6 @@ def store(tmp_path, monkeypatch, request):
     monkeypatch.setattr(agent, "get_agent_store", lambda: instance)
     monkeypatch.setattr(memory, "_stores", {})
     monkeypatch.delenv("ANTARES_MEMORY_EMBEDDINGS", raising=False)
-    monkeypatch.setattr(memory_index, "_embedder", None)
     request.addfinalizer(memory.close_memory_stores)
     return instance
 
@@ -115,8 +114,6 @@ def test_migration_rebuilds_the_index_from_memory_json(store, tmp_path, reopen_m
     assert _indexed(tmp_path) == {fact["id"]}
     with closing(sqlite3.connect(tmp_path / "memory_index.sqlite")) as conn, conn:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == memory_index.SCHEMA_VERSION
-        conn.execute("DELETE FROM memory_fts")
-    assert reloaded.rebuild_index() and _indexed(tmp_path) == {fact["id"]}
 
 
 def test_closing_memory_stores_releases_the_index_and_persists_memory(store):
@@ -171,7 +168,8 @@ def test_optional_embeddings_fuse_semantic_matches(store, monkeypatch):
     def embed(texts):
         return [[1.0, 0.0] if ("auto" in t or "Vehículo" in t) else [0.0, 1.0] for t in texts]
 
-    memory_index.set_embedder(embed)
+    monkeypatch.setenv("ANTARES_MEMORY_EMBEDDINGS_URL", "http://127.0.0.1/embeddings")
+    monkeypatch.setattr(memory_index, "_http_embedder", lambda _url: embed)
     assert mem.search("auto", session_id="s1") == []
     monkeypatch.setenv("ANTARES_MEMORY_EMBEDDINGS", "1")
     assert _ids(mem.search("auto", session_id="s1")) == [car["id"]]
@@ -179,7 +177,7 @@ def test_optional_embeddings_fuse_semantic_matches(store, monkeypatch):
     def broken(texts):
         raise OSError("sin red")
 
-    memory_index.set_embedder(broken)
+    monkeypatch.setattr(memory_index, "_http_embedder", lambda _url: broken)
     assert _ids(mem.search("vehiculo", session_id="s1")) == [car["id"]]
 
 

@@ -22,8 +22,6 @@ import { systemApi } from './api/systemApi';
 import { toolsApi } from './api/toolsApi';
 import { ubicacionesApi } from './api/ubicacionesApi';
 
-export type { ProcessStatus, DBField, RenamePattern, DBRecord, ThemeConfig, VisualMapping, FormatInfo, MappingResult } from './types';
-
 export {
   AntaresAPIError,
   apiRetryAfterMs,
@@ -33,56 +31,17 @@ export {
   restartBackend,
   _resetBackendReadyForTests,
 } from './api/core';
-export type { APIErrorCategory, BackendHealthStatus, BackendStatus } from './api/core';
-export type { FileDialogResult } from './api/systemApi';
-export type { PreviewBody, PreviewResult, ProcessBody, SequenceMode } from './api/conversionApi';
-export type { FormatosGenerateResponse } from './api/formatosApi';
-export type { CanvasExportCmykPdfBody } from './api/canvasApi';
+export type { BackendHealthStatus } from './api/core';
+export type { PreviewBody, ProcessBody, SequenceMode } from './api/conversionApi';
 export type {
   DesignDocument,
   DesignFinding,
-  DesignLayout,
   DesignListItem,
-  DesignMemory,
   DesignMemoryResponse,
-  DesignNote,
-  DesignPage,
   DesignPagePreset,
-  DesignPreflight,
-  DesignSlide,
-  DesignTheme,
 } from './api/designApi';
-export type {
-  FichasTecnicasImportBody,
-  FichasTecnicasListBody,
-  FichasTecnicasRenderBody,
-  InformesV2ImportBody,
-  InformesV2ListBody,
-  InformesV2RenderBody,
-  TechnicalReportsImportBody,
-  TechnicalReportsListBody,
-  TechnicalReportsRenderBody,
-} from './api/reportsApi';
-export type {
-  GenerarUbicacionesData,
-  GenerarUbicacionesParams,
-  GenerarUbicacionesResponse,
-  PreviewUbicacionParams,
-  PreviewUbicacionResponse,
-} from './api/ubicacionesApi';
-export type {
-  HtmlToPdfBody,
-  HtmlToPdfResponse,
-  ImageOptimizerSaveFilesResponse,
-} from './api/toolsApi';
-export type {
-  SpotifyAuthStatus,
-  SpotifyLibraryParams,
-  SpotifyOAuthConfigStatus,
-  SpotifyPlaybackParams,
-  SpotifyPlaylistsParams,
-  SpotifySearchParams,
-} from './api/spotifyApi';
+export type { GenerarUbicacionesData } from './api/ubicacionesApi';
+export type { SpotifyAuthStatus } from './api/spotifyApi';
 
 export function _resetCanvasHistoryTransportForTests(): void {
   resetCanvasHistoryTransportForTests();

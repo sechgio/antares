@@ -34,18 +34,14 @@ const {
   clearTokens,
   saveSheetConfig,
   loadSheetConfig,
-  clearSheetConfig,
   saveLocalFolders,
   loadLocalFolders,
-  clearLocalPrefs,
 } = require('../electron/autoimg-user-store');
 const { assertNoSecretInObject } = require('../electron/autoimg-security');
 
 function resetUser(email) {
   setActiveUser(email);
   clearTokens();
-  clearSheetConfig();
-  clearLocalPrefs();
 }
 
 const keyA = userKeyFromEmail('alice@example.com');
@@ -114,7 +110,6 @@ const revokeBody = sheetsSrc.slice(
   sheetsSrc.indexOf('async function _apiFetch'),
 );
 assert(revokeBody.includes('clearActiveUser'), 'revoke limpia usuario activo');
-assert(!revokeBody.includes('clearSheetConfig()'), 'revoke no borra sheet del usuario');
 assert(sheetsSrc.includes('onActiveUserChange'), 'sheets registra listener de cambio de usuario');
 assert(sheetsSrc.includes('_sheetId = null'), 'cambio de usuario limpia _sheetId');
 

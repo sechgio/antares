@@ -622,20 +622,6 @@
     color: var(--vpad-primary);
 }
 
-.vpad-preview-title {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.vpad-preview-title h2 {
-    font-size: 0.85rem;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    color: var(--vpad-primary);
-    margin: 0;
-}
-
 .vpad-badges {
     display: flex;
     align-items: center;

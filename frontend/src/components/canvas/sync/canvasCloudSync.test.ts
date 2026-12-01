@@ -1,10 +1,10 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { CanvasDocument } from '../types';
 import {
   MAX_CLOUD_CANVAS_DOCUMENT_BYTES,
   markRemoteCanvasDeleted,
   pullCanvasDocument,
-  pushCanvasDocument,
+  pushCanvasDocumentResult,
   queueCanvasCloudDelete,
   queueCanvasCloudPush,
   syncCanvasDocuments,
@@ -18,6 +18,9 @@ import {
   pendingCanvasPushes,
 } from './pendingCloudOperations';
 import { queueCanvasCloudPush as queuePushBeforeImport } from './cloudQueue';
+
+const pushCanvasDocument = async (...args: Parameters<typeof pushCanvasDocumentResult>) =>
+  (await pushCanvasDocumentResult(...args)).accepted;
 
 const supabaseMock = vi.hoisted(() => {
   const responses: Array<

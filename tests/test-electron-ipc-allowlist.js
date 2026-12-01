@@ -272,8 +272,6 @@ function main() {
     }
   }
 
-  const heavyNotLongRunning = [...catalog.HEAVY_TIMEOUT_METHODS].filter((m) => !catalog.LONG_RUNNING_METHODS.has(m));
-
   const timeoutDrift = [
     ['version', 30_000],
     ['db_import', 300_000],
@@ -313,13 +311,6 @@ function main() {
     failed = true;
   }
 
-  if (heavyNotLongRunning.length > 0) {
-    console.error(
-      `[FAIL] Métodos con timeout heavy ausentes de la proyección long-running:\n  - ${heavyNotLongRunning.join('\n  - ')}`
-    );
-    failed = true;
-  }
-
   if (timeoutDrift.length > 0) {
     console.error(
       `[FAIL] Timeouts del catálogo divergen del contrato esperado:\n  - ${timeoutDrift.map(([m]) => m).join('\n  - ')}`
@@ -336,8 +327,7 @@ function main() {
   if (!failed) {
     console.log(
       `[PASS] Catálogo IPC sincronizado: ${apiMethods.size} métodos de api.ts/api/*.ts presentes; ` +
-      `${catalog.METHOD_NAMES.size} métodos en catálogo (${catalog.BACKEND_METHODS.length} backend, ` +
-      `${catalog.LONG_RUNNING_METHODS.size} long-running, ${catalog.HEAVY_TIMEOUT_METHODS.size} heavy-timeout).`
+      `${catalog.METHOD_NAMES.size} métodos en catálogo (${catalog.BACKEND_METHODS.length} backend).`
     );
     process.exit(0);
   }

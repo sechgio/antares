@@ -2,7 +2,6 @@
 
 const crypto = require('crypto');
 const {
-  findAvailablePort,
   startCallbackServer,
   generateCodeVerifier,
   generateCodeChallenge,

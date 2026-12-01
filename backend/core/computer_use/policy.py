@@ -3,7 +3,6 @@ from __future__ import annotations
 import re
 
 ACT = "act"
-ALWAYS_CONFIRM = "always_confirm"
 HANDOFF = "handoff"
 
 ACTIONS = frozenset({"click", "type_text", "press_key", "scroll", "drag", "set_value"})
@@ -27,10 +26,6 @@ def classify_action(action: str, *, target_password: bool = False, window_elevat
     if target_password and action in PASSWORD_INPUT_ACTIONS:
         return {"category": HANDOFF, "reason": "El objetivo es un campo de contraseña; escribir en él automatizadamente está prohibido. Pide al usuario que la ingrese."}
     return {"category": ACT, "reason": ""}
-
-
-def classify_launch() -> dict:
-    return {"category": ALWAYS_CONFIRM, "reason": "Abrir aplicaciones ejecuta código en la máquina; requiere confirmación explícita."}
 
 
 def parse_keys(keys: object) -> list[list[str]]:

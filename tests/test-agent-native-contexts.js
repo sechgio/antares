@@ -11,7 +11,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
   return originalLoad.call(this, request, parent, isMain);
 };
 
-const { nativeToolSpecs, runNativeTool, nativeToolContext } = require('../electron/agent-native-tools');
+const { nativeToolSpecs } = require('../electron/agent-native-tools');
 const browser = require('../electron/agent-browser');
 
 const specs = nativeToolSpecs();

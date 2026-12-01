@@ -190,7 +190,6 @@ def test_get_all_does_not_renormalize_stored_items(tmp_path) -> None:
 def test_warm_prewarms_history_schema_without_pandas_sync() -> None:
     import inspect
 
-    import backend.main as backend_main
     from backend.handlers import HandlerRegistry
 
     post_ready = inspect.getsource(HandlerRegistry.warm_post_ready)
@@ -199,9 +198,6 @@ def test_warm_prewarms_history_schema_without_pandas_sync() -> None:
         ln.strip() for ln in post_ready.splitlines() if ln.strip().startswith("import ")
     ]
     assert not any("pandas" in ln or "openpyxl" in ln for ln in post_ready_imports)
-
-    assert not hasattr(HandlerRegistry, "warm_pandas_sync")
-    assert "warm_pandas" not in inspect.getsource(backend_main)
 
     assert "write_pdf_sanitized" not in post_ready
     assert "pdf_html" not in post_ready

@@ -69,6 +69,12 @@ async function main() {
     throw new Error(`Puente inesperado: ${method}`);
   };
   const faux = fauxProvider({ models: [{ id: 'faux-1' }] });
+  const streamSimple = faux.provider.streamSimple;
+  const requestRoles = [];
+  faux.provider.streamSimple = (model, context, options) => {
+    requestRoles.push({ input: lastUser(context), delegated: options.delegated === true });
+    return streamSimple(model, context, options);
+  };
   runtime._internal._providerOverrides.set('faux', faux.provider);
   const respond = async (context) => {
     const input = lastUser(context);
@@ -144,6 +150,12 @@ async function main() {
       const asked = await tasks.checkDelegations({ session_id: question.session_id }, parent.id);
       return first.status === 'delivered' && second.status === 'delivered' && asked.status === 'delivered';
     });
+    await until(() => requestRoles.some(({ input }) => input.includes('Resultado del agente')));
+    const delegatedRequests = requestRoles.filter(({ input }) => input.includes('FASE5:'));
+    assert(delegatedRequests.length >= 6 && delegatedRequests.every(({ delegated }) => delegated),
+      'todos los pasos de las delegaciones se identifican como delegados');
+    assert(requestRoles.filter(({ input }) => input.includes('Resultado del agente')).every(({ delegated }) => !delegated),
+      'el chat que recibe un informe conserva la política del coordinador');
 
     const finished = await tasks.checkDelegations({ session_id: done.session_id }, parent.id);
     assert.equal(finished.completion.kind, 'done');

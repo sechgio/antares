@@ -1,6 +1,6 @@
 'use strict';
 
-const { withCacheTelemetry } = require('./agent-cache-telemetry');
+const { withDelegationRole, withCacheTelemetry } = require('./agent-cache-telemetry');
 const { shared, bridge } = require('./agent-shared');
 const { compactMessages, requestBudget } = require('./agent-request-budget');
 const mcpProxy = require('./agent-mcp-proxy');
@@ -371,6 +371,7 @@ const modelRoutes = new WeakMap();
 function routeModelRequests(models, retry) {
   const stream = models.streamSimple.bind(models);
   models.streamSimple = (primary, input, options) => {
+    options = withDelegationRole(input.messages[0], options);
     const route = modelRoutes.get(input.messages[0]);
     if (!route) return stream(primary, input, options);
     const key = (ref) => `${ref.provider}/${ref.model}`;

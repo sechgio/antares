@@ -1,4 +1,3 @@
-const crypto = require('crypto');
 const store = require('./autoimg-user-store');
 const { fetchWithRetry } = require('./autoimg-google-fetch');
 const { neutralizeCells } = require('./sheets-formula-guard');
@@ -19,8 +18,6 @@ const {
 const { googleApiFetch } = require('./google-api-fetch');
 const {
   findAvailablePort,
-  generateCodeVerifier: _generateCodeVerifier,
-  generateCodeChallenge: _generateCodeChallenge,
 } = require('./autoimg-oauth-flow');
 const { exchangeBrowserOAuthCode } = require('./cloud-connector-common');
 const { beginBrowserOAuthFlow: startBrowserOAuthFlow, createPendingFlow } = require('./oauth-session');
@@ -80,17 +77,6 @@ function _buildAuthUrl(redirectUri, codeChallenge, state) {
     state,
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
-}
-
-function getAuthUrl() {
-  const slots = _oauthFlow.slots;
-  const redirectUri = slots.redirectUri || 'http://127.0.0.1:42813';
-  const verifier = slots.codeVerifier || _generateCodeVerifier();
-  slots.codeVerifier = verifier;
-  const challenge = _generateCodeChallenge(verifier);
-  const state = slots.state || crypto.randomBytes(24).toString('base64url');
-  slots.state = state;
-  return _buildAuthUrl(redirectUri, challenge, state);
 }
 
 function cancelBrowserOAuthFlow() {
@@ -462,7 +448,6 @@ module.exports = {
   getOAuthConfig,
   getOAuthConfigStatus,
   saveOAuthConfig,
-  getAuthUrl,
   beginBrowserOAuthFlow,
   cancelBrowserOAuthFlow,
   exchangeCode,

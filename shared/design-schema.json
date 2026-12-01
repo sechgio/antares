@@ -47,7 +47,6 @@
     "maxBodyChars": 4000,
     "maxBullets": 12,
     "maxBulletChars": 400,
-    "maxColumns": 2,
     "maxNotesChars": 2000,
     "maxNameChars": 120
   }

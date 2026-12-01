@@ -1,6 +1,7 @@
 'use strict';
 
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
+const { markDelegatedRequest } = require('./agent-cache-telemetry');
 const { splitMemorySnapshot } = require('./agent-prompts');
 const { shared, sessions, sessionForConversation, commitSessions } = require('./agent-shared');
 const mcpProxy = require('./agent-mcp-proxy');
@@ -124,9 +125,10 @@ async function refreshTools() {
             const compacted = await compactRequest(currentMemory, prepared, api, context);
             const next = compacted ? withSentNotices(api.conversationId, envelopeToolResults(compacted)) : prepared;
             const arranged = leadingSystem(next);
-            const routed =
-              session?.profile && (await routeRequest(arranged?.messages || next, profile, rounds, api, context));
-            return routed ? { messages: routed } : arranged || (next !== messages ? { messages: next } : undefined);
+            const input = arranged?.messages || next;
+            const routed = session?.profile && (await routeRequest(input, profile, rounds, api, context));
+            const request = markDelegatedRequest(session, routed, input);
+            return request ? { messages: request } : arranged || (next !== messages ? { messages: next } : undefined);
           },
           afterTools: async (_output, results, api, context) => {
             await trackSilentToolRound(turnState(api.conversationId), results, api, context);

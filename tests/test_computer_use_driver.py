@@ -5,11 +5,13 @@ import sys
 import pytest
 
 if sys.platform == "win32":
-    import comtypes
+    import comtypes.client
 
     # Los tests llaman al driver en el hilo principal; en produccion el worker
     # dedicado hace esta inicializacion COM al arrancar.
     comtypes.CoInitialize()
+    # En memoria: los workers de xdist corromperían la caché compartida de comtypes.gen.
+    comtypes.client.gen_dir = None
 
 from backend.core.computer_use import driver
 from backend.core.computer_use import win32_input as wxi
@@ -133,7 +135,7 @@ def test_resolve_element_cae_al_arbol_sin_raw_cacheado(monkeypatch):
 
     monkeypatch.setattr(driver, "_CACHE", _FallbackCache(_entry(), None))
 
-    def fake_walk(hwnd, max_nodes, budget, control_view=False):
+    def fake_walk(hwnd, max_nodes, control_view=False):
         walked.append(hwnd)
         return [{"runtime_id": "42,100"}], {"42,100": object()}, False
 
@@ -233,7 +235,7 @@ def test_uia_real_recorre_una_ventana_y_nombra_los_controles():
 
     user32 = ctypes.windll.user32
     hwnd = user32.FindWindowW("Shell_TrayWnd", None) or user32.GetDesktopWindow()
-    elements, raws, _truncated = driver._run_on_worker(lambda: driver._walk_elements(hwnd, 5, 15.0), 30.0)
+    elements, raws, _truncated = driver._run_on_worker(lambda: driver._walk_elements(hwnd, 5), 30.0)
     assert len(elements) == len(raws) <= 5
     names = driver._run_on_worker(driver.known_control_types, 30.0)
     assert names[0] == "InvalidControlType"

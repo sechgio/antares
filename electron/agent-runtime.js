@@ -827,7 +827,6 @@ async function saveSessionRule(sessionId, channel, rule) {
   } catch (err) {
     throw validation(String((err && err.message) || err));
   }
-  const { pi } = shared.deps;
   const result = await shared.state.harness.commit(async (tx) => {
     const doc = await tx.doc(shared.state.SessionsDoc);
     const current = doc.sessions[sessionId];

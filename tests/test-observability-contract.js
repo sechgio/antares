@@ -25,6 +25,15 @@ const CACHE_FIELDS = [
   'tools_hash',
   'history_hash',
 ];
+const ELECTRON_CACHE_FIELDS = [
+  'input',
+  'cache_write_1h',
+  'cache_retention',
+  'scope',
+  'expected_rebuild',
+  'request_gap_ms',
+  'first_token_ms',
+];
 
 function readSrc(rel) {
   return fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -75,6 +84,7 @@ function main() {
     assert(extractJsSet(appLogSrc, 'EVENT_FIELDS').has(field), `EVENT_FIELDS no acepta '${field}'`);
     assert(extractPySet(observabilitySrc, '_EVENT_FIELDS').has(field), `_EVENT_FIELDS no acepta '${field}'`);
   }
+  assertSubset(ELECTRON_CACHE_FIELDS, extractJsSet(appLogSrc, 'EVENT_FIELDS'), 'EVENT_FIELDS caché de Electron');
   assertSubset(extractJsSet(rendererSrc, 'ALLOWED_OUTCOMES'), new Set(contract.outcomes), 'ALLOWED_OUTCOMES renderer');
 
   const TOP_LEVEL = new Set(['platform', 'backend_version']);
@@ -84,7 +94,7 @@ function main() {
     [...spawnerSrc.matchAll(/(\w+):\s*structured\?\.\w+/g)].map((m) => m[1]),
   );
   const expectedMirror = contract.optional_fields.filter(
-    (f) => !TOP_LEVEL.has(f) && !RENDERER_ONLY.has(f) && !DERIVED.has(f),
+    (f) => !TOP_LEVEL.has(f) && !RENDERER_ONLY.has(f) && !DERIVED.has(f) && !ELECTRON_CACHE_FIELDS.includes(f),
   );
   for (const field of expectedMirror) {
     assert(mirrorKeys.has(field), `el espejo stderr pierde el campo '${field}'`);

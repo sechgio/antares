@@ -25,14 +25,13 @@ React Espacios / sincronización Canvas → cliente Supabase → RLS y RPC
 
 ## Auditoría de dependencias
 
-En `bca2f8ca`, el análisis de código Python, JS y TS versionado registró 1.037 fuentes y 3.889 referencias locales. Incluyó imports de tipo, diferidos y dentro de funciones. Al limitar el grafo a imports de ejecución de nivel superior, no detectó ciclos. Al incluir los diferidos aparecieron cuatro grupos. La eliminación del ciclo de Canvas deja tres.
+En `bca2f8ca`, el análisis de código Python, JS y TS versionado registró 1.037 fuentes y 3.889 referencias locales. Incluyó imports de tipo, diferidos y dentro de funciones. Al limitar el grafo a imports de ejecución de nivel superior, no detectó ciclos. Al incluir los diferidos quedan tres grupos.
 
 | Grupo | Evidencia y trabajo pendiente |
 | --- | --- |
 | Electron, 44 archivos | [Router](../../electron/ipc-router.js) entrega llamadas a conectores y al agente. Sus llamadas internas vuelven al router por `_callBackend`. Extraer el transporte exige caracterizar el handshake, las notificaciones y la política de reintentos. |
 | Agente Python, 8 archivos | [agent.py](../../backend/core/agent/agent.py) y sus tools se resuelven entre sí en tiempo de llamada. Separar acceso a stores de registro de herramientas exige inventario de consumidores y pruebas de carga diferida. |
 | Ubicaciones, 2 archivos | [cache.py](../../backend/core/ubicaciones/cache.py) importa funciones de [composer.py](../../backend/core/ubicaciones/composer.py), que llama al caché mediante imports diferidos. El corte propuesto deja composición pura por debajo de la orquestación. |
-| Canvas, resuelto | El registro de operaciones pendientes quedó debajo de la entrada diferida y del sincronizador. [ADR](0006-ownership-of-local-state.md) |
 
 La búsqueda por cuerpos Python idénticos detectó cuatro grupos. Se unificó el normalizador de diámetros. Los tres restantes son adaptadores CRUD de Informe Técnico e Informes V2 con stores y métodos IPC propios. Las pruebas conservan ambos contratos. El rastreo de referencias estáticas no cubre dispatch por cadenas, resolución dinámica de plugins, SQL ni recursos bundled. Los catálogos, migraciones, manifest y pruebas de paridad documentan esas rutas.
 

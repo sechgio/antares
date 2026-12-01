@@ -208,13 +208,3 @@ def restore(base: Path, session_id: str, artifact_id: str, revision: int, drafts
             tmp.write_bytes(content)
             tmp.replace(target)
         return {"restored": len(staged), "paths": [rel for _t, _c, rel in staged]}
-
-
-def set_tombstone(base: Path, session_id: str, artifact_id: str, tombstoned: bool) -> dict:
-    with _lock:
-        index = _read_index(base)
-        entry = (index.setdefault(session_id, {})).setdefault(_safe(artifact_id), {"revisions": []})
-        entry["tombstoned"] = bool(tombstoned)
-        entry["tombstoned_at"] = _now_ms() if tombstoned else None
-        _write_index(base, index)
-        return {"tombstoned": entry["tombstoned"], "tombstoned_at": entry["tombstoned_at"]}

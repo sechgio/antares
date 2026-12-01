@@ -8,7 +8,6 @@
     --vgen-bg-panel: var(--bg-surface);
     --vgen-bg-input: var(--bg-input);
     --vgen-line: var(--border-subtle);
-    --vgen-line-soft: var(--border-subtle);
     --vgen-line-strong: var(--border-medium);
     --vgen-accent: var(--accent-primary);
     --vgen-on-accent: var(--text-on-accent);

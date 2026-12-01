@@ -104,13 +104,13 @@ describe('api cache dedupe', () => {
     });
     mockInvoke.mockImplementation((method: string) => {
       if (method === 'db_columns') return pendingColumns;
-      if (method === 'db_clear') return Promise.resolve({ cleared: 1 });
+      if (method === 'db_import') return Promise.resolve({ imported: 1 });
       throw new Error(`Unexpected method: ${method}`);
     });
 
     const staleRead = api.getDbColumns();
     await Promise.resolve();
-    await api.clearDatabase();
+    await api.importExcel('catalogo.xlsx');
     resolveColumns({ columns: ['old'], records: [], total: 0 });
     await staleRead;
 
@@ -136,23 +136,6 @@ describe('api cache dedupe', () => {
     await api.getDbColumns();
 
     expect(mockInvoke).toHaveBeenCalledTimes(5);
-  });
-
-  it('clearing records invalidates columns without refetching fields', async () => {
-    mockInvoke
-      .mockResolvedValueOnce({ fields: [{ name: 'codigo', type: 'TEXT' }] })
-      .mockResolvedValueOnce({ columns: ['codigo'], records: [], total: 1 });
-    await api.getFields();
-    await api.getDbColumns();
-
-    mockInvoke.mockResolvedValueOnce({ cleared: 1 });
-    await api.clearDatabase();
-
-    mockInvoke.mockResolvedValueOnce({ columns: ['codigo'], records: [], total: 0 });
-    await api.getFields();
-    await api.getDbColumns();
-
-    expect(mockInvoke).toHaveBeenCalledTimes(4);
   });
 
   it('dedupes concurrent getTheme calls', async () => {

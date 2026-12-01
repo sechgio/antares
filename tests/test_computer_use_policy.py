@@ -34,11 +34,6 @@ def test_elevated_window_handoff():
     assert policy.classify_action("type_text", window_elevated=True, target_password=True)["category"] == policy.HANDOFF
 
 
-def test_launch_is_always_confirm():
-    assert policy.classify_launch() == {"category": policy.ALWAYS_CONFIRM, "reason": policy.classify_launch()["reason"]}
-    assert "confirmación" in policy.classify_launch()["reason"]
-
-
 def test_driver_refused_is_a_value_error():
     assert issubclass(policy.DriverRefused, ValueError)
 

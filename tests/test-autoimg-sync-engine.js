@@ -27,8 +27,6 @@ async function main() {
       countSinSgioRows,
       countBdImgEstadoMetrics,
       countScanFueraPadron,
-      countScanSinSgio,
-      buildNisRowIndexMap,
       buildNisRowIndexesMap,
       applyScanResultsToRows,
       buildScanResultRow,
@@ -68,10 +66,6 @@ async function main() {
   assert(
     countScanFueraPadron(['4210801', '4210802', '4210803'], existing) === 2,
     'countScanFueraPadron cuenta NIS del scan ausentes en BD_IMG',
-  );
-  assert(
-    countScanSinSgio(['4210801', '4210802'], existing) === 1,
-    'countScanSinSgio alias de fuera_padron',
   );
 
   const folderRows = [
@@ -116,13 +110,13 @@ async function main() {
   });
   assert(built[0] === '4210999' && built[12] === 'Nota previa', 'buildScanResultRow conserva NOTAS existentes');
 
-  const nisMap = buildNisRowIndexMap(rows);
-  assert(nisMap.get('4210999') === 1, 'buildNisRowIndexMap indexa filas por NIS');
+  const nisMap = buildNisRowIndexesMap(rows);
+  assert(nisMap.get('4210999')[0] === 1, 'buildNisRowIndexesMap indexa filas por NIS');
   const builtWithIndex = buildScanResultRow({
     scanResult: { nis: '4210999', count: 3, folders: ['JUAN'] },
     rows,
     verification: '2026-07-03',
-    rowIndex: nisMap.get('4210999'),
+    rowIndex: nisMap.get('4210999')[0],
   });
   assert(builtWithIndex[0] === '4210999' && builtWithIndex[1] === '11111111', 'buildScanResultRow usa rowIndex precalculado');
 
@@ -154,23 +148,17 @@ async function main() {
   const noHeader = [
     ['4210888', '33333333', 'DVD', 'Z', '', '', '', '', '0', '', '', '', ''],
   ];
-  const noHeaderMap = buildNisRowIndexMap(noHeader);
-  assert(noHeaderMap.get('4210888') === 0, 'sin header indexa desde fila 0');
+  const noHeaderMap = buildNisRowIndexesMap(noHeader);
+  assert(noHeaderMap.get('4210888')[0] === 0, 'sin header indexa desde fila 0');
   const noHeaderApplied = applyScanResultsToRows(noHeader, [
     { nis: '4210888', count: 2, folders: ['JUAN'] },
   ], 't');
   assert(noHeaderApplied.rows[0][8] === '2', 'sin header actualiza la primera fila de datos');
 
-  const drive = require('../electron/google-drive-service');
-  const m1 = drive.buildNisMap(
-    [{ name: '4210801-1.jpg', id: '1', modifiedTime: '' }],
-    'JUAN',
-  );
-  const m2 = drive.buildNisMap(
-    [{ name: '4210801-2.jpg', id: '2', modifiedTime: '' }],
-    'PEDRO',
-  );
-  const merged = drive.mergeNisMaps([m1, m2]);
+  const { accumulateNisFiles, finalizeNisMap, mergeNisMaps } = require('../electron/autoimg-nis');
+  const m1 = finalizeNisMap(accumulateNisFiles({}, [{ name: '4210801-1.jpg', id: '1', modifiedTime: '' }], 'JUAN'));
+  const m2 = finalizeNisMap(accumulateNisFiles({}, [{ name: '4210801-2.jpg', id: '2', modifiedTime: '' }], 'PEDRO'));
+  const merged = mergeNisMaps([m1, m2]);
   assert(merged['4210801'].count === 2, 'mergeNisMaps suma imágenes entre carpetas');
   assert(merged['4210801'].folders.length === 2, 'mergeNisMaps acumula carpetas origen');
 

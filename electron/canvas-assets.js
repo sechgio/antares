@@ -85,10 +85,6 @@ async function _markAssetPendingUnlocked(assetId) {
   } catch {}
 }
 
-function markAssetPending(assetId) {
-  return withAssetWriteLock(() => _markAssetPendingUnlocked(assetId), 0);
-}
-
 let assetWriteChain = Promise.resolve();
 let pendingAssetWriteBytes = 0;
 
@@ -366,7 +362,6 @@ module.exports = {
   toAssetRef,
   putCanvasAsset,
   getCanvasAsset,
-  markAssetPending,
   getCanvasAssetInfo: (ref) => withAssetWriteLock(() => getCanvasAssetInfo(ref), 0),
   canvasAssetUsageBytes,
   cachedCanvasAssetUsageBytes,

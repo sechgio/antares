@@ -255,8 +255,8 @@ describe('canvas perf hot path', () => {
     expect(setActivePageLayers(doc, 0, layers)).toBe(doc);
   });
 
-  it('applyLayerDomTransforms writes translate + rotate composition', async () => {
-    const { applyLayerDomTransforms } = await import('../ops/imperativeLayerDom');
+  it('applyPlaneDomTransforms writes translate + rotate composition', async () => {
+    const { applyPlaneDomTransforms, prepareGestureDomPlane } = await import('../ops/imperativeLayerDom');
     const layer = createLayer('rect', {
       id: 'r1',
       cssVars: boxCss('10mm', '20mm', '8mm', '8mm', { '--rotate': '15deg' }),
@@ -265,7 +265,7 @@ describe('canvas perf hot path', () => {
     const node = document.createElement('div');
     node.dataset.layerId = 'r1';
     root.appendChild(node);
-    applyLayerDomTransforms(root, [layer], ['r1']);
+    applyPlaneDomTransforms(prepareGestureDomPlane(root, [layer], ['r1']), [layer]);
     expect(node.style.transform).toContain('translate(');
     expect(node.style.transform).toContain('rotate(15deg)');
     expect(node.style.willChange).toBe('transform');
@@ -318,7 +318,7 @@ describe('canvas perf hot path', () => {
   });
 
   it('applyLayerDomGeometry guards width and height writes avoiding redundant assignments', async () => {
-    const { applyLayerDomGeometry, applyLayerDomTransforms } = await import('../ops/imperativeLayerDom');
+    const { applyLayerDomGeometry, applyPlaneDomTransforms, prepareGestureDomPlane } = await import('../ops/imperativeLayerDom');
     const layer = createLayer('rect', {
       id: 'r3',
       cssVars: boxCss('5mm', '5mm', '20mm', '10mm'),
@@ -353,7 +353,7 @@ describe('canvas perf hot path', () => {
     expect(widthWrites).toBe(0);
     expect(heightWrites).toBe(0);
 
-    applyLayerDomTransforms(root, [layer], ['r3']);
+    applyPlaneDomTransforms(prepareGestureDomPlane(root, [layer], ['r3']), [layer]);
     expect(widthWrites).toBe(0);
     expect(heightWrites).toBe(0);
   });

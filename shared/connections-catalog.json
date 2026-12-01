@@ -29,13 +29,6 @@
         "extra_authorize": {},
         "extra_token": {}
       },
-      "token_hosts": [
-        "api.github.com",
-        "github.com",
-        "uploads.github.com",
-        "raw.githubusercontent.com",
-        "objects.githubusercontent.com"
-      ],
       "status": {
         "url": "https://api.github.com/user",
         "account_field": "login",
@@ -59,7 +52,6 @@
         "extra_authorize": {},
         "extra_token": {}
       },
-      "token_hosts": ["gitlab.com"],
       "status": {
         "url": "https://gitlab.com/api/v4/user",
         "account_field": "username",
@@ -83,7 +75,6 @@
         "extra_authorize": {},
         "extra_token": {}
       },
-      "token_hosts": ["api.bitbucket.org", "bitbucket.org"],
       "status": {
         "url": "https://api.bitbucket.org/2.0/user",
         "account_field": "username",
@@ -107,7 +98,6 @@
         "extra_authorize": {},
         "extra_token": {}
       },
-      "token_hosts": ["slack.com", "files.slack.com", "edgeapi.slack.com"],
       "status": {
         "url": "https://slack.com/api/auth.test",
         "account_field": "team",
@@ -131,7 +121,6 @@
         "extra_authorize": {},
         "extra_token": {}
       },
-      "token_hosts": ["discord.com"],
       "status": {
         "url": "https://discord.com/api/users/@me",
         "account_field": "username",
@@ -155,7 +144,6 @@
         "extra_authorize": {},
         "extra_token": {}
       },
-      "token_hosts": ["api.zoom.us"],
       "status": {
         "url": "https://api.zoom.us/v2/users/me",
         "account_field": "email",
@@ -179,7 +167,6 @@
         "extra_authorize": { "owner": "user" },
         "extra_token": {}
       },
-      "token_hosts": ["api.notion.com"],
       "status": {
         "url": "https://api.notion.com/v1/users/me",
         "account_field": "name",
@@ -203,7 +190,6 @@
         "extra_authorize": {},
         "extra_token": {}
       },
-      "token_hosts": ["api.airtable.com"],
       "status": {
         "url": "https://api.airtable.com/v0/meta/whoami",
         "account_field": "email",
@@ -226,8 +212,7 @@
         "requires_client_secret": false,
         "extra_authorize": { "token_access_type": "offline" },
         "extra_token": {}
-      },
-      "token_hosts": ["api.dropboxapi.com", "content.dropboxapi.com"]
+      }
     },
     "google": {
       "label": "Google",
@@ -247,7 +232,6 @@
         "extra_authorize": { "access_type": "offline", "prompt": "consent" },
         "extra_token": {}
       },
-      "token_hosts": ["www.googleapis.com", "oauth2.googleapis.com", "openidconnect.googleapis.com", "gmail.googleapis.com"],
       "status": {
         "url": "https://openidconnect.googleapis.com/v1/userinfo",
         "account_field": "email",
@@ -270,8 +254,7 @@
         "requires_client_secret": true,
         "extra_authorize": {},
         "extra_token": {}
-      },
-      "token_hosts": ["api.linear.app"]
+      }
     },
     "todoist": {
       "label": "Todoist",
@@ -289,8 +272,7 @@
         "requires_client_secret": true,
         "extra_authorize": {},
         "extra_token": {}
-      },
-      "token_hosts": ["api.todoist.com"]
+      }
     },
     "asana": {
       "label": "Asana",
@@ -308,8 +290,7 @@
         "requires_client_secret": true,
         "extra_authorize": {},
         "extra_token": {}
-      },
-      "token_hosts": ["app.asana.com"]
+      }
     },
     "jira": {
       "label": "Jira",
@@ -327,8 +308,7 @@
         "requires_client_secret": true,
         "extra_authorize": { "audience": "api.atlassian.com", "prompt": "consent" },
         "extra_token": {}
-      },
-      "token_hosts": ["api.atlassian.com"]
+      }
     },
     "clickup": {
       "label": "ClickUp",
@@ -346,8 +326,7 @@
         "requires_client_secret": true,
         "extra_authorize": {},
         "extra_token": {}
-      },
-      "token_hosts": ["api.clickup.com"]
+      }
     },
     "figma": {
       "label": "Figma",
@@ -366,7 +345,6 @@
         "extra_authorize": {},
         "extra_token": {}
       },
-      "token_hosts": ["api.figma.com"],
       "status": {
         "url": "https://api.figma.com/v1/me",
         "account_field": "handle",
@@ -391,7 +369,6 @@
         "extra_authorize": {},
         "extra_token": {}
       },
-      "token_hosts": ["graph.microsoft.com"],
       "status": {
         "url": "https://graph.microsoft.com/v1.0/me",
         "account_field": "userPrincipalName",
@@ -414,8 +391,7 @@
         "requires_client_secret": true,
         "extra_authorize": {},
         "extra_token": {}
-      },
-      "token_hosts": ["api.hubapi.com"]
+      }
     },
     "linkedin": {
       "label": "LinkedIn",
@@ -434,7 +410,6 @@
         "extra_authorize": {},
         "extra_token": {}
       },
-      "token_hosts": ["api.linkedin.com"],
       "status": {
         "url": "https://api.linkedin.com/v2/userinfo",
         "account_field": "name",

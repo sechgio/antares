@@ -142,95 +142,56 @@ _ANY_ARRAY: dict[str, Any] = {"type": "array"}
 @dataclass(frozen=True)
 class RunTypeMeta:
 
-    id: str
-    label_key: str
-    color_token: str
     options_schema: dict[str, Any] = field(default_factory=dict)
     files_schema: dict[str, Any] = field(default_factory=dict)
 
 
 RUN_TYPE_REGISTRY: dict[str, RunTypeMeta] = {
     "conversion": RunTypeMeta(
-        id="conversion",
-        label_key="history.runTypes.conversion",
-        color_token="var(--accent-green)",
         options_schema=_CONVERSION_OPTIONS_SCHEMA,
         files_schema=_NON_EMPTY_STRING_ARRAY,
     ),
     "formato": RunTypeMeta(
-        id="formato",
-        label_key="history.runTypes.formato",
-        color_token="var(--accent-primary)",
         options_schema=_FORMATO_OPTIONS_SCHEMA,
         files_schema=_ANY_ARRAY,
     ),
     "sellador": RunTypeMeta(
-        id="sellador",
-        label_key="history.runTypes.sellador",
-        color_token="var(--accent-amber, #fbbf24)",
         options_schema=_SELLADOR_OPTIONS_SCHEMA,
         files_schema=_ANY_ARRAY,
     ),
     "padron": RunTypeMeta(
-        id="padron",
-        label_key="history.runTypes.padron",
-        color_token="var(--accent-yellow)",
         options_schema=_PADRON_OPTIONS_SCHEMA,
         files_schema=_ANY_ARRAY,
     ),
     "volante": RunTypeMeta(
-        id="volante",
-        label_key="history.runTypes.volante",
-        color_token="var(--accent-secondary)",
         options_schema=_VOLANTE_OPTIONS_SCHEMA,
         files_schema=_ANY_ARRAY,
     ),
     "image_optimizer": RunTypeMeta(
-        id="image_optimizer",
-        label_key="history.runTypes.imageOptimizer",
-        color_token="var(--accent-purple, #a855f7)",
         options_schema=_IMAGE_OPTIMIZER_OPTIONS_SCHEMA,
         files_schema=_ANY_ARRAY,
     ),
     "reporte_campo": RunTypeMeta(
-        id="reporte_campo",
-        label_key="history.runTypes.reporteCampo",
-        color_token="var(--accent-orange, #fb923c)",
         options_schema=_REPORTE_CAMPO_OPTIONS_SCHEMA,
         files_schema=_ANY_ARRAY,
     ),
     "panel_aviso_corte": RunTypeMeta(
-        id="panel_aviso_corte",
-        label_key="history.runTypes.panelAvisoCorte",
-        color_token="var(--accent-rose, #fb7185)",
         options_schema=_PANEL_AVISO_CORTE_OPTIONS_SCHEMA,
         files_schema=_ANY_ARRAY,
     ),
     "evidencia_volanteo": RunTypeMeta(
-        id="evidencia_volanteo",
-        label_key="history.runTypes.evidenciaVolanteo",
-        color_token="var(--accent-teal, #2dd4bf)",
         options_schema=_EVIDENCIA_VOLANTEO_OPTIONS_SCHEMA,
         files_schema=_ANY_ARRAY,
     ),
     "informe_tecnico": RunTypeMeta(
-        id="informe_tecnico",
-        label_key="history.runTypes.informeTecnico",
-        color_token="var(--accent-cyan, #22d3ee)",
         options_schema=_INFORME_TECNICO_OPTIONS_SCHEMA,
         files_schema=_ANY_ARRAY,
     ),
     "informe_v2": RunTypeMeta(
-        id="informe_v2",
-        label_key="history.runTypes.informeV2",
-        color_token="var(--accent-sky, #38bdf8)",
         options_schema=_INFORME_V2_OPTIONS_SCHEMA,
         files_schema=_ANY_ARRAY,
     ),
     "ficha_tecnica": RunTypeMeta(
-        id="ficha_tecnica",
-        label_key="history.runTypes.fichaTecnica",
-        color_token="var(--accent-teal, #2dd4bf)",
         options_schema=_FICHA_TECNICA_OPTIONS_SCHEMA,
         files_schema=_ANY_ARRAY,
     ),

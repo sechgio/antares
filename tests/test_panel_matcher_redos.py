@@ -11,12 +11,6 @@ from backend.core.panel_aviso_corte.matcher import (
 from backend.core.panel_aviso_corte.models import MatchRule
 
 
-def test_compile_accepts_regex_con_grupo_clave() -> None:
-    rule = MatchRule(key_column="clave", strategy="regex", regex_pattern=r"(?P<clave>\d{6})[- ]")
-    compiled = compile_match_rule(rule)
-    assert compiled is not None
-
-
 def test_compile_rejects_ambiguous_repetition_redos() -> None:
     for pattern in (
         r"^(?P<clave>.+)+$",

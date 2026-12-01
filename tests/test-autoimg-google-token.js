@@ -187,7 +187,7 @@ async function main() {
       }
       throw new Error(`URL inesperada: ${url}`);
     };
-    sheets.getAuthUrl();
+    await sheets.beginBrowserOAuthFlow(() => {}, () => {});
     let exchangeError = null;
     try {
       await sheets.exchangeCode('code-b', 'http://127.0.0.1:42813');
@@ -220,8 +220,9 @@ async function main() {
       }
       throw new Error(`URL inesperada: ${url}`);
     };
-    sheets.getAuthUrl();
+    await sheets.beginBrowserOAuthFlow(() => {}, () => {});
     const connected = await sheets.exchangeCode('code-b-with-refresh', 'http://127.0.0.1:42813');
+    sheets.cancelBrowserOAuthFlow();
     assert(connected.refresh_token === 'refresh-B', 'OAuth normal conserva el refresh token nuevo');
     assert(persistedByScope.get('user-b')?.refresh_token === 'refresh-B', 'OAuth normal guarda el token de B en B');
 

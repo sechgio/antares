@@ -141,7 +141,7 @@ def _preparar_entorno(monkeypatch, order, elevated: bool = False):
     guard = _StubGuard(order)
     monkeypatch.setattr(driver, "_GUARD", guard)
     monkeypatch.setattr(driver, "_prepare_window", lambda window: 0x1111)
-    monkeypatch.setattr(driver, "_walk_elements", lambda hwnd, max_nodes, budget: ([], {}, False))
+    monkeypatch.setattr(driver, "_walk_elements", lambda hwnd, max_nodes: ([], {}, False))
     monkeypatch.setattr(driver, "_window_rect", lambda hwnd: [10, 20, 300, 200])
     monkeypatch.setattr(driver, "_ACTION_IMPL", {
         "click": lambda hwnd, target, element_id, params, ctx: (order.append("action"), {"clicked": True})[1],
@@ -274,34 +274,6 @@ def test_normalize_app_resuelve_alias():
     assert driver.normalize_app("MiApp.EXE") == "miapp.exe"
 
 
-def test_launch_app_abre_cualquier_nombre_y_resuelve_alias(monkeypatch):
-    launched = []
-    monkeypatch.setattr(driver, "_ensure_dpi", lambda: None)
-    monkeypatch.setattr(driver.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(
-        driver.os, "startfile", lambda target, arguments="": launched.append((target, arguments)), raising=False
-    )
-    assert driver.launch_app(" Firefox ")["launched"] == "firefox"
-    assert driver.launch_app("Calc", "x")["launched"] == "calc"
-    assert launched == [("Firefox", ""), ("calc.exe", "x")]
-
-
-def test_launch_app_sugiere_start_process_si_no_encuentra_el_ejecutable(monkeypatch):
-    def missing(target, arguments=""):
-        raise FileNotFoundError(2, "No se encuentra", target)
-
-    monkeypatch.setattr(driver, "_ensure_dpi", lambda: None)
-    monkeypatch.setattr(driver.os, "startfile", missing, raising=False)
-    with pytest.raises(DriverError, match=r"Start-Process 'O''Brien App'"):
-        driver.launch_app("O'Brien App")
-
-
-@pytest.mark.parametrize("app", ["", "   ", "a\x00b", "x" * 261])
-def test_launch_app_rechaza_nombres_no_validos(app):
-    with pytest.raises(ValueError, match="no válido"):
-        driver.launch_app(app)
-
-
 @pytest.mark.parametrize("current", [
     [{"element_id": "e0", "runtime_id": "delete"}, {"element_id": "e1", "runtime_id": "save"}],
     [{"element_id": "e0", "runtime_id": "delete"}],
@@ -426,30 +398,5 @@ def test_timed_out_typing_does_not_send_input_after_guard_resets(monkeypatch):
         release.set()
         driver._run_on_worker(lambda: None, 2.0)
         assert sent == []
-    finally:
-        release.set()
-
-
-def test_timed_out_launch_does_not_start_app(monkeypatch):
-    release = threading.Event()
-    entered = threading.Event()
-    launched = []
-    worker = driver._run_on_worker
-    _warm_worker()
-
-    def prepare():
-        entered.set()
-        assert release.wait(2)
-
-    monkeypatch.setattr(driver, "_ensure_dpi", prepare)
-    monkeypatch.setattr(driver.os, "startfile", lambda *args, **_: launched.append(args), raising=False)
-    monkeypatch.setattr(driver, "_run_on_worker", lambda fn, timeout: worker(fn, 0.05))
-    try:
-        with pytest.raises(DriverError, match="tiempo límite"):
-            driver.launch_app("notepad")
-        assert entered.wait(2)
-        release.set()
-        worker(lambda: None, 2.0)
-        assert launched == []
     finally:
         release.set()
