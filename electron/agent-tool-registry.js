@@ -238,7 +238,7 @@ const SEARCH_STOPWORDS = new Set([
   'with',
 ]);
 
-function rankTools(specs, args) {
+function rankTools(specs, args, enabled) {
   const modules = Array.isArray(args.modules) ? args.modules.map(String) : [];
   const query = normal(args.query);
   const words = query.split(/[^a-z0-9_]+/).filter((word) => word.length > 2 && !SEARCH_STOPWORDS.has(word));
@@ -257,9 +257,9 @@ function rankTools(specs, args) {
     );
   };
   const scored = specs
-    .map((spec) => [spec, score(spec)])
+    .map((spec) => [spec, score(spec), Number(enabled.has(spec.name))])
     .filter(([, value]) => value > 0)
-    .sort((a, b) => b[1] - a[1]);
+    .sort(([, aScore, aLoaded], [, bScore, bLoaded]) => bScore - aScore + (aLoaded - bLoaded) / 2);
   const floor = scored.length ? Math.ceil(scored[0][1] / 2) : 0;
   return scored
     .filter(([, value]) => value >= floor)
@@ -307,7 +307,7 @@ async function loadTools(args, sessionId, context) {
   }
   const found = names.length
     ? specs.filter((spec) => names.includes(spec.name)).slice(0, MAX_LOADED_TOOLS)
-    : rankTools(specs, args);
+    : rankTools(specs, args, enabled);
   const added = found.filter((spec) => !enabled.has(spec.name)).map((spec) => spec.name);
   const text = JSON.stringify({
     loaded: added,

@@ -105,6 +105,15 @@ const cases = {
     }
     assert(!SYSTEM_PROMPT.includes('El último tramo es obligatorio'), 'el prompt base no conserva la guía eliminada');
   },
+  'orienta la carga de herramientas en chats nuevos y guardados': () => {
+    for (const instructions of [SYSTEM_PROMPT, migrateInstructions(OLD_PROMPT)]) {
+      assert.match(instructions, /Si ya tienes la herramienta adecuada, úsala directamente/);
+      assert.match(instructions, /tools_load con names si sabes el nombre exacto o con query para buscar por tarea/);
+      assert.match(instructions, /Confirma el nombre en loaded o already_enabled y usa el esquema de la siguiente ronda/);
+      assert.match(instructions, /Si no hay coincidencias, afina la búsqueda o consulta los módulos con tools_load sin argumentos/);
+      assert.match(instructions, /busca con mcp_search si está disponible y usa los valores devueltos en mcp_call/);
+    }
+  },
   'la guía propone formatos compatibles con el chat y los paneles nativos': () => {
     const guide = RENDERING_GUIDE;
     assert.match(guide, /ask_user.*panel_show type=choice.*type=form/);

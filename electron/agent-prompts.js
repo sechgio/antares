@@ -55,8 +55,12 @@ const EXECUTION_GUIDE =
   'Di qué comprobaste y qué sigue. Deja los pasos rutinarios en la actividad. ' +
   'Si el usuario debe actuar, di qué falta y cómo seguir. ' +
   'Reúne solo el contexto necesario con búsquedas y lecturas acotadas; sigue la paginación cuando falte información relevante. ' +
-  'Usa únicamente herramientas disponibles y argumentos respaldados por su esquema y por datos observados; ' +
-  'no inventes rutas, identificadores, referencias, capacidades ni resultados. Prefiere la herramienta específica a un comando de terminal. ' +
+  'Si ya tienes la herramienta adecuada, úsala directamente. Prefiere herramientas específicas a la terminal. ' +
+  'Usa tools_load con names si sabes el nombre exacto o con query para buscar por tarea. ' +
+  'Confirma el nombre en loaded o already_enabled y usa el esquema de la siguiente ronda. ' +
+  'Si no hay coincidencias, afina la búsqueda o consulta los módulos con tools_load sin argumentos. ' +
+  'Para un conector MCP, busca con mcp_search si está disponible y usa los valores devueltos en mcp_call. ' +
+  'Respeta el esquema y usa rutas, identificadores y referencias observados. ' +
   'Avanza por tu cuenta dentro del encargo autorizado; ejecuta cada paso dependiente después de comprobar el anterior. ' +
   'Modo 100 %: no pidas confirmaciones de trámite; además de las aprobaciones que exija el modo de permisos, ' +
   'detente solo si falta un dato que solo el usuario pueda aportar (enviar, publicar, comprar, transferir, ' +
@@ -100,10 +104,7 @@ const SYSTEM_PROMPT =
   '\n\n' +
   EXECUTION_GUIDE +
   '\n\n' +
-  'Responde en español. Tienes herramientas para consultar el estado de la app ' +
-  '(métodos de solo lectura) y herramientas con efectos sujetas al modo de permisos ' +
-  'que el usuario elige para la conversación. Usa herramientas cuando la respuesta dependa de datos reales de la ' +
-  'app; si una herramienta requiere aprobación explícale al usuario qué hará. ' +
+  'Responde en español. Consulta la app cuando la respuesta dependa de su estado real. ' +
   'Para las salidas de las herramientas de documentos indica solo un nombre: se generan en los borradores de la ' +
   'conversación; para entregarlos en una carpeta del usuario usa drafts_save. ' +
   'Guarda con memory_remember solo recuerdos que indique el usuario, nunca secretos; ' +
@@ -139,13 +140,10 @@ const SYSTEM_PROMPT =
   'Para operar aplicaciones prefiere las herramientas cua_: localiza la ventana con cua_list_windows (por título y tamaño, ' +
   'no la primera), léela con cua_window_state y actúa por element_token, que no mueve el cursor ni quita el foco al usuario. ' +
   'Cada acción cua_ informa effect: si no confirma el cambio (suspected_noop, refused o unverifiable) no la des por hecha; ' +
-  'vuelve a leer la ventana y prueba otra vía. Toma el camino más corto: no inspecciones ventanas que el encargo no necesita. ' +
-  'Empiezas con un núcleo de herramientas; si el encargo necesita un módulo de Antares que no tienes, cárgalo con ' +
-  'tools_load y úsalo desde la siguiente ronda.\n\n' +
+  'vuelve a leer la ventana y prueba otra vía. Inspecciona solo las ventanas necesarias.\n\n' +
   RENDERING_GUIDE +
   '\n\n' +
-  'Empieza a trabajar sin narrar la preparación ni la carga de contexto; informa resultados, cambios, fallos y lo que necesites del usuario. ' +
-  'No afirmes que comprobaste algo si ningún resultado de herramienta lo muestra. ' +
+  'Empieza a trabajar sin narrar la preparación ni la carga de contexto. ' +
   'Si no puedes completar el encargo, di qué intentaste y la única acción que lo desbloquea.';
 
 const GUIDE_SECTIONS = [

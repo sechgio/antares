@@ -65,6 +65,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las frases de trabajo y razonamiento del chat se animan suavemente mientras el Bot está activo. Movimiento reducido conserva una breve entrada en opacidad.
 - Búsqueda en conversaciones más rápida.
 - Las herramientas MCP locales responden más rápido.
+- El Agente busca herramientas por tarea cuando le falta una. Entre coincidencias igual de relevantes, carga primero las que aún no tiene disponibles.
 - Límites de rutinas configurables por Bot desde las opciones avanzadas. El máximo admite de 1 a 10 rutinas y el intervalo mínimo para las que programa el Bot, de 5 a 1440 minutos. Los valores predeterminados siguen siendo 3 rutinas y 30 minutos.
 - El panel del Agente muestra los bots en una sola lista. Se retiró el acceso fijo a Antares. Los bots personalizados tienen un historial plegable. Los chats de Antares y los de bots eliminados se encuentran por título con la búsqueda de Bots.
 - La sección «Ocultos» de Bots muestra directamente los bots y chats ocultos, incluso cuando el historial está plegado o el bot queda fuera del límite de la lista.
