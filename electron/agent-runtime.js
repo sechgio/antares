@@ -157,6 +157,12 @@ async function _open(options = {}) {
       scope: 'session',
       initial: () => ({ rooms: {} }),
     });
+    const WorkDoc = pi.defineDoc({
+      kind: 'antares.agent.work',
+      version: 1,
+      scope: 'session',
+      initial: () => require('./agent-work-policy').emptyDoc(),
+    });
     const PlanDoc = pi.defineDoc({
       kind: 'antares.agent.plans',
       version: 1,
@@ -186,6 +192,7 @@ async function _open(options = {}) {
       WaitsDoc,
       BudgetDoc,
       RoomsDoc,
+      WorkDoc,
       PlanDoc,
       compaction: settings.compaction,
       dir,
@@ -2078,6 +2085,8 @@ module.exports = {
     agent_messages_search: messagesSearch,
     agent_message_origin: messageOrigin,
     agent_rooms_list: roomsList,
+    agent_inbox_list: () => require('./agent-work').inboxList(),
+    agent_suggestion_dismiss: (params) => require('./agent-work').dismissSuggestion(params),
     agent_memory_share: memoryShare,
     agent_message_send: messageSend,
     agent_tools_list: toolsList,

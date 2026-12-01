@@ -166,6 +166,7 @@ def test_roles_amplian_solo_el_worker_y_permiten_sustraer_herramientas():
     assert "canvas_create" not in explorer
     assert "canvas_create" in worker
     assert "artifact_print" not in worker
+    assert "memory_forget" not in worker and "memory_tidy" not in worker
     assert set(subagent.allowed_tool_names(None, None, exclude_tools=["canvas_list"])) == explorer - {"canvas_list"}
 
 

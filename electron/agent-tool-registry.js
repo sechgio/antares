@@ -14,7 +14,7 @@ const TOOLS_LOAD = 'tools_load';
 
 const CORE_MODULES = new Set(['computer', 'documents', 'drafts', 'agent', 'plan']);
 const CORE_TOOLS = new Set([SUBAGENT_TOOL, TOOLS_LOAD, 'task_schedule', ...mcpProxy.META]);
-const MEMORY_TOOLS = ['memory_search', 'memory_explain', 'memory_remember', 'procedure_learn'];
+const MEMORY_TOOLS = ['memory_search', 'memory_explain', 'memory_remember', 'memory_forget', 'memory_tidy', 'procedure_learn'];
 
 const MAX_LOADED_TOOLS = 25;
 
@@ -32,7 +32,7 @@ async function allToolSpecs() {
   merged.set(reportTool.name, reportTool);
   const eventTool = require('./agent-events').TOOL;
   merged.set(eventTool.name, eventTool);
-  for (const tool of nativeTools().nativeToolSpecs()) {
+  for (const tool of [...nativeTools().nativeToolSpecs(), ...require('./agent-work').TOOLS]) {
     const current = merged.get(tool.name);
     merged.set(tool.name, {
       ...current,
@@ -280,7 +280,7 @@ async function loadTools(args, sessionId, context) {
           'agent_message',
           'agent_check',
           'agent_stop',
-          'agent_room',
+          'agent_room', 'work_item', 'agent_mail', 'look_around', 'skills_guide', 'agent_report',
           'profile_propose',
           'wait_event',
           ...mcpProxy.META,

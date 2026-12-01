@@ -8,6 +8,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Los agentes se escriben entre sí con `agent_mail` (question, handoff o status) y comparten un expediente con `work_item`. Una question termina el turno y la respuesta llega después; status no despierta; un worker no cede el encargo. El delegado cierra una sola vez con `agent_report`. `look_around` solo propone. Lo que te necesita aparece en la barra de Bots y en Tareas de los Bots. `memory_forget` olvida hechos no confirmados y `memory_tidy` ordena sin añadir líneas ni pasar del 25 %. El techo del prompt base sube de 18200 a 19000 tokens: esas herramientas entran en el núcleo (~776 tokens) y el margen anterior no daba para recortar otras guías.
 - Puedes pedir un agente nuevo en el chat de Agentes. Revisa y ajusta la propuesta antes de guardar y abre el agente desde la misma tarjeta.
 - Cada Bot puede guardar hasta tres modelos de respaldo en orden y elegir un modelo para capturar recuerdos, consolidar el diario y compactar conversaciones. Si el proveedor sigue devolviendo un 429 o un 5xx antes de ejecutar efectos, el turno puede continuar con un respaldo y registra qué modelo usó. Complementos admite conectar xAI (Grok).
 - Un Bot puede activarse cuando llega una fila nueva a una hoja

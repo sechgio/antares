@@ -363,8 +363,8 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     if (spec.name === 'agent_progress_note') {
       return { text: JSON.stringify(await require('./agent-tasks').progressNote(args || {}, sessionId)) };
     }
-    if (spec.name === 'agent_room') {
-      return { text: JSON.stringify(await require('./agent-rooms').act(args || {}, sessionId)) };
+    if (require('./agent-work').handles(spec.name)) {
+      return { text: JSON.stringify(await require('./agent-work').dispatch(spec.name, args || {}, sessionId)) };
     }
     if (spec.name === 'task_schedule') {
       if (spec.gated && (args || {}).action !== 'list') {
