@@ -5,7 +5,6 @@ import { chunkArray } from './chunk';
 export type PdfOrientation = 'landscape' | 'portrait';
 
 export const PX_PER_MM = 3.7795;
-export const DEFAULT_JPEG_QUALITY = 0.92;
 export const PDF_EXPORT_BATCH_SIZE = 10;
 
 const A4_LANDSCAPE = { widthMm: 297, heightMm: 210 } as const;
