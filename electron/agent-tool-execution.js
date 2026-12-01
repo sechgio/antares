@@ -23,7 +23,6 @@ const {
 const mcpProxy = require('./agent-mcp-proxy');
 const { resolvePortableProfile } = require('./agent-profiles');
 const {
-  loadTools,
   nativeTools,
   nativeContext,
   profileFilter,
@@ -34,7 +33,7 @@ const {
 } = require('./agent-tool-registry');
 const { turnState, noteToolResult, callSignature, errorSignature, blockModelFallback } = require('./agent-turn-state');
 const { requiredSkills, UI_ACTION_TOOLS, CHILD_CONTROL_TOOLS, beforeTool, callKey } = require('./agent-tool-gating');
-const { searchSessions, dispatchAndWait, dispatchMeta, dispatchNative } = require('./agent-tool-dispatch');
+const { searchSessions, dispatchAndWait, dispatchMeta, dispatchNative, dispatchCatalogTool } = require('./agent-tool-dispatch');
 
 const REPLAY_SAFE_EFFECTS = new Set([...CHILD_CONTROL_TOOLS, 'agent_delegate', 'agent_message', 'agent_stop']);
 
@@ -377,7 +376,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
       return { text: JSON.stringify(await require('./agent-events').wait(args || {}, sessionId, api, context)) };
     if (spec.name === 'sessions_search')
       return { text: JSON.stringify(await searchSessions(args || {}, sessionId, context)) };
-    return loadTools(args || {}, sessionId, context);
+    return dispatchCatalogTool(spec.name, args || {}, sessionId, api, context);
   }
   const callId = dispatchCallId(api.callId, api.taskId);
   const approvalId = shared.approvalsByCall.get(callKey(sessionId, callId));

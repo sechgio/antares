@@ -7,8 +7,21 @@ import { useToast } from '../../hooks/useToast';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 import { EMPTY_SIDEBAR_PREFS, parseSidebarPrefs, toggleId, type SidebarPrefs } from './SidebarItemMenu';
+import type { AgentProfileProposal } from './AgentProfileProposalCard';
 
 const SIDEBAR_KEY = 'antares-agent-sidebar';
+
+type ProfileEditing = AgentProfile | { proposal: AgentProfileProposal } | 'new' | null;
+
+export function profileEditorProps(editing: ProfileEditing, provider: string) {
+  if (!editing) return null;
+  const proposal = editing !== 'new' && 'proposal' in editing ? editing.proposal : undefined;
+  const profile = editing !== 'new' && 'name' in editing ? editing : null;
+  return {
+    key: profile?.id ?? proposal?.id ?? 'new',
+    props: { profile, proposal, canStartChat: Boolean(provider) && !proposal },
+  };
+}
 
 export const DEFAULT_BOT = 'antares-agent';
 export const BOT_SIDEBAR_BREAKPOINT = 768;
@@ -44,14 +57,26 @@ export function useAgentSidebar({
 
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= BOT_SIDEBAR_BREAKPOINT);
   const [profiles, setProfiles] = useState<AgentProfile[]>([]);
-  const [editing, setEditing] = useState<AgentProfile | 'new' | null>(null);
+  const [editing, setEditing] = useState<ProfileEditing>(null);
+  const [acceptedProposals, setAcceptedProposals] = useState<Record<string, string>>({});
+
+  const saveProfile = (saved: AgentProfile, proposalId?: string) => {
+    setProfiles((prev) =>
+      [...prev.filter((p) => p.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name, 'es')),
+    );
+    if (proposalId) setAcceptedProposals((current) => ({ ...current, [proposalId]: saved.id }));
+    setEditing(null);
+  };
 
   useEffect(() => {
     let cancelled = false;
     agentApi
       .agentProfilesList()
       .then((res) => {
-        if (!cancelled) setProfiles(res.profiles);
+        if (!cancelled) {
+          setProfiles(res.profiles);
+          if (res.accepted_proposals) setAcceptedProposals((current) => ({ ...res.accepted_proposals, ...current }));
+        }
       })
       .catch(() => {});
     return () => {
@@ -232,6 +257,8 @@ export function useAgentSidebar({
     setSidebarOpen,
     profiles,
     setProfiles,
+    acceptedProposals,
+    saveProfile,
     editing,
     setEditing,
     botOptions,

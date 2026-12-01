@@ -33,6 +33,7 @@ from backend.core.integrations import mcp_servers as _mcp_servers
 from backend.core.integrations.types import JsonObject
 from backend.core.ipc_catalog import input_schema_for
 from backend.handlers.common import validate_params, with_locale
+from backend.ipc_protocol import send_notification
 
 logger = logging.getLogger(__name__)
 
@@ -655,6 +656,7 @@ def _dispatch(params: JsonObject) -> JsonObject:
         _record_outcome(session_id, name, status)
         with _inflight_lock:
             _inflight.pop(op_id, None)
+        send_notification("agent.dispatch_finished", {"session_id": session_id, "call_id": call_id})
 
     threading.Thread(target=_run, name=f"agent-dispatch-{op_id}", daemon=True).start()
     return {"result": None, "dispatch": record}

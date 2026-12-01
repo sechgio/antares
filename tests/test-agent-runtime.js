@@ -550,6 +550,11 @@ async function main() {
       priced.contextWindow === 102400 + 16384 && huge.contextWindow === 400000 + 16384,
       'pi-durable compacta al 80 % de la ventana de trabajo',
     );
+    const reasoningWindow = define({ capabilities: { context_window: 128000, reasoning: true } }, 'reasoner');
+    assert(
+      reasoningWindow.maxTokens === 32000 && reasoningWindow.contextWindow - 16384 === 89600,
+      'la compactación durable puede actuar antes de la poda al reservar la salida de razonamiento',
+    );
     const { withWorkingWindow } = require('../electron/agent-execution');
     const seen = [];
     const wrappedApi = withWorkingWindow({
@@ -681,6 +686,55 @@ async function main() {
     await runtime.shutdown();
   }
   const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
+
+  {
+    const { fauxProvider } = await import('@earendil-works/pi-ai');
+    const { bridge } = makeBridge();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-proposal-'));
+    const provider = fauxProvider();
+    const open = async () => {
+      runtime._internal._providerOverrides.set('faux', provider.provider);
+      await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
+    };
+    const fields = { name: 'Revisor', description: 'Revisa informes', instructions: 'Señala datos faltantes.' };
+    try {
+      await open();
+      provider.setResponses([
+        fauxAssistantMessage([fauxToolCall('tools_load', { names: ['profile_propose'] })], { stopReason: 'toolUse' }),
+        fauxAssistantMessage([fauxToolCall('profile_propose', fields)], { stopReason: 'toolUse' }),
+        fauxAssistantMessage('Revisa la propuesta.'),
+      ]);
+      const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+      await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Crea un agente que revise informes.' });
+      assert(await waitIdle(session.id), 'el turno de propuesta termina');
+      const proposal = async () => {
+        const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
+        const call = messages.flatMap((message) => message.tool_calls || []).find((tool) => tool.name === 'profile_propose');
+        if (call?.status !== 'done') throw new Error(`Propuesta: ${call?.status} ${call?.result}`);
+        return JSON.parse(call.result).profile_proposal;
+      };
+      const draft = await proposal();
+      assert(draft.name === fields.name && /^[a-f0-9]{64}$/.test(draft.id), 'la propuesta se proyecta en el historial');
+      assert((await runtime.handlers.agent_profiles_list()).profiles.length === 0, 'el modelo no crea perfiles');
+      const edited = { ...fields, name: 'Revisor técnico', proposal_id: draft.id };
+      const [first, second] = await Promise.all([
+        runtime.handlers.agent_profile_save(edited),
+        runtime.handlers.agent_profile_save(edited),
+      ]);
+      assert(first.profile.id === second.profile.id, 'dos confirmaciones crean un solo perfil');
+      await runtime.shutdown();
+      await open();
+      const saved = await runtime.handlers.agent_profiles_list();
+      assert((await proposal()).id === draft.id && saved.accepted_proposals[draft.id] === first.profile.id &&
+        saved.profiles.length === 1 && saved.profiles[0].name === edited.name, 'la propuesta y su aceptación sobreviven al reinicio');
+      await runtime.handlers.agent_profile_delete({ id: first.profile.id });
+      await require('node:assert/strict').rejects(runtime.handlers.agent_profile_save(edited), /fue borrado/);
+      assert((await runtime.handlers.agent_profiles_list()).profiles.length === 0, 'la propuesta aceptada no recrea un perfil borrado');
+    } finally {
+      await runtime.shutdown();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
 
   {
     const { fauxProvider } = await import('@earendil-works/pi-ai');
@@ -7191,6 +7245,8 @@ for line in sys.stdin:
     shared.toolSpecs.set('efecto_0', { name: 'efecto_0', gated: true });
     shared.toolSpecs.set('efecto_1', { name: 'efecto_1', gated: true });
     const many = [tool('efecto_0'), tool('efecto_1'), ...Array.from({ length: 140 }, (_, i) => tool(`lectura_${i}`))];
+    const breakpoint = { type: 'ephemeral', ttl: '1h' };
+    many.at(-1).cache_control = breakpoint;
     sent.push({
       tools: many,
       messages: [{ role: 'assistant', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'efecto_1' } }] }],
@@ -7201,6 +7257,11 @@ for line in sys.stdin:
     assert(
       names.includes('efecto_1') && !names.includes('efecto_0'),
       'se conservan las herramientas ya llamadas y se descartan antes las que tienen efecto',
+    );
+    assert(
+      !names.includes(many.at(-1).function.name) && capped.tools.at(-1).cache_control === breakpoint &&
+      many.at(-1).cache_control === breakpoint && !many.some((entry) => entry !== many.at(-1) && entry.cache_control),
+      'el corte mueve el marcador de Claude/OpenRouter a la última herramienta enviada sin modificar el original',
     );
     const few = { tools: many.slice(0, 5), messages: [] };
     sent.push(few);

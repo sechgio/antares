@@ -19,6 +19,7 @@ import QuestionCard from './QuestionCard';
 import { STATUS_LABELS } from './ScheduledTaskHistory';
 import { ApprovalCard, AssistantTurn, DaySeparator, MessageRow, dayLabel } from './AgentTimeline';
 import { PlanCard } from './AgentPlanCard';
+import { AgentProfileProposalCard, readProfileProposal, type AgentProfileProposal } from './AgentProfileProposalCard';
 import type { useAgentTranscript } from './useAgentTranscript';
 
 export function AgentTranscript({
@@ -39,6 +40,10 @@ export function AgentTranscript({
   decideWithRule,
   activeProfile,
   onOpenModule,
+  profiles,
+  acceptedProposals,
+  onReviewProfile,
+  onOpenProfile,
 }: {
   transcript: ReturnType<typeof useAgentTranscript>;
   session: AgentSession | null;
@@ -57,6 +62,10 @@ export function AgentTranscript({
   decideWithRule: (approval: AgentApproval, channel: AgentChannel, rule: 'allow' | 'deny') => Promise<void>;
   activeProfile: AgentProfile | null;
   onOpenModule: ((module: string, id?: string) => void) | undefined;
+  profiles: AgentProfile[];
+  acceptedProposals: Record<string, string>;
+  onReviewProfile: (proposal: AgentProfileProposal) => void;
+  onOpenProfile: (profile: AgentProfile) => Promise<void>;
 }) {
   const {
     hasArtifacts,
@@ -249,6 +258,23 @@ export function AgentTranscript({
                       )
                     }
                   />
+                )}
+                {messagesSessionId === sessionId && turn.role === 'assistant' && turn.messages.flatMap((message) =>
+                  (message.tool_calls ?? []).map((call) => {
+                    const proposal = readProfileProposal(call);
+                    if (!proposal) return null;
+                    const acceptedId = acceptedProposals[proposal.id];
+                    return (
+                      <AgentProfileProposalCard
+                        key={proposal.id}
+                        proposal={proposal}
+                        acceptedId={acceptedId}
+                        profile={profiles.find((profile) => profile.id === acceptedId)}
+                        onReview={onReviewProfile}
+                        onOpen={onOpenProfile}
+                      />
+                    );
+                  }),
                 )}
               </div>
             );

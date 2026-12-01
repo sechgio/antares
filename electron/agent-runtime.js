@@ -335,9 +335,15 @@ function identityFields(params, existing) {
   return { ...(identity ? { identity } : {}), ...(soul ? { soul } : {}), ...(user ? { user } : {}) };
 }
 
+function profilesResponse({ profiles = {}, accepted_proposals } = {}) {
+  return {
+    profiles: Object.values(profiles).sort((a, b) => a.name.localeCompare(b.name, 'es')),
+    ...(accepted_proposals ? { accepted_proposals } : {}),
+  };
+}
+
 async function profilesList() {
-  const profiles = Object.values(await _profiles()).sort((a, b) => a.name.localeCompare(b.name, 'es'));
-  return { profiles };
+  return profilesResponse(await shared.state.harness.snapshot(shared.state.ProfilesDoc, ctx()));
 }
 
 async function profileModel(raw) {
@@ -353,7 +359,39 @@ async function profileModel(raw) {
   return { provider, model };
 }
 
+function readProposalId({ id, proposal_id: proposalId }) {
+  if (proposalId !== undefined && (id !== undefined || typeof proposalId !== 'string'
+    || !/^[a-f0-9]{64}(?![\s\S])/.test(proposalId))) {
+    throw validation('La propuesta solo se admite al crear un agente');
+  }
+  return proposalId;
+}
+
+async function persistProfile(tx, profile, existing, params, proposalId) {
+  const doc = await tx.doc(shared.state.ProfilesDoc);
+  const accepted = proposalId && doc.accepted_proposals?.[proposalId];
+  if (accepted) {
+    if (!doc.profiles[accepted]) throw notFound('El agente de esta propuesta fue borrado');
+    return JSON.parse(JSON.stringify(doc.profiles[accepted]));
+  }
+  const current = doc.profiles[profile.id];
+  if (existing && !current) throw notFound('El agente ya no existe');
+  if (!existing && Object.keys(doc.profiles).length >= MAX_PROFILES) {
+    throw validation(`Ya tienes ${MAX_PROFILES} agentes; borra alguno antes de crear otro`);
+  }
+  const maxRoutines = params.max_routines === undefined ? current?.max_routines : params.max_routines;
+  const routineMinMinutes = params.routine_min_minutes === undefined ? current?.routine_min_minutes : params.routine_min_minutes;
+  if (maxRoutines != null) profile.max_routines = maxRoutines;
+  if (routineMinMinutes != null) profile.routine_min_minutes = routineMinMinutes;
+  Object.assign(profile, identityFields(params, current));
+  if (current?.onboarded_at) profile.onboarded_at = current.onboarded_at;
+  doc.profiles[profile.id] = profile;
+  if (proposalId) doc.accepted_proposals = { ...doc.accepted_proposals, [proposalId]: profile.id };
+  return profile;
+}
+
 async function profileSave(params = {}) {
+  const proposalId = readProposalId(params);
   if (
     params.color !== undefined &&
     (typeof params.color !== 'string' || !/^(?:#[0-9a-fA-F]{6})?(?![\s\S])/.test(params.color))
@@ -453,22 +491,8 @@ async function profileSave(params = {}) {
     created_at: existing ? existing.created_at : now,
     updated_at: now,
   };
-  await shared.state.harness.commit(async (tx) => {
-    const doc = await tx.doc(shared.state.ProfilesDoc);
-    const current = doc.profiles[profile.id];
-    if (existing && !current) throw notFound('El agente ya no existe');
-    if (!existing && Object.keys(doc.profiles).length >= MAX_PROFILES) {
-      throw validation(`Ya tienes ${MAX_PROFILES} agentes; borra alguno antes de crear otro`);
-    }
-    const maxRoutines = params.max_routines === undefined ? current?.max_routines : params.max_routines;
-    const routineMinMinutes = params.routine_min_minutes === undefined ? current?.routine_min_minutes : params.routine_min_minutes;
-    if (maxRoutines != null) profile.max_routines = maxRoutines;
-    if (routineMinMinutes != null) profile.routine_min_minutes = routineMinMinutes;
-    Object.assign(profile, identityFields(params, current));
-    if (current?.onboarded_at) profile.onboarded_at = current.onboarded_at;
-    doc.profiles[profile.id] = profile;
-  }, ctx());
-  return { profile };
+  const saved = await shared.state.harness.commit((tx) => persistProfile(tx, profile, existing, params, proposalId), ctx());
+  return { profile: saved };
 }
 
 async function profileDelete(params = {}) {
