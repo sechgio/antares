@@ -130,6 +130,7 @@ export function AgentMessageQueue({
                             requestId: item.requestId,
                             attachments: item.attachments ?? [],
                             correction: item.correction === true,
+                            delivery: item.delivery,
                           });
                       }}
                     >

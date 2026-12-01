@@ -64,6 +64,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+
+- En el chat de un agente, **Enviar** e Intro añaden indicaciones al encargo en curso en el orden en que las envías. Las aprobaciones pendientes siguen a la espera de tu decisión.
 - Las delegaciones que usan la API directa de Claude piden cinco minutos de caché. El diagnóstico local registra el tiempo al primer token, la duración de la llamada y los tokens nuevos, leídos y escritos en caché.
 - Antares carga antes la fuente de la interfaz y evita inicializar el motor de conversaciones al abrir las herramientas locales. Reportes de Campo muestra de inmediato la hoja del panel seleccionado.
 - Antares ocupa menos y reserva menos memoria: el backend deja de incluir pandas y numpy (unos 375 MB menos de memoria reservada al arrancar), la app carga menos JavaScript al abrirse y el agente se empaqueta con solo los módulos que usa. Los PDF de Padrones y Volantes se ven igual.

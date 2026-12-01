@@ -4059,6 +4059,70 @@ async function main() {
 
   {
     const { bridge, state } = makeBridge();
+    let nextMessages;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-mensajes-en-curso-'));
+    const { fauxProvider } = await import('@earendil-works/pi-ai');
+    const faux = fauxProvider();
+    const open = async () => {
+      runtime._internal._providerOverrides.set('faux', faux.provider);
+      await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
+    };
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('db_clear', {})], { stopReason: 'toolUse' }),
+      (context) => {
+        nextMessages = JSON.stringify(context.messages);
+        return fauxAssistantMessage('Incluí las dos indicaciones.');
+      },
+    ]);
+    await open();
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const send = (content, requestId) =>
+      runtime.handlers.agent_message_send({
+        session_id: session.id,
+        content,
+        ...(requestId ? { request_id: requestId, delivery: 'steer' } : {}),
+      });
+    await send('Revisa el informe');
+    assert(await waitFor(() => state.approvals.size === 1), 'la herramienta espera la decisión del usuario');
+    const [approval] = state.approvals.values();
+    const updates = ['¿Cómo vas?', 'Incluye los anexos'];
+    for (const [index, content] of updates.entries()) {
+      const requestId = 'update-' + index;
+      assert((await send(content, requestId)).accepted, 'acepta el mensaje durante la aprobación');
+      assert((await send(content, requestId)).duplicate, 'el mismo envío solo se registra una vez');
+    }
+    const visible = await runtime.handlers.agent_messages_page({ session_id: session.id });
+    assert(
+      JSON.stringify(visible.messages.filter((message) => message.received).map((message) => message.content)) ===
+        JSON.stringify(updates),
+      'la vista reciente muestra las dos indicaciones recibidas antes de que el modelo las procese',
+    );
+    assert(state.approvals.get(approval.id).status === 'pending', 'los mensajes mantienen la aprobación');
+    assert(state.dispatches.length === 0, 'la herramienta sigue esperando la decisión');
+    await runtime.handlers.agent_deny({ approval_id: approval.id });
+    assert(await waitIdle(session.id), 'el encargo termina tras resolver la aprobación');
+    assert(
+      nextMessages?.includes(updates[0]) && nextMessages.indexOf(updates[0]) < nextMessages.indexOf(updates[1]),
+      'el modelo recibe ambas indicaciones en orden en su siguiente paso',
+    );
+    const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    const userMessages = messages.filter((message) => message.role === 'user').map((message) => message.content);
+    assert(JSON.stringify(userMessages) === JSON.stringify(['Revisa el informe', ...updates]), 'el historial conserva el orden sin duplicados');
+    assert(state.dispatches.length === 0, 'rechazar la aprobación impide ejecutar la herramienta');
+    await runtime.shutdown();
+    await open();
+    const reopened = await runtime.handlers.agent_messages_page({ session_id: session.id });
+    assert(
+      JSON.stringify(reopened.messages.filter((message) => message.role === 'user').map((message) => message.content)) ===
+        JSON.stringify(userMessages),
+      'al reabrir SQLite el historial conserva las indicaciones',
+    );
+    assert(!reopened.messages.some((message) => message.received), 'el historial consolidado no repite las indicaciones');
+    await runtime.shutdown();
+  }
+
+  {
+    const { bridge, state } = makeBridge();
     let sawCorrection = false;
     await openFaux(
       [

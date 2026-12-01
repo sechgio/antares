@@ -114,6 +114,7 @@ export function AgentComposer({
     canAttach,
     attachFiles,
     send,
+    deferSend,
     sending,
     stopping,
     canSendDraft,
@@ -127,6 +128,8 @@ export function AgentComposer({
   const [composerOptionsOpen, setComposerOptionsOpen] = useState(false);
   const composerOptionsId = useId();
   const composerOptionsRef = useRef<HTMLButtonElement>(null);
+  const working = running || pending.length > 0;
+  const sendDisabled = (!sessionId && !provider) || !canSendDraft || modelBusy || stopping || (!working && sending) || selectingWorkspace;
   return (
     <>
       {session && (
@@ -314,33 +317,7 @@ export function AgentComposer({
               <span className="truncate">{session?.model || model || providerLabel || 'Proveedor IA'}</span>
             </span>
           )}
-          {(running || pending.length > 0) && (
-            <div className="flex shrink-0 items-center gap-0.5">
-              <Button
-                variant="ghost"
-                size="none"
-                className="size-8 rounded-full"
-                aria-label="Dejar para después"
-                onClick={() => void send()}
-                disabled={!canSendDraft || modelBusy || stopping || sending}
-                title="Dejar para después (Intro)"
-              >
-                <ListOrdered size={15} aria-hidden="true" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="none"
-                className="size-8 rounded-full"
-                aria-label="Indicar ahora"
-                onClick={() => void send(true)}
-                disabled={!canSendDraft || modelBusy || stopping || sending || sendingCorrection}
-                title="Indicar ahora"
-              >
-                <CornerDownRight size={15} aria-hidden="true" />
-              </Button>
-            </div>
-          )}
-          {(running || pending.length > 0) && (
+          {working && (
             <button
               type="button"
               className="agent-stop flex size-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50"
@@ -352,19 +329,17 @@ export function AgentComposer({
               <Square size={12} fill="currentColor" aria-hidden="true" />
             </button>
           )}
-          {!running && pending.length === 0 && (
-            <Button
-              variant="none"
-              size="none"
-              className="agent-send flex size-8 shrink-0 items-center justify-center rounded-full"
-              onClick={() => void send()}
-              disabled={(!sessionId && !provider) || !canSendDraft || modelBusy || sending || selectingWorkspace}
-              aria-label="Enviar"
-              title="Enviar (Intro)"
-            >
-              <ArrowUp size={16} strokeWidth={2.5} aria-hidden="true" />
-            </Button>
-          )}
+          <Button
+            variant="none"
+            size="none"
+            className="agent-send flex size-8 shrink-0 items-center justify-center rounded-full"
+            onClick={() => void send()}
+            disabled={sendDisabled}
+            aria-label="Enviar"
+            title="Enviar (Intro)"
+          >
+            <ArrowUp size={16} strokeWidth={2.5} aria-hidden="true" />
+          </Button>
         </div>
         <div
           id={composerOptionsId}
@@ -451,6 +426,28 @@ export function AgentComposer({
               onChange={(effort) => void changeReasoning(effort)}
               disabled={sending || reasoningBusy || modelBusy || running || stopping || pending.length > 0}
             />
+          )}
+          {working && (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void deferSend()}
+                disabled={sendDisabled || sending}
+              >
+                <ListOrdered size={14} aria-hidden="true" />
+                Dejar para después
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void send(true)}
+                disabled={sendDisabled || sending || sendingCorrection}
+              >
+                <CornerDownRight size={14} aria-hidden="true" />
+                {pending.length > 0 ? 'Indicar y rechazar aprobaciones' : 'Indicar ahora'}
+              </Button>
+            </>
           )}
           <span className="ml-auto" aria-hidden="true" />
           <ContextUsage

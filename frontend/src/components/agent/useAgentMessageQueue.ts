@@ -4,10 +4,10 @@ import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
 import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 import { useConversationDrafts } from './useConversationDrafts';
+import { QUEUE_KEY, readQueuedMessages } from './agentMessageQueueStorage';
 import type { useAgentTranscript } from './useAgentTranscript';
 
 export const ATTACHMENT_ONLY_LABEL = 'Mensaje con adjuntos';
-const QUEUE_KEY = 'antares-agent-queue';
 const PAUSED_QUEUES_KEY = 'antares-agent-paused-message-queues';
 
 type SendIntent = Readonly<{
@@ -16,6 +16,7 @@ type SendIntent = Readonly<{
   requestId: string;
   attachments: readonly string[];
   correction: boolean;
+  delivery?: 'steer';
   skillId?: string;
 }>;
 
@@ -78,42 +79,7 @@ export function useAgentMessageQueue({
   const canSendDraft = Boolean(draft.trim() || attachments.length) && (Boolean(sessionId) || !attachingInitialDraft);
   const canAttach = Boolean(sessionId) || !sending;
 
-  const [queued, setQueued] = useState<
-    {
-      session: string;
-      text: string;
-      requestId: string;
-      attachments?: string[];
-      failed?: boolean;
-      correction?: boolean;
-      needsFiles?: boolean;
-    }[]
-  >(() => {
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
-      return Array.isArray(saved)
-        ? saved
-            .filter((item) => item && typeof item.session === 'string' && typeof item.text === 'string')
-            .map((item) => ({
-              session: item.session,
-              text: item.text,
-              requestId: typeof item.requestId === 'string' ? item.requestId : newRequestId(),
-              attachments: Array.isArray(item.attachments)
-                ? item.attachments.filter((a: unknown) => typeof a === 'string')
-                : [],
-              failed: true,
-              needsFiles:
-                item.needsFiles === true ||
-                (item.failed !== true &&
-                  Array.isArray(item.attachments) &&
-                  item.attachments.some((value: unknown) => typeof value === 'string')),
-              ...(item.correction === true ? { correction: true } : {}),
-            }))
-        : [];
-    } catch {
-      return [];
-    }
-  });
+  const [queued, setQueued] = useState(readQueuedMessages);
   const [pausedQueues, setPausedQueues] = useLocalStorageState<string[]>(PAUSED_QUEUES_KEY, {
     fallback: [],
     parse: (raw) => {
@@ -126,6 +92,7 @@ export function useAgentMessageQueue({
   const queuePaused = pausedQueues.includes(sessionId) || queueEdit?.session === sessionId;
   const [sendReceipts, setSendReceipts] = useState<SendReceipt[]>([]);
   const requestsInFlightRef = useRef(new Set<string>());
+  const admissions = useRef(new Map<string, ReturnType<typeof agentApi.agentMessageSend>>());
   const restoredDrafts = useRef(new Map<string, { requestId: string; version: number }>());
   const correctionInFlightRef = useRef(false);
   const [sendingCorrection, setSendingCorrection] = useState(false);
@@ -135,7 +102,11 @@ export function useAgentMessageQueue({
     localStorage.setItem(QUEUE_KEY, JSON.stringify(queued));
   }, [queued]);
 
-  const queuedForSession = queued.filter((i) => i.session === sessionId);
+  const queuedForSession = queued.filter(
+    (item) =>
+      item.session === sessionId &&
+      (item.delivery !== 'steer' || !requestsInFlightRef.current.has(JSON.stringify([item.session, item.requestId]))),
+  );
   const receiptsForSession = sendReceipts.filter((receipt) => receipt.intent.session === sessionId);
   const latestReceipt = receiptsForSession[receiptsForSession.length - 1];
   const visibleReceipts = receiptsForSession.filter(
@@ -161,9 +132,27 @@ export function useAgentMessageQueue({
     });
   };
 
+  const admitMessage = ({ session: id, text, requestId, attachments, correction, skillId, delivery }: SendIntent) => {
+    const files = [...attachments];
+    const admit = () =>
+      delivery
+        ? agentApi.agentMessageSend(id, text, requestId, files, correction, skillId, delivery)
+        : correction
+          ? agentApi.agentMessageSend(id, text, requestId, files, true)
+          : skillId
+            ? agentApi.agentMessageSend(id, text, requestId, files, false, skillId)
+            : agentApi.agentMessageSend(id, text, requestId, files);
+    const previous = delivery ? admissions.current.get(id) : undefined;
+    const admission = previous ? previous.then(admit, admit) : admit();
+    if (!correction) admissions.current.set(id, admission);
+    return admission.finally(() => {
+      if (admissions.current.get(id) === admission) admissions.current.delete(id);
+    });
+  };
+
   const sendToSession = async (input: SendIntent): Promise<boolean> => {
     const intent = { ...input, attachments: [...input.attachments] };
-    const { session: id, text: content, requestId, attachments: attachmentIds, correction, skillId } = intent;
+    const { session: id, requestId, attachments: attachmentIds, correction, delivery, skillId } = intent;
     const key = JSON.stringify([id, requestId]);
     if (requestsInFlightRef.current.has(key) || (correction && correctionInFlightRef.current)) return false;
     requestsInFlightRef.current.add(key);
@@ -181,15 +170,9 @@ export function useAgentMessageQueue({
     messagesVersionRef.current.set(id, state);
     state.version += 1;
     state.pending += 1;
-    if (!correction && (id === sessionIdRef.current || !sessionIdRef.current)) setRunning(true);
+    if (!correction && !delivery && (id === sessionIdRef.current || !sessionIdRef.current)) setRunning(true);
     try {
-      const res = await (
-        correction
-          ? agentApi.agentMessageSend(id, content, requestId, attachmentIds, true)
-          : skillId
-            ? agentApi.agentMessageSend(id, content, requestId, attachmentIds, false, skillId)
-            : agentApi.agentMessageSend(id, content, requestId, attachmentIds)
-      ).finally(() => {
+      const res = await admitMessage(intent).finally(() => {
         state.pending -= 1;
       });
       if (res.accepted !== true)
@@ -224,7 +207,7 @@ export function useAgentMessageQueue({
       const reason = errorMessage(err, 'No se pudo enviar el mensaje');
       recordReceipt({ intent, phase: 'unconfirmed', reason });
       if (id === sessionIdRef.current) {
-        if (!correction) setRunning(false);
+        if (!correction && !delivery) setRunning(false);
         addToast({ message: reason, type: 'error' });
       }
       return false;
@@ -237,32 +220,38 @@ export function useAgentMessageQueue({
     }
   };
 
-  const send = async (correction = false, suggestion?: string) => {
+  const sendBlocked = (steer: boolean, correction: boolean) =>
+    (!sessionId && initialAttachmentsInFlight.current > 0) ||
+    (!steer && sendInFlightRef.current) ||
+    modelBusy ||
+    stopping ||
+    selectingWorkspace ||
+    (correction && correctionInFlightRef.current);
+
+  const send = async (correction = false, suggestion?: string, defer = false) => {
+    const steer = !correction && !defer && Boolean(sessionId) && (running || pending.length > 0);
+    const delivery = steer ? 'steer' : undefined;
     const skill = suggestion === undefined ? activeSkill : null;
     const content = suggestion ?? (draft.trim() || (skill ? `/${skill.name}` : ''));
     const attachmentIds = suggestion === undefined ? attachments.map((a) => a.id) : [];
-    if (
-      (!content && !attachmentIds.length) ||
-      (!sessionId && initialAttachmentsInFlight.current > 0) ||
-      sendInFlightRef.current ||
-      modelBusy ||
-      stopping ||
-      selectingWorkspace ||
-      (correction && correctionInFlightRef.current)
-    )
-      return;
+    if ((!content && !attachmentIds.length) || sendBlocked(steer, correction)) return;
     if (skill && (correction || running || pending.length > 0)) {
       addToast({ message: 'Espera a que termine el turno en curso para invocar una skill', type: 'warning' });
       return;
     }
     const version = drafts.version(sessionId);
-    sendInFlightRef.current = true;
-    setSending(true);
+    if (!steer) {
+      sendInFlightRef.current = true;
+      setSending(true);
+    }
     try {
       const id = sessionId || (await newSession(undefined, suggestion === undefined));
       if (!id) return;
       if (suggestion === undefined && version === drafts.version(id))
-        drafts.update(id, (current) => ({ text: current.text.trim() === content ? '' : current.text }));
+        drafts.update(id, (current) => ({
+          text: current.text.trim() === content ? '' : current.text,
+          ...(steer ? { attachments: current.attachments.filter((file) => !attachmentIds.includes(file.id)) } : {}),
+        }));
       atBottomRef.current = true;
       const failed = sendReceipts.find(
         (receipt) =>
@@ -270,11 +259,12 @@ export function useAgentMessageQueue({
           receipt.intent.session === id &&
           receipt.intent.text === content &&
           receipt.intent.correction === correction &&
+          receipt.intent.delivery === delivery &&
           JSON.stringify(receipt.intent.attachments) === JSON.stringify(attachmentIds) &&
           receipt.intent.skillId === skill?.id,
       );
       const requestId = failed?.intent.requestId ?? newRequestId();
-      if (!correction && !failed && (running || pending.length > 0 || queuePaused)) {
+      if (defer && !failed) {
         setQueued((q) => [...q, { session: id, text: content, requestId, attachments: attachmentIds }]);
         drafts.update(id, (current) => ({
           attachments: current.attachments.filter((file) => !attachmentIds.includes(file.id)),
@@ -287,9 +277,10 @@ export function useAgentMessageQueue({
         requestId,
         attachments: attachmentIds,
         correction,
+        delivery,
         ...(skill ? { skillId: skill.id } : {}),
       });
-      if (!ok && suggestion === undefined && version === drafts.version(id)) {
+      if (!ok && !steer && suggestion === undefined && version === drafts.version(id)) {
         drafts.update(id, (current) => {
           if (current.text.trim()) return {};
           restoredDrafts.current.set(id, { requestId, version });
@@ -297,10 +288,14 @@ export function useAgentMessageQueue({
         });
       }
     } finally {
-      sendInFlightRef.current = false;
-      setSending(false);
+      if (!steer) {
+        sendInFlightRef.current = false;
+        setSending(false);
+      }
     }
   };
+
+  const deferSend = () => send(false, undefined, true);
 
   const retrySend = async (intent: SendIntent) => {
     if (sendInFlightRef.current || modelBusy || stopping || (intent.correction && correctionInFlightRef.current))
@@ -449,6 +444,7 @@ export function useAgentMessageQueue({
     setStopping(true);
     setQueued((q) => q.map((item) => (item.session === sessionId ? { ...item, failed: true } : item)));
     try {
+      await admissions.current.get(sessionId)?.catch(() => {});
       await agentApi.agentTurnCancel(sessionId);
       await loadMessages(sessionId);
     } catch (err) {
@@ -479,6 +475,7 @@ export function useAgentMessageQueue({
     receiptsQuiet,
     sendToSession,
     send,
+    deferSend,
     retrySend,
     updateQueuedText,
     moveQueued,
