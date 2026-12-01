@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { shared, ctx, conversation, wakeWaiters } = require('./agent-shared');
+const { shared, ctx, conversation, wakeWaiters, sessions } = require('./agent-shared');
 const {
   isActiveTask,
   recordRun,
@@ -83,6 +83,16 @@ async function cancelDelegations(sessionId) {
   return children.length;
 }
 
+async function summaryHoldError(sessionId) {
+  const session = (await sessions())[sessionId];
+  if (!session?.summary_hold) return '';
+  return require('./agent-compaction').holdNotice(session.summary_hold).slice(0, 300);
+}
+
+function submissionAborted(submission) {
+  return submission.status === 'unanswered' && String(submission.reason) === 'aborted';
+}
+
 async function settleScheduledTask(state, session, task) {
   const execution = require('./agent-execution');
   const requestId = String(task.current_request_id || 'schedule:' + task.id + ':' + task.due_at);
@@ -157,7 +167,24 @@ async function settleScheduledTask(state, session, task) {
     }
     return;
   }
-  const aborted = submission.status === 'unanswered' && String(submission.reason) === 'aborted';
+  const held = await summaryHoldError(session.id);
+  if (held) {
+    await state.harness.commit(async (tx) => {
+      const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
+      if (!current || current.status !== 'delivering') return;
+      delete current.claim_id;
+      delete current.claimed_at;
+      delete current.retry_at;
+      delete current.current_request_id;
+      delete current.continuation_rounds;
+      current.last_error = held;
+      const dueAt = Number(current.due_at) || current.created_at;
+      recordRun(current, { at, due_at: dueAt, status: 'uncertain', silent: !!current.silent, error: held });
+      transition(current, 'uncertain', held);
+    }, ctx());
+    return;
+  }
+  const aborted = submissionAborted(submission);
   const rounds = Number(task.continuation_rounds) || 0;
   const resumable =
     aborted &&

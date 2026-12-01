@@ -29,6 +29,7 @@ const PUBLIC_METHODS = [
   'agent_session_delete',
   'agent_messages_list',
   'agent_message_send',
+  'agent_summary_resume',
   'agent_tools_list',
   'agent_tools_set',
   'agent_rooms_list',
@@ -3983,7 +3984,11 @@ async function main() {
 
   {
     const { bridge } = makeBridge();
-    await openFaux([fauxAssistantMessage('listo'), fauxAssistantMessage('Resumen del encargo')], bridge, {
+    await openFaux([
+      fauxAssistantMessage('listo'),
+      fauxAssistantMessage('{"entries":[]}'),
+      fauxAssistantMessage('## Encargo actual\nOrganizar el encargo'),
+    ], bridge, {
       settings: { compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 100, backgroundTokens: 0 } },
     });
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });

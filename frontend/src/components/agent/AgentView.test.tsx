@@ -1951,6 +1951,19 @@ it('reanudar envía la continuación del encargo pendiente', async () => {
   );
 });
 
+it('reanudar reintenta solo el resumen cuando el modelo cambió', async () => {
+  localStorage.setItem('antares-agent-session', session.id);
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
+    ...empty, can_resume: true, can_resume_summary: true,
+  });
+  const resume = vi.spyOn(agentApi, 'agentSummaryResume').mockResolvedValue({ resumed: true });
+  render(<AgentView />);
+  const button = await screen.findByRole('button', { name: 'Reanudar', exact: true });
+  await act(async () => { fireEvent.click(button); });
+  expect(resume).toHaveBeenCalledExactlyOnceWith(session.id);
+  expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
+});
+
 it('muestra el progreso en vivo de subagentes y jobs y permite cancelarlos', async () => {
   localStorage.setItem('antares-agent-session', session.id);
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true });

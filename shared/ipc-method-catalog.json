@@ -36,6 +36,7 @@
     "agent_messages_search": { "handler": "native:agent", "idempotent": true, "inputSchema": {"type":"object","additionalProperties":false,"properties":{"session_id":{"type":"string","minLength":1},"query":{"type":"string","minLength":1,"maxLength":200}},"required":["session_id","query"]} },
     "agent_message_origin": { "handler": "native:agent", "idempotent": true, "inputSchema": {"type":"object","additionalProperties":false,"properties":{"session_id":{"type":"string","minLength":1},"kind":{"enum":["artifact","task"]},"ref":{"type":"string","minLength":1,"maxLength":200}},"required":["session_id","kind","ref"]} },
     "agent_message_send": { "handler": "native:agent" },
+    "agent_summary_resume": { "handler": "native:agent", "inputSchema": {"type":"object","additionalProperties":false,"properties":{"session_id":{"type":"string","minLength":1}},"required":["session_id"]} },
     "agent_tools_list": { "handler": "native:agent", "idempotent": true, "timeout": "long", "inputSchema": {"type":"object","properties":{"session_id":{"type":"string"}}} },
     "agent_tools_set": { "handler": "native:agent", "timeout": "long", "validateNativeInput":true, "inputSchema": {"type":"object","properties":{"session_id":{"type":"string"},"names":{"type":["array","null"],"items":{"type":"string"}}},"required":["session_id","names"]} },
     "agent_turn_status": { "handler": "native:agent", "idempotent": true },
