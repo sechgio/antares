@@ -10,6 +10,8 @@ import type { useAgentTranscript } from './useAgentTranscript';
 import type { useAgentTools } from './AgentTools';
 import type { Dispatch, SetStateAction } from 'react';
 
+type BotPanelControls = { open: boolean; toggle: () => void };
+
 export function AgentConversationHeader({
   transcript,
   agentTools,
@@ -41,7 +43,7 @@ export function AgentConversationHeader({
   addToast: ReturnType<typeof useToast>['addToast'];
   setIncognito: (id: string, incognito: boolean) => Promise<void>;
   setAttentionInboxOpen: (open: boolean) => void;
-  botPanel?: { open: boolean; toggle: () => void };
+  botPanel?: BotPanelControls;
 }) {
   const { context, messages, transcriptView, setTranscriptView, setHistorySearchOpen, hasArtifacts, setArtifactShelfOpen } = transcript;
   const { toolsMenu, setToolsQuery, setToolsFilter, toolCount } = agentTools;
@@ -131,23 +133,27 @@ export function AgentConversationHeader({
               onSearchMessages={() => setHistorySearchOpen(true)}
               onOpenAttentionInbox={() => setAttentionInboxOpen(true)}
             />
-            {botPanel && (
-              <WithHoverTooltip label={botPanel.open ? 'Ocultar el panel del agente' : 'Mostrar el panel del agente'}>
-                <button
-                  type="button"
-                  aria-label="Panel del agente"
-                  aria-pressed={botPanel.open}
-                  onClick={botPanel.toggle}
-                  className={`flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] max-lg:hidden ${botPanel.open ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
-                >
-                  <PanelRight size={14} />
-                </button>
-              </WithHoverTooltip>
-            )}
+            {botPanel && <BotPanelToggle {...botPanel} />}
           </div>
         </header>
       )}
     </>
+  );
+}
+
+function BotPanelToggle({ open, toggle }: BotPanelControls) {
+  return (
+    <WithHoverTooltip label={open ? 'Ocultar el panel del agente' : 'Mostrar el panel del agente'}>
+      <button
+        type="button"
+        aria-label="Panel del agente"
+        aria-pressed={open}
+        onClick={toggle}
+        className={`flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] max-lg:hidden ${open ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
+      >
+        <PanelRight size={14} />
+      </button>
+    </WithHoverTooltip>
   );
 }
 

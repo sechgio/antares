@@ -33,13 +33,14 @@ const MEMORY_HINT: Record<AgentMemoryScope, string> = {
   none: 'No recibe recuerdos ni puede guardarlos.',
 };
 
-function editorDraft(profile: AgentProfile | null, proposal?: AgentProfileProposal) {
+function editorDraft(profile: AgentProfile | null, proposal: AgentProfileProposal | undefined, mascot: string) {
   const fields = profile ?? proposal;
   return {
     name: fields?.name ?? '',
     description: fields?.description ?? '',
     instructions: fields?.instructions ?? '',
     identity: profile ? { id: profile.id } : proposal ? { proposal_id: proposal.id } : {},
+    appearance: mascot || profile?.mascot ? { mascot } : {},
   };
 }
 
@@ -54,7 +55,8 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
 }) {
   const { addToast } = useToast();
   const { confirm } = useDialog();
-  const draft = editorDraft(profile, proposal);
+  const [mascot, setMascot] = useState(profile?.mascot ?? '');
+  const draft = editorDraft(profile, proposal, mascot);
   const [name, setName] = useState(draft.name);
   const [color, setColor] = useState(profile?.color ?? '');
   const [description, setDescription] = useState(draft.description);
@@ -77,14 +79,12 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
   const [tools, setTools] = useState<AgentToolSpec[]>([]);
   const [saving, setSaving] = useState(false);
   const [browsingTemplates, setBrowsingTemplates] = useState(false);
-  const [mascot, setMascot] = useState(profile?.mascot ?? '');
   const [pickingLook, setPickingLook] = useState(false);
   const savingRef = useRef(false);
   const seed = profile?.id ?? (name || 'nuevo-agente');
   const shownMascot = botMascotFor(seed, mascot);
   const mascotIndex = BOT_MASCOT_IDS.indexOf(shownMascot);
-  const mascotCount = BOT_MASCOT_IDS.length;
-  const nearMascot = (step: number) => BOT_MASCOT_IDS[(mascotIndex + step + mascotCount) % mascotCount];
+  const nearMascot = (step: number) => BOT_MASCOT_IDS[(mascotIndex + step + BOT_MASCOT_IDS.length) % BOT_MASCOT_IDS.length];
   const stepMascot = (step: number) => setMascot(nearMascot(step));
 
   useEffect(() => {
@@ -114,7 +114,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
     try {
       const res = await agentApi.agentProfileSave({
         ...draft.identity,
-        name, color, ...(mascot || profile?.mascot ? { mascot } : {}), description, role, memory_scope: memoryScope, instructions, starter,
+        name, color, ...draft.appearance, description, role, memory_scope: memoryScope, instructions, starter,
         daily_tokens: dailyTokens.trim() ? Number(dailyTokens) : null,
         ...(dailyUsd || profile?.daily_usd !== undefined ? { daily_usd: dailyUsd ? Number(dailyUsd) : null } : {}),
         ...(maxRoutines || profile?.max_routines !== undefined

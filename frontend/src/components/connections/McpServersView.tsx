@@ -61,6 +61,7 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
   const [loadingTools, setLoadingTools] = useState(false);
   const [savingTool, setSavingTool] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState(false);
+  const endpoint = server.transport === 'http' ? server.url : `${server.command} ${server.args.join(' ')}`;
 
   const setEnabled = async (tool: McpTool, enabled: boolean) => {
     if (savingTool) return;
@@ -122,8 +123,8 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
           </span>
           <div className="min-w-0">
             <div className="truncate text-[13px] font-medium text-[var(--text-primary)]">{server.name}</div>
-            <div className="truncate font-mono text-[11px] text-[var(--text-muted)]" title={server.transport === 'http' ? server.url : `${server.command} ${server.args.join(' ')}`}>
-              {server.transport === 'http' ? server.url : `${server.command} ${server.args.join(' ')}`}
+            <div className="truncate font-mono text-[11px] text-[var(--text-muted)]" title={endpoint}>
+              {endpoint}
             </div>
           </div>
         </div>

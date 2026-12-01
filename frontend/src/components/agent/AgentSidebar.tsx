@@ -182,37 +182,37 @@ export function AgentSidebar({
                     className={`group relative flex h-12 shrink-0 items-center gap-1 rounded-lg pl-1 pr-8 transition-colors ${activeProfile?.id === profile.id ? 'bg-[var(--agent-sidebar-hover)]' : 'hover:bg-[var(--agent-sidebar-hover)]'} ${menu.hidden ? 'opacity-60' : ''}`}
                   >
                     <BotHoverCard profile={profile} reply={reply} now={botClock}>
-                    {(hover) => (
-                    <button
-                      type="button"
-                      className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
-                      aria-label={`Abrir conversación con ${profile.name}`}
-                      {...hover}
-                      onClick={() => void openProfileSession(profile)}
-                    >
-                      <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={32} />
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="flex min-w-0 items-center justify-between gap-1.5">
-                          <span
-                            className={`truncate text-[13px] leading-[18px] text-[var(--agent-sidebar-title)] ${menu.unread ? 'font-semibold' : ''}`}
-                          >
-                            {profile.name}
+                      {function renderProfileRowButton(hover) {
+                        return <button
+                          type="button"
+                          className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
+                          aria-label={`Abrir conversación con ${profile.name}`}
+                          {...hover}
+                          onClick={() => void openProfileSession(profile)}
+                        >
+                          <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={32} />
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span className="flex min-w-0 items-center justify-between gap-1.5">
+                              <span
+                                className={`truncate text-[13px] leading-[18px] text-[var(--agent-sidebar-title)] ${menu.unread ? 'font-semibold' : ''}`}
+                              >
+                                {profile.name}
+                              </span>
+                              {reply && (
+                                <time
+                                  dateTime={new Date(reply.at).toISOString()}
+                                  className="shrink-0 text-[10px] leading-none tabular-nums text-[var(--agent-sidebar-secondary)]"
+                                >
+                                  {botActivityAge(reply.at, botClock)}
+                                </time>
+                              )}
+                            </span>
+                            <span className="truncate text-[12px] leading-4 text-[var(--agent-sidebar-secondary)]">
+                              {reply?.text.replace(/\s+/g, ' ') || profile.description || 'Agente personalizado'}
+                            </span>
                           </span>
-                          {reply && (
-                            <time
-                              dateTime={new Date(reply.at).toISOString()}
-                              className="shrink-0 text-[10px] leading-none tabular-nums text-[var(--agent-sidebar-secondary)]"
-                            >
-                              {botActivityAge(reply.at, botClock)}
-                            </time>
-                          )}
-                        </span>
-                        <span className="truncate text-[12px] leading-4 text-[var(--agent-sidebar-secondary)]">
-                          {reply?.text.replace(/\s+/g, ' ') || profile.description || 'Agente personalizado'}
-                        </span>
-                      </span>
-                    </button>
-                    )}
+                        </button>;
+                      }}
                     </BotHoverCard>
                     {historyToggle(profile.id, profile.name, BOT_HEADER_BUTTON)}
                     {menu.unread && (
@@ -243,30 +243,30 @@ export function AgentSidebar({
                   className={`group relative flex min-w-0 flex-col items-center rounded-2xl px-1 pb-2 pt-2.5 transition-colors ${active ? 'bg-[var(--bg-input)]' : 'hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)]'} ${menu.hidden ? 'opacity-60' : ''}`}
                 >
                   <BotHoverCard profile={profile} reply={activityFor(profile)} now={botClock}>
-                  {(hover) => (
-                  <button
-                    type="button"
-                    className="flex w-full min-w-0 flex-col items-center gap-1.5"
-                    aria-label={`Abrir conversación con ${profile.name}`}
-                    {...hover}
-                    onClick={() => void openProfileSession(profile)}
-                  >
-                    <span className="relative">
-                      <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={48} />
-                      {menu.unread && (
+                    {function renderProfileTileButton(hover) {
+                      return <button
+                        type="button"
+                        className="flex w-full min-w-0 flex-col items-center gap-1.5"
+                        aria-label={`Abrir conversación con ${profile.name}`}
+                        {...hover}
+                        onClick={() => void openProfileSession(profile)}
+                      >
+                        <span className="relative">
+                          <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={48} />
+                          {menu.unread && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-[var(--bg-base)] bg-[var(--accent-primary)]"
+                            />
+                          )}
+                        </span>
                         <span
-                          aria-hidden="true"
-                          className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-[var(--bg-base)] bg-[var(--accent-primary)]"
-                        />
-                      )}
-                    </span>
-                    <span
-                      className={`line-clamp-2 w-full px-0.5 text-center text-[12px] leading-4 text-[var(--text-primary)] [overflow-wrap:anywhere] ${menu.unread ? 'font-semibold' : 'font-medium'}`}
-                    >
-                      {profile.name}
-                    </span>
-                  </button>
-                  )}
+                          className={`line-clamp-2 w-full px-0.5 text-center text-[12px] leading-4 text-[var(--text-primary)] [overflow-wrap:anywhere] ${menu.unread ? 'font-semibold' : 'font-medium'}`}
+                        >
+                          {profile.name}
+                        </span>
+                      </button>;
+                    }}
                   </BotHoverCard>
                   {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} absolute left-1 top-1.5 !size-5`)}
                 </SidebarItemMenu>

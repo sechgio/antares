@@ -49,6 +49,47 @@ export { reuseMessages } from './agentMessageSnapshot';
 
 const AgentFilePreview = lazy(() => import('./AgentFilePreview'));
 const BOT_PANEL_KEY = 'antares.agent.botPanel';
+type ConversationFilePreview = { sessionId: string; target: AgentFilePreviewTarget };
+
+function useAgentSidePanels(browserOpen: boolean, filePreview: ConversationFilePreview | null, sessionId: string) {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(BOT_PANEL_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const toggle = () =>
+    setOpen((previous) => {
+      try {
+        localStorage.setItem(BOT_PANEL_KEY, previous ? '0' : '1');
+      } catch {
+        // La preferencia es solo una comodidad local.
+      }
+      return !previous;
+    });
+  const activePreview = !browserOpen && filePreview?.sessionId === sessionId ? filePreview : null;
+  return { botPanel: { open, toggle }, showBotPanel: open && !browserOpen && !activePreview, activePreview };
+}
+
+function SidebarToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const label = open ? 'Ocultar barra lateral' : 'Mostrar barra lateral';
+  const Icon = open ? PanelLeftClose : PanelLeftOpen;
+  return (
+    <WithHoverTooltip label={label} className="absolute left-3 top-1.5 z-10 md:top-2">
+      <Button
+        variant="none"
+        size="none"
+        className="flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:size-7"
+        aria-label={label}
+        aria-expanded={open}
+        onClick={onToggle}
+      >
+        <Icon size={16} />
+      </Button>
+    </WithHoverTooltip>
+  );
+}
 
 export default function AgentView({
   onConfigureProvider,
@@ -133,28 +174,13 @@ export default function AgentView({
   }, []);
   const [deciding, setDeciding] = useState<{ id: string; approved: boolean } | null>(null);
   const decisionRef = useRef<string | null>(null);
-  const [filePreview, setFilePreview] = useState<{ sessionId: string; target: AgentFilePreviewTarget } | null>(null);
+  const [filePreview, setFilePreview] = useState<ConversationFilePreview | null>(null);
   useEffect(() => {
     setFilePreview(null);
   }, [sessionId]);
   const [selectingWorkspace, setSelectingWorkspace] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
-  const [botPanelOpen, setBotPanelOpen] = useState(() => {
-    try {
-      return localStorage.getItem(BOT_PANEL_KEY) !== '0';
-    } catch {
-      return true;
-    }
-  });
-  const toggleBotPanel = () =>
-    setBotPanelOpen((open) => {
-      try {
-        localStorage.setItem(BOT_PANEL_KEY, open ? '0' : '1');
-      } catch {
-        // La preferencia es solo una comodidad local.
-      }
-      return !open;
-    });
+  const { botPanel, showBotPanel, activePreview } = useAgentSidePanels(browserOpen, filePreview, sessionId);
   const [tasksOpen, setTasksOpen] = useState(false);
   const [attentionInboxOpen, setAttentionInboxOpen] = useState(false);
   const session = sessions.find((s) => s.id === sessionId) ?? null;
@@ -580,21 +606,7 @@ export default function AgentView({
           aria-label="Conversación del agente"
           className="agent-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-base)] max-md:pt-9"
         >
-          <WithHoverTooltip
-            label={sidebarOpen ? 'Ocultar barra lateral' : 'Mostrar barra lateral'}
-            className="absolute left-3 top-1.5 z-10 md:top-2"
-          >
-            <Button
-              variant="none"
-              size="none"
-              className="flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:size-7"
-              aria-label={sidebarOpen ? 'Ocultar barra lateral' : 'Mostrar barra lateral'}
-              aria-expanded={sidebarOpen}
-              onClick={() => setSidebarOpen((open) => !open)}
-            >
-              {sidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
-            </Button>
-          </WithHoverTooltip>
+          <SidebarToggle open={sidebarOpen} onToggle={() => setSidebarOpen((open) => !open)} />
           {onConfigureProvider && (
             <Button variant="none" size="none" aria-label="Configurar proveedor" onClick={onConfigureProvider}
               className="absolute left-11 top-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:hidden">
@@ -616,7 +628,7 @@ export default function AgentView({
             addToast={addToast}
             setIncognito={setIncognito}
             setAttentionInboxOpen={setAttentionInboxOpen}
-            botPanel={activeProfile ? { open: botPanelOpen, toggle: toggleBotPanel } : undefined}
+            botPanel={activeProfile ? botPanel : undefined}
           />
 
           <AgentTranscript
@@ -727,7 +739,7 @@ export default function AgentView({
           </div>
         </main>
 
-        {activeProfile && botPanelOpen && !browserOpen && !(filePreview && filePreview.sessionId === sessionId) && (
+        {activeProfile && showBotPanel && (
           <AgentBotPanel
             profile={activeProfile}
             chats={sidebar.botChats.get(activeProfile.id) ?? []}
@@ -743,7 +755,7 @@ export default function AgentView({
             onProfileSaved={(saved) => sidebar.saveProfile(saved)}
           />
         )}
-        {filePreview && filePreview.sessionId === sessionId && !browserOpen && (
+        {activePreview && (
           <Suspense
             fallback={
               <p role="status" className="p-4 text-sm text-[var(--text-muted)]">
@@ -752,9 +764,9 @@ export default function AgentView({
             }
           >
             <AgentFilePreview
-              key={`${filePreview.sessionId}:${JSON.stringify(filePreview.target)}`}
-              sessionId={filePreview.sessionId}
-              target={filePreview.target}
+              key={`${activePreview.sessionId}:${JSON.stringify(activePreview.target)}`}
+              sessionId={activePreview.sessionId}
+              target={activePreview.target}
               onClose={() => setFilePreview(null)}
             />
           </Suspense>
