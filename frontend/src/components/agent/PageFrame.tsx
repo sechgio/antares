@@ -99,7 +99,9 @@ export function useAgentPageFrame(
     const sendTheme = () => {
       frame.style.colorScheme = colorScheme;
       const tokens = getComputedStyle(document.documentElement);
-      const vars = Object.fromEntries(Object.entries(PAGE_THEME).map(([name, token]) => [name, tokens.getPropertyValue(token).trim()]));
+      const vars = Object.fromEntries(
+        Object.entries(PAGE_THEME).map(([name, token]) => [name, tokens.getPropertyValue(token).trim()]),
+      );
       frame.contentWindow?.postMessage({ type: 'antares-page-theme', colorScheme, vars }, '*');
     };
     const onMessage = (event: MessageEvent) => {
