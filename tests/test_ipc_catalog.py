@@ -264,6 +264,18 @@ def test_agent_profile_color_accepts_legacy_calls_and_rejects_non_hex_colors():
             jsonschema.validate({**params, "color": color}, schema)
 
 
+def test_agent_profile_proposal_id_is_optional_and_bounded():
+    import jsonschema
+
+    schema = _catalog()["methods"]["agent_profile_save"]["inputSchema"]
+    params = {"name": "Revisor", "instructions": "Revisa documentos"}
+    jsonschema.validate(params, schema)
+    jsonschema.validate({**params, "proposal_id": "a" * 64}, schema)
+    for invalid in (None, "constructor", "a" * 63, "a" * 64 + "\n"):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**params, "proposal_id": invalid}, schema)
+
+
 def test_agent_profile_tools_deny_is_an_optional_list_of_names():
     import jsonschema
 

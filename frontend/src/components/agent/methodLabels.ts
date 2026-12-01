@@ -1,4 +1,5 @@
 export const METHOD_LABELS: Record<string, string> = {
+  profile_propose: 'Proponer un agente',
   mail_draft: 'Guardar borrador de correo',
   mail_send: 'Enviar correo',
   task_plan: 'Actualizar el plan del encargo',

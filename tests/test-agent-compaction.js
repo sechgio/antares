@@ -295,7 +295,7 @@ function makeScript(faux) {
   return script;
 }
 
-async function openCompaction({ window = WINDOW, policy = POLICY, retry, results } = {}) {
+async function openCompaction({ window = WINDOW, policy = POLICY, retry, results, persist = false, dir } = {}) {
   const { MemoryStorage } = await import('@earendil-works/pi-durable');
   const { fauxProvider } = await import('@earendil-works/pi-ai');
   const base = makeBridge();
@@ -307,10 +307,12 @@ async function openCompaction({ window = WINDOW, policy = POLICY, retry, results
     }
     return result;
   };
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-compaction-'));
-  tempDirs.push(dir);
+  if (!dir) {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-compaction-'));
+    tempDirs.push(dir);
+  }
   await runtime.open({
-    storage: new MemoryStorage(),
+    ...(persist ? { dbPath: path.join(dir, 'agent.sqlite') } : { storage: new MemoryStorage() }),
     bridge,
     skipImport: true,
     dir,
@@ -550,6 +552,40 @@ async function main() {
   }
 
   {
+    const { compactRequest } = require('../electron/agent-provider-registry');
+    const { estimateContextTokens, estimateMessageTokens } = await import('@earendil-works/pi-ai/utils/estimate');
+    const ref = { provider: 'faux', modelId: 'faux-1' };
+    const api = {
+      conversationId: 'request-only-compaction',
+      settings: {},
+      agent: async () => ({ model: ref }),
+      models: { getModel: () => ({ workingWindow: 5048, maxTokens: 100 }) },
+    };
+    const history = [user('Analiza el informe')];
+    for (let index = 0; index < 7; index += 1) {
+      const id = `report-${index}`;
+      history.push(
+        { ...assistant('', 2 + index * 2, [toolCall(id, 'fs_read')]), stopReason: 'toolUse', usage: { totalTokens: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+        toolResult(id, 'fs_read', 'a'.repeat(2400), 3 + index * 2),
+      );
+    }
+    const first = await compactRequest(history, history, api);
+    const firstTokens = first.reduce((total, message) => total + estimateMessageTokens(message), 0);
+    const continued = [...history, { ...assistant('Listo', 16), usage: { totalTokens: firstTokens + 1 } }, user('Sigue', 17)];
+    assert(estimateContextTokens(continued).tokens < 3000 && estimate(continued) > 3000,
+      'el uso del primer envío podado subestima el historial íntegro');
+    const second = await compactRequest(continued, continued, api);
+    assert(second && JSON.stringify(second.slice(0, first.length)) === JSON.stringify(first) && estimate(second) <= 3000,
+      'el uso real de Pi no reintroduce los resultados omitidos ni cambia el prefijo');
+    const smaller = continued.map((message, index) => index >= first.length - 6 && message.role === 'toolResult'
+      ? { ...message, content: [{ type: 'text', text: 'breve' }] }
+      : message);
+    const fits = await compactRequest(smaller, smaller, api);
+    assert(estimate(smaller) < 3000 && fits?.[2].content[0].text === first[2].content[0].text,
+      'la poda estable se conserva cuando el resto del contexto se reduce');
+  }
+
+  {
     const messages = [system('sys')];
     for (let index = 0; index < 5; index++) {
       messages.push(user('u'.repeat(4000), index * 2 + 1), assistant('a'.repeat(4000), index * 2 + 2));
@@ -743,11 +779,12 @@ async function main() {
   }
 
   {
-    const { script, dir } = await openCompaction();
+    const { script, dir } = await openCompaction({ persist: true });
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const original = 'Encargo: prepara el informe trimestral de ventas';
     await runtime.handlers.agent_message_send({
       session_id: session.id,
-      content: 'Encargo: prepara el informe trimestral de ventas',
+      content: original,
     });
     assert(await waitIdle(session.id), 'el primer turno termina');
     await fillUntilCompaction(session.id, script);
@@ -779,6 +816,14 @@ async function main() {
       await waitFor(async () => (await auditRecords(dir)).some((record) => record.outcome === 'summary' && record.reason === 'threshold' && record.entry_id)),
       'la auditoría registra la entrada durable de la compactación',
     );
+    await runtime.shutdown();
+    const { script: resumed } = await openCompaction({ dir, persist: true });
+    const restored = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(restored.messages.some((message) => message.content === original) && restored.usage.compactions === 1,
+      'al reabrir SQLite se conservan el mensaje original y el checkpoint');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Continúa con el informe' });
+    assert(await waitIdle(session.id) && resumed.requests.some((request) => request.includes('(resumen de prueba)')),
+      'el primer turno tras reabrir usa el checkpoint');
     await runtime.shutdown();
   }
 
@@ -1186,9 +1231,12 @@ async function main() {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const state = runtime._internal.state();
     const { sessions } = await state.harness.snapshot(state.SessionsDoc, state.ctx);
+    const prior = `Ruta: informes/final.csv\n${'Dato previo. '.repeat(45)}\nRevisión pendiente: reglas de pago.`;
     const checkpoint = user(
-      'The conversation history before this point was compacted into the following summary:\n<summary>\nRuta: informes/final.csv\n</summary>',
+      `The conversation history before this point was compacted into the following summary:\n<summary>\n${prior}\n</summary>`,
     );
+    const emergency = compactionModule.emergencySummary(compactionModule.serializeTranscript([checkpoint]), 'sin conexión');
+    assert(emergency.includes(prior), 'el checkpoint de emergencia conserva las decisiones previas más allá de 300 caracteres');
     const correction = 'Corrección literal: usa $& y $` como valores';
     const source = [
       checkpoint,
@@ -1198,7 +1246,8 @@ async function main() {
     ];
     let sent;
     const decision = await compactionModule.beforeCompact(
-      { ...fakeCompaction(), entries: [{ kind: 'pi.compaction', model: [checkpoint] }], messages: source },
+      { ...fakeCompaction(), reason: 'manual', instructions: 'Prioriza los totales y el literal $TRANSCRIPT',
+        entries: [{ kind: 'pi.compaction', model: [checkpoint] }], messages: source },
       {
         ...fakeRuntime(sessions[session.id].conversationId),
         settings: { compaction: POLICY },
@@ -1215,6 +1264,8 @@ async function main() {
     );
     const { estimateContextTokens } = await import('@earendil-works/pi-ai/utils/estimate');
     const prompt = sent?.request.messages[1].content[0].text || '';
+    assert(prompt.startsWith('Prioriza este foco') && prompt.includes('los totales y el literal $TRANSCRIPT'),
+      'el foco manual llega al resumidor sin sustituir el marcador que forme parte del texto del usuario');
     assert(
       sent && estimateContextTokens(sent.request).tokens + sent.options.maxTokens + 4096 <= WINDOW,
       'la llamada del resumidor cabe en la ventana de trabajo incluyendo salida y margen del proveedor',
@@ -1385,7 +1436,7 @@ async function main() {
         completeSimple: async (_model, request) => {
           if (String(request.messages[0].content || '').includes('turno interno')) {
             flushCalls += 1;
-            return { stopReason: 'stop', content: [{ type: 'toolCall', id: 'flush-1', name: 'memory_journal', arguments: { entries: [{ title: 'Pendiente', content: 'Enviar el informe final' }] } }] };
+            return { stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'flush-1', name: 'memory_journal', arguments: { entries: [{ title: 'Pendiente', content: 'Enviar el informe final' }] } }] };
           }
           return { stopReason: 'stop', content: [{ type: 'text', text: '## Encargo actual\nSeguir.' }] };
         },
