@@ -166,7 +166,7 @@ async function main() {
       runningElectron.kill();
       await once(runningElectron, 'exit');
     }
-    fs.rmSync(fixture, { recursive: true, force: true });
+    fs.rmSync(fixture, { recursive: true, force: true, maxRetries: 3 });
   }
   finish();
 }
