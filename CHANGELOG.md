@@ -61,7 +61,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - Los Bots reciben el resultado de las herramientas locales de Python en cuanto queda guardado. Esto acorta la espera entre pasos de un encargo.
-- Arranque y navegación más rápidos: la vista inicial aparece interactiva alrededor de 2,6 veces antes y el cambio entre secciones es de 3 a 4 veces más rápido en la primera visita, sin cambios visuales ni de comportamiento.
 - Búsqueda en conversaciones más rápida.
 - Las herramientas MCP locales responden más rápido.
 - Límites de rutinas configurables por Bot desde las opciones avanzadas. El máximo admite de 1 a 10 rutinas y el intervalo mínimo para las que programa el Bot, de 5 a 1440 minutos. Los valores predeterminados siguen siendo 3 rutinas y 30 minutos.
@@ -84,6 +83,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Agent reserva la salida completa del modelo y conserva el último encargo con sus adjuntos durante el recorte de contexto. La compactación acota lo que envía al resumidor y prioriza el checkpoint anterior, las correcciones recientes y el final de los resultados largos. La caché de xAI usa una clave estable por conversación y la telemetría compara peticiones del mismo destino y modelo.
 - El chat de Agent ya no muestra bajo la conversación la barra «Ejecutando algunos comandos» con su cronómetro ni el botón «Ver detalles» mientras el agente trabaja; el estado sigue anunciándose a lectores de pantalla y los avisos de aprobación, preguntas, resultados y errores de actualización se mantienen.
 - Instalación y scripts migran de npm a Bun 1.4.4 (`bun.lock` y `frontend/bun.lock` reemplazan a `package-lock.json`): usa `bun install --frozen-lockfile` y `bun run <script>`. CI cachea `node_modules`, `.venv` y las DLL de Pango directamente.
+- Arranque y navegación más rápidos: la vista inicial aparece interactiva alrededor de 2,6 veces antes y el cambio entre secciones es de 3 a 4 veces más rápido en la primera visita, sin cambios visuales ni de comportamiento.
 - Cuando `shell_run` de Agent supera su `timeout_s`, el comando ya no se detiene: pasa a un job en segundo plano con la salida acumulada y devuelve `job_id` para seguirlo con `wait_event`, `shell_job_status` o `shell_job_cancel`, sin repetirlo. Si no queda hueco de jobs, se detiene como antes.
 - CI separa la calidad en cinco jobs paralelos (lint, typecheck, build, contracts y Electron), añade oxlint para JS/TS y oxfmt para los archivos nuevos, y revisa tipos del frontend con `bun check` (TypeScript 7 como alternativa en `typecheck:frontend:tsc`), incluido `tsconfig.node.json`.
 - La suite Node de CI (Electron) corre en un grupo acotado de 4 workers en paralelo (override operativo con `ANTARES_NODE_TEST_CONCURRENCY`), con salida prefijada por archivo y fallo agregado, y `setup-ci` restaura las cachés de Electron y electron-builder antes de `npm ci`: el CI de un PR baja de ~6-9 a ~4-5 minutos sin cambiar qué suites se ejecutan.
