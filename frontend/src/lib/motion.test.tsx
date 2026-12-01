@@ -7,7 +7,13 @@ function Panel({ open }: { open: boolean }) {
   return (
     <AnimatePresence>
       {open && (
-        <motion.div data-testid="panel" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.05 }}>
+        <motion.div
+          data-testid="panel"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.05 }}
+        >
           Hola
         </motion.div>
       )}
