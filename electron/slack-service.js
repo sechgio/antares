@@ -127,11 +127,15 @@ async function post(params, expectedCredential) {
     throw new Error('Slack solo permite publicar en canales públicos');
   }
   const body = await cloud.write(async () => {
-    const result = await _request('chat.postMessage', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ channel, text }),
-    }, expectedCredential);
+    const result = await _request(
+      'chat.postMessage',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel, text }),
+      },
+      expectedCredential,
+    );
     if (['fatal_error', 'internal_error'].includes(result?.error)) {
       const error = new Error(`Slack no confirmó la publicación (${result.error})`);
       error.uncertain = true;
