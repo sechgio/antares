@@ -148,37 +148,37 @@ export default function Dropzone({
       >
         <div className="mb-3 w-full min-w-0 px-1">
           <div className={`mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-sm transition-transform duration-200 ease-[var(--ease-out)] motion-reduce:transition-none ${dragOver ? 'scale-105' : ''}`}>
-            <UploadCloud className={`h-6 w-6 transition-colors duration-150 ${dragOver ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'}`} />
+            <UploadCloud className={`h-6 w-6 transition-colors duration-150 ${dragOver ? 'text-[var(--accent-text)]' : 'text-[var(--text-muted)]'}`} />
           </div>
-          <h3 className="mb-1.5 text-base font-semibold leading-snug text-[var(--text-primary)]">
+          <h3 className="mb-1.5 text-md font-semibold leading-snug text-[var(--text-primary)]">
             {dragOver ? 'Suelta los archivos aquí' : pasting ? 'Pegando archivos...' : 'Arrastra imágenes o videos aquí'}
           </h3>
-          <p className="mx-auto mb-3 max-w-[260px] text-[11px] leading-relaxed text-[var(--text-muted)]">
+          <p className="mx-auto mb-3 max-w-[260px] text-xs leading-relaxed text-[var(--text-muted)]">
             También puedes usar Ctrl+V para pegar desde el portapapeles
           </p>
 
           <div className="mb-2.5 flex flex-wrap items-center justify-center gap-1">
-            <div className="mr-0.5 flex items-center gap-1 text-[9px] text-[var(--text-muted)]">
+            <div className="mr-0.5 flex items-center gap-1 text-2xs text-[var(--text-muted)]">
               <FileImage className="h-2.5 w-2.5" />
               <span>Imágenes:</span>
             </div>
             {SUPPORTED_IMAGE_FORMATS.map((fmt) => (
-              <span key={fmt} className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[9px] text-[var(--text-secondary)]">
+              <span key={fmt} className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-2xs text-[var(--text-secondary)]">
                 {fmt}
               </span>
             ))}
           </div>
           <div className="flex flex-wrap items-center justify-center gap-1">
-            <div className="mr-0.5 flex items-center gap-1 text-[9px] text-[var(--text-muted)]">
+            <div className="mr-0.5 flex items-center gap-1 text-2xs text-[var(--text-muted)]">
               <Film className="h-2.5 w-2.5" />
               <span>Videos:</span>
             </div>
             {SUPPORTED_VIDEO_FORMATS.slice(0, 6).map((fmt) => (
-              <span key={fmt} className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[9px] text-[var(--text-secondary)]">
+              <span key={fmt} className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-2xs text-[var(--text-secondary)]">
                 {fmt}
               </span>
             ))}
-            <span className="text-[9px] text-[var(--text-muted)]">+{SUPPORTED_VIDEO_FORMATS.length - 6} más</span>
+            <span className="text-2xs text-[var(--text-muted)]">+{SUPPORTED_VIDEO_FORMATS.length - 6} más</span>
           </div>
         </div>
 

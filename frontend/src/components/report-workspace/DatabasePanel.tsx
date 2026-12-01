@@ -29,7 +29,7 @@ export default function DatabasePanel<T>({ reports, searchPlaceholder, match, re
 
       <div className="tr-filter-block">
         <label className="tr-search">
-          <Search size={15} />
+          <Search size={16} />
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchPlaceholder} />
         </label>
         {filterSlot}

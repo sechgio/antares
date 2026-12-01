@@ -63,7 +63,7 @@ export default function FolioMenuSelect({
         <ChevronDown
           className="vpad-folio-menu-chevron"
           size={variant === 'toolbar' ? 14 : 13}
-          strokeWidth={2}
+
           aria-hidden
         />
       </Button>
@@ -97,7 +97,7 @@ export default function FolioMenuSelect({
                   </span>
                 )}
                 <span className="vpad-folio-menu-check" aria-hidden="true">
-                  {isSelected ? <Check size={13} strokeWidth={2.5} /> : null}
+                  {isSelected ? <Check size={14} /> : null}
                 </span>
               </Button>
             );

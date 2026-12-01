@@ -140,7 +140,7 @@ export function AgentComposer({
           <Button
             variant="none"
             size="none"
-            className="flex h-8 items-center rounded-full border border-[var(--border-subtle)] px-3 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
+            className="flex h-8 items-center rounded-full border border-[var(--border-subtle)] px-3 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
             onClick={() => resumeSummaryOrTurn(canResumeSummary, sessionId, send)}
             disabled={sending || modelBusy || !sessionId}
             aria-label="Reanudar"
@@ -153,7 +153,7 @@ export function AgentComposer({
       <div
         role="group"
         aria-label="Redactar mensaje"
-        className="agent-composer relative rounded-[20px] border bg-[var(--bg-elevated)]"
+        className="agent-composer relative rounded-2xl border bg-[var(--bg-elevated)]"
         data-dragging={dragging}
         onDragOver={(event) => {
           if (!canAttach || !event.dataTransfer.types.includes('Files')) return;
@@ -173,8 +173,8 @@ export function AgentComposer({
         <AgentComposerSuggestions suggestions={suggestions} />
         {activeSkill && (
           <div className="flex flex-wrap gap-2 px-3 pt-3" aria-label="Skill activa">
-            <span className="flex max-w-[60%] items-center gap-1 rounded-full bg-[var(--bg-input)] py-0.5 pl-2 pr-1 text-[11px] text-[var(--text-secondary)]">
-              <Sparkles size={11} />
+            <span className="flex max-w-[60%] items-center gap-1 rounded-full bg-[var(--bg-input)] py-0.5 pl-2 pr-1 text-xs text-[var(--text-secondary)]">
+              <Sparkles size={12} />
               <span className="truncate">/{activeSkill.name}</span>
               <button
                 type="button"
@@ -182,7 +182,7 @@ export function AgentComposer({
                 aria-label={`Quitar la skill ${activeSkill.name}`}
                 onClick={() => drafts.update(sessionId, () => ({ skill: null }), true)}
               >
-                <X size={10} />
+                <X size={12} />
               </button>
             </span>
           </div>
@@ -226,7 +226,7 @@ export function AgentComposer({
                         );
                       }}
                     >
-                      <X size={11} strokeWidth={2.25} />
+                      <X size={12} />
                     </button>
                   </WithHoverTooltip>
                 </div>
@@ -296,7 +296,7 @@ export function AgentComposer({
               }
             }}
           >
-            <Plus size={16} strokeWidth={2} className="agent-composer-toggle-icon" aria-hidden="true" />
+            <Plus size={16} className="agent-composer-toggle-icon" aria-hidden="true" />
             {(pending.length > 0 || session?.permission_mode === 'full') && (
               <span
                 className="agent-composer-toggle-dot absolute right-1 top-1 size-2 rounded-full bg-[var(--accent-yellow)]"
@@ -313,7 +313,7 @@ export function AgentComposer({
               className="agent-composer-model"
             />
           ) : (
-            <span className="agent-composer-model px-2 text-xs text-[var(--text-muted)]">
+            <span className="agent-composer-model px-2 text-sm text-[var(--text-muted)]">
               <span className="truncate">{session?.model || model || providerLabel || 'Proveedor IA'}</span>
             </span>
           )}
@@ -338,7 +338,7 @@ export function AgentComposer({
             aria-label="Enviar"
             title="Enviar (Intro)"
           >
-            <ArrowUp size={16} strokeWidth={2.5} aria-hidden="true" />
+            <ArrowUp size={16} aria-hidden="true" />
           </Button>
         </div>
         <div
@@ -346,7 +346,7 @@ export function AgentComposer({
           hidden={!composerOptionsOpen}
           role="group"
           aria-label="Opciones del mensaje"
-          className="agent-composer-options flex flex-wrap items-center gap-0.5 rounded-b-[19px] border-t border-[var(--border-subtle)] px-2 py-1.5"
+          className="agent-composer-options flex flex-wrap items-center gap-0.5 rounded-b-2xl border-t border-[var(--border-subtle)] px-2 py-1.5"
           onKeyDown={(event) => {
             if (
               event.key !== 'Escape' ||
@@ -362,7 +362,7 @@ export function AgentComposer({
           <Button
             variant="none"
             size="none"
-            className="flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
+            className="flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
             onClick={() => void attachToDraft(async () => (await agentApi.agentAttach('files')).attachments)}
             disabled={!canAttach}
             aria-label="Adjuntar archivos"
@@ -374,7 +374,7 @@ export function AgentComposer({
           <Button
             variant="none"
             size="none"
-            className="flex h-7 min-w-7 max-w-44 shrink items-center justify-center gap-1.5 rounded-full px-2.5 text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
+            className="flex h-7 min-w-7 max-w-44 shrink items-center justify-center gap-1.5 rounded-full px-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
             onClick={() => void selectWorkspace()}
             disabled={!sessionId || running || sending || selectingWorkspace}
             aria-label="Seleccionar carpeta de trabajo"
@@ -452,7 +452,6 @@ export function AgentComposer({
           <span className="ml-auto" aria-hidden="true" />
           <ContextUsage
             usage={usage}
-            model={session?.model ?? model}
             contextWindow={contextWindow}
             thresholds={compactionThresholds}
             compacting={compacting}

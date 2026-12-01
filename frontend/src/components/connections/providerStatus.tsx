@@ -10,7 +10,7 @@ export function StatusBadge({ tone, children }: { tone: keyof typeof TONE_COLOR;
   const color = TONE_COLOR[tone];
   return (
     <span
-      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium"
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium"
       style={{
         color,
         borderColor: tone === 'off' ? 'var(--border-subtle)' : `color-mix(in srgb, ${color} 40%, transparent)`,

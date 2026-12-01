@@ -284,7 +284,7 @@ function RadioBar({ player }: { player: RadioPlayer }) {
       {popover.isOpen && (
         <div
           ref={popover.popupRef}
-          className="antares-radio-panel rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 shadow-xl"
+          className="antares-radio-panel rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 shadow-lg"
           role="dialog"
           aria-label={T.radio}
           style={streamPanelStyle(popover.position, 292)}

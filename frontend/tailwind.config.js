@@ -1,3 +1,5 @@
+import defaultTheme from 'tailwindcss/defaultTheme';
+
 const alpha =
   (cssVar) =>
   ({ opacityValue }) => {
@@ -6,30 +8,73 @@ const alpha =
     return `color-mix(in srgb, var(${cssVar}) ${Number((amount * 100).toFixed(2))}%, transparent)`;
   };
 
+const densityScaled = Object.fromEntries(
+  Object.entries(defaultTheme.spacing).map(([key, value]) => [
+    key,
+    value === '0px' || value === '1px' ? value : `calc(${value} * var(--app-density-scale, 1))`,
+  ]),
+);
+
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
+    fontSize: {
+      '2xs': 'var(--font-size-2xs)',
+      xs: 'var(--font-size-xs)',
+      sm: 'var(--font-size-sm)',
+      base: 'var(--font-size-base)',
+      md: 'var(--font-size-md)',
+      lg: 'var(--font-size-lg)',
+      xl: 'var(--font-size-xl)',
+      '2xl': 'var(--font-size-2xl)',
+    },
+    fontWeight: {
+      normal: 'var(--font-weight-regular)',
+      medium: 'var(--font-weight-medium)',
+      semibold: 'var(--font-weight-semibold)',
+    },
+    fontFamily: {
+      sans: 'var(--app-interface-font)',
+      mono: 'var(--app-code-font)',
+    },
+    letterSpacing: {
+      tight: 'var(--tracking-tight)',
+      normal: '0',
+      wide: 'var(--tracking-wide)',
+      eyebrow: 'var(--tracking-eyebrow)',
+    },
+    lineHeight: {
+      none: 'var(--leading-none)',
+      tight: 'var(--leading-tight)',
+      snug: 'var(--leading-snug)',
+      normal: 'var(--leading-normal)',
+      relaxed: 'var(--leading-relaxed)',
+    },
+    borderRadius: {
+      none: '0',
+      sm: 'var(--radius-sm)',
+      DEFAULT: 'var(--radius-md)',
+      md: 'var(--radius-md)',
+      lg: 'var(--radius-lg)',
+      xl: 'var(--radius-xl)',
+      '2xl': 'var(--radius-2xl)',
+      full: 'var(--radius-full)',
+    },
+    boxShadow: {
+      none: 'none',
+      sm: 'var(--shadow-sm)',
+      DEFAULT: 'var(--shadow-sm)',
+      md: 'var(--shadow-md)',
+      lg: 'var(--shadow-lg)',
+      focus: 'var(--shadow-focus)',
+    },
+    padding: densityScaled,
+    gap: densityScaled,
+    space: densityScaled,
     extend: {
       colors: {
-        mc: {
-          canvas: alpha('--mc-canvas'),
-          lifted: alpha('--mc-lifted'),
-          white: alpha('--mc-white'),
-          bone: alpha('--mc-bone'),
-          ink: alpha('--mc-ink'),
-          charcoal: alpha('--mc-charcoal'),
-          slate: alpha('--mc-slate'),
-          granite: alpha('--mc-granite'),
-          graphite: alpha('--mc-graphite'),
-          dust: alpha('--mc-dust'),
-          signal: alpha('--mc-signal'),
-          signalLight: alpha('--mc-signalLight'),
-          clay: alpha('--mc-clay'),
-          linkBlue: alpha('--mc-linkBlue'),
-          red: alpha('--mc-red'),
-          yellow: alpha('--mc-yellow'),
-          ghost: alpha('--mc-ghost'),
-        },
+        paper: { DEFAULT: '#FFFFFF', ink: '#111827' },
+        'on-color': '#FFFFFF',
         dark: {
           base: alpha('--bg-base'),
           surface: alpha('--bg-surface'),
@@ -40,12 +85,13 @@ export default {
           primary: alpha('--text-primary'),
           secondary: alpha('--text-secondary'),
           muted: alpha('--text-muted'),
+          tertiary: alpha('--text-tertiary'),
+          'on-accent': alpha('--text-on-accent'),
         },
         accent: {
-          orange: alpha('--accent-orange'),
-          'orange-hover': alpha('--accent-orange-hover'),
-          'orange-glow': alpha('--accent-orange-glow'),
-          teal: alpha('--accent-secondary'),
+          primary: alpha('--accent-primary'),
+          text: alpha('--accent-text'),
+          secondary: alpha('--accent-secondary'),
           blue: alpha('--accent-blue'),
           green: alpha('--accent-green'),
           red: alpha('--accent-red'),
@@ -54,38 +100,24 @@ export default {
         bdr: {
           subtle: alpha('--border-subtle'),
           medium: alpha('--border-medium'),
+          control: alpha('--border-control'),
           active: alpha('--border-active'),
         },
       },
-      fontFamily: {
-        mark: ['Sofia Sans', 'Inter', 'Arial', 'sans-serif'],
-      },
-      borderRadius: {
-        pill: '999px',
-        btn: '12px',
-        card: '16px',
-        chip: '24px',
-        sm: '6px',
-      },
-      boxShadow: {
-        nav: 'color-mix(in srgb, var(--bg-base) 32%, transparent) 0px 4px 24px 0px',
-        card: 'color-mix(in srgb, var(--bg-base) 40%, transparent) 0px 24px 48px 0px',
-        elevated: 'color-mix(in srgb, var(--bg-base) 62%, transparent) 0px 70px 110px 0px',
-        glow: '0 0 20px var(--accent-primary-glow)',
-        'glow-sm': '0 0 8px var(--accent-primary-glow)',
-        'glow-md': '0 0 24px var(--accent-primary-glow)',
-        glass: '0 8px 32px color-mix(in srgb, var(--bg-base) 48%, transparent)',
-      },
-      letterSpacing: {
-        display: '-0.02em',
-        tight: '-0.03em',
-        eyebrow: '0.04em',
-        widest: '0.08em',
-      },
-      lineHeight: {
-        display: '1',
-        tight: '1.2',
-        body: '1.4',
+      zIndex: {
+        sticky: 'var(--z-sticky)',
+        float: 'var(--z-float)',
+        modal: 'var(--z-modal)',
+        'modal-raised': 'var(--z-modal-raised)',
+        popover: 'var(--z-popover)',
+        dropdown: 'var(--z-dropdown)',
+        menu: 'var(--z-menu)',
+        'menu-raised': 'var(--z-menu-raised)',
+        panel: 'var(--z-panel)',
+        tutorial: 'var(--z-tutorial)',
+        tooltip: 'var(--z-tooltip)',
+        drag: 'var(--z-drag)',
+        max: 'var(--z-max)',
       },
       transitionTimingFunction: {
         spring: 'cubic-bezier(0.34, 1.56, 0.64, 1)',

@@ -161,7 +161,6 @@ function ShapeToolMenu({ tool, onTool, position = 'top' }: BottomToolbarProps) {
           label={lastLabel}
           shortcut={lastTip}
           placement={position === 'bottom' ? 'top' : 'bottom'}
-          variant="dark"
         >
           <Button variant="none" size="none"
             aria-label={lastLabel}
@@ -182,7 +181,6 @@ function ShapeToolMenu({ tool, onTool, position = 'top' }: BottomToolbarProps) {
         <WithHoverTooltip
           label="Más formas"
           placement={position === 'bottom' ? 'top' : 'bottom'}
-          variant="dark"
         >
           <Button variant="none" size="none"
             aria-label="Más formas"
@@ -196,7 +194,7 @@ function ShapeToolMenu({ tool, onTool, position = 'top' }: BottomToolbarProps) {
               toggleMenu();
             }}
           >
-            <ChevronDown className="h-3 w-3" strokeWidth={2} />
+            <ChevronDown className="h-3 w-3" />
           </Button>
         </WithHoverTooltip>
       </div>
@@ -291,7 +289,6 @@ function MoreToolMenu({
       <WithHoverTooltip
         label="Más herramientas"
         placement={position === 'bottom' ? 'top' : 'bottom'}
-        variant="dark"
       >
         <Button variant="none" size="none"
           aria-label="Más herramientas"
@@ -309,7 +306,7 @@ function MoreToolMenu({
         >
           <Plus className="h-4 w-4" strokeWidth={active ? 2 : 1.75} />
           <span className="canvas-toolbar-tool-label">Más</span>
-          <ChevronDown className="h-3 w-3" strokeWidth={2} />
+          <ChevronDown className="h-3 w-3" />
         </Button>
       </WithHoverTooltip>
 
@@ -352,7 +349,7 @@ function MoreToolMenu({
                           <ItemIcon className="h-3.5 w-3.5" strokeWidth={1.75} />
                         </span>
                         <span className="canvas-shape-menu-label">{title}</span>
-                        {checked ? <Check className="canvas-tool-menu-check" strokeWidth={2.5} aria-hidden /> : null}
+                        {checked ? <Check className="canvas-tool-menu-check" aria-hidden /> : null}
                         {tip ? <span className="canvas-shape-menu-tip" aria-hidden="true">{tip}</span> : null}
                       </Button>
                     );
@@ -379,7 +376,7 @@ function MoreToolMenu({
                         <ItemIcon className="h-3.5 w-3.5" strokeWidth={1.75} />
                       </span>
                       <span className="canvas-shape-menu-label">{title}</span>
-                      {checked ? <Check className="canvas-tool-menu-check" strokeWidth={2.5} aria-hidden /> : null}
+                      {checked ? <Check className="canvas-tool-menu-check" aria-hidden /> : null}
                     </Button>
                   );
                 })}
@@ -415,7 +412,6 @@ function ToolGroup({
             label={title}
             shortcut={tip || undefined}
             placement={tooltipPlacement}
-            variant="dark"
           >
             <Button variant="none" size="none"
               aria-label={title}
@@ -448,7 +444,7 @@ export default memo(function BottomToolbar({
 
   return (
     <div
-      className={`canvas-toolbar-dock pointer-events-none absolute left-1/2 z-[70] -translate-x-1/2 ${toolbarPositionClass}`}
+      className={`canvas-toolbar-dock pointer-events-none absolute left-1/2 z-[var(--cv-z-toolbar)] -translate-x-1/2 ${toolbarPositionClass}`}
       data-position={position}
       data-testid="canvas-toolbar-dock"
     >

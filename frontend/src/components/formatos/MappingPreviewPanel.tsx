@@ -215,8 +215,8 @@ export default function MappingPreviewPanel({
   if (error) {
     return (
       <div ref={containerRef} className="flex h-full flex-col items-center justify-center gap-4 px-8">
-        <AlertCircle size={24} className="text-[var(--accent-primary)] opacity-70" />
-        <p className="max-w-[320px] text-center text-[11px] text-[var(--text-muted)]" style={{ fontFamily: "'Roboto Mono', monospace" }}>
+        <AlertCircle size={24} className="text-[var(--accent-text)] opacity-70" />
+        <p className="max-w-[320px] text-center text-xs text-[var(--text-muted)]" style={{ fontFamily: 'var(--app-code-font)' }}>
           {error}
         </p>
         <Button variant="none" size="none"
@@ -224,10 +224,10 @@ export default function MappingPreviewPanel({
             cachedImageRef.current = null;
             setRenderKey((value) => value + 1);
           }}
-          className="inline-flex items-center gap-2 rounded-md border border-[var(--border-subtle)] px-4 py-2 text-[10px] tracking-wider text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
-          style={{ fontFamily: "'Roboto Mono', monospace" }}
+          className="inline-flex items-center gap-2 rounded-md border border-[var(--border-subtle)] px-4 py-2 text-2xs tracking-eyebrow text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+          style={{ fontFamily: 'var(--app-code-font)' }}
         >
-          <RefreshCw size={11} />
+          <RefreshCw size={12} />
           Reintentar
         </Button>
       </div>
@@ -239,15 +239,15 @@ export default function MappingPreviewPanel({
       <div className="flex flex-col items-center px-4 py-6">
         {loading && !pageImageUrl ? (
           <div className="flex items-center gap-2 py-16 text-[var(--text-muted)]">
-            <Loader2 size={16} className="animate-spin text-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)]" />
-            <span className="text-[10px] tracking-widest" style={{ fontFamily: "'Roboto Mono', monospace" }}>
+            <Loader2 size={16} className="animate-spin text-[var(--accent-text)]" />
+            <span className="text-2xs tracking-eyebrow" style={{ fontFamily: 'var(--app-code-font)' }}>
               {stage === 'rendering' ? 'renderizando página…' : 'cargando template…'}
             </span>
           </div>
         ) : null}
         {pageImageUrl && pageSize ? (
           <div
-            className="relative mx-auto rounded-xl bg-white shadow-2xl shadow-black/50"
+            className="relative mx-auto rounded-xl bg-paper shadow-lg"
             style={{ width: `${zoom}%`, maxWidth: '100%' }}
           >
             <div className="relative">
@@ -268,14 +268,14 @@ export default function MappingPreviewPanel({
               />
             </div>
             <div
-              className="pointer-events-none absolute bottom-3 right-3 rounded border border-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)] px-2 py-1"
+              className="pointer-events-none absolute bottom-3 right-3 rounded-sm border border-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)] px-2 py-1"
               style={{
                 backgroundColor: 'color-mix(in srgb, var(--bg-base) 80%, transparent)',
-                fontFamily: "'Roboto Mono', monospace",
+                fontFamily: 'var(--app-code-font)',
               }}
             >
-              <span className="text-[8px] text-[var(--text-muted)]">Pág. </span>
-              <span className="text-[10px] font-medium tracking-widest text-[var(--accent-primary)]">{pageNum}</span>
+              <span className="text-2xs text-[var(--text-muted)]">Pág. </span>
+              <span className="text-2xs font-medium tracking-eyebrow text-[var(--accent-text)]">{pageNum}</span>
             </div>
           </div>
         ) : null}

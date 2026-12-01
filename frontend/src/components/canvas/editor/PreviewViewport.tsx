@@ -208,7 +208,7 @@ const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewportProps>(
                   ref={iframeRef}
                   title="Canvas preview"
                   sandbox="allow-same-origin"
-                  className="border-0 bg-white"
+                  className="border-0 bg-paper"
                   style={{
                     width: widthPx,
                     height: heightPx,
@@ -221,7 +221,7 @@ const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewportProps>(
             </div>
           ) : (
             <p
-              className="absolute inset-0 flex items-center justify-center text-sm"
+              className="absolute inset-0 flex items-center justify-center text-base"
               style={{ color: 'var(--cv-text-muted)' }}
             >
               Preparando preview…
@@ -249,28 +249,28 @@ const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewportProps>(
             boxShadow: '0 8px 24px rgba(0,0,0,0.12)',
           }}
         >
-          <WithHoverTooltip label="Alejar" shortcut="Ctrl+-" placement="top" variant="dark">
+          <WithHoverTooltip label="Alejar" shortcut="Ctrl+-" placement="top">
             <Button variant="none" size="none"
               className="canvas-icon-btn shrink-0"
               aria-label="Alejar"
               onClick={() => zoomByStep(-1)}
             >
-              <Minus className="h-4 w-4" strokeWidth={1.75} />
+              <Minus className="h-4 w-4" />
             </Button>
           </WithHoverTooltip>
           <span
-            className="min-w-[3rem] text-center text-[11px] font-medium tabular-nums"
+            className="min-w-[3rem] text-center text-xs font-medium tabular-nums"
             style={{ color: 'var(--cv-text-secondary)' }}
           >
             {Math.round(zoom * 100)}%
           </span>
-          <WithHoverTooltip label="Acercar" shortcut="Ctrl++" placement="top" variant="dark">
+          <WithHoverTooltip label="Acercar" shortcut="Ctrl++" placement="top">
             <Button variant="none" size="none"
               className="canvas-icon-btn shrink-0"
               aria-label="Acercar"
               onClick={() => zoomByStep(1)}
             >
-              <Plus className="h-4 w-4" strokeWidth={1.75} />
+              <Plus className="h-4 w-4" />
             </Button>
           </WithHoverTooltip>
         </div>

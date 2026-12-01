@@ -13,22 +13,18 @@
     --vgen-on-accent: var(--text-on-accent);
     --vgen-danger: var(--accent-red);
     --vgen-on-danger: var(--text-on-danger);
-    --vgen-shadow-sm: 0 1px 2px color-mix(in srgb, var(--bg-base) 18%, transparent);
-    --vgen-shadow-md: 0 8px 24px color-mix(in srgb, var(--bg-base) 28%, transparent);
-    --vgen-shadow-float: 0 16px 48px color-mix(in srgb, var(--bg-base) 40%, transparent);
-    --vgen-radius-control: 8px;
-    --vgen-radius-group: 12px;
+    --vgen-shadow-sm: var(--shadow-sm);
+    --vgen-shadow-md: var(--shadow-md);
+    --vgen-shadow-float: var(--shadow-lg);
+    --vgen-radius-control: var(--radius-lg);
+    --vgen-radius-group: var(--radius-xl);
 
     display: flex;
     flex-direction: column;
     height: 100%;
     overflow: auto;
     font-family:
-        system-ui,
-        -apple-system,
-        "SF Pro Text",
-        "Segoe UI",
-        sans-serif;
+        var(--app-interface-font);
     font-optical-sizing: auto;
     color: var(--vgen-ink);
     background: var(--vgen-bg-main);
@@ -52,7 +48,7 @@
 
 .vgen-app *::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
 }
 
 .vgen-app .vgen-sidebar-content {
@@ -68,12 +64,12 @@
 
 .vgen-app .vgen-sidebar-content::-webkit-scrollbar-track {
     background: transparent;
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
 }
 
 .vgen-app .vgen-sidebar-content::-webkit-scrollbar-thumb {
     background: color-mix(in srgb, var(--scrollbar-thumb) 55%, transparent);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     border: none;
 }
 
@@ -108,18 +104,18 @@
 }
 
 .vgen-brand h1 {
-    font-size: 1.1rem;
-    font-weight: 700;
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-semibold);
     margin: 0;
-    letter-spacing: -0.02em;
+    letter-spacing: var(--tracking-tight);
 }
 
 .vgen-badge {
     background: var(--vgen-bg-canvas);
     padding: 4px 10px;
-    border-radius: 99px;
-    font-size: 0.7rem;
-    font-weight: 600;
+    border-radius: var(--radius-full);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
     color: var(--vgen-ink-soft);
 }
 
@@ -128,8 +124,8 @@
     align-items: center;
     gap: 5px;
     color: var(--vgen-ink-faint);
-    font-size: 0.68rem;
-    font-weight: 600;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
     white-space: nowrap;
 }
 
@@ -151,7 +147,7 @@
 .vgen-layout-toggle {
     display: flex;
     background: var(--vgen-bg-canvas);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     padding: 4px;
     gap: 4px;
 }
@@ -160,9 +156,9 @@
     background: transparent;
     border: none;
     padding: 6px 14px;
-    border-radius: 4px;
-    font-size: 0.75rem;
-    font-weight: 600;
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
     color: var(--vgen-ink-soft);
     cursor: pointer;
     display: flex;
@@ -204,8 +200,8 @@
     gap: 8px;
     padding: 0 16px;
     height: 34px;
-    font-size: 0.8125rem;
-    font-weight: 600;
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-semibold);
     border-radius: var(--vgen-radius-control);
     cursor: pointer;
     transition:
@@ -314,8 +310,8 @@
     padding: 7px 10px;
     border: 1px solid transparent;
     border-radius: var(--vgen-radius-control);
-    font-size: 0.8125rem;
-    line-height: 1.25;
+    font-size: var(--font-size-base);
+    line-height: var(--leading-tight);
     color: var(--vgen-ink);
     background: var(--vgen-bg-input);
     transition:
@@ -339,7 +335,7 @@
 textarea.vgen-input {
     min-height: 64px;
     resize: vertical;
-    line-height: 1.35;
+    line-height: var(--leading-normal);
 }
 
 .vgen-actions-row {
@@ -374,7 +370,7 @@ textarea.vgen-input {
     justify-content: space-between;
     padding: 12px;
     border: 1px solid var(--vgen-line);
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
     cursor: pointer;
     background: var(--vgen-bg-panel);
     transition: 0.2s;
@@ -393,13 +389,13 @@ textarea.vgen-input {
 
 .vgen-record-info h4 {
     margin: 0 0 4px;
-    font-size: 0.85rem;
-    font-weight: 600;
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-semibold);
 }
 
 .vgen-record-info p {
     margin: 0;
-    font-size: 0.72rem;
+    font-size: var(--font-size-xs);
     color: var(--vgen-ink-soft);
 }
 
@@ -415,13 +411,13 @@ textarea.vgen-input {
     align-items: center;
     justify-content: center;
     border: 1px solid var(--vgen-line);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     background: var(--vgen-bg-panel);
     color: var(--vgen-ink-soft);
     transition: 0.2s;
     transition-property: color, background-color, border-color, box-shadow, opacity, transform;
-    font-size: 0.65rem;
-    font-weight: bold;
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-semibold);
     cursor: pointer;
 }
 
@@ -433,7 +429,7 @@ textarea.vgen-input {
 
 .v-icon-btn.danger:hover {
     background: var(--vgen-danger);
-    color: #ffffff;
+    color: var(--vgen-on-danger);
     border-color: var(--vgen-danger);
 }
 
@@ -490,8 +486,8 @@ textarea.vgen-input {
 }
 
 .v-upload-box span {
-    font-size: 0.68rem;
-    font-weight: 500;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
     color: var(--vgen-ink-soft);
 }
 
@@ -535,9 +531,9 @@ textarea.vgen-input {
 }
 
 .vgen-group-title {
-    font-size: 0.68rem;
-    font-weight: 600;
-    letter-spacing: -0.01em;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: var(--tracking-tight);
     color: var(--vgen-ink-soft);
     margin: 0 2px 6px;
     user-select: none;
@@ -549,8 +545,8 @@ textarea.vgen-input {
 
 .vgen-label-sm {
     display: block;
-    font-size: 0.65rem;
-    font-weight: 500;
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-medium);
     letter-spacing: 0;
     color: var(--vgen-ink-soft);
     margin-bottom: 3px;
@@ -582,8 +578,8 @@ textarea.vgen-input {
 
 .vgen-inset-label {
     margin: 0;
-    font-size: 0.75rem;
-    font-weight: 500;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
     color: var(--vgen-ink);
     user-select: none;
     white-space: nowrap;
@@ -596,8 +592,8 @@ textarea.vgen-input {
     background: transparent;
     padding: 7px 0;
     font: inherit;
-    font-size: 0.75rem;
-    line-height: 1.25;
+    font-size: var(--font-size-sm);
+    line-height: var(--leading-tight);
     color: var(--vgen-ink-soft);
     text-align: right;
 }
@@ -625,7 +621,7 @@ textarea.vgen-input {
     min-height: 56px;
     max-height: 96px;
     resize: vertical;
-    font-size: 0.75rem;
+    font-size: var(--font-size-sm);
 }
 
 .vgen-range-row {
@@ -635,24 +631,24 @@ textarea.vgen-input {
 }
 
 .vgen-range-label {
-    font-size: 0.65rem;
-    font-weight: 700;
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-semibold);
     color: var(--vgen-ink-soft);
     user-select: none;
     flex-shrink: 0;
 }
 
 .vgen-range-label.lg {
-    font-size: 0.9rem;
+    font-size: var(--font-size-base);
 }
 
 .vgen-range-value {
-    font-size: 0.7rem;
-    font-weight: 600;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
     color: var(--vgen-ink);
     background: var(--vgen-bg-canvas);
     padding: 1px 6px;
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     margin-left: 4px;
 }
 
@@ -661,7 +657,7 @@ textarea.vgen-input {
     -webkit-appearance: none;
     appearance: none;
     height: 5px;
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     background: var(--vgen-line);
     outline: none;
     cursor: pointer;
@@ -678,9 +674,9 @@ textarea.vgen-input {
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background: #000000;
-    border: 2px solid #ffffff;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+    background: var(--vgen-accent);
+    border: 2px solid var(--vgen-bg-panel);
+    box-shadow: var(--shadow-sm);
     cursor: pointer;
     transition: transform 0.15s;
 }
@@ -693,9 +689,9 @@ textarea.vgen-input {
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background: #000000;
-    border: 2px solid #ffffff;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+    background: var(--vgen-accent);
+    border: 2px solid var(--vgen-bg-panel);
+    box-shadow: var(--shadow-sm);
     cursor: pointer;
 }
 
@@ -721,7 +717,7 @@ textarea.vgen-input {
     justify-content: center;
     width: 26px;
     height: 22px;
-    border-radius: 5px;
+    border-radius: var(--radius-sm);
     border: 1px solid transparent;
     background: transparent;
     color: var(--vgen-ink-soft);
@@ -759,7 +755,7 @@ textarea.vgen-input {
 .vgen-color-swatch {
     width: 18px;
     height: 18px;
-    border-radius: 5px;
+    border-radius: var(--radius-sm);
     border: 1.5px solid transparent;
     cursor: pointer;
     transition: transform 100ms ease-out, border-color 140ms ease, box-shadow 140ms ease;
@@ -774,7 +770,7 @@ textarea.vgen-input {
 
 .vgen-color-swatch:hover {
     transform: scale(1.12);
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+    box-shadow: var(--shadow-sm);
 }
 
 .vgen-color-swatch:active {
@@ -800,7 +796,7 @@ textarea.vgen-input {
     margin-top: 6px;
     padding: 8px 10px 10px;
     border: 1px solid var(--vgen-line);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     background: var(--vgen-bg-canvas);
 }
 
@@ -816,19 +812,19 @@ textarea.vgen-input {
 }
 
 .vgen-range-layout-label {
-    font-size: 0.7rem;
-    font-weight: 600;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
     color: var(--vgen-ink-soft);
 }
 
 .vgen-range-block-title {
-    font-size: 0.72rem;
-    font-weight: 700;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
     color: var(--vgen-ink);
     margin-bottom: 8px;
     padding-bottom: 5px;
     border-bottom: 1px solid var(--vgen-line);
-    letter-spacing: 0.02em;
+    letter-spacing: var(--tracking-wide);
 }
 
 .vgen-range-item {
@@ -879,7 +875,7 @@ textarea.vgen-input {
     flex-direction: column;
     gap: 16px;
     margin: 0 auto;
-    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.12);
+    box-shadow: var(--shadow-lg);
     width: fit-content;
     height: fit-content;
 }
@@ -898,7 +894,7 @@ textarea.vgen-input {
     flex-direction: column;
     align-items: center;
     gap: 12px;
-    font-size: 0.8rem;
+    font-size: var(--font-size-base);
 }
 
 .vgen-icon-muted {
@@ -1706,10 +1702,10 @@ textarea.vgen-input {
 
 .vgen-floating-panel {
     position: fixed;
-    z-index: 1000;
+    z-index: var(--z-panel);
     width: 300px;
     background: var(--vgen-bg-panel);
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
     box-shadow: var(--vgen-shadow-float);
     border: 1px solid var(--vgen-line);
     overflow: hidden;
@@ -1717,7 +1713,7 @@ textarea.vgen-input {
 }
 
 .vgen-floating-panel.dragging {
-    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.2), 0 4px 12px rgba(0, 0, 0, 0.15);
+    box-shadow: var(--shadow-lg);
     cursor: grabbing;
 }
 
@@ -1744,8 +1740,8 @@ textarea.vgen-input {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 0.8rem;
-    font-weight: 600;
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-semibold);
     color: var(--vgen-ink);
 }
 
@@ -1766,7 +1762,7 @@ textarea.vgen-input {
     align-items: center;
     justify-content: center;
     border: 1px solid var(--vgen-line);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     background: var(--vgen-bg-panel);
     color: var(--vgen-ink-soft);
     cursor: pointer;
@@ -1804,8 +1800,8 @@ textarea.vgen-input {
     padding: 8px 12px;
     border: none;
     background: transparent;
-    font-size: 0.72rem;
-    font-weight: 600;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
     color: var(--vgen-ink-soft);
     cursor: pointer;
     border-bottom: 2px solid transparent;
@@ -1836,7 +1832,7 @@ textarea.vgen-input {
 .vgen-floating-panel-drag-hint {
     padding: 6px 12px;
     text-align: center;
-    font-size: 0.65rem;
+    font-size: var(--font-size-2xs);
     color: var(--vgen-ink-faint);
     background: var(--vgen-bg-canvas);
     border-top: 1px solid var(--vgen-line);
@@ -1847,7 +1843,7 @@ textarea.vgen-input {
     top: 50%;
     right: 24px;
     transform: translateY(-50%);
-    z-index: 999;
+    z-index: calc(var(--z-panel) - 1);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1862,20 +1858,20 @@ textarea.vgen-input {
     color: var(--vgen-bg-main);
     font-family: inherit;
     cursor: pointer;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2), 0 2px 6px rgba(0, 0, 0, 0.15);
+    box-shadow: var(--shadow-md);
     transition: 0.25s ease;
     transition-property: color, background-color, border-color, box-shadow, opacity, transform;
 }
 
 .vgen-fab:hover {
     background: color-mix(in srgb, var(--vgen-ink) 88%, var(--vgen-bg-main));
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25), 0 4px 12px rgba(0, 0, 0, 0.2);
+    box-shadow: var(--shadow-md);
     transform: translateY(-50%) scale(1.04);
 }
 
 .vgen-fab.active {
     background: color-mix(in srgb, var(--vgen-ink) 78%, var(--vgen-bg-main));
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3), inset 0 2px 6px rgba(0, 0, 0, 0.2);
+    box-shadow: var(--shadow-md);
 }
 
 .vgen-fab:active {
@@ -1895,7 +1891,7 @@ textarea.vgen-input {
     position: absolute;
     bottom: -4px;
     right: -4px;
-    background: #22c55e;
+    background: var(--accent-green);
     border-radius: 50%;
     padding: 3px;
     animation: vgen-fab-check-in 0.2s ease;
@@ -1908,7 +1904,7 @@ textarea.vgen-input {
 
 .vgen-date-picker .app-date-picker-label {
     margin-bottom: 3px;
-    font-size: 0.65rem;
+    font-size: var(--font-size-2xs);
     color: var(--vgen-ink-soft);
 }
 
@@ -1918,7 +1914,7 @@ textarea.vgen-input {
     border-color: transparent;
     border-radius: var(--vgen-radius-control);
     background: var(--vgen-bg-input);
-    font-size: 0.72rem;
+    font-size: var(--font-size-xs);
     color: var(--vgen-ink);
 }
 
@@ -1975,7 +1971,7 @@ textarea.vgen-input {
         border-color 160ms ease,
         box-shadow 160ms ease,
         transform 100ms ease-out;
-    font-size: 0.72rem;
+    font-size: var(--font-size-xs);
     color: var(--vgen-ink);
     font-family: inherit;
     text-align: left;
@@ -2003,7 +1999,7 @@ textarea.vgen-input {
 .vgen-time-picker-trigger-value {
     flex: 1;
     min-width: 0;
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2011,13 +2007,13 @@ textarea.vgen-input {
 
 .vgen-time-picker-popup {
     position: fixed;
-    z-index: 10050;
+    z-index: calc(var(--z-panel) + 1);
     width: 148px;
     background: color-mix(in srgb, var(--vgen-bg-panel) 92%, transparent);
     backdrop-filter: blur(20px) saturate(160%);
     -webkit-backdrop-filter: blur(20px) saturate(160%);
     border: 1px solid color-mix(in srgb, var(--vgen-line) 70%, transparent);
-    border-radius: 14px;
+    border-radius: var(--radius-xl);
     box-shadow: var(--vgen-shadow-float);
     padding: 8px 8px 6px;
     animation: vgen-popup-in 0.18s ease;
@@ -2044,10 +2040,10 @@ textarea.vgen-input {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 1rem;
-    font-weight: 600;
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
     color: var(--vgen-ink-soft);
-    line-height: 1;
+    line-height: var(--leading-none);
     padding-bottom: 2px;
 }
 
@@ -2055,7 +2051,7 @@ textarea.vgen-input {
     height: 100%;
     overflow-y: auto;
     overscroll-behavior: contain;
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
     background: var(--vgen-bg-input);
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--scrollbar-thumb) 50%, transparent) transparent;
@@ -2067,7 +2063,7 @@ textarea.vgen-input {
 
 .vgen-time-list::-webkit-scrollbar-thumb {
     background: color-mix(in srgb, var(--scrollbar-thumb) 50%, transparent);
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
 }
 
 .vgen-time-list-item {
@@ -2080,10 +2076,10 @@ textarea.vgen-input {
     background: transparent;
     color: var(--vgen-ink-soft);
     font: inherit;
-    font-size: 0.85rem;
-    font-weight: 500;
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-medium);
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.02em;
+    letter-spacing: var(--tracking-tight);
     cursor: pointer;
     transition:
         background-color 120ms ease,
@@ -2104,17 +2100,17 @@ textarea.vgen-input {
 .vgen-time-list-item.is-selected {
     background: color-mix(in srgb, var(--vgen-accent) 16%, transparent);
     color: var(--vgen-ink);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
 }
 
 .vgen-time-picker-now {
     width: 100%;
     padding: 7px 10px;
     border: none;
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
     background: transparent;
-    font-size: 0.75rem;
-    font-weight: 600;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
     color: var(--vgen-accent);
     cursor: pointer;
     transition:
@@ -2153,11 +2149,11 @@ textarea.vgen-input {
     right: -4px;
     background: var(--accent-blue);
     color: var(--text-on-accent);
-    font-size: 0.65rem;
-    font-weight: 700;
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-semibold);
     min-width: 18px;
     height: 18px;
-    border-radius: 9px;
+    border-radius: var(--radius-lg);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2281,7 +2277,7 @@ textarea.vgen-input {
     }
 
     .vgen-header-actions .v-btn {
-        font-size: 0.7rem;
+        font-size: var(--font-size-xs);
         padding-inline: 8px;
     }
 

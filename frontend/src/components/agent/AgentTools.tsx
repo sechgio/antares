@@ -155,7 +155,7 @@ export function AgentToolsPopover({
             ref={toolsMenu.popupRef}
             role="dialog"
             aria-label="Herramientas del agente"
-            className="fixed z-[300] flex flex-col gap-2 rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-3 shadow-[0_16px_40px_rgba(0,0,0,0.22),0_2px_6px_rgba(0,0,0,0.08)]"
+            className="fixed z-menu-raised flex flex-col gap-2 rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-3 shadow-lg"
             style={{
               top: toolsMenu.position?.top ?? -9999,
               left: toolsMenu.position?.left ?? -9999,
@@ -166,8 +166,8 @@ export function AgentToolsPopover({
           >
             <div className="flex shrink-0 items-start justify-between gap-2">
               <div>
-                <h2 className="text-[13px] font-medium text-[var(--text-primary)]">Herramientas del agente</h2>
-                <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                <h2 className="text-base font-medium text-[var(--text-primary)]">Herramientas del agente</h2>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                   {toolsBusy ? 'Actualizando herramientas…' : `${toolCount} de ${tools.length} habilitadas`}
                 </p>
               </div>
@@ -178,7 +178,7 @@ export function AgentToolsPopover({
                 aria-label="Cerrar herramientas"
                 onClick={toolsMenu.close}
               >
-                <X size={13} />
+                <X size={14} />
               </Button>
             </div>
             <div className="relative shrink-0">
@@ -189,7 +189,7 @@ export function AgentToolsPopover({
                 style={{ transitionProperty: 'background-color, border-color, box-shadow, color' }}
                 aria-label="Buscar herramientas"
                 placeholder="Buscar por nombre o módulo…"
-                className="w-full pr-8 text-[12px]"
+                className="w-full pr-8 text-sm"
               />
               {toolsQuery && (
                 <Button
@@ -210,7 +210,7 @@ export function AgentToolsPopover({
               value={toolsFilter}
               onChange={setToolsFilter}
               aria-label="Filtrar herramientas"
-              className="flex shrink-0 gap-1 [&>button]:flex-none [&>button]:px-2.5 [&>button]:text-[12px] [&>button[aria-pressed=false]]:text-[var(--text-secondary)] [&>button[aria-pressed=true]]:bg-[var(--bg-input)] [&>button[aria-pressed=true]]:shadow-none [&>button[aria-pressed=true]]:ring-0"
+              className="flex shrink-0 gap-1 [&>button]:flex-none [&>button]:px-2.5 [&>button]:text-sm [&>button[aria-pressed=false]]:text-[var(--text-secondary)] [&>button[aria-pressed=true]]:bg-[var(--bg-input)] [&>button[aria-pressed=true]]:shadow-none [&>button[aria-pressed=true]]:ring-0"
               options={[
                 { value: 'all', label: 'Todas' },
                 { value: 'skills', label: 'Skills' },
@@ -218,7 +218,7 @@ export function AgentToolsPopover({
               ]}
             />
             {toolsFilter === 'skills' && (
-              <p className="shrink-0 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+              <p className="shrink-0 text-xs leading-relaxed text-[var(--text-secondary)]">
                 Elige una carpeta de trabajo con SKILL.md y pide al agente que busque una skill. Estas opciones
                 habilitan sus herramientas de lectura, no instalan skills.
               </p>
@@ -249,7 +249,7 @@ export function AgentToolsPopover({
                 expanded={!!toolsQuery.trim() || toolsFilter !== 'all'}
               />
               {tools.length > 0 && filteredTools.length === 0 && (
-                <p className="py-2 text-[12px] text-[var(--text-secondary)]">
+                <p className="py-2 text-sm text-[var(--text-secondary)]">
                   {toolsQuery.trim()
                     ? 'No hay coincidencias. Prueba otro nombre o módulo.'
                     : toolsFilter === 'skills'
@@ -258,7 +258,7 @@ export function AgentToolsPopover({
                 </p>
               )}
               {tools.length === 0 && (
-                <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                <p className="text-xs leading-relaxed text-[var(--text-muted)]">
                   {toolsBusy ? 'Cargando herramientas…' : 'No hay herramientas disponibles.'}
                 </p>
               )}
@@ -266,7 +266,7 @@ export function AgentToolsPopover({
             <Button variant="ghost" size="sm" disabled={!sessionId || toolsBusy} onClick={() => void saveTools(null)}>
               Restablecer herramientas
             </Button>
-            <p className="shrink-0 text-[11px] leading-relaxed text-[var(--text-muted)]">
+            <p className="shrink-0 text-xs leading-relaxed text-[var(--text-muted)]">
               {sessionId
                 ? 'La selección se guarda para esta conversación. Las acciones siguen el modo de permisos elegido.'
                 : 'Selecciona una conversación para configurar sus herramientas.'}

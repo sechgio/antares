@@ -30,7 +30,7 @@ export function DialogSurface({ children, onClose, onBackdropClose = onClose, la
   const surface = (
     <div ref={overlayRef} data-testid="app-dialog-overlay"
       data-closing={closing ? 'true' : undefined} aria-hidden={closing ? true : undefined} inert={closing ? true : undefined}
-      className="app-dialog-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 animate-fade-in"
+      className="app-dialog-overlay fixed inset-0 z-modal flex items-center justify-center p-4 animate-fade-in"
       style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 88%, transparent)', backdropFilter: 'blur(6px)' }}
       onClick={(e) => { if (e.target === overlayRef.current) onBackdropClose(); }}>
       <div ref={dialogRef} data-testid="app-dialog" className={`app-dialog-panel w-full rounded-xl animate-scale-in ${className}`}
@@ -74,7 +74,7 @@ export default function Dialog() {
   const Icon = DIALOG_ICONS[type];
   const signal = isDestructive ? 'var(--accent-red)' : 'var(--accent-primary)';
   const signalHover = isDestructive ? 'var(--accent-red)' : 'var(--accent-primary-hover)';
-  const confirmFg = isDestructive ? 'var(--text-on-danger, #fff)' : 'var(--text-on-accent)';
+  const confirmFg = isDestructive ? 'var(--text-on-danger)' : 'var(--text-on-accent)';
 
   return (
     <DialogSurface onClose={closeDialog} onBackdropClose={handleCancel} labelledBy="app-dialog-title" role="alertdialog" closing={closing}>
@@ -92,13 +92,13 @@ export default function Dialog() {
           <div className="min-w-0 pt-0.5">
             <h3
               id="app-dialog-title"
-              className="text-[16px] font-semibold leading-6"
+              className="text-md font-semibold leading-relaxed"
               style={{ color: 'var(--text-primary)' }}
             >
               {title}
             </h3>
             {description && (
-              <p className="mt-1.5 text-[13px] leading-5" style={{ color: 'var(--text-secondary)' }}>
+              <p className="mt-1.5 text-base leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                 {description}
               </p>
             )}
@@ -110,7 +110,7 @@ export default function Dialog() {
             <button
               type="button"
               onClick={handleCancel}
-              className="rounded-md px-4 py-2 text-[13px] font-medium transition-colors"
+              className="rounded-md px-4 py-2 text-base font-medium transition-colors"
               style={{
                 color: 'var(--text-secondary)',
                 backgroundColor: 'var(--bg-elevated)',
@@ -131,7 +131,7 @@ export default function Dialog() {
           <button
             type="button"
             onClick={handleConfirm}
-            className="rounded-md px-4 py-2 text-[13px] font-semibold transition-opacity hover:opacity-90"
+            className="rounded-md px-4 py-2 text-base font-semibold transition-opacity hover:opacity-90"
             style={{
               color: confirmFg,
               backgroundColor: signal,

@@ -85,12 +85,12 @@ export default function TemplatePicker({
           if (disabled) return;
           toggle();
         }}
-        className={`pp-template-picker-trigger flex h-7 w-full items-center gap-1.5 rounded-md border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-2 text-left text-[10px] text-[var(--text-primary)] outline-none transition-[border-color,transform] duration-100 ease-out focus-visible:border-[var(--accent-primary)] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50${triggerClassName ? ` ${triggerClassName}` : ''}`}
+        className={`pp-template-picker-trigger flex h-7 w-full items-center gap-1.5 rounded-md border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-2 text-left text-2xs text-[var(--text-primary)] outline-none transition-[border-color,transform] duration-100 ease-out focus-visible:border-[var(--accent-primary)] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50${triggerClassName ? ` ${triggerClassName}` : ''}`}
       >
         <span className="min-w-0 flex-1 truncate">{displayLabel}</span>
         <ChevronDown
           size={12}
-          strokeWidth={2}
+
           className={`shrink-0 text-[var(--text-muted)] transition-transform duration-150 ease-[cubic-bezier(0.2,0,0,1)] ${open ? 'rotate-180' : ''}`}
           aria-hidden
         />
@@ -103,7 +103,7 @@ export default function TemplatePicker({
             id={menuId}
             role="listbox"
             aria-label={ariaLabel}
-            className="pp-template-picker-list fixed z-[200] flex flex-col gap-px rounded-[11px] p-1"
+            className="pp-template-picker-list fixed z-dropdown flex flex-col gap-px rounded-xl p-1"
             style={
               position
                 ? {
@@ -161,7 +161,7 @@ function OptionRow({
       aria-selected={selected}
       data-value={value}
       onClick={() => onPick(value)}
-      className={`pp-template-picker-option flex w-full items-center gap-2 rounded-[7px] px-2 py-[5px] text-left text-[10px] leading-tight tracking-[-0.01em] outline-none transition-colors duration-100 ease-[cubic-bezier(0.2,0,0,1)] ${
+      className={`pp-template-picker-option flex w-full items-center gap-2 rounded-md px-2 py-[5px] text-left text-2xs leading-tight tracking-tight outline-none transition-colors duration-100 ease-[cubic-bezier(0.2,0,0,1)] ${
         selected
           ? 'bg-[color-mix(in_srgb,var(--accent-primary)_14%,transparent)] text-[var(--text-primary)]'
           : muted
@@ -172,7 +172,7 @@ function OptionRow({
       <span className="min-w-0 flex-1 truncate">{label}</span>
       <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center" aria-hidden>
         {selected ? (
-          <Check size={12} strokeWidth={2.5} className="text-[var(--accent-primary)]" />
+          <Check size={12} className="text-[var(--accent-text)]" />
         ) : null}
       </span>
     </Button>

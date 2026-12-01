@@ -425,7 +425,7 @@ export default memo(function LeftSidebar({
         <div className="canvas-section-header canvas-sidebar-heading">
           <span className="canvas-section-title">Archivos</span>
           <div className="flex gap-0.5">
-            <WithHoverTooltip label="Nuevo" placement="bottom" variant="dark">
+            <WithHoverTooltip label="Nuevo" placement="bottom">
               <Button
                 variant="none"
                 size="none"
@@ -437,7 +437,7 @@ export default memo(function LeftSidebar({
               </Button>
             </WithHoverTooltip>
             {onOpenTemplates && (
-              <WithHoverTooltip label="Plantillas" placement="bottom" variant="dark">
+              <WithHoverTooltip label="Plantillas" placement="bottom">
                 <Button
                   variant="none"
                   size="none"
@@ -450,7 +450,7 @@ export default memo(function LeftSidebar({
                 </Button>
               </WithHoverTooltip>
             )}
-            <WithHoverTooltip label="Eliminar" placement="bottom" variant="dark">
+            <WithHoverTooltip label="Eliminar" placement="bottom">
               <Button
                 variant="none"
                 size="none"
@@ -462,7 +462,7 @@ export default memo(function LeftSidebar({
               </Button>
             </WithHoverTooltip>
             {onHidePanel && (
-              <WithHoverTooltip label="Ocultar panel izquierdo" placement="bottom" variant="dark">
+              <WithHoverTooltip label="Ocultar panel izquierdo" placement="bottom">
                 <Button
                   variant="none"
                   size="none"
@@ -500,7 +500,7 @@ export default memo(function LeftSidebar({
             {pageCount}
           </span>
           <div className="flex gap-0.5">
-            <WithHoverTooltip label="Añadir página" placement="bottom" variant="dark">
+            <WithHoverTooltip label="Añadir página" placement="bottom">
               <Button
                 variant="none"
                 size="none"
@@ -511,7 +511,7 @@ export default memo(function LeftSidebar({
                 <Plus className="h-3 w-3" />
               </Button>
             </WithHoverTooltip>
-            <WithHoverTooltip label="Quitar página" placement="bottom" variant="dark">
+            <WithHoverTooltip label="Quitar página" placement="bottom">
               <Button
                 variant="none"
                 size="none"
@@ -630,7 +630,7 @@ export default memo(function LeftSidebar({
           <span className="canvas-section-count" data-testid="canvas-layers-count" aria-label={`${rows.length} capas`}>
             {rows.length}
           </span>
-          <WithHoverTooltip label="Agrupar (Ctrl+G)" placement="bottom" variant="dark">
+          <WithHoverTooltip label="Agrupar (Ctrl+G)" placement="bottom">
             <Button
               variant="none"
               size="none"
@@ -642,7 +642,7 @@ export default memo(function LeftSidebar({
               <Group className="h-3.5 w-3.5" />
             </Button>
           </WithHoverTooltip>
-          <WithHoverTooltip label="Desagrupar (Ctrl+Shift+G)" placement="bottom" variant="dark">
+          <WithHoverTooltip label="Desagrupar (Ctrl+Shift+G)" placement="bottom">
             <Button
               variant="none"
               size="none"

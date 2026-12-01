@@ -10,10 +10,10 @@ interface Props {
 export default function AddressColumnSelector({ value, columns, onChange }: Props) {
   return (
     <div className="flex flex-col gap-1">
-      <label className="text-xs font-medium text-[var(--text-secondary)]">Columna de dirección (caption)</label>
+      <label className="text-sm font-medium text-[var(--text-secondary)]">Columna de dirección (caption)</label>
       <ThemedSelect
         aria-label={ARIA_LABELS.addressColumn}
-        triggerClassName="rounded-lg border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-sm"
+        triggerClassName="rounded-lg border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-base"
         value={value}
         onChange={onChange}
         options={[

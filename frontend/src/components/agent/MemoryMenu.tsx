@@ -21,7 +21,7 @@ const KIND_LABELS: Record<AgentMemoryItem['kind'], string> = {
   entity: 'Entidad',
 };
 
-const SELECT_CLASS = 'w-full shrink-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-[11px] text-[var(--text-primary)] focus:border-[var(--accent-primary)]';
+const SELECT_CLASS = 'w-full shrink-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)]';
 const WORKSTREAM_OPTIONS = [
   { value: 'activo', label: 'Activo' }, { value: 'pausado', label: 'Pausado' }, { value: 'hecho', label: 'Hecho' },
 ] as const;
@@ -167,7 +167,7 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
           ref={menu.popupRef}
           role="dialog"
           aria-label="Memoria del agente"
-          className="fixed z-[300] flex flex-col gap-2 rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-3 shadow-[0_16px_40px_rgba(0,0,0,0.22),0_2px_6px_rgba(0,0,0,0.08)]"
+          className="fixed z-menu-raised flex flex-col gap-2 rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-3 shadow-lg"
           style={{
             top: menu.position?.top ?? -9999,
             left: menu.position?.left ?? -9999,
@@ -176,8 +176,8 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
             visibility: menu.position ? 'visible' : 'hidden',
           }}
         >
-          <p className="shrink-0 text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">Memoria del agente</p>
-          <p className="shrink-0 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+          <p className="shrink-0 text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">Memoria del agente</p>
+          <p className="shrink-0 text-xs leading-relaxed text-[var(--text-secondary)]">
             La memoria es local. Cada perfil conserva sus propios recuerdos; los recuerdos globales anteriores siguen disponibles.
             {' '}Tu pedido actual tiene prioridad; después, las indicaciones del agente y, por último, las preferencias de memoria.
           </p>
@@ -201,19 +201,19 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
               return (
                 <Fragment key={item.id}>
                 {index === 0 && pending && (
-                  <li key="pending-heading" className="px-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-[var(--accent-yellow)]">
+                  <li key="pending-heading" className="px-1 pt-1 text-2xs font-semibold uppercase tracking-eyebrow text-[var(--accent-yellow)]">
                     Pendientes de confirmar
                   </li>
                 )}
                 {index > 0 && !pending && previousPending && (
-                  <li key="rest-heading" className="px-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                  <li key="rest-heading" className="px-1 pt-1 text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">
                     Confirmados y diario
                   </li>
                 )}
-                <li key={item.id} className="space-y-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] px-2.5 py-2 text-[11px]">
+                <li key={item.id} className="space-y-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] px-2.5 py-2 text-xs">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[var(--text-muted)]">{KIND_LABELS[item.kind]}</span>
-                    {!!item.essential && <span className="rounded bg-[var(--bg-input)] px-1 text-[9px] uppercase tracking-wide text-[var(--text-secondary)]" title="Se inyecta en cada conversación aunque no mencione el tema">Fijado</span>}
+                    {!!item.essential && <span className="rounded-sm bg-[var(--bg-input)] px-1 text-2xs uppercase tracking-eyebrow text-[var(--text-secondary)] font-semibold" title="Se inyecta en cada conversación aunque no mencione el tema">Fijado</span>}
                     <span className="min-w-0 flex-1 truncate font-medium text-[var(--text-primary)]">{item.title}</span>
                     <span className="tabular-nums text-[var(--text-muted)]">v{item.version}</span>
                   </div>
@@ -223,13 +223,13 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
                     </p>
                   )}
                   {item.kind === 'journal' && item.date && (
-                    <p className="tabular-nums text-[10px] text-[var(--text-muted)]">{item.date}</p>
+                    <p className="tabular-nums text-2xs text-[var(--text-muted)]">{item.date}</p>
                   )}
                   {editing?.id === item.id ? (
                     <>
                       <Textarea
                         aria-label={`Corregir ${item.title}`}
-                        className="w-full text-[11px]"
+                        className="w-full text-xs"
                         rows={3}
                         value={editing.text}
                         onChange={(e) => setEditing({ ...editing, text: e.target.value })}
@@ -269,7 +269,7 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
                             }}>
                             {ENTITY_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                           </select>
-                          <Textarea aria-label="Alias, uno por línea" placeholder="Alias, uno por línea" className="w-full text-[11px]"
+                          <Textarea aria-label="Alias, uno por línea" placeholder="Alias, uno por línea" className="w-full text-xs"
                             rows={2} value={editing.entity.aliasesText} onChange={(e) => {
                               if (editing.entity) setEditing({ ...editing, entity: { ...editing.entity, aliasesText: e.target.value } });
                             }} />
@@ -296,11 +296,11 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
                       ))}
                     </ol>
                   )}
-                  {pending && <p className="text-[10px] text-[var(--accent-yellow)]">
+                  {pending && <p className="text-2xs text-[var(--accent-yellow)]">
                     {item.kind === 'rule' ? 'Confirma la regla para aplicarla en cada turno.' : 'Inferido: confírmalo, corrígelo o descártalo.'}
                   </p>}
-                  <p className="text-[10px] text-[var(--text-muted)]">{sourceText(item)}</p>
-                  {shared.length > 0 && <p className="text-[10px] text-[var(--text-secondary)]">
+                  <p className="text-2xs text-[var(--text-muted)]">{sourceText(item)}</p>
+                  {shared.length > 0 && <p className="text-2xs text-[var(--text-secondary)]">
                     Compartido con {shared.map((id) => profiles.find((profile) => profile.id === id)?.name ?? 'perfil no disponible').join(', ')}
                   </p>}
                   {sharing?.id === item.id && (
@@ -398,13 +398,13 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
             })}
           </ul>
           {visibleItems.length === 0 && (
-            <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+            <p className="text-xs leading-relaxed text-[var(--text-muted)]">
               {loading
                 ? 'Cargando memoria…'
                 : kindFilter ? 'No hay recuerdos de este tipo.' : 'El agente aún no ha guardado recuerdos.'}
             </p>
           )}
-          <p className="shrink-0 text-[10px] leading-relaxed text-[var(--text-muted)]">
+          <p className="shrink-0 text-2xs leading-relaxed text-[var(--text-muted)]">
             Los recuerdos orientan al agente; no conceden permisos y cada acción sigue el modo de permisos de la conversación.
           </p>
         </div>,

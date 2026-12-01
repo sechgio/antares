@@ -86,7 +86,7 @@ function ArchiveBar({ player }: { player: StreamPlayer }) {
           onClick={popover.toggle}
         >
           <span className="antares-archive-mark" aria-hidden={true}>
-            <Landmark size={11} />
+            <Landmark size={12} />
           </span>
           <span className="antares-archive-cell-name">
             <span className="archive-name">{track ? track.title : archiveSource.name}</span>
@@ -99,7 +99,7 @@ function ArchiveBar({ player }: { player: StreamPlayer }) {
         <div
           ref={popover.popupRef}
           data-archive-status={status}
-          className="antares-archive-panel rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl"
+          className="antares-archive-panel rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg"
           role="dialog"
           aria-label={archiveSource.name}
           style={streamPanelStyle(popover.position, 300)}

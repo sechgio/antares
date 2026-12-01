@@ -20,24 +20,53 @@ const DENSITY_SCALE: Record<ThemeDensity, string> = {
   spacious: '1.12',
 };
 
+export const DEFAULT_INTERFACE_FONT = 'Inter, "Segoe UI", system-ui, sans-serif';
+export const DEFAULT_CODE_FONT = 'ui-monospace, "Cascadia Mono", Consolas, monospace';
+const LEGACY_DEFAULT_INTERFACE_FONTS = new Set([
+  '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+  '-apple-system, BlinkMacSystemFont',
+]);
+const LEGACY_DEFAULT_CODE_FONTS = new Set([
+  'ui-monospace, SFMono-Regular, Consolas, monospace',
+  'ui-monospace, SFMono-Regular',
+]);
+
+export function interfaceFontFor(value?: string) {
+  const trimmed = value?.trim();
+  return trimmed && !LEGACY_DEFAULT_INTERFACE_FONTS.has(trimmed) ? trimmed : DEFAULT_INTERFACE_FONT;
+}
+
+export function codeFontFor(value?: string) {
+  const trimmed = value?.trim();
+  return trimmed && !LEGACY_DEFAULT_CODE_FONTS.has(trimmed) ? trimmed : DEFAULT_CODE_FONT;
+}
+
+const MIN_TEXT_CONTRAST = 4.5;
+const MIN_UI_CONTRAST = 3;
+
 export const ACCENTS = [
-  { key: 'violet', color: '#3B82F6', hover: '#2563EB', light: '#93C5FD', dark: '#1E40AF' },
-  { key: 'blue', color: '#475467', hover: '#344054', light: '#D0D5DD', dark: '#101828' },
-  { key: 'teal', color: '#14B8A6', hover: '#0F766E', light: '#5EEAD4', dark: '#115E59' },
-  { key: 'green', color: '#84CC16', hover: '#65A30D', light: '#BEF264', dark: '#365314' },
-  { key: 'amber', color: '#F59E0B', hover: '#D97706', light: '#FCD34D', dark: '#92400E' },
-  { key: 'rose', color: '#F43F5E', hover: '#E11D48', light: '#FDA4AF', dark: '#9F1239' },
-  { key: 'indigo', color: '#6366F1', hover: '#4F46E5', light: '#A5B4FC', dark: '#3730A3' },
-  { key: 'cyan', color: '#06B6D4', hover: '#0891B2', light: '#67E8F9', dark: '#0E7490' },
-  { key: 'pink', color: '#EC4899', hover: '#DB2777', light: '#F9A8D4', dark: '#BE185D' },
-  { key: 'emerald', color: '#10B981', hover: '#059669', light: '#6EE7B7', dark: '#047857' },
-  { key: 'orange', color: '#F97316', hover: '#EA580C', light: '#FDBA74', dark: '#9A3412' },
-  { key: 'red', color: '#EF4444', hover: '#DC2626', light: '#FCA5A5', dark: '#B91C1C' },
+  { key: 'azure', label: 'Azul', color: '#3B82F6', hover: '#2563EB', light: '#93C5FD', dark: '#1E40AF' },
+  { key: 'graphite', label: 'Grafito', color: '#475467', hover: '#344054', light: '#D0D5DD', dark: '#101828' },
+  { key: 'teal', label: 'Turquesa', color: '#14B8A6', hover: '#0F766E', light: '#5EEAD4', dark: '#115E59' },
+  { key: 'green', label: 'Lima', color: '#84CC16', hover: '#65A30D', light: '#BEF264', dark: '#365314' },
+  { key: 'amber', label: 'Ámbar', color: '#F59E0B', hover: '#D97706', light: '#FCD34D', dark: '#92400E' },
+  { key: 'rose', label: 'Rosa', color: '#F43F5E', hover: '#E11D48', light: '#FDA4AF', dark: '#9F1239' },
+  { key: 'indigo', label: 'Índigo', color: '#6366F1', hover: '#4F46E5', light: '#A5B4FC', dark: '#3730A3' },
+  { key: 'cyan', label: 'Cian', color: '#06B6D4', hover: '#0891B2', light: '#67E8F9', dark: '#0E7490' },
+  { key: 'pink', label: 'Fucsia', color: '#EC4899', hover: '#DB2777', light: '#F9A8D4', dark: '#BE185D' },
+  { key: 'emerald', label: 'Esmeralda', color: '#10B981', hover: '#059669', light: '#6EE7B7', dark: '#047857' },
+  { key: 'orange', label: 'Naranja', color: '#F97316', hover: '#EA580C', light: '#FDBA74', dark: '#9A3412' },
+  { key: 'red', label: 'Rojo', color: '#EF4444', hover: '#DC2626', light: '#FCA5A5', dark: '#B91C1C' },
 ];
+
+const LEGACY_ACCENT_KEYS: Record<string, string> = { violet: 'azure', blue: 'graphite' };
+const DEFAULT_ACCENT_KEY = 'azure';
 
 const LIGHT_THEME: Partial<ThemeConfig> = {
   bg: '#F6F7FB',
   bg_secondary: '#FFFFFF',
+  bg_elevated: '#EEF1F6',
+  bg_input: '#E6EAF1',
   fg: '#121826',
   fg_muted: '#5B6577',
   fg_secondary: '#475467',
@@ -45,46 +74,36 @@ const LIGHT_THEME: Partial<ThemeConfig> = {
   border: '#D9DEE8',
 };
 
-const CSS_VAR_MAP: Record<string, string[]> = {
-  bg: ['--bg-base', '--mc-canvas'],
-  bg_secondary: ['--bg-surface', '--bg-elevated', '--mc-lifted', '--mc-bone'],
-  fg: ['--text-primary', '--mc-ink'],
-  fg_muted: ['--text-secondary', '--text-muted', '--mc-charcoal', '--mc-slate', '--mc-graphite'],
-  fg_secondary: ['--text-secondary-strong'],
-  fg_tertiary: ['--text-tertiary'],
-  accent: ['--accent-primary', '--accent-orange', '--border-active', '--mc-signal'],
-  accent_light: ['--accent-primary-hover', '--accent-orange-hover', '--mc-signalLight'],
-  accent_hover: ['--mc-clay'],
-  border: ['--border-subtle', '--border-medium', '--mc-granite', '--mc-dust'],
-  error: ['--accent-red', '--mc-red'],
-  warning: ['--accent-yellow', '--mc-yellow'],
-  success: ['--accent-green'],
-  blue_hover: ['--accent-secondary', '--mc-linkBlue'],
-};
+const INFO_COLOR = '#3B82F6';
 
 function systemPrefersDark() {
   if (typeof window === 'undefined' || !window.matchMedia) return true;
-  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  return window.matchMedia('dark)').matches;
+}
+
+function canonicalAccentKey(value?: string) {
+  return value ? LEGACY_ACCENT_KEYS[value] || value : value;
 }
 
 function selectedAccent(key: string) {
-  return ACCENTS.find((item) => item.key === key) || ACCENTS[0];
+  const canonical = canonicalAccentKey(key);
+  return ACCENTS.find((item) => item.key === canonical) || ACCENTS[0];
 }
 
 function isKnownAccentKey(value?: string) {
-  return ACCENTS.some((item) => item.key === value);
+  const canonical = canonicalAccentKey(value);
+  return ACCENTS.some((item) => item.key === canonical);
 }
 
 function normalizeAccentKey(value?: string) {
-  if (value === 'orange') return 'violet';
   if (value === CUSTOM_ACCENT_KEY) return CUSTOM_ACCENT_KEY;
-  return isKnownAccentKey(value) ? value || 'violet' : CUSTOM_ACCENT_KEY;
+  return isKnownAccentKey(value) ? canonicalAccentKey(value) || DEFAULT_ACCENT_KEY : CUSTOM_ACCENT_KEY;
 }
 
-export function accentKeyForTheme(theme: ThemeConfig, fallback = 'violet') {
+export function accentKeyForTheme(theme: ThemeConfig, fallback = DEFAULT_ACCENT_KEY) {
   if (theme.accent_key === CUSTOM_ACCENT_KEY) return CUSTOM_ACCENT_KEY;
   if (theme.accent_key && isKnownAccentKey(theme.accent_key)) {
-    return theme.accent_key;
+    return canonicalAccentKey(theme.accent_key) as string;
   }
   const byColor = ACCENTS.find((item) => item.color.toLowerCase() === theme.accent?.toLowerCase());
   if (byColor?.key) return byColor.key;
@@ -119,10 +138,6 @@ function contrastRatio(a: string, b: string) {
 
 function readableTextFor(background: string, light = '#FFFFFF', dark = '#111827') {
   return contrastRatio(background, dark) >= contrastRatio(background, light) ? dark : light;
-}
-
-function readableSecondaryFor(background: string) {
-  return readableTextFor(background, '#CBD5E1', '#475467');
 }
 
 function clamp(value: number) {
@@ -175,13 +190,13 @@ function applyContrastToColor(color: string, foreground: string, background: str
   return mixHexColors(color, target, amount);
 }
 
-function readableAccentOn(accent: string, background: string, isLightBg: boolean) {
-  const target = isLightBg ? '#000000' : '#FFFFFF';
-  let next = accent;
-  for (let amount = 0.04; contrastRatio(next, background) < 3 && amount <= 1; amount += 0.04) {
-    next = mixHexColors(accent, target, amount);
+function ensureContrast(color: string, backgrounds: string[], min: number, toward: string) {
+  const passes = (candidate: string) => backgrounds.every((background) => contrastRatio(candidate, background) >= min);
+  let next = color;
+  for (let amount = 0.04; !passes(next) && amount <= 1; amount += 0.04) {
+    next = mixHexColors(color, toward, amount);
   }
-  return next;
+  return passes(next) ? next : toward;
 }
 
 function isThemeConfig(value: unknown): value is ThemeConfig {
@@ -212,29 +227,11 @@ export function hasCachedThemeCSS() {
 }
 
 function ensureReadableTheme(theme: ThemeConfig): ThemeConfig {
-  const background = theme.bg || '#0A0A0A';
-  const isDarkBg = relativeLuminance(background) <= 0.55;
-  const primary = contrastRatio(background, theme.fg || '#FFFFFF') >= 4.5
+  const background = theme.bg || DEFAULT_THEME.bg;
+  const primary = contrastRatio(background, theme.fg || DEFAULT_THEME.fg) >= MIN_TEXT_CONTRAST
     ? theme.fg
     : readableTextFor(background, '#F8FAFC', '#111827');
-
-  const mutedCandidate = theme.fg_muted || '#A0A0A0';
-  const secondaryCandidate = theme.fg_secondary || mutedCandidate;
-  const secondary =
-    contrastRatio(background, mutedCandidate) >= 3
-      ? mutedCandidate
-      : isDarkBg && contrastRatio(background, secondaryCandidate) >= 3
-        ? secondaryCandidate
-        : readableSecondaryFor(background);
-
-  return {
-    ...theme,
-    fg: primary,
-    fg_muted: secondary,
-    fg_secondary: contrastRatio(background, theme.fg_secondary || secondary) >= 3
-      ? theme.fg_secondary || secondary
-      : secondary,
-  };
+  return { ...theme, fg: primary };
 }
 
 export function composeTheme(theme: ThemeConfig, mode: ThemeMode, accentKey: string): ThemeConfig {
@@ -246,6 +243,8 @@ export function composeTheme(theme: ThemeConfig, mode: ThemeMode, accentKey: str
     ...(useLight ? LIGHT_THEME : {}),
     mode,
     accent_key: accent?.key || CUSTOM_ACCENT_KEY,
+    interface_font: interfaceFontFor(theme.interface_font),
+    code_font: codeFontFor(theme.code_font),
     ...(accent
       ? {
           accent: accent.color,
@@ -265,67 +264,89 @@ export function composeTheme(theme: ThemeConfig, mode: ThemeMode, accentKey: str
   } as ThemeConfig);
 }
 
-export function applyThemeToCSS(theme: ThemeConfig, mode: ThemeMode, accentKey: string) {
-  const nextTheme = composeTheme(theme, mode, accentKey);
-  const root = document.documentElement;
+function withDefaults(theme: ThemeConfig): ThemeConfig {
+  const filled = { ...theme };
+  for (const [key, value] of Object.entries(DEFAULT_THEME)) {
+    if (!filled[key]) filled[key] = value;
+  }
+  return filled;
+}
+
+export function computeThemeVars(theme: ThemeConfig, mode: ThemeMode, accentKey: string) {
+  const nextTheme = composeTheme(withDefaults(theme), mode, accentKey);
   const isLightTheme = relativeLuminance(nextTheme.bg) > 0.55;
-  const accent = readableAccentOn(nextTheme.accent, nextTheme.bg, isLightTheme);
-  const cssTheme: ThemeConfig = { ...nextTheme, accent };
+  const fg = nextTheme.fg;
+  const bg = nextTheme.bg;
+  const surface = nextTheme.bg_secondary;
+  const elevated = nextTheme.bg_elevated || shadeHex(surface, isLightTheme ? -0.04 : 0.04).toUpperCase();
+  const input = nextTheme.bg_input || shadeHex(surface, isLightTheme ? -0.07 : 0.07).toUpperCase();
+  const textSurfaces = [bg, surface, elevated];
   const contrast = normalizeContrast(nextTheme.contrast);
   const density = normalizeThemeDensity(nextTheme.density);
-  const elevated = nextTheme.bg_elevated || shadeHex(nextTheme.bg_secondary, isLightTheme ? -0.04 : 0.04);
-  const input = nextTheme.bg_input || shadeHex(nextTheme.bg_secondary, isLightTheme ? -0.07 : 0.07);
-  const mediumBorder = nextTheme.border_medium || shadeHex(nextTheme.border, isLightTheme ? -0.12 : 0.12);
-  const interfaceFontSize = nextTheme.interface_font_size || '13';
-  const codeFontSize = nextTheme.code_font_size || '12';
-  const interfaceFont = nextTheme.interface_font || '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  const codeFont = nextTheme.code_font || 'ui-monospace, SFMono-Regular, Consolas, monospace';
-  const secondaryText = applyContrastToColor(nextTheme.fg_muted, nextTheme.fg, nextTheme.bg, contrast);
-  const strongText = applyContrastToColor(nextTheme.fg_secondary, nextTheme.fg, nextTheme.bg, contrast);
-  const tertiaryText = applyContrastToColor(nextTheme.fg_tertiary, nextTheme.fg, nextTheme.bg, contrast);
-  const cssCache: Record<string, string> = {};
+  const towardFg = (color: string) => ensureContrast(color, textSurfaces, MIN_TEXT_CONTRAST, fg);
+  const visibleAccent = ensureContrast(nextTheme.accent, [bg], MIN_UI_CONTRAST, isLightTheme ? '#000000' : '#FFFFFF');
+  const onAccent = readableTextFor(visibleAccent);
+  const accent = ensureContrast(visibleAccent, [onAccent], MIN_TEXT_CONTRAST, onAccent === '#FFFFFF' ? '#000000' : '#FFFFFF');
+  const accentText = ensureContrast(nextTheme.accent, textSurfaces, MIN_TEXT_CONTRAST, fg);
+  const secondaryText = towardFg(applyContrastToColor(nextTheme.fg_secondary, fg, bg, contrast));
+  const mutedText = towardFg(applyContrastToColor(nextTheme.fg_muted, fg, bg, contrast));
+  const tertiaryText = ensureContrast(
+    applyContrastToColor(nextTheme.fg_tertiary, fg, bg, contrast),
+    [bg, surface],
+    MIN_UI_CONTRAST,
+    fg,
+  );
+  const controlBorder = ensureContrast(nextTheme.border, [surface, elevated], MIN_UI_CONTRAST, fg);
+  const mediumBorder = nextTheme.border_medium || shadeHex(nextTheme.border, isLightTheme ? -0.12 : 0.12).toUpperCase();
+  const error = towardFg(nextTheme.error);
+  const shadowAlpha = isLightTheme ? '14%' : '45%';
 
-  Object.entries(CSS_VAR_MAP).forEach(([key, cssVars]) => {
-    const value = cssTheme[key];
-    if (!value) return;
-    cssVars.forEach((cssVar) => {
-      root.style.setProperty(cssVar, value);
-      cssCache[cssVar] = value;
-    });
-  });
-
-  const extraVars: Record<string, string> = {
+  const vars: Record<string, string> = {
+    '--bg-base': bg,
+    '--bg-surface': surface,
     '--bg-elevated': elevated,
     '--bg-input': input,
-    '--border-medium': mediumBorder,
-    '--mc-lifted': elevated,
-    '--mc-ghost': elevated,
+    '--text-primary': fg,
     '--text-secondary': secondaryText,
-    '--text-secondary-strong': strongText,
-    '--text-muted': secondaryText,
+    '--text-muted': mutedText,
     '--text-tertiary': tertiaryText,
-    '--mc-charcoal': secondaryText,
-    '--mc-slate': secondaryText,
-    '--mc-graphite': strongText,
-    '--text-on-accent': readableTextFor(accent),
-    '--text-on-danger': readableTextFor(nextTheme.error || '#EF4444'),
+    '--text-on-accent': onAccent,
+    '--text-on-danger': readableTextFor(error),
+    '--accent-primary': accent,
+    '--accent-primary-hover': nextTheme.accent_light,
     '--accent-primary-glow': `${accent}33`,
-    '--accent-orange-glow': `${accent}33`,
+    '--accent-text': accentText,
+    '--accent-secondary': towardFg(nextTheme.blue_hover),
+    '--accent-blue': towardFg(INFO_COLOR),
+    '--accent-green': towardFg(nextTheme.success),
+    '--accent-red': error,
+    '--accent-yellow': towardFg(nextTheme.warning),
+    '--border-subtle': nextTheme.border,
+    '--border-medium': mediumBorder,
+    '--border-control': controlBorder,
+    '--border-active': accent,
+    '--shadow-color': `color-mix(in srgb, #000000 ${shadowAlpha}, transparent)`,
     '--scrollbar-thumb': `${nextTheme.fg_muted}55`,
     '--scrollbar-thumb-hover': `${nextTheme.fg_muted}88`,
     '--selection-bg': `${accent}55`,
-    '--selection-fg': readableTextFor(accent),
-    '--app-interface-font': interfaceFont,
-    '--app-code-font': codeFont,
-    '--app-font-size': `${interfaceFontSize}px`,
-    '--app-code-font-size': `${codeFontSize}px`,
+    '--selection-fg': onAccent,
+    '--app-interface-font': nextTheme.interface_font,
+    '--app-code-font': nextTheme.code_font,
+    '--app-font-size': `${nextTheme.interface_font_size || '13'}px`,
+    '--app-code-font-size': `${nextTheme.code_font_size || '12'}px`,
     '--app-contrast': String(contrast),
     '--app-density-scale': DENSITY_SCALE[density],
   };
 
-  Object.entries(extraVars).forEach(([cssVar, value]) => {
+  return { theme: nextTheme, vars, isLightTheme, density };
+}
+
+export function applyThemeToCSS(theme: ThemeConfig, mode: ThemeMode, accentKey: string) {
+  const { theme: nextTheme, vars, isLightTheme, density } = computeThemeVars(theme, mode, accentKey);
+  const root = document.documentElement;
+
+  Object.entries(vars).forEach(([cssVar, value]) => {
     root.style.setProperty(cssVar, value);
-    cssCache[cssVar] = value;
   });
 
   root.dataset.themeMode = mode;
@@ -337,7 +358,7 @@ export function applyThemeToCSS(theme: ThemeConfig, mode: ThemeMode, accentKey: 
   root.dataset.themeDensity = density;
 
   try {
-    localStorage.setItem(THEME_CSS_CACHE_KEY, JSON.stringify(cssCache));
+    localStorage.setItem(THEME_CSS_CACHE_KEY, JSON.stringify(vars));
     localStorage.setItem(THEME_ACTIVE_CACHE_KEY, JSON.stringify(nextTheme));
     localStorage.setItem(THEME_MODE_CACHE_KEY, mode);
     localStorage.setItem(THEME_DENSITY_CACHE_KEY, density);

@@ -107,6 +107,13 @@ def test_default_theme_strictly_matches_shared_default_theme_json() -> None:
     assert shared_theme == load_preset("Slate Modern")
 
 
+def test_packaged_fallback_theme_matches_shared_default_theme_json() -> None:
+    shared_path = REPO_ROOT / "shared" / "default-theme.json"
+    shared_theme = json.loads(shared_path.read_text(encoding="utf-8"))
+
+    assert shared_theme == config_theme._FALLBACK_DEFAULT_THEME
+
+
 def test_frontend_theme_contract_parity() -> None:
     frontend_applier = REPO_ROOT / "frontend" / "src" / "utils" / "themeApplier.ts"
     assert frontend_applier.is_file(), f"Missing frontend themeApplier: {frontend_applier}"

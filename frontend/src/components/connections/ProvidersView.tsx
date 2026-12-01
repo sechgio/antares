@@ -138,7 +138,7 @@ export default function ProvidersView() {
 
   if (loading) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-[var(--text-secondary)]">
+      <div className="flex h-full items-center justify-center text-base text-[var(--text-secondary)]">
         Cargando proveedores…
       </div>
     );
@@ -148,8 +148,8 @@ export default function ProvidersView() {
     return (
       <div className="flex h-full items-center justify-center px-6 text-center">
         <div>
-          <p className="text-sm font-medium text-[var(--text-primary)]">No se pudieron cargar los proveedores.</p>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">Revisa la conexión e inténtalo de nuevo.</p>
+          <p className="text-base font-medium text-[var(--text-primary)]">No se pudieron cargar los proveedores.</p>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">Revisa la conexión e inténtalo de nuevo.</p>
           <Button className="mt-3" size="sm" onClick={() => void refresh()}>
             Reintentar
           </Button>
@@ -164,16 +164,16 @@ export default function ProvidersView() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-4xl px-4 py-5 sm:px-6">
-        <h2 className="text-sm font-semibold text-[var(--text-primary)]">Proveedores</h2>
-        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+        <h2 className="text-md font-semibold text-[var(--text-primary)]">Proveedores</h2>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
           Conecta un servicio para usar sus modelos en el Agente y los pasos de IA.
         </p>
-        <div className="mt-3 flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+        <div className="mt-3 flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
           <ShieldCheck size={12} className="shrink-0 text-[var(--accent-green)]" />
           Las claves se guardan cifradas en este equipo.
         </div>
-        <details className="mb-4 mt-2 text-xs text-[var(--text-secondary)]">
-          <summary className="w-fit cursor-pointer rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]">Ayuda de configuración</summary>
+        <details className="mb-4 mt-2 text-sm text-[var(--text-secondary)]">
+          <summary className="w-fit cursor-pointer rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]">Ayuda de configuración</summary>
           <div className="mt-2 space-y-2 leading-relaxed">
             <ol className="list-inside list-decimal space-y-1">
               {STEPS.map((step) => <li key={step}>{step}</li>)}
@@ -206,18 +206,18 @@ export default function ProvidersView() {
                 >
                   <span className="row-span-2 sm:row-span-1"><ProviderIcon providerId={p.id} label={p.label} /></span>
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium text-[var(--text-primary)]">{p.label}</span>
-                    <span className="mt-0.5 block truncate font-mono text-[11px] text-[var(--text-secondary)]" title={p.default_model}>{p.default_model}</span>
+                    <span className="block truncate text-base font-medium text-[var(--text-primary)]">{p.label}</span>
+                    <span className="mt-0.5 block truncate font-mono text-xs text-[var(--text-secondary)]" title={p.default_model}>{p.default_model}</span>
                   </span>
                   <span className="col-start-2 row-start-2 sm:col-start-auto sm:row-start-auto">
                     <StatusBadge tone={providerStatusTone(p, st)}>{providerStatusText(p, st)}</StatusBadge>
                   </span>
-                  <ChevronRight size={15} className={`col-start-3 row-span-2 row-start-1 text-[var(--text-secondary)] sm:col-start-auto sm:row-span-1 sm:row-start-auto ${expandedProvider === p.id ? 'rotate-90' : ''}`} />
+                  <ChevronRight size={16} className={`col-start-3 row-span-2 row-start-1 text-[var(--text-secondary)] sm:col-start-auto sm:row-span-1 sm:row-start-auto ${expandedProvider === p.id ? 'rotate-90' : ''}`} />
                 </Button>
 
                 <div id={`provider-settings-${p.id}`} hidden={expandedProvider !== p.id}>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] px-4 pt-3">
-                    <p className="text-xs text-[var(--text-secondary)]">{p.description}</p>
+                    <p className="text-sm text-[var(--text-secondary)]">{p.description}</p>
                     {p.docs && (
                       <Button
                         size="sm"
@@ -233,7 +233,7 @@ export default function ProvidersView() {
 
                   <div className="grid gap-3 p-4 sm:grid-cols-2">
                     {p.needs_key && (
-                      <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                      <label className="block text-sm font-medium text-[var(--text-secondary)]">
                         Clave de acceso
                         <Input
                           className="mt-1.5 w-full"
@@ -247,7 +247,7 @@ export default function ProvidersView() {
                         />
                       </label>
                     )}
-                    <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                    <label className="block text-sm font-medium text-[var(--text-secondary)]">
                       Modelo predeterminado
                       <Input
                         className="mt-1.5 w-full"
@@ -262,8 +262,8 @@ export default function ProvidersView() {
                     </label>
                     {p.editable_base_url && (
                       <details open={!p.needs_key} className={`group ${p.needs_key ? 'sm:col-span-2' : ''}`}>
-                        <summary className="flex cursor-pointer list-none items-center gap-1 rounded text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)] [&::-webkit-details-marker]:hidden">
-                          <ChevronRight size={13} className="transition-transform duration-150 group-open:rotate-90" />
+                        <summary className="flex cursor-pointer list-none items-center gap-1 rounded-sm text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)] [&::-webkit-details-marker]:hidden">
+                          <ChevronRight size={14} className="transition-transform duration-150 group-open:rotate-90" />
                           {p.needs_key ? 'Dirección del servicio (avanzado)' : 'Dirección del servicio local'}
                         </summary>
                         <div className="mt-1.5 pl-[17px]">
@@ -276,14 +276,14 @@ export default function ProvidersView() {
                             spellCheck={false}
                             aria-label={`Base URL ${p.label}`}
                           />
-                          <p className="mt-1 text-[11px] text-[var(--text-muted)]">Dirección base de la API, sin /chat/completions ni /messages. Conserva /v1 si el servicio lo indica. Vacío restaura la dirección original.</p>
+                          <p className="mt-1 text-xs text-[var(--text-muted)]">Dirección base de la API, sin /chat/completions ni /messages. Conserva /v1 si el servicio lo indica. Vacío restaura la dirección original.</p>
                         </div>
                       </details>
                     )}
                   </div>
 
                   {st && !st.reachable && st.error && (
-                    <p role="alert" className="mx-4 mb-3 flex items-start gap-1.5 rounded-lg border border-[color:color-mix(in_srgb,var(--accent-red)_35%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-red)_8%,transparent)] px-3 py-2 text-[11px] text-[var(--accent-red)]">
+                    <p role="alert" className="mx-4 mb-3 flex items-start gap-1.5 rounded-lg border border-[color:color-mix(in_srgb,var(--accent-red)_35%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-red)_8%,transparent)] px-3 py-2 text-xs text-[var(--accent-red)]">
                       <AlertCircle size={12} className="mt-px shrink-0" />
                       <span className="break-words">{st.error}</span>
                     </p>
@@ -291,7 +291,7 @@ export default function ProvidersView() {
 
                   <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-4 py-3">
                     <Button size="sm" disabled={busy} onClick={() => void save(p)}>
-                      <KeyRound size={13} />
+                      <KeyRound size={14} />
                       {p.configured ? 'Actualizar' : 'Guardar'}
                     </Button>
                     <Button
@@ -300,12 +300,12 @@ export default function ProvidersView() {
                       disabled={busy || (p.needs_key && !p.has_key)}
                       onClick={() => void probe(p)}
                     >
-                      <PlugZap size={13} />
+                      <PlugZap size={14} />
                       Probar
                     </Button>
                     {p.configured && (
                       <Button className="ml-auto hover:text-[var(--accent-red)]" size="sm" variant="ghost" disabled={busy} onClick={() => void remove(p)}>
-                        <Trash2 size={13} />
+                        <Trash2 size={14} />
                         Eliminar
                       </Button>
                     )}
@@ -319,7 +319,7 @@ export default function ProvidersView() {
         <CustomModelsSection providers={customs} onChanged={refresh} />
 
         {!providers.length && (
-          <p className="mt-4 text-center text-sm text-[var(--text-secondary)]">
+          <p className="mt-4 text-center text-base text-[var(--text-secondary)]">
             No hay proveedores en el catálogo.
           </p>
         )}

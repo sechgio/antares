@@ -33,14 +33,14 @@ export default function RunDetail({ run, onReexecute, onDelete }: RunDetailProps
         <div className="min-w-0">
           <div className="flex items-center gap-2 mb-1.5">
             <div className="eyebrow">{t('history.detail')}</div>
-            <span className={`text-[10px] font-semibold tracking-wider uppercase ${meta.colorClass}`}>
+            <span className={`text-2xs font-semibold tracking-eyebrow uppercase ${meta.colorClass}`}>
               {t(meta.labelKey)}
             </span>
           </div>
-          <h3 className="text-[20px] font-semibold leading-tight text-[var(--text-primary)]">
+          <h3 className="text-xl font-semibold leading-tight text-[var(--text-primary)]">
             {t('history.execution', { id: run.id })}
           </h3>
-          <p className="mt-1 text-[12px] text-[var(--text-muted)]">
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
             {date.toLocaleString()}
           </p>
         </div>
@@ -48,17 +48,17 @@ export default function RunDetail({ run, onReexecute, onDelete }: RunDetailProps
           {meta.reexecute && (
             <Button variant="none" size="none"
               onClick={onReexecute}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-primary)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text-on-accent)] transition hover:bg-[var(--accent-primary-hover)] active:scale-[0.98]"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--text-on-accent)] transition hover:bg-[var(--accent-primary-hover)] active:scale-[0.98]"
             >
-              <RotateCw size={12} strokeWidth={2} />
+              <RotateCw size={12} />
               {t('history.reexecute')}
             </Button>
           )}
           <Button variant="none" size="none"
             onClick={onDelete}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[color:color-mix(in_srgb,var(--accent-red)_30%,transparent)] bg-transparent px-3 py-1.5 text-[11px] font-medium text-[var(--accent-red)] transition hover:bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] active:scale-[0.98]"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[color:color-mix(in_srgb,var(--accent-red)_30%,transparent)] bg-transparent px-3 py-1.5 text-xs font-medium text-[var(--accent-red)] transition hover:bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] active:scale-[0.98]"
           >
-            <Trash2 size={12} strokeWidth={2} />
+            <Trash2 size={12} />
             {t('history.delete')}
           </Button>
         </div>
@@ -66,8 +66,8 @@ export default function RunDetail({ run, onReexecute, onDelete }: RunDetailProps
 
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Tasa de éxito</span>
-          <span className={`text-[13px] font-bold ${successRate === 100 ? 'text-[var(--accent-green)]' : successRate >= 50 ? 'text-[var(--accent-yellow)]' : 'text-[var(--accent-red)]'}`}>
+          <span className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">Tasa de éxito</span>
+          <span className={`text-base font-semibold ${successRate === 100 ? 'text-[var(--accent-green)]' : successRate >= 50 ? 'text-[var(--accent-yellow)]' : 'text-[var(--accent-red)]'}`}>
             {successRate}%
           </span>
         </div>
@@ -77,7 +77,7 @@ export default function RunDetail({ run, onReexecute, onDelete }: RunDetailProps
             style={{ width: `${successRate}%` }}
           />
         </div>
-        <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+        <div className="mt-2 flex items-center justify-between text-xs text-[var(--text-secondary)]">
           <span><span className="font-semibold text-[var(--accent-green)]">{run.ok_count}</span> correctos</span>
           <span><span className="font-semibold text-[var(--accent-red)]">{run.err_count}</span> errores</span>
         </div>
@@ -87,7 +87,7 @@ export default function RunDetail({ run, onReexecute, onDelete }: RunDetailProps
         {stats.map((stat) => (
           <div key={stat.label} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 transition-colors hover:border-[var(--border-medium)]">
             <div className="eyebrow mb-1.5">{stat.label}</div>
-            <div className={`text-[16px] font-semibold leading-tight ${stat.color || 'text-[var(--text-primary)]'}`}>{stat.value}</div>
+            <div className={`text-md font-semibold leading-tight ${stat.color || 'text-[var(--text-primary)]'}`}>{stat.value}</div>
           </div>
         ))}
       </div>
@@ -95,7 +95,7 @@ export default function RunDetail({ run, onReexecute, onDelete }: RunDetailProps
       {meta.showPatron && (
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <div className="eyebrow mb-2">{t('history.pattern')}</div>
-          <code className="block truncate rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 font-mono text-[13px] text-[var(--text-primary)]">
+          <code className="block truncate rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 font-mono text-base text-[var(--text-primary)]">
             {run.patron || '—'}
           </code>
         </div>
@@ -106,9 +106,9 @@ export default function RunDetail({ run, onReexecute, onDelete }: RunDetailProps
           <div className="eyebrow mb-3">{t('history.options')}</div>
           <div className="grid gap-2 sm:grid-cols-2">
             {visibleOptions.map(([key, value]) => (
-              <div key={key} className="flex items-center gap-2 rounded-lg bg-[var(--bg-elevated)] px-3 py-2 text-[12px]">
-                <span className="shrink-0 font-mono text-[11px] text-[var(--text-muted)]">{key}</span>
-                <span className="truncate font-mono text-[11px] text-[var(--text-primary)]">{String(value)}</span>
+              <div key={key} className="flex items-center gap-2 rounded-lg bg-[var(--bg-elevated)] px-3 py-2 text-sm">
+                <span className="shrink-0 font-mono text-xs text-[var(--text-muted)]">{key}</span>
+                <span className="truncate font-mono text-xs text-[var(--text-primary)]">{String(value)}</span>
               </div>
             ))}
           </div>
@@ -118,12 +118,12 @@ export default function RunDetail({ run, onReexecute, onDelete }: RunDetailProps
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
           <span className="eyebrow">{t(meta.fileListKey, { count: files.length })}</span>
-          <span className="text-[11px] font-medium text-[var(--text-muted)]">{files.length}</span>
+          <span className="text-xs font-medium text-[var(--text-muted)]">{files.length}</span>
         </div>
         <div className="max-h-72 overflow-y-auto p-2 custom-scrollbar">
           <div className="space-y-1">
             {files.map((filePath, index) => (
-              <div key={index} className="truncate rounded-lg bg-[var(--bg-elevated)] px-3 py-2 font-mono text-[12px] text-[var(--text-secondary)]">
+              <div key={index} className="truncate rounded-lg bg-[var(--bg-elevated)] px-3 py-2 font-mono text-sm text-[var(--text-secondary)]">
                 {filePath.split(/[\\/]/).pop()}
               </div>
             ))}

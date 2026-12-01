@@ -322,7 +322,7 @@ export default function PetMascot() {
       <div
         data-testid="pet-mascot-container"
         ref={mascotRef}
-        className="z-[90]"
+        className="z-float"
         onPointerDown={handlePointerDown}
         onMouseEnter={handleMouseEnter}
         onClick={handleClick}

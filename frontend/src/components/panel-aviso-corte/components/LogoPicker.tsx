@@ -53,7 +53,7 @@ export default function LogoPicker({ right, onRight }: Props) {
 
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-[10px] font-medium text-[var(--text-muted)] uppercase tracking-wide">Logo del panel</span>
+      <span className="text-2xs font-semibold text-[var(--text-muted)] uppercase tracking-eyebrow">Logo del panel</span>
       <div
         role="button"
         tabIndex={0}
@@ -75,10 +75,10 @@ export default function LogoPicker({ right, onRight }: Props) {
               <img src={right.objectUrl} alt="" className="w-full h-full object-contain p-0.5" />
             </div>
             <div className="flex flex-col gap-0.5 flex-1 min-w-0">
-              <span className="text-[11px] font-medium text-[var(--text-primary)] truncate">
+              <span className="text-xs font-medium text-[var(--text-primary)] truncate">
                 {right.file.name}
               </span>
-              <span className="text-[10px] text-[var(--text-muted)]">
+              <span className="text-2xs text-[var(--text-muted)]">
                 {(right.file.size / 1024).toFixed(0)} KB · Click para cambiar
               </span>
             </div>
@@ -87,7 +87,7 @@ export default function LogoPicker({ right, onRight }: Props) {
               className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--accent-red)] hover:bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] transition-colors shrink-0"
               aria-label="Quitar logo"
             >
-              <X size={13} />
+              <X size={14} />
             </Button>
           </div>
         ) : (
@@ -96,16 +96,16 @@ export default function LogoPicker({ right, onRight }: Props) {
               dragging ? 'bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)]' : 'bg-[var(--bg-surface)]'
             }`}>
               {dragging ? (
-                <Upload size={16} className="text-[var(--accent-primary)]" />
+                <Upload size={16} className="text-[var(--accent-text)]" />
               ) : (
                 <ImagePlus size={16} className="text-[var(--text-muted)]" />
               )}
             </div>
             <div className="flex flex-col gap-0.5">
-              <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
                 {dragging ? 'Suelta aquí' : 'Seleccionar logo'}
               </span>
-              <span className="text-[10px] text-[var(--text-muted)]">
+              <span className="text-2xs text-[var(--text-muted)]">
                 PNG, JPG, WebP · máx. 5 MB
               </span>
             </div>
@@ -123,7 +123,7 @@ export default function LogoPicker({ right, onRight }: Props) {
         <p
           role="alert"
           aria-live="polite"
-          className="text-[11px] text-[var(--accent-red)]"
+          className="text-xs text-[var(--accent-red)]"
         >
           {errorMessage}
         </p>

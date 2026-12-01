@@ -97,14 +97,14 @@ export default function FontPicker({
         }`}
       >
         <span
-          className="truncate min-w-0 font-medium text-[12px]"
+          className="truncate min-w-0 font-medium text-sm"
           style={{ fontFamily: selected?.stack ?? value }}
         >
           {displayLabel}
         </span>
         <ChevronDown
           className={`h-3.5 w-3.5 shrink-0 text-[var(--cv-text-muted)] transition-transform duration-150 ${
-            isOpen ? 'rotate-180 text-[var(--cv-accent)]' : ''
+            isOpen ? 'rotate-180 text-[var(--cv-accent-text)]' : ''
           }`}
         />
       </Button>
@@ -117,7 +117,7 @@ export default function FontPicker({
           ariaLabel={ariaLabel}
           dataPlacement="side"
           position={menuBox}
-          className="fixed z-[300] flex flex-col overflow-hidden rounded-lg border shadow-lg"
+          className="fixed z-menu-raised flex flex-col overflow-hidden rounded-lg border shadow-lg"
           positionStyle={(position) => ({
             top: position.top,
             left: position.left,
@@ -143,7 +143,7 @@ export default function FontPicker({
         >
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--cv-border,#e2e8f0)] bg-[var(--cv-panel-elevated)] px-2.5 py-2">
               <span
-                className="truncate text-[12px] font-medium text-[var(--cv-text,#1a2332)]"
+                className="truncate text-sm font-medium text-[var(--cv-text,#1a2332)]"
                 style={{ fontFamily: selected?.stack ?? value }}
               >
                 {displayLabel}
@@ -166,13 +166,13 @@ export default function FontPicker({
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Buscar fuente…"
                 aria-label="Buscar fuente"
-                className="canvas-input w-full !pl-7 text-[11px]"
+                className="canvas-input w-full !pl-7 text-xs"
               />
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--cv-panel-elevated)] p-1">
               {filtered.length === 0 ? (
-                <p className="px-2 py-3 text-center text-[11px] text-[var(--cv-text-muted)]">
+                <p className="px-2 py-3 text-center text-xs text-[var(--cv-text-muted)]">
                   Sin resultados
                 </p>
               ) : (
@@ -191,7 +191,7 @@ export default function FontPicker({
                       }`}
                     >
                       <span
-                        className="truncate text-[13px] leading-snug"
+                        className="truncate text-base leading-snug"
                         style={{ fontFamily: font.stack }}
                       >
                         {font.label}

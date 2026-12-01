@@ -22,6 +22,7 @@ const runtime = require('../electron/agent-runtime');
 const importer = require('../electron/agent-import');
 const { listTurns } = require('../electron/turn-log');
 const { METHODS, INTERNAL_METHODS: INTERNAL_SET, nativeDispatchFor } = require('../shared/ipc-method-catalog');
+const { workingWindow: WORKING_WINDOW } = require('../shared/agent-context.json');
 
 const PUBLIC_METHODS = [
   'agent_sessions_list',
@@ -326,7 +327,7 @@ async function main() {
       'gpt-4o',
     );
     assert(
-      local.input.join() === 'text' && local.contextWindow === 8192 && local.maxTokens === 2048,
+      local.input.join() === 'text' && local.workingWindow === 8192 && local.maxTokens === 2048,
       'las capacidades declaradas del modelo personalizado mandan sobre el nombre',
     );
     assert(
@@ -543,17 +544,19 @@ async function main() {
       'un modelo del catálogo lleva sus precios reales por millón de tokens',
     );
     const huge = modelDefinition(openai, 'gpt-4.1', 'openai-completions', undefined, OPENAI_MODELS['gpt-4.1']);
+    const { reserveTokens } = require('../electron/agent-compaction').DEFAULT_POLICY;
     assert(
-      priced.workingWindow === 128000 && huge.workingWindow === 500000,
-      'la ventana del catálogo sustituye al valor por defecto, con un tope de trabajo de 500 k',
+      priced.workingWindow === 128000 && huge.workingWindow === WORKING_WINDOW &&
+        define({}, 'modelo-sin-catálogo').workingWindow === WORKING_WINDOW,
+      'la ventana del catálogo sustituye al valor por defecto con un tope de trabajo de 256 k',
     );
     assert(
-      priced.contextWindow === 102400 + 16384 && huge.contextWindow === 400000 + 16384,
+      priced.contextWindow === 102400 + reserveTokens && huge.contextWindow === 204800 + reserveTokens,
       'pi-durable compacta al 80 % de la ventana de trabajo',
     );
     const reasoningWindow = define({ capabilities: { context_window: 128000, reasoning: true } }, 'reasoner');
     assert(
-      reasoningWindow.maxTokens === 32000 && reasoningWindow.contextWindow - 16384 === 89600,
+      reasoningWindow.maxTokens === 32000 && reasoningWindow.contextWindow - reserveTokens === 89600,
       'la compactación durable puede actuar antes de la poda al reservar la salida de razonamiento',
     );
     const { withWorkingWindow } = require('../electron/agent-execution');
@@ -565,7 +568,7 @@ async function main() {
     wrappedApi.streamSimple(huge, {}, {});
     wrappedApi.stream({ contextWindow: 9000 }, {}, {});
     assert(
-      seen.join() === '500000,9000' && huge.contextWindow === 416384,
+      seen.join() === `${WORKING_WINDOW},9000` && huge.contextWindow === 204800 + reserveTokens,
       'el proveedor recorta la salida con la ventana de trabajo, no con la de compactación',
     );
     let requests = 0;
@@ -579,7 +582,11 @@ async function main() {
     const overflow = await guarded.streamSimple(small, {
       messages: [{ role: 'user', content: 'x'.repeat(200) }],
     }, {}).catch((error) => error.message);
-    assert(requests === 1 && overflow?.includes('context_length_exceeded'),
+    const toolOverflow = await guarded.streamSimple(small, {
+      messages: [{ role: 'user', content: 'hola' }],
+      tools: [{ name: 'tool', description: 'x'.repeat(200), parameters: {} }],
+    }, {}).catch((error) => error.message);
+    assert(requests === 1 && overflow?.includes('context_length_exceeded') && toolOverflow?.includes('context_length_exceeded'),
       'una petición que ni siquiera cabe tras recortar falla antes de enviarse y activa la ruta de desborde');
     assert(
       modelDefinition(
@@ -588,9 +595,9 @@ async function main() {
         'anthropic-messages',
         ANTHROPIC_MODELS['claude-sonnet-5-5'],
         ANTHROPIC_MODELS['claude-sonnet-5-5'],
-      ).maxTokens === 128000 &&
+      ).maxTokens === WORKING_WINDOW / 4 &&
         modelDefinition(openai, 'gpt-5.5', 'openai-completions', undefined, OPENAI_MODELS['gpt-5.5']).maxTokens ===
-          68000,
+          WORKING_WINDOW / 4,
       'el techo de salida del catálogo deja sitio al razonamiento y a la respuesta',
     );
     const declared = modelDefinition(
@@ -601,12 +608,12 @@ async function main() {
       OPENAI_MODELS['gpt-4o'],
     );
     assert(
-      declared.contextWindow === 32000 && declared.maxTokens === 8000,
+      declared.workingWindow === 32000 && declared.maxTokens === 8000,
       'la ventana declarada por el usuario manda sobre el catálogo',
     );
     assert(
       define({ custom: true, base_url: 'https://api.example.com/v1' }, 'deepseek-ai/DeepSeek-V4.1-Flash').maxTokens ===
-        32000 && define({ custom: true, base_url: 'https://api.example.com/v1' }, 'mi-modelo').maxTokens === 8192,
+        32768 && define({ custom: true, base_url: 'https://api.example.com/v1' }, 'mi-modelo').maxTokens === 8192,
       'un modelo con razonamiento sin techo de catálogo deja sitio a pensar y responder',
     );
     assert(
@@ -3954,6 +3961,7 @@ async function main() {
     };
     await openFaux([reply('primero'), reply('segundo'), reply('tercero')], bridge, {
       faux: { models: [{ id: 'faux-1', contextWindow: 8192, maxTokens: 2048 }] },
+      settings: { compaction: { enabled: false } },
     });
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'primer turno ' + 'a'.repeat(30000) });

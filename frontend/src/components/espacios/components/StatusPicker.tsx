@@ -76,7 +76,7 @@ export default function StatusPicker({
         aria-controls={open ? menuId : undefined}
         onClick={() => !disabled && toggle()}
         className={`group inline-flex items-center gap-1.5 rounded-full border font-medium outline-none transition duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
-          isSm ? 'px-2.5 py-1 text-[11px]' : 'px-3 py-1.5 text-sm'
+          isSm ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-base'
         } focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent-primary)_35%,transparent)]`}
         style={{
           color,
@@ -104,7 +104,7 @@ export default function StatusPicker({
           panelRef={menuRef}
           ariaLabel="Seleccionar estado"
           position={position}
-          className="fixed z-[200] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-[0_12px_40px_color-mix(in_srgb,var(--bg-base)_55%,transparent),0_0_0_1px_color-mix(in_srgb,var(--border-medium)_40%,transparent)]"
+          className="fixed z-dropdown overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-lg"
           positionStyle={(position) => ({
             top: position.top,
             left: position.left,
@@ -119,7 +119,7 @@ export default function StatusPicker({
                   role="option"
                   aria-selected={selected}
                   onClick={() => pick(col.key)}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px] transition-colors duration-100 ${
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors duration-100 ${
                     selected
                       ? 'bg-[var(--bg-base)] text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)] hover:bg-[color:color-mix(in_srgb,var(--bg-base)_70%,transparent)] hover:text-[var(--text-primary)]'
@@ -137,7 +137,7 @@ export default function StatusPicker({
                   />
                   <span className="min-w-0 flex-1 font-medium">{col.name}</span>
                   {selected && (
-                    <Check className="h-3.5 w-3.5 shrink-0 text-[var(--text-primary)]" strokeWidth={2.5} aria-hidden />
+                    <Check className="h-3.5 w-3.5 shrink-0 text-[var(--text-primary)]" aria-hidden />
                   )}
                 </Button>
               );

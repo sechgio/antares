@@ -28,7 +28,7 @@ export default React.memo(function FileCard({ path, selected, isPrimary, onClick
       onMouseLeave={() => setShowRemove(false)}
       className={`group relative cursor-pointer rounded-xl overflow-hidden border transition duration-200 ${
         isPrimary
-          ? 'border-[var(--accent-primary)] shadow-[0_0_0_3px_var(--accent-primary-glow)] scale-[1.02] z-10'
+          ? 'border-[var(--accent-primary)] shadow-focus scale-[1.02] z-10'
           : selected
           ? 'border-[color:color-mix(in_srgb,var(--accent-primary)_50%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-primary)_5%,transparent)]'
           : 'border-[var(--border-subtle)] hover:border-[var(--border-medium)] hover:shadow-lg hover:scale-[1.01]'
@@ -37,12 +37,12 @@ export default React.memo(function FileCard({ path, selected, isPrimary, onClick
       <div className="relative aspect-square bg-[var(--bg-elevated)] overflow-hidden">
         <Thumbnail path={path} fileToken={fileToken} file={file} variant="card" />
 
-        <div className="absolute right-2 bottom-2 px-1.5 py-0.5 rounded-md backdrop-blur-sm text-[9px] font-bold text-[color:color-mix(in_srgb,var(--text-primary)_90%,transparent)] uppercase tracking-wide" style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 60%, transparent)' }}>
+        <div className="absolute right-2 bottom-2 px-1.5 py-0.5 rounded-md backdrop-blur-sm text-2xs font-semibold text-[color:color-mix(in_srgb,var(--text-primary)_90%,transparent)] uppercase tracking-eyebrow" style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 60%, transparent)' }}>
           {ext.replace('.', '')}
         </div>
 
         {isVideo && (
-          <Badge variant="warning" className="absolute left-2 top-2 text-[9px] font-bold shadow-sm">
+          <Badge variant="warning" className="absolute left-2 top-2 text-2xs font-semibold shadow-sm">
             VIDEO
           </Badge>
         )}
@@ -75,7 +75,7 @@ export default React.memo(function FileCard({ path, selected, isPrimary, onClick
         <div className={`absolute inset-0 bg-[color:color-mix(in_srgb,var(--accent-primary)_5%,transparent)] transition-opacity duration-200 pointer-events-none ${isPrimary ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`} />
       </div>
       <div className="px-2.5 py-2 bg-[var(--bg-surface)]">
-        <p className="text-[11px] font-medium text-[var(--text-primary)] truncate leading-tight">{filename}</p>
+        <p className="text-xs font-medium text-[var(--text-primary)] truncate leading-tight">{filename}</p>
       </div>
     </div>
   );

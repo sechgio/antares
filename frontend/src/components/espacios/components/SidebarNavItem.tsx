@@ -87,7 +87,7 @@ export default function SidebarNavItem({
         style={isActive ? { backgroundColor: `${accentColor}14` } : undefined}
       >
         <span
-          className="pointer-events-none absolute inset-y-0 left-0 w-[3px] rounded-l-[7px]"
+          className="pointer-events-none absolute inset-y-0 left-0 w-[3px] rounded-l-md"
           style={{ backgroundColor: accentColor }}
           aria-hidden="true"
         />
@@ -116,7 +116,7 @@ export default function SidebarNavItem({
                 }
               }}
               aria-label={renameLabel}
-              className="w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-input)] px-1.5 py-0.5 text-[10px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)]"
+              className="w-full rounded-md border border-[var(--border-medium)] bg-[var(--bg-input)] px-1.5 py-0.5 text-2xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)]"
             />
           </form>
         ) : (
@@ -128,7 +128,7 @@ export default function SidebarNavItem({
                 startEditing();
               }}
               aria-current={isActive ? 'true' : undefined}
-              className="relative z-[1] flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[10px]"
+              className="relative z-[1] flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-2xs"
             >
               {icon}
               <span
@@ -138,7 +138,7 @@ export default function SidebarNavItem({
               >
                 {name}
               </span>
-              {isFavorite && <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400" />}
+              {isFavorite && <Star className="h-3 w-3 shrink-0 fill-accent-yellow text-accent-yellow" />}
             </Button>
           </WithHoverTooltip>
         )}
