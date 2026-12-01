@@ -53,7 +53,7 @@ export function useConversationAttention({
               action: 'Responder',
             }
           : running
-            ? activeCall || !messages.some((message) => message.partial && (!compactTranscript || message.content))
+            ? activeCall || !messages.some((message) => message.partial && !compactTranscript)
               ? {
                   kind: 'working',
                   key: `working:${activeCall?.id ?? 'turn'}`,
