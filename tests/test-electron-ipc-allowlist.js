@@ -194,6 +194,11 @@ function main() {
     || catalog.METHODS.agent_session_model_set.handler !== 'native:agent') {
     throw new Error('El selector de modelos debe usar el método nativo permitido del agente.');
   }
+  if (!apiMethods.has('agent_summary_resume') || !allowed.has('agent_summary_resume')
+    || catalog.METHODS.agent_summary_resume.handler !== 'native:agent'
+    || catalog.IDEMPOTENT_METHODS.has('agent_summary_resume')) {
+    throw new Error('Reanudar la compactación usa el puente nativo sin reintentos de escritura.');
+  }
   if (!apiMethods.has('agent_session_permissions_set') || !allowed.has('agent_session_permissions_set')
     || catalog.METHODS.agent_session_permissions_set.handler !== 'native:agent') {
     throw new Error('El selector de permisos debe usar el método nativo permitido del agente.');

@@ -1069,7 +1069,7 @@ async function main() {
   }
 
   {
-    const { script, dir } = await openCompaction();
+    const { script, dir } = await openCompaction({ persist: true });
     script.summaryReply = () => fauxAssistantMessage('## Encargo actual\n(cortado', { stopReason: 'length' });
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_message_send({
@@ -1111,20 +1111,56 @@ async function main() {
     const ready = await runtime.handlers.agent_messages_list({ session_id: session.id });
     assert(ready.can_resume_summary === true, 'cambiar el modelo del resumidor habilita reanudar');
     script.summaryReply = () => fauxAssistantMessage('## Encargo actual\nPreparar el informe trimestral de ventas.');
-    const resumed = await runtime.handlers.agent_summary_resume({ session_id: session.id });
-    assert(resumed.resumed === true, 'reanudar coloca el resumen');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Agrega una comparación anual' });
+    assert(await waitIdle(session.id), 'enviar con el modelo nuevo tampoco mantiene el turno abierto');
+    assert(
+      script.requests.length === requestsWhileHeld && script.summaries.length === summariesWhileHeld,
+      'cambiar de modelo no reanuda al escribir otro mensaje',
+    );
+    assert(!(await hasCompaction(session.id)), 'escribir otro mensaje no instala un resumen');
+    await runtime.shutdown();
+    const { script: afterRestart } = await openCompaction({ dir, persist: true });
+    const reopened = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(reopened.can_resume_summary === true, 'la pausa sobrevive al reinicio');
+    const command = { session_id: session.id };
+    afterRestart.summaryReply = () => fauxAssistantMessage('Resumen incompleto.');
+    const failed = await runtime.handlers.agent_summary_resume(command);
+    assert(!failed.resumed && failed.summary_hold?.model === 'faux-internal', 'otro resumen inválido conserva la pausa');
+    assert(!(await hasCompaction(session.id)), 'reanudar sin un resumen válido conserva todo el historial');
+    await runtime.handlers.agent_session_model_set({ id: session.id, provider: 'faux', model: 'faux-1' });
+    afterRestart.summaryReply = script.summaryReply;
+    const retries = await Promise.allSettled([
+      runtime.handlers.agent_summary_resume(command),
+      runtime.handlers.agent_summary_resume(command),
+    ]);
+    assert(
+      retries.filter((result) => result.status === 'fulfilled' && result.value.resumed).length === 1,
+      'dos peticiones de reanudar aplican y liberan la pausa una sola vez',
+    );
     assert(await waitIdle(session.id), 'el turno sigue solo tras el resumen');
     const after = await allEntriesOf(session.id);
-    assert(after.some((entry) => entry.kind === 'pi.compaction'), 'el resumen con encargo corta el tramo viejo');
+    assert(after.filter((entry) => entry.kind === 'pi.compaction').length === 1, 'se guarda un único checkpoint');
     assert(
       !JSON.stringify(after).includes('Continúa el encargo pendiente'),
       'reanudar no inserta un mensaje de continuación',
     );
-    assert(script.requests.length > requestsWhileHeld, 'el modelo de la sesión continúa el trabajo');
+    assert(afterRestart.requests.length > 0, 'el modelo de la sesión continúa el trabajo');
     assert(
       (await auditRecords(dir)).some((record) => record.outcome === 'held'),
       'la retención del resumen queda registrada',
     );
+    await runtime.shutdown();
+  }
+
+  {
+    const { script } = await openCompaction();
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: '¿Cuánto es dos más dos?' });
+    assert(await waitIdle(session.id), 'la pregunta anterior recibió una respuesta final');
+    script.summaryReply = () => fauxAssistantMessage('## Encargo actual\n(nada)\n\n## Decisiones tomadas\nLa suma da cuatro.');
+    await fillUntilCompaction(session.id, script);
+    const listing = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(!listing.summary_hold, 'el resumen de un tramo terminado no detiene un encargo nuevo');
     await runtime.shutdown();
   }
 

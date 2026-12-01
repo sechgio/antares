@@ -16,6 +16,7 @@ const {
   validation,
   requireSession,
   conversation,
+  readPlan,
 } = require('./agent-shared');
 
 const DEFAULT_POLICY = Object.freeze({
@@ -71,7 +72,7 @@ const SUMMARY_SYSTEM_PROMPT = [
   'genera ÚNICAMENTE el resumen con este formato exacto:',
   '',
   '## Encargo actual',
-  '<lo que el usuario pidió y sigue abierto; si hay varios, enuméralos>',
+  '<lo que el usuario pidió y sigue abierto en este tramo; si ya concluyó, escribe (nada)>',
   '',
   '## Correcciones mencionadas en el historial',
   '<preferencias, correcciones y cambios de idea expresados con su fuente>',
@@ -685,16 +686,6 @@ async function rememberHold(sessionId, ref, reason, deferTaskId) {
   });
 }
 
-async function clearHold(sessionId) {
-  await commitSessions((map) => {
-    const session = map[sessionId];
-    if (!session?.summary_hold) return;
-    const notice = holdNotice(session.summary_hold).slice(0, 300);
-    delete session.summary_hold;
-    if (session.last_error === notice) session.last_error = null;
-  });
-}
-
 async function holdAndDecline(sessionId, ref, reason, compaction, runtime, context) {
   const live = await compactionLive(runtime, context);
   const status = (live?.compactions || []).find((item) => item.taskId === runtime.taskId);
@@ -712,11 +703,8 @@ async function holdAndDecline(sessionId, ref, reason, compaction, runtime, conte
 }
 
 async function declineRepeatedHold(sessionId, compaction, runtime) {
-  const session = (await sessions())[sessionId];
-  if (!session?.summary_hold) return false;
-  const execution = require('./agent-execution');
-  const ref = summarizerRef(session, await execution.sessionProfile(session));
-  if (!sameSummarizer(session.summary_hold, ref)) return false;
+  const hold = (await sessions())[sessionId]?.summary_hold;
+  if (!hold || (hold.resumeTaskId && hold.resumeTaskId === runtime.taskId)) return false;
   audit({
     session_id: sessionId,
     conversation_id: runtime.conversationId,
@@ -726,6 +714,15 @@ async function declineRepeatedHold(sessionId, compaction, runtime) {
     detail: 'summary_hold',
   });
   return true;
+}
+
+async function preservesAssignment(summary, session, compaction) {
+  if (encargoOpen(summary)) return true;
+  if (!ENCARGO_EMPTY.test(encargoBody(summary)) || session.continuation) return false;
+  const last = compaction.messages.at(-1);
+  if (last?.role !== 'assistant' || last.stopReason !== 'stop') return false;
+  const plan = await readPlan(session.id);
+  return !plan?.steps.some((step) => step.status !== 'done');
 }
 
 async function requestSummary(runtime, context, sessionId, parts, compaction) {
@@ -766,6 +763,7 @@ async function settleCompactionSummary(sessionId, compaction, runtime, context, 
   const session = (await sessions())[sessionId];
   const execution = require('./agent-execution');
   const ref = summarizerRef(session, await execution.sessionProfile(session));
+  if (sameSummarizer(session.summary_hold, ref)) return { decline: true };
   let summary;
   try {
     summary = await requestSummary(runtime, context, sessionId, parts, compaction);
@@ -780,10 +778,9 @@ async function settleCompactionSummary(sessionId, compaction, runtime, context, 
       context,
     );
   }
-  if (!encargoOpen(summary)) {
+  if (!(await preservesAssignment(summary, session, compaction))) {
     return holdAndDecline(sessionId, ref, 'El resumen no incluye el encargo abierto.', compaction, runtime, context);
   }
-  if (session?.summary_hold) await clearHold(sessionId);
   summary = guardDataDirectives(redactSecrets(summary), compaction.messages);
   return { summary: withSummaryProvenance(summary, parts) };
 }
@@ -849,6 +846,61 @@ async function blockHeldTurn(api, context) {
   return true;
 }
 
+async function beginResume(session) {
+  const { pi } = shared.deps;
+  const { harness, SessionsDoc } = shared.state;
+  return harness.commit(async (tx) => {
+    const current = (await tx.doc(SessionsDoc)).sessions[session.id];
+    const hold = current?.summary_hold;
+    if (!hold || !sameSummarizer(hold, session.summary_hold) || hold.at !== session.summary_hold.at) return null;
+    if (hold.resumeTaskId) return hold.resumeTaskId;
+    const live = await tx.doc(pi.LiveDoc, session.conversationId);
+    if (live.run) return null;
+    const taskId = await tx.createTask(pi.CompactionTask, { reason: 'manual' }, {
+      ownership: { kind: 'conversation' },
+      conversationId: session.conversationId,
+    });
+    live.compactions ||= [];
+    live.compactions.push({ taskId, reason: 'manual', blocking: false, attempt: 1 });
+    hold.resumeTaskId = taskId;
+    return taskId;
+  }, ctx());
+}
+
+async function finishResume(session, taskId, entryId) {
+  const { pi } = shared.deps;
+  const { harness, SessionsDoc } = shared.state;
+  return harness.commit(async (tx) => {
+    const current = (await tx.doc(SessionsDoc)).sessions[session.id];
+    const hold = current?.summary_hold;
+    if (hold?.resumeTaskId !== taskId) return false;
+    const latest = await tx.latestHeadMarker(session.conversationId);
+    if (!entryId || entryId !== latest?.id) {
+      delete hold.resumeTaskId;
+      return false;
+    }
+    const live = await tx.doc(pi.LiveDoc, session.conversationId);
+    if (live.run) return false;
+    const notice = holdNotice(hold).slice(0, 300);
+    delete current.summary_hold;
+    if (current.last_error === notice) current.last_error = null;
+    const generationId = await tx.createTask(pi.GenerationTask, {}, {
+      ownership: { kind: 'conversation' },
+      conversationId: session.conversationId,
+    });
+    live.run = { taskId: generationId, inputs: [] };
+    return true;
+  }, ctx());
+}
+
+async function resumeEntryId(task) {
+  const result = task?.state?.outcome?.result;
+  if (!result?.submissionId) return result?.entryId;
+  const handle = await shared.state.harness.submission(result.submissionId, ctx());
+  const write = await handle?.status(ctx());
+  return write?.type === 'write' && write.status === 'done' ? write.entry : undefined;
+}
+
 async function resumeSummary(sessionId) {
   const id = String(sessionId || '');
   const session = await requireSession(id);
@@ -859,24 +911,14 @@ async function resumeSummary(sessionId) {
   await execution.ensureProvider(ref.provider, ref.model);
   const conv = await conversation(id);
   await conv.waitForIdle(ctx());
-  const taskId = await conv.compact(undefined, ctx());
-  const settled = await shared.state.harness.waitForTask(taskId, ctx());
-  const result = settled?.state?.outcome?.result || {};
-  if (!result.entryId && !result.submissionId) {
-    const fresh = await requireSession(id);
-    return { resumed: false, summary_hold: fresh.summary_hold || null };
+  const taskId = await beginResume(session);
+  if (taskId) {
+    const task = await shared.state.harness.waitForTask(taskId, ctx());
+    await conv.waitForIdle(ctx());
+    if (await finishResume(session, taskId, await resumeEntryId(task))) return { resumed: true };
   }
-  const { pi } = shared.deps;
-  await shared.state.harness.commit(async (tx) => {
-    const live = await tx.doc(pi.LiveDoc, session.conversationId);
-    if (live.run) return;
-    const generationId = await tx.createTask(pi.GenerationTask, {}, {
-      ownership: { kind: 'conversation' },
-      conversationId: session.conversationId,
-    });
-    live.run = { taskId: generationId, inputs: [] };
-  }, ctx());
-  return { resumed: true };
+  const fresh = await requireSession(id);
+  return { resumed: false, summary_hold: fresh.summary_hold || null };
 }
 
 module.exports = {
