@@ -36,15 +36,23 @@ export function botAllows(profile: Pick<AgentProfile, 'tools' | 'tools_deny'>, t
 export function withConnectorAccess(profile: Pick<AgentProfile, 'tools' | 'tools_deny'>, tools: string[], on: boolean) {
   if (profile.tools === null) {
     const deny = new Set(profile.tools_deny ?? []);
-    for (const tool of tools) if (on) deny.delete(tool); else deny.add(tool);
+    for (const tool of tools)
+      if (on) deny.delete(tool);
+      else deny.add(tool);
     return { tools: null, tools_deny: [...deny] };
   }
   const allow = new Set(profile.tools);
-  for (const tool of tools) if (on) allow.add(tool); else allow.delete(tool);
+  for (const tool of tools)
+    if (on) allow.add(tool);
+    else allow.delete(tool);
   return { tools: [...allow], tools_deny: [] };
 }
 
-export function botConnectors(providers: ConnectionProviderSpec[], servers: McpServer[], tools: AgentToolSpec[]): Connector[] {
+export function botConnectors(
+  providers: ConnectionProviderSpec[],
+  servers: McpServer[],
+  tools: AgentToolSpec[],
+): Connector[] {
   const names = tools.map((tool) => tool.name);
   const matching = (prefixes: string[]) => names.filter((name) => prefixes.some((prefix) => name.startsWith(prefix)));
   return [
@@ -90,9 +98,18 @@ export default function AgentBotConnectors({
 
   const load = useCallback(async () => {
     const [providers, servers, tools] = await Promise.all([
-      connectionsApi.connectionsProviders().then((res) => res.providers).catch(() => []),
-      mcpApi.mcpServersList().then((res) => res.servers).catch(() => []),
-      agentApi.agentToolsList().then((res) => res.tools).catch(() => []),
+      connectionsApi
+        .connectionsProviders()
+        .then((res) => res.providers)
+        .catch(() => []),
+      mcpApi
+        .mcpServersList()
+        .then((res) => res.servers)
+        .catch(() => []),
+      agentApi
+        .agentToolsList()
+        .then((res) => res.tools)
+        .catch(() => []),
     ]);
     setConnectors(botConnectors(providers, servers, tools));
   }, []);
@@ -123,13 +140,20 @@ export default function AgentBotConnectors({
     }
   };
 
-  if (connectors === null) return <p role="status" className="px-2 py-1 text-[12px] text-[var(--text-muted)]">Cargando…</p>;
+  if (connectors === null)
+    return (
+      <p role="status" className="px-2 py-1 text-[12px] text-[var(--text-muted)]">
+        Cargando…
+      </p>
+    );
 
   if (connectors.length === 0) {
     return (
       <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
         <div className="flex gap-2" aria-hidden="true">
-          {EMPTY_LOGOS.map((id) => <ProviderIcon key={id} providerId={id} label={id} size={28} />)}
+          {EMPTY_LOGOS.map((id) => (
+            <ProviderIcon key={id} providerId={id} label={id} size={28} />
+          ))}
         </div>
         <p className="max-w-56 text-[12px] leading-[18px] text-[var(--text-muted)]">
           Da a {profile.name} acceso a tu correo, archivos y otras apps.
@@ -163,15 +187,22 @@ export default function AgentBotConnectors({
         {connectors.map((connector) => {
           const allowed = connector.tools.some((tool) => botAllows(profile, tool));
           return (
-            <li key={connector.key} className="flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-[var(--bg-input)]">
+            <li
+              key={connector.key}
+              className="flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-[var(--bg-input)]"
+            >
               {connector.icon}
               <button
                 type="button"
                 onClick={() => onOpenComplementos(connector.openId || undefined)}
                 className="min-w-0 flex-1 text-left"
               >
-                <span className="block truncate text-[13px] font-medium leading-5 text-[var(--text-primary)]">{connector.name}</span>
-                <span className="block truncate text-[11px] leading-4 text-[var(--text-muted)]">{connector.detail}</span>
+                <span className="block truncate text-[13px] font-medium leading-5 text-[var(--text-primary)]">
+                  {connector.name}
+                </span>
+                <span className="block truncate text-[11px] leading-4 text-[var(--text-muted)]">
+                  {connector.detail}
+                </span>
               </button>
               {connector.fix ? (
                 <button

@@ -27,7 +27,9 @@ it('muestra la tarjeta del bot al detenerse sobre él y la oculta al salir', () 
     <BotHoverCard profile={profile} reply={{ text: 'Recibido.\n Voy a separar', at: 0 }} now={3 * 86_400_000}>
       {(hover) => (
         <div>
-          <button type="button" {...hover}>reva</button>
+          <button type="button" {...hover}>
+            reva
+          </button>
         </div>
       )}
     </BotHoverCard>,

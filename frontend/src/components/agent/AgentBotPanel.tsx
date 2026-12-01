@@ -1,5 +1,19 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleX, House, Loader2, MessagesSquare, Moon, Plug, Plus, Search, Settings } from 'lucide-react';
+import {
+  ChevronDown,
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
+  CircleX,
+  House,
+  Loader2,
+  MessagesSquare,
+  Moon,
+  Plug,
+  Plus,
+  Search,
+  Settings,
+} from 'lucide-react';
 import { agentApi, type AgentProfile, type AgentSession, type AgentTask } from '../../api/agentApi';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
 import { BotAvatar } from './AgentAvatar';
@@ -83,7 +97,9 @@ function TaskRow({ task, now, onOpen }: { task: AgentTask; now: number; onOpen: 
       <span className="flex h-5 w-4 shrink-0 items-center justify-center">
         <TaskIcon task={task} />
       </span>
-      <span className={`min-w-0 flex-1 truncate text-[13px] leading-5 ${isClosed(task) ? 'text-[var(--text-secondary)]' : 'text-[var(--text-primary)]'}`}>
+      <span
+        className={`min-w-0 flex-1 truncate text-[13px] leading-5 ${isClosed(task) ? 'text-[var(--text-secondary)]' : 'text-[var(--text-primary)]'}`}
+      >
         {title}
       </span>
       <span className="shrink-0 text-[11px] tabular-nums text-[var(--text-muted)]">{botActivityAge(at, now)}</span>
@@ -209,15 +225,25 @@ export default function AgentBotPanel({
           )}
           <PanelSection title="Automatizaciones">
             {automations.map((task) => (
-              <button key={task.id} type="button" className={ROW} title={taskTitle(task)} onClick={() => onSelect(taskSession(task))}>
+              <button
+                key={task.id}
+                type="button"
+                className={ROW}
+                title={taskTitle(task)}
+                onClick={() => onSelect(taskSession(task))}
+              >
                 <span className="flex h-5 w-4 shrink-0 items-center justify-center">
                   <Moon size={14} aria-hidden="true" className="text-[var(--text-secondary)]" />
                 </span>
-                <span className="min-w-0 flex-1 truncate text-[13px] leading-5 text-[var(--text-primary)]">{taskTitle(task)}</span>
+                <span className="min-w-0 flex-1 truncate text-[13px] leading-5 text-[var(--text-primary)]">
+                  {taskTitle(task)}
+                </span>
               </button>
             ))}
             {automations.length === 0 && (
-              <p className={NOTE}>Pide a {profile.name} en el chat que ejecute algo según una programación o cuando ocurra algo.</p>
+              <p className={NOTE}>
+                Pide a {profile.name} en el chat que ejecute algo según una programación o cuando ocurra algo.
+              </p>
             )}
           </PanelSection>
         </div>
@@ -228,7 +254,11 @@ export default function AgentBotPanel({
           aria-labelledby={`${tabsId}-connectors`}
           className="custom-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-3 pt-2"
         >
-          <AgentBotConnectors profile={profile} onOpenComplementos={onOpenComplementos} onProfileSaved={onProfileSaved} />
+          <AgentBotConnectors
+            profile={profile}
+            onOpenComplementos={onOpenComplementos}
+            onProfileSaved={onProfileSaved}
+          />
         </div>
       ) : (
         <div
@@ -276,7 +306,10 @@ export default function AgentBotPanel({
                   <span className="truncate text-[13px] font-medium leading-5 text-[var(--text-primary)]">
                     {chat.title || 'Conversación'}
                   </span>
-                  <time dateTime={new Date(at).toISOString()} className="shrink-0 text-[11px] tabular-nums text-[var(--text-muted)]">
+                  <time
+                    dateTime={new Date(at).toISOString()}
+                    className="shrink-0 text-[11px] tabular-nums text-[var(--text-muted)]"
+                  >
                     {botActivityAge(at, now)}
                   </time>
                 </span>
@@ -288,7 +321,9 @@ export default function AgentBotPanel({
               </button>
             );
           })}
-          {visibleChats.length === 0 && <p className={NOTE}>{query ? 'Ningún chat coincide.' : 'Todavía no hay chats.'}</p>}
+          {visibleChats.length === 0 && (
+            <p className={NOTE}>{query ? 'Ningún chat coincide.' : 'Todavía no hay chats.'}</p>
+          )}
         </div>
       )}
     </aside>
