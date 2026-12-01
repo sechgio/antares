@@ -45,7 +45,10 @@ describe('runStaggeredIdle', () => {
   it('falls back to setTimeout when requestIdleCallback is missing', () => {
     vi.stubGlobal('requestIdleCallback', undefined);
     const order: string[] = [];
-    runStaggeredIdle(['a', 'b'].map((name) => () => order.push(name)), 100);
+    runStaggeredIdle(
+      ['a', 'b'].map((name) => () => order.push(name)),
+      100,
+    );
     vi.advanceTimersByTime(100);
     expect(order).toEqual([]);
     vi.advanceTimersByTime(500);
