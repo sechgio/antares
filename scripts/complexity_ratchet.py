@@ -105,39 +105,24 @@ def evaluate(current: dict[str, list[int]], baseline: dict[str, list[int]] | Non
     if baseline is None:
         return [Violation("missing-baseline", ".complexity-baseline.json", 0, None)]
     violations: list[Violation] = []
-    # Homónimos ordenados de mayor a menor CCN y emparejados por índice: mover
-    # una función de línea no cuenta como subida.
+    # Los homónimos se comparan como grupo. Cada miembro adicional aporta un
+    # techo de 50, que se ordena junto con los techos existentes.
     for key, values in current.items():
-        ceilings = baseline.get(key)
-        if ceilings is None:
-            violations.extend(Violation("new", key, ccn, NEW_FUNCTION_MAX) for ccn in values if ccn > NEW_FUNCTION_MAX)
-            continue
-        for index, ccn in enumerate(values):
-            if index >= len(ceilings):
-                if ccn > NEW_FUNCTION_MAX:
-                    violations.append(Violation("new", key, ccn, NEW_FUNCTION_MAX))
-                continue
-            if ccn > ceilings[index]:
-                violations.append(Violation("regression", key, ccn, ceilings[index]))
+        ceilings = [(ceiling, "regression") for ceiling in baseline.get(key, [])]
+        ceilings.extend([(NEW_FUNCTION_MAX, "new")] * (len(values) - len(ceilings)))
+        ceilings.sort(key=lambda entry: entry[0], reverse=True)
+        violations.extend(
+            Violation(kind, key, ccn, ceiling)
+            for ccn, (ceiling, kind) in zip(values, ceilings, strict=False)
+            if ccn > ceiling
+        )
     return violations
 
 
 def raised_ceilings(local: dict[str, list[int]], main: dict[str, list[int]] | None) -> list[Violation]:
     if main is None:
         return []
-    violations: list[Violation] = []
-    for key, values in local.items():
-        previous = main.get(key)
-        if previous is None:
-            violations.extend(Violation("new", key, ccn, NEW_FUNCTION_MAX) for ccn in values if ccn > NEW_FUNCTION_MAX)
-            continue
-        for index, ccn in enumerate(values):
-            if index >= len(previous):
-                if ccn > NEW_FUNCTION_MAX:
-                    violations.append(Violation("new", key, ccn, NEW_FUNCTION_MAX))
-            elif ccn > previous[index]:
-                violations.append(Violation("regression", key, ccn, previous[index]))
-    return violations
+    return evaluate(local, main)
 
 
 def load_baseline(path: Path) -> dict[str, list[int]] | None:

@@ -61,9 +61,22 @@ def test_homonimos_se_emparejan_por_ccn() -> None:
     baseline = {"a.py::f": [8, 3]}
     assert evaluate({"a.py::f": [8, 2]}, baseline) == []
     assert evaluate({"a.py::f": [9, 2]}, baseline) == [Violation("regression", "a.py::f", 9, 8)]
-    assert evaluate({"a.py::f": [8, 3, 40]}, baseline) == []
-    assert evaluate({"a.py::f": [8, 3, 51]}, baseline) == [Violation("new", "a.py::f", 51, NEW_FUNCTION_MAX)]
     assert evaluate({}, {"a.py::gone": [90]}) == []
+
+
+@pytest.mark.parametrize("ccn", [40, 51])
+def test_homonimo_nuevo_respeta_su_propio_techo(tmp_path: Path, ccn: int) -> None:
+    source = "class Existing { f(value: number) { return value; } }"
+    _write(tmp_path, "a.ts", source)
+    baseline = measure(tmp_path)
+    assert baseline == {"a.ts::f": [1]}
+    branches = "\n".join(f"if (value === {index}) return {index};" for index in range(ccn - 1))
+    _write(tmp_path, "a.ts", source + f"\nclass Added {{ f(value: number) {{\n{branches}\nreturn -1;\n}} }}")
+    current = measure(tmp_path)
+    assert current == {"a.ts::f": [ccn, 1]}
+    expected = [Violation("new", "a.ts::f", ccn, NEW_FUNCTION_MAX)] if ccn > NEW_FUNCTION_MAX else []
+    assert evaluate(current, baseline) == expected
+    assert raised_ceilings(current, baseline) == expected
 
 
 def test_sin_baseline_falla(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
