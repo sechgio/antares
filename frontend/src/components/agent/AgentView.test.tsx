@@ -1408,7 +1408,8 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
   list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant, content: 'Encontré el informe', partial: true }] });
   await act(async () => { update(); });
   expect(transcript.getByText('Encontré el informe')).toBeVisible();
-  expect(transcript.queryByText('Trabajando en ello')).not.toBeInTheDocument();
+  expect(transcript.getAllByText('Trabajando en ello')).toHaveLength(1);
+  expect(transcript.getByAltText('Revisor')).toHaveAttribute('data-working', 'true');
   list.mockResolvedValue({ ...empty, messages: [{ ...assistant, content: 'El informe está en Documentos.' }] });
   await act(async () => { update(); });
   expect(transcript.getByText('El informe está en Documentos.')).toBeVisible();

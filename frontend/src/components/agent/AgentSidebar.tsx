@@ -1,6 +1,6 @@
 import { Fragment, lazy, Suspense, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChartNoAxesColumn, ChevronDown, ChevronRight, EyeOff, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ChartNoAxesColumn, ChevronDown, ChevronRight, EyeOff, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { type AgentProfile, type AgentSession } from '../../api/agentApi';
 import { type AiProviderSpec } from '../../api/aiProvidersApi';
 import Button from '../ui/Button';
@@ -11,7 +11,7 @@ import SidebarItemMenu, { arrangeSidebar, toggleId } from './SidebarItemMenu';
 import type { useAgentSidebar } from './useAgentSidebar';
 import { DEFAULT_BOT, profileEditorProps } from './useAgentSidebar';
 import { AgentNeedsYou } from './AgentNeedsYou';
-import { BotHoverCard, SessionRow, SidebarGroupLabel, botActivityAge } from './AgentSidebarRows';
+import { BotHoverCard, SessionRow, SidebarGroupLabel, SidebarSearch, botActivityAge } from './AgentSidebarRows';
 
 const AGENT_LIMIT = 6;
 
@@ -50,7 +50,6 @@ export function AgentSidebar({
     saveProfile,
     sidebarOpen,
     searchOpen,
-    sessionSearchRef,
     search,
     setSearch,
     setSearchOpen,
@@ -108,39 +107,7 @@ export function AgentSidebar({
         hidden={!sidebarOpen}
         className={`agent-sidebar w-[282px] max-w-full shrink-0 flex-col pl-[7px] pr-[5px] pt-1.5 max-md:absolute max-md:bottom-0 max-md:left-0 max-md:top-9 max-md:z-20 md:h-full ${sidebarOpen ? 'flex' : 'hidden'}`}
       >
-        {searchOpen && (
-          <div className="shrink-0 p-1">
-            <label className="agent-search flex h-9 min-w-0 items-center gap-2 rounded-lg bg-[var(--bg-input)] px-3">
-              <Search size={14} className="shrink-0 text-[var(--text-secondary)]" />
-              <input
-                ref={sessionSearchRef}
-                autoFocus
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    setSearch('');
-                    setSearchOpen(false);
-                  }
-                }}
-                placeholder="Buscar…"
-                aria-label="Buscar en Bots"
-                className="min-w-0 flex-1 bg-transparent text-[14px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
-              />
-              <button
-                type="button"
-                className="flex size-5 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
-                aria-label="Cerrar búsqueda"
-                onClick={() => {
-                  setSearch('');
-                  setSearchOpen(false);
-                }}
-              >
-                <X size={12} />
-              </button>
-            </label>
-          </div>
-        )}
+        {searchOpen && <SidebarSearch sidebar={sidebar} />}
 
         <div className="flex min-h-0 flex-1 flex-col px-1">
           <AgentNeedsYou onOpen={selectSession} />
