@@ -224,6 +224,7 @@ function main() {
   const dismissed = policy.dismissSuggestion(suggestions, suggestions.suggestions[0].id);
   assert.equal(dismissed.ok, true);
   assert.equal(policy.inbox(suggestions).suggestions.length, 4);
+  assert.deepEqual(policy.inbox(undefined), { needs_you: [], suggestions: [] }, 'un expediente sin crear da bandeja vacía');
 
   const report = policy.applyReport(null, { outcome: 'succeeded', summary: 'El total no cuadra' });
   assert.equal(report.report.outcome, 'succeeded');
