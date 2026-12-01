@@ -133,7 +133,7 @@ def test_resolve_element_cae_al_arbol_sin_raw_cacheado(monkeypatch):
 
     monkeypatch.setattr(driver, "_CACHE", _FallbackCache(_entry(), None))
 
-    def fake_walk(hwnd, max_nodes, budget, control_view=False):
+    def fake_walk(hwnd, max_nodes, control_view=False):
         walked.append(hwnd)
         return [{"runtime_id": "42,100"}], {"42,100": object()}, False
 

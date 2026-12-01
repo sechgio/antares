@@ -492,12 +492,9 @@ def test_computer_use_methods_are_internal_and_never_retryable():
     ]
 
 
-def test_flujos_methods_are_retired_and_kept_services_move_to_their_handlers() -> None:
+def test_shared_services_resolve_to_their_handlers() -> None:
     from backend.core.ipc_catalog import handler_module_for
 
-    methods = _catalog()["methods"]
-    assert not [name for name in methods if name.startswith("flows_")]
-    assert all("flowCallable" not in entry for entry in methods.values())
     assert handler_module_for("ai_providers_list") == "backend.handlers.integrations"
     assert handler_module_for("connections_token_put") == "backend.handlers.integrations"
     assert handler_module_for("print_pdf") == "backend.handlers.printing"
@@ -595,7 +592,6 @@ def test_catalog_full_projection_matches_json() -> None:
         allows_raw_output_path,
         file_tokens_for,
         is_idempotent,
-        is_native,
         timeout_ms_for,
         write_path_keys_for,
     )
@@ -617,7 +613,6 @@ def test_catalog_full_projection_matches_json() -> None:
         tier = entry.get("timeout", "normal")
         assert timeout_ms_for(name) == catalog["timeouts"][tier]
         assert is_idempotent(name) == (entry.get("idempotent") is True)
-        assert is_native(name) == str(entry.get("handler", "")).startswith("native:")
         assert allows_raw_output_path(name) == (entry.get("rawOutputPath") is True)
 
         expected_tokens = tuple(

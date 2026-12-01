@@ -60,6 +60,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - La vista previa local del navegador de Agent abre también PDF e imágenes, además de HTML, tanto con una ruta del espacio de trabajo como con `file://`.
 - La memoria del agente admite entradas de diario con fecha (hoy por defecto) y autoría por versión. No se inyectan en cada turno: solo se consultan con `memory_search`, que ordena las coincidencias por relevancia y después por la fecha del diario; las preferencias y los hechos conservan su comportamiento y las correcciones del usuario siguen prevaleciendo.
 - Los agentes pueden crearse solo con nombre. Si no tienen instrucciones, su primera conversación empieza con una presentación y una tarjeta de pregunta («¿Para qué te gustaría usar este agente principalmente?») cuya respuesta orienta solo esa conversación, sin guardarse como memoria ni instrucción permanente.
+- Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
 - Los Bots reciben el resultado de las herramientas locales de Python en cuanto queda guardado. Esto acorta la espera entre pasos de un encargo.

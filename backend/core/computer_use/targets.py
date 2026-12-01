@@ -5,11 +5,6 @@ from typing import Any
 
 from backend.core.integrations.types import JsonObject
 
-UNKNOWN_WINDOW = "UNKNOWN_WINDOW"
-UNKNOWN_ELEMENT = "UNKNOWN_ELEMENT"
-STALE_WINDOW = "STALE_WINDOW"
-STALE_ELEMENT = "STALE_ELEMENT"
-
 
 class DriverError(ValueError):
     pass
@@ -84,12 +79,6 @@ class TargetCache:
         if entry is None:
             raise DriverError(f"Elemento desconocido: {element_id}. Vuelve a llamar computer_use_window_state.")
         return entry
-
-    def check_window(self, window_id: str, *, alive: bool) -> JsonObject:
-        window = self.window(window_id)
-        if not alive:
-            raise DriverError(f"La ventana «{window.get('title')}» ya no existe. Vuelve a llamar computer_use_enumerate.")
-        return window
 
     def check_element(self, window_id: str, element_id: str, runtime_ids_now: dict[str, JsonObject]) -> JsonObject:
         cached = self.element(window_id, element_id)

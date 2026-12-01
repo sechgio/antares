@@ -59,7 +59,7 @@ es el resultado.
 """
 
 
-def _theme_schema(defaults: dict[str, str]) -> JsonObject:
+def _theme_schema() -> JsonObject:
     return {
         "type": "object",
         "required": ["background", "surface", "text", "muted", "accent", "accentAlt", "headFont", "bodyFont"],
@@ -116,11 +116,6 @@ def _slide_schema() -> JsonObject:
 
 
 def tool_spec() -> JsonObject:
-    defaults = {
-        "background": "#FFFFFF", "surface": "#F3F4F6", "text": "#111827",
-        "muted": "#6B7280", "accent": "#2563EB", "accentAlt": "#0F172A",
-        "headFont": "Cambria", "bodyFont": "Calibri",
-    }
     guide = "\n".join(f"- `{name}`: {desc}" for name, desc in LAYOUT_GUIDE.items())
     return {
         "name": "create_design",
@@ -143,7 +138,7 @@ def tool_spec() -> JsonObject:
                     },
                     "additionalProperties": False,
                 },
-                "theme": _theme_schema(defaults),
+                "theme": _theme_schema(),
                 "slides": {"type": "array", "items": _slide_schema(), "minItems": 3, "maxItems": 40},
             },
             "additionalProperties": False,

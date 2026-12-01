@@ -1159,19 +1159,6 @@ export function ApprovalCard({
   );
 }
 
-export function ThinkingRow({ elapsedSeconds, agent, label = 'El agente está trabajando' }: { elapsedSeconds: number; agent?: AgentIdentity; label?: string }) {
-  const mm = Math.floor(elapsedSeconds / 60);
-  const ss = elapsedSeconds % 60;
-  const elapsed = mm > 0 ? `${mm}m ${ss}s` : `${ss}s`;
-  return (
-    <div role="status" aria-live="off" className="agent-trace-in flex items-center gap-2 text-[13px] leading-5">
-      {agent ? <AgentAvatar seed={agent.seed} color={agent.color} name={agent.name} size={16} working /> : <Loader2 size={14} className="animate-spin text-[var(--text-muted)]" />}
-      <span className="agent-shimmer">{label}</span>
-      <span className="tabular-nums text-[12px] text-[var(--text-muted)]">{elapsed}</span>
-    </div>
-  );
-}
-
 export function ToolGroup({ label, names, enabledNames, onToggle, disabled, expanded }: {
   label: string;
   names: string[];

@@ -40,7 +40,7 @@ _Avoid_: Rename masivo, Bulk rename
 **Formato**: Plantilla PDF base64 en `formatos/` + estrategia (`legacy_xobject`, `visual_overlay`) aplicada por `format_registry`.
 _Avoid_: Template (cuando refiere a formato base)
 
-**Mapeo**: Tabla `ID→RENOMBRE` resuelta por `ResolveStrategy` y validada por `column rename` hooks.
+**Mapeo**: Tabla `ID→RENOMBRE` leída por `parse_id_rename_mapping_full` y resuelta por `MappingIndex`.
 _Avoid_: Mapping genérico, Diccionario
 
 ## Reportes

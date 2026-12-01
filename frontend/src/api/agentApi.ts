@@ -564,17 +564,8 @@ export const agentApi = {
   agentSessionPermissionsSet: (id: string, permission_mode: AgentPermissionMode) =>
     _invoke<{ session: AgentSession }>('agent_session_permissions_set', { id, permission_mode }),
 
-  agentSessionRulesSet: (id: string, rules: AgentApprovalRules, scoped_rules?: AgentScopedRule[]) =>
-    _invoke<{ session: AgentSession; audit?: AgentRuleAudit[] }>('agent_session_rules_set', { id, rules, ...(scoped_rules ? { scoped_rules } : {}) }),
-
   agentPolicyGet: () =>
     _invoke<{ rules: AgentApprovalRules; scoped_rules?: AgentScopedRule[]; audit: AgentRuleAudit[] }>('agent_policy_get'),
-
-  agentPolicyRulesSet: (rules: AgentApprovalRules, scoped_rules?: AgentScopedRule[]) =>
-    _invoke<{ rules: AgentApprovalRules; scoped_rules?: AgentScopedRule[]; audit: AgentRuleAudit[] }>(
-      'agent_policy_rules_set',
-      { rules, ...(scoped_rules ? { scoped_rules } : {}) },
-    ),
 
   agentRunGraph: () => _invoke<{ nodes: AgentRunNode[]; roots: string[] }>('agent_run_graph'),
 
@@ -640,14 +631,6 @@ export const agentApi = {
 
   agentToolsSet: (session_id: string, names: string[] | null) =>
     _invoke<{ tools: AgentToolSpec[] }>('agent_tools_set', { session_id, names }),
-
-  agentTurnStatus: (session_id: string) =>
-    _invoke<{
-      running: boolean;
-      pending_approvals: AgentApproval[];
-      last_error: string | null;
-      compacting?: boolean;
-    }>('agent_turn_status', { session_id }),
 
   agentBrowser: (action: 'state' | 'bounds' | 'tab' | 'new' | 'close' | 'control' | 'allow' | 'open' | 'back' | 'forward' | 'reload',
     extra: { url?: string; user?: boolean; tab?: string; bounds?: AgentBrowserBounds | null } = {}) =>
@@ -725,7 +708,7 @@ export const agentApi = {
     request_id?: string; sha256?: string; page?: number; full_size?: boolean; printer_name?: string; copies?: number; pages?: string; duplex?: string; quality?: string; revision?: number }) =>
     _invoke<{ png_base64?: string; html?: string; pages?: number; sha256?: string; reviewed?: boolean; approval?: AgentApproval; cancelled?: boolean; opened?: boolean; url?: string; design_current?: boolean;
       revisions?: { revision: number; parent_revision: number | null; at?: number; provenance?: Record<string, unknown>; files?: { index?: number; name?: string; sha256?: string; bytes?: number; available?: boolean }[] }[];
-      tombstoned?: boolean; restored?: number }>('agent_artifact_action', params),
+      restored?: number }>('agent_artifact_action', params),
 
   agentPrintersList: () => _invoke<{ printers: { name: string; default: boolean }[] }>('printers_list'),
 
@@ -741,11 +724,6 @@ export const agentApi = {
     _invoke<{ profile: AgentProfile }>('agent_profile_save', p),
 
   agentProfileDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_profile_delete', { id }),
-
-  agentTemplateExport: (id: string, include_user?: boolean) =>
-    _invoke<{ template: Record<string, unknown> }>('agent_template_export', include_user === undefined ? { id } : { id, include_user }),
-
-  agentTemplateImport: (template: Record<string, unknown>) => _invoke<{ profile: AgentProfile }>('agent_template_import', { template }),
 
   agentMemoryList: () => _invoke<{ items: AgentMemoryItem[] }>('agent_memory_list'),
   agentMemoryShare: (id: string, version: number, profile_ids: string[]) =>
@@ -765,9 +743,6 @@ export const agentApi = {
 
   agentMemoryUpdate: (params: AgentMemoryEditFields & { id: string; action: 'edit' | 'disable' | 'enable' | 'revert' | 'confirm' | 'discard' | 'pin' | 'unpin'; content?: string; date?: string; when?: string; version?: number }) =>
     _invoke<{ item: AgentMemoryItem }>('agent_memory_update', params),
-
-  agentMemoryExplain: (id: string) =>
-    _invoke<{ item: AgentMemoryItem; explanation: { why: string; evidence?: { date?: string; title?: string; snippet?: string }[]; reason?: string | null } }>('agent_memory_explain', { id }),
 
   agentMemoryDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_memory_delete', { id }),
 };

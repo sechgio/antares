@@ -102,10 +102,6 @@ class JobManager:
             self._reserved_out_paths[path_key] = job_id
             return True
 
-    def get_out_path_owner(self, path_key: str) -> str | None:
-        with self._out_path_lock:
-            return self._reserved_out_paths.get(path_key)
-
     def release_out_paths(self, job_id: str) -> None:
         with self._out_path_lock:
             stale = [k for k, owner in self._reserved_out_paths.items() if owner == job_id]

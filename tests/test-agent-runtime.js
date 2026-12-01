@@ -4271,7 +4271,6 @@ async function main() {
   }
 
   {
-    const { MemoryStorage } = await import('@earendil-works/pi-durable');
     const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-legacy-'));
     fs.mkdirSync(path.join(legacyDir, 'messages'));
     const sessions = {

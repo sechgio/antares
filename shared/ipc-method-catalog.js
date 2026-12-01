@@ -8,12 +8,6 @@ const METHOD_NAMES = new Set(Object.keys(METHODS));
 const BACKEND_METHODS = Object.keys(METHODS).filter((m) => METHODS[m].handler.startsWith('backend:'));
 const NATIVE_METHODS = Object.keys(METHODS).filter((m) => METHODS[m].handler === 'native:dialog');
 
-const LONG_RUNNING_METHODS = new Set(
-  Object.keys(METHODS).filter((m) => (METHODS[m].timeout || 'normal') !== 'normal'),
-);
-const HEAVY_TIMEOUT_METHODS = new Set(
-  Object.keys(METHODS).filter((m) => METHODS[m].timeout === 'heavy'),
-);
 const SYNC_METHODS = new Set(
   Object.keys(METHODS).filter((m) => METHODS[m].lane === 'sync'),
 );
@@ -72,8 +66,6 @@ module.exports = {
   METHOD_NAMES,
   BACKEND_METHODS,
   NATIVE_METHODS,
-  LONG_RUNNING_METHODS,
-  HEAVY_TIMEOUT_METHODS,
   SYNC_METHODS,
   IDEMPOTENT_METHODS,
   RAW_OUTPUT_PATH_METHODS,

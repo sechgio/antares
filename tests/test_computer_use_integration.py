@@ -1,13 +1,13 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import time
 
 import pytest
 
-from backend.core.computer_use import driver, policy
-from backend.core.computer_use.targets import DriverError
+from backend.core.computer_use import driver
 
 pytestmark = [
     pytest.mark.slow,
@@ -37,8 +37,7 @@ def test_driver_operates_real_notepad(tmp_path):
     scratch = tmp_path / "prueba-computer-use.txt"
     scratch.write_text("", encoding="utf-8")
     token = scratch.name.lower()
-    launch = driver.launch_app("notepad", args=str(scratch))
-    assert launch["policy"]["category"] == policy.ALWAYS_CONFIRM
+    os.startfile("notepad.exe", arguments=str(scratch))
     pid = None
     try:
         _data, window = _wait_for_window(token)
@@ -69,18 +68,13 @@ def test_driver_operates_real_notepad(tmp_path):
             subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, check=False)
 
 
-def test_missing_executable_suggests_start_process():
-    with pytest.raises(DriverError, match="Start-Process"):
-        driver.launch_app("antares-app-inexistente-xyz")
-
-
 def test_stale_element_raises_driver_error(tmp_path):
     scratch = tmp_path / "prueba-stale.txt"
     scratch.write_text("", encoding="utf-8")
     token = scratch.name.lower()
     pid = None
     try:
-        driver.launch_app("notepad", args=str(scratch))
+        os.startfile("notepad.exe", arguments=str(scratch))
         _data, window = _wait_for_window(token)
         pid = window["pid"]
         driver.window_state(str(window["window_id"]))

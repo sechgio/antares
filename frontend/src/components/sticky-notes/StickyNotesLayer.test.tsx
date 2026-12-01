@@ -13,7 +13,7 @@ import {
   uniquePileIds,
   updateNotes,
 } from './notes';
-import { isPluginEnabled, setPluginEnabled } from '../../plugins';
+import { isPluginEnabled } from '../../plugins';
 import PluginsView from '../settings/PluginsView';
 
 function renderLayer() {

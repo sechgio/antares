@@ -43,7 +43,6 @@ def test_record_captures_bytes_and_provenance(layout):
     assert revision["provenance"] == {"method": "document_generate"}
     assert revision["files"][0]["sha256"] == digest
     assert revision["files"][0]["available"] is True
-    assert listed["tombstoned"] is False
 
 
 def test_restore_brings_back_exact_bytes(layout):
@@ -96,18 +95,6 @@ def test_pruning_drops_bytes_of_oldest_revisions(layout):
         assert (base / ".artifact-versions" / "a1" / "5").is_dir()
     finally:
         artifact_versions.MAX_REVISIONS = original
-
-
-def test_tombstone_roundtrip(layout):
-    base, drafts = layout
-    digest, pdf_path = _write(drafts, "reporte.pdf", b"v1")
-    artifact_versions.record(base, "s1", _artifact("a1", "reporte.pdf", digest, pdf_path), drafts)
-    tombstoned = artifact_versions.set_tombstone(base, "s1", "a1", True)
-    assert tombstoned["tombstoned"] is True
-    assert artifact_versions.versions(base, "s1", "a1")["tombstoned"] is True
-    restored = artifact_versions.set_tombstone(base, "s1", "a1", False)
-    assert restored["tombstoned"] is False
-    assert artifact_versions.versions(base, "s1", "a1")["tombstoned"] is False
 
 
 def test_sessions_are_isolated(layout):

@@ -145,12 +145,6 @@ function saveSheetConfig(sheet_id, name = '') {
   });
 }
 
-function clearSheetConfig() {
-  if (!getActiveUserKey()) return;
-  const { file } = _sheetPaths();
-  clearSecureJson(file);
-}
-
 function _prefsPaths() {
   return {
     file: scopedFilename('local-prefs.json'),
@@ -232,12 +226,6 @@ function loadRenameDest() {
   };
 }
 
-function clearLocalPrefs() {
-  if (!getActiveUserKey()) return;
-  const { file } = _prefsPaths();
-  clearSecureJson(file);
-}
-
 module.exports = {
   loadOAuthConfigFromDisk,
   saveOAuthConfig,
@@ -250,12 +238,10 @@ module.exports = {
   clearTokensLegacyPaths,
   loadSheetConfig,
   saveSheetConfig,
-  clearSheetConfig,
   loadLocalPrefs,
   saveLocalPrefs,
   saveLocalFolders,
   loadLocalFolders,
   saveRenameDest,
   loadRenameDest,
-  clearLocalPrefs,
 };

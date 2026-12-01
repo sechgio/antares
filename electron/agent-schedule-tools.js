@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { shared, ctx, conversation, requireSession, sessions, validation, bridge } = require('./agent-shared');
+const { shared, ctx, conversation, requireSession, validation, bridge } = require('./agent-shared');
 const {
   isActiveTask,
   pruneTasks,

@@ -63,13 +63,6 @@ def test_new_enumeration_drops_old_elements():
         cache.element("w1a2b", "e0")
 
 
-def test_check_window_detects_closed_window():
-    cache = TargetCache()
-    cache.remember_windows([_window()])
-    with pytest.raises(DriverError, match="ya no existe"):
-        cache.check_window("w1a2b", alive=False)
-
-
 def test_raw_element_devuelve_el_elemento_retenido_tras_window_state():
     cache = TargetCache()
     cache.remember_windows([_window()])

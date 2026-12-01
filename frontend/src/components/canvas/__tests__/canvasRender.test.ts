@@ -3,7 +3,6 @@ import { createLayer } from '../constants';
 import { mergeCanvasHtmlDocuments, renderCanvasHtml } from '../runtime/renderHtml';
 import {
   createEmptyDocument,
-  mm,
   newId,
   parseMm,
 } from '../types';

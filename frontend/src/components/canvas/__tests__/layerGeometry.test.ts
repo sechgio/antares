@@ -5,7 +5,8 @@ import { layerGeometry } from '../ops/layerGeometry';
 import { buildLayerTransform } from '../ops/layerStyle';
 import {
   applyLayerDomGeometry,
-  applyLayerDomTransforms,
+  applyPlaneDomTransforms,
+  prepareGestureDomPlane,
 } from '../ops/imperativeLayerDom';
 import { ensureLinePath } from '../ops/pathGeometry';
 import { mm, parseMm } from '../types';
@@ -80,7 +81,7 @@ describe('drag/rest parity (imperativeLayerDom)', () => {
     const node = document.createElement('div');
     node.dataset.layerId = 'geo4';
     root.appendChild(node);
-    applyLayerDomTransforms(root, [layer], ['geo4']);
+    applyPlaneDomTransforms(prepareGestureDomPlane(root, [layer], ['geo4']), [layer]);
     expect(node.style.transform).toBe(layerGeometry(layer).transform);
   });
 
@@ -99,7 +100,7 @@ describe('drag/rest parity (imperativeLayerDom)', () => {
     const node = document.createElement('div');
     node.dataset.layerId = 'geo5';
     root.appendChild(node);
-    applyLayerDomTransforms(root, [layer], ['geo5']);
+    applyPlaneDomTransforms(prepareGestureDomPlane(root, [layer], ['geo5']), [layer]);
     expect(node.style.transformOrigin).toBe('center center');
   });
 

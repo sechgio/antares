@@ -59,7 +59,8 @@ async function main() {
   env['AUTOIMG_GOOGLE' + '_CLIENT_SECRET'] = 'test-secret-value';
 
   const sheets = require('../electron/google-sheets-service');
-  const url = sheets.getAuthUrl();
+  const { url } = await sheets.beginBrowserOAuthFlow(() => {}, () => {});
+  sheets.cancelBrowserOAuthFlow();
 
   assert(url.includes('accounts.google.com/o/oauth2'), 'URL de auth apunta a Google');
   assert(url.includes('select_account'), 'URL fuerza selector de cuenta');
@@ -78,20 +79,6 @@ async function main() {
   );
   assert(!sheets.isInvalidGrantResponse('invalid_client'), 'no confunde invalid_client');
 
-  {
-    const urlA = sheets.getAuthUrl();
-    const urlB = sheets.getAuthUrl();
-    const paramsA = new URL(urlA).searchParams;
-    const paramsB = new URL(urlB).searchParams;
-    assert(
-      paramsA.get('code_challenge') === paramsB.get('code_challenge'),
-      'getAuthUrl reutiliza el mismo code_challenge (verifier persistido)',
-    );
-    assert(
-      paramsA.get('state') === paramsB.get('state'),
-      'getAuthUrl reutiliza el mismo state',
-    );
-  }
   assert(
     typeof sheets.REAUTH_REQUIRED_MESSAGE === 'string' && sheets.REAUTH_REQUIRED_MESSAGE.includes('Conectar'),
     'mensaje de reauth orienta a reconectar',

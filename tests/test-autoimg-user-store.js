@@ -121,13 +121,5 @@ scope.setActiveUser('user-store-test@example.com');
 assert(store.loadSheetConfig().sheet_id.startsWith('199VwTc4'), 'saveSheetConfig no-op sin usuario (sheet previo intacto)');
 assert(store.loadLocalFolders().length === 2, 'saveLocalPrefs no-op sin usuario (prefs previas intactas)');
 
-store.saveTokens({ access_token: 't1', refresh_token: 'r1', expiry_date: 1 });
-store.clearSheetConfig();
-store.clearLocalPrefs();
-assert(store.loadTokens()?.access_token === 't1', 'clearSheetConfig/clearLocalPrefs no tocan tokens');
-assert(!store.loadSheetConfig().sheet_id, 'clearSheetConfig borra sheet');
-assert(store.loadLocalFolders().length === 0, 'clearLocalPrefs borra prefs');
-store.clearTokens();
-
 scope.clearActiveUser();
 console.log('[PASS] autoimg consolidated user store (tokens/sheet/prefs/oauth)');

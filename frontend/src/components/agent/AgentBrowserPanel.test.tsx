@@ -162,7 +162,7 @@ it('reacopla la página antes de capturarla para anotar', async () => {
     calls.push({ action, extra });
     return state;
   });
-  const capture = vi.spyOn(agentApi, 'agentBrowserCapture').mockImplementation(async () => {
+  vi.spyOn(agentApi, 'agentBrowserCapture').mockImplementation(async () => {
     if (annotating) calls.push({ action: 'capture' });
     return { png_base64: 'iVBOR', width: 800, height: 600, url: 'https://example.com', title: 'Example' };
   });

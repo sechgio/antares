@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import contract from '../../../../shared/agent-plan.json';
 import { agentApi, type AgentMessage, type AgentPanel, type MailDraftPreview } from '../../api/agentApi';
 import { AGENT_PLAN_STATUSES } from '../../api/agentPlan';
-import { ApprovalCard, AssistantTurn, MessageRow, ThinkingRow, groupTurns, placeArtifacts, placePanels, stepsSummary } from './AgentTimeline';
+import { ApprovalCard, AssistantTurn, MessageRow, groupTurns, placeArtifacts, placePanels, stepsSummary } from './AgentTimeline';
 import { thinkingPhrase } from './statusPhrase';
 import { PlanCard } from './AgentPlanCard';
 import { FilePreviewContext } from './filePreviewContext';
@@ -720,14 +720,6 @@ it('muestra el avance antes de la actividad y permite abrir y cerrar los detalle
   rerender(<MessageRow agent={agent} msg={{ role: 'assistant', content: 'Listo', ts: 2 }} />);
   expect(screen.queryByRole('img', { name: 'Antares' })).not.toBeInTheDocument();
   expect(screen.getByText('Listo')).toBeVisible();
-});
-
-it('mantiene el estado textual del indicador de trabajo', () => {
-  const agent = { seed: 'antares', name: 'Antares', color: '#0E7490' };
-  render(<ThinkingRow agent={agent} elapsedSeconds={61} />);
-  expect(screen.getByRole('status')).toHaveTextContent('El agente está trabajando');
-  expect(screen.getByRole('status')).toHaveTextContent('1m 1s');
-  expect(screen.getByRole('img', { name: 'Antares' }).querySelector('path')).toHaveAttribute('stroke', agent.color);
 });
 
 it('mientras piensa solo muestra el estado y, al responder, deja la cadena fuera del chat', () => {
