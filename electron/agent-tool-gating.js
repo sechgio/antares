@@ -12,7 +12,6 @@ const { profileToolFilter, toolEnabled, recordProfileUsage } = require('./agent-
 const {
   MAX_TOOL_STEPS,
   LIMIT_NOTE,
-  toolBudget,
   turnState,
   callSignature,
 } = require('./agent-turn-state');
@@ -196,8 +195,8 @@ async function admitToolCall(call, api, context) {
   if (mcp.block) return mcp;
   call = mcp.call;
   const spec = shared.toolSpecs.get(call.name);
-  const rounds = await toolBudget(api, context);
-  if (rounds >= MAX_TOOL_STEPS) return gateBlock({ block: LIMIT_NOTE });
+  const budget = await api.snapshot(shared.state.BudgetDoc, api.conversationId, context);
+  if (budget?.rounds >= MAX_TOOL_STEPS) return gateBlock({ block: LIMIT_NOTE });
   if (!spec) return gateBlock({ block: `Herramienta no disponible para el agente: ${call.name}` });
   const skillId = requiredSkills.get(api.conversationId);
   if (skillId && !(call.name === 'skills_read' && (call.arguments || {}).skill_id === skillId)) {

@@ -180,18 +180,17 @@ async function main() {
     faux.setResponses([
       fauxAssistantMessage([fauxToolCall('task_plan', { pasos: ['único'] })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('cierro sin verificar el plan'),
-      fauxAssistantMessage('hecho ahora sí'),
+      fauxAssistantMessage('Falta verificar el resultado.'),
     ]);
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'haz el encargo' });
     assert(await waitIdle(session.id), 'el turno con plan-check termina');
 
     const turns = loggedTurns();
-    assert(turns.length === before + 2, 'la continuación de plan-check añade una segunda entrada');
-    const [first, second] = turns.slice(before);
-    assert(first.status === 'ok' && second.status === 'ok', 'ambos segmentos terminan ok');
-    assert(first.turn_id !== second.turn_id, 'cada segmento lleva turn_id propio');
-    assert(second.input_summary.startsWith('[Comprobación de Antares]'), 'la segunda entrada identifica el aviso de comprobación');
-    assert(second.tool_calls.length === 0, 'el segmento de continuación no repite llamadas');
+    assert(turns.length === before + 1, 'la comprobación conserva una sola entrada por turno');
+    const turn = turns[before];
+    assert(turn.status === 'ok' && turn.tool_calls.length === 1, 'el cierre conserva el resultado y el trabajo anterior');
+    assert(turn.input_summary === 'haz el encargo', 'el registro conserva el encargo del usuario');
+    assert(turn.output_summary.startsWith('Falta verificar el resultado.'), 'el registro conserva el cierre después de la comprobación');
   }
 
   {
@@ -199,7 +198,7 @@ async function main() {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     faux.setResponses([
       ...Array.from({ length: 40 }, (_, i) => fauxAssistantMessage([fauxToolCall('canvas_list', { paso: i })], { stopReason: 'toolUse' })),
-      fauxAssistantMessage('no debería consumirse'),
+      fauxAssistantMessage([fauxToolCall('canvas_list', { paso: 40 })], { stopReason: 'toolUse' }),
     ]);
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'agota el presupuesto' });
     assert(await waitIdle(session.id, 30000), 'el turno pausado por presupuesto termina');

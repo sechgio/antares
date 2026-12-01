@@ -184,12 +184,33 @@ function logWait(event, fields) {
   } catch { }
 }
 
-function createWake() {
+const shellJobWakers = new Map();
+
+function notifyShellJobFinished(params) {
+  if (params?.source !== 'shell_job' || !['finish', 'error'].includes(params.event)) return;
+  const key = `${params.session_id}:${params.job_id}`;
+  for (const wake of shellJobWakers.get(key) || []) wake();
+}
+
+function subscribeWake(record, wake) {
+  if (record.kind !== 'shell_job') {
+    shared.wakers.add(wake);
+    return () => shared.wakers.delete(wake);
+  }
+  const key = `${record.session_id}:${record.params.job_id}`;
+  const wakers = shellJobWakers.get(key) || new Set();
+  wakers.add(wake);
+  shellJobWakers.set(key, wakers);
+  return () => {
+    wakers.delete(wake);
+    if (!wakers.size) shellJobWakers.delete(key);
+  };
+}
+
+function createWake(record) {
   let release;
   const promise = new Promise((resolve) => { release = resolve; });
-  const wake = () => release();
-  shared.wakers.add(wake);
-  return { promise, close: () => shared.wakers.delete(wake) };
+  return { promise, close: subscribeWake(record, release) };
 }
 
 async function cancelSession(sessionId) {
@@ -534,14 +555,14 @@ async function releaseClaim(record) {
   } catch { }
 }
 
-function sleep(ms, signal) {
+function waitForWake(ms, signal, wake) {
   return new Promise((resolve, reject) => {
-    if (signal && signal.aborted) return reject(aborted());
-    const timer = setTimeout(done, Math.max(0, ms));
+    if (signal?.aborted) return reject(aborted());
+    const timer = setTimeout(done, ms);
     timer.unref?.();
     function cleanup() {
       clearTimeout(timer);
-      if (signal) signal.removeEventListener('abort', onAbort);
+      signal?.removeEventListener('abort', onAbort);
     }
     function done() {
       cleanup();
@@ -551,7 +572,8 @@ function sleep(ms, signal) {
       cleanup();
       reject(aborted());
     }
-    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    signal?.addEventListener('abort', onAbort, { once: true });
+    void wake.then(done);
   });
 }
 
@@ -565,29 +587,23 @@ async function run(record, context) {
       await releaseClaim(record);
       throw aborted();
     }
-    let outcome;
+    const wake = createWake(record);
+    let failure = 'failed';
     try {
-      outcome = await evaluate(record);
+      const outcome = await evaluate(record);
+      if (outcome.done) return finish(record, outcome);
+      lastState = outcome.state === undefined ? lastState : outcome.state;
+      const remaining = record.deadline - Date.now();
+      if (remaining <= 0) {
+        const waited = Math.round((Date.now() - record.created_at) / 1000);
+        return finish(record, { result: record.kind === 'time'
+          ? { kind: 'time', event: 'elapsed', waited_s: waited }
+          : { kind: record.kind, event: null, timed_out: true, waited_s: waited, last_state: lastState } });
+      }
+      failure = 'cancelled';
+      await waitForWake(Math.min(POLL_MS_BY_KIND[record.kind] || POLL_MS, remaining), signal, wake.promise);
     } catch (err) {
-      logWait('agent.wait_end', { method: record.kind, outcome: 'failed',
-        duration_ms: Math.max(0, Date.now() - record.created_at) });
-      await releaseClaim(record);
-      throw err;
-    }
-    if (outcome.done) return finish(record, outcome);
-    lastState = outcome.state === undefined ? lastState : outcome.state;
-    const remaining = record.deadline - Date.now();
-    if (remaining <= 0) {
-      const waited = Math.round((Date.now() - record.created_at) / 1000);
-      return finish(record, { result: record.kind === 'time'
-        ? { kind: 'time', event: 'elapsed', waited_s: waited }
-        : { kind: record.kind, event: null, timed_out: true, waited_s: waited, last_state: lastState } });
-    }
-    const wake = createWake();
-    try {
-      await Promise.race([sleep(Math.min(POLL_MS_BY_KIND[record.kind] || POLL_MS, remaining), signal), wake.promise]);
-    } catch (err) {
-      logWait('agent.wait_end', { method: record.kind, outcome: 'cancelled',
+      logWait('agent.wait_end', { method: record.kind, outcome: failure,
         duration_ms: Math.max(0, Date.now() - record.created_at) });
       await releaseClaim(record);
       throw err;
@@ -606,4 +622,4 @@ async function wait(args, sessionId, api, context) {
   return run(record, context);
 }
 
-module.exports = { TOOL, wait, cancelSession, _internal: { MAX_TURN_WAIT_MS, usedWaitMs } };
+module.exports = { TOOL, wait, cancelSession, notifyShellJobFinished, _internal: { MAX_TURN_WAIT_MS, usedWaitMs } };

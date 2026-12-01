@@ -189,6 +189,9 @@ function _handleBackendNotification(method, params) {
     require('./agent-tool-dispatch').notifyDispatchFinished(params);
     return;
   }
+  if (method === 'agent.progress' && params?.source === 'shell_job') {
+    require('./agent-events').notifyShellJobFinished(params);
+  }
   if (
     method === 'process.progress' ||
     method === 'process.heartbeat' ||

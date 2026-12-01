@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { mock } = require('node:test');
 const runtime = require('../electron/agent-runtime');
 
 async function until(check, timeout = 12000) {
@@ -144,8 +145,22 @@ async function main() {
         return fauxAssistantMessage('Job terminado');
       },
     ]);
-    await runtime.handlers.agent_message_send({ session_id: jobSession.id, content: 'Espera el job', request_id: 'job-wait' });
-    await idle(jobSession.id);
+    const actualTimer = setTimeout;
+    const pollMock = mock.method(globalThis, 'setTimeout', (callback, ms, ...args) =>
+      actualTimer(callback, ms === 1000 && callback.name === 'done' ? 60_000 : ms, ...args));
+    try {
+      await runtime.handlers.agent_message_send({ session_id: jobSession.id, content: 'Espera el job', request_id: 'job-wait' });
+      await until(() => state.jobPolls === 2);
+      const event = { source: 'shell_job', event: 'finish', session_id: jobSession.id, job_id: jobId };
+      waitEvents.notifyShellJobFinished({ ...event, session_id: timeSession.id });
+      waitEvents.notifyShellJobFinished({ ...event, job_id: 'b'.repeat(32) });
+      waitEvents.notifyShellJobFinished({ ...event, event: 'progress' });
+      await new Promise(setImmediate);
+      assert.equal(state.jobPolls, 2, 'los avisos ajenos no despiertan la espera');
+      waitEvents.notifyShellJobFinished(event);
+      await idle(jobSession.id);
+      assert.equal(state.jobPolls, 3, 'el aviso provoca una lectura real sin esperar el sondeo');
+    } finally { pollMock.mock.restore(); }
     const jobCall = await toolCall(jobSession.id, 'wait_event');
     assert.equal(jobCall.status, 'done');
     assert.equal(JSON.parse(jobCall.result).event, 'finished');

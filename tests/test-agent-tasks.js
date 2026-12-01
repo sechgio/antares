@@ -541,7 +541,7 @@ async function main() {
       ...Array.from({ length: 40 }, (_, page) => fauxAssistantMessage([
         fauxToolCall('canvas_list', { page }),
       ], { stopReason: 'toolUse' })),
-      fauxAssistantMessage('Llegué al presupuesto de este turno'),
+      fauxAssistantMessage([fauxToolCall('canvas_list', { page: 40 })], { stopReason: 'toolUse' }),
     ]);
     require('../electron/agent-tasks').start();
     await until(async () => (await runtime.handlers.agent_messages_list({ session_id: longJob.id })).resumable);
