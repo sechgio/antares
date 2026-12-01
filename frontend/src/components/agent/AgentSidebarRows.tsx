@@ -1,6 +1,8 @@
 import type { ComponentProps } from 'react';
+import { Search, X } from 'lucide-react';
 import type { AgentSession } from '../../api/agentApi';
 import SidebarItemMenu from './SidebarItemMenu';
+import type { useAgentSidebar } from './useAgentSidebar';
 
 type SidebarMenuProps = Omit<ComponentProps<typeof SidebarItemMenu>, 'className' | 'children'>;
 
@@ -43,6 +45,47 @@ export function SessionRow({
 
 export function SidebarGroupLabel({ children }: { children: string }) {
   return <span className="px-1.5 pb-1 pt-3 text-[12px] font-medium text-[var(--text-muted)]">{children}</span>;
+}
+
+export function SidebarSearch({
+  sidebar,
+}: {
+  sidebar: Pick<ReturnType<typeof useAgentSidebar>, 'sessionSearchRef' | 'search' | 'setSearch' | 'setSearchOpen'>;
+}) {
+  const { sessionSearchRef, search, setSearch, setSearchOpen } = sidebar;
+  return (
+    <div className="shrink-0 p-1">
+      <label className="agent-search flex h-9 min-w-0 items-center gap-2 rounded-lg bg-[var(--bg-input)] px-3">
+        <Search size={14} className="shrink-0 text-[var(--text-secondary)]" />
+        <input
+          ref={sessionSearchRef}
+          autoFocus
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setSearch('');
+              setSearchOpen(false);
+            }
+          }}
+          placeholder="Buscar…"
+          aria-label="Buscar en Bots"
+          className="min-w-0 flex-1 bg-transparent text-[14px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+        />
+        <button
+          type="button"
+          className="flex size-5 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+          aria-label="Cerrar búsqueda"
+          onClick={() => {
+            setSearch('');
+            setSearchOpen(false);
+          }}
+        >
+          <X size={12} />
+        </button>
+      </label>
+    </div>
+  );
 }
 
 const ACTIVITY_AGE_UNITS: [limit: number, size: number, suffix: string][] = [
