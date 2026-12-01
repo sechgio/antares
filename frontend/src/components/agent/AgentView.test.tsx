@@ -1296,7 +1296,9 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
   render(<AgentView />);
   await act(async () => {});
   const transcript = within(screen.getByRole('region', { name: 'Mensajes' }));
-  expect(transcript.getByText('Trabajando en ello')).toBeVisible();
+  const firstStatus = transcript.getByText('Trabajando en ello');
+  expect(firstStatus).toBeVisible();
+  expect(firstStatus).toHaveClass('agent-activity-label');
   const sidebarAvatar = within(screen.getByTitle('Abrir conversación con Revisor')).getByRole('img', { name: 'Revisor' });
   const workingAvatar = transcript.getByAltText('Revisor');
   expect(workingAvatar).toHaveAttribute('src', sidebarAvatar.getAttribute('src'));
@@ -1310,8 +1312,13 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
   }] });
   await act(async () => { update(); });
   expect(transcript.getAllByText('Buscando el archivo')).toHaveLength(1);
+  const searchStatus = transcript.getByText('Buscando el archivo');
+  expect(firstStatus).not.toBeInTheDocument();
+  expect(searchStatus).toHaveClass('agent-activity-label');
   expect(transcript.getByAltText('Revisor')).toBe(workingAvatar);
   expect(screen.queryByText('informe.txt')).not.toBeInTheDocument();
+  await act(async () => { update(); });
+  expect(transcript.getByText('Buscando el archivo')).toBe(searchStatus);
 
   list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant,
     tool_calls: [{ ...call, name: 'shell_run', params: { command: 'npm test' }, result: '{"stdout":"Salida interna"}' }],

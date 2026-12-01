@@ -648,6 +648,7 @@ function Activity({ entries, agent, working, answering, duration, onUndo, view, 
   }
   const icons = [...new Set(calls.map((call) => (call.name === 'shell_run' ? Terminal : toolIcon(call.name))))].slice(0, 4);
   const steps = [stepsSummary(calls), notes.length > 0 ? count(notes.length, 'nota', 'notas') : ''].filter(Boolean).join(' · ');
+  const label = live ? liveActivity(entries) : duration ? `${steps} · ${workDuration(duration)}` : steps;
   return (
     <div className="w-full space-y-1.5">
       {leadNote && <AssistantBubble text={leadNote.text} />}
@@ -669,8 +670,8 @@ function Activity({ entries, agent, working, answering, duration, onUndo, view, 
               ))}
             </span>
           )}
-        <span className={`min-w-0 truncate ${live ? 'agent-shimmer' : ''}`}>
-          {live ? liveActivity(entries) : duration ? `${steps} · ${workDuration(duration)}` : steps}
+        <span key={label} className={`min-w-0 truncate ${live ? 'agent-activity-label' : ''}`}>
+          {label}
         </span>
         {review > 0 && <span className="shrink-0 text-[var(--accent-red)]">· {review} por revisar</span>}
         <ChevronRight size={14} className={`shrink-0 text-[var(--text-muted)] transition-transform duration-200 ${open ? 'rotate-90' : ''}`} aria-hidden="true" />

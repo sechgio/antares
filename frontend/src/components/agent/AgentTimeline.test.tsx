@@ -223,10 +223,12 @@ it('conserva la apertura elegida por el usuario cuando terminan las herramientas
     tool_calls: ['a', 'b', 'c'].map((id) => ({ id, name: 'canvas_list', params: {}, status: id === 'c' ? status : 'done' as const, gated: false })) });
   const { rerender } = render(<MessageRow msg={message('running')} />);
   const summary = screen.getByRole('button', { expanded: true, name: 'Trabajando en ello' });
+  expect(within(summary).getByText('Trabajando en ello')).toHaveClass('agent-activity-label');
   fireEvent.click(summary);
   fireEvent.click(summary);
   rerender(<MessageRow msg={message('done')} />);
   expect(screen.getByRole('button', { name: 'Usó 3 herramientas' })).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByText('Usó 3 herramientas')).not.toHaveClass('agent-activity-label');
   fireEvent.click(screen.getByRole('button', { name: 'Usó 3 herramientas' }));
   rerender(<MessageRow msg={message('failed')} />);
   expect(screen.getByRole('button', { name: /Usó 3 herramientas/ })).toHaveAttribute('aria-expanded', 'false');
@@ -425,7 +427,7 @@ it('oculta la cadena de un agente y conserva solo el estado genérico mientras p
     role: 'assistant', content: '', reasoning, partial: true, ts: 2,
   }]} />);
   expect(screen.queryByText(/Comparo/)).toBeNull();
-  expect(screen.getByRole('status')).toHaveTextContent(thinkingPhrase('reasoning-0'));
+  expect(within(screen.getByRole('status')).getByText(thinkingPhrase('reasoning-0'))).toHaveClass('agent-activity-label');
 });
 
 it('omite las trazas ocultas al agrupar la actividad del agente', () => {

@@ -266,7 +266,7 @@ export function AgentTranscript({
               isBot={agentIdentity?.isBot}
               working
             />
-            <span>{attention.text}</span>
+            <span key={attention.text} className="agent-activity-label">{attention.text}</span>
           </div>
         )}
         {!showHero && plan && (
