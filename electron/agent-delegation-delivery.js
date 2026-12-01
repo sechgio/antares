@@ -193,13 +193,18 @@ async function childStalled(child) {
   return false;
 }
 
+function continuationCooling(since, waitMs) {
+  return Boolean(since) && Date.now() - since < waitMs;
+}
+
 async function continuationStep(state, child) {
+  if (child.summary_hold) return 'parked';
   const config = child.delegation.continuation;
   if (!config) return child.continuation ? 'parked' : 'settled';
   if (Number(config.rounds) >= Number(config.max_rounds)) return 'settled';
   const waitMs = Math.max(0, Number(config.idle_minutes) || 0) * 60000;
   const since = Number(config.since) || 0;
-  if (since && Date.now() - since < waitMs) return 'parked';
+  if (continuationCooling(since, waitMs)) return 'parked';
   if (!(await childStalled(child))) return 'settled';
   if (waitMs > 0 && !since) {
     await state.harness.commit(async (tx) => {
@@ -485,4 +490,5 @@ module.exports = {
   deferredDelivery,
   deferDelegations,
   collectDelegations,
+  continuationStep,
 };

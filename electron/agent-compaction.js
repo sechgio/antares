@@ -6,7 +6,17 @@ const { createAsyncLogWriter } = require('./async-log-writer');
 
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { clipMiddle, fitSummaryTranscript } = require('./agent-request-budget');
-const { shared, bridge, ctx, sessions, sessionForConversation } = require('./agent-shared');
+const {
+  shared,
+  bridge,
+  ctx,
+  sessions,
+  sessionForConversation,
+  commitSessions,
+  validation,
+  requireSession,
+  conversation,
+} = require('./agent-shared');
 
 const DEFAULT_POLICY = Object.freeze({
   enabled: true,
@@ -282,7 +292,52 @@ function memoryCandidates(summary) {
     }));
 }
 
+const ENCARGO_HEADING = /^##\s+Encargo actual\s*$/i;
+const ENCARGO_EMPTY = /^\((?:nada|sin mensajes del usuario[^)]*|vac[ií]o|ninguno|no hay encargo)\)\.?$/i;
 const EMERGENCY_HEADING = '## Resumen de emergencia';
+
+function encargoBody(summary) {
+  const lines = String(summary || '').replace(/\r\n/g, '\n').split('\n');
+  const start = lines.findIndex((line) => ENCARGO_HEADING.test(line.trim()));
+  if (start < 0) return '';
+  const body = [];
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (/^##\s+\S/.test(lines[index].trim())) break;
+    body.push(lines[index]);
+  }
+  return body.join('\n').trim();
+}
+
+function encargoOpen(summary) {
+  const body = encargoBody(summary);
+  return !!body && !ENCARGO_EMPTY.test(body);
+}
+
+function summarizerRef(session, profile) {
+  const internal = profile && profile.internal_model;
+  if (internal && internal.provider && internal.model) {
+    return { provider: String(internal.provider), model: String(internal.model), internal: true };
+  }
+  return {
+    provider: String((session && session.provider) || ''),
+    model: String((session && session.model) || ''),
+    internal: false,
+  };
+}
+
+function sameSummarizer(hold, ref) {
+  return !!hold && !!ref && hold.provider === ref.provider && hold.model === ref.model;
+}
+
+function holdNotice(hold) {
+  const who = hold.internal
+    ? `el modelo interno ${hold.provider}/${hold.model}`
+    : `${hold.provider}/${hold.model}`;
+  return (
+    `⚠ No pude compactar el contexto con ${who}. ${hold.reason} ` +
+    'El historial sigue entero. Cambia ese modelo y usa Reanudar.'
+  );
+}
 
 function isEmergencySummary(summary) {
   return String(summary || '').startsWith(EMERGENCY_HEADING);
@@ -605,6 +660,134 @@ async function summarize(runtime, model, parts, session, instructions) {
   }
 }
 
+async function compactionLive(runtime, context) {
+  try {
+    return await runtime.snapshot(shared.deps.pi.LiveDoc, runtime.conversationId, context);
+  } catch {
+    return undefined;
+  }
+}
+
+async function rememberHold(sessionId, ref, reason, deferTaskId) {
+  const hold = {
+    provider: ref.provider,
+    model: ref.model,
+    internal: !!ref.internal,
+    reason,
+    at: Date.now(),
+    ...(deferTaskId ? { deferTaskId } : {}),
+  };
+  await commitSessions((map) => {
+    const session = map[sessionId];
+    if (!session) return;
+    session.summary_hold = hold;
+    session.last_error = holdNotice(hold).slice(0, 300);
+  });
+}
+
+async function clearHold(sessionId) {
+  await commitSessions((map) => {
+    const session = map[sessionId];
+    if (!session?.summary_hold) return;
+    const notice = holdNotice(session.summary_hold).slice(0, 300);
+    delete session.summary_hold;
+    if (session.last_error === notice) session.last_error = null;
+  });
+}
+
+async function holdAndDecline(sessionId, ref, reason, compaction, runtime, context) {
+  const live = await compactionLive(runtime, context);
+  const status = (live?.compactions || []).find((item) => item.taskId === runtime.taskId);
+  const deferTaskId = status?.blocking === true ? undefined : live?.run?.taskId;
+  await rememberHold(sessionId, ref, reason, deferTaskId);
+  audit({
+    session_id: sessionId,
+    conversation_id: runtime.conversationId,
+    reason: compaction.reason,
+    task_id: runtime.taskId,
+    outcome: 'held',
+    detail: reason,
+  });
+  return { decline: true };
+}
+
+async function declineRepeatedHold(sessionId, compaction, runtime) {
+  const session = (await sessions())[sessionId];
+  if (!session?.summary_hold) return false;
+  const execution = require('./agent-execution');
+  const ref = summarizerRef(session, await execution.sessionProfile(session));
+  if (!sameSummarizer(session.summary_hold, ref)) return false;
+  audit({
+    session_id: sessionId,
+    conversation_id: runtime.conversationId,
+    reason: compaction.reason,
+    task_id: runtime.taskId,
+    outcome: 'declined',
+    detail: 'summary_hold',
+  });
+  return true;
+}
+
+async function requestSummary(runtime, context, sessionId, parts, compaction) {
+  const execution = require('./agent-execution');
+  const agent = await runtime.agent(context);
+  const internal = (await execution.sessionProfile((await sessions())[sessionId]))?.internal_model;
+  if (internal) await execution.ensureProvider(internal.provider, internal.model);
+  const ref = internal ? { provider: internal.provider, modelId: internal.model } : agent.model;
+  const model = ref && runtime.models.getModel(ref.provider, ref.modelId);
+  if (!model) throw new Error('sin modelo');
+  try {
+    const flushed = await flushMemory(runtime, model, parts, sessionId);
+    audit({
+      session_id: sessionId,
+      conversation_id: runtime.conversationId,
+      reason: compaction.reason,
+      task_id: runtime.taskId,
+      outcome: 'flush',
+      detail: flushed.skipped || ('saved=' + (flushed.saved || 0) + ' rejected=' + (flushed.rejected || 0)),
+    });
+  } catch (err) {
+    audit({
+      session_id: sessionId,
+      conversation_id: runtime.conversationId,
+      reason: compaction.reason,
+      task_id: runtime.taskId,
+      outcome: 'flush_failed',
+      detail: sanitizeError(err),
+    });
+  }
+  const message = await summarize(runtime, model, parts, (await sessions())[sessionId], compaction.instructions);
+  const summary = summaryText(message);
+  if (!summary) throw new Error(`el resumen no fue utilizable (${message.stopReason})`);
+  return summary;
+}
+
+async function settleCompactionSummary(sessionId, compaction, runtime, context, parts) {
+  const session = (await sessions())[sessionId];
+  const execution = require('./agent-execution');
+  const ref = summarizerRef(session, await execution.sessionProfile(session));
+  let summary;
+  try {
+    summary = await requestSummary(runtime, context, sessionId, parts, compaction);
+  } catch (err) {
+    if (runtime.signal.aborted) throw err;
+    return holdAndDecline(
+      sessionId,
+      ref,
+      `El modelo no entregó un resumen usable (${sanitizeError(err)}).`,
+      compaction,
+      runtime,
+      context,
+    );
+  }
+  if (!encargoOpen(summary)) {
+    return holdAndDecline(sessionId, ref, 'El resumen no incluye el encargo abierto.', compaction, runtime, context);
+  }
+  if (session?.summary_hold) await clearHold(sessionId);
+  summary = guardDataDirectives(redactSecrets(summary), compaction.messages);
+  return { summary: withSummaryProvenance(summary, parts) };
+}
+
 async function beforeCompact(compaction, runtime, context) {
   const conversationId = runtime.conversationId;
   const sessionId = await sessionForConversation(conversationId, null, context);
@@ -646,49 +829,54 @@ async function beforeCompact(compaction, runtime, context) {
     });
     return { decline: true };
   }
+  if (await declineRepeatedHold(sessionId, compaction, runtime)) return { decline: true };
   const head = compaction.entries[0];
   const checkpoint = head?.kind === 'pi.compaction' && head.model?.includes(compaction.messages[0])
     ? compaction.messages[0]
     : undefined;
   const parts = transcriptParts(compaction.messages, checkpoint);
-  let summary;
-  try {
-    const agent = await runtime.agent(context);
-    const execution = require('./agent-execution');
-    const internal = (await execution.sessionProfile((await sessions())[sessionId]))?.internal_model;
-    if (internal) await execution.ensureProvider(internal.provider, internal.model);
-    const ref = internal ? { provider: internal.provider, modelId: internal.model } : agent.model;
-    const model = ref && runtime.models.getModel(ref.provider, ref.modelId);
-    if (!model) throw new Error('sin modelo');
-    try {
-      const flushed = await flushMemory(runtime, model, parts, sessionId);
-      audit({
-        session_id: sessionId,
-        conversation_id: conversationId,
-        reason: compaction.reason,
-        task_id: runtime.taskId,
-        outcome: 'flush',
-        detail: flushed.skipped || ('saved=' + (flushed.saved || 0) + ' rejected=' + (flushed.rejected || 0)),
-      });
-    } catch (err) {
-      audit({
-        session_id: sessionId,
-        conversation_id: conversationId,
-        reason: compaction.reason,
-        task_id: runtime.taskId,
-        outcome: 'flush_failed',
-        detail: sanitizeError(err),
-      });
-    }
-    const message = await summarize(runtime, model, parts, (await sessions())[sessionId], compaction.instructions);
-    summary = summaryText(message);
-    if (!summary) throw new Error(`el resumen no fue utilizable (${message.stopReason})`);
-  } catch (err) {
-    if (runtime.signal.aborted) throw err;
-    summary = emergencySummary(parts, sanitizeError(err));
+  return settleCompactionSummary(sessionId, compaction, runtime, context, parts);
+}
+
+async function blockHeldTurn(api, context) {
+  const sessionId = await sessionForConversation(api.conversationId, api, context);
+  if (!sessionId) return false;
+  const hold = (await sessions())[sessionId]?.summary_hold;
+  if (!hold || hold.deferTaskId === api.taskId) return false;
+  const conv = await conversation(sessionId);
+  const stopped = shared.state.harness.abortTask(api.taskId, ctx()).then(() => conv.waitForIdle(ctx()));
+  await shared.deps.chord.awaitWithContext(stopped, context);
+  return true;
+}
+
+async function resumeSummary(sessionId) {
+  const id = String(sessionId || '');
+  const session = await requireSession(id);
+  if (!session.summary_hold) throw validation('No hay un resumen pendiente');
+  const execution = require('./agent-execution');
+  const ref = summarizerRef(session, await execution.sessionProfile(session));
+  if (sameSummarizer(session.summary_hold, ref)) throw validation('Cambia el modelo que resume antes de reanudar');
+  await execution.ensureProvider(ref.provider, ref.model);
+  const conv = await conversation(id);
+  await conv.waitForIdle(ctx());
+  const taskId = await conv.compact(undefined, ctx());
+  const settled = await shared.state.harness.waitForTask(taskId, ctx());
+  const result = settled?.state?.outcome?.result || {};
+  if (!result.entryId && !result.submissionId) {
+    const fresh = await requireSession(id);
+    return { resumed: false, summary_hold: fresh.summary_hold || null };
   }
-  summary = guardDataDirectives(redactSecrets(summary), compaction.messages);
-  return { summary: withSummaryProvenance(summary, parts) };
+  const { pi } = shared.deps;
+  await shared.state.harness.commit(async (tx) => {
+    const live = await tx.doc(pi.LiveDoc, session.conversationId);
+    if (live.run) return;
+    const generationId = await tx.createTask(pi.GenerationTask, {}, {
+      ownership: { kind: 'conversation' },
+      conversationId: session.conversationId,
+    });
+    live.run = { taskId: generationId, inputs: [] };
+  }, ctx());
+  return { resumed: true };
 }
 
 module.exports = {
@@ -702,6 +890,12 @@ module.exports = {
   unwrapCompactionSummary,
   emergencySummary,
   isEmergencySummary,
+  encargoOpen,
+  summarizerRef,
+  sameSummarizer,
+  holdNotice,
+  blockHeldTurn,
+  resumeSummary,
   guardDataDirectives,
   promotable,
   memoryCandidates,

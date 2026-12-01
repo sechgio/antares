@@ -928,6 +928,32 @@ async function sessionDelete(params) {
   return { deleted: true, id: sessionId };
 }
 
+function activeSummaryHold(session) {
+  return session.summary_hold || null;
+}
+
+function noteSummaryHold(messages, hold) {
+  if (!hold) return;
+  messages.push({
+    role: 'assistant',
+    content: compactionPolicy.holdNotice(hold),
+    notice: true,
+    ts: hold.at,
+  });
+}
+
+function summarizerChanged(hold, session, profile) {
+  return !!hold && !compactionPolicy.sameSummarizer(hold, compactionPolicy.summarizerRef(session, profile));
+}
+
+function resumeTurnReady(running, pending, stopped, hold, session, planOpen) {
+  return !running && pending.length === 0 && !stopped && !hold && (!!session.continuation || planOpen);
+}
+
+function resumeSummaryReady(running, pending, ready) {
+  return !running && pending.length === 0 && ready;
+}
+
 async function messagesList(params, paged = false) {
   const sessionId = String((params && params.session_id) || '');
   const session = await requireSession(sessionId);
@@ -955,8 +981,12 @@ async function messagesList(params, paged = false) {
   const plan = _latestPlan(messages, await readPlan(sessionId));
   const stopped = messages.length > 0 && messages[messages.length - 1].content === CANCELLED_NOTE;
   const planOpen = !!(plan && plan.steps.some((step) => step.status !== 'done'));
+  const hold = activeSummaryHold(session);
+  noteSummaryHold(messages, hold);
   const contextWindow = execution.contextWindowFor(session);
-  const budget = await execution.profileBudget(await execution.sessionProfile(session));
+  const profile = await execution.sessionProfile(session);
+  const budget = await execution.profileBudget(profile);
+  const summaryReady = summarizerChanged(hold, session, profile);
   return {
     messages,
     ...(page ? { before: page.before, revision } : {}),
@@ -967,7 +997,9 @@ async function messagesList(params, paged = false) {
       !running &&
       pending.length === 0 &&
       (!!session.continuation || stopped || planOpen),
-    can_resume: !running && pending.length === 0 && !stopped && (!!session.continuation || planOpen),
+    can_resume: resumeTurnReady(running, pending, stopped, hold, session, planOpen),
+    can_resume_summary: resumeSummaryReady(running, pending, summaryReady),
+    summary_hold: hold,
     pending_approvals: pending,
     artifacts,
     questions,
@@ -2080,6 +2112,7 @@ module.exports = {
     agent_rooms_list: roomsList,
     agent_memory_share: memoryShare,
     agent_message_send: messageSend,
+    agent_summary_resume: (params) => compactionPolicy.resumeSummary(params && params.session_id),
     agent_tools_list: toolsList,
     agent_tools_set: toolsSet,
     agent_turn_status: turnStatus,

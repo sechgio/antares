@@ -158,6 +158,8 @@ interface AgentTranscript {
   plan?: AgentPlan | null;
   resumable?: boolean;
   can_resume?: boolean;
+  can_resume_summary?: boolean;
+  summary_hold?: { provider: string; model: string; internal: boolean; reason: string; at: number } | null;
   pending_approvals: AgentApproval[];
   artifacts?: AgentArtifact[];
   questions?: AgentQuestion[];
@@ -613,6 +615,12 @@ export const agentApi = {
 
   agentWorkspaceSelect: (session_id: string) =>
     _invoke<{ workspace: string | null }>('agent_workspace_set', { session_id, select: true }),
+
+  agentSummaryResume: (session_id: string) =>
+    _invoke<{ resumed: boolean; summary_hold?: { provider: string; model: string; internal: boolean; reason: string; at: number } | null }>(
+      'agent_summary_resume',
+      { session_id },
+    ),
 
   agentMessageSend: (session_id: string, content: string, request_id: string, attachments: string[] = [], correction = false, skill_id?: string) =>
     _invoke<{ accepted: boolean; duplicate?: boolean; files?: AgentMessageFiles; mentions?: AgentMessageMentions }>(

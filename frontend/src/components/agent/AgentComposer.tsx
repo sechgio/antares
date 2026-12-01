@@ -25,6 +25,33 @@ import type { useAgentMessageQueue } from './useAgentMessageQueue';
 import type { useAgentComposerSuggestions } from './useAgentComposerSuggestions';
 import { AgentComposerSuggestions } from './AgentComposerSuggestions';
 
+function resumeControlVisible(
+  canResume: boolean,
+  canResumeSummary: boolean,
+  running: boolean,
+  pending: number,
+) {
+  return (canResume || canResumeSummary) && !running && pending === 0;
+}
+
+function resumeControlTitle(canResumeSummary: boolean) {
+  return canResumeSummary
+    ? 'Reintentar el resumen del contexto'
+    : 'Reanudar el encargo desde el último punto';
+}
+
+function resumeSummaryOrTurn(
+  canResumeSummary: boolean,
+  sessionId: string,
+  send: (correction?: boolean, suggestion?: string) => void,
+) {
+  if (canResumeSummary && sessionId) {
+    void agentApi.agentSummaryResume(sessionId);
+    return;
+  }
+  void send(false, 'Continúa el encargo pendiente');
+}
+
 export function AgentComposer({
   transcript,
   queue,
@@ -82,7 +109,7 @@ export function AgentComposer({
   setFilePreview: (preview: { sessionId: string; target: AgentFilePreviewTarget } | null) => void;
   setBrowserOpen: (open: boolean) => void;
 }) {
-  const { context, running, pending, usage, contextWindow, compactionThresholds, compacting, canResume } = transcript;
+  const { context, running, pending, usage, contextWindow, compactionThresholds, compacting, canResume, canResumeSummary } = transcript;
   const {
     canAttach,
     attachFiles,
@@ -105,16 +132,16 @@ export function AgentComposer({
       {session && (
         <ContextChips context={context} showFiles={false} onRemoveFile={removeFile} onSetWorkspace={setWorkspace} />
       )}
-      {canResume && !running && pending.length === 0 && (
+      {resumeControlVisible(canResume, canResumeSummary, running, pending.length) && (
         <div className="mb-2 flex justify-end">
           <Button
             variant="none"
             size="none"
             className="flex h-8 items-center rounded-full border border-[var(--border-subtle)] px-3 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
-            onClick={() => void send(false, 'Continúa el encargo pendiente')}
+            onClick={() => resumeSummaryOrTurn(canResumeSummary, sessionId, send)}
             disabled={sending || modelBusy || !sessionId}
             aria-label="Reanudar"
-            title="Reanudar el encargo desde el último punto"
+            title={resumeControlTitle(canResumeSummary)}
           >
             Reanudar
           </Button>

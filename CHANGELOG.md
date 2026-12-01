@@ -60,6 +60,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los agentes pueden crearse solo con nombre. Si no tienen instrucciones, su primera conversación empieza con una presentación y una tarjeta de pregunta («¿Para qué te gustaría usar este agente principalmente?») cuya respuesta orienta solo esa conversación, sin guardarse como memoria ni instrucción permanente.
 
 ### Changed
+- Si la compactación no puede resumir el contexto, o el resumen no trae el encargo abierto, el historial no se corta y el turno se detiene. El chat nombra el modelo que falló. Reanudar solo vuelve a intentar el resumen después de cambiar ese modelo.
 - Los Bots reciben el resultado de las herramientas locales de Python en cuanto queda guardado. Esto acorta la espera entre pasos de un encargo.
 - Búsqueda en conversaciones más rápida.
 - Las herramientas MCP locales responden más rápido.
