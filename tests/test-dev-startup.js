@@ -24,7 +24,7 @@ async function main() {
     fs.copyFileSync(script, path.join(fixture, 'scripts', 'dev.js'));
     write(path.join(fixture, 'package.json'), JSON.stringify({
       dependencies: { '@fixture/runtime': '1' },
-      devDependencies: { concurrently: '1', 'wait-on': '1', electron: '1' },
+      devDependencies: { electron: '1' },
     }));
     write(path.join(fixture, 'frontend', 'package.json'), JSON.stringify({
       dependencies: { react: '1' }, devDependencies: { vite: '1' },
@@ -88,7 +88,7 @@ async function main() {
 
     if (process.platform === 'win32') {
       const bin = path.join(fixture, 'node_modules', '.bin');
-      const rootShims = ['concurrently', 'wait-on', 'electron'].map((name) => path.join(bin, name));
+      const rootShims = [path.join(bin, 'electron')];
       const viteShim = path.join(fixture, 'frontend', 'node_modules', '.bin', 'vite');
       const shims = [...rootShims, viteShim];
       for (const shim of shims) {
@@ -114,7 +114,7 @@ async function main() {
     assert(result.status === 0 && calls().length === 2 && calls()[0].cwd === path.join(fixture, 'frontend'),
       'missing frontend runtime dependency repairs only frontend');
 
-    const shim = path.join(fixture, 'node_modules', '.bin', `concurrently${process.platform === 'win32' ? '.cmd' : ''}`);
+    const shim = path.join(fixture, 'node_modules', '.bin', `electron${process.platform === 'win32' ? '.cmd' : ''}`);
     fs.unlinkSync(shim);
     result = run({ FIXTURE_INSTALL_FAIL: '1' });
     assert(result.status !== 0 && calls().length === 1 && !calls().some((call) => call.args[0] === 'run'),

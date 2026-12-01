@@ -15,15 +15,17 @@
   },
   "scripts": {
     "dev": "node scripts/dev.js",
-    "dev:app": "concurrently \"cd frontend && bun run dev\" \"wait-on http://localhost:5173 && electron electron/main.js\"",
+    "dev:app": "bun run --parallel dev:vite dev:electron",
+    "dev:vite": "cd frontend && bun run dev",
+    "dev:electron": "node scripts/wait-for-url.js http://localhost:5173 && electron electron/main.js",
     "preview:unpacked": "bun run dist:dir && node scripts/run-unpacked.js",
     "build:frontend": "cd frontend && bun run build",
     "build:backend": "node scripts/build-backend.js",
     "clean:dist-electron": "node scripts/clean-dist-electron.js",
     "clean:after-package": "node scripts/clean-after-package.js",
-    "build:win": "concurrently \"bun run build:backend\" \"bun run build:frontend\" && bun run clean:dist-electron && electron-builder --win && bun run clean:after-package",
+    "build:win": "bun run --parallel build:backend build:frontend && bun run clean:dist-electron && electron-builder --win && bun run clean:after-package",
     "dist": "bun run build:win",
-    "dist:dir": "concurrently \"bun run build:backend\" \"bun run build:frontend\" && bun run clean:dist-electron && electron-builder --win --dir",
+    "dist:dir": "bun run --parallel build:backend build:frontend && bun run clean:dist-electron && electron-builder --win --dir",
     "test": "node scripts/run-test-suites.js",
     "test:backend": "node scripts/run-test-suites.js backend",
     "test:frontend": "cd frontend && bun run test:all",
@@ -69,15 +71,14 @@
     "postinstall": "node scripts/postinstall.js"
   },
   "devDependencies": {
-    "concurrently": "^10.0.4",
     "electron": "^44.9.3",
     "electron-builder": "^26.15.3",
+    "esbuild": "0.28.2",
     "jscpd": "4.3.0",
     "jsdom": "^29.0.2",
     "oxfmt": "0.77.0",
     "oxlint": "1.92.0",
-    "vitest": "^4.1.5",
-    "wait-on": "^9.1.0"
+    "vitest": "^4.1.5"
   },
   "engines": {
     "node": ">=22.19.0"

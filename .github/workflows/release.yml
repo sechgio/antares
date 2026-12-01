@@ -143,7 +143,7 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_JAMENDO_CLIENT_ID: ${{ secrets.VITE_JAMENDO_CLIENT_ID }}
-        run: bun x concurrently "bun run build:backend" "bun run build:frontend"
+        run: bun run --parallel build:backend build:frontend
 
       - name: Verify backend hash manifest
         run: node scripts/verify-backend-manifest.js dist/backend
