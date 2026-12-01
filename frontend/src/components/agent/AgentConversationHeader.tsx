@@ -91,17 +91,7 @@ export function AgentConversationHeader({
                 <CalendarClock size={14} />
               </button>
             </WithHoverTooltip>
-            <WithHoverTooltip label={browserOpen ? 'Cerrar el navegador del agente' : 'Abrir el navegador del agente'}>
-              <button
-                type="button"
-                aria-label="Navegador del agente"
-                aria-pressed={browserOpen}
-                onClick={() => setBrowserOpen((open) => !open)}
-                className={`flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] ${browserOpen ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
-              >
-                <Globe size={14} />
-              </button>
-            </WithHoverTooltip>
+            <BrowserToggle open={browserOpen} setOpen={setBrowserOpen} />
             <MemoryMenu profiles={profiles} sessionId={sessionId} onTrialQueued={() => setTasksOpen(true)} />
             <WithHoverTooltip label="Herramientas del agente">
               <Button
@@ -143,5 +133,21 @@ export function AgentConversationHeader({
         </header>
       )}
     </>
+  );
+}
+
+function BrowserToggle({ open, setOpen }: { open: boolean; setOpen: Dispatch<SetStateAction<boolean>> }) {
+  return (
+    <WithHoverTooltip label={open ? 'Cerrar el navegador del agente' : 'Abrir el navegador del agente'}>
+      <button
+        type="button"
+        aria-label="Navegador del agente"
+        aria-pressed={open}
+        onClick={() => setOpen((value) => !value)}
+        className={`flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] ${open ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
+      >
+        <Globe size={14} />
+      </button>
+    </WithHoverTooltip>
   );
 }

@@ -433,19 +433,7 @@ export function AgentSidebar({
                   {query && !hasDefaultChatMatches && visibleProfiles.length === 0 && (
                     <p className="px-2.5 py-2 text-[12px] text-[var(--text-muted)]">Sin resultados para «{query}».</p>
                   )}
-                  {!query && profiles.length === 0 && (
-                    <div className="flex flex-col items-start gap-2 px-2.5 py-3 text-[12px] text-[var(--agent-sidebar-secondary)]">
-                      <p>Todavía no tienes bots. Crea uno para una tarea que repites a menudo.</p>
-                      <button
-                        type="button"
-                        className="flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-[var(--agent-sidebar-title)] hover:bg-[var(--agent-sidebar-hover)]"
-                        onClick={() => setEditing('new')}
-                      >
-                        <Plus size={13} aria-hidden="true" />
-                        Crear bot
-                      </button>
-                    </div>
-                  )}
+                  <NoBotsHint query={query} count={profiles.length} onCreate={() => setEditing('new')} />
                   {query && renderHistory(DEFAULT_BOT, 'Antares')}
                   {shownAgentGroups.map((group, index) =>
                     group.label ? (
@@ -513,5 +501,22 @@ export function AgentSidebar({
         </div>
       </aside>
     </>
+  );
+}
+
+function NoBotsHint({ query, count, onCreate }: { query: string; count: number; onCreate: () => void }) {
+  if (query || count > 0) return null;
+  return (
+    <div className="flex flex-col items-start gap-2 px-2.5 py-3 text-[12px] text-[var(--agent-sidebar-secondary)]">
+      <p>Todavía no tienes bots. Crea uno para una tarea que repites a menudo.</p>
+      <button
+        type="button"
+        className="flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-[var(--agent-sidebar-title)] hover:bg-[var(--agent-sidebar-hover)]"
+        onClick={onCreate}
+      >
+        <Plus size={13} aria-hidden="true" />
+        Crear bot
+      </button>
+    </div>
   );
 }

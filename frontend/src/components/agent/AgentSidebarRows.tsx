@@ -45,12 +45,15 @@ export function SidebarGroupLabel({ children }: { children: string }) {
   return <span className="px-1.5 pb-1 pt-3 text-[12px] font-medium text-[var(--text-muted)]">{children}</span>;
 }
 
+const ACTIVITY_AGE_UNITS: [limit: number, size: number, suffix: string][] = [
+  [60, 1, 'm'],
+  [1440, 60, 'h'],
+  [43_200, 1440, 'd'],
+  [525_600, 10_080, 'sem'],
+];
+
 export function botActivityAge(at: number, now: number) {
   const minutes = Math.max(0, Math.floor((now - at) / 60_000));
-  if (minutes < 60) return `${minutes}m`;
-  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
-  const days = Math.floor(minutes / 1440);
-  if (days < 30) return `${days}d`;
-  if (days < 365) return `${Math.floor(days / 7)}sem`;
-  return `${Math.floor(days / 365)}a`;
+  const [, size, suffix] = ACTIVITY_AGE_UNITS.find(([limit]) => minutes < limit) ?? [0, 525_600, 'a'];
+  return `${Math.floor(minutes / size)}${suffix}`;
 }
