@@ -177,10 +177,6 @@ async function blockMcpProfileTool(session, enabledName, call) {
   return null;
 }
 
-function isWebTool(name) {
-  return name.startsWith('web_');
-}
-
 function webSessionOpen(call) {
   return call.name === 'web_open' && !!require('./agent-browser').sessionOpenContext(call.arguments || {});
 }
@@ -374,17 +370,11 @@ async function guardToolPolicy(admitted, api, context) {
 }
 
 function initialToolDecision(call, spec, mode, rule) {
-  const web = isWebTool(call.name);
   const reading = spec.name === 'task_schedule' && (call.arguments || {}).action === 'list';
   const sessionOpen = webSessionOpen(call);
-  if (
-    reading ||
-    (!spec.gated &&
-      !sessionOpen &&
-      !(web && (mode === 'ask' || rule !== undefined)) &&
-      !(call.name === 'mail_draft' && rule === 'deny'))
-  ) return 'allow';
-  return rule === 'deny' ? 'deny' : null;
+  const decision = policyEngine.approvalGate({ name: call.name, gated: spec.gated, mode, rule, sessionOpen, reading });
+  if (decision === 'allow') return 'allow';
+  return decision === 'block' ? 'deny' : null;
 }
 
 function callKey(sessionId, callId) {

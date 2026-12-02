@@ -7,7 +7,7 @@ const { nativeContext, toolEnabled } = require('./agent-tool-registry');
 const { noteSecurityReview } = require('./agent-turn-state');
 const { redactText: redactTurnSecrets } = require('./turn-log');
 
-const MANUAL_ONLY = new Set(['mail_send', 'slack_post']);
+const { MANUAL_ONLY } = policyEngine;
 const terminalApprovalChecks = new Set();
 let terminalApprovalRevision = 0;
 
@@ -38,16 +38,7 @@ async function pendingUserApprovals(sessionId) {
 }
 
 function automaticApprovalSource(name, { mode, rule }, scoped, neverAutoApprove, webAllowed) {
-  const source = channelApprovalSource(name, mode, rule, neverAutoApprove, webAllowed);
-  if (scoped?.decision === 'ask') return null;
-  if (scoped?.decision === 'allow') return 'scoped';
-  return source;
-}
-
-function channelApprovalSource(name, mode, rule, neverAutoApprove, webAllowed) {
-  if (rule === 'allow' && !neverAutoApprove.has(name)) return 'rule';
-  if (mode === 'full' && !neverAutoApprove.has(name) && rule !== 'ask') return 'full';
-  return rule !== 'ask' && webAllowed() ? 'web' : null;
+  return policyEngine.autoApprovalSource({ mode, rule, neverAutoApprove: neverAutoApprove.has(name), webAllowed, scoped });
 }
 
 async function resolveToolApproval(deps, admitted, policy, api, context) {

@@ -465,6 +465,29 @@ def test_agent_permission_selection_is_a_renderer_command_not_an_agent_tool():
     assert "agent_session_permissions_set" not in ORCHESTRATABLE_METHODS
 
 
+def test_agent_policy_preview_is_an_optional_renderer_only_read():
+    import jsonschema
+
+    from backend.core.ipc_catalog import ORCHESTRATABLE_METHODS
+
+    entry = _catalog()["methods"]["agent_policy_preview"]
+    assert entry["handler"] == "native:agent"
+    assert entry["idempotent"] and entry["validateNativeInput"]
+    assert "agent_policy_preview" not in ORCHESTRATABLE_METHODS
+    schema = entry["inputSchema"]
+    for mode in ("ask", "auto", "full"):
+        jsonschema.validate({"mode": mode}, schema)
+    jsonschema.validate({"mode": "full", "sampleActions": ["mail_send"]}, schema)
+    for invalid in (
+        {"mode": "unknown"},
+        {"sampleActions": ["mail_send"]},
+        {"mode": "full", "sampleActions": [{"action": "mail_send", "args": {}}]},
+        {"mode": "full", "session_id": "s1"},
+    ):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(invalid, schema)
+
+
 def test_agent_broker_rules_and_undo_have_explicit_contracts():
     methods = _catalog()["methods"]
     rules = methods["agent_session_rules_set"]

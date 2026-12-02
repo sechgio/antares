@@ -1,4 +1,4 @@
-import { agentApi } from './api/agentApi';
+import { agentApi, type AgentPermissionMode } from './api/agentApi';
 import { aiProvidersApi } from './api/aiProvidersApi';
 import { createAutoimgApi } from './api/autoimgApi';
 import { resetCanvasHistoryTransportForTests } from './api/canvasHistoryTransport';
@@ -42,6 +42,13 @@ export type {
 export type { GenerarUbicacionesData } from './api/ubicacionesApi';
 export type { SpotifyAuthStatus } from './api/spotifyApi';
 
+export interface AgentPolicyPreviewRow {
+  action: string;
+  label: string;
+  decision: 'allow' | 'ask' | 'block';
+  alwaysAsk: boolean;
+}
+
 export function _resetCanvasHistoryTransportForTests(): void {
   resetCanvasHistoryTransportForTests();
 }
@@ -62,6 +69,10 @@ export const api = {
   ...evidenciaVolanteoApi,
   ...designApi,
   ...agentApi,
+  agentPolicyPreview: (mode: AgentPermissionMode, sampleActions?: string[]) =>
+    window.electronAPI?.agentPolicyPreviewAvailable
+      ? _invoke<AgentPolicyPreviewRow[]>('agent_policy_preview', { mode, ...(sampleActions ? { sampleActions } : {}) })
+      : Promise.resolve(null),
   ...connectionsApi,
   ...mcpApi,
   ...aiProvidersApi,

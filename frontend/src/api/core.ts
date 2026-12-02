@@ -5,6 +5,7 @@ import { reportFrontendError } from '../utils/observability';
 declare global {
   interface Window {
     electronAPI?: {
+      agentPolicyPreviewAvailable?: boolean;
       invoke: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
       backendStatus: () => Promise<{ state: string; ready: boolean; lastError: { kind: string; message: string; stderrTail: string } | null; stderrTail: string }>;
       backendRestart: () => Promise<{ success: boolean; state: string }>;

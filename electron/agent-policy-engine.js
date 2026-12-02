@@ -18,6 +18,7 @@ const SCOPES = Object.freeze(['path', 'command', 'domain', 'app', 'mcp']);
 const DECISIONS = Object.freeze(['allow', 'ask', 'deny']);
 const MAX_SCOPED_RULES = 200;
 const MAX_VALUE_CHARS = 240;
+const MANUAL_ONLY = new Set(['mail_send', 'slack_post']);
 const SECURITY_REVIEW_VERDICTS = Object.freeze(['ok', 'caution', 'block']);
 const SECURITY_REVIEW_TIMEOUT_MS = 2000;
 const SECURITY_REVIEW_MAX_REASON_CHARS = 300;
@@ -31,6 +32,28 @@ const EXACT_SUBCOMMANDS = {
   npm: new Set(['publish']),
 };
 const WINDOWS = process.platform === 'win32';
+
+function approvalGate({ name, gated, mode, rule, sessionOpen, reading }) {
+  const webNeedsApproval = name.startsWith('web_') && (mode === 'ask' || rule !== undefined);
+  if (reading || (!gated && !sessionOpen && !webNeedsApproval && !(name === 'mail_draft' && rule === 'deny'))) {
+    return 'allow';
+  }
+  return rule === 'deny' ? 'block' : 'review';
+}
+
+function autoApprovalSource({ mode, rule, neverAutoApprove, webAllowed, scoped }) {
+  const source =
+    rule === 'allow' && !neverAutoApprove
+      ? 'rule'
+      : mode === 'full' && !neverAutoApprove && rule !== 'ask'
+        ? 'full'
+        : rule !== 'ask' && webAllowed()
+          ? 'web'
+          : null;
+  if (scoped?.decision === 'ask') return null;
+  if (scoped?.decision === 'allow') return 'scoped';
+  return source;
+}
 
 function normalizeWhitespace(value) {
   return String(value || '')
@@ -393,6 +416,9 @@ module.exports = {
   SCOPES,
   DECISIONS,
   MAX_SCOPED_RULES,
+  MANUAL_ONLY,
+  approvalGate,
+  autoApprovalSource,
   validateScopedRules,
   normalizeScopeValue,
   extractTargets,

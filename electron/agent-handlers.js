@@ -63,6 +63,9 @@ async function _approveAgentAction(params, handler) {
 
 async function handleAgentCall(method, params) {
   const input = params || {};
+  if (method === 'agent_policy_preview') {
+    return { handled: true, result: require('./agent-policy-preview').policyPreview(input) };
+  }
   if (method === 'agent_tasks_save' && input.apps !== undefined) {
     throw new Error('La lista de aplicaciones desatendidas requiere la aprobación del encargo');
   }
