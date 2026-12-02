@@ -1,73 +1,33 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { agentApi, type AgentImageArtifact } from '../../api/agentApi';
 import { useToast } from '../../hooks/useToast';
 import { errorMessage } from '../../utils/errors';
 import Button from '../ui/Button';
 import { DialogSurface } from '../ui/Dialog';
+import { loadPreview, previewKey, readyPreview, type PreviewRequest } from './imagePreviewCache';
 
 type ImageFile = AgentImageArtifact['files'][number];
-type PreviewRequest = { sessionId: string; artifactId: string; fileIndex: number; file: ImageFile; fullSize: boolean };
-type CachedPreview = { promise: Promise<string>; src?: string };
 
-const PREVIEW_CACHE_LIMIT = 32;
-const previewCache = new Map<string, CachedPreview>();
-
-export function _resetImagePreviewCache() { previewCache.clear(); }
-
-const previewKey = ({ sessionId, artifactId, fileIndex, file, fullSize }: PreviewRequest) =>
-  `${sessionId}:${artifactId}:${fileIndex}:${file.sha256}:${fullSize ? 'full' : 'thumb'}`;
-
-function readyPreview(request: PreviewRequest) {
-  return previewCache.get(previewKey(request))?.src;
-}
-
-function loadPreview(request: PreviewRequest): Promise<string> {
-  const key = previewKey(request);
-  const hit = previewCache.get(key);
-  if (hit) {
-    previewCache.delete(key);
-    previewCache.set(key, hit);
-    return hit.promise;
-  }
-  const { sessionId, artifactId, fileIndex, file, fullSize } = request;
-  const entry: CachedPreview = { promise: agentApi.agentArtifactAction({ session_id: sessionId, artifact_id: artifactId,
-    file_index: fileIndex, sha256: file.sha256, action: 'preview', full_size: fullSize }).then(async (result) => {
-    if (!result.png_base64 || result.sha256 !== file.sha256) throw new Error('La imagen recibida no coincide con el resultado');
-    const src = `data:image/png;base64,${result.png_base64}`;
-    const image = new Image();
-    image.src = src;
-    await image.decode?.().catch(() => {});
-    entry.src = src;
-    return src;
-  }) };
-  entry.promise.catch(() => { if (previewCache.get(key) === entry) previewCache.delete(key); });
-  previewCache.set(key, entry);
-  for (const oldest of previewCache.keys()) {
-    if (previewCache.size <= PREVIEW_CACHE_LIMIT) break;
-    previewCache.delete(oldest);
-  }
-  return entry.promise;
-}
-
-function ImagePreview({ sessionId, artifactId, fileIndex, file, fullSize = false, zoom = false }: {
-  sessionId: string; artifactId: string; fileIndex: number; file: ImageFile; fullSize?: boolean; zoom?: boolean;
+function ImagePreview({ sessionId, artifactId, fileIndex, file, fullSize = false, zoom = false, enabled = true }: {
+  sessionId: string; artifactId: string; fileIndex: number; file: ImageFile; fullSize?: boolean; zoom?: boolean; enabled?: boolean;
 }) {
   const request: PreviewRequest = { sessionId, artifactId, fileIndex, file, fullSize };
   const key = previewKey(request);
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
-  const [, setLoadedKey] = useState('');
+  const [loaded, setLoaded] = useState<{ key: string; src: string } | null>(null);
   const [retry, setRetry] = useState(0);
-  const src = readyPreview(request);
+  const src = loaded?.key === key ? loaded.src : readyPreview(request);
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
     setFailure(null);
     loadPreview({ sessionId, artifactId, fileIndex, file, fullSize }).then(
-      () => { if (!cancelled) setLoadedKey(key); },
+      (loadedSrc) => { if (!cancelled) setLoaded({ key, src: loadedSrc }); },
       (err: unknown) => { if (!cancelled) setFailure({ key, message: errorMessage(err, 'No se pudo cargar la imagen') }); },
     );
     return () => { cancelled = true; };
-  }, [key, retry]);
+  }, [key, retry, enabled]);
 
   const note = fullSize ? 'm-auto block p-4 text-sm text-[var(--text-muted)]' : 'line-clamp-5 block p-2 text-center text-xs text-[var(--text-muted)]';
   if (failure?.key === key) return <span className={note}>
@@ -75,7 +35,7 @@ function ImagePreview({ sessionId, artifactId, fileIndex, file, fullSize = false
     {fullSize && <Button size="sm" variant="ghost" onClick={() => setRetry((value) => value + 1)}>Reintentar</Button>}
   </span>;
   const placeholder = src ?? (fullSize ? readyPreview({ ...request, fullSize: false }) : undefined);
-  if (!placeholder) return <span role="status" className={note}>Cargando imagen…</span>;
+  if (!placeholder) return enabled ? <span role="status" className={note}>Cargando imagen…</span> : null;
   return <img src={placeholder} alt={file.title} draggable={false} aria-busy={!src || undefined}
     onError={() => setFailure({ key, message: 'No se pudo mostrar la imagen' })}
     className={fullSize ? zoom ? 'w-[200%] max-w-none' : 'size-full object-contain' : 'size-full object-cover object-top'} />;
@@ -90,6 +50,18 @@ export default function ImageGallery({ artifact, sessionId, onRefresh }: { artif
   const [saveRequest, setSaveRequest] = useState<{ index: number; id: string } | null>(null);
   const file = selected === null ? null : artifact.files[selected];
   const open = (index: number) => { setSelected(index); setZoom(false); };
+  const sectionRef = useRef<HTMLElement>(null);
+  const [nearViewport, setNearViewport] = useState(false);
+
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section || nearViewport) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setNearViewport(true);
+    }, { rootMargin: '400px 0px' });
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, [nearViewport]);
 
   useEffect(() => {
     if (selected === null) return;
@@ -116,12 +88,12 @@ export default function ImageGallery({ artifact, sessionId, onRefresh }: { artif
     finally { setSaving(false); }
   };
 
-  return <section aria-label="Imágenes generadas" className="py-1">
+  return <section ref={sectionRef} aria-label="Imágenes generadas" className="py-1">
     <div className="flex snap-x gap-2 overflow-x-auto pb-1">
       {artifact.files.map((item, index) => <figure key={item.sha256 + index} className="group relative shrink-0 snap-start">
         <button type="button" aria-label={`Ampliar ${item.title}`} title={item.title} onClick={() => open(index)}
           className="flex h-40 w-28 items-center justify-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]">
-          <ImagePreview sessionId={sessionId} artifactId={artifact.id} fileIndex={index} file={item} />
+          <ImagePreview sessionId={sessionId} artifactId={artifact.id} fileIndex={index} file={item} enabled={nearViewport} />
         </button>
         <Button size="none" variant="secondary" aria-label={`Descargar ${item.title}`} title={`Descargar ${item.title}`}
           className="absolute right-1 top-1 size-7 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
