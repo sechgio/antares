@@ -11,7 +11,7 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import Textarea from '../ui/Textarea';
 import Toggle from '../ui/Toggle';
 import { AGENT_AVATAR_COLORS, BOT_MASCOT_IDS, BotAvatar, botMascotFor } from './AgentAvatar';
-import AgentRoutines from './AgentRoutines';
+import AgentRoutines, { AgentRoutineLimits } from './AgentRoutines';
 import BotTemplatePicker from './BotTemplatePicker';
 import ModelPicker from './ModelPicker';
 import { METHOD_LABELS } from './methodLabels';
@@ -402,28 +402,8 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
               </span>
             </div>
           </label>
-          <label className={FIELD}>
-            <span className={LABEL}>Máx. de rutinas</span>
-            <div className="space-y-1.5">
-              <Input type="number" inputMode="numeric" min={1} max={10} step={1} value={maxRoutines}
-                onChange={(e) => setMaxRoutines(e.target.value)} aria-label="Máximo de rutinas"
-                placeholder="3" className="w-full" />
-              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
-                De 1 a 10 rutinas activas. El valor predeterminado es 3.
-              </span>
-            </div>
-          </label>
-          <label className={FIELD}>
-            <span className={LABEL}>Intervalo mínimo</span>
-            <div className="space-y-1.5">
-              <Input type="number" inputMode="numeric" min={5} max={1440} step={1} value={routineMinMinutes}
-                onChange={(e) => setRoutineMinMinutes(e.target.value)} aria-label="Intervalo mínimo de rutinas en minutos"
-                placeholder="30" className="w-full" />
-              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
-                De 5 a 1440 minutos para las rutinas que programa el agente. El valor predeterminado es 30.
-              </span>
-            </div>
-          </label>
+          <AgentRoutineLimits field={FIELD} label={LABEL} maxRoutines={maxRoutines} setMaxRoutines={setMaxRoutines}
+            routineMinMinutes={routineMinMinutes} setRoutineMinMinutes={setRoutineMinMinutes} />
           <label className={FIELD}>
             <span className={LABEL}>Mensaje inicial</span>
             <Input value={starter} onChange={(e) => setStarter(e.target.value)} maxLength={500}
