@@ -26,7 +26,13 @@ const projection = require('./agent-projection');
 const { validateRules } = require('./agent-channels');
 const compactionPolicy = require('./agent-compaction');
 const { noteDbOp } = require('./turn-log');
-const { loadAgentProfile, resolvePortableProfile, validateRoutineLimits, validateHouseRules } = require('./agent-profiles');
+const {
+  loadAgentProfile,
+  resolvePortableProfile,
+  savedProfileNeedsOnboarding,
+  validateRoutineLimits,
+  validateHouseRules,
+} = require('./agent-profiles');
 const { clearAutonomy, refreshAutonomy } = require('./agent-autonomy');
 const {
   SKILLS_GUIDE,
@@ -57,6 +63,7 @@ const PROFILE_ONBOARDING_PROMPT =
   'No uses ninguna herramienta durante esta presentación salvo ask_user y profile_onboarding_save. ' +
   'Cuando el usuario responda, haz como mucho dos preguntas breves para acordar nombre, rol, tono y avatar opcional del agente, ' +
   'y sus preferencias estables (idioma, forma de trabajo y zona horaria). No pidas ni guardes secretos. ' +
+  'Define el rol a partir de la tarea concreta que el usuario eligió como propósito. ' +
   'Antes de guardar, muestra el contenido exacto y breve que escribirás en IDENTITY.md y USER.md y pide confirmación explícita. ' +
   'Solo después de esa confirmación llama profile_onboarding_save con confirmed=true, identity con name/role/tone/avatar opcional ' +
   'y user con las preferencias estables (máximo 4000 caracteres). Esa herramienta valida y persiste ambos archivos; no uses fs_write ni memoria para esto. ' +
@@ -596,11 +603,9 @@ async function sessionCreate(params) {
   const title = String(params.title || (profile && profile.name) || '').slice(0, 120);
   await Promise.all([execution.refreshTools(), execution.ensureProvider(provider, model)]);
   const levels = await execution.reasoningLevels(provider, model);
-  const needsOnboarding = Boolean(
-    savedProfile
-      ? !savedProfile.instructions && !(savedProfile.onboarded_at && savedProfile.identity && savedProfile.user)
-      : portableProfile && !portableProfile.onboarded_at,
-  );
+  const needsOnboarding = savedProfile
+    ? savedProfileNeedsOnboarding(savedProfile)
+    : Boolean(portableProfile && !portableProfile.onboarded_at);
   const instructions = agentInstructions(profile);
   const conv = await shared.state.harness.createConversation(
     {
@@ -610,7 +615,9 @@ async function sessionCreate(params) {
     ctx(),
   );
   const initialTools = execution.profileInitialTools(profile, [...shared.toolSpecs.values()]);
-  const tools = initialTools && needsOnboarding ? [...new Set([...initialTools, 'profile_onboarding_save'])] : initialTools;
+  const tools = initialTools && needsOnboarding && !profile?.tools_deny?.includes('profile_onboarding_save')
+    ? [...new Set([...initialTools, 'profile_onboarding_save'])]
+    : initialTools;
   await conv.configure({ tools: execution.toolSelection(tools) }, ctx());
   const now = Date.now();
   const session = {

@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { validateOnboarding, savePortableOnboarding, loadAgentProfile } = require('../electron/agent-profiles');
+const { validateOnboarding, savePortableOnboarding, loadAgentProfile, allowsPendingOnboardingSave } = require('../electron/agent-profiles');
 const { agentInstructions } = require('../electron/agent-prompts');
 
 const valid = {
@@ -43,6 +43,21 @@ test('el orden estable del prompt es SYSTEM, SOUL, IDENTITY, AGENTS y USER', () 
   assert.ok(prompt.indexOf('SOUL-CUSTOM') < prompt.indexOf('IDENTITY-CUSTOM'));
   assert.ok(prompt.indexOf('IDENTITY-CUSTOM') < prompt.indexOf('AGENTS-CUSTOM'));
   assert.ok(prompt.indexOf('AGENTS-CUSTOM') < prompt.indexOf('USER-CUSTOM'));
+});
+
+test('un agente con identidad y sin indicaciones se centra en su rol', () => {
+  const prompt = agentInstructions({ name: 'Antares', identity: '- Rol: Revisor de PRs' });
+  assert.match(prompt, /Tu especialidad es el rol de IDENTITY\.md/);
+  assert.doesNotMatch(prompt, /Aún no tiene indicaciones permanentes/);
+});
+
+test('el guardado pendiente respeta los bloqueos y excluye delegaciones', () => {
+  const profile = { tools: ['fs_read'] };
+  const tool = 'profile_onboarding_save';
+  assert.equal(allowsPendingOnboardingSave({}, profile, tool), true);
+  assert.equal(allowsPendingOnboardingSave({}, profile, 'web_fetch'), false);
+  assert.equal(allowsPendingOnboardingSave({}, { ...profile, tools_deny: [tool] }, tool), false);
+  assert.equal(allowsPendingOnboardingSave({ delegation: {} }, profile, tool), false);
 });
 
 test('la escritura portable guarda IDENTITY, USER y onboarded_at una sola vez', () => {

@@ -2248,7 +2248,7 @@ async function main() {
     const { profile } = await runtime.handlers.agent_profile_save({
       name: 'Revisor interactivo',
       instructions: '',
-      tools: null,
+      tools: ['ask_user'],
     });
     assert(profile.instructions === '', 'el agente se guarda sin instrucciones permanentes');
     const { session } = await runtime.handlers.agent_session_create({
@@ -2297,12 +2297,16 @@ async function main() {
     });
     assert(await waitFor(() => requests === 2), 'el segundo chat retoma una presentación sin confirmar');
     assert(await waitIdle(retry.id), 'la presentación retomada termina');
+    const { toolEnabled } = require('../electron/agent-tool-registry');
+    const { ctx } = require('../electron/agent-shared');
+    assert(await toolEnabled(retry.id, 'profile_onboarding_save', ctx()), 'la lista limitada permite guardar la presentación pendiente');
     const { saveSessionOnboarding } = require('../electron/agent-profiles');
     await saveSessionOnboarding(retry.id, {
       confirmed: true,
       identity: { name: profile.name, role: 'Revisor', tone: 'Claro' },
       user: 'Prefiere informes breves',
     });
+    assert(!(await toolEnabled(retry.id, 'profile_onboarding_save', ctx())), 'el guardado excepcional se cierra tras completar la presentación');
     const { session: confirmed } = await runtime.handlers.agent_session_create({
       provider: 'faux',
       model: 'faux-1',
