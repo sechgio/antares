@@ -208,6 +208,8 @@ function AppContent() {
   const [activeTab, setActiveTab] = useState<TabId>(DEFAULT_TAB);
   const [canvasMounted, setCanvasMounted] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsMounted, setSettingsMounted] = useState(false);
+  const [settingsAnimateEntry, setSettingsAnimateEntry] = useState(true);
   const [settingsSection, setSettingsSection] = useState<ConfigSectionId>('appearance');
   const [petEnabled, setPetEnabled] = useState(isPetMascotEnabled);
   const stickyNotesEnabled = usePluginEnabled('sticky-notes');
@@ -218,9 +220,11 @@ function AppContent() {
       setActiveTab(tab);
     });
   }, []);
-  const openSettings = useCallback((section: ConfigSectionId = 'appearance') => {
+  const openSettings = useCallback((section: ConfigSectionId, animateEntry?: boolean) => {
     prefetchSettingsModal();
     setSettingsSection(section);
+    setSettingsAnimateEntry(animateEntry !== false);
+    setSettingsMounted(true);
     setSettingsOpen(true);
   }, []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
@@ -336,8 +340,8 @@ function AppContent() {
   useKeyboardShortcut('s', () => handleTabChange('sellador'), { ctrl: true, shift: true, preventDefault: true });
   useKeyboardShortcut('4', () => handleTabChange('padron'), { ctrl: true, preventDefault: true });
   useKeyboardShortcut('5', () => handleTabChange('volantes'), { ctrl: true, preventDefault: true });
-  useKeyboardShortcut('6', () => openSettings('history'), { ctrl: true, preventDefault: true });
-  useKeyboardShortcut('7', () => openSettings('appearance'), { ctrl: true, preventDefault: true });
+  useKeyboardShortcut('6', () => openSettings('history', false), { ctrl: true, preventDefault: true });
+  useKeyboardShortcut('7', () => openSettings('appearance', false), { ctrl: true, preventDefault: true });
   useKeyboardShortcut('8', () => handleTabChange('reportesCampo'), { ctrl: true, preventDefault: true });
   useKeyboardShortcut('9', () => handleTabChange('imageOptimizer'), { ctrl: true, preventDefault: true });
   useKeyboardShortcut('0', () => handleTabChange('previewPanel'), { ctrl: true, preventDefault: true });
@@ -358,7 +362,7 @@ function AppContent() {
   });
   useKeyboardShortcut('j', () => handleTabChange('informesV2'), { ctrl: true, shift: true, preventDefault: true });
   useKeyboardShortcut('g', () => handleTabChange('design'), { ctrl: true, shift: true, preventDefault: true });
-  useKeyboardShortcut('d', () => openSettings('petdex'), { ctrl: true, shift: true, preventDefault: true });
+  useKeyboardShortcut('d', () => openSettings('petdex', false), { ctrl: true, shift: true, preventDefault: true });
 
   useEffect(() => {
     return subscribeHistoryReexecute(() => {
@@ -450,10 +454,11 @@ function AppContent() {
           </div>
         </Sidebar>
       </div>
-      {settingsOpen && (
+      {settingsMounted && (
         <Suspense fallback={null}>
           <SettingsModal
             isOpen={settingsOpen}
+            animateEntry={settingsAnimateEntry}
             section={settingsSection}
             onSectionChange={setSettingsSection}
             onClose={closeSettings}

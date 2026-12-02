@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../../i18n';
 import { History, Palette, X, Users, PawPrint, Puzzle, Cpu, type LucideIcon } from 'lucide-react';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
@@ -22,6 +22,7 @@ const sectionFallback = (
 
 interface SettingsModalProps {
   isOpen: boolean;
+  animateEntry?: boolean;
   section: ConfigSectionId;
   onSectionChange: (section: ConfigSectionId) => void;
   onClose: () => void;
@@ -72,10 +73,38 @@ const SECTION_VIEWS: Record<ConfigSectionId, React.LazyExoticComponent<React.Com
   providers: ProvidersView,
 };
 
-export default function SettingsModal({ isOpen, section, onSectionChange, onClose }: SettingsModalProps) {
+const EXIT_MS = 140;
+
+function useSettingsModalPresence(isOpen: boolean, animate: boolean) {
+  const [mounted, setMounted] = useState(isOpen);
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+  if (prevOpen !== isOpen) {
+    setPrevOpen(isOpen);
+    setMounted(isOpen || animate);
+  }
+  const closing = mounted && !isOpen;
+  useEffect(() => {
+    if (!closing) return;
+    const id = window.setTimeout(() => setMounted(false), EXIT_MS);
+    return () => window.clearTimeout(id);
+  }, [closing]);
+  return {
+    mounted,
+    closingAttr: closing ? 'true' : undefined,
+    inert: closing || undefined,
+    overlayAnimation: animate ? ' animate-fade-in' : '',
+    panelAnimation: animate ? ' animate-scale-in' : '',
+  };
+}
+
+export default function SettingsModal({ isOpen, animateEntry, section, onSectionChange, onClose }: SettingsModalProps) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const overlayRef = useRef<HTMLDivElement>(null);
+  const { mounted, closingAttr, inert, overlayAnimation, panelAnimation } = useSettingsModalPresence(
+    isOpen,
+    animateEntry !== false,
+  );
 
   useFocusTrap(overlayRef, isOpen);
 
@@ -127,7 +156,7 @@ export default function SettingsModal({ isOpen, section, onSectionChange, onClos
     if (e.target === overlayRef.current) onClose();
   };
 
-  if (!isOpen) return null;
+  if (!mounted) return null;
 
   const SectionView = SECTION_VIEWS[section];
 
@@ -135,7 +164,10 @@ export default function SettingsModal({ isOpen, section, onSectionChange, onClos
     <div
       ref={overlayRef}
       data-testid="settings-modal-overlay"
-      className="fixed inset-0 z-modal-raised flex items-center justify-center p-3 sm:p-6 animate-fade-in"
+      data-closing={closingAttr}
+      aria-hidden={inert}
+      inert={inert}
+      className={`app-dialog-overlay fixed inset-0 z-modal-raised flex items-center justify-center p-3 sm:p-6${overlayAnimation}`}
       style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 85%, transparent)' }}
       onClick={handleOverlayClick}
     >
@@ -145,7 +177,7 @@ export default function SettingsModal({ isOpen, section, onSectionChange, onClos
         aria-modal="true"
         aria-label="Configuración"
         tabIndex={-1}
-        className="relative flex h-full w-full max-w-[1380px] max-h-[900px] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-base)] animate-scale-in"
+        className={`app-dialog-panel relative flex h-full w-full max-w-[1380px] max-h-[900px] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-base)]${panelAnimation}`}
       >
         <aside
           data-testid="settings-modal-sidebar"
@@ -166,14 +198,14 @@ export default function SettingsModal({ isOpen, section, onSectionChange, onClos
                   onClick={() => onSectionChange(def.id)}
                   aria-current={isActive ? 'page' : undefined}
                   data-testid={`settings-section-${def.id}`}
-                  className={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-base font-medium transition duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                  className={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-base font-medium transition-colors duration-150 ease-[var(--ease-out)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                     isActive
                       ? 'bg-[var(--accent-primary-glow)] text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <span
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors duration-150 ease-[var(--ease-out)] ${
                       isActive
                         ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)]'
                         : 'bg-[var(--bg-elevated)] text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]'
@@ -210,7 +242,7 @@ export default function SettingsModal({ isOpen, section, onSectionChange, onClos
                 onClick={onClose}
                 aria-label="Cerrar configuración"
                 data-testid="settings-modal-close"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors duration-150 ease-[var(--ease-out)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               >
                 <X size={16} />
               </Button>
