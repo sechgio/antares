@@ -9,12 +9,22 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 const LABEL_CELL = 'col-start-1 row-start-1 inline-flex items-center justify-center gap-[inherit]';
 
+function renderButtonLabel(children: React.ReactNode, pendingLabel: React.ReactNode, pending = false) {
+  if (pendingLabel === undefined) return children;
+  return (
+    <span className="inline-grid gap-[inherit]">
+      <span className={`${LABEL_CELL} ${pending ? 'invisible' : ''}`} aria-hidden={pending || undefined}>{children}</span>
+      <span className={`${LABEL_CELL} ${pending ? '' : 'invisible'}`} aria-hidden={!pending || undefined}>{pendingLabel}</span>
+    </span>
+  );
+}
+
 const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({
   variant = 'primary',
   size = 'md',
   type = 'button',
   className = '',
-  pending = false,
+  pending,
   pendingLabel,
   children,
   ...props
@@ -44,12 +54,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({
       className={`transition-[color,background-color,border-color,box-shadow,opacity,transform] ease-[var(--ease-out)] duration-150 disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.98] motion-reduce:active:scale-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-base)] ${sizeClasses[size]} ${variants[variant]} ${className}`}
       {...props}
     >
-      {pendingLabel === undefined ? children : (
-        <span className="inline-grid gap-[inherit]">
-          <span className={`${LABEL_CELL} ${pending ? 'invisible' : ''}`} aria-hidden={pending || undefined}>{children}</span>
-          <span className={`${LABEL_CELL} ${pending ? '' : 'invisible'}`} aria-hidden={!pending || undefined}>{pendingLabel}</span>
-        </span>
-      )}
+      {renderButtonLabel(children, pendingLabel, pending)}
     </button>
   );
 });

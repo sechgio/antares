@@ -31,6 +31,15 @@ interface ProviderOption {
   label: string;
 }
 
+function MissingProvidersNotice({ loaded, count }: { loaded: boolean; count: number }) {
+  if (!loaded || count > 0) return null;
+  return (
+    <p className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-sm text-[var(--text-muted)]">
+      No hay ningún proveedor con clave guardada. Añade una en Ajustes → IA.
+    </p>
+  );
+}
+
 export default function DesignApp({ active = true }: { active?: boolean }) {
   const { addToast } = useToast();
   const [providers, setProviders] = useState<AiProviderSpec[]>([]);
@@ -227,11 +236,7 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
           </p>
         </div>
 
-        {providersLoaded && providers.length === 0 && (
-          <p className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-sm text-[var(--text-muted)]">
-            No hay ningún proveedor con clave guardada. Añade una en Ajustes → IA.
-          </p>
-        )}
+        <MissingProvidersNotice loaded={providersLoaded} count={providers.length} />
 
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-[var(--text-muted)]">Proveedor</span>

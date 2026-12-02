@@ -397,8 +397,11 @@ export const UbicacionesView: React.FC = () => {
   const folderName = outputDir ? outputDir.split('\\').pop() || outputDir.split('/').pop() : '';
 
   const hasData = inputMode === 'excel' ? !!excelFile : true;
-  const manualPreviewPending =
-    inputMode === 'manual' && (hasValidManualCoords || manualCanGeocode) && !preview && !previewError;
+  function isPreviewLoading() {
+    return previewLoading || (
+      inputMode === 'manual' && (hasValidManualCoords || manualCanGeocode) && !preview && !previewError
+    );
+  }
 
   return (
     <div data-surface="ubicaciones" className="flex h-full overflow-hidden">
@@ -627,7 +630,7 @@ export const UbicacionesView: React.FC = () => {
         ) : hasData ? (
           <RealPreviewPanel
             preview={preview}
-            loading={previewLoading || manualPreviewPending}
+            loading={isPreviewLoading()}
             error={previewError}
             rowIndex={previewRowIndex}
             totalFilas={inputMode === 'excel' ? totalFilas : 1}

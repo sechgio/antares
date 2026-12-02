@@ -13,6 +13,7 @@ import { errorMessage } from '@/utils/errors';
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 
 const OAUTH_CONFIGURED_HINT_KEY = 'antares_autoimg_oauth_configured';
+const parseOAuthConfiguredHint = (raw: string) => raw === 'true';
 
 interface GoogleAuthPanelProps {
   onAuthChange?: (connected: boolean) => void;
@@ -20,17 +21,17 @@ interface GoogleAuthPanelProps {
   initialConnected?: boolean;
 }
 
-export default function GoogleAuthPanel({ onAuthChange, onSheetLinked, initialConnected = false }: GoogleAuthPanelProps) {
-  const [oauthConfigured, setOauthConfigured] = useLocalStorageState<boolean>(OAUTH_CONFIGURED_HINT_KEY, {
-    parse: (raw) => raw === 'true',
-    fallback: initialConnected,
-    serialize: (value) => String(value),
+export default function GoogleAuthPanel({ onAuthChange, onSheetLinked, initialConnected }: GoogleAuthPanelProps) {
+  const connectedHint = Boolean(initialConnected);
+  const [oauthConfigured, setOauthConfigured] = useLocalStorageState(OAUTH_CONFIGURED_HINT_KEY, {
+    parse: parseOAuthConfiguredHint,
+    fallback: connectedHint,
   });
   const [storageConfidential, setStorageConfidential] = useState(true);
   const [savedClientIdMasked, setSavedClientIdMasked] = useState('');
   const [editingOAuth, setEditingOAuth] = useState(false);
   const [clientId, setClientId] = useState('');
-  const [connected, setConnected] = useState(initialConnected);
+  const [connected, setConnected] = useState(connectedHint);
   const [email, setEmail] = useState('');
   const [authUrl, setAuthUrl] = useState('');
   const [awaitingAuth, setAwaitingAuth] = useState(false);
