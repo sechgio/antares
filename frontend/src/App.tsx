@@ -1,7 +1,7 @@
 import React, { useState, Suspense, useCallback, useEffect, startTransition } from 'react';
 import Sidebar from './components/layout/Sidebar';
 import TitleBar from './components/layout/TitleBar';
-import { ToastProvider } from './hooks/useToast';
+import { ToastProvider, useToast } from './hooks/useToast';
 import { DialogProvider } from './hooks/useDialog';
 import { useKeyboardShortcut } from './hooks/useKeyboardShortcut';
 import ToastContainer from './components/ui/Toast';
@@ -193,11 +193,23 @@ function AuthGate() {
   return <AppContent />;
 }
 
+function isProactiveAttention(method: string, params: unknown) {
+  return method === 'agent.changed' && !!params && typeof params === 'object'
+    && 'proactive' in params && params.proactive === true && 'attention' in params && params.attention === true;
+}
+
+function isRendererToolNotification(method: string, params: unknown): params is Record<string, unknown> {
+  return method === 'agent.renderer-tool' && !!params && typeof params === 'object';
+}
+
 function AppContent() {
+  const { addToast } = useToast();
   const { user, loading: authLoading } = useAuth();
   const [activeTab, setActiveTab] = useState<TabId>(DEFAULT_TAB);
   const [canvasMounted, setCanvasMounted] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsMounted, setSettingsMounted] = useState(false);
+  const [settingsAnimateEntry, setSettingsAnimateEntry] = useState(true);
   const [settingsSection, setSettingsSection] = useState<ConfigSectionId>('appearance');
   const [petEnabled, setPetEnabled] = useState(isPetMascotEnabled);
   const stickyNotesEnabled = usePluginEnabled('sticky-notes');
@@ -208,9 +220,11 @@ function AppContent() {
       setActiveTab(tab);
     });
   }, []);
-  const openSettings = useCallback((section: ConfigSectionId = 'appearance') => {
+  const openSettings = useCallback((section: ConfigSectionId, animateEntry?: boolean) => {
     prefetchSettingsModal();
     setSettingsSection(section);
+    setSettingsAnimateEntry(animateEntry !== false);
+    setSettingsMounted(true);
     setSettingsOpen(true);
   }, []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
@@ -248,8 +262,12 @@ function AppContent() {
 
   useEffect(() => {
     return onNotify(async (method, params) => {
-      if (method === 'agent.renderer-tool' && params && typeof params === 'object') {
-        const request = params as Record<string, unknown>;
+      if (isProactiveAttention(method, params)) {
+        addToast({ message: 'Tienes novedades en Tareas de los Bots.', type: 'info' });
+        return;
+      }
+      if (isRendererToolNotification(method, params)) {
+        const request = params;
         if (typeof request.id !== 'string' || typeof request.method !== 'string') return;
         try {
           const { executeRendererTool } = await import('./components/agent/rendererTools');
@@ -280,7 +298,7 @@ function AppContent() {
         });
       }
     });
-  }, []);
+  }, [addToast]);
 
   useEffect(() => {
     if (import.meta.env.MODE === 'test') return;
@@ -322,8 +340,8 @@ function AppContent() {
   useKeyboardShortcut('s', () => handleTabChange('sellador'), { ctrl: true, shift: true, preventDefault: true });
   useKeyboardShortcut('4', () => handleTabChange('padron'), { ctrl: true, preventDefault: true });
   useKeyboardShortcut('5', () => handleTabChange('volantes'), { ctrl: true, preventDefault: true });
-  useKeyboardShortcut('6', () => openSettings('history'), { ctrl: true, preventDefault: true });
-  useKeyboardShortcut('7', () => openSettings('appearance'), { ctrl: true, preventDefault: true });
+  useKeyboardShortcut('6', () => openSettings('history', false), { ctrl: true, preventDefault: true });
+  useKeyboardShortcut('7', () => openSettings('appearance', false), { ctrl: true, preventDefault: true });
   useKeyboardShortcut('8', () => handleTabChange('reportesCampo'), { ctrl: true, preventDefault: true });
   useKeyboardShortcut('9', () => handleTabChange('imageOptimizer'), { ctrl: true, preventDefault: true });
   useKeyboardShortcut('0', () => handleTabChange('previewPanel'), { ctrl: true, preventDefault: true });
@@ -344,7 +362,7 @@ function AppContent() {
   });
   useKeyboardShortcut('j', () => handleTabChange('informesV2'), { ctrl: true, shift: true, preventDefault: true });
   useKeyboardShortcut('g', () => handleTabChange('design'), { ctrl: true, shift: true, preventDefault: true });
-  useKeyboardShortcut('d', () => openSettings('petdex'), { ctrl: true, shift: true, preventDefault: true });
+  useKeyboardShortcut('d', () => openSettings('petdex', false), { ctrl: true, shift: true, preventDefault: true });
 
   useEffect(() => {
     return subscribeHistoryReexecute(() => {
@@ -436,10 +454,11 @@ function AppContent() {
           </div>
         </Sidebar>
       </div>
-      {settingsOpen && (
+      {settingsMounted && (
         <Suspense fallback={null}>
           <SettingsModal
             isOpen={settingsOpen}
+            animateEntry={settingsAnimateEntry}
             section={settingsSection}
             onSectionChange={setSettingsSection}
             onClose={closeSettings}

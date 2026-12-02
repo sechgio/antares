@@ -10,6 +10,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Cada Bot sabe por escrito cuándo actuar y cuándo preguntarte.
+- Los Bots pueden darte un resumen matutino y avisarte solo cuando algo importa.
 - Al detener el cursor sobre un Bot en la barra lateral aparece una tarjeta con su avatar, descripción y la última respuesta con su antigüedad.
 - La página de Habilidades ocupa todo el ancho con una rejilla de tarjetas. Filtra por Todas, Pendientes o Activas, agrupa primero las pendientes de revisión y muestra el origen de cada habilidad.
 - El panel de cada Bot tiene una pestaña «Conectores» con los complementos y servidores MCP conectados. Un interruptor por conector permite o bloquea sus herramientas para ese Bot, y los que piden volver a autorizar muestran «Reconectar».
@@ -69,6 +70,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+- Ctrl+B abre y cierra el panel lateral al instante, y los atajos Ctrl+6, Ctrl+7 y Ctrl+Shift+D abren Configuración sin animación. Con el ratón, el panel lateral se desliza sobre el contenido en lugar de empujarlo y Configuración se cierra con la misma transición que los demás diálogos. El panel flotante de la barra lateral espera un instante antes de abrirse, así que cruzar el rail con el puntero ya no lo hace parpadear. El menú de cuenta y la lista de temas de Apariencia aparecen desde su botón. Cambiar de sección en Configuración es instantáneo y, con movimiento reducido, los diálogos aparecen con un fundido sin escalar.
 - El agente recibe un aviso cuando encadena lecturas sin actuar y otro si lleva diez pasos sin publicar su plan. Las lecturas que exceden su presupuesto de exploración ya no cuentan como avance, así que un tramo que solo explora se pausa en vez de renovarse.
 - El chat del agente deja menos hueco entre el último mensaje y el campo de escritura. El botón «Ir al final» flota sobre la conversación y no reserva espacio.
 - La vista previa de Excel del chat se ve como en Excel: hoja blanca con los anchos de columna, celdas combinadas, colores, bordes y formato de números del archivo, pestañas de hoja abajo y scroll continuo sin paginador. El panel se puede ensanchar arrastrando su borde y ya no muestra filas ni columnas vacías que solo tenían formato.
@@ -219,6 +221,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El navegador de Agent resuelve el DNS de cada destino antes de salir: un dominio público que resuelva a una dirección privada o local (DNS del atacante o rebinding) se bloquea en `web_open`, `web_download` y en cada petición de la sesión del navegador (redirecciones y subrecursos incluidos); sin resolución verificable no navega.
 
 ### Fixed
+
+- El primer mensaje de un chat se envía mientras se actualiza el historial. La interfaz muestra «Enviando mensaje…» hasta confirmar la recepción.
+- El agente precarga el catálogo de skills y puede empezar a responder mientras se termina de revisar.
 - Las páginas interactivas de los Bots muestran etiquetas y texto de ayuda con más contraste. Las opciones de los desplegables se leen en los temas claro y oscuro.
 - Al entregar el resultado final, el chat del agente ya no muestra «Reanudar» de una pausa anterior ni añade «Antares no pudo confirmar el resultado de las últimas acciones».
 - El chat compacto del agente ya no muestra burbujas vacías ni el aviso «N acciones por revisar». La tarjeta de plan dice «Plan en pausa» cuando el turno termina con pasos abiertos, ya no marca ningún paso «en curso» y oculta el plan completado de un encargo anterior al llegar un mensaje nuevo.

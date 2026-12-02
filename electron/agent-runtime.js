@@ -394,6 +394,20 @@ async function persistProfile(tx, profile, existing, params, proposalId) {
   const routineMinMinutes = params.routine_min_minutes === undefined ? current?.routine_min_minutes : params.routine_min_minutes;
   if (maxRoutines != null) profile.max_routines = maxRoutines;
   if (routineMinMinutes != null) profile.routine_min_minutes = routineMinMinutes;
+  const { normalizeSettings } = require('./agent-proactive');
+  try {
+    const proactive = params.proactive === undefined
+      ? current?.proactive ?? (!current ? normalizeSettings(undefined, 'light') : undefined)
+      : normalizeSettings(params.proactive, current ? 'off' : 'light', current?.proactive);
+    if (proactive) profile.proactive = proactive;
+    if (proactive?.level === 'active') {
+      profile.proactive_since = current?.proactive?.level === 'active'
+        ? (current.proactive_since ?? current.created_at)
+        : profile.updated_at;
+    }
+  } catch (error) {
+    throw validation(error.message);
+  }
   Object.assign(profile, identityFields(params, current));
   const houseRules = params.house_rules === undefined ? current?.house_rules : validateHouseRules(params.house_rules);
   if (houseRules) profile.house_rules = houseRules;
@@ -580,8 +594,7 @@ async function sessionCreate(params) {
   const profile = savedProfile || (portableProfile && { ...portableProfile, id: portableProfile.slug });
   const model = (requested || portableProfile?.model || String(info.default_model || '')).slice(0, 120);
   const title = String(params.title || (profile && profile.name) || '').slice(0, 120);
-  await execution.refreshTools();
-  await execution.ensureProvider(provider, model);
+  await Promise.all([execution.refreshTools(), execution.ensureProvider(provider, model)]);
   const levels = await execution.reasoningLevels(provider, model);
   const needsOnboarding = Boolean(
     savedProfile
@@ -790,15 +803,33 @@ async function policyState() {
 async function settingsGet() {
   const { harness, SettingsDoc } = shared.state;
   const settings = await harness.snapshot(SettingsDoc, ctx());
-  return { keep_awake: settings?.keep_awake !== false };
+  return publicSettings(settings);
 }
 
-async function settingsSet({ keep_awake }) {
+function publicSettings(settings) {
+  return {
+    keep_awake: settings?.keep_awake !== false,
+    ...(settings?.proactive_daily_turns !== undefined ? { proactive_daily_turns: settings.proactive_daily_turns } : {}),
+  };
+}
+
+function validateDailyTurns(proactive_daily_turns) {
+  const { MAX_DAILY_TURNS } = require('./agent-proactive');
+  if (proactive_daily_turns !== undefined
+    && (!Number.isInteger(proactive_daily_turns) || proactive_daily_turns < 0 || proactive_daily_turns > MAX_DAILY_TURNS)) {
+    throw validation(`El máximo diario debe estar entre 0 y ${MAX_DAILY_TURNS} turnos`);
+  }
+}
+
+async function settingsSet({ keep_awake, proactive_daily_turns }) {
   const { harness, SettingsDoc } = shared.state;
-  await harness.commit(async (tx) => {
-    (await tx.doc(SettingsDoc)).keep_awake = keep_awake;
+  validateDailyTurns(proactive_daily_turns);
+  return harness.commit(async function updateSettings(tx) {
+    const settings = await tx.doc(SettingsDoc);
+    if (keep_awake !== undefined) settings.keep_awake = keep_awake;
+    if (proactive_daily_turns !== undefined) settings.proactive_daily_turns = proactive_daily_turns;
+    return publicSettings(settings);
   }, ctx());
-  return { keep_awake };
 }
 
 async function runGraph() {
@@ -1203,8 +1234,7 @@ async function messageSend(params) {
         : 'Este agente agotó su presupuesto diario de tokens; podrás seguir mañana o al ampliar su presupuesto',
     );
   }
-  await execution.refreshTools();
-  await execution.ensureProvider(session.provider, session.model);
+  await Promise.all([execution.refreshTools(), execution.ensureProvider(session.provider, session.model)]);
   await _syncReasoning(session);
   const conv = await conversation(sessionId);
   const saved = Object.values(await _profiles());
@@ -1241,14 +1271,16 @@ async function messageSend(params) {
       return ' '.repeat(match.length);
     },
   );
-  const delegationTool = (await conv.agent(ctx())).tools.some((tool) => tool.name === 'agent_delegate')
+  const configuredTools = (await conv.agent(ctx())).tools;
+  const delegationTool = configuredTools.some((tool) => tool.name === 'agent_delegate')
     ? 'agent_delegate'
     : 'subagent_run';
-  if (mentionedBots.size && !(await conv.agent(ctx())).tools.some((tool) => tool.name === delegationTool)) {
+  if (mentionedBots.size && !configuredTools.some((tool) => tool.name === delegationTool)) {
     throw validation(
       'Activa agent_delegate o subagent_run en Herramientas del agente para delegar en un bot; mencionar no habilita herramientas',
     );
   }
+  loadSkillCatalog(configuredTools);
   await projection.ensureWatcher(session);
   let skill = null;
   if (params.skill_id !== undefined) {
@@ -1311,7 +1343,7 @@ async function messageSend(params) {
   const instructions = migrateInstructions(storedInstructions);
   if (instructions !== storedInstructions) await conv.configure({ instructions }, ctx());
   const skillsNote = instructions.includes(SKILLS_GUIDE) ? '' : SKILLS_GUIDE;
-  const skillIndex = await skillsIndex(session, agentConfig.tools);
+  const skillIndex = skillsIndex(session, agentConfig.tools);
   const legacyGuidance = legacyNotes(instructions);
   const botsNote = mentionedBots.size
     ? `El usuario solicita colaborar con estos bots guardados: ${JSON.stringify([...mentionedBots.values()])}. ` +
@@ -1571,41 +1603,30 @@ function _toolVersion(spec) {
   };
 }
 
-// Escanear las skills puede tardar segundos; el envío espera como mucho SKILL_CATALOG_WAIT_MS y,
-// si no llega, usa el último catálogo mientras el escaneo termina en segundo plano.
-const SKILL_CATALOG_WAIT_MS = 1000;
-let skillCatalog = null;
+let skillCatalogIndex = '';
 let skillCatalogLoad = null;
 
-function loadSkillCatalog() {
-  if (skillCatalogLoad) return skillCatalogLoad;
+function loadSkillCatalog(tools) {
+  if (skillCatalogLoad || !tools.some((tool) => tool.name === 'skills_read')) return;
   const load = bridge('agent_skills_list', {})
-    .then(({ skills }) => {
-      if (skillCatalogLoad === load) skillCatalog = skills || [];
+    .then(({ skills = [] }) => {
+      if (skillCatalogLoad !== load) return;
+      skillCatalogIndex = skills
+        .filter((skill) => skill.review_status !== 'pending')
+        .slice(0, MAX_INDEXED_SKILLS)
+        .map((skill) => `- ${skill.name} (skill_id ${skill.id}): ${String(skill.description || '').slice(0, 160)}`)
+        .join('\n');
     })
     .catch(() => {})
     .finally(() => {
       if (skillCatalogLoad === load) skillCatalogLoad = null;
     });
   skillCatalogLoad = load;
-  return load;
 }
 
-async function skillsIndex(session, tools) {
+function skillsIndex(session, tools) {
   if (!tools.some((tool) => tool.name === 'skills_read')) return null;
-  let timer;
-  await Promise.race([
-    loadSkillCatalog(),
-    new Promise((resolve) => {
-      timer = setTimeout(resolve, SKILL_CATALOG_WAIT_MS);
-    }),
-  ]);
-  clearTimeout(timer);
-  const index = (skillCatalog || [])
-    .filter((skill) => skill.review_status !== 'pending')
-    .slice(0, MAX_INDEXED_SKILLS)
-    .map((skill) => `- ${skill.name} (skill_id ${skill.id}): ${String(skill.description || '').slice(0, 160)}`)
-    .join('\n');
+  const index = skillCatalogIndex;
   if (!index || shared.skillIndexes.get(session.conversationId) === index) return null;
   return {
     index,
@@ -1752,6 +1773,7 @@ async function toolsList(params = {}) {
   } else {
     tools = await execution.allToolSpecs();
   }
+  loadSkillCatalog(tools);
   tools = tools.filter((tool) => !['agent_wake_parent', 'agent_progress_note'].includes(tool.name) || !!session?.delegation);
   return {
     tools: tools.map((t) => ({
@@ -2034,12 +2056,17 @@ function tasksSave(params) {
   return require('./agent-tasks').saveTask(params || {});
 }
 
+function taskAction(params, method, accept) {
+  if (params?.idea === true) return require('./agent-proactive-runner').resolveIdea(params.id, accept);
+  return require('./agent-tasks')[method](params || {});
+}
+
 function tasksCancel(params) {
-  return require('./agent-tasks').cancelTask(params || {});
+  return taskAction(params, 'cancelTask', false);
 }
 
 function tasksRun(params) {
-  return require('./agent-tasks').runTaskNow(params || {});
+  return taskAction(params, 'runTaskNow', true);
 }
 
 function tasksQueue(params) {
@@ -2108,7 +2135,7 @@ async function shutdown() {
   }
   shared.watchers.clear();
   shared.live.clear();
-  skillCatalog = null;
+  skillCatalogIndex = '';
   skillCatalogLoad = null;
   require('./agent-browser').close();
   require('./agent-cua').close();

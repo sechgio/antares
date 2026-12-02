@@ -1909,6 +1909,7 @@ async function main() {
   {
     const { bridge } = makeBridge();
     let releaseCatalog;
+    let catalogStarted = false;
     const slowCatalog = new Promise((resolve) => {
       releaseCatalog = () =>
         resolve({ skills: [{ id: 'c'.repeat(24), name: 'lenta', description: 'Skill de un escaneo lento' }] });
@@ -1925,12 +1926,16 @@ async function main() {
         });
         return catalog;
       }
-      if (method === 'agent_skills_list') return slowCatalog;
+      if (method === 'agent_skills_list') {
+        catalogStarted = true;
+        return slowCatalog;
+      }
       return bridge(method, params);
     };
     await openFaux([fauxAssistantMessage('uno'), fauxAssistantMessage('dos')], skillsBridge);
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const initial = (await runtime.handlers.agent_tools_list({ session_id: session.id })).tools;
+    assert(catalogStarted, 'abrir las herramientas inicia la carga del catálogo antes del primer mensaje');
     await runtime.handlers.agent_tools_set({
       session_id: session.id,
       names: [...new Set([...initial.filter((tool) => tool.enabled).map((tool) => tool.name), 'skills_read'])],
@@ -1942,9 +1947,10 @@ async function main() {
       const conv = await state.harness.conversation(map.sessions[session.id].conversationId, context);
       return JSON.stringify((await conv.entries({}, 500, undefined, context)).items).split('Skills disponibles.').length - 1;
     };
-    const started = Date.now();
-    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Empieza' });
-    assert(Date.now() - started < 4000, 'un catálogo de skills lento no retiene el envío');
+    const started = performance.now();
+    const sent = await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Empieza' });
+    assert(sent.accepted === true, 'el mensaje se confirma con el catálogo pendiente');
+    assert(performance.now() - started < 800, 'la confirmación no consume el segundo de espera del escaneo');
     assert(await waitIdle(session.id), 'el turno termina');
     assert((await indexes()) === 0, 'sin catálogo todavía no se envía índice');
     releaseCatalog();

@@ -2405,6 +2405,30 @@ it('envía el primer texto una sola vez ante doble Enter y conserva lo escrito d
   expect(input.textContent).toBe('El siguiente encargo');
 });
 
+it('envía el primer mensaje mientras se actualiza el historial y conserva el chat ante una respuesta tardía', async () => {
+  const previous = { ...session, id: 's2', title: 'Anterior' };
+  const list = vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [previous] });
+  vi.mocked(aiProvidersApi.aiProvidersList).mockResolvedValue({ providers: [suggestionProvider] });
+  vi.spyOn(agentApi, 'agentSessionCreate').mockResolvedValue({ session });
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  const admission = deferred<{ accepted: boolean }>();
+  vi.mocked(agentApi.agentMessageSend).mockReturnValue(admission.promise);
+  render(<AgentView />);
+  await act(async () => {});
+
+  const slowHistory = deferred<{ sessions: AgentSession[] }>();
+  list.mockResolvedValue({ sessions: [session, previous] }).mockReturnValueOnce(slowHistory.promise);
+  const input = screen.getByLabelText('Mensaje para el agente');
+  editComposer(input, 'Primer encargo');
+  await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+  expect(agentApi.agentMessageSend).toHaveBeenCalledExactlyOnceWith(session.id, 'Primer encargo', expect.any(String), []);
+  expect(await findChat(session.title)).toHaveAttribute('aria-current', 'page');
+
+  await act(async () => { admission.resolve({ accepted: true }); });
+  await act(async () => { slowHistory.resolve({ sessions: [previous] }); });
+  expect(await findChat(session.title)).toHaveAttribute('aria-current', 'page');
+});
+
 it('mantiene activo el primer turno mientras espera la aceptación del mensaje', async () => {
   vi.mocked(aiProvidersApi.aiProvidersList).mockResolvedValue({ providers: [suggestionProvider] });
   vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [] });
@@ -2862,6 +2886,7 @@ it('confirma la recepción solo tras la admisión y conserva ese recibo si falla
   await act(async () => { fireEvent.click(screen.getByLabelText('Enviar')); });
   const receipts = within(screen.getByRole('region', { name: 'Estado de los envíos' }));
   expect(receipts.getByText('Enviando mensaje…')).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Mensajes en cola' })).not.toBeInTheDocument();
   expect(receipts.queryByText('Mensaje recibido.')).not.toBeInTheDocument();
   const transcript = within(screen.getByRole('region', { name: 'Mensajes' }));
   expect(transcript.getByText('Enviando tu mensaje')).toBeVisible();
@@ -3151,7 +3176,7 @@ it.each([
   expect(JSON.parse(localStorage.getItem('antares-agent-queue') || '[]')).toEqual([
     { session: 's1', text: 'Encargo original', requestId: original[2], attachments: ['a1'], failed: true, correction },
   ]);
-  expect(screen.getByLabelText('Quitar de la cola')).toBeDisabled();
+  expect(screen.queryByLabelText('Quitar de la cola')).not.toBeInTheDocument();
   if (!pending) await act(async () => { admitted.resolve({ accepted: false }); });
   first.unmount();
   if (pending) await act(async () => { admitted.resolve({ accepted: false }); });

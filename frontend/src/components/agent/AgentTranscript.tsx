@@ -21,6 +21,7 @@ import { ApprovalCard, AssistantTurn, DaySeparator, MessageRow, dayLabel } from 
 import { PlanCard } from './AgentPlanCard';
 import ActivityLabel, { ElapsedTime } from './ActivityLabel';
 import { AgentProfileProposalCard, readProfileProposal, type AgentProfileProposal } from './AgentProfileProposalCard';
+import { AgentChatIdeas } from './AgentProactive';
 import type { useAgentTranscript } from './useAgentTranscript';
 
 export function AgentTranscript({
@@ -318,6 +319,7 @@ export function AgentTranscript({
             />
           </div>
         )}
+        <AgentChatIdeas key={sessionId} sessionId={sessionId} settings={activeProfile?.proactive} show={!earlier} />
         {questionTurn === null &&
           questions.map((question) => (
             <div key={question.id}>
