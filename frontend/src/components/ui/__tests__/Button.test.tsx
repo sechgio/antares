@@ -8,7 +8,11 @@ describe('Button pendingLabel', () => {
     expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeInTheDocument();
     expect(screen.getByText('Guardando…')).toHaveClass('invisible');
 
-    rerender(<Button pending pendingLabel="Guardando…">Guardar cambios</Button>);
+    rerender(
+      <Button pending pendingLabel="Guardando…">
+        Guardar cambios
+      </Button>,
+    );
     expect(screen.getByRole('button', { name: 'Guardando…' })).toBeInTheDocument();
     expect(screen.getByText('Guardar cambios')).toHaveClass('invisible');
   });
