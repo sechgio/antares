@@ -12,6 +12,8 @@ const saved: AgentProfile = {
   starter: 'Prepara el informe', tools: ['templates_catalog'], created_at: 1, updated_at: 1,
 };
 
+const openTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+
 beforeEach(() => {
   vi.restoreAllMocks();
   confirm.mockReset();
@@ -32,8 +34,8 @@ it('crea un agente solo con nombre, color e indicaciones', async () => {
   fireEvent.change(screen.getByLabelText('Indicaciones del agente'), { target: { value: 'Usa la plantilla de cortes' } });
   fireEvent.click(screen.getByRole('button', { name: 'Cambiar avatar' }));
   fireEvent.click(screen.getByRole('radio', { name: 'Color Verde' }));
-  expect(screen.queryByText('Opciones avanzadas')).not.toBeInTheDocument();
-  expect(screen.queryByRole('switch', { name: 'Usar todas las herramientas' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+  expect(screen.queryByRole('switch', { name: 'Permitir herramientas nuevas' })).not.toBeInTheDocument();
   await act(async () => { fireEvent.click(create); });
   expect(save).toHaveBeenCalledWith({ name: 'Informe mensual', color: '#0E7490', description: '', role: 'explorer', instructions: 'Usa la plantilla de cortes',
     starter: '', tools: null, tools_deny: [], memory_scope: 'shared-read', daily_tokens: null, dreaming: false,
@@ -45,6 +47,7 @@ it('crea un agente solo con nombre, color e indicaciones', async () => {
 it('permite activar un perfil anterior, mover el silencio y acortar la revisión', async () => {
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
   await act(async () => { render(<AgentEditor profile={saved} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  openTab('Rutinas');
   expect(screen.getByRole('button', { name: 'Apagado' })).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(screen.getByRole('button', { name: 'Activo' }));
   expect(screen.getByLabelText('Revisar cada (minutos)')).toHaveValue(180);
@@ -74,16 +77,46 @@ it('bloquea herramientas concretas sin renunciar a todas las demás', async () =
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
   await act(async () => { render(<AgentEditor profile={{ ...saved, tools: null, tools_deny: ['artifact_print'] }}
     onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
-  expect(screen.getByRole('switch', { name: 'Bloquear artifact_print' })).toBeChecked();
-  fireEvent.click(screen.getByRole('switch', { name: 'Bloquear templates_catalog' }));
+  openTab('Permisos');
+  expect(screen.getByRole('switch', { name: 'Permitir artifact_print' })).not.toBeChecked();
+  fireEvent.click(screen.getByRole('switch', { name: 'Permitir templates_catalog' }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
   expect(save.mock.calls[0][0]).toMatchObject({ tools: null, tools_deny: ['artifact_print', 'templates_catalog'] });
+});
+
+it('conserva las herramientas visibles al dejar de permitir las nuevas', async () => {
+  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
+  await act(async () => { render(<AgentEditor profile={{ ...saved, tools: null, tools_deny: ['artifact_print'] }}
+    onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  openTab('Permisos');
+  fireEvent.click(screen.getByRole('switch', { name: 'Permitir herramientas nuevas' }));
+  expect(screen.getByRole('switch', { name: 'Permitir templates_catalog' })).toBeChecked();
+  expect(screen.getByRole('switch', { name: 'Permitir artifact_print' })).not.toBeChecked();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
+  expect(save.mock.calls[0][0]).toMatchObject({ tools: ['templates_catalog'], tools_deny: [] });
+  fireEvent.click(screen.getByRole('switch', { name: 'Permitir herramientas nuevas' }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
+  expect(save.mock.calls[1][0]).toMatchObject({ tools: null, tools_deny: ['artifact_print'] });
+});
+
+it('recorre las secciones con el teclado', async () => {
+  await act(async () => { render(<AgentEditor profile={saved} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  const general = screen.getByRole('tab', { name: 'General' });
+  expect(general).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(general, { key: 'ArrowRight' });
+  expect(screen.getByRole('tab', { name: 'Modelo' })).toHaveFocus();
+  expect(screen.getByRole('tabpanel', { name: 'Modelo' })).toBeVisible();
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Modelo' }), { key: 'End' });
+  expect(screen.getByRole('tab', { name: 'Rutinas' })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Rutinas' }), { key: 'ArrowRight' });
+  expect(screen.getByRole('tab', { name: 'General' })).toHaveFocus();
 });
 
 it('fija y retira el presupuesto diario de tokens del agente', async () => {
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
   await act(async () => { render(<AgentEditor profile={{ ...saved, daily_tokens: 50000 }}
     onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  openTab('Modelo');
   const field = screen.getByLabelText('Presupuesto diario de tokens');
   expect(field).toHaveValue(50000);
   fireEvent.change(field, { target: { value: '200000' } });
@@ -98,6 +131,7 @@ it('edita los límites de rutinas y permite volver a los valores predeterminados
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
   await act(async () => { render(<AgentEditor profile={{ ...saved, max_routines: 5, routine_min_minutes: 15 }}
     onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  openTab('Rutinas');
   const maximum = screen.getByRole('spinbutton', { name: 'Máximo de rutinas' });
   const minimum = screen.getByRole('spinbutton', { name: 'Intervalo mínimo de rutinas en minutos' });
   expect(maximum).toHaveValue(5);
@@ -121,9 +155,10 @@ it('elige el alcance de memoria del agente y conserva el guardado', async () => 
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
   await act(async () => { render(<AgentEditor profile={{ ...saved, memory_scope: 'own' }}
     onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
-  expect(screen.getByText('Solo lee y guarda su propia memoria; no ve la memoria general.')).toBeInTheDocument();
+  openTab('Memoria');
+  expect(screen.getByText('Usa solo su propia memoria.')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Ninguna' }));
-  expect(screen.getByText('No recibe recuerdos ni puede guardarlos.')).toBeInTheDocument();
+  expect(screen.getByText('Sin memoria.')).toBeVisible();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
   expect(save.mock.calls[0][0]).toMatchObject({ id: saved.id, memory_scope: 'none' });
 });
@@ -132,6 +167,7 @@ it('fija y retira el límite en USD con el presupuesto de tokens intacto', async
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
   await act(async () => { render(<AgentEditor profile={{ ...saved, daily_tokens: 50000, daily_usd: 1.5 }}
     onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  openTab('Modelo');
   const field = screen.getByLabelText('Presupuesto diario en USD');
   expect(field).toHaveValue(1.5);
   fireEvent.change(field, { target: { value: '2.75' } });
@@ -145,6 +181,7 @@ it('fija y retira el límite en USD con el presupuesto de tokens intacto', async
 it('activa y desactiva la consolidación nocturna de memoria del agente', async () => {
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
   await act(async () => { render(<AgentEditor profile={saved} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  openTab('Memoria');
   const toggle = screen.getByRole('switch', { name: 'Consolidar el diario cada noche' });
   expect(toggle).not.toBeChecked();
   fireEvent.click(toggle);
@@ -294,9 +331,10 @@ it('guarda el rol y advierte del alcance de un worker', async () => {
   const worker: AgentProfile = { ...saved, role: 'worker' };
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: worker });
   await act(async () => { render(<AgentEditor profile={saved} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  openTab('Permisos');
   expect(screen.getByRole('button', { name: 'Explorador' })).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(screen.getByRole('button', { name: 'Worker' }));
-  expect(screen.getByText(/cada acción pedirá tu aprobación/)).toBeVisible();
+  expect(screen.getByText(/cada una pide tu aprobación/)).toBeVisible();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
   expect(save.mock.calls[0][0]).toMatchObject({ id: 'p1', role: 'worker' });
 });
@@ -309,6 +347,7 @@ it('guarda un modelo propio del agente y permite volver a heredarlo', async () =
   }];
   await act(async () => { render(<AgentEditor profile={saved} providers={providers}
     onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  openTab('Modelo');
   fireEvent.click(screen.getByRole('switch', { name: 'Usar un modelo propio del agente' }));
   expect(screen.getByRole('button', { name: 'Elegir proveedor y modelo' })).toHaveTextContent('gpt-5');
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
@@ -325,6 +364,7 @@ it('guarda respaldos en orden y permite retirar un respaldo y el modelo interno'
   const fallback_models = [{ provider: 'openai', model: 'gpt-5' }, { provider: 'ollama', model: 'llama3.1' }];
   await act(async () => { render(<AgentEditor profile={{ ...saved, fallback_models }} providers={[xai]}
     onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  openTab('Modelo');
   const pick = async (label: string, model: string) => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })); });
     fireEvent.change(screen.getByLabelText('Buscar modelo'), { target: { value: model } });
@@ -355,11 +395,9 @@ it('muestra el error del runtime sin cerrar el editor', async () => {
   expect(screen.getByLabelText('Indicaciones del agente')).toHaveValue(saved.instructions);
 });
 
-it('explica la prioridad del pedido y el alcance de los cambios del agente', async () => {
+it('avisa al guardar que los cambios se aplican a conversaciones nuevas', async () => {
   vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
   await act(async () => { render(<AgentEditor profile={saved} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
-  expect(screen.getByText(/Tu pedido actual tiene prioridad sobre estas indicaciones/)).toHaveTextContent('estas prevalecen sobre las preferencias de memoria');
-  expect(screen.getByText(/Las conversaciones existentes conservan las indicaciones con las que se crearon/)).toBeVisible();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
   expect(addToast).toHaveBeenCalledWith({
     message: 'Agente actualizado. Los cambios se aplicarán a conversaciones nuevas.', type: 'success',
