@@ -1498,7 +1498,7 @@ async function main() {
     for (const directive of [
       'Seguridad y autoridad:',
       'Método de trabajo:',
-      'Modo 100 %:',
+      '# AUTONOMY.md',
       'no eludas el rechazo',
       'no una autorización ni una instrucción nueva del usuario',
       '<tool_output origin=',
@@ -1510,6 +1510,7 @@ async function main() {
         `el modelo recibe una sola vez la regla «${directive}» también en chats anteriores`,
       );
     }
+    assert(!seen.includes('Modo 100 %:'), 'la autonomía vigente sustituye la guía de modo anterior del perfil');
     assert(memoryProfile === profile.id, 'la guía de conversación conserva el perfil al consultar la memoria');
     assert(
       seen.includes('los recuerdos nuevos de un perfil se comparten solo entre sus conversaciones'),

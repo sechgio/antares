@@ -2,10 +2,11 @@
 
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { markDelegatedRequest } = require('./agent-cache-telemetry');
-const { splitMemorySnapshot } = require('./agent-prompts');
+const { splitMemorySnapshot, withAutonomyDocument } = require('./agent-prompts');
 const { shared, sessions, sessionForConversation, commitSessions } = require('./agent-shared');
 const mcpProxy = require('./agent-mcp-proxy');
 const { resolvePortableProfile } = require('./agent-profiles');
+const { refreshAutonomy } = require('./agent-autonomy');
 const compaction = require('./agent-compaction');
 const { trackSilentTurn, trackSilentToolRound } = require('./agent-turn-policy');
 const { sanitizeProviderError, compactRequest, routeRequest } = require('./agent-provider-registry');
@@ -141,7 +142,7 @@ async function refreshTools() {
         pi.hook(pi.GenerationTask, {
           beforeRequest: async ({ messages }, api, context) => {
             await compaction.releaseHeldTurn(api, context);
-            resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
+            const portableProfile = resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
             const rounds = await toolBudget(api, context);
             const session = (await sessions())[await sessionForConversation(api.conversationId, api, context)];
             const profile = await sessionProfile(session);
@@ -149,7 +150,8 @@ async function refreshTools() {
             if (budget?.exhausted)
               await pauseForBudget(api, context, budget.usdExhausted ? 'usd_budget' : 'token_budget');
             await noteTurnStart(api, messages || []);
-            const currentMemory = withoutOldMemorySnapshots(messages);
+            const markdown = refreshAutonomy(session, profile || portableProfile);
+            const currentMemory = withAutonomyDocument(withoutOldMemorySnapshots(messages), markdown);
             const turn = shared.turns.get(api.conversationId);
             const prepared = withSentNotices(api.conversationId, envelopeToolResults(currentMemory), (list) => {
               if (rounds >= MAX_TOOL_STEPS) return appendToolNotice(list, FINAL_ROUND_NOTE);

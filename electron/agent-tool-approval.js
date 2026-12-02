@@ -37,11 +37,24 @@ async function pendingUserApprovals(sessionId) {
   }
 }
 
+function automaticApprovalSource(name, { mode, rule }, scoped, neverAutoApprove, webAllowed) {
+  const source = channelApprovalSource(name, mode, rule, neverAutoApprove, webAllowed);
+  if (scoped?.decision === 'ask') return null;
+  if (scoped?.decision === 'allow') return 'scoped';
+  return source;
+}
+
+function channelApprovalSource(name, mode, rule, neverAutoApprove, webAllowed) {
+  if (rule === 'allow' && !neverAutoApprove.has(name)) return 'rule';
+  if (mode === 'full' && !neverAutoApprove.has(name) && rule !== 'ask') return 'full';
+  return rule !== 'ask' && webAllowed() ? 'web' : null;
+}
+
 async function resolveToolApproval(deps, admitted, policy, api, context) {
   const { NEVER_AUTO_APPROVE, webAlwaysAllowed, securityReviewWithModel, callKey, waitForDecision, scopedDenyBlock } =
     deps;
   const { call, spec, session, sessionId, enabledName } = admitted;
-  const { mode, rule, channel, scopedRules, mcpIdentity, unattendedApps } = policy;
+  const { channel, scopedRules, mcpIdentity, unattendedApps } = policy;
   const callId = dispatchCallId(call.id, api.taskId);
   const finishTerminalCheck = beginTerminalApprovalCheck(channel, sessionId, callId);
   let approval;
@@ -64,19 +77,12 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
       ...(approvedContext ? { context: approvedContext } : {}),
       ...(unattendedApps ? { unattended_apps: unattendedApps } : {}),
     }));
-    let autoSource =
-      rule === 'allow' && !NEVER_AUTO_APPROVE.has(call.name)
-        ? 'rule'
-        : mode === 'full' && !NEVER_AUTO_APPROVE.has(call.name) && rule !== 'ask'
-          ? 'full'
-          : rule !== 'ask' && webAlwaysAllowed(call.name, approvedContext)
-            ? 'web'
-            : null;
     // Una regla con alcance es más específica que el canal o el modo:
     // ask fuerza revisión manual; allow auto-aprueba incluso herramientas NEVER_AUTO_APPROVE
     // porque el usuario acotó exactamente la operación (comando, ruta, app o dominio).
-    if (scoped && scoped.decision === 'ask') autoSource = null;
-    else if (scoped && scoped.decision === 'allow') autoSource = 'scoped';
+    const autoSource = automaticApprovalSource(call.name, policy, scoped, NEVER_AUTO_APPROVE, () =>
+      webAlwaysAllowed(call.name, approvedContext),
+    );
     if (!MANUAL_ONLY.has(call.name) && autoSource && approval.status === 'pending') {
       ({ approval } = await bridge('agent_internal_approval_decide', {
         approval_id: approval.id,
@@ -141,4 +147,4 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
   }
 }
 
-module.exports = { pendingUserApprovals, resolveToolApproval };
+module.exports = { automaticApprovalSource, pendingUserApprovals, resolveToolApproval };
