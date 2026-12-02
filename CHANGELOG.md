@@ -8,6 +8,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+
+- Cada Bot sabe por escrito cuándo actuar y cuándo preguntarte.
+- Los Bots pueden darte un resumen matutino y avisarte solo cuando algo importa.
 - Al detener el cursor sobre un Bot en la barra lateral aparece una tarjeta con su avatar, descripción y la última respuesta con su antigüedad.
 - La página de Habilidades ocupa todo el ancho con una rejilla de tarjetas. Filtra por Todas, Pendientes o Activas, agrupa primero las pendientes de revisión y muestra el origen de cada habilidad.
 - El panel de cada Bot tiene una pestaña «Conectores» con los complementos y servidores MCP conectados. Un interruptor por conector permite o bloquea sus herramientas para ese Bot, y los que piden volver a autorizar muestran «Reconectar».
@@ -67,6 +70,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+- Ctrl+B abre y cierra el panel lateral al instante, y los atajos Ctrl+6, Ctrl+7 y Ctrl+Shift+D abren Configuración sin animación. Con el ratón, el panel lateral se desliza sobre el contenido en lugar de empujarlo y Configuración se cierra con la misma transición que los demás diálogos. El panel flotante de la barra lateral espera un instante antes de abrirse, así que cruzar el rail con el puntero ya no lo hace parpadear. El menú de cuenta y la lista de temas de Apariencia aparecen desde su botón. Cambiar de sección en Configuración es instantáneo y, con movimiento reducido, los diálogos aparecen con un fundido sin escalar.
 - La presentación de los agentes nuevos hace una pregunta a la vez. Las tarjetas del chat muestran opciones en filas y se adaptan al tema de Apariencia.
 - En el chat de un agente, **Enviar** e Intro añaden indicaciones al encargo en curso en el orden en que las envías. Las aprobaciones pendientes siguen a la espera de tu decisión.
 - La ventana de trabajo del agente llega a 256.000 tokens según el modelo. Al compactar, conserva extractos del encargo y de las correcciones recientes junto con rutas editadas y errores registrados. Las lecturas de archivo idénticas se abrevian en el contexto.
@@ -215,7 +219,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- Las pantallas Design, Volantes, Ubicaciones, Formatos PDF, AutoIMG y Canvas ya no saltan mientras cargan sus datos: dejan de mostrar avisos o estados vacíos que luego desaparecen, la hoja de Volantes aparece ya escalada y el selector Diseñar/Generar del Canvas no se mueve en ventanas estrechas. Los botones que cambian a «Guardando…» o «Creando…» conservan su ancho y los errores de formulario ya no empujan los botones de crear y cancelar.
+- El primer mensaje de un chat se envía mientras se actualiza el historial. La interfaz muestra «Enviando mensaje…» hasta confirmar la recepción.
+- El agente precarga el catálogo de skills y puede empezar a responder mientras se termina de revisar.
 - Si falla la compactación del agente, el aviso distingue el error del proveedor de un resumen truncado. Reanudar puede reintentar con el mismo modelo y solo continúa el encargo cuando se guarda un resumen válido.
 - El chat del agente muestra los permisos de terminal solo cuando requieren tu decisión, sin el destello de las autorizaciones automáticas.
 - Los Bots conservan el navegador durante las comprobaciones de cierre y dejan fuera del historial las respuestas que aún deben corregir. Una lectura nueva permite retomar un plan abierto y la última ronda de herramientas puede terminar con una entrega sin pedir Reanudar. Las esperas de procesos locales se despiertan al recibir el aviso de salida y la repetición sin avance se frena aunque el Bot escriba mensajes de progreso.
@@ -233,6 +238,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los gráficos de las páginas interactivas guardadas reservan espacio para las leyendas y tablas. La guía de creación enseña a apilar los gráficos al estrechar el panel y a desplazar las tablas anchas dentro de su bloque.
 - IPC con lotes grandes: los archivos elegidos desde el diálogo en unidades de red o mapeadas, o con una ruta cuya capitalización no coincide con la del disco (p. ej. `c:\`), ya no se rechazan como «path symlink escape». Validar miles de tokens de archivo en una llamada cuesta unas 14 veces menos en el proceso principal (5 000 tokens: de 680 ms a 48 ms), y separar en líneas respuestas grandes del backend ya no bloquea la ventana (60 MB: de 139 ms a 21 ms por fragmento). La vista previa de datos deja de pedir páginas de una hoja que ya no está seleccionada.
 - Animaciones y saltos de la interfaz: el panel lateral conserva su contenido mientras se cierra, cambiar de pestaña ya no muestra «Cargando...» mientras carga la vista nueva, la barra de scroll ya no desplaza el contenido y los toasts y el diálogo de confirmación tienen animación de salida. Las transiciones animan solo color, opacidad, sombra y `transform` (sin `transition-all`), con duraciones de 150–250 ms, y las utilidades globales, el tutorial y los toasts respetan `prefers-reduced-motion`. Las animaciones del padrón dejan de sobrescribir las globales `fadeIn`/`scaleIn`.
+- Las pantallas Design, Volantes, Ubicaciones, Formatos PDF, AutoIMG y Canvas ya no saltan mientras cargan sus datos: dejan de mostrar avisos o estados vacíos que luego desaparecen, la hoja de Volantes aparece ya escalada y el selector Diseñar/Generar del Canvas no se mueve en ventanas estrechas. Los botones que cambian a «Guardando…» o «Creando…» conservan su ancho y los errores de formulario ya no empujan los botones de crear y cancelar.
 - Las conversaciones del agente actualizan su copia de la memoria en el siguiente turno tras corregir, desactivar, reactivar, revertir o borrar un recuerdo.
 - El editor de rutinas del agente permite elegir la conversación de destino y muestra dónde se ejecuta cada rutina existente.
 - El Generador Reportes descarta la selección y los datos anteriores al importar otro archivo o cambiar de hoja; una carga pendiente, vacía o fallida ya no permite exportar un reporte con registros de la selección anterior.

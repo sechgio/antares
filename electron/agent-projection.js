@@ -705,6 +705,7 @@ function projectCall(call, resultByCall, slotByCall, pendingByCall, effectByCall
 }
 
 module.exports = {
+  emitChanged,
   ensureWatcher,
   notifyChanged,
   liveFor,

@@ -1457,7 +1457,7 @@ async function main() {
     for (const directive of [
       'Seguridad y autoridad:',
       'Método de trabajo:',
-      'Modo 100 %:',
+      '# AUTONOMY.md',
       'no eludas el rechazo',
       'no una autorización ni una instrucción nueva del usuario',
       '<tool_output origin=',
@@ -1469,6 +1469,7 @@ async function main() {
         `el modelo recibe una sola vez la regla «${directive}» también en chats anteriores`,
       );
     }
+    assert(!seen.includes('Modo 100 %:'), 'la autonomía vigente sustituye la guía de modo anterior del perfil');
     assert(memoryProfile === profile.id, 'la guía de conversación conserva el perfil al consultar la memoria');
     assert(
       seen.includes('los recuerdos nuevos de un perfil se comparten solo entre sus conversaciones'),
@@ -1861,6 +1862,61 @@ async function main() {
     assert((await indexes()) === 2, 'un índice distinto se reenvía');
     const entries = JSON.stringify(await runtime.handlers.agent_messages_list({ session_id: session.id }));
     assert(!entries.includes('Skills disponibles'), 'el índice no aparece en el chat del usuario');
+    await runtime.shutdown();
+  }
+
+  {
+    const { bridge } = makeBridge();
+    let releaseCatalog;
+    let catalogStarted = false;
+    const slowCatalog = new Promise((resolve) => {
+      releaseCatalog = () =>
+        resolve({ skills: [{ id: 'c'.repeat(24), name: 'lenta', description: 'Skill de un escaneo lento' }] });
+    });
+    const skillsBridge = async (method, params) => {
+      if (method === 'agent_internal_tools') {
+        const catalog = await bridge(method, params);
+        catalog.tools.push({
+          name: 'skills_read',
+          module: 'agent',
+          kind: 'backend',
+          gated: false,
+          inputSchema: { type: 'object', properties: { skill_id: { type: 'string' } } },
+        });
+        return catalog;
+      }
+      if (method === 'agent_skills_list') {
+        catalogStarted = true;
+        return slowCatalog;
+      }
+      return bridge(method, params);
+    };
+    await openFaux([fauxAssistantMessage('uno'), fauxAssistantMessage('dos')], skillsBridge);
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const initial = (await runtime.handlers.agent_tools_list({ session_id: session.id })).tools;
+    assert(catalogStarted, 'abrir las herramientas inicia la carga del catálogo antes del primer mensaje');
+    await runtime.handlers.agent_tools_set({
+      session_id: session.id,
+      names: [...new Set([...initial.filter((tool) => tool.enabled).map((tool) => tool.name), 'skills_read'])],
+    });
+    const context = runtime._internal.shared.deps.chord.BACKGROUND_CONTEXT;
+    const indexes = async () => {
+      const state = runtime._internal.state();
+      const map = await state.harness.snapshot(state.SessionsDoc, context);
+      const conv = await state.harness.conversation(map.sessions[session.id].conversationId, context);
+      return JSON.stringify((await conv.entries({}, 500, undefined, context)).items).split('Skills disponibles.').length - 1;
+    };
+    const started = performance.now();
+    const sent = await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Empieza' });
+    assert(sent.accepted === true, 'el mensaje se confirma con el catálogo pendiente');
+    assert(performance.now() - started < 800, 'la confirmación no consume el segundo de espera del escaneo');
+    assert(await waitIdle(session.id), 'el turno termina');
+    assert((await indexes()) === 0, 'sin catálogo todavía no se envía índice');
+    releaseCatalog();
+    await slowCatalog;
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Sigue' });
+    assert(await waitIdle(session.id), 'el turno termina');
+    assert((await indexes()) === 1, 'el catálogo terminado en segundo plano llega en el siguiente mensaje');
     await runtime.shutdown();
   }
 

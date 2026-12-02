@@ -74,6 +74,28 @@ def test_agent_keep_awake_validates_the_renderer_setting():
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate(invalid, schema)
 
+def test_agent_proactive_adds_optional_profile_settings_and_idea_actions():
+    import jsonschema
+
+    methods = _catalog()["methods"]
+    profile = methods["agent_profile_save"]["inputSchema"]
+    original = {"name": "Bot", "instructions": ""}
+    jsonschema.validate(original, profile)
+    jsonschema.validate({**original, "proactive": {"level": "active", "quiet_start": "22:00", "checkin_minutes": 60}}, profile)
+    for value in ({"level": "always"}, {"brief_at": "25:00"}, {"checkin_minutes": 0}, {"tools": []}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**original, "proactive": value}, profile)
+    settings = methods["agent_settings_set"]["inputSchema"]
+    jsonschema.validate({"proactive_daily_turns": 4}, settings)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"proactive_daily_turns": 31}, settings)
+    for method in ("agent_tasks_run", "agent_tasks_cancel"):
+        schema = methods[method]["inputSchema"]
+        jsonschema.validate({"id": "task"}, schema)
+        jsonschema.validate({"id": "idea", "idea": True}, schema)
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({"id": "idea", "idea": "true"}, schema)
+
 def test_supabase_admin_invoke_allows_only_the_two_admin_functions() -> None:
     import jsonschema
 
@@ -303,6 +325,19 @@ def test_agent_profile_proposal_id_is_optional_and_bounded():
     for invalid in (None, "constructor", "a" * 63, "a" * 64 + "\n"):
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({**params, "proposal_id": invalid}, schema)
+
+
+def test_agent_profile_house_rules_are_optional_and_bounded():
+    import jsonschema
+
+    schema = _catalog()["methods"]["agent_profile_save"]["inputSchema"]
+    params = {"name": "Revisor", "instructions": "Revisa documentos"}
+    jsonschema.validate(params, schema)
+    for rules in ("", "x" * 2000):
+        jsonschema.validate({**params, "house_rules": rules}, schema)
+    for invalid in (None, [], "x" * 2001):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**params, "house_rules": invalid}, schema)
 
 
 def test_agent_profile_tools_deny_is_an_optional_list_of_names():
