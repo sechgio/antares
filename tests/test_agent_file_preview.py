@@ -76,6 +76,27 @@ def test_excel_preserves_sheet_and_row_order_with_pagination(tmp_path: Path):
             file_preview.render_file(path, params)
 
 
+def test_excel_ignores_formatted_but_empty_rows_and_columns(tmp_path: Path):
+    from openpyxl import Workbook
+    from openpyxl.styles import PatternFill
+
+    path = tmp_path / "formato.xlsx"
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.append(["Título", None, "Total"])
+    sheet.append([None, "Dato", 12])
+    sheet.cell(row=51, column=129).fill = PatternFill("solid", fgColor="DDEEFF")
+    sheet.cell(row=40, column=8, value="")
+    workbook.save(path)
+    result = file_preview.render_file(path, {})
+    assert result["total_rows"] == 2 and result["total_columns"] == 3 and result["pages"] == 1
+    assert result["rows"] == [["Título", "", "Total"], ["", "Dato", "12"]]
+    assert result["truncated"] is False
+    with pytest.raises(ValueError, match="existe"):
+        file_preview.render_file(path, {"page": 1})
+
+
 def test_excel_bounds_wide_and_long_cells(tmp_path: Path):
     from openpyxl import Workbook
 
@@ -239,3 +260,56 @@ def test_archive_entry_count_is_bounded(tmp_path: Path):
             archive.writestr(f"entry-{index}", "")
     with pytest.raises(ValueError, match="descomprimido"):
         file_preview.render_file(path, {})
+
+
+def test_excel_layout_keeps_number_formats_widths_merges_and_styles(tmp_path: Path):
+    import datetime as dt
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+    path = tmp_path / "reporte.xlsx"
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet["A1"] = "Reporte"
+    sheet["A1"].font = Font(bold=True, size=14)
+    sheet["A1"].alignment = Alignment(horizontal="center")
+    sheet.merge_cells("A1:C1")
+    sheet.append(["Fecha", "Monto", "Avance"])
+    sheet["A2"].fill = PatternFill("solid", fgColor="FF4472C4")
+    sheet["A2"].font = Font(color="FFFFFFFF")
+    sheet["A2"].border = Border(bottom=Side(style="medium", color="FF000000"))
+    sheet.append([dt.datetime(2026, 10, 7, 15, 30), -3509.3, 0.159])
+    sheet["A3"].number_format = "dd/mm/yyyy hh:mm"
+    sheet["B3"].number_format = '"S/" #,##0.00;"S/" (#,##0.00)'
+    sheet["C3"].number_format = "0.0%"
+    sheet.column_dimensions["B"].width = 20
+    sheet.row_dimensions[1].height = 30
+    workbook.save(path)
+    result = file_preview.render_file(path, {})
+    assert result["rows"][2] == ["07/10/2026 15:30", "S/ (3,509.30)", "15.9%"]
+    assert result["columns"] == [64, 145, 64]
+    assert result["heights"] == [40.0, None, None]
+    assert result["merges"] == [[1, 0, 1, 2]]
+    title = result["palette"][result["styles"][0][0]]
+    assert title["b"] == 1 and title["align"] == "center" and title["size"] == 18.7
+    header = result["palette"][result["styles"][1][0]]
+    assert header["bg"] == "#4472C4" and header["color"] == "#FFFFFF" and header["bb"] == "2px solid #000000"
+    assert result["palette"][result["styles"][2][1]]["num"] == 1
+
+
+@pytest.mark.parametrize(("value", "fmt", "expected"), [
+    (1987.7, '_-"S/"* #,##0.00_-;-"S/"* #,##0.00_-;_-"S/"* "-"??_-;_-@_-', "S/ 1,987.70"),
+    (-5, '"S/" #,##0.00', "-S/ 5.00"),
+    (0, '_-"S/"* #,##0.00_-;-"S/"* #,##0.00_-;_-"S/"* "-"??_-;_-@_-', "S/ -"),
+    (42, "000", "042"),
+    (3.14159, "0.##", "3.14"),
+    (3.0, "0.##", "3"),
+    (1234567.891, "General", "1234567.891"),
+    (True, "General", "VERDADERO"),
+])
+def test_excel_number_formats_render_like_excel(value: object, fmt: str, expected: str):
+    from backend.core.agent import sheet_layout
+
+    assert sheet_layout.display(value, fmt) == expected

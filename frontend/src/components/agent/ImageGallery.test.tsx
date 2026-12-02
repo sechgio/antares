@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { agentApi, type AgentImageArtifact } from '../../api/agentApi';
 import ArtifactCard, { ArtifactList } from './ArtifactCard';
 import { AssistantTurn, groupTurns, placeArtifacts } from './AgentTimeline';
+import { _resetImagePreviewCache } from './imagePreviewCache';
 
 const { addToast } = vi.hoisted(() => ({ addToast: vi.fn() }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
@@ -12,7 +13,19 @@ const artifact: AgentImageArtifact = { id: 'images-1', kind: 'image', family: 'i
   { name: 'cuadrillas.png', title: 'Cuadrillas MB', sha256: 'three', mime: 'image/png', size: 1000, width: 900, height: 600 },
 ] };
 
-beforeEach(() => { vi.restoreAllMocks(); addToast.mockClear(); });
+class VisibleObserver {
+  constructor(private callback: IntersectionObserverCallback) {}
+  observe(target: Element) { this.callback([{ isIntersecting: true, target } as IntersectionObserverEntry], this as unknown as IntersectionObserver); }
+  unobserve() {}
+  disconnect() {}
+}
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  vi.stubGlobal('IntersectionObserver', VisibleObserver);
+  addToast.mockClear();
+  _resetImagePreviewCache();
+});
 
 it('carga los previews por identidad y permite ampliar, navegar, ajustar y cerrar con Escape', async () => {
   const action = vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) => ({ png_base64: 'png', sha256: params.sha256 }));
@@ -27,10 +40,11 @@ it('carga los previews por identidad y permite ampliar, navegar, ajustar y cerra
   const viewer = screen.getByRole('dialog', { name: 'Metrado por día' });
   expect(viewer).toHaveAttribute('aria-modal', 'true');
   await within(viewer).findByRole('img', { name: 'Metrado por día' });
-  expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ file_index: 0, full_size: true, sha256: 'one' }));
+  expect(action).toHaveBeenCalledWith(expect.objectContaining({ file_index: 0, full_size: true, sha256: 'one' }));
+  expect(action).toHaveBeenCalledWith(expect.objectContaining({ file_index: 1, full_size: true, sha256: 'two' }));
   fireEvent.click(within(viewer).getByRole('button', { name: 'Ampliar imagen' }));
   expect(within(viewer).getByRole('button', { name: 'Ajustar imagen' })).toHaveAttribute('aria-pressed', 'true');
-  expect(action).toHaveBeenCalledTimes(4);
+  expect(action).toHaveBeenCalledTimes(5);
   fireEvent.keyDown(within(viewer).getByRole('button', { name: 'Imagen siguiente' }), { key: 'ArrowRight' });
   await screen.findByRole('dialog', { name: 'Trabajos por día' });
   expect(within(viewer).getByRole('button', { name: 'Ampliar imagen' })).toHaveAttribute('aria-pressed', 'false');
@@ -110,4 +124,70 @@ it('el resultado de images_show aparece dentro de la respuesta del agente que lo
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     view.unmount();
   }
+});
+
+it('varias galerías seguidas comparten una sola fila de miniaturas', async () => {
+  vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) => ({ png_base64: 'png', sha256: params.sha256 }));
+  const second: AgentImageArtifact = { ...artifact, id: 'images-2' };
+  render(<ArtifactList artifacts={[artifact, second]} sessionId="s1" onRefresh={vi.fn()} />);
+  const [first, next] = screen.getAllByRole('region', { name: 'Imágenes generadas' });
+  expect(first.parentElement?.parentElement).toBe(next.parentElement?.parentElement);
+  await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(6));
+});
+
+it('navegar en el visor usa la imagen precargada sin volver a pedirla ni mostrar carga', async () => {
+  const action = vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) =>
+    ({ png_base64: `${params.full_size ? 'full' : 'thumb'}-${params.sha256}`, sha256: params.sha256 }));
+  render(<ArtifactCard artifact={artifact} sessionId="s1" onRefresh={vi.fn()} />);
+  await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(3));
+  fireEvent.click(screen.getByRole('button', { name: 'Ampliar Metrado por día' }));
+  const viewer = screen.getByRole('dialog');
+  await waitFor(() => expect(within(viewer).getByRole('img')).toHaveAttribute('src', 'data:image/png;base64,full-one'));
+  await waitFor(() => expect(action).toHaveBeenCalledWith(expect.objectContaining({ file_index: 1, full_size: true })));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const calls = action.mock.calls.length;
+  fireEvent.click(within(viewer).getByRole('button', { name: 'Imagen siguiente' }));
+  expect(within(viewer).getByRole('img')).toHaveAttribute('src', 'data:image/png;base64,full-two');
+  expect(within(viewer).queryByRole('status')).not.toBeInTheDocument();
+  fireEvent.click(within(viewer).getByRole('button', { name: 'Imagen anterior' }));
+  expect(within(viewer).getByRole('img')).toHaveAttribute('src', 'data:image/png;base64,full-one');
+  await waitFor(() => expect(action.mock.calls.length).toBe(calls + 1));
+});
+
+it('las miniaturas se muestran aunque la conversación tenga más imágenes que la caché', async () => {
+  vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) => ({ png_base64: 'png', sha256: params.sha256 }));
+  const many: AgentImageArtifact = { ...artifact, files: Array.from({ length: 40 }, (_, index) =>
+    ({ ...artifact.files[0], title: `Página ${index + 1}`, sha256: `hash-${index}` })) };
+  render(<ArtifactCard artifact={many} sessionId="s1" onRefresh={vi.fn()} />);
+  await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(40));
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+});
+
+it('una galería fuera de pantalla no pide miniaturas hasta acercarse a la vista', async () => {
+  let reveal: (() => void) | undefined;
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private callback: IntersectionObserverCallback) {}
+    observe(target: Element) { reveal = () => this.callback([{ isIntersecting: true, target } as IntersectionObserverEntry], this as unknown as IntersectionObserver); }
+    unobserve() {}
+    disconnect() {}
+  });
+  const action = vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) => ({ png_base64: 'png', sha256: params.sha256 }));
+  render(<ArtifactCard artifact={artifact} sessionId="s1" onRefresh={vi.fn()} />);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(action).not.toHaveBeenCalled();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  act(() => reveal?.());
+  await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(3));
+});
+
+it('reintenta sola una miniatura rechazada por presión de memoria', async () => {
+  let calls = 0;
+  vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) => {
+    if (++calls === 1) throw Object.assign(new Error('Memoria'), { category: 'MEMORY_PRESSURE', details: { retry_after_ms: 1 } });
+    return { png_base64: 'png', sha256: params.sha256 };
+  });
+  render(<ArtifactCard artifact={{ ...artifact, files: [artifact.files[0]] }} sessionId="s1" onRefresh={vi.fn()} />);
+  expect(await screen.findByRole('img')).toHaveAttribute('src', 'data:image/png;base64,png');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(calls).toBe(2);
 });

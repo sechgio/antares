@@ -23,6 +23,16 @@ function ArtifactAction({ label, icon: Icon, title = label, ...props }: {
 
 const VISIBLE_RESULTS = 2;
 
+function groupImageRuns(artifacts: AgentArtifact[]): AgentArtifact[][] {
+  const runs: AgentArtifact[][] = [];
+  for (const artifact of artifacts) {
+    const last = runs[runs.length - 1];
+    if (last && artifact.kind === 'image' && last[0].kind === 'image') last.push(artifact);
+    else runs.push([artifact]);
+  }
+  return runs;
+}
+
 export function ArtifactList({ artifacts, sessionId, onRefresh, onOpenModule }: {
   artifacts: AgentArtifact[]; sessionId: string; onRefresh: () => void; onOpenModule?: (module: string, id?: string) => void;
 }) {
@@ -37,11 +47,16 @@ export function ArtifactList({ artifacts, sessionId, onRefresh, onOpenModule }: 
           {hidden === 1 ? 'Mostrar 1 resultado anterior' : `Mostrar ${hidden} resultados anteriores`}
         </button>
       )}
-      {artifacts.slice(hidden).map((artifact) => (
-        <div key={artifact.id} id={`agent-artifact-${artifact.id}`} className="scroll-mt-4">
-          <ArtifactCard artifact={artifact} sessionId={sessionId} onRefresh={onRefresh} onOpenModule={onOpenModule} />
-        </div>
-      ))}
+      {groupImageRuns(artifacts.slice(hidden)).map((run) => {
+        const cards = run.map((artifact) => (
+          <div key={artifact.id} id={`agent-artifact-${artifact.id}`} className="shrink-0 scroll-mt-4">
+            <ArtifactCard artifact={artifact} sessionId={sessionId} onRefresh={onRefresh} onOpenModule={onOpenModule} />
+          </div>
+        ));
+        return run[0].kind === 'image'
+          ? <div key={run[0].id} className="flex snap-x gap-2 overflow-x-auto pb-1">{cards}</div>
+          : cards;
+      })}
     </div>
   );
 }

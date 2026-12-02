@@ -105,6 +105,24 @@ it('abre la evidencia de archivo del plan con el visor y la sesión actuales', a
   expect(preview).toHaveBeenLastCalledWith(session.id, { kind: 'resource', resource: 'anexo.txt' }, 0, 0);
 });
 
+it('oculta el plan completado de un encargo anterior al pedir algo nuevo', async () => {
+  const plan = { goal: 'Revisar el informe', steps: [{ title: 'Contrastar el anexo', status: 'done' as const, evidence: 'Cifras comprobadas' }] };
+  const planned = { role: 'assistant' as const, content: '', ts: 1, tool_calls: [
+    { id: 'p', name: 'task_plan', params: plan, status: 'done' as const, gated: false }] };
+  const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, plan,
+    messages: [planned, { role: 'assistant', content: 'Informe revisado', ts: 2 }] });
+  const { unmount } = render(<AgentView />);
+  await clickChat('Primera');
+  expect(await screen.findByText('Plan completado')).toBeVisible();
+  unmount();
+  list.mockResolvedValue({ ...empty, plan, messages: [planned, { role: 'assistant', content: 'Informe revisado', ts: 2 },
+    { role: 'user', content: 'Ahora otro tema', ts: 3 }, { role: 'assistant', content: 'Entendido', ts: 4 }] });
+  render(<AgentView />);
+  await clickChat('Primera');
+  expect(await screen.findByText('Entendido')).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Plan del agente' })).not.toBeInTheDocument();
+});
+
 function openComposerOptions() {
   const options = screen.getByRole('button', { name: 'Opciones del mensaje' });
   if (options.getAttribute('aria-expanded') === 'false') fireEvent.click(options);
@@ -245,7 +263,7 @@ it('cambia de Normal a Detallado y vuelve en el chat del Bot', async () => {
     status: 'pending', created_at: 2, decided_at: null }] });
   const { unmount } = render(<AgentView />);
   expect(await screen.findByText('Reviso el informe.')).toBeVisible();
-  expect(screen.getByText('1 acción por revisar')).toBeVisible();
+  expect(screen.queryByText(/por revisar/)).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Permitir esta acción' })).toBeVisible();
   expect(screen.queryByText('informe.txt')).not.toBeInTheDocument();
   expect(screen.queryByText(/No se pudo abrir Word/)).not.toBeInTheDocument();
@@ -268,7 +286,7 @@ it('cambia de Normal a Detallado y vuelve en el chat del Bot', async () => {
   expect(await screen.findByText('Reviso el informe.')).toBeVisible();
   expect(screen.getByText('Listo')).toBeVisible();
   expect(screen.queryByText('informe.txt')).not.toBeInTheDocument();
-  expect(screen.getByText('1 acción por revisar')).toBeVisible();
+  expect(screen.queryByText(/por revisar/)).not.toBeInTheDocument();
 });
 
 it('crea el agente y abre su conversación sin enviar mensajes ni duplicarla al editar', async () => {
@@ -1392,8 +1410,8 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
     tool_calls: [{ ...call, name: 'shell_run', params: { command: 'npm test' }, result: '{"stdout":"Salida interna"}' }],
   }] });
   await act(async () => { update(); });
-  expect(transcript.getAllByText('Trabajando en ello')).toHaveLength(1);
-  expect(screen.queryByText('Ejecutando algunos comandos')).not.toBeInTheDocument();
+  expect(await transcript.findAllByText('Ejecutando algunos comandos', {}, { timeout: 2000 })).toHaveLength(1);
+  expect(screen.queryByText('npm test')).not.toBeInTheDocument();
   expect(screen.queryByText('Salida interna')).not.toBeInTheDocument();
   expect(screen.queryByRole('log')).not.toBeInTheDocument();
 
@@ -1405,12 +1423,12 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
   fireEvent.click(menu);
   fireEvent.click(screen.getByRole('menuitemradio', { name: /Normal/ }));
   expect(screen.queryByRole('log')).not.toBeInTheDocument();
-  expect(transcript.getByText('Trabajando en ello')).toBeVisible();
+  expect(transcript.getByText('Ejecutando algunos comandos')).toBeVisible();
 
   list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant, content: 'Encontré el informe', partial: true }] });
   await act(async () => { update(); });
   expect(transcript.getByText('Encontré el informe')).toBeVisible();
-  expect(transcript.getAllByText('Trabajando en ello')).toHaveLength(1);
+  expect(await transcript.findAllByText('Trabajando en ello', {}, { timeout: 2000 })).toHaveLength(1);
   expect(transcript.getByAltText('Revisor')).toHaveAttribute('data-working', 'true');
   list.mockResolvedValue({ ...empty, messages: [{ ...assistant, content: 'El informe está en Documentos.' }] });
   await act(async () => { update(); });
@@ -2779,18 +2797,17 @@ it('respeta movimiento reducido al ir al final del historial', async () => {
   render(<AgentView />);
   await act(async () => {});
   const transcript = screen.getByRole('region', { name: 'Mensajes' });
-  const jumpRow = transcript.nextElementSibling;
-  expect(jumpRow).toHaveClass('h-10', 'shrink-0');
+  expect(screen.queryByRole('button', { name: /Ir al final/ })).not.toBeInTheDocument();
   Object.defineProperties(transcript, { scrollHeight: { configurable: true, value: 1000 }, clientHeight: { configurable: true, value: 200 } });
   fireEvent.scroll(transcript);
   vi.mocked(transcript.scrollTo).mockClear();
   const jump = screen.getByRole('button', { name: /Ir al final/ });
-  expect(jumpRow).toContainElement(jump);
-  expect(jump).not.toHaveClass('absolute');
+  expect(transcript.nextElementSibling).toHaveClass('h-0', 'shrink-0');
+  expect(transcript.nextElementSibling).toContainElement(jump);
+  expect(jump).toHaveClass('absolute');
   fireEvent.click(jump);
   expect(transcript.scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: 'instant' });
   expect(jump).not.toBeInTheDocument();
-  expect(transcript.nextElementSibling).toBe(jumpRow);
 });
 
 it.each([false, true])('sigue el final cuando un turno crece sin mensajes nuevos salvo si se lee arriba: %s', async (readingAbove) => {
@@ -2871,6 +2888,9 @@ it('confirma la recepción solo tras la admisión y conserva ese recibo si falla
   expect(receipts.getByText('Enviando mensaje…')).toBeVisible();
   expect(screen.queryByRole('region', { name: 'Mensajes en cola' })).not.toBeInTheDocument();
   expect(receipts.queryByText('Mensaje recibido.')).not.toBeInTheDocument();
+  const transcript = within(screen.getByRole('region', { name: 'Mensajes' }));
+  expect(transcript.getByText('Enviando tu mensaje')).toBeVisible();
+  expect(transcript.queryByText('Trabajando en ello')).not.toBeInTheDocument();
   list.mockRejectedValue(new Error('No se pudo leer el historial'));
   await act(async () => { admitted.resolve({ accepted: true }); });
   expect(receipts.getByText('Mensaje recibido.')).toBeVisible();

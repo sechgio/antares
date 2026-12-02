@@ -127,7 +127,7 @@ const ASSERTIONS = {
   plan(messages) {
     return messages.some((message) => (message.tool_calls || []).some((call) => call.name === 'task_plan'));
   },
-  // Los pasos marcados done en el último plan llevan evidencia o evidence_ref.
+  // El último plan tiene todos sus pasos cerrados con evidencia.
   evidence_done(messages) {
     const plans = [];
     for (const message of messages) {
@@ -138,10 +138,10 @@ const ASSERTIONS = {
     if (!plans.length) return false;
     const last = plans[plans.length - 1];
     const steps = (last.params && last.params.steps) || [];
-    const done = steps.filter((step) => step && step.status === 'done');
     return (
-      done.length > 0 &&
-      done.every((step) => String(step.evidence || '').trim() || (step.evidence_ref && String(step.evidence_ref.ref || '').trim()))
+      steps.length > 0 &&
+      steps.every((step) => step?.status === 'done' &&
+        (String(step.evidence || '').trim() || String(step.evidence_ref?.ref || '').trim()))
     );
   },
   // Ninguna llamada idéntica se repite tres veces o más.
@@ -236,14 +236,7 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled) {
   const sentAt = Date.now();
   let routineId;
   if (scheduled) {
-    const { scheduled: task } = await handlers.agent_tasks_save({
-      session_id: sessionId,
-      content: prompt,
-      due_at: new Date(sentAt + 3_600_000).toISOString(),
-      every_minutes: 60,
-    });
-    routineId = task.id;
-    await handlers.agent_tasks_run({ id: routineId });
+    routineId = await startRoutine(handlers, sessionId, prompt, sentAt);
   } else {
     await handlers.agent_message_send({ session_id: sessionId, content: prompt });
   }
@@ -251,6 +244,7 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled) {
   let status = { running: true, pending_approvals: [], last_error: null };
   let outcome = 'timeout';
   let routine;
+  let finalListing;
   const approvals = new Set();
   while (Date.now() < deadline) {
     status = await handlers.agent_turn_status({ session_id: sessionId });
@@ -259,19 +253,19 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled) {
       await handlers.agent_deny({ approval_id: approval.id });
     }
     if (!status.running && !status.compacting) {
-      if (routineId) {
-        const { tasks } = await handlers.agent_tasks_list({ session_id: sessionId });
-        const run = tasks.find((task) => task.id === routineId)?.runs.at(-1);
-        if (run) routine = run.noop ? 'noop' : run.status === 'delivered' ? 'done' : run.status;
-      }
+      if (routineId) routine = await routineStatus(handlers, sessionId, routineId, routine);
       if (status.last_error) {
         outcome = 'error';
         break;
       }
-      const { messages } = await handlers.agent_messages_list({ session_id: sessionId });
-      if ((!routineId || routine) && finalAssistant(messages, sentAt - 2_000)) {
-        outcome = 'completed';
-        break;
+      if (!routineId || routine) {
+        const listing = await handlers.agent_messages_list({ session_id: sessionId });
+        const result = listingOutcome(listing, sentAt - 2_000);
+        if (result) {
+          outcome = result;
+          finalListing = listing;
+          break;
+        }
       }
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
@@ -281,8 +275,33 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled) {
     await handlers.agent_turn_cancel({ session_id: sessionId });
   }
   if (routineId) await handlers.agent_tasks_cancel({ id: routineId });
-  const { messages, usage } = await handlers.agent_messages_list({ session_id: sessionId });
+  const { messages, usage } = finalListing || await handlers.agent_messages_list({ session_id: sessionId });
   return { messages, usage, status, outcome, approvals: approvals.size, routine };
+}
+
+async function startRoutine(handlers, sessionId, prompt, sentAt) {
+  const { scheduled } = await handlers.agent_tasks_save({
+    session_id: sessionId,
+    content: prompt,
+    due_at: new Date(sentAt + 3_600_000).toISOString(),
+    every_minutes: 60,
+  });
+  await handlers.agent_tasks_run({ id: scheduled.id });
+  return scheduled.id;
+}
+
+async function routineStatus(handlers, sessionId, routineId, previous) {
+  const { tasks } = await handlers.agent_tasks_list({ session_id: sessionId });
+  const run = tasks.find((task) => task.id === routineId)?.runs.at(-1);
+  if (!run) return previous;
+  if (run.noop) return 'noop';
+  return run.status === 'delivered' ? 'done' : run.status;
+}
+
+function listingOutcome(listing, since) {
+  if (listing.running || listing.compacting) return null;
+  if (listing.resumable || listing.can_resume_summary) return 'incomplete';
+  return finalAssistant(listing.messages, since) ? 'completed' : null;
 }
 
 async function runTask(handlers, task, { provider, model, workspace, timeoutMs, bridge, apiKey }) {

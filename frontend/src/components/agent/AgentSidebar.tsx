@@ -16,7 +16,7 @@ import { BotHoverCard, SessionRow, SidebarGroupLabel, SidebarSearch, botActivity
 const AGENT_LIMIT = 6;
 
 const BOT_HEADER_BUTTON =
-  'flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--agent-sidebar-muted)] hover:bg-[var(--agent-sidebar-hover)] hover:text-[var(--agent-sidebar-title)]';
+  'flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--agent-sidebar-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--agent-sidebar-title)]';
 
 const UsagePanel = lazy(() => import('./UsagePanel'));
 
@@ -179,7 +179,7 @@ export function AgentSidebar({
                     onNewConversation={startConversation}
                     onRename={(name) => renameProfile(profile, name)}
                     onDelete={() => void removeProfile(profile)}
-                    className={`group relative flex h-12 shrink-0 items-center gap-1 rounded-lg pl-1 pr-8 transition-colors ${activeProfile?.id === profile.id ? 'bg-[var(--agent-sidebar-hover)]' : 'hover:bg-[var(--agent-sidebar-hover)]'} ${menu.hidden ? 'opacity-60' : ''}`}
+                    className={`group relative flex h-12 shrink-0 items-center gap-0.5 rounded-lg pl-1 pr-8 transition-colors ${activeProfile?.id === profile.id ? 'bg-[var(--agent-sidebar-hover)]' : 'hover:bg-[var(--agent-sidebar-hover)]'} ${menu.hidden ? 'opacity-60' : ''}`}
                   >
                     <BotHoverCard profile={profile} reply={reply} now={botClock}>
                       {function renderProfileRowButton(hover) {
@@ -191,7 +191,7 @@ export function AgentSidebar({
                           onClick={() => void openProfileSession(profile)}
                         >
                           <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={32} />
-                          <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="flex min-w-0 flex-1 flex-col pr-1.5">
                             <span className="flex min-w-0 items-center justify-between gap-1.5">
                               <span
                                 className={`truncate text-base leading-snug text-[var(--agent-sidebar-title)] ${menu.unread ? 'font-semibold' : ''}`}
@@ -216,10 +216,7 @@ export function AgentSidebar({
                     </BotHoverCard>
                     {historyToggle(profile.id, profile.name, BOT_HEADER_BUTTON)}
                     {menu.unread && (
-                      <span
-                        aria-hidden="true"
-                        className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent-primary)] group-hover:hidden"
-                      />
+                      <span aria-hidden="true" className="mx-1 h-2 w-2 shrink-0 rounded-full bg-[var(--accent-primary)]" />
                     )}
                   </SidebarItemMenu>
                   {renderHistory(profile.id, profile.name)}
@@ -240,6 +237,7 @@ export function AgentSidebar({
                   }}
                   onRename={(name) => renameProfile(profile, name)}
                   onDelete={() => void removeProfile(profile)}
+                  revealOnHover
                   className={`group relative flex min-w-0 flex-col items-center rounded-2xl px-1 pb-2 pt-2.5 transition-colors ${active ? 'bg-[var(--bg-input)]' : 'hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)]'} ${menu.hidden ? 'opacity-60' : ''}`}
                 >
                   <BotHoverCard profile={profile} reply={activityFor(profile)} now={botClock}>

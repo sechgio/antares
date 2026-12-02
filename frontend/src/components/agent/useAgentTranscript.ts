@@ -18,7 +18,7 @@ import { useToast } from '../../hooks/useToast';
 import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 import { groupTurns, placeArtifacts, placePanels, type TranscriptView } from './AgentTimeline';
 import { useConversationAttention } from './useConversationAttention';
-import { reuseMessages, isPartialMessage } from './agentMessageSnapshot';
+import { reuseMessages, isPartialMessage, visiblePlan } from './agentMessageSnapshot';
 import { useAgentProgress } from './useAgentProgress';
 
 const POLL_MS = 1500;
@@ -465,7 +465,7 @@ export function useAgentTranscript({
     setRunning,
     delegations,
     rooms,
-    plan,
+    plan: visiblePlan(plan, messages),
     canResume,
     canResumeSummary,
     tokenBudget,

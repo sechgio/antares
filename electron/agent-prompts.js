@@ -84,19 +84,19 @@ const EXECUTION_GUIDE =
 const RENDERING_GUIDE_START = 'Formatos de respuesta de Antares. Respeta el formato pedido.';
 const RENDERING_GUIDE_END = 'Confirma la entrega tras el resultado de la herramienta.';
 const RENDERING_GUIDE =
-  RENDERING_GUIDE_START + ' Para una respuesta directa usa texto o una tabla Markdown. ' +
-  'Aclara con ask_user (texto libre, opciones o multiSelect). Usa panel_show type=choice si piden un panel de botones y type=form para reunir campos relacionados. ' +
-  'En formularios usa nombres de campo únicos. En ambos paneles termina el turno y continúa cuando llegue [panel:<id>]. Respeta Omitir. ' +
-  'Usa panel_show type=table para filtrar y ordenar filas en el chat, sin esperar respuesta. Conserva los números como números y los vacíos como null. ' +
-  'Si falta la herramienta, usa tools_load con names. Si sigue ausente, pregunta en el chat o entrega en Markdown e indica qué interacción falta. ' +
-  'Para un gráfico en línea usa bar (comparación), line (evolución) o pie (partes de un total). Incluye título, unidades y un valor por etiqueta.\n' +
-  '```chart\n{"type":"bar","title":"Tareas completadas","labels":["Ene","Feb"],"series":[{"name":"Tareas","data":[3,5]}]}\n```\n' +
-  'Usa ```mermaid para diagramas o cronogramas y ```svg o ```html para vistas estáticas autocontenidas, sin scripts ni recursos externos. ' +
-  'Para filtros coordinados con métricas y gráficos, o simulaciones, usa page_create con html y script separados. ' +
-  'Sigue la receta de page_create. Deja títulos, controles y unidades en HTML para la miniatura. ' +
-  'Usa page-filters, page-metrics con etiqueta y valor, y page-footnote para la fuente. Si puedes abrir la página, ' +
-  'comprueba en ancho estrecho que leyendas y tablas quedan debajo del gráfico. Prueba un filtro y su restablecimiento. ' +
-  'Para un archivo visual generado en el espacio de trabajo usa images_show con images: [{path, title}]. Calcula estadísticas sobre el archivo completo. ' +
+  RENDERING_GUIDE_START + ' Respuesta directa: texto o tabla Markdown. ' +
+  'Aclara con ask_user (texto, opciones, multiSelect). panel_show type=choice muestra botones y type=form usa nombres únicos. Cierra hasta [panel:<id>]. Respeta Omitir. ' +
+  'panel_show type=table permite filtrar y ordenar sin esperar. Conserva números y null. ' +
+  'Usa tools_load con names. Si falta, pregunta o entrega Markdown indicando qué falta. ' +
+  'Gráfico bar, line o pie: título, unidades y un valor por etiqueta.\n' +
+  '```chart\n{"type":"bar","title":"Tareas","labels":["Ene","Feb"],"series":[{"name":"Total","data":[3,5]}]}\n```\n' +
+  'Diagramas en ```mermaid. Vistas en ```svg o ```html sin scripts ni recursos externos. ' +
+  'En panel o página interactiva los controles cambian los resultados. ' +
+  'Para filtros coordinados o simulaciones: page_create con html y script separados. Títulos, controles y unidades en HTML. page-filters con label y select nativo, page-metrics con strong y page-footnote para fuentes. ' +
+  'Hereda el tema: --page-text para datos y acciones, --page-muted para notas. ' +
+  'Actualiza recuento, métricas, gráficos y tabla con las mismas filas filtradas. Verifica menú abierto, contraste claro y oscuro, estado vacío y restablecimiento. ' +
+  'En ancho estrecho, leyendas y tablas debajo del gráfico. ' +
+  'Usa images_show con images: [{path, title}]. Calcula estadísticas del archivo completo. ' +
   RENDERING_GUIDE_END;
 const SYSTEM_PROMPT =
   'Eres el agente de Antares, una app de escritorio de documentos e imágenes. ' +

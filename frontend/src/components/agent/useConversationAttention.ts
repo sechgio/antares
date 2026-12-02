@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AgentApproval, AgentMessage, AgentPanel, AgentQuestion } from '../../api/agentApi';
-import { activityText } from './statusPhrase';
+import { activityText, liveStatus, planStepText } from './statusPhrase';
 
 type ConversationAttention = { key: string; text: string } & (
   | { kind: 'stale' | 'working' }
@@ -30,10 +30,9 @@ export function useConversationAttention({
 }) {
   const announcedRef = useRef(new Set<string>());
   const [announcement, setAnnouncement] = useState<{ key: string; text: string } | null>(null);
-  const activeCall = messages
-    .flatMap((message) => message.tool_calls ?? [])
-    .reverse()
-    .find((call) => call.status === 'running');
+  const turnStart = messages.map((message) => message.role).lastIndexOf('user') + 1;
+  const turnCalls = messages.slice(turnStart).flatMap((message) => message.tool_calls ?? []);
+  const activeCall = [...turnCalls].reverse().find((call) => call.status === 'running');
   const attention: ConversationAttention | null = changingSession
     ? null
     : messagesStale
@@ -57,7 +56,7 @@ export function useConversationAttention({
               ? {
                   kind: 'working',
                   key: `working:${activeCall?.id ?? 'turn'}`,
-                  text: activityText(activeCall?.name, compactTranscript),
+                  text: liveStatus(activityText(activeCall, compactTranscript), planStepText(turnCalls)),
                 }
               : null
             : openPanel

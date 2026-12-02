@@ -118,9 +118,13 @@ const cases = {
     const guide = RENDERING_GUIDE;
     assert.match(guide, /ask_user.*panel_show type=choice.*type=form/);
     assert.match(guide, /panel_show type=table.*filtrar y ordenar/);
+    assert.match(guide, /panel o página interactiva.*controles cambian los resultados/);
     assert.match(guide, /filtros coordinados.*page_create/);
+    assert.match(guide, /recuento, métricas, gráficos y tabla con las mismas filas filtradas.*estado vacío/);
+    assert.match(guide, /page-filters con label y select nativo/);
+    assert.match(guide, /--page-text para datos y acciones.*menú abierto, contraste claro y oscuro/);
     assert.match(guide, /ancho estrecho.*leyendas y tablas.*debajo del gráfico/);
-    assert.match(guide, /Prueba un filtro y su restablecimiento/);
+    assert.match(guide, /Verifica menú abierto, contraste claro y oscuro, estado vacío y restablecimiento/);
     assert.match(guide, /```mermaid.*```svg.*```html/);
     const chart = guide.match(/```chart\n([^\n]+)\n```/)?.[1];
     assert(chart, 'el ejemplo usa un bloque completo que el chat puede renderizar');

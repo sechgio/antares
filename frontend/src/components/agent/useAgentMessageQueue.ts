@@ -114,6 +114,9 @@ export function useAgentMessageQueue({
     (receipt) => receipt.phase !== 'received' || receipt === latestReceipt,
   );
   const receiptsQuiet = visibleReceipts.every((receipt) => receipt.phase === 'received');
+  const admitting = receiptsForSession.some(
+    (receipt) => receipt.phase === 'sending' && !receipt.intent.correction && !receipt.intent.delivery,
+  );
 
   const recordReceipt = (receipt: SendReceipt) => {
     setSendReceipts((previous) => {
@@ -473,6 +476,7 @@ export function useAgentMessageQueue({
     queuedForSession,
     visibleReceipts,
     receiptsQuiet,
+    admitting,
     sendToSession,
     send,
     deferSend,

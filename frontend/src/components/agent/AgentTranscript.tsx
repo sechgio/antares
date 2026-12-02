@@ -21,6 +21,7 @@ import QuestionCard from './QuestionCard';
 import { STATUS_LABELS } from './ScheduledTaskHistory';
 import { ApprovalCard, AssistantTurn, DaySeparator, MessageRow, dayLabel } from './AgentTimeline';
 import { PlanCard } from './AgentPlanCard';
+import ActivityLabel, { ElapsedTime } from './ActivityLabel';
 import { AgentProfileProposalCard, readProfileProposal, type AgentProfileProposal } from './AgentProfileProposalCard';
 import { AgentChatIdeas } from './AgentProactive';
 import type { useAgentTranscript } from './useAgentTranscript';
@@ -49,6 +50,7 @@ function TranscriptCredentials({
 
 export function AgentTranscript({
   transcript,
+  admitting,
   session,
   sessionId,
   showHero,
@@ -71,6 +73,7 @@ export function AgentTranscript({
   onOpenProfile,
 }: {
   transcript: ReturnType<typeof useAgentTranscript>;
+  admitting: boolean;
   session: AgentSession | null;
   sessionId: string;
   showHero: boolean;
@@ -127,6 +130,7 @@ export function AgentTranscript({
     showJump,
     announcement,
   } = transcript;
+  const liveSince = [...messages].reverse().find((message) => message.role === 'user')?.ts;
   return (
     <>
       {session && earlier && (
@@ -160,7 +164,7 @@ export function AgentTranscript({
         role="region"
         aria-label="Mensajes"
         tabIndex={-1}
-        className="custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-4 pb-4 pt-3 [&>*]:mx-auto [&>*]:max-w-[768px]"
+        className="custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-4 pb-3 pt-3 [&>*]:mx-auto [&>*]:max-w-[768px]"
       >
         {(earlier ? earlier.before : before) !== null && (
           <div className="flex justify-center">
@@ -312,7 +316,8 @@ export function AgentTranscript({
               isBot={agentIdentity?.isBot}
               working
             />
-            <span key={attention.text} className="agent-activity-label">{attention.text}</span>
+            <ActivityLabel text={admitting ? 'Enviando tu mensaje' : attention.text} />
+            {!admitting && <ElapsedTime since={liveSince} />}
           </div>
         )}
         {!showHero && plan && (
@@ -348,17 +353,15 @@ export function AgentTranscript({
           ))}
       </div>
 
-      {!earlier && (!showHero || showJump) && (
-        <div className="flex h-10 shrink-0 items-center justify-center">
-          {showJump && (
-            <button
-              type="button"
-              className="flex h-8 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-secondary)] shadow-md transition-colors hover:text-[var(--text-primary)]"
-              onClick={jumpToEnd}
-            >
-              <ArrowDown size={14} /> Ir al final
-            </button>
-          )}
+      {!earlier && showJump && (
+        <div className="relative h-0 shrink-0">
+          <button
+            type="button"
+            className="absolute bottom-2 left-1/2 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-secondary)] shadow-md transition-colors hover:text-[var(--text-primary)]"
+            onClick={jumpToEnd}
+          >
+            <ArrowDown size={14} /> Ir al final
+          </button>
         </div>
       )}
       <TranscriptCredentials

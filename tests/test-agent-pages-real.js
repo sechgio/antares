@@ -28,6 +28,127 @@ if (!process.versions.electron) {
   require('../electron/agent-preview').registerPageScheme();
   const { app, BrowserWindow, webContents } = require('electron');
   app.setPath('userData', process.env.ANTARES_PAGES_TEST_DIR);
+  const verifyPageControls = async (window) => {
+    const preview = require('../electron/agent-preview');
+    const page = {
+      version: 1, title: 'Panel de reservorios', rows: [], columns: [], data: {}, script: '',
+      html: '<h1>Panel de reservorios</h1><p>Filtra los resultados por sector.</p>'
+        + '<div class="page-filters"><label>Buscar <input placeholder="Nombre del reservorio"></label>'
+        + '<label>Sector <select><option>Todos los sectores</option><option>Bayóvar</option></select></label></div>'
+        + '<section class="page-section"><h2>Resultados</h2><p>Datos de prueba.</p>'
+        + '<div class="page-bars"><button class="page-bar" aria-pressed="true">Sector norte</button>'
+        + '<button class="page-bar" aria-pressed="false">Sector sur</button></div></section>',
+    };
+    const url = await preview.embedPage(page, 'dark');
+    const host = `<!doctype html><body style="margin:0;background:#080808"><iframe sandbox="allow-scripts" src="${url}" `
+      + 'style="display:block;width:100%;height:360px;border:0"></iframe></body>';
+    await window.loadURL(`data:text/html,${encodeURIComponent(host)}`);
+    const contents = window.webContents;
+    const frame = contents.mainFrame.frames.find((item) => item.url === url);
+    assert(frame, 'la página debe cargar en el iframe aislado');
+    const run = (code) => frame.executeJavaScript(code);
+    const setTheme = (scheme, background, vars) => contents.executeJavaScript(`(() => {
+      document.documentElement.style.colorScheme = ${JSON.stringify(scheme)};
+      document.body.style.background = ${JSON.stringify(background)};
+      const iframe = document.querySelector('iframe');
+      iframe.style.colorScheme = ${JSON.stringify(scheme)};
+      iframe.contentWindow.postMessage(${JSON.stringify({
+        type: 'antares-page-theme', colorScheme: scheme, vars,
+      })}, '*');
+    })()`);
+    const read = () => run(`(() => {
+      const select = document.querySelector('select');
+      const option = select.options[1];
+      const optionStyle = getComputedStyle(option);
+      const labelStyle = getComputedStyle(select.parentElement);
+      const placeholder = getComputedStyle(document.querySelector('input'), '::placeholder');
+      const inputStyle = getComputedStyle(document.querySelector('input'));
+      const picker = getComputedStyle(select, '::picker(select)').backgroundColor;
+      const canvas = document.createElement('canvas').getContext('2d');
+      const luminance = (color) => {
+        canvas.clearRect(0, 0, 1, 1);
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+        const [r, g, b] = Array.from(canvas.getImageData(0, 0, 1, 1).data).slice(0, 3).map((channel) => {
+          const value = channel / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const contrast = (text, background) => {
+        const [darker, lighter] = [luminance(text), luminance(background)].sort((a, b) => a - b);
+        return (lighter + 0.05) / (darker + 0.05);
+      };
+      return { scheme: getComputedStyle(document.documentElement).colorScheme,
+        labelSize: parseFloat(labelStyle.fontSize),
+        placeholderOpacity: placeholder.opacity,
+        appearance: getComputedStyle(select).appearance,
+        inactiveBarOpacity: getComputedStyle(document.querySelector('.page-bar[aria-pressed="false"]')).opacity,
+        picker,
+        optionContrast: contrast(optionStyle.color, optionStyle.backgroundColor),
+        placeholderContrast: contrast(placeholder.color, inputStyle.backgroundColor),
+      };
+    })()`);
+    contents.debugger.attach('1.3');
+    try {
+      const press = async (key, code, windowsVirtualKeyCode) => {
+        for (const type of ['keyDown', 'keyUp']) {
+          await contents.debugger.sendCommand('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
+        }
+      };
+      const isOpen = () => run('document.querySelector("select").matches(":open")');
+      const open = async () => {
+        const point = await run(`(() => {
+          const box = document.querySelector('select').getBoundingClientRect();
+          return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) {
+          await contents.debugger.sendCommand('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+        }
+        assert.equal(await isOpen(), true);
+      };
+      const themes = {
+        dark: ['#080808', { '--page-text': '#fafafa', '--page-field': '#202020', '--page-muted': '#777' }],
+        light: ['#fff', { '--page-text': '#181818', '--page-field': '#eee', '--page-muted': '#555' }],
+      };
+      for (const [scheme, [background, vars]] of Object.entries(themes)) {
+        await setTheme(scheme, background, vars);
+        const deadline = Date.now() + 3000;
+        const themed = () => run(`document.documentElement.style.getPropertyValue('--page-field') === '${vars['--page-field']}'`);
+        while (!(await themed()) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+        assert(await themed(), 'el iframe recibe el tema del chat');
+        const style = await read();
+        assert.equal(style.scheme, scheme);
+        assert.equal(style.appearance, 'base-select', 'el menú se pinta dentro del documento');
+        assert.notEqual(style.picker, 'rgba(0, 0, 0, 0)', 'el menú tiene un fondo opaco');
+        assert.ok(style.optionContrast >= 4.5, 'contraste de las opciones: ' + JSON.stringify(style));
+        assert.ok(style.labelSize >= 13, 'las etiquetas se leen junto a los controles');
+        assert.equal(style.placeholderOpacity, '1');
+        assert.ok(style.placeholderContrast >= 4.5, 'contraste de la ayuda: ' + JSON.stringify(style));
+        assert.equal(style.inactiveBarOpacity, '1', 'las etiquetas de barras sin seleccionar conservan su contraste');
+
+        await run('document.querySelector("select").selectedIndex = 0;');
+        await open();
+        await press('ArrowDown', 'ArrowDown', 40);
+        await press('Escape', 'Escape', 27);
+        assert.equal(await isOpen(), false);
+        assert.equal(await run('document.querySelector("select").selectedIndex'), 0);
+        await open();
+        await press('ArrowDown', 'ArrowDown', 40);
+        await press('Enter', 'Enter', 13);
+        assert.equal(await isOpen(), false);
+        assert.equal(await run('document.querySelector("select").value'), 'Bayóvar');
+      }
+      await contents.executeJavaScript('document.querySelector("iframe").style.width = "360px"');
+      const deadline = Date.now() + 3000;
+      while (await run('innerWidth') !== 360 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(await run('innerWidth'), 360);
+      assert(await run('document.documentElement.scrollWidth <= document.documentElement.clientWidth'));
+    } finally {
+      contents.debugger.detach();
+    }
+    console.log('Electron real: contraste, selección y Escape en el iframe claro y oscuro, sin desborde a 360 px.');
+  };
   const verifyDesignNavigation = async (window) => {
     const source = fs.readFileSync(path.join(__dirname, '../backend/core/agent/design_canvas.py'), 'utf8');
     const script = source.match(/_SCRIPT = r"""([\s\S]*?)"""/)?.[1];
@@ -199,6 +320,7 @@ render(); window.ready = true;`,
       assert(['ERR_BLOCKED_BY_CSP', 'ERR_BLOCKED_BY_CLIENT'].includes(navigationFailure), 'la navegación externa debe bloquearse');
       console.log('Electron real: gráficos, leyenda y tabla sin solaparse, filtros, restablecimiento, recarga y aislamiento aprobados.');
       browser.close();
+      await verifyPageControls(main);
       await verifyDesignNavigation(main);
     } finally {
       browser.close();

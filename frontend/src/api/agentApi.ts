@@ -1,4 +1,5 @@
 import { _invoke, AntaresAPIError } from './core';
+import { createConcurrencyLimiter } from '../utils/concurrency';
 import type { AgentDelegation, AgentRole, AgentRoom } from './agentDelegation';
 import type { AgentPlanStatus } from './agentPlan';
 import type { CanvasDocument } from '../components/canvas/types';
@@ -250,12 +251,23 @@ export interface AgentAttachment {
 }
 
 export type AgentFilePreviewTarget = { kind: 'attachment'; id: string; name: string } | { kind: 'resource'; resource: string };
+export type AgentFileInfo = { resource: string } & ({ exists: true; name: string; size: number; mtime_ms: number } | { exists: false });
 export type AgentDocumentBlock = { kind: 'paragraph'; text: string; style: string } | { kind: 'table'; rows: string[][] };
+/** Excel appearance of a cell; `num` marks values Excel right-aligns by default, borders are CSS shorthands. */
+export type AgentCellStyle = {
+  b?: 1; i?: 1; u?: 1; s?: 1; num?: 1; wrap?: 1; size?: number; color?: string; bg?: string;
+  align?: 'left' | 'center' | 'right'; valign?: 'top' | 'middle'; bt?: string; br?: string; bb?: string; bl?: string;
+};
+/** One page of a sheet. Layout fields come only from .xlsx files; merges are [row1, col1, row2, col2] with 1-based rows and 0-based columns. */
+export type AgentSheetPage = {
+  sheets: string[]; sheet: number; page: number; pages: number; total_rows: number; total_columns: number;
+  rows: string[][]; row_start: number; truncated: boolean; columns?: number[]; heights?: (number | null)[];
+  styles?: number[][]; palette?: AgentCellStyle[]; merges?: [number, number, number, number][];
+};
 export type AgentFilePreview = { name: string; size: number } & (
   | { kind: 'pdf'; png_base64: string; pages: number; page: number }
   | { kind: 'image'; png_base64: string; width: number; height: number }
-  | { kind: 'spreadsheet'; sheets: string[]; sheet: number; page: number; pages: number; total_rows: number;
-      total_columns: number; rows: string[][]; row_start: number; truncated: boolean }
+  | ({ kind: 'spreadsheet' } & AgentSheetPage)
   | { kind: 'document'; blocks: AgentDocumentBlock[]; truncated: boolean }
   | { kind: 'text'; text: string; truncated: boolean }
 );
@@ -590,6 +602,17 @@ export interface AgentDailyUsage {
   cost_usd: number | null;
 }
 
+type AgentArtifactActionResult = { png_base64?: string; html?: string; pages?: number; sha256?: string; reviewed?: boolean; approval?: AgentApproval; cancelled?: boolean; opened?: boolean; url?: string; design_current?: boolean;
+  revisions?: { revision: number; parent_revision: number | null; at?: number; provenance?: Record<string, unknown>; files?: { index?: number; name?: string; sha256?: string; bytes?: number; available?: boolean }[] }[];
+  tombstoned?: boolean; restored?: number };
+
+// Electron admits 8 pending calls per method; previews share half so a gallery never starves save/print/open.
+const runArtifactPreviewLimited = createConcurrencyLimiter(4);
+
+function runArtifactAction(action: string, call: () => Promise<AgentArtifactActionResult>) {
+  return action === 'preview' || action === 'embed' ? runArtifactPreviewLimited(call) : call();
+}
+
 type AgentSettings = { keep_awake: boolean; proactive_daily_turns?: number };
 
 export const agentApi = {
@@ -772,9 +795,10 @@ export const agentApi = {
     color_scheme?: 'light' | 'dark';
     adjustments?: Record<string, Record<string, string | number>>;
     request_id?: string; sha256?: string; page?: number; full_size?: boolean; printer_name?: string; copies?: number; pages?: string; duplex?: string; quality?: string; revision?: number }) =>
-    _invoke<{ png_base64?: string; html?: string; pages?: number; sha256?: string; reviewed?: boolean; approval?: AgentApproval; cancelled?: boolean; opened?: boolean; url?: string; design_current?: boolean;
-      revisions?: { revision: number; parent_revision: number | null; at?: number; provenance?: Record<string, unknown>; files?: { index?: number; name?: string; sha256?: string; bytes?: number; available?: boolean }[] }[];
-      tombstoned?: boolean; restored?: number }>('agent_artifact_action', params),
+    runArtifactAction(params.action, () => _invoke<AgentArtifactActionResult>('agent_artifact_action', params)),
+
+  agentFileInfo: (session_id: string, resources: string[]) =>
+    _invoke<{ files: AgentFileInfo[] }>('agent_file_info', { session_id, resources }),
 
   agentPrintersList: () => _invoke<{ printers: { name: string; default: boolean }[] }>('printers_list'),
 

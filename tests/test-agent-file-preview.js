@@ -30,6 +30,14 @@ async function main() {
     { session_id: 's1', resource: 'a.pdf', attachment_id: 1 }, { session_id: 's1', resource: 'a.pdf', page: 1e30 },
   ]) await assert.rejects(() => preview(args));
   assert.equal(calls.length, 0, 'las solicitudes inválidas no alcanzan el backend');
+  const info = runtime.handlers.agent_file_info;
+  await info({ session_id: 's1', resources: ['a.xlsx', 'b.pdf'], extra: 'x' });
+  assert.deepEqual(calls.pop(), { method: 'agent_internal_file_info', params: { session_id: 's1', resources: ['a.xlsx', 'b.pdf'] } });
+  for (const args of [
+    { session_id: 'missing', resources: ['a.pdf'] }, { session_id: 's1', resources: [] },
+    { session_id: 's1', resources: Array(21).fill('a.pdf') }, { session_id: 's1', resources: [1] }, { session_id: 's1' },
+  ]) await assert.rejects(() => info(args));
+  assert.equal(calls.length, 0, 'las consultas inválidas de tamaño no alcanzan el backend');
   console.log('Vista previa nativa: permisos, adjuntos, expiración y parámetros verificados.');
 }
 

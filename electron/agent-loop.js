@@ -13,7 +13,10 @@ const { sanitizeProviderError, compactRequest, routeRequest } = require('./agent
 const { allToolSpecs, sessionProfile, profileBudget, recordProfileUsage } = require('./agent-tool-registry');
 const {
   MAX_TOOL_STEPS,
+  MAX_TOOL_SEGMENTS,
+  DISCOVERY_STEPS,
   LIMIT_NOTE,
+  canRenewSegment,
   toolBudget,
   pauseForBudget,
   turnState,
@@ -22,14 +25,16 @@ const {
   closeTurnLog,
 } = require('./agent-turn-state');
 const { requiredSkills, beforeTool } = require('./agent-tool-gating');
-const { executeTool } = require('./agent-tool-execution');
+const { countsAsObservation, executeTool } = require('./agent-tool-execution');
 
 const BUDGET_WARNING_STEPS = 32;
 const FINAL_ROUND_NOTE =
   'Alcanzaste el límite de herramientas del turno. Si el último resultado completa el encargo, presenta la entrega ' +
   'con su evidencia. Si queda trabajo por hacer, indica qué falta para poder retomarlo.';
 
-const PLAN_REMINDER_STEPS = 10;
+const PLAN_REMINDER_STEPS = 5;
+const PLAN_NUDGE_STEPS = 10;
+const DISCOVERY_WARNING_LEFT = 3;
 
 const PLAN_CHECK_TEXT =
   'Tu plan de este encargo aún tiene pasos sin verificar: {steps}. Antes de terminar, retómalo: ' +
@@ -55,11 +60,36 @@ function budgetWarningText(rounds) {
   );
 }
 
-function planReminderText(since, planNext) {
-  const next = planNext ? `«${planNext}»` : 'el siguiente paso';
+function segmentNoticeText(segment) {
+  return (
+    `Aviso de Antares: completaste un tramo de ${MAX_TOOL_STEPS} pasos con avance y el turno sigue ` +
+    `automáticamente (tramo ${segment + 1} de ${MAX_TOOL_SEGMENTS}). Actualiza task_plan con lo verificado y ` +
+    'continúa con el siguiente paso hasta completar el encargo.'
+  );
+}
+
+function planNextLabel(planNext) {
+  return planNext ? `«${planNext}»` : 'el siguiente paso';
+}
+
+function planReminderText(since, planNext, planned) {
+  if (planned === false)
+    return (
+      `Aviso de Antares: llevas ${since} pasos de herramienta sin plan. Si el encargo tiene varios pasos, ` +
+      'publícalo con task_plan (un paso in_progress) antes de seguir.'
+    );
   return (
     `Aviso de Antares: llevas ${since} pasos de herramienta sin actualizar task_plan. ` +
-    `Actualiza el plan con lo verificado y el siguiente paso (${next}) antes de seguir.`
+    `Actualiza el plan con lo verificado y el siguiente paso (${planNextLabel(planNext)}) antes de seguir.`
+  );
+}
+
+function discoveryReminderText(steps, planNext) {
+  const next = planNextLabel(planNext);
+  const left = Math.max(DISCOVERY_STEPS - steps, 0);
+  return (
+    `Aviso de Antares: ${steps} lecturas sin actuar` +
+    (left ? `; quedan ${left}. Si ya sabes lo necesario, ejecuta ${next}.` : `. Ejecuta ${next}, entrega o di qué falta.`)
   );
 }
 
@@ -69,7 +99,9 @@ function reminderTexts() {
     LIMIT_NOTE,
     PLAN_CHECK_TEXT.replace('{steps}', `«Paso»`).replace('{next}', `«${next}»`),
     budgetWarningText(MAX_TOOL_STEPS),
+    segmentNoticeText(MAX_TOOL_SEGMENTS - 1),
     planReminderText(MAX_TOOL_STEPS, next),
+    discoveryReminderText(DISCOVERY_STEPS, next),
   ];
 }
 
@@ -98,19 +130,18 @@ async function refreshTools() {
       hooks: [
         pi.hook(pi.ToolTask, {
           beforeTool,
-          afterTool: (call, _result, api) => {
+          afterTool: (call, result, api) => {
             const turn = turnState(api.conversationId);
-            if (!turn.toolCallIds) turn.toolCallIds = new Map();
             if (!turn.toolCallIds.has(call.id)) {
               if (turn.toolCallIds.size >= 300) turn.toolCallIds.delete(turn.toolCallIds.keys().next().value);
-              turn.toolCallIds.set(call.id, String(call.name || ''));
+              turn.toolCallIds.set(call.id, !result.isError && countsAsObservation(shared.toolSpecs.get(call.name)));
             }
           },
         }),
         pi.hook(pi.CompactionTask, { beforeCompact: (c, r, context) => compaction.beforeCompact(c, r, context) }),
         pi.hook(pi.GenerationTask, {
           beforeRequest: async ({ messages }, api, context) => {
-            await compaction.blockHeldTurn(api, context);
+            await compaction.releaseHeldTurn(api, context);
             const portableProfile = resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
             const rounds = await toolBudget(api, context);
             const session = (await sessions())[await sessionForConversation(api.conversationId, api, context)];
@@ -124,8 +155,14 @@ async function refreshTools() {
             const turn = shared.turns.get(api.conversationId);
             const prepared = withSentNotices(api.conversationId, envelopeToolResults(currentMemory), (list) => {
               if (rounds >= MAX_TOOL_STEPS) return appendToolNotice(list, FINAL_ROUND_NOTE);
+              if (turn?.segmentRenewed) {
+                delete turn.segmentRenewed;
+                return appendToolNotice(list, segmentNoticeText(turn.segments));
+              }
               const planned = planReminder(list, turn, rounds);
-              return budgetWarning(planned || list, rounds) || planned;
+              const renews = turn && canRenewSegment(turn.segments, turn.segmentProgress, turn.workProgress);
+              const warned = (!renews && budgetWarning(planned || list, rounds)) || planned;
+              return discoveryReminder(warned || list, turn) || warned;
             });
             const compacted = await compactRequest(currentMemory, prepared, api, context);
             const next = compacted ? withSentNotices(api.conversationId, envelopeToolResults(compacted)) : prepared;
@@ -256,15 +293,24 @@ function appendToolNotice(messages, notice) {
 }
 
 function planReminder(messages, turn, rounds) {
-  if (!turn || !turn.remaining || !turn.remaining.length || rounds >= BUDGET_WARNING_STEPS) return undefined;
+  if (!turn || rounds >= BUDGET_WARNING_STEPS) return undefined;
+  const planned = !!turn.remaining?.length;
+  if (!planned && (turn.planPublished || turn.planReminderAt)) return undefined;
   const since = turn.sincePlan || 0;
-  if (since - (turn.planReminderAt || 0) < PLAN_REMINDER_STEPS) return undefined;
-  const last = messages[messages.length - 1];
-  if (!last || last.role !== 'toolResult') return undefined;
-  const notice = planReminderText(since, turn.planNext);
-  const content = Array.isArray(last.content) ? last.content : [{ type: 'text', text: String(last.content || '') }];
-  turn.planReminderAt = since;
-  return [...messages.slice(0, -1), { ...last, content: [...content, { type: 'text', text: notice }] }];
+  if (since - (turn.planReminderAt || 0) < (planned ? PLAN_REMINDER_STEPS : PLAN_NUDGE_STEPS)) return undefined;
+  const reminded = appendToolNotice(messages, planReminderText(since, turn.planNext, planned));
+  if (reminded) turn.planReminderAt = since;
+  return reminded;
+}
+
+function discoveryReminder(messages, turn) {
+  const steps = turn?.discoverySteps || 0;
+  const warnAt = DISCOVERY_STEPS - DISCOVERY_WARNING_LEFT;
+  const mark = steps >= DISCOVERY_STEPS ? steps - (steps % DISCOVERY_STEPS) : steps >= warnAt ? warnAt : 0;
+  if (!mark || (turn.discoveryReminderAt || 0) >= mark) return undefined;
+  const reminded = appendToolNotice(messages, discoveryReminderText(steps, turn.planNext));
+  if (reminded) turn.discoveryReminderAt = mark;
+  return reminded;
 }
 
 const sentNotices = new Map();
@@ -300,7 +346,7 @@ function needsBudgetPause(answer, turn) {
 
 async function settleToolRound(_output, results, api, context) {
   await trackSilentToolRound(turnState(api.conversationId), results, api, context);
-  if ((await toolBudget(api, context, true)) < MAX_TOOL_STEPS) return;
+  if ((await toolBudget(api, context, api.taskId)) < MAX_TOOL_STEPS) return;
   const inbox = await api.snapshot(shared.deps.pi.InboxDoc, api.conversationId, context);
   if (inbox?.items.length) await pauseForBudget(api, context);
 }
@@ -334,15 +380,11 @@ async function finishAnswer(answer, api, context) {
     return check;
   }
   const turn = turnState(api.conversationId);
-  if (turn.remaining?.length || turn.failed?.length) {
+  const unfinished = turn.remaining?.length || turn.failed?.length;
+  if (unfinished) {
     answer.content.push({ type: 'text', text: '\n\nQuedan pasos pendientes en el plan. Puedes usar Reanudar para continuar.' });
-  } else if (needsVerification(turn)) {
-    answer.content.push({ type: 'text', text: '\n\nAntares no pudo confirmar el resultado de las últimas acciones.' });
   }
-  if (
-    answer.stopReason === 'stop' && !answer.errorMessage && !turn.remaining?.length &&
-    !turn.failed?.length && !needsVerification(turn)
-  ) {
+  if (answer.stopReason === 'stop' && !answer.errorMessage && !unfinished) {
     const sessionId = await sessionForConversation(api.conversationId, api, context);
     if ((await sessions())[sessionId]?.continuation) {
       await commitSessions((sessions) => {
@@ -398,6 +440,7 @@ function planCheck(answer, api) {
 module.exports = {
   budgetWarningText,
   planReminderText,
+  discoveryReminderText,
   reminderTexts,
   refreshTools,
   leadingSystem,
@@ -405,5 +448,6 @@ module.exports = {
   envelopeToolResults,
   budgetWarning,
   planReminder,
+  discoveryReminder,
   withSentNotices,
 };

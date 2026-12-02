@@ -335,13 +335,41 @@ def _file_preview(params: JsonObject) -> JsonObject:
         if params.get("selected_file"):
             target = Path(str(resource_grants.grant_record(params["selected_file"], None)["path"]))
         else:
-            value = params.get("resource")
-            draft = drafts.inside(store.drafts_dir(session_id), value) if isinstance(value, str) else None
-            target = computer_files.resolve(value, store.grants_for(session_id),
-                                            store.drafts_dir(session_id) if draft else store.workspace_dir(session_id))
+            target = _resource_target(store, session_id, params.get("resource"))
         return file_preview.render_file(target, params)
     except (ValueError, OSError) as err:
         raise ValidationError(str(err)) from err
+
+
+def _resource_target(store, session_id: str, value: object) -> Path:
+    draft = drafts.inside(store.drafts_dir(session_id), value) if isinstance(value, str) else None
+    return computer_files.resolve(value, store.grants_for(session_id),
+                                  store.drafts_dir(session_id) if draft else store.workspace_dir(session_id))
+
+
+_FILE_INFO_LIMIT = 20
+
+
+@with_locale
+@validate_params("session_id", "resources")
+def _file_info(params: JsonObject) -> JsonObject:
+    store = _store()
+    session_id = str(params["session_id"])
+    resources = params["resources"]
+    if not isinstance(resources, list) or len(resources) > _FILE_INFO_LIMIT or not all(isinstance(v, str) and v for v in resources):
+        raise ValidationError(f"Indica hasta {_FILE_INFO_LIMIT} rutas de archivo")
+    files: list[JsonObject] = []
+    for value in resources:
+        try:
+            target = _resource_target(store, session_id, value)
+            stat = target.stat()
+            if not target.is_file():
+                raise ValueError(value)
+            files.append({"resource": value, "exists": True, "name": target.name, "size": stat.st_size,
+                          "mtime_ms": stat.st_mtime_ns // 1_000_000})
+        except (ValueError, OSError):
+            files.append({"resource": value, "exists": False})
+    return {"files": files}
 
 
 @with_locale
@@ -1141,6 +1169,7 @@ HANDLERS = {
     "agent_internal_grants_revoke": _grants_revoke,
     "agent_internal_path_status": _path_status,
     "agent_internal_file_preview": _file_preview,
+    "agent_internal_file_info": _file_info,
     "agent_internal_shell_job_status": _shell_job_status,
     "agent_shell_job_cancel": _shell_job_cancel,
     "agent_internal_shell_jobs_cancel_session": _shell_jobs_cancel_session,

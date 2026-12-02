@@ -740,61 +740,6 @@ async function summarize(runtime, model, parts, session, instructions) {
   }
 }
 
-async function compactionLive(runtime, context) {
-  try {
-    return await runtime.snapshot(shared.deps.pi.LiveDoc, runtime.conversationId, context);
-  } catch {
-    return undefined;
-  }
-}
-
-async function rememberHold(sessionId, ref, reason, deferTaskId) {
-  const hold = {
-    provider: ref.provider,
-    model: ref.model,
-    internal: !!ref.internal,
-    reason,
-    at: Date.now(),
-    ...(deferTaskId ? { deferTaskId } : {}),
-  };
-  await commitSessions((map) => {
-    const session = map[sessionId];
-    if (!session) return;
-    session.summary_hold = hold;
-    session.last_error = holdNotice(hold).slice(0, 300);
-  });
-}
-
-async function holdAndDecline(sessionId, ref, reason, compaction, runtime, context) {
-  const live = await compactionLive(runtime, context);
-  const status = (live?.compactions || []).find((item) => item.taskId === runtime.taskId);
-  const deferTaskId = status?.blocking === true ? undefined : live?.run?.taskId;
-  await rememberHold(sessionId, ref, reason, deferTaskId);
-  audit({
-    session_id: sessionId,
-    conversation_id: runtime.conversationId,
-    reason: compaction.reason,
-    task_id: runtime.taskId,
-    outcome: 'held',
-    detail: reason,
-  });
-  return { decline: true };
-}
-
-async function declineRepeatedHold(sessionId, compaction, runtime) {
-  const hold = (await sessions())[sessionId]?.summary_hold;
-  if (!hold || (hold.resumeTaskId && hold.resumeTaskId === runtime.taskId)) return false;
-  audit({
-    session_id: sessionId,
-    conversation_id: runtime.conversationId,
-    reason: compaction.reason,
-    task_id: runtime.taskId,
-    outcome: 'declined',
-    detail: 'summary_hold',
-  });
-  return true;
-}
-
 async function preservesAssignment(summary, session, compaction) {
   if (encargoOpen(summary)) return true;
   if (!ENCARGO_EMPTY.test(encargoBody(summary)) || session.continuation) return false;
@@ -840,21 +785,21 @@ async function requestSummary(runtime, context, sessionId, parts, compaction) {
 
 async function settleCompactionSummary(sessionId, compaction, runtime, context, parts) {
   const session = (await sessions())[sessionId];
-  const execution = require('./agent-execution');
-  const ref = summarizerRef(session, await execution.sessionProfile(session));
   const source = continuity(parts, compaction);
   const lines = continuityLines(source);
   if (lines.length) parts.push(`[Evidencia de continuidad]\n${lines.join('\n')}`);
   let summary;
+  let fallback;
   try {
     summary = await requestSummary(runtime, context, sessionId, parts, compaction);
   } catch (err) {
     if (runtime.signal.aborted) throw err;
-    return holdAndDecline(sessionId, ref, sanitizeError(err), compaction, runtime, context);
+    fallback = sanitizeError(err);
   }
-  if (!(await preservesAssignment(summary, session, compaction))) {
-    return holdAndDecline(sessionId, ref, 'El resumen no incluye el encargo abierto.', compaction, runtime, context);
+  if (!fallback && !(await preservesAssignment(summary, session, compaction))) {
+    fallback = 'El resumen no incluye el encargo abierto.';
   }
+  if (fallback) summary = emergencySummary(parts, fallback);
   summary = guardDataDirectives(redactSecrets(summary), compaction.messages);
   return { summary: withSummaryProvenance(summary, source) };
 }
@@ -900,7 +845,6 @@ async function beforeCompact(compaction, runtime, context) {
     });
     return { decline: true };
   }
-  if (await declineRepeatedHold(sessionId, compaction, runtime)) return { decline: true };
   const head = compaction.entries[0];
   const checkpoint = head?.kind === 'pi.compaction' && head.model?.includes(compaction.messages[0])
     ? compaction.messages[0]
@@ -909,15 +853,16 @@ async function beforeCompact(compaction, runtime, context) {
   return settleCompactionSummary(sessionId, compaction, runtime, context, parts);
 }
 
-async function blockHeldTurn(api, context) {
+async function releaseHeldTurn(api, context) {
   const sessionId = await sessionForConversation(api.conversationId, api, context);
-  if (!sessionId) return false;
-  const hold = (await sessions())[sessionId]?.summary_hold;
-  if (!hold || hold.deferTaskId === api.taskId) return false;
-  const conv = await conversation(sessionId);
-  const stopped = shared.state.harness.abortTask(api.taskId, ctx()).then(() => conv.waitForIdle(ctx()));
-  await shared.deps.chord.awaitWithContext(stopped, context);
-  return true;
+  if (!sessionId || !(await sessions())[sessionId]?.summary_hold) return;
+  await commitSessions((map) => {
+    const session = map[sessionId];
+    const hold = session?.summary_hold;
+    if (!hold || hold.resumeTaskId) return;
+    if (String(session.last_error || '').startsWith('⚠ No pude compactar el contexto')) session.last_error = null;
+    delete session.summary_hold;
+  });
 }
 
 async function beginResume(session) {
@@ -1010,7 +955,7 @@ module.exports = {
   summarizerRef,
   sameSummarizer,
   holdNotice,
-  blockHeldTurn,
+  releaseHeldTurn,
   resumeSummary,
   guardDataDirectives,
   promotable,

@@ -24,20 +24,39 @@ it('carga páginas PDF, ajusta el zoom y cierra con Escape', async () => {
   expect(close).toHaveBeenCalledOnce();
 });
 
-it('permite cambiar de hoja y reinicia la página de Excel', async () => {
+it('carga más filas de Excel sin paginador y cambia de hoja con las pestañas', async () => {
   const preview = vi.spyOn(agentApi, 'agentFilePreview').mockImplementation(async (_session, _target, page = 0, sheet = 0) => ({
     kind: 'spreadsheet', name: 'datos.xlsx', size: 500, sheets: ['Resumen', 'Detalle'], sheet, page,
-    pages: 2, total_rows: 70, total_columns: 2, rows: [[sheet ? 'Detalle A' : 'Resumen A', '42']], row_start: page * 50 + 1, truncated: false,
+    pages: 2, total_rows: 51, total_columns: 2, rows: [[`${sheet ? 'Detalle' : 'Resumen'} ${page}`, '42']], row_start: page * 50 + 1, truncated: false,
   }));
   render(<AgentFilePreview sessionId="s1" target={target} onClose={vi.fn()} />);
-  expect(await screen.findByText('Resumen A')).toBeInTheDocument();
-  fireEvent.click(screen.getByLabelText('Página siguiente'));
-  await waitFor(() => expect(preview).toHaveBeenLastCalledWith('s1', target, 1, 0));
-  await screen.findByLabelText('Hoja de cálculo');
-  fireEvent.click(screen.getByLabelText('Hoja de cálculo'));
-  fireEvent.click(await screen.findByRole('option', { name: 'Detalle' }));
-  expect(await screen.findByText('Detalle A')).toBeInTheDocument();
-  expect(preview).toHaveBeenLastCalledWith('s1', target, 0, 1);
+  expect(await screen.findByText('Resumen 0')).toBeInTheDocument();
+  expect(await screen.findByText('Resumen 1')).toBeInTheDocument();
+  expect(preview).toHaveBeenLastCalledWith('s1', target, 1, 0);
+  expect(screen.queryByLabelText('Página siguiente')).toBeNull();
+  expect(screen.queryByText(/filas ·/)).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: 'Detalle' }));
+  expect(await screen.findByText('Detalle 0')).toBeInTheDocument();
+  expect(preview).toHaveBeenCalledWith('s1', target, 0, 1);
+  expect(screen.getByRole('tab', { name: 'Detalle' })).toHaveAttribute('aria-selected', 'true');
+});
+
+it('dibuja la hoja con el formato de Excel: anchos, combinadas, estilos y desborde', async () => {
+  vi.spyOn(agentApi, 'agentFilePreview').mockResolvedValue({
+    kind: 'spreadsheet', name: 'reporte.xlsx', size: 500, sheets: ['Hoja1'], sheet: 0, page: 0, pages: 1,
+    total_rows: 3, total_columns: 3, row_start: 1, truncated: false,
+    rows: [['Reporte mensual', '', ''], ['Título algo más largo', '', ''], ['Total', 'S/ 1,987.70', '']],
+    columns: [100, 80, 0], heights: [30, null, null], merges: [[1, 0, 1, 1]],
+    palette: [{}, { b: 1, align: 'center', size: 24 }, { num: 1, bg: '#4472C4', color: '#FFFFFF', bb: '2px solid #000000' }],
+    styles: [[1, 0, 0], [0, 0, 0], [0, 2, 0]],
+  });
+  render(<AgentFilePreview sessionId="s1" target={target} onClose={vi.fn()} />);
+  const title = await screen.findByRole('cell', { name: 'Reporte mensual' });
+  expect(title).toHaveAttribute('colspan', '2');
+  expect(title).toHaveStyle({ fontWeight: '700', textAlign: 'center', height: '30px' });
+  expect(screen.getByRole('cell', { name: 'Título algo más largo' })).toHaveAttribute('colspan', '2');
+  expect(screen.getByRole('cell', { name: 'S/ 1,987.70' })).toHaveStyle({ textAlign: 'right', color: '#FFFFFF' });
+  expect(screen.queryByRole('tablist')).toBeNull();
 });
 
 it('muestra Word estructurado y no interpreta contenido como HTML', async () => {
