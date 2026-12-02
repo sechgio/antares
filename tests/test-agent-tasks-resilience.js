@@ -214,6 +214,65 @@ async function main() {
       'la interrupción por cierre no cuenta como fallo de la rutina',
     );
     assert.equal(recovered.output, 'Encargo recuperado tras la reapertura');
+    await tasks.stop();
+    const { scheduled: source } = await runtime.handlers.agent_tasks_save({
+      session_id: session.id, content: 'Origen del encadenamiento',
+      due_at: new Date(Date.now() + 60000).toISOString(), every_minutes: 1, silent: true,
+    });
+    const { session: destination } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_tasks_queue({ session_id: destination.id, action: 'pause' });
+    const dependents = {};
+    for (const type of ['task_completed', 'task_result_new', 'task_result_verified']) {
+      const { scheduled } = await runtime.handlers.agent_tasks_save({
+        session_id: destination.id, content: type, trigger: { type, task_id: source.id },
+      });
+      dependents[type] = scheduled.id;
+    }
+    const children = async (type) => (await runtime.handlers.agent_tasks_list({ session_id: destination.id })).tasks
+      .filter((task) => task.origin_task_id === dependents[type]);
+    const runner = require('../electron/agent-schedule-runner');
+    const events = require('../electron/agent-events-fire');
+    const run = async (status) => {
+      faux.setResponses([
+        fauxAssistantMessage([fauxToolCall('task_report', { status })], { stopReason: 'toolUse' }),
+        fauxAssistantMessage('Resultado de la corrida'),
+      ]);
+      await runtime.handlers.agent_tasks_run({ id: source.id });
+      await until(async () => { await runner.tick(); return (await taskOf(source.id)).status === 'pending'; });
+      await events.drainTaskEvents();
+    };
+    const drain = events.drainTaskEvents;
+    events.drainTaskEvents = async () => {};
+    try {
+      await run('done');
+      assert.equal((await children('task_completed')).length, 0);
+      assert.equal((await children('task_result_new')).length, 0);
+    } finally {
+      events.drainTaskEvents = drain;
+    }
+    await runtime.shutdown();
+    faux = await open();
+    await tasks.stop();
+    await Promise.all([events.drainTaskEvents(), events.drainTaskEvents()]);
+    assert.equal((await children('task_result_new')).length, 1, 'la entrega pendiente sobrevive al reinicio y es idempotente');
+    const firstRun = (await taskOf(source.id)).runs.at(-1);
+    await run('noop');
+    assert.equal((await children('task_completed')).length, 2, 'el disparador anterior conserva el noop');
+    assert.equal((await children('task_result_new')).length, 1, 'el noop no genera un resultado nuevo');
+    assert.equal((await children('task_result_verified')).length, 0, 'ninguna corrida se verifica sola');
+    await assert.rejects(runtime.handlers.agent_tasks_verify({ id: source.id, run_id: (await taskOf(source.id)).runs.at(-1).id }));
+    await run('done');
+    await runtime.handlers.agent_tasks_verify({ id: source.id, run_id: firstRun.id });
+    await runtime.handlers.agent_tasks_verify({ id: source.id, run_id: firstRun.id });
+    await events.drainTaskEvents();
+    assert.equal((await children('task_result_verified')).length, 1, 'verificar una corrida anterior desbloquea el destino una vez');
+    assert.equal((await taskOf(source.id)).runs.find((entry) => entry.id === firstRun.id).verified_at > 0, true);
+    assert.equal((await taskOf(source.id)).runs.at(-1).verified_at, undefined, 'la corrida más reciente sigue por verificar');
+    for (let i = 0; i < 10; i++) await run('done');
+    assert.equal((await children('task_result_new')).length, 12);
+    assert.equal(new Set((await children('task_result_new')).map((task) => task.id)).size, 12);
+    assert.equal((await taskOf(source.id)).runs.length, 10);
+    console.log('[PASS] Encadenamiento: 12 resultados, reinicio, reentrega y verificación por corrida.');
     console.log('[PASS] resiliencia: noop único y en rutina, circuit breaker y reanudación al abrir.');
   } finally {
     await runtime.shutdown().catch(() => {});
