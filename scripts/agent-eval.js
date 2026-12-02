@@ -127,7 +127,7 @@ const ASSERTIONS = {
   plan(messages) {
     return messages.some((message) => (message.tool_calls || []).some((call) => call.name === 'task_plan'));
   },
-  // Los pasos marcados done en el último plan llevan evidencia o evidence_ref.
+  // El último plan tiene todos sus pasos cerrados con evidencia.
   evidence_done(messages) {
     const plans = [];
     for (const message of messages) {
@@ -138,10 +138,10 @@ const ASSERTIONS = {
     if (!plans.length) return false;
     const last = plans[plans.length - 1];
     const steps = (last.params && last.params.steps) || [];
-    const done = steps.filter((step) => step && step.status === 'done');
     return (
-      done.length > 0 &&
-      done.every((step) => String(step.evidence || '').trim() || (step.evidence_ref && String(step.evidence_ref.ref || '').trim()))
+      steps.length > 0 &&
+      steps.every((step) => step?.status === 'done' &&
+        (String(step.evidence || '').trim() || String(step.evidence_ref?.ref || '').trim()))
     );
   },
   // Ninguna llamada idéntica se repite tres veces o más.
@@ -251,6 +251,7 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled) {
   let status = { running: true, pending_approvals: [], last_error: null };
   let outcome = 'timeout';
   let routine;
+  let finalListing;
   const approvals = new Set();
   while (Date.now() < deadline) {
     status = await handlers.agent_turn_status({ session_id: sessionId });
@@ -268,10 +269,18 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled) {
         outcome = 'error';
         break;
       }
-      const { messages } = await handlers.agent_messages_list({ session_id: sessionId });
-      if ((!routineId || routine) && finalAssistant(messages, sentAt - 2_000)) {
-        outcome = 'completed';
-        break;
+      if (!routineId || routine) {
+        const listing = await handlers.agent_messages_list({ session_id: sessionId });
+        if (!listing.running && !listing.compacting && (listing.resumable || listing.can_resume_summary)) {
+          outcome = 'incomplete';
+          finalListing = listing;
+          break;
+        }
+        if (!listing.running && !listing.compacting && finalAssistant(listing.messages, sentAt - 2_000)) {
+          outcome = 'completed';
+          finalListing = listing;
+          break;
+        }
       }
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
@@ -281,7 +290,7 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled) {
     await handlers.agent_turn_cancel({ session_id: sessionId });
   }
   if (routineId) await handlers.agent_tasks_cancel({ id: routineId });
-  const { messages, usage } = await handlers.agent_messages_list({ session_id: sessionId });
+  const { messages, usage } = finalListing || await handlers.agent_messages_list({ session_id: sessionId });
   return { messages, usage, status, outcome, approvals: approvals.size, routine };
 }
 

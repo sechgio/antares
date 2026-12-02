@@ -24,7 +24,7 @@ const {
   closeTurnLog,
 } = require('./agent-turn-state');
 const { requiredSkills, beforeTool } = require('./agent-tool-gating');
-const { executeTool } = require('./agent-tool-execution');
+const { countsAsObservation, executeTool } = require('./agent-tool-execution');
 
 const BUDGET_WARNING_STEPS = 32;
 const FINAL_ROUND_NOTE =
@@ -126,12 +126,11 @@ async function refreshTools() {
       hooks: [
         pi.hook(pi.ToolTask, {
           beforeTool,
-          afterTool: (call, _result, api) => {
+          afterTool: (call, result, api) => {
             const turn = turnState(api.conversationId);
-            if (!turn.toolCallIds) turn.toolCallIds = new Map();
             if (!turn.toolCallIds.has(call.id)) {
               if (turn.toolCallIds.size >= 300) turn.toolCallIds.delete(turn.toolCallIds.keys().next().value);
-              turn.toolCallIds.set(call.id, String(call.name || ''));
+              turn.toolCallIds.set(call.id, !result.isError && countsAsObservation(shared.toolSpecs.get(call.name)));
             }
           },
         }),

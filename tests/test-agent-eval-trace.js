@@ -126,6 +126,9 @@ const cases = {
       },
     ];
     assert.equal(ASSERTIONS.evidence_done(withoutEvidence), false, 'un done sin evidencia no supera la aserción');
+    const incomplete = structuredClone(planMessages);
+    incomplete[0].tool_calls[0].params.steps.push({ title: 'Entregar', status: 'in_progress' });
+    assert.equal(ASSERTIONS.evidence_done(incomplete), false, 'un paso abierto invalida la evidencia del encargo');
     const repeated = [
       {
         role: 'assistant',
@@ -200,9 +203,9 @@ const cases = {
       const physicalTemp = fs.mkdtempSync(path.join(dir, 'physical-'));
       const tempAlias = path.join(dir, 'alias');
       fs.symlinkSync(physicalTemp, tempAlias, process.platform === 'win32' ? 'junction' : 'dir');
-      const run = (label, preload = []) => {
+      const run = (label, preload = [], task = 'nis_aprobacion') => {
         const out = path.join(dir, label);
-        const result = spawnSync(process.execPath, [...preload, SCRIPT, '--mock', '--tasks', 'nis_aprobacion', '--out', out, '--timeout', '30'], {
+        const result = spawnSync(process.execPath, [...preload, SCRIPT, '--mock', '--tasks', task, '--out', out, '--timeout', '30'], {
           encoding: 'utf8', windowsHide: true, timeout: 120_000,
           env: {
             ...process.env, TEMP: tempAlias, TMP: tempAlias, TMPDIR: tempAlias,
@@ -234,6 +237,17 @@ const cases = {
       assert.deepEqual(failed.report.results[0].assertions.filter((item) => !item.pass), [
         { id: 'answer_content', pass: false },
       ]);
+      fs.writeFileSync(preload, `
+        const task = require(${fixture}).find(task => task.id === 'informe_plan');
+        task.mock[1][1].steps[1].status = 'in_progress';
+        task.mock.push(task.mock.at(-1));
+      `);
+      const incomplete = run('incomplete', ['--require', preload], 'informe_plan');
+      assert.equal(incomplete.result.status, 1, incomplete.result.stderr);
+      const [unfinished] = incomplete.report.results;
+      assert.equal(unfinished.status, 'incomplete');
+      assert.equal(unfinished.success, false);
+      assert.match(unfinished.answer, /Reanudar/);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

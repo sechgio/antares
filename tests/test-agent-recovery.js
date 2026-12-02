@@ -32,6 +32,7 @@ async function main() {
         if (state.fail === 'tools') { state.fail = null; throw new Error('Catálogo temporalmente no disponible'); }
         return { tools: [{ name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true,
           inputSchema: { type: 'object', properties: { page: { type: 'integer' } } } },
+        { name: 'canvas_save', kind: 'backend', gated: true, inputSchema: { type: 'object' } },
         ...(withSkill ? [{ name: 'skills_read', kind: 'backend', gated: false, replay_safe: true,
           inputSchema: { type: 'object', properties: { skill_id: { type: 'string' } } } }] : [])] };
       }
@@ -41,6 +42,7 @@ async function main() {
       }
       if (method === 'agent_internal_dispatch') {
         if (params.name === 'skills_read') { state.skillReads = (state.skillReads || 0) + 1; return { result: '{}' }; }
+        if (params.name === 'canvas_save') return { result: '{"saved":true}' };
         state.reads += 1;
         return { result: state.holdRead ? null : state.result
           ?? (state.changing ? JSON.stringify({ tick: state.reads }) : JSON.stringify({ page: params.params.page })) };
@@ -60,6 +62,8 @@ async function main() {
         return { result: state.holdRead ? null : '{}' };
       }
       if (method === 'agent_internal_dispatch_cancel') { state.cancelCalls = (state.cancelCalls || 0) + 1; return { cancelled: true }; }
+      if (method === 'agent_internal_approval_ensure') return { approval: { id: 'save-approval', status: 'pending' } };
+      if (method === 'agent_internal_approval_decide') return { approval: { id: 'save-approval', status: 'approved' } };
       if (method === 'agent_internal_approvals_pending') return { approvals: [] };
       if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [] };
       if (method === 'agent_internal_memory_context') return { context: '' };
@@ -321,17 +325,15 @@ async function main() {
       for (const mode of ['valid', 'invalid', 'parallel']) {
         const f = await fixture();
         try {
-          f.faux.setResponses([...Array.from({ length: 50 }, (_, page) => f.read(page, mode === 'invalid', mode === 'parallel')), () => {
-            f.state.requests += 1;
-            return fauxAssistantMessage('No debe pedirse otra respuesta');
-          }]);
+          const limit = mode === 'invalid' ? 40 : 80;
+          f.faux.setResponses(Array.from({ length: limit + 1 }, (_, page) => f.read(page, mode === 'invalid', mode === 'parallel')));
           await f.send('Consulta todas las páginas');
           await f.idle();
-          assert.equal(f.state.requests, 41, 'el proveedor recibe una última petición sin poder ejecutar otra ronda');
-          assert.equal(f.state.reads, mode === 'invalid' ? 0 : mode === 'parallel' ? 80 : 40);
+          assert.equal(f.state.requests, limit + 1, 'el proveedor recibe una última petición sin poder ejecutar otra ronda');
+          assert.equal(f.state.reads, mode === 'invalid' ? 0 : mode === 'parallel' ? limit * 2 : limit);
           await until(async () => (await f.messages()).messages.some((m) => /punto de continuación/.test(m.content)));
           assert.equal((await f.messages()).resumable, true);
-          f.faux.setResponses([f.read(51), fauxAssistantMessage('Completado después de reanudar')]);
+          f.faux.setResponses([f.read(limit + 1), fauxAssistantMessage('Completado después de reanudar')]);
           await f.send('Continúa el encargo');
           await f.idle();
           assert.equal((await f.messages()).resumable, false, 'un nuevo run recibe su propio presupuesto');
@@ -341,17 +343,17 @@ async function main() {
     async completed_at_budget() {
       const f = await fixture();
       try {
-        f.faux.setResponses([...Array.from({ length: 40 }, (_, page) => f.read(page + 1)), (context) => {
+        f.faux.setResponses([...Array.from({ length: 80 }, (_, page) => f.read(page + 1)), (context) => {
           const request = JSON.stringify(context.messages.at(-1));
           assert.match(request, /página|page/);
           assert.match(request, /Alcanzaste el límite de herramientas del turno/);
-          return fauxAssistantMessage('Las 40 consultas concluyeron');
+          return fauxAssistantMessage('Las 80 consultas concluyeron');
         }]);
         await f.send('Consulta todas las páginas y entrega el resultado');
         await f.idle();
         const result = await f.messages();
-        assert.equal(f.state.reads, 40);
-        assert.equal(result.messages.at(-1).content, 'Las 40 consultas concluyeron');
+        assert.equal(f.state.reads, 80);
+        assert.equal(result.messages.at(-1).content, 'Las 80 consultas concluyeron');
         assert.equal(result.resumable, false, 'la última ronda permite entregar sin reanudar');
       } finally { await f.close(); }
     },
@@ -375,21 +377,26 @@ async function main() {
       } finally { await f.close(); }
     },
     async persistent_budget() {
-      const f = await fixture();
-      try {
-        f.faux.setResponses([...Array.from({ length: 15 }, (_, page) => f.read(page)), f.hold]);
-        await f.send('Lee las páginas');
-        await until(() => f.state.waiting);
-        assert.equal(f.state.reads, 15);
-        await runtime.shutdown();
-        runtime._internal.shared.rounds.clear();
-        runtime._internal.shared.turns.clear();
-        f.faux.setResponses([...Array.from({ length: 30 }, (_, page) => f.read(page + 15)), fauxAssistantMessage('Fin')]);
-        await f.open();
-        await f.idle();
-        assert.equal(f.state.reads, 40, 'reabrir SQLite conserva las rondas gastadas por el mismo run');
-        assert.equal((await f.messages()).resumable, true);
-      } finally { await f.close(); }
+      for (const hasProgress of [false, true]) {
+        const f = await fixture();
+        try {
+          await runtime.handlers.agent_session_permissions_set({ id: f.session.id, permission_mode: 'full' });
+          f.faux.setResponses([...Array.from({ length: 79 }, (_, page) => f.read(page)), f.hold]);
+          await f.send('Lee las páginas y verifica el resultado');
+          await until(() => f.state.waiting && f.state.reads === 79);
+          await runtime.shutdown();
+          runtime._internal.shared.rounds.clear();
+          runtime._internal.shared.turns.clear();
+          const save = fauxAssistantMessage([fauxToolCall('canvas_save', {})], { stopReason: 'toolUse' });
+          f.faux.setResponses([hasProgress ? save : f.read(79), f.read(80), fauxAssistantMessage('Resultado verificado')]);
+          await f.open();
+          await f.idle();
+          const result = await f.messages();
+          assert.equal(f.state.reads, 80, 'solo el avance después de reabrir permite ejecutar la siguiente lectura');
+          assert.equal(result.resumable, !hasProgress);
+          assert.equal(result.messages.some((message) => message.content === 'Resultado verificado'), hasProgress);
+        } finally { await f.close(); }
+      }
     },
     async restore_dependencies() {
       for (const dependency of ['tools', 'provider']) {

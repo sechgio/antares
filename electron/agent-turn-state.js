@@ -14,36 +14,49 @@ const LIMIT_NOTE =
 
 async function toolBudget(api, context, completed = false) {
   const { harness, BudgetDoc } = shared.state;
+  const { LiveDoc, InboxDoc } = shared.deps.pi;
   const turn = turnState(api.conversationId);
-  const progress = turn.workProgress;
+  const completedTask = completed && api.taskId;
   const { rounds, submission_id, ...segment } = await harness.commit(async (tx) => {
-    const live = await tx.doc(shared.deps.pi.LiveDoc, api.conversationId);
+    const live = await tx.doc(LiveDoc, api.conversationId);
     const budget = await tx.doc(BudgetDoc, api.conversationId);
-    return advanceBudget(budget, live.run?.inputs[0], progress, completed && api.taskId);
+    return advanceBudget(budget, live.run?.inputs[0], turn, completedTask, async () =>
+      (await tx.doc(InboxDoc, api.conversationId)).items.length > 0,
+    );
   }, context);
   Object.assign(turn, segment);
+  if (completedTask) turn.roundWorkProgress = 0;
   shared.rounds.set(api.conversationId, rounds);
   shared.turnRuns.set(api.conversationId, submission_id);
   return rounds;
 }
 
-function advanceBudget(budget, run, progress, completedTask) {
+async function advanceBudget(budget, run, turn, completedTask, hasQueuedInput) {
   if (budget.run !== run) {
     budget.run = run;
     budget.rounds = 0;
     budget.segments = 0;
-    budget.segmentProgress = progress;
+    budget.segmentProgress = 0;
+    budget.workProgress = 0;
+    delete budget.discoverySteps;
     delete budget.lastRound;
     delete budget.modelRoute;
   }
+  budget.workProgress ??= budget.segmentProgress || 0;
   let renewed = false;
   if (completedTask && budget.lastRound !== completedTask) {
     budget.rounds += 1;
     budget.lastRound = completedTask;
-    if (budget.rounds >= MAX_TOOL_STEPS && canRenewSegment(budget.segments, budget.segmentProgress, progress)) {
+    budget.workProgress += turn.roundWorkProgress;
+    if (turn.discoverySteps !== undefined) budget.discoverySteps = turn.discoverySteps;
+    if (
+      budget.rounds >= MAX_TOOL_STEPS &&
+      canRenewSegment(budget.segments, budget.segmentProgress, budget.workProgress) &&
+      !(await hasQueuedInput())
+    ) {
       budget.rounds = 0;
       budget.segments = (budget.segments || 0) + 1;
-      budget.segmentProgress = progress;
+      budget.segmentProgress = budget.workProgress;
       renewed = true;
     }
   }
@@ -51,6 +64,8 @@ function advanceBudget(budget, run, progress, completedTask) {
     rounds: budget.rounds,
     segments: budget.segments || 0,
     segmentProgress: budget.segmentProgress || 0,
+    workProgress: budget.workProgress,
+    discoverySteps: budget.discoverySteps || 0,
     ...(renewed ? { segmentRenewed: true } : {}),
     submission_id: typeof run === 'number' ? run : null,
   };
@@ -132,6 +147,7 @@ function turnState(conversationId) {
       lastObserveSeq: 0,
       effects: 0,
       workProgress: 0,
+      roundWorkProgress: 0,
       sincePlan: 0,
       planReminderAt: 0,
       toolCallIds: new Map(),
@@ -268,6 +284,11 @@ async function closeTurnLog(message, api) {
   }
 }
 
+async function restoreDiscovery(turn, api, context) {
+  const budget = await api.snapshot(shared.state.BudgetDoc, api.conversationId, context);
+  turn.discoverySteps ??= budget?.discoverySteps || 0;
+}
+
 function noteDiscoveryStep(turn, observed, neutral) {
   if (observed) {
     turn.discoverySteps = (turn.discoverySteps || 0) + 1;
@@ -312,6 +333,7 @@ module.exports = {
   callSignature,
   noteToolResult,
   noteDiscoveryStep,
+  restoreDiscovery,
   withinDiscoveryBudget,
   noteSecurityReview,
   errorSignature,

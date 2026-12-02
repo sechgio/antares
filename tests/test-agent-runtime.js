@@ -5969,8 +5969,12 @@ async function main() {
         const result = await bridge(method, params);
         result.tools.push(
           { name: 'task_plan', gated: false, kind: 'backend', module: 'plan', inputSchema: schema },
+          { name: 'evidence_read', gated: false, replay_safe: true, kind: 'backend', module: 'computer', inputSchema: schema },
         );
         return result;
+      }
+      if (method === 'agent_internal_dispatch' && params.name === 'evidence_read') {
+        return { result: JSON.stringify(params.params.missing ? { error: 'Archivo ausente' } : { found: true }) };
       }
       if (method === 'agent_internal_dispatch' && params.name === 'task_plan') {
         const steps = params.params.steps || [];
@@ -5988,15 +5992,21 @@ async function main() {
       }
       return bridge(method, params);
     };
+    const withEvidence = (ref) => fauxAssistantMessage(
+      [fauxToolCall('task_plan', {
+        goal: 'Publicar',
+        steps: [{ title: 'Subir', status: 'done', evidence: 'visto', evidence_ref: { kind: 'tool_call', ref } }],
+      })],
+      { stopReason: 'toolUse' },
+    );
     const faux = await openFaux(
       [
+        withEvidence('inexistente'),
         fauxAssistantMessage(
-          [fauxToolCall('task_plan', {
-            goal: 'Publicar',
-            steps: [{ title: 'Subir', status: 'done', evidence: 'visto', evidence_ref: { kind: 'tool_call', ref: 'inexistente' } }],
-          })],
+          [fauxToolCall('evidence_read', { missing: true }, { id: 'lectura-fallida' })],
           { stopReason: 'toolUse' },
         ),
+        withEvidence('lectura-fallida'),
         fauxAssistantMessage(
           [fauxToolCall('task_plan', {
             goal: 'Publicar',
@@ -6006,12 +6016,10 @@ async function main() {
         ),
         fauxAssistantMessage('No pude subirlo, pero lo dejo así.'),
         fauxAssistantMessage(
-          [fauxToolCall('task_plan', {
-            goal: 'Publicar',
-            steps: [{ title: 'Subir', status: 'done', evidence: 'reintentado con otro enfoque' }],
-          })],
+          [fauxToolCall('evidence_read', { missing: false }, { id: 'lectura-confirmada' })],
           { stopReason: 'toolUse' },
         ),
+        withEvidence('lectura-confirmada'),
         fauxAssistantMessage('Replanteado y completado con otro enfoque.'),
       ],
       failedBridge,
@@ -6024,6 +6032,14 @@ async function main() {
     assert(
       /no corresponde a ninguna herramienta ejecutada/.test(String(planCalls[0].result || '')),
       'una evidence_ref inventada se rechaza con la causa',
+    );
+    assert(
+      planCalls[1].status === 'failed' && /lectura-fallida/.test(String(planCalls[1].result || '')),
+      'una lectura fallida no sirve como evidencia aunque su id exista',
+    );
+    assert(
+      planCalls.at(-1).status === 'done' && listed.plan.steps[0].evidence_ref.ref === 'lectura-confirmada' && !listed.can_resume,
+      'una lectura exitosa cierra el paso y permite una entrega final',
     );
     const texts = listed.messages.filter((m) => m.role === 'assistant').map((m) => m.content);
     assert(
