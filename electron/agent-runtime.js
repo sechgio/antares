@@ -825,7 +825,7 @@ function validateDailyTurns(proactive_daily_turns) {
 async function settingsSet({ keep_awake, proactive_daily_turns }) {
   const { harness, SettingsDoc } = shared.state;
   validateDailyTurns(proactive_daily_turns);
-  return harness.commit(async (tx) => {
+  return harness.commit(async function updateSettings(tx) {
     const settings = await tx.doc(SettingsDoc);
     if (keep_awake !== undefined) settings.keep_awake = keep_awake;
     if (proactive_daily_turns !== undefined) settings.proactive_daily_turns = proactive_daily_turns;
