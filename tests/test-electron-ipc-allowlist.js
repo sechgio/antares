@@ -13,6 +13,10 @@ if (profileSave.handler !== 'native:agent' || profileSave.internal || profileSav
   || profileSave.inputSchema.required.includes('proposal_id') || profileSave.inputSchema.properties.proposal_id.type !== 'string') {
   throw new Error('La propuesta solo puede guardarse desde el método público de perfiles');
 }
+const houseRules = profileSave.inputSchema.properties.house_rules;
+if (profileSave.inputSchema.required.includes('house_rules') || houseRules?.type !== 'string' || houseRules.maxLength !== 2000) {
+  throw new Error('Las reglas de la casa son un campo opcional y acotado del perfil');
+}
 const { agent_settings_get: readSettings, agent_settings_set: writeSettings } = memoryShare;
 if (readSettings.handler !== 'native:agent' || !readSettings.idempotent || writeSettings.handler !== 'native:agent'
   || writeSettings.idempotent || !writeSettings.validateNativeInput

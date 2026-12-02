@@ -46,6 +46,10 @@ const SAFETY_GUIDE =
   'el alcance, los permisos o un efecto irreversible, pregunta antes de esa acción y continúa las lecturas útiles. ' +
   'Cuando pidas una aprobación o un dato, di en una línea qué harás, sobre qué destino o datos y qué cambiará, ' +
   'y avisa si no se puede deshacer.';
+const PERMISSION_MODE_GUIDE =
+  'Modo 100 %: no pidas confirmaciones de trámite; además de las aprobaciones que exija el modo de permisos, ' +
+  'detente solo si falta un dato que solo el usuario pueda aportar (enviar, publicar, comprar, transferir, ' +
+  'borrar o sobrescribir datos, cambiar permisos, tocar producción o aceptar términos) o al cerrar. ';
 const EXECUTION_GUIDE =
   'Método de trabajo: identifica el resultado pedido y cómo comprobarlo. ' +
   'Para una consulta responde directamente; para una acción simple usa la herramienta pertinente sin crear un plan ceremonial. ' +
@@ -62,9 +66,7 @@ const EXECUTION_GUIDE =
   'Para un conector MCP, busca con mcp_search si está disponible y usa los valores devueltos en mcp_call. ' +
   'Respeta el esquema y usa rutas, identificadores y referencias observados. ' +
   'Avanza por tu cuenta dentro del encargo autorizado; ejecuta cada paso dependiente después de comprobar el anterior. ' +
-  'Modo 100 %: no pidas confirmaciones de trámite; además de las aprobaciones que exija el modo de permisos, ' +
-  'detente solo si falta un dato que solo el usuario pueda aportar (enviar, publicar, comprar, transferir, ' +
-  'borrar o sobrescribir datos, cambiar permisos, tocar producción o aceptar términos) o al cerrar. ' +
+  PERMISSION_MODE_GUIDE +
   'Tras actuar observa el resultado real: salida y código de retorno, lectura del archivo o captura del estado modificado. ' +
   'Distingue solicitado, en curso, completado y verificado: una aprobación, un identificador de trabajo o la ausencia de error ' +
   'no prueban por sí solos que se logró el objetivo. Espera los trabajos y verifica el artefacto final antes de marcarlo como hecho. ' +
@@ -177,6 +179,35 @@ function agentInstructions(profile) {
   return [SYSTEM_PROMPT, soul, identity, guide, user].filter(Boolean).join('\n\n');
 }
 
+function withAutonomyDocument(messages, markdown) {
+  if (!markdown) return messages;
+  const first = messages.findIndex((message) => message.role === 'system');
+  const patched = messages.map((message, index) => {
+    if (message.role === 'user' && Array.isArray(message.content)) return stripLegacyAutonomyNote(message);
+    if (message.role !== 'system') return message;
+    const sections = { ...message.sections };
+    if (sections.instructions) sections.instructions = instructionsWithoutModeGuide(sections.instructions);
+    if (index === first) sections.autonomy = markdown;
+    return { ...message, sections };
+  });
+  return first < 0 ? [{ role: 'system', content: markdown, timestamp: messages[0]?.timestamp ?? 0 }, ...patched] : patched;
+}
+
+function stripLegacyAutonomyNote(message) {
+  if (!message.content.some((block) => block.type === 'text' && block.text.startsWith(shared.CONTEXT_MARKER)
+    && block.text.includes(PERMISSION_MODE_GUIDE))) return message;
+  const content = message.content.map((block) =>
+    block.type === 'text' && block.text.startsWith(shared.CONTEXT_MARKER)
+      ? { ...block, text: instructionsWithoutModeGuide(block.text) }
+      : block,
+  );
+  return { ...message, content };
+}
+
+function instructionsWithoutModeGuide(instructions) {
+  return instructions.replace(PERMISSION_MODE_GUIDE, '');
+}
+
 function splitMemorySnapshot(instructions) {
   const text = String(instructions || '');
   const at = text.indexOf(shared.MEMORY_SNAPSHOT_MARKER);
@@ -229,6 +260,8 @@ module.exports = {
   LEGACY_GUIDES,
   SYSTEM_PROMPT,
   agentInstructions,
+  withAutonomyDocument,
+  instructionsWithoutModeGuide,
   legacyNotes,
   migrateInstructions,
   splitMemorySnapshot,

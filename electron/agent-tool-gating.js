@@ -328,8 +328,7 @@ async function guardToolPolicy(admitted, api, context) {
   const rules = { ...shared.globalRules, ...(session.approval_rules || {}) };
   const channel = spec.channel || channelFor(call.name, spec.module);
   const rule = rules[channel];
-  const reading = spec.name === 'task_schedule' && (call.arguments || {}).action === 'list';
-  const sessionOpen = webSessionOpen(call);
+  const decision = initialToolDecision(call, spec, mode, rule);
   const scopedRules = scopedRulesFor(session);
   const mcpIdentity =
     typeof spec.mcp_server === 'string' ? { mcp_server: spec.mcp_server, mcp_tool: spec.mcp_tool } : null;
@@ -340,9 +339,8 @@ async function guardToolPolicy(admitted, api, context) {
     );
     if (early && early.decision === 'deny') return gateBlock(scopedDenyBlock(early));
   }
-  const decision = policyEngine.approvalGate({ name: call.name, gated: spec.gated, mode, rule, sessionOpen, reading });
   if (decision === 'allow') return { allow: true };
-  if (decision === 'block') {
+  if (decision === 'deny') {
     return gateBlock({
       block:
         `El usuario bloqueó el canal «${channelLabel(channel)}» en esta conversación. ` +
@@ -369,6 +367,14 @@ async function guardToolPolicy(admitted, api, context) {
     }
   }
   return { mode, rule, channel, scopedRules, mcpIdentity, unattendedApps };
+}
+
+function initialToolDecision(call, spec, mode, rule) {
+  const reading = spec.name === 'task_schedule' && (call.arguments || {}).action === 'list';
+  const sessionOpen = webSessionOpen(call);
+  const decision = policyEngine.approvalGate({ name: call.name, gated: spec.gated, mode, rule, sessionOpen, reading });
+  if (decision === 'allow') return 'allow';
+  return decision === 'block' ? 'deny' : null;
 }
 
 function callKey(sessionId, callId) {
@@ -448,6 +454,7 @@ module.exports = {
   beforeTool,
   WEB_AUTO_APPROVE,
   NEVER_AUTO_APPROVE,
+  initialToolDecision,
   notifyDecision,
   requireSkill,
   scopedRulesFor,
