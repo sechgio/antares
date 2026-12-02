@@ -582,6 +582,10 @@ type AgentArtifactActionResult = { png_base64?: string; html?: string; pages?: n
 // Electron admits 8 pending calls per method; previews share half so a gallery never starves save/print/open.
 const runArtifactPreviewLimited = createConcurrencyLimiter(4);
 
+function runArtifactAction(action: string, call: () => Promise<AgentArtifactActionResult>) {
+  return action === 'preview' || action === 'embed' ? runArtifactPreviewLimited(call) : call();
+}
+
 export const agentApi = {
   agentSettingsGet: () => _invoke<{ keep_awake: boolean }>('agent_settings_get'),
   agentSettingsSet: (keepAwake: boolean) =>
@@ -750,10 +754,8 @@ export const agentApi = {
   agentArtifactAction: (params: { session_id: string; artifact_id: string; file_index: number; action: 'preview' | 'embed' | 'review' | 'open' | 'open_in_browser' | 'save' | 'print' | 'versions' | 'restore' | 'save_design_adjustments';
     color_scheme?: 'light' | 'dark';
     adjustments?: Record<string, Record<string, string | number>>;
-    request_id?: string; sha256?: string; page?: number; full_size?: boolean; printer_name?: string; copies?: number; pages?: string; duplex?: string; quality?: string; revision?: number }) => {
-    const call = () => _invoke<AgentArtifactActionResult>('agent_artifact_action', params);
-    return params.action === 'preview' || params.action === 'embed' ? runArtifactPreviewLimited(call) : call();
-  },
+    request_id?: string; sha256?: string; page?: number; full_size?: boolean; printer_name?: string; copies?: number; pages?: string; duplex?: string; quality?: string; revision?: number }) =>
+    runArtifactAction(params.action, () => _invoke<AgentArtifactActionResult>('agent_artifact_action', params)),
 
   agentFileInfo: (session_id: string, resources: string[]) =>
     _invoke<{ files: AgentFileInfo[] }>('agent_file_info', { session_id, resources }),

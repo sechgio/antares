@@ -56,6 +56,10 @@ function edgeFill(style: AgentCellStyle | undefined) {
   return style?.bg ? `1px solid ${style.bg}` : undefined;
 }
 
+function blocksTextOverflow(cell: Cell | undefined) {
+  return cell?.text || cell?.style.bg || cell?.style.bl || cell?.style.br;
+}
+
 export default function SpreadsheetGrid({
   first,
   loadPage,
@@ -161,15 +165,7 @@ export default function SpreadsheetGrid({
                 let reach = widths[col];
                 while (needed > reach && col + colSpan < columns) {
                   const nextKey = `${row.number}:${col + colSpan}`;
-                  const next = row.cells[col + colSpan];
-                  if (
-                    next?.text ||
-                    next?.style.bg ||
-                    next?.style.bl ||
-                    next?.style.br ||
-                    covered.has(nextKey) ||
-                    anchors.has(nextKey)
-                  )
+                  if (blocksTextOverflow(row.cells[col + colSpan]) || covered.has(nextKey) || anchors.has(nextKey))
                     break;
                   reach += widths[col + colSpan];
                   colSpan++;

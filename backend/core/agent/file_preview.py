@@ -113,51 +113,55 @@ def _xlsx(path: Path, sheet: int, page: int) -> JsonObject:
     except ValueError as err:
         raise ValueError("No se pudo leer el libro Excel; puede estar dañado") from err
     try:
-        sheets = workbook.sheetnames
-        if sheet >= len(sheets):
-            raise ValueError("La hoja no existe en este archivo")
-        selected = workbook[sheets[sheet]]
-        # max_row/max_column include merely formatted cells, so measure the range that holds values.
-        scanned = min(selected.max_row or 0, MAX_ROWS)
-        start = page * PAGE_ROWS
-        total_rows = total_columns = 0
-        window: list[tuple[Any, ...]] = []
-        for index, row in enumerate(selected.iter_rows(max_row=scanned) if scanned else []):
-            filled = [column for column, cell in enumerate(row, 1) if cell.value is not None and cell.value != ""]
-            if filled:
-                total_rows, total_columns = index + 1, max(total_columns, filled[-1])
-            if start <= index < start + PAGE_ROWS:
-                window.append(row)
-        merges = [merged for merged in (selected.merged_cells.ranges if layout else [])
-                  if merged.min_row <= total_rows and merged.min_col <= total_columns]
-        total_columns = max([total_columns, *(merged.max_col for merged in merges)])
-        width = min(total_columns, MAX_COLUMNS)
-        theme = sheet_layout.theme_colors(workbook) if layout else []
-        palette: list[JsonObject] = [{}]
-        styles: list[list[int]] = []
-        rows: list[list[str]] = []
-        heights: list[float | None] = []
-        truncated = (selected.max_row or 0) > MAX_ROWS
-        for offset, cells in enumerate(window[:max(0, total_rows - start)]):
-            row_cells = [cells[column] if column < len(cells) else None for column in range(width)]
-            values = [getattr(cell, "value", None) for cell in row_cells]
-            truncated = truncated or any(len(str(value)) > MAX_CELL_CHARS for value in values if value is not None)
-            rows.append([sheet_layout.display(getattr(cell, "value", None), getattr(cell, "number_format", None))
-                         [:MAX_CELL_CHARS] for cell in row_cells])
-            if layout:
-                heights.append(sheet_layout.row_height(selected, start + offset + 1))
-                styles.append([_palette_index(palette, sheet_layout.cell_style(cell, theme)) if cell is not None else 0
-                               for cell in row_cells])
-        result = _sheet_result(sheets, sheet, page, total_rows, total_columns, rows, truncated)
-        if layout:
-            result.update(columns=sheet_layout.column_widths(selected, width), heights=heights, styles=styles,
-                          palette=palette, merges=[[merged.min_row, merged.min_col - 1, merged.max_row, merged.max_col - 1]
-                                                   for merged in merges
-                                                   if start < merged.min_row <= start + PAGE_ROWS
-                                                   and merged.min_col <= width])
-        return result
+        return _xlsx_page(workbook, sheet, page, layout=layout)
     finally:
         workbook.close()
+
+
+def _xlsx_page(workbook: Any, sheet: int, page: int, *, layout: bool) -> JsonObject:
+    sheets = workbook.sheetnames
+    if sheet >= len(sheets):
+        raise ValueError("La hoja no existe en este archivo")
+    selected = workbook[sheets[sheet]]
+    # max_row/max_column include merely formatted cells, so measure the range that holds values.
+    scanned = min(selected.max_row or 0, MAX_ROWS)
+    start = page * PAGE_ROWS
+    total_rows = total_columns = 0
+    window: list[tuple[Any, ...]] = []
+    for index, row in enumerate(selected.iter_rows(max_row=scanned) if scanned else []):
+        filled = [column for column, cell in enumerate(row, 1) if cell.value is not None and cell.value != ""]
+        if filled:
+            total_rows, total_columns = index + 1, max(total_columns, filled[-1])
+        if start <= index < start + PAGE_ROWS:
+            window.append(row)
+    merges = [merged for merged in (selected.merged_cells.ranges if layout else [])
+              if merged.min_row <= total_rows and merged.min_col <= total_columns]
+    total_columns = max([total_columns, *(merged.max_col for merged in merges)])
+    width = min(total_columns, MAX_COLUMNS)
+    theme = sheet_layout.theme_colors(workbook) if layout else []
+    palette: list[JsonObject] = [{}]
+    styles: list[list[int]] = []
+    rows: list[list[str]] = []
+    heights: list[float | None] = []
+    truncated = (selected.max_row or 0) > MAX_ROWS
+    for offset, cells in enumerate(window[:max(0, total_rows - start)]):
+        row_cells = [cells[column] if column < len(cells) else None for column in range(width)]
+        values = [getattr(cell, "value", None) for cell in row_cells]
+        truncated = truncated or any(len(str(value)) > MAX_CELL_CHARS for value in values if value is not None)
+        rows.append([sheet_layout.display(getattr(cell, "value", None), getattr(cell, "number_format", None))
+                     [:MAX_CELL_CHARS] for cell in row_cells])
+        if layout:
+            heights.append(sheet_layout.row_height(selected, start + offset + 1))
+            styles.append([_palette_index(palette, sheet_layout.cell_style(cell, theme)) if cell is not None else 0
+                           for cell in row_cells])
+    result = _sheet_result(sheets, sheet, page, total_rows, total_columns, rows, truncated)
+    if layout:
+        result.update(columns=sheet_layout.column_widths(selected, width), heights=heights, styles=styles,
+                      palette=palette, merges=[[merged.min_row, merged.min_col - 1, merged.max_row, merged.max_col - 1]
+                                               for merged in merges
+                                               if start < merged.min_row <= start + PAGE_ROWS
+                                               and merged.min_col <= width])
+    return result
 
 
 def _palette_index(palette: list[JsonObject], style: JsonObject) -> int:

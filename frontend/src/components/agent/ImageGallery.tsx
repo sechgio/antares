@@ -9,36 +9,55 @@ import { loadPreview, previewKey, readyPreview, type PreviewRequest } from './im
 
 type ImageFile = AgentImageArtifact['files'][number];
 
-function ImagePreview({ sessionId, artifactId, fileIndex, file, fullSize = false, zoom = false, enabled = true }: {
-  sessionId: string; artifactId: string; fileIndex: number; file: ImageFile; fullSize?: boolean; zoom?: boolean; enabled?: boolean;
-}) {
-  const request: PreviewRequest = { sessionId, artifactId, fileIndex, file, fullSize };
+function usePreviewImage(request: PreviewRequest, enabled: boolean) {
   const key = previewKey(request);
-  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
+  const [error, setError] = useState<{ key: string; message: string } | null>(null);
   const [loaded, setLoaded] = useState<{ key: string; src: string } | null>(null);
   const [retry, setRetry] = useState(0);
   const src = loaded?.key === key ? loaded.src : readyPreview(request);
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    setFailure(null);
-    loadPreview({ sessionId, artifactId, fileIndex, file, fullSize }).then(
+    setError(null);
+    loadPreview(request).then(
       (loadedSrc) => { if (!cancelled) setLoaded({ key, src: loadedSrc }); },
-      (err: unknown) => { if (!cancelled) setFailure({ key, message: errorMessage(err, 'No se pudo cargar la imagen') }); },
+      (err: unknown) => { if (!cancelled) setError({ key, message: errorMessage(err, 'No se pudo cargar la imagen') }); },
     );
     return () => { cancelled = true; };
   }, [key, retry, enabled]);
+  return {
+    src,
+    placeholder: src ?? (request.fullSize ? readyPreview({ ...request, fullSize: false }) : undefined),
+    error: error?.key === key ? error.message : null,
+    retry: () => setRetry((value) => value + 1),
+    onError: () => setError({ key, message: 'No se pudo mostrar la imagen' }),
+  };
+}
 
+function imageFit(fullSize: boolean, zoom: boolean) {
+  if (!fullSize) return 'size-full object-cover object-top';
+  return zoom ? 'w-[200%] max-w-none' : 'size-full object-contain';
+}
+
+function PreviewNotice({ error, fullSize, enabled, retry }: {
+  error: string | null; fullSize: boolean; enabled: boolean; retry: () => void;
+}) {
   const note = fullSize ? 'm-auto block p-4 text-sm text-[var(--text-muted)]' : 'line-clamp-5 block p-2 text-center text-xs text-[var(--text-muted)]';
-  if (failure?.key === key) return <span className={note}>
-    <span role="alert">{failure.message}</span>
-    {fullSize && <Button size="sm" variant="ghost" onClick={() => setRetry((value) => value + 1)}>Reintentar</Button>}
+  if (error !== null) return <span className={note}>
+    <span role="alert">{error}</span>
+    {fullSize && <Button size="sm" variant="ghost" onClick={retry}>Reintentar</Button>}
   </span>;
-  const placeholder = src ?? (fullSize ? readyPreview({ ...request, fullSize: false }) : undefined);
-  if (!placeholder) return enabled ? <span role="status" className={note}>Cargando imagen…</span> : null;
-  return <img src={placeholder} alt={file.title} draggable={false} aria-busy={!src || undefined}
-    onError={() => setFailure({ key, message: 'No se pudo mostrar la imagen' })}
-    className={fullSize ? zoom ? 'w-[200%] max-w-none' : 'size-full object-contain' : 'size-full object-cover object-top'} />;
+  return enabled ? <span role="status" className={note}>Cargando imagen…</span> : null;
+}
+
+function ImagePreview({ sessionId, artifactId, fileIndex, file, fullSize = false, zoom = false, enabled = true }: {
+  sessionId: string; artifactId: string; fileIndex: number; file: ImageFile; fullSize?: boolean; zoom?: boolean; enabled?: boolean;
+}) {
+  const preview = usePreviewImage({ sessionId, artifactId, fileIndex, file, fullSize }, enabled);
+  if (preview.error !== null || !preview.placeholder)
+    return <PreviewNotice error={preview.error} fullSize={fullSize} enabled={enabled} retry={preview.retry} />;
+  return <img src={preview.placeholder} alt={file.title} draggable={false} aria-busy={!preview.src || undefined}
+    onError={preview.onError} className={imageFit(fullSize, zoom)} />;
 }
 
 export default function ImageGallery({ artifact, sessionId, onRefresh }: { artifact: AgentImageArtifact; sessionId: string; onRefresh: () => void }) {

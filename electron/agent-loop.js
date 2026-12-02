@@ -67,21 +67,24 @@ function segmentNoticeText(segment) {
   );
 }
 
-function planReminderText(since, planNext, planned = true) {
-  const next = planNext ? `«${planNext}»` : 'el siguiente paso';
-  if (!planned)
+function planNextLabel(planNext) {
+  return planNext ? `«${planNext}»` : 'el siguiente paso';
+}
+
+function planReminderText(since, planNext, planned) {
+  if (planned === false)
     return (
       `Aviso de Antares: llevas ${since} pasos de herramienta sin plan. Si el encargo tiene varios pasos, ` +
       'publícalo con task_plan (un paso in_progress) antes de seguir.'
     );
   return (
     `Aviso de Antares: llevas ${since} pasos de herramienta sin actualizar task_plan. ` +
-    `Actualiza el plan con lo verificado y el siguiente paso (${next}) antes de seguir.`
+    `Actualiza el plan con lo verificado y el siguiente paso (${planNextLabel(planNext)}) antes de seguir.`
   );
 }
 
 function discoveryReminderText(steps, planNext) {
-  const next = planNext ? `«${planNext}»` : 'el siguiente paso';
+  const next = planNextLabel(planNext);
   const left = Math.max(DISCOVERY_STEPS - steps, 0);
   return (
     `Aviso de Antares: ${steps} lecturas sin actuar` +
@@ -293,12 +296,9 @@ function planReminder(messages, turn, rounds) {
   if (!planned && (turn.planPublished || turn.planReminderAt)) return undefined;
   const since = turn.sincePlan || 0;
   if (since - (turn.planReminderAt || 0) < (planned ? PLAN_REMINDER_STEPS : PLAN_NUDGE_STEPS)) return undefined;
-  const last = messages[messages.length - 1];
-  if (!last || last.role !== 'toolResult') return undefined;
-  const notice = planReminderText(since, turn.planNext, planned);
-  const content = Array.isArray(last.content) ? last.content : [{ type: 'text', text: String(last.content || '') }];
-  turn.planReminderAt = since;
-  return [...messages.slice(0, -1), { ...last, content: [...content, { type: 'text', text: notice }] }];
+  const reminded = appendToolNotice(messages, planReminderText(since, turn.planNext, planned));
+  if (reminded) turn.planReminderAt = since;
+  return reminded;
 }
 
 function discoveryReminder(messages, turn) {
@@ -344,7 +344,7 @@ function needsBudgetPause(answer, turn) {
 
 async function settleToolRound(_output, results, api, context) {
   await trackSilentToolRound(turnState(api.conversationId), results, api, context);
-  if ((await toolBudget(api, context, true)) < MAX_TOOL_STEPS) return;
+  if ((await toolBudget(api, context, api.taskId)) < MAX_TOOL_STEPS) return;
   const inbox = await api.snapshot(shared.deps.pi.InboxDoc, api.conversationId, context);
   if (inbox?.items.length) await pauseForBudget(api, context);
 }

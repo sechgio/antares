@@ -216,7 +216,8 @@ export default function SidebarItemMenu({
           setOrganizing(false);
           menu.toggle();
         }}
-        className={`absolute right-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] ${revealOnHover && !menu.isOpen ? 'invisible group-hover:visible group-focus-within:visible' : ''}`}
+        data-reveal-on-hover={revealOnHover}
+        className="absolute right-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)]"
       >
         <MoreHorizontal size={16} />
       </Button>

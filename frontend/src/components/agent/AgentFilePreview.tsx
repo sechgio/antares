@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { ChevronLeft, ChevronRight, FileText, RotateCw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { agentApi, type AgentFilePreview as FilePreviewData, type AgentFilePreviewTarget } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
@@ -52,18 +52,12 @@ function SheetTabs({ sheets, active, onSelect }: { sheets: string[]; active: num
 
 type PreviewState = { kind: 'loading' } | { kind: 'ready'; data: FilePreviewData } | { kind: 'error'; message: string };
 
-export default function AgentFilePreview({ sessionId, target, onClose }: {
-  sessionId: string; target: AgentFilePreviewTarget; onClose: () => void;
+function PreviewResizer({ panelRef, width, setWidth }: {
+  panelRef: RefObject<HTMLDivElement | null>;
+  width: number | null;
+  setWidth: (width: number | null) => void;
 }) {
-  const [page, setPage] = useState(0);
-  const [sheet, setSheet] = useState(0);
-  const [reload, setReload] = useState(0);
-  const [zoom, setZoom] = useState(100);
-  const [state, setState] = useState<PreviewState>({ kind: 'loading' });
-  const [width, setWidth] = useState<number | null>(storedWidth);
   const [drag, setDrag] = useState<{ pointerId: number; x: number; width: number } | null>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
   const resize = (value: number | null) => {
     const available = panelRef.current?.parentElement?.clientWidth ?? 0;
     const next = value === null ? null : Math.round(Math.max(MIN_WIDTH, Math.min(value, available ? available - CHAT_MIN_WIDTH : value)));
@@ -72,28 +66,7 @@ export default function AgentFilePreview({ sessionId, target, onClose }: {
       if (next === null) localStorage.removeItem(WIDTH_KEY); else localStorage.setItem(WIDTH_KEY, String(next));
     } catch { /* storage unavailable: width lasts for this panel only */ }
   };
-  const name = target.kind === 'attachment' ? target.name : target.resource.split(/[\\/]/).pop() || target.resource;
-  useEffect(() => {
-    const previous = document.activeElement;
-    closeRef.current?.focus();
-    return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
-  }, []);
-  useEffect(() => {
-    let active = true;
-    setState({ kind: 'loading' });
-    void agentApi.agentFilePreview(sessionId, target, page, sheet).then((data) => {
-      if (active) setState({ kind: 'ready', data });
-    }).catch((err: unknown) => {
-      if (active) setState({ kind: 'error', message: errorMessage(err, 'No se pudo previsualizar el archivo') });
-    });
-    return () => { active = false; };
-  }, [sessionId, target, page, sheet, reload]);
-  const data = state.kind === 'ready' ? state.data : null;
-  const pages = data?.kind === 'pdf' ? data.pages : 0;
-  const raster = data?.kind === 'pdf' || data?.kind === 'image';
-  return <div ref={panelRef} style={{ '--preview-width': `${width ?? 0}px` } as CSSProperties}
-    className={`absolute inset-0 z-30 flex md:relative md:inset-auto md:min-w-[320px] md:shrink-0 ${width === null ? 'md:w-1/2 md:max-w-[760px]' : 'md:w-[var(--preview-width)] md:max-w-[calc(100%-360px)]'}`}>
-    <div role="separator" tabIndex={0} aria-label="Ancho de la vista previa" aria-orientation="vertical"
+  return <div role="separator" tabIndex={0} aria-label="Ancho de la vista previa" aria-orientation="vertical"
       aria-valuemin={MIN_WIDTH} aria-valuenow={width ?? undefined}
       title="Arrastra para cambiar el ancho · Doble clic para restablecer"
       className="agent-browser-resizer max-md:hidden" data-resizing={drag ? 'true' : undefined}
@@ -112,7 +85,66 @@ export default function AgentFilePreview({ sessionId, target, onClose }: {
         if (next === undefined) return;
         event.preventDefault();
         resize(next);
-      }} />
+      }} />;
+}
+
+function PreviewFooter({ data, page, setPage, zoom, setZoom }: {
+  data: FilePreviewData | null;
+  page: number;
+  setPage: Dispatch<SetStateAction<number>>;
+  zoom: number;
+  setZoom: Dispatch<SetStateAction<number>>;
+}) {
+  const pages = data?.kind === 'pdf' ? data.pages : 0;
+  const raster = data?.kind === 'pdf' || data?.kind === 'image';
+  return (data && data.kind !== 'spreadsheet' && (pages > 0 || raster || data.kind === 'document' || ('truncated' in data && data.truncated)) &&
+      <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] p-2 text-sm text-[var(--text-secondary)]">
+      {pages > 0 && <>
+        <Button variant="ghost" size="none" className="size-8" aria-label="Página anterior" disabled={page === 0} onClick={() => setPage((value) => value - 1)}><ChevronLeft size={16} /></Button>
+        <span aria-live="polite">{page + 1} / {pages}</span>
+        <Button variant="ghost" size="none" className="size-8" aria-label="Página siguiente" disabled={page + 1 >= pages} onClick={() => setPage((value) => value + 1)}><ChevronRight size={16} /></Button>
+      </>}
+      {raster && <div className="ml-auto flex items-center gap-1">
+        <Button variant="ghost" size="none" className="size-8" aria-label="Alejar" disabled={zoom <= 50} onClick={() => setZoom((value) => value - 25)}><ZoomOut size={14} /></Button>
+        <Button variant="ghost" size="sm" onClick={() => setZoom(100)} aria-label="Ajustar al ancho">{zoom}%</Button>
+        <Button variant="ghost" size="none" className="size-8" aria-label="Acercar" disabled={zoom >= 200} onClick={() => setZoom((value) => value + 25)}><ZoomIn size={14} /></Button>
+      </div>}
+      {data.kind === 'document' && <span>Vista de contenido de Word · La distribución puede variar.</span>}
+      {'truncated' in data && data.truncated && <span role="status">Se muestra una parte del contenido por su tamaño.</span>}
+    </footer>) || null;
+}
+
+export default function AgentFilePreview({ sessionId, target, onClose }: {
+  sessionId: string; target: AgentFilePreviewTarget; onClose: () => void;
+}) {
+  const [page, setPage] = useState(0);
+  const [sheet, setSheet] = useState(0);
+  const [reload, setReload] = useState(0);
+  const [zoom, setZoom] = useState(100);
+  const [state, setState] = useState<PreviewState>({ kind: 'loading' });
+  const [width, setWidth] = useState<number | null>(storedWidth);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const name = target.kind === 'attachment' ? target.name : target.resource.split(/[\\/]/).pop() || target.resource;
+  useEffect(() => {
+    const previous = document.activeElement;
+    closeRef.current?.focus();
+    return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
+  }, []);
+  useEffect(() => {
+    let active = true;
+    setState({ kind: 'loading' });
+    void agentApi.agentFilePreview(sessionId, target, page, sheet).then((data) => {
+      if (active) setState({ kind: 'ready', data });
+    }).catch((err: unknown) => {
+      if (active) setState({ kind: 'error', message: errorMessage(err, 'No se pudo previsualizar el archivo') });
+    });
+    return () => { active = false; };
+  }, [sessionId, target, page, sheet, reload]);
+  const data = state.kind === 'ready' ? state.data : null;
+  return <div ref={panelRef} style={{ '--preview-width': `${width ?? 0}px` } as CSSProperties}
+    className={`absolute inset-0 z-30 flex md:relative md:inset-auto md:min-w-[320px] md:shrink-0 ${width === null ? 'md:w-1/2 md:max-w-[760px]' : 'md:w-[var(--preview-width)] md:max-w-[calc(100%-360px)]'}`}>
+    <PreviewResizer panelRef={panelRef} width={width} setWidth={setWidth} />
   <aside aria-label="Vista previa de archivo" onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}
     className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-base)]">
     <header className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] p-2">
@@ -138,21 +170,7 @@ export default function AgentFilePreview({ sessionId, target, onClose }: {
             : <PreviewContent data={state.data} zoom={zoom} />}
       </div>}
     {data?.kind === 'spreadsheet' && data.sheets.length > 1 && <SheetTabs sheets={data.sheets} active={sheet} onSelect={setSheet} />}
-    {data && data.kind !== 'spreadsheet' && (pages > 0 || raster || data.kind === 'document' || ('truncated' in data && data.truncated)) &&
-      <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] p-2 text-sm text-[var(--text-secondary)]">
-      {pages > 0 && <>
-        <Button variant="ghost" size="none" className="size-8" aria-label="Página anterior" disabled={page === 0} onClick={() => setPage((value) => value - 1)}><ChevronLeft size={16} /></Button>
-        <span aria-live="polite">{page + 1} / {pages}</span>
-        <Button variant="ghost" size="none" className="size-8" aria-label="Página siguiente" disabled={page + 1 >= pages} onClick={() => setPage((value) => value + 1)}><ChevronRight size={16} /></Button>
-      </>}
-      {raster && <div className="ml-auto flex items-center gap-1">
-        <Button variant="ghost" size="none" className="size-8" aria-label="Alejar" disabled={zoom <= 50} onClick={() => setZoom((value) => value - 25)}><ZoomOut size={14} /></Button>
-        <Button variant="ghost" size="sm" onClick={() => setZoom(100)} aria-label="Ajustar al ancho">{zoom}%</Button>
-        <Button variant="ghost" size="none" className="size-8" aria-label="Acercar" disabled={zoom >= 200} onClick={() => setZoom((value) => value + 25)}><ZoomIn size={14} /></Button>
-      </div>}
-      {data.kind === 'document' && <span>Vista de contenido de Word · La distribución puede variar.</span>}
-      {'truncated' in data && data.truncated && <span role="status">Se muestra una parte del contenido por su tamaño.</span>}
-    </footer>}
+    <PreviewFooter data={data} page={page} setPage={setPage} zoom={zoom} setZoom={setZoom} />
   </aside>
   </div>;
 }

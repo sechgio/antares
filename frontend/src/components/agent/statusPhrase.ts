@@ -67,16 +67,18 @@ export function liveStatus(toolLabel: string, planStep: string | null): string {
 
 const FILE_VERBS: Record<string, string> = { fs_read: 'Leyendo', fs_write: 'Escribiendo', fs_edit: 'Editando' };
 
+function compactToolStatus(tool: string): string {
+  if (tool === 'fs_search' || tool === 'fs_list') return 'Buscando el archivo';
+  if (tool === 'fs_read') return 'Leyendo el archivo';
+  if (tool === 'fs_write' || tool === 'fs_edit') return 'Actualizando el archivo';
+  if (tool.startsWith('web_')) return 'Consultando información';
+  return toolStatus(tool) ?? 'Trabajando en ello';
+}
+
 export function activityText(call?: { name: string; params?: Record<string, unknown> }, compact = false): string {
   const tool = call?.name;
   if (!tool) return 'Trabajando en ello';
-  if (compact) {
-    if (tool === 'fs_search' || tool === 'fs_list') return 'Buscando el archivo';
-    if (tool === 'fs_read') return 'Leyendo el archivo';
-    if (tool === 'fs_write' || tool === 'fs_edit') return 'Actualizando el archivo';
-    if (tool.startsWith('web_')) return 'Consultando información';
-    return toolStatus(tool) ?? 'Trabajando en ello';
-  }
+  if (compact) return compactToolStatus(tool);
   const path = call.params?.path;
   const file = typeof path === 'string' ? path.split(/[\\/]/).pop() : '';
   if (FILE_VERBS[tool] && file) return `${FILE_VERBS[tool]} ${file}`;

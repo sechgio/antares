@@ -702,6 +702,10 @@ button.agent-sidebar-delete > svg {
   --agent-sheet-header: #f3f3f3;
   --agent-sheet-muted: #5f5f5f;
 }
+
+.group:not([data-open]):not(:hover):not(:focus-within) > [data-reveal-on-hover='true'] {
+  visibility: hidden;
+}
 .agent-page-card {
   position: relative;
   width: 100%;

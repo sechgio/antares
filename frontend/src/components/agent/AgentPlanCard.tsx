@@ -10,6 +10,13 @@ const STATUS_LABEL: Record<AgentPlan['steps'][number]['status'], string> = {
   failed: 'Fallido',
 };
 
+const STEP_COLOR: Record<AgentPlan['steps'][number]['status'], string> = {
+  pending: 'text-[var(--text-muted)]',
+  in_progress: 'agent-shimmer',
+  done: 'text-[var(--text-muted)]',
+  failed: 'text-[var(--accent-red)]',
+};
+
 function PlanStepIcon({ status }: { status: AgentPlan['steps'][number]['status'] }) {
   if (status === 'done') return <CircleCheck size={14} className="text-[var(--text-muted)]" aria-hidden="true" />;
   if (status === 'failed') return <CircleX size={14} className="text-[var(--accent-red)]" aria-hidden="true" />;
@@ -31,6 +38,13 @@ function PlanProgress({ done, total }: { done: number; total: number }) {
 
 export type PlanEvidence = NonNullable<AgentPlan['steps'][number]['evidence_ref']>;
 
+function currentPlanStep(steps: AgentPlan['steps']) {
+  return steps.find((step) => step.status === 'in_progress')
+    ?? steps.find((step) => step.status === 'failed')
+    ?? steps.find((step) => step.status === 'pending')
+    ?? steps[steps.length - 1];
+}
+
 export function PlanCard({ plan, running, evidenceAction }: {
   plan: AgentPlan;
   running: boolean;
@@ -41,10 +55,7 @@ export function PlanCard({ plan, running, evidenceAction }: {
   const failed = plan.steps.filter((step) => step.status === 'failed').length;
   const complete = plan.steps.length > 0 && done === plan.steps.length;
   const paused = !running && !complete;
-  const current = plan.steps.find((step) => step.status === 'in_progress')
-    ?? plan.steps.find((step) => step.status === 'failed')
-    ?? plan.steps.find((step) => step.status === 'pending')
-    ?? plan.steps[plan.steps.length - 1];
+  const current = currentPlanStep(plan.steps);
   const open = openOverride ?? failed > 0;
   const headline = complete ? plan.goal : current?.title || plan.goal;
   return (
@@ -74,12 +85,7 @@ export function PlanCard({ plan, running, evidenceAction }: {
                   <span key={status} data-animate={running || undefined} className="agent-plan-icon flex h-5 shrink-0 items-center"><PlanStepIcon status={status} /></span>
                   <span className="min-w-0">
                     <span className="sr-only">{STATUS_LABEL[status]}. </span>
-                    <span data-done={status === 'done' || undefined} className={`agent-plan-title ${
-                      status === 'in_progress' ? 'agent-shimmer'
-                        : status === 'pending' ? 'text-[var(--text-muted)]'
-                          : status === 'failed' ? 'text-[var(--accent-red)]'
-                            : 'text-[var(--text-muted)]'
-                    }`}>{step.title}</span>
+                    <span data-done={status === 'done' || undefined} className={`agent-plan-title ${STEP_COLOR[status]}`}>{step.title}</span>
                     {step.evidence && <span className="line-clamp-2 block break-words text-xs leading-normal text-[var(--text-muted)]" title={step.evidence}>{step.evidence}</span>}
                     {openEvidence && <Button variant="ghost" size="sm" aria-label={`Abrir evidencia de ${step.title}`} onClick={openEvidence}>
                       Abrir evidencia

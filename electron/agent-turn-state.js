@@ -12,15 +12,14 @@ const LIMIT_NOTE =
   'Alcancé el límite de pasos de herramienta para este turno. Conservé un punto de continuación; ' +
   'explica lo que queda pendiente y pide usar Reanudar para continuar.';
 
-async function toolBudget(api, context, completed = false) {
+async function toolBudget(api, context, completedTask) {
   const { harness, BudgetDoc } = shared.state;
   const { LiveDoc, InboxDoc } = shared.deps.pi;
   const turn = turnState(api.conversationId);
-  const completedTask = completed && api.taskId;
   const { rounds, submission_id, ...segment } = await harness.commit(async (tx) => {
     const live = await tx.doc(LiveDoc, api.conversationId);
     const budget = await tx.doc(BudgetDoc, api.conversationId);
-    return advanceBudget(budget, live.run?.inputs[0], turn, completedTask, async () =>
+    return advanceBudget(budget, live.run, turn, completedTask, async () =>
       (await tx.doc(InboxDoc, api.conversationId)).items.length > 0,
     );
   }, context);
@@ -31,7 +30,8 @@ async function toolBudget(api, context, completed = false) {
   return rounds;
 }
 
-async function advanceBudget(budget, run, turn, completedTask, hasQueuedInput) {
+async function advanceBudget(budget, liveRun, turn, completedTask, hasQueuedInput) {
+  const run = liveRun?.inputs[0];
   if (budget.run !== run) {
     budget.run = run;
     budget.rounds = 0;

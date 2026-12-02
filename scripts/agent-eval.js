@@ -236,14 +236,7 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled) {
   const sentAt = Date.now();
   let routineId;
   if (scheduled) {
-    const { scheduled: task } = await handlers.agent_tasks_save({
-      session_id: sessionId,
-      content: prompt,
-      due_at: new Date(sentAt + 3_600_000).toISOString(),
-      every_minutes: 60,
-    });
-    routineId = task.id;
-    await handlers.agent_tasks_run({ id: routineId });
+    routineId = await startRoutine(handlers, sessionId, prompt, sentAt);
   } else {
     await handlers.agent_message_send({ session_id: sessionId, content: prompt });
   }
@@ -260,24 +253,16 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled) {
       await handlers.agent_deny({ approval_id: approval.id });
     }
     if (!status.running && !status.compacting) {
-      if (routineId) {
-        const { tasks } = await handlers.agent_tasks_list({ session_id: sessionId });
-        const run = tasks.find((task) => task.id === routineId)?.runs.at(-1);
-        if (run) routine = run.noop ? 'noop' : run.status === 'delivered' ? 'done' : run.status;
-      }
+      if (routineId) routine = await routineStatus(handlers, sessionId, routineId, routine);
       if (status.last_error) {
         outcome = 'error';
         break;
       }
       if (!routineId || routine) {
         const listing = await handlers.agent_messages_list({ session_id: sessionId });
-        if (!listing.running && !listing.compacting && (listing.resumable || listing.can_resume_summary)) {
-          outcome = 'incomplete';
-          finalListing = listing;
-          break;
-        }
-        if (!listing.running && !listing.compacting && finalAssistant(listing.messages, sentAt - 2_000)) {
-          outcome = 'completed';
+        const result = listingOutcome(listing, sentAt - 2_000);
+        if (result) {
+          outcome = result;
           finalListing = listing;
           break;
         }
@@ -292,6 +277,31 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled) {
   if (routineId) await handlers.agent_tasks_cancel({ id: routineId });
   const { messages, usage } = finalListing || await handlers.agent_messages_list({ session_id: sessionId });
   return { messages, usage, status, outcome, approvals: approvals.size, routine };
+}
+
+async function startRoutine(handlers, sessionId, prompt, sentAt) {
+  const { scheduled } = await handlers.agent_tasks_save({
+    session_id: sessionId,
+    content: prompt,
+    due_at: new Date(sentAt + 3_600_000).toISOString(),
+    every_minutes: 60,
+  });
+  await handlers.agent_tasks_run({ id: scheduled.id });
+  return scheduled.id;
+}
+
+async function routineStatus(handlers, sessionId, routineId, previous) {
+  const { tasks } = await handlers.agent_tasks_list({ session_id: sessionId });
+  const run = tasks.find((task) => task.id === routineId)?.runs.at(-1);
+  if (!run) return previous;
+  if (run.noop) return 'noop';
+  return run.status === 'delivered' ? 'done' : run.status;
+}
+
+function listingOutcome(listing, since) {
+  if (listing.running || listing.compacting) return null;
+  if (listing.resumable || listing.can_resume_summary) return 'incomplete';
+  return finalAssistant(listing.messages, since) ? 'completed' : null;
 }
 
 async function runTask(handlers, task, { provider, model, workspace, timeoutMs, bridge, apiKey }) {
