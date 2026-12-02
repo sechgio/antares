@@ -17,6 +17,31 @@ afterEach(() => {
 });
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
 
+it('muestra el resumen agrupado y resuelve cada Idea desde su tarjeta', async () => {
+  const idea = { id: 'idea-a', session_id: 'chat', status: 'needs_input', content: 'Preparar informe',
+    due_at: 0, interval_ms: 0, created_at: 1 } satisfies AgentTask;
+  const other = { ...idea, id: 'idea-b', content: 'Revisar anexos' };
+  const latest = { tasks: [], queues: [], notices: [
+    { id: 'brief', session_id: 'chat', kind: 'brief', at: 2, text: '• Informe listo\n• Anexos revisados' },
+  ] } satisfies Awaited<ReturnType<typeof agentApi.agentTasksList>>;
+  vi.spyOn(agentApi, 'agentRunGraph').mockResolvedValue({ nodes: [], roots: [] });
+  vi.spyOn(agentApi, 'agentTasksList').mockResolvedValueOnce({ ...latest, ideas: [idea, other] })
+    .mockResolvedValueOnce({ ...latest, ideas: [other] }).mockResolvedValue(latest);
+  const resolve = vi.spyOn(agentApi, 'agentIdeaResolve').mockResolvedValue({});
+  const open = vi.fn();
+  render(<AgentAttentionInbox sessions={[]} onClose={vi.fn()} onOpenTask={vi.fn()} onOpenSession={open} />);
+  expect(await screen.findByText(/Resumen matutino/)).toBeVisible();
+  expect(screen.getByText(/• Informe listo/)).toHaveTextContent('Anexos revisados');
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir conversación' }));
+  expect(open).toHaveBeenCalledWith('chat');
+  fireEvent.click(within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Hacerlo' }));
+  await waitFor(() => expect(screen.queryByText(idea.content)).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole('button', { name: 'Ahora no' }));
+  await waitFor(() => expect(screen.queryByText(other.content)).not.toBeInTheDocument());
+  expect(resolve).toHaveBeenNthCalledWith(1, idea.id, true);
+  expect(resolve).toHaveBeenNthCalledWith(2, other.id, false);
+});
+
 it('responde y verifica encargos de agentes distintos y ofrece el salto a la solicitud', async () => {
   const first: AgentSession = {
     id: 'first',
