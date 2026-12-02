@@ -1,9 +1,10 @@
-import { useEffect, useId, type KeyboardEvent } from 'react';
+import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Hand, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { AgentApprovalRules, AgentPermissionMode } from '../../api/agentApi';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Button from '../ui/Button';
+import AutonomyMap from './AutonomyMap';
 
 const MODES = [
   { value: 'ask', label: 'Solicitar aprobación', description: 'Pregunta antes de acciones sensibles y webs', Icon: Hand },
@@ -20,6 +21,7 @@ export default function PermissionPicker({ value, onChange, disabled, pending, r
   globalRules: AgentApprovalRules;
 }) {
   const id = useId();
+  const [showMap, setShowMap] = useState(false);
   const menu = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
     estimatedWidth: 280,
     estimatedHeight: 260,
@@ -53,7 +55,7 @@ export default function PermissionPicker({ value, onChange, disabled, pending, r
     }
     if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       event.preventDefault();
-      const items = Array.from(popupRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? []);
+      const items = Array.from(popupRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"], [role="menuitem"]') ?? []);
       const current = items.findIndex((item) => item === document.activeElement);
       const index = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
         : (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
@@ -121,7 +123,23 @@ export default function PermissionPicker({ value, onChange, disabled, pending, r
             <Check size={16} className={`shrink-0 text-[var(--accent-blue)] ${value === mode ? '' : 'invisible'}`} aria-hidden="true" />
           </Button>
         ))}
+        <Button
+          variant="none"
+          size="none"
+          role="menuitem"
+          aria-haspopup="dialog"
+          tabIndex={-1}
+          className="w-full rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-[var(--bg-input)] focus-visible:bg-[var(--bg-input)] focus-visible:outline-none"
+          onClick={() => {
+            close();
+            menu.triggerRef.current?.focus();
+            setShowMap(true);
+          }}
+        >
+          Qué permite cada modo
+        </Button>
       </div>, document.body,
     )}
+    <AutonomyMap open={showMap} modes={MODES} onClose={() => setShowMap(false)} />
   </>;
 }

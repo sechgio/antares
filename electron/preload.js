@@ -65,6 +65,7 @@ const isDev = !resolveIsPackaged();
 
 try {
   contextBridge.exposeInMainWorld('electronAPI', {
+    agentPolicyPreviewAvailable: ALLOWED_RENDERER_METHODS.has('agent_policy_preview'),
     invoke: (method, params = {}) => {
       if (typeof method !== 'string' || !method) {
         return Promise.reject(new Error('IPC method not allowed: invalid method name.'));

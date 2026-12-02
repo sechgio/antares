@@ -212,6 +212,12 @@ function main() {
     || catalog.METHODS.agent_session_permissions_set.handler !== 'native:agent') {
     throw new Error('El selector de permisos debe usar el método nativo permitido del agente.');
   }
+  const policyPreview = catalog.METHODS.agent_policy_preview;
+  if (!apiMethods.has('agent_policy_preview') || !catalog.PUBLIC_METHOD_NAMES.has('agent_policy_preview')
+    || policyPreview.handler !== 'native:agent' || !policyPreview.idempotent || !policyPreview.validateNativeInput
+    || policyPreview.orchestratable) {
+    throw new Error('La vista previa de permisos es una lectura validada disponible desde el renderer');
+  }
   if (!apiMethods.has('history_save_status') || !allowed.has('history_save_status')
     || !catalog.IDEMPOTENT_METHODS.has('history_save_status') || catalog.IDEMPOTENT_METHODS.has('history_save')) {
     throw new Error('Solo la consulta del recibo usa los reintentos generales del puente de historial.');

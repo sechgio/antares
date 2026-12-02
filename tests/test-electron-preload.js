@@ -58,6 +58,7 @@ async function run() {
 
   {
     const { exposedApi, invokeCalls, sendCalls, syncCalls } = loadPreload({ packaged: false });
+    assert(exposedApi.agentPolicyPreviewAvailable === false, 'una allowlist anterior puede omitir la vista previa');
     assert(exposedApi && typeof exposedApi.invoke === 'function', 'electronAPI sigue expuesto');
     assert(syncCalls.length === 0, 'el preload no usa canales sincronos');
     await exposedApi.invoke('dialog_files');
@@ -131,7 +132,11 @@ async function run() {
   }
 
   {
-    const { exposedApi, invokeCalls } = loadPreload({ packaged: true });
+    const method = 'agent_policy_preview';
+    const { exposedApi, invokeCalls } = loadPreload({ packaged: true, allowedMethods: [method] });
+    assert(exposedApi.agentPolicyPreviewAvailable === true, 'el preload anuncia la vista previa admitida');
+    await exposedApi.invoke(method, { mode: 'full' });
+    assert(invokeCalls.pop()[1] === method, 'la vista previa usa el IPC público');
     let rejected = false;
     try {
       await exposedApi.invoke('totally_unknown_method');
