@@ -668,26 +668,20 @@ button.agent-sidebar-delete > svg {
     agentActivityLabelPulse 2.8s var(--ease-in-out) 180ms infinite;
 }
 
-.agent-activity-roll {
-  display: grid;
-  grid-template-columns: minmax(0, max-content);
+.agent-activity-frame {
+  display: block;
   min-width: 0;
   overflow: hidden;
+  transition: width 200ms var(--ease-out);
 }
-.agent-activity-roll > *,
-.agent-activity-roll::before {
-  grid-area: 1 / 1;
-}
-.agent-activity-sizer {
-  visibility: hidden;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.agent-activity-sizer::before {
-  content: attr(data-text);
+.agent-activity-roll {
+  position: relative;
+  display: block;
 }
 .agent-activity-roll[data-previous]::before {
   content: attr(data-previous);
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1692,6 +1686,9 @@ textarea.agent-panel__input {
   }
   .agent-activity-roll[data-previous]::before {
     content: none;
+  }
+  .agent-activity-frame {
+    transition: none;
   }
   .agent-avatar[data-working='true'] .agent-avatar-eyes,
   .agent-shimmer,
