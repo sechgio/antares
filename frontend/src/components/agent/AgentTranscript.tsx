@@ -3,6 +3,7 @@ import { ArrowDown } from 'lucide-react';
 import {
   agentApi,
   type AgentChannel,
+  type AgentContext,
   type AgentProfile,
   type AgentPanel,
   type AgentPanelResponse,
@@ -14,6 +15,7 @@ import TranscriptSearch from './TranscriptSearch';
 import ArtifactShelf from './ArtifactShelf';
 import Button from '../ui/Button';
 import AgentAvatar from './AgentAvatar';
+import { AgentCredentials } from './AgentCredentialsCard';
 import { ArtifactList } from './ArtifactCard';
 import QuestionCard from './QuestionCard';
 import { STATUS_LABELS } from './ScheduledTaskHistory';
@@ -21,6 +23,28 @@ import { ApprovalCard, AssistantTurn, DaySeparator, MessageRow, dayLabel } from 
 import { PlanCard } from './AgentPlanCard';
 import { AgentProfileProposalCard, readProfileProposal, type AgentProfileProposal } from './AgentProfileProposalCard';
 import type { useAgentTranscript } from './useAgentTranscript';
+
+function TranscriptCredentials({
+  session, earlier, context, messagesSessionId, onRefresh,
+}: {
+  session: AgentSession | null;
+  earlier: boolean;
+  context: AgentContext | null;
+  messagesSessionId: string;
+  onRefresh: () => void;
+}) {
+  if (!session || earlier) return null;
+  return (
+    <div className="custom-scrollbar mx-auto mb-2 max-h-[45%] w-full max-w-[800px] shrink-0 overflow-y-auto px-4">
+      <AgentCredentials
+        key={session.id}
+        sessionId={session.id}
+        passes={messagesSessionId === session.id ? context?.credential_passes ?? [] : []}
+        onRefresh={onRefresh}
+      />
+    </div>
+  );
+}
 
 export function AgentTranscript({
   transcript,
@@ -98,6 +122,7 @@ export function AgentTranscript({
     running,
     messagesStale,
     pending,
+    context,
     showJump,
     announcement,
   } = transcript;
@@ -334,6 +359,13 @@ export function AgentTranscript({
           )}
         </div>
       )}
+      <TranscriptCredentials
+        session={session}
+        earlier={!!earlier}
+        context={context}
+        messagesSessionId={messagesSessionId}
+        onRefresh={reloadVisibleMessages}
+      />
       <div role="status" aria-label="Avisos del agente" aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement && <span key={announcement.key}>{announcement.text}</span>}
       </div>

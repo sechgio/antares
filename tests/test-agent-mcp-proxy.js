@@ -64,6 +64,8 @@ function makeBridge() {
         return { artifacts: [], questions: [], context: { files: [], accounts: [], workspace: null } };
       case 'agent_internal_mentions':
         return { modules: [], unknown: [], ambiguous: [] };
+      case 'agent_internal_lease':
+        return { text: params.text };
       case 'agent_internal_tools':
         return {
           tools: [

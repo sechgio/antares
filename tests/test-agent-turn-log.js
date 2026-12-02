@@ -31,6 +31,8 @@ function makeBridge() {
   const state = { dispatches: [], approvals: [], seq: 0, workspace: null };
   const bridge = async (method, params) => {
     switch (method) {
+      case 'agent_internal_lease':
+        return { text: params.text };
       case 'agent_internal_tools':
         return {
           tools: [

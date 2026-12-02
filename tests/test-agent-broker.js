@@ -24,6 +24,8 @@ function makeBridge() {
   const state = { approvals: new Map(), seq: 0, dispatches: [], undoCalls: [] };
   const bridge = async (method, params) => {
     switch (method) {
+      case 'agent_internal_lease':
+        return { text: params.text };
       case 'agent_internal_tools':
         return {
           tools: [

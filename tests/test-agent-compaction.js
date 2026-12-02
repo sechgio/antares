@@ -162,6 +162,8 @@ function makeBridge() {
         return { promoted: params.items.length, updated: 0, deduplicated: 0, rejected: 0 };
       case 'agent_internal_grant_remove':
         return { removed: 1 };
+      case 'agent_internal_lease':
+        return { text: params.text };
       case 'agent_internal_tools':
         return {
           tools: [

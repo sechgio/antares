@@ -37,6 +37,11 @@ async function pendingUserApprovals(sessionId) {
   }
 }
 
+function approvalSourceForLease(name, ensured, autoSource, { scoped, rule, mode }) {
+  if (name !== 'lease_issue') return autoSource;
+  return ensured.lease_consent && scoped?.decision !== 'ask' && rule !== 'ask' && mode !== 'ask' ? 'rule' : null;
+}
+
 async function resolveToolApproval(deps, admitted, policy, api, context) {
   const { NEVER_AUTO_APPROVE, webAlwaysAllowed, securityReviewWithModel, callKey, waitForDecision, scopedDenyBlock } =
     deps;
@@ -55,7 +60,7 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
         )
       : null;
     if (scoped && scoped.decision === 'deny') return scopedDenyBlock(scoped);
-    ({ approval } = await bridge('agent_internal_approval_ensure', {
+    const ensured = await bridge('agent_internal_approval_ensure', {
       session_id: sessionId,
       call_id: callId,
       method: call.name,
@@ -63,7 +68,8 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
       channel,
       ...(approvedContext ? { context: approvedContext } : {}),
       ...(unattendedApps ? { unattended_apps: unattendedApps } : {}),
-    }));
+    });
+    ({ approval } = ensured);
     let autoSource =
       rule === 'allow' && !NEVER_AUTO_APPROVE.has(call.name)
         ? 'rule'
@@ -77,6 +83,7 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
     // porque el usuario acotó exactamente la operación (comando, ruta, app o dominio).
     if (scoped && scoped.decision === 'ask') autoSource = null;
     else if (scoped && scoped.decision === 'allow') autoSource = 'scoped';
+    autoSource = approvalSourceForLease(call.name, ensured, autoSource, { scoped, rule, mode });
     if (!MANUAL_ONLY.has(call.name) && autoSource && approval.status === 'pending') {
       ({ approval } = await bridge('agent_internal_approval_decide', {
         approval_id: approval.id,

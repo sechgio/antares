@@ -2,7 +2,7 @@
 
 const path = require('path');
 const { channelFor } = require('./agent-channels');
-const { clampRetryAfterMs } = require('./agent-http');
+const { clampRetryAfterMs, dispatchOptions, isLeaseTool } = require('./agent-http');
 const { connectionErrorResult } = require('./cloud-connector-common');
 const {
   shared,
@@ -248,7 +248,7 @@ async function renewMailApproval(request, context) {
   }
 }
 
-async function dispatchNative(spec, request, context) {
+async function dispatchNative(spec, request, context, runId) {
   if (spec.name === 'mail_send') await renewMailApproval(request, context);
   let first = await bridge('agent_internal_dispatch', { ...request, native: true, gated: !!spec.gated });
   while (first.busy) {
@@ -277,6 +277,7 @@ async function dispatchNative(spec, request, context) {
     const result = await nativeTools().runNativeTool(spec.name, request.params, {
       sessionId: request.session_id,
       approvedContext: request.context,
+      ...dispatchOptions(spec.name, runId, request.call_id, first.dispatch.op_id, context),
       ...(session
         ? {
             profileId: browserProfileId(session),
@@ -311,9 +312,14 @@ async function dispatchNative(spec, request, context) {
   return String(finished.result);
 }
 
+async function recoverableToolSpec(name) {
+  if (isLeaseTool(name)) throw new Error('El pase requiere un encargo activo. Solicítalo de nuevo en el chat.');
+  return (await allToolSpecs()).find((tool) => tool.name === name);
+}
+
 async function dispatchApproved(approval, context) {
   try {
-    const spec = (await allToolSpecs()).find((tool) => tool.name === approval.method);
+    const spec = await recoverableToolSpec(approval.method);
     if (!spec) return JSON.stringify({ error: 'La herramienta aprobada ya no está disponible' });
     if (!(await toolEnabled(approval.session_id, spec.name, context))) {
       return JSON.stringify({ error: `Herramienta deshabilitada en esta conversación: ${spec.name}` });

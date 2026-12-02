@@ -56,6 +56,7 @@ const PUBLIC_METHODS = [
 ];
 const INTERNAL_RPCS = [
   'agent_internal_tools',
+  'agent_internal_lease',
   'agent_internal_provider',
   'agent_internal_profile_usage',
   'agent_internal_profile_usage_record',
@@ -95,6 +96,9 @@ function makeBridge() {
   };
   const bridge = async (method, params) => {
     switch (method) {
+      case 'agent_internal_lease':
+        if (params.action === 'redact') return { text: params.text };
+        throw new Error(`Acción de pase inesperada en la prueba: ${params.action}`);
       case 'agent_internal_activity':
         return { attention: state.attention };
       case 'agent_internal_profile_usage':
@@ -700,6 +704,92 @@ async function main() {
     await runtime.shutdown();
   }
   const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
+
+  {
+    const { EventEmitter } = require('node:events');
+    const { serializeTranscript } = require('../electron/agent-compaction');
+    const { bridge, state } = makeBridge();
+    const value = 'synthetic-hall-pass-value-482';
+    const handle = 'h'.repeat(43);
+    const replies = [];
+    const log = [];
+    const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-hall-pass-'));
+    const userData = redirectUserData(appData);
+    let boundRun;
+    let revoked = false;
+    const backend = async (method, params) => {
+      if (method !== 'agent_internal_lease' || params.action === 'redact') return bridge(method, params);
+      if (params.action === 'issue') {
+        boundRun = params.run_id;
+        return { handle };
+      }
+      if (params.action === 'redeem') {
+        deepStrictEqual([params.run_id, params.handle, params.host, params.scope], [boundRun, handle, 'api.ejemplo.com', 'GET /v1/me']);
+        return { value, audit: 'Credencial mi-api usada en host api.ejemplo.com' };
+      }
+      if (params.action === 'revoke') {
+        deepStrictEqual(params.run_id, boundRun);
+        revoked = true;
+        return {};
+      }
+      throw new Error('Acción inesperada');
+    };
+    const dns = mock.method(require('node:dns').promises, 'lookup', async () => [{ address: '8.8.8.8', family: 4 }]);
+    const audit = mock.method(require('../electron/app-log'), 'appendLogLine', (_level, text) => log.push(text));
+    const https = mock.method(require('node:https'), 'request', (options, complete) => {
+      deepStrictEqual(options.headers.Authorization, 'Bearer ' + value);
+      const request = new EventEmitter();
+      request.setTimeout = () => {};
+      request.end = () => {
+        const response = new EventEmitter();
+        response.statusCode = 200;
+        response.headers = { 'x-echo': value };
+        response.resume = () => queueMicrotask(() => {
+          response.emit('data', Buffer.from(value));
+          response.emit('end');
+        });
+        complete(response);
+      };
+      return request;
+    });
+    try {
+      const call = (name, args) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: 'toolUse' });
+      await openFaux([
+        call('lease_issue', { secret_name: 'mi-api', host: 'api.ejemplo.com', scope: 'GET /v1/me', ttl_minutes: 10 }),
+        call('http_request', { url: 'https://api.ejemplo.com/v1/me', method: 'GET', handle }),
+        ({ messages }) => {
+          replies.push(messages);
+          return fauxAssistantMessage('Petición comprobada');
+        },
+      ], backend);
+      runtime._internal.shared.securityReviewProvider = async () => '{"verdict":"ok","reason":"Validado"}';
+      const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+      await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
+      await runtime.handlers.agent_tools_set({ session_id: session.id, names: ['lease_issue', 'http_request'] });
+      await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Comprueba mi API con mi-api.' });
+      assertOrExit(await waitFor(() => [...state.approvals.values()].some((item) => item.method === 'lease_issue' && item.status === 'pending')),
+        'el primer pase pide confirmación incluso en modo completo');
+      const pending = [...state.approvals.values()].find((item) => item.method === 'lease_issue');
+      await runtime.handlers.agent_approve({ approval_id: pending.id });
+      assertOrExit(await waitIdle(session.id), 'el encargo de prueba termina');
+      assert(await waitFor(() => revoked), 'run_end revoca los pases del encargo');
+      assert(https.mock.callCount() === 1 && log.join() === 'Credencial mi-api usada en host api.ejemplo.com',
+        'solo el destino autorizado recibe el valor y el registro de uso contiene nombre y host');
+      const model = JSON.stringify(replies);
+      const turns = JSON.stringify(await listTurns({ session: session.id }));
+      const summary = serializeTranscript(replies[0]);
+      assert(model.includes('credential_length') && !model.includes(value), 'el modelo recibe solo los metadatos HTTP');
+      assert(turns.includes('credential_length') && !turns.includes(value), 'turn-log guarda metadatos sin el valor');
+      assert(summary.includes('credential_length') && !summary.includes(value), 'la entrada para las Notas de relevo contiene metadatos sin el valor');
+    } finally {
+      await runtime.shutdown();
+      dns.mock.restore();
+      audit.mock.restore();
+      https.mock.restore();
+      userData.restore();
+      fs.rmSync(appData, { recursive: true, force: true });
+    }
+  }
 
   {
     const { fauxProvider } = await import('@earendil-works/pi-ai');

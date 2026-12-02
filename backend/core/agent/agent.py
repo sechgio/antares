@@ -14,7 +14,7 @@ from concurrent.futures import TimeoutError as FutureTimeoutError
 from datetime import date
 from pathlib import Path
 
-from backend.core.agent import agent_tools, artifact_versions, drafts, resource_grants, subagent
+from backend.core.agent import agent_tools, artifact_versions, drafts, leases, resource_grants, subagent
 from backend.core.agent import progress as agent_progress
 from backend.core.agent import undo as undo_journal
 from backend.core.agent.agent_chat import replay_safe, result_failed, scrub_secrets, tool_specs
@@ -948,11 +948,12 @@ class AgentRunner:
                     )
                     if rejected is not None:
                         return rejected
-                return self._execute(
+                result = self._execute(
                     {"id": f"sub-{uuid.uuid4().hex[:12]}", "name": name, "params": args,
                      "session_id": session_id, "profile_id": profile.get("id"),
                      "memory_scope": profile.get("memory_scope")}, token,
                 )
+                return leases.redact(result)
 
             try:
                 results.append(

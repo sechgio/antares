@@ -146,6 +146,24 @@ function main() {
   const preloadMethods = extractPreloadMethods(preloadSource);
   const knownUsedMethods = new Set([...apiMethods, ...preloadMethods]);
   const allowed = catalog.METHOD_NAMES;
+  if (!apiMethods.has('agent_credentials') || !catalog.PUBLIC_METHOD_NAMES.has('agent_credentials') ||
+      catalog.METHODS.agent_credentials.handler !== 'native:agent') {
+    throw new Error('La tarjeta de secretos solo usa el método público validado por Electron');
+  }
+  const credentialSchema = catalog.METHODS.agent_credentials.inputSchema;
+  const { assertNativeInput } = require('../electron/ipc-native-input');
+  const { throws } = require('node:assert/strict');
+  const save = { action: 'save', session_id: 's1', secret_name: 'api', hosts: ['api.ejemplo.com'] };
+  assertNativeInput(credentialSchema, save);
+  assertNativeInput(credentialSchema, { action: 'revoke', session_id: 's1', id: '0'.repeat(32) });
+  for (const invalid of [{ ...save, value: 'synthetic' }, { action: 'revoke', session_id: 's1' }]) {
+    throws(() => assertNativeInput(credentialSchema, invalid));
+  }
+  for (const method of ['agent_internal_credential_save', 'agent_internal_lease']) {
+    if (!catalog.INTERNAL_METHODS.has(method) || catalog.PUBLIC_METHOD_NAMES.has(method) || knownUsedMethods.has(method)) {
+      throw new Error('El renderer no debe acceder al vault ni redimir pases');
+    }
+  }
   const usageRead = 'agent_usage_list';
   const usageWrite = 'agent_internal_profile_usage_record';
   if (!apiMethods.has(usageRead) || !catalog.PUBLIC_METHOD_NAMES.has(usageRead) || !catalog.IDEMPOTENT_METHODS.has(usageRead)

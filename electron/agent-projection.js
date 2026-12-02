@@ -70,12 +70,15 @@ function applySnapshot(convId, snapshot) {
   shared.live.set(convId, { ...snapshot, transcriptRevision: liveFor(convId).transcriptRevision ?? 0 });
 }
 
-function releaseTurnResources(convId) {
+function releaseTurnResources(convId, inputs) {
   require('./agent-tool-gating').requireSkill(convId, null);
   try {
     const sessionId = shared.convToSession.get(convId);
     if (sessionId) require('./agent-browser').release(sessionId);
   } catch {}
+  require('./agent-http').revokeRuns(shared.convToSession.get(convId), inputs)
+    .then((changed) => { if (changed) notifyChanged(convId); })
+    .catch(() => {});
 }
 
 function applyEvent(convId, event) {
@@ -91,7 +94,7 @@ function applyEvent(convId, event) {
       break;
     case 'run_end':
       timing.clearThinkingSpans(convId);
-      releaseTurnResources(convId);
+      releaseTurnResources(convId, event.inputs);
       delete live.run;
       delete live.generation;
       live.tools = [];
