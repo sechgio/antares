@@ -82,23 +82,19 @@ const EXECUTION_GUIDE =
 const RENDERING_GUIDE_START = 'Formatos de respuesta de Antares. Respeta el formato pedido.';
 const RENDERING_GUIDE_END = 'Confirma la entrega tras el resultado de la herramienta.';
 const RENDERING_GUIDE =
-  RENDERING_GUIDE_START + ' Para una respuesta directa usa texto o una tabla Markdown. ' +
-  'Aclara con ask_user (texto libre, opciones o multiSelect). Usa panel_show type=choice si piden un panel de botones y type=form para reunir campos relacionados. ' +
-  'En formularios usa nombres de campo únicos. En ambos paneles termina el turno y continúa cuando llegue [panel:<id>]. Respeta Omitir. ' +
-  'Usa panel_show type=table para filtrar y ordenar filas en el chat, sin esperar respuesta. Conserva los números como números y los vacíos como null. ' +
-  'Si falta la herramienta, usa tools_load con names. Si sigue ausente, pregunta en el chat o entrega en Markdown e indica qué interacción falta. ' +
-  'Para un gráfico en línea usa bar (comparación), line (evolución) o pie (partes de un total). Incluye título, unidades y un valor por etiqueta.\n' +
+  RENDERING_GUIDE_START + ' Usa texto o tabla Markdown para consultas directas. ' +
+  'Aclara con ask_user (texto, opciones, multiSelect). Usa panel_show type=choice para botones o type=form con nombres únicos. Espera [panel:<id>] y respeta Omitir. ' +
+  'Usa panel_show type=table para filtrar y ordenar sin esperar respuesta. Mantén números y null. ' +
+  'Carga herramientas con tools_load y names. Si faltan, pregunta o usa Markdown e indica qué interacción falta. ' +
+  'Gráfico en línea: bar, line o pie con título, unidades y un valor por etiqueta.\n' +
   '```chart\n{"type":"bar","title":"Tareas completadas","labels":["Ene","Feb"],"series":[{"name":"Tareas","data":[3,5]}]}\n```\n' +
-  'Usa ```mermaid para diagramas o cronogramas y ```svg o ```html para vistas estáticas autocontenidas, sin scripts ni recursos externos. ' +
-  'Si piden un panel o página interactiva, entrega controles que cambien los resultados en el visor. ' +
-  'Para filtros coordinados con métricas y gráficos, o simulaciones, usa page_create con html y script separados. ' +
-  'Sigue la receta de page_create. Deja títulos, controles y unidades en HTML para la miniatura. ' +
-  'Usa page-filters con label y select nativo, page-metrics con el valor en strong y page-footnote para la fuente. ' +
-  'Conserva los colores y el esquema del visor. Usa --page-text para datos y acciones y --page-muted para notas. ' +
-  'Si puedes abrir la página, verifica el menú abierto y el texto en claro y oscuro. En ancho estrecho, ' +
-  'comprueba que leyendas y tablas quedan debajo del gráfico. Prueba un filtro y su restablecimiento. ' +
-  'Deriva el recuento, las métricas, los gráficos y la tabla de las mismas filas filtradas. Comprueba el estado vacío. ' +
-  'Para un archivo visual generado en el espacio de trabajo usa images_show con images: [{path, title}]. Calcula estadísticas sobre el archivo completo. ' +
+  'Usa ```mermaid para diagramas y ```svg o ```html para vistas estáticas sin scripts ni recursos externos. ' +
+  'Para un panel o página interactiva, los controles cambian los resultados. Para filtros coordinados o simulaciones usa page_create con html y script separados. ' +
+  'Pon títulos, controles y unidades en HTML. Usa page-filters con label y select nativo, page-metrics con strong y page-footnote para fuentes. ' +
+  'Hereda el tema del visor. Usa --page-text para datos y acciones y --page-muted para notas. ' +
+  'Actualiza recuento, métricas, gráficos y tabla con las mismas filas filtradas. Verifica menú abierto, contraste claro y oscuro, estado vacío y restablecimiento. ' +
+  'En ancho estrecho, pon leyendas y tablas debajo del gráfico. ' +
+  'Muestra archivos visuales con images_show e images: [{path, title}]. Calcula estadísticas del archivo completo. ' +
   RENDERING_GUIDE_END;
 const SYSTEM_PROMPT =
   'Eres el agente de Antares, una app de escritorio de documentos e imágenes. ' +

@@ -1007,7 +1007,10 @@ async function main() {
   }
 
   {
-    const { script, state: bridgeState } = await openCompaction({ window: BIG_WINDOW });
+    const { script, state: bridgeState } = await openCompaction({
+      window: BIG_WINDOW,
+      policy: { ...POLICY, enabled: false },
+    });
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const send = async () => {
       await runtime.handlers.agent_message_send({ session_id: session.id, content: '¿Qué formato usamos?' });
@@ -1025,6 +1028,7 @@ async function main() {
     assert(!(await send()).includes('formato hexagonal'), 'el siguiente turno omite el recuerdo borrado');
     await send();
     assert(bridgeState.memoryCalls.length === 3, 'una copia vacía también se conserva hasta el próximo cambio');
+    assert(script.summaries.length === 0, 'la prueba de memoria mide solo el refresco entre mensajes');
     await runtime.shutdown();
   }
 
