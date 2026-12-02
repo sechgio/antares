@@ -962,10 +962,6 @@ function noteSummaryHold(messages, hold) {
   });
 }
 
-function summarizerChanged(hold, session, profile) {
-  return !!hold && !compactionPolicy.sameSummarizer(hold, compactionPolicy.summarizerRef(session, profile));
-}
-
 function resumeTurnReady(running, pending, stopped, hold, session, planOpen) {
   return !running && pending.length === 0 && !stopped && !hold && (!!session.continuation || planOpen);
 }
@@ -1010,7 +1006,6 @@ async function messagesList(params, paged = false) {
   const contextWindow = execution.contextWindowFor(session);
   const profile = await execution.sessionProfile(session);
   const budget = await execution.profileBudget(profile);
-  const summaryReady = summarizerChanged(hold, session, profile);
   return {
     messages,
     ...(page ? { before: page.before, revision } : {}),
@@ -1022,7 +1017,7 @@ async function messagesList(params, paged = false) {
       pending.length === 0 &&
       (!!session.continuation || stopped || planOpen),
     can_resume: resumeTurnReady(running, pending, stopped, hold, session, planOpen),
-    can_resume_summary: resumeSummaryReady(running, pending, summaryReady),
+    can_resume_summary: resumeSummaryReady(running, pending, !!hold),
     summary_hold: hold,
     pending_approvals: pending,
     artifacts,
