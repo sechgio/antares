@@ -40,6 +40,37 @@ const INLINE =
 
 const LINK_REFERENCE = /\[([^\]\n]+)\]\[([^\]\n]*)\]/;
 
+function renderReferenceLink(token: string, key: string, onPreview: ((resource: string) => void) | null,
+  references: ReadonlyMap<string, string>): ReactNode {
+  const label = token.slice(1, token.indexOf(']'));
+  const reference = LINK_REFERENCE.exec(token);
+  const href = reference ? references.get((reference[2] || reference[1]).toLowerCase()) : token.slice(token.indexOf('(') + 1, -1);
+  if (!href) return token;
+  const resource = localPreviewResource(href);
+  const external = httpsSource(href);
+  return (
+    resource && onPreview ? (
+      <Button
+        key={key}
+        variant="none"
+        size="none"
+        className="max-w-full text-left underline decoration-dotted underline-offset-2"
+        title={href}
+        aria-label={`Previsualizar ${label}`}
+        onClick={() => onPreview(resource)}
+      >
+        {label}
+      </Button>
+    ) : external ? (
+      <MarkdownLink key={key} href={external} label={label} />
+    ) : (
+      <span key={key} className="underline decoration-dotted underline-offset-2" title={href}>
+        {label}
+      </span>
+    )
+  );
+}
+
 function inline(text: string, keyPrefix: string, onPreview: ((resource: string) => void) | null,
   references: ReadonlyMap<string, string>): ReactNode[] {
   const out: ReactNode[] = [];
@@ -87,37 +118,7 @@ function inline(text: string, keyPrefix: string, onPreview: ((resource: string) 
         </strong>,
       );
     } else if (token.startsWith('[')) {
-      const label = token.slice(1, token.indexOf(']'));
-      const reference = LINK_REFERENCE.exec(token);
-      const href = reference ? references.get((reference[2] || reference[1]).toLowerCase()) : token.slice(token.indexOf('(') + 1, -1);
-      if (!href) {
-        out.push(token);
-        last = start + token.length;
-        continue;
-      }
-      const resource = localPreviewResource(href);
-      const external = httpsSource(href);
-      out.push(
-        resource && onPreview ? (
-          <Button
-            key={key}
-            variant="none"
-            size="none"
-            className="max-w-full text-left underline decoration-dotted underline-offset-2"
-            title={href}
-            aria-label={`Previsualizar ${label}`}
-            onClick={() => onPreview(resource)}
-          >
-            {label}
-          </Button>
-        ) : external ? (
-          <MarkdownLink key={key} href={external} label={label} />
-        ) : (
-          <span key={key} className="underline decoration-dotted underline-offset-2" title={href}>
-            {label}
-          </span>
-        ),
-      );
+      out.push(renderReferenceLink(token, key, onPreview, references));
     } else if (token.startsWith('https://')) {
       const external = httpsSource(token);
       out.push(external ? <MarkdownLink key={key} href={external} label={bareUrlLabel(external)} /> : token);

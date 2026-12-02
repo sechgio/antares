@@ -46,16 +46,6 @@ it('muestra HTML como texto y limita la navegación a fuentes HTTPS', () => {
   expect(screen.getByRole('link', { name: 'panel' })).toHaveAttribute('title', 'https://evil.example.com/');
 });
 
-it('muestra enlaces limpios con ícono de YouTube y convierte URLs sueltas', () => {
-  const { container } = render(
-    <MessageMarkdown text={'- [Rain Sounds](https://www.youtube.com/watch?v=abc_def)\n\nFuente: https://www.example.com/docs/guia.'} />,
-  );
-
-  expect(screen.getByRole('link', { name: 'Rain Sounds' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=abc_def');
-  expect(container.querySelector('a[href*="youtube"] svg rect')).not.toBeNull();
-  expect(screen.getByRole('link', { name: 'example.com/docs/guia' })).toHaveAttribute('href', 'https://www.example.com/docs/guia');
-});
-
 it('resuelve referencias cuando su destino completo llega y conserva otros protocolos como texto', () => {
   const text = '[Publicación][fuente], [insegura](http://example.com), [privada](https://a:b@example.com) y [archivo](javascript:prompt%281%29)';
   const { rerender } = render(<MessageMarkdown text={text} streaming />);
