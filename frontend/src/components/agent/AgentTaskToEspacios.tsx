@@ -93,8 +93,8 @@ export default function AgentTaskToEspacios({
         <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={onBack}>
           Volver a la lista
         </Button>
-        <Button type="submit" size="sm" disabled={saving || !destination || !title.trim()}>
-          {saving ? 'Creando…' : 'Crear tarea en Espacios'}
+        <Button type="submit" size="sm" disabled={saving || !destination || !title.trim()} pending={saving} pendingLabel="Creando…">
+          Crear tarea en Espacios
         </Button>
       </div>
     </form>

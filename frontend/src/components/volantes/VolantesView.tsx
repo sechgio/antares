@@ -184,6 +184,31 @@ const BULLET_OPTIONS: BulletOption[] = [
   },
 ];
 
+function UnselectedRecord({ restoring }: { restoring: boolean }) {
+  if (restoring) return <div aria-busy="true" aria-label="Restaurando registros" />;
+  return (
+    <div className="vgen-empty-state">
+      <svg
+        width="44"
+        height="44"
+        viewBox="0 0 24 24"
+        fill="none"
+        className="vgen-icon-muted"
+        stroke="currentColor"
+        strokeWidth="1"
+      >
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <path d="M3 9h18" />
+        <path d="M9 21V9" />
+      </svg>
+      <p>
+        No hay un registro seleccionado. Usa el widget de Lotes para
+        seleccionar o crear uno nuevo.
+      </p>
+    </div>
+  );
+}
+
 export default function VolantesView() {
   const { addToast } = useToast();
   const { confirm } = useDialog();
@@ -1040,25 +1065,7 @@ export default function VolantesView() {
                   </div>
                 </div>
               ) : (
-                <div className="vgen-empty-state">
-                  <svg
-                    width="44"
-                    height="44"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    className="vgen-icon-muted"
-                    stroke="currentColor"
-                    strokeWidth="1"
-                  >
-                    <rect x="3" y="3" width="18" height="18" rx="2" />
-                    <path d="M3 9h18" />
-                    <path d="M9 21V9" />
-                  </svg>
-                  <p>
-                    No hay un registro seleccionado. Usa el widget de Lotes para
-                    seleccionar o crear uno nuevo.
-                  </p>
-                </div>
+                <UnselectedRecord restoring={persistenceStatus === "loading"} />
               )}
             </div>
           </div>

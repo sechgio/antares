@@ -164,8 +164,8 @@ export function AgentTranscript({
       >
         {(earlier ? earlier.before : before) !== null && (
           <div className="flex justify-center">
-            <Button size="sm" variant="ghost" disabled={historyBusy} onClick={() => void visitHistory()}>
-              {historyBusy ? 'Cargando…' : 'Cargar mensajes anteriores'}
+            <Button size="sm" variant="ghost" disabled={historyBusy} onClick={() => void visitHistory()} pending={historyBusy} pendingLabel="Cargando…">
+              Cargar mensajes anteriores
             </Button>
           </div>
         )}

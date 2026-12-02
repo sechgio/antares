@@ -470,8 +470,8 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         )}
         <span className="flex-1" />
         <Button variant="ghost" size="sm" disabled={saving} onClick={onClose}>Cancelar</Button>
-        <Button type="submit" size="sm" className="rounded-lg px-4" disabled={saving || !name.trim()}>
-          {saving ? 'Guardando…' : profile ? 'Guardar' : canStartChat ? 'Crear y chatear' : 'Crear agente'}
+        <Button type="submit" size="sm" className="rounded-lg px-4" disabled={saving || !name.trim()} pending={saving} pendingLabel="Guardando…">
+          {profile ? 'Guardar' : canStartChat ? 'Crear y chatear' : 'Crear agente'}
         </Button>
       </footer>
       </>

@@ -685,9 +685,11 @@ export default function AppearanceView() {
               onClick={handleExportDiagnostics}
               disabled={isExportingDiagnostics}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-3 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)] disabled:opacity-50"
+              pending={isExportingDiagnostics}
+              pendingLabel={<><FileDown size={14} className="text-[var(--text-secondary)]" />Exportando...</>}
             >
               <FileDown size={14} className="text-[var(--text-secondary)]" />
-              {isExportingDiagnostics ? 'Exportando...' : 'Exportar diagnóstico'}
+              Exportar diagnóstico
             </Button>
           </SettingRow>
         </section>

@@ -412,11 +412,11 @@ export default function SkillsView() {
                 className="w-full font-mono"
               />
             </div>
-            {formError && <p role="alert" className="text-sm text-[var(--accent-red)]">{formError}</p>}
+            <p role="alert" className="min-h-[1lh] text-sm text-[var(--accent-red)]">{formError}</p>
             <div className="flex items-center justify-end gap-3 pt-1">
               <Button variant="secondary" type="button" onClick={() => setCreating(false)}>Cancelar</Button>
-              <Button variant="primary" type="submit" disabled={submitting}>
-                {submitting ? 'Creando…' : 'Crear habilidad'}
+              <Button variant="primary" type="submit" disabled={submitting} pending={submitting} pendingLabel="Creando…">
+                Crear habilidad
               </Button>
             </div>
           </form>
