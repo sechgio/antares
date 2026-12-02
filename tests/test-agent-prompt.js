@@ -118,7 +118,11 @@ const cases = {
     const guide = RENDERING_GUIDE;
     assert.match(guide, /ask_user.*panel_show type=choice.*type=form/);
     assert.match(guide, /panel_show type=table.*filtrar y ordenar/);
+    assert.match(guide, /panel o página interactiva.*controles que cambien los resultados en el visor/);
     assert.match(guide, /filtros coordinados.*page_create/);
+    assert.match(guide, /recuento, las métricas, los gráficos y la tabla de las mismas filas filtradas.*estado vacío/);
+    assert.match(guide, /page-filters con label y select nativo/);
+    assert.match(guide, /--page-text para datos y acciones.*menú abierto y el texto en claro y oscuro/);
     assert.match(guide, /ancho estrecho.*leyendas y tablas.*debajo del gráfico/);
     assert.match(guide, /Prueba un filtro y su restablecimiento/);
     assert.match(guide, /```mermaid.*```svg.*```html/);

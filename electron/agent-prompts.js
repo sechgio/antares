@@ -90,10 +90,14 @@ const RENDERING_GUIDE =
   'Para un gráfico en línea usa bar (comparación), line (evolución) o pie (partes de un total). Incluye título, unidades y un valor por etiqueta.\n' +
   '```chart\n{"type":"bar","title":"Tareas completadas","labels":["Ene","Feb"],"series":[{"name":"Tareas","data":[3,5]}]}\n```\n' +
   'Usa ```mermaid para diagramas o cronogramas y ```svg o ```html para vistas estáticas autocontenidas, sin scripts ni recursos externos. ' +
+  'Si piden un panel o página interactiva, entrega controles que cambien los resultados en el visor. ' +
   'Para filtros coordinados con métricas y gráficos, o simulaciones, usa page_create con html y script separados. ' +
   'Sigue la receta de page_create. Deja títulos, controles y unidades en HTML para la miniatura. ' +
-  'Usa page-filters, page-metrics con etiqueta y valor, y page-footnote para la fuente. Si puedes abrir la página, ' +
-  'comprueba en ancho estrecho que leyendas y tablas quedan debajo del gráfico. Prueba un filtro y su restablecimiento. ' +
+  'Usa page-filters con label y select nativo, page-metrics con el valor en strong y page-footnote para la fuente. ' +
+  'Conserva los colores y el esquema del visor. Usa --page-text para datos y acciones y --page-muted para notas. ' +
+  'Si puedes abrir la página, verifica el menú abierto y el texto en claro y oscuro. En ancho estrecho, ' +
+  'comprueba que leyendas y tablas quedan debajo del gráfico. Prueba un filtro y su restablecimiento. ' +
+  'Deriva el recuento, las métricas, los gráficos y la tabla de las mismas filas filtradas. Comprueba el estado vacío. ' +
   'Para un archivo visual generado en el espacio de trabajo usa images_show con images: [{path, title}]. Calcula estadísticas sobre el archivo completo. ' +
   RENDERING_GUIDE_END;
 const SYSTEM_PROMPT =

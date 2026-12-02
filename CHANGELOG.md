@@ -216,6 +216,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El navegador de Agent resuelve el DNS de cada destino antes de salir: un dominio público que resuelva a una dirección privada o local (DNS del atacante o rebinding) se bloquea en `web_open`, `web_download` y en cada petición de la sesión del navegador (redirecciones y subrecursos incluidos); sin resolución verificable no navega.
 
 ### Fixed
+- Las páginas interactivas de los Bots muestran etiquetas y texto de ayuda con más contraste. Las opciones de los desplegables se leen en los temas claro y oscuro.
 - Al entregar el resultado final, el chat del agente ya no muestra «Reanudar» de una pausa anterior ni añade «Antares no pudo confirmar el resultado de las últimas acciones».
 - El chat compacto del agente ya no muestra burbujas vacías ni el aviso «N acciones por revisar». La tarjeta de plan dice «Plan en pausa» cuando el turno termina con pasos abiertos, ya no marca ningún paso «en curso» y oculta el plan completado de un encargo anterior al llegar un mensaje nuevo.
 - Un Bot detenido por un resumen fallido vuelve a responder con el siguiente mensaje. Reanudar también lo libera con el mismo modelo.
