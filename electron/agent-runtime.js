@@ -398,14 +398,29 @@ async function persistProfile(tx, profile, existing, params, proposalId) {
   return profile;
 }
 
-async function profileSave(params = {}) {
-  const proposalId = readProposalId(params);
+const BOT_MASCOT_IDS = ['', 'A1', 'B1', 'D1', 'E1', 'F1', 'G1', 'H1', 'H2', 'I1', 'J1', 'K2', 'L2', 'M1', 'N1', 'O1', 'P3', 'Q1', 'R3', 'S2', 'T1'];
+
+function validateProfileAppearance(params) {
   if (
     params.color !== undefined &&
     (typeof params.color !== 'string' || !/^(?:#[0-9a-fA-F]{6})?(?![\s\S])/.test(params.color))
   ) {
     throw validation('El color debe ser hexadecimal o automático');
   }
+  if (params.mascot !== undefined && !BOT_MASCOT_IDS.includes(params.mascot)) {
+    throw validation('La mascota no existe');
+  }
+}
+
+function profileAppearance(params, existing) {
+  const color = params.color ?? existing?.color;
+  const mascot = params.mascot ?? existing?.mascot;
+  return { ...(color ? { color } : {}), ...(mascot ? { mascot } : {}) };
+}
+
+async function profileSave(params = {}) {
+  const proposalId = readProposalId(params);
+  validateProfileAppearance(params);
   const tools = params.tools;
   if (
     tools !== null &&
@@ -480,7 +495,7 @@ async function profileSave(params = {}) {
   const profile = {
     id: existing ? existing.id : crypto.randomBytes(6).toString('hex'),
     name: _text(params.name, 'un nombre', 60, true),
-    ...((params.color ?? existing?.color) ? { color: params.color ?? existing.color } : {}),
+    ...profileAppearance(params, existing),
     description: _text(params.description, 'la descripción', 200),
     role,
     instructions: _text(params.instructions, 'las instrucciones', 4000),

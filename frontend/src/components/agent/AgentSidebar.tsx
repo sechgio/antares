@@ -1,16 +1,17 @@
 import { Fragment, lazy, Suspense, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChartNoAxesColumn, ChevronDown, ChevronRight, EyeOff, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ChartNoAxesColumn, ChevronDown, ChevronRight, EyeOff, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { type AgentProfile, type AgentSession } from '../../api/agentApi';
 import { type AiProviderSpec } from '../../api/aiProvidersApi';
 import Button from '../ui/Button';
+import { WithHoverTooltip } from '../ui/HoverTooltip';
 import { BotAvatar } from './AgentAvatar';
 import AgentEditor from './AgentEditor';
 import SidebarItemMenu, { arrangeSidebar, toggleId } from './SidebarItemMenu';
 import type { useAgentSidebar } from './useAgentSidebar';
 import { DEFAULT_BOT, profileEditorProps } from './useAgentSidebar';
 import { AgentNeedsYou } from './AgentNeedsYou';
-import { SessionRow, SidebarGroupLabel, botActivityAge } from './AgentSidebarRows';
+import { BotHoverCard, SessionRow, SidebarGroupLabel, SidebarSearch, botActivityAge } from './AgentSidebarRows';
 
 const AGENT_LIMIT = 6;
 
@@ -49,7 +50,6 @@ export function AgentSidebar({
     saveProfile,
     sidebarOpen,
     searchOpen,
-    sessionSearchRef,
     search,
     setSearch,
     setSearchOpen,
@@ -107,39 +107,7 @@ export function AgentSidebar({
         hidden={!sidebarOpen}
         className={`agent-sidebar w-[282px] max-w-full shrink-0 flex-col pl-[7px] pr-[5px] pt-1.5 max-md:absolute max-md:bottom-0 max-md:left-0 max-md:top-9 max-md:z-20 md:h-full ${sidebarOpen ? 'flex' : 'hidden'}`}
       >
-        {searchOpen && (
-          <div className="shrink-0 p-1">
-            <label className="agent-search flex h-9 min-w-0 items-center gap-2 rounded-lg bg-[var(--bg-input)] px-3">
-              <Search size={14} className="shrink-0 text-[var(--text-secondary)]" />
-              <input
-                ref={sessionSearchRef}
-                autoFocus
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    setSearch('');
-                    setSearchOpen(false);
-                  }
-                }}
-                placeholder="Buscar…"
-                aria-label="Buscar en Bots"
-                className="min-w-0 flex-1 bg-transparent text-base text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
-              />
-              <button
-                type="button"
-                className="flex size-5 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
-                aria-label="Cerrar búsqueda"
-                onClick={() => {
-                  setSearch('');
-                  setSearchOpen(false);
-                }}
-              >
-                <X size={12} />
-              </button>
-            </label>
-          </div>
-        )}
+        {searchOpen && <SidebarSearch sidebar={sidebar} />}
 
         <div className="flex min-h-0 flex-1 flex-col px-1">
           <AgentNeedsYou onOpen={selectSession} />
@@ -172,7 +140,8 @@ export function AgentSidebar({
               { label: '', items: arrangedProfiles.rest },
             ];
             const agentTotal = agentGroups.reduce((total, group) => total + group.items.length, 0);
-            let agentBudget = agentsExpanded || query ? agentTotal : AGENT_LIMIT;
+            const agentsCollapsible = agentTotal > AGENT_LIMIT + 1 && !query;
+            let agentBudget = agentsExpanded || !agentsCollapsible ? agentTotal : AGENT_LIMIT;
             const shownAgentGroups = agentGroups
               .map((group) => {
                 const items = group.items.slice(0, agentBudget);
@@ -212,34 +181,39 @@ export function AgentSidebar({
                     onDelete={() => void removeProfile(profile)}
                     className={`group relative flex h-12 shrink-0 items-center gap-1 rounded-lg pl-1 pr-8 transition-colors ${activeProfile?.id === profile.id ? 'bg-[var(--agent-sidebar-hover)]' : 'hover:bg-[var(--agent-sidebar-hover)]'} ${menu.hidden ? 'opacity-60' : ''}`}
                   >
-                    <button
-                      type="button"
-                      className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
-                      title={`Abrir conversación con ${profile.name}`}
-                      onClick={() => void openProfileSession(profile)}
-                    >
-                      <BotAvatar seed={profile.id} name={profile.name} color={profile.color} size={32} />
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="flex min-w-0 items-center justify-between gap-1.5">
-                          <span
-                            className={`truncate text-base leading-normal text-[var(--agent-sidebar-title)] ${menu.unread ? 'font-semibold' : ''}`}
-                          >
-                            {profile.name}
+                    <BotHoverCard profile={profile} reply={reply} now={botClock}>
+                      {function renderProfileRowButton(hover) {
+                        return <button
+                          type="button"
+                          className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
+                          aria-label={`Abrir conversación con ${profile.name}`}
+                          {...hover}
+                          onClick={() => void openProfileSession(profile)}
+                        >
+                          <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={32} />
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span className="flex min-w-0 items-center justify-between gap-1.5">
+                              <span
+                                className={`truncate text-base leading-snug text-[var(--agent-sidebar-title)] ${menu.unread ? 'font-semibold' : ''}`}
+                              >
+                                {profile.name}
+                              </span>
+                              {reply && (
+                                <time
+                                  dateTime={new Date(reply.at).toISOString()}
+                                  className="shrink-0 text-2xs leading-none tabular-nums text-[var(--agent-sidebar-secondary)]"
+                                >
+                                  {botActivityAge(reply.at, botClock)}
+                                </time>
+                              )}
+                            </span>
+                            <span className="truncate text-sm leading-snug text-[var(--agent-sidebar-secondary)]">
+                              {reply?.text.replace(/\s+/g, ' ') || profile.description || 'Agente personalizado'}
+                            </span>
                           </span>
-                          {reply && (
-                            <time
-                              dateTime={new Date(reply.at).toISOString()}
-                              className="shrink-0 text-2xs leading-none tabular-nums text-[var(--agent-sidebar-secondary)]"
-                            >
-                              {botActivityAge(reply.at, botClock)}
-                            </time>
-                          )}
-                        </span>
-                        <span className="truncate text-sm leading-snug text-[var(--agent-sidebar-secondary)]">
-                          {reply?.text.replace(/\s+/g, ' ') || profile.description || 'Agente personalizado'}
-                        </span>
-                      </span>
-                    </button>
+                        </button>;
+                      }}
+                    </BotHoverCard>
                     {historyToggle(profile.id, profile.name, BOT_HEADER_BUTTON)}
                     {menu.unread && (
                       <span
@@ -268,28 +242,33 @@ export function AgentSidebar({
                   onDelete={() => void removeProfile(profile)}
                   className={`group relative flex min-w-0 flex-col items-center rounded-2xl px-1 pb-2 pt-2.5 transition-colors ${active ? 'bg-[var(--bg-input)]' : 'hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)]'} ${menu.hidden ? 'opacity-60' : ''}`}
                 >
-                  <button
-                    type="button"
-                    className="flex w-full min-w-0 flex-col items-center gap-1.5"
-                    title={`Abrir conversación con ${profile.name}`}
-                    onClick={() => void openProfileSession(profile)}
-                  >
-                    <span className="relative">
-                      <BotAvatar seed={profile.id} name={profile.name} color={profile.color} size={48} />
-                      {menu.unread && (
+                  <BotHoverCard profile={profile} reply={activityFor(profile)} now={botClock}>
+                    {function renderProfileTileButton(hover) {
+                      return <button
+                        type="button"
+                        className="flex w-full min-w-0 flex-col items-center gap-1.5"
+                        aria-label={`Abrir conversación con ${profile.name}`}
+                        {...hover}
+                        onClick={() => void openProfileSession(profile)}
+                      >
+                        <span className="relative">
+                          <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={48} />
+                          {menu.unread && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-[var(--bg-base)] bg-[var(--accent-primary)]"
+                            />
+                          )}
+                        </span>
                         <span
-                          aria-hidden="true"
-                          className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-[var(--bg-base)] bg-[var(--accent-primary)]"
-                        />
-                      )}
-                    </span>
-                    <span
-                      className={`w-full truncate pr-[18px] text-center text-sm leading-snug text-[var(--text-primary)] ${menu.unread ? 'font-semibold' : 'font-medium'}`}
-                    >
-                      {profile.name}
-                    </span>
-                  </button>
-                  {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} absolute bottom-1.5 right-0.5 !size-5`)}
+                          className={`line-clamp-2 w-full px-0.5 text-center text-sm leading-snug text-[var(--text-primary)] [overflow-wrap:anywhere] ${menu.unread ? 'font-semibold' : 'font-medium'}`}
+                        >
+                          {profile.name}
+                        </span>
+                      </button>;
+                    }}
+                  </BotHoverCard>
+                  {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} absolute left-1 top-1.5 !size-5`)}
                 </SidebarItemMenu>
               );
             };
@@ -341,47 +320,51 @@ export function AgentSidebar({
                     {agentsCollapsed && !searchOpen ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                     Bots
                   </button>
-                  <button
-                    type="button"
-                    className={BOT_HEADER_BUTTON}
-                    aria-label="Buscar en Bots"
-                    title="Buscar en Bots (Ctrl+K)"
-                    onClick={() => setSearchOpen(true)}
-                  >
-                    <Search size={14} />
-                  </button>
-                  <button
-                    ref={botOptions.triggerRef}
-                    type="button"
-                    className={BOT_HEADER_BUTTON}
-                    aria-label="Opciones de Bots"
-                    title="Opciones de Bots"
-                    aria-expanded={botOptions.isOpen}
-                    onClick={botOptions.toggle}
-                  >
-                    <SlidersHorizontal size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className={BOT_HEADER_BUTTON}
-                    aria-label="Uso y costo"
-                    title="Uso y costo"
-                    onClick={() => setUsageOpen(true)}
-                  >
-                    <ChartNoAxesColumn size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className={BOT_HEADER_BUTTON}
-                    aria-label="Crear agente"
-                    title="Crear un agente para una tarea repetitiva"
-                    onClick={() => {
-                      setAgentsCollapsed(false);
-                      setEditing('new');
-                    }}
-                  >
-                    <Plus size={14} />
-                  </button>
+                  <WithHoverTooltip label="Buscar en Bots" shortcut="Ctrl+K">
+                    <button
+                      type="button"
+                      className={BOT_HEADER_BUTTON}
+                      aria-label="Buscar en Bots"
+                      onClick={() => setSearchOpen(true)}
+                    >
+                      <Search size={14} />
+                    </button>
+                  </WithHoverTooltip>
+                  <WithHoverTooltip label="Opciones de Bots">
+                    <button
+                      ref={botOptions.triggerRef}
+                      type="button"
+                      className={BOT_HEADER_BUTTON}
+                      aria-label="Opciones de Bots"
+                      aria-expanded={botOptions.isOpen}
+                      onClick={botOptions.toggle}
+                    >
+                      <SlidersHorizontal size={14} />
+                    </button>
+                  </WithHoverTooltip>
+                  <WithHoverTooltip label="Uso y costo">
+                    <button
+                      type="button"
+                      className={BOT_HEADER_BUTTON}
+                      aria-label="Uso y costo"
+                      onClick={() => setUsageOpen(true)}
+                    >
+                      <ChartNoAxesColumn size={14} />
+                    </button>
+                  </WithHoverTooltip>
+                  <WithHoverTooltip label="Crear un agente para una tarea repetitiva">
+                    <button
+                      type="button"
+                      className={BOT_HEADER_BUTTON}
+                      aria-label="Crear agente"
+                      onClick={() => {
+                        setAgentsCollapsed(false);
+                        setEditing('new');
+                      }}
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </WithHoverTooltip>
                 </div>
                 {botOptions.isOpen &&
                   botOptions.position &&
@@ -427,6 +410,7 @@ export function AgentSidebar({
                   {query && !hasDefaultChatMatches && visibleProfiles.length === 0 && (
                     <p className="px-2.5 py-2 text-sm text-[var(--text-muted)]">Sin resultados para «{query}».</p>
                   )}
+                  <NoBotsHint query={query} count={profiles.length} onCreate={() => setEditing('new')} />
                   {query && renderHistory(DEFAULT_BOT, 'Antares')}
                   {shownAgentGroups.map((group, index) =>
                     group.label ? (
@@ -447,15 +431,15 @@ export function AgentSidebar({
                       </div>
                     ),
                   )}
-                  {agentTotal > AGENT_LIMIT && !query && (
+                  {agentsCollapsible && (
                     <button
                       type="button"
                       aria-expanded={agentsExpanded}
                       onClick={() => setAgentsExpanded((v) => !v)}
-                      className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-left text-sm text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)] hover:text-[var(--text-primary)]"
+                      className="flex h-8 w-full shrink-0 items-center gap-2 rounded-lg px-2.5 text-left text-sm text-[var(--agent-sidebar-secondary)] transition-colors hover:bg-[var(--agent-sidebar-hover)] hover:text-[var(--agent-sidebar-title)]"
                     >
-                      <ChevronDown size={14} className={agentsExpanded ? 'rotate-180' : ''} />
-                      {agentsExpanded ? 'Ver menos' : `Ver todos (${agentTotal})`}
+                      <ChevronDown size={14} aria-hidden="true" className={agentsExpanded ? 'rotate-180' : ''} />
+                      {agentsExpanded ? 'Ver menos' : `Ver ${agentTotal - AGENT_LIMIT} más`}
                     </button>
                   )}
                   {hiddenCount > 0 && !query && (
@@ -494,5 +478,22 @@ export function AgentSidebar({
         </div>
       </aside>
     </>
+  );
+}
+
+function NoBotsHint({ query, count, onCreate }: { query: string; count: number; onCreate: () => void }) {
+  if (query || count > 0) return null;
+  return (
+    <div className="flex flex-col items-start gap-2 px-2.5 py-3 text-sm text-[var(--agent-sidebar-secondary)]">
+      <p>Todavía no tienes bots. Crea uno para una tarea que repites a menudo.</p>
+      <button
+        type="button"
+        className="flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-[var(--agent-sidebar-title)] hover:bg-[var(--agent-sidebar-hover)]"
+        onClick={onCreate}
+      >
+        <Plus size={13} aria-hidden="true" />
+        Crear bot
+      </button>
+    </div>
   );
 }

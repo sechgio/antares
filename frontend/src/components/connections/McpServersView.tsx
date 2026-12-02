@@ -60,7 +60,8 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
   const [tools, setTools] = useState<McpTool[] | null>(null);
   const [loadingTools, setLoadingTools] = useState(false);
   const [savingTool, setSavingTool] = useState<string | null>(null);
-  const [connectionState, setConnectionState] = useState('Sin verificar');
+  const [connectionError, setConnectionError] = useState(false);
+  const endpoint = server.transport === 'http' ? server.url : `${server.command} ${server.args.join(' ')}`;
 
   const setEnabled = async (tool: McpTool, enabled: boolean) => {
     if (savingTool) return;
@@ -84,9 +85,9 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
       try {
         const res = await mcpApi.mcpServerTools(server.id);
         setTools(res.tools);
-        setConnectionState('Catálogo verificado');
+        setConnectionError(false);
       } catch (err) {
-        setConnectionState('No se pudo conectar; vuelve a verificar');
+        setConnectionError(true);
         addToast({ message: errorMessage(err, 'No se pudieron listar las herramientas'), type: 'error' });
         setExpanded(false);
       } finally {
@@ -114,21 +115,21 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
   };
 
   return (
-    <section className="rounded-xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-4">
+    <section className="rounded-xl border border-[var(--border-subtle)] p-3">
       <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--bg-input)] text-[var(--text-secondary)]">
-            <Terminal size={16} />
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-input)] text-[var(--text-secondary)]">
+            <Terminal size={14} />
           </span>
-          <div>
-            <div className="text-md font-semibold text-[var(--text-primary)]">{server.name}</div>
-            <div className="max-w-[300px] truncate font-mono text-xs text-[var(--text-secondary)]">
-              {server.transport === 'http' ? server.url : `${server.command} ${server.args.join(' ')}`}
+          <div className="min-w-0">
+            <div className="truncate text-base font-medium text-[var(--text-primary)]">{server.name}</div>
+            <div className="truncate font-mono text-xs text-[var(--text-muted)]" title={endpoint}>
+              {endpoint}
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="rounded-sm bg-[var(--bg-input)] px-1.5 py-0.5 text-2xs uppercase text-[var(--text-secondary)] font-semibold tracking-eyebrow">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="rounded bg-[var(--bg-input)] px-1.5 py-0.5 text-2xs uppercase text-[var(--text-secondary)]">
             {server.transport}
           </span>
           {server.oauth && (
@@ -142,7 +143,7 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
         </div>
       </div>
 
-      <div className="mt-3 flex items-center gap-3 text-xs text-[var(--text-secondary)]">
+      <div className="mt-2 flex items-center gap-3 pl-11 text-xs text-[var(--text-secondary)]">
         <button
           type="button"
           onClick={() => void toggleTools()}
@@ -155,15 +156,10 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
         </button>
         {server.secret_keys.length > 0 && <span>Claves: {server.secret_keys.join(', ')}</span>}
       </div>
-      <p className="mt-2 text-xs text-[var(--text-secondary)]" role="status">{connectionState}</p>
-      <details className="mt-2 text-xs text-[var(--text-secondary)]">
-        <summary className="cursor-pointer">Ver configuración pública</summary>
-        <pre className="mt-1 max-h-36 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify({ name: server.name, transport: server.transport,
-          ...(server.transport === 'http' ? { url: server.url } : { command: server.command, args: server.args }), secret_keys: server.secret_keys }, null, 2)}</pre>
-      </details>
+      {connectionError && <p className="mt-1.5 pl-11 text-xs text-[var(--accent-yellow)]" role="status">No se pudo conectar; vuelve a verificar</p>}
 
       {expanded && tools && (
-        <ul className="mt-2 max-h-44 space-y-1 overflow-y-auto rounded-md bg-[var(--bg-input)] p-2">
+        <ul className="mt-2 max-h-44 space-y-1 overflow-y-auto rounded-lg bg-[var(--bg-input)] p-2">
           {tools.map((t) => (
             <li key={t.name} className="flex items-center gap-3 py-1 text-xs">
               <div className="min-w-0 flex-1 break-words">
@@ -177,7 +173,7 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
           {!tools.length && <li className="text-xs text-[var(--text-secondary)]">Sin herramientas publicadas</li>}
         </ul>
       )}
-      {server.transport === 'stdio' && <p className="mt-2 text-xs text-[var(--text-secondary)]">
+      {server.transport === 'stdio' && <p className="mt-1.5 pl-11 text-xs text-[var(--text-muted)]">
         Este proceso se ejecuta con tu usuario de Windows. Puede acceder al sistema; los permisos de archivos de Antares no lo aíslan.
       </p>}
     </section>
@@ -275,21 +271,17 @@ export default function McpServersView() {
   };
 
   return (
-    <div className="mt-8">
-      <div className="flex items-center justify-between">
-        <h2 className="text-md font-semibold text-[var(--text-primary)]">Servidores MCP</h2>
-        <Button size="sm" variant="secondary" onClick={() => setShowForm((v) => !v)}>
-          <Plus size={14} className="mr-1" />
+    <div>
+      <div className="mb-2 flex items-center justify-between px-3">
+        <h2 className="text-sm font-medium text-[var(--text-muted)]">Servidores MCP</h2>
+        <Button size="sm" variant="ghost" onClick={() => setShowForm((v) => !v)}>
+          <Plus size={13} className="mr-1" />
           Añadir servidor
         </Button>
       </div>
-      <p className="mb-4 mt-1 text-sm text-[var(--text-secondary)]">
-        Servidores Model Context Protocol: herramientas externas que el agente puede usar tras tu
-        aprobación. Las claves se guardan cifradas en el vault.
-      </p>
 
       {showForm && (
-        <div className="mb-4 space-y-2 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-4">
+        <div className="mb-3 space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
           <div className="flex gap-2">
             <Button size="sm" variant="secondary" aria-pressed={!jsonMode} onClick={() => {
               if (!jsonMode) return;
@@ -420,15 +412,13 @@ export default function McpServersView() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {servers.map((s) => (
           <ServerCard key={s.id} server={s} onDeleted={() => void refresh()} />
         ))}
       </div>
       {!servers.length && !showForm && (
-        <p className="text-center text-base text-[var(--text-secondary)]">
-          Ningún servidor MCP registrado todavía.
-        </p>
+        <p className="px-3 text-sm text-[var(--text-muted)]">Ningún servidor MCP registrado todavía.</p>
       )}
     </div>
   );

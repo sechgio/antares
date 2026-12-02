@@ -1303,6 +1303,24 @@ it('embebe un panel page en un iframe aislado con altura por postMessage y vista
   }
 });
 
+it('muestra la página embebida aunque nunca informe su altura', async () => {
+  const action = vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) =>
+    params.action === 'embed' ? { url: 'http://127.0.0.1:4100/page/abc/content.html', sha256: 'h1' } : { opened: true });
+  try {
+    renderPanel(makePanel('page', { artifact_id: 'a1', sha256: 'h1', title: 'Avance' }));
+    const frame = await screen.findByTitle('Avance') as HTMLIFrameElement;
+    vi.useFakeTimers();
+    fireEvent.load(frame);
+    expect(frame).toHaveClass('is-loading');
+    act(() => { vi.advanceTimersByTime(1500); });
+    expect(frame).not.toHaveClass('is-loading');
+    expect(frame).toHaveAttribute('aria-busy', 'false');
+  } finally {
+    vi.useRealTimers();
+    action.mockRestore();
+  }
+});
+
 it('actualiza una página embebida cuando cambia la apariencia sin rehacer el embed', async () => {
   const originalTheme = document.documentElement.dataset.theme;
   const action = vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) =>

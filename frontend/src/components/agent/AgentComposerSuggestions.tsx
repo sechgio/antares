@@ -69,6 +69,7 @@ export function AgentComposerSuggestions({
                           {option.kind === 'bot' ? (
                             <BotAvatar
                               seed={option.profile.id}
+                              mascot={option.profile.mascot}
                               color={option.profile.color}
                               name={option.profile.name}
                               size={20}

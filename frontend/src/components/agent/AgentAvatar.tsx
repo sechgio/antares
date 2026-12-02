@@ -1,8 +1,4 @@
 import { useId, useState, type CSSProperties } from 'react';
-import mascotK2 from '../../assets/orca-bot-mascots/K2.webp';
-import mascotN1 from '../../assets/orca-bot-mascots/N1.webp';
-import mascotH1 from '../../assets/orca-bot-mascots/H1.webp';
-import mascotG1 from '../../assets/orca-bot-mascots/G1.webp';
 import './agent.css';
 
 interface AgentAvatarPalette {
@@ -28,7 +24,17 @@ function hashSeed(seed: string): number {
   return hash;
 }
 
-const BOT_MASCOTS = [mascotK2, mascotN1, mascotH1, mascotG1];
+const BOT_MASCOTS: Record<string, string> = Object.fromEntries(
+  Object.entries(import.meta.glob<string>('../../assets/orca-bot-mascots/*.webp', { eager: true, import: 'default' }))
+    .map(([path, src]) => [path.slice(path.lastIndexOf('/') + 1, -'.webp'.length), src]),
+);
+export const BOT_MASCOT_IDS = Object.keys(BOT_MASCOTS).sort();
+// Sin elección, la mascota sale de las cuatro originales para que los agentes existentes no cambien de cara.
+const AUTO_MASCOTS = ['K2', 'N1', 'H1', 'G1'];
+
+export function botMascotFor(seed: string, mascot?: string): string {
+  return mascot && mascot in BOT_MASCOTS ? mascot : AUTO_MASCOTS[hashSeed(seed) % AUTO_MASCOTS.length];
+}
 
 interface BotAvatarProps {
   name: string;
@@ -37,8 +43,8 @@ interface BotAvatarProps {
   working?: boolean;
 }
 
-export function BotAvatar({ seed, color, ...props }: BotAvatarProps & { seed: string }) {
-  const src = BOT_MASCOTS[hashSeed(seed) % BOT_MASCOTS.length];
+export function BotAvatar({ seed, mascot, color, ...props }: BotAvatarProps & { seed: string; mascot?: string }) {
+  const src = BOT_MASCOTS[botMascotFor(seed, mascot)];
   return <BotAvatarImage key={src} src={src} color={color || '#b3dbf4'} {...props} />;
 }
 
@@ -55,7 +61,7 @@ function BotAvatarImage({ src, name, color, size, working }: BotAvatarProps & { 
         style={{ width: size, height: size, color: 'white', backgroundColor: color }}
       >
         <span aria-hidden="true" className="rounded-sm bg-[color:color-mix(in_srgb,var(--bg-base)_55%,transparent)] px-0.5 font-semibold text-[var(--text-primary)]" style={{ fontSize: size / 2 }}>
-          {Array.from(name.trim())[0]?.toLocaleUpperCase('es') || '?'}
+          {firstGrapheme(name)?.toLocaleUpperCase('es') || '?'}
         </span>
       </span>
     );
@@ -73,6 +79,13 @@ function BotAvatarImage({ src, name, color, size, working }: BotAvatarProps & { 
       style={{ backgroundColor: color }}
     />
   );
+}
+
+const graphemes = new Intl.Segmenter('es', { granularity: 'grapheme' });
+
+function firstGrapheme(name: string): string | undefined {
+  for (const { segment } of graphemes.segment(name.trim())) return segment;
+  return undefined;
 }
 
 function agentAvatarHash(seed: string): number {
@@ -101,6 +114,7 @@ export default function AgentAvatar({
   className,
   working = false,
   color,
+  mascot,
   isBot,
 }: {
   seed: string;
@@ -109,12 +123,13 @@ export default function AgentAvatar({
   className?: string;
   working?: boolean;
   color?: string;
+  mascot?: string;
   isBot?: boolean;
 }) {
   const gradientId = `agent-avatar-${useId().replace(/[^a-zA-Z0-9-]/g, '')}`;
   const label = name?.trim() || 'Agente';
   if (isBot) {
-    return <BotAvatar seed={seed} name={label} color={color} size={size} working={working} />;
+    return <BotAvatar seed={seed} mascot={mascot} name={label} color={color} size={size} working={working} />;
   }
   const variant = agentAvatarVariant(seed);
   const hash = agentAvatarHash(seed);

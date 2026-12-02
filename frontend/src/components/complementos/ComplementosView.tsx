@@ -37,8 +37,8 @@ export default function ComplementosView() {
 
   return (
     <div className="flex h-full bg-[var(--bg-base)]">
-      <aside aria-label="Personalizar" className="hidden w-60 shrink-0 flex-col border-r border-[var(--border-subtle)] px-2.5 py-4 md:flex">
-        <h2 className="px-2.5 pb-3 text-md font-semibold text-[var(--text-primary)]">Personalizar</h2>
+      <aside aria-label="Personalizar" className="hidden w-56 shrink-0 flex-col border-r border-[var(--border-subtle)] px-2 py-4 md:flex">
+        <h2 className="px-2.5 pb-2 text-md font-semibold text-[var(--text-primary)]">Personalizar</h2>
         <nav aria-label="Secciones de personalización" className="flex flex-col gap-0.5">
           {SECTIONS.map(({ id, label, icon: Icon }) => (
             <button
@@ -53,7 +53,7 @@ export default function ComplementosView() {
             </button>
           ))}
         </nav>
-        <div className="mt-6 px-2.5 pb-1.5 text-sm font-medium text-[var(--text-muted)]">Instalados</div>
+        <div className="mt-5 px-2.5 pb-1 text-sm font-medium text-[var(--text-muted)]">Instalados</div>
         <ul aria-label="Complementos instalados" className="custom-scrollbar flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
           {installed.map((p) => (
             <li key={p.id}>
@@ -65,7 +65,7 @@ export default function ComplementosView() {
                 }}
                 className={`${NAV_ROW} ${section === 'complementos' && detailId === p.id ? NAV_ON : NAV_IDLE}`}
               >
-                <ProviderIcon providerId={p.id} label={p.label} size={18} />
+                <ProviderIcon providerId={p.id} label={p.label} size={16} />
                 <span className="truncate">{p.label}</span>
               </button>
             </li>

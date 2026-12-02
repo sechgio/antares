@@ -8,6 +8,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Al detener el cursor sobre un Bot en la barra lateral aparece una tarjeta con su avatar, descripción y la última respuesta con su antigüedad.
+- La página de Habilidades ocupa todo el ancho con una rejilla de tarjetas. Filtra por Todas, Pendientes o Activas, agrupa primero las pendientes de revisión y muestra el origen de cada habilidad.
+- El panel de cada Bot tiene una pestaña «Conectores» con los complementos y servidores MCP conectados. Un interruptor por conector permite o bloquea sus herramientas para ese Bot, y los que piden volver a autorizar muestran «Reconectar».
 - El agente puede listar los canales públicos de Slack y publicar un mensaje. Publicar pide aprobación manual. Acceso completo, la regla del canal y una regla con alcance no la conceden solos.
 - Puedes pedir un agente nuevo en el chat de Agentes. Revisa y ajusta la propuesta antes de guardar y abre el agente desde la misma tarjeta.
 - Los informes PDF del chat se pueden abrir en una pestaña del navegador integrado con zoom y navegación por páginas. El servidor de vista previa admite lecturas parciales de archivos locales.
@@ -67,6 +70,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - En el chat de un agente, **Enviar** e Intro añaden indicaciones al encargo en curso en el orden en que las envías. Las aprobaciones pendientes siguen a la espera de tu decisión.
 - La ventana de trabajo del agente llega a 256.000 tokens según el modelo. Al compactar, conserva extractos del encargo y de las correcciones recientes junto con rutas editadas y errores registrados. Las lecturas de archivo idénticas se abrevian en el contexto.
 - El sistema visual usa una sola escala: Inter como fuente, pesos 400/500/600, tamaños que siguen «Tamaño de fuente de la interfaz», y espaciados que siguen «Densidad». El texto secundario y el atenuado vuelven a distinguirse, los colores de estado y de acento cumplen contraste AA en claro y oscuro, y los acentos muestran su nombre real. Los temas guardados se conservan.
+- Los botones de la cabecera de Bots y de la conversación muestran el mismo tooltip oscuro que el resto de la app, con el atajo `Ctrl+K` en la búsqueda. «Entregables» pasa a ser un icono de la cabecera, y la lista de Bots solo se pliega cuando quedan dos o más ocultos («Ver N más»). Los bots fijados muestran el nombre en dos líneas, la lista vacía ofrece «Crear bot», la actividad antigua se indica en semanas o años y la inicial del avatar respeta emojis compuestos.
 - Las delegaciones que usan la API directa de Claude piden cinco minutos de caché. El diagnóstico local registra el tiempo al primer token, la duración de la llamada y los tokens nuevos, leídos y escritos en caché.
 - Antares carga antes la fuente de la interfaz y evita inicializar el motor de conversaciones al abrir las herramientas locales. Reportes de Campo muestra de inmediato la hoja del panel seleccionado.
 - Antares ocupa menos y reserva menos memoria: el backend deja de incluir pandas y numpy (unos 375 MB menos de memoria reservada al arrancar), la app carga menos JavaScript al abrirse y el agente se empaqueta con solo los módulos que usa. Los PDF de Padrones y Volantes se ven igual.
@@ -211,7 +215,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - Los Bots conservan el navegador durante las comprobaciones de cierre y dejan fuera del historial las respuestas que aún deben corregir. Una lectura nueva permite retomar un plan abierto y la última ronda de herramientas puede terminar con una entrega sin pedir Reanudar. Las esperas de procesos locales se despiertan al recibir el aviso de salida y la repetición sin avance se frena aunque el Bot escriba mensajes de progreso.
-
+- «Ir al final» tiene su propio espacio encima del campo de mensaje del Agente. El historial sigue la respuesta cuando crece y conserva la posición al leer mensajes anteriores.
+- Las páginas embebidas en el chat se muestran aunque nunca informen su altura y reciben el tema al cargar. La captura de recuerdos usa marcas de tiempo enteras, la bandeja de atención no falla con un expediente sin crear y la inicial del avatar respeta emojis y letras compuestas.
 - En la vista Normal, el avatar de actividad sigue visible mientras el agente escribe durante un turno.
 - Agent conserva la poda de resultados entre peticiones y el marcador de caché de Claude vía OpenRouter al limitar herramientas. La compactación tiene en cuenta el espacio reservado para la respuesta, respeta el foco manual, conserva más del checkpoint anterior si falla el resumidor y guarda las entradas válidas de memoria que devuelve el modelo.
 - Los chats muestran la misma mascota que el panel Bots. La mascota gira y rebota mientras trabaja y permanece quieta con movimiento reducido.

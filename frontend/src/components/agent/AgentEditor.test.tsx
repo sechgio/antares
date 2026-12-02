@@ -21,7 +21,7 @@ beforeEach(() => {
   ] });
 });
 
-it('crea un agente con indicaciones y solo las herramientas elegidas', async () => {
+it('crea un agente solo con nombre, color e indicaciones', async () => {
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
   const onSaved = vi.fn();
   await act(async () => { render(<AgentEditor profile={null} onClose={vi.fn()} onSaved={onSaved} onDeleted={vi.fn()} />); });
@@ -30,14 +30,13 @@ it('crea un agente con indicaciones y solo las herramientas elegidas', async () 
   fireEvent.change(screen.getByLabelText('Nombre del agente'), { target: { value: 'Informe mensual' } });
   expect(screen.getByRole('img', { name: 'Informe mensual' })).toHaveAttribute('src', expect.stringMatching(/orca-bot-mascots\/.*\.webp$/));
   fireEvent.change(screen.getByLabelText('Indicaciones del agente'), { target: { value: 'Usa la plantilla de cortes' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Cambiar avatar' }));
   fireEvent.click(screen.getByRole('radio', { name: 'Color Verde' }));
-  fireEvent.click(screen.getByText('Opciones avanzadas'));
-  fireEvent.change(screen.getByLabelText('Mensaje inicial del agente'), { target: { value: 'Prepara el informe' } });
-  fireEvent.click(screen.getByRole('switch', { name: 'Usar todas las herramientas' }));
-  fireEvent.click(screen.getByRole('switch', { name: 'Permitir templates_catalog' }));
+  expect(screen.queryByText('Opciones avanzadas')).not.toBeInTheDocument();
+  expect(screen.queryByRole('switch', { name: 'Usar todas las herramientas' })).not.toBeInTheDocument();
   await act(async () => { fireEvent.click(create); });
   expect(save).toHaveBeenCalledWith({ name: 'Informe mensual', color: '#0E7490', description: '', role: 'explorer', instructions: 'Usa la plantilla de cortes',
-    starter: 'Prepara el informe', tools: ['templates_catalog'], tools_deny: [], memory_scope: 'shared-read', daily_tokens: null, dreaming: false, recency_half_life_days: 14, model: null, fallback_models: [], internal_model: null });
+    starter: '', tools: null, tools_deny: [], memory_scope: 'shared-read', daily_tokens: null, dreaming: false, recency_half_life_days: 14, model: null, fallback_models: [], internal_model: null });
   expect(onSaved).toHaveBeenCalledWith(saved);
 });
 
@@ -134,8 +133,8 @@ it('activa y desactiva la consolidación nocturna de memoria del agente', async 
 it('permite empezar solo con nombre y sin abrir las opciones avanzadas', async () => {
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: { ...saved, instructions: '' } });
   await act(async () => { render(<AgentEditor profile={null} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
-  expect(screen.getByLabelText('Descripción del agente')).not.toBeVisible();
-  expect(screen.getByRole('radio', { name: 'Color Automático' })).toBeChecked();
+  expect(screen.queryByLabelText('Descripción del agente')).not.toBeInTheDocument();
+  expect(screen.queryByRole('radio', { name: 'Color Automático' })).not.toBeInTheDocument();
   const create = screen.getByRole('button', { name: 'Crear y chatear' });
   expect(create).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Nombre del agente'), { target: { value: 'Revisor' } });
@@ -148,10 +147,31 @@ it('permite empezar solo con nombre y sin abrir las opciones avanzadas', async (
 it('conserva el color al editar y permite volver al automático', async () => {
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
   await act(async () => { render(<AgentEditor profile={{ ...saved, color: '#0E7490' }} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  fireEvent.click(screen.getByRole('button', { name: 'Cambiar avatar' }));
   expect(screen.getByRole('radio', { name: 'Color Verde' })).toBeChecked();
   fireEvent.click(screen.getByRole('radio', { name: 'Color Automático' }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ id: saved.id, color: '' }));
+});
+
+it('elige la mascota en el carrusel y la conserva al editar', async () => {
+  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
+  const { unmount } = await act(async () => render(<AgentEditor profile={null} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />));
+  fireEvent.change(screen.getByLabelText('Nombre del agente'), { target: { value: 'Revisor' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Cambiar avatar' }));
+  const current = screen.getByRole('img', { name: /^Mascota / }).getAttribute('alt');
+  fireEvent.click(screen.getByRole('button', { name: 'Mascota siguiente' }));
+  const picked = screen.getByRole('img', { name: /^Mascota / }).getAttribute('alt')!;
+  expect(picked).not.toBe(current);
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  expect(screen.queryByRole('group', { name: 'Avatar del agente' })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Nombre del agente'), { target: { value: 'Otro nombre' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Crear y chatear' })); });
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ mascot: picked.replace('Mascota ', '') }));
+  unmount();
+  await act(async () => { render(<AgentEditor profile={{ ...saved, mascot: 'H1' }} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  fireEvent.click(screen.getByRole('button', { name: 'Cambiar avatar' }));
+  expect(screen.getByRole('img', { name: 'Mascota H1' })).toBeVisible();
 });
 
 it('admite el envío del formulario y bloquea duplicados y cierre mientras guarda', async () => {

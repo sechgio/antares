@@ -246,61 +246,17 @@ async function main() {
     };
 
     let handlers = loadAgentHandlers(1);
-    await assert.rejects(
-      () => handlers.handleAgentCall('agent_session_permissions_set', { id: 's1', permission_mode: 'full' }),
-      /cancelada/,
-    );
-    assert.strictEqual(calls.length, 0, 'cancelar Acceso completo conserva el modo actual');
-    assert.match(dialogs[0].message, /«Acceso completo»/);
-
-    handlers = loadAgentHandlers(0);
-    await handlers.handleAgentCall('agent_session_permissions_set', { id: 's1', permission_mode: 'full' });
-    await handlers.handleAgentCall('agent_session_permissions_set', { id: 's1', permission_mode: 'ask' });
-    assert.deepStrictEqual(calls, [
-      ['permissions', { id: 's1', permission_mode: 'full' }],
-      ['permissions', { id: 's1', permission_mode: 'ask' }],
-    ]);
-    assert.strictEqual(dialogs.length, 1, 'volver a Solicitar aprobación es inmediato');
+    for (const permission_mode of ['full', 'auto', 'ask']) {
+      await handlers.handleAgentCall('agent_session_permissions_set', { id: 's1', permission_mode });
+    }
+    assert.deepStrictEqual(calls.map(([, params]) => params.permission_mode), ['full', 'auto', 'ask']);
+    assert.strictEqual(dialogs.length, 0, 'el selector de modo cambia permisos sin diálogo nativo');
 
     handlers = loadAgentHandlers(1);
-    await assert.rejects(
-      () => handlers.handleAgentCall('agent_session_permissions_set', { id: 's1', permission_mode: 'auto' }),
-      /cancelada/,
-      'cancelar la confirmación nativa bloquea elevar la sesión a Aprobar por mí',
-    );
-    assert.strictEqual(calls.length, 0, 'la elevación cancelada no llega al runtime');
-    assert.strictEqual(dialogs.length, 1, 'elevar a auto pide confirmación nativa');
-    assert.strictEqual(dialogs[0].noLink, true, 'el diálogo usa botones estándar, no enlaces de comando');
-    assert.match(dialogs[0].message, /«Aprobar por mí»/, 'el diálogo nombra el modo con su etiqueta visible');
-    assert.match(dialogs[0].detail, /Modo actual: Solicitar aprobación/, 'el diálogo muestra el modo actual legible');
-
-    handlers = loadAgentHandlers(0);
-    await handlers.handleAgentCall('agent_session_permissions_set', { id: 's1', permission_mode: 'auto' });
-    assert.strictEqual(calls.length, 1, 'aceptar la confirmación nativa permite elevar la sesión');
-
-    handlers = loadAgentHandlers(1);
-    await handlers.handleAgentCall('agent_policy_rules_set', { rules: { files: 'deny' } });
-    assert.strictEqual(calls.length, 1, 'una rebaja de permisos no necesita confirmación');
-    assert.strictEqual(dialogs.length, 0, 'una regla deny no abre diálogo');
-
-    handlers = loadAgentHandlers(1);
-    await assert.rejects(
-      () => handlers.handleAgentCall('agent_policy_rules_set', { scoped_rules: [{ scope: 'path', value: 'C:\\Docs', decision: 'allow' }] }),
-      /cancelada/,
-      'una regla allow persistente también exige confirmación nativa',
-    );
-    assert.strictEqual(calls.length, 0, 'la regla allow cancelada no llega al runtime');
-    assert.match(dialogs[0].detail, /C:\\Docs/, 'el diálogo muestra el alcance permitido');
-
-    handlers = loadAgentHandlers(0);
-    const commandRules = [
-      { scope: 'command', value: 'git', decision: 'allow' },
-      { scope: 'command', value: 'npm view', decision: 'allow' },
-    ];
-    await handlers.handleAgentCall('agent_policy_rules_set', { scoped_rules: commandRules });
-    assert.deepStrictEqual(calls, [['policy', { scoped_rules: commandRules }]]);
-    assert.match(dialogs[0].detail, /«git»[^\n]*Esta regla cubre cualquier subcomando/i);
-    assert.doesNotMatch(dialogs[0].detail, /«npm view»[^\n]*cubre cualquier subcomando/i);
+    const scopedRules = [{ scope: 'path', value: 'C:\\Docs', decision: 'allow' }];
+    await handlers.handleAgentCall('agent_policy_rules_set', { scoped_rules: scopedRules });
+    assert.deepStrictEqual(calls, [['policy', { scoped_rules: scopedRules }]]);
+    assert.strictEqual(dialogs.length, 0, 'guardar reglas allow no abre diálogo nativo');
 
     const approval = { status: 'pending', method: 'copy_document', channel: 'files', params: { path: 'fixture.txt' } };
     stubModule('electron/ipc-router', {

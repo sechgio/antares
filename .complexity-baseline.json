@@ -2315,8 +2315,6 @@
     "electron/agent-file-watcher.js::syncWatchers": [14],
     "electron/agent-handlers.js::(anonymous)": [2, 1, 1, 1],
     "electron/agent-handlers.js::_approveAgentAction": [30],
-    "electron/agent-handlers.js::_confirmAgentPrivilegeEscalation": [20],
-    "electron/agent-handlers.js::_ruleElevationSummary": [15],
     "electron/agent-handlers.js::artifactAction": [25],
     "electron/agent-handlers.js::handleAgentCall": [13],
     "electron/agent-hooks.js::(anonymous)": [3],

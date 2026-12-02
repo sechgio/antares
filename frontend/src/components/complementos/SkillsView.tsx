@@ -10,6 +10,71 @@ import { DialogSurface } from '../ui/Dialog';
 import Input from '../ui/Input';
 import Textarea from '../ui/Textarea';
 
+const PROVENANCE_LABEL: Record<string, string> = {
+  library: 'Biblioteca',
+  profile: 'Perfil',
+  shared: 'Compartida',
+  external: 'Externa',
+  workspace: 'Espacio de trabajo',
+  attachment: 'Adjunto',
+};
+
+type SkillFilter = 'all' | 'pending' | 'approved';
+
+const GRID = 'grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))]';
+
+const isPending = (skill: AgentSkill) => skill.review_status === 'pending';
+
+function groupSkills(visible: AgentSkill[], filter: SkillFilter, pendingCount: number) {
+  if (filter === 'all' && pendingCount > 0) {
+    return [
+      { id: 'pending', label: 'Pendientes de revisión', items: visible.filter(isPending) },
+      { id: 'active', label: 'Activas', items: visible.filter((skill) => !isPending(skill)) },
+    ].filter((group) => group.items.length > 0);
+  }
+  const items = filter === 'all'
+    ? visible
+    : visible.filter((skill) => isPending(skill) === (filter === 'pending'));
+  return items.length ? [{ id: 'all', label: null, items }] : [];
+}
+
+function emptySkillsMessage(hasSkills: boolean, query: string, filter: SkillFilter) {
+  if (!hasSkills) return 'Todavía no hay habilidades instaladas.';
+  if (query) return `Sin resultados para «${query}».`;
+  return filter === 'pending' ? 'No hay habilidades pendientes de revisión.' : 'No hay habilidades activas.';
+}
+
+function SkillCard({ skill, reviewBusy, opening, onReview }: {
+  skill: AgentSkill;
+  reviewBusy: boolean;
+  opening: boolean;
+  onReview: () => void;
+}) {
+  const pending = isPending(skill);
+  const source = skill.provenance ? PROVENANCE_LABEL[skill.provenance] ?? skill.provenance : null;
+  return (
+    <article className="flex min-h-[112px] flex-col rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 pb-3 pt-3.5 transition-colors duration-150 hover:border-[var(--border-medium)]">
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-base font-medium leading-relaxed text-[var(--text-primary)]" title={skill.name}>
+          {skill.name}
+        </span>
+        {pending && <span className="size-1.5 shrink-0 rounded-full bg-[var(--accent-yellow)]" title="Pendiente de revisión" />}
+      </div>
+      <p className="mt-1 line-clamp-2 flex-1 text-sm leading-relaxed text-[var(--text-muted)]" title={skill.description}>
+        {skill.description}
+      </p>
+      <div className="mt-3 flex h-7 items-center justify-between gap-2">
+        <span className="truncate text-xs text-[var(--text-muted)]">{source}</span>
+        {pending && (
+          <Button variant="secondary" size="none" className="h-7 shrink-0 px-3 text-sm font-medium" disabled={reviewBusy} onClick={onReview}>
+            {opening ? 'Abriendo…' : 'Revisar'}
+          </Button>
+        )}
+      </div>
+    </article>
+  );
+}
+
 const NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 
 function slugifyName(value: string): string {
@@ -29,6 +94,7 @@ export default function SkillsView() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<SkillFilter>('all');
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -134,9 +200,18 @@ export default function SkillsView() {
     return q ? skills.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(q)) : skills;
   }, [skills, search]);
 
+  const pendingCount = useMemo(() => skills.filter(isPending).length, [skills]);
+  const groups = groupSkills(visible, filter, pendingCount);
+
+  const filters: { id: SkillFilter; label: string; count: number }[] = [
+    { id: 'all', label: 'Todas', count: skills.length },
+    { id: 'pending', label: 'Pendientes', count: pendingCount },
+    { id: 'approved', label: 'Activas', count: skills.length - pendingCount },
+  ];
+
   return (
     <div className="custom-scrollbar h-full overflow-y-auto">
-      <div className="mx-auto max-w-[880px] px-8 pb-12 pt-8">
+      <div className="mx-auto w-full max-w-[1680px] px-6 pb-12 pt-7 lg:px-10">
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">Habilidades</h1>
@@ -144,13 +219,39 @@ export default function SkillsView() {
               Instrucciones que el agente consulta para tareas especializadas. No otorgan permisos ni ejecutan scripts.
             </p>
           </div>
-          <div className="flex items-center gap-1.5">
-            <Button variant="primary" size="sm" onClick={openCreate} className="h-9 rounded-full px-4">
-              <Plus size={16} />
-              Nueva habilidad
-            </Button>
-            <label className="flex h-9 w-64 items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3.5 focus-within:border-[var(--border-active)]">
-              <Search size={14} className="shrink-0 text-[var(--text-secondary)]" />
+          <Button variant="primary" size="none" onClick={openCreate} className="h-8 px-3.5 text-base">
+            <Plus size={14} strokeWidth={2.25} />
+            Nueva habilidad
+          </Button>
+        </header>
+
+        <div className="mt-6 flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] pb-3">
+          <div role="group" aria-label="Filtrar habilidades" className="flex items-center gap-0.5 rounded-full bg-[var(--bg-input)] p-0.5">
+            {filters.map((f) => {
+              const active = filter === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setFilter(f.id)}
+                  className={`flex h-7 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors duration-150 ${
+                    active
+                      ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.25)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {f.label}
+                  {!loading && (
+                    <span className="tabular-nums text-xs text-[var(--text-muted)]">{f.count}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <div className="ml-auto flex items-center gap-1">
+            <label className="flex h-8 w-60 items-center gap-2 rounded-full border border-transparent bg-[var(--bg-input)] px-3 transition-colors duration-150 focus-within:border-[var(--border-active)] xl:w-72">
+              <Search size={13} className="shrink-0 text-[var(--text-muted)]" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -166,61 +267,67 @@ export default function SkillsView() {
               disabled={refreshing}
               aria-label="Actualizar habilidades"
               title="Actualizar"
-              className="flex size-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
+              className="flex size-8 items-center justify-center rounded-full text-[var(--text-muted)] transition-[color,background-color,transform] duration-150 hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] active:scale-[0.96] disabled:opacity-50"
             >
-              <RefreshCw size={16} className={refreshing ? 'animate-spin' : undefined} />
+              <RefreshCw size={14} className={refreshing ? 'animate-spin' : undefined} />
             </button>
           </div>
-        </header>
+        </div>
 
         {loading ? (
-          <p className="mt-12 text-center text-base text-[var(--text-secondary)]">Cargando habilidades…</p>
+          <div aria-label="Cargando habilidades" className={`mt-5 ${GRID}`}>
+            {Array.from({ length: 8 }, (_, i) => (
+              <div key={i} className="h-[112px] animate-pulse rounded-xl bg-[var(--bg-surface)]" />
+            ))}
+          </div>
         ) : (
           <>
-            {visible.length > 0 && (
-              <section aria-label="Habilidades disponibles" className="mt-8 grid grid-cols-1 gap-x-6 gap-y-0.5 lg:grid-cols-2">
-                {visible.map((skill) => (
-                  <div key={skill.id} className="flex items-start gap-3.5 rounded-xl px-3 py-2.5">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-input)] text-[var(--text-secondary)]" aria-hidden>
-                      <Sparkles size={16} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2">
-                        <span className="block min-w-0 truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">{skill.name}</span>
-                        {skill.review_status === 'pending' && (
-                          <span className="shrink-0 text-xs font-medium text-[var(--accent-yellow)]">Pendiente de revisión</span>
-                        )}
-                      </span>
-                      <span className="line-clamp-2 text-sm leading-relaxed text-[var(--text-secondary)]">{skill.description}</span>
-                    </span>
-                    {skill.review_status === 'pending' && (
-                      <Button variant="secondary" size="sm" className="shrink-0" disabled={reviewLoadingId !== null}
-                        onClick={() => void openReview(skill)}>
-                        {reviewLoadingId === (skill.review_id ?? skill.id) ? 'Abriendo…' : 'Revisar'}
-                      </Button>
+            {groups.length > 0 && (
+              <section aria-label="Habilidades disponibles" className="mt-5 space-y-7">
+                {groups.map((group) => (
+                  <div key={group.id}>
+                    {group.label && (
+                      <h2 className="mb-2.5 flex items-center gap-2 text-xs font-medium uppercase tracking-eyebrow text-[var(--text-muted)]">
+                        {group.label}
+                        <span className="tabular-nums normal-case tracking-normal">{group.items.length}</span>
+                      </h2>
                     )}
+                    <div className={GRID}>
+                      {group.items.map((skill) => (
+                        <SkillCard
+                          key={skill.id}
+                          skill={skill}
+                          reviewBusy={reviewLoadingId !== null}
+                          opening={reviewLoadingId === (skill.review_id ?? skill.id)}
+                          onReview={() => void openReview(skill)}
+                        />
+                      ))}
+                    </div>
                   </div>
                 ))}
               </section>
             )}
-            {!visible.length && (
-              <div className="mt-12 text-center">
-                <p className="text-base text-[var(--text-secondary)]">
-                  {skills.length ? `Sin resultados para «${search.trim()}».` : 'Todavía no hay habilidades instaladas.'}
+            {!groups.length && (
+              <div className="mt-16 flex flex-col items-center text-center">
+                <span className="flex size-10 items-center justify-center rounded-xl bg-[var(--bg-input)] text-[var(--text-muted)]" aria-hidden>
+                  <Sparkles size={18} />
+                </span>
+                <p className="mt-3 text-base font-medium text-[var(--text-secondary)]">
+                  {emptySkillsMessage(skills.length > 0, search.trim(), filter)}
                 </p>
                 {!skills.length && library && (
-                  <p className="mt-2 text-sm text-[var(--text-muted)]">
-                    Usa «Nueva habilidad» o añade una carpeta con un SKILL.md en <span className="font-mono">{library}</span>
+                  <p className="mt-1 max-w-md text-sm leading-relaxed text-[var(--text-muted)]">
+                    Usa «Nueva habilidad» o añade una carpeta con un SKILL.md en <span className="break-all font-mono text-sm">{library}</span>
                   </p>
                 )}
               </div>
             )}
             {warnings.length > 0 && (
-              <div role="note" aria-label="Habilidades omitidas" className="mt-10 border-t border-[var(--border-subtle)] px-3 pt-5">
+              <div role="note" aria-label="Habilidades omitidas" className="mt-10 rounded-xl border border-[var(--border-subtle)] px-4 py-3.5">
                 <p className="text-sm font-medium text-[var(--text-secondary)]">Omitidas por formato no válido</p>
                 <ul className="mt-1.5 space-y-1">
                   {warnings.map((w) => (
-                    <li key={w} className="truncate text-sm text-[var(--text-muted)]" title={w}>{w}</li>
+                    <li key={w} className="truncate font-mono text-xs text-[var(--text-muted)]" title={w}>{w}</li>
                   ))}
                 </ul>
               </div>

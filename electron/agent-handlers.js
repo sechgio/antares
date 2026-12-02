@@ -4,80 +4,7 @@ const { nativeMethods } = require('../shared/ipc-method-catalog');
 const { FORBIDDEN_FALLBACK_EXTENSIONS } = require('./ipc-file-policy');
 
 const AGENT_METHODS = nativeMethods('agent');
-const AGENT_PRIVILEGE_CONFIRM_MIN_INTERVAL_MS = 5000;
-const PERMISSION_LABELS = { ask: 'Solicitar aprobación', auto: 'Aprobar por mí', full: 'Acceso completo' };
-let _lastAgentPrivilegeConfirmAt = 0;
 let _agentApprovalInFlight = false;
-
-function _ruleElevationSummary(params) {
-  const lines = [];
-  const rules = params && typeof params.rules === 'object' && params.rules ? params.rules : {};
-  for (const [channel, decision] of Object.entries(rules)) {
-    if (decision === 'allow') lines.push(`canal ${channel}: permitir automáticamente`);
-  }
-  const scoped = Array.isArray(params && params.scoped_rules) ? params.scoped_rules : [];
-  for (const rule of scoped) {
-    if (rule && rule.decision === 'allow') {
-      const value = String(rule.value || '');
-      const broad = rule.scope === 'command' && /^\S+$/.test(value.trim());
-      const warning = broad ? '. Esta regla cubre cualquier subcomando que admita permisos por prefijo.' : '';
-      lines.push(`${rule.scope || 'alcance'} «${value.slice(0, 120)}»: permitir automáticamente${warning}`);
-    }
-  }
-  return lines.slice(0, 8);
-}
-
-async function _confirmAgentPrivilegeEscalation(method, params, runtime) {
-  let title = '';
-  let message = '';
-  let lines = [];
-  if (method === 'agent_session_permissions_set') {
-    const mode = params.permission_mode;
-    if (mode !== 'auto' && mode !== 'full') return;
-    const sessions = await runtime.handlers.agent_sessions_list({});
-    const current = (sessions.sessions || []).find((session) => session.id === params.id);
-    const currentMode = current && current.permission_mode ? current.permission_mode : 'ask';
-    if (mode === 'auto' && (currentMode === 'auto' || currentMode === 'full')) return;
-    title = 'Elevar permisos del agente';
-    message = `¿Activar «${PERMISSION_LABELS[mode]}» en esta conversación?`;
-    lines = [
-      mode === 'full'
-        ? 'El agente podrá ejecutar acciones con tus permisos sin pedir confirmación en cada paso.'
-        : 'El agente podrá realizar acciones de bajo riesgo sin pedir confirmación en cada paso.',
-      '',
-      `Modo actual: ${PERMISSION_LABELS[currentMode] || currentMode}.`,
-    ];
-  } else if (method === 'agent_session_rules_set' || method === 'agent_policy_rules_set') {
-    lines = _ruleElevationSummary(params);
-    if (!lines.length) return;
-    title = method === 'agent_policy_rules_set' ? 'Permitir acciones automáticamente en todas las conversaciones' : 'Permitir acciones automáticamente en esta conversación';
-    message = '¿Guardar reglas que permiten acciones del agente sin confirmación paso a paso?';
-  } else {
-    return;
-  }
-
-  const now = Date.now();
-  if (now - _lastAgentPrivilegeConfirmAt < AGENT_PRIVILEGE_CONFIRM_MIN_INTERVAL_MS) {
-    throw new Error('Los permisos del agente no pueden elevarse con tanta rapidez; espera unos segundos');
-  }
-  _lastAgentPrivilegeConfirmAt = now;
-  const { dialog } = require('electron');
-  if (!dialog || typeof dialog.showMessageBox !== 'function') {
-    throw new Error('No se puede elevar permisos del agente sin confirmación nativa');
-  }
-  const win = require('./window-manager').getMainWindow();
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'warning',
-    buttons: ['Permitir elevación', 'Cancelar'],
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-    title,
-    message,
-    detail: lines.join('\n').slice(0, 900),
-  });
-  if (response !== 0) throw new Error('Elevación de permisos del agente cancelada');
-}
 
 async function _approveAgentAction(params, handler) {
   const { approval_id, remember, grant_app, channel, rule } = params;
@@ -150,7 +77,6 @@ async function handleAgentCall(method, params) {
   }
   const runtime = require('./agent-runtime');
   await runtime.open();
-  await _confirmAgentPrivilegeEscalation(method, input, runtime);
   const handler = runtime.handlers[method];
   if (!handler) throw new Error(`Método de agente no soportado: ${method}`);
   if (method === 'agent_approve') return { handled: true, result: await _approveAgentAction(input, handler) };
