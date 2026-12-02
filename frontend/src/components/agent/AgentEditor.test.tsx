@@ -36,8 +36,24 @@ it('crea un agente solo con nombre, color e indicaciones', async () => {
   expect(screen.queryByRole('switch', { name: 'Usar todas las herramientas' })).not.toBeInTheDocument();
   await act(async () => { fireEvent.click(create); });
   expect(save).toHaveBeenCalledWith({ name: 'Informe mensual', color: '#0E7490', description: '', role: 'explorer', instructions: 'Usa la plantilla de cortes',
-    starter: '', tools: null, tools_deny: [], memory_scope: 'shared-read', daily_tokens: null, dreaming: false, recency_half_life_days: 14, model: null, fallback_models: [], internal_model: null });
+    starter: '', tools: null, tools_deny: [], memory_scope: 'shared-read', daily_tokens: null, dreaming: false,
+    proactive: { level: 'light', brief_at: '07:00', quiet_start: '22:00', quiet_end: '07:00', checkin_minutes: 180 },
+    recency_half_life_days: 14, model: null, fallback_models: [], internal_model: null });
   expect(onSaved).toHaveBeenCalledWith(saved);
+});
+
+it('permite activar un perfil anterior, mover el silencio y acortar la revisión', async () => {
+  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
+  await act(async () => { render(<AgentEditor profile={saved} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  expect(screen.getByRole('button', { name: 'Apagado' })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByRole('button', { name: 'Activo' }));
+  expect(screen.getByLabelText('Revisar cada (minutos)')).toHaveValue(180);
+  fireEvent.change(screen.getByLabelText('Silencio desde'), { target: { value: '21:00' } });
+  fireEvent.change(screen.getByLabelText('Revisar cada (minutos)'), { target: { value: '60' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({
+    proactive: { level: 'active', brief_at: '07:00', quiet_start: '21:00', quiet_end: '07:00', checkin_minutes: 60 },
+  }));
 });
 
 it('edita y borra las reglas de la casa de un agente guardado', async () => {
@@ -155,7 +171,9 @@ it('permite empezar solo con nombre y sin abrir las opciones avanzadas', async (
   expect(create).toBeEnabled();
   expect(screen.getByLabelText('Indicaciones del agente')).not.toBeRequired();
   await act(async () => { fireEvent.click(create); });
-  expect(save).toHaveBeenCalledWith({ name: 'Revisor', color: '', role: 'explorer', instructions: '', description: '', starter: '', tools: null, tools_deny: [], memory_scope: 'shared-read', daily_tokens: null, dreaming: false, recency_half_life_days: 14, model: null, fallback_models: [], internal_model: null });
+  expect(save).toHaveBeenCalledWith({ name: 'Revisor', color: '', role: 'explorer', instructions: '', description: '', starter: '', tools: null, tools_deny: [], memory_scope: 'shared-read', daily_tokens: null, dreaming: false,
+    proactive: { level: 'light', brief_at: '07:00', quiet_start: '22:00', quiet_end: '07:00', checkin_minutes: 180 },
+    recency_half_life_days: 14, model: null, fallback_models: [], internal_model: null });
 });
 
 it('conserva el color al editar y permite volver al automático', async () => {

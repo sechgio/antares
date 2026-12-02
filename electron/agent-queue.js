@@ -130,6 +130,13 @@ async function queueControl(params = {}) {
   return setQueuePaused(sessionId, params.action === 'pause');
 }
 
+function proactiveItems(doc, sessionId) {
+  const ideas = Object.values(doc?.tasks || {}).filter((task) =>
+    task.proactive_idea === 'pending' && task.status === 'needs_input' && (!sessionId || task.session_id === sessionId));
+  const notices = (doc?.proactive?.inbox || []).filter((entry) => !sessionId || entry.session_id === sessionId);
+  return { ...(ideas.length ? { ideas } : {}), ...(notices.length ? { notices } : {}) };
+}
+
 async function listTasks(params, ensureReconciled) {
   const state = shared.state;
   if (!state) return { tasks: [], queues: [] };
@@ -138,6 +145,7 @@ async function listTasks(params, ensureReconciled) {
   const doc = await state.harness.snapshot(state.TasksDoc, ctx());
   const tasks = Object.values(doc?.tasks || {})
     .filter((task) => !sessionId || task.session_id === sessionId)
+    .filter((task) => !task.proactive_idea || task.proactive_idea === 'accepted')
     .sort((a, b) => Number(a.due_at || 0) - Number(b.due_at || 0))
     .map(({ sheet_rows, sheet_cursor, sheet_next_poll_at, sheet_connection_error, ...task }) => {
       const summary = { ...task, runs: Array.isArray(task.runs) ? task.runs.slice(-MAX_RUNS) : [] };
@@ -149,7 +157,7 @@ async function listTasks(params, ensureReconciled) {
     ...tasks.filter((task) => task.kind === 'queue').map((task) => task.session_id),
   ]);
   const queues = [...queueSessions].filter((id) => !sessionId || id === sessionId).map((id) => queueSummary(doc, id));
-  return { tasks, queues };
+  return { tasks, queues, ...proactiveItems(doc, sessionId) };
 }
 
 async function settleQueueTask(state, session, task, claimToken) {

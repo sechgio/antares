@@ -11,7 +11,8 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import AgentInstructionsFields, { guidanceSave } from './AgentInstructionsFields';
 import Toggle from '../ui/Toggle';
 import { AGENT_AVATAR_COLORS, BOT_MASCOT_IDS, BotAvatar, botMascotFor } from './AgentAvatar';
-import AgentRoutines from './AgentRoutines';
+import AgentRoutines, { AgentRoutineLimits } from './AgentRoutines';
+import { AgentProactiveFields, initialProactive } from './AgentProactive';
 import BotTemplatePicker from './BotTemplatePicker';
 import ModelPicker from './ModelPicker';
 import { METHOD_LABELS } from './methodLabels';
@@ -70,6 +71,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
   const [maxRoutines, setMaxRoutines] = useState(profile?.max_routines?.toString() ?? '');
   const [routineMinMinutes, setRoutineMinMinutes] = useState(profile?.routine_min_minutes?.toString() ?? '');
   const [dreaming, setDreaming] = useState(profile?.dreaming ?? false);
+  const [proactive, setProactive] = useState(() => initialProactive(profile));
   const [recencyHalfLife, setRecencyHalfLife] = useState(String(profile?.recency_half_life_days ?? 14));
   const [guidance, setGuidance] = useState({ instructions: draft.instructions, houseRules: profile?.house_rules ?? '' });
   const { fields: guidanceFields, message: savedMessage } = guidanceSave(guidance, profile);
@@ -125,6 +127,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
           ? { routine_min_minutes: routineMinMinutes ? Number(routineMinMinutes) : null }
           : {}),
         dreaming,
+        proactive,
         recency_half_life_days: recencyDays,
         model: model ?? null,
         fallback_models: fallbackModels,
@@ -401,28 +404,8 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
               </span>
             </div>
           </label>
-          <label className={FIELD}>
-            <span className={LABEL}>Máx. de rutinas</span>
-            <div className="space-y-1.5">
-              <Input type="number" inputMode="numeric" min={1} max={10} step={1} value={maxRoutines}
-                onChange={(e) => setMaxRoutines(e.target.value)} aria-label="Máximo de rutinas"
-                placeholder="3" className="w-full" />
-              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
-                De 1 a 10 rutinas activas. El valor predeterminado es 3.
-              </span>
-            </div>
-          </label>
-          <label className={FIELD}>
-            <span className={LABEL}>Intervalo mínimo</span>
-            <div className="space-y-1.5">
-              <Input type="number" inputMode="numeric" min={5} max={1440} step={1} value={routineMinMinutes}
-                onChange={(e) => setRoutineMinMinutes(e.target.value)} aria-label="Intervalo mínimo de rutinas en minutos"
-                placeholder="30" className="w-full" />
-              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
-                De 5 a 1440 minutos para las rutinas que programa el agente. El valor predeterminado es 30.
-              </span>
-            </div>
-          </label>
+          <AgentRoutineLimits field={FIELD} label={LABEL} maxRoutines={maxRoutines} setMaxRoutines={setMaxRoutines}
+            routineMinMinutes={routineMinMinutes} setRoutineMinMinutes={setRoutineMinMinutes} />
           <label className={FIELD}>
             <span className={LABEL}>Mensaje inicial</span>
             <Input value={starter} onChange={(e) => setStarter(e.target.value)} maxLength={500}
@@ -463,6 +446,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
             ))}
           </div>
         </div>
+        <AgentProactiveFields settings={proactive} onChange={setProactive} />
         {profile && <AgentRoutines profileId={profile.id} maxRoutines={profile.max_routines}
           routineMinMinutes={profile.routine_min_minutes} />}
         <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
@@ -472,7 +456,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
           Estas indicaciones se copian al crear una conversación. Las conversaciones existentes conservan las indicaciones con las que se crearon.
         </p>
         <p className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">
-          El agente no se ejecuta solo: lo abres cuando lo necesitas y sus acciones siguen el modo de permisos de la conversación.
+          Las acciones del agente siguen el modo de permisos de la conversación. Las revisiones proactivas solo leen el estado de tus encargos.
         </p>
         </details>}
       </fieldset>

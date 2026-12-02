@@ -392,7 +392,7 @@ export default function AppearanceView() {
   }
 
   return (
-    <div data-testid="appearance-view" className="h-full min-h-0 w-full overflow-auto bg-[var(--bg-base)] px-6 py-5 text-[var(--text-primary)] animate-fade-in">
+    <div data-testid="appearance-view" className="h-full min-h-0 w-full overflow-auto bg-[var(--bg-base)] px-6 py-5 text-[var(--text-primary)]">
       <div data-testid="appearance-workspace" className="mx-auto min-h-0 w-full max-w-[880px]">
         <section className="overflow-visible rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)]">
           <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -479,7 +479,7 @@ export default function AppearanceView() {
                   <ChevronDown size={16} className={`text-[var(--text-secondary)] transition-transform ${presetOpen ? 'rotate-180' : ''}`} />
                 </Button>
                 {presetOpen && (
-                  <div ref={presetListRef} className="absolute right-0 z-20 mt-1 max-h-[320px] w-full overflow-auto rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-1 shadow-lg">
+                  <div ref={presetListRef} className="dropdown-in absolute right-0 z-20 mt-1 max-h-[320px] w-full overflow-auto rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-1 shadow-lg">
                     {presets.map((name) => {
                       const active = theme.name === name;
                       return (
@@ -551,7 +551,7 @@ export default function AppearanceView() {
                       }}
                       aria-label={`Acento ${item.label}`}
                       aria-pressed={isActive}
-                      className={`h-4 w-4 shrink-0 rounded-full border transition ${
+                      className={`h-4 w-4 shrink-0 rounded-full border transition-[border-color,transform] duration-150 ease-[var(--ease-out)] ${
                         isActive ? 'border-[var(--text-primary)] scale-110' : 'border-transparent hover:border-[var(--text-secondary)]'
                       }`}
                       style={{ backgroundColor: item.color }}

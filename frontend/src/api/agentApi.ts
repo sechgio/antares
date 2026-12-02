@@ -107,6 +107,22 @@ export type AgentMemoryScope = 'shared-read' | 'own' | 'none';
 export type AgentBrowserMode = 'auto' | 'ephemeral' | 'persistent';
 export type AgentModelRef = { provider: string; model: string };
 
+export interface AgentProactiveSettings {
+  level: 'off' | 'light' | 'active';
+  brief_at: string;
+  quiet_start: string;
+  quiet_end: string;
+  checkin_minutes: number;
+}
+
+export interface AgentProactiveNotice {
+  id: string;
+  session_id: string;
+  kind: 'update' | 'failure' | 'brief';
+  text: string;
+  at: number;
+}
+
 export interface AgentProfile {
   id: string;
   name: string;
@@ -127,6 +143,7 @@ export interface AgentProfile {
   browser_mode?: AgentBrowserMode;
   daily_tokens?: number;
   daily_usd?: number;
+  proactive?: AgentProactiveSettings;
   max_routines?: number;
   routine_min_minutes?: number;
   dreaming?: boolean;
@@ -335,6 +352,7 @@ type AgentTaskTrigger =
 export type AgentCalendarSchedule = { at_local_time: string; days_of_week?: number[] } | { cron: string };
 
 export interface AgentTask {
+  proactive_summary?: string;
   id: string;
   session_id: string;
   kind?: AgentTaskKind;
@@ -564,10 +582,14 @@ export interface AgentDailyUsage {
   cost_usd: number | null;
 }
 
+type AgentSettings = { keep_awake: boolean; proactive_daily_turns?: number };
+
 export const agentApi = {
-  agentSettingsGet: () => _invoke<{ keep_awake: boolean }>('agent_settings_get'),
+  agentSettingsGet: () => _invoke<AgentSettings>('agent_settings_get'),
   agentSettingsSet: (keepAwake: boolean) =>
-    _invoke<{ keep_awake: boolean }>('agent_settings_set', { keep_awake: keepAwake }),
+    _invoke<AgentSettings>('agent_settings_set', { keep_awake: keepAwake }),
+  agentProactiveBudgetSet: (proactive_daily_turns: number) =>
+    _invoke<AgentSettings>('agent_settings_set', { proactive_daily_turns }),
   agentSessionsList: (includeProfileActivity = false) =>
     _invoke<{ sessions: AgentSession[] }>('agent_sessions_list', includeProfileActivity ? { include_profile_activity: true } : undefined),
 
@@ -698,7 +720,9 @@ export const agentApi = {
     _invoke<{ undone: boolean; path: string; call_id: string }>('agent_effect_undo', { session_id, call_id }),
 
   agentTasksList: (session_id?: string) =>
-    _invoke<{ tasks: AgentTask[]; queues: AgentQueueState[] }>('agent_tasks_list', session_id ? { session_id } : {}),
+    _invoke<{ tasks: AgentTask[]; queues: AgentQueueState[]; ideas?: AgentTask[]; notices?: AgentProactiveNotice[] }>(
+      'agent_tasks_list', session_id ? { session_id } : {},
+    ),
 
   agentTasksSave: (p: {
     session_id: string; id?: string; kind?: AgentTaskKind; content: string; due_at?: string;
@@ -711,6 +735,9 @@ export const agentApi = {
 
   agentTasksRun: (id: string) =>
     _invoke<{ scheduled: AgentTask }>('agent_tasks_run', { id }),
+
+  agentIdeaResolve: (id: string, accept: boolean) =>
+    _invoke(accept ? 'agent_tasks_run' : 'agent_tasks_cancel', { id, idea: true }),
 
   agentTasksQueue: (session_id: string, action: 'pause' | 'resume') =>
     _invoke<{ queue: AgentQueueState }>('agent_tasks_queue', { session_id, action }),
@@ -747,7 +774,7 @@ export const agentApi = {
   agentProfilesList: () => _invoke<{ profiles: AgentProfile[]; accepted_proposals?: Record<string, string> }>('agent_profiles_list'),
   agentUsageList: () => _invoke<{ rows: AgentDailyUsage[] }>('agent_usage_list'),
 
-  agentProfileSave: (p: { id?: string; proposal_id?: string; name: string; color?: string; mascot?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; house_rules?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; daily_usd?: number | null; max_routines?: number | null; routine_min_minutes?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: AgentModelRef | null; fallback_models?: AgentModelRef[]; internal_model?: AgentModelRef | null }) =>
+  agentProfileSave: (p: { id?: string; proposal_id?: string; name: string; color?: string; mascot?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; house_rules?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; daily_usd?: number | null; proactive?: AgentProactiveSettings; max_routines?: number | null; routine_min_minutes?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: AgentModelRef | null; fallback_models?: AgentModelRef[]; internal_model?: AgentModelRef | null }) =>
     _invoke<{ profile: AgentProfile }>('agent_profile_save', p),
 
   agentProfileDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_profile_delete', { id }),
