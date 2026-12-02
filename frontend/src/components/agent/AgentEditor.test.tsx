@@ -56,6 +56,20 @@ it('permite activar un perfil anterior, mover el silencio y acortar la revisión
   }));
 });
 
+it('edita y borra las reglas de la casa de un agente guardado', async () => {
+  const initial = { ...saved, house_rules: 'Consulta antes de publicar.' };
+  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: initial });
+  await act(async () => { render(<AgentEditor profile={initial} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  const field = screen.getByRole('textbox', { name: 'Reglas de la casa' });
+  expect(field).toHaveValue(initial.house_rules);
+  fireEvent.change(field, { target: { value: 'Pide el visto bueno de Ana.' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ house_rules: 'Pide el visto bueno de Ana.' }));
+  fireEvent.change(field, { target: { value: '' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ house_rules: '' }));
+});
+
 it('bloquea herramientas concretas sin renunciar a todas las demás', async () => {
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
   await act(async () => { render(<AgentEditor profile={{ ...saved, tools: null, tools_deny: ['artifact_print'] }}

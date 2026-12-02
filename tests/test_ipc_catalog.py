@@ -327,6 +327,19 @@ def test_agent_profile_proposal_id_is_optional_and_bounded():
             jsonschema.validate({**params, "proposal_id": invalid}, schema)
 
 
+def test_agent_profile_house_rules_are_optional_and_bounded():
+    import jsonschema
+
+    schema = _catalog()["methods"]["agent_profile_save"]["inputSchema"]
+    params = {"name": "Revisor", "instructions": "Revisa documentos"}
+    jsonschema.validate(params, schema)
+    for rules in ("", "x" * 2000):
+        jsonschema.validate({**params, "house_rules": rules}, schema)
+    for invalid in (None, [], "x" * 2001):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**params, "house_rules": invalid}, schema)
+
+
 def test_agent_profile_tools_deny_is_an_optional_list_of_names():
     import jsonschema
 

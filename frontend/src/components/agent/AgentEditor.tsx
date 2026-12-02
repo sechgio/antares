@@ -8,7 +8,7 @@ import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import { SegmentedControl } from '../ui/SegmentedControl';
-import Textarea from '../ui/Textarea';
+import AgentInstructionsFields, { guidanceSave } from './AgentInstructionsFields';
 import Toggle from '../ui/Toggle';
 import { AGENT_AVATAR_COLORS, BOT_MASCOT_IDS, BotAvatar, botMascotFor } from './AgentAvatar';
 import AgentRoutines, { AgentRoutineLimits } from './AgentRoutines';
@@ -73,7 +73,8 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
   const [dreaming, setDreaming] = useState(profile?.dreaming ?? false);
   const [proactive, setProactive] = useState(() => initialProactive(profile));
   const [recencyHalfLife, setRecencyHalfLife] = useState(String(profile?.recency_half_life_days ?? 14));
-  const [instructions, setInstructions] = useState(draft.instructions);
+  const [guidance, setGuidance] = useState({ instructions: draft.instructions, houseRules: profile?.house_rules ?? '' });
+  const { fields: guidanceFields, message: savedMessage } = guidanceSave(guidance, profile);
   const [starter, setStarter] = useState(profile?.starter ?? '');
   const [allTools, setAllTools] = useState(profile ? profile.tools === null : true);
   const [selected, setSelected] = useState<Set<string>>(new Set(profile?.tools ?? []));
@@ -116,7 +117,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
     try {
       const res = await agentApi.agentProfileSave({
         ...draft.identity,
-        name, color, ...draft.appearance, description, role, memory_scope: memoryScope, instructions, starter,
+        name, color, ...draft.appearance, description, role, memory_scope: memoryScope, ...guidanceFields, starter,
         daily_tokens: dailyTokens.trim() ? Number(dailyTokens) : null,
         ...(dailyUsd || profile?.daily_usd !== undefined ? { daily_usd: dailyUsd ? Number(dailyUsd) : null } : {}),
         ...(maxRoutines || profile?.max_routines !== undefined
@@ -134,7 +135,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         tools: allTools ? null : [...selected],
         tools_deny: allTools ? [...denied] : [],
       });
-      addToast({ message: profile ? 'Agente actualizado. Los cambios se aplicarán a conversaciones nuevas.' : 'Agente creado', type: 'success' });
+      addToast({ message: savedMessage, type: 'success' });
       onSaved(res.profile);
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudo guardar el agente'), type: 'error' });
@@ -206,7 +207,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
           setColor(template.color);
           setDescription(template.description);
           setRole(template.role);
-          setInstructions(template.instructions);
+          setGuidance((current) => ({ ...current, instructions: template.instructions }));
           setStarter(template.starter);
           setBrowsingTemplates(false);
         }} />
@@ -257,9 +258,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
             </fieldset>
           </div>
         )}
-        <Textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} maxLength={4000} rows={5}
-          aria-label="Indicaciones del agente" className="w-full resize-none text-base leading-relaxed"
-          placeholder="Quién es y qué hace (opcional)" />
+        <AgentInstructionsFields value={guidance} onChange={setGuidance} showHouseRules={Boolean(profile)} />
         {profile && <details open className="group">
           <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg py-1 text-base text-[var(--text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]">
             Opciones avanzadas <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
