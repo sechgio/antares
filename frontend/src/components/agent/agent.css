@@ -566,6 +566,59 @@ button.agent-sidebar-delete > svg {
     agentActivityLabelPulse 2.8s var(--ease-in-out) 180ms infinite;
 }
 
+.agent-activity-roll {
+  position: relative;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+}
+.agent-activity-roll[data-previous]::before {
+  content: attr(data-previous);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+  pointer-events: none;
+  animation: agentActivityRollOut 260ms var(--ease-out) forwards;
+}
+.agent-activity-roll[data-previous] > .agent-activity-label {
+  animation:
+    agentActivityRollIn 260ms var(--ease-out),
+    agentActivityLabelPulse 2.8s var(--ease-in-out) 260ms infinite;
+}
+
+.agent-activity-label.agent-activity-shimmer {
+  background: linear-gradient(90deg, var(--text-secondary) 40%, var(--text-primary) 50%, var(--text-secondary) 60%) 100% 0 /
+    300% 100% no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation:
+    agentActivityLabelIn 180ms var(--ease-out),
+    agentShimmer 2.4s linear 180ms infinite;
+}
+.agent-activity-roll[data-previous] > .agent-activity-label.agent-activity-shimmer {
+  animation:
+    agentActivityRollIn 260ms var(--ease-out),
+    agentShimmer 2.4s linear 260ms infinite;
+}
+
+@keyframes agentActivityRollOut {
+  to {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+}
+
+@keyframes agentActivityRollIn {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
 @keyframes agentActivityLabelIn {
   from {
     opacity: 0.9;
@@ -1507,9 +1560,19 @@ textarea.agent-panel__input {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .agent-activity-label {
+  .agent-activity-label,
+  .agent-activity-label.agent-activity-shimmer,
+  .agent-activity-roll[data-previous] > .agent-activity-label,
+  .agent-activity-roll[data-previous] > .agent-activity-label.agent-activity-shimmer {
     --agent-activity-label-offset: 0px;
     animation: agentActivityLabelIn 180ms var(--ease-out);
+  }
+  .agent-activity-label.agent-activity-shimmer {
+    background: none;
+    color: var(--text-secondary);
+  }
+  .agent-activity-roll[data-previous]::before {
+    content: none;
   }
   .agent-avatar[data-working='true'] .agent-avatar-eyes,
   .agent-shimmer,

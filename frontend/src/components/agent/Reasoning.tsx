@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Brain, ChevronRight } from 'lucide-react';
 import MessageMarkdown from './MessageMarkdown';
 import { thinkingPhrase } from './statusPhrase';
+import ActivityLabel from './ActivityLabel';
 
 function thoughtLabel(ms?: number): [string, string] {
   if (ms === undefined) return ['Pensó', ''];
@@ -12,11 +13,10 @@ function thoughtLabel(ms?: number): [string, string] {
 }
 
 export function ThinkingStatus({ seed }: { seed: string }) {
-  const label = thinkingPhrase(seed);
   return (
     <p className="flex min-h-6 items-center gap-2 py-0.5 text-base leading-relaxed text-[var(--text-muted)]" role="status">
       <Brain size={14} aria-hidden="true" className="shrink-0 text-[var(--text-secondary)]" />
-      <span key={label} className="agent-activity-label">{label}</span>
+      <ActivityLabel text={thinkingPhrase(seed)} />
     </p>
   );
 }

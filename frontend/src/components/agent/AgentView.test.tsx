@@ -1410,8 +1410,8 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
     tool_calls: [{ ...call, name: 'shell_run', params: { command: 'npm test' }, result: '{"stdout":"Salida interna"}' }],
   }] });
   await act(async () => { update(); });
-  expect(transcript.getAllByText('Trabajando en ello')).toHaveLength(1);
-  expect(screen.queryByText('Ejecutando algunos comandos')).not.toBeInTheDocument();
+  expect(await transcript.findAllByText('Ejecutando algunos comandos', {}, { timeout: 2000 })).toHaveLength(1);
+  expect(screen.queryByText('npm test')).not.toBeInTheDocument();
   expect(screen.queryByText('Salida interna')).not.toBeInTheDocument();
   expect(screen.queryByRole('log')).not.toBeInTheDocument();
 
@@ -1423,12 +1423,12 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
   fireEvent.click(menu);
   fireEvent.click(screen.getByRole('menuitemradio', { name: /Normal/ }));
   expect(screen.queryByRole('log')).not.toBeInTheDocument();
-  expect(transcript.getByText('Trabajando en ello')).toBeVisible();
+  expect(transcript.getByText('Ejecutando algunos comandos')).toBeVisible();
 
   list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant, content: 'Encontré el informe', partial: true }] });
   await act(async () => { update(); });
   expect(transcript.getByText('Encontré el informe')).toBeVisible();
-  expect(transcript.getAllByText('Trabajando en ello')).toHaveLength(1);
+  expect(await transcript.findAllByText('Trabajando en ello', {}, { timeout: 2000 })).toHaveLength(1);
   expect(transcript.getByAltText('Revisor')).toHaveAttribute('data-working', 'true');
   list.mockResolvedValue({ ...empty, messages: [{ ...assistant, content: 'El informe está en Documentos.' }] });
   await act(async () => { update(); });

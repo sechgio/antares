@@ -13,6 +13,12 @@ export function heldPhrase(bank: readonly string[], seed: string): string {
   return bank[hash % bank.length];
 }
 
+export function phraseCycle(text: string): readonly string[] | null {
+  if ((WORKING_PHRASES as readonly string[]).includes(text)) return WORKING_PHRASES;
+  if ((THINKING_PHRASES as readonly string[]).includes(text)) return THINKING_PHRASES;
+  return null;
+}
+
 export function thinkingPhrase(seed: string): string {
   return heldPhrase(THINKING_PHRASES, seed);
 }
@@ -45,14 +51,34 @@ export function toolStatus(name: string): string | null {
   return null;
 }
 
-export function activityText(tool?: string, compact = false): string {
+export function planStepText(calls: { name: string; status: string; params?: Record<string, unknown> }[]): string | null {
+  const plan = [...calls].reverse().find((call) => call.name === 'task_plan' && !['denied', 'failed', 'interrupted'].includes(call.status));
+  const steps = plan?.params?.steps;
+  if (!Array.isArray(steps)) return null;
+  for (const step of steps) {
+    if (step?.status === 'in_progress' && typeof step.title === 'string' && step.title.trim()) return step.title.replace(/\s+/g, ' ').trim();
+  }
+  return null;
+}
+
+export function liveStatus(toolLabel: string, planStep: string | null): string {
+  return planStep && phraseCycle(toolLabel) ? planStep : toolLabel;
+}
+
+const FILE_VERBS: Record<string, string> = { fs_read: 'Leyendo', fs_write: 'Escribiendo', fs_edit: 'Editando' };
+
+export function activityText(call?: { name: string; params?: Record<string, unknown> }, compact = false): string {
+  const tool = call?.name;
+  if (!tool) return 'Trabajando en ello';
   if (compact) {
     if (tool === 'fs_search' || tool === 'fs_list') return 'Buscando el archivo';
     if (tool === 'fs_read') return 'Leyendo el archivo';
     if (tool === 'fs_write' || tool === 'fs_edit') return 'Actualizando el archivo';
-    if (tool?.startsWith('web_')) return 'Consultando información';
-    return 'Trabajando en ello';
+    if (tool.startsWith('web_')) return 'Consultando información';
+    return toolStatus(tool) ?? 'Trabajando en ello';
   }
-  if (tool) return toolStatus(tool) ?? 'Trabajando en ello';
-  return 'Trabajando en ello';
+  const path = call.params?.path;
+  const file = typeof path === 'string' ? path.split(/[\\/]/).pop() : '';
+  if (FILE_VERBS[tool] && file) return `${FILE_VERBS[tool]} ${file}`;
+  return toolStatus(tool) ?? 'Trabajando en ello';
 }

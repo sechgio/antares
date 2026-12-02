@@ -19,6 +19,7 @@ import QuestionCard from './QuestionCard';
 import { STATUS_LABELS } from './ScheduledTaskHistory';
 import { ApprovalCard, AssistantTurn, DaySeparator, MessageRow, dayLabel } from './AgentTimeline';
 import { PlanCard } from './AgentPlanCard';
+import ActivityLabel, { ElapsedTime } from './ActivityLabel';
 import { AgentProfileProposalCard, readProfileProposal, type AgentProfileProposal } from './AgentProfileProposalCard';
 import type { useAgentTranscript } from './useAgentTranscript';
 
@@ -103,6 +104,7 @@ export function AgentTranscript({
     showJump,
     announcement,
   } = transcript;
+  const liveSince = [...messages].reverse().find((message) => message.role === 'user')?.ts;
   return (
     <>
       {session && earlier && (
@@ -288,9 +290,8 @@ export function AgentTranscript({
               isBot={agentIdentity?.isBot}
               working
             />
-            <span key={admitting ? 'admitting' : attention.text} className="agent-activity-label">
-              {admitting ? 'Enviando tu mensaje' : attention.text}
-            </span>
+            <ActivityLabel text={admitting ? 'Enviando tu mensaje' : attention.text} />
+            {!admitting && <ElapsedTime since={liveSince} />}
           </div>
         )}
         {!showHero && plan && (

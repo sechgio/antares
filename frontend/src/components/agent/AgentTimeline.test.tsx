@@ -719,7 +719,7 @@ it('muestra el avance antes de la actividad y permite abrir y cerrar los detalle
   const { rerender } = render(<MessageRow agent={agent} msg={message} />);
   const turn = screen.getByRole('group', { name: 'Antares' });
   const progress = within(turn).getByText('Ahora te paso el Excel.');
-  const summary = within(turn).getByRole('button', { name: /Leyendo el archivo/, expanded: false });
+  const summary = within(turn).getByRole('button', { name: /Leyendo resumen\.xlsx/, expanded: false });
   expect(progress.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(within(turn).getByRole('button', { name: 'Copiar respuesta' })).toBeInTheDocument();
   expect(screen.getByRole('img', { name: 'Antares' })).toHaveAttribute('data-working', 'true');

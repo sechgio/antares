@@ -20,7 +20,8 @@ import Reasoning, { ThinkingStatus } from './Reasoning';
 import SubagentTrace from './SubagentTrace';
 import { channelLabel } from './channels';
 import { METHOD_LABELS, mcpServer, methodLabel } from './methodLabels';
-import { activityText, thinkingPhrase, workingPhrase } from './statusPhrase';
+import { activityText, liveStatus, planStepText, thinkingPhrase, workingPhrase } from './statusPhrase';
+import ActivityLabel, { ElapsedTime } from './ActivityLabel';
 
 export type TranscriptView = 'normal' | 'thinking' | 'verbose';
 
@@ -569,14 +570,14 @@ export function stepsSummary(calls: AgentToolCall[]): string {
   return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} y ${labels[labels.length - 1]}` : labels[0];
 }
 
-function liveActivity(entries: ActivityEntry[]): string {
+function liveActivity(entries: ActivityEntry[], planStep: string | null): string {
   const calls = entries.flatMap((entry) => (entry.kind === 'call' ? [entry.call] : []));
   const running = [...calls].reverse().find((call) => call.status === 'running');
-  if (running) return activityText(running.name);
+  if (running) return liveStatus(activityText(running), planStep);
   if (calls.some((call) => call.status === 'pending')) return 'Esperando tu aprobación';
   const thought = [...entries].reverse().find((entry) => entry.kind === 'reasoning' && entry.streaming);
   if (thought?.kind === 'reasoning') return thinkingPhrase(thought.key);
-  return workingPhrase('working');
+  return liveStatus(workingPhrase('working'), planStep);
 }
 
 function AssistantBubble({ text, streaming = false }: { text: string; streaming?: boolean }) {
@@ -610,12 +611,14 @@ function ActivityItem({ entry, onUndo, view, hideReasoning = false }: {
   );
 }
 
-function Activity({ entries, agent, working, answering, duration, onUndo, view, hideReasoning = false }: {
+function Activity({ entries, agent, working, answering, duration, startedAt, planStep = null, onUndo, view, hideReasoning = false }: {
   entries: StepEntry[];
   agent?: AgentIdentity;
   working: boolean;
   answering: boolean;
   duration?: number;
+  startedAt?: number;
+  planStep?: string | null;
   onUndo?: (callId: string) => Promise<void>;
   view: TranscriptView;
   hideReasoning?: boolean;
@@ -644,7 +647,7 @@ function Activity({ entries, agent, working, answering, duration, onUndo, view, 
   }
   const icons = [...new Set(calls.map((call) => (call.name === 'shell_run' ? Terminal : toolIcon(call.name))))].slice(0, 4);
   const steps = [stepsSummary(calls), notes.length > 0 ? count(notes.length, 'nota', 'notas') : ''].filter(Boolean).join(' · ');
-  const label = live ? liveActivity(entries) : duration ? `${steps} · ${workDuration(duration)}` : steps;
+  const label = live ? liveActivity(entries, planStep) : duration ? `${steps} · ${workDuration(duration)}` : steps;
   return (
     <div className="w-full space-y-1.5">
       {leadNote && <AssistantBubble text={leadNote.text} />}
@@ -666,9 +669,8 @@ function Activity({ entries, agent, working, answering, duration, onUndo, view, 
               ))}
             </span>
           )}
-        <span key={label} className={`min-w-0 truncate ${live ? 'agent-activity-label' : ''}`}>
-          {label}
-        </span>
+        {live ? <ActivityLabel text={label} /> : <span className="min-w-0 truncate">{label}</span>}
+        {live && <ElapsedTime since={startedAt} />}
         {review > 0 && <span className="shrink-0 text-[var(--accent-red)]">· {review} por revisar</span>}
         <ChevronRight size={14} className={`shrink-0 text-[var(--text-muted)] transition-transform duration-200 ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
       </button>
@@ -884,7 +886,8 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
         ? (hideReasoning || view === 'normal'
           ? (thought.streaming ? <ThinkingStatus seed={thought.key} /> : null)
           : <Reasoning text={thought.text} streaming={thought.streaming} ms={thought.ms} defaultOpen />)
-        : !compact && activitySteps.length > 0 && <Activity entries={activitySteps} agent={agent} working={working} answering={!!answer} duration={duration} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />}
+        : !compact && activitySteps.length > 0 && <Activity entries={activitySteps} agent={agent} working={working} answering={!!answer} duration={duration}
+          startedAt={startedAt} planStep={planStepText(messages.flatMap((message) => message.tool_calls ?? []))} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />}
       {sessionId && onPanelRespond && panelEntries.map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
       {[...drafts].map(([id, draft]) => (
         <section key={id} aria-label="Borrador de correo" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
