@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { expect, it, vi } from 'vitest';
 
 vi.mock('html-to-image', () => ({ toBlob: vi.fn(async () => new Blob(['png'], { type: 'image/png' })) }));
-import MessageMarkdown, { cachedBlocks, parseBlocks, splitMarkdownBlocks, tableClipboard } from './MessageMarkdown';
+import MessageMarkdown, { cachedBlocks, parseBlocks, splitMarkdownBlocks, tableClipboard, tableColumnsIn } from './MessageMarkdown';
 import { chartToMermaid, horizontalChart, niceTicks, parseChartSpec, pieSlices } from '../../../../shared/chart-spec.js';
 import { mermaidTitle } from './ChatMermaid';
 import { FilePreviewContext, localPreviewResource } from './filePreviewContext';
@@ -492,4 +492,11 @@ it('copia un gráfico como imagen PNG y oculta la opción en la vista de código
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('comparte los anchos de columna entre tablas con las mismas cabeceras', () => {
+  const columns = tableColumnsIn(
+    '| # | Título |\n|---|---|\n| 1 | Corto |\n\nTexto\n\n| # | Título |\n|---|---|\n| 2 | Un título bastante más largo |',
+  );
+  expect([...columns.values()]).toEqual([['9.68%', '90.32%']]);
 });

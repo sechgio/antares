@@ -208,6 +208,22 @@ button.agent-sidebar-delete > svg {
   min-width: 7rem;
   vertical-align: top;
 }
+.agent-workspace .agent-markdown-table td:first-child {
+  min-width: 0;
+}
+.agent-workspace .agent-answer-row:has(.agent-markdown-table) {
+  position: relative;
+}
+.agent-workspace .agent-answer-row:has(.agent-markdown-table) > .agent-message-answer {
+  width: 100%;
+  padding-bottom: 2rem;
+}
+.agent-workspace .agent-answer-row:has(.agent-markdown-table) > .agent-answer-copy {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  margin: 0;
+}
 .agent-workspace .agent-markdown-table th {
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);

@@ -328,7 +328,28 @@ export function splitMarkdownBlocks(text: string): string[] | null {
   return blocks.length > 1 ? blocks : null;
 }
 
-function MarkdownPart({ text, streaming, references }: { text: string; streaming: boolean; references: ReadonlyMap<string, string> }) {
+const tableKey = (headers: string[]) => headers.map(plainCell).join('|');
+
+export function tableColumnsIn(text: string): ReadonlyMap<string, string[]> {
+  const weights = new Map<string, number[]>();
+  if (!text.includes('|')) return new Map();
+  for (const block of parseBlocks(text)) {
+    if (block.kind !== 'table') continue;
+    const key = tableKey(block.headers);
+    const current = weights.get(key) ?? block.headers.map(() => 0);
+    block.headers.forEach((header, n) => {
+      const longest = Math.max(plainCell(header).length, ...block.rows.map((row) => plainCell(row[n] ?? '').length));
+      current[n] = Math.max(current[n], Math.min(Math.max(longest, 3), 40));
+    });
+    weights.set(key, current);
+  }
+  return new Map([...weights].map(([key, values]) => {
+    const total = values.reduce((sum, value) => sum + value, 0);
+    return [key, values.map((value) => `${((value / total) * 100).toFixed(2)}%`)];
+  }));
+}
+
+function MarkdownPart({ text, streaming, references, columns }: { text: string; streaming: boolean; references: ReadonlyMap<string, string>; columns: ReadonlyMap<string, string[]> }) {
   const onPreview = useContext(FilePreviewContext);
   const [expandedTable, setExpandedTable] = useState<number | null>(null);
   const renderInline = (value: string, key: string) => inline(value, key, onPreview, references);
@@ -370,6 +391,11 @@ function MarkdownPart({ text, streaming, references }: { text: string; streaming
                   className="agent-markdown-table overflow-x-auto"
                 >
                   <table className="w-full border-collapse text-left text-base leading-relaxed">
+                    {columns.has(tableKey(block.headers)) && (
+                      <colgroup>
+                        {columns.get(tableKey(block.headers))!.map((width, n) => <col key={n} style={{ width }} />)}
+                      </colgroup>
+                    )}
                     <thead>
                       <tr>
                         {block.headers.map((cell, n) => (
@@ -465,14 +491,15 @@ const MemoMarkdownPart = memo(MarkdownPart);
 
 function MessageMarkdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const references = useMemo(() => referencesIn(text), [text]);
+  const columns = useMemo(() => tableColumnsIn(text), [text]);
   const parts = splitMarkdownBlocks(text);
   return (
     <div className="agent-markdown min-w-0">
       {parts
         ? parts.map((part, index) => (
-          <MemoMarkdownPart key={index} text={part} references={references} streaming={streaming && index === parts.length - 1} />
+          <MemoMarkdownPart key={index} text={part} references={references} columns={columns} streaming={streaming && index === parts.length - 1} />
         ))
-        : <MemoMarkdownPart text={text} references={references} streaming={streaming} />}
+        : <MemoMarkdownPart text={text} references={references} columns={columns} streaming={streaming} />}
     </div>
   );
 }
