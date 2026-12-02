@@ -1100,103 +1100,57 @@ async function main() {
   {
     const { script, dir } = await openCompaction({ persist: true, retry: { enabled: false } });
     const providerBody = 'secreto arbitrario devuelto por el proveedor';
-    script.summaryReply = () => fauxAssistantMessage([], { stopReason: 'error', errorMessage: `503: ${providerBody}` });
+    script.summaryReply = () =>
+      fauxAssistantMessage([], { stopReason: 'error', errorMessage: `503: ${providerBody}` });
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_message_send({
       session_id: session.id,
       content: 'Encargo: prepara el informe trimestral de ventas',
     });
     assert(await waitIdle(session.id), 'el primer turno termina');
-    let idle = true;
-    for (let i = 0; i < 24 && !script.summaries.length; i += 1) {
-      await runtime.handlers.agent_message_send({ session_id: session.id, content: longText(i) });
-      idle = await waitIdle(session.id);
-      if (!idle) break;
-    }
-    assert(idle && script.summaries.length > 0, 'el resumidor se intentó y el turno se detuvo');
+    await fillUntilCompaction(session.id, script);
+    const entry = (await allEntriesOf(session.id)).find((item) => item.kind === 'pi.compaction');
+    const placed = JSON.stringify(entry && entry.model);
     assert(
-      !(await allEntriesOf(session.id)).some((entry) => entry.kind === 'pi.compaction'),
-      'un resumen inutilizable no corta el historial',
+      placed.includes('Resumen de emergencia') && placed.includes('Encargo: prepara el informe trimestral'),
+      'un resumidor caído deja un checkpoint mecánico con el encargo',
     );
-    const held = await runtime.handlers.agent_messages_list({ session_id: session.id });
-    assert(
-      held.messages.some((message) => message.notice && message.content.includes('faux/faux-1')),
-      'el aviso nombra el modelo que no pudo resumir',
-    );
-    assert(
-      held.summary_hold?.reason.includes('HTTP 503') && !JSON.stringify(held).includes(providerBody),
-      'la pausa identifica el estado HTTP sin copiar el cuerpo del proveedor',
-    );
-    assert(
-      held.can_resume !== true && held.can_resume_summary === true,
-      'Reanudar permite reintentar el resumen con el mismo modelo',
-    );
-    const requestsWhileHeld = script.requests.length;
-    const summariesWhileHeld = script.summaries.length;
+    assert(placed.includes('HTTP 503') && !placed.includes(providerBody), 'el checkpoint nombra el error sin copiar el cuerpo');
+    const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(!listed.summary_hold && listed.can_resume_summary !== true, 'un resumen fallido no pausa la sesión');
+    const requestsBefore = script.requests.length;
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Sigue con el anexo' });
-    assert(await waitIdle(session.id), 'el mensaje en espera no mantiene el turno');
+    assert(await waitIdle(session.id), 'el turno siguiente termina');
+    assert(script.requests.length > requestsBefore, 'el agente responde tras un resumen fallido');
     assert(
-      script.requests.length === requestsWhileHeld && script.summaries.length === summariesWhileHeld,
-      'el agente no corre ni vuelve a resumir con el mismo modelo',
+      (await auditRecords(dir)).some((record) => record.outcome === 'emergency'),
+      'el checkpoint de emergencia queda registrado',
     );
-    const stored = await runtime.handlers.agent_messages_list({ session_id: session.id });
+
+    const state = runtime._internal.state();
+    const legacyHold = async () =>
+      state.harness.commit(async (tx) => {
+        const current = (await tx.doc(state.SessionsDoc)).sessions[session.id];
+        current.summary_hold = { provider: 'faux', model: 'faux-1', internal: false, reason: 'Falló.', at: Date.now() };
+        current.last_error = '⚠ No pude compactar el contexto con faux/faux-1. Falló. El historial sigue entero.';
+      }, state.ctx);
+    await legacyHold();
+    const heldRequests = script.requests.length;
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'como vas?' });
+    assert(await waitIdle(session.id), 'el mensaje sobre una pausa heredada termina');
+    assert(script.requests.length > heldRequests, 'una pausa heredada no silencia el mensaje nuevo');
+    const released = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(!released.summary_hold, 'el mensaje nuevo libera la pausa heredada');
+
+    await legacyHold();
     assert(
-      stored.messages.some((message) => message.role === 'user' && String(message.content).includes('Sigue con el anexo')),
-      'el mensaje queda en la conversación',
+      (await runtime.handlers.agent_messages_list({ session_id: session.id })).can_resume_summary === true,
+      'una pausa heredada ofrece Reanudar con el mismo modelo',
     );
-    await runtime.handlers.agent_session_model_set({ id: session.id, provider: 'faux', model: 'faux-internal' });
-    const ready = await runtime.handlers.agent_messages_list({ session_id: session.id });
-    assert(ready.can_resume_summary === true, 'cambiar el modelo del resumidor habilita reanudar');
-    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Agrega una comparación anual' });
-    assert(await waitIdle(session.id), 'enviar con el modelo nuevo tampoco mantiene el turno abierto');
-    assert(
-      script.requests.length === requestsWhileHeld && script.summaries.length === summariesWhileHeld,
-      'cambiar de modelo no reanuda al escribir otro mensaje',
-    );
-    assert(!(await hasCompaction(session.id)), 'escribir otro mensaje no instala un resumen');
-    await runtime.handlers.agent_session_model_set({ id: session.id, provider: 'faux', model: 'faux-1' });
-    await runtime.shutdown();
-    const { script: afterRestart } = await openCompaction({ dir, persist: true });
-    const reopened = await runtime.handlers.agent_messages_list({ session_id: session.id });
-    assert(reopened.can_resume_summary === true, 'Reanudar con el mismo modelo sigue disponible al reabrir');
-    const command = { session_id: session.id };
-    afterRestart.summaryReply = () => fauxAssistantMessage('## Encargo actual\n(cortado', { stopReason: 'length' });
-    const failed = await runtime.handlers.agent_summary_resume(command);
-    assert(
-      !failed.resumed &&
-        failed.summary_hold?.model === 'faux-1' &&
-        failed.summary_hold.reason.includes('límite de salida'),
-      'un resumen truncado conserva la pausa y explica el motivo',
-    );
-    assert(!(await hasCompaction(session.id)), 'reanudar sin un resumen válido conserva todo el historial');
-    afterRestart.summaryReply = () =>
-      fauxAssistantMessage('## Encargo actual\nPreparar el informe trimestral de ventas.');
-    const retries = await Promise.allSettled([
-      runtime.handlers.agent_summary_resume(command),
-      runtime.handlers.agent_summary_resume(command),
-    ]);
-    assert(
-      retries.filter((result) => result.status === 'fulfilled' && result.value.resumed).length === 1,
-      'dos peticiones de reanudar aplican y liberan la pausa una sola vez',
-    );
-    assert(await waitIdle(session.id), 'el turno sigue solo tras el resumen');
-    const after = await allEntriesOf(session.id);
-    assert(after.filter((entry) => entry.kind === 'pi.compaction').length === 1, 'se guarda un único checkpoint');
-    assert(
-      afterRestart.summaryModels.length === 2 && afterRestart.summaryModels.every((model) => model === 'faux-1'),
-      'cada reintento usa el modelo elegido al reabrir la conversación',
-    );
-    assert(
-      !JSON.stringify(after).includes('Continúa el encargo pendiente'),
-      'reanudar no inserta un mensaje de continuación',
-    );
-    assert(afterRestart.requests.length > 0, 'el modelo de la sesión continúa el trabajo');
-    const audit = await auditRecords(dir);
-    assert(
-      audit.some((record) => record.outcome === 'held' && record.detail.includes('HTTP 503')) &&
-        !JSON.stringify(audit).includes(providerBody),
-      'la auditoría registra el estado HTTP sin copiar el cuerpo del proveedor',
-    );
+    const resumed = await runtime.handlers.agent_summary_resume({ session_id: session.id });
+    assert(resumed.resumed === true, 'Reanudar con el mismo modelo instala un checkpoint aunque el resumidor falle');
+    assert(await waitIdle(session.id), 'el turno sigue solo tras reanudar');
+    assert(!(await runtime.handlers.agent_messages_list({ session_id: session.id })).summary_hold, 'reanudar libera la pausa');
     await runtime.shutdown();
   }
 
