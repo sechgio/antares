@@ -41,14 +41,17 @@ export function ElapsedTime({ since }: { since?: number }) {
   );
 }
 
-type Roll = { current: string; previous?: string; since: number };
+type Roll = { current: string; previous?: string; since: number; seen: string[] };
 
 export default function ActivityLabel({ text, className = '' }: { text: string; className?: string }) {
   const shown = useCycledText(text);
-  const [roll, setRoll] = useState<Roll>(() => ({ current: shown, since: Date.now() }));
+  const [roll, setRoll] = useState<Roll>(() => ({ current: shown, since: Date.now(), seen: [shown] }));
   const [, wake] = useState(0);
   const holdLeft = (now = Date.now()) => (phraseCycle(roll.current) ? 0 : HOLD_MS - (now - roll.since));
-  if (roll.current !== shown && holdLeft() <= 0) setRoll({ current: shown, previous: roll.current, since: Date.now() });
+  if (roll.current !== shown && holdLeft() <= 0) {
+    setRoll({ current: shown, previous: roll.current, since: Date.now(), seen: roll.seen.includes(shown) ? roll.seen : [...roll.seen, shown] });
+  }
+  const widths = [...new Set(roll.seen.flatMap((seen) => phraseCycle(seen) ?? [seen]))];
   useEffect(() => {
     const left = roll.current === shown ? 0 : holdLeft();
     if (left <= 0) return;
@@ -57,6 +60,7 @@ export default function ActivityLabel({ text, className = '' }: { text: string; 
   });
   return (
     <span key={roll.current} className={`agent-activity-roll ${className}`} data-previous={roll.previous}>
+      {widths.map((width) => <span key={width} aria-hidden="true" className="agent-activity-sizer" data-text={width} />)}
       <span className="agent-activity-label agent-activity-shimmer block truncate">{roll.current}</span>
     </span>
   );

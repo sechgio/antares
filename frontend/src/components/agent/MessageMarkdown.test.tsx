@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { expect, it, vi } from 'vitest';
 
 vi.mock('html-to-image', () => ({ toBlob: vi.fn(async () => new Blob(['png'], { type: 'image/png' })) }));
-import MessageMarkdown, { cachedBlocks, parseBlocks, splitMarkdownBlocks, tableClipboard, tableColumnsIn } from './MessageMarkdown';
+import MessageMarkdown, { cachedBlocks, closeTrailingInline, parseBlocks, splitMarkdownBlocks, tableClipboard, tableColumnsIn } from './MessageMarkdown';
 import { chartToMermaid, horizontalChart, niceTicks, parseChartSpec, pieSlices } from '../../../../shared/chart-spec.js';
 import { mermaidTitle } from './ChatMermaid';
 import { FilePreviewContext, localPreviewResource } from './filePreviewContext';
@@ -494,9 +494,82 @@ it('copia un gráfico como imagen PNG y oculta la opción en la vista de código
   }
 });
 
+it('muestra una tabla de enlaces como lista: título enlazado, datos breves y motivo debajo', () => {
+  const text = '| # | Título | Canal | Duración | Enlace | Motivo |\n|---|---|---|---|---|---|\n'
+    + '| 1 | Lluvia sin truenos | Música para dormir | 3:00:00 | [Ver](https://www.youtube.com/watch?v=a) | La opción más neutra para concentrarte |';
+  render(<MessageMarkdown text={text} />);
+
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Lluvia sin truenos' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=a');
+  expect(screen.getByText('Música para dormir · 3:00:00')).toBeInTheDocument();
+  expect(screen.getByText('La opción más neutra para concentrarte')).toBeInTheDocument();
+  expect(screen.queryByText('Ver')).toBeNull();
+});
+
+it('enlaza un texto con paréntesis en la etiqueta', () => {
+  render(<MessageMarkdown text={'[Lluvia (3 horas Hi-Fi)](https://example.com/a)'} />);
+
+  expect(screen.getByRole('link', { name: 'Lluvia (3 horas Hi-Fi)' })).toHaveAttribute('href', 'https://example.com/a');
+});
+
 it('comparte los anchos de columna entre tablas con las mismas cabeceras', () => {
   const columns = tableColumnsIn(
     '| # | Título |\n|---|---|\n| 1 | Corto |\n\nTexto\n\n| # | Título |\n|---|---|\n| 2 | Un título bastante más largo |',
   );
   expect([...columns.values()]).toEqual([['9.68%', '90.32%']]);
+});
+
+it('no alterna entre tabla y lista mientras llega una tabla de enlaces', () => {
+  const head = 'Opciones:\n\n| # | Título | Enlace |\n|---|---|---|\n';
+  const { container, rerender } = render(<MessageMarkdown text={head} streaming />);
+
+  expect(screen.queryByRole('table')).toBeNull();
+
+  rerender(<MessageMarkdown text={`${head}| 1 | Lluvia | [Ver](https://example.com/a) |\n| 2 | Bosq`} streaming />);
+
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(container.querySelectorAll('.agent-link-list li')).toHaveLength(1);
+  expect(screen.queryByText(/Bosq/)).toBeNull();
+});
+
+it('no muestra un encabezado de tabla a medio escribir como texto', () => {
+  render(<MessageMarkdown text={'Datos:\n\n| Partida | Metr'} streaming />);
+
+  expect(screen.getByText('Datos:')).toBeInTheDocument();
+  expect(screen.queryByText(/Partida/)).toBeNull();
+});
+
+it('cierra la marca en curso mientras llega para que las letras no salten al cerrarse', () => {
+  expect(closeTrailingInline('El problema es **el segui')).toBe('El problema es **el segui**');
+  expect(closeTrailingInline('Usa `bun ins')).toBe('Usa `bun ins`');
+  expect(closeTrailingInline('Lee *esto y')).toBe('Lee *esto y*');
+  expect(closeTrailingInline('**Nota**: usa `a*b')).toBe('**Nota**: usa `a*b`');
+  expect(closeTrailingInline('* elemento de lista')).toBe('* elemento de lista');
+  expect(closeTrailingInline('Mira [la documentación](https://developer.mozilla.org/es/do'))
+    .toBe('Mira [la documentación](https://developer.mozilla.org/es/do)');
+  expect(closeTrailingInline('Mira [la documentación](')).toBe('Mira la documentación');
+  expect(closeTrailingInline('Mira [la docu')).toBe('Mira la docu');
+  expect(closeTrailingInline('Hecho.\n\nSigue **aq')).toBe('Hecho.\n\nSigue **aq**');
+  expect(closeTrailingInline('Revisé el **')).toBe('Revisé el ');
+  expect(closeTrailingInline('el **scroll*')).toBe('el **scroll**');
+  expect(closeTrailingInline('con ~~nada~')).toBe('con ~~nada~~');
+  expect(closeTrailingInline('mira [la documentación]')).toBe('mira la documentación');
+  expect(closeTrailingInline('código:\n```')).toBe('código:\n```');
+});
+
+it('muestra en negrita y sin marcas el texto que aún llega, sin tocar el código abierto', () => {
+  const { container, rerender } = render(<MessageMarkdown text={'El problema es **el segui'} streaming />);
+
+  expect(container.querySelector('strong')).toHaveTextContent('el segui');
+  expect(container).not.toHaveTextContent('**');
+
+  rerender(<MessageMarkdown text={'Mira [la documentación](https://developer.mozilla.org/es/do'} streaming />);
+
+  expect(container).not.toHaveTextContent('developer.mozilla.org');
+  expect(screen.getByText('la documentación')).toBeInTheDocument();
+
+  rerender(<MessageMarkdown text={'```ts\nconst x = a * b'} streaming />);
+
+  expect(container.querySelector('pre')).toHaveTextContent('const x = a * b');
+  expect(container.querySelector('pre')?.textContent).not.toContain('b*');
 });

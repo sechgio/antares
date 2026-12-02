@@ -44,7 +44,7 @@ function renderReferenceLink(token: string, key: string, onPreview: ((resource: 
   references: ReadonlyMap<string, string>): ReactNode {
   const label = token.slice(1, token.indexOf(']'));
   const reference = LINK_REFERENCE.exec(token);
-  const href = reference ? references.get((reference[2] || reference[1]).toLowerCase()) : token.slice(token.indexOf('(') + 1, -1);
+  const href = reference ? references.get((reference[2] || reference[1]).toLowerCase()) : token.slice(token.indexOf('](') + 2, -1);
   if (!href) return token;
   const resource = localPreviewResource(href);
   const external = httpsSource(href);
@@ -136,6 +136,33 @@ function plainCell(text: string): string {
     .replace(/\[([^\]\n]+)\]\((?:<[^>\n]+>|[^)\s]+)\)/g, '$1')
     .replace(/(\*\*|__|~~|`)(.+?)\1/g, '$2')
     .replace(/[\t\r\n]+/g, ' ');
+}
+
+const LINK_CELL = /^\[[^\]\n]+\](\([^)\s]+\)|\[[^\]\n]+\])$/;
+const TITLE_HEADER = /t[íi]tulo|nombre|title|name/i;
+const LINK_HEADER = /^(enlaces?|links?|urls?|ver|v[íi]deos?)$/i;
+const META_MAX_AVERAGE = 36;
+
+type LinkListLayout = { link: number; title: number; meta: number[]; notes: number[] };
+
+export function linkListLayout(headers: string[], rows: string[][]): LinkListLayout | null {
+  const cells = (n: number) => rows.map((row) => (row[n] ?? '').trim());
+  const link = rows.length
+    ? headers.findIndex((_, n) => cells(n).every((cell) => LINK_CELL.test(cell)))
+    : headers.findIndex((header) => LINK_HEADER.test(plainCell(header).trim()));
+  if (link < 0) return null;
+  const rest = headers.map((_, n) => n).filter((n) => n !== link && plainCell(headers[n]).trim() !== '#'
+    && !(rows.length && cells(n).every((cell) => /^\d*$/.test(cell))));
+  const average = (n: number) => cells(n).reduce((sum, cell) => sum + plainCell(cell).length, 0) / rows.length;
+  const title = rest.find((n) => TITLE_HEADER.test(headers[n])) ?? rest[0];
+  if (title === undefined) return null;
+  const others = rest.filter((n) => n !== title);
+  return {
+    link,
+    title,
+    meta: others.filter((n) => average(n) <= META_MAX_AVERAGE),
+    notes: others.filter((n) => average(n) > META_MAX_AVERAGE),
+  };
 }
 
 const escapeHtml = (text: string) =>
@@ -349,11 +376,60 @@ export function tableColumnsIn(text: string): ReadonlyMap<string, string[]> {
   }));
 }
 
+const OPEN_LINK = /\[([^\]\n]*)\]\(([^)\s]*)$/;
+const OPEN_LABEL = /\[([^\]\n]*)\]?$/;
+
+export function closeTrailingInline(text: string): string {
+  const start = text.lastIndexOf('\n') + 1;
+  let line = text.slice(start);
+  if (FENCE.test(line)) return text;
+  const link = OPEN_LINK.exec(line);
+  if (link) line = link[2] ? `${line})` : line.slice(0, link.index) + link[1];
+  else line = line.replace(OPEN_LABEL, '$1');
+  const open: [mark: string, at: number][] = [];
+  let pendingMark = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const top = open[open.length - 1]?.[0];
+    if (top === '`') {
+      if (line[i] === '`') open.pop();
+    } else if (line[i] === '`') {
+      open.push(['`', i]);
+    } else if (line.startsWith('**', i) || line.startsWith('~~', i)) {
+      const pair = line.slice(i, i + 2);
+      if (top === pair) open.pop();
+      else open.push([pair, i]);
+      i += 1;
+    } else if (line[i] === '*' && top === '*' && line[i - 1] !== ' ') {
+      open.pop();
+    } else if (line[i] === '*' && line[i + 1] && line[i + 1] !== ' ') {
+      open.push(['*', i]);
+    } else if ((line[i] === '*' || line[i] === '~') && i === line.length - 1) {
+      pendingMark = true;
+    }
+  }
+  if (pendingMark) line = line.slice(0, -1);
+  while (open.length && open[open.length - 1][1] + open[open.length - 1][0].length >= line.length) {
+    line = line.slice(0, open.pop()![1]);
+  }
+  return text.slice(0, start) + line + open.reverse().map(([mark]) => mark).join('');
+}
+
+function settledBlocks(blocks: Block[], text: string): Block[] {
+  const last = blocks[blocks.length - 1];
+  if (!last || text.endsWith('\n')) return blocks;
+  if (last.kind === 'p' && last.text.trimStart().startsWith('|')) return blocks.slice(0, -1);
+  return blocks;
+}
+
 function MarkdownPart({ text, streaming, references, columns }: { text: string; streaming: boolean; references: ReadonlyMap<string, string>; columns: ReadonlyMap<string, string[]> }) {
   const onPreview = useContext(FilePreviewContext);
   const [expandedTable, setExpandedTable] = useState<number | null>(null);
   const renderInline = (value: string, key: string) => inline(value, key, onPreview, references);
-  const blocks = cachedBlocks(text, streaming);
+  const raw = cachedBlocks(text, streaming);
+  const last = raw[raw.length - 1];
+  const openCode = last?.kind === 'code' && last.open;
+  const parsed = streaming && !openCode ? cachedBlocks(closeTrailingInline(text), streaming) : raw;
+  const blocks = streaming ? settledBlocks(parsed, text) : parsed;
   return (
     <>
       {blocks.map((block, index) => {
@@ -374,6 +450,32 @@ function MarkdownPart({ text, streaming, references, columns }: { text: string; 
           }
           case 'table': {
             const clipboard = streaming && index === blocks.length - 1 ? null : tableClipboard(block.headers, block.rows);
+            const writingRow = streaming && index === blocks.length - 1 && !text.endsWith('\n');
+            const completeRows = writingRow ? block.rows.slice(0, -1) : block.rows;
+            const layout = linkListLayout(block.headers, completeRows);
+            if (layout) {
+              return (
+                <ul key={key} className="agent-link-list">
+                  {completeRows.map((row, r) => {
+                    const destination = LINK_CELL.exec((row[layout.link] ?? '').trim())?.[1];
+                    const title = plainCell(row[layout.title] ?? '').replace(/[[\]]/g, '') || plainCell(row[layout.link] ?? '');
+                    const meta = layout.meta.map((n) => row[n]?.trim()).filter(Boolean);
+                    return (
+                      <li key={r}>
+                        {destination ? renderInline(`[${title}]${destination}`, `${key}-${r}-t`) : title}
+                        {meta.length > 0 && (
+                          <span className="agent-link-list__meta">{renderInline(meta.join(' · '), `${key}-${r}-m`)}</span>
+                        )}
+                        {layout.notes.map((n) => row[n]?.trim() && (
+                          <span key={n} className="agent-link-list__note">{renderInline(row[n], `${key}-${r}-${n}`)}</span>
+                        ))}
+                      </li>
+                    );
+                  })}
+                  {cursor}
+                </ul>
+              );
+            }
             return (
               <div key={key} className="group/table relative">
                 {clipboard && (
@@ -390,7 +492,7 @@ function MarkdownPart({ text, streaming, references, columns }: { text: string; 
                   tabIndex={0}
                   className="agent-markdown-table overflow-x-auto"
                 >
-                  <table className="w-full border-collapse text-left text-base leading-relaxed">
+                  <table className="w-full border-collapse text-left">
                     {columns.has(tableKey(block.headers)) && (
                       <colgroup>
                         {columns.get(tableKey(block.headers))!.map((width, n) => <col key={n} style={{ width }} />)}
