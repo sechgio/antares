@@ -326,7 +326,7 @@ export function AgentTranscript({
             {!admitting && <ElapsedTime since={liveSince} />}
           </div>
         )}
-        {!showHero && plan && (
+        {!showHero && plan && !compactTranscript && (
           <PlanCard plan={plan} running={running && !messagesStale} evidenceAction={planEvidenceAction} />
         )}
         {pending.map((a) => (

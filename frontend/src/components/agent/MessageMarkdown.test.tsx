@@ -533,9 +533,12 @@ it('no alterna entre tabla y lista mientras llega una tabla de enlaces', () => {
 });
 
 it('no muestra un encabezado de tabla a medio escribir como texto', () => {
-  render(<MessageMarkdown text={'Datos:\n\n| Partida | Metr'} streaming />);
+  const { rerender } = render(<MessageMarkdown text={'Datos:\n\n| Partida | Metr'} streaming />);
 
   expect(screen.getByText('Datos:')).toBeInTheDocument();
+  expect(screen.queryByText(/Partida/)).toBeNull();
+
+  rerender(<MessageMarkdown text={'Datos:\n\n| Partida | Metrado |\n'} streaming />);
   expect(screen.queryByText(/Partida/)).toBeNull();
 });
 

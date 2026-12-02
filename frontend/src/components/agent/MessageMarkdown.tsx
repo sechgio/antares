@@ -414,10 +414,9 @@ export function closeTrailingInline(text: string): string {
   return text.slice(0, start) + line + open.reverse().map(([mark]) => mark).join('');
 }
 
-function settledBlocks(blocks: Block[], text: string): Block[] {
+function settledBlocks(blocks: Block[]): Block[] {
   const last = blocks[blocks.length - 1];
-  if (!last || text.endsWith('\n')) return blocks;
-  if (last.kind === 'p' && last.text.trimStart().startsWith('|')) return blocks.slice(0, -1);
+  if (last?.kind === 'p' && last.text.trimStart().startsWith('|')) return blocks.slice(0, -1);
   return blocks;
 }
 
@@ -429,7 +428,7 @@ function MarkdownPart({ text, streaming, references, columns }: { text: string; 
   const last = raw[raw.length - 1];
   const openCode = last?.kind === 'code' && last.open;
   const parsed = streaming && !openCode ? cachedBlocks(closeTrailingInline(text), streaming) : raw;
-  const blocks = streaming ? settledBlocks(parsed, text) : parsed;
+  const blocks = streaming ? settledBlocks(parsed) : parsed;
   return (
     <>
       {blocks.map((block, index) => {
