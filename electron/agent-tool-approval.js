@@ -37,6 +37,11 @@ async function pendingUserApprovals(sessionId) {
   }
 }
 
+function approvalSourceForLease(name, ensured, autoSource, { scoped, rule, mode }) {
+  if (name !== 'lease_issue') return autoSource;
+  return ensured.lease_consent && scoped?.decision !== 'ask' && rule !== 'ask' && mode !== 'ask' ? 'rule' : null;
+}
+
 function automaticApprovalSource(name, { mode, rule }, scoped, neverAutoApprove, webAllowed) {
   return policyEngine.autoApprovalSource({ mode, rule, neverAutoApprove: neverAutoApprove.has(name), webAllowed, scoped });
 }
@@ -59,7 +64,7 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
         )
       : null;
     if (scoped && scoped.decision === 'deny') return scopedDenyBlock(scoped);
-    ({ approval } = await bridge('agent_internal_approval_ensure', {
+    const ensured = await bridge('agent_internal_approval_ensure', {
       session_id: sessionId,
       call_id: callId,
       method: call.name,
@@ -67,13 +72,15 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
       channel,
       ...(approvedContext ? { context: approvedContext } : {}),
       ...(unattendedApps ? { unattended_apps: unattendedApps } : {}),
-    }));
+    });
+    ({ approval } = ensured);
     // Una regla con alcance es más específica que el canal o el modo:
     // ask fuerza revisión manual; allow auto-aprueba incluso herramientas NEVER_AUTO_APPROVE
     // porque el usuario acotó exactamente la operación (comando, ruta, app o dominio).
-    const autoSource = automaticApprovalSource(call.name, policy, scoped, NEVER_AUTO_APPROVE, () =>
+    const channelSource = automaticApprovalSource(call.name, policy, scoped, NEVER_AUTO_APPROVE, () =>
       webAlwaysAllowed(call.name, approvedContext),
     );
+    const autoSource = approvalSourceForLease(call.name, ensured, channelSource, { scoped, rule: policy.rule, mode: policy.mode });
     if (!MANUAL_ONLY.has(call.name) && autoSource && approval.status === 'pending') {
       ({ approval } = await bridge('agent_internal_approval_decide', {
         approval_id: approval.id,

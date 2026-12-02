@@ -162,6 +162,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Se retira superficie sin consumidor alrededor de la sesión: el método IPC `supabase_session_clear` (el cierre de sesión ya reescribe el archivo cifrado vía `supabase_session_put`), el aviso «Cuenta desactivada» de la app —inalcanzable porque la revocación siempre ocurre antes de fijar el usuario—, el campo `isDisabled` de `AppUser` y `refreshUser` del contrato de `useAuth`.
 
 ### Security
+
+- Los Bots usan tus claves sin verlas, con pases que caducan.
 - Escaneo de secretos en CI.
 - Actualizado Vite del entorno de desarrollo
 - Las skills de Agent modificadas o añadidas fuera de Antares quedan pendientes de revisión: el catálogo las marca, `skills_read` y la invocación explícita no entregan sus instrucciones, y Complementos → Habilidades muestra el diff de toda la carpeta antes de aprobar el hash exacto revisado; las skills creadas desde Antares quedan aprobadas en el momento de crearse.

@@ -63,9 +63,10 @@ async function main() {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-cloud-')));
   try {
     const specs = nativeToolSpecs().filter((spec) => spec.module === 'connections');
-    assert(specs.length === 25, 'veinticinco herramientas cloud registradas en Conexiones');
+    assert(specs.length === 27, 'veintisiete herramientas registradas en Conexiones, incluidas las de pases');
     assert(specs.filter((spec) => spec.gated).map((spec) => spec.name).sort().join() ===
-      'excel_update_range,gdrive_upload,gsheets_append,gsheets_update_range,mail_send,onedrive_upload,slack_post', 'las escrituras protegidas y el envío requieren aprobación');
+      'excel_update_range,gdrive_upload,gsheets_append,gsheets_update_range,http_request,lease_issue,mail_send,onedrive_upload,slack_post',
+      'las escrituras protegidas, los envíos y los pases pasan por la aprobación');
 
     setup([]);
     const ctx = await google.context('gsheets_update_range');

@@ -13,7 +13,7 @@ const {
 } = require('./agent-shared');
 
 const NAMES = new Set(['work_item', 'agent_mail', 'look_around', 'skills_guide', 'agent_report']);
-const ON_DEMAND = new Set([...NAMES, 'memory_forget', 'memory_tidy']);
+const ON_DEMAND = new Set([...NAMES, 'memory_forget', 'memory_tidy', 'lease_issue', 'http_request']);
 
 function isInitialTool(name) {
   return !ON_DEMAND.has(name);

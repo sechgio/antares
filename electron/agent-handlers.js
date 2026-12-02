@@ -6,6 +6,25 @@ const { FORBIDDEN_FALLBACK_EXTENSIONS } = require('./ipc-file-policy');
 const AGENT_METHODS = nativeMethods('agent');
 let _agentApprovalInFlight = false;
 
+function credentialApprovalDialog(approval, { remember, grant_app, rule, channel }) {
+  if (approval.method !== 'lease_issue') return {};
+  if (remember || grant_app || rule !== undefined || channel !== undefined) {
+    throw new Error('El pase requiere confirmar el secreto y su host');
+  }
+  const { secret_name, host, scope, ttl_minutes } = approval.params;
+  return {
+    message: '¿Permitir el uso de este secreto?',
+    detail: [secret_name, host, scope, `Hasta ${ttl_minutes} minutos en este encargo`,
+      'Antares recordará tu aprobación para este secreto y host.'].join('\n'),
+  };
+}
+
+function httpApprovalDetail(approval) {
+  if (approval.method !== 'http_request') return [];
+  const { method, url, json_body } = approval.params;
+  return [`${method} ${url}`, json_body];
+}
+
 async function _approveAgentAction(params, handler) {
   const { approval_id, remember, grant_app, channel, rule } = params;
   if (typeof approval_id !== 'string' || !approval_id ||
@@ -27,7 +46,7 @@ async function _approveAgentAction(params, handler) {
       throw new Error('El envío de correo requiere una aprobación individual del borrador');
     }
     const { params: effect, context } = approval;
-    const detail = [effect?.command, effect?.path, context?.page_url, context?.computer?.app]
+    const detail = [effect?.command, effect?.path, context?.page_url, context?.computer?.app, ...httpApprovalDetail(approval)]
       .filter((value) => typeof value === 'string' && value)
       .map((value) => JSON.stringify(value))
       .join('\n');
@@ -53,6 +72,7 @@ async function _approveAgentAction(params, handler) {
             'SHA-256: ' + mail.sha256,
           ].join('\n')
         : detail ? `${detail}\n\n${scope}` : scope,
+      ...credentialApprovalDialog(approval, params),
     });
     if (response !== 0) throw new Error('Aprobación cancelada');
     return await handler(params);
@@ -60,6 +80,28 @@ async function _approveAgentAction(params, handler) {
     _agentApprovalInFlight = false;
   }
 }
+
+async function credentialsAction(input) {
+  await require('./agent-runtime').open();
+  const session = await require('./agent-shared').requireSession(input.session_id);
+  const { _callBackend } = require('./ipc-router');
+  if (input.action === 'save') {
+    const win = require('./window-manager').getMainWindow();
+    if (process.platform !== 'win32' || !win || win.isDestroyed()) throw new Error('El diálogo de claves requiere una ventana de Windows');
+    const parent = win.getNativeWindowHandle();
+    const hwnd = parent.length === 8 ? parent.readBigUInt64LE() : BigInt(parent.readUInt32LE());
+    return _callBackend('agent_internal_credential_save', {
+      secret_name: input.secret_name, hosts: input.hosts, parent: hwnd.toString(),
+    });
+  }
+  if (input.action !== 'revoke') throw new Error('Acción de pases no disponible');
+  return _callBackend('agent_internal_lease', { action: 'revoke', session_id: session.id, id: input.id });
+}
+
+const windowActions = {
+  agent_browser: (params) => require('./agent-browser').browserAction(params),
+  agent_credentials: credentialsAction,
+};
 
 async function handleAgentCall(method, params) {
   const input = params || {};
@@ -75,8 +117,8 @@ async function handleAgentCall(method, params) {
   if (method === 'agent_renderer_result') {
     return { handled: true, result: require('./agent-renderer-tools').acceptRendererResult(input) };
   }
-  if (method === 'agent_browser') {
-    return { handled: true, result: await require('./agent-browser').browserAction(input) };
+  if (Object.hasOwn(windowActions, method)) {
+    return { handled: true, result: await windowActions[method](input) };
   }
   const runtime = require('./agent-runtime');
   await runtime.open();

@@ -958,6 +958,26 @@ function MessageRowView({ msg, agent, onUndo }: {
 export const MessageRow = memo(MessageRowView, (prev, next) =>
   prev.msg === next.msg && sameAgent(prev.agent, next.agent) && prev.onUndo === next.onUndo);
 
+function credentialApprovalFacts({ method, params }: AgentApproval) {
+  if (method === 'http_request') return [typeof params.method === 'string' && `Método: ${params.method}`];
+  if (method !== 'lease_issue') return [];
+  return [
+    typeof params.secret_name === 'string' && `Secreto: ${params.secret_name}`,
+    typeof params.host === 'string' && `Host: ${params.host}`,
+    typeof params.scope === 'string' && `Alcance: ${params.scope}`,
+    typeof params.ttl_minutes === 'number' && `Caducidad: ${params.ttl_minutes} min`,
+  ];
+}
+
+function approvalChannelForRules(approval: AgentApproval) {
+  return approval.method === 'lease_issue' ? null : approval.channel ?? null;
+}
+
+function approvalHint(approval: AgentApproval, appGrant: string | null) {
+  if (approval.method === 'lease_issue') return 'Antares recordará este secreto y host';
+  return appGrant ? 'Solo esta acción · o siempre en esta app' : 'Solo esta acción';
+}
+
 export function ApprovalCard({
   approval,
   busy,
@@ -985,9 +1005,10 @@ export function ApprovalCard({
     ? `Guardar ${filename}`
     : label ?? (mcpServer && typeof context?.tool === 'string' ? `Usar ${context.tool} en ${mcpServer}`
       : methodLabel(approval.method) !== approval.method ? methodLabel(approval.method) : undefined);
-  const ruleChannel = approval.channel ?? null;
-  const channel = channelLabel(ruleChannel);
+  const ruleChannel = approvalChannelForRules(approval);
+  const channel = channelLabel(approval.channel);
   const facts = [
+    ...credentialApprovalFacts(approval),
     typeof params.id === 'string' && `Elemento: ${params.id}`,
     typeof params.name === 'string' && `Nombre: ${params.name}`,
     typeof context?.filename === 'string' && `PDF: ${context.filename}`,
@@ -1133,7 +1154,7 @@ export function ApprovalCard({
                 Permitir siempre en {alwaysDomain}
               </label>
             ) : !ruleButtons && (
-              <span className="px-1 text-xs leading-relaxed">{appGrant ? 'Solo esta acción · o siempre en esta app' : 'Solo esta acción'}</span>
+              <span className="px-1 text-xs leading-relaxed">{approvalHint(approval, appGrant)}</span>
             )}
           </div>
           <div className="ml-auto flex items-center gap-1.5">

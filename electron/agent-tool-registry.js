@@ -21,7 +21,8 @@ const MAX_LOADED_TOOLS = 25;
 const MAX_DEFAULT_TOOLS = 102;
 
 async function allToolSpecs() {
-  const { tools } = await bridge('agent_internal_tools', {});
+  const { tools, credential_redaction } = await bridge('agent_internal_tools', {});
+  shared.credentialRedaction = credential_redaction === true;
   for (const tool of tools) {
     if (tool.delegable === undefined) tool.delegable = tool.kind === 'backend' && tool.replay_safe === true;
   }

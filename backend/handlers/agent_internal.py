@@ -19,6 +19,7 @@ from backend.core.agent import (
     documents,
     drafts,
     file_preview,
+    leases,
     resource_grants,
     skills,
 )
@@ -64,7 +65,16 @@ _NATIVE_PREFIXES = ("autoimg_", "technical_reports_export_pdf", "informes_v2_exp
 _APP_SCOPED_PREFIXES = ("cua_",)
 _CLOUD_UPLOADS = frozenset({"gdrive_upload", "onedrive_upload"})
 _META_METHODS = frozenset({"task_schedule"})
+_LEASE_TOOLS = frozenset({"lease_issue", "http_request"})
 _GUARD_AUTOAPPROVE_METHODS: frozenset[str] = frozenset()
+
+
+def _native_tool(name: str) -> bool:
+    return name in _LEASE_TOOLS or name.startswith(_NATIVE_PREFIXES)
+
+
+def _always_gated_native(name: str) -> bool:
+    return name in _LEASE_TOOLS or name in {"mail_send", "slack_post"}
 
 
 def _resource_keys(params: JsonObject) -> list[str]:
@@ -134,7 +144,7 @@ def _tools(params: JsonObject) -> JsonObject:
                 "delegable": _agent_chat.replay_safe(name),
             }
         )
-    return {"tools": tools}
+    return {"tools": tools, "credential_redaction": True}
 
 
 @with_locale
@@ -249,6 +259,8 @@ def _intent(session_id: str, method: str, params: JsonObject, context: JsonObjec
         tool = agent_tools.SPECS.get(method) or {"inputSchema": input_schema_for(method)}
         current_context = dict(context or {})
         current_context.update(artifact_context)
+        params, lease_context = leases.approval_intent(method, params)
+        current_context.update(lease_context)
         mcp = _mcp_servers.parse_agent_tool(method)
         if mcp is not None:
             current_context = _mcp_servers.approval_context(mcp[0], method)
@@ -417,7 +429,7 @@ def _approval_ensure(params: JsonObject) -> JsonObject:
     call_id = str(params["call_id"])
     method = str(params["method"])
     call_params = params.get("params") or {}
-    if method.startswith(_NATIVE_PREFIXES) and not (params.get("context") or {}).get("tool_version"):
+    if _native_tool(method) and not (params.get("context") or {}).get("tool_version"):
         raise ValidationError("La herramienta nativa necesita su contexto actual antes de pedir aprobación")
     store = _store()
     snapshot = _intent(session_id, method, call_params, params.get("context"))
@@ -446,7 +458,7 @@ def _approval_ensure(params: JsonObject) -> JsonObject:
             approval = store.decide_approval(str(approval["id"]), True, "rule") or approval
     if approval.get("status") == "pending":
         approval = _guard_decision(store, approval, method, snapshot["params"]) or approval
-    return {"approval": approval}
+    return {"approval": approval, **leases.approval_metadata(method, snapshot)}
 
 
 def _guard_verdict(method: str, params: JsonObject) -> JsonObject | None:
@@ -542,9 +554,9 @@ def _dispatch(params: JsonObject) -> JsonObject:
             return _dispatch_error(f"Herramienta no disponible para el agente: {name}")
         gated = params.get("gated") is not False
     elif native:
-        if not name.startswith(_NATIVE_PREFIXES):
+        if not _native_tool(name):
             return _dispatch_error(f"Herramienta no disponible para el agente: {name}")
-        gated = name in {"mail_send", "slack_post"} or params.get("gated") is not False
+        gated = _always_gated_native(name) or params.get("gated") is not False
         if gated and not (params.get("context") or {}).get("tool_version"):
             return _dispatch_error("La herramienta nativa necesita revalidar la cuenta y sus permisos")
     else:
@@ -652,7 +664,7 @@ def _dispatch(params: JsonObject) -> JsonObject:
         finally:
             for lock in reversed(acquired):
                 lock.release()
-        store.dispatch_finish(session_id, call_id, op_id, status, str(result))
+        store.dispatch_finish(session_id, call_id, op_id, status, leases.redact(str(result)))
         _record_outcome(session_id, name, status)
         with _inflight_lock:
             _inflight.pop(op_id, None)
@@ -674,7 +686,7 @@ def _dispatch_result(params: JsonObject) -> JsonObject:
     with _inflight_lock:
         token = _inflight.get(str(record.get("op_id")))
     if result is None and token is not None and token.progress:
-        response["output"] = token.progress
+        response["output"] = leases.redact(token.progress)
     return response
 
 
@@ -750,7 +762,7 @@ def _dispatch_finish(params: JsonObject) -> JsonObject:
 
 def _finish_native(params: JsonObject) -> JsonObject:
     session_id, call_id = str(params["session_id"]), str(params["call_id"])
-    result = str(params["result"])
+    result = leases.redact(str(params["result"]))
     store = _store()
     record = store.get_dispatch(session_id, call_id)
     if record is None or record.get("op_id") != params["op_id"]:
@@ -1064,7 +1076,49 @@ def _dispatch_cancel(params: JsonObject) -> JsonObject:
     return {"cancelled": True}
 
 
+@validate_params("secret_name", "hosts", "parent")
+def _credential_save(params: JsonObject) -> JsonObject:
+    try:
+        return {"saved": leases.prompt_save(params["secret_name"], params["hosts"], int(params["parent"]))}
+    except (OSError, TypeError, ValueError) as err:
+        raise ValidationError(str(err)) from err
+
+
+@validate_params("action", "session_id")
+def _lease(params: JsonObject) -> JsonObject:
+    action, session_id = params["action"], str(params["session_id"])
+    run_id = str(params.get("run_id") or "")
+    try:
+        if action == "issue":
+            record = _store().get_dispatch(session_id, str(params.get("call_id") or ""))
+            if not record or record.get("method") != "lease_issue" or record.get("status") != "running" \
+                    or record["op_id"] != params.get("op_id") or not record.get("approval_id"):
+                raise ValueError("El pase requiere una aprobación para este encargo")
+            approval = _store().get_approval(str(record["approval_id"]))
+            if not approval or approval.get("consumed_by") != record["op_id"]:
+                raise ValueError("La aprobación del pase ya no está vigente")
+            return {"handle": leases.issue(session_id, run_id, approval["params"], approval["context"]["lease_revision"],
+                                           manual=approval.get("source") == "manual")}
+        if action == "redeem":
+            host = str(params.get("host") or "")
+            name, value = leases.redeem(session_id, run_id, str(params.get("handle") or ""), host,
+                                        str(params.get("scope") or ""))
+            return {"value": value, "audit": leases.redact(f"Credencial {name} usada en host {host}")}
+        if action == "list":
+            return {"passes": leases.active(session_id)}
+        if action == "revoke":
+            leases.revoke(session_id, lease_id=str(params.get("id") or ""), run_id=run_id)
+            return {}
+        if action == "redact":
+            return {"text": leases.redact(str(params.get("text") or ""))}
+    except ValueError as err:
+        raise ValidationError(str(err)) from err
+    raise ValidationError("Acción de pases no disponible")
+
+
 HANDLERS = {
+    "agent_internal_credential_save": _credential_save,
+    "agent_internal_lease": _lease,
     "agent_internal_tools": _tools,
     "agent_internal_provider": _provider,
     "agent_internal_profile_usage": _profile_usage,

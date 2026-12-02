@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { SCRIPT_TOOL, SCRIPT_MAX_CHARS, MAX_OUTPUT_CHARS } = require('./agent-script');
+const leaseHttp = require('./agent-http');
 
 const OBJECT = { type: 'object', properties: {} };
 const FOLDER = {
@@ -222,6 +223,7 @@ const PROFILE_ONBOARDING_SPEC = {
   },
 };
 const SPECS = [
+  ...leaseHttp.TOOLS,
   PROFILE_ONBOARDING_SPEC,
   ...Object.entries(AUTOIMG_READS).map(([name, def]) => spec(name, def, false)),
   ...Object.entries(AUTOIMG_EFFECTS).map(([name, def]) => spec(name, def, true)),
@@ -265,6 +267,7 @@ async function nativeToolContext(name, sessionId, params = {}, profileId) {
   const { createHash } = require('node:crypto');
   const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   const context = { tool_version: hash({ policy: 1, spec: selected }) };
+  Object.assign(context, leaseHttp.toolContext(name, params));
   if (selected.gated && RENDERER_TOOLS[name] && params && Object.keys(params).length) {
     context.params_digest = hash(params);
   }
@@ -388,7 +391,13 @@ async function generateDocument(params, sessionId) {
   return { generated: true, saved_paths: saved, artifact_metadata: plan.metadata };
 }
 
-async function runNativeTool(name, params, { sessionId, approvedContext, profileId, browserMode, signal } = {}) {
+const LOCAL_TOOLS = {
+  profile_onboarding_save: (_name, params, { sessionId }) => require('./agent-profiles').saveSessionOnboarding(sessionId, params),
+  lease_issue: leaseHttp.runTool,
+  http_request: leaseHttp.runTool,
+};
+
+async function runNativeTool(name, params, { sessionId, approvedContext, profileId, browserMode, signal, leaseRun } = {}) {
   if (!SPECS.some((s) => s.name === name)) throw new Error(`Herramienta nativa no disponible: ${name}`);
   if (name === SCRIPT_TOOL) throw new Error('script_run se ejecuta en el motor del agente, no en el backend');
   if (REPORT_EXPORTS[name]) return exportReportPdf(REPORT_EXPORTS[name], params || {}, sessionId);
@@ -401,7 +410,7 @@ async function runNativeTool(name, params, { sessionId, approvedContext, profile
       throw new Error('La cuenta, los permisos o la hoja cambiaron después de aprobar; solicita una nueva aprobación');
     }
   }
-  if (name === 'profile_onboarding_save') return require('./agent-profiles').saveSessionOnboarding(sessionId, params || {});
+  if (Object.hasOwn(LOCAL_TOOLS, name)) return LOCAL_TOOLS[name](name, params || {}, { sessionId, ...leaseRun, signal });
   if (CLOUD[name]) return CLOUD[name].run(name, params || {}, { dir: draftsDir(sessionId), approvedContext });
   if (CUA.has(name)) return require('./agent-cua').run(name, params || {}, { sessionId, dir: `${draftsDir(sessionId)}.screens` });
   if (WEB[name]) {

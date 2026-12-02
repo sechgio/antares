@@ -1064,6 +1064,7 @@ async function messagesList(params, paged = false) {
   const contextWindow = execution.contextWindowFor(session);
   const profile = await execution.sessionProfile(session);
   const budget = await execution.profileBudget(profile);
+  const credentialPasses = running ? await require('./agent-http').activePasses(sessionId).catch(() => undefined) : undefined;
   return {
     messages,
     ...(page ? { before: page.before, revision } : {}),
@@ -1082,6 +1083,7 @@ async function messagesList(params, paged = false) {
     questions,
     panels: panels || [],
     context: {
+      ...(credentialPasses?.length ? { credential_passes: credentialPasses } : {}),
       modules: session.modules || [],
       files: (context && context.files) || [],
       accounts: (context && context.accounts) || [],

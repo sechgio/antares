@@ -12,6 +12,25 @@ def _catalog() -> dict:
     return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
 
 
+def test_hall_pass_keeps_secret_collection_and_redemption_private():
+    import jsonschema
+
+    methods = _catalog()["methods"]
+    public = methods["agent_credentials"]
+    assert public["handler"] == "native:agent" and public["validateNativeInput"]
+    assert not public.get("orchestratable") and not public.get("idempotent")
+    schema = public["inputSchema"]
+    save = {"action": "save", "session_id": "chat", "secret_name": "api", "hosts": ["api.ejemplo.com"]}
+    jsonschema.validate(save, schema)
+    for invalid in ({**save, "value": "synthetic"}, {"action": "redeem", "session_id": "chat"},
+                    {"action": "revoke", "session_id": "chat"}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(invalid, schema)
+    for name in ("agent_internal_credential_save", "agent_internal_lease"):
+        assert methods[name]["handler"] == "backend:agent_internal" and methods[name]["internal"]
+        assert not methods[name].get("orchestratable")
+
+
 def test_agent_inbox_only_retries_reads():
     import jsonschema
 

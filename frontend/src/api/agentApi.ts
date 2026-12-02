@@ -12,6 +12,13 @@ export type CanvasLayersResult = Required<Pick<CanvasDocument, 'id' | 'updatedAt
 };
 
 export type AgentPermissionMode = 'ask' | 'auto' | 'full';
+export type AgentCredentialPass = {
+  id: string;
+  secret_name: string;
+  host: string;
+  scope: string;
+  expires_at: number;
+};
 export type AgentChannel = 'terminal' | 'files' | 'desktop' | 'cloud' | 'mensajes' | 'mcp' | 'documents' | 'memory' | 'agenda' | 'other';
 export type AgentChannelRule = 'ask' | 'allow' | 'deny';
 export type AgentApprovalRules = Partial<Record<AgentChannel, AgentChannelRule>>;
@@ -501,6 +508,7 @@ export interface AgentPlan {
 }
 
 export interface AgentContext {
+  credential_passes?: AgentCredentialPass[];
   modules: { id: string; label: string }[];
   files: { path: string; folder: boolean }[];
   accounts: string[];
@@ -585,6 +593,10 @@ export interface AgentDailyUsage {
 type AgentSettings = { keep_awake: boolean; proactive_daily_turns?: number };
 
 export const agentApi = {
+  agentCredentialSave: (session_id: string, secret_name: string, hosts: string[]) =>
+    _invoke<{ saved: boolean }>('agent_credentials', { action: 'save', session_id, secret_name, hosts }),
+  agentCredentialRevoke: (session_id: string, id: string) =>
+    _invoke<Record<string, never>>('agent_credentials', { action: 'revoke', session_id, id }),
   agentSettingsGet: () => _invoke<AgentSettings>('agent_settings_get'),
   agentSettingsSet: (keepAwake: boolean) =>
     _invoke<AgentSettings>('agent_settings_set', { keep_awake: keepAwake }),

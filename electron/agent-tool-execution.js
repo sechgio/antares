@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const { channelFor } = require('./agent-channels');
 const { stableJson } = require('./stable-json');
-const { clampRetryAfterMs } = require('./agent-http');
+const { clampRetryAfterMs, redactToolResult } = require('./agent-http');
 const { connectionErrorResult } = require('./cloud-connector-common');
 const script = require('./agent-script');
 const {
@@ -161,7 +161,7 @@ async function dispatchWithOverlay(spec, args, sessionId, api, context) {
   if (uiAction) require('./agent-overlay').showOverlay(sessionId, turnState(api.conversationId).uiRect);
   let text, control;
   try {
-    ({ text, control } = await dispatchTool(spec, args, sessionId, api, context));
+    ({ text, control } = await redactToolResult(spec, sessionId, await dispatchTool(spec, args, sessionId, api, context)));
   } catch (err) {
     text = connectionErrorResult(err);
     if (!text) {
@@ -446,7 +446,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
   try {
     const text =
       spec.kind === 'native'
-        ? await dispatchNative(spec, request, context)
+        ? await dispatchNative(spec, request, context, shared.turnRuns.get(api.conversationId))
         : await dispatchAndWait(request, context, api);
     return { text };
   } finally {
