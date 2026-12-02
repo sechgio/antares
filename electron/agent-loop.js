@@ -12,7 +12,9 @@ const { sanitizeProviderError, compactRequest, routeRequest } = require('./agent
 const { allToolSpecs, sessionProfile, profileBudget, recordProfileUsage } = require('./agent-tool-registry');
 const {
   MAX_TOOL_STEPS,
+  MAX_TOOL_SEGMENTS,
   LIMIT_NOTE,
+  canRenewSegment,
   toolBudget,
   pauseForBudget,
   turnState,
@@ -54,6 +56,14 @@ function budgetWarningText(rounds) {
   );
 }
 
+function segmentNoticeText(segment) {
+  return (
+    `Aviso de Antares: completaste un tramo de ${MAX_TOOL_STEPS} pasos con avance y el turno sigue ` +
+    `automáticamente (tramo ${segment + 1} de ${MAX_TOOL_SEGMENTS}). Actualiza task_plan con lo verificado y ` +
+    'continúa con el siguiente paso hasta completar el encargo.'
+  );
+}
+
 function planReminderText(since, planNext) {
   const next = planNext ? `«${planNext}»` : 'el siguiente paso';
   return (
@@ -68,6 +78,7 @@ function reminderTexts() {
     LIMIT_NOTE,
     PLAN_CHECK_TEXT.replace('{steps}', `«Paso»`).replace('{next}', `«${next}»`),
     budgetWarningText(MAX_TOOL_STEPS),
+    segmentNoticeText(MAX_TOOL_SEGMENTS - 1),
     planReminderText(MAX_TOOL_STEPS, next),
   ];
 }
@@ -122,8 +133,13 @@ async function refreshTools() {
             const turn = shared.turns.get(api.conversationId);
             const prepared = withSentNotices(api.conversationId, envelopeToolResults(currentMemory), (list) => {
               if (rounds >= MAX_TOOL_STEPS) return appendToolNotice(list, FINAL_ROUND_NOTE);
+              if (turn?.segmentRenewed) {
+                delete turn.segmentRenewed;
+                return appendToolNotice(list, segmentNoticeText(turn.segments));
+              }
               const planned = planReminder(list, turn, rounds);
-              return budgetWarning(planned || list, rounds) || planned;
+              const renews = turn && canRenewSegment(turn.segments, turn.segmentProgress, turn.workProgress);
+              return (!renews && budgetWarning(planned || list, rounds)) || planned;
             });
             const compacted = await compactRequest(currentMemory, prepared, api, context);
             const next = compacted ? withSentNotices(api.conversationId, envelopeToolResults(compacted)) : prepared;

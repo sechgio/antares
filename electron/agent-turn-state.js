@@ -6,31 +6,57 @@ const { shared, conversation, sessionForConversation, commitSessions, requireSes
 const { appendTurn } = require('./turn-log');
 
 const MAX_TOOL_STEPS = 40;
+const MAX_TOOL_SEGMENTS = 20;
 const LIMIT_NOTE =
   'Alcancé el límite de pasos de herramienta para este turno. Conservé un punto de continuación; ' +
   'explica lo que queda pendiente y pide usar Reanudar para continuar.';
 
 async function toolBudget(api, context, completed = false) {
   const { harness, BudgetDoc } = shared.state;
-  const { rounds, submission_id } = await harness.commit(async (tx) => {
+  const turn = turnState(api.conversationId);
+  const progress = turn.workProgress;
+  const { rounds, submission_id, ...segment } = await harness.commit(async (tx) => {
     const live = await tx.doc(shared.deps.pi.LiveDoc, api.conversationId);
     const budget = await tx.doc(BudgetDoc, api.conversationId);
-    const run = live.run?.inputs[0];
-    if (budget.run !== run) {
-      budget.run = run;
-      budget.rounds = 0;
-      delete budget.lastRound;
-      delete budget.modelRoute;
-    }
-    if (completed && budget.lastRound !== api.taskId) {
-      budget.rounds += 1;
-      budget.lastRound = api.taskId;
-    }
-    return { rounds: budget.rounds, submission_id: typeof run === 'number' ? run : null };
+    return advanceBudget(budget, live.run?.inputs[0], progress, completed && api.taskId);
   }, context);
+  Object.assign(turn, segment);
   shared.rounds.set(api.conversationId, rounds);
   shared.turnRuns.set(api.conversationId, submission_id);
   return rounds;
+}
+
+function advanceBudget(budget, run, progress, completedTask) {
+  if (budget.run !== run) {
+    budget.run = run;
+    budget.rounds = 0;
+    budget.segments = 0;
+    budget.segmentProgress = progress;
+    delete budget.lastRound;
+    delete budget.modelRoute;
+  }
+  let renewed = false;
+  if (completedTask && budget.lastRound !== completedTask) {
+    budget.rounds += 1;
+    budget.lastRound = completedTask;
+    if (budget.rounds >= MAX_TOOL_STEPS && canRenewSegment(budget.segments, budget.segmentProgress, progress)) {
+      budget.rounds = 0;
+      budget.segments = (budget.segments || 0) + 1;
+      budget.segmentProgress = progress;
+      renewed = true;
+    }
+  }
+  return {
+    rounds: budget.rounds,
+    segments: budget.segments || 0,
+    segmentProgress: budget.segmentProgress || 0,
+    ...(renewed ? { segmentRenewed: true } : {}),
+    submission_id: typeof run === 'number' ? run : null,
+  };
+}
+
+function canRenewSegment(segments, segmentProgress, progress) {
+  return (segments || 0) < MAX_TOOL_SEGMENTS - 1 && progress > (segmentProgress || 0);
 }
 
 async function blockModelFallback(api, context) {
@@ -262,7 +288,9 @@ function errorSignature(message) {
 
 module.exports = {
   MAX_TOOL_STEPS,
+  MAX_TOOL_SEGMENTS,
   LIMIT_NOTE,
+  canRenewSegment,
   toolBudget,
   blockModelFallback,
   turnState,
