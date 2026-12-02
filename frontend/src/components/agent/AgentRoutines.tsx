@@ -27,6 +27,42 @@ function everyText(ms: number): string {
   return `cada ${minutes} min`;
 }
 
+export function AgentRoutineLimits({ field, label, maxRoutines, setMaxRoutines, routineMinMinutes, setRoutineMinMinutes }: {
+  field: string;
+  label: string;
+  maxRoutines: string;
+  setMaxRoutines: (value: string) => void;
+  routineMinMinutes: string;
+  setRoutineMinMinutes: (value: string) => void;
+}) {
+  return (
+    <>
+      <label className={field}>
+        <span className={label}>Máx. de rutinas</span>
+        <div className="space-y-1.5">
+          <Input type="number" inputMode="numeric" min={1} max={10} step={1} value={maxRoutines}
+            onChange={(e) => setMaxRoutines(e.target.value)} aria-label="Máximo de rutinas"
+            placeholder="3" className="w-full" />
+          <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
+            De 1 a 10 rutinas activas. El valor predeterminado es 3.
+          </span>
+        </div>
+      </label>
+      <label className={field}>
+        <span className={label}>Intervalo mínimo</span>
+        <div className="space-y-1.5">
+          <Input type="number" inputMode="numeric" min={5} max={1440} step={1} value={routineMinMinutes}
+            onChange={(e) => setRoutineMinMinutes(e.target.value)} aria-label="Intervalo mínimo de rutinas en minutos"
+            placeholder="30" className="w-full" />
+          <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
+            De 5 a 1440 minutos para las rutinas que programa el agente. El valor predeterminado es 30.
+          </span>
+        </div>
+      </label>
+    </>
+  );
+}
+
 export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMinutes = 30 }: {
   profileId: string;
   maxRoutines?: number;

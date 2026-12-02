@@ -394,6 +394,20 @@ async function persistProfile(tx, profile, existing, params, proposalId) {
   const routineMinMinutes = params.routine_min_minutes === undefined ? current?.routine_min_minutes : params.routine_min_minutes;
   if (maxRoutines != null) profile.max_routines = maxRoutines;
   if (routineMinMinutes != null) profile.routine_min_minutes = routineMinMinutes;
+  const { normalizeSettings } = require('./agent-proactive');
+  try {
+    const proactive = params.proactive === undefined
+      ? current?.proactive ?? (!current ? normalizeSettings(undefined, 'light') : undefined)
+      : normalizeSettings(params.proactive, current ? 'off' : 'light', current?.proactive);
+    if (proactive) profile.proactive = proactive;
+    if (proactive?.level === 'active') {
+      profile.proactive_since = current?.proactive?.level === 'active'
+        ? (current.proactive_since ?? current.created_at)
+        : profile.updated_at;
+    }
+  } catch (error) {
+    throw validation(error.message);
+  }
   Object.assign(profile, identityFields(params, current));
   const houseRules = params.house_rules === undefined ? current?.house_rules : validateHouseRules(params.house_rules);
   if (houseRules) profile.house_rules = houseRules;
@@ -790,15 +804,33 @@ async function policyState() {
 async function settingsGet() {
   const { harness, SettingsDoc } = shared.state;
   const settings = await harness.snapshot(SettingsDoc, ctx());
-  return { keep_awake: settings?.keep_awake !== false };
+  return publicSettings(settings);
 }
 
-async function settingsSet({ keep_awake }) {
+function publicSettings(settings) {
+  return {
+    keep_awake: settings?.keep_awake !== false,
+    ...(settings?.proactive_daily_turns !== undefined ? { proactive_daily_turns: settings.proactive_daily_turns } : {}),
+  };
+}
+
+function validateDailyTurns(proactive_daily_turns) {
+  const { MAX_DAILY_TURNS } = require('./agent-proactive');
+  if (proactive_daily_turns !== undefined
+    && (!Number.isInteger(proactive_daily_turns) || proactive_daily_turns < 0 || proactive_daily_turns > MAX_DAILY_TURNS)) {
+    throw validation(`El máximo diario debe estar entre 0 y ${MAX_DAILY_TURNS} turnos`);
+  }
+}
+
+async function settingsSet({ keep_awake, proactive_daily_turns }) {
   const { harness, SettingsDoc } = shared.state;
-  await harness.commit(async (tx) => {
-    (await tx.doc(SettingsDoc)).keep_awake = keep_awake;
+  validateDailyTurns(proactive_daily_turns);
+  return harness.commit(async function updateSettings(tx) {
+    const settings = await tx.doc(SettingsDoc);
+    if (keep_awake !== undefined) settings.keep_awake = keep_awake;
+    if (proactive_daily_turns !== undefined) settings.proactive_daily_turns = proactive_daily_turns;
+    return publicSettings(settings);
   }, ctx());
-  return { keep_awake };
 }
 
 async function runGraph() {
@@ -1996,12 +2028,17 @@ function tasksSave(params) {
   return require('./agent-tasks').saveTask(params || {});
 }
 
+function taskAction(params, method, accept) {
+  if (params?.idea === true) return require('./agent-proactive-runner').resolveIdea(params.id, accept);
+  return require('./agent-tasks')[method](params || {});
+}
+
 function tasksCancel(params) {
-  return require('./agent-tasks').cancelTask(params || {});
+  return taskAction(params, 'cancelTask', false);
 }
 
 function tasksRun(params) {
-  return require('./agent-tasks').runTaskNow(params || {});
+  return taskAction(params, 'runTaskNow', true);
 }
 
 function tasksQueue(params) {
