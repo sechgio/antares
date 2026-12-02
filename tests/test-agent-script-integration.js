@@ -35,8 +35,6 @@ function makeBridge() {
       case 'agent_internal_artifacts':
         return { artifacts: [], questions: [], context: { files: [], accounts: [], workspace: null } };
       case 'agent_internal_workspace_set': return { workspace: params.path || null };
-      case 'agent_internal_lease':
-        return { text: params.text };
       case 'agent_internal_tools':
         return {
           tools: [

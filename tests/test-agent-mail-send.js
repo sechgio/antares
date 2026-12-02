@@ -10,8 +10,6 @@ const { stubModule, waitFor } = require('./helpers/harness');
 const approvals = new Map();
 async function bridge(method, params) {
   switch (method) {
-    case 'agent_internal_lease':
-      return { text: params.text };
     case 'agent_internal_tools':
       return { tools: [] };
     case 'agent_internal_provider':

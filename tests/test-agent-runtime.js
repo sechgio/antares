@@ -131,6 +131,7 @@ function makeBridge() {
         return { workspace: params.path || null };
       case 'agent_internal_tools':
         return {
+          credential_redaction: true,
           tools: [
             {
               name: 'canvas_list',

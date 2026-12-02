@@ -215,8 +215,9 @@ function dispatchOptions(name, runId, callId, opId, context) {
 }
 
 async function redactToolResult(spec, session_id, result) {
-  if (spec.kind !== 'meta' && spec.name !== 'script_run') return result;
-  const { text } = await require('./agent-shared').bridge('agent_internal_lease', {
+  const { shared, bridge } = require('./agent-shared');
+  if (!shared.credentialRedaction || (spec.kind !== 'meta' && spec.name !== 'script_run')) return result;
+  const { text } = await bridge('agent_internal_lease', {
     action: 'redact', session_id, text: result.text,
   });
   return { ...result, text };

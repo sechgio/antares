@@ -144,7 +144,7 @@ def _tools(params: JsonObject) -> JsonObject:
                 "delegable": _agent_chat.replay_safe(name),
             }
         )
-    return {"tools": tools}
+    return {"tools": tools, "credential_redaction": True}
 
 
 @with_locale
