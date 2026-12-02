@@ -455,10 +455,10 @@ async function main() {
       },
     ]);
     assert(catalogStill[0].content[0].text === 'CATALOGO', 'el catálogo de skills sigue en el carril de control');
-    const planTurn = { remaining: ['Publicar'], planNext: 'Publicar', sincePlan: 9, planReminderAt: 0 };
-    assert(planReminder([user, result], planTurn, 9) === undefined, 'el recordatorio de plan espera diez pasos');
-    planTurn.sincePlan = 10;
-    const reminded = planReminder([user, result], planTurn, 10);
+    const planTurn = { remaining: ['Publicar'], planNext: 'Publicar', sincePlan: 4, planReminderAt: 0 };
+    assert(planReminder([user, result], planTurn, 4) === undefined, 'el recordatorio de plan espera cinco pasos');
+    planTurn.sincePlan = 5;
+    const reminded = planReminder([user, result], planTurn, 5);
     assert(
       reminded[1].content[0].text === 'ok' &&
         /sin actualizar task_plan/.test(reminded[1].content[1].text) &&
@@ -467,11 +467,13 @@ async function main() {
       'el recordatorio de plan nombra el siguiente paso y no toca el resultado guardado',
     );
     assert(
-      planReminder([user, result], planTurn, 10) === undefined,
+      planReminder([user, result], planTurn, 5) === undefined,
       'el recordatorio no se repite en la misma petición',
     );
-    planTurn.sincePlan = 20;
-    assert(planReminder([user, result], planTurn, 20) !== undefined, 'el recordatorio vuelve diez pasos después');
+    planTurn.sincePlan = 9;
+    assert(planReminder([user, result], planTurn, 9) === undefined, 'el recordatorio no vuelve antes de cinco pasos');
+    planTurn.sincePlan = 10;
+    assert(planReminder([user, result], planTurn, 10) !== undefined, 'el recordatorio vuelve cinco pasos después');
     assert(
       planReminder([user, result], { ...planTurn, remaining: [] }, 20) === undefined,
       'sin trabajo pendiente no hay recordatorio de plan',

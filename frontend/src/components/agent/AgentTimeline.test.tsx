@@ -391,6 +391,19 @@ it('muestra el avance del plan en el anillo, tacha lo hecho y lo da por completa
   expect(screen.getByText('Revisar')).toHaveAttribute('data-done');
 });
 
+it('pone el plan en pausa cuando el turno termina con pasos abiertos', () => {
+  const plan = { goal: 'Cerrar el mes', steps: [
+    { title: 'Leer', status: 'done' as const }, { title: 'Revisar', status: 'in_progress' as const }] };
+  const { container, rerender } = render(<PlanCard plan={plan} running />);
+  expect(screen.getByText('Plan')).toBeVisible();
+  rerender(<PlanCard plan={plan} running={false} />);
+  expect(screen.getByText('Plan en pausa')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /Revisar/ }));
+  expect(screen.queryByText('En curso.')).not.toBeInTheDocument();
+  expect(screen.getAllByText('Pendiente.')).toHaveLength(1);
+  expect(container.querySelector('.agent-shimmer')).toBeNull();
+});
+
 it('copia el mensaje del usuario', () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
@@ -882,9 +895,11 @@ it('en la vista Normal conserva los avances y resume incidencias sin abrir las h
   incident[0].tool_calls = [call('failed'), { ...call('interrupted'), id: 'interrupted' }, {
     id: 'open', name: 'cua_launch_app', params: { app: 'winword' }, status: 'done', gated: true,
   }];
+  incident.splice(1, 0, { role: 'assistant' as const, content: '\n\n', ts: 2 });
   rerender(<AssistantTurn compact view="normal" messages={incident} />);
-  expect(screen.getByText('2 acciones por revisar')).toBeVisible();
-  expect(screen.queryByRole('button', { name: /Leyó|acciones por revisar/ })).not.toBeInTheDocument();
+  expect(screen.queryByText(/por revisar/)).not.toBeInTheDocument();
+  expect(screen.getByRole('group', { name: 'Agente' }).querySelectorAll('.agent-message-answer')).toHaveLength(3);
+  expect(screen.queryByRole('button', { name: /Leyó/ })).not.toBeInTheDocument();
   expect(screen.queryByText(/No se pudo leer|winword/)).not.toBeInTheDocument();
   expect(screen.getAllByText('Voy a revisar el Excel.')).toHaveLength(1);
   expect(screen.queryByText('Cadena interna')).not.toBeInTheDocument();

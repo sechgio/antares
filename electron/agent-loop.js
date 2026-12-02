@@ -28,7 +28,7 @@ const FINAL_ROUND_NOTE =
   'Alcanzaste el límite de herramientas del turno. Si el último resultado completa el encargo, presenta la entrega ' +
   'con su evidencia. Si queda trabajo por hacer, indica qué falta para poder retomarlo.';
 
-const PLAN_REMINDER_STEPS = 10;
+const PLAN_REMINDER_STEPS = 5;
 
 const PLAN_CHECK_TEXT =
   'Tu plan de este encargo aún tiene pasos sin verificar: {steps}. Antes de terminar, retómalo: ' +

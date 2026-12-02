@@ -609,7 +609,7 @@ function ActivityItem({ entry, onUndo, view, hideReasoning = false }: {
   );
 }
 
-function Activity({ entries, agent, working, answering, duration, onUndo, view, compact, hideReasoning = false }: {
+function Activity({ entries, agent, working, answering, duration, onUndo, view, hideReasoning = false }: {
   entries: StepEntry[];
   agent?: AgentIdentity;
   working: boolean;
@@ -617,18 +617,12 @@ function Activity({ entries, agent, working, answering, duration, onUndo, view, 
   duration?: number;
   onUndo?: (callId: string) => Promise<void>;
   view: TranscriptView;
-  compact: boolean;
   hideReasoning?: boolean;
 }) {
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const [showEarlier, setShowEarlier] = useState(false);
   const calls = entries.flatMap((entry) => (entry.kind === 'call' ? [entry.call] : []));
   const review = calls.filter((call) => call.status === 'failed' || call.status === 'interrupted').length;
-  if (compact) {
-    return review > 0 ? (
-      <p className="text-sm text-[var(--text-secondary)]">{count(review, 'acción por revisar', 'acciones por revisar')}</p>
-    ) : null;
-  }
   const notes = entries.filter((entry) => entry.kind === 'note');
   const latestNote = notes[notes.length - 1];
   const leadNote = view === 'normal' && calls.length > 0 && !calls.some((call) => call.name === 'subagent_run')
@@ -852,7 +846,7 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
       entries.push({ kind: 'reasoning', key: `reasoning-${index}`, text: message.reasoning, ms: message.reasoning_ms,
         streaming: !!message.partial && !message.content && !message.tool_calls?.length });
     }
-    if (!compact && message.content && message !== answer) entries.push({ kind: 'note', key: `note-${index}`, text: message.content });
+    if (!compact && message.content?.trim() && message !== answer) entries.push({ kind: 'note', key: `note-${index}`, text: message.content });
     for (const call of message.tool_calls ?? []) {
       if (call.name === 'task_plan' && call.status === 'done') continue;
       if (call.name === 'mail_draft' && call.status === 'done') {
@@ -883,13 +877,13 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
   const thought = activitySteps.length === 1 && activitySteps[0].kind === 'reasoning' ? activitySteps[0] : null;
   return (
     <div className={`agent-trace-in agent-turn group min-w-0 ${compact ? 'agent-turn--compact space-y-1' : 'space-y-2'}`} role="group" aria-label={agent?.name ?? 'Agente'}>
-      {compact && messages.map((message, index) => message.content
+      {compact && messages.map((message, index) => message.content?.trim()
         ? <AssistantBubble key={index} text={message.content} streaming={!!message.partial} /> : null)}
       {thought
         ? (hideReasoning || view === 'normal'
           ? (thought.streaming ? <ThinkingStatus seed={thought.key} /> : null)
           : <Reasoning text={thought.text} streaming={thought.streaming} ms={thought.ms} defaultOpen />)
-        : activitySteps.length > 0 && <Activity entries={activitySteps} agent={agent} working={working} answering={!!answer} duration={duration} onUndo={onUndo} view={view} compact={compact} hideReasoning={hideReasoning} />}
+        : !compact && activitySteps.length > 0 && <Activity entries={activitySteps} agent={agent} working={working} answering={!!answer} duration={duration} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />}
       {sessionId && onPanelRespond && panelEntries.map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
       {[...drafts].map(([id, draft]) => (
         <section key={id} aria-label="Borrador de correo" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">

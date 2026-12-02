@@ -439,6 +439,13 @@ export function useAgentTranscript({
   }, [pendingTaskOrigin, sessionId, loadingMessages, jumpToOrigin]);
 
   const hasArtifacts = artifacts.some((artifact) => artifact.files.length > 0);
+  let lastUser = -1;
+  let lastPlan = -1;
+  messages.forEach((message, index) => {
+    if (message.role === 'user') lastUser = index;
+    if (message.tool_calls?.some((call) => call.name === 'task_plan' && call.status === 'done')) lastPlan = index;
+  });
+  const previousPlanDone = lastUser > lastPlan && !!plan?.steps.every((step) => step.status === 'done');
   return {
     messages,
     earlier,
@@ -465,7 +472,7 @@ export function useAgentTranscript({
     setRunning,
     delegations,
     rooms,
-    plan,
+    plan: previousPlanDone ? null : plan,
     canResume,
     canResumeSummary,
     tokenBudget,

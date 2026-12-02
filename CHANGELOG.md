@@ -123,7 +123,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - La entrega del informe de una delegación de Agent registra su estado e intentos, reintenta con espera acotada (30 s, 2 min y 5 min) y, cuando acumula tres fallos, avisa a la conversación principal y deja de reintentar sola; el roster muestra el reintento pendiente y, agotado, que el informe quedó sin entregar.
 - El plan de Agent admite dependencias entre pasos con ids estables, calcula los pasos listos y bloqueados, y devuelve el siguiente paso; el prompt pide mantener un solo paso en curso.
 - La comprobación de plan vuelve a pedir avance cuando cambia el trabajo pendiente, con un máximo de dos comprobaciones por turno, en lugar de una sola comprobación fija.
-- El motor de Agent recuerda actualizar `task_plan` cada diez pasos de herramienta sin cambios en el plan, antes del aviso de presupuesto y del final del turno.
+- El motor de Agent recuerda actualizar `task_plan` cada cinco pasos de herramienta sin cambios en el plan, antes del aviso de presupuesto y del final del turno.
 - `fs_edit` conserva la codificación original (UTF-8, UTF-8 con BOM, cp1252 o latin-1), rechaza formatos binarios delegados y devuelve un diff acotado; si el texto nuevo no cabe en la codificación, falla sin escribir.
 - La conversación principal comparte su plan vigente con cada delegación al arrancar o retomar: el plan se guarda en su propio documento al cerrar `task_plan`, de modo que la delegación recibe la meta, los pasos y su estado en un resumen acotado sin releer el historial ni tomarlo como trabajo hecho. El historial manda cuando contiene la llamada más reciente; el documento cubre conversaciones compactadas, borrar la sesión elimina ambos y `task_plan` se agrupa como «Plan del encargo» con estados accesibles y contador de fallos.
 - Un guardado fallido de `task_plan` se informa en el resultado de la herramienta, una escritura tardía no recrea el plan de una sesión borrada y los pasos conservan su `id` y sus `dependencies` con los límites del contrato compartido.
@@ -214,6 +214,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- El chat compacto del agente ya no muestra burbujas vacías ni el aviso «N acciones por revisar». La tarjeta de plan dice «Plan en pausa» cuando el turno termina con pasos abiertos, ya no marca ningún paso «en curso» y oculta el plan completado de un encargo anterior al llegar un mensaje nuevo.
 - Un Bot detenido por un resumen fallido vuelve a responder con el siguiente mensaje. Reanudar también lo libera con el mismo modelo.
 - Los Bots conservan el navegador durante las comprobaciones de cierre y dejan fuera del historial las respuestas que aún deben corregir. Una lectura nueva permite retomar un plan abierto y la última ronda de herramientas puede terminar con una entrega sin pedir Reanudar. Las esperas de procesos locales se despiertan al recibir el aviso de salida y la repetición sin avance se frena aunque el Bot escriba mensajes de progreso.
 - «Ir al final» tiene su propio espacio encima del campo de mensaje del Agente. El historial sigue la respuesta cuando crece y conserva la posición al leer mensajes anteriores.

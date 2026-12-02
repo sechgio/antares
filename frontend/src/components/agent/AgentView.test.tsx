@@ -105,6 +105,24 @@ it('abre la evidencia de archivo del plan con el visor y la sesión actuales', a
   expect(preview).toHaveBeenLastCalledWith(session.id, { kind: 'resource', resource: 'anexo.txt' }, 0, 0);
 });
 
+it('oculta el plan completado de un encargo anterior al pedir algo nuevo', async () => {
+  const plan = { goal: 'Revisar el informe', steps: [{ title: 'Contrastar el anexo', status: 'done' as const, evidence: 'Cifras comprobadas' }] };
+  const planned = { role: 'assistant' as const, content: '', ts: 1, tool_calls: [
+    { id: 'p', name: 'task_plan', params: plan, status: 'done' as const, gated: false }] };
+  const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, plan,
+    messages: [planned, { role: 'assistant', content: 'Informe revisado', ts: 2 }] });
+  const { unmount } = render(<AgentView />);
+  await clickChat('Primera');
+  expect(await screen.findByText('Plan completado')).toBeVisible();
+  unmount();
+  list.mockResolvedValue({ ...empty, plan, messages: [planned, { role: 'assistant', content: 'Informe revisado', ts: 2 },
+    { role: 'user', content: 'Ahora otro tema', ts: 3 }, { role: 'assistant', content: 'Entendido', ts: 4 }] });
+  render(<AgentView />);
+  await clickChat('Primera');
+  expect(await screen.findByText('Entendido')).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Plan del agente' })).not.toBeInTheDocument();
+});
+
 function openComposerOptions() {
   const options = screen.getByRole('button', { name: 'Opciones del mensaje' });
   if (options.getAttribute('aria-expanded') === 'false') fireEvent.click(options);
@@ -245,7 +263,7 @@ it('cambia de Normal a Detallado y vuelve en el chat del Bot', async () => {
     status: 'pending', created_at: 2, decided_at: null }] });
   const { unmount } = render(<AgentView />);
   expect(await screen.findByText('Reviso el informe.')).toBeVisible();
-  expect(screen.getByText('1 acción por revisar')).toBeVisible();
+  expect(screen.queryByText(/por revisar/)).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Permitir esta acción' })).toBeVisible();
   expect(screen.queryByText('informe.txt')).not.toBeInTheDocument();
   expect(screen.queryByText(/No se pudo abrir Word/)).not.toBeInTheDocument();
@@ -268,7 +286,7 @@ it('cambia de Normal a Detallado y vuelve en el chat del Bot', async () => {
   expect(await screen.findByText('Reviso el informe.')).toBeVisible();
   expect(screen.getByText('Listo')).toBeVisible();
   expect(screen.queryByText('informe.txt')).not.toBeInTheDocument();
-  expect(screen.getByText('1 acción por revisar')).toBeVisible();
+  expect(screen.queryByText(/por revisar/)).not.toBeInTheDocument();
 });
 
 it('crea el agente y abre su conversación sin enviar mensajes ni duplicarla al editar', async () => {
