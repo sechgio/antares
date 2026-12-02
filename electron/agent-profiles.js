@@ -12,6 +12,7 @@ const MAX_HOOK_CONTEXT = 2000;
 const MAX_HOOK_TOTAL = 8000;
 const MAX_IDENTITY_CHARS = 4000;
 const MAX_USER_CHARS = 4000;
+const MAX_HOUSE_RULES_CHARS = 2000;
 const ONBOARDING_SECRET_RE = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY|bearer\s+[A-Za-z0-9._~+/-]{16,}|(?:password|contraseña|clave|api[_ -]?key|token|secret)\s*[:=]\s*\S+)/i;
 const HOOK_EVENTS = new Set(['subagentStart', 'subagentStop', 'preToolUse', 'postToolUse']);
 const HOOK_TOOL_EVENTS = new Set(['preToolUse', 'postToolUse']);
@@ -246,6 +247,15 @@ function inlineText(value, label, max) {
   return text;
 }
 
+function validateHouseRules(value) {
+  const { validation } = require('./agent-shared');
+  if (typeof value !== 'string' || value.length > MAX_HOUSE_RULES_CHARS) {
+    throw validation(`Las reglas de la casa deben ser texto de hasta ${MAX_HOUSE_RULES_CHARS} caracteres`);
+  }
+  if (ONBOARDING_SECRET_RE.test(value)) throw validation('Las reglas de la casa parecen contener un secreto');
+  return value.trim();
+}
+
 function validateOnboarding(params = {}) {
   if (params.confirmed !== true) throw new Error('El usuario debe confirmar explícitamente antes de guardar');
   const raw = params.identity;
@@ -281,6 +291,36 @@ function writeTextAtomic(file, content) {
     try { fs.rmSync(temporary, { force: true }); } catch {}
     throw error;
   }
+}
+
+function autonomyFile(root, session, create) {
+  if (!session.profile || !/^[a-z0-9_-]+$/.test(session.profile.id) || !/^[a-z0-9_-]+$/.test(session.id)) return;
+  let directory = root;
+  for (const name of ['autonomy', session.profile.id, session.id]) {
+    directory = path.join(directory, name);
+    const entry = fs.lstatSync(directory, { throwIfNoEntry: false });
+    if (entry && !entry.isDirectory()) return;
+    if (!entry) {
+      if (!create) return;
+      fs.mkdirSync(directory);
+    }
+  }
+  return path.join(directory, 'AUTONOMY.md');
+}
+
+function saveAutonomyDocument(root, session, markdown) {
+  if (session.incognito) return;
+  const file = autonomyFile(root, session, true);
+  if (!file) return;
+  const current = fs.lstatSync(file, { throwIfNoEntry: false });
+  const expected = Buffer.from(markdown);
+  if (current?.isFile() && current.size === expected.length && fs.readFileSync(file).equals(expected)) return;
+  writeTextAtomic(file, markdown);
+}
+
+function removeAutonomyDocument(root, session) {
+  const file = autonomyFile(root, session, false);
+  if (file) fs.rmSync(file, { force: true });
 }
 
 function savePortableOnboarding(slug, data) {
@@ -375,6 +415,9 @@ module.exports = {
   DEFAULT_MAX_ROUTINES,
   DEFAULT_ROUTINE_MIN_MINUTES,
   validateRoutineLimits,
+  validateHouseRules,
+  saveAutonomyDocument,
+  removeAutonomyDocument,
   loadAgentProfile,
   resolvePortableProfile,
   saveSessionOnboarding,

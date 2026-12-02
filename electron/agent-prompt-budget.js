@@ -1,6 +1,7 @@
 'use strict';
 
-const { SYSTEM_PROMPT } = require('./agent-prompts');
+const { SYSTEM_PROMPT, instructionsWithoutModeGuide } = require('./agent-prompts');
+const { policyPreview, autonomyDocument } = require('./agent-autonomy');
 
 let tokenEstimator;
 
@@ -15,7 +16,11 @@ async function basePromptEstimate(specs, { defaultToolNames, reminderTexts }) {
     parameters:
       spec.inputSchema && typeof spec.inputSchema === 'object' ? spec.inputSchema : { type: 'object', properties: {} },
   }));
-  const system = estimateTextTokens(SYSTEM_PROMPT);
+  const byName = new Map(specs.map((spec) => [spec.name, spec]));
+  const profileInstructions = instructionsWithoutModeGuide(SYSTEM_PROMPT);
+  const system = Math.max(estimateTextTokens(SYSTEM_PROMPT), ...['ask', 'auto', 'full'].map((mode) =>
+    estimateTextTokens(profileInstructions + '\n\n' + autonomyDocument(mode, policyPreview(mode, byName))),
+  ));
   const tools = estimateTextTokens(JSON.stringify(definitions));
   const reminders = reminderTexts().reduce((total, text) => total + estimateTextTokens(text), 0);
   return {

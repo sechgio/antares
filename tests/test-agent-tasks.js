@@ -809,8 +809,10 @@ async function dreamingRoutine() {
   const calls = [];
   const requests = [];
   const taskModels = [];
+  const receivedHouseRules = [];
   const replies = [];
   const logLines = [];
+  const houseRules = 'Consulta a Ana antes de archivar.';
   let delegatedTokens = 0;
   let journals = [
     { id: 'j1', date: '2026-01-03', title: 'Visita',
@@ -862,6 +864,7 @@ async function dreamingRoutine() {
         ? last.content
         : (last?.content || []).map((block) => block.text || '').join('\n');
       requests.push(text);
+      receivedHouseRules.push(JSON.stringify(context.messages).includes(houseRules));
       taskModels.push(model.id);
       return fauxAssistantMessage(replies.shift() ?? '{}');
     };
@@ -878,6 +881,7 @@ async function dreamingRoutine() {
     await open();
     const { profile } = await runtime.handlers.agent_profile_save({
       name: 'Archivista', instructions: 'Ordena el diario', tools: null,
+      house_rules: houseRules,
       model: { provider: 'faux', model: 'faux-1' }, daily_tokens: 1_000_000,
       internal_model: { provider: 'faux', model: 'faux-internal' },
     });
@@ -910,6 +914,7 @@ async function dreamingRoutine() {
     assert.equal(taskModels[0], 'faux-internal', 'la consolidación usa el modelo interno');
     assert.ok(requests[0].includes('<tool_output origin="memory">'), 'los diarios llegan como datos de herramienta');
     assert.ok(requests[0].includes('la oficina está en Lima'), 'el contenido del diario llega al modelo');
+    assert.equal(receivedHouseRules[0], false, 'las reglas de la casa quedan fuera de la consolidación');
     assert.equal(consolidations().length, 1, 'el resultado validado se consolida una vez');
     assert.deepEqual(consolidations()[0].params, {
       profile_id: profile.id, memory_scope: null, journal_ids: ['j1', 'j2'],
