@@ -254,7 +254,7 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
       <div className="custom-scrollbar h-full overflow-y-auto">
         <div className="mx-auto max-w-[860px] px-6 pb-10 pt-6 lg:px-10">
           <header className="flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-xl font-semibold leading-8 tracking-tight text-[var(--text-primary)]">Complementos</h1>
+            <h1 className="text-xl font-semibold leading-normal tracking-tight text-[var(--text-primary)]">Complementos</h1>
             <div className="flex items-center gap-1.5">
               <label className="flex h-8 w-56 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 focus-within:border-[var(--border-active)]">
                 <Search size={13} className="shrink-0 text-[var(--text-muted)]" />

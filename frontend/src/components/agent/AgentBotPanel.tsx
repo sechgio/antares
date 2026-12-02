@@ -26,7 +26,7 @@ const ICON_BUTTON =
   'flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]';
 const ROW =
   'flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left transition-colors hover:bg-[var(--bg-input)]';
-const NOTE = 'px-2 py-1 text-[12px] leading-[18px] text-[var(--text-muted)]';
+const NOTE = 'px-2 py-1 text-sm leading-relaxed text-[var(--text-muted)]';
 const CLOSED_LIMIT = 5;
 
 const isAutomation = (task: AgentTask) => task.interval_ms > 0 || Boolean(task.calendar) || Boolean(task.trigger);
@@ -77,7 +77,7 @@ function PanelSection({ title, children }: { title: string; children: ReactNode 
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen((value) => !value)}
-        className="flex h-7 items-center gap-1 rounded-md px-1 text-left text-[12px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+        className="flex h-7 items-center gap-1 rounded-md px-1 text-left text-sm font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
       >
         <ChevronDown size={12} aria-hidden="true" className={`transition-transform ${open ? '' : '-rotate-90'}`} />
         {title}
@@ -98,11 +98,11 @@ function TaskRow({ task, now, onOpen }: { task: AgentTask; now: number; onOpen: 
         <TaskIcon task={task} />
       </span>
       <span
-        className={`min-w-0 flex-1 truncate text-[13px] leading-5 ${isClosed(task) ? 'text-[var(--text-secondary)]' : 'text-[var(--text-primary)]'}`}
+        className={`min-w-0 flex-1 truncate text-base leading-relaxed ${isClosed(task) ? 'text-[var(--text-secondary)]' : 'text-[var(--text-primary)]'}`}
       >
         {title}
       </span>
-      <span className="shrink-0 text-[11px] tabular-nums text-[var(--text-muted)]">{botActivityAge(at, now)}</span>
+      <span className="shrink-0 text-xs tabular-nums text-[var(--text-muted)]">{botActivityAge(at, now)}</span>
     </button>
   );
 }
@@ -176,7 +176,7 @@ export default function AgentBotPanel({
             aria-selected={tab === item.id}
             aria-controls={`${tabsId}-${item.id}-panel`}
             onClick={() => setTab(item.id)}
-            className={`flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] transition-colors ${
+            className={`flex h-7 items-center gap-1.5 rounded-md px-2 text-base transition-colors ${
               tab === item.id
                 ? 'bg-[var(--bg-input)] font-medium text-[var(--text-primary)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -198,8 +198,10 @@ export default function AgentBotPanel({
           <div className="flex items-center gap-2.5 px-1">
             <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={36} />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[14px] font-semibold leading-5 text-[var(--text-primary)]">{profile.name}</p>
-              <p className="truncate text-[12px] leading-4 text-[var(--text-secondary)]">
+              <p className="truncate text-base font-semibold leading-relaxed text-[var(--text-primary)]">
+                {profile.name}
+              </p>
+              <p className="truncate text-sm leading-snug text-[var(--text-secondary)]">
                 {reply?.text.replace(/\s+/g, ' ') || profile.description || 'Agente personalizado'}
               </p>
             </div>
@@ -235,7 +237,7 @@ export default function AgentBotPanel({
                 <span className="flex h-5 w-4 shrink-0 items-center justify-center">
                   <Moon size={14} aria-hidden="true" className="text-[var(--text-secondary)]" />
                 </span>
-                <span className="min-w-0 flex-1 truncate text-[13px] leading-5 text-[var(--text-primary)]">
+                <span className="min-w-0 flex-1 truncate text-base leading-relaxed text-[var(--text-primary)]">
                   {taskTitle(task)}
                 </span>
               </button>
@@ -278,13 +280,13 @@ export default function AgentBotPanel({
                 }}
                 placeholder="Buscar chats"
                 aria-label={`Buscar chats de ${profile.name}`}
-                className="min-w-0 flex-1 bg-transparent text-[12px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+                className="min-w-0 flex-1 bg-transparent text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
               />
             </label>
             <button
               type="button"
               onClick={onNewChat}
-              className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)]"
+              className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)]"
             >
               <Plus size={13} aria-hidden="true" />
               Nuevo chat
@@ -303,18 +305,18 @@ export default function AgentBotPanel({
                 }`}
               >
                 <span className="flex min-w-0 items-center justify-between gap-2">
-                  <span className="truncate text-[13px] font-medium leading-5 text-[var(--text-primary)]">
+                  <span className="truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">
                     {chat.title || 'Conversación'}
                   </span>
                   <time
                     dateTime={new Date(at).toISOString()}
-                    className="shrink-0 text-[11px] tabular-nums text-[var(--text-muted)]"
+                    className="shrink-0 text-xs tabular-nums text-[var(--text-muted)]"
                   >
                     {botActivityAge(at, now)}
                   </time>
                 </span>
                 {chat.last_reply?.text && (
-                  <span className="truncate text-[12px] leading-4 text-[var(--text-secondary)]">
+                  <span className="truncate text-sm leading-snug text-[var(--text-secondary)]">
                     {chat.last_reply.text.replace(/\s+/g, ' ')}
                   </span>
                 )}

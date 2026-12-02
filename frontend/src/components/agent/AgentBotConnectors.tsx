@@ -142,7 +142,7 @@ export default function AgentBotConnectors({
 
   if (connectors === null)
     return (
-      <p role="status" className="px-2 py-1 text-[12px] text-[var(--text-muted)]">
+      <p role="status" className="px-2 py-1 text-sm text-[var(--text-muted)]">
         Cargando…
       </p>
     );
@@ -155,13 +155,13 @@ export default function AgentBotConnectors({
             <ProviderIcon key={id} providerId={id} label={id} size={28} />
           ))}
         </div>
-        <p className="max-w-56 text-[12px] leading-[18px] text-[var(--text-muted)]">
+        <p className="max-w-56 text-sm leading-relaxed text-[var(--text-muted)]">
           Da a {profile.name} acceso a tu correo, archivos y otras apps.
         </p>
         <button
           type="button"
           onClick={() => onOpenComplementos()}
-          className="flex h-7 items-center gap-1 rounded-md bg-[var(--text-primary)] px-2.5 text-[12px] font-medium text-[var(--bg-base)] transition-opacity hover:opacity-90"
+          className="flex h-7 items-center gap-1 rounded-md bg-[var(--text-primary)] px-2.5 text-sm font-medium text-[var(--bg-base)] transition-opacity hover:opacity-90"
         >
           <Plus size={13} aria-hidden="true" />
           Añadir un conector
@@ -173,17 +173,17 @@ export default function AgentBotConnectors({
   return (
     <section aria-label="Conectores" className="flex flex-col gap-1">
       <div className="flex items-center justify-between gap-2 pb-1 pl-2.5 pr-1">
-        <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">Conectores</h3>
+        <h3 className="text-base font-semibold text-[var(--text-primary)]">Conectores</h3>
         <button
           type="button"
           onClick={() => onOpenComplementos()}
-          className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
+          className="flex h-6 items-center gap-1 rounded-md px-1.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
         >
           <Plus size={13} aria-hidden="true" />
           Añadir
         </button>
       </div>
-      <ul className="flex flex-col rounded-[10px] border border-[var(--border-subtle)] p-1">
+      <ul className="flex flex-col rounded-xl border border-[var(--border-subtle)] p-1">
         {connectors.map((connector) => {
           const allowed = connector.tools.some((tool) => botAllows(profile, tool));
           return (
@@ -197,18 +197,16 @@ export default function AgentBotConnectors({
                 onClick={() => onOpenComplementos(connector.openId || undefined)}
                 className="min-w-0 flex-1 text-left"
               >
-                <span className="block truncate text-[13px] font-medium leading-5 text-[var(--text-primary)]">
+                <span className="block truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">
                   {connector.name}
                 </span>
-                <span className="block truncate text-[11px] leading-4 text-[var(--text-muted)]">
-                  {connector.detail}
-                </span>
+                <span className="block truncate text-xs leading-snug text-[var(--text-muted)]">{connector.detail}</span>
               </button>
               {connector.fix ? (
                 <button
                   type="button"
                   onClick={() => onOpenComplementos(connector.openId)}
-                  className="h-6 shrink-0 rounded-md border border-[var(--border-subtle)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                  className="h-6 shrink-0 rounded-md border border-[var(--border-subtle)] px-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
                 >
                   {connector.fix}
                 </button>

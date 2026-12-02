@@ -55,18 +55,18 @@ function SkillCard({ skill, reviewBusy, opening, onReview }: {
   return (
     <article className="flex min-h-[112px] flex-col rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 pb-3 pt-3.5 transition-colors duration-150 hover:border-[var(--border-medium)]">
       <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium leading-5 text-[var(--text-primary)]" title={skill.name}>
+        <span className="min-w-0 flex-1 truncate text-base font-medium leading-relaxed text-[var(--text-primary)]" title={skill.name}>
           {skill.name}
         </span>
         {pending && <span className="size-1.5 shrink-0 rounded-full bg-[var(--accent-yellow)]" title="Pendiente de revisión" />}
       </div>
-      <p className="mt-1 line-clamp-2 flex-1 text-[12.5px] leading-[19px] text-[var(--text-muted)]" title={skill.description}>
+      <p className="mt-1 line-clamp-2 flex-1 text-sm leading-relaxed text-[var(--text-muted)]" title={skill.description}>
         {skill.description}
       </p>
       <div className="mt-3 flex h-7 items-center justify-between gap-2">
-        <span className="truncate text-[11.5px] text-[var(--text-muted)]">{source}</span>
+        <span className="truncate text-xs text-[var(--text-muted)]">{source}</span>
         {pending && (
-          <Button variant="secondary" size="none" className="h-7 shrink-0 px-3 text-[12px] font-medium" disabled={reviewBusy} onClick={onReview}>
+          <Button variant="secondary" size="none" className="h-7 shrink-0 px-3 text-sm font-medium" disabled={reviewBusy} onClick={onReview}>
             {opening ? 'Abriendo…' : 'Revisar'}
           </Button>
         )}
@@ -287,7 +287,7 @@ export default function SkillsView() {
                 {groups.map((group) => (
                   <div key={group.id}>
                     {group.label && (
-                      <h2 className="mb-2.5 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                      <h2 className="mb-2.5 flex items-center gap-2 text-xs font-medium uppercase tracking-eyebrow text-[var(--text-muted)]">
                         {group.label}
                         <span className="tabular-nums normal-case tracking-normal">{group.items.length}</span>
                       </h2>

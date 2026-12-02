@@ -484,7 +484,7 @@ export function AgentSidebar({
 function NoBotsHint({ query, count, onCreate }: { query: string; count: number; onCreate: () => void }) {
   if (query || count > 0) return null;
   return (
-    <div className="flex flex-col items-start gap-2 px-2.5 py-3 text-[12px] text-[var(--agent-sidebar-secondary)]">
+    <div className="flex flex-col items-start gap-2 px-2.5 py-3 text-sm text-[var(--agent-sidebar-secondary)]">
       <p>Todavía no tienes bots. Crea uno para una tarea que repites a menudo.</p>
       <button
         type="button"

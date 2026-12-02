@@ -180,19 +180,19 @@ export function BotHoverCard({
           <div
             ref={cardRef}
             role="tooltip"
-            className={`agent-bot-hover-card pointer-events-none fixed z-[11000] flex w-[300px] max-w-[calc(100vw-16px)] flex-col gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[var(--text-primary)] shadow-[0_8px_24px_rgba(0,0,0,0.28)] transition-opacity duration-100 motion-reduce:transition-none ${position ? 'opacity-100' : 'opacity-0'}`}
+            className={`agent-bot-hover-card pointer-events-none fixed z-tooltip flex w-[300px] max-w-[calc(100vw-16px)] flex-col gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[var(--text-primary)] shadow-[0_8px_24px_rgba(0,0,0,0.28)] transition-opacity duration-100 motion-reduce:transition-none ${position ? 'opacity-100' : 'opacity-0'}`}
             style={position ?? { top: 0, left: 0 }}
           >
             <div className="flex min-w-0 items-center gap-2.5">
               <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={40} />
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="truncate text-[13px] font-semibold leading-[18px]">{profile.name}</span>
-                <span className="truncate text-[12px] leading-4 text-[var(--text-secondary)]">
+                <span className="truncate text-base font-semibold leading-relaxed">{profile.name}</span>
+                <span className="truncate text-sm leading-snug text-[var(--text-secondary)]">
                   {profile.description || 'Agente personalizado'}
                 </span>
               </div>
             </div>
-            <p className="line-clamp-4 text-[12px] leading-[18px] text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+            <p className="line-clamp-4 text-sm leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]">
               {reply && preview ? (
                 <>
                   {botActivityRelative(reply.at, now)} ·{' '}
