@@ -99,8 +99,8 @@ export default function TaskActivityFeed({ tareaId, userId, members, columns }: 
         )}
         <div className="flex items-center justify-between gap-3">
           <span className="text-2xs text-[var(--text-muted)]">Ctrl/Cmd + Enter</span>
-          <Button type="submit" size="sm" disabled={feed.sending || !draft.trim()}>
-            {feed.sending ? 'Enviando…' : 'Enviar'}
+          <Button type="submit" size="sm" disabled={feed.sending || !draft.trim()} pending={feed.sending} pendingLabel="Enviando…">
+            Enviar
           </Button>
         </div>
       </form>

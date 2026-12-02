@@ -196,7 +196,7 @@ export const RealPreviewPanel: React.FC<{
         </div>
       ) : loading ? (
         <div className="flex flex-col items-center gap-4 w-full h-full">
-          <div className="flex-1 flex flex-col items-center justify-center gap-3">
+          <div className="flex-1 w-full flex flex-col items-center justify-center gap-3">
             <Loader2 size={32} className="animate-spin text-[var(--accent-text)]" />
             <p className="text-sm text-[var(--text-muted)]">Cargando mapa...</p>
           </div>

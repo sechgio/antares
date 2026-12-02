@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useRef, useState } from "react";
+import { forwardRef, useLayoutEffect, useRef, useState } from "react";
 import FlyerCard from "./FlyerCard";
 import type {
   BrandConfig,
@@ -61,7 +61,7 @@ const SheetPreview = forwardRef<HTMLDivElement, SheetPreviewProps>(
 
     const effectiveRef = exportMode ? forwardedRef : internalRef;
 
-    useEffect(() => {
+    useLayoutEffect(() => {
       if (exportMode) {
         return;
       }

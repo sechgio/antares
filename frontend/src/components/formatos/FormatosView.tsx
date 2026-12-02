@@ -48,6 +48,7 @@ import Button from "@/components/ui/Button";
 import { errorMessage } from "@/utils/errors";
 
 const PREVIEW_DEBOUNCE_MS = 400;
+const BUILTIN_FORMAT_COUNT = 3;
 const SIMPLE_OVERLAY_DEFAULT_MAPPING: VisualMapping = {
   page: 0,
   x: 500,
@@ -979,10 +980,10 @@ export default function FormatosView() {
         />
 
         <div className="relative z-10 flex h-11 items-center justify-between px-6 border-b border-[var(--border-subtle)]">
-          <div className="flex items-center gap-2.5">
-            <ScanLine size={14} className="text-[var(--accent-text)]" />
+          <div className="flex min-w-0 items-center gap-2.5">
+            <ScanLine size={14} className="shrink-0 text-[var(--accent-text)]" />
             <span
-              className="text-2xs tracking-eyebrow uppercase text-[var(--text-muted)] font-semibold"
+              className="truncate whitespace-nowrap text-2xs tracking-eyebrow uppercase text-[var(--text-muted)] font-semibold"
               style={{ fontFamily: 'var(--app-code-font)' }}
             >
               {mappingMode
@@ -990,18 +991,19 @@ export default function FormatosView() {
                 : "Vista Previa"}
             </span>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">
             <div
               data-testid="formatos-context-title"
-              className="flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-2.5 py-1 bg-[var(--bg-elevated)]"
+              className="order-last flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-2.5 py-1 bg-[var(--bg-elevated)]"
               style={{ fontFamily: 'var(--app-code-font)' }}
             >
               <FileText size={12} className="text-[var(--accent-text)]" />
               <span className="text-2xs font-semibold tracking-eyebrow uppercase text-[var(--text-secondary)]">
                 FORMATOS PDF
               </span>
-              {(mappingMode || previewBlob) && (
-                <>
+              <div
+                className={`flex items-center gap-1.5 ${mappingMode || previewBlob ? "" : "opacity-40"}`}                inert={mappingMode || previewBlob ? undefined : true}
+              >
                   <div className="w-px h-3 bg-[var(--border-subtle)] mx-0.5" />
                   <Button
                     variant="none"
@@ -1061,8 +1063,7 @@ export default function FormatosView() {
                   >
                     reset
                   </Button>
-                </>
-              )}
+              </div>
             </div>
 
             {previewBlob && previewPagesShown > 0 && (
@@ -1240,6 +1241,27 @@ export default function FormatosView() {
                   )}
                 </div>
               ))}
+              {formats.length === 0 && loadingFormats &&
+                Array.from({ length: BUILTIN_FORMAT_COUNT }, (_, i) => (
+                  <div
+                    key={i}
+                    aria-hidden="true"
+                    className="w-full flex items-center gap-2.5 rounded-md px-3 py-2.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] animate-pulse motion-reduce:animate-none"
+                  >
+                    <FileText size={14} className="text-[var(--text-muted)]" />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs font-medium">
+                        <span className="inline-block h-[0.9em] w-2/3 rounded-sm bg-[var(--bg-input)] align-middle" />
+                      </div>
+                      <div
+                        className="text-2xs tracking-eyebrow uppercase font-semibold"
+                        style={{ fontFamily: 'var(--app-code-font)' }}
+                      >
+                        <span className="inline-block h-[0.9em] w-1/4 rounded-sm bg-[var(--bg-input)] align-middle" />
+                      </div>
+                    </div>
+                  </div>
+                ))}
               {formats.length === 0 && !loadingFormats && (
                 <div
                   className="text-center text-2xs text-[var(--text-muted)] py-4"

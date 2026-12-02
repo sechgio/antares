@@ -187,7 +187,7 @@ export default function ZoomMenu({
           aria-controls={menuId}
           onClick={toggle}
         >
-          <span>{pct}%</span>
+          <span className="canvas-zoom-value">{pct}%</span>
           <ChevronDown className="h-2.5 w-2.5 opacity-70" aria-hidden />
         </Button>
       </WithHoverTooltip>

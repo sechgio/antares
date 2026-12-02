@@ -86,8 +86,8 @@ export default function QuestionCard({ question, onAnswered }: { question: Agent
     }
   };
   const submitButton = <Button type="submit" size="sm" disabled={busy || !complete(answers)}
-    className="shrink-0 disabled:text-[var(--text-secondary)] disabled:opacity-70">
-    {busy ? 'Enviando…' : 'Responder'}
+    className="shrink-0 disabled:text-[var(--text-secondary)] disabled:opacity-70" pending={busy} pendingLabel="Enviando…">
+    Responder
   </Button>;
   return <form id={`agent-question-${question.id}`} aria-label="Pregunta del agente" aria-busy={busy}
     className="agent-question agent-question--open" onSubmit={(event) => { event.preventDefault(); void submit(answers); }}>

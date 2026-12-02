@@ -34,6 +34,7 @@ interface ProviderOption {
 export default function DesignApp({ active = true }: { active?: boolean }) {
   const { addToast } = useToast();
   const [providers, setProviders] = useState<AiProviderSpec[]>([]);
+  const [providersLoaded, setProvidersLoaded] = useState(false);
   const [provider, setProvider] = useState('');
   const [model, setModel] = useState('');
   const [preset, setPreset] = useState<DesignPagePreset>('16x9');
@@ -96,6 +97,8 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
         setModel((current) => current || configured[0]?.default_model || '');
       } catch (err) {
         setError(errorMessage(err, 'No se pudieron cargar los proveedores'));
+      } finally {
+        setProvidersLoaded(true);
       }
       void refreshList();
       void refreshMemory();
@@ -224,7 +227,7 @@ export default function DesignApp({ active = true }: { active?: boolean }) {
           </p>
         </div>
 
-        {providers.length === 0 && (
+        {providersLoaded && providers.length === 0 && (
           <p className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-sm text-[var(--text-muted)]">
             No hay ningún proveedor con clave guardada. Añade una en Ajustes → IA.
           </p>

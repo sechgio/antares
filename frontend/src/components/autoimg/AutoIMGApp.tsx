@@ -24,6 +24,9 @@ import { SidebarShell } from './components/shared';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import Button from '@/components/ui/Button';
 import { errorMessage } from '@/utils/errors';
+import { useLocalStorageState } from '@/hooks/useLocalStorageState';
+
+const GOOGLE_CONNECTED_HINT_KEY = 'antares_autoimg_google_connected';
 
 const TABS: { id: AutoImgTab; label: string; icon: LucideIcon; hint: string }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, hint: 'Resumen y sync' },
@@ -43,7 +46,11 @@ export default function AutoIMGApp() {
   const [logRows, setLogRows] = useState<string[][]>([]);
   const [folders, setFolders] = useState<AutoImgFolder[]>([]);
   const [arrastre, setArrastre] = useState<ArrastreEntry[]>([]);
-  const [googleConnected, setGoogleConnected] = useState(false);
+  const [googleConnected, setGoogleConnected] = useLocalStorageState<boolean>(GOOGLE_CONNECTED_HINT_KEY, {
+    parse: (raw) => raw === 'true',
+    fallback: false,
+    serialize: (value) => String(value),
+  });
   const [bootstrapError, setBootstrapError] = useState('');
   const [globalError, setGlobalError] = useState('');
   const [syncStatus, setSyncStatus] = useState<{ error?: string; result?: string }>({});
@@ -251,6 +258,7 @@ export default function AutoIMGApp() {
               <GoogleAuthPanel
                 onAuthChange={handleAuthChange}
                 onSheetLinked={handleSheetLinked}
+                initialConnected={googleConnected}
               />
               <GoogleDrivePanel
                 googleConnected={googleConnected}

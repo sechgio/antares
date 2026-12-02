@@ -208,8 +208,8 @@ function TaskEditor({
           <Button type="button" variant="ghost" size="sm" onClick={handleClose} disabled={saving}>
             {isEdit ? 'Cerrar' : 'Cancelar'}
           </Button>
-          <Button type="submit" form={formId} size="sm" disabled={saving || !title.trim()}>
-            {saving ? 'Guardando...' : isEdit ? 'Guardar cambios' : 'Crear tarea'}
+          <Button type="submit" form={formId} size="sm" disabled={saving || !title.trim()} pending={saving} pendingLabel="Guardando...">
+            {isEdit ? 'Guardar cambios' : 'Crear tarea'}
           </Button>
         </>
       )}

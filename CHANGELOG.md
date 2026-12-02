@@ -215,6 +215,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Las pantallas Design, Volantes, Ubicaciones, Formatos PDF, AutoIMG y Canvas ya no saltan mientras cargan sus datos: dejan de mostrar avisos o estados vacíos que luego desaparecen, la hoja de Volantes aparece ya escalada y el selector Diseñar/Generar del Canvas no se mueve en ventanas estrechas. Los botones que cambian a «Guardando…» o «Creando…» conservan su ancho y los errores de formulario ya no empujan los botones de crear y cancelar.
 - Si falla la compactación del agente, el aviso distingue el error del proveedor de un resumen truncado. Reanudar puede reintentar con el mismo modelo y solo continúa el encargo cuando se guarda un resumen válido.
 - El chat del agente muestra los permisos de terminal solo cuando requieren tu decisión, sin el destello de las autorizaciones automáticas.
 - Los Bots conservan el navegador durante las comprobaciones de cierre y dejan fuera del historial las respuestas que aún deben corregir. Una lectura nueva permite retomar un plan abierto y la última ronda de herramientas puede terminar con una entrega sin pedir Reanudar. Las esperas de procesos locales se despiertan al recibir el aviso de salida y la repetición sin avance se frena aunque el Bot escriba mensajes de progreso.

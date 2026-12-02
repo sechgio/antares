@@ -159,8 +159,8 @@ export default function MyTasksView({
             ))}
             {hasMore && (
               <div className="flex justify-center pt-1">
-                <Button type="button" variant="secondary" size="sm" disabled={loadingMore} onClick={onLoadMore}>
-                  {loadingMore ? 'Cargando…' : 'Cargar más'}
+                <Button type="button" variant="secondary" size="sm" disabled={loadingMore} onClick={onLoadMore} pending={loadingMore} pendingLabel="Cargando…">
+                  Cargar más
                 </Button>
               </div>
             )}

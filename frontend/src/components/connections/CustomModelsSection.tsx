@@ -571,8 +571,8 @@ function CustomModelEditor({
             <Button type="button" size="sm" variant="secondary" disabled={form.saving} onClick={onClose}>
               Cancelar
             </Button>
-            <Button type="submit" size="sm" disabled={form.saving}>
-              {form.saving ? 'Guardando…' : form.id ? 'Guardar cambios' : 'Añadir modelo'}
+            <Button type="submit" size="sm" disabled={form.saving} pending={form.saving} pendingLabel="Guardando…">
+              {form.id ? 'Guardar cambios' : 'Añadir modelo'}
             </Button>
           </div>
         </form>

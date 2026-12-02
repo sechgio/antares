@@ -82,6 +82,12 @@ describe('DesignApp', () => {
     await waitFor(() => expect(screen.getByText(/No hay ningún proveedor/i)).toBeInTheDocument());
   });
 
+  it('no avisa de falta de proveedor mientras la lista carga', () => {
+    aiProvidersList.mockReturnValue(new Promise(() => {}));
+    render(<DesignApp />);
+    expect(screen.queryByText(/No hay ningún proveedor/i)).not.toBeInTheDocument();
+  });
+
   it('solo ofrece proveedores configurados', async () => {
     render(<DesignApp />);
     await waitFor(() => expect(aiProvidersList).toHaveBeenCalled());

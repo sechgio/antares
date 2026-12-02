@@ -1039,6 +1039,8 @@ export default function VolantesView() {
                     </div>
                   </div>
                 </div>
+              ) : persistenceStatus === "loading" ? (
+                <div aria-busy="true" aria-label="Restaurando registros" />
               ) : (
                 <div className="vgen-empty-state">
                   <svg

@@ -1401,6 +1401,11 @@ body:not([data-canvas-gesture]) .canvas-dot-bg[data-canvas-tool='select']:not([d
 }
 
 @media (max-width: 1180px) {
+  .canvas-app .canvas-topbar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(max-content, 1fr);
+  }
+
   .canvas-topbar-mode {
     position: static;
     transform: none;
@@ -1491,6 +1496,11 @@ body:not([data-canvas-gesture]) .canvas-dot-bg[data-canvas-tool='select']:not([d
 
 .canvas-save-state[data-dirty='true'] {
   color: var(--cv-warn-text);
+}
+
+.canvas-zoom-value {
+  min-width: 4ch;
+  text-align: right;
 }
 
 .canvas-topbar-trailing .canvas-btn-primary,

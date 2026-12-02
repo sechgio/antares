@@ -321,14 +321,15 @@ export function AddColumnCard({ onAdd }: { onAdd: (name: string) => Promise<void
         className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-base text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:shadow-focus"
         aria-label="Nombre de la columna"
       />
-      {error && <p className="text-xs text-[var(--accent-red)]">{error}</p>}
       <div className="flex items-center gap-2">
         <Button variant="none" size="none"
           disabled={saving || !name.trim()}
           onClick={() => void submit()}
           className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-sm font-medium text-[var(--text-on-accent)] transition-colors hover:bg-[var(--accent-primary-hover)] disabled:opacity-50"
+          pending={saving}
+          pendingLabel="Creando…"
         >
-          {saving ? 'Creando…' : 'Crear'}
+          Crear
         </Button>
         <Button variant="none" size="none"
           disabled={saving}
@@ -342,6 +343,7 @@ export function AddColumnCard({ onAdd }: { onAdd: (name: string) => Promise<void
           Cancelar
         </Button>
       </div>
+      {error && <p className="text-xs text-[var(--accent-red)]">{error}</p>}
     </div>
   );
 }
