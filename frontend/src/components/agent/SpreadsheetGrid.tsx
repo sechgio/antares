@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { AgentCellStyle, AgentSheetPage } from '../../api/agentApi';
 import Button from '../ui/Button';
+import './agent.css';
 
 // The sheet keeps Excel's own light palette in every app theme so file colors read as they do in Excel.
 const GRIDLINE = '1px solid #e1e1e1';
@@ -93,16 +94,21 @@ export default function SpreadsheetGrid({
   const gutter = Math.max(32, String(lastRow + fillerRows).length * 8 + 16);
   const cellAt = (row: number, col: number) => rows[row - (rows[0]?.number ?? 1)]?.cells[col];
 
-  const header = 'sticky top-0 bg-[#f3f3f3] px-1 text-center text-xs font-normal text-[#5f5f5f]';
+  const header =
+    'sticky top-0 bg-[var(--agent-sheet-header)] px-1 text-center text-xs font-normal text-[var(--agent-sheet-muted)]';
   const headerShadow = { boxShadow: `inset -1px -1px 0 ${HEADER_LINE}`, height: DEFAULT_ROW_PX };
   const gutterCell =
-    'sticky left-0 z-[5] bg-[#f3f3f3] px-1 text-center text-xs font-normal tabular-nums text-[#5f5f5f]';
+    'sticky left-0 z-[5] bg-[var(--agent-sheet-header)] px-1 text-center text-xs font-normal tabular-nums text-[var(--agent-sheet-muted)]';
 
   return (
-    <div ref={scrollRef} onScroll={loadMore} className="custom-scrollbar min-h-0 flex-1 overflow-auto bg-white">
+    <div
+      ref={scrollRef}
+      onScroll={loadMore}
+      className="agent-spreadsheet custom-scrollbar min-h-0 flex-1 overflow-auto bg-[var(--agent-sheet-paper)]"
+    >
       <table
         aria-label="Hoja de cálculo"
-        className="text-black"
+        className="text-[var(--agent-sheet-ink)]"
         style={{
           tableLayout: 'fixed',
           borderCollapse: 'separate',
@@ -242,12 +248,12 @@ export default function SpreadsheetGrid({
         </tbody>
       </table>
       {loading && (
-        <p role="status" className="sticky left-0 p-3 text-sm text-[#5f5f5f]">
+        <p role="status" className="sticky left-0 p-3 text-sm text-[var(--agent-sheet-muted)]">
           Cargando filas…
         </p>
       )}
       {failed && (
-        <div role="alert" className="sticky left-0 flex items-center gap-3 p-3 text-sm text-[#5f5f5f]">
+        <div role="alert" className="sticky left-0 flex items-center gap-3 p-3 text-sm text-[var(--agent-sheet-muted)]">
           No se pudieron cargar más filas.
           <Button size="sm" variant="secondary" onClick={() => setFailed(false)}>
             Reintentar
@@ -255,7 +261,7 @@ export default function SpreadsheetGrid({
         </div>
       )}
       {done && first.truncated && (
-        <p className="sticky left-0 p-3 text-sm text-[#5f5f5f]">
+        <p className="sticky left-0 p-3 text-sm text-[var(--agent-sheet-muted)]">
           La vista previa muestra solo una parte de esta hoja por su tamaño.
         </p>
       )}

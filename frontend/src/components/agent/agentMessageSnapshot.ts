@@ -1,4 +1,14 @@
-import { type AgentMessage } from '../../api/agentApi';
+import type { AgentMessage, AgentPlan } from '../../api/agentApi';
+
+export function visiblePlan(plan: AgentPlan | null, messages: AgentMessage[]): AgentPlan | null {
+  if (!plan?.steps.every((step) => step.status === 'done')) return plan;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message.tool_calls?.some((call) => call.name === 'task_plan' && call.status === 'done')) return plan;
+    if (message.role === 'user') return null;
+  }
+  return plan;
+}
 
 function sameJsonValue(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true;

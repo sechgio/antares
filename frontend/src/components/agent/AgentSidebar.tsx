@@ -216,10 +216,7 @@ export function AgentSidebar({
                     </BotHoverCard>
                     {historyToggle(profile.id, profile.name, BOT_HEADER_BUTTON)}
                     {menu.unread && (
-                      <span
-                        aria-hidden="true"
-                        className="mx-1 h-2 w-2 shrink-0 rounded-full bg-[var(--accent-primary)]"
-                      />
+                      <span aria-hidden="true" className="mx-1 h-2 w-2 shrink-0 rounded-full bg-[var(--accent-primary)]" />
                     )}
                   </SidebarItemMenu>
                   {renderHistory(profile.id, profile.name)}

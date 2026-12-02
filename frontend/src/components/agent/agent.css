@@ -695,6 +695,13 @@ button.agent-sidebar-delete > svg {
 .agent-artifact:hover {
   border-color: var(--border-medium);
 }
+
+.agent-spreadsheet {
+  --agent-sheet-paper: #fff;
+  --agent-sheet-ink: #000;
+  --agent-sheet-header: #f3f3f3;
+  --agent-sheet-muted: #5f5f5f;
+}
 .agent-page-card {
   position: relative;
   width: 100%;
