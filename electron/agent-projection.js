@@ -1,6 +1,7 @@
 'use strict';
 
 const { shared, bridge, ctx, commitSessions, conversation, providerCallId } = require('./agent-shared');
+const { pendingUserApprovals } = require('./agent-tool-approval');
 
 const timing = require('./agent-reasoning-timing');
 
@@ -450,7 +451,7 @@ async function conversationSpend(convId) {
 async function projectMessages(conv, session, entriesOverride, historical = false) {
   const convId = session.conversationId;
   const live = historical ? {} : liveFor(convId);
-  const pending = ((await bridge('agent_internal_approvals_pending', { session_id: session.id })).approvals || []).map(
+  const pending = (await pendingUserApprovals(session.id)).map(
     (approval) => {
       const review = shared.approvalReviews.get(approval.id);
       return review ? { ...approval, security_review: { verdict: review.verdict, reason: review.reason } } : approval;

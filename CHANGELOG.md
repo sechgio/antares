@@ -216,6 +216,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - Si falla la compactación del agente, el aviso distingue el error del proveedor de un resumen truncado. Reanudar puede reintentar con el mismo modelo y solo continúa el encargo cuando se guarda un resumen válido.
+- El chat del agente muestra los permisos de terminal solo cuando requieren tu decisión, sin el destello de las autorizaciones automáticas.
 - Los Bots conservan el navegador durante las comprobaciones de cierre y dejan fuera del historial las respuestas que aún deben corregir. Una lectura nueva permite retomar un plan abierto y la última ronda de herramientas puede terminar con una entrega sin pedir Reanudar. Las esperas de procesos locales se despiertan al recibir el aviso de salida y la repetición sin avance se frena aunque el Bot escriba mensajes de progreso.
 - «Ir al final» tiene su propio espacio encima del campo de mensaje del Agente. El historial sigue la respuesta cuando crece y conserva la posición al leer mensajes anteriores.
 - Las páginas embebidas en el chat se muestran aunque nunca informen su altura y reciben el tema al cargar. La captura de recuerdos usa marcas de tiempo enteras, la bandeja de atención no falla con un expediente sin crear y la inicial del avatar respeta emojis y letras compuestas.

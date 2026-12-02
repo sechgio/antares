@@ -8,6 +8,34 @@ const { noteSecurityReview } = require('./agent-turn-state');
 const { redactText: redactTurnSecrets } = require('./turn-log');
 
 const MANUAL_ONLY = new Set(['mail_send', 'slack_post']);
+const terminalApprovalChecks = new Set();
+let terminalApprovalRevision = 0;
+
+function beginTerminalApprovalCheck(channel, sessionId, callId) {
+  if (channel !== 'terminal') return () => {};
+  const check = { sessionId, callId };
+  terminalApprovalChecks.add(check);
+  terminalApprovalRevision += 1;
+  return () => {
+    terminalApprovalChecks.delete(check);
+    terminalApprovalRevision += 1;
+  };
+}
+
+async function pendingUserApprovals(sessionId) {
+  for (;;) {
+    const revision = terminalApprovalRevision;
+    const { approvals = [] } = await bridge('agent_internal_approvals_pending', { session_id: sessionId });
+    if (!approvals.some((approval) => approval.channel === 'terminal')) return approvals;
+    // Python puede haber leído la solicitud antes de que terminara su revisión.
+    if (revision !== terminalApprovalRevision) continue;
+    const checking = new Set();
+    for (const check of terminalApprovalChecks) {
+      if (check.sessionId === sessionId) checking.add(check.callId);
+    }
+    return approvals.filter((approval) => !checking.has(approval.call_id));
+  }
+}
 
 async function resolveToolApproval(deps, admitted, policy, api, context) {
   const { NEVER_AUTO_APPROVE, webAlwaysAllowed, securityReviewWithModel, callKey, waitForDecision, scopedDenyBlock } =
@@ -15,6 +43,7 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
   const { call, spec, session, sessionId, enabledName } = admitted;
   const { mode, rule, channel, scopedRules, mcpIdentity, unattendedApps } = policy;
   const callId = dispatchCallId(call.id, api.taskId);
+  const finishTerminalCheck = beginTerminalApprovalCheck(channel, sessionId, callId);
   let approval;
   try {
     const approvedContext =
@@ -85,6 +114,8 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
     }
   } catch (err) {
     return { block: connectionErrorResult(err) || String((err && err.message) || err) };
+  } finally {
+    finishTerminalCheck();
   }
   shared.approvalsByCall.set(callKey(sessionId, callId), approval.id);
   shared.liveApprovals.add(approval.id);
@@ -110,4 +141,4 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
   }
 }
 
-module.exports = { resolveToolApproval };
+module.exports = { pendingUserApprovals, resolveToolApproval };
