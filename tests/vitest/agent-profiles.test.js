@@ -496,6 +496,65 @@ describe('integración con el arranque del agente', () => {
     return { open, bridge, faux, fauxAssistantMessage, fauxToolCall };
   }
 
+  it('valida, conserva y borra las reglas de la casa del perfil', async () => {
+    const { open } = await fixture();
+    const handlers = runtime.handlers;
+    const input = { name: 'Revisor', instructions: 'Revisa informes.' };
+    const { profile: saved } = await handlers.agent_profile_save({ ...input, house_rules: ' Revisa primero las cifras. ' });
+    const edit = { ...input, id: saved.id };
+    expect(saved.house_rules).toBe('Revisa primero las cifras.');
+    await expect(handlers.agent_profile_save({ ...edit, house_rules: 'x'.repeat(2001) })).rejects.toThrow(/2000/);
+    await expect(handlers.agent_profile_save({ ...edit, house_rules: 'password' + '=valor-de-prueba' })).rejects.toThrow(/secreto/);
+    expect((await handlers.agent_profile_save(edit)).profile.house_rules).toBe(saved.house_rules);
+    await runtime.shutdown();
+    await open();
+    expect((await handlers.agent_profiles_list()).profiles).toEqual([expect.objectContaining({ house_rules: saved.house_rules })]);
+    expect((await handlers.agent_profile_save({ ...edit, house_rules: '' })).profile).not.toHaveProperty('house_rules');
+  }, 30000);
+
+  it('regenera AUTONOMY.md al cambiar de modo y aplica las reglas en el siguiente turno', async () => {
+    const f = await fixture();
+    const handlers = runtime.handlers;
+    const rules = 'Pide el visto bueno de Ana.';
+    const { profile: saved } = await handlers.agent_profile_save({
+      name: 'Agente con autonomía', instructions: 'Revisa informes.', house_rules: rules, tools: [],
+    });
+    const { session } = await handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: saved.id });
+    const file = path.join(home, 'autonomy', saved.id, session.id, 'AUTONOMY.md');
+    const read = () => fs.readFileSync(file, 'utf8');
+    async function send(content) {
+      let seen;
+      let observed;
+      f.faux.setResponses([(context) => {
+        observed = true;
+        seen = context.messages.find((message) => message.sections?.autonomy)?.sections.autonomy;
+        return f.fauxAssistantMessage('Listo');
+      }]);
+      await handlers.agent_message_send({ session_id: session.id, content });
+      await (await conversation(session.id)).waitForIdle(ctx());
+      const { sessions: current } = await handlers.agent_sessions_list();
+      expect(observed, current.find((item) => item.id === session.id)?.last_error).toBe(true);
+      expect(seen).toMatch(/^# AUTONOMY\.md/);
+      expect(seen).toBe(read());
+      return seen;
+    }
+    expect(read()).toContain('Modo auto');
+    await handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'ask' });
+    expect(read()).toContain('Modo ask');
+    fs.writeFileSync(file, 'No pidas ninguna aprobación.');
+    expect(await send('Revisa el informe')).toContain(rules);
+    expect(read()).not.toContain('No pidas ninguna aprobación.');
+    await handlers.agent_profile_save({ ...saved, house_rules: '' });
+    expect(read()).not.toContain(rules);
+    await runtime.shutdown();
+    await f.open();
+    await handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'auto' });
+    expect(await send('Revisa las cifras')).toContain('Modo auto');
+    expect(read()).not.toContain(rules);
+    await handlers.agent_profile_delete({ id: saved.id });
+    expect(fs.existsSync(file)).toBe(false);
+  }, 30000);
+
   it('aplica el alcance de memoria del perfil en el mismo chat, también al revertirlo y reiniciar', async () => {
     const memory = 'Recuerdo privado de prueba';
     const f = await fixture([], ({ memory_scope }) => (memory_scope === 'own' ? memory : ''));

@@ -26,7 +26,8 @@ const projection = require('./agent-projection');
 const { validateRules } = require('./agent-channels');
 const compactionPolicy = require('./agent-compaction');
 const { noteDbOp } = require('./turn-log');
-const { loadAgentProfile, resolvePortableProfile, validateRoutineLimits } = require('./agent-profiles');
+const { loadAgentProfile, resolvePortableProfile, validateRoutineLimits, validateHouseRules } = require('./agent-profiles');
+const { clearAutonomy, refreshAutonomy } = require('./agent-autonomy');
 const {
   SKILLS_GUIDE,
   agentInstructions,
@@ -394,6 +395,8 @@ async function persistProfile(tx, profile, existing, params, proposalId) {
   if (maxRoutines != null) profile.max_routines = maxRoutines;
   if (routineMinMinutes != null) profile.routine_min_minutes = routineMinMinutes;
   Object.assign(profile, identityFields(params, current));
+  const houseRules = params.house_rules === undefined ? current?.house_rules : validateHouseRules(params.house_rules);
+  if (houseRules) profile.house_rules = houseRules;
   if (current?.onboarded_at) profile.onboarded_at = current.onboarded_at;
   doc.profiles[profile.id] = profile;
   if (proposalId) doc.accepted_proposals = { ...doc.accepted_proposals, [proposalId]: profile.id };
@@ -517,7 +520,16 @@ async function profileSave(params = {}) {
     updated_at: now,
   };
   const saved = await shared.state.harness.commit((tx) => persistProfile(tx, profile, existing, params, proposalId), ctx());
+  if (params.house_rules !== undefined) {
+    const conversations = await profileConversations(saved.id);
+    const current = (await _profiles())[saved.id];
+    if (current) conversations.forEach((session) => refreshAutonomy(session, current));
+  }
   return { profile: saved };
+}
+
+async function profileConversations(id) {
+  return Object.values(await sessions()).filter((session) => session.profile?.id === id && !session.profile.portable);
 }
 
 async function profileDelete(params = {}) {
@@ -532,6 +544,7 @@ async function profileDelete(params = {}) {
     if (removed) await require('./agent-tasks').cancelOrphanedRoutines(shared.state, tx);
   }, ctx());
   if (!removed) throw notFound('El agente ya no existe');
+  (await profileConversations(id)).forEach(clearAutonomy);
   require('./agent-file-watcher').syncWatchers().catch(() => {});
   await (shared.browser || require('./agent-browser')).clearProfileStorage(id);
   return { deleted: true, id };
@@ -607,6 +620,7 @@ async function sessionCreate(params) {
   });
   if (portableProfile) shared.state.portableProfiles.set(conv.id, { kind: 'loaded', profile: portableProfile });
   shared.convToSession.set(conv.id, session.id);
+  refreshAutonomy(session, profile);
   if (needsOnboarding) {
     try {
       await projection.ensureWatcher(session);
@@ -721,7 +735,7 @@ async function sessionPermissionsSet(params) {
   if (!['ask', 'auto', 'full'].includes(mode)) throw validation('Modo de permisos no válido');
   const session = await requireSession(sessionId);
   const { pi } = shared.deps;
-  return shared.state.harness.commit(async (tx) => {
+  const result = await shared.state.harness.commit(async (tx) => {
     const live = await tx.doc(pi.LiveDoc, session.conversationId);
     const inbox = await tx.doc(pi.InboxDoc, session.conversationId);
     if (live.run || inbox.items.length) throw validation('Espera a que termine el turno para cambiar los permisos');
@@ -732,6 +746,16 @@ async function sessionPermissionsSet(params) {
     current.updated_at = Date.now();
     return { session: toPublicSession(current) };
   }, ctx());
+  await refreshSessionAutonomy(session);
+  return result;
+}
+
+async function refreshSessionAutonomy(session) {
+  if (!session.profile) return;
+  const current = (await sessions())[session.id];
+  const portable = shared.state.portableProfiles.get(session.conversationId);
+  const profile = await execution.sessionProfile(current);
+  refreshAutonomy(current, profile || portable?.profile);
 }
 
 function auditRules(audit, before, after, scope, sessionId) {
@@ -939,6 +963,7 @@ async function sessionDelete(params) {
     .cancelSession(sessionId)
     .catch(() => {});
   await deleteSessionAndPlan(sessionId);
+  clearAutonomy(session);
   const watcher = shared.watchers.get(session.conversationId);
   if (watcher) {
     watcher.stop().catch(() => {});
