@@ -1,4 +1,5 @@
 import { _invoke, AntaresAPIError } from './core';
+import { createConcurrencyLimiter } from '../utils/concurrency';
 import type { AgentDelegation, AgentRole, AgentRoom } from './agentDelegation';
 import type { AgentPlanStatus } from './agentPlan';
 import type { CanvasDocument } from '../components/canvas/types';
@@ -563,6 +564,13 @@ export interface AgentDailyUsage {
   cost_usd: number | null;
 }
 
+type AgentArtifactActionResult = { png_base64?: string; html?: string; pages?: number; sha256?: string; reviewed?: boolean; approval?: AgentApproval; cancelled?: boolean; opened?: boolean; url?: string; design_current?: boolean;
+  revisions?: { revision: number; parent_revision: number | null; at?: number; provenance?: Record<string, unknown>; files?: { index?: number; name?: string; sha256?: string; bytes?: number; available?: boolean }[] }[];
+  tombstoned?: boolean; restored?: number };
+
+// Electron admits 8 pending calls per method; previews share half so a gallery never starves save/print/open.
+const runArtifactPreviewLimited = createConcurrencyLimiter(4);
+
 export const agentApi = {
   agentSettingsGet: () => _invoke<{ keep_awake: boolean }>('agent_settings_get'),
   agentSettingsSet: (keepAwake: boolean) =>
@@ -731,10 +739,10 @@ export const agentApi = {
   agentArtifactAction: (params: { session_id: string; artifact_id: string; file_index: number; action: 'preview' | 'embed' | 'review' | 'open' | 'open_in_browser' | 'save' | 'print' | 'versions' | 'restore' | 'save_design_adjustments';
     color_scheme?: 'light' | 'dark';
     adjustments?: Record<string, Record<string, string | number>>;
-    request_id?: string; sha256?: string; page?: number; full_size?: boolean; printer_name?: string; copies?: number; pages?: string; duplex?: string; quality?: string; revision?: number }) =>
-    _invoke<{ png_base64?: string; html?: string; pages?: number; sha256?: string; reviewed?: boolean; approval?: AgentApproval; cancelled?: boolean; opened?: boolean; url?: string; design_current?: boolean;
-      revisions?: { revision: number; parent_revision: number | null; at?: number; provenance?: Record<string, unknown>; files?: { index?: number; name?: string; sha256?: string; bytes?: number; available?: boolean }[] }[];
-      tombstoned?: boolean; restored?: number }>('agent_artifact_action', params),
+    request_id?: string; sha256?: string; page?: number; full_size?: boolean; printer_name?: string; copies?: number; pages?: string; duplex?: string; quality?: string; revision?: number }) => {
+    const call = () => _invoke<AgentArtifactActionResult>('agent_artifact_action', params);
+    return params.action === 'preview' || params.action === 'embed' ? runArtifactPreviewLimited(call) : call();
+  },
 
   agentPrintersList: () => _invoke<{ printers: { name: string; default: boolean }[] }>('printers_list'),
 
