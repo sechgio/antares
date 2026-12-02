@@ -228,11 +228,21 @@ export interface AgentAttachment {
 export type AgentFilePreviewTarget = { kind: 'attachment'; id: string; name: string } | { kind: 'resource'; resource: string };
 export type AgentFileInfo = { resource: string } & ({ exists: true; name: string; size: number; mtime_ms: number } | { exists: false });
 export type AgentDocumentBlock = { kind: 'paragraph'; text: string; style: string } | { kind: 'table'; rows: string[][] };
+/** Excel appearance of a cell; `num` marks values Excel right-aligns by default, borders are CSS shorthands. */
+export type AgentCellStyle = {
+  b?: 1; i?: 1; u?: 1; s?: 1; num?: 1; wrap?: 1; size?: number; color?: string; bg?: string;
+  align?: 'left' | 'center' | 'right'; valign?: 'top' | 'middle'; bt?: string; br?: string; bb?: string; bl?: string;
+};
+/** One page of a sheet. Layout fields come only from .xlsx files; merges are [row1, col1, row2, col2] with 1-based rows and 0-based columns. */
+export type AgentSheetPage = {
+  sheets: string[]; sheet: number; page: number; pages: number; total_rows: number; total_columns: number;
+  rows: string[][]; row_start: number; truncated: boolean; columns?: number[]; heights?: (number | null)[];
+  styles?: number[][]; palette?: AgentCellStyle[]; merges?: [number, number, number, number][];
+};
 export type AgentFilePreview = { name: string; size: number } & (
   | { kind: 'pdf'; png_base64: string; pages: number; page: number }
   | { kind: 'image'; png_base64: string; width: number; height: number }
-  | { kind: 'spreadsheet'; sheets: string[]; sheet: number; page: number; pages: number; total_rows: number;
-      total_columns: number; rows: string[][]; row_start: number; truncated: boolean }
+  | ({ kind: 'spreadsheet' } & AgentSheetPage)
   | { kind: 'document'; blocks: AgentDocumentBlock[]; truncated: boolean }
   | { kind: 'text'; text: string; truncated: boolean }
 );
