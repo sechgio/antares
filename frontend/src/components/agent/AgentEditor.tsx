@@ -12,6 +12,7 @@ import Textarea from '../ui/Textarea';
 import Toggle from '../ui/Toggle';
 import { AGENT_AVATAR_COLORS, BOT_MASCOT_IDS, BotAvatar, botMascotFor } from './AgentAvatar';
 import AgentRoutines, { AgentRoutineLimits } from './AgentRoutines';
+import { AgentProactiveFields, initialProactive } from './AgentProactive';
 import BotTemplatePicker from './BotTemplatePicker';
 import ModelPicker from './ModelPicker';
 import { METHOD_LABELS } from './methodLabels';
@@ -70,6 +71,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
   const [maxRoutines, setMaxRoutines] = useState(profile?.max_routines?.toString() ?? '');
   const [routineMinMinutes, setRoutineMinMinutes] = useState(profile?.routine_min_minutes?.toString() ?? '');
   const [dreaming, setDreaming] = useState(profile?.dreaming ?? false);
+  const [proactive, setProactive] = useState(() => initialProactive(profile));
   const [recencyHalfLife, setRecencyHalfLife] = useState(String(profile?.recency_half_life_days ?? 14));
   const [instructions, setInstructions] = useState(draft.instructions);
   const [starter, setStarter] = useState(profile?.starter ?? '');
@@ -124,6 +126,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
           ? { routine_min_minutes: routineMinMinutes ? Number(routineMinMinutes) : null }
           : {}),
         dreaming,
+        proactive,
         recency_half_life_days: recencyDays,
         model: model ?? null,
         fallback_models: fallbackModels,
@@ -444,6 +447,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
             ))}
           </div>
         </div>
+        <AgentProactiveFields settings={proactive} onChange={setProactive} />
         {profile && <AgentRoutines profileId={profile.id} maxRoutines={profile.max_routines}
           routineMinMinutes={profile.routine_min_minutes} />}
         <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
@@ -453,7 +457,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
           Estas indicaciones se copian al crear una conversación. Las conversaciones existentes conservan las indicaciones con las que se crearon.
         </p>
         <p className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">
-          El agente no se ejecuta solo: lo abres cuando lo necesitas y sus acciones siguen el modo de permisos de la conversación.
+          Las acciones del agente siguen el modo de permisos de la conversación. Las revisiones proactivas solo leen el estado de tus encargos.
         </p>
         </details>}
       </fieldset>

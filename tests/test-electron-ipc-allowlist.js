@@ -1,6 +1,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
+const { assertNativeInput } = require('../electron/ipc-native-input');
 
 const ROOT = path.resolve(__dirname, '..');
 const API_PATH = path.join(ROOT, 'frontend', 'src', 'api.ts');
@@ -19,6 +21,18 @@ if (readSettings.handler !== 'native:agent' || !readSettings.idempotent || write
   || [readSettings, writeSettings].some((spec) => spec.internal || spec.orchestratable)) {
   throw new Error('El ajuste de suspensión solo debe estar disponible desde el renderer validado');
 }
+const { agent_tasks_run: runTask, agent_tasks_cancel: cancelTask } = memoryShare;
+if (!profileSave.inputSchema.properties.proactive || profileSave.inputSchema.required.includes('proactive') ||
+  !writeSettings.inputSchema.properties.proactive_daily_turns ||
+  ![runTask, cancelTask].every(({ inputSchema, handler, internal, orchestratable }) =>
+    handler === 'native:agent' && !internal && !orchestratable &&
+    inputSchema.properties.idea.type === 'boolean' && !inputSchema.required.includes('idea'))) {
+  throw new Error('La configuración y las acciones proactivas amplían los métodos públicos con campos opcionales');
+}
+assert.doesNotThrow(() => assertNativeInput(writeSettings.inputSchema, { keep_awake: false }));
+assert.doesNotThrow(() => assertNativeInput(writeSettings.inputSchema, { proactive_daily_turns: 4 }));
+assert.throws(() => assertNativeInput(writeSettings.inputSchema, {}), /no cumplen el esquema/);
+assert.throws(() => assertNativeInput(writeSettings.inputSchema, { proactive_daily_turns: 31 }), /no cumplen el esquema/);
 if (memoryShare.agent_memory_share.handler !== 'native:agent' || memoryShare.agent_internal_memory_share.internal !== true) {
   throw new Error('Compartir memoria valida los perfiles en Electron y reserva la escritura para el backend interno');
 }

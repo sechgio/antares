@@ -1,7 +1,7 @@
 import React, { useState, Suspense, useCallback, useEffect, startTransition } from 'react';
 import Sidebar from './components/layout/Sidebar';
 import TitleBar from './components/layout/TitleBar';
-import { ToastProvider } from './hooks/useToast';
+import { ToastProvider, useToast } from './hooks/useToast';
 import { DialogProvider } from './hooks/useDialog';
 import { useKeyboardShortcut } from './hooks/useKeyboardShortcut';
 import ToastContainer from './components/ui/Toast';
@@ -193,7 +193,17 @@ function AuthGate() {
   return <AppContent />;
 }
 
+function isProactiveAttention(method: string, params: unknown) {
+  return method === 'agent.changed' && !!params && typeof params === 'object'
+    && 'proactive' in params && params.proactive === true && 'attention' in params && params.attention === true;
+}
+
+function isRendererToolNotification(method: string, params: unknown): params is Record<string, unknown> {
+  return method === 'agent.renderer-tool' && !!params && typeof params === 'object';
+}
+
 function AppContent() {
+  const { addToast } = useToast();
   const { user, loading: authLoading } = useAuth();
   const [activeTab, setActiveTab] = useState<TabId>(DEFAULT_TAB);
   const [canvasMounted, setCanvasMounted] = useState(false);
@@ -248,8 +258,12 @@ function AppContent() {
 
   useEffect(() => {
     return onNotify(async (method, params) => {
-      if (method === 'agent.renderer-tool' && params && typeof params === 'object') {
-        const request = params as Record<string, unknown>;
+      if (isProactiveAttention(method, params)) {
+        addToast({ message: 'Tienes novedades en Tareas de los Bots.', type: 'info' });
+        return;
+      }
+      if (isRendererToolNotification(method, params)) {
+        const request = params;
         if (typeof request.id !== 'string' || typeof request.method !== 'string') return;
         try {
           const { executeRendererTool } = await import('./components/agent/rendererTools');
@@ -280,7 +294,7 @@ function AppContent() {
         });
       }
     });
-  }, []);
+  }, [addToast]);
 
   useEffect(() => {
     if (import.meta.env.MODE === 'test') return;
