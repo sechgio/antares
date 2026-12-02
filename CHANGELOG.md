@@ -67,6 +67,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+- Ctrl+B abre y cierra el panel lateral al instante, y los atajos Ctrl+6, Ctrl+7 y Ctrl+Shift+D abren Configuración sin animación. Con el ratón, el panel lateral se desliza sobre el contenido en lugar de empujarlo y Configuración se cierra con la misma transición que los demás diálogos. El panel flotante de la barra lateral espera un instante antes de abrirse, así que cruzar el rail con el puntero ya no lo hace parpadear. El menú de cuenta y la lista de temas de Apariencia aparecen desde su botón. Cambiar de sección en Configuración es instantáneo y, con movimiento reducido, los diálogos aparecen con un fundido sin escalar.
 - La presentación de los agentes nuevos hace una pregunta a la vez. Las tarjetas del chat muestran opciones en filas y se adaptan al tema de Apariencia.
 - En el chat de un agente, **Enviar** e Intro añaden indicaciones al encargo en curso en el orden en que las envías. Las aprobaciones pendientes siguen a la espera de tu decisión.
 - La ventana de trabajo del agente llega a 256.000 tokens según el modelo. Al compactar, conserva extractos del encargo y de las correcciones recientes junto con rutas editadas y errores registrados. Las lecturas de archivo idénticas se abrevian en el contexto.

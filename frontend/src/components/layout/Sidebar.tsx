@@ -48,6 +48,7 @@ const RAIL_WIDTH = 52;
 const PANEL_WIDTH = 232;
 const ACCOUNT_MENU_WIDTH = 264;
 const PEEK_CLOSE_DELAY_MS = 180;
+const PEEK_OPEN_DELAY_MS = 120;
 const PEEK_INSET = 6;
 const PANEL_TRANSITION_MS = 260;
 
@@ -182,6 +183,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
 
   const [peeking, setPeeking] = useState(false);
   const peekTimer = useRef<number | undefined>(undefined);
+  const [snapPanel, setSnapPanel] = useState(false);
 
   const cancelPeekClose = useCallback(() => window.clearTimeout(peekTimer.current), []);
   const closePeek = useCallback(() => {
@@ -195,10 +197,17 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
 
   const toggleExpanded = useCallback(() => {
     closePeek();
+    setSnapPanel(false);
     setExpanded((value) => !value);
   }, [closePeek]);
 
-  useKeyboardShortcut('b', toggleExpanded, { ctrl: true, preventDefault: true });
+  const toggleExpandedFromKeyboard = useCallback(() => {
+    closePeek();
+    setSnapPanel(true);
+    setExpanded((value) => !value);
+  }, [closePeek]);
+
+  useKeyboardShortcut('b', toggleExpandedFromKeyboard, { ctrl: true, preventDefault: true });
 
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
 
@@ -206,7 +215,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
   const [prevExpanded, setPrevExpanded] = useState(expanded);
   if (prevExpanded !== expanded) {
     setPrevExpanded(expanded);
-    setPanelClosing(!expanded);
+    setPanelClosing(!expanded && !snapPanel);
   }
   useEffect(() => {
     if (!panelClosing) return;
@@ -223,15 +232,23 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
     return () => window.removeEventListener('keydown', onKey);
   }, [closePeek, peeking]);
 
-  const peekGroup = (groupId: string) => {
+  const peekGroup = (groupId: string, immediate = false) => {
     if (expanded) return;
     cancelPeekClose();
-    setBrowsed({ tab: activeTab, group: groupId });
-    setPeeking(true);
+    const open = () => {
+      setBrowsed({ tab: activeTab, group: groupId });
+      setPeeking(true);
+    };
+    if (immediate || peeking) {
+      open();
+      return;
+    }
+    peekTimer.current = window.setTimeout(open, PEEK_OPEN_DELAY_MS);
   };
 
   const showGroup = (groupId: string) => {
     closePeek();
+    setSnapPanel(false);
     setBrowsed({ tab: activeTab, group: groupId });
     if (groupId !== shownGroupId || !expanded) setExpanded(true);
     else setExpanded(false);
@@ -338,7 +355,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
                     aria-pressed={isShown}
                     onClick={() => (directTab ? openTab(directTab) : showGroup(group.id))}
                     onMouseEnter={directTab ? undefined : () => peekGroup(group.id)}
-                    onFocus={directTab ? undefined : () => peekGroup(group.id)}
+                    onFocus={directTab ? undefined : () => peekGroup(group.id, true)}
                     className={cn(RAIL_ICON, isShown || (!panelVisible && hasActive) ? RAIL_ICON_ON : RAIL_ICON_IDLE)}
                   >
                     <Icon className="size-[18px]" strokeWidth={1.6} />
@@ -383,15 +400,16 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
           aria-hidden={!expanded}
           inert={!expanded ? true : undefined}
           className={cn(
-            'shrink-0 overflow-hidden rounded-l-2xl transition-[width] duration-[260ms] ease-[var(--ease-drawer)] motion-reduce:transition-none',
+            'relative shrink-0 rounded-l-2xl',
             !expanded && 'pointer-events-none',
           )}
           style={{ width: expanded ? PANEL_WIDTH : 0 }}
         >
           <div
             className={cn(
-              'flex h-full flex-col rounded-l-2xl border-r border-[var(--sidebar-border)] bg-[var(--bg-surface)] text-[var(--sidebar-foreground)] transition-[opacity,transform] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none',
-              expanded ? 'translate-x-0 opacity-100' : '-translate-x-3 opacity-0',
+              'flex h-full flex-col rounded-l-2xl border-r border-[var(--sidebar-border)] bg-[var(--bg-surface)] text-[var(--sidebar-foreground)] absolute inset-y-0 left-0 z-[5] transition-transform duration-[260ms] ease-[var(--ease-drawer)] motion-reduce:transition-none',
+              expanded ? 'translate-x-0' : '-translate-x-full',
+              snapPanel && 'transition-none',
             )}
             style={{ width: PANEL_WIDTH }}
           >
@@ -425,7 +443,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
           role="menu"
           aria-label="Cuenta"
           data-testid="sidebar-account-menu"
-          className="fixed z-50 flex flex-col rounded-xl border border-[var(--border-medium)] bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-surface))] p-1 text-[var(--popover-foreground)] shadow-lg"
+          className="sidebar-menu-in fixed z-50 flex flex-col rounded-xl border border-[var(--border-medium)] bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-surface))] p-1 text-[var(--popover-foreground)] shadow-lg"
           style={{
             top: account.position?.top ?? -9999,
             left: account.position?.left ?? -9999,

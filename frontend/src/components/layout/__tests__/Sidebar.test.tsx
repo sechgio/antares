@@ -164,6 +164,16 @@ describe('Sidebar', () => {
     }
   });
 
+  it('collapses instantly when toggled with Ctrl+B', () => {
+    renderSidebar();
+    const heading = screen.getByRole('heading', { name: 'Producción' });
+
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+
+    expect(screen.getByTestId('app-sidebar')).toHaveAttribute('data-expanded', 'false');
+    expect(heading).not.toBeInTheDocument();
+  });
+
   it('collapses the panel when clicking the group already shown', () => {
     renderSidebar();
 
@@ -179,6 +189,7 @@ describe('Sidebar', () => {
       fireEvent.click(screen.getByTestId('sidebar-toggle'));
 
       fireEvent.mouseEnter(screen.getByTestId('sidebar-group-herramientas'));
+      act(() => { vi.advanceTimersByTime(120); });
       const peek = screen.getByTestId('sidebar-peek');
       expect(peek).toHaveAttribute('aria-hidden', 'false');
       expect(within(peek).getByRole('heading', { name: 'Herramientas' })).toBeInTheDocument();
@@ -192,6 +203,22 @@ describe('Sidebar', () => {
       fireEvent.mouseLeave(peek);
       act(() => { vi.advanceTimersByTime(500); });
       expect(peek).toHaveAttribute('aria-hidden', 'true');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not peek when the pointer only passes over a rail icon', () => {
+    vi.useFakeTimers();
+    try {
+      renderSidebar();
+      fireEvent.click(screen.getByTestId('sidebar-toggle'));
+
+      fireEvent.mouseEnter(screen.getByTestId('sidebar-group-herramientas'));
+      fireEvent.mouseLeave(screen.getByTestId('app-sidebar'));
+      act(() => { vi.advanceTimersByTime(500); });
+
+      expect(screen.getByTestId('sidebar-peek')).toHaveAttribute('aria-hidden', 'true');
     } finally {
       vi.useRealTimers();
     }
@@ -219,27 +246,39 @@ describe('Sidebar', () => {
   });
 
   it('pins the peeked panel from its header button', () => {
-    renderSidebar();
-    fireEvent.click(screen.getByTestId('sidebar-toggle'));
+    vi.useFakeTimers();
+    try {
+      renderSidebar();
+      fireEvent.click(screen.getByTestId('sidebar-toggle'));
 
-    fireEvent.mouseEnter(screen.getByTestId('sidebar-group-reportes'));
-    fireEvent.click(within(screen.getByTestId('sidebar-peek')).getByRole('button', { name: 'Fijar panel' }));
+      fireEvent.mouseEnter(screen.getByTestId('sidebar-group-reportes'));
+      act(() => { vi.advanceTimersByTime(120); });
+      fireEvent.click(within(screen.getByTestId('sidebar-peek')).getByRole('button', { name: 'Fijar panel' }));
 
-    expect(screen.getByTestId('app-sidebar')).toHaveAttribute('data-expanded', 'true');
-    expect(screen.queryByTestId('sidebar-peek')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Reportes' })).toBeInTheDocument();
+      expect(screen.getByTestId('app-sidebar')).toHaveAttribute('data-expanded', 'true');
+      expect(screen.queryByTestId('sidebar-peek')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Reportes' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('closes the peek after choosing a section', () => {
-    const onTabChange = vi.fn();
-    renderSidebar({ onTabChange });
-    fireEvent.click(screen.getByTestId('sidebar-toggle'));
+    vi.useFakeTimers();
+    try {
+      const onTabChange = vi.fn();
+      renderSidebar({ onTabChange });
+      fireEvent.click(screen.getByTestId('sidebar-toggle'));
 
-    fireEvent.mouseEnter(screen.getByTestId('sidebar-group-herramientas'));
-    fireEvent.click(within(screen.getByTestId('sidebar-peek')).getByRole('button', { name: 'Ubicaciones' }));
+      fireEvent.mouseEnter(screen.getByTestId('sidebar-group-herramientas'));
+      act(() => { vi.advanceTimersByTime(120); });
+      fireEvent.click(within(screen.getByTestId('sidebar-peek')).getByRole('button', { name: 'Ubicaciones' }));
 
-    expect(onTabChange).toHaveBeenCalledWith('ubicaciones');
-    expect(screen.getByTestId('sidebar-peek')).toHaveAttribute('aria-hidden', 'true');
+      expect(onTabChange).toHaveBeenCalledWith('ubicaciones');
+      expect(screen.getByTestId('sidebar-peek')).toHaveAttribute('aria-hidden', 'true');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('toggles the panel with Ctrl+B', () => {

@@ -520,6 +520,14 @@ html.theme-light {
     transform-origin: top left;
     animation: agentPopoverIn 140ms var(--ease-out);
   }
+  .sidebar-menu-in {
+    transform-origin: bottom left;
+    animation: sidebarMenuIn 140ms var(--ease-out);
+  }
+  .dropdown-in {
+    transform-origin: top center;
+    animation: appDatePickerIn 150ms var(--ease-out);
+  }
   .agent-trace-in {
     animation: agentTraceIn 180ms var(--ease-out);
   }
@@ -568,6 +576,11 @@ html.theme-light {
 @keyframes agentPopoverIn {
   from { opacity: 0; transform: translateY(-4px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes sidebarMenuIn {
+  from { opacity: 0; transform: translateX(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
 }
 
 @keyframes agentTraceIn {
@@ -674,14 +687,18 @@ html.theme-light {
   animation: lg-shimmer 6s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
+  .sidebar-menu-in,
+  .dropdown-in,
   .agent-popover-in,
   .agent-trace-in,
-  .animate-fade-in,
-  .animate-scale-in,
   .animate-shimmer,
   .animate-pulse,
   .app-toast-in {
     animation: none;
+  }
+
+  .animate-scale-in {
+    animation: fadeIn 160ms var(--ease-out) forwards;
   }
 
   .app-toast-shell {
