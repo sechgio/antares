@@ -76,6 +76,7 @@ export default function SidebarItemMenu({
   hidden,
   section,
   className,
+  revealOnHover = false,
   children,
   onPin,
   onUnread,
@@ -96,6 +97,7 @@ export default function SidebarItemMenu({
   hidden: boolean;
   section?: string;
   className: string;
+  revealOnHover?: boolean;
   children: ReactNode;
   onPin: (on: boolean) => void;
   onUnread: (on: boolean) => void;
@@ -214,7 +216,7 @@ export default function SidebarItemMenu({
           setOrganizing(false);
           menu.toggle();
         }}
-        className={`absolute right-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] group-hover:visible group-focus-within:visible ${menu.isOpen ? 'visible' : 'invisible'}`}
+        className={`absolute right-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] ${revealOnHover && !menu.isOpen ? 'invisible group-hover:visible group-focus-within:visible' : ''}`}
       >
         <MoreHorizontal size={16} />
       </Button>

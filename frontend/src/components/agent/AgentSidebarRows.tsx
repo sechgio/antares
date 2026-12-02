@@ -29,7 +29,7 @@ export function SessionRow({
     >
       <button
         type="button"
-        className={`flex h-full min-w-0 flex-1 items-center gap-1.5 text-left text-base leading-normal group-hover:pr-6 group-focus-within:pr-6 group-data-[open]:pr-6 ${active || menu.unread ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'} ${menu.unread ? 'font-medium' : ''}`}
+        className={`flex h-full min-w-0 flex-1 items-center gap-1.5 text-left text-base leading-normal pr-6 ${active || menu.unread ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'} ${menu.unread ? 'font-medium' : ''}`}
         title={session.title || 'Conversación'}
         aria-current={active ? 'page' : undefined}
         onClick={onSelect}
