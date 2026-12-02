@@ -4,6 +4,7 @@ const { EventEmitter, once } = require('node:events');
 const { assert, finish } = require('./helpers/harness');
 const { shared } = require('../electron/agent-shared');
 const { notifyChanged, projectMessages, transcriptEntries, transcriptAround, searchTranscript, transcriptOrigin } = require('../electron/agent-projection');
+const { resolveToolApproval } = require('../electron/agent-tool-approval');
 
 shared.deps = {
   chord: { BACKGROUND_CONTEXT: {} }, pi: { UsageDoc: {} },
@@ -16,6 +17,108 @@ async function project(contents) {
     model: [{ role: 'user', content, timestamp: index + 1 }] }));
   return (await projectMessages({ entries: async () => ({ items: entries.reverse() }) },
     { id: 'session', conversationId: 'conversation' })).messages;
+}
+
+async function testTerminalApprovalProjection() {
+  const session = { id: 'terminal-session', conversationId: 'terminal-conversation' };
+  const call = { id: 'terminal-call', name: 'shell_run', arguments: { command: 'Get-Location' } };
+  const approval = { id: 'terminal-approval', call_id: call.id, session_id: session.id, method: call.name,
+    channel: 'terminal', status: 'pending' };
+  const recovered = { ...approval, id: 'recovered', call_id: 'previous-call' };
+  const conv = { agent: async () => ({ tools: [{ name: call.name }] }) };
+  const entries = [{ kind: 'pi.assistant', id: 1,
+    model: [{ role: 'assistant', content: [{ ...call, type: 'toolCall' }] }] }];
+  const projectTerminal = () => projectMessages(conv, session, entries);
+  const readGate = Promise.withResolvers();
+  const readStarted = Promise.withResolvers();
+  const held = Promise.withResolvers();
+  const deciding = Promise.withResolvers();
+  let readInFlight = false;
+  let request;
+  const originalBridge = shared.deps.bridge;
+  const originalHarness = shared.state.harness;
+  shared.state.harness = {
+    snapshot: async () => ({ sessions: { [session.id]: session }, models: {} }),
+    conversation: async () => conv,
+  };
+  shared.deps.bridge = async (method, params) => {
+    if (method === 'agent_internal_approval_ensure') {
+      request = { ...approval, call_id: params.call_id };
+      return { approval: { ...request } };
+    }
+    if (method === 'agent_internal_approval_decide') {
+      deciding.resolve();
+      await held.promise;
+      request.status = params.approve ? 'approved' : 'denied';
+      return { approval: { ...request, source: params.source } };
+    }
+    if (method === 'agent_internal_approval_status') return { approval: { ...request } };
+    if (method !== 'agent_internal_approvals_pending') return originalBridge(method, params);
+    const approvals = [recovered, ...(request?.status === 'pending' ? [{ ...request }] : [])];
+    if (readInFlight) {
+      readInFlight = false;
+      readStarted.resolve();
+      await readGate.promise;
+    }
+    return { approvals };
+  };
+  const run = (mode, securityReviewWithModel, waitForDecision) => resolveToolApproval(
+    { NEVER_AUTO_APPROVE: new Set(), callKey: (sid, id) => `${sid}:${id}`, webAlwaysAllowed: () => false,
+      securityReviewWithModel, waitForDecision },
+    { call, spec: { kind: 'backend' }, session, sessionId: session.id, enabledName: call.name },
+    { mode, channel: 'terminal', scopedRules: [] },
+    { conversationId: session.conversationId, taskId: 'run' },
+    {},
+  );
+  const reach = (checkpoint, operation) => Promise.race([
+    checkpoint.promise,
+    operation.then(() => { throw new Error('La operación terminó antes del punto de control'); }),
+  ]);
+  try {
+    const auto = run('full');
+    await reach(deciding, auto);
+    const during = await projectTerminal();
+    assert(during.pending.map((item) => item.id).join() === recovered.id,
+      'el chat conserva la solicitud recuperada y oculta la solicitud que Acceso completo está resolviendo');
+    readInFlight = true;
+    const staleRead = projectTerminal();
+    await reach(readStarted, staleRead);
+    held.resolve();
+    assert(await auto === undefined && request.status === 'approved', 'la autorización automática sigue funcionando');
+    readGate.resolve();
+    assert((await staleRead).pending.map((item) => item.id).join() === recovered.id,
+      'una respuesta atrasada de Python no vuelve a publicar la solicitud ya resuelta');
+
+    const reviewStarted = Promise.withResolvers();
+    const review = Promise.withResolvers();
+    const waiting = Promise.withResolvers();
+    const manualDecision = Promise.withResolvers();
+    const manual = run('ask', () => {
+      reviewStarted.resolve();
+      return review.promise;
+    }, () => {
+      waiting.resolve();
+      return manualDecision.promise;
+    });
+    await reach(reviewStarted, manual);
+    assert((await projectTerminal()).pending.map((item) => item.id).join() === recovered.id,
+      'la tarjeta de terminal aún no aparece mientras el revisor evalúa el comando');
+    review.resolve('{"verdict":"caution","reason":"Revisar el comando"}');
+    await reach(waiting, manual);
+    const ready = await projectTerminal();
+    assert(ready.pending.some((item) => item.id === approval.id && item.security_review?.verdict === 'caution'),
+      'la solicitud manual aparece con el resultado de la revisión');
+    request.status = 'denied';
+    manualDecision.resolve();
+    assert((await manual).block === 'El usuario rechazó esta acción', 'rechazar sigue bloqueando la acción');
+    assert((await projectTerminal()).pending.map((item) => item.id).join() === recovered.id,
+      'la tarjeta manual se retira al resolver la solicitud');
+  } finally {
+    shared.deps.bridge = originalBridge;
+    shared.state.harness = originalHarness;
+    shared.approvalsByCall.delete(`${session.id}:${call.id}@task:run`);
+    shared.convToSession.delete(session.conversationId);
+  }
 }
 
 async function main() {
@@ -138,6 +241,7 @@ async function main() {
   } finally {
     clearTimeout(timeout);
   }
+  await testTerminalApprovalProjection();
   finish();
 }
 
