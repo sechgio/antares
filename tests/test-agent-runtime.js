@@ -1877,6 +1877,55 @@ async function main() {
 
   {
     const { bridge } = makeBridge();
+    let releaseCatalog;
+    const slowCatalog = new Promise((resolve) => {
+      releaseCatalog = () =>
+        resolve({ skills: [{ id: 'c'.repeat(24), name: 'lenta', description: 'Skill de un escaneo lento' }] });
+    });
+    const skillsBridge = async (method, params) => {
+      if (method === 'agent_internal_tools') {
+        const catalog = await bridge(method, params);
+        catalog.tools.push({
+          name: 'skills_read',
+          module: 'agent',
+          kind: 'backend',
+          gated: false,
+          inputSchema: { type: 'object', properties: { skill_id: { type: 'string' } } },
+        });
+        return catalog;
+      }
+      if (method === 'agent_skills_list') return slowCatalog;
+      return bridge(method, params);
+    };
+    await openFaux([fauxAssistantMessage('uno'), fauxAssistantMessage('dos')], skillsBridge);
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const initial = (await runtime.handlers.agent_tools_list({ session_id: session.id })).tools;
+    await runtime.handlers.agent_tools_set({
+      session_id: session.id,
+      names: [...new Set([...initial.filter((tool) => tool.enabled).map((tool) => tool.name), 'skills_read'])],
+    });
+    const context = runtime._internal.shared.deps.chord.BACKGROUND_CONTEXT;
+    const indexes = async () => {
+      const state = runtime._internal.state();
+      const map = await state.harness.snapshot(state.SessionsDoc, context);
+      const conv = await state.harness.conversation(map.sessions[session.id].conversationId, context);
+      return JSON.stringify((await conv.entries({}, 500, undefined, context)).items).split('Skills disponibles.').length - 1;
+    };
+    const started = Date.now();
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Empieza' });
+    assert(Date.now() - started < 4000, 'un catálogo de skills lento no retiene el envío');
+    assert(await waitIdle(session.id), 'el turno termina');
+    assert((await indexes()) === 0, 'sin catálogo todavía no se envía índice');
+    releaseCatalog();
+    await slowCatalog;
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Sigue' });
+    assert(await waitIdle(session.id), 'el turno termina');
+    assert((await indexes()) === 1, 'el catálogo terminado en segundo plano llega en el siguiente mensaje');
+    await runtime.shutdown();
+  }
+
+  {
+    const { bridge } = makeBridge();
     const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
     const { fauxProvider } = await import('@earendil-works/pi-ai');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-model-'));
@@ -5857,6 +5906,27 @@ async function main() {
     assert(faux.getPendingResponseCount() === 0, 'la verificación de cierre se pide una sola vez');
     assert(await waitFor(() => released.length === 1), 'el navegador se libera al terminar el turno');
     assert(released[0] === session.id, 'se libera el navegador de esta conversación');
+
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('write_effect', { path: 'informe.txt' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage([fauxToolCall('write_effect', { path: 'anexo.txt' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Informe escrito.'),
+      fauxAssistantMessage('Informe entregado.'),
+    ]);
+    const { session: resumed } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_session_permissions_set({ id: resumed.id, permission_mode: 'full' });
+    const state = runtime._internal.state();
+    await state.harness.commit(async (tx) => {
+      const sessions = (await tx.doc(state.SessionsDoc)).sessions;
+      sessions[resumed.id].continuation = { reason: 'tool_budget', rounds: 40, pending_steps: [], created_at: Date.now() };
+    }, runtime._internal.shared.deps.chord.BACKGROUND_CONTEXT);
+    await runtime.handlers.agent_message_send({ session_id: resumed.id, content: 'continúa el informe' });
+    assert(await waitIdle(resumed.id), 'el turno reanudado termina sin volver a observar');
+    const delivered = await runtime.handlers.agent_messages_list({ session_id: resumed.id });
+    assert(
+      delivered.messages.at(-1).content === 'Informe entregado.' && !delivered.can_resume && !delivered.resumable,
+      'una entrega final borra la continuación aunque las últimas acciones no se observaran',
+    );
     browserRelease.mock.restore();
     await runtime.shutdown();
   }

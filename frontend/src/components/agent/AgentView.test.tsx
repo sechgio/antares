@@ -2864,6 +2864,9 @@ it('confirma la recepción solo tras la admisión y conserva ese recibo si falla
   const receipts = within(screen.getByRole('region', { name: 'Estado de los envíos' }));
   expect(receipts.getByText('Enviando mensaje…')).toBeVisible();
   expect(receipts.queryByText('Mensaje recibido.')).not.toBeInTheDocument();
+  const transcript = within(screen.getByRole('region', { name: 'Mensajes' }));
+  expect(transcript.getByText('Enviando tu mensaje')).toBeVisible();
+  expect(transcript.queryByText('Trabajando en ello')).not.toBeInTheDocument();
   list.mockRejectedValue(new Error('No se pudo leer el historial'));
   await act(async () => { admitted.resolve({ accepted: true }); });
   expect(receipts.getByText('Mensaje recibido.')).toBeVisible();

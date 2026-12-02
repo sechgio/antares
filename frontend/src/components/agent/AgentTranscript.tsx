@@ -24,6 +24,7 @@ import type { useAgentTranscript } from './useAgentTranscript';
 
 export function AgentTranscript({
   transcript,
+  admitting,
   session,
   sessionId,
   showHero,
@@ -46,6 +47,7 @@ export function AgentTranscript({
   onOpenProfile,
 }: {
   transcript: ReturnType<typeof useAgentTranscript>;
+  admitting: boolean;
   session: AgentSession | null;
   sessionId: string;
   showHero: boolean;
@@ -286,7 +288,9 @@ export function AgentTranscript({
               isBot={agentIdentity?.isBot}
               working
             />
-            <span key={attention.text} className="agent-activity-label">{attention.text}</span>
+            <span key={admitting ? 'admitting' : attention.text} className="agent-activity-label">
+              {admitting ? 'Enviando tu mensaje' : attention.text}
+            </span>
           </div>
         )}
         {!showHero && plan && (

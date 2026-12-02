@@ -55,6 +55,29 @@ def test_library_catalog_reuses_yaml_and_reads_edited_manifest(store, monkeypatc
     assert skills.library_catalog(library)["skills"] == []
 
 
+def test_library_catalog_hashes_unchanged_support_files_once(store, monkeypatch):
+    library = store.base_dir / "skills"
+    target = install(library)
+    support = target.parent / "reference.md"
+    support.write_text("Referencia inicial", encoding="utf-8")
+    approve(store, target)
+    opened = []
+    original_open = Path.open
+
+    def track_open(self, *args, **kwargs):
+        if self == support:
+            opened.append(self)
+        return original_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", track_open)
+    assert skills.library_catalog(library)["skills"][0]["review_status"] == "approved"
+    assert skills.library_catalog(library)["skills"][0]["review_status"] == "approved"
+    assert len(opened) <= 1
+
+    support.write_text("Referencia cambiada tras aprobar", encoding="utf-8")
+    assert skills.library_catalog(library)["skills"][0]["review_status"] == "pending"
+
+
 def test_edited_skill_folder_requires_diff_review_and_exact_hash_approval(store):
     library = store.base_dir / "skills"
     target = install(library, body="Cuerpo inicial")

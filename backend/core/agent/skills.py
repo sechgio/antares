@@ -177,6 +177,36 @@ def _skill_id(path: Path) -> str:
 
 _REVIEW_DIFF_LINES = 80
 
+# Abrir cada archivo de cada skill en cada mensaje cuesta segundos en Windows (antivirus);
+# el hash solo se recalcula si cambian el tamaño o la fecha de modificación.
+_FILE_DIGESTS: dict[str, tuple[tuple[int, int, int], str, str | None]] = {}
+
+
+def _file_digest(target: Path) -> tuple[int, str, str | None]:
+    stat = target.stat()
+    key = str(target)
+    version = (stat.st_size, stat.st_mtime_ns, stat.st_ino)
+    cached = _FILE_DIGESTS.get(key)
+    if cached and cached[0] == version:
+        return stat.st_size, cached[1], cached[2]
+    digest = hashlib.sha256()
+    size = 0
+    text_data = bytearray()
+    with target.open("rb") as handle:
+        while chunk := handle.read(64 * 1024):
+            digest.update(chunk)
+            size += len(chunk)
+            missing = _MAX_BYTES + 1 - len(text_data)
+            if missing > 0:
+                text_data.extend(chunk[:missing])
+    text = None
+    if size <= _MAX_BYTES:
+        with contextlib.suppress(UnicodeDecodeError):
+            text = bytes(text_data).decode("utf-8-sig")
+    if size == stat.st_size:
+        _FILE_DIGESTS[key] = (version, digest.hexdigest(), text)
+    return size, digest.hexdigest(), text
+
 
 def _snapshot_tree(root: Path, main_text: str | None = None) -> JsonObject:
     entries: list[JsonObject] = []
@@ -187,37 +217,28 @@ def _snapshot_tree(root: Path, main_text: str | None = None) -> JsonObject:
         for filename in sorted(filenames, key=str.casefold):
             target = base / filename
             rel = target.relative_to(root).as_posix()
-            digest = hashlib.sha256()
+            sha = hashlib.sha256().hexdigest()
             size = -1
             kind = "other"
-            text_data = bytearray()
             try:
                 if target.is_symlink():
                     kind = "link"
                     with contextlib.suppress(OSError):
-                        digest.update(os.readlink(target).encode("utf-8", errors="surrogateescape"))
+                        sha = hashlib.sha256(
+                            os.readlink(target).encode("utf-8", errors="surrogateescape")).hexdigest()
                 elif target.is_file():
                     kind = "file"
-                    size = 0
                     if rel == "SKILL.md" and main_text is not None:
                         chunk = main_text.encode("utf-8")
-                        digest.update(chunk)
-                        size = len(chunk)
-                        text_data.extend(chunk)
+                        size, sha = len(chunk), hashlib.sha256(chunk).hexdigest()
+                        text = chunk.decode("utf-8-sig") if size <= _MAX_BYTES else None
                     else:
-                        with target.open("rb") as handle:
-                            while chunk := handle.read(64 * 1024):
-                                digest.update(chunk)
-                                size += len(chunk)
-                                missing = _MAX_BYTES + 1 - len(text_data)
-                                if missing > 0:
-                                    text_data.extend(chunk[:missing])
-                    if size <= _MAX_BYTES:
-                        with contextlib.suppress(UnicodeDecodeError):
-                            texts[rel] = bytes(text_data).decode("utf-8-sig")
+                        size, sha, text = _file_digest(target)
+                    if text is not None:
+                        texts[rel] = text
             except OSError:
                 kind = "unreadable"
-            entries.append({"path": rel, "size": size, "kind": kind, "sha256": digest.hexdigest()})
+            entries.append({"path": rel, "size": size, "kind": kind, "sha256": sha})
     canonical = json.dumps(entries, ensure_ascii=False, separators=(",", ":"))
     return {"hash": hashlib.sha256(canonical.encode("utf-8")).hexdigest(), "entries": entries, "files": texts}
 

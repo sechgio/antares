@@ -1544,10 +1544,37 @@ function _toolVersion(spec) {
   };
 }
 
+// Escanear las skills puede tardar segundos; el envío espera como mucho SKILL_CATALOG_WAIT_MS y,
+// si no llega, usa el último catálogo mientras el escaneo termina en segundo plano.
+const SKILL_CATALOG_WAIT_MS = 1000;
+let skillCatalog = null;
+let skillCatalogLoad = null;
+
+function loadSkillCatalog() {
+  if (skillCatalogLoad) return skillCatalogLoad;
+  const load = bridge('agent_skills_list', {})
+    .then(({ skills }) => {
+      if (skillCatalogLoad === load) skillCatalog = skills || [];
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (skillCatalogLoad === load) skillCatalogLoad = null;
+    });
+  skillCatalogLoad = load;
+  return load;
+}
+
 async function skillsIndex(session, tools) {
   if (!tools.some((tool) => tool.name === 'skills_read')) return null;
-  const { skills } = await bridge('agent_skills_list', {}).catch(() => ({ skills: [] }));
-  const index = (skills || [])
+  let timer;
+  await Promise.race([
+    loadSkillCatalog(),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, SKILL_CATALOG_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  const index = (skillCatalog || [])
     .filter((skill) => skill.review_status !== 'pending')
     .slice(0, MAX_INDEXED_SKILLS)
     .map((skill) => `- ${skill.name} (skill_id ${skill.id}): ${String(skill.description || '').slice(0, 160)}`)
@@ -2054,6 +2081,8 @@ async function shutdown() {
   }
   shared.watchers.clear();
   shared.live.clear();
+  skillCatalog = null;
+  skillCatalogLoad = null;
   require('./agent-browser').close();
   require('./agent-cua').close();
   if (shared.state) {

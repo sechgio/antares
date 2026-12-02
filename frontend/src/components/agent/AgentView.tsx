@@ -633,6 +633,7 @@ export default function AgentView({
 
           <AgentTranscript
             transcript={transcript}
+            admitting={queue.admitting}
             session={session}
             sessionId={sessionId}
             showHero={showHero}
