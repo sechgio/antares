@@ -79,7 +79,7 @@ it('las respuestas se envían a la conversación y pregunta originales', async (
   const answer = vi.spyOn(agentApi, 'agentQuestionAnswer').mockResolvedValue({ question: { id: 'q1', session_id: 's1', questions: [] } });
   const onAnswered = vi.fn();
   render(<QuestionCard question={{ id: 'q1', session_id: 's1', questions: [{ id: 'template', prompt: 'Plantilla', options: ['A', 'B'] }] }} onAnswered={onAnswered} />);
-  expect(screen.getByRole('button', { name: 'Responder' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Responder' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'B' }));
   await waitFor(() => expect(onAnswered).toHaveBeenCalledTimes(1));
   expect(answer).toHaveBeenCalledExactlyOnceWith('s1', 'q1', { template: 'B' });
@@ -98,6 +98,10 @@ it('reserva los atajos de las opciones y permite escribir sus letras en la respu
   input.focus();
   fireEvent.keyDown(input, { key: 'b' });
   expect(answer).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: 'borrador' } });
+  expect(group.getByRole('button', { name: 'Responder' })).toBeEnabled();
+  fireEvent.change(input, { target: { value: '' } });
+  expect(group.queryByRole('button', { name: 'Responder' })).not.toBeInTheDocument();
   fireEvent.change(input, { target: { value: 'borrador' } });
   fireEvent.click(group.getByRole('button', { name: 'Responder' }));
   await waitFor(() => expect(answer).toHaveBeenCalledExactlyOnceWith('s1', 'q1', { template: 'borrador' }));

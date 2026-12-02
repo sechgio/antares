@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowRight, Check, MessageCircleQuestion } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Check, Pencil } from 'lucide-react';
 import * as z from 'zod/mini';
 import { agentApi, type AgentQuestion, type AgentToolCall } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
@@ -44,7 +44,26 @@ export function AnsweredQuestion({ items }: { items: NonNullable<ReturnType<type
 }
 
 type DraftAnswer = { kind: 'option'; selected: string[] } | { kind: 'text'; value: string };
-const OPTION_SHORTCUTS = 'ABCDEFGHIJ';
+const OPTION_SHORTCUTS = [...'ABCDEFGHIJ'];
+
+function QuestionAnswerInput({ id, value, disabled, hasOptions, inline, onChange, submitButton }: {
+  id: string;
+  value: string;
+  disabled: boolean;
+  hasOptions: boolean;
+  inline: boolean;
+  onChange: (value: string) => void;
+  submitButton: ReactNode;
+}) {
+  return <div className={inline ? 'agent-question__custom' : 'flex items-center gap-2'}>
+    {inline && <span className="agent-panel__key" aria-hidden="true"><Pencil size={12} /></span>}
+    <input id={id} value={value} disabled={disabled} maxLength={12000}
+      placeholder={hasOptions ? 'Escribe otra respuesta…' : 'Escribe tu respuesta…'}
+      onChange={(event) => onChange(event.target.value)}
+      className={`${inline ? 'agent-question__input' : 'agent-panel__input'} min-w-0 flex-1`} />
+    {(!inline || value.trim()) && submitButton}
+  </div>;
+}
 
 export default function QuestionCard({ question, onAnswered }: { question: AgentQuestion; onAnswered: () => void }) {
   const { addToast } = useToast();
@@ -72,13 +91,15 @@ export default function QuestionCard({ question, onAnswered }: { question: Agent
   </Button>;
   return <form id={`agent-question-${question.id}`} aria-label="Pregunta del agente" aria-busy={busy}
     className="agent-question agent-question--open" onSubmit={(event) => { event.preventDefault(); void submit(answers); }}>
-      <MessageCircleQuestion size={16} className="agent-question__icon" aria-hidden="true" />
       <div className="min-w-0 space-y-4">
         {question.questions.map((item) => {
           const answer = Object.prototype.hasOwnProperty.call(draft, item.id) ? draft[item.id] : undefined;
           const multi = item.multiSelect === true;
+          const submitOnChoice = single && !multi;
           const rawOptions = [...new Map((item.options ?? []).filter((option) => optionLabel(option).trim())
             .map((option) => [optionLabel(option), option])).values()];
+          const hasOptions = rawOptions.length > 0;
+          const inline = submitOnChoice && hasOptions;
           const inputId = `question-${question.id}-${item.id}`;
           const choose = (option: string) => {
             if (multi) {
@@ -91,11 +112,11 @@ export default function QuestionCard({ question, onAnswered }: { question: Agent
           };
           return <fieldset key={item.id} className="min-w-0">
             {item.header && <p className="mb-1 text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">{item.header}</p>}
-            <legend className="mb-2 font-semibold text-[var(--text-primary)]">
+            <legend className="mb-3 font-semibold text-[var(--text-primary)]">
               <label htmlFor={inputId}>{item.prompt}</label>
             </legend>
-            {rawOptions.length > 0 && <div className="mb-2 flex flex-col gap-1" onKeyDown={(event) => {
-              if (busy || event.repeat || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.key.length !== 1) return;
+            {hasOptions && <div className={`flex flex-col gap-1${inline ? '' : ' mb-2'}`} onKeyDown={(event) => {
+              if (busy || event.repeat || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
               const option = rawOptions[OPTION_SHORTCUTS.indexOf(event.key.toUpperCase())];
               if (option === undefined) return;
               event.preventDefault();
@@ -107,27 +128,23 @@ export default function QuestionCard({ question, onAnswered }: { question: Agent
                 const selected = answer?.kind === 'option' && answer.selected.includes(label);
                 const shortcut = OPTION_SHORTCUTS[index];
                 return <Button key={label} variant="none" size="none" disabled={busy}
-                  aria-pressed={single && !multi ? undefined : selected}
+                  aria-pressed={submitOnChoice ? undefined : selected}
                   aria-keyshortcuts={shortcut}
-                  data-selected={selected || (single && !multi && sending?.[item.id] === label)}
+                  data-selected={selected || (submitOnChoice && sending?.[item.id] === label)}
                   onClick={() => choose(label)} className="agent-question-option">
                   {shortcut && <kbd aria-hidden="true" className="agent-panel__key">{shortcut}</kbd>}
                   <span className="min-w-0 flex-1">
                     {label}
-                    {description && <span className="block text-xs font-normal text-[var(--text-muted)]">{description}</span>}
+                    {description && <span className="block text-xs font-normal text-[var(--text-secondary)]">{description}</span>}
                   </span>
-                  {single && !multi && <ArrowRight size={14} className="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />}
                   {selected && <Check size={14} className="shrink-0" aria-hidden="true" />}
                 </Button>;
               })}
             </div>}
-            <div className="flex items-center gap-2">
-              <input id={inputId} value={answer?.kind === 'text' ? answer.value : ''} disabled={busy} maxLength={12000}
-                placeholder={rawOptions.length ? 'Otra respuesta…' : 'Escribe tu respuesta…'}
-                onChange={(event) => setAnswer(item.id, { kind: 'text', value: event.target.value })}
-                className="agent-panel__input min-w-0 flex-1" />
-              {single && !multi && submitButton}
-            </div>
+            <QuestionAnswerInput id={inputId} value={answer?.kind === 'text' ? answer.value : ''}
+              disabled={busy} hasOptions={hasOptions} inline={inline}
+              onChange={(value) => setAnswer(item.id, { kind: 'text', value })}
+              submitButton={submitOnChoice ? submitButton : null} />
           </fieldset>;
         })}
         {(!single || question.questions.some((item) => item.multiSelect)) && <div className="flex justify-end">{submitButton}</div>}
