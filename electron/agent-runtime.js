@@ -567,8 +567,7 @@ async function sessionCreate(params) {
   const profile = savedProfile || (portableProfile && { ...portableProfile, id: portableProfile.slug });
   const model = (requested || portableProfile?.model || String(info.default_model || '')).slice(0, 120);
   const title = String(params.title || (profile && profile.name) || '').slice(0, 120);
-  await execution.refreshTools();
-  await execution.ensureProvider(provider, model);
+  await Promise.all([execution.refreshTools(), execution.ensureProvider(provider, model)]);
   const levels = await execution.reasoningLevels(provider, model);
   const needsOnboarding = Boolean(
     savedProfile
@@ -1178,8 +1177,7 @@ async function messageSend(params) {
         : 'Este agente agotó su presupuesto diario de tokens; podrás seguir mañana o al ampliar su presupuesto',
     );
   }
-  await execution.refreshTools();
-  await execution.ensureProvider(session.provider, session.model);
+  await Promise.all([execution.refreshTools(), execution.ensureProvider(session.provider, session.model)]);
   await _syncReasoning(session);
   const conv = await conversation(sessionId);
   const saved = Object.values(await _profiles());
@@ -1216,14 +1214,16 @@ async function messageSend(params) {
       return ' '.repeat(match.length);
     },
   );
-  const delegationTool = (await conv.agent(ctx())).tools.some((tool) => tool.name === 'agent_delegate')
+  const configuredTools = (await conv.agent(ctx())).tools;
+  const delegationTool = configuredTools.some((tool) => tool.name === 'agent_delegate')
     ? 'agent_delegate'
     : 'subagent_run';
-  if (mentionedBots.size && !(await conv.agent(ctx())).tools.some((tool) => tool.name === delegationTool)) {
+  if (mentionedBots.size && !configuredTools.some((tool) => tool.name === delegationTool)) {
     throw validation(
       'Activa agent_delegate o subagent_run en Herramientas del agente para delegar en un bot; mencionar no habilita herramientas',
     );
   }
+  loadSkillCatalog(configuredTools);
   await projection.ensureWatcher(session);
   let skill = null;
   if (params.skill_id !== undefined) {
@@ -1286,7 +1286,7 @@ async function messageSend(params) {
   const instructions = migrateInstructions(storedInstructions);
   if (instructions !== storedInstructions) await conv.configure({ instructions }, ctx());
   const skillsNote = instructions.includes(SKILLS_GUIDE) ? '' : SKILLS_GUIDE;
-  const skillIndex = await skillsIndex(session, agentConfig.tools);
+  const skillIndex = skillsIndex(session, agentConfig.tools);
   const legacyGuidance = legacyNotes(instructions);
   const botsNote = mentionedBots.size
     ? `El usuario solicita colaborar con estos bots guardados: ${JSON.stringify([...mentionedBots.values()])}. ` +
@@ -1535,14 +1535,30 @@ function _toolVersion(spec) {
   };
 }
 
-async function skillsIndex(session, tools) {
+let skillCatalogIndex = '';
+let skillCatalogLoad = null;
+
+function loadSkillCatalog(tools) {
+  if (skillCatalogLoad || !tools.some((tool) => tool.name === 'skills_read')) return;
+  const load = bridge('agent_skills_list', {})
+    .then(({ skills = [] }) => {
+      if (skillCatalogLoad !== load) return;
+      skillCatalogIndex = skills
+        .filter((skill) => skill.review_status !== 'pending')
+        .slice(0, MAX_INDEXED_SKILLS)
+        .map((skill) => `- ${skill.name} (skill_id ${skill.id}): ${String(skill.description || '').slice(0, 160)}`)
+        .join('\n');
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (skillCatalogLoad === load) skillCatalogLoad = null;
+    });
+  skillCatalogLoad = load;
+}
+
+function skillsIndex(session, tools) {
   if (!tools.some((tool) => tool.name === 'skills_read')) return null;
-  const { skills } = await bridge('agent_skills_list', {}).catch(() => ({ skills: [] }));
-  const index = (skills || [])
-    .filter((skill) => skill.review_status !== 'pending')
-    .slice(0, MAX_INDEXED_SKILLS)
-    .map((skill) => `- ${skill.name} (skill_id ${skill.id}): ${String(skill.description || '').slice(0, 160)}`)
-    .join('\n');
+  const index = skillCatalogIndex;
   if (!index || shared.skillIndexes.get(session.conversationId) === index) return null;
   return {
     index,
@@ -1689,6 +1705,7 @@ async function toolsList(params = {}) {
   } else {
     tools = await execution.allToolSpecs();
   }
+  loadSkillCatalog(tools);
   tools = tools.filter((tool) => !['agent_wake_parent', 'agent_progress_note'].includes(tool.name) || !!session?.delegation);
   return {
     tools: tools.map((t) => ({
@@ -2045,6 +2062,8 @@ async function shutdown() {
   }
   shared.watchers.clear();
   shared.live.clear();
+  skillCatalogIndex = '';
+  skillCatalogLoad = null;
   require('./agent-browser').close();
   require('./agent-cua').close();
   if (shared.state) {

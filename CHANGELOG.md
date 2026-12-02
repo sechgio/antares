@@ -215,6 +215,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- El primer mensaje de un chat se envía mientras se actualiza el historial. La interfaz muestra «Enviando mensaje…» hasta confirmar la recepción.
+- El agente precarga el catálogo de skills y puede empezar a responder mientras se termina de revisar.
 - Si falla la compactación del agente, el aviso distingue el error del proveedor de un resumen truncado. Reanudar puede reintentar con el mismo modelo y solo continúa el encargo cuando se guarda un resumen válido.
 - El chat del agente muestra los permisos de terminal solo cuando requieren tu decisión, sin el destello de las autorizaciones automáticas.
 - Los Bots conservan el navegador durante las comprobaciones de cierre y dejan fuera del historial las respuestas que aún deben corregir. Una lectura nueva permite retomar un plan abierto y la última ronda de herramientas puede terminar con una entrega sin pedir Reanudar. Las esperas de procesos locales se despiertan al recibir el aviso de salida y la repetición sin avance se frena aunque el Bot escriba mensajes de progreso.
