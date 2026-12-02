@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 
 const { assert, assertOrExit, finish, flushAsyncTurns, redirectUserData, stubModule } = require('./helpers/harness');
-const { rejects } = require('node:assert/strict');
+const { deepStrictEqual, rejects } = require('node:assert/strict');
 const { getEventListeners } = require('node:events');
 const { mock } = require('node:test');
 
@@ -2112,8 +2112,12 @@ async function main() {
     const { bridge } = makeBridge();
     let seen = '';
     let requests = 0;
+    const dispatchedQuestions = [];
     const onboardingBridge = async (method, params) => {
       const result = await bridge(method, params);
+      if (method === 'agent_internal_dispatch' && params.name === 'ask_user') {
+        dispatchedQuestions.push(params.params.questions.map(({ id }) => id));
+      }
       if (method === 'agent_internal_tools') {
         result.tools.push({
           name: 'ask_user',
@@ -2125,12 +2129,24 @@ async function main() {
       }
       return result;
     };
+    const purpose = { id: 'proposito', prompt: '¿Para qué te gustaría usar este agente principalmente?' };
+    const preferences = { id: 'preferencias', prompt: '¿Cómo prefieres que trabaje contigo?' };
+    const ask = (...questions) => fauxToolCall('ask_user', { questions });
+    const introduction = '¡Hola! Soy Revisor interactivo.';
     const introduce = (context) => {
       requests += 1;
       seen = JSON.stringify(context.messages);
-      return fauxAssistantMessage('¡Hola! Soy Revisor interactivo. ¿Para qué te gustaría usarme principalmente?');
+      return requests === 1
+        ? fauxAssistantMessage([{ type: 'text', text: introduction }, ask(purpose, preferences)], { stopReason: 'toolUse' })
+        : fauxAssistantMessage(introduction);
     };
-    await openFaux([introduce, introduce], onboardingBridge);
+    const faux = await openFaux([
+      introduce,
+      fauxAssistantMessage([ask(purpose), ask(preferences)], { stopReason: 'toolUse' }),
+      fauxAssistantMessage([ask(preferences)], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Gracias por tus respuestas.'),
+      introduce,
+    ], onboardingBridge);
     const { profile } = await runtime.handlers.agent_profile_save({
       name: 'Revisor interactivo',
       instructions: '',
@@ -2144,6 +2160,8 @@ async function main() {
     });
     assert(await waitFor(() => seen), 'el agente sin instrucciones arranca solo');
     assert(await waitIdle(session.id), 'la presentación inicial termina');
+    deepStrictEqual(dispatchedQuestions, [['proposito'], ['preferencias']],
+      'la presentación solo despacha una pregunta por ronda aunque el modelo las agrupe');
     assert(
       seen.includes('¿Para qué te gustaría usar este agente principalmente?') &&
         seen.includes('Programar y desplegar proyectos') &&
@@ -2197,6 +2215,13 @@ async function main() {
       (await runtime.handlers.agent_messages_list({ session_id: confirmed.id })).messages.length === 0,
       'el perfil confirmado abre sin repetir la presentación',
     );
+    faux.setResponses([
+      fauxAssistantMessage([ask(purpose, preferences)], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Gracias.'),
+    ]);
+    await runtime.handlers.agent_message_send({ session_id: confirmed.id, content: 'Pide los datos juntos' });
+    assert(await waitIdle(confirmed.id), 'la conversación normal permite responder un grupo');
+    deepStrictEqual(dispatchedQuestions.at(-1), ['proposito', 'preferencias']);
     await runtime.shutdown();
   }
 

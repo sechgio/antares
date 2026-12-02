@@ -142,8 +142,8 @@ async function mailRunAllowsSend(conversationId, context) {
 async function beforeTool(call, api, context) {
   const admitted = await admitToolCall(call, api, context);
   if (admitted.block) return admitted.block;
-  const repeated = guardRepetition(admitted, api);
-  if (repeated) return repeated;
+  const blocked = await guardToolCall(admitted, api, context);
+  if (blocked) return blocked;
   const policy = await guardToolPolicy(admitted, api, context);
   if (policy.block) return policy.block;
   if (policy.allow) return undefined;
@@ -187,6 +187,28 @@ function webSessionOpen(call) {
 
 function isWebClickRepeat(spec) {
   return spec.name === 'web_click';
+}
+
+async function guardToolCall(admitted, api, context) {
+  return (await onboardingQuestionBlock(admitted, api, context)) ?? guardRepetition(admitted, api);
+}
+
+async function onboardingQuestionBlock({ call, sessionId }, api, context) {
+  if (call.name !== 'ask_user') return null;
+  const { harness } = shared.state;
+  const live = await api.snapshot(shared.deps.pi.LiveDoc, api.conversationId, context);
+  const firstQuestion = live?.tools?.find((slot) => slot.name === 'ask_user' && slot.taskId);
+  if (call.arguments?.questions?.length === 1 && firstQuestion?.callId === call.id) return null;
+  const [input] = live?.run?.inputs || [];
+  if (!input) return null;
+  const submission = await harness.submission(input, context);
+  const record = submission && (await submission.status(context));
+  if (record?.requestId === `profile-onboarding:${sessionId}`) {
+    return {
+      block: 'Haz una sola pregunta por ronda. Usa una llamada a ask_user con un solo elemento en questions y espera la respuesta antes de continuar.',
+    };
+  }
+  return null;
 }
 
 async function admitToolCall(call, api, context) {

@@ -92,38 +92,57 @@ button.agent-sidebar-delete > svg {
   overflow-wrap: anywhere;
 }
 .agent-workspace .agent-question--open {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 10px;
-  padding: 14px;
+  width: min(100%, 35rem);
+  padding: 14px 16px;
+  border: 0;
+  border-radius: var(--radius-2xl);
   background: var(--bg-elevated);
+  font-size: var(--font-size-md);
 }
-.agent-workspace .agent-question__icon {
-  margin-top: 3px;
-  color: var(--accent-text);
-}
-.agent-workspace .agent-question-option {
+.agent-workspace :is(.agent-question-option, .agent-question__custom) {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   min-height: 36px;
-  padding: 6px 10px;
-  border: 1px solid var(--border-subtle);
+  padding: 6px 0;
   border-radius: var(--radius-lg);
-  background: var(--bg-surface);
   color: var(--text-primary);
   text-align: left;
 }
-.agent-workspace .agent-question-option:hover:not(:disabled) {
-  border-color: var(--border-medium);
+.agent-question .agent-panel__key {
+  display: grid;
+  flex: 0 0 24px;
+  height: 24px;
+  margin: 0;
+  place-items: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+}
+.agent-workspace .agent-question-option:hover:not(:disabled),
+.agent-workspace .agent-question__custom:focus-within {
+  background: var(--bg-input);
 }
 .agent-workspace .agent-question-option[data-selected='true'] {
-  border-color: var(--accent-primary);
-  background: color-mix(in srgb, var(--accent-primary) 10%, var(--bg-surface));
+  background: color-mix(in srgb, var(--accent-primary) 10%, var(--bg-elevated));
 }
 .agent-workspace .agent-question-option[data-selected='true']:disabled {
   opacity: 1;
+}
+.agent-workspace .agent-question__custom {
+  margin-top: 4px;
+}
+.agent-workspace .agent-question__custom:has(:focus-visible) {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+.agent-workspace .agent-question__input {
+  background: transparent;
+  outline: none;
+}
+.agent-workspace .agent-question__input::placeholder {
+  color: var(--text-secondary);
 }
 .agent-workspace .agent-message-answer:has(.chat-visual) {
   width: 100%;

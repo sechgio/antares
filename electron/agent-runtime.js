@@ -47,10 +47,12 @@ const PROFILE_ONBOARDING_PROMPT =
   'Antares envía este contexto para iniciarla; no es un mensaje visible del usuario. ' +
   'En tu primera respuesta saluda con naturalidad, preséntate con el nombre de este agente y explica en una frase ' +
   'que quieres saber para qué le gustaría usarte. ' +
-  'Si ask_user está disponible, llámala con una sola pregunta: id «proposito», ' +
+  'Haz una sola pregunta por ronda, incluida la confirmación final. Espera la respuesta antes de decidir la siguiente pregunta. ' +
+  'Si ask_user está disponible, usa una sola llamada con un solo elemento en questions. Usa opciones breves y omite el encabezado. ' +
+  'Para la pregunta inicial usa id «proposito», ' +
   'prompt «¿Para qué te gustaría usar este agente principalmente?» y options ' +
   '«Programar y desplegar proyectos», «Organizar archivos y documentos», «Investigar y resumir información», ' +
-  '«Automatizar tareas repetitivas» y «Otra cosa». Si ask_user no está disponible, formula la misma pregunta con esas opciones. ' +
+  '«Automatizar tareas repetitivas» y «Otra cosa». Si ask_user no está disponible, haz la pregunta en el chat y espera la respuesta. ' +
   'No uses ninguna herramienta durante esta presentación salvo ask_user y profile_onboarding_save. ' +
   'Cuando el usuario responda, haz como mucho dos preguntas breves para acordar nombre, rol, tono y avatar opcional del agente, ' +
   'y sus preferencias estables (idioma, forma de trabajo y zona horaria). No pidas ni guardes secretos. ' +
