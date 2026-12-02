@@ -195,19 +195,13 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
     peekTimer.current = window.setTimeout(() => setPeeking(false), PEEK_CLOSE_DELAY_MS);
   }, [cancelPeekClose]);
 
-  const toggleExpanded = useCallback(() => {
+  const toggleExpanded = useCallback((snap: boolean) => {
     closePeek();
-    setSnapPanel(false);
+    setSnapPanel(snap);
     setExpanded((value) => !value);
   }, [closePeek]);
 
-  const toggleExpandedFromKeyboard = useCallback(() => {
-    closePeek();
-    setSnapPanel(true);
-    setExpanded((value) => !value);
-  }, [closePeek]);
-
-  useKeyboardShortcut('b', toggleExpandedFromKeyboard, { ctrl: true, preventDefault: true });
+  useKeyboardShortcut('b', () => toggleExpanded(true), { ctrl: true, preventDefault: true });
 
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
 
@@ -239,19 +233,15 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
       setBrowsed({ tab: activeTab, group: groupId });
       setPeeking(true);
     };
-    if (immediate || peeking) {
-      open();
-      return;
-    }
-    peekTimer.current = window.setTimeout(open, PEEK_OPEN_DELAY_MS);
+    if (immediate || peeking) open();
+    else peekTimer.current = window.setTimeout(open, PEEK_OPEN_DELAY_MS);
   };
 
   const showGroup = (groupId: string) => {
     closePeek();
     setSnapPanel(false);
     setBrowsed({ tab: activeTab, group: groupId });
-    if (groupId !== shownGroupId || !expanded) setExpanded(true);
-    else setExpanded(false);
+    setExpanded(groupId !== shownGroupId || !expanded);
   };
 
   const openTab = (tabId: TabId) => {
@@ -290,7 +280,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
             data-testid="sidebar-toggle"
             aria-label={pinned ? 'Alternar barra lateral' : 'Fijar panel'}
             aria-expanded={pinned}
-            onClick={toggleExpanded}
+            onClick={() => toggleExpanded(false)}
             className="flex size-7 items-center justify-center rounded-md text-[var(--text-muted)] transition-[color,background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] active:scale-[0.94] motion-reduce:active:scale-100"
           >
             {pinned ? <PanelLeft className="size-[15px]" /> : <Pin className="size-[15px]" />}
@@ -399,10 +389,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
         <div
           aria-hidden={!expanded}
           inert={!expanded ? true : undefined}
-          className={cn(
-            'relative shrink-0 rounded-l-2xl',
-            !expanded && 'pointer-events-none',
-          )}
+          className={cn('relative shrink-0 rounded-l-2xl', !expanded && 'pointer-events-none')}
           style={{ width: expanded ? PANEL_WIDTH : 0 }}
         >
           <div
