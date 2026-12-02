@@ -256,6 +256,15 @@ function validateHouseRules(value) {
   return value.trim();
 }
 
+function savedProfileNeedsOnboarding(profile) {
+  return Boolean(profile && !profile.instructions && !(profile.onboarded_at && profile.identity && profile.user));
+}
+
+function allowsPendingOnboardingSave(session, profile, tool) {
+  return tool === 'profile_onboarding_save' && !session?.delegation &&
+    savedProfileNeedsOnboarding(profile) && !profile.tools_deny?.includes(tool);
+}
+
 function validateOnboarding(params = {}) {
   if (params.confirmed !== true) throw new Error('El usuario debe confirmar explícitamente antes de guardar');
   const raw = params.identity;
@@ -420,6 +429,8 @@ module.exports = {
   removeAutonomyDocument,
   loadAgentProfile,
   resolvePortableProfile,
+  savedProfileNeedsOnboarding,
+  allowsPendingOnboardingSave,
   saveSessionOnboarding,
   validateOnboarding,
   savePortableOnboarding,
