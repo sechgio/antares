@@ -13,6 +13,7 @@ const { allToolSpecs, sessionProfile, profileBudget, recordProfileUsage } = requ
 const {
   MAX_TOOL_STEPS,
   MAX_TOOL_SEGMENTS,
+  DISCOVERY_STEPS,
   LIMIT_NOTE,
   canRenewSegment,
   toolBudget,
@@ -31,6 +32,8 @@ const FINAL_ROUND_NOTE =
   'con su evidencia. Si queda trabajo por hacer, indica qué falta para poder retomarlo.';
 
 const PLAN_REMINDER_STEPS = 5;
+const PLAN_NUDGE_STEPS = 10;
+const DISCOVERY_WARNING_LEFT = 3;
 
 const PLAN_CHECK_TEXT =
   'Tu plan de este encargo aún tiene pasos sin verificar: {steps}. Antes de terminar, retómalo: ' +
@@ -64,11 +67,25 @@ function segmentNoticeText(segment) {
   );
 }
 
-function planReminderText(since, planNext) {
+function planReminderText(since, planNext, planned = true) {
   const next = planNext ? `«${planNext}»` : 'el siguiente paso';
+  if (!planned)
+    return (
+      `Aviso de Antares: llevas ${since} pasos de herramienta sin plan. Si el encargo tiene varios pasos, ` +
+      'publícalo con task_plan (un paso in_progress) antes de seguir.'
+    );
   return (
     `Aviso de Antares: llevas ${since} pasos de herramienta sin actualizar task_plan. ` +
     `Actualiza el plan con lo verificado y el siguiente paso (${next}) antes de seguir.`
+  );
+}
+
+function discoveryReminderText(steps, planNext) {
+  const next = planNext ? `«${planNext}»` : 'el siguiente paso';
+  const left = Math.max(DISCOVERY_STEPS - steps, 0);
+  return (
+    `Aviso de Antares: ${steps} lecturas sin actuar` +
+    (left ? `; quedan ${left}. Si ya sabes lo necesario, ejecuta ${next}.` : `. Ejecuta ${next}, entrega o di qué falta.`)
   );
 }
 
@@ -80,6 +97,7 @@ function reminderTexts() {
     budgetWarningText(MAX_TOOL_STEPS),
     segmentNoticeText(MAX_TOOL_SEGMENTS - 1),
     planReminderText(MAX_TOOL_STEPS, next),
+    discoveryReminderText(DISCOVERY_STEPS, next),
   ];
 }
 
@@ -139,7 +157,8 @@ async function refreshTools() {
               }
               const planned = planReminder(list, turn, rounds);
               const renews = turn && canRenewSegment(turn.segments, turn.segmentProgress, turn.workProgress);
-              return (!renews && budgetWarning(planned || list, rounds)) || planned;
+              const warned = (!renews && budgetWarning(planned || list, rounds)) || planned;
+              return discoveryReminder(warned || list, turn) || warned;
             });
             const compacted = await compactRequest(currentMemory, prepared, api, context);
             const next = compacted ? withSentNotices(api.conversationId, envelopeToolResults(compacted)) : prepared;
@@ -270,15 +289,27 @@ function appendToolNotice(messages, notice) {
 }
 
 function planReminder(messages, turn, rounds) {
-  if (!turn || !turn.remaining || !turn.remaining.length || rounds >= BUDGET_WARNING_STEPS) return undefined;
+  if (!turn || rounds >= BUDGET_WARNING_STEPS) return undefined;
+  const planned = !!turn.remaining?.length;
+  if (!planned && (turn.planPublished || turn.planReminderAt)) return undefined;
   const since = turn.sincePlan || 0;
-  if (since - (turn.planReminderAt || 0) < PLAN_REMINDER_STEPS) return undefined;
+  if (since - (turn.planReminderAt || 0) < (planned ? PLAN_REMINDER_STEPS : PLAN_NUDGE_STEPS)) return undefined;
   const last = messages[messages.length - 1];
   if (!last || last.role !== 'toolResult') return undefined;
-  const notice = planReminderText(since, turn.planNext);
+  const notice = planReminderText(since, turn.planNext, planned);
   const content = Array.isArray(last.content) ? last.content : [{ type: 'text', text: String(last.content || '') }];
   turn.planReminderAt = since;
   return [...messages.slice(0, -1), { ...last, content: [...content, { type: 'text', text: notice }] }];
+}
+
+function discoveryReminder(messages, turn) {
+  const steps = turn?.discoverySteps || 0;
+  const warnAt = DISCOVERY_STEPS - DISCOVERY_WARNING_LEFT;
+  const mark = steps >= DISCOVERY_STEPS ? steps - (steps % DISCOVERY_STEPS) : steps >= warnAt ? warnAt : 0;
+  if (!mark || (turn.discoveryReminderAt || 0) >= mark) return undefined;
+  const reminded = appendToolNotice(messages, discoveryReminderText(steps, turn.planNext));
+  if (reminded) turn.discoveryReminderAt = mark;
+  return reminded;
 }
 
 const sentNotices = new Map();
@@ -408,6 +439,7 @@ function planCheck(answer, api) {
 module.exports = {
   budgetWarningText,
   planReminderText,
+  discoveryReminderText,
   reminderTexts,
   refreshTools,
   leadingSystem,
@@ -415,5 +447,6 @@ module.exports = {
   envelopeToolResults,
   budgetWarning,
   planReminder,
+  discoveryReminder,
   withSentNotices,
 };

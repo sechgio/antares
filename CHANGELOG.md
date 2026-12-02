@@ -67,6 +67,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+- El agente recibe un aviso cuando encadena lecturas sin actuar y otro si lleva diez pasos sin publicar su plan. Las lecturas que exceden su presupuesto de exploración ya no cuentan como avance, así que un tramo que solo explora se pausa en vez de renovarse.
 - El chat del agente deja menos hueco entre el último mensaje y el campo de escritura. El botón «Ir al final» flota sobre la conversación y no reserva espacio.
 - La vista previa de Excel del chat se ve como en Excel: hoja blanca con los anchos de columna, celdas combinadas, colores, bordes y formato de números del archivo, pestañas de hoja abajo y scroll continuo sin paginador. El panel se puede ensanchar arrastrando su borde y ya no muestra filas ni columnas vacías que solo tenían formato.
 - En el chat de un agente, **Enviar** e Intro añaden indicaciones al encargo en curso en el orden en que las envías. Las aprobaciones pendientes siguen a la espera de tu decisión.

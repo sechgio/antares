@@ -47,6 +47,7 @@ const {
   envelopeToolResults,
   budgetWarning,
   planReminder,
+  discoveryReminder,
   withSentNotices,
 } = require('./agent-loop');
 
@@ -79,6 +80,7 @@ module.exports = {
   envelopeToolResults,
   toolOutputBlock,
   planReminder,
+  discoveryReminder,
   withSentNotices,
   callKey,
   providerInfo,

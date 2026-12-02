@@ -31,7 +31,7 @@ const {
   usageRoutine,
   toolEnabled,
 } = require('./agent-tool-registry');
-const { turnState, noteToolResult, callSignature, errorSignature, blockModelFallback } = require('./agent-turn-state');
+const { turnState, noteToolResult, noteDiscoveryStep, withinDiscoveryBudget, callSignature, errorSignature, blockModelFallback } = require('./agent-turn-state');
 const { requiredSkills, UI_ACTION_TOOLS, CHILD_CONTROL_TOOLS, beforeTool, callKey } = require('./agent-tool-gating');
 const { searchSessions, dispatchAndWait, dispatchMeta, dispatchNative, dispatchCatalogTool } = require('./agent-tool-dispatch');
 
@@ -211,6 +211,7 @@ async function trackToolProgress(spec, api, context, parsed, isError) {
   const image = await attachToolImage(spec, api, context, parsed, isError);
   const turn = turnState(api.conversationId);
   turn.toolSeq = (turn.toolSeq || 0) + 1;
+  noteDiscoveryStep(turn, countsAsObservation(spec), spec.kind === 'meta');
   if (!isError) {
     if (spec.gated) {
       turn.lastEffectSeq = turn.toolSeq;
@@ -266,7 +267,7 @@ function accountCallSignature(spec, args, turn, parsed, text, isError, image) {
 function noteWorkProgress(turn, spec, progressed) {
   if (!progressed) return;
   turn.roundProgress = true;
-  if (spec.name !== 'task_plan' && (spec.gated || countsAsObservation(spec))) turn.workProgress += 1;
+  if (spec.name !== 'task_plan' && (spec.gated || (countsAsObservation(spec) && withinDiscoveryBudget(turn)))) turn.workProgress += 1;
 }
 function rememberToolFailure(spec, api, parsed, text, isError, exempt, repeated) {
   const failures = turnState(api.conversationId).failures;

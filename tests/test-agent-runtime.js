@@ -484,13 +484,43 @@ async function main() {
     planTurn.sincePlan = 10;
     assert(planReminder([user, result], planTurn, 10) !== undefined, 'el recordatorio vuelve cinco pasos después');
     assert(
-      planReminder([user, result], { ...planTurn, remaining: [] }, 20) === undefined,
+      planReminder([user, result], { ...planTurn, remaining: [], planPublished: true }, 20) === undefined,
       'sin trabajo pendiente no hay recordatorio de plan',
     );
+    const unplanned = { remaining: null, sincePlan: 9, planReminderAt: 0 };
+    assert(planReminder([user, result], unplanned, 9) === undefined, 'sin plan el aviso espera diez pasos');
+    unplanned.sincePlan = 10;
+    const nudged = planReminder([user, result], unplanned, 10);
+    assert(
+      /10 pasos de herramienta sin plan/.test(nudged[1].content[1].text) && result.content.length === 1,
+      'tras diez pasos sin plan pide publicarlo con task_plan',
+    );
+    unplanned.sincePlan = 30;
+    assert(planReminder([user, result], unplanned, 30) === undefined, 'el aviso de plan ausente sale una sola vez');
     assert(
       planReminder([user, result], planTurn, 32) === undefined,
       'el aviso de presupuesto cubre el final del turno',
     );
+    const { discoveryReminder } = require('../electron/agent-execution');
+    const exploring = { discoverySteps: 11, planNext: 'Publicar' };
+    assert(discoveryReminder([user, result], exploring) === undefined, 'el aviso de exploración espera doce lecturas');
+    exploring.discoverySteps = 14;
+    const explored = discoveryReminder([user, result], exploring);
+    assert(
+      /quedan 1\./.test(explored[1].content[1].text) && result.content.length === 1,
+      'una ronda paralela que salta el umbral también avisa sin tocar el resultado guardado',
+    );
+    assert(discoveryReminder([user, result], exploring) === undefined, 'el aviso no se repite antes del límite');
+    exploring.discoverySteps = 15;
+    assert(
+      /Ejecuta «Publicar», entrega o di qué falta/.test(discoveryReminder([user, result], exploring)[1].content[1].text) &&
+        /«Publicar»/.test(explored[1].content[1].text),
+      'al agotar el presupuesto pide actuar sobre el siguiente paso del plan',
+    );
+    exploring.discoverySteps = 29;
+    assert(discoveryReminder([user, result], exploring) === undefined, 'tras agotarlo vuelve cada quince lecturas');
+    exploring.discoverySteps = 30;
+    assert(discoveryReminder([user, result], exploring) !== undefined, 'a las treinta lecturas vuelve a avisar');
     const { withSentNotices } = require('../electron/agent-execution');
     const firstResult = {
       role: 'toolResult',
@@ -6060,6 +6090,58 @@ async function main() {
     assert(
       turn && turn.sincePlan === 3,
       'actualizar task_plan reinicia el contador y los tres pasos posteriores lo avanzan',
+    );
+    await runtime.shutdown();
+  }
+
+  {
+    const { bridge } = makeBridge();
+    const schema = { type: 'object', properties: {} };
+    const discoveryBridge = async (method, params) => {
+      if (method === 'agent_internal_tools') {
+        const result = await bridge(method, params);
+        result.tools.push(
+          { name: 'read_probe', gated: false, replay_safe: true, kind: 'backend', module: 'computer', inputSchema: schema },
+          { name: 'draft_probe', gated: false, kind: 'backend', module: 'computer', inputSchema: schema },
+        );
+        return result;
+      }
+      if (method === 'agent_internal_dispatch' && ['read_probe', 'draft_probe'].includes(params.name)) {
+        return { result: JSON.stringify({ n: params.params.n }) };
+      }
+      return bridge(method, params);
+    };
+    const seen = [];
+    const read = (n) => (context) => {
+      seen.push(JSON.stringify(context.messages.at(-1)));
+      return fauxAssistantMessage([fauxToolCall('read_probe', { n })], { stopReason: 'toolUse' });
+    };
+    await openFaux(
+      [
+        ...Array.from({ length: 17 }, (_, i) => read(i + 1)),
+        fauxAssistantMessage([fauxToolCall('draft_probe', { n: 1 })], { stopReason: 'toolUse' }),
+        read(18),
+        fauxAssistantMessage('Terminado'),
+      ],
+      discoveryBridge,
+    );
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'revisa' });
+    assert(await waitIdle(session.id), 'el turno con presupuesto de exploración termina');
+    const noticed = seen.map((message) => /lecturas sin actuar/.test(message));
+    assert(
+      noticed.filter(Boolean).length === 2 && noticed[12] && /quedan 3\./.test(seen[12]) && noticed[15],
+      'el aviso de exploración llega tras doce lecturas seguidas y otra vez al agotar el presupuesto',
+    );
+    const conversationId = (await require('../electron/agent-shared').requireSession(session.id)).conversationId;
+    const turn = runtime._internal.shared.turns.get(conversationId);
+    assert(
+      turn && turn.discoverySteps === 1 && turn.discoveryReminderAt === 0,
+      'una herramienta que produce algo reinicia el presupuesto de exploración',
+    );
+    assert(
+      turn.workProgress === 16,
+      'las lecturas que exceden el presupuesto de exploración no cuentan como avance del turno',
     );
     await runtime.shutdown();
   }

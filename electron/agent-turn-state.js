@@ -7,6 +7,7 @@ const { appendTurn } = require('./turn-log');
 
 const MAX_TOOL_STEPS = 40;
 const MAX_TOOL_SEGMENTS = 20;
+const DISCOVERY_STEPS = 15;
 const LIMIT_NOTE =
   'Alcancé el límite de pasos de herramienta para este turno. Conservé un punto de continuación; ' +
   'explica lo que queda pendiente y pide usar Reanudar para continuar.';
@@ -267,6 +268,19 @@ async function closeTurnLog(message, api) {
   }
 }
 
+function noteDiscoveryStep(turn, observed, neutral) {
+  if (observed) {
+    turn.discoverySteps = (turn.discoverySteps || 0) + 1;
+  } else if (!neutral) {
+    turn.discoverySteps = 0;
+    turn.discoveryReminderAt = 0;
+  }
+}
+
+function withinDiscoveryBudget(turn) {
+  return (turn.discoverySteps || 0) <= DISCOVERY_STEPS;
+}
+
 function callSignature(name, args) {
   return `${name}:${stableJson(args || {})}`;
 }
@@ -289,6 +303,7 @@ function errorSignature(message) {
 module.exports = {
   MAX_TOOL_STEPS,
   MAX_TOOL_SEGMENTS,
+  DISCOVERY_STEPS,
   LIMIT_NOTE,
   canRenewSegment,
   toolBudget,
@@ -296,6 +311,8 @@ module.exports = {
   turnState,
   callSignature,
   noteToolResult,
+  noteDiscoveryStep,
+  withinDiscoveryBudget,
   noteSecurityReview,
   errorSignature,
   pauseForBudget,
