@@ -303,7 +303,7 @@ export default function PetdexView() {
     : { tone: 'warn' as const, title: 'Modo Offline', detail: 'No se pudo conectar a Petdex. Mostrando mascotas locales por defecto.' };
 
   return (
-    <div className="flex h-full flex-col gap-3 p-4 animate-fade-in text-[var(--text-primary)]">
+    <div className="flex h-full flex-col gap-3 p-4 text-[var(--text-primary)]">
       <div className="shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex items-center gap-2 pr-3 border-r border-[var(--border-subtle)]">
@@ -453,7 +453,7 @@ export default function PetdexView() {
                   key={pet.slug}
                   onClick={() => handleSelectPet(pet)}
                   title={`${pet.displayName} · ${pet.kind}`}
-                  className={`group relative flex flex-col items-center rounded-md border p-2 transition ${
+                  className={`group relative flex flex-col items-center rounded-md border p-2 transition-[color,background-color,border-color,box-shadow] duration-150 ease-[var(--ease-out)] ${
                     isSelected
                       ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-glow)] ring-1 ring-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)]'
                       : 'border-transparent bg-[var(--bg-base)] hover:border-[var(--border-medium)] hover:bg-[var(--bg-elevated)]'

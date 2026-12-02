@@ -102,12 +102,13 @@ export function useAgentMessageQueue({
     localStorage.setItem(QUEUE_KEY, JSON.stringify(queued));
   }, [queued]);
 
-  const queuedForSession = queued.filter(
-    (item) =>
-      item.session === sessionId &&
-      (item.delivery !== 'steer' || !requestsInFlightRef.current.has(JSON.stringify([item.session, item.requestId]))),
-  );
   const receiptsForSession = sendReceipts.filter((receipt) => receipt.intent.session === sessionId);
+  const sendingRequestIds = new Set(
+    receiptsForSession.filter((receipt) => receipt.phase === 'sending').map((receipt) => receipt.intent.requestId),
+  );
+  const queuedForSession = queued
+    .filter((item) => item.session === sessionId)
+    .filter((item) => !sendingRequestIds.has(item.requestId));
   const latestReceipt = receiptsForSession[receiptsForSession.length - 1];
   const visibleReceipts = receiptsForSession.filter(
     (receipt) => receipt.phase !== 'received' || receipt === latestReceipt,
@@ -466,7 +467,6 @@ export function useAgentMessageQueue({
     setQueueEdit,
     queuePaused,
     sendReceipts,
-    requestsInFlightRef,
     restoredDrafts,
     sendingCorrection,
     stopping,

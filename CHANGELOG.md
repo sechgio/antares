@@ -10,10 +10,11 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Cada Bot sabe por escrito cuándo actuar y cuándo preguntarte.
-- Mapa de qué hace cada modo de permisos.
+- Los Bots pueden darte un resumen matutino y avisarte solo cuando algo importa.
 - Al detener el cursor sobre un Bot en la barra lateral aparece una tarjeta con su avatar, descripción y la última respuesta con su antigüedad.
 - La página de Habilidades ocupa todo el ancho con una rejilla de tarjetas. Filtra por Todas, Pendientes o Activas, agrupa primero las pendientes de revisión y muestra el origen de cada habilidad.
 - El panel de cada Bot tiene una pestaña «Conectores» con los complementos y servidores MCP conectados. Un interruptor por conector permite o bloquea sus herramientas para ese Bot, y los que piden volver a autorizar muestran «Reconectar».
+- Mapa de qué hace cada modo de permisos.
 - El agente puede listar los canales públicos de Slack y publicar un mensaje. Publicar pide aprobación manual. Acceso completo, la regla del canal y una regla con alcance no la conceden solos.
 - Puedes pedir un agente nuevo en el chat de Agentes. Revisa y ajusta la propuesta antes de guardar y abre el agente desde la misma tarjeta.
 - Los informes PDF del chat se pueden abrir en una pestaña del navegador integrado con zoom y navegación por páginas. El servidor de vista previa admite lecturas parciales de archivos locales.
@@ -70,6 +71,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+- Ctrl+B abre y cierra el panel lateral al instante, y los atajos Ctrl+6, Ctrl+7 y Ctrl+Shift+D abren Configuración sin animación. Con el ratón, el panel lateral se desliza sobre el contenido en lugar de empujarlo y Configuración se cierra con la misma transición que los demás diálogos. El panel flotante de la barra lateral espera un instante antes de abrirse, así que cruzar el rail con el puntero ya no lo hace parpadear. El menú de cuenta y la lista de temas de Apariencia aparecen desde su botón. Cambiar de sección en Configuración es instantáneo y, con movimiento reducido, los diálogos aparecen con un fundido sin escalar.
 - La presentación de los agentes nuevos hace una pregunta a la vez. Las tarjetas del chat muestran opciones en filas y se adaptan al tema de Apariencia.
 - En el chat de un agente, **Enviar** e Intro añaden indicaciones al encargo en curso en el orden en que las envías. Las aprobaciones pendientes siguen a la espera de tu decisión.
 - La ventana de trabajo del agente llega a 256.000 tokens según el modelo. Al compactar, conserva extractos del encargo y de las correcciones recientes junto con rutas editadas y errores registrados. Las lecturas de archivo idénticas se abrevian en el contexto.
@@ -218,6 +220,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- El primer mensaje de un chat se envía mientras se actualiza el historial. La interfaz muestra «Enviando mensaje…» hasta confirmar la recepción.
+- El agente precarga el catálogo de skills y puede empezar a responder mientras se termina de revisar.
 - Si falla la compactación del agente, el aviso distingue el error del proveedor de un resumen truncado. Reanudar puede reintentar con el mismo modelo y solo continúa el encargo cuando se guarda un resumen válido.
 - El chat del agente muestra los permisos de terminal solo cuando requieren tu decisión, sin el destello de las autorizaciones automáticas.
 - Los Bots conservan el navegador durante las comprobaciones de cierre y dejan fuera del historial las respuestas que aún deben corregir. Una lectura nueva permite retomar un plan abierto y la última ronda de herramientas puede terminar con una entrega sin pedir Reanudar. Las esperas de procesos locales se despiertan al recibir el aviso de salida y la repetición sin avance se frena aunque el Bot escriba mensajes de progreso.

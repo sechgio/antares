@@ -36,7 +36,6 @@ export function AgentMessageQueue({
     queueEdit,
     setQueueEdit,
     updateQueuedText,
-    requestsInFlightRef,
     stopping,
     sendReceipts,
     retrySend,
@@ -108,11 +107,7 @@ export function AgentMessageQueue({
                   {idx + 1}
                 </span>
                 <div className="min-w-0 flex-1">
-                  {requestsInFlightRef.current.has(JSON.stringify([item.session, item.requestId])) ? (
-                    <p className="line-clamp-2 break-words" title={item.text}>
-                      Enviando: {item.text || ATTACHMENT_ONLY_LABEL}
-                    </p>
-                  ) : item.failed ? (
+                  {item.failed ? (
                     <button
                       type="button"
                       className="line-clamp-2 break-words text-left text-[var(--accent-yellow)]"
@@ -155,15 +150,13 @@ export function AgentMessageQueue({
                   )}
                   <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--text-muted)]">
                     <span>
-                      {requestsInFlightRef.current.has(JSON.stringify([item.session, item.requestId]))
-                        ? 'Enviando…'
-                        : item.failed
-                          ? 'Revisar envío'
-                          : item.correction
-                            ? 'Indicación pendiente'
-                            : idx === 0 && !queuePaused
-                              ? 'A continuación'
-                              : 'En espera'}
+                      {item.failed
+                        ? 'Revisar envío'
+                        : item.correction
+                          ? 'Indicación pendiente'
+                          : idx === 0 && !queuePaused
+                            ? 'A continuación'
+                            : 'En espera'}
                     </span>
                     {!!item.attachments?.length && (
                       <span className="inline-flex items-center gap-1">
@@ -228,10 +221,7 @@ export function AgentMessageQueue({
                     className="flex size-7 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
                     aria-label="Quitar de la cola"
                     title="Quitar de la cola"
-                    disabled={
-                      queueEdit?.id === item.requestId ||
-                      requestsInFlightRef.current.has(JSON.stringify([item.session, item.requestId]))
-                    }
+                    disabled={queueEdit?.id === item.requestId}
                     onClick={() => setQueued((q) => q.filter((i) => i !== item))}
                   >
                     <X size={14} />

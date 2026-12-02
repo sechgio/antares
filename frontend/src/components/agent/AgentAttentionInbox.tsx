@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
-import { agentApi, type AgentRunNode, type AgentSession, type AgentTask } from '../../api/agentApi';
+import { agentApi, type AgentProactiveNotice, type AgentRunNode, type AgentSession, type AgentTask } from '../../api/agentApi';
+import { onNotify } from '../../api/core';
 import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../hooks/useToast';
 import { errorMessage } from '../../utils/errors';
@@ -8,10 +9,23 @@ import Button from '../ui/Button';
 import { DialogSurface } from '../ui/Dialog';
 import { TaskReplyBox } from './AgentQueuePanel';
 import { AgentNeedsYou } from './AgentNeedsYou';
+import { AgentIdeaCard, AgentProactiveBudget, isProactiveEvent } from './AgentProactive';
 import AgentTaskToEspacios from './AgentTaskToEspacios';
 import { normalizeTrackedTaskStatus } from './trackedTaskStatus';
 
 type Row = { kind: 'graph'; item: AgentRunNode } | { kind: 'task'; item: AgentTask };
+
+function ProactiveBudgetToggle({ hidden }: { hidden: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div hidden={hidden} className="mb-2">
+      <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Presupuesto proactivo
+      </Button>
+      {open && <AgentProactiveBudget />}
+    </div>
+  );
+}
 
 export default function AgentAttentionInbox({
   sessions,
@@ -31,6 +45,8 @@ export default function AgentAttentionInbox({
   const { addToast } = useToast();
   const [tasks, setTasks] = useState<AgentTask[] | null>(null);
   const [nodes, setNodes] = useState<AgentRunNode[] | null>(null);
+  const [notices, setNotices] = useState<AgentProactiveNotice[]>([]);
+  const [ideas, setIdeas] = useState<AgentTask[]>([]);
   const [busy, setBusy] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -39,13 +55,20 @@ export default function AgentAttentionInbox({
 
   const load = useCallback(async () => {
     const [taskResult, graphResult] = await Promise.allSettled([agentApi.agentTasksList(), agentApi.agentRunGraph()]);
-    if (taskResult.status === 'fulfilled') setTasks(taskResult.value.tasks);
+    if (taskResult.status === 'fulfilled') {
+      setTasks(taskResult.value.tasks);
+      setNotices(taskResult.value.notices ?? []);
+      setIdeas(taskResult.value.ideas ?? []);
+    }
     if (graphResult.status === 'fulfilled') setNodes(graphResult.value.nodes);
     setLoadFailed(taskResult.status === 'rejected' || graphResult.status === 'rejected');
   }, []);
 
   useEffect(() => {
     void load();
+    return onNotify((method, params) => {
+      if (isProactiveEvent(method, params)) void load();
+    });
   }, [load]);
 
   const actOnTask = async (action?: () => Promise<unknown>) => {
@@ -97,13 +120,35 @@ export default function AgentAttentionInbox({
           onBack={() => setDraft(null)} onOpenEspacios={onOpenEspacios} />
       ) : null}
       <AgentNeedsYou hidden={Boolean(exportDraft)} onOpen={onOpenSession} />
+      <ProactiveBudgetToggle hidden={Boolean(exportDraft)} />
       {!exportDraft && loadFailed && <p role="alert" className="mb-2 text-base text-[var(--accent-red)]">No se pudieron cargar todas las tareas.</p>}
-      {!exportDraft && !loadFailed && !rows.size && (
+      {!exportDraft && !loadFailed && !(rows.size + notices.length + ideas.length) && (
         <p role="status" className="text-base text-[var(--text-secondary)]">
           {tasks && nodes ? 'No hay tareas de los Bots.' : 'Cargando tareas…'}
         </p>
       )}
       <ul hidden={!!exportDraft} className="max-h-[65vh] space-y-2 overflow-y-auto">
+        {ideas.map((idea) => (
+          <li key={idea.id}>
+            <AgentIdeaCard idea={idea} onResolved={(id) => {
+              setIdeas((items) => items.filter((item) => item.id !== id));
+              void load();
+            }} />
+          </li>
+        ))}
+        {[...notices].reverse().map((notice) => (
+          <li key={notice.id} className="space-y-1 rounded-lg border border-[var(--border-subtle)] p-3 text-base">
+            <p className="text-sm text-[var(--text-secondary)]">
+              ⟦Antares⟧ {notice.kind === 'brief' ? 'Resumen matutino' : 'Aviso'} · {sessionName(notice.session_id)}
+            </p>
+            <p className="whitespace-pre-wrap break-words">{notice.text}</p>
+            {onOpenSession && (
+              <Button size="sm" variant="ghost" onClick={() => onOpenSession(notice.session_id)}>
+                Abrir conversación
+              </Button>
+            )}
+          </li>
+        ))}
         {ordered.map(([key, row]) => {
           const task = row.kind === 'task' ? row.item : null;
           const node = row.kind === 'graph' ? row.item : null;
@@ -124,6 +169,9 @@ export default function AgentAttentionInbox({
               <p className="break-words font-medium">{content}</p>
               {task?.output && (
                 <p className="whitespace-pre-wrap break-words text-[var(--text-secondary)]">{task.output}</p>
+              )}
+              {task?.proactive_summary && (
+                <p className="whitespace-pre-wrap break-words text-[var(--text-secondary)]">{task.proactive_summary}</p>
               )}
               {error && <p className="break-words text-[var(--accent-red)]">{error}</p>}
               {task?.status === 'needs_input' && (

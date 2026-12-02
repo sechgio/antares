@@ -19,6 +19,7 @@ const queue = require('./agent-queue');
 const { fireTaskCompleted } = require('./agent-events-fire');
 const { collectDelegations } = require('./agent-delegation-delivery');
 const { dreamTick, captureTick, abortDream, resetDreamCheck } = require('./agent-memory-jobs');
+const { proactiveTick, stopProactive } = require('./agent-proactive-runner');
 
 // Una rutina que falla en racha quema presupuesto sin avisar; tras este número
 // de fallos consecutivos se detiene y escala al usuario en vez de reintentar.
@@ -444,6 +445,7 @@ async function tick() {
     await collectDelegations(state);
     void dreamTick(state);
     void captureTick(state);
+    proactiveTick(state);
   })();
   try {
     await ticking;
@@ -477,6 +479,7 @@ async function stop() {
   timer = null;
   await require('./agent-sheet-watcher').stop();
   if (ticking) await ticking;
+  await stopProactive();
   const dreaming = abortDream();
   if (dreaming) await dreaming;
   resetDreamCheck();

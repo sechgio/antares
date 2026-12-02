@@ -105,12 +105,17 @@ export default function AgentView({
   const [sessions, setSessions] = useState<AgentSession[]>([]);
   const [sessionId, setSessionId] = useState('');
   const sessionSelectionRef = useRef(0);
+  const sessionsRequestRef = useRef(0);
   const profileCreationsRef = useRef(new Map<string, Promise<AgentSession | null>>());
-  const refreshSessions = useCallback(async () => {
+  const refreshSessions = useCallback(async (created?: AgentSession) => {
+    const request = ++sessionsRequestRef.current;
     try {
       const res = await agentApi.agentSessionsList(true);
-      setSessions(res.sessions);
-      return res.sessions;
+      const listed = created && !res.sessions.some((item) => item.id === created.id)
+        ? [created, ...res.sessions]
+        : res.sessions;
+      if (request === sessionsRequestRef.current) setSessions(listed);
+      return listed;
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudieron cargar las conversaciones'), type: 'error' });
       return null;
@@ -266,16 +271,14 @@ export default function AgentView({
 
   const createSession = async (profile?: AgentProfile) => {
     try {
-      const res = await agentApi.agentSessionCreate({
+      const { session: created } = await agentApi.agentSessionCreate({
         provider,
         model: model || undefined,
         ...(profile ? { profile_id: profile.id } : {}),
       });
-      const listed = await refreshSessions();
-      if (!listed?.some((s) => s.id === res.session.id)) {
-        setSessions((list) => [res.session, ...list.filter((s) => s.id !== res.session.id)]);
-      }
-      return res.session;
+      setSessions((list) => [created, ...list.filter((item) => item.id !== created.id)]);
+      void refreshSessions(created);
+      return created;
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudo crear la conversación'), type: 'error' });
       return null;
