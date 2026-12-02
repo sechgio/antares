@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, EyeOff, ListTodo, MoreHorizontal, Pencil, Search, Trash2 } from 'lucide-react';
+import { Check, Copy, EyeOff, KeyRound, ListTodo, MoreHorizontal, Pencil, Search, Trash2 } from 'lucide-react';
 import type { AgentMessage, AgentSession } from '../../api/agentApi';
 import type { TranscriptView } from './AgentTimeline';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
@@ -25,7 +25,7 @@ export function conversationText(title: string, messages: AgentMessage[]): strin
   return lines.join('\n');
 }
 
-export default function ConversationMenu({ session, messages, view, onView, onRename, onDelete, onCopied, onIncognito, hideReasoning = false, onSearchMessages, onOpenAttentionInbox }: {
+export default function ConversationMenu({ session, messages, view, onView, onRename, onDelete, onCopied, onIncognito, hideReasoning = false, onSearchMessages, onSaveSecret, onOpenAttentionInbox }: {
   session: AgentSession;
   messages: AgentMessage[];
   view: TranscriptView;
@@ -36,11 +36,12 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
   onCopied: () => void;
   onIncognito?: (incognito: boolean) => Promise<void>;
   onSearchMessages?: () => void;
+  onSaveSecret?: () => void;
   onOpenAttentionInbox?: () => void;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const menu = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
-    align: 'end', estimatedWidth: 240, estimatedHeight: 300, stopEscapePropagation: true,
+    align: 'end', estimatedWidth: 280, estimatedHeight: 300, stopEscapePropagation: true,
   });
 
   const close = () => {
@@ -69,7 +70,7 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
           ref={menu.popupRef}
           role="menu"
           aria-label="Opciones de la conversación"
-          className="fixed z-menu-raised w-[240px] rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-surface)] p-1.5 shadow-lg"
+          className="fixed z-menu-raised w-[280px] rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-surface)] p-1.5 shadow-lg"
           style={{ top: menu.position?.top ?? -9999, left: menu.position?.left ?? -9999, visibility: menu.position ? 'visible' : 'hidden' }}
         >
           {renaming !== null ? (
@@ -109,6 +110,11 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
                   <Search size={14} className="text-[var(--text-secondary)]" /> Buscar mensajes
                 </button>
               )}
+              {onSaveSecret && (
+                <button type="button" role="menuitem" className={ITEM} onClick={() => { close(); onSaveSecret(); }}>
+                  <KeyRound size={14} className="text-[var(--text-secondary)]" /> Guardar secreto
+                </button>
+              )}
               {onOpenAttentionInbox && (
                 <button type="button" role="menuitem" className={ITEM} aria-haspopup="dialog"
                   onClick={() => { close(); onOpenAttentionInbox(); }}>
@@ -129,8 +135,8 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
                   <button key={option.value} type="button" role="menuitemradio" aria-checked={view === option.value} className={ITEM}
                     onClick={() => { onView(option.value); close(); }}>
                     <Check size={14} className={view === option.value ? 'text-[var(--text-secondary)]' : 'invisible'} aria-hidden="true" />
-                    <span className="min-w-0 flex-1">{option.label}</span>
-                    <span className="text-xs text-[var(--text-muted)]">
+                    <span className="shrink-0">{option.label}</span>
+                    <span className="ml-auto min-w-0 truncate pl-2 text-xs text-[var(--text-muted)]">
                       {option.hint}
                     </span>
                   </button>

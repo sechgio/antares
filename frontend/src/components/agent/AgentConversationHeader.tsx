@@ -45,7 +45,7 @@ export function AgentConversationHeader({
   setAttentionInboxOpen: (open: boolean) => void;
   botPanel?: BotPanelControls;
 }) {
-  const { context, messages, transcriptView, setTranscriptView, setHistorySearchOpen, hasArtifacts, setArtifactShelfOpen } = transcript;
+  const { context, messages, transcriptView, setTranscriptView, setHistorySearchOpen, setCredentialsOpen, hasArtifacts, setArtifactShelfOpen } = transcript;
   const { toolsMenu, setToolsQuery, setToolsFilter, toolCount } = agentTools;
   return (
     <>
@@ -131,6 +131,7 @@ export function AgentConversationHeader({
               onCopied={() => addToast({ message: 'Conversación copiada', type: 'success' })}
               onIncognito={(incognito) => setIncognito(session.id, incognito)}
               onSearchMessages={() => setHistorySearchOpen(true)}
+              onSaveSecret={() => setCredentialsOpen(true)}
               onOpenAttentionInbox={() => setAttentionInboxOpen(true)}
             />
             {botPanel && <BotPanelToggle {...botPanel} />}

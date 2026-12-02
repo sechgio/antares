@@ -40,6 +40,7 @@ export function useAgentTranscript({
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyTarget, setHistoryTarget] = useState<number | null>(null);
   const [historySearchOpen, setHistorySearchOpen] = useState(false);
+  const [credentialsOpen, setCredentialsOpen] = useState(false);
   const [artifactShelfOpen, setArtifactShelfOpen] = useState(false);
   const [pendingTaskOrigin, setPendingTaskOrigin] = useState<{ session: string; id: string } | null>(null);
   const historyRequest = useRef(0);
@@ -220,6 +221,7 @@ export function useAgentTranscript({
     setHistoryBusy(false);
     setHistoryTarget(null);
     setArtifactShelfOpen(false);
+    setCredentialsOpen(false);
     if (sessionId) localStorage.setItem(SESSION_KEY, sessionId);
     setMessages(messageCacheRef.current.get(sessionId) ?? []);
     setMessagesSessionId('');
@@ -446,6 +448,8 @@ export function useAgentTranscript({
     historyBusy,
     historySearchOpen,
     setHistorySearchOpen,
+    credentialsOpen,
+    setCredentialsOpen,
     artifactShelfOpen,
     setArtifactShelfOpen,
     setPendingTaskOrigin,
