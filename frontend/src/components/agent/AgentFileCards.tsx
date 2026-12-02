@@ -32,7 +32,9 @@ function loadInfo(sessionId: string, resources: string[]) {
   return hit;
 }
 
-export function _resetFileInfoCache() { infoCache.clear(); }
+export function _resetFileInfoCache() {
+  infoCache.clear();
+}
 
 export function formatFileSize(bytes: number): string {
   if (bytes < 1000) return `${bytes} B`;
@@ -42,7 +44,8 @@ export function formatFileSize(bytes: number): string {
 
 function kind(name: string) {
   const extension = name.split('.').pop()?.toLowerCase() ?? '';
-  if (['xlsx', 'xlsm', 'xls', 'csv', 'tsv'].includes(extension)) return { Icon: FileSpreadsheet, band: 'bg-[var(--accent-green)]' };
+  if (['xlsx', 'xlsm', 'xls', 'csv', 'tsv'].includes(extension))
+    return { Icon: FileSpreadsheet, band: 'bg-[var(--accent-green)]' };
   if (extension === 'pdf') return { Icon: FileText, band: 'bg-[var(--accent-red)]' };
   return { Icon: FileText, band: 'bg-[var(--accent-blue)]' };
 }
@@ -54,13 +57,28 @@ export default function AgentFileCards({ sessionId, text, since }: { sessionId: 
   const key = resources.join('\n');
 
   useEffect(() => {
-    if (!key) { setFiles([]); return; }
+    if (!key) {
+      setFiles([]);
+      return;
+    }
     let cancelled = false;
-    loadInfo(sessionId, key.split('\n')).then((items) => {
-      if (!cancelled) setFiles(items.filter((item): item is Extract<AgentFileInfo, { exists: true }> =>
-        item.exists && item.mtime_ms >= since - CLOCK_SLACK_MS));
-    }, () => { if (!cancelled) setFiles([]); });
-    return () => { cancelled = true; };
+    loadInfo(sessionId, key.split('\n')).then(
+      (items) => {
+        if (!cancelled)
+          setFiles(
+            items.filter(
+              (item): item is Extract<AgentFileInfo, { exists: true }> =>
+                item.exists && item.mtime_ms >= since - CLOCK_SLACK_MS,
+            ),
+          );
+      },
+      () => {
+        if (!cancelled) setFiles([]);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
   }, [sessionId, key, since]);
 
   if (!files.length) return null;
@@ -72,10 +90,19 @@ export default function AgentFileCards({ sessionId, text, since }: { sessionId: 
         const base = dot > 0 ? file.name.slice(0, dot) : file.name;
         const extension = dot > 0 ? file.name.slice(dot) : '';
         return (
-          <button key={file.resource} type="button" title={file.name} aria-label={`Previsualizar ${file.name}`}
-            disabled={!onPreview} onClick={() => onPreview?.(file.resource)}
-            className="flex min-w-0 items-center gap-3 rounded-2xl bg-[var(--bg-elevated)] p-3 text-left transition-colors hover:bg-[var(--bg-input)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]">
-            <span className="relative flex size-10 shrink-0 items-start justify-center overflow-hidden rounded-lg bg-[var(--bg-input)] pt-1.5 text-[var(--text-muted)]" aria-hidden="true">
+          <button
+            key={file.resource}
+            type="button"
+            title={file.name}
+            aria-label={`Previsualizar ${file.name}`}
+            disabled={!onPreview}
+            onClick={() => onPreview?.(file.resource)}
+            className="flex min-w-0 items-center gap-3 rounded-2xl bg-[var(--bg-elevated)] p-3 text-left transition-colors hover:bg-[var(--bg-input)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
+          >
+            <span
+              className="relative flex size-10 shrink-0 items-start justify-center overflow-hidden rounded-lg bg-[var(--bg-input)] pt-1.5 text-[var(--text-muted)]"
+              aria-hidden="true"
+            >
               <Icon size={18} strokeWidth={1.75} />
               <span className={`absolute inset-x-0 bottom-0 h-2.5 ${band}`} />
             </span>

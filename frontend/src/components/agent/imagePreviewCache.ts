@@ -2,7 +2,11 @@ import { agentApi, type AgentImageArtifact } from '../../api/agentApi';
 import { apiRetryAfterMs } from '../../api/core';
 
 export type PreviewRequest = {
-  sessionId: string; artifactId: string; fileIndex: number; file: AgentImageArtifact['files'][number]; fullSize: boolean;
+  sessionId: string;
+  artifactId: string;
+  fileIndex: number;
+  file: AgentImageArtifact['files'][number];
+  fullSize: boolean;
 };
 
 type Entry = { promise: Promise<string>; src?: string };
@@ -47,9 +51,16 @@ function trim(pool: Pool, keep: string) {
 async function fetchPreview({ sessionId, artifactId, fileIndex, file, fullSize }: PreviewRequest): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     try {
-      const result = await agentApi.agentArtifactAction({ session_id: sessionId, artifact_id: artifactId,
-        file_index: fileIndex, sha256: file.sha256, action: 'preview', full_size: fullSize });
-      if (!result.png_base64 || result.sha256 !== file.sha256) throw new Error('La imagen recibida no coincide con el resultado');
+      const result = await agentApi.agentArtifactAction({
+        session_id: sessionId,
+        artifact_id: artifactId,
+        file_index: fileIndex,
+        sha256: file.sha256,
+        action: 'preview',
+        full_size: fullSize,
+      });
+      if (!result.png_base64 || result.sha256 !== file.sha256)
+        throw new Error('La imagen recibida no coincide con el resultado');
       return `data:image/png;base64,${result.png_base64}`;
     } catch (err) {
       const delay = apiRetryAfterMs(err);
@@ -81,7 +92,9 @@ export function loadPreview(request: PreviewRequest): Promise<string> {
       return src;
     }),
   };
-  entry.promise.catch(() => { if (pool.entries.get(key) === entry) pool.entries.delete(key); });
+  entry.promise.catch(() => {
+    if (pool.entries.get(key) === entry) pool.entries.delete(key);
+  });
   pool.entries.set(key, entry);
   return entry.promise;
 }

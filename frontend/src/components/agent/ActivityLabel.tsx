@@ -9,7 +9,10 @@ function useCycledText(text: string): string {
   if (step.text !== text) setStep({ text, index: 0 });
   useEffect(() => {
     if (!phraseCycle(text)) return;
-    const timer = window.setInterval(() => setStep((prev) => ({ text, index: prev.text === text ? prev.index + 1 : 0 })), CYCLE_MS);
+    const timer = window.setInterval(
+      () => setStep((prev) => ({ text, index: prev.text === text ? prev.index + 1 : 0 })),
+      CYCLE_MS,
+    );
     return () => window.clearInterval(timer);
   }, [text]);
   const bank = phraseCycle(text);
@@ -29,11 +32,16 @@ export function ElapsedTime({ since }: { since?: number }) {
   if (!since) return null;
   const seconds = Math.max(0, Math.floor((now - since) / 1000));
   if (seconds < ELAPSED_FROM_S) return null;
-  const text = seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')} s`;
-  return <span aria-hidden="true" className="shrink-0 text-sm tabular-nums text-[var(--text-muted)]">· {text}</span>;
+  const text =
+    seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')} s`;
+  return (
+    <span aria-hidden="true" className="shrink-0 text-sm tabular-nums text-[var(--text-muted)]">
+      · {text}
+    </span>
+  );
 }
 
-type Roll ={ current: string; previous?: string; since: number };
+type Roll = { current: string; previous?: string; since: number };
 
 export default function ActivityLabel({ text, className = '' }: { text: string; className?: string }) {
   const shown = useCycledText(text);
