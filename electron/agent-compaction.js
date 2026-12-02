@@ -329,14 +329,9 @@ function sameSummarizer(hold, ref) {
   return !!hold && !!ref && hold.provider === ref.provider && hold.model === ref.model;
 }
 
-function holdNotice(hold) {
-  const who = hold.internal
-    ? `el modelo interno ${hold.provider}/${hold.model}`
-    : `${hold.provider}/${hold.model}`;
-  return (
-    `⚠ No pude compactar el contexto con ${who}. ${hold.reason} ` +
-    'El historial sigue entero. Cambia ese modelo y usa Reanudar.'
-  );
+function holdNotice(hold, instruction = 'Usa Reanudar para volver a intentarlo. También puedes cambiar el modelo.') {
+  const who = hold.internal ? `el modelo interno ${hold.provider}/${hold.model}` : `${hold.provider}/${hold.model}`;
+  return `⚠ No pude compactar el contexto con ${who}. ${hold.reason} El historial sigue entero. ${instruction}`;
 }
 
 function isEmergencySummary(summary) {
@@ -478,6 +473,20 @@ function summaryText(message) {
   return text || undefined;
 }
 
+function summaryFailure(message) {
+  if (message.stopReason === 'length') return 'El resumen alcanzó el límite de salida.';
+  if (message.stopReason !== 'error') return 'El modelo devolvió una respuesta sin un resumen de texto.';
+  const detail = message.errorMessage || '';
+  const status = /^(?:(?:HTTP|Error)\s+)?([45]\d{2})\b/i.exec(detail)?.[1];
+  if (/\bcontext_length_exceeded\b/i.test(detail)) return 'El historial enviado supera la ventana del resumidor.';
+  if (status) return `El proveedor devolvió un error HTTP ${status} al solicitar el resumen.`;
+  if (/\b(?:timed out|timeout|ETIMEDOUT)\b/i.test(detail)) return 'Se agotó el tiempo de espera del proveedor.';
+  if (/\b(?:connection error|network_error|ECONNRESET|ECONNREFUSED)\b/i.test(detail)) {
+    return 'Falló la conexión con el proveedor durante el resumen.';
+  }
+  return 'Falló la solicitud del resumen al proveedor.';
+}
+
 let auditWriter = null;
 let auditDir = null;
 
@@ -525,7 +534,8 @@ function recordCommittedCompaction(session, entry, summary) {
 }
 
 function sanitizeError(err) {
-  return clip(redactSecrets((err && err.message) || err), 200);
+  const detail = require('./agent-execution').sanitizeProviderError((err && err.message) || err);
+  return clip(redactSecrets(detail), 200);
 }
 
 function addUsage(total, usage) {
@@ -824,7 +834,7 @@ async function requestSummary(runtime, context, sessionId, parts, compaction) {
   }
   const message = await summarize(runtime, model, parts, (await sessions())[sessionId], compaction.instructions);
   const summary = summaryText(message);
-  if (!summary) throw new Error(`el resumen no fue utilizable (${message.stopReason})`);
+  if (!summary) throw new Error(summaryFailure(message));
   return summary;
 }
 
@@ -832,7 +842,6 @@ async function settleCompactionSummary(sessionId, compaction, runtime, context, 
   const session = (await sessions())[sessionId];
   const execution = require('./agent-execution');
   const ref = summarizerRef(session, await execution.sessionProfile(session));
-  if (sameSummarizer(session.summary_hold, ref)) return { decline: true };
   const source = continuity(parts, compaction);
   const lines = continuityLines(source);
   if (lines.length) parts.push(`[Evidencia de continuidad]\n${lines.join('\n')}`);
@@ -841,14 +850,7 @@ async function settleCompactionSummary(sessionId, compaction, runtime, context, 
     summary = await requestSummary(runtime, context, sessionId, parts, compaction);
   } catch (err) {
     if (runtime.signal.aborted) throw err;
-    return holdAndDecline(
-      sessionId,
-      ref,
-      `El modelo no entregó un resumen usable (${sanitizeError(err)}).`,
-      compaction,
-      runtime,
-      context,
-    );
+    return holdAndDecline(sessionId, ref, sanitizeError(err), compaction, runtime, context);
   }
   if (!(await preservesAssignment(summary, session, compaction))) {
     return holdAndDecline(sessionId, ref, 'El resumen no incluye el encargo abierto.', compaction, runtime, context);
@@ -954,8 +956,9 @@ async function finishResume(session, taskId, entryId) {
     const live = await tx.doc(pi.LiveDoc, session.conversationId);
     if (live.run) return false;
     const notice = holdNotice(hold).slice(0, 300);
+    const previousNotice = holdNotice(hold, 'Cambia ese modelo y usa Reanudar.').slice(0, 300);
     delete current.summary_hold;
-    if (current.last_error === notice) current.last_error = null;
+    if (current.last_error === notice || current.last_error === previousNotice) current.last_error = null;
     const generationId = await tx.createTask(pi.GenerationTask, {}, {
       ownership: { kind: 'conversation' },
       conversationId: session.conversationId,
@@ -979,7 +982,6 @@ async function resumeSummary(sessionId) {
   if (!session.summary_hold) throw validation('No hay un resumen pendiente');
   const execution = require('./agent-execution');
   const ref = summarizerRef(session, await execution.sessionProfile(session));
-  if (sameSummarizer(session.summary_hold, ref)) throw validation('Cambia el modelo que resume antes de reanudar');
   await execution.ensureProvider(ref.provider, ref.model);
   const conv = await conversation(id);
   await conv.waitForIdle(ctx());
