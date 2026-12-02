@@ -136,7 +136,7 @@ export function AgentTranscript({
         role="region"
         aria-label="Mensajes"
         tabIndex={-1}
-        className="custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-4 pb-4 pt-3 [&>*]:mx-auto [&>*]:max-w-[768px]"
+        className="custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-4 pb-3 pt-3 [&>*]:mx-auto [&>*]:max-w-[768px]"
       >
         {(earlier ? earlier.before : before) !== null && (
           <div className="flex justify-center">
@@ -325,17 +325,15 @@ export function AgentTranscript({
           ))}
       </div>
 
-      {!earlier && (!showHero || showJump) && (
-        <div className="flex h-10 shrink-0 items-center justify-center">
-          {showJump && (
-            <button
-              type="button"
-              className="flex h-8 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-secondary)] shadow-md transition-colors hover:text-[var(--text-primary)]"
-              onClick={jumpToEnd}
-            >
-              <ArrowDown size={14} /> Ir al final
-            </button>
-          )}
+      {!earlier && showJump && (
+        <div className="relative h-0 shrink-0">
+          <button
+            type="button"
+            className="absolute bottom-2 left-1/2 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-secondary)] shadow-md transition-colors hover:text-[var(--text-primary)]"
+            onClick={jumpToEnd}
+          >
+            <ArrowDown size={14} /> Ir al final
+          </button>
         </div>
       )}
       <div role="status" aria-label="Avisos del agente" aria-live="polite" aria-atomic="true" className="sr-only">

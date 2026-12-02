@@ -348,15 +348,11 @@ async function finishAnswer(answer, api, context) {
     return check;
   }
   const turn = turnState(api.conversationId);
-  if (turn.remaining?.length || turn.failed?.length) {
+  const unfinished = turn.remaining?.length || turn.failed?.length;
+  if (unfinished) {
     answer.content.push({ type: 'text', text: '\n\nQuedan pasos pendientes en el plan. Puedes usar Reanudar para continuar.' });
-  } else if (needsVerification(turn)) {
-    answer.content.push({ type: 'text', text: '\n\nAntares no pudo confirmar el resultado de las últimas acciones.' });
   }
-  if (
-    answer.stopReason === 'stop' && !answer.errorMessage && !turn.remaining?.length &&
-    !turn.failed?.length && !needsVerification(turn)
-  ) {
+  if (answer.stopReason === 'stop' && !answer.errorMessage && !unfinished) {
     const sessionId = await sessionForConversation(api.conversationId, api, context);
     if ((await sessions())[sessionId]?.continuation) {
       await commitSessions((sessions) => {

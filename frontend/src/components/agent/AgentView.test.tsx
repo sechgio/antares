@@ -2773,18 +2773,17 @@ it('respeta movimiento reducido al ir al final del historial', async () => {
   render(<AgentView />);
   await act(async () => {});
   const transcript = screen.getByRole('region', { name: 'Mensajes' });
-  const jumpRow = transcript.nextElementSibling;
-  expect(jumpRow).toHaveClass('h-10', 'shrink-0');
+  expect(screen.queryByRole('button', { name: /Ir al final/ })).not.toBeInTheDocument();
   Object.defineProperties(transcript, { scrollHeight: { configurable: true, value: 1000 }, clientHeight: { configurable: true, value: 200 } });
   fireEvent.scroll(transcript);
   vi.mocked(transcript.scrollTo).mockClear();
   const jump = screen.getByRole('button', { name: /Ir al final/ });
-  expect(jumpRow).toContainElement(jump);
-  expect(jump).not.toHaveClass('absolute');
+  expect(transcript.nextElementSibling).toHaveClass('h-0', 'shrink-0');
+  expect(transcript.nextElementSibling).toContainElement(jump);
+  expect(jump).toHaveClass('absolute');
   fireEvent.click(jump);
   expect(transcript.scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: 'instant' });
   expect(jump).not.toBeInTheDocument();
-  expect(transcript.nextElementSibling).toBe(jumpRow);
 });
 
 it.each([false, true])('sigue el final cuando un turno crece sin mensajes nuevos salvo si se lee arriba: %s', async (readingAbove) => {

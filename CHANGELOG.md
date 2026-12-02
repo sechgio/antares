@@ -67,6 +67,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+- El chat del agente deja menos hueco entre el último mensaje y el campo de escritura. El botón «Ir al final» flota sobre la conversación y no reserva espacio.
 - La vista previa de Excel del chat se ve como en Excel: hoja blanca con los anchos de columna, celdas combinadas, colores, bordes y formato de números del archivo, pestañas de hoja abajo y scroll continuo sin paginador. El panel se puede ensanchar arrastrando su borde y ya no muestra filas ni columnas vacías que solo tenían formato.
 - En el chat de un agente, **Enviar** e Intro añaden indicaciones al encargo en curso en el orden en que las envías. Las aprobaciones pendientes siguen a la espera de tu decisión.
 - La ventana de trabajo del agente llega a 256.000 tokens según el modelo. Al compactar, conserva extractos del encargo y de las correcciones recientes junto con rutas editadas y errores registrados. Las lecturas de archivo idénticas se abrevian en el contexto.
@@ -214,7 +215,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El navegador de Agent resuelve el DNS de cada destino antes de salir: un dominio público que resuelva a una dirección privada o local (DNS del atacante o rebinding) se bloquea en `web_open`, `web_download` y en cada petición de la sesión del navegador (redirecciones y subrecursos incluidos); sin resolución verificable no navega.
 
 ### Fixed
-
+- Al entregar el resultado final, el chat del agente ya no muestra «Reanudar» de una pausa anterior ni añade «Antares no pudo confirmar el resultado de las últimas acciones».
 - El chat compacto del agente ya no muestra burbujas vacías ni el aviso «N acciones por revisar». La tarjeta de plan dice «Plan en pausa» cuando el turno termina con pasos abiertos, ya no marca ningún paso «en curso» y oculta el plan completado de un encargo anterior al llegar un mensaje nuevo.
 - Un Bot detenido por un resumen fallido vuelve a responder con el siguiente mensaje. Reanudar también lo libera con el mismo modelo.
 - Los Bots conservan el navegador durante las comprobaciones de cierre y dejan fuera del historial las respuestas que aún deben corregir. Una lectura nueva permite retomar un plan abierto y la última ronda de herramientas puede terminar con una entrega sin pedir Reanudar. Las esperas de procesos locales se despiertan al recibir el aviso de salida y la repetición sin avance se frena aunque el Bot escriba mensajes de progreso.
