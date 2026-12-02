@@ -7,6 +7,7 @@ const { nativeContext, toolEnabled } = require('./agent-tool-registry');
 const { noteSecurityReview } = require('./agent-turn-state');
 const { redactText: redactTurnSecrets } = require('./turn-log');
 
+const { MANUAL_ONLY } = policyEngine;
 const terminalApprovalChecks = new Set();
 let terminalApprovalRevision = 0;
 
@@ -73,7 +74,7 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
     const autoSource = automaticApprovalSource(call.name, policy, scoped, NEVER_AUTO_APPROVE, () =>
       webAlwaysAllowed(call.name, approvedContext),
     );
-    if (!policyEngine.MANUAL_ONLY.has(call.name) && autoSource && approval.status === 'pending') {
+    if (!MANUAL_ONLY.has(call.name) && autoSource && approval.status === 'pending') {
       ({ approval } = await bridge('agent_internal_approval_decide', {
         approval_id: approval.id,
         approve: true,
