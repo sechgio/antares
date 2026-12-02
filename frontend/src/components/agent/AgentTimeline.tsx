@@ -12,6 +12,7 @@ import type { FileChange } from './diffLines';
 import CopyButton from './CopyButton';
 import { FileCard } from './ContextChips';
 import { FilePreviewContext } from './filePreviewContext';
+import AgentFileCards from './AgentFileCards';
 import MessageMarkdown from './MessageMarkdown';
 import PanelRenderer, { type PanelRespond } from './PanelRenderer';
 import QuestionCard, { AnsweredQuestion, answeredQuestion } from './QuestionCard';
@@ -901,6 +902,10 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
           </Button>
         </div>
       ))}
+      {sessionId && !working && (startedAt ?? messages[0]?.ts) !== undefined && (
+        <AgentFileCards sessionId={sessionId} since={startedAt ?? messages[0].ts}
+          text={messages.map((message) => message.content ?? '').join('\n')} />
+      )}
       {[...answered].map(([id, items]) => <AnsweredQuestion key={id} items={items} />)}
       {pendingQuestions?.items.map((question) => <QuestionCard key={question.id} question={question} onAnswered={pendingQuestions.onAnswered} />)}
       {!compact && !working && steps.length > 2 && <TurnChanges calls={steps.flatMap((entry) => (entry.kind === 'call' ? [entry.call] : []))} />}

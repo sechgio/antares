@@ -1391,6 +1391,17 @@ async function messageSend(params) {
   };
 }
 
+async function fileInfo(params) {
+  const sessionId = String(params.session_id || '');
+  await requireSession(sessionId);
+  const { resources } = params;
+  if (!Array.isArray(resources) || !resources.length || resources.length > 20
+    || !resources.every((resource) => typeof resource === 'string' && resource && resource.length <= 4096)) {
+    throw validation('Indica entre 1 y 20 archivos');
+  }
+  return bridge('agent_internal_file_info', { session_id: sessionId, resources });
+}
+
 async function filePreview(params) {
   const sessionId = String(params.session_id || '');
   await requireSession(sessionId);
@@ -2127,6 +2138,7 @@ module.exports = {
     agent_turn_cancel: turnCancel,
     agent_attach: attach,
     agent_file_preview: filePreview,
+    agent_file_info: fileInfo,
     agent_context_remove_file: contextRemoveFile,
     agent_workspace_set: workspaceSet,
     agent_browser: (params) => require('./agent-browser').browserAction(params, shared.browser),

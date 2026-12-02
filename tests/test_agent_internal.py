@@ -55,6 +55,23 @@ def test_file_preview_checks_grants_workspace_drafts_and_revocation(store, tmp_p
         preview({"session_id": session, "resource": "../private.txt"})
 
 
+def test_file_info_reports_size_only_for_authorized_files(store, tmp_path):
+    info = agent_internal.HANDLERS["agent_internal_file_info"]
+    session = "info-session"
+    draft = store.drafts_dir(session) / "valorizacion.xlsx"
+    draft.parent.mkdir(parents=True, exist_ok=True)
+    draft.write_bytes(b"x" * 1234)
+    external = tmp_path / "privado.pdf"
+    external.write_bytes(b"secreto")
+    result = info({"session_id": session, "resources": [str(draft), str(external), str(draft.parent), "falta.pdf"]})["files"]
+    assert result[0]["exists"] is True and result[0]["name"] == "valorizacion.xlsx" and result[0]["size"] == 1234
+    assert result[0]["mtime_ms"] > 0 and "path" not in result[0]
+    assert [item["exists"] for item in result[1:]] == [False, False, False]
+    assert "size" not in result[1]
+    with pytest.raises(ValidationError):
+        info({"session_id": session, "resources": ["a.pdf"] * 21})
+
+
 def test_selected_file_preview_does_not_persist_a_grant(store, tmp_path):
     selected = tmp_path / "selected.txt"
     selected.write_text("adjunto pendiente", encoding="utf-8")

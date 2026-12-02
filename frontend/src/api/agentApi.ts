@@ -226,6 +226,7 @@ export interface AgentAttachment {
 }
 
 export type AgentFilePreviewTarget = { kind: 'attachment'; id: string; name: string } | { kind: 'resource'; resource: string };
+export type AgentFileInfo = { resource: string } & ({ exists: true; name: string; size: number; mtime_ms: number } | { exists: false });
 export type AgentDocumentBlock = { kind: 'paragraph'; text: string; style: string } | { kind: 'table'; rows: string[][] };
 export type AgentFilePreview = { name: string; size: number } & (
   | { kind: 'pdf'; png_base64: string; pages: number; page: number }
@@ -743,6 +744,9 @@ export const agentApi = {
     const call = () => _invoke<AgentArtifactActionResult>('agent_artifact_action', params);
     return params.action === 'preview' || params.action === 'embed' ? runArtifactPreviewLimited(call) : call();
   },
+
+  agentFileInfo: (session_id: string, resources: string[]) =>
+    _invoke<{ files: AgentFileInfo[] }>('agent_file_info', { session_id, resources }),
 
   agentPrintersList: () => _invoke<{ printers: { name: string; default: boolean }[] }>('printers_list'),
 
