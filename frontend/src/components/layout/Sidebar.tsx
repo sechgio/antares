@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from '../../i18n';
 import {
@@ -40,6 +40,7 @@ import { useKeyboardShortcut } from '../../hooks/useKeyboardShortcut';
 import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 import { useAnchoredPopover, type PopoverPosition } from '../../hooks/useAnchoredPopover';
 import Button from '@/components/ui/Button';
+import { useSidebarPeek } from './useSidebarPeek';
 
 const TaskNotificationsBell = lazy(() => import('./TaskNotificationsBell'));
 
@@ -47,8 +48,6 @@ const SIDEBAR_STORAGE_KEY = 'antares_sidebar_expanded';
 const RAIL_WIDTH = 52;
 const PANEL_WIDTH = 232;
 const ACCOUNT_MENU_WIDTH = 264;
-const PEEK_CLOSE_DELAY_MS = 180;
-const PEEK_OPEN_DELAY_MS = 120;
 const PEEK_INSET = 6;
 const PANEL_TRANSITION_MS = 260;
 
@@ -156,6 +155,26 @@ function placeBesideRail(trigger: DOMRect, popup: HTMLElement | null): PopoverPo
   return { top, left: trigger.right + 12, width: ACCOUNT_MENU_WIDTH };
 }
 
+function useSidebarPanelTransition(expanded: boolean) {
+  const [snapPanel, setSnapPanel] = useState(false);
+  const [panelClosing, setPanelClosing] = useState(false);
+  const [prevExpanded, setPrevExpanded] = useState(expanded);
+  if (prevExpanded !== expanded) {
+    setPrevExpanded(expanded);
+    setPanelClosing(!expanded && !snapPanel);
+  }
+  useEffect(() => {
+    if (!panelClosing) return;
+    const id = window.setTimeout(() => setPanelClosing(false), PANEL_TRANSITION_MS);
+    return () => window.clearTimeout(id);
+  }, [panelClosing]);
+  return {
+    setSnapPanel,
+    showPanelBody: expanded || panelClosing,
+    snapPanelClass: snapPanel && 'transition-none',
+  };
+}
+
 export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenSettings, children }: SidebarProps) {
   const { t } = useTranslation();
   const { user, signOut } = useAuth();
@@ -181,61 +200,19 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
   const shownGroupId = browsed?.tab === activeTab ? browsed.group : activeGroupId;
   const shownGroup = NAV_GROUPS.find((group) => group.id === shownGroupId) ?? NAV_GROUPS[0];
 
-  const [peeking, setPeeking] = useState(false);
-  const peekTimer = useRef<number | undefined>(undefined);
-  const [snapPanel, setSnapPanel] = useState(false);
-
-  const cancelPeekClose = useCallback(() => window.clearTimeout(peekTimer.current), []);
-  const closePeek = useCallback(() => {
-    cancelPeekClose();
-    setPeeking(false);
-  }, [cancelPeekClose]);
-  const schedulePeekClose = useCallback(() => {
-    cancelPeekClose();
-    peekTimer.current = window.setTimeout(() => setPeeking(false), PEEK_CLOSE_DELAY_MS);
-  }, [cancelPeekClose]);
+  const { peeking, cancelPeekTimer, closePeek, schedulePeekClose, peekGroup } = useSidebarPeek(
+    expanded,
+    (group) => setBrowsed({ tab: activeTab, group }),
+  );
+  const { setSnapPanel, showPanelBody, snapPanelClass } = useSidebarPanelTransition(expanded);
 
   const toggleExpanded = useCallback((snap: boolean) => {
     closePeek();
     setSnapPanel(snap);
     setExpanded((value) => !value);
-  }, [closePeek]);
+  }, [closePeek, setSnapPanel]);
 
   useKeyboardShortcut('b', () => toggleExpanded(true), { ctrl: true, preventDefault: true });
-
-  useEffect(() => () => window.clearTimeout(peekTimer.current), []);
-
-  const [panelClosing, setPanelClosing] = useState(false);
-  const [prevExpanded, setPrevExpanded] = useState(expanded);
-  if (prevExpanded !== expanded) {
-    setPrevExpanded(expanded);
-    setPanelClosing(!expanded && !snapPanel);
-  }
-  useEffect(() => {
-    if (!panelClosing) return;
-    const id = window.setTimeout(() => setPanelClosing(false), PANEL_TRANSITION_MS);
-    return () => window.clearTimeout(id);
-  }, [panelClosing]);
-
-  useEffect(() => {
-    if (!peeking) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closePeek();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [closePeek, peeking]);
-
-  const peekGroup = (groupId: string, immediate = false) => {
-    if (expanded) return;
-    cancelPeekClose();
-    const open = () => {
-      setBrowsed({ tab: activeTab, group: groupId });
-      setPeeking(true);
-    };
-    if (immediate || peeking) open();
-    else peekTimer.current = window.setTimeout(open, PEEK_OPEN_DELAY_MS);
-  };
 
   const showGroup = (groupId: string) => {
     closePeek();
@@ -396,11 +373,11 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
             className={cn(
               'flex h-full flex-col rounded-l-2xl border-r border-[var(--sidebar-border)] bg-[var(--bg-surface)] text-[var(--sidebar-foreground)] absolute inset-y-0 left-0 z-[5] transition-transform duration-[260ms] ease-[var(--ease-drawer)] motion-reduce:transition-none',
               expanded ? 'translate-x-0' : '-translate-x-full',
-              snapPanel && 'transition-none',
+              snapPanelClass,
             )}
             style={{ width: PANEL_WIDTH }}
           >
-            {(expanded || panelClosing) && renderPanelBody(true)}
+            {showPanelBody && renderPanelBody(true)}
           </div>
         </div>
 
@@ -412,7 +389,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
           data-testid="sidebar-peek"
           aria-hidden={!peeking}
           inert={!peeking ? true : undefined}
-          onMouseEnter={cancelPeekClose}
+          onMouseEnter={cancelPeekTimer}
           onMouseLeave={schedulePeekClose}
           className={cn(
             'absolute z-40 flex flex-col rounded-lg [-webkit-app-region:no-drag] border border-[color:color-mix(in_srgb,var(--text-primary)_7%,transparent)] bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-surface))] text-[var(--sidebar-foreground)] shadow-lg transition-[opacity,transform] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none',

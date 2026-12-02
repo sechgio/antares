@@ -210,10 +210,10 @@ function AppContent() {
       setActiveTab(tab);
     });
   }, []);
-  const openSettings = useCallback((section: ConfigSectionId = 'appearance', animateEntry = true) => {
+  const openSettings = useCallback((section: ConfigSectionId, animateEntry?: boolean) => {
     prefetchSettingsModal();
     setSettingsSection(section);
-    setSettingsAnimateEntry(animateEntry);
+    setSettingsAnimateEntry(animateEntry !== false);
     setSettingsMounted(true);
     setSettingsOpen(true);
   }, []);

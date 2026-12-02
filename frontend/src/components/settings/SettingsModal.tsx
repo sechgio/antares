@@ -75,15 +75,12 @@ const SECTION_VIEWS: Record<ConfigSectionId, React.LazyExoticComponent<React.Com
 
 const EXIT_MS = 140;
 
-export default function SettingsModal({ isOpen, animateEntry = true, section, onSectionChange, onClose }: SettingsModalProps) {
-  const { t } = useTranslation();
-  const { user } = useAuth();
-  const overlayRef = useRef<HTMLDivElement>(null);
+function useSettingsModalPresence(isOpen: boolean, animate: boolean) {
   const [mounted, setMounted] = useState(isOpen);
   const [prevOpen, setPrevOpen] = useState(isOpen);
   if (prevOpen !== isOpen) {
     setPrevOpen(isOpen);
-    setMounted(isOpen || animateEntry);
+    setMounted(isOpen || animate);
   }
   const closing = mounted && !isOpen;
   useEffect(() => {
@@ -91,6 +88,23 @@ export default function SettingsModal({ isOpen, animateEntry = true, section, on
     const id = window.setTimeout(() => setMounted(false), EXIT_MS);
     return () => window.clearTimeout(id);
   }, [closing]);
+  return {
+    mounted,
+    closingAttr: closing ? 'true' : undefined,
+    inert: closing || undefined,
+    overlayAnimation: animate ? ' animate-fade-in' : '',
+    panelAnimation: animate ? ' animate-scale-in' : '',
+  };
+}
+
+export default function SettingsModal({ isOpen, animateEntry, section, onSectionChange, onClose }: SettingsModalProps) {
+  const { t } = useTranslation();
+  const { user } = useAuth();
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const { mounted, closingAttr, inert, overlayAnimation, panelAnimation } = useSettingsModalPresence(
+    isOpen,
+    animateEntry !== false,
+  );
 
   useFocusTrap(overlayRef, isOpen);
 
@@ -150,10 +164,10 @@ export default function SettingsModal({ isOpen, animateEntry = true, section, on
     <div
       ref={overlayRef}
       data-testid="settings-modal-overlay"
-      data-closing={closing ? 'true' : undefined}
-      aria-hidden={closing ? true : undefined}
-      inert={closing ? true : undefined}
-      className={`app-dialog-overlay fixed inset-0 z-modal-raised flex items-center justify-center p-3 sm:p-6${animateEntry ? ' animate-fade-in' : ''}`}
+      data-closing={closingAttr}
+      aria-hidden={inert}
+      inert={inert}
+      className={`app-dialog-overlay fixed inset-0 z-modal-raised flex items-center justify-center p-3 sm:p-6${overlayAnimation}`}
       style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 85%, transparent)' }}
       onClick={handleOverlayClick}
     >
@@ -163,7 +177,7 @@ export default function SettingsModal({ isOpen, animateEntry = true, section, on
         aria-modal="true"
         aria-label="Configuración"
         tabIndex={-1}
-        className={`app-dialog-panel relative flex h-full w-full max-w-[1380px] max-h-[900px] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-base)]${animateEntry ? ' animate-scale-in' : ''}`}
+        className={`app-dialog-panel relative flex h-full w-full max-w-[1380px] max-h-[900px] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-base)]${panelAnimation}`}
       >
         <aside
           data-testid="settings-modal-sidebar"
