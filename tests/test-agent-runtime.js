@@ -424,6 +424,18 @@ async function testFileOutputEvidence() {
 async function main() {
   await testFileOutputEvidence();
   {
+    const { pendingOutput, recordOutputEvidence } = require('../electron/agent-output-evidence');
+    const turn = { toolCallIds: new Map() };
+    const reconcile = ['Origen', 'Destino'].map((sheet) => ({ path: path.resolve(`${sheet}.xlsx`), sheet, key: 'ID' }));
+    const sources = reconcile.map((source) => ({ ...source, value: null, mtime_ns: '123' }));
+    const result = { criterion: 'excel_reconciliation', complete: true, sources };
+    const record = (evidence) => recordOutputEvidence(turn, 'file_read', { reconcile }, evidence, false, 'reconcile');
+    record({ ...result, sources: [sources[0], { ...sources[1], sheet: 'Otra' }] });
+    assert(pendingOutput(turn).sheets.length === 1, 'una conciliación de otra hoja deja pendiente el resultado pedido');
+    record(result);
+    assert(pendingOutput(turn).sheets.length === 0, 'el comprobante de las hojas exactas basta para cerrar');
+  }
+  {
     const { modelDefinition } = require('../electron/agent-execution');
     const define = (info, id) =>
       modelDefinition({ provider: 'p', style: 'openai_chat', ...info }, id, 'openai-completions');

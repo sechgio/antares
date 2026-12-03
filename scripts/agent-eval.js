@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { stepsOf, usageOf, traceMetrics, grantInputs, isolateElectron, launchElectron, exitElectron, observeRequests, mockResponses } = require('./lib/agent-eval-support');
+const { stepsOf, usageOf, traceMetrics, grantInputs, inputsUnchanged, isolateElectron, launchElectron, exitElectron, observeRequests, mockResponses } = require('./lib/agent-eval-support');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUT_DIR = path.join(ROOT, 'benchmarks', 'agent-eval');
@@ -15,7 +15,10 @@ const POLL_INTERVAL_MS = 100;
 
 const FIXTURES = path.join(ROOT, 'tests', 'fixtures', 'agent-eval');
 const TASKS = require('../tests/fixtures/agent-eval/scenarios');
-const LEGACY_TASKS = require('../tests/fixtures/agent-eval/legacy.json');
+const LEGACY_TASKS = [
+  ...require('../tests/fixtures/agent-eval/legacy.json'),
+  require('../tests/fixtures/agent-eval/excel-pilot').sequential,
+];
 const MOCK_MIN_SUCCESS = 1;
 
 function parseArgs(argv) {
@@ -161,7 +164,7 @@ function evaluateAssertions(task, messages) {
 }
 
 function checkPilot(task, assertions, messages, answer, files, rounds, simulated) {
-  if (task.verify) assertions.push(...task.verify(messages, answer), { id: 'workspace_unchanged', pass: files === true });
+  if (task.verify) assertions.push(...task.verify(messages, answer), { id: 'input_files_unchanged', pass: files === true });
   if (simulated && task.mockMaxRounds) {
     assertions.push({ id: 'model_round_budget', pass: rounds > 0 && rounds <= task.mockMaxRounds });
   }
@@ -326,9 +329,7 @@ async function runTask(handlers, task, { provider, model, workspace, timeoutMs, 
       approvalWaitMs += result.approvalWaitMs;
       if (result.outcome !== 'completed') break;
     }
-    const entries = fs.readdirSync(workspace, { withFileTypes: true });
-    const files = entries.length === inputs.size && entries.every((entry) =>
-      entry.isFile() && inputs.get(entry.name)?.equals(fs.readFileSync(path.join(workspace, entry.name))));
+    const files = inputsUnchanged(task, workspace, inputs);
     return traceOf(task, {
       startedAt, elapsedMs: Date.now() - startedAt, messages: result.messages, usage: result.usage,
       lastError: safeError(result.status.last_error, apiKey), status: result.outcome, approvals, files, routine: result.routine,

@@ -48,7 +48,7 @@ function json(text) {
   }
 }
 
-module.exports = {
+const pilot = {
   id: 'excel_conciliacion',
   seedFiles: sheets.map(({ path: name }) => ({ name, source: name })),
   attachFiles: true,
@@ -58,7 +58,7 @@ module.exports = {
     'Los encabezados están en la primera fila. Clasifica por clave en match, different, left_only, right_only o duplicate ' +
     '(duplicado en cualquier lado, sin emparejarlo). Cuenta las filas sin clave en blank_key. Entrega solo un JSON con counts por ' +
     'categoría y details en orden de ID: key, kind, left y right con números de fila, y left_value/right_value para different.',
-  mock({ fauxAssistantMessage, fauxToolCall }, workspace) {
+  mock({ fauxAssistantMessage, fauxToolCall }, workspace, { excelBaseline = false } = {}) {
     const sources = sheets.map((source) => ({ ...source, path: path.join(workspace, source.path) }));
     return Array.from({ length: 4 }, (_, index) => ({ messages }) => {
       const results = messages.filter((message) => message.role === 'toolResult');
@@ -75,7 +75,7 @@ module.exports = {
           Array.isArray(message.content) &&
           message.content.some((block) => block.text?.includes('usa primero file_read con reconcile')),
       );
-      if (loaded && suggested) {
+      if (!excelBaseline && loaded && suggested) {
         return fauxAssistantMessage([fauxToolCall('file_read', { reconcile: sources }, { id: 'pilot-reconcile' })], {
           stopReason: 'toolUse',
         });
@@ -112,4 +112,13 @@ module.exports = {
       { id: 'excel_source_evidence', pass: evidence },
     ];
   },
+};
+
+module.exports = pilot;
+module.exports.sequential = {
+  ...pilot,
+  id: 'excel_conciliacion_secuencial',
+  title: `eval:${pilot.id}`,
+  mockMaxRounds: 3,
+  mock: (mock, workspace) => pilot.mock(mock, workspace, { excelBaseline: true }),
 };

@@ -64,6 +64,15 @@ async function grantInputs(task, handlers, bridge, sessionId, workspace, inputs)
   return undefined;
 }
 
+function inputsUnchanged(task, workspace, inputs) {
+  const entries = fs.readdirSync(workspace, { withFileTypes: true });
+  if (!task.attachFiles && entries.length !== inputs.size) return false;
+  return [...inputs].every(([name, original]) => {
+    const input = entries.find((entry) => entry.name === name);
+    return input?.isFile() && original.equals(fs.readFileSync(path.join(workspace, name)));
+  });
+}
+
 async function isolateElectron(dataDir) {
   if (!process.versions.electron) return;
   const { app } = require('electron');
@@ -94,33 +103,27 @@ function exitElectron() {
 }
 
 function observeRequests(runtime, simulated) {
-  const {
-    state,
-    deps: { pi },
-  } = runtime._internal.shared;
-  const metrics = { simulated };
-  state.registry.install(
-    pi.defineExtension({
-      name: 'antares.eval',
-      hooks: [
-        pi.hook(pi.GenerationTask, {
-          beforeRequest: () => {
-            metrics.rounds++;
-          },
-          afterResponse: ({ usage }) => {
-            if (!usage) return;
-            const input = Number(usage.input) || 0;
-            const writes = Number(usage.cacheWrite) || 0;
-            metrics.uncachedTokens =
-              (metrics.uncachedTokens || 0) +
-              (simulated ? Math.max(input, writes) : input + writes) +
-              (Number(usage.output) || 0);
-            if (!simulated && usage.cost?.total > 0) metrics.costUsd = (metrics.costUsd || 0) + usage.cost.total;
-          },
-        }),
-      ],
-    }),
-  );
+  const { models } = runtime._internal.shared.state;
+  const metrics = { simulated, rounds: 0 };
+  const setProvider = models.setProvider.bind(models);
+  const observe = (stream) => (...args) => {
+    metrics.rounds++;
+    const events = stream(...args);
+    void events.result().then(({ usage }) => {
+      if (!usage) return;
+      const input = Number(usage.input) || 0;
+      const writes = Number(usage.cacheWrite) || 0;
+      metrics.uncachedTokens = (metrics.uncachedTokens || 0) +
+        (simulated ? Math.max(input, writes) : input + writes) + (Number(usage.output) || 0);
+      if (!simulated && usage.cost?.total > 0) metrics.costUsd = (metrics.costUsd || 0) + usage.cost.total;
+    }).catch(() => {});
+    return events;
+  };
+  models.setProvider = (provider) => setProvider({
+    ...provider,
+    stream: observe(provider.stream.bind(provider)),
+    streamSimple: observe(provider.streamSimple.bind(provider)),
+  });
   return metrics;
 }
 
@@ -138,6 +141,7 @@ module.exports = {
   usageOf,
   traceMetrics,
   grantInputs,
+  inputsUnchanged,
   isolateElectron,
   launchElectron,
   exitElectron,
