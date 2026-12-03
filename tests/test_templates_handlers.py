@@ -79,12 +79,12 @@ def test_empty_user_templates_dir_does_not_hide_bundled(tmp_path: Path, monkeypa
 # Captured from main before composing the bundled templates.
 BUNDLED_SNAPSHOTS = {
     "aniegos chorrillos.html": (
-        "6d7e36303c59f6c734733b6e386a4762fc346d62c1241987434fba44b335bb7f",
-        "3b4fa6188cd2f7be5ab91082b8e188890a219596aef7150ee5f12f8f17addac4",
+        "8ca4ce38143f653119c6c04d5dacf97de44be493e43ca39d2d007b4daae0b320",
+        "d5c54c38ed4aa66594cebbeb2eda9b1a26ac258ceb178ed20acc65b92b9dea08",
     ),
     "aniegos villa.html": (
-        "9d89000c4932f82a3082b63e14263be18ef3322ac647f6c4cbb50a3f987a14d2",
-        "3b4fa6188cd2f7be5ab91082b8e188890a219596aef7150ee5f12f8f17addac4",
+        "71aae5780681116d60c96360ca0db9e84e8fdc774310190e1b59e0788f66d62b",
+        "d5c54c38ed4aa66594cebbeb2eda9b1a26ac258ceb178ed20acc65b92b9dea08",
     ),
     "Certificado-sanidad-lugo.html": (
         "0b12a63241d975b7026b36cebf9abea019c04b8b440c1693ad0f26052331cea8",
@@ -143,8 +143,8 @@ BUNDLED_SNAPSHOTS = {
         "c9fa7553ac27559f54301dba4b3d102627aa616ef8192c6a9147f3dd5baa47d5",
     ),
     "report.html": (
-        "ff35a044f12792b12f12ab2296af36c797020d4c4109f7215c0a90e835449054",
-        "ab5f08367c65f1a8a4f018829b10064f7324840d9dd12230ba6802ee0d0d87a7",
+        "2467f6db74a6474716ab119d47464964f75fcda42025d2e2a2ba04c5ccacf848",
+        "e2ac988f744e6ef60fa3265b4ec49d6cf8263da27f538bbc480d672da26bac7a",
     ),
     "reservorios-lurigancho-sgio.html": (
         "833e5e79e577a4a411937c1e309c9691a1fdb1295ee8a3fe0d905535f45af195",
