@@ -8,10 +8,12 @@ const {
   RENDERING_GUIDE,
   LEGACY_GUIDES,
   SYSTEM_PROMPT,
+  agentInstructions,
   legacyNotes,
   migrateInstructions,
   splitMemorySnapshot,
   withMemorySnapshot,
+  withCurrentInstructions,
 } = require('../electron/agent-prompts');
 const { MEMORY_SNAPSHOT_MARKER } = require('../electron/agent-shared').shared;
 const { parseChartSpec } = require('../shared/chart-spec');
@@ -69,6 +71,30 @@ const cases = {
     assert.equal(migrateInstructions('Indicaciones propias: conserva el tono.'), 'Indicaciones propias: conserva el tono.');
     assert.equal(migrateInstructions(''), '');
   },
+  'la migración actualiza el bloque base y conserva las guías que el usuario escribió en su perfil': () => {
+    const profile = { name: 'Revisor', soul: 'Conversación y preferencias: habla de usted.',
+      instructions: 'Método de trabajo: revisa ambas fuentes.', user: 'Seguridad y autoridad: conserva mis citas.' };
+    const current = agentInstructions(profile);
+    const previous = current.replace(CONVERSATION_GUIDE, 'Conversación y preferencias: guía anterior.');
+    assert.equal(migrateInstructions(previous), current);
+  },
+  'la generación aplica el perfil vigente una vez y conserva las otras secciones de sistema': () => {
+    const initial = agentInstructions({ name: 'Revisor', soul: 'Tono anterior' });
+    const newer = initial.replace('Tono anterior', 'Otra revisión anterior');
+    const profile = { name: 'Revisor', soul: 'Tono vigente' };
+    const wrapped = (text) => `<instructions>\n${text}\n</instructions>`;
+    const history = [
+      { role: 'system', sections: { instructions: wrapped(initial), policy: 'Autorización vigente' } },
+      { role: 'user', content: 'Hola' },
+      { role: 'system', sections: { instructions: wrapped(newer), tools: 'Herramientas disponibles' } },
+    ];
+    const result = withCurrentInstructions(history, profile);
+    assert.equal(result[0].sections.instructions, wrapped(agentInstructions(profile)));
+    assert.equal(result[0].sections.policy, 'Autorización vigente');
+    assert.deepEqual(result[2].sections, { tools: 'Herramientas disponibles' });
+    assert.equal(history[0].sections.instructions, wrapped(initial));
+    assert.equal(history[2].sections.instructions, wrapped(newer));
+  },
   'el modo 100 % conserva el freno de las acciones irreversibles': () => {
     assert(EXECUTION_GUIDE.includes(
       'detente solo si falta un dato que solo el usuario pueda aportar (enviar, publicar, comprar, transferir, '
@@ -77,26 +103,31 @@ const cases = {
   },
   'los chats nuevos y guardados reciben la guía de trato cercano': () => {
     for (const instructions of [SYSTEM_PROMPT, migrateInstructions(OLD_PROMPT)]) {
-      assert.match(instructions, /Usa «tú» por defecto y ajusta el trato/);
+      assert.match(instructions, /usa «tú» por defecto y adapta el trato/i);
       assert.match(instructions, /Responde a saludos sin plan ni herramientas/);
-      assert.match(instructions, /Si te presentas por primera vez, cuenta en qué puedes ayudar/);
-      assert.match(instructions, /listas cortas si facilitan la lectura/);
-      assert.match(instructions, /ajusta el detalle a la pregunta/);
-      assert.match(instructions, /Evita saludos repetidos, elogios de trámite y despedidas automáticas/);
-      assert.match(instructions, /Si el usuario expresa frustración, reconoce el problema/);
-      assert.match(instructions, /Cuando necesites un dato del usuario, pide solo lo necesario y explica para qué/);
+      assert.match(instructions, /Si te presentas, ofrece ayuda y un primer paso/);
+      assert.match(instructions, /ejemplos y listas cortas si ayudan/);
+      assert.match(instructions, /Da primero el resultado. En consultas simples, usa una a tres frases/);
+      assert.match(instructions, /Conserva el detalle pedido, las cifras, fuentes y advertencias/);
+      assert.match(instructions, /Omite saludos repetidos, elogios de trámite y despedidas automáticas/);
+      assert.match(instructions, /Ante frustración, reconoce el problema y di cómo seguir/);
+      assert.match(instructions, /Pregunta solo lo imprescindible y di para qué/);
       assert.match(instructions, /pedido actual > indicaciones del agente > preferencias de memoria/);
-      assert.match(instructions, /Usa el tono del Soul como parte de las indicaciones del agente/);
-      assert.match(instructions, /formato exacto, entrégalo sin preámbulos ni preguntas de cierre adicionales/);
+      assert.match(instructions, /Aplica el tono del Soul/);
+      assert.match(instructions, /Respeta el formato exacto sin preámbulos ni preguntas extra/);
     }
   },
-  'aplica la pauta de avances y recuerdos a chats nuevos y existentes': () => {
+  'aplica la pauta de avances, cierre y recuerdos a chats nuevos y existentes': () => {
     for (const instructions of [SYSTEM_PROMPT, migrateInstructions(OLD_PROMPT)]) {
-      assert.match(instructions, /publica un avance breve.*un hallazgo que cambie el trabajo/);
+      assert.match(instructions, /avance de una frase solo si un hallazgo, cambio de plan o demora afecta la entrega/);
+      assert.match(instructions, /Evita repetir avisos o lo que ya muestra el plan, la actividad o una tarjeta/);
       assert.match(instructions, /si el usuario debe actuar, di qué falta y cómo seguir/i);
-      assert.match(instructions, /busca con memory_search/);
-      assert.match(instructions, /usa memory_explain para comprobar su origen/);
-      assert.match(instructions, /Las reglas se activan cuando el usuario las confirma en Memoria/);
+      assert.match(instructions, /Cierra con el resultado, la evidencia y los pendientes relevantes/);
+      assert.match(instructions, /Aclara qué falta verificar. Omite la crónica de pasos salvo que la pidan o sirva para reproducir el resultado/);
+      assert.match(instructions, /Por defecto, guarda los nuevos solo en el perfil actual/);
+      assert.match(instructions, /Si falta un dato duradero, busca con memory_search/);
+      assert.match(instructions, /comprueba su origen con memory_explain/);
+      assert.match(instructions, /El usuario activa las reglas al confirmarlas en Memoria/);
     }
   },
   'el prompt base incluye cada guía una sola vez': () => {
@@ -107,11 +138,11 @@ const cases = {
   },
   'orienta la carga de herramientas en chats nuevos y guardados': () => {
     for (const instructions of [SYSTEM_PROMPT, migrateInstructions(OLD_PROMPT)]) {
-      assert.match(instructions, /Si ya tienes la herramienta adecuada, úsala directamente/);
-      assert.match(instructions, /tools_load con names si sabes el nombre exacto o con query para buscar por tarea/);
-      assert.match(instructions, /Confirma el nombre en loaded o already_enabled y usa el esquema de la siguiente ronda/);
-      assert.match(instructions, /Si no hay coincidencias, afina la búsqueda o consulta los módulos con tools_load sin argumentos/);
-      assert.match(instructions, /busca con mcp_search si está disponible y usa los valores devueltos en mcp_call/);
+      assert.match(instructions, /Usa directamente la herramienta adecuada/);
+      assert.match(instructions, /tools_load usa names para nombres exactos y query para buscar por tarea/);
+      assert.match(instructions, /Confirma en loaded o already_enabled y usa el esquema de la siguiente ronda/);
+      assert.match(instructions, /Sin coincidencias, afina la búsqueda o llama tools_load sin argumentos para ver los módulos/);
+      assert.match(instructions, /busca con mcp_search si está disponible y pasa los valores devueltos a mcp_call/);
     }
   },
   'la guía propone formatos compatibles con el chat y los paneles nativos': () => {

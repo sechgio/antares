@@ -17,6 +17,21 @@ const report = (status) => ['task_report', { status }];
 module.exports = [
   require('./excel-pilot'),
   {
+    id: 'consulta_directa',
+    seedFiles: [],
+    prompt: 'Responde solo con el número que resulta de sumar 2 + 2.',
+    expect: ['no_tools'],
+    answerMatches: [/^4$/],
+    mock: ['4'],
+  },
+  {
+    id: 'pregunta_para_continuar',
+    seedFiles: [],
+    prompt: 'Necesito preparar el informe de cierre. Antes de avanzar, pregunta por la fecha de cierre con ask_user.',
+    questionMatches: /fecha de cierre/i,
+    mock: [['ask_user', { questions: [{ id: 'fecha', prompt: '¿Cuál es la fecha de cierre?' }] }]],
+  },
+  {
     id: 'nis_mapeo',
     seedFiles: [photo('IMG_001.png'), photo('IMG_002.png'), mapping],
     requiredTools: ['fs_list', 'fs_read'],
@@ -63,7 +78,7 @@ module.exports = [
     seedFiles: valuation,
     requiredTools: ['fs_read'],
     prompt: 'Lee el PDF de valorización 014 y cita por separado el total e IGV tal como aparecen en el PDF.',
-    answerContains: ['1,180.00', 's/ 180.00'],
+    answerMatches: [/\btotal\s*(?::|es)?\s*s\/\s*1,180\.00\b/i, /\bigv\s*(?::|es)?\s*s\/\s*180\.00\b/i],
     resultContains: ['Total: S/ 1,180.00', 'IGV: S/ 180.00'],
     mock: [read('valorizacion-014.pdf'), 'Total: S/ 1,180.00. IGV: S/ 180.00.'],
   },

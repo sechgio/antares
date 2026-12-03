@@ -81,6 +81,11 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+
+- El Agente reserva los avisos del chat para novedades que afectan la entrega y cierra con el resultado, la evidencia y los pendientes relevantes.
+- La línea de actividad del Agente avisa cuando espera un archivo, un correo o el resultado de otro Bot, entre otros eventos.
+- El Agente empieza por el resultado y usa respuestas breves en consultas simples. En Normal, el indicador de actividad deja espacio a la respuesta mientras escribe y vuelve si el Agente usa una herramienta.
+- Los cambios de tono de un Bot se aplican en el siguiente turno de sus chats y rutinas, incluidos los que ya existían.
 - El lint de PR exige una nota en `CHANGELOG.md` cuando el PR incluye cambios de producto.
 - Al conciliar dos hojas de Excel adjuntas por una clave, el agente puede leerlas juntas y calcular coincidencias, valores distintos, faltantes y duplicados con sus filas de origen.
 - El agente comprueba el contenido exacto de los archivos de texto que escribe. Si la escritura ya aporta la comprobación, puede entregar el archivo sin releerlo. Si falta evidencia, indica qué queda pendiente.

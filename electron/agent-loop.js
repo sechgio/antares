@@ -1,7 +1,7 @@
 'use strict';
 
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
-const { withAutonomyDocument } = require('./agent-prompts');
+const { withAutonomyDocument, withCurrentInstructions } = require('./agent-prompts');
 const { prepareTurnRequest, withoutMemorySnapshots } = require('./agent-memory-context');
 const { shared, sessions, sessionForConversation, commitSessions } = require('./agent-shared');
 const mcpProxy = require('./agent-mcp-proxy');
@@ -152,7 +152,9 @@ async function refreshTools() {
               await pauseForBudget(api, context, budget.usdExhausted ? 'usd_budget' : 'token_budget');
             await noteTurnStart(api, messages || []);
             const markdown = refreshAutonomy(session, profile || portableProfile);
-            const currentMemory = withAutonomyDocument(withoutMemorySnapshots(messages), markdown);
+            const cleaned = withoutMemorySnapshots(messages);
+            const instructed = session?.delegation ? cleaned : withCurrentInstructions(cleaned, profile || portableProfile);
+            const currentMemory = withAutonomyDocument(instructed, markdown);
             const turn = shared.turns.get(api.conversationId);
             const prepared = withSentNotices(api.conversationId, envelopeToolResults(currentMemory), function turnNotices(list) {
               if (rounds >= MAX_TOOL_STEPS) return appendToolNotice(list, FINAL_ROUND_NOTE);

@@ -496,6 +496,54 @@ describe('integración con el arranque del agente', () => {
     return { open, bridge, faux, fauxAssistantMessage, fauxToolCall };
   }
 
+  it('usa el tono actual en el chat y en una rutina tras reabrir el almacén', async () => {
+    const f = await fixture();
+    const handlers = runtime.handlers;
+    const initial = { name: 'Revisor', instructions: 'Revisa los informes.', soul: 'Tono inicial', memory_scope: 'none' };
+    const { profile } = await handlers.agent_profile_save(initial);
+    const { session } = await handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    const { CONVERSATION_GUIDE } = require('../../electron/agent-prompts');
+    const original = await conversation(session.id);
+    const config = await original.agent(ctx());
+    await original.configure({ instructions: config.instructions.replace(CONVERSATION_GUIDE,
+      'Conversación y preferencias: guía anterior.') }, ctx());
+    await handlers.agent_profile_save({ ...initial, id: profile.id, soul: 'Conversación y preferencias: tono vigente.' });
+    await runtime.shutdown();
+    await f.open();
+    require('../../electron/agent-tasks').start();
+
+    const instructions = [];
+    const capture = (request) => {
+      instructions.push(request.messages.flatMap((message) => message.role === 'system' && message.sections?.instructions
+        ? [message.sections.instructions] : []));
+    };
+    f.faux.setResponses([(request) => {
+      capture(request);
+      return f.fauxAssistantMessage([f.fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' });
+    }, f.fauxAssistantMessage('Revisión completada.')]);
+    const { scheduled } = await handlers.agent_tasks_save({ session_id: session.id, content: 'Revisa el informe.',
+      due_at: new Date(Date.now() + 300_000).toISOString() });
+    await handlers.agent_tasks_run({ id: scheduled.id });
+    await vi.waitFor(async () => {
+      const { tasks } = await handlers.agent_tasks_list({ session_id: session.id });
+      expect(tasks.find((task) => task.id === scheduled.id)?.runs.at(-1)?.status).toBe('delivered');
+    }, { timeout: 5000 });
+    expect(instructions[0]).toHaveLength(1);
+    expect(instructions[0][0]).toContain('tono vigente');
+    expect(instructions[0][0]).toContain(CONVERSATION_GUIDE);
+    expect(instructions[0][0]).not.toMatch(/Tono inicial|guía anterior/);
+
+    await handlers.agent_profile_save({ ...initial, id: profile.id });
+    f.faux.setResponses([(request) => { capture(request); return f.fauxAssistantMessage('Listo.'); }]);
+    await handlers.agent_message_send({ session_id: session.id, content: '¿Está listo el informe?' });
+    const reopened = await conversation(session.id);
+    await reopened.waitForIdle(ctx());
+    expect(instructions[1]).toHaveLength(1);
+    expect(instructions[1][0]).toContain('Tono inicial');
+    expect(instructions[1][0]).not.toContain('tono vigente');
+    expect((await reopened.agent(ctx())).instructions).toContain('guía anterior');
+  }, 20000);
+
   it('valida, conserva y borra las reglas de la casa del perfil', async () => {
     const { open } = await fixture();
     const handlers = runtime.handlers;
