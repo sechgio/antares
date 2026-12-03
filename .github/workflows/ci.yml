@@ -101,9 +101,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          filter: blob:none
           fetch-depth: 0
         timeout-minutes: 2
+
+      - name: Check PR changelog
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check-pr-changelog.js "$env:PR_BASE_SHA" "$env:PR_HEAD_SHA"
 
       - name: Setup lint toolchain
         uses: ./.github/actions/setup-ci

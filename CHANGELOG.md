@@ -81,6 +81,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+- El lint de PR exige una nota en `CHANGELOG.md` cuando el PR incluye cambios de producto.
 - Al conciliar dos hojas de Excel adjuntas por una clave, el agente puede leerlas juntas y calcular coincidencias, valores distintos, faltantes y duplicados con sus filas de origen.
 - El agente comprueba el contenido exacto de los archivos de texto que escribe. Si la escritura ya aporta la comprobación, puede entregar el archivo sin releerlo. Si falta evidencia, indica qué queda pendiente.
 - Las plantillas de orden de trabajo (`report`, `aniegos chorrillos` y `aniegos villa`) muestran hasta 9 fotos en un grid de 3×3. Con 7 u 8 fotos la última fila queda centrada.
