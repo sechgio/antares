@@ -2,7 +2,8 @@
 
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { markDelegatedRequest } = require('./agent-cache-telemetry');
-const { splitMemorySnapshot, withAutonomyDocument } = require('./agent-prompts');
+const { withAutonomyDocument } = require('./agent-prompts');
+const { withTurnMemory, withoutMemorySnapshots } = require('./agent-memory-context');
 const { shared, sessions, sessionForConversation, commitSessions } = require('./agent-shared');
 const mcpProxy = require('./agent-mcp-proxy');
 const { resolvePortableProfile } = require('./agent-profiles');
@@ -151,7 +152,7 @@ async function refreshTools() {
               await pauseForBudget(api, context, budget.usdExhausted ? 'usd_budget' : 'token_budget');
             await noteTurnStart(api, messages || []);
             const markdown = refreshAutonomy(session, profile || portableProfile);
-            const currentMemory = withAutonomyDocument(withoutOldMemorySnapshots(messages), markdown);
+            const currentMemory = withAutonomyDocument(withoutMemorySnapshots(messages), markdown);
             const turn = shared.turns.get(api.conversationId);
             const prepared = withSentNotices(api.conversationId, envelopeToolResults(currentMemory), (list) => {
               if (rounds >= MAX_TOOL_STEPS) return appendToolNotice(list, FINAL_ROUND_NOTE);
@@ -165,7 +166,12 @@ async function refreshTools() {
               return discoveryReminder(warned || list, turn) || warned;
             });
             const compacted = await compactRequest(currentMemory, prepared, api, context);
-            const next = compacted ? withSentNotices(api.conversationId, envelopeToolResults(compacted)) : prepared;
+            const next = await withTurnMemory(
+              compacted ? withSentNotices(api.conversationId, envelopeToolResults(compacted)) : prepared,
+              session,
+              profile,
+              context,
+            );
             const arranged = leadingSystem(next);
             const input = arranged?.messages || next;
             const routed = session?.profile && (await routeRequest(input, profile, rounds, api, context));
@@ -204,22 +210,6 @@ function leadingSystem(messages) {
   const index = messages.findIndex((message) => message.role === 'system');
   if (index <= 0) return undefined;
   return { messages: [messages[index], ...messages.slice(0, index), ...messages.slice(index + 1)] };
-}
-
-function withoutOldMemorySnapshots(messages) {
-  const latest = messages.findLastIndex(
-    (message) => message.role === 'system' && message.sections?.instructions !== undefined,
-  );
-  let cleaned;
-  for (let index = 0; index < latest; index += 1) {
-    const message = messages[index];
-    if (message.role !== 'system' || !message.sections?.instructions) continue;
-    const { stable, snapshot } = splitMemorySnapshot(message.sections.instructions);
-    if (!snapshot) continue;
-    cleaned ||= messages.slice();
-    cleaned[index] = { ...message, sections: { ...message.sections, instructions: `${stable}\n</instructions>` } };
-  }
-  return cleaned || messages;
 }
 
 const CONTROL_TOOL_RESULTS = new Set(CONTROL_TOOL_RESULT_NAMES);

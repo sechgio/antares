@@ -901,29 +901,23 @@ async function main() {
       content: 'Encargo: prepara el informe trimestral de ventas',
     });
     assert(await waitIdle(session.id), 'el primer turno termina');
-    assert(bridgeState.memoryCalls?.length === 1, 'la memoria se consulta una sola vez al iniciar la sesión');
+    assert(bridgeState.memoryCalls?.length === 1, 'el primer turno consulta la memoria');
     assert(!String(await instructionsOf()).includes(marker), 'sin recuerdos activos no se escribe ningún bloque');
     const turnCalls = () => bridgeState.memoryCalls.filter((call) => !String(call.text).includes('Encargo actual'));
     bridgeState.memory = 'Memoria local disponible para esta conversación:\n- Preferencia: Informes — usa la B';
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Sigue con el informe' });
     assert(await waitIdle(session.id), 'el segundo turno termina');
-    assert(turnCalls().length === 1, 'los turnos siguientes no reconsultan memoria');
+    assert(turnCalls().length === 2, 'el segundo turno consulta la memoria de nuevo');
     await fillUntilCompaction(session.id, script);
     assert(await waitIdle(session.id), 'el turno continúa después de compactar');
-    assert(await waitFor(async () => (await instructionsOf()).includes('usa la B')), 'la memoria incorpora la compactación confirmada');
     await runtime.regenerateMemorySnapshot(session.id);
-    const regenerations = bridgeState.memoryCalls.filter((call) => String(call.text).includes('Encargo actual'));
-    assert(regenerations.length === 1, 'la compactación regenera el snapshot una sola vez');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Retoma el informe' });
+    assert(await waitIdle(session.id), 'el turno nuevo termina tras compactar');
     assert(
-      regenerations[0].text.includes('Encargo actual'),
-      'la regeneración usa el resumen de la compactación como texto de recuperación',
+      script.requests.at(-1).includes('usa la B') && turnCalls().length > 2,
+      'el proveedor recibe recuerdos seleccionados después de compactar',
     );
-    const instructions = String(await instructionsOf());
-    const markerAt = instructions.indexOf(marker);
-    assert(
-      markerAt > 0 && instructions.slice(markerAt).includes('usa la B'),
-      'tras compactar el bloque de memoria se recoloca al final de las instrucciones',
-    );
+    assert(!(await instructionsOf()).includes(marker), 'la compactación conserva las instrucciones estables');
     await runtime.shutdown();
   }
 
@@ -999,8 +993,8 @@ async function main() {
     assert(await waitIdle(session.id), 'el turno continúa después de compactar');
     assert(script.summaryModels.includes('faux-internal'), 'la compactación usa el modelo interno del perfil');
     assert(
-      await waitFor(() => (bridgeState.memoryCalls || []).some((call) => String(call.text).includes('Memoria candidata'))),
-      'el agente sin memoria igualmente regenera su snapshot tras compactar',
+      (bridgeState.memoryCalls || []).every((call) => call.memory_scope === 'none'),
+      'el agente conserva su alcance sin memoria después de compactar',
     );
     assert(!(bridgeState.promotions || []).length, 'un agente sin memoria no promueve candidatos');
     await runtime.shutdown();
@@ -1027,7 +1021,7 @@ async function main() {
     bridgeState.memory = '';
     assert(!(await send()).includes('formato hexagonal'), 'el siguiente turno omite el recuerdo borrado');
     await send();
-    assert(bridgeState.memoryCalls.length === 3, 'una copia vacía también se conserva hasta el próximo cambio');
+    assert(bridgeState.memoryCalls.length === 4, 'una selección vacía se vuelve a consultar en el siguiente turno');
     assert(script.summaries.length === 0, 'la prueba de memoria mide solo el refresco entre mensajes');
     await runtime.shutdown();
   }
@@ -1041,21 +1035,17 @@ async function main() {
     bridgeState.memoryFailure = true;
     await fillUntilCompaction(session.id, script);
     await runtime.regenerateMemorySnapshot(session.id);
-    const state = runtime._internal.state();
-    const conv = await convOf(session.id);
     assert(
-      (await conv.agent(state.ctx)).instructions.includes('Memoria anterior al checkpoint'),
-      'un fallo de lectura tras confirmar la compactación conserva el snapshot anterior',
+      !script.requests.at(-1).includes('Memoria anterior al checkpoint'),
+      'un fallo de lectura omite el recuerdo de solicitudes anteriores',
     );
     bridgeState.memoryFailure = false;
     bridgeState.memory = 'Memoria recuperada para el informe';
-    await runtime.regenerateMemorySnapshot(session.id);
-    const reads = bridgeState.memoryCalls.length;
-    await runtime.regenerateMemorySnapshot(session.id);
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Sigue con el informe' });
+    assert(await waitIdle(session.id), 'termina el turno tras recuperarse la memoria');
     assert(
-      (await conv.agent(state.ctx)).instructions.includes('Memoria recuperada para el informe') &&
-        bridgeState.memoryCalls.length === reads,
-      'al recuperarse, el checkpoint queda aplicado una sola vez y su marca evita otra lectura',
+      script.requests.at(-1).includes('Memoria recuperada para el informe'),
+      'la selección vuelve a funcionar cuando se recupera la lectura',
     );
     await runtime.shutdown();
   }

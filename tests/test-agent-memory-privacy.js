@@ -26,10 +26,7 @@ const catalog = JSON.parse(read('shared/ipc-method-catalog.json'));
 
 assert.match(runtime, /private_memory: !session\.delegation/);
 assert.match(runtime, /incognito: session\.incognito === true/);
-assert.match(
-  runtime,
-  /if \(checkpoint && profile\?\.memory_scope !== 'none' && !session\.incognito && !session\.delegation\)/,
-);
+assert.match(runtime, /if \(profile\?\.memory_scope !== 'none' && !session\.incognito && !session\.delegation\)/);
 assert.match(runtime, /if \(session\.incognito === true \|\| session\.delegation\) return;/);
 assert.doesNotMatch(tasks, /memoryContext\(child, child\.delegation\.content\)/);
 assert.match(tasks, /!tool\.name\.startsWith\('memory_'\)/);

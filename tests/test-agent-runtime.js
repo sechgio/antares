@@ -767,13 +767,17 @@ async function main() {
         'finally:',
         '    with_store.close()',
       ].join('\n');
-      const child = spawnSync('uv', ['run', '--project', '.', '--locked', '--extra', 'dev', 'python', '-c', script, dir], {
-        cwd: path.resolve(__dirname, '..'),
-        env: { ...process.env, LOCALAPPDATA: dir, XDG_DATA_HOME: dir },
-        input: JSON.stringify({ method, params }),
-        encoding: 'utf8',
-        windowsHide: true,
-      });
+      const child = spawnSync(
+        'uv',
+        ['run', '--project', '.', '--locked', '--extra', 'dev', 'python', '-c', script, dir],
+        {
+          cwd: path.resolve(__dirname, '..'),
+          env: { ...process.env, LOCALAPPDATA: dir, XDG_DATA_HOME: dir },
+          input: JSON.stringify({ method, params }),
+          encoding: 'utf8',
+          windowsHide: true,
+        },
+      );
       if (child.error || child.status !== 0) throw child.error || new Error(child.stderr);
       return JSON.parse(child.stdout);
     };
@@ -783,29 +787,83 @@ async function main() {
         ? memoryBackend(method, params)
         : bridge(method, params),
     );
-    const { profile } = await runtime.handlers.agent_profile_save({ name: 'Bot de prueba', instructions: 'Ayuda al usuario' });
+    const { profile } = await runtime.handlers.agent_profile_save({
+      name: 'Bot de prueba',
+      instructions: 'Ayuda al usuario',
+    });
     const create = () =>
       runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
     const send = async (session, content) => {
-      faux.setResponses([(context) => {
-        requests.push(context);
-        return fauxAssistantMessage('Recibido');
-      }]);
+      faux.setResponses([
+        (context) => {
+          requests.push(context);
+          return fauxAssistantMessage('Recibido');
+        },
+      ]);
       await runtime.handlers.agent_message_send({ session_id: session.id, content });
-      assert(await waitIdle(session.id), 'termina el turno de la regresión de memoria');
+      assert(await waitIdle(session.id, 45000), 'termina el turno de la regresión de memoria');
     };
     try {
       const { session: source } = await create();
       const fact = 'El código de San Martín es SM-17';
       await send(source, fact);
-      const item = memoryBackend('remember', { session_id: source.id, kind: 'fact', title: 'San Martín', content: fact });
+      const item = memoryBackend('remember', {
+        session_id: source.id,
+        kind: 'fact',
+        title: 'San Martín',
+        content: fact,
+      });
       assert(item.profile_id === profile.id, 'el almacén guarda SM-17 para el Bot de origen');
       const { session: other } = await create();
       await send(other, 'Hablemos del clima');
       await send(other, '¿Cuál es el código de San Martín?');
       assert(requests.length === 3, 'el proveedor recibe un pedido por turno sin compactar');
       assert(!JSON.stringify(requests[1]).includes('SM-17'), 'el turno sobre el clima omite el dato');
-      assert(JSON.stringify(requests[2]).includes('SM-17'), 'el proveedor recibe SM-17 al cambiar de tema en el mismo chat');
+      assert(
+        JSON.stringify(requests[2]).includes('SM-17'),
+        'el proveedor recibe SM-17 al cambiar de tema en el mismo chat',
+      );
+      memoryBackend('agent_memory_update', {
+        id: item.id,
+        action: 'edit',
+        content: 'El código de San Martín es SM-21',
+      });
+      await send(source, '¿Cuál es el código de San Martín?');
+      assert(JSON.stringify(requests.at(-1)).includes('SM-21'), 'la corrección aparece en el siguiente turno');
+      assert(
+        !JSON.stringify(requests.at(-1)).includes('SM-17'),
+        'se oculta la versión anterior incluso en el chat original',
+      );
+      const { profile: outsider } = await runtime.handlers.agent_profile_save({
+        name: 'Otro Bot',
+        instructions: 'Ayuda',
+      });
+      const { session: untrusted } = await runtime.handlers.agent_session_create({
+        provider: 'faux',
+        model: 'faux-1',
+        profile_id: outsider.id,
+      });
+      await send(untrusted, '¿Cuál es el código de San Martín?');
+      assert(
+        !/SM-17|SM-21/.test(JSON.stringify(requests.at(-1))),
+        'otro Bot no recibe el dato por memoria ni por historial',
+      );
+      await runtime.handlers.agent_session_incognito_set({ id: other.id, incognito: true });
+      await send(other, '¿Cuál es el código de San Martín?');
+      assert(!/SM-17|SM-21/.test(JSON.stringify(requests.at(-1))), 'incógnito no recupera el dato');
+      await runtime.handlers.agent_session_incognito_set({ id: other.id, incognito: false });
+      await send(other, '¿Cuál es el código de San Martín?');
+      assert(JSON.stringify(requests.at(-1)).includes('SM-21'), 'al salir de incógnito se recupera la versión vigente');
+      memoryBackend('agent_memory_delete', { id: item.id });
+      await send(other, '¿Cuál es el código de San Martín?');
+      assert(
+        !/SM-17|SM-21/.test(JSON.stringify(requests.at(-1))),
+        'borrar impide recuperar el dato desde el historial',
+      );
+      assert(
+        JSON.stringify(requests.at(-1)).includes('No hay evidencia verificable'),
+        'el proveedor explica la falta de evidencia',
+      );
     } finally {
       await runtime.shutdown();
       fs.rmSync(dir, { recursive: true });
@@ -2044,9 +2102,7 @@ async function main() {
       const state = runtime._internal.state();
       const map = await state.harness.snapshot(state.SessionsDoc, context);
       const conv = await state.harness.conversation(map.sessions[session.id].conversationId, context);
-      return (
-        JSON.stringify((await conv.entries({}, 500, undefined, context)).items).split('Skills disponibles.').length - 1
-      );
+      return JSON.stringify((await conv.entries({}, 500, undefined, context)).items).split('Skills disponibles.').length - 1;
     };
     for (const content of ['Revisa el contrato', 'Y el anexo']) {
       await runtime.handlers.agent_message_send({ session_id: session.id, content });
@@ -2101,7 +2157,9 @@ async function main() {
       const state = runtime._internal.state();
       const map = await state.harness.snapshot(state.SessionsDoc, context);
       const conv = await state.harness.conversation(map.sessions[session.id].conversationId, context);
-      return JSON.stringify((await conv.entries({}, 500, undefined, context)).items).split('Skills disponibles.').length - 1;
+      return (
+        JSON.stringify((await conv.entries({}, 500, undefined, context)).items).split('Skills disponibles.').length - 1
+      );
     };
     const started = performance.now();
     const sent = await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Empieza' });
@@ -3960,23 +4018,21 @@ async function main() {
       runtimeState.ctx,
     );
     const instructions = String((await conv.agent(runtimeState.ctx)).instructions || '');
-    const markerAt = instructions.indexOf(marker);
     assert(
-      markerAt > 0 && instructions.slice(markerAt).includes('usa la B'),
-      'el snapshot queda escrito en las instrucciones al final',
+      !instructions.includes(marker) && !instructions.includes('usa la B'),
+      'las instrucciones permanecen cacheables',
     );
-    assert(instructions.indexOf('Método de trabajo:') < markerAt, 'el snapshot va después de las instrucciones fijas');
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'otra vez con mi plantilla' });
     assert(await waitIdle(session.id), 'el segundo turno termina');
-    assert(state.memoryCalls.length === 1, 'la memoria se consulta una sola vez por sesión');
+    assert(state.memoryCalls.length === 2, 'cada turno consulta la memoria con su propio mensaje');
     const userTurns = requests[1].filter((message) => message.role === 'user');
     assert(
-      userTurns.length && userTurns.every((message) => !String(JSON.stringify(message)).includes('usa la B')),
-      'los turnos siguientes no reinyectan la memoria',
+      userTurns.filter((message) => JSON.stringify(message).includes('usa la B')).length === 1,
+      'la memoria se añade solo al mensaje actual en la solicitud del proveedor',
     );
     assert(
       JSON.stringify(requests[1]).includes('usa la B'),
-      'el snapshot sigue disponible para el modelo en turnos siguientes',
+      'el dato sigue disponible para una consulta relevante posterior',
     );
     await runtime.shutdown();
   }
