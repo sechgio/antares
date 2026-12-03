@@ -748,6 +748,71 @@ async function main() {
   const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
 
   {
+    const { bridge } = makeBridge();
+    const { spawnSync } = require('node:child_process');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-memory-regression-'));
+    const memoryBackend = (method, params) => {
+      const script = [
+        'import json, sys',
+        'from pathlib import Path',
+        'from backend.core.agent.memory import MemoryStore',
+        'from backend.handlers import agent_internal',
+        'with_store = MemoryStore(Path(sys.argv[1]))',
+        'agent_internal._memory = lambda: with_store',
+        'request = json.load(sys.stdin)',
+        'method, params = request["method"], request["params"]',
+        'try:',
+        '    result = with_store.remember(params["session_id"], params) if method == "remember" else agent_internal.HANDLERS[method](params)',
+        '    print(json.dumps(result))',
+        'finally:',
+        '    with_store.close()',
+      ].join('\n');
+      const child = spawnSync('uv', ['run', '--project', '.', '--locked', '--extra', 'dev', 'python', '-c', script, dir], {
+        cwd: path.resolve(__dirname, '..'),
+        env: { ...process.env, LOCALAPPDATA: dir, XDG_DATA_HOME: dir },
+        input: JSON.stringify({ method, params }),
+        encoding: 'utf8',
+        windowsHide: true,
+      });
+      if (child.error || child.status !== 0) throw child.error || new Error(child.stderr);
+      return JSON.parse(child.stdout);
+    };
+    const requests = [];
+    const faux = await openFaux([], (method, params) =>
+      ['agent_internal_memory_revision', 'agent_internal_memory_context'].includes(method)
+        ? memoryBackend(method, params)
+        : bridge(method, params),
+    );
+    const { profile } = await runtime.handlers.agent_profile_save({ name: 'Bot de prueba', instructions: 'Ayuda al usuario' });
+    const create = () =>
+      runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    const send = async (session, content) => {
+      faux.setResponses([(context) => {
+        requests.push(context);
+        return fauxAssistantMessage('Recibido');
+      }]);
+      await runtime.handlers.agent_message_send({ session_id: session.id, content });
+      assert(await waitIdle(session.id), 'termina el turno de la regresión de memoria');
+    };
+    try {
+      const { session: source } = await create();
+      const fact = 'El código de San Martín es SM-17';
+      await send(source, fact);
+      const item = memoryBackend('remember', { session_id: source.id, kind: 'fact', title: 'San Martín', content: fact });
+      assert(item.profile_id === profile.id, 'el almacén guarda SM-17 para el Bot de origen');
+      const { session: other } = await create();
+      await send(other, 'Hablemos del clima');
+      await send(other, '¿Cuál es el código de San Martín?');
+      assert(requests.length === 3, 'el proveedor recibe un pedido por turno sin compactar');
+      assert(!JSON.stringify(requests[1]).includes('SM-17'), 'el turno sobre el clima omite el dato');
+      assert(JSON.stringify(requests[2]).includes('SM-17'), 'el proveedor recibe SM-17 al cambiar de tema en el mismo chat');
+    } finally {
+      await runtime.shutdown();
+      fs.rmSync(dir, { recursive: true });
+    }
+  }
+
+  {
     const { EventEmitter } = require('node:events');
     const { serializeTranscript } = require('../electron/agent-compaction');
     const { bridge, state } = makeBridge();
