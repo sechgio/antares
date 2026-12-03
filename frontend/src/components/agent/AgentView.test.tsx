@@ -1459,13 +1459,42 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
   list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant, content: 'Encontré el informe', partial: true }] });
   await act(async () => { update(); });
   expect(transcript.getByText('Encontré el informe')).toBeVisible();
-  expect(await transcript.findAllByText('Trabajando en ello', {}, { timeout: 2000 })).toHaveLength(1);
-  expect(transcript.getByAltText('Revisor')).toHaveAttribute('data-working', 'true');
+  expect(transcript.queryByText('Trabajando en ello')).not.toBeInTheDocument();
+  expect(transcript.queryByAltText('Revisor')).not.toBeInTheDocument();
+  list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant, content: 'Encontré el informe',
+    tool_calls: [{ ...call, name: 'fs_search', params: { query: 'anexo.txt' } }],
+  }] });
+  await act(async () => { update(); });
+  expect(transcript.getByText('Buscando el archivo')).toBeVisible();
   list.mockResolvedValue({ ...empty, messages: [{ ...assistant, content: 'El informe está en Documentos.' }] });
   await act(async () => { update(); });
   expect(transcript.getByText('El informe está en Documentos.')).toBeVisible();
   expect(transcript.queryByText('Trabajando en ello')).not.toBeInTheDocument();
   expect(transcript.queryByAltText('Revisor')).not.toBeInTheDocument();
+});
+
+it('anuncia qué espera el agente y recupera el estado de trabajo al reanudar', async () => {
+  localStorage.setItem('antares-agent-session', session.id);
+  const update = agentUpdates();
+  const runningCall = (name: string, params: Record<string, unknown>) => ({ ...empty, running: true, messages: [{
+    role: 'assistant' as const, content: '', ts: 1, tool_calls: [{ id: name, name, params, gated: false, status: 'running' as const }],
+  }] });
+  const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(runningCall('wait_event', {
+    kind: 'file', path: 'informe-privado.txt',
+  }));
+  render(<AgentView />);
+  const transcript = within(await screen.findByRole('region', { name: 'Mensajes' }));
+  expect(await transcript.findByText('Esperando un archivo', {}, { timeout: 2000 })).toBeVisible();
+  expect(screen.getByRole('status', { name: 'Avisos del agente' })).toHaveTextContent('Esperando un archivo');
+  expect(screen.queryByText(/informe-privado/)).not.toBeInTheDocument();
+
+  list.mockResolvedValue(runningCall('wait_event', { kind: '__proto__' }));
+  await act(async () => { update(); });
+  expect(await transcript.findByText('Esperando un evento', {}, { timeout: 2000 })).toBeVisible();
+
+  list.mockResolvedValue(runningCall('fs_read', {}));
+  await act(async () => { update(); });
+  expect(await transcript.findByText('Leyendo el archivo', {}, { timeout: 2000 })).toBeVisible();
 });
 
 it('no aplica running=false de una lectura antigua mientras el envío sigue pendiente', async () => {

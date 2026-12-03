@@ -82,6 +82,11 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+
+- El Agente reserva los avisos del chat para novedades que afectan la entrega y cierra con el resultado, la evidencia y los pendientes relevantes.
+- La línea de actividad del Agente avisa cuando espera un archivo, un correo o el resultado de otro Bot, entre otros eventos.
+- El Agente empieza por el resultado y usa respuestas breves en consultas simples. En Normal, el indicador de actividad deja espacio a la respuesta mientras escribe y vuelve si el Agente usa una herramienta.
+- Los cambios de tono de un Bot se aplican en el siguiente turno de sus chats y rutinas, incluidos los que ya existían.
 - Chat del agente: las tablas que no caben se muestran como tarjetas, una pregunta respondida muestra solo la opción elegida y las tarjetas de PDF muestran el nombre sin códigos, con las acciones secundarias al pasar el cursor.
 - Los menús del navegador del agente ya no quedan tapados por la página. En el informe, las cuadrículas de 6 a 9 fotos llenan su espacio.
 - El lint de PR exige una nota en `CHANGELOG.md` cuando el PR incluye cambios de producto.
@@ -246,6 +251,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- El agente escribe textos largos más rápido con el teclado de Windows y detiene la escritura de escritorio si cambia la ventana activa.
+- El agente confirma que Windows activó la ventana solicitada y pide un destino preciso si el título coincide con varias ventanas.
 - La vista previa de órdenes de trabajo aplica la cuadrícula de fotos de la plantilla, incluida la de nueve fotos.
 - Los Bots reutilizan la selección de memoria durante las rondas del mismo turno y la renuevan si cambia la petición o deja de estar vigente.
 - «Sigue con el padrón de noviembre» puede retomar un expediente por su título desde otro chat del Bot. Si hay varias coincidencias, el Bot pide elegir un expediente.

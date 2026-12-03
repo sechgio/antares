@@ -49,6 +49,7 @@ VK = {
     **{f"f{n}": 0x6F + n for n in range(1, 13)},
 }
 EXTENDED = {0x2E, 0x2D, 0x24, 0x23, 0x21, 0x22, 0x26, 0x28, 0x25, 0x27, 0x5B, 0x5D}
+_TEXT_BATCH_CHARACTERS = 32
 
 
 def mouse(flags: int, data: int = 0) -> Input:
@@ -64,8 +65,10 @@ def unicode_input(unit: int, up: bool = False) -> Input:
     return Input(type=INPUT_KEYBOARD, u=InputUnion(ki=KeybdInput(0, unit, UNICODE | (KEYUP if up else 0), 0, 0)))
 
 
-def text_inputs(text: str) -> list[Input]:
+def text_input_batches(text: str) -> list[list[Input]]:
+    batches: list[list[Input]] = []
     inputs: list[Input] = []
+    characters = 0
     for char in text.replace("\r\n", "\n"):
         if char == "\n":
             inputs.extend((key(0x0D), key(0x0D, up=True)))
@@ -76,4 +79,11 @@ def text_inputs(text: str) -> list[Input]:
             units = [int.from_bytes(encoded[i:i + 2], "little") for i in range(0, len(encoded), 2)]
             inputs.extend(unicode_input(unit) for unit in units)
             inputs.extend(unicode_input(unit, up=True) for unit in units)
-    return inputs
+        characters += 1
+        if characters == _TEXT_BATCH_CHARACTERS or char in "\n\t":
+            batches.append(inputs)
+            inputs = []
+            characters = 0
+    if inputs:
+        batches.append(inputs)
+    return batches

@@ -38,6 +38,9 @@ const cases = {
     ];
     assert.equal(finalAssistant(messages, NOW - 2_000)?.content, 'respuesta final');
     assert.equal(finalAssistant(messages, NOW + 30_000), null, 'nada posterior al instante pedido');
+    assert.equal(finalAssistant([...messages, assistantMsg('', NOW + 6_000, {
+      tool_calls: [{ id: 'p', name: 'ask_user', status: 'running' }],
+    })], NOW), null, 'una pregunta pendiente no convierte el texto anterior en entrega');
   },
   'stepsOf empareja llamadas con resultados y numera pasos': () => {
     const messages = [
@@ -91,6 +94,29 @@ const cases = {
       messages: [assistantMsg('x'.repeat(5_000), NOW + 1_000)],
     });
     assert(trace.answer.length <= 4_000 && trace.answer.length > 3_500, 'la respuesta de la traza debe acotarse');
+  },
+  'traceOf cuenta el texto intermedio y final aunque la copia de la respuesta se recorte': () => {
+    const result = traceOf(directTask, { startedAt: NOW, elapsedMs: 1, status: 'completed', messages: [
+      assistantMsg('Hallazgo nuevo.', NOW),
+      assistantMsg('aviso propio de la app', NOW, { notice: true }),
+      assistantMsg('dato '.repeat(1_200), NOW + 1),
+    ] });
+    assert.equal(result.assistant_messages, 2);
+    assert.equal(result.assistant_words, 1_202);
+    assert.equal(result.final_words, 1_200);
+  },
+  'la valoración exige cifras afirmadas y el caso de pregunta exige el dato solicitado': () => {
+    const base = { startedAt: NOW, elapsedMs: 1, status: 'completed', files: true };
+    const valuation = TASKS.find((task) => task.id === 'valorizacion_total');
+    const score = (content) => traceOf(valuation, { ...base, messages: [
+      assistantMsg(content, NOW, { tool_calls: [] }),
+    ] }).assertions.find((item) => item.id === 'answer_values').pass;
+    assert.equal(score('**Total:** S/ 1,180.00. **IGV:** S/ 180.00.'), true);
+    assert.equal(score('El total no es S/ 1,180.00. El IGV tampoco es S/ 180.00.'), false);
+    const task = TASKS.find((item) => item.id === 'pregunta_para_continuar');
+    const wait = { ...base, status: 'needs_input', messages: [assistantMsg('Ya revisé el informe.', NOW)] };
+    assert.equal(traceOf(task, wait).success, false);
+    assert.equal(traceOf(task, { ...wait, questions: [{ questions: [{ prompt: '¿Cuál es la fecha de cierre?' }] }] }).success, true);
   },
   'las aserciones conductuales evalúan planificación, evidencia y repeticiones': () => {
     const planMessages = [

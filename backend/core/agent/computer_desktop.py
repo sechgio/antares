@@ -120,7 +120,6 @@ _VK = _wxi.VK
 _EXTENDED = _wxi.EXTENDED
 _mouse = _wxi.mouse
 _key = _wxi.key
-_unicode = _wxi.unicode_input
 _dpi_lock = threading.Lock()
 _dpi_ready = False
 
@@ -183,7 +182,7 @@ def _window_title(user32: Any, hwnd: int) -> str:
     return buffer.value
 
 
-def _windows() -> list[JsonObject]:
+def _windows(limit: int = _MAX_WINDOWS) -> list[JsonObject]:
     user32 = _user32()
     scale = _scale()
     foreground = user32.GetForegroundWindow()
@@ -202,7 +201,7 @@ def _windows() -> list[JsonObject]:
                       "x": int(rect.left / scale), "y": int(rect.top / scale),
                       "width": int((rect.right - rect.left) / scale), "height": int((rect.bottom - rect.top) / scale),
                       "_hwnd": int(hwnd)})
-        return len(found) < _MAX_WINDOWS
+        return len(found) < limit
 
     user32.EnumWindows(visit, 0)
     return found
@@ -321,19 +320,16 @@ def type_text(params: JsonObject, root: Path, token: _CancelEvent | None = None)
         raise ValueError("Indica el texto")
     if len(text) > 5_000:
         raise ValueError("El texto excede 5000 caracteres")
+    user32 = _user32()
+    window = user32.GetForegroundWindow()
     if driver.focused_is_password():
         raise policy.DriverRefused(policy.classify_action("type_text", target_password=True)["reason"])
-    for char in text.replace("\r\n", "\n"):
+    for inputs in _wxi.text_input_batches(text):
         if token is not None and token.cancelled:
             raise RunCancelled()
-        if char == "\n":
-            _send(_key(0x0D), _key(0x0D, up=True))
-        elif char == "\t":
-            _send(_key(0x09), _key(0x09, up=True))
-        else:
-            encoded = char.encode("utf-16-le")
-            units = [int.from_bytes(encoded[i:i + 2], "little") for i in range(0, len(encoded), 2)]
-            _send(*[_unicode(unit) for unit in units], *[_unicode(unit, up=True) for unit in units])
+        if not window or user32.GetForegroundWindow() != window:
+            raise policy.DriverRefused("La ventana activa cambió durante la escritura. Vuelve a observar el escritorio.")
+        _send(*inputs)
         time.sleep(0.004)
     if token is not None and token.cancelled:
         raise RunCancelled()
@@ -381,20 +377,41 @@ def launch(params: JsonObject, root: Path) -> JsonObject:
     return _settled(root, {"launched": target.strip()})
 
 
+def _matching_window(wanted: str) -> JsonObject:
+    exact = []
+    partial = []
+    for window in _windows(sys.maxsize):
+        title = str(window["title"]).casefold()
+        if title == wanted:
+            exact.append(window)
+        elif wanted in title:
+            partial.append(window)
+    matches = exact or partial
+    if not matches:
+        raise ValueError("No hay ninguna ventana visible con ese título")
+    if len(matches) != 1:
+        raise policy.DriverRefused("Varias ventanas coinciden con ese título. Usa cua_list_windows para elegir por window_id.")
+    return matches[0]
+
+
 def focus(params: JsonObject, root: Path) -> JsonObject:
     wanted = str(params.get("title") or "").strip().casefold()
     if not wanted:
         raise ValueError("Indica el título de la ventana")
-    match = next((w for w in _windows() if wanted in str(w["title"]).casefold()), None)
-    if match is None:
-        raise ValueError("No hay ninguna ventana visible con ese título")
+    match = _matching_window(wanted)
     user32 = _user32()
     hwnd = int(match["_hwnd"])
-    if user32.IsIconic(hwnd):
-        user32.ShowWindow(hwnd, 9)
-    _send(_key(0x12), _key(0x12, up=True))
-    user32.SetForegroundWindow(hwnd)
-    return _settled(root, {"focused": match["title"]})
+    if user32.GetForegroundWindow() != hwnd:
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)
+        _send(_key(0x12), _key(0x12, up=True))
+        user32.SetForegroundWindow(hwnd)
+    deadline = time.monotonic() + _SETTLE_S
+    while user32.GetForegroundWindow() != hwnd:
+        if time.monotonic() >= deadline:
+            raise policy.DriverRefused("La ventana solicitada quedó fuera de primer plano. Vuelve a observar el escritorio.")
+        time.sleep(0.02)
+    return {"focused": match["title"], "observation": observe(root)}
 
 
 def run(name: str, params: JsonObject, root: Path, token: _CancelEvent | None = None) -> JsonObject:

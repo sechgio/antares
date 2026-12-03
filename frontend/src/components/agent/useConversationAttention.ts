@@ -33,6 +33,7 @@ export function useConversationAttention({
   const turnStart = messages.map((message) => message.role).lastIndexOf('user') + 1;
   const turnCalls = messages.slice(turnStart).flatMap((message) => message.tool_calls ?? []);
   const activeCall = [...turnCalls].reverse().find((call) => call.status === 'running');
+  const streamingAnswer = messages.some((message) => message.partial && (!compactTranscript || message.content?.trim()));
   const attention: ConversationAttention | null = changingSession
     ? null
     : messagesStale
@@ -52,7 +53,7 @@ export function useConversationAttention({
               action: 'Responder',
             }
           : running
-            ? activeCall || !messages.some((message) => message.partial && !compactTranscript)
+            ? activeCall || !streamingAnswer
               ? {
                   kind: 'working',
                   key: `working:${activeCall?.id ?? 'turn'}`,
