@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Antares Connections catalog",
   "version": 1,
-  "description": "Catálogo de proveedores externos conectables por OAuth. Cada proveedor declara sus URLs de autorización/token, los scopes pedidos y cómo sondear el estado. Las credenciales de app (client_id/secret) las aporta el usuario y se guardan cifradas; los tokens igual. El backend usa este mismo catálogo para refrescar tokens al ejecutar nodos http_request con connection_ref. `category` agrupa al proveedor en la pestaña Conexiones; `categories` define el orden y las etiquetas de esos grupos.",
+  "description": "Catálogo de proveedores externos conectables. Un proveedor con `auth.type` oauth_secret u oauth_pkce declara sus URLs de autorización/token, los scopes pedidos y cómo sondear el estado; las credenciales de app (client_id/secret) las aporta el usuario y se guardan cifradas, igual que los tokens. Un proveedor con `auth.type` mcp_oauth publica sus herramientas al agente desde el servidor MCP remoto `mcp.url`: los endpoints OAuth se descubren al conectar (RFC 9728/8414) y `mcp.registration` indica si el cliente se registra solo (dynamic, RFC 7591) o lo aporta el usuario (manual). `agent_tools: none` marca proveedores que todavía no dan herramientas al agente. `category` agrupa al proveedor en Complementos; `categories` define el orden y las etiquetas de esos grupos.",
   "categories": [
     { "id": "desarrollo", "label": "Desarrollo" },
     { "id": "comunicacion", "label": "Comunicación" },
@@ -41,22 +41,13 @@
       "docs": "https://gitlab.com/-/user_settings/applications",
       "category": "desarrollo",
       "auth": {
-        "type": "oauth_pkce",
-        "authorize_url": "https://gitlab.com/oauth/authorize",
-        "token_url": "https://gitlab.com/oauth/token",
-        "token_auth": "form",
-        "scopes": ["api", "read_user"],
+        "type": "mcp_oauth",
+        "scopes": [],
         "callback_port": 42833,
         "callback_path": "/callback",
-        "requires_client_secret": false,
-        "extra_authorize": {},
-        "extra_token": {}
+        "requires_client_secret": false
       },
-      "status": {
-        "url": "https://gitlab.com/api/v4/user",
-        "account_field": "username",
-        "headers": {}
-      }
+      "mcp": { "url": "https://gitlab.com/api/v4/mcp", "registration": "dynamic" }
     },
     "bitbucket": {
       "label": "Bitbucket",
@@ -79,7 +70,8 @@
         "url": "https://api.bitbucket.org/2.0/user",
         "account_field": "username",
         "headers": {}
-      }
+      },
+      "agent_tools": "none"
     },
     "slack": {
       "label": "Slack",
@@ -110,22 +102,13 @@
       "docs": "https://discord.com/developers/applications",
       "category": "comunicacion",
       "auth": {
-        "type": "oauth_secret",
-        "authorize_url": "https://discord.com/oauth2/authorize",
-        "token_url": "https://discord.com/api/oauth2/token",
-        "token_auth": "form",
-        "scopes": ["identify", "guilds", "guilds.members.read"],
+        "type": "mcp_oauth",
+        "scopes": [],
         "callback_port": 42835,
         "callback_path": "/callback",
-        "requires_client_secret": true,
-        "extra_authorize": {},
-        "extra_token": {}
+        "requires_client_secret": true
       },
-      "status": {
-        "url": "https://discord.com/api/users/@me",
-        "account_field": "username",
-        "headers": {}
-      }
+      "mcp": { "url": "https://mcp.discord.com/mcp", "registration": "manual" }
     },
     "zoom": {
       "label": "Zoom",
@@ -148,7 +131,8 @@
         "url": "https://api.zoom.us/v2/users/me",
         "account_field": "email",
         "headers": {}
-      }
+      },
+      "agent_tools": "none"
     },
     "notion": {
       "label": "Notion",
@@ -156,22 +140,13 @@
       "docs": "https://www.notion.so/profile/integrations",
       "category": "documentos",
       "auth": {
-        "type": "oauth_secret",
-        "authorize_url": "https://api.notion.com/v1/oauth/authorize",
-        "token_url": "https://api.notion.com/v1/oauth/token",
-        "token_auth": "basic",
+        "type": "mcp_oauth",
         "scopes": [],
         "callback_port": 42837,
         "callback_path": "/callback",
-        "requires_client_secret": true,
-        "extra_authorize": { "owner": "user" },
-        "extra_token": {}
+        "requires_client_secret": false
       },
-      "status": {
-        "url": "https://api.notion.com/v1/users/me",
-        "account_field": "name",
-        "headers": { "Notion-Version": "2022-06-28" }
-      }
+      "mcp": { "url": "https://mcp.notion.com/mcp", "registration": "dynamic" }
     },
     "airtable": {
       "label": "Airtable",
@@ -179,22 +154,13 @@
       "docs": "https://airtable.com/create/oauth",
       "category": "documentos",
       "auth": {
-        "type": "oauth_pkce",
-        "authorize_url": "https://airtable.com/oauth2/v1/authorize",
-        "token_url": "https://airtable.com/oauth2/v1/token",
-        "token_auth": "form",
-        "scopes": ["data.records:read", "data.records:write", "schema.bases:read"],
+        "type": "mcp_oauth",
+        "scopes": [],
         "callback_port": 42838,
         "callback_path": "/callback",
-        "requires_client_secret": false,
-        "extra_authorize": {},
-        "extra_token": {}
+        "requires_client_secret": false
       },
-      "status": {
-        "url": "https://api.airtable.com/v0/meta/whoami",
-        "account_field": "email",
-        "headers": {}
-      }
+      "mcp": { "url": "https://mcp.airtable.com/mcp", "registration": "dynamic" }
     },
     "dropbox": {
       "label": "Dropbox",
@@ -202,17 +168,13 @@
       "docs": "https://www.dropbox.com/developers/apps",
       "category": "documentos",
       "auth": {
-        "type": "oauth_pkce",
-        "authorize_url": "https://www.dropbox.com/oauth2/authorize",
-        "token_url": "https://api.dropboxapi.com/oauth2/token",
-        "token_auth": "form",
+        "type": "mcp_oauth",
         "scopes": [],
         "callback_port": 42839,
         "callback_path": "/callback",
-        "requires_client_secret": false,
-        "extra_authorize": { "token_access_type": "offline" },
-        "extra_token": {}
-      }
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.dropbox.com/mcp", "registration": "dynamic" }
     },
     "google": {
       "label": "Google",
@@ -244,17 +206,13 @@
       "docs": "https://linear.app/settings/api",
       "category": "planificacion",
       "auth": {
-        "type": "oauth_secret",
-        "authorize_url": "https://linear.app/oauth/authorize",
-        "token_url": "https://api.linear.app/oauth/token",
-        "token_auth": "form",
-        "scopes": ["read", "write"],
+        "type": "mcp_oauth",
+        "scopes": [],
         "callback_port": 42840,
         "callback_path": "/callback",
-        "requires_client_secret": true,
-        "extra_authorize": {},
-        "extra_token": {}
-      }
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.linear.app/mcp", "registration": "dynamic" }
     },
     "todoist": {
       "label": "Todoist",
@@ -262,17 +220,13 @@
       "docs": "https://todoist.com/app/settings/integrations/developer",
       "category": "planificacion",
       "auth": {
-        "type": "oauth_secret",
-        "authorize_url": "https://todoist.com/oauth/authorize",
-        "token_url": "https://todoist.com/oauth/access_token",
-        "token_auth": "form",
-        "scopes": ["data:read_write"],
+        "type": "mcp_oauth",
+        "scopes": [],
         "callback_port": 42841,
         "callback_path": "/callback",
-        "requires_client_secret": true,
-        "extra_authorize": {},
-        "extra_token": {}
-      }
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://ai.todoist.net/mcp", "registration": "dynamic" }
     },
     "asana": {
       "label": "Asana",
@@ -280,17 +234,13 @@
       "docs": "https://app.asana.com/0/my-apps",
       "category": "planificacion",
       "auth": {
-        "type": "oauth_secret",
-        "authorize_url": "https://app.asana.com/-/oauth_authorize",
-        "token_url": "https://app.asana.com/-/oauth_token",
-        "token_auth": "form",
+        "type": "mcp_oauth",
         "scopes": [],
         "callback_port": 42842,
         "callback_path": "/callback",
-        "requires_client_secret": true,
-        "extra_authorize": {},
-        "extra_token": {}
-      }
+        "requires_client_secret": true
+      },
+      "mcp": { "url": "https://mcp.asana.com/v2/mcp", "registration": "manual" }
     },
     "jira": {
       "label": "Jira",
@@ -298,17 +248,13 @@
       "docs": "https://developer.atlassian.com/console/myapps/",
       "category": "planificacion",
       "auth": {
-        "type": "oauth_secret",
-        "authorize_url": "https://auth.atlassian.com/authorize",
-        "token_url": "https://auth.atlassian.com/oauth/token",
-        "token_auth": "form",
-        "scopes": ["read:jira-user", "read:jira-work", "offline_access"],
+        "type": "mcp_oauth",
+        "scopes": [],
         "callback_port": 42847,
         "callback_path": "/callback",
-        "requires_client_secret": true,
-        "extra_authorize": { "audience": "api.atlassian.com", "prompt": "consent" },
-        "extra_token": {}
-      }
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.atlassian.com/v1/mcp", "registration": "dynamic" }
     },
     "clickup": {
       "label": "ClickUp",
@@ -316,17 +262,13 @@
       "docs": "https://clickup.com/api/",
       "category": "planificacion",
       "auth": {
-        "type": "oauth_secret",
-        "authorize_url": "https://app.clickup.com/api",
-        "token_url": "https://api.clickup.com/api/v2/oauth/token",
-        "token_auth": "form",
+        "type": "mcp_oauth",
         "scopes": [],
         "callback_port": 42848,
         "callback_path": "/callback",
-        "requires_client_secret": true,
-        "extra_authorize": {},
-        "extra_token": {}
-      }
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.clickup.com/mcp", "registration": "dynamic" }
     },
     "figma": {
       "label": "Figma",
@@ -334,22 +276,13 @@
       "docs": "https://www.figma.com/developers/apps",
       "category": "diseno",
       "auth": {
-        "type": "oauth_secret",
-        "authorize_url": "https://www.figma.com/oauth",
-        "token_url": "https://api.figma.com/v1/oauth/token",
-        "token_auth": "form",
-        "scopes": ["file_read"],
+        "type": "mcp_oauth",
+        "scopes": [],
         "callback_port": 42843,
         "callback_path": "/callback",
-        "requires_client_secret": true,
-        "extra_authorize": {},
-        "extra_token": {}
+        "requires_client_secret": false
       },
-      "status": {
-        "url": "https://api.figma.com/v1/me",
-        "account_field": "handle",
-        "headers": {}
-      }
+      "mcp": { "url": "https://mcp.figma.com/mcp", "registration": "dynamic" }
     },
     "microsoft": {
       "label": "Microsoft",
@@ -381,17 +314,13 @@
       "docs": "https://developers.hubspot.com/docs/api/working-with-oauth",
       "category": "productividad",
       "auth": {
-        "type": "oauth_secret",
-        "authorize_url": "https://app.hubspot.com/oauth/authorize",
-        "token_url": "https://api.hubapi.com/oauth/v1/token",
-        "token_auth": "form",
-        "scopes": ["oauth", "crm.objects.contacts.read"],
+        "type": "mcp_oauth",
+        "scopes": [],
         "callback_port": 42849,
         "callback_path": "/callback",
-        "requires_client_secret": true,
-        "extra_authorize": {},
-        "extra_token": {}
-      }
+        "requires_client_secret": true
+      },
+      "mcp": { "url": "https://mcp.hubspot.com/", "registration": "manual" }
     },
     "linkedin": {
       "label": "LinkedIn",
@@ -414,7 +343,8 @@
         "url": "https://api.linkedin.com/v2/userinfo",
         "account_field": "name",
         "headers": {}
-      }
+      },
+      "agent_tools": "none"
     }
   }
 }

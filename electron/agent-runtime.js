@@ -1790,6 +1790,8 @@ async function toolsList(params = {}) {
       gated: !!t.gated,
       kind: ['mcp', 'native'].includes(t.kind) ? t.kind : 'backend',
       module: t.module || null,
+      ...(Array.isArray(t.providers) ? { providers: t.providers } : {}),
+      ...(typeof t.mcp_server_id === 'string' ? { mcp_server_id: t.mcp_server_id } : {}),
       ...(enabled ? { enabled: enabled.has(t.name) } : {}),
     })),
   };

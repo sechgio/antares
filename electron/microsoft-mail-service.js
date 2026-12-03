@@ -109,4 +109,7 @@ function mailRequest(endpoint, tokens, data) {
   }, { pinnedTokens: tokens, raw: endpoint === 'sendMail' });
 }
 
-module.exports = { TOOLS, context, run, search, mailRequest };
+// Proveedores de Complementos cuya conexión activa estas herramientas.
+const PROVIDERS = ['microsoft'];
+
+module.exports = { TOOLS, PROVIDERS, context, run, search, mailRequest };
