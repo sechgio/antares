@@ -243,6 +243,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- El agente escribe textos largos más rápido con el teclado de Windows y detiene la escritura de escritorio si cambia la ventana activa.
+- El agente confirma que Windows activó la ventana solicitada y pide un destino preciso si el título coincide con varias ventanas.
 - La vista previa de órdenes de trabajo aplica la cuadrícula de fotos de la plantilla, incluida la de nueve fotos.
 - Los Bots reutilizan la selección de memoria durante las rondas del mismo turno y la renuevan si cambia la petición o deja de estar vigente.
 - «Sigue con el padrón de noviembre» puede retomar un expediente por su título desde otro chat del Bot. Si hay varias coincidencias, el Bot pide elegir un expediente.

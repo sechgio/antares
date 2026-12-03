@@ -46,23 +46,17 @@ def _legacy_stream(text: str):
 
 
 def _signature(inputs) -> list[tuple[int, int, int]]:
-    return [(i.type, i.u.ki.wVk, i.u.ki.wScan) if i.type == 1 else (i.type, 0, 0) for i in inputs]
+    return [(i.u.ki.wVk, i.u.ki.wScan, i.u.ki.dwFlags) for i in inputs]
 
 
-def test_text_inputs_coincide_con_la_secuencia_por_caracter():
-    text = "ab\r\ncd\teñÑ€"
-    assert _signature(wxi.text_inputs(text)) == _signature(_legacy_stream(text))
+def test_text_input_batches_respeta_unicode_y_se_detiene_despues_de_enter_y_tab():
+    parts = ["a" * 31 + "𝄞", "b" * 31 + "\r\n", "cd\t", "eñÑ€"]
+    batches = wxi.text_input_batches("".join(parts))
+    assert [_signature(batch) for batch in batches] == [_signature(_legacy_stream(part)) for part in parts]
 
 
-def test_text_inputs_par_de_sustitutos_en_orden():
-    text = "𝄞a"
-    legacy = _signature(_legacy_stream(text))
-    assert _signature(wxi.text_inputs(text)) == legacy
-    assert len(legacy) == 6
-
-
-def test_text_inputs_vacio():
-    assert wxi.text_inputs("") == []
+def test_text_input_batches_vacio():
+    assert wxi.text_input_batches("") == []
 
 
 class _FakeRect:
@@ -226,18 +220,27 @@ def test_type_text_batchado_respeta_el_orden_y_aborta_por_chunk(monkeypatch):
     guard = _GuardOk()
     monkeypatch.setattr(driver, "_GUARD", guard)
     monkeypatch.setattr(driver, "_ensure_element_focus", lambda ctx, target: None)
-    text = "ab\nc"
-    driver._act_type_text(0x1111, {"runtime_id": "42", "center": [1, 1]}, "e0", {"text": text}, {"raws": {}, "window_rect": [0, 0, 9, 9]})
-    joined = [item for chunk in sent for item in chunk]
-    assert joined == _signature(_legacy_stream(text))
+    text = "ab\r\n" + "c" * 40
+    target = {"runtime_id": "42", "center": [1, 1]}
+    ctx = {"raws": {}, "window_rect": [0, 0, 9, 9]}
+    result = driver._act_type_text(0x1111, target, "e0", {"text": text}, ctx)
+    assert result == {"typed": 43}
+    assert len(sent) == 3
+    assert [item for chunk in sent for item in chunk] == _signature(_legacy_stream(text))
 
-    class _GuardBroken:
-        broken = True
+    def send_and_break_lease(*inputs):
+        sent.append(_signature(inputs))
+        guard.broken = True
+
+    monkeypatch.setattr(driver, "_send", send_and_break_lease)
+    sent.clear()
+    with pytest.raises(Exception, match="entrada física"):
+        driver._act_type_text(0x1111, target, "e0", {"text": text}, ctx)
+    assert sent == [_signature(_legacy_stream("ab\r\n"))]
 
     sent.clear()
-    monkeypatch.setattr(driver, "_GUARD", _GuardBroken())
     with pytest.raises(Exception, match="entrada física"):
-        driver._act_type_text(0x1111, {"runtime_id": "42", "center": [1, 1]}, "e0", {"text": "texto largo"}, {"raws": {}, "window_rect": [0, 0, 9, 9]})
+        driver._act_type_text(0x1111, target, "e0", {"text": text}, ctx)
     assert sent == []
 
 

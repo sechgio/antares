@@ -22,7 +22,7 @@ from backend.core.integrations.types import JsonObject
 _MAX_ELEMENTS_DEFAULT = 300
 _MAX_ELEMENTS_CAP = 800
 _MAX_TEXT = 5_000
-_TYPE_CHUNK_DELAY_S = 0.048
+_TYPE_CHUNK_DELAY_S = 0.004
 _RawElements = dict[str, Any]  # allowlist
 _ActionContext = dict[str, Any]  # allowlist
 _SHOT_WIDTH = 1280
@@ -611,12 +611,10 @@ def _act_type_text(hwnd: int, target: JsonObject | None, element_id: str | None,
     if target is None:
         raise ValueError("Indica el elemento destino del texto")
     _ensure_element_focus(ctx, target)
-    inputs = _wxi.text_inputs(text)
     sent = len(text.replace("\r\n", "\n"))
-    chunk = 64
-    for start in range(0, len(inputs), chunk):
+    for inputs in _wxi.text_input_batches(text):
         _check_action_active()
-        _send(*inputs[start:start + chunk])
+        _send(*inputs)
         time.sleep(_TYPE_CHUNK_DELAY_S)
     return {"typed": sent}
 
