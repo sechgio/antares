@@ -177,7 +177,7 @@ button.agent-sidebar-delete > svg {
   width: 0.875rem;
   height: 0.875rem;
   border: 1.5px solid var(--border-medium);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent center / 0.625rem no-repeat;
   opacity: 1;
 }
