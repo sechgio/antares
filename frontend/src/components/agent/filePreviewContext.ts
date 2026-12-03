@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 
 export const FilePreviewContext = createContext<((resource: string) => void) | null>(null);
+export const FileForwardContext = createContext<((resource: string) => void) | null>(null);
 
 export function localPreviewResource(href: string): string | null {
   let resource = href.replace(/^<|>$/g, '');

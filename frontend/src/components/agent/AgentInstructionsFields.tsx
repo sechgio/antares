@@ -22,36 +22,39 @@ export default function AgentInstructionsFields({
   onChange: (value: Guidance) => void;
   showHouseRules: boolean;
 }) {
+  const instructions = (
+    <Textarea
+      value={value.instructions}
+      onChange={(event) => onChange({ ...value, instructions: event.target.value })}
+      maxLength={4000}
+      rows={5}
+      aria-label="Indicaciones del agente"
+      className="w-full resize-none text-base leading-relaxed"
+      placeholder="Quién es y qué hace (opcional)"
+    />
+  );
+  if (!showHouseRules) return instructions;
   return (
     <>
-      <Textarea
-        value={value.instructions}
-        onChange={(event) => onChange({ ...value, instructions: event.target.value })}
-        maxLength={4000}
-        rows={5}
-        aria-label="Indicaciones del agente"
-        className="w-full resize-none text-base leading-relaxed"
-        placeholder="Quién es y qué hace (opcional)"
-      />
-      {showHouseRules && (
-        <div className="space-y-1.5">
-          <label htmlFor="agent-house-rules" className="text-base text-[var(--text-secondary)]">
-            Reglas de la casa
-          </label>
-          <Textarea
-            id="agent-house-rules"
-            value={value.houseRules}
-            onChange={(event) => onChange({ ...value, houseRules: event.target.value })}
-            maxLength={2000}
-            rows={3}
-            aria-describedby="agent-house-rules-hint"
-            className="w-full"
-          />
-          <p id="agent-house-rules-hint" className="text-xs leading-relaxed text-[var(--text-muted)]">
-            Se aplican desde el próximo turno. Los permisos de la conversación tienen prioridad.
-          </p>
+      <div className="space-y-1.5">
+        <span className="block text-sm text-[var(--text-secondary)]">Indicaciones</span>
+        {instructions}
+      </div>
+      <div className="space-y-1.5">
+        <div className="flex items-baseline justify-between gap-3">
+          <label htmlFor="agent-house-rules" className="text-sm text-[var(--text-secondary)]">Reglas de la casa</label>
+          <span id="agent-house-rules-hint" className="text-xs text-[var(--text-muted)]">Se aplican desde el próximo turno</span>
         </div>
-      )}
+        <Textarea
+          id="agent-house-rules"
+          value={value.houseRules}
+          onChange={(event) => onChange({ ...value, houseRules: event.target.value })}
+          maxLength={2000}
+          rows={3}
+          aria-describedby="agent-house-rules-hint"
+          className="w-full resize-none"
+        />
+      </div>
     </>
   );
 }

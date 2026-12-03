@@ -50,7 +50,7 @@ function delegationEvidence(entries) {
 }
 
 async function delegationAnswer(child) {
-  return delegationReport(child, await require('./agent-projection').allEntries(await conversation(child.id)));
+  return (await delegationSnapshot(child)).report;
 }
 
 function delegationOutcome(child, entries) {
@@ -83,18 +83,17 @@ function delegationCompletion(child, outcome) {
 
 async function delegationSnapshot(child) {
   const entries = await require('./agent-projection').allEntries(await conversation(child.id));
-  const outcome = delegationOutcome(child, entries);
+  const { outcome, report } = await require('./agent-work-context').delegationReportFor(child, entries, delegationOutcome, delegationReport);
   return {
     child,
-    report: delegationReport(child, entries),
+    report,
     completion: delegationCompletion(child, outcome),
     awaiting_user: !child.last_error && outcome.kind === 'needs_input',
     question: child.last_error ? '' : outcome.question || '',
   };
 }
 
-function delegationReport(child, entries) {
-  const result = delegationOutcome(child, entries);
+function delegationReport(child, entries, result = delegationOutcome(child, entries)) {
   const text = result.output;
   const question = !child.last_error && result.question;
   const blocked = !child.last_error && result.reason;
@@ -352,8 +351,6 @@ async function deliverDelegations(state, parent, children, open) {
         .update(`${ids.join(':')}:${rounds}`)
         .digest('hex')
         .slice(0, 24)}`;
-  const reports = [];
-  for (const child of children) reports.push(await delegationSnapshot(child));
   const conv = await conversation(parent.id);
   await require('./agent-projection').ensureWatcher(parent);
   if (!stillDeliverable(await sessions(), children)) return;
@@ -380,6 +377,7 @@ async function deliverDelegations(state, parent, children, open) {
     'subagentStop',
   );
   const hookNote = hookContext ? `\n\n${hookContext}` : '';
+  const reports = await Promise.all(children.map(delegationSnapshot));
   const sections = reports.map(
     ({ child, report }) =>
       `Resultado del agente ${child.profile.name}, conversación ${child.id}. ` +

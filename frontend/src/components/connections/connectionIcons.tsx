@@ -47,8 +47,8 @@ export function ProviderIcon({ providerId, label, size = 34 }: Props) {
   const glyph = BRAND_GLYPHS[providerId];
   return (
     <span
-      className="flex shrink-0 items-center justify-center rounded-lg text-on-color"
-      style={{ width: size, height: size, background: glyph ? glyph.color : 'var(--bg-input)' }}
+      className="flex shrink-0 items-center justify-center text-on-color shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]"
+      style={{ width: size, height: size, borderRadius: Math.round(size * 0.3), background: glyph ? glyph.color : 'var(--bg-input)' }}
       aria-hidden
     >
       {glyph ? (

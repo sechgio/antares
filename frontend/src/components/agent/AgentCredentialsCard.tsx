@@ -1,5 +1,4 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { KeyRound } from 'lucide-react';
 import { agentApi, type AgentCredentialPass } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
 import Button from '../ui/Button';
@@ -9,10 +8,14 @@ import Input from '../ui/Input';
 export function AgentCredentials({
   sessionId,
   passes,
+  open,
+  onClose,
   onRefresh,
 }: {
   sessionId: string;
   passes: AgentCredentialPass[];
+  open: boolean;
+  onClose: () => void;
   onRefresh: () => void;
 }) {
   const [now, setNow] = useState(Date.now);
@@ -25,6 +28,8 @@ export function AgentCredentials({
   return (
     <AgentCredentialsCard
       passes={passes.filter((pass) => pass.expires_at > now)}
+      open={open}
+      onClose={onClose}
       onSave={async (name, hosts) => {
         const { saved } = await agentApi.agentCredentialSave(sessionId, name, hosts);
         if (saved) onRefresh();
@@ -40,13 +45,14 @@ export function AgentCredentials({
 
 type Props = {
   passes: AgentCredentialPass[];
+  open: boolean;
+  onClose: () => void;
   onSave: (name: string, hosts: string[]) => Promise<boolean>;
   onRevoke: (id: string) => Promise<void>;
 };
 
-export default function AgentCredentialsCard({ passes, onSave, onRevoke }: Props) {
+export default function AgentCredentialsCard({ passes, open, onClose, onSave, onRevoke }: Props) {
   const fieldId = useId();
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'error' | 'status'; text: string }>();
 
@@ -72,22 +78,17 @@ export default function AgentCredentialsCard({ passes, onSave, onRevoke }: Props
     if (!name || !hosts.length) return;
     void perform(async () => {
       if (await onSave(name, hosts)) {
-        setOpen(false);
+        onClose();
         setNotice({ kind: 'status', text: 'Se guardó el secreto. Puedes indicar su nombre al Bot.' });
       }
     }, 'No se pudo guardar el secreto.');
   }
 
-  if (!open && !passes.length && !notice)
-    return (
-      <Button variant="ghost" size="sm" aria-expanded={false} onClick={() => setOpen(true)}>
-        <KeyRound size={16} aria-hidden="true" /> Guardar secreto
-      </Button>
-    );
+  if (!open && !passes.length && !notice) return null;
 
   return (
     <Card className="space-y-3 text-sm" padding="normal">
-      {open ? (
+      {open && (
         <form className="grid gap-3" aria-label="Guardar secreto" onSubmit={save}>
           <div>
             <h3 className="font-semibold text-[var(--text-primary)]">Guardar secreto</h3>
@@ -102,7 +103,7 @@ export default function AgentCredentialsCard({ passes, onSave, onRevoke }: Props
             <Input id={fieldId + '-hosts'} name="hosts" required placeholder="api.ejemplo.com, otro.ejemplo.com" />
           </label>
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setOpen(false)}>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
               Cancelar
             </Button>
             <Button size="sm" type="submit" disabled={busy}>
@@ -110,10 +111,6 @@ export default function AgentCredentialsCard({ passes, onSave, onRevoke }: Props
             </Button>
           </div>
         </form>
-      ) : (
-        <Button variant="ghost" size="sm" aria-expanded={false} onClick={() => setOpen(true)}>
-          <KeyRound size={16} aria-hidden="true" /> Guardar secreto
-        </Button>
       )}
       {passes.length > 0 && (
         <>
