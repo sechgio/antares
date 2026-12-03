@@ -119,6 +119,99 @@ function json(body, status = 200, headers = {}) {
       'no ofrece las conectadas ni las que no dan herramientas',
     );
     cloud._setDeps(null);
+
+    // --- beginConnect: el flujo MCP usa el servidor descubierto y el clásico sigue igual ---
+    const connectUrl = async (spec) => {
+      const wired = [];
+      const stored = new Map();
+      const module = { exports: {} };
+      const deps = {
+        './autoimg-secure-storage': {
+          readSecureJson: (file) => stored.get(file) || null,
+          writeSecureJson: (file, ns, value) => stored.set(file, value),
+          clearSecureJson: (file) => stored.delete(file),
+        },
+        './autoimg-oauth-flow': {
+          findAvailablePort: async (port) => port,
+          generateCodeVerifier: () => 'verifier',
+          generateCodeChallenge: (v) => `challenge-of-${v}`,
+        },
+        './connections-providers': { getProvider: () => spec },
+        './connections-mcp-auth': {
+          discover: async () => ({
+            resource: 'https://mcp.example.com/mcp',
+            authorization_endpoint: 'https://auth.example.com/authorize',
+            token_endpoint: 'https://auth.example.com/token',
+            scopes: ['read'],
+          }),
+          clientFor: async () => ({ clientId: 'dyn-123', clientSecret: '' }),
+        },
+        './oauth-session': { wireBrowserCallbackServer: (opts) => wired.push(opts) },
+        './autoimg-google-fetch': { fetchWithRetry: async () => ({ ok: true, json: async () => ({}) }) },
+        './autoimg-security': { maskClientId: (id) => id },
+        './ipc-router': { _callBackend: async () => ({}) },
+        './app-log': { appendLogEvent: () => {} },
+      };
+      require('node:vm').runInNewContext(
+        require('node:fs').readFileSync(
+          require('node:path').join(__dirname, '../electron/connections-session.js'),
+          'utf8',
+        ),
+        { module, require: (name) => deps[name] || require(name), Buffer, URLSearchParams, console, process },
+      );
+      if (!spec.mcp) module.exports.saveOAuthConfig('demo', 'client-pkce', '');
+      const started = await module.exports.beginConnect(
+        'demo',
+        () => {},
+        () => {},
+      );
+      assert(
+        wired.length === 1 && wired[0].port === spec.auth.callback_port,
+        'abre el servidor de retorno en el puerto del proveedor',
+      );
+      return new URL(started.url);
+    };
+    const callback = { callback_port: 42837, callback_path: '/callback' };
+    const mcpUrl = await connectUrl({
+      label: 'Demo',
+      mcp: { url: 'https://mcp.example.com/mcp', registration: 'dynamic' },
+      auth: { type: 'mcp_oauth', scopes: [], ...callback },
+    });
+    assert(
+      mcpUrl.origin + mcpUrl.pathname === 'https://auth.example.com/authorize',
+      'MCP autoriza en el endpoint descubierto',
+    );
+    assert(mcpUrl.searchParams.get('client_id') === 'dyn-123', 'MCP usa el cliente registrado');
+    assert(mcpUrl.searchParams.get('resource') === 'https://mcp.example.com/mcp', 'MCP pide el token para su recurso');
+    assert(
+      mcpUrl.searchParams.get('code_challenge') === 'challenge-of-verifier' &&
+        mcpUrl.searchParams.get('code_challenge_method') === 'S256',
+      'MCP siempre usa PKCE',
+    );
+    assert(mcpUrl.searchParams.get('scope') === 'read', 'MCP pide los scopes publicados');
+    const classic = await connectUrl({
+      label: 'Demo',
+      auth: {
+        type: 'oauth_pkce',
+        scopes: ['repo'],
+        authorize_url: 'https://example.com/oauth',
+        extra_authorize: { prompt: 'consent' },
+        ...callback,
+      },
+    });
+    assert(
+      classic.origin + classic.pathname === 'https://example.com/oauth',
+      'OAuth clásico autoriza en su URL del catálogo',
+    );
+    assert(
+      classic.searchParams.get('client_id') === 'client-pkce' && classic.searchParams.get('scope') === 'repo',
+      'OAuth clásico usa su cliente y scopes',
+    );
+    assert(
+      classic.searchParams.get('prompt') === 'consent' && classic.searchParams.get('code_challenge_method') === 'S256',
+      'OAuth clásico conserva extra_authorize y PKCE',
+    );
+    assert(!classic.searchParams.has('resource'), 'OAuth clásico no envía resource');
   } catch (err) {
     console.error(err);
     process.exit(1);

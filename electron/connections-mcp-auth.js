@@ -152,4 +152,25 @@ function _setFetchForTests(fetchImpl) {
   _fetchOverride = fetchImpl;
 }
 
-module.exports = { discover, register, _setFetchForTests };
+const _clientFile = (provider) => `connections/${provider}-mcp-client.json`;
+const _clientNs = (provider) => `connections:${provider}:mcp-client`;
+
+function registeredClient(provider) {
+  const saved = require('./autoimg-secure-storage').readSecureJson(_clientFile(provider), _clientNs(provider));
+  return saved && typeof saved.client_id === 'string' && saved.client_id ? saved : null;
+}
+
+// Con registro dinámico reutiliza el cliente guardado si sigue valiendo para esta redirección; si no, se registra.
+// Sin registro dinámico usa las credenciales que guardó el usuario (`manualConfig`).
+async function clientFor(provider, spec, discovered, redirectUri, manualConfig) {
+  if (spec.mcp?.registration !== 'dynamic') return manualConfig();
+  const saved = registeredClient(provider);
+  const reusable =
+    saved && saved.redirect_uri === redirectUri && saved.registration_endpoint === discovered.registration_endpoint;
+  const client = reusable ? saved : await register(discovered, redirectUri, spec.label);
+  if (!reusable)
+    require('./autoimg-secure-storage').writeSecureJson(_clientFile(provider), _clientNs(provider), client);
+  return { clientId: client.client_id, clientSecret: client.client_secret || '' };
+}
+
+module.exports = { discover, register, registeredClient, clientFor, _setFetchForTests };

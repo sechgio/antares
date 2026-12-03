@@ -81,11 +81,19 @@ async function request(args, sessionId) {
   };
 }
 
+// Lo que el agente ve hoy: las herramientas de apps conectadas y, si falta alguna, la petición para conectarla.
+function forAgent(specs) {
+  const connected = connectedProviderIds();
+  const ask = requestSpec(connected);
+  return [...withoutDisconnected(specs, connected), ...(ask ? [ask] : [])];
+}
+
 module.exports = {
   CONNECTION_REQUEST,
   connectedForAgent,
   connectedProviderIds,
   withoutDisconnected,
   requestSpec,
+  forAgent,
   request,
 };

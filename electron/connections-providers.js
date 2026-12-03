@@ -87,4 +87,16 @@ function getProvider(id) {
   return spec;
 }
 
-module.exports = { listProviders, listCategories, getProvider };
+// Estado de conexión → vocabulario de salud compartido con los servidores MCP
+// (backend/core/integrations/connector_states.py).
+const CONNECTOR_HEALTH = {
+  connecting: 'connecting',
+  unconfigured: 'disconnected',
+  unavailable: 'degraded',
+  disconnected: 'disconnected',
+  reauth_required: 'needs_auth',
+  missing_scopes: 'needs_auth',
+  connected: 'healthy',
+};
+
+module.exports = { listProviders, listCategories, getProvider, CONNECTOR_HEALTH };

@@ -11,7 +11,7 @@ const {
   generateCodeVerifier: _generateCodeVerifier,
   generateCodeChallenge: _generateCodeChallenge,
 } = require('./autoimg-oauth-flow');
-const { getProvider } = require('./connections-providers');
+const { getProvider, CONNECTOR_HEALTH: HEALTH } = require('./connections-providers');
 
 const _pending = new Map();
 const _tokenCache = new Map();
@@ -30,21 +30,6 @@ function _tokensFile(providerId) {
 }
 function _tokensNs(providerId) {
   return `connections:${providerId}:tokens`;
-}
-function _mcpClientFile(providerId) {
-  return `connections/${providerId}-mcp-client.json`;
-}
-function _mcpClientNs(providerId) {
-  return `connections:${providerId}:mcp-client`;
-}
-
-function _dynamicMcp(spec) {
-  return Boolean(spec.mcp && spec.mcp.registration === 'dynamic');
-}
-
-function _registeredClient(provider) {
-  const saved = readSecureJson(_mcpClientFile(provider), _mcpClientNs(provider));
-  return saved && typeof saved.client_id === 'string' && saved.client_id ? saved : null;
 }
 
 function _enqueueMirror(provider, task, onError) {
@@ -113,8 +98,8 @@ function publicOAuthConfig(provider) {
 
 function loadOAuthConfig(provider) {
   const spec = getProvider(provider);
-  if (_dynamicMcp(spec)) {
-    const client = _registeredClient(provider);
+  if (spec?.mcp?.registration === 'dynamic') {
+    const client = require('./connections-mcp-auth').registeredClient(provider);
     return { clientId: client ? client.client_id : '', clientSecret: client?.client_secret || '', publicApp: true };
   }
   const isPkce = spec && spec.auth && spec.auth.type === 'oauth_pkce';
@@ -143,7 +128,7 @@ function oauthConfigStatus(provider) {
   const cfg = loadOAuthConfig(provider);
   return {
     // Con registro dinámico Antares se registra solo al conectar: no hay credenciales que preparar.
-    configured: Boolean(cfg.clientId) || _dynamicMcp(getProvider(provider)),
+    configured: Boolean(cfg.clientId) || getProvider(provider)?.mcp?.registration === 'dynamic',
     client_id_masked: cfg.clientId ? maskClientId(cfg.clientId) : undefined,
     public_app: Boolean(cfg.publicApp),
   };
@@ -259,12 +244,8 @@ async function _refreshTokens(provider, tokens) {
   const result = await require('./ipc-router')._callBackend('connections_token_refresh', { provider });
   if ((_tokenGenerations.get(provider) || 0) !== generation) return null;
   if (!result || !result.tokens || !result.tokens.access_token) return null;
-  return _saveTokens(provider, {
-    ...tokens,
-    ...result.tokens,
-    account: tokens.account || result.tokens.account,
-    mail_enabled: tokens.mail_enabled,
-  }, false);
+  const merged = { ...tokens, ...result.tokens, account: tokens.account || result.tokens.account };
+  return _saveTokens(provider, { ...merged, mail_enabled: tokens.mail_enabled }, false);
 }
 
 function refreshTokens(provider, tokens) {
@@ -293,101 +274,43 @@ function cancelConnect(provider) {
   _pending.delete(provider);
 }
 
-async function _mcpClient(provider, spec, discovered, redirectUri) {
-  if (!_dynamicMcp(spec)) return requireOAuthConfig(provider);
-  const saved = _registeredClient(provider);
-  if (saved && saved.redirect_uri === redirectUri && saved.registration_endpoint === discovered.registration_endpoint) {
-    return { clientId: saved.client_id, clientSecret: saved.client_secret || '' };
-  }
-  const registered = await require('./connections-mcp-auth').register(discovered, redirectUri, spec.label);
-  writeSecureJson(_mcpClientFile(provider), _mcpClientNs(provider), registered);
-  return { clientId: registered.client_id, clientSecret: registered.client_secret || '' };
-}
-
+// OAuth clásico (credenciales guardadas, PKCE opcional) o MCP remoto: el servidor de autorización se descubre,
+// el cliente puede registrarse solo y siempre se usa PKCE con el recurso MCP.
 async function beginConnect(provider, onComplete, onError, mailEnabled = false) {
   cancelConnect(provider);
   const spec = getProvider(provider);
-  if (spec.mcp) return _beginMcpConnect(provider, spec, onComplete, onError);
-  const cfg = requireOAuthConfig(provider);
-
+  const manualConfig = spec.mcp ? null : requireOAuthConfig(provider);
   const port = await findAvailablePort(spec.auth.callback_port);
   const redirectUri = `http://127.0.0.1:${port}${spec.auth.callback_path}`;
-  const usePkce = spec.auth.type === 'oauth_pkce';
-  const codeVerifier = usePkce ? _generateCodeVerifier() : null;
-  const oauthState = crypto.randomBytes(24).toString('base64url');
-  const scopes = mailEnabled ? [...spec.auth.scopes, ...spec.auth.mail_scopes] : spec.auth.scopes;
-  const entry = { redirectUri, codeVerifier, scopes, mailEnabled, stop: null };
-  _pending.set(provider, entry);
-  const isCurrent = () => _pending.get(provider) === entry;
-
-  const params = new URLSearchParams({
-    client_id: cfg.clientId,
-    redirect_uri: redirectUri,
-    response_type: 'code',
-    state: oauthState,
-  });
-  if (scopes.length) params.set('scope', scopes.join(' '));
-  for (const [k, v] of Object.entries(spec.auth.extra_authorize)) {
-    params.set(k, String(v));
-  }
-  if (usePkce) {
-    params.set('code_challenge', _generateCodeChallenge(codeVerifier));
-    params.set('code_challenge_method', 'S256');
-  }
-  const url = `${spec.auth.authorize_url}?${params.toString()}`;
-
-  const { wireBrowserCallbackServer } = require('./oauth-session');
-  wireBrowserCallbackServer({
-    port,
-    expectedState: oauthState,
-    callbackPath: spec.auth.callback_path,
-    label: spec.label,
-    connect: async (code) => {
-      await _exchangeCode(provider, code, entry);
-      await probeAccount(provider);
-      return getStatus(provider);
-    },
-    onComplete: (status) => { if (isCurrent()) onComplete(status); },
-    onError: (error) => { if (isCurrent()) onError(error); },
-    cancel: () => { if (isCurrent()) cancelConnect(provider); },
-    isCurrent,
-    setStop: (stop) => {
-      entry.stop = stop;
-    },
-  });
-
-  return { url, redirect_uri: redirectUri };
-}
-
-async function _beginMcpConnect(provider, spec, onComplete, onError) {
-  const entry = { mcp: true, stop: null };
+  const entry = { redirectUri, codeVerifier: null, scopes: [], mailEnabled: false, stop: null };
   _pending.set(provider, entry);
   const isCurrent = () => _pending.get(provider) === entry;
   try {
-    const discovered = await require('./connections-mcp-auth').discover(spec.mcp.url);
-    const port = await findAvailablePort(spec.auth.callback_port);
-    const redirectUri = `http://127.0.0.1:${port}${spec.auth.callback_path}`;
-    const cfg = await _mcpClient(provider, spec, discovered, redirectUri);
-    if (!isCurrent()) throw new Error('Flujo OAuth cancelado');
-    Object.assign(entry, {
-      redirectUri,
-      codeVerifier: _generateCodeVerifier(),
-      scopes: discovered.scopes,
-      discovered,
-      cfg,
-      mailEnabled: false,
-    });
+    if (spec.mcp) {
+      const mcpAuth = require('./connections-mcp-auth');
+      const discovered = await mcpAuth.discover(spec.mcp.url);
+      const cfg = await mcpAuth.clientFor(provider, spec, discovered, redirectUri, () => requireOAuthConfig(provider));
+      if (!isCurrent()) throw new Error('Flujo OAuth cancelado');
+      Object.assign(entry, { discovered, cfg, scopes: discovered.scopes, codeVerifier: _generateCodeVerifier() });
+    } else {
+      const scopes = mailEnabled ? [...spec.auth.scopes, ...spec.auth.mail_scopes] : spec.auth.scopes;
+      const codeVerifier = spec.auth.type === 'oauth_pkce' ? _generateCodeVerifier() : null;
+      Object.assign(entry, { cfg: manualConfig, mailEnabled, scopes, codeVerifier });
+    }
     const oauthState = crypto.randomBytes(24).toString('base64url');
     const params = new URLSearchParams({
-      client_id: cfg.clientId,
+      client_id: entry.cfg.clientId,
       redirect_uri: redirectUri,
       response_type: 'code',
       state: oauthState,
-      code_challenge: _generateCodeChallenge(entry.codeVerifier),
-      code_challenge_method: 'S256',
-      resource: discovered.resource,
     });
-    if (discovered.scopes.length) params.set('scope', discovered.scopes.join(' '));
+    if (entry.scopes.length) params.set('scope', entry.scopes.join(' '));
+    for (const [k, v] of Object.entries(spec.auth.extra_authorize || {})) params.set(k, String(v));
+    if (entry.codeVerifier) {
+      params.set('code_challenge', _generateCodeChallenge(entry.codeVerifier));
+      params.set('code_challenge_method', 'S256');
+    }
+    if (entry.discovered) params.set('resource', entry.discovered.resource);
     const { wireBrowserCallbackServer } = require('./oauth-session');
     wireBrowserCallbackServer({
       port,
@@ -396,6 +319,7 @@ async function _beginMcpConnect(provider, spec, onComplete, onError) {
       label: spec.label,
       connect: async (code) => {
         await _exchangeCode(provider, code, entry);
+        if (!spec.mcp) await probeAccount(provider);
         return getStatus(provider);
       },
       onComplete: (status) => { if (isCurrent()) onComplete(status); },
@@ -406,7 +330,8 @@ async function _beginMcpConnect(provider, spec, onComplete, onError) {
         entry.stop = stop;
       },
     });
-    return { url: `${discovered.authorization_endpoint}?${params.toString()}`, redirect_uri: redirectUri };
+    const authorizeUrl = entry.discovered ? entry.discovered.authorization_endpoint : spec.auth.authorize_url;
+    return { url: `${authorizeUrl}?${params.toString()}`, redirect_uri: redirectUri };
   } catch (err) {
     if (isCurrent()) _pending.delete(provider);
     throw err;
@@ -470,17 +395,6 @@ async function probeAccount(provider) {
     return null;
   }
 }
-
-// Vocabulario de salud compartido con los servidores MCP (backend/core/integrations/connector_states.py).
-const HEALTH = {
-  connecting: 'connecting',
-  unconfigured: 'disconnected',
-  unavailable: 'degraded',
-  disconnected: 'disconnected',
-  reauth_required: 'needs_auth',
-  missing_scopes: 'needs_auth',
-  connected: 'healthy',
-};
 
 const SCOPE_ALIASES = {
   email: ['https://www.googleapis.com/auth/userinfo.email'],

@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { CONNECTOR_HEALTH } = require('../electron/connections-providers');
 
 function session(backend, extra = {}, overrides = {}) {
   const stored = new Map([
@@ -25,7 +26,7 @@ function session(backend, extra = {}, overrides = {}) {
     } },
     './autoimg-security': { maskClientId: (id) => id },
     './autoimg-oauth-flow': {},
-    './connections-providers': { getProvider: () => ({ auth: { scopes: ['read'], callback_port: 42831, callback_path: '/callback' }, status: {
+    './connections-providers': { CONNECTOR_HEALTH, getProvider: () => ({ auth: { scopes: ['read'], callback_port: 42831, callback_path: '/callback' }, status: {
       url: 'https://example.com/account', account_field: 'name',
     } }) },
     './ipc-router': { _callBackend: async (method, params) => {
@@ -93,7 +94,7 @@ async function main() {
   const responses = [];
   const reauth = session(async () => ({}), {}, {
     './autoimg-oauth-flow': { findAvailablePort: async (port) => port },
-    './connections-providers': { getProvider: () => ({ label: 'Demo', auth: {
+    './connections-providers': { CONNECTOR_HEALTH, getProvider: () => ({ label: 'Demo', auth: {
       type: 'oauth_secret', authorize_url: 'https://example.com/auth', token_url: 'https://example.com/token',
       scopes: ['read'], mail_scopes: ['Mail.ReadWrite', 'Mail.Send'], callback_port: 42831, callback_path: '/callback', extra_authorize: {},
     } }) },
@@ -195,7 +196,7 @@ async function main() {
       './autoimg-google-fetch': { fetchWithRetry: async () => ({ ok: true, json: async () => ({}) }) },
       './autoimg-security': { maskClientId: (id) => id },
       './autoimg-oauth-flow': {},
-      './connections-providers': { getProvider: () => specOverride },
+      './connections-providers': { CONNECTOR_HEALTH, getProvider: () => specOverride },
       './ipc-router': { _callBackend: async () => ({}) },
       './app-log': { appendLogEvent: () => {} },
     };
