@@ -1210,6 +1210,14 @@ function chatDelivery(params) {
   return { correction, whenBusy: correction || params.delivery === 'steer' ? 'steer' : 'followUp' };
 }
 
+function excelReconciliationHint(text, granted, tools) {
+  if (!/\b(?:concili|reconcil)\p{L}*/iu.test(text) ||
+      !granted?.some((file) => path.extname(file).toLowerCase() === '.xlsx') ||
+      !tools.some((tool) => tool.name === 'file_read')) return '';
+  return 'Para conciliar los Excel adjuntos, usa primero file_read con reconcile si el pedido identifica las hojas y las columnas. ' +
+    'Selecciona ambas fuentes en una llamada. Usa la lectura habitual si necesitas identificar las columnas.';
+}
+
 async function messageSend(params) {
   const sessionId = String((params && params.session_id) || '');
   const session = await requireSession(sessionId);
@@ -1372,6 +1380,7 @@ async function messageSend(params) {
     continuationNote,
     mentions.context,
     attachedNote,
+    excelReconciliationHint(mentionText, files.granted, agentConfig.tools),
     skillsNote,
     skillIndex?.note,
     ...legacyGuidance,

@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
+const { stepsOf, usageOf, traceMetrics, grantInputs, isolateElectron, observeRequests, mockResponses } = require('./lib/agent-eval-support');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUT_DIR = path.join(ROOT, 'benchmarks', 'agent-eval');
@@ -99,25 +100,6 @@ function finalAssistant(messages, afterTs) {
   );
 }
 
-function stepsOf(messages) {
-  const resultAt = new Map();
-  for (const message of messages) {
-    if (message.role === 'tool_result' && message.tool_use_id) resultAt.set(message.tool_use_id, message.ts || null);
-  }
-  const steps = [];
-  for (const message of messages) {
-    for (const call of message.tool_calls || []) {
-      const at = resultAt.get(call.id);
-      steps.push({
-        name: call.name,
-        status: call.status || (at ? 'done' : 'queued'),
-        ms: at && message.ts ? Math.max(0, at - message.ts) : null,
-      });
-    }
-  }
-  return steps;
-}
-
 function stableSignature(call) {
   return call.name + ':' + JSON.stringify(call.params || {});
 }
@@ -178,27 +160,22 @@ function evaluateAssertions(task, messages) {
   }));
 }
 
-function usageOf(rawUsage) {
-  if (!rawUsage) return null;
-  return {
-    input: Number(rawUsage.input) || 0,
-    output: Number(rawUsage.output) || 0,
-    cached: Number(rawUsage.cached) || 0,
-    context: Number(rawUsage.context) || 0,
-    cost: Number(rawUsage.cost) || 0,
-    compactions: Number(rawUsage.compactions) || 0,
-  };
+function checkPilot(task, assertions, messages, answer, files, rounds, simulated) {
+  if (task.verify) assertions.push(...task.verify(messages, answer), { id: 'workspace_unchanged', pass: files === true });
+  if (simulated && task.mockMaxRounds) {
+    assertions.push({ id: 'model_round_budget', pass: rounds > 0 && rounds <= task.mockMaxRounds });
+  }
 }
 
 function traceOf(task, {
   startedAt, elapsedMs, messages, usage, lastError, status, approvals = 0, files, routine,
-  rounds, approvalWaitMs = 0, uncachedTokens, costUsd,
+  rounds, approvalWaitMs = 0, uncachedTokens, costUsd, simulated,
 }) {
   const answer = finalAssistant(messages, startedAt - 2_000);
   const steps = stepsOf(messages);
   const visibleAnswer = (answer && String(answer.content || '').trim()) || '';
   const assertions = evaluateAssertions(task, messages);
-  if (task.verify) assertions.push(...task.verify(messages, visibleAnswer), { id: 'workspace_unchanged', pass: files === true });
+  checkPilot(task, assertions, messages, visibleAnswer, files, rounds, simulated);
   if (task.answerContains) {
     const add = (id, pass) => assertions.push({ id, pass });
     add('required_tools', (task.requiredTools || []).every((name) => steps.some((step) => step.name === name && step.status === 'done')));
@@ -225,16 +202,10 @@ function traceOf(task, {
     assertions,
     assertion_score: assertions.length ? assertionsPassed / assertions.length : null,
     error: lastError || null,
-    duration_ms: elapsedMs,
-    approval_wait_ms: approvalWaitMs,
-    human_wait_ms: 0,
-    execution_ms: elapsedMs - approvalWaitMs,
-    model_rounds: rounds ?? null,
+    ...traceMetrics(elapsedMs, approvalWaitMs, rounds, uncachedTokens, costUsd),
     steps,
     step_count: steps.length,
     usage: normalizedUsage,
-    uncached_tokens: uncachedTokens ?? null,
-    cost_usd: costUsd ?? null,
     tokens: normalizedUsage ? normalizedUsage.input + normalizedUsage.output + normalizedUsage.cached : null,
     approvals_requested: approvals,
     answer: visibleAnswer.slice(0, ANSWER_MAX_CHARS),
@@ -336,16 +307,7 @@ async function runTask(handlers, task, { provider, model, workspace, timeoutMs, 
       inputs.set(file.name, content);
       fs.writeFileSync(path.join(workspace, file.name), content);
     }
-    let attachments;
-    if (task.attachFiles) {
-      const paths = [...inputs.keys()].map((name) => path.join(workspace, name));
-      require('../electron/path-allowlist').registerAllowedReadPaths(paths);
-      const selected = await handlers.agent_attach({ paths });
-      attachments = selected.attachments.map(({ id }) => id);
-    } else if (inputs.size) {
-      const grant = await bridge('agent_internal_grants_add', { session_id: sessionId, paths: [], folders: [workspace] });
-      if (!grant.workspace) throw new Error(grant.rejected?.[0]?.reason || 'No se pudo adjuntar la carpeta de prueba');
-    }
+    const attachments = await grantInputs(task, handlers, bridge, sessionId, workspace, inputs);
     let result = null;
     for (const step of steps) {
       if (step.newSession) {
@@ -419,11 +381,7 @@ async function main() {
         process.env[name] = dataDir;
       }
     }
-    if (process.versions.electron) {
-      const { app } = require('electron');
-      app.setPath('userData', dataDir);
-      await app.whenReady();
-    }
+    await isolateElectron(dataDir);
     if (!args.dryRun || (!args.mock && !apiKey)) {
       const spawner = require('../electron/backend-spawner');
       killPython = spawner.killPython;
@@ -454,34 +412,14 @@ async function main() {
     runtime = require('../electron/agent-runtime');
     const { MemoryStorage } = await import('@earendil-works/pi-durable');
     await runtime.open({ storage: new MemoryStorage(), dir: dataDir, skipImport: true, bridge });
-    const { state, deps: { pi } } = runtime._internal.shared;
-    const metrics = {};
-    state.registry.install(pi.defineExtension({
-      name: 'antares.eval',
-      hooks: [pi.hook(pi.GenerationTask, {
-        beforeRequest: () => { metrics.rounds++; },
-        afterResponse: ({ usage }) => {
-          if (!usage) return;
-          const input = Number(usage.input) || 0;
-          const writes = Number(usage.cacheWrite) || 0;
-          metrics.uncachedTokens = (metrics.uncachedTokens || 0) +
-            (args.mock ? Math.max(input, writes) : input + writes) + (Number(usage.output) || 0);
-          if (!args.mock && usage.cost?.total > 0) metrics.costUsd = (metrics.costUsd || 0) + usage.cost.total;
-        },
-      })],
-    }));
+    const metrics = observeRequests(runtime, args.mock);
     const mock = args.mock ? await import('@earendil-works/pi-ai') : null;
     const faux = mock?.fauxProvider({ tokenSize: { min: 5, max: 5 } });
     if (faux) runtime._internal._providerOverrides.set(provider, faux.provider);
     for (const task of tasks) {
       console.log(`[agent-eval] tarea ${task.id}…`);
       const workspace = fs.mkdtempSync(path.join(dataDir, 'workspace-'));
-      if (faux) {
-        faux.setResponses(typeof task.mock === 'function' ? task.mock(mock, workspace) :
-          task.mock.map((turn, index) => typeof turn === 'string'
-            ? mock.fauxAssistantMessage(turn)
-            : mock.fauxAssistantMessage([mock.fauxToolCall(...turn, { id: `eval-${index}` })], { stopReason: 'toolUse' })));
-      }
+      faux?.setResponses(mockResponses(task, mock, workspace));
       Object.assign(metrics, { rounds: 0, uncachedTokens: null, costUsd: null });
       const trace = await runTask(runtime.handlers, task, { provider, model: meta.model, workspace, timeoutMs: args.timeout, bridge, apiKey, metrics });
       results.push(trace);

@@ -52,6 +52,7 @@ module.exports = {
   id: 'excel_conciliacion',
   seedFiles: sheets.map(({ path: name }) => ({ name, source: name })),
   attachFiles: true,
+  mockMaxRounds: 2,
   prompt:
     'Concilia los Excel adjuntos registro.xlsx (hoja Registro) y banco.xlsx (hoja Banco) por ID, comparando Importe. ' +
     'Los encabezados están en la primera fila. Clasifica por clave en match, different, left_only, right_only o duplicate ' +
@@ -61,14 +62,21 @@ module.exports = {
     const sources = sheets.map((source) => ({ ...source, path: path.join(workspace, source.path) }));
     return Array.from({ length: 4 }, (_, index) => ({ messages }) => {
       const results = messages.filter((message) => message.role === 'toolResult');
-      const computed = results.find((message) => message.toolName === 'excel_reconcile');
+      const computed = results.find((message) => json(message.content[0].text)?.criterion === 'excel_reconciliation');
       if (computed) {
         const { counts, details } = json(computed.content[0].text) || {};
         return fauxAssistantMessage(JSON.stringify({ counts, details }));
       }
-      const loaded = messages.some((message) => message.toolsAdded?.some(({ name }) => name === 'excel_reconcile'));
-      if (loaded) {
-        return fauxAssistantMessage([fauxToolCall('excel_reconcile', { sources }, { id: 'pilot-reconcile' })], {
+      const loaded = messages.some((message) =>
+        message.toolsAdded?.some(({ name, parameters }) => name === 'file_read' && parameters?.properties?.reconcile),
+      );
+      const suggested = messages.some(
+        (message) =>
+          Array.isArray(message.content) &&
+          message.content.some((block) => block.text?.includes('usa primero file_read con reconcile')),
+      );
+      if (loaded && suggested) {
+        return fauxAssistantMessage([fauxToolCall('file_read', { reconcile: sources }, { id: 'pilot-reconcile' })], {
           stopReason: 'toolUse',
         });
       }
