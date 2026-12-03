@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, CircleArrowRight, CircleCheck, CircleDashed, CircleX } from 'lucide-react';
 import type { AgentPlan } from '../../api/agentApi';
-import Button from '../ui/Button';
 
 const STATUS_LABEL: Record<AgentPlan['steps'][number]['status'], string> = {
   pending: 'Pendiente',
@@ -14,7 +13,7 @@ const STEP_COLOR: Record<AgentPlan['steps'][number]['status'], string> = {
   pending: 'text-[var(--text-muted)]',
   in_progress: 'agent-shimmer',
   done: 'text-[var(--text-muted)]',
-  failed: 'text-[var(--accent-red)]',
+  failed: 'text-[var(--text-primary)]',
 };
 
 function PlanStepIcon({ status }: { status: AgentPlan['steps'][number]['status'] }) {
@@ -87,9 +86,12 @@ export function PlanCard({ plan, running, evidenceAction }: {
                     <span className="sr-only">{STATUS_LABEL[status]}. </span>
                     <span data-done={status === 'done' || undefined} className={`agent-plan-title ${STEP_COLOR[status]}`}>{step.title}</span>
                     {step.evidence && <span className="line-clamp-2 block break-words text-xs leading-normal text-[var(--text-muted)]" title={step.evidence}>{step.evidence}</span>}
-                    {openEvidence && <Button variant="ghost" size="sm" aria-label={`Abrir evidencia de ${step.title}`} onClick={openEvidence}>
-                      Abrir evidencia
-                    </Button>}
+                    {openEvidence && (
+                      <button type="button" aria-label={`Abrir evidencia de ${step.title}`} onClick={openEvidence}
+                        className="agent-plan-evidence mt-0.5 block text-xs leading-normal text-[var(--text-secondary)] underline decoration-[var(--border-medium)] underline-offset-2 transition-colors hover:text-[var(--text-primary)] hover:decoration-current">
+                        Abrir evidencia
+                      </button>
+                    )}
                   </span>
                 </li>
               );

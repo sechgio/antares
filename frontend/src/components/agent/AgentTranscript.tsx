@@ -28,9 +28,11 @@ import { AgentChatIdeas } from './AgentProactive';
 import type { useAgentTranscript } from './useAgentTranscript';
 
 function TranscriptCredentials({
-  session, earlier, context, messagesSessionId, onRefresh,
+  session, earlier, context, messagesSessionId, open, onClose, onRefresh,
 }: {
   session: AgentSession | null;
+  open: boolean;
+  onClose: () => void;
   earlier: boolean;
   context: AgentContext | null;
   messagesSessionId: string;
@@ -43,6 +45,8 @@ function TranscriptCredentials({
         key={session.id}
         sessionId={session.id}
         passes={messagesSessionId === session.id ? context?.credential_passes ?? [] : []}
+        open={open}
+        onClose={onClose}
         onRefresh={onRefresh}
       />
     </div>
@@ -105,6 +109,8 @@ export function AgentTranscript({
     historySearchOpen,
     visitHistory,
     setHistorySearchOpen,
+    credentialsOpen,
+    setCredentialsOpen,
     artifactShelfOpen,
     artifacts,
     jumpToOrigin,
@@ -340,7 +346,7 @@ export function AgentTranscript({
             {!admitting && <ElapsedTime since={liveSince} />}
           </div>
         )}
-        {!showHero && plan && (
+        {!showHero && plan && !compactTranscript && (
           <PlanCard plan={plan} running={running && !messagesStale} evidenceAction={planEvidenceAction} />
         )}
         {pending.map((a) => (
@@ -389,6 +395,8 @@ export function AgentTranscript({
         earlier={!!earlier}
         context={context}
         messagesSessionId={messagesSessionId}
+        open={credentialsOpen}
+        onClose={() => setCredentialsOpen(false)}
         onRefresh={reloadVisibleMessages}
       />
       <div role="status" aria-label="Avisos del agente" aria-live="polite" aria-atomic="true" className="sr-only">

@@ -9,6 +9,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Las tarjetas de archivos que crea el agente permiten descargarlos con «Guardar como» o reenviarlos como adjunto al cuadro de mensaje.
 - Notion, Linear, Jira, Todoist, Figma, GitLab, ClickUp, Airtable, Dropbox, Asana, HubSpot y Discord dan herramientas al agente desde su servidor MCP oficial. Al conectarlas, Antares descubre su autorización OAuth y se registra solo cuando el servicio lo permite; Asana, HubSpot y Discord piden el Client ID de tu app. Si ya tenías alguna conectada, vuelve a conectarla para activar sus herramientas.
 - Cada herramienta de un complemento o servidor MCP puede marcarse como Permitir, Preguntar o Bloquear, e indica si solo lee o también escribe.
 - Si una tarea necesita una app sin conectar, el agente muestra en el chat una tarjeta para conectarla y, una vez conectada, un botón para continuar.
@@ -75,6 +76,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+- «Configurar bot» se organiza en pestañas. «Guardar secreto» se abre desde el menú ··· de la conversación y deja de flotar sobre el campo de escritura. En la vista normal del chat ya no se muestra la tarjeta del plan, y los diálogos modales pierden la sombra exterior.
 - El agente solo ve las herramientas de las apps conectadas. Zoom, Bitbucket y LinkedIn aparecen como «Sin herramientas del agente».
 - Complementos y Habilidades usan filas compactas con búsqueda y filtros por categoría o estado.
 - Ctrl+B abre y cierra el panel lateral al instante, y los atajos Ctrl+6, Ctrl+7 y Ctrl+Shift+D abren Configuración sin animación. Con el ratón, el panel lateral se desliza sobre el contenido en lugar de empujarlo y Configuración se cierra con la misma transición que los demás diálogos. El panel flotante de la barra lateral espera un instante antes de abrirse, así que cruzar el rail con el puntero ya no lo hace parpadear. El menú de cuenta y la lista de temas de Apariencia aparecen desde su botón. Cambiar de sección en Configuración es instantáneo y, con movimiento reducido, los diálogos aparecen con un fundido sin escalar.
@@ -232,6 +234,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- La respuesta del agente ya no desaparece del chat cuando termina justo mientras se actualiza la conversación.
+- El chat no salta mientras el agente escribe: la burbuja mantiene su ancho, la negrita, el código y los enlaces se muestran cerrados mientras llegan, la cabecera de una tabla no aparece como texto y las tablas de enlaces se muestran como lista. Las tablas de las respuestas quedan alineadas y la etiqueta de actividad se ajusta a la frase visible.
 - Complementos y Habilidades ya no saltan al cargar: los filtros ocupan una sola fila, la cabecera reserva su altura y los esqueletos tienen el tamaño del contenido. Servidores MCP ya no muestra «Ningún servidor» mientras carga.
 - Un agente con herramientas limitadas puede guardar su presentación tras la aprobación del usuario. Una vez guardada, sus respuestas siguen el rol acordado aunque el perfil no tenga otras instrucciones.
 - El primer mensaje de un chat se envía mientras se actualiza el historial. La interfaz muestra «Enviando mensaje…» hasta confirmar la recepción.
