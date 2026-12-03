@@ -243,6 +243,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- La vista previa de órdenes de trabajo aplica la cuadrícula de fotos de la plantilla, incluida la de nueve fotos.
 - Los Bots reutilizan la selección de memoria durante las rondas del mismo turno y la renuevan si cambia la petición o deja de estar vigente.
 - «Sigue con el padrón de noviembre» puede retomar un expediente por su título desde otro chat del Bot. Si hay varias coincidencias, el Bot pide elegir un expediente.
 - Una conciliación Excel queda pendiente si su comprobante corresponde a otras hojas o si uno de los libros cambia mientras se lee el otro.
