@@ -231,6 +231,11 @@ def test_turn_selection_withdraws_expired_and_revoked_versions(store, monkeypatc
     mem.share(item["id"], item["version"], ["recipient"])
     shared = mem.context("destination", "San Martín", VERSIONS, profile_id="recipient")
     assert "SM-17" in shared["context"]
+    mem.context("destination", "San Martín", VERSIONS, profile_id="recipient", incognito=True)
+    assert mem.search("San Martín", session_id="destination", profile_id="recipient") == []
+    with pytest.raises(ValueError, match="ya no existe"):
+        mem.explain(item["id"], session_id="destination", profile_id="recipient")
+    assert "SM-17" in mem.context("destination", "San Martín", VERSIONS, profile_id="recipient", incognito=False)["context"]
     mem.share(item["id"], item["version"], [])
     revoked = mem.context("destination", "San Martín", VERSIONS, profile_id="recipient")
     assert revoked["revision"] > shared["revision"]

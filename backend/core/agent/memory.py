@@ -560,9 +560,14 @@ class MemoryStore:
         if len(RULES_HEADER.encode("utf-8")) + global_size + max(totals.values(), default=0) > RULES_MAX_BYTES:
             raise ValueError("Las reglas confirmadas superan el espacio disponible. Acorta o desactiva una regla.")
 
+    def _read_scope(self, session_id: str, profile_id: str | None, memory_scope: str | None) -> str | None:
+        if session_id in self._incognito:
+            return "none"
+        return memory_scope if profile_id is not None else self._scopes.get(session_id)
+
     def _visible(self, item: JsonObject, session_id: str, *, profile_id: str | None = None,
                  memory_scope: str | None = None) -> bool:
-        scope = memory_scope if profile_id is not None else self._scopes.get(session_id)
+        scope = self._read_scope(session_id, profile_id, memory_scope)
         if scope == "none":
             return False
         if profile_id is None:
@@ -573,10 +578,10 @@ class MemoryStore:
 
     def _shared_for(self, item: JsonObject, session_id: str, profile_id: str | None = None,
                     memory_scope: str | None = None) -> bool:
+        scope = self._read_scope(session_id, profile_id, memory_scope)
         if profile_id is None:
             profile_id = self._profiles.get(session_id)
-            memory_scope = self._scopes.get(session_id)
-        return (bool(profile_id) and memory_scope not in ("own", "none") and item["status"] == "active"
+        return (bool(profile_id) and scope not in ("own", "none") and item["status"] == "active"
                 and item.get("shared_version") == item["version"]
                 and not self._expired(item) and profile_id in (item.get("shared_with_profiles") or []))
 
@@ -1325,9 +1330,8 @@ class MemoryStore:
         rules: list[JsonObject] = []
         workstreams: list[JsonObject] = []
         suspended = False
-        is_private = session_id in self._incognito
         for item in self._items.values():
-            if is_private or item["status"] != "active" or self._expired(item) or not (
+            if item["status"] != "active" or self._expired(item) or not (
                 self._visible(item, session_id) or self._shared_for(item, session_id)
             ):
                 continue
