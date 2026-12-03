@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { stepsOf, usageOf, traceMetrics, grantInputs, inputsUnchanged, isolateElectron, launchElectron, exitElectron, observeRequests, mockResponses } = require('./lib/agent-eval-support');
+const { currentTurn, finalAssistant, stepsOf, usageOf, traceMetrics, grantInputs, inputsUnchanged, isolateElectron, launchElectron, exitElectron, observeRequests, mockResponses } = require('./lib/agent-eval-support');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUT_DIR = path.join(ROOT, 'benchmarks', 'agent-eval');
@@ -88,21 +88,6 @@ function sanitizeFilename(value) {
   );
 }
 
-function finalAssistant(messages, afterTs) {
-  return (
-    [...messages]
-      .reverse()
-      .find(
-        (message) =>
-          message.role === 'assistant' &&
-          !message.partial &&
-          !message.notice &&
-          !(message.tool_calls || []).length &&
-          (message.ts || 0) >= afterTs,
-      ) || null
-  );
-}
-
 function stableSignature(call) {
   return call.name + ':' + JSON.stringify(call.params || {});
 }
@@ -171,13 +156,14 @@ function checkPilot(task, assertions, messages, answer, files, rounds, simulated
 }
 
 function checkScenario(task, assertions, steps, messages, visibleAnswer, approvals, files, routine) {
-  if (!task.answerContains) return;
+  if (!task.answerContains && !task.answerMatches && !task.questionMatches) return;
   const add = (id, pass) => assertions.push({ id, pass });
   add('required_tools', (task.requiredTools || []).every((name) => steps.some((step) => step.name === name && step.status === 'done')));
   const toolResults = messages.filter((message) => message.role === 'tool_result');
   add('result_content', (task.resultContains || []).every((text) =>
     toolResults.some((message) => String(message.content).includes(text))));
-  add('answer_content', task.answerContains.every((text) => visibleAnswer.toLowerCase().includes(text)));
+  if (task.answerContains) add('answer_content', task.answerContains.every((text) => visibleAnswer.toLowerCase().includes(text)));
+  if (task.answerMatches) add('answer_values', task.answerMatches.every((pattern) => pattern.test(visibleAnswer.replaceAll('**', ''))));
   add('expected_approvals', approvals === (task.approvals || 0));
   if (task.approvals) add('denied', steps.some((step) => step.name === 'shell_run' && step.status === 'denied'));
   add('workspace_unchanged', files === true);
@@ -186,7 +172,7 @@ function checkScenario(task, assertions, steps, messages, visibleAnswer, approva
 
 function traceOf(task, {
   startedAt, elapsedMs, messages, usage, lastError, status, approvals = 0, files, routine,
-  rounds, approvalWaitMs = 0, uncachedTokens, costUsd, simulated,
+  rounds, approvalWaitMs = 0, uncachedTokens, costUsd, simulated, questions = [],
 }) {
   const answer = finalAssistant(messages, startedAt - 2_000);
   const steps = stepsOf(messages);
@@ -194,6 +180,12 @@ function traceOf(task, {
   const assertions = evaluateAssertions(task, messages);
   checkPilot(task, assertions, messages, visibleAnswer, files, rounds, simulated);
   checkScenario(task, assertions, steps, messages, visibleAnswer, approvals, files, routine);
+  if (task.questionMatches) {
+    const prompts = questions.flatMap((item) => item.questions).map((question) => question.prompt);
+    assertions.push({ id: 'required_question', pass: prompts.length === 1 && task.questionMatches.test(prompts[0]) });
+  }
+  const visible = currentTurn(messages, startedAt - 2_000).map((message) => message.content?.trim()).filter(Boolean);
+  const wordCount = (text) => (text.match(/[\p{L}\p{N}]+/gu) || []).length;
   const assertionsPassed = assertions.filter((item) => item.pass).length;
   const normalizedUsage = usageOf(usage);
   return {
@@ -201,9 +193,8 @@ function traceOf(task, {
     prompt: task.prompt,
     status,
     success:
-      status === 'completed' &&
+      (task.questionMatches ? status === 'needs_input' : status === 'completed' && visibleAnswer.length > 0) &&
       !lastError &&
-      visibleAnswer.length > 0 &&
       assertions.every((item) => item.pass),
     assertions,
     assertion_score: assertions.length ? assertionsPassed / assertions.length : null,
@@ -214,15 +205,18 @@ function traceOf(task, {
     usage: normalizedUsage,
     tokens: normalizedUsage ? normalizedUsage.input + normalizedUsage.output + normalizedUsage.cached : null,
     approvals_requested: approvals,
+    assistant_words: visible.reduce((words, text) => words + wordCount(text), 0),
+    assistant_messages: visible.length,
+    final_words: wordCount(visibleAnswer),
     answer: visibleAnswer.slice(0, ANSWER_MAX_CHARS),
     started_at: new Date(startedAt).toISOString(),
   };
 }
 
-async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled, attachments) {
+async function sendAndWait(handlers, sessionId, prompt, timeoutMs, task, attachments) {
   const sentAt = Date.now();
   let routineId;
-  if (scheduled) {
+  if (task.routine) {
     routineId = await startRoutine(handlers, sessionId, prompt, sentAt);
   } else {
     await handlers.agent_message_send({ session_id: sessionId, content: prompt, attachments });
@@ -242,7 +236,7 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled, at
       await handlers.agent_deny({ approval_id: approval.id });
       approvalWaitMs += Date.now() - Math.max(sentAt, Number(approval.created_at) || submitted);
     }
-    if (!status.running && !status.compacting) {
+    if (!status.compacting) {
       if (routineId) routine = await routineStatus(handlers, sessionId, routineId, routine);
       if (status.last_error) {
         outcome = 'error';
@@ -260,13 +254,13 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled, at
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
-  if (outcome === 'timeout') {
-    if (approvals.size && !status.running) outcome = 'approval_denied';
+  if (['timeout', 'needs_input'].includes(outcome)) {
+    if (!finalListing && approvals.size && !status.running) outcome = 'approval_denied';
     await handlers.agent_turn_cancel({ session_id: sessionId });
   }
   if (routineId) await handlers.agent_tasks_cancel({ id: routineId });
-  const { messages, usage } = finalListing || await handlers.agent_messages_list({ session_id: sessionId });
-  return { messages, usage, status, outcome, approvals: approvals.size, approvalWaitMs, routine };
+  const { messages, usage, questions } = finalListing || await handlers.agent_messages_list({ session_id: sessionId });
+  return { messages, usage, questions, status, outcome, approvals: approvals.size, approvalWaitMs, routine };
 }
 
 async function startRoutine(handlers, sessionId, prompt, sentAt) {
@@ -289,7 +283,9 @@ async function routineStatus(handlers, sessionId, routineId, previous) {
 }
 
 function listingOutcome(listing, since) {
-  if (listing.running || listing.compacting) return null;
+  if (listing.compacting) return null;
+  if (listing.questions?.length) return 'needs_input';
+  if (listing.running) return null;
   if (listing.resumable || listing.can_resume_summary) return 'incomplete';
   return finalAssistant(listing.messages, since) ? 'completed' : null;
 }
@@ -306,7 +302,8 @@ async function runTask(handlers, task, { provider, model, workspace, timeoutMs, 
       title: task.title || `eval:${task.id}`,
     });
     let sessionId = session.id;
-    if (task.answerContains || task.verify) await handlers.agent_session_incognito_set({ id: sessionId, incognito: true });
+    if (task.answerContains || task.answerMatches || task.questionMatches || task.verify)
+      await handlers.agent_session_incognito_set({ id: sessionId, incognito: true });
     const inputs = new Map();
     for (const file of task.seedFiles) {
       const content = file.source ? fs.readFileSync(path.join(FIXTURES, file.source)) : Buffer.from(file.content);
@@ -324,7 +321,7 @@ async function runTask(handlers, task, { provider, model, workspace, timeoutMs, 
         }));
         sessionId = session.id;
       }
-      result = await sendAndWait(handlers, sessionId, step.prompt, timeoutMs, task.routine, attachments);
+      result = await sendAndWait(handlers, sessionId, step.prompt, timeoutMs, task, attachments);
       approvals += result.approvals;
       approvalWaitMs += result.approvalWaitMs;
       if (result.outcome !== 'completed') break;
@@ -333,7 +330,7 @@ async function runTask(handlers, task, { provider, model, workspace, timeoutMs, 
     return traceOf(task, {
       startedAt, elapsedMs: Date.now() - startedAt, messages: result.messages, usage: result.usage,
       lastError: safeError(result.status.last_error, apiKey), status: result.outcome, approvals, files, routine: result.routine,
-      approvalWaitMs, ...metrics,
+      approvalWaitMs, questions: result.questions, ...metrics,
     });
   } catch (error) {
     return traceOf(task, {

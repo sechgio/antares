@@ -34,7 +34,7 @@ const {
   validateHouseRules,
 } = require('./agent-profiles');
 const { clearAutonomy, refreshAutonomy } = require('./agent-autonomy');
-const { SKILLS_GUIDE, agentInstructions, legacyNotes, migrateInstructions } = require('./agent-prompts');
+const { SKILLS_GUIDE, agentInstructions, legacyNotes } = require('./agent-prompts');
 
 const MAX_MESSAGE_CHARS = 12_000;
 const MAX_REQUEST_ID_CHARS = 100;
@@ -1358,12 +1358,8 @@ async function messageSend(params) {
     .filter(Boolean)
     .join('\n\n');
   const agentConfig = await conv.agent(ctx());
-  const storedInstructions = String(agentConfig.instructions || '');
-  const instructions = migrateInstructions(storedInstructions);
-  if (instructions !== storedInstructions) await conv.configure({ instructions }, ctx());
-  const skillsNote = instructions.includes(SKILLS_GUIDE) ? '' : SKILLS_GUIDE;
   const skillIndex = skillsIndex(session, agentConfig.tools);
-  const legacyGuidance = legacyNotes(instructions);
+  const delegatedGuidance = session.delegation ? [SKILLS_GUIDE, ...legacyNotes(agentConfig.instructions)] : [];
   const botsNote = mentionedBots.size
     ? `El usuario solicita colaborar con estos bots guardados: ${JSON.stringify([...mentionedBots.values()])}. ` +
       `Usa ${delegationTool} con su id exacto en agent y un encargo autocontenido. Si son varios, reparte el trabajo y transmite ` +
@@ -1383,9 +1379,8 @@ async function messageSend(params) {
     mentions.context,
     attachedNote,
     excelReconciliationHint(mentionText, files.granted, agentConfig.tools),
-    skillsNote,
     skillIndex?.note,
-    ...legacyGuidance,
+    ...delegatedGuidance,
     botsNote,
     invokedSkillNote,
     attached.length

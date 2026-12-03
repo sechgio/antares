@@ -7,6 +7,17 @@ const { spawnSync } = require('node:child_process');
 
 const ELECTRON_PROFILE = 'ANTARES_AGENT_EVAL_ELECTRON_PROFILE';
 
+function currentTurn(messages, afterTs) {
+  const start = messages.findLastIndex((message) => message.role === 'user');
+  return messages.slice(start + 1).filter((message) =>
+    message.role === 'assistant' && !message.partial && !message.notice && (message.ts || 0) >= afterTs);
+}
+
+function finalAssistant(messages, afterTs) {
+  const last = currentTurn(messages, afterTs).at(-1);
+  return last?.content?.trim() && !last.tool_calls?.length ? last : null;
+}
+
 function stepsOf(messages) {
   const resultAt = new Map();
   for (const message of messages) {
@@ -137,6 +148,8 @@ function mockResponses(task, mock, workspace) {
 }
 
 module.exports = {
+  currentTurn,
+  finalAssistant,
   stepsOf,
   usageOf,
   traceMetrics,

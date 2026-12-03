@@ -1442,8 +1442,13 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
   list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant, content: 'Encontré el informe', partial: true }] });
   await act(async () => { update(); });
   expect(transcript.getByText('Encontré el informe')).toBeVisible();
-  expect(await transcript.findAllByText('Trabajando en ello', {}, { timeout: 2000 })).toHaveLength(1);
-  expect(transcript.getByAltText('Revisor')).toHaveAttribute('data-working', 'true');
+  expect(transcript.queryByText('Trabajando en ello')).not.toBeInTheDocument();
+  expect(transcript.queryByAltText('Revisor')).not.toBeInTheDocument();
+  list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant, content: 'Encontré el informe',
+    tool_calls: [{ ...call, name: 'fs_search', params: { query: 'anexo.txt' } }],
+  }] });
+  await act(async () => { update(); });
+  expect(transcript.getByText('Buscando el archivo')).toBeVisible();
   list.mockResolvedValue({ ...empty, messages: [{ ...assistant, content: 'El informe está en Documentos.' }] });
   await act(async () => { update(); });
   expect(transcript.getByText('El informe está en Documentos.')).toBeVisible();

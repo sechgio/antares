@@ -8,10 +8,12 @@ const {
   RENDERING_GUIDE,
   LEGACY_GUIDES,
   SYSTEM_PROMPT,
+  agentInstructions,
   legacyNotes,
   migrateInstructions,
   splitMemorySnapshot,
   withMemorySnapshot,
+  withCurrentInstructions,
 } = require('../electron/agent-prompts');
 const { MEMORY_SNAPSHOT_MARKER } = require('../electron/agent-shared').shared;
 const { parseChartSpec } = require('../shared/chart-spec');
@@ -69,6 +71,30 @@ const cases = {
     assert.equal(migrateInstructions('Indicaciones propias: conserva el tono.'), 'Indicaciones propias: conserva el tono.');
     assert.equal(migrateInstructions(''), '');
   },
+  'la migración actualiza el bloque base y conserva las guías que el usuario escribió en su perfil': () => {
+    const profile = { name: 'Revisor', soul: 'Conversación y preferencias: habla de usted.',
+      instructions: 'Método de trabajo: revisa ambas fuentes.', user: 'Seguridad y autoridad: conserva mis citas.' };
+    const current = agentInstructions(profile);
+    const previous = current.replace(CONVERSATION_GUIDE, 'Conversación y preferencias: guía anterior.');
+    assert.equal(migrateInstructions(previous), current);
+  },
+  'la generación aplica el perfil vigente una vez y conserva las otras secciones de sistema': () => {
+    const initial = agentInstructions({ name: 'Revisor', soul: 'Tono anterior' });
+    const newer = initial.replace('Tono anterior', 'Otra revisión anterior');
+    const profile = { name: 'Revisor', soul: 'Tono vigente' };
+    const wrapped = (text) => `<instructions>\n${text}\n</instructions>`;
+    const history = [
+      { role: 'system', sections: { instructions: wrapped(initial), policy: 'Autorización vigente' } },
+      { role: 'user', content: 'Hola' },
+      { role: 'system', sections: { instructions: wrapped(newer), tools: 'Herramientas disponibles' } },
+    ];
+    const result = withCurrentInstructions(history, profile);
+    assert.equal(result[0].sections.instructions, wrapped(agentInstructions(profile)));
+    assert.equal(result[0].sections.policy, 'Autorización vigente');
+    assert.deepEqual(result[2].sections, { tools: 'Herramientas disponibles' });
+    assert.equal(history[0].sections.instructions, wrapped(initial));
+    assert.equal(history[2].sections.instructions, wrapped(newer));
+  },
   'el modo 100 % conserva el freno de las acciones irreversibles': () => {
     assert(EXECUTION_GUIDE.includes(
       'detente solo si falta un dato que solo el usuario pueda aportar (enviar, publicar, comprar, transferir, '
@@ -79,14 +105,16 @@ const cases = {
     for (const instructions of [SYSTEM_PROMPT, migrateInstructions(OLD_PROMPT)]) {
       assert.match(instructions, /Usa «tú» por defecto y ajusta el trato/);
       assert.match(instructions, /Responde a saludos sin plan ni herramientas/);
-      assert.match(instructions, /Si te presentas por primera vez, cuenta en qué puedes ayudar/);
-      assert.match(instructions, /listas cortas si facilitan la lectura/);
-      assert.match(instructions, /ajusta el detalle a la pregunta/);
+      assert.match(instructions, /Si te presentas, di en qué puedes ayudar y sugiere un primer paso/);
+      assert.match(instructions, /ejemplos y listas cortas cuando ayuden/);
+      assert.match(instructions, /ajusta el detalle a la pregunta/i);
+      assert.match(instructions, /consulta simple usa una a tres frases/);
+      assert.match(instructions, /Conserva el detalle pedido, las cifras, fuentes y advertencias/);
       assert.match(instructions, /Evita saludos repetidos, elogios de trámite y despedidas automáticas/);
       assert.match(instructions, /Si el usuario expresa frustración, reconoce el problema/);
-      assert.match(instructions, /Cuando necesites un dato del usuario, pide solo lo necesario y explica para qué/);
+      assert.match(instructions, /pide solo lo necesario y explica para qué/i);
       assert.match(instructions, /pedido actual > indicaciones del agente > preferencias de memoria/);
-      assert.match(instructions, /Usa el tono del Soul como parte de las indicaciones del agente/);
+      assert.match(instructions, /Aplica el tono del Soul/);
       assert.match(instructions, /formato exacto, entrégalo sin preámbulos ni preguntas de cierre adicionales/);
     }
   },
