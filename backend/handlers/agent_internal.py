@@ -902,7 +902,7 @@ def _grant_remove(params: JsonObject) -> JsonObject:
 
 
 def _memory_revision(params: JsonObject) -> JsonObject:
-    return {"revision": _memory().revision}
+    return {"revision": _memory().current_revision()}
 
 
 @with_locale

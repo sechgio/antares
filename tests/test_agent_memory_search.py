@@ -212,3 +212,35 @@ def test_share_confirmed_memory_to_selected_profiles_and_revoke_after_restart(st
     assert reopened.search("Unidades", session_id="dest") == []
     with pytest.raises(ValueError, match="cambió"):
         reopened.share(item["id"], item["version"], ["recipient"])
+
+
+def test_turn_selection_withdraws_expired_and_revoked_versions(store, monkeypatch, reopen_memory):
+    now = 1000
+    monkeypatch.setattr(memory, "_now", lambda: now)
+    mem = memory.memory_for(store)
+    mem.context("source", "", VERSIONS, profile_id="owner")
+    item = mem.remember("source", {"kind": "fact", "title": "San Martín", "content": "Código SM-17", "expires_in_days": 1})
+    selected = mem.context("source", "San Martín", VERSIONS, profile_id="owner")
+    assert selected["valid_until"] == now + 86400000
+    now = selected["valid_until"]
+    expired = mem.context("source", "San Martín", VERSIONS, profile_id="owner")
+    assert expired["context"] == ""
+    assert expired["withdrawn"]
+    assert "SM-17" not in str(expired)
+    mem.update(item["id"], {"action": "confirm"})
+    mem.share(item["id"], item["version"], ["recipient"])
+    shared = mem.context("destination", "San Martín", VERSIONS, profile_id="recipient")
+    assert "SM-17" in shared["context"]
+    mem.context("destination", "San Martín", VERSIONS, profile_id="recipient", incognito=True)
+    assert mem.search("San Martín", session_id="destination", profile_id="recipient") == []
+    with pytest.raises(ValueError, match="ya no existe"):
+        mem.explain(item["id"], session_id="destination", profile_id="recipient")
+    assert "SM-17" in mem.context("destination", "San Martín", VERSIONS, profile_id="recipient", incognito=False)["context"]
+    mem.share(item["id"], item["version"], [])
+    revoked = mem.context("destination", "San Martín", VERSIONS, profile_id="recipient")
+    assert revoked["revision"] > shared["revision"]
+    assert revoked["context"] == ""
+    assert revoked["withdrawn"] == expired["withdrawn"]
+    mem.delete(item["id"])
+    deleted = reopen_memory().context("source", "San Martín", VERSIONS, profile_id="owner")
+    assert deleted["withdrawn"] == expired["withdrawn"]

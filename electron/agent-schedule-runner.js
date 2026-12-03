@@ -361,7 +361,6 @@ async function tick() {
         }, ctx());
         if (!claimed) continue;
         await require('./agent-execution').ensureProvider(session.provider, session.model);
-        await require('./agent-runtime').memoryContext(session, task.content);
         const conv = await conversation(session.id);
         await require('./agent-projection').ensureWatcher(session);
         const { tasks } = await state.harness.snapshot(state.TasksDoc, ctx());

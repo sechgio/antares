@@ -234,6 +234,7 @@ async function main() {
     }]);
     await until(() => delivered === 1);
     await idle(session.id);
+    assert.ok(memoryTexts.includes(scheduled.content), 'la selección del turno programado usa el texto del encargo');
     await until(async () => {
       const listed = await runtime.handlers.agent_tasks_list({ session_id: session.id });
       return listed.tasks.some((task) => task.status === 'to_verify');
@@ -848,6 +849,9 @@ async function dreamingRoutine() {
     if (method === 'agent_internal_memory_capture_input') return { since_ts: 0, memories: [] };
     if (method === 'agent_internal_memory_capture') {
       assert.ok(Number.isInteger(params.up_to_ts), `up_to_ts debe ser entero: ${params.up_to_ts}`);
+      assert.deepEqual(params.facts, [], 'una cita de la respuesta del asistente no autoriza guardar un hecho');
+      assert.equal(params.preferences?.[0]?.content, 'Prefiero los informes en PDF');
+      assert.ok(params.preferences[0].message_id, 'la cita aceptada conserva el identificador del mensaje');
       return { promoted: 0, updated: 0, deduplicated: 0 };
     }
     throw new Error(`Puente inesperado: ${method}`);
@@ -964,7 +968,10 @@ async function dreamingRoutine() {
     await tasks._internal.dreamTick(runtime._internal.state(), at(10, 3, 30));
     assert.equal(dreamReads().length, 4, 'desactivarla detiene hasta la lectura del diario');
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
-    replies.push('Conservo la preferencia.', '{"facts":[],"preferences":[]}');
+    replies.push('Conservo la preferencia.', JSON.stringify({
+      facts: [{ title: 'Conservación', content: 'Inventado', evidence: 'Conservo la preferencia.' }],
+      preferences: [{ title: 'Formato', content: 'PDF', evidence: 'Prefiero los informes en PDF' }],
+    }));
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Prefiero los informes en PDF' });
     await until(async () => !(await runtime.handlers.agent_turn_status({ session_id: session.id })).running);
     await tasks._internal.captureTick(runtime._internal.state(), Date.now() + 5 * 60 * 1000);
