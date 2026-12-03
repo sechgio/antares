@@ -101,7 +101,6 @@ try {
   const mcp2Targets = engine.extractTargets('mcp2__srv-0123456789ab__do-0123456789ab', {});
   assert(mcp2Targets.mcp_server === 'srv-0123456789ab', 'también el formato mcp2');
 
-  // --- Matching de comandos: allow estricto por segmentos ---
   assert(engine.commandMatches('git', 'git status', true), 'prefijo de tokens coincide');
   assert(engine.commandMatches('git status', 'git status', true), 'comando completo coincide');
   assert(!engine.commandMatches('git status', 'git statusx', true), 'los tokens son completos, no subcadenas');
@@ -174,19 +173,16 @@ try {
     'deny amplio sigue detectando cualquier comando multilínea',
   );
 
-  // --- Matching de rutas con frontera ---
   assert(engine.pathMatches(ROOT, FILE), 'la regla cubre archivos bajo la carpeta');
   assert(engine.pathMatches(ROOT, ROOT), 'la carpeta exacta coincide');
   assert(!engine.pathMatches(ROOT, OUTSIDE), 'una ruta fuera no coincide');
   assert(!engine.pathMatches(ROOT, SIBLING), 'un prefijo sin frontera de carpeta no coincide');
 
-  // --- Matching de dominios ---
   assert(engine.domainMatches('example.com', 'example.com'), 'dominio exacto');
   assert(engine.domainMatches('example.com', 'sub.example.com'), 'subdominio cubierto');
   assert(!engine.domainMatches('example.com', 'notexample.com'), 'sin frontera de etiqueta no coincide');
   assert(!engine.domainMatches('example.com', 'example.com.evil.com'), 'un dominio que lo contiene no es subdominio');
 
-  // --- Evaluación con precedencia ---
   const targets = { command: 'git status', paths: [FILE], domain: 'example.com', app: 'excel' };
   const denyWins = engine.evaluateScoped(
     [
