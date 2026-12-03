@@ -6,9 +6,11 @@
   "categories": [
     { "id": "desarrollo", "label": "Desarrollo" },
     { "id": "comunicacion", "label": "Comunicación" },
+    { "id": "monitorizacion", "label": "Monitorización" },
     { "id": "documentos", "label": "Documentos" },
     { "id": "planificacion", "label": "Planificación" },
     { "id": "diseno", "label": "Diseño" },
+    { "id": "ventas", "label": "Ventas y soporte" },
     { "id": "productividad", "label": "Productividad" }
   ],
   "providers": {
@@ -243,8 +245,8 @@
       "mcp": { "url": "https://mcp.asana.com/v2/mcp", "registration": "manual" }
     },
     "jira": {
-      "label": "Jira",
-      "description": "Issues, sprints y tableros de Jira",
+      "label": "Jira y Confluence",
+      "description": "Issues de Jira y páginas de Confluence",
       "docs": "https://developer.atlassian.com/console/myapps/",
       "category": "planificacion",
       "auth": {
@@ -345,6 +347,594 @@
         "headers": {}
       },
       "agent_tools": "none"
+    },
+    "vercel": {
+      "label": "Vercel",
+      "description": "Despliegues, logs y proyectos de Vercel",
+      "docs": "https://vercel.com/dashboard",
+      "category": "desarrollo",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42850,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.vercel.com", "registration": "dynamic" }
+    },
+    "cloudflare": {
+      "label": "Cloudflare",
+      "description": "Workers, DNS y el resto de tu cuenta de Cloudflare",
+      "docs": "https://dash.cloudflare.com",
+      "category": "desarrollo",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42851,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.cloudflare.com/mcp", "registration": "dynamic" }
+    },
+    "supabase": {
+      "label": "Supabase",
+      "description": "Bases de datos y proyectos de Supabase",
+      "docs": "https://supabase.com/dashboard",
+      "category": "desarrollo",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42852,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.supabase.com/mcp", "registration": "dynamic" }
+    },
+    "neon": {
+      "label": "Neon",
+      "description": "SQL y ramas de Postgres en Neon",
+      "docs": "https://console.neon.tech",
+      "category": "desarrollo",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42853,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.neon.tech/mcp", "registration": "dynamic" }
+    },
+    "netlify": {
+      "label": "Netlify",
+      "description": "Despliegues y builds de sitios en Netlify",
+      "docs": "https://app.netlify.com",
+      "category": "desarrollo",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42854,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.netlify.com/mcp", "registration": "dynamic" }
+    },
+    "context7": {
+      "label": "Context7",
+      "description": "Documentación y ejemplos actuales de librerías de código",
+      "docs": "https://context7.com",
+      "category": "desarrollo",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42855,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.context7.com/mcp", "registration": "dynamic" }
+    },
+    "sentry": {
+      "label": "Sentry",
+      "description": "Errores y los eventos que los explican",
+      "docs": "https://sentry.io",
+      "category": "monitorizacion",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42856,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.sentry.dev/mcp", "registration": "dynamic" }
+    },
+    "datadog": {
+      "label": "Datadog",
+      "description": "Logs, métricas y monitores de Datadog (sitio US1)",
+      "docs": "https://app.datadoghq.com",
+      "category": "monitorizacion",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42857,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.datadoghq.com/v1/mcp", "registration": "dynamic" }
+    },
+    "posthog": {
+      "label": "PostHog",
+      "description": "Analítica de producto y feature flags",
+      "docs": "https://app.posthog.com",
+      "category": "monitorizacion",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42858,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.posthog.com/mcp", "registration": "dynamic" }
+    },
+    "granola": {
+      "label": "Granola",
+      "description": "Notas y transcripciones de reuniones",
+      "docs": "https://www.granola.ai",
+      "category": "comunicacion",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42859,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.granola.ai/mcp", "registration": "dynamic" }
+    },
+    "stripe": {
+      "label": "Stripe",
+      "description": "Pagos, clientes y suscripciones",
+      "docs": "https://dashboard.stripe.com",
+      "category": "ventas",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42860,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.stripe.com", "registration": "dynamic" }
+    },
+    "intercom": {
+      "label": "Intercom",
+      "description": "Conversaciones, contactos y artículos (región US)",
+      "docs": "https://app.intercom.com",
+      "category": "ventas",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42861,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.intercom.com/mcp", "registration": "dynamic" }
+    },
+    "zapier": {
+      "label": "Zapier",
+      "description": "Acciones en las apps que configuraste en Zapier",
+      "docs": "https://zapier.com/app/home",
+      "category": "productividad",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42862,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.zapier.com/api/v1/connect", "registration": "dynamic" }
+    },
+    "huggingface": {
+      "label": "Hugging Face",
+      "description": "Modelos, datasets y Spaces de Hugging Face",
+      "docs": "https://huggingface.co/settings",
+      "category": "desarrollo",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42863,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://huggingface.co/mcp", "registration": "dynamic" }
+    },
+    "buildkite": {
+      "label": "Buildkite",
+      "description": "Pipelines, builds y logs de CI",
+      "docs": "https://buildkite.com",
+      "category": "desarrollo",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42864,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.buildkite.com/mcp", "registration": "dynamic" }
+    },
+    "prisma": {
+      "label": "Prisma",
+      "description": "Bases de datos Prisma Postgres y migraciones",
+      "docs": "https://console.prisma.io",
+      "category": "desarrollo",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42865,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.prisma.io/mcp", "registration": "dynamic" }
+    },
+    "railway": {
+      "label": "Railway",
+      "description": "Servicios, despliegues y variables en Railway",
+      "docs": "https://railway.com/dashboard",
+      "category": "desarrollo",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42866,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.railway.com", "registration": "dynamic" }
+    },
+    "semgrep": {
+      "label": "Semgrep",
+      "description": "Hallazgos de seguridad y análisis de código",
+      "docs": "https://semgrep.dev/orgs/-/",
+      "category": "desarrollo",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42867,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.semgrep.ai/mcp", "registration": "dynamic" }
+    },
+    "jam": {
+      "label": "Jam",
+      "description": "Reportes de bugs con grabación, consola y red",
+      "docs": "https://jam.dev",
+      "category": "desarrollo",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42868,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.jam.dev/mcp", "registration": "dynamic" }
+    },
+    "grafana": {
+      "label": "Grafana",
+      "description": "Dashboards, alertas y consultas de Grafana Cloud",
+      "docs": "https://grafana.com",
+      "category": "monitorizacion",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42869,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.grafana.com/mcp", "registration": "dynamic" }
+    },
+    "honeycomb": {
+      "label": "Honeycomb",
+      "description": "Trazas y consultas de observabilidad",
+      "docs": "https://ui.honeycomb.io",
+      "category": "monitorizacion",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42870,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.honeycomb.io/mcp", "registration": "dynamic" }
+    },
+    "axiom": {
+      "label": "Axiom",
+      "description": "Logs y eventos con consultas APL",
+      "docs": "https://app.axiom.co",
+      "category": "monitorizacion",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42871,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.axiom.co/mcp", "registration": "dynamic" }
+    },
+    "amplitude": {
+      "label": "Amplitude",
+      "description": "Gráficos, cohortes y experimentos de producto",
+      "docs": "https://app.amplitude.com",
+      "category": "monitorizacion",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42872,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.amplitude.com/mcp", "registration": "dynamic" }
+    },
+    "mixpanel": {
+      "label": "Mixpanel",
+      "description": "Eventos, embudos y retención",
+      "docs": "https://mixpanel.com",
+      "category": "monitorizacion",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42873,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.mixpanel.com/mcp", "registration": "dynamic" }
+    },
+    "launchdarkly": {
+      "label": "LaunchDarkly",
+      "description": "Feature flags y su despliegue por entorno",
+      "docs": "https://app.launchdarkly.com",
+      "category": "monitorizacion",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42874,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.launchdarkly.com/mcp", "registration": "dynamic" }
+    },
+    "hex": {
+      "label": "Hex",
+      "description": "Proyectos, celdas SQL y análisis de datos",
+      "docs": "https://app.hex.tech",
+      "category": "monitorizacion",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42875,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://app.hex.tech/mcp", "registration": "dynamic" }
+    },
+    "fireflies": {
+      "label": "Fireflies",
+      "description": "Transcripciones y resúmenes de reuniones",
+      "docs": "https://app.fireflies.ai",
+      "category": "comunicacion",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42876,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://api.fireflies.ai/mcp", "registration": "dynamic" }
+    },
+    "calendly": {
+      "label": "Calendly",
+      "description": "Eventos, invitados y enlaces de reserva",
+      "docs": "https://calendly.com/integrations",
+      "category": "comunicacion",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42877,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.calendly.com", "registration": "dynamic" }
+    },
+    "egnyte": {
+      "label": "Egnyte",
+      "description": "Archivos y carpetas de Egnyte",
+      "docs": "https://www.egnyte.com",
+      "category": "documentos",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42878,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp-server.egnyte.com/mcp", "registration": "dynamic" }
+    },
+    "monday": {
+      "label": "monday.com",
+      "description": "Tableros, elementos y actualizaciones",
+      "docs": "https://monday.com",
+      "category": "planificacion",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42879,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.monday.com/mcp", "registration": "dynamic" }
+    },
+    "miro": {
+      "label": "Miro",
+      "description": "Tableros, notas adhesivas y marcos",
+      "docs": "https://miro.com/app/dashboard/",
+      "category": "diseno",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42880,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.miro.com/", "registration": "dynamic" }
+    },
+    "canva": {
+      "label": "Canva",
+      "description": "Diseños, plantillas y exportaciones de Canva",
+      "docs": "https://www.canva.com",
+      "category": "diseno",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42881,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.canva.com/mcp", "registration": "dynamic" }
+    },
+    "webflow": {
+      "label": "Webflow",
+      "description": "Sitios, páginas y colecciones del CMS",
+      "docs": "https://webflow.com/dashboard",
+      "category": "diseno",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42882,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.webflow.com/mcp", "registration": "dynamic" }
+    },
+    "wix": {
+      "label": "Wix",
+      "description": "Sitios, tienda y contenido de Wix",
+      "docs": "https://manage.wix.com",
+      "category": "diseno",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42883,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.wix.com/mcp", "registration": "dynamic" }
+    },
+    "gamma": {
+      "label": "Gamma",
+      "description": "Presentaciones, documentos y webs generados",
+      "docs": "https://gamma.app",
+      "category": "diseno",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42884,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.gamma.app/mcp", "registration": "dynamic" }
+    },
+    "salesforce": {
+      "label": "Salesforce",
+      "description": "Cuentas, leads y oportunidades",
+      "docs": "https://login.salesforce.com",
+      "category": "ventas",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42885,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://api.salesforce.com/platform/mcp/v1/sobject-all", "registration": "dynamic" }
+    },
+    "attio": {
+      "label": "Attio",
+      "description": "Contactos, empresas y listas del CRM",
+      "docs": "https://app.attio.com",
+      "category": "ventas",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42886,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.attio.com/mcp", "registration": "dynamic" }
+    },
+    "close": {
+      "label": "Close",
+      "description": "Leads, oportunidades y actividad de ventas",
+      "docs": "https://app.close.com",
+      "category": "ventas",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42887,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.close.com/mcp", "registration": "dynamic" }
+    },
+    "paypal": {
+      "label": "PayPal",
+      "description": "Pagos, facturas y transacciones",
+      "docs": "https://www.paypal.com/myaccount",
+      "category": "ventas",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42888,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.paypal.com/mcp", "registration": "dynamic" }
+    },
+    "square": {
+      "label": "Square",
+      "description": "Pagos, catálogo y pedidos de Square",
+      "docs": "https://squareup.com/dashboard",
+      "category": "ventas",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42889,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.squareup.com/mcp", "registration": "dynamic" }
+    },
+    "mercadopago": {
+      "label": "Mercado Pago",
+      "description": "Pagos, cobros y documentación de Mercado Pago",
+      "docs": "https://www.mercadopago.com/developers/panel",
+      "category": "ventas",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42890,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.mercadopago.com/mcp", "registration": "dynamic" }
+    },
+    "pipedream": {
+      "label": "Pipedream",
+      "description": "Acciones en miles de apps conectadas a Pipedream",
+      "docs": "https://pipedream.com",
+      "category": "productividad",
+      "auth": {
+        "type": "mcp_oauth",
+        "scopes": [],
+        "callback_port": 42891,
+        "callback_path": "/callback",
+        "requires_client_secret": false
+      },
+      "mcp": { "url": "https://mcp.pipedream.net/v2", "registration": "dynamic" }
     }
   }
 }

@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 
-export const CATALOG_WIDTH = 'mx-auto w-full max-w-[880px] px-6 pb-12 pt-7 lg:px-8';
-export const CATALOG_GRID = 'grid grid-cols-1 gap-x-8 gap-y-0.5 md:grid-cols-2';
+export const CATALOG_WIDTH = 'mx-auto w-full max-w-[1360px] px-4 pb-8 pt-4 lg:px-6';
+// Columnas según el ancho real del panel (no del viewport): llena el espacio lateral en vez de alargar el scroll.
+export const CATALOG_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-x-8 gap-y-0.5';
 export const CATALOG_ROW =
-  '-mx-2 flex min-w-0 items-center gap-3.5 rounded-xl px-2 py-2.5 text-left transition-colors duration-150 hover:bg-[color:color-mix(in_srgb,var(--text-primary)_3%,transparent)]';
+  '-mx-2 flex min-w-0 items-center gap-3.5 rounded-xl px-2 py-1.5 text-left transition-colors duration-150 hover:bg-[color:color-mix(in_srgb,var(--text-primary)_3%,transparent)]';
 export const CATALOG_PILL =
   'flex h-8 w-[104px] shrink-0 items-center justify-center rounded-full text-sm font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] group-active:scale-[0.97]';
 export const PILL_SOLID =
@@ -100,10 +101,17 @@ export function CatalogHeader({ title, subtitle, action }: { title: string; subt
   );
 }
 
+// Cabecera, búsqueda y filtros quedan fijos arriba; solo la lista se desplaza bajo ellos.
+export function CatalogToolbar({ children }: { children: ReactNode }) {
+  return (
+    <div className="sticky top-0 z-10 -mx-4 -mt-4 bg-[var(--bg-base)] px-4 pb-2 pt-4 lg:-mx-6 lg:px-6">{children}</div>
+  );
+}
+
 // Una sola fila con desplazamiento horizontal: los filtros que llegan con los datos no cambian su altura.
 export function ChipRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div role="group" aria-label={label} className="no-scrollbar mt-3 flex h-8 gap-1.5 overflow-x-auto">
+    <div role="group" aria-label={label} className="no-scrollbar mt-2.5 flex h-8 gap-1.5 overflow-x-auto">
       {children}
     </div>
   );
@@ -120,7 +128,7 @@ export function RowSkeletons({
   heading?: boolean;
 }) {
   return (
-    <div aria-label={label} className="mt-7">
+    <div aria-label={label} className="mt-4">
       {heading && (
         <div className="mb-1.5 flex h-6 items-center">
           <div className="h-3.5 w-24 animate-pulse rounded bg-[var(--bg-input)]" />
@@ -128,7 +136,7 @@ export function RowSkeletons({
       )}
       <div className={CATALOG_GRID}>
         {Array.from({ length: count }, (_, i) => (
-          <div key={i} className="flex items-center gap-3.5 py-2.5">
+          <div key={i} className="flex items-center gap-3.5 py-1.5">
             <div className="size-10 shrink-0 animate-pulse rounded-xl bg-[var(--bg-input)]" />
             <div className="h-3.5 w-28 animate-pulse rounded bg-[var(--bg-input)]" />
             <div className="ml-auto h-8 w-[104px] animate-pulse rounded-full bg-[var(--bg-input)]" />

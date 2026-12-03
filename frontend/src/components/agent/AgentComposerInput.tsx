@@ -9,8 +9,11 @@ import {
   type Ref,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { Plug } from 'lucide-react';
 import type { AgentProfile } from '../../api/agentApi';
+import { ProviderGlyph } from '../connections/connectionIcons';
 import { BotAvatar } from './AgentAvatar';
+import type { ConnectorMention } from './useAgentComposerSuggestions';
 
 const mentionSelector = '[data-agent-mention]';
 
@@ -76,20 +79,29 @@ function selectRange(editor: HTMLElement, start: number, end: number) {
   return range;
 }
 
-function draftNodes(text: string, profiles: AgentProfile[]): Node[] {
+type Mentionables = { profiles: AgentProfile[]; connectors: ConnectorMention[] };
+
+function mentionLabel(token: string, { profiles, connectors }: Mentionables): string | undefined {
+  if (token.startsWith('@bot:')) return profiles.find(({ id }) => token === `@bot:${id}`)?.name;
+  return connectors.find(({ mention }) => token === `@${mention}`)?.label;
+}
+
+// A connector becomes a chip only once a space follows it, so it never turns into one mid-word.
+const MENTION_PATTERN =
+  /```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|$)|(?<![\p{L}\p{N}_@/])@(?:bot:[a-zA-Z0-9_-]+|[\p{L}\p{N}_-]+(?=\s))/gu;
+
+function draftNodes(text: string, mentionables: Mentionables): Node[] {
   const nodes: Node[] = [];
   let start = 0;
-  for (const match of text.matchAll(
-    /```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|$)|(?<![\p{L}\p{N}_@/])@bot:([a-zA-Z0-9_-]+)/gu,
-  )) {
-    const profile = profiles.find(({ id }) => id === match[1]);
-    if (!profile) continue;
+  for (const match of text.matchAll(MENTION_PATTERN)) {
+    const label = match[0].startsWith('@') ? mentionLabel(match[0], mentionables) : undefined;
+    if (!label) continue;
     nodes.push(document.createTextNode(text.slice(start, match.index)));
     const mention = document.createElement('span');
     mention.className = 'agent-composer-mention';
     mention.contentEditable = 'false';
     mention.dataset.agentMention = match[0];
-    mention.textContent = profile.name;
+    mention.textContent = label;
     nodes.push(mention);
     start = match.index + match[0].length;
   }
@@ -105,12 +117,22 @@ type Props = Pick<ComponentProps<'div'>, 'aria-controls' | 'aria-activedescendan
   ref: Ref<AgentComposerInputHandle>;
   value: string;
   profiles: AgentProfile[];
+  connectors: ConnectorMention[];
   placeholder: string;
   onEdit: (value: string, caret: number) => void;
   onMove: (caret: number) => void;
 };
 
-export default function AgentComposerInput({ ref, value, profiles, placeholder, onEdit, onMove, ...props }: Props) {
+export default function AgentComposerInput({
+  ref,
+  value,
+  profiles,
+  connectors,
+  placeholder,
+  onEdit,
+  onMove,
+  ...props
+}: Props) {
   const editorRef = useRef<HTMLDivElement>(null);
   const replacingRef = useRef(false);
   const [mentions, setMentions] = useState<HTMLElement[]>([]);
@@ -126,8 +148,8 @@ export default function AgentComposerInput({ ref, value, profiles, placeholder, 
     const editor = editorRef.current;
     if (!editor) return;
     const sameDraft = readDraft(editor) === value;
-    if (sameDraft && !value.includes('@bot:')) return;
-    const nodes = draftNodes(value, profiles);
+    if (sameDraft && !value.includes('@')) return;
+    const nodes = draftNodes(value, { profiles, connectors });
     if (sameDraft) {
       const current = editor.querySelectorAll<HTMLElement>(mentionSelector);
       const next = nodes.filter((node) => node instanceof HTMLElement);
@@ -146,7 +168,7 @@ export default function AgentComposerInput({ ref, value, profiles, placeholder, 
     editor.replaceChildren(...nodes);
     if (caret !== null) selectRange(editor, caret, caret);
     syncMentions(editor);
-  }, [value, profiles]);
+  }, [value, profiles, connectors]);
 
   const handleSelection = useEffectEvent(() => {
     const editor = editorRef.current;
@@ -166,7 +188,7 @@ export default function AgentComposerInput({ ref, value, profiles, placeholder, 
         if (!editor) return;
         editor.focus();
         const range = selectRange(editor, start, end);
-        const nodes = draftNodes(text, profiles);
+        const nodes = draftNodes(text, { profiles, connectors });
         const contents = document.createElement('div');
         contents.append(...nodes);
         // Keep the browser's undo history for autocomplete and use plain-text editing elsewhere.
@@ -185,7 +207,7 @@ export default function AgentComposerInput({ ref, value, profiles, placeholder, 
         syncMentions(editor);
       },
     }),
-    [profiles],
+    [profiles, connectors],
   );
 
   return (
@@ -212,11 +234,20 @@ export default function AgentComposerInput({ ref, value, profiles, placeholder, 
         }}
       />
       {mentions.map((mention, index) => {
-        const profile = profiles.find(({ id }) => mention.dataset.agentMention === `@bot:${id}`);
-        return profile
+        const token = mention.dataset.agentMention;
+        const profile = profiles.find(({ id }) => token === `@bot:${id}`);
+        const connector = connectors.find((item) => token === `@${item.mention}`);
+        const icon = profile ? (
+          <BotAvatar seed={profile.id} mascot={profile.mascot} color={profile.color} name={profile.name} size={15} />
+        ) : connector?.brand ? (
+          <ProviderGlyph providerId={connector.brand} size={15} />
+        ) : connector ? (
+          <Plug size={15} />
+        ) : null;
+        return icon
           ? createPortal(
               <span aria-hidden="true" className="agent-composer-mention-icon">
-                <BotAvatar seed={profile.id} mascot={profile.mascot} color={profile.color} name={profile.name} size={15} />
+                {icon}
               </span>,
               mention,
               String(index),

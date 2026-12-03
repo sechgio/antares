@@ -15,6 +15,7 @@ import {
   CATALOG_ROW,
   CATALOG_WIDTH,
   CatalogHeader,
+  CatalogToolbar,
   ChipRow,
   FilterChip,
   PILL_SOLID,
@@ -282,37 +283,39 @@ export default function SkillsView() {
   return (
     <div className="custom-scrollbar h-full overflow-y-auto">
       <div className={CATALOG_WIDTH}>
-        <CatalogHeader
-          title="Habilidades"
-          subtitle="Instrucciones que el agente consulta para tareas especializadas. No otorgan permisos ni ejecutan scripts."
-          action={
-            <Button variant="primary" size="none" onClick={openCreate} className="h-8 shrink-0 whitespace-nowrap rounded-full px-3.5 text-sm font-medium">
-              <Plus size={14} strokeWidth={2.25} />
-              Nueva habilidad
-            </Button>
-          }
-        />
+        <CatalogToolbar>
+          <CatalogHeader
+            title="Habilidades"
+            subtitle="Instrucciones que el agente consulta para tareas especializadas. No otorgan permisos ni ejecutan scripts."
+            action={
+              <Button variant="primary" size="none" onClick={openCreate} className="h-8 shrink-0 whitespace-nowrap rounded-full px-3.5 text-sm font-medium">
+                <Plus size={14} strokeWidth={2.25} />
+                Nueva habilidad
+              </Button>
+            }
+          />
 
-        <div className="mt-5 flex items-center gap-1.5">
-          <SearchField value={search} onChange={setSearch} label="Buscar habilidades" />
-          <RefreshButton busy={refreshing} label="Actualizar habilidades" onClick={() => void refresh()} />
-        </div>
+          <div className="mt-3 flex items-center gap-1.5">
+            <SearchField value={search} onChange={setSearch} label="Buscar habilidades" />
+            <RefreshButton busy={refreshing} label="Actualizar habilidades" onClick={() => void refresh()} />
+          </div>
 
-        <ChipRow label="Filtrar habilidades">
-          {filters.map((f) => (
-            <FilterChip key={f.id} active={filter === f.id} onClick={() => setFilter(f.id)}>
-              {f.label}
-              <span className={`tabular-nums opacity-60 ${loading ? 'invisible' : ''}`}>{loading ? 0 : f.count}</span>
-            </FilterChip>
-          ))}
-        </ChipRow>
+          <ChipRow label="Filtrar habilidades">
+            {filters.map((f) => (
+              <FilterChip key={f.id} active={filter === f.id} onClick={() => setFilter(f.id)}>
+                {f.label}
+                <span className={`tabular-nums opacity-60 ${loading ? 'invisible' : ''}`}>{loading ? 0 : f.count}</span>
+              </FilterChip>
+            ))}
+          </ChipRow>
+        </CatalogToolbar>
 
         {loading ? (
           <RowSkeletons label="Cargando habilidades" />
         ) : (
           <>
             {groups.length > 0 && (
-              <section aria-label="Habilidades disponibles" className="mt-7 space-y-7">
+              <section aria-label="Habilidades disponibles" className="mt-4 space-y-4">
                 {groups.map((group) => (
                   <div key={group.id}>
                     {group.label && (
@@ -352,7 +355,7 @@ export default function SkillsView() {
               </div>
             )}
             {warnings.length > 0 && (
-              <div role="note" aria-label="Habilidades omitidas" className="mt-10 rounded-xl border border-[var(--border-subtle)] px-4 py-3.5">
+              <div role="note" aria-label="Habilidades omitidas" className="mt-6 rounded-xl border border-[var(--border-subtle)] px-4 py-3.5">
                 <p className="text-sm font-medium text-[var(--text-secondary)]">Omitidas por formato no válido</p>
                 <ul className="mt-1.5 space-y-1">
                   {warnings.map((w) => (
