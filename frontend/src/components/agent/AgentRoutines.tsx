@@ -34,6 +34,24 @@ function everyText(ms: number): string {
   return `cada ${minutes} min`;
 }
 
+function makeTrigger(type: string, provider: 'google' | 'microsoft', value: string): AgentExternalTrigger | AgentTaskResultTrigger | undefined {
+  if (type === 'email_received') return { type, provider, query: value };
+  if (type === 'drive_file_added') return { type, provider, folder_id: value };
+  if (type === 'webhook') return { type, path: value };
+  if (isTaskResult(type)) return { type, task_id: value };
+}
+
+function routineLabel(task: AgentTask) {
+  const type = task.trigger?.type;
+  if (task.trigger?.type === 'webhook') return `Webhook local · ${task.trigger.path}`;
+  if (isExternal(type) || isTaskResult(type)) return triggerLabels[type];
+  return task.calendar ? calendarText(task) : everyText(task.interval_ms);
+}
+
+function routineDestination(conversations: { value: string; label: string }[], sessionId: string) {
+  return conversations.find(({ value }) => value === sessionId) ?? conversations[0];
+}
+
 export function AgentRoutineLimits({ field, label, maxRoutines, setMaxRoutines, routineMinMinutes, setRoutineMinMinutes }: {
   field: string;
   label: string;
@@ -87,7 +105,7 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
   const conversations = sessions.map((session) => ({ value: session.id, label: session.title || 'Sin título' }));
-  const destination = conversations.find(({ value }) => value === sessionId) ?? conversations[0];
+  const destination = routineDestination(conversations, sessionId);
 
   const load = useCallback(async () => {
     const [{ sessions: all }, { tasks }] = await Promise.all([agentApi.agentSessionsList(), agentApi.agentTasksList()]);
@@ -107,11 +125,7 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
     const every = Number(minutes);
     if (busy || !content.trim() || !destination) return;
     const value = filter.trim();
-    let trigger: AgentExternalTrigger | AgentTaskResultTrigger | undefined;
-    if (triggerType === 'email_received') trigger = { type: triggerType, provider, query: value };
-    if (triggerType === 'drive_file_added') trigger = { type: triggerType, provider, folder_id: value };
-    if (triggerType === 'webhook') trigger = { type: triggerType, path: value };
-    if (isTaskResult(triggerType)) trigger = { type: triggerType, task_id: value };
+    const trigger = makeTrigger(triggerType, provider, value);
     if (trigger ? !value : !Number.isInteger(every) || every < 1) return;
     setBusy(true);
     try {
@@ -157,9 +171,7 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
                 ? 'max-w-[55%] break-words text-[var(--text-muted)]'
                 : 'max-w-[55%] shrink-0 truncate text-[var(--text-muted)]'}
                 title={task.trigger?.type === 'webhook' ? task.trigger.path : undefined}>
-                {task.trigger?.type === 'webhook' ? `Webhook local · ${task.trigger.path}`
-                  : task.trigger && (isExternal(task.trigger.type) || isTaskResult(task.trigger.type))
-                    ? triggerLabels[task.trigger.type] : task.calendar ? calendarText(task) : everyText(task.interval_ms)}
+                {routineLabel(task)}
               </span>
               <Button variant="ghost" size="sm" aria-label={`Cancelar rutina: ${task.content.slice(0, 60)}`} onClick={() => void cancel(task.id)}>
                 <X size={12} />

@@ -3,21 +3,20 @@
 const crypto = require('node:crypto');
 const path = require('node:path');
 const template = require('../shared/agent-field-report.json');
-const { bridge, ctx, validation } = require('./agent-shared');
+const { bridge, ctx, shared, validation } = require('./agent-shared');
 const { recordDelivery, recordRun, transition } = require('./agent-task-utils');
 
-function verifiedTrial(trial) {
-  const run = trial?.runs?.at(-1);
-  if (trial?.status !== 'delivered' || !trial.procedure_trial) return false;
-  if (run?.verified_at) return true;
-  return !run?.id && !run?.noop && trial.events?.some(({ from, to }) => from === 'to_verify' && to === 'delivered');
-}
-
-async function enqueueTrial(session, dialog) {
+async function enqueueTrial(session) {
   const profile = await require('./agent-execution').sessionProfile(session);
   if (session.incognito || profile?.routine_template !== template.id)
     throw validation('El ensayo está disponible en un chat del Revisor de informes de campo.');
-  const result = await dialog();
+  const dialog = shared.dialog || require('electron').dialog;
+  const win = shared.dialog ? undefined : require('./window-manager').getMainWindow();
+  const result = await dialog.showOpenDialog(win || undefined, {
+    title: 'Seleccionar PDF de muestra',
+    properties: ['openFile'],
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
   if (result.canceled || !result.filePaths?.[0]) return { cancelled: true };
   const selection = await bridge('agent_internal_field_report', {
     action: 'prepare',
@@ -112,7 +111,7 @@ async function settle(state, session, task) {
   const checked = (result.checked || []).map(({ field, page }) => `${field} (página ${page})`);
   const findings = (result.findings || []).map(({ reason, page }) => `Página ${page}. ${reason}`);
   const output = [filename, ...(checked.length ? [`Comprobado: ${checked.join(', ')}.`] : []), ...findings].join('\n');
-  await state.harness.commit(async (tx) => {
+  const changed = await state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
     const current = doc.tasks[task.id];
     if (current?.status !== 'delivering') return;
@@ -144,4 +143,4 @@ async function settle(state, session, task) {
   if (changed) require('./agent-work').notifyInbox();
 }
 
-module.exports = { enqueueTrial, activate, verifiedTrial, settle };
+module.exports = { enqueueTrial, activate, settle };

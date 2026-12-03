@@ -125,9 +125,16 @@ Qué superficies automatizadas existen, qué cubren y —con la misma importanci
 
 Las rutinas con `task_completed` conservan la condición «Corrida terminada», que incluye las corridas sin novedad. Para cambiar un flujo existente, copia el encargo de la rutina dependiente, cancélala y créala de nuevo desde **Rutinas** con el mismo encargo de origen. «Resultado nuevo» dispara al registrar un resultado, aunque esté por verificar. «Resultado verificado» espera a que marques la corrida en el historial. El cambio se aplica a los eventos posteriores a la creación de la nueva rutina.
 
+## Recorrido de informes de campo en Electron
+
+1. En un perfil aislado, crea el Bot «Revisor de informes de campo» desde **Plantillas** y abre su chat. En **Automatizaciones**, elige una carpeta de prueba y un PDF de muestra con Fecha, Ubicación y Responsable en la primera página.
+2. Comprueba «Sin novedad» y las referencias de página. Confirma la versión del ensayo y activa la rutina.
+3. Con el chat abierto, copia a la carpeta otro PDF con el campo Responsable vacío. Comprueba que «Te necesita» muestre la decisión y que «Abrir evidencia» abra la página 1. Reabre Antares con el mismo perfil y comprueba la rutina y el expediente. Desactiva la rutina y comprueba que otro PDF ya no abra una decisión. [Captura de Electron para Windows](te-necesita-electron.png)
+
 ## Límites declarados
 
 - El Revisor de informes de campo busca valores bajo las etiquetas de la página 1 de los PDF del primer nivel de la carpeta. La plantilla no incluye OCR ni comprueba la veracidad de esos valores.
+- El vigilante de carpetas procesa los cambios observados mientras Antares está abierto. Los PDF que llegan con la app cerrada requieren una modificación posterior o una revisión manual.
 
 - La revocación de credenciales y la purga del historial requieren verificación operativa.
 - El envío y el consentimiento OAuth de Gmail y Outlook se prueban con respuestas simuladas. La suite no usa buzones reales.

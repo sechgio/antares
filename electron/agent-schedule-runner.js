@@ -97,67 +97,7 @@ async function settleScheduledTask(state, session, task) {
   if (!submission) return;
   if (submission.status === 'queued' || submission.status === 'placed') return;
   const at = Date.now();
-  if (submission.status === 'done') {
-    const outcome = await submissionOutcome(session, submission);
-    const turn = shared.turns.get(session.conversationId);
-    const acceptance = deliveryAcceptance(outcome, {
-      recurring: isRecurring(task),
-      openSteps: (turn?.remaining || []).length > 0 || (turn?.failed || []).length > 0,
-    });
-    const delivered = await state.harness.commit(async (tx) => {
-      const doc = await tx.doc(state.TasksDoc);
-      const current = doc.tasks[task.id];
-      if (!current || current.status !== 'delivering') return;
-      delete current.claim_id;
-      delete current.claimed_at;
-      delete current.current_request_id;
-      delete current.continuation_rounds;
-      if (acceptance === 'needs_input') {
-        transition(current, 'needs_input');
-        current.question = outcome.question;
-        if (outcome.output) current.output = outcome.output;
-        delete current.last_error;
-        recordRun(current, { at, due_at: task.due_at, status: 'needs_input', silent: !!current.silent });
-        return;
-      }
-      if (acceptance === 'blocked') {
-        transition(current, 'blocked', outcome.reason);
-        delete current.question;
-        if (outcome.output) current.output = outcome.output;
-        recordRun(current, {
-          at,
-          due_at: task.due_at,
-          status: 'blocked',
-          silent: !!current.silent,
-          error: outcome.reason,
-        });
-        return;
-      }
-      if (acceptance !== 'complete') {
-        const error =
-          acceptance === 'open'
-            ? 'Quedaron pasos del plan sin cerrar.'
-            : 'La rutina terminó sin registrar task_report.';
-        delete current.question;
-        current.last_error = error;
-        recordRun(current, { at, due_at: task.due_at, status: 'uncertain', silent: !!current.silent, error });
-        transition(current, 'uncertain', error);
-        return;
-      }
-      delete current.question;
-      delete current.last_error;
-      if (isRecurring(current)) {
-        current.due_at = nextOccurrence(current, task.due_at, at);
-        transition(current, 'pending');
-      } else transition(current, outcome.kind === 'noop' ? 'delivered' : 'to_verify');
-      delete current.retry_at;
-      recordDelivery(doc, current, { at, due_at: task.due_at, outcome });
-      return true;
-    }, ctx());
-    if (delivered && !task.silent && outcome.kind !== 'noop')
-      await deliveryNotice(session, requestId, `Encargo programado: ${task.content}`);
-    return;
-  }
+  if (submission.status === 'done') return settleScheduledResult(state, session, task, submission, requestId, at);
   const held = await summaryHoldError(session.id);
   if (held) {
     await state.harness.commit(async (tx) => {
@@ -221,6 +161,67 @@ async function settleScheduledTask(state, session, task) {
     current.due_at = nextOccurrence(current, current.due_at, at);
     transition(current, 'pending', error);
   }, ctx());
+}
+
+async function settleScheduledResult(state, session, task, submission, requestId, at) {
+  const outcome = await submissionOutcome(session, submission);
+  const turn = shared.turns.get(session.conversationId);
+  const acceptance = deliveryAcceptance(outcome, {
+    recurring: isRecurring(task),
+    openSteps: (turn?.remaining || []).length > 0 || (turn?.failed || []).length > 0,
+  });
+  const delivered = await state.harness.commit(async (tx) => {
+    const doc = await tx.doc(state.TasksDoc);
+    const current = doc.tasks[task.id];
+    if (!current || current.status !== 'delivering') return;
+    delete current.claim_id;
+    delete current.claimed_at;
+    delete current.current_request_id;
+    delete current.continuation_rounds;
+    if (acceptance === 'needs_input') {
+      transition(current, 'needs_input');
+      current.question = outcome.question;
+      if (outcome.output) current.output = outcome.output;
+      delete current.last_error;
+      recordRun(current, { at, due_at: task.due_at, status: 'needs_input', silent: !!current.silent });
+      return;
+    }
+    if (acceptance === 'blocked') {
+      transition(current, 'blocked', outcome.reason);
+      delete current.question;
+      if (outcome.output) current.output = outcome.output;
+      recordRun(current, {
+        at,
+        due_at: task.due_at,
+        status: 'blocked',
+        silent: !!current.silent,
+        error: outcome.reason,
+      });
+      return;
+    }
+    if (acceptance !== 'complete') {
+      const error =
+        acceptance === 'open'
+          ? 'Quedaron pasos del plan sin cerrar.'
+          : 'La rutina terminó sin registrar task_report.';
+      delete current.question;
+      current.last_error = error;
+      recordRun(current, { at, due_at: task.due_at, status: 'uncertain', silent: !!current.silent, error });
+      transition(current, 'uncertain', error);
+      return;
+    }
+    delete current.question;
+    delete current.last_error;
+    if (isRecurring(current)) {
+      current.due_at = nextOccurrence(current, task.due_at, at);
+      transition(current, 'pending');
+    } else transition(current, outcome.kind === 'noop' ? 'delivered' : 'to_verify');
+    delete current.retry_at;
+    recordDelivery(doc, current, { at, due_at: task.due_at, outcome });
+    return true;
+  }, ctx());
+  if (delivered && !task.silent && outcome.kind !== 'noop')
+    await deliveryNotice(session, requestId, `Encargo programado: ${task.content}`);
 }
 
 function hasDeletedProfile(session, profiles) {
@@ -299,6 +300,14 @@ async function ensureReconciled(state) {
   await reconciling;
 }
 
+function canClaimSchedule(current, task) {
+  return current.status === 'pending' && (!current.calendar || current.due_at === task.due_at);
+}
+
+function ownsScheduleClaim(task) {
+  return task?.status === 'delivering' && task.claim_id === claimToken;
+}
+
 async function tick() {
   if (!shared.state || ticking) return;
   const state = shared.state;
@@ -344,7 +353,7 @@ async function tick() {
       try {
         const claimed = await state.harness.commit(async (tx) => {
           const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-          if (current.status !== 'pending' || (current.calendar && current.due_at !== task.due_at)) return false;
+          if (!canClaimSchedule(current, task)) return false;
           transition(current, 'delivering');
           current.claim_id = claimToken;
           current.claimed_at = Date.now();
@@ -356,7 +365,7 @@ async function tick() {
         const conv = await conversation(session.id);
         await require('./agent-projection').ensureWatcher(session);
         const { tasks } = await state.harness.snapshot(state.TasksDoc, ctx());
-        if (tasks[task.id]?.status !== 'delivering' || tasks[task.id]?.claim_id !== claimToken) continue;
+        if (!ownsScheduleClaim(tasks[task.id])) continue;
         const placed = await conv.submit(
           {
             type: 'input',
@@ -376,7 +385,7 @@ async function tick() {
         submitted = true;
         await state.harness.commit(async (tx) => {
           const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-          if (current.status !== 'delivering' || current.claim_id !== claimToken) return;
+          if (!ownsScheduleClaim(current)) return;
           delete current.claim_id;
           delete current.claimed_at;
           current.current_request_id = 'schedule:' + task.id + ':' + task.due_at;
@@ -390,7 +399,7 @@ async function tick() {
         try {
           await state.harness.commit(async (tx) => {
             const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-            if (current.status !== 'delivering' || current.claim_id !== claimToken) return;
+            if (!ownsScheduleClaim(current)) return;
             delete current.claim_id;
             delete current.claimed_at;
             if (submitted) {

@@ -34,12 +34,16 @@ function taskStatusLabel(task: AgentTask, queue: AgentQueueState | undefined): s
   if (task.kind !== 'queue') return '';
   if (task.status === 'pending') return queue?.paused ? 'En pausa' : 'En cola';
   if (task.status === 'delivering') return 'Ejecutando';
-  if (task.status === 'delivered') return task.runs?.slice(-1)[0]?.noop ? 'Sin novedad' : 'Completado';
+  if (task.status === 'delivered') return deliveredLabel(task);
   if (task.status === 'cancelled') return 'Cancelado';
   if (task.status === 'needs_input') return 'Espera respuesta';
   if (task.status === 'blocked') return 'Bloqueado';
   if (task.status === 'to_verify') return 'Por verificar';
   return 'Incierto';
+}
+
+function deliveredLabel(task: AgentTask) {
+  return task.runs?.slice(-1)[0]?.noop ? 'Sin novedad' : 'Completado';
 }
 
 function canConfirmTrial(task: AgentTask) {

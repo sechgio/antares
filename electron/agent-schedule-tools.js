@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { shared, ctx, conversation, requireSession, validation, bridge } = require('./agent-shared');
+const { shared, ctx, conversation, requireSession, validation } = require('./agent-shared');
 const {
   isActiveTask,
   pruneTasks,
@@ -17,6 +17,7 @@ const { isRecurring, nextOccurrence, normalizeCalendar, windowDelay } = require(
 const queue = require('./agent-queue');
 const { listTasks, hasDeletedProfile, tick } = require('./agent-schedule-runner');
 const { DEFAULT_MAX_ROUTINES, DEFAULT_ROUTINE_MIN_MINUTES } = require('./agent-profiles');
+const { procedureFor, verifiedTrial, verifyTask } = require('./agent-task-review');
 
 const TOOL = {
   name: 'task_schedule',
@@ -25,11 +26,11 @@ const TOOL = {
   gated: true,
   replay_safe: true,
   description:
-    'Encargos del usuario. Antares abierto o en bandeja; recupera pendientes. ' +
-    'list lee; cambios con aprobación y sin permisos nuevos. ' +
+    'Encargos del usuario. Antares abierto o en bandeja. ' +
+    'Cambios con aprobación, sin permisos nuevos. ' +
     'create: content y uno de trigger, due_at ISO 8601 con zona (every_minutes repite), ' +
     'at_local_time HH:MM (days_of_week 0-6, diario por defecto) o cron de 5 campos. ' +
-    'Calendario: timezone IANA, sin due_at/every_minutes. window_minutes limita el retraso. ' +
+    'Calendario: zona IANA, sin due_at/every_minutes. window_minutes limita el retraso. ' +
     'sheet_row_added: spreadsheet_id, range, key_column absoluta. ' +
     'enqueue FIFO; pause/resume cola; cancel por id. agent: id/nombre único, con sus permisos. ' +
     'apps: notepad, calc, mspaint, explorer, cmd, powershell, control o taskmgr (máx. 8 apps/25 efectos). ' +
@@ -204,14 +205,14 @@ async function schedule(args, sessionId, api) {
         scheduledDueAt += windowDelay(id, windowMinutes);
       }
       const checkRoutines = async (exceptId) => {
-        if (!profileId || (!interval && !calendar && !external && !api?.fieldReport)) return;
+        if (!profileId || ![interval, calendar, external, api?.fieldReport].some(Boolean)) return;
         const { sessions: byId } = await tx.doc(state.SessionsDoc);
         const active = Object.values(doc.tasks).filter(
           (task) =>
             task.id !== exceptId &&
             task.kind !== 'queue' &&
             isActiveTask(task) &&
-            (isRecurring(task) || EXTERNAL_TYPES.has(task.trigger?.type) || task.field_report) &&
+            countsTowardRoutineLimit(task, EXTERNAL_TYPES) &&
             byId[task.target_session_id || task.session_id]?.profile?.id === profileId,
         );
         const maxRoutines = profile?.max_routines ?? DEFAULT_MAX_ROUTINES;
@@ -223,9 +224,7 @@ async function schedule(args, sessionId, api) {
       };
       if (args.action === 'update') {
         const task = doc.tasks[id];
-        if (!task || task.session_id !== sessionId) throw validation('El encargo programado no existe');
-        if (task.status !== 'pending') throw validation('Solo puedes editar encargos pendientes');
-        if (task.field_report) throw validation('Desactiva la rutina y completa un ensayo para cambiar su configuración.');
+        assertEditableSchedule(task, sessionId);
         if (
           task.calendar &&
           (!editingWithoutDate || args.timezone !== undefined || args.trigger !== undefined || args.agent !== undefined)
@@ -248,9 +247,7 @@ async function schedule(args, sessionId, api) {
         return scheduledResult(task);
       }
       if (doc.tasks[id]) return scheduledResult(doc.tasks[id]);
-      if (api?.fieldReport && Object.values(doc.tasks).some(
-        (task) => task.kind !== 'queue' && task.session_id === sessionId && task.field_report && isActiveTask(task),
-      )) throw validation('Ya hay una revisión de informes activa en esta conversación.');
+      assertFieldRoutineAvailable(doc, sessionId, api);
       if (Object.values(doc.tasks).filter(isActiveTask).length >= 100)
         throw validation('Ya hay 100 encargos pendientes');
       await checkRoutines(null);
@@ -275,7 +272,7 @@ async function schedule(args, sessionId, api) {
         ...(apps ? { apps } : {}),
         ...(target ? { target_session_id: target.id } : {}),
         ...(api?.byUser && args.trial_id ? { trial_id: args.trial_id } : {}),
-        ...(api?.fieldReport ? { field_report: api.fieldReport } : {}),
+        ...fieldReportSetup(api),
       };
       doc.tasks[id] = task;
       return { scheduled: task };
@@ -294,34 +291,30 @@ async function schedule(args, sessionId, api) {
     });
 }
 
-async function procedureFor(session, id, version) {
-  const profile = await require('./agent-execution').sessionProfile(session);
-  if (session.incognito || profile?.memory_scope === 'none') throw validation('Esta conversación no usa memoria');
-  const { item } = await bridge('agent_memory_explain', { id });
-  if (
-    item.kind !== 'procedure' ||
-    item.status !== 'active' ||
-    item.version !== version ||
-    (item.profile_id ? item.profile_id !== session.profile?.id : profile?.memory_scope === 'own')
-  ) {
-    throw validation('El procedimiento cambió o no está disponible para este agente');
-  }
-  const steps = item.steps.map(
-    (step, index) => `${index + 1}. ${quoted(step.tool, 120)}: ${quoted(step.purpose, 500)}`,
-  );
-  return {
-    receipt: { id: item.id, version: item.version, title: item.title },
-    text: [
-      `Procedimiento «${quoted(item.title, 120)}» (v${item.version}).`,
-      `Cuándo: ${quoted(item.when, 500)}`,
-      ...steps,
-    ].join('\n'),
-  };
+function assertEditableSchedule(task, sessionId) {
+  if (!task || task.session_id !== sessionId) throw validation('El encargo programado no existe');
+  if (task.status !== 'pending') throw validation('Solo puedes editar encargos pendientes');
+  if (task.field_report) throw validation('Desactiva la rutina y completa un ensayo para cambiar su configuración.');
+}
+
+function assertFieldRoutineAvailable(doc, sessionId, api) {
+  if (api?.fieldReport && Object.values(doc.tasks).some(
+    (task) => task.kind !== 'queue' && task.session_id === sessionId && task.field_report && isActiveTask(task),
+  )) throw validation('Ya hay una revisión de informes activa en esta conversación.');
+}
+
+function fieldReportSetup(api) {
+  return api?.fieldReport ? { field_report: api.fieldReport } : {};
+}
+
+function countsTowardRoutineLimit(task, externalTypes) {
+  return isRecurring(task) || externalTypes.has(task.trigger?.type) || Boolean(task.field_report);
 }
 
 async function saveTask(params = {}) {
   const sessionId = String(params.session_id || '');
   const session = await requireSession(sessionId);
+  if (params.field_report_trial === true) return require('./agent-field-reports').enqueueTrial(session);
   if (params.kind === 'queue') {
     if (params.id) throw validation('Un encargo en cola no se puede editar; cancélalo y crea otro');
     if (params.trial_id) throw validation('Usa una prueba verificada al programar una rutina');
@@ -343,7 +336,7 @@ async function saveTask(params = {}) {
     return queue.enqueue(params.content, target ? target.id : sessionId, crypto.randomUUID(), session);
   }
   if (params.kind !== undefined && params.kind !== 'schedule') throw validation('Tipo de encargo no válido');
-  if (params.procedure_id || params.procedure_version) throw validation('Primero añade la prueba a la cola');
+  if ([params.procedure_id, params.procedure_version].some(Boolean)) throw validation('Primero añade la prueba a la cola');
   let fieldReport;
   if (params.trial_id) {
     const { harness, TasksDoc } = shared.state;
@@ -352,7 +345,7 @@ async function saveTask(params = {}) {
       params.id ||
       params.agent !== undefined ||
       trial?.session_id !== sessionId ||
-      !require('./agent-field-reports').verifiedTrial(trial)
+      !verifiedTrial(trial)
     ) {
       throw validation('Verifica la prueba del procedimiento en esta conversación antes de programarlo');
     }
@@ -481,7 +474,7 @@ async function respondToTask(params = {}) {
       .slice(0, 300);
     await state.harness.commit(async (tx) => {
       const current = (await tx.doc(state.TasksDoc)).tasks[id];
-      if (!current || current.status !== 'delivering' || current.current_request_id !== requestId) return;
+      if (current?.status !== 'delivering' || current.current_request_id !== requestId) return;
       transition(current, 'needs_input', message);
       delete current.current_request_id;
       current.last_error = message;
@@ -489,34 +482,6 @@ async function respondToTask(params = {}) {
     throw err;
   }
   return { answered: true, id };
-}
-
-async function verifyTask(params = {}) {
-  const state = shared.state;
-  const id = String(params.id || '');
-  if (!id) throw validation('Indica el encargo que quieres verificar');
-  return state.harness.commit(async (tx) => {
-    const doc = await tx.doc(state.TasksDoc);
-    const task = doc.tasks[id];
-    if (!task) throw validation('El encargo programado no existe');
-    const latest = task.runs?.at(-1);
-    if (!params.run_id && task.status === 'delivered') return { verified: true, id };
-    const run = params.run_id ? task.runs?.find((entry) => entry.id === params.run_id) : latest;
-    const confirmingNoopTrial = run?.noop && task.procedure_trial && params.run_id === latest?.id && task.status === 'delivered';
-    if (
-      (!params.run_id && task.status !== 'to_verify') ||
-      (params.run_id && !run) ||
-      (run && (run.status !== 'delivered' || (run.noop && !confirmingNoopTrial)))
-    ) throw validation('La corrida no está pendiente de verificación');
-    if (run && !run.verified_at) {
-      run.id ||= crypto.randomUUID();
-      run.verified_at = Date.now();
-      if (!run.noop && !task.procedure_trial) require('./agent-events-fire').pendTaskEvent(doc, task, run, 'task_result_verified');
-    }
-    if (task.status === 'to_verify' && (!params.run_id || params.run_id === latest?.id))
-      transition(task, 'delivered', 'Verificado por el usuario');
-    return { verified: true, id };
-  }, ctx());
 }
 
 module.exports = {

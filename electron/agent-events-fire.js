@@ -69,9 +69,13 @@ function enqueueTrigger(doc, task, now, trigger_output, sheet_rows, filePath) {
     origin_task_id: task.id,
     runs: [],
     ...(trigger_output === undefined ? {} : { trigger_output }),
+    ...triggerFile(task, filePath),
     ...(sheet_rows ? { sheet_rows } : {}),
-    ...(task.field_report ? { field_report: { ...task.field_report, path: filePath } } : {}),
   };
+}
+
+function triggerFile(task, filePath) {
+  return task.field_report ? { field_report: { ...task.field_report, path: filePath } } : {};
 }
 
 async function commitExternalEvents(id, event, items, checkpoint) {

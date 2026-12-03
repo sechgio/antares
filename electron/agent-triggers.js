@@ -102,7 +102,7 @@ function matchesTrigger(trigger, event) {
     if (name.includes('/')) return false; // solo el nivel directo: recursión explícita queda fuera de la v1
     return matchesPattern(name, trigger.pattern || '');
   }
-  if (TASK_TYPES.has(trigger.type)) return trigger.task_id === event.task_id || trigger.task_id === event.origin_task_id;
+  if (TASK_TYPES.has(trigger.type)) return [event.task_id, event.origin_task_id].includes(trigger.task_id);
   if (EXTERNAL_TYPES.has(trigger.type)) {
     if (trigger.type === 'webhook') return trigger.path === event.path;
     return (
@@ -128,11 +128,14 @@ function dedupeKey(trigger, event) {
     const minute = Math.floor(Number(event.at || 0) / 60000);
     return `file:${normalizePath(event.path)}:${minute}`;
   }
-  if (TASK_TYPES.has(trigger.type)) return event.run_id
-    ? `${event.type}:${event.run_id}` : `task:${event.task_id}:${event.cycle || 0}`;
+  if (TASK_TYPES.has(trigger.type)) return taskEventKey(event);
   if (EXTERNAL_TYPES.has(trigger.type)) return `${trigger.type}:${event.id}`;
   if (trigger.type === 'sheet_row_added') return `${trigger.spreadsheet_id}:${trigger.range}:${event.rowKey}`;
   return null;
+}
+
+function taskEventKey(event) {
+  return event.run_id ? `${event.type}:${event.run_id}` : `task:${event.task_id}:${event.cycle || 0}`;
 }
 
 function inboxEntry(trigger, event, taskId) {

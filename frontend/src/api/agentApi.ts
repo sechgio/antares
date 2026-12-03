@@ -799,7 +799,7 @@ export const agentApi = {
     _invoke<{ answered: boolean; id: string }>('agent_tasks_respond', { id, response }),
 
   agentTasksVerify: (id: string, runId?: string) =>
-    _invoke<{ verified: boolean; id: string }>('agent_tasks_verify', { id, ...(runId ? { run_id: runId } : {}) }),
+    _invoke<{ verified: boolean; id: string }>('agent_tasks_verify', { id, run_id: runId }),
 
   agentRendererResult: (id: string, result?: unknown, error?: string, uncertain = false) =>
     _invoke<{ accepted: boolean }>('agent_renderer_result', { id, result, error, ...(uncertain ? { uncertain: true } : {}) }),

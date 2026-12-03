@@ -2070,19 +2070,7 @@ function tasksList(params) {
   return require('./agent-tasks').listTasks(params || {});
 }
 
-async function tasksSave(params) {
-  if (params?.field_report_trial === true) {
-    const session = await requireSession(params.session_id);
-    return require('./agent-field-reports').enqueueTrial(session, () => {
-      const dialog = shared.dialog || require('electron').dialog;
-      const win = shared.dialog ? undefined : require('./window-manager').getMainWindow();
-      return dialog.showOpenDialog(win || undefined, {
-        title: 'Seleccionar PDF de muestra',
-        properties: ['openFile'],
-        filters: [{ name: 'PDF', extensions: ['pdf'] }],
-      });
-    });
-  }
+function tasksSave(params) {
   return require('./agent-tasks').saveTask(params || {});
 }
 
