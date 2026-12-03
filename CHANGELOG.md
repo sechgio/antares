@@ -243,6 +243,11 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Los Bots reutilizan la selección de memoria durante las rondas del mismo turno y la renuevan si cambia la petición o deja de estar vigente.
+- «Sigue con el padrón de noviembre» puede retomar un expediente por su título desde otro chat del Bot. Si hay varias coincidencias, el Bot pide elegir un expediente.
+- Una conciliación Excel queda pendiente si su comprobante corresponde a otras hojas o si uno de los libros cambia mientras se lee el otro.
+- Reentregar el resultado de una corrida conserva un solo encargo hijo por destino.
+- «Te necesita» permite abrir el chat de una decisión cuando falta un enlace directo a la pregunta o a la evidencia.
 - La campana de decisiones tiene su propio espacio en los Bots fijados al desplegar sus conversaciones.
 - Los Bots recuperan recuerdos pertinentes al cambiar de tema en un chat y usan la versión vigente tras corregir, caducar, borrar o revocar un recuerdo. Borrar un recuerdo conserva el historial de los chats.
 - La respuesta del agente ya no desaparece del chat cuando termina justo mientras se actualiza la conversación.
