@@ -348,4 +348,7 @@ async function readTriggerRange(trigger, signal) {
   return values;
 }
 
-module.exports = { TOOLS, context, run, search, readTriggerRange };
+// Proveedores de Complementos cuya conexión activa estas herramientas.
+const PROVIDERS = ['google'];
+
+module.exports = { TOOLS, PROVIDERS, context, run, search, readTriggerRange };

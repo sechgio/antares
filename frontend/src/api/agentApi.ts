@@ -284,6 +284,10 @@ export interface AgentToolSpec {
   gated: boolean;
   kind: 'backend' | 'mcp' | 'native' | 'subagent';
   module?: string | null;
+  /** Complementos cuya conexión activa la herramienta. */
+  providers?: string[];
+  /** Servidor MCP que publica la herramienta. */
+  mcp_server_id?: string;
 }
 
 export type AgentApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
@@ -645,6 +649,12 @@ export const agentApi = {
 
   agentPolicyGet: () =>
     _invoke<{ rules: AgentApprovalRules; scoped_rules?: AgentScopedRule[]; audit: AgentRuleAudit[] }>('agent_policy_get'),
+
+  agentPolicyScopedRulesSet: (scoped_rules: AgentScopedRule[]) =>
+    _invoke<{ rules: AgentApprovalRules; scoped_rules: AgentScopedRule[]; audit: AgentRuleAudit[] }>(
+      'agent_policy_rules_set',
+      { scoped_rules },
+    ),
 
   agentRunGraph: () => _invoke<{ nodes: AgentRunNode[]; roots: string[] }>('agent_run_graph'),
 

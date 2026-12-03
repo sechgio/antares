@@ -23,6 +23,7 @@ import { ApprovalCard, AssistantTurn, DaySeparator, MessageRow, dayLabel } from 
 import { PlanCard } from './AgentPlanCard';
 import ActivityLabel, { ElapsedTime } from './ActivityLabel';
 import { AgentProfileProposalCard, readProfileProposal, type AgentProfileProposal } from './AgentProfileProposalCard';
+import { AgentConnectionRequestCard, readConnectionRequest } from './AgentConnectionRequestCard';
 import { AgentChatIdeas } from './AgentProactive';
 import type { useAgentTranscript } from './useAgentTranscript';
 
@@ -75,6 +76,7 @@ export function AgentTranscript({
   acceptedProposals,
   onReviewProfile,
   onOpenProfile,
+  onContinue,
 }: {
   transcript: ReturnType<typeof useAgentTranscript>;
   admitting: boolean;
@@ -98,6 +100,7 @@ export function AgentTranscript({
   acceptedProposals: Record<string, string>;
   onReviewProfile: (proposal: AgentProfileProposal) => void;
   onOpenProfile: (profile: AgentProfile) => Promise<void>;
+  onContinue?: (text: string) => void;
 }) {
   const {
     earlier,
@@ -306,6 +309,23 @@ export function AgentTranscript({
                     );
                   }),
                 )}
+                {messagesSessionId === sessionId && turn.role === 'assistant' && (() => {
+                  const requests = new Map(
+                    turn.messages
+                      .flatMap((message) => message.tool_calls ?? [])
+                      .map(readConnectionRequest)
+                      .filter((request) => request !== null)
+                      .map((request) => [request.provider, request]),
+                  );
+                  return [...requests.values()].map((request) => (
+                    <AgentConnectionRequestCard
+                      key={`connection:${request.provider}`}
+                      request={request}
+                      onOpen={onOpenModule ? (provider) => onOpenModule('complementos', provider) : undefined}
+                      onContinue={onContinue}
+                    />
+                  ));
+                })()}
               </div>
             );
           })

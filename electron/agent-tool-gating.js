@@ -331,7 +331,9 @@ async function guardToolPolicy(admitted, api, context) {
   const decision = initialToolDecision(call, spec, mode, rule);
   const scopedRules = scopedRulesFor(session);
   const mcpIdentity =
-    typeof spec.mcp_server === 'string' ? { mcp_server: spec.mcp_server, mcp_tool: spec.mcp_tool } : null;
+    typeof spec.mcp_server === 'string'
+      ? { mcp_server: spec.mcp_server, mcp_tool: spec.mcp_tool, mcp_server_id: spec.mcp_server_id }
+      : null;
   if (scopedRules.length) {
     const early = policyEngine.evaluateScoped(
       scopedRules,
