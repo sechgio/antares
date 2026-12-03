@@ -82,6 +82,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- El Agente reserva los avisos del chat para novedades que afectan la entrega y cierra con el resultado, la evidencia y los pendientes relevantes.
 - La línea de actividad del Agente avisa cuando espera un archivo, un correo o el resultado de otro Bot, entre otros eventos.
 - El Agente empieza por el resultado y usa respuestas breves en consultas simples. En Normal, el indicador de actividad deja espacio a la respuesta mientras escribe y vuelve si el Agente usa una herramienta.
 - Los cambios de tono de un Bot se aplican en el siguiente turno de sus chats y rutinas, incluidos los que ya existían.
