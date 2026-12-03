@@ -94,7 +94,7 @@ function recordOutputEvidence(turn, name, args, result, failed, id) {
   if (!turn.fileChecks?.size || !result) return;
   if (name === 'fs_write' && typeof args.path === 'string') {
     const check = turn.fileChecks.get(fileKey(args.path));
-    if (!check || failed || typeof result.saved_path !== 'string') return;
+    if (!check || failed || !matchesDestination(args.path, result.saved_path)) return;
     check.path = result.saved_path;
     check.verified = result.criterion === 'file_content' && result.sha256 === check.digest && result.verified === true;
     turn.toolCallIds.set(id, check.verified);
@@ -116,6 +116,14 @@ function recordOutputEvidence(turn, name, args, result, failed, id) {
       }
     }
   }
+}
+
+function matchesDestination(requested, actual) {
+  return (
+    typeof actual === 'string' &&
+    path.isAbsolute(actual) &&
+    (!path.isAbsolute(requested) || fileKey(requested) === fileKey(actual))
+  );
 }
 
 function pendingOutput(turn) {

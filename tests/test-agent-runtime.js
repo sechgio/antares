@@ -345,8 +345,12 @@ async function testFileOutputEvidence() {
     if (method === 'agent_internal_dispatch' && params.name === 'fs_write') {
       writes++;
       return { result: JSON.stringify({
-        saved_path: output,
-        ...(selfVerified ? { criterion: 'file_content', sha256, verified: true } : {}),
+        saved_path: params.params.content === 'otro destino' ? other : output,
+        ...(selfVerified ? {
+          criterion: 'file_content',
+          sha256: createHash('sha256').update(params.params.content).digest('hex'),
+          verified: true,
+        } : {}),
       }) };
     }
     if (method === 'agent_internal_dispatch' && params.name === 'fs_read') {
@@ -394,6 +398,10 @@ async function testFileOutputEvidence() {
     const self = await finish(await send([write(), close(), fauxAssistantMessage('Ronda redundante')]));
     assert(self.messages.at(-1).content === verified && faux.getPendingResponseCount() === 1,
       'la prueba aportada por la escritura permite cerrar sin lectura ni ronda adicional');
+
+    const wrongDestination = await finish(await send([write({ content: 'otro destino' }), close(), close()]));
+    assert(wrongDestination.messages.at(-1).content.includes('Queda pendiente comprobar') &&
+      wrongDestination.messages.at(-1).content.includes('conciliacion.csv'), 'el comprobante de escritura no acredita otro destino');
 
     const direct = await finish(await send([fauxAssistantMessage('4')], 'full', '¿Cuánto es 2 + 2?'));
     assert(direct.messages.at(-1).content === '4' && !direct.messages.some((message) => message.tool_calls?.length),
