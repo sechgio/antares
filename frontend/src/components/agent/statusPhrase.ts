@@ -66,6 +66,17 @@ export function liveStatus(toolLabel: string, planStep: string | null): string {
 }
 
 const FILE_VERBS: Record<string, string> = { fs_read: 'Leyendo', fs_write: 'Escribiendo', fs_edit: 'Editando' };
+const WAIT_LABELS: ReadonlyMap<unknown, string> = new Map([
+  ['time', 'Esperando para continuar'],
+  ['file', 'Esperando un archivo'],
+  ['autoimg_operation', 'Esperando a AutoIMG'],
+  ['delegation', 'Esperando a otro Bot'],
+  ['shell_job', 'Esperando el resultado del comando'],
+  ['gmail_new', 'Esperando un correo'],
+  ['outlook_new', 'Esperando un correo'],
+  ['github_run', 'Esperando a GitHub Actions'],
+  ['http', 'Esperando respuesta del sitio'],
+]);
 
 function compactToolStatus(tool: string): string {
   if (tool === 'fs_search' || tool === 'fs_list') return 'Buscando el archivo';
@@ -78,6 +89,7 @@ function compactToolStatus(tool: string): string {
 export function activityText(call?: { name: string; params?: Record<string, unknown> }, compact = false): string {
   const tool = call?.name;
   if (!tool) return 'Trabajando en ello';
+  if (tool === 'wait_event') return WAIT_LABELS.get(call.params?.kind) ?? 'Esperando un evento';
   if (compact) return compactToolStatus(tool);
   const path = call.params?.path;
   const file = typeof path === 'string' ? path.split(/[\\/]/).pop() : '';
