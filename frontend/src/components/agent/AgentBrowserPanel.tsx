@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -45,6 +45,26 @@ const EMPTY: AgentBrowserState = {
 const MAX_USER_TABS = 8;
 const MENU_ITEM =
   'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-base text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)] disabled:pointer-events-none disabled:opacity-40';
+
+// Hidden until the native page steps aside, or it would paint over the menu.
+function useMenuVisibility(
+  popupRef: RefObject<HTMLElement | null>,
+  pageRef: RefObject<HTMLElement | null>,
+  position: unknown,
+  pageOnTop: boolean,
+): 'visible' | 'hidden' {
+  const [overPage, setOverPage] = useState(false);
+  // No deps: the menu's size changes with its content, so it is measured after every render.
+  useLayoutEffect(() => {
+    const popup = popupRef.current;
+    const page = pageRef.current;
+    if (!position || !popup || !page) return;
+    const a = popup.getBoundingClientRect();
+    const b = page.getBoundingClientRect();
+    setOverPage(a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
+  });
+  return position && !(pageOnTop && overPage) ? 'visible' : 'hidden';
+}
 
 export default function AgentBrowserPanel({
   onClose,
@@ -115,16 +135,7 @@ export default function AgentBrowserPanel({
     if (!editing) setAddress(state.url);
   }, [state.url, editing]);
 
-  const [menuOverPage, setMenuOverPage] = useState(false);
-  const banner = !userTab && (state.user_control || busySeconds > 0);
-  useLayoutEffect(() => {
-    const popup = menu.popupRef.current;
-    const page = viewportRef.current;
-    if (!menu.position || !popup || !page) return;
-    const a = popup.getBoundingClientRect();
-    const b = page.getBoundingClientRect();
-    setMenuOverPage(a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
-  }, [menu.position, menu.popupRef, engines, shot, banner]);
+  const menuVisibility = useMenuVisibility(menu.popupRef, viewportRef, menu.position, pageOnTop);
 
   useEffect(() => {
     if (!menu.isOpen) return undefined;
@@ -376,8 +387,7 @@ export default function AgentBrowserPanel({
               style={{
                 top: menu.position?.top ?? -9999,
                 left: menu.position?.left ?? -9999,
-                // Hidden until the native page steps aside, or it would paint over the menu.
-                visibility: menu.position && !(pageOnTop && menuOverPage) ? 'visible' : 'hidden',
+                visibility: menuVisibility,
               }}
             >
               {!userTab && (

@@ -146,6 +146,11 @@ function ConnectedSummary({ connected, onClick }: { connected: ConnectionProvide
   );
 }
 
+function emptyMessage(hasProviders: boolean, query: string): string {
+  if (!hasProviders) return 'No hay complementos configurados en el catálogo.';
+  return query ? `Sin resultados para «${query}».` : 'Todavía no hay complementos conectados.';
+}
+
 export default function ConnectionsView({ detailId, onDetailChange, onProvidersChange }: Props) {
   const { addToast } = useToast();
   const { confirm } = useDialog();
@@ -371,11 +376,7 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
 
               {!groups.length && (
                 <p className="mt-12 text-center text-base text-[var(--text-muted)]">
-                  {providers.length
-                    ? search.trim()
-                      ? `Sin resultados para «${search.trim()}».`
-                      : 'Todavía no hay complementos conectados.'
-                    : 'No hay complementos configurados en el catálogo.'}
+                  {emptyMessage(providers.length > 0, search.trim())}
                 </p>
               )}
             </>

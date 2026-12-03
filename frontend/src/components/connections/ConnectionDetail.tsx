@@ -113,6 +113,61 @@ function ScopeChips({ p }: { p: ConnectionProviderSpec }) {
   );
 }
 
+function OutcomeNotice({ p, outcome, connecting, onDismiss, onRetry, onClose }: {
+  p: ConnectionProviderSpec;
+  outcome?: ConnectOutcome | null;
+  connecting: boolean;
+  onDismiss?: () => void;
+  onRetry: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <>
+      {outcome?.kind === 'done' && p.connected && (
+        <div className="rounded-xl bg-[color:color-mix(in_srgb,var(--accent-green)_10%,transparent)] px-4 py-4 text-center" role="status">
+          <p className="text-base font-medium text-[var(--text-primary)]">{p.label} está conectado</p>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">El agente puede usar sus herramientas desde su siguiente turno.</p>
+          <Button size="sm" className="mt-3.5" onClick={onClose}>Listo</Button>
+        </div>
+      )}
+      {outcome?.kind === 'failed' && !connecting && !p.connected && (
+        <div className="rounded-xl border border-[color:color-mix(in_srgb,var(--accent-red)_35%,transparent)] px-4 py-4 text-center" role="alert">
+          <p className="text-base font-medium text-[var(--text-primary)]">No se pudo conectar {p.label}</p>
+          <p className="mt-1 break-words text-sm text-[var(--text-secondary)]">{outcome.error}</p>
+          <div className="mt-3.5 flex justify-center gap-2">
+            <Button size="sm" variant="ghost" onClick={onDismiss}>Cerrar aviso</Button>
+            {p.configured && <Button size="sm" onClick={onRetry}>Reintentar</Button>}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ConnectedActions({ p, onConnect, onDisableMail, onDisconnect }: Pick<Props, 'onConnect' | 'onDisableMail' | 'onDisconnect'> & {
+  p: ConnectionProviderSpec;
+}) {
+  return (
+    <>
+      {p.mail_enabled !== undefined && (
+        <Button size="sm" variant="secondary" className="w-full"
+          onClick={() => p.mail_enabled ? onDisableMail?.(p) : onConnect(p, true)}>
+          {p.mail_enabled ? 'Desactivar borradores y envío' : 'Activar borradores y envío'}
+        </Button>
+      )}
+      <div className="flex gap-2">
+        <Button size="sm" variant="secondary" className="flex-1" onClick={() => onConnect(p)}>Volver a autorizar</Button>
+        <Button size="sm" variant="ghost" className="flex-1 !text-[var(--accent-red)]" onClick={() => onDisconnect(p)}>
+          Desconectar
+        </Button>
+      </div>
+      {p.expiry_date && (
+        <p className="text-xs text-[var(--text-muted)]">El token caduca el {new Date(p.expiry_date).toLocaleString('es')}</p>
+      )}
+    </>
+  );
+}
+
 export default function ConnectionDetail({
   provider: p,
   connecting,
@@ -155,18 +210,21 @@ export default function ConnectionDetail({
   };
 
   // Sin credenciales todavía, guardar es el paso previo a conectar: el mismo botón hace las dos cosas.
-  const save = async (thenConnect: boolean) => {
+  const persist = async (then: () => void) => {
+    if (!(await onSaveCreds(p, { clientId, clientSecret }))) return;
+    setClientId('');
+    setClientSecret('');
+    then();
+  };
+
+  const save = async (then: () => void) => {
     if (!clientId.trim()) {
       addToast({ message: 'Introduce el Client ID de tu app', type: 'error' });
       return;
     }
     setSaving(true);
     try {
-      const ok = await onSaveCreds(p, { clientId, clientSecret });
-      if (!ok) return;
-      setClientId('');
-      setClientSecret('');
-      if (thenConnect) onConnect(p);
+      await persist(then);
     } finally {
       setSaving(false);
     }
@@ -240,23 +298,7 @@ export default function ConnectionDetail({
             <Note>{p.label} todavía no da herramientas al agente: la conexión solo guarda la autorización.</Note>
           )}
 
-          {outcome?.kind === 'done' && p.connected && (
-            <div className="rounded-xl bg-[color:color-mix(in_srgb,var(--accent-green)_10%,transparent)] px-4 py-4 text-center" role="status">
-              <p className="text-base font-medium text-[var(--text-primary)]">{p.label} está conectado</p>
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">El agente puede usar sus herramientas desde su siguiente turno.</p>
-              <Button size="sm" className="mt-3.5" onClick={onClose}>Listo</Button>
-            </div>
-          )}
-          {outcome?.kind === 'failed' && !connecting && !p.connected && (
-            <div className="rounded-xl border border-[color:color-mix(in_srgb,var(--accent-red)_35%,transparent)] px-4 py-4 text-center" role="alert">
-              <p className="text-base font-medium text-[var(--text-primary)]">No se pudo conectar {p.label}</p>
-              <p className="mt-1 break-words text-sm text-[var(--text-secondary)]">{outcome.error}</p>
-              <div className="mt-3.5 flex justify-center gap-2">
-                <Button size="sm" variant="ghost" onClick={onDismissOutcome}>Cerrar aviso</Button>
-                {p.configured && <Button size="sm" onClick={() => onConnect(p)}>Reintentar</Button>}
-              </div>
-            </div>
-          )}
+          <OutcomeNotice p={p} outcome={outcome} connecting={connecting} onDismiss={onDismissOutcome} onRetry={() => onConnect(p)} onClose={onClose} />
 
           {connecting ? (
             <div className="rounded-xl border border-[var(--border-subtle)] px-4 py-4 text-center" role="status">
@@ -275,23 +317,7 @@ export default function ConnectionDetail({
               </div>
             </div>
           ) : p.connected ? (
-            <>
-              {p.mail_enabled !== undefined && (
-                <Button size="sm" variant="secondary" className="w-full"
-                  onClick={() => p.mail_enabled ? onDisableMail?.(p) : onConnect(p, true)}>
-                  {p.mail_enabled ? 'Desactivar borradores y envío' : 'Activar borradores y envío'}
-                </Button>
-              )}
-              <div className="flex gap-2">
-                <Button size="sm" variant="secondary" className="flex-1" onClick={() => onConnect(p)}>Volver a autorizar</Button>
-                <Button size="sm" variant="ghost" className="flex-1 !text-[var(--accent-red)]" onClick={() => onDisconnect(p)}>
-                  Desconectar
-                </Button>
-              </div>
-              {p.expiry_date && (
-                <p className="text-xs text-[var(--text-muted)]">El token caduca el {new Date(p.expiry_date).toLocaleString('es')}</p>
-              )}
-            </>
+            <ConnectedActions p={p} onConnect={onConnect} onDisableMail={onDisableMail} onDisconnect={onDisconnect} />
           ) : p.configured ? (
             <>
               {attention && p.status_message && <Note tone="attention">{p.status_message}</Note>}
@@ -323,7 +349,7 @@ export default function ConnectionDetail({
                 </button>
               )}
               {credentialFields}
-              <Button className="w-full" disabled={saving || !clientId.trim()} onClick={() => void save(true)}>
+              <Button className="w-full" disabled={saving || !clientId.trim()} onClick={() => void save(() => onConnect(p))}>
                 {saving ? 'Guardando…' : 'Guardar y conectar'}
               </Button>
             </>
@@ -347,7 +373,7 @@ export default function ConnectionDetail({
                     <ExternalLink size={12} />
                   </button>
                 ) : <span />}
-                <Button size="sm" variant="secondary" disabled={saving || !clientId.trim()} onClick={() => void save(false)}>
+                <Button size="sm" variant="secondary" disabled={saving || !clientId.trim()} onClick={() => void save(() => {})}>
                   Actualizar credenciales
                 </Button>
               </div>

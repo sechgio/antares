@@ -315,13 +315,17 @@ function mount(electron) {
   }
 }
 
-function dock(bounds, hidden = false) {
-  const valid =
-    bounds &&
+function validBounds(bounds) {
+  return (
+    !!bounds &&
     ['x', 'y', 'width', 'height'].every((key) => Number.isFinite(Number(bounds[key]))) &&
     Number(bounds.width) > 0 &&
-    Number(bounds.height) > 0;
-  docked = valid ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } : null;
+    Number(bounds.height) > 0
+  );
+}
+
+function dock(bounds, hidden = false) {
+  docked = validBounds(bounds) ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } : null;
   dockHidden = !!docked && hidden === true;
   mount(require('electron'));
   return state();

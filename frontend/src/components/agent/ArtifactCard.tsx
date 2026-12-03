@@ -73,6 +73,17 @@ export default function ArtifactCard(props: {
   return <DocumentArtifactCard {...props} artifact={props.artifact} />;
 }
 
+function receiptStatus(receipt: NonNullable<AgentDocumentArtifact['receipt']>): string {
+  return receipt.status === 'failed' ? 'Falló'
+      : receipt.status === 'submitted' ? 'Enviado'
+        : receipt.status === 'uncertain' ? 'Incierto'
+          : receipt.approval_source === 'rule' ? 'Permitido por regla'
+            : receipt.approval_source === 'web' ? 'Permitido por regla web'
+            : receipt.approval_source === 'full' ? 'Permitido por acceso completo'
+              : receipt.approval_source === 'manual' ? 'Permitido por ti'
+                : receipt.approval_source === 'cancel' ? 'Cancelado' : 'Ejecutado';
+}
+
 function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: {
   artifact: AgentDocumentArtifact; sessionId: string; onRefresh: () => void; onOpenModule?: (module: string, id?: string) => void;
 }) {
@@ -93,16 +104,7 @@ function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: 
   const file = artifact.files[fileIndex];
   const isReviewed = (reviewed || artifact.reviewed?.[String(fileIndex)]) === file.sha256;
   const receipt = artifact.receipt;
-  const receiptText = receipt
-    ? receipt.status === 'failed' ? 'Falló'
-      : receipt.status === 'submitted' ? 'Enviado'
-        : receipt.status === 'uncertain' ? 'Incierto'
-          : receipt.approval_source === 'rule' ? 'Permitido por regla'
-            : receipt.approval_source === 'web' ? 'Permitido por regla web'
-            : receipt.approval_source === 'full' ? 'Permitido por acceso completo'
-              : receipt.approval_source === 'manual' ? 'Permitido por ti'
-                : receipt.approval_source === 'cancel' ? 'Cancelado' : 'Ejecutado'
-    : '';
+  const receiptText = receipt ? receiptStatus(receipt) : '';
 
   const action = async (operation: 'preview' | 'review' | 'open' | 'open_in_browser' | 'save' | 'print', requestedPage = page) => {
     if (busy) return;

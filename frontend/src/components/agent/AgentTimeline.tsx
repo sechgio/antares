@@ -753,23 +753,35 @@ export function placeArtifacts(turns: TimelineTurn[], artifacts: AgentArtifact[]
   return placed;
 }
 
-export function placePanels(turns: TimelineTurn[], panels: AgentPanel[], showUnlinked = true): Map<number, AgentPanel[]> {
-  const assistants = turns.filter((turn) => turn.role === 'assistant');
-  const owners = new Map<string, typeof assistants>();
+type AssistantTimelineTurn = Extract<TimelineTurn, { role: 'assistant' }>;
+
+function callOwners(assistants: AssistantTimelineTurn[]): Map<string, AssistantTimelineTurn[]> {
+  const owners = new Map<string, AssistantTimelineTurn[]>();
   for (const turn of assistants) {
     for (const call of turn.messages.flatMap((message) => message.tool_calls ?? [])) {
       const list = owners.get(call.id) ?? [];
       if (!list.includes(turn)) owners.set(call.id, [...list, turn]);
     }
   }
-  const startedBy = (candidates: typeof assistants, at: number) =>
-    [...candidates].reverse().find((turn) => (turn.messages[0].ts ?? 0) <= at);
+  return owners;
+}
+
+function startedBy(candidates: AssistantTimelineTurn[], at: number): AssistantTimelineTurn | undefined {
+  return [...candidates].reverse().find((turn) => (turn.messages[0].ts ?? 0) <= at);
+}
+
+function panelTurn(candidates: AssistantTimelineTurn[] | undefined, fallback: AssistantTimelineTurn[], at: number): AssistantTimelineTurn | undefined {
+  if (!candidates) return startedBy(fallback, at);
+  if (candidates.length === 1) return candidates[0];
+  return startedBy(candidates, at) ?? candidates[0];
+}
+
+export function placePanels(turns: TimelineTurn[], panels: AgentPanel[], showUnlinked = true): Map<number, AgentPanel[]> {
+  const assistants = turns.filter((turn) => turn.role === 'assistant');
+  const owners = callOwners(assistants);
   const placed = new Map<number, AgentPanel[]>();
   for (const panel of panels) {
-    const candidates = owners.get(panel.call_id);
-    const turn = candidates
-      ? candidates.length === 1 ? candidates[0] : startedBy(candidates, panel.created_at) ?? candidates[0]
-      : showUnlinked ? startedBy(assistants, panel.created_at) : undefined;
+    const turn = panelTurn(owners.get(panel.call_id), showUnlinked ? assistants : [], panel.created_at);
     if (!turn) continue;
     placed.set(turn.key, [...(placed.get(turn.key) ?? []), panel]);
   }

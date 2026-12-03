@@ -94,7 +94,8 @@ function draftNodes(text: string, mentionables: Mentionables): Node[] {
   const nodes: Node[] = [];
   let start = 0;
   for (const match of text.matchAll(MENTION_PATTERN)) {
-    const label = match[0].startsWith('@') ? mentionLabel(match[0], mentionables) : undefined;
+    // Code spans start with a backtick, so they never match a mention token.
+    const label = mentionLabel(match[0], mentionables);
     if (!label) continue;
     nodes.push(document.createTextNode(text.slice(start, match.index)));
     const mention = document.createElement('span');

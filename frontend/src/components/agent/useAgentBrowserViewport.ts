@@ -22,6 +22,14 @@ function viewportBounds(element: HTMLElement) {
   };
 }
 
+function boundsMessage(bounds: ReturnType<typeof viewportBounds> | null, hidden: boolean) {
+  return {
+    key: (hidden ? 'hidden:' : '') + JSON.stringify(bounds),
+    shown: !!bounds && !hidden,
+    payload: hidden ? { bounds, hidden } : { bounds },
+  };
+}
+
 export default function useAgentBrowserViewport({
   viewportRef,
   panelRef,
@@ -55,7 +63,9 @@ export default function useAgentBrowserViewport({
   }, []);
 
   useEffect(() => {
-    if (!open) releaseFrozen();
+    if (open) return;
+    releaseFrozen();
+    setPageOnTop(false);
   }, [open, releaseFrozen]);
 
   const dockViewport = useCallback(async () => {
@@ -81,15 +91,14 @@ export default function useAgentBrowserViewport({
     if (!element) return undefined;
     mountedRef.current = true;
     let frame = 0;
-    const sendBounds = (bounds: ReturnType<typeof viewportBounds> | null, hidden = false) => {
-      const key = (hidden ? 'hidden:' : '') + JSON.stringify(bounds);
+    const sendBounds = (bounds: ReturnType<typeof viewportBounds> | null, hidden?: boolean) => {
+      const { key, shown, payload } = boundsMessage(bounds, hidden === true);
       if (key === boundsKeyRef.current) return null;
       boundsKeyRef.current = key;
-      const shown = !!bounds && !hidden;
       dockedRef.current = shown;
       // The native page paints above the DOM: report it on top as soon as it docks, off only once it has left.
-      if (shown) setPageOnTop(true);
-      const request = agentApi.agentBrowser('bounds', hidden ? { bounds, hidden } : { bounds });
+      setPageOnTop((current) => current || shown);
+      const request = agentApi.agentBrowser('bounds', payload);
       void request.then(
         () => {
           if (!shown && boundsKeyRef.current === key) setPageOnTop(false);
@@ -226,7 +235,7 @@ export default function useAgentBrowserViewport({
   return {
     frozenPage,
     pagePaused,
-    pageOnTop: pageOnTop && open,
+    pageOnTop,
     annotatingRef,
     capturingRef,
     reportRef,
