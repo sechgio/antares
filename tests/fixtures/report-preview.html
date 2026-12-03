@@ -223,6 +223,31 @@
             object-fit: fill;
         }
 
+        .layout-7,
+        .layout-8,
+        .layout-9 {
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            grid-template-rows: repeat(3, minmax(0, 1fr));
+        }
+
+        .layout-7 .photo-item,
+        .layout-8 .photo-item,
+        .layout-9 .photo-item {
+            grid-column: span 2;
+        }
+
+        .layout-7 .photo-item:nth-child(7) {
+            grid-column: 3 / span 2;
+        }
+
+        .layout-8 .photo-item:nth-child(7) {
+            grid-column: 2 / span 2;
+        }
+
+        .layout-8 .photo-item:nth-child(8) {
+            grid-column: 4 / span 2;
+        }
+
         .photo-item {
             border: 1px solid #ddd;
             background: #fff;
@@ -336,8 +361,8 @@
             {% if img_count == 0 %}
             <div class="no-photos">No se encontraron imágenes asociadas a esta orden.</div>
             {% else %}
-            <div class="photo-grid layout-{{ img_count if img_count in [1, 2, 3, 4, 5, 6] else '6' }}">
-                {% for img in report.images[:6] %}
+            <div class="photo-grid layout-{{ img_count if img_count < 9 else 9 }}">
+                {% for img in report.images[:9] %}
                 <div class="photo-item">
                     <img src="{{ img.path }}" alt="{{ img.name }}">
                 </div>
