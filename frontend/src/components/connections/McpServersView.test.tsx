@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { agentApi } from '../../api/agentApi';
 import { mcpApi } from '../../api/mcpApi';
 import McpServersView from './McpServersView';
 
@@ -13,16 +14,17 @@ beforeEach(() => {
   vi.spyOn(mcpApi, 'mcpServersList').mockResolvedValue({ servers: [{ id: 's1', name: 'Servidor local', transport: 'stdio',
     url: '', command: 'python', args: ['mcp.py'], secret_keys: ['API_KEY'], tools_count: 1 }] });
   vi.spyOn(mcpApi, 'mcpServerTools').mockResolvedValue({ tools: [{ name: 'search', description: 'Buscar', enabled: true }] });
+  vi.spyOn(agentApi, 'agentPolicyGet').mockResolvedValue({ rules: {}, scoped_rules: [], audit: [] });
 });
 
 it('revierte la selección si falla su persistencia y muestra sólo las claves públicas', async () => {
   const toggle = vi.spyOn(mcpApi, 'mcpServerToolSet').mockRejectedValue(new Error('Disco no disponible'));
   render(<McpServersView />);
   fireEvent.click(await screen.findByRole('button', { name: /1 herramientas/ }));
-  const control = await screen.findByRole('switch', { name: 'Habilitar search' });
-  fireEvent.click(control);
+  const group = await screen.findByRole('group', { name: 'Permiso de search' });
+  fireEvent.click(within(group).getByRole('button', { name: 'Bloquear' }));
   await waitFor(() => expect(toggle).toHaveBeenCalledWith('s1', 'search', false));
-  await waitFor(() => expect(control).toHaveAttribute('aria-checked', 'true'));
+  await waitFor(() => expect(within(group).getByRole('button', { name: 'Preguntar' })).toHaveAttribute('aria-pressed', 'true'));
   expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   expect(screen.getByText('Claves: API_KEY')).toBeInTheDocument();
 });
@@ -53,4 +55,22 @@ it('no registra un servidor stdio si se rechaza la confirmación de ejecución n
   await waitFor(() => expect(dialogConfirm).toHaveBeenCalled());
   expect(add).not.toHaveBeenCalled();
   expect(addToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+});
+
+it('«Permitir» guarda una regla con alcance mcp y la marca de escritura se ve', async () => {
+  vi.mocked(mcpApi.mcpServerTools).mockResolvedValue({ tools: [
+    { name: 'search', description: 'Buscar', enabled: true, read_only: true },
+    { name: 'create', description: 'Crear', enabled: true },
+  ] });
+  const set = vi.spyOn(agentApi, 'agentPolicyScopedRulesSet').mockImplementation(async (scoped_rules) => ({ rules: {}, scoped_rules, audit: [] }));
+  const toggle = vi.spyOn(mcpApi, 'mcpServerToolSet');
+  render(<McpServersView />);
+  fireEvent.click(await screen.findByRole('button', { name: /1 herramientas/ }));
+  const group = await screen.findByRole('group', { name: 'Permiso de create' });
+  expect(screen.getByText('Lectura')).toBeInTheDocument();
+  expect(screen.getByText('Escritura')).toBeInTheDocument();
+  fireEvent.click(within(group).getByRole('button', { name: 'Permitir' }));
+  await waitFor(() => expect(set).toHaveBeenCalledWith([{ scope: 'mcp', value: 's1/create', decision: 'allow' }]));
+  expect(toggle).not.toHaveBeenCalled();
+  await waitFor(() => expect(within(group).getByRole('button', { name: 'Permitir' })).toHaveAttribute('aria-pressed', 'true'));
 });

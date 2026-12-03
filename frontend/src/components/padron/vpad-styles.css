@@ -2243,7 +2243,6 @@
     border-radius: var(--radius-xl);
     width: 100%;
     max-width: 400px;
-    box-shadow: var(--shadow-lg);
     overflow: hidden;
     animation: vpadScaleIn 0.2s ease-out forwards;
 }

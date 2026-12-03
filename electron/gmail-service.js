@@ -158,4 +158,7 @@ function mailRequest(endpoint, tokens, data) {
   }, { pinnedTokens: tokens, raw: endpoint === '/send' });
 }
 
-module.exports = { TOOLS, context, run, search, triggerMetadata, mailRequest };
+// Proveedores de Complementos cuya conexión activa estas herramientas.
+const PROVIDERS = ['google'];
+
+module.exports = { TOOLS, PROVIDERS, context, run, search, triggerMetadata, mailRequest };

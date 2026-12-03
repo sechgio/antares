@@ -1,0 +1,133 @@
+import { useEffect, useState } from 'react';
+import { Check } from 'lucide-react';
+import { onNotify } from '../../api';
+import type { AgentToolCall } from '../../api/agentApi';
+import { connectionsApi, type ConnectionProviderSpec } from '../../api/connectionsApi';
+import { ProviderIcon } from '../connections/connectionIcons';
+import { CATALOG_PILL, PILL_QUIET, PILL_SOLID } from '../complementos/catalogParts';
+
+export type ConnectionRequest = { provider: string; label?: string; reason?: string };
+
+const CONNECTION_CODES = new Set([
+  'connection_required',
+  'connection_reauth_required',
+  'connection_missing_scopes',
+  'connection_unavailable',
+]);
+
+function parse(result: string | null | undefined): Record<string, unknown> | null {
+  if (!result) return null;
+  try {
+    const value: unknown = JSON.parse(result);
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+// La tarjeta aparece cuando el agente la pide con connection_request o cuando una herramienta
+// falla porque su app no está conectada o perdió la autorización.
+export function readConnectionRequest(call: AgentToolCall): ConnectionRequest | null {
+  const result = parse(call.result);
+  if (!result) return null;
+  if (call.name === 'connection_request' && call.status === 'done') {
+    const request = result.connection_request;
+    if (!request || typeof request !== 'object') return null;
+    const { provider, label, reason } = request as Record<string, unknown>;
+    if (typeof provider !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(provider)) return null;
+    return {
+      provider,
+      ...(typeof label === 'string' ? { label: label.slice(0, 60) } : {}),
+      ...(typeof reason === 'string' && reason.trim() ? { reason: reason.slice(0, 200) } : {}),
+    };
+  }
+  if (typeof result.code === 'string' && CONNECTION_CODES.has(result.code) && typeof result.provider === 'string') {
+    return /^[a-z0-9_-]{1,64}$/.test(result.provider) ? { provider: result.provider } : null;
+  }
+  return null;
+}
+
+export function AgentConnectionRequestCard({
+  request,
+  onOpen,
+  onContinue,
+}: {
+  request: ConnectionRequest;
+  onOpen: ((provider: string) => void) | undefined;
+  onContinue: ((text: string) => void) | undefined;
+}) {
+  const [spec, setSpec] = useState<ConnectionProviderSpec | null>(null);
+  const [continued, setContinued] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      void connectionsApi
+        .connectionsProviders()
+        .then((res) => {
+          if (alive) setSpec(res.providers.find((p) => p.id === request.provider) ?? null);
+        })
+        .catch(() => {});
+    load();
+    const off = onNotify((method, params) => {
+      const changed = (params ?? {}) as { provider?: string };
+      if (method === 'connections.changed' && (!changed.provider || changed.provider === request.provider)) load();
+    });
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [request.provider]);
+
+  const label = spec?.label ?? request.label ?? request.provider;
+  const connected = spec?.connected === true;
+  const waiting = spec?.state === 'connecting';
+
+  return (
+    <section
+      aria-label={`Conectar ${label}`}
+      className="flex items-center gap-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-3"
+    >
+      <ProviderIcon providerId={request.provider} label={label} size={36} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-base font-semibold text-[var(--text-primary)]">
+          {connected ? `${label} conectado` : `Conecta ${label}`}
+        </p>
+        <p className="mt-0.5 line-clamp-2 text-sm text-[var(--text-muted)]">
+          {connected
+            ? 'El agente ya puede usar sus herramientas.'
+            : request.reason || `El agente necesita acceso a ${label} para seguir con la tarea.`}
+        </p>
+      </div>
+      {connected ? (
+        <button
+          type="button"
+          disabled={continued || !onContinue}
+          onClick={() => {
+            setContinued(true);
+            onContinue?.(`Ya conecté ${label}. Continúa con la tarea.`);
+          }}
+          className={`${CATALOG_PILL} ${continued ? PILL_QUIET : PILL_SOLID} disabled:cursor-default`}
+        >
+          {continued ? (
+            <>
+              <Check size={14} aria-hidden className="mr-1" />
+              Enviado
+            </>
+          ) : (
+            'Continuar'
+          )}
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={!onOpen}
+          onClick={() => onOpen?.(request.provider)}
+          className={`${CATALOG_PILL} ${PILL_SOLID}`}
+        >
+          {waiting ? 'Conectando…' : 'Conectar'}
+        </button>
+      )}
+    </section>
+  );
+}

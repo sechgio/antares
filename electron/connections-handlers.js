@@ -32,6 +32,7 @@ async function handleConnectionsCall(method, params = {}) {
             ...(spec.auth.mail_scopes.length ? { mail_scopes: spec.auth.mail_scopes } : {}),
             redirect_hint: `http://127.0.0.1:${spec.auth.callback_port}${spec.auth.callback_path}`,
             category: spec.category,
+            agent_tools: spec.agent_tools,
             ...(await session.getStatus(spec.id)),
           })),
         );

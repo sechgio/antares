@@ -339,7 +339,7 @@ function CustomModelEditor({
         aria-modal="true"
         aria-labelledby={`${baseId}-title`}
         tabIndex={-1}
-        className="flex max-h-[min(90vh,720px)] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--bg-base)] shadow-lg animate-scale-in"
+        className="flex max-h-[min(90vh,720px)] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--bg-base)] animate-scale-in"
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !form.saving) {
             event.stopPropagation();

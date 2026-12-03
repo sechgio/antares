@@ -3,6 +3,7 @@ from __future__ import annotations
 from backend.core.exceptions import ValidationError
 from backend.core.integrations import ai_providers as _ai_providers
 from backend.core.integrations import connections as _connections
+from backend.core.integrations import mcp_servers as _mcp_servers
 from backend.core.integrations.types import JsonObject
 from backend.handlers.common import validate_params, with_locale
 
@@ -15,9 +16,23 @@ def _connection_token_put(params: JsonObject) -> JsonObject:
     if not isinstance(tokens, dict) or not isinstance(tokens.get("access_token"), str):
         raise ValidationError("tokens debe contener access_token")
     try:
-        return _connections.put_tokens(provider, dict(tokens))
+        stored = _connections.put_tokens(provider, dict(tokens))
+        _sync_provider_server(provider, connected=True)
+        return stored
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
+
+
+def _sync_provider_server(provider: str, *, connected: bool) -> None:
+    """Un complemento con MCP remoto publica sus herramientas al agente solo mientras está conectado."""
+    spec = _connections.get_provider(provider)
+    mcp = spec.get("mcp") if isinstance(spec.get("mcp"), dict) else None
+    if mcp is None or not isinstance(mcp.get("url"), str):
+        return
+    if connected:
+        _mcp_servers.ensure_provider_server(provider, str(spec.get("label") or provider), mcp["url"])
+    else:
+        _mcp_servers.remove_provider_server(provider)
 
 
 @with_locale
@@ -25,7 +40,9 @@ def _connection_token_put(params: JsonObject) -> JsonObject:
 def _connection_token_delete(params: JsonObject) -> JsonObject:
     provider = str(params["provider"])
     try:
-        return _connections.delete_tokens(provider)
+        deleted = _connections.delete_tokens(provider)
+        _sync_provider_server(provider, connected=False)
+        return deleted
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
 

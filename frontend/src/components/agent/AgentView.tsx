@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentFilePreviewTarget } from '../../api/agentApi';
-import { FilePreviewContext } from './filePreviewContext';
+import { FileForwardContext, FilePreviewContext } from './filePreviewContext';
 import { PanelLeftClose, PanelLeftOpen, Settings2, X } from 'lucide-react';
 import {
   agentApi,
@@ -542,6 +542,11 @@ export default function AgentView({
     },
     [sessionId],
   );
+  const forwardResource = (resource: string) => {
+    if (!sessionId) return;
+    void queue.attachToDraft(async () =>
+      (await agentApi.agentAttach('files', { session_id: sessionId, resources: [resource] })).attachments);
+  };
   const evidenceTurn = useCallback((evidence: PlanEvidence) => (
     evidence.kind === 'tool_call'
       ? turns.find((turn) => turn.role === 'assistant' && turn.messages.some((message) =>
@@ -581,6 +586,7 @@ export default function AgentView({
 
   return (
     <FilePreviewContext.Provider value={previewResource}>
+    <FileForwardContext.Provider value={forwardResource}>
       <div
         className="agent-workspace relative flex h-full min-h-0 bg-[var(--bg-surface)]"
         onKeyDown={(e) => {
@@ -657,6 +663,15 @@ export default function AgentView({
             acceptedProposals={sidebar.acceptedProposals}
             onReviewProfile={(proposal) => sidebar.setEditing({ proposal })}
             onOpenProfile={openProfileSession}
+            onContinue={(text) =>
+              void queue.sendToSession({
+                session: sessionId,
+                text,
+                requestId: crypto.randomUUID(),
+                attachments: [],
+                correction: false,
+              })
+            }
           />
           <div className="mx-auto w-full max-w-[800px] shrink-0 px-4 pb-3">
             {rooms.length > 0 && <RoomRoster rooms={rooms} />}
@@ -851,6 +866,7 @@ export default function AgentView({
           )}
         <AgentToolsPopover agentTools={agentTools} sessionId={sessionId} />
       </div>
+    </FileForwardContext.Provider>
     </FilePreviewContext.Provider>
   );
 }

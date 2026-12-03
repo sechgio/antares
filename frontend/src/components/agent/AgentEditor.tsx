@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, LayoutTemplate, Pencil, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Check, ChevronLeft, ChevronRight, LayoutTemplate, Pencil, X } from 'lucide-react';
 import { agentApi, type AgentMemoryScope, type AgentModelRef, type AgentProfile, type AgentRole, type AgentToolSpec } from '../../api/agentApi';
 import type { AiProviderSpec } from '../../api/aiProvidersApi';
 import { errorMessage } from '../../utils/errors';
@@ -17,21 +17,18 @@ import BotTemplatePicker from './BotTemplatePicker';
 import ModelPicker from './ModelPicker';
 import { METHOD_LABELS } from './methodLabels';
 import type { AgentProfileProposal } from './AgentProfileProposalCard';
-
-const FIELD = 'grid grid-cols-[96px_1fr] items-start gap-3 px-3 py-2.5';
-const LABEL = 'pt-1.5 text-base text-[var(--text-secondary)]';
-const NO_MODEL = { provider: '', model: '' };
+import { CARD, HINT, ModelFallbacks, Row, Section, TABS, TabBar, type Tab } from './AgentEditorParts';
 
 const ROLE_HINT: Record<AgentRole, string> = {
-  explorer: 'Solo lee datos; investiga y reúne evidencia.',
-  reviewer: 'Solo lee datos; revisa, contrasta y emite un veredicto.',
-  worker: 'Puede ejecutar efectos; cada acción pedirá tu aprobación en la conversación que delega.',
+  explorer: 'Solo lee e investiga.',
+  reviewer: 'Solo lee y emite un veredicto.',
+  worker: 'Ejecuta acciones; cada una pide tu aprobación.',
 };
 
 const MEMORY_HINT: Record<AgentMemoryScope, string> = {
-  'shared-read': 'Lee la memoria general y la suya; lo que aprende queda solo para este agente.',
-  own: 'Solo lee y guarda su propia memoria; no ve la memoria general.',
-  none: 'No recibe recuerdos ni puede guardarlos.',
+  'shared-read': 'Lee la memoria general; guarda solo en la suya.',
+  own: 'Usa solo su propia memoria.',
+  none: 'Sin memoria.',
 };
 
 function editorDraft(profile: AgentProfile | null, proposal: AgentProfileProposal | undefined, mascot: string) {
@@ -83,6 +80,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
   const [saving, setSaving] = useState(false);
   const [browsingTemplates, setBrowsingTemplates] = useState(false);
   const [pickingLook, setPickingLook] = useState(false);
+  const [tab, setTab] = useState<Tab>('general');
   const savingRef = useRef(false);
   const seed = profile?.id ?? (name || 'nuevo-agente');
   const shownMascot = botMascotFor(seed, mascot);
@@ -102,10 +100,26 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
     { label: 'MCP', items: tools.filter((t) => t.kind === 'mcp') },
   ].filter((group) => group.items.length > 0), [tools]);
 
+  const allowed = (tool: string) => (allTools ? !denied.has(tool) : selected.has(tool));
+  const setAllowed = (tool: string, on: boolean) => (allTools ? setDenied : setSelected)((prev) => {
+    const next = new Set(prev);
+    if (on === allTools) next.delete(tool); else next.add(tool);
+    return next;
+  });
+  const changeAllTools = (on: boolean) => {
+    if (tools.length > 0) {
+      const names = tools.map((t) => t.name);
+      if (on) setDenied(new Set(names.filter((tool) => !selected.has(tool))));
+      else setSelected(new Set(names.filter((tool) => !denied.has(tool))));
+    }
+    setAllTools(on);
+  };
+
   const save = async () => {
     if (savingRef.current || !name.trim()) return;
     const parsedHalfLife = Number(recencyHalfLife);
     if (dreaming && (!Number.isInteger(parsedHalfLife) || parsedHalfLife < 1 || parsedHalfLife > 365)) {
+      setTab('memory');
       addToast({ message: 'La vida media de recencia debe ser un entero entre 1 y 365 días', type: 'error' });
       return;
     }
@@ -172,8 +186,203 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
     setFallbackModels(updated);
   };
 
+  const panel = (id: Tab, children: ReactNode) => (
+    <div role="tabpanel" id={`agent-panel-${id}`} aria-labelledby={`agent-tab-${id}`} hidden={tab !== id} className="space-y-6">
+      {children}
+    </div>
+  );
+
+  const identity = (
+    <>
+      <div className="flex items-center gap-4">
+        <button type="button" aria-label="Cambiar avatar" aria-expanded={pickingLook} onClick={() => setPickingLook((open) => !open)}
+          className="group relative shrink-0 rounded-xl transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]">
+          <BotAvatar seed={seed} mascot={shownMascot} color={color} name={name || 'Agente'} size={profile ? 64 : 56} />
+          <span className="absolute -bottom-1 -right-1 flex size-5 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-primary)] ring-2 ring-[var(--bg-surface)]">
+            <Pencil size={10} aria-hidden="true" />
+          </span>
+        </button>
+        <div className="min-w-0 flex-1 space-y-2">
+          <Input autoFocus required value={name} onChange={(e) => setName(e.target.value)} maxLength={60} aria-label="Nombre del agente"
+            placeholder="Nombre" className="w-full" />
+          {profile && (
+            <Input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={200}
+              aria-label="Descripción del agente" placeholder="Descripción (opcional)" className="w-full text-sm" />
+          )}
+        </div>
+      </div>
+      {pickingLook && (
+        <div role="group" aria-label="Avatar del agente" className="animate-fade-in space-y-3 rounded-xl bg-[var(--bg-base)] p-4">
+          <div className="flex items-center justify-center gap-3">
+            <Button variant="ghost" size="none" className="p-1.5" aria-label="Mascota anterior" onClick={() => stepMascot(-1)}>
+              <ChevronLeft size={16} aria-hidden="true" />
+            </Button>
+            <button type="button" tabIndex={-1} aria-hidden="true" className="opacity-50 transition-opacity hover:opacity-80" onClick={() => stepMascot(-1)}>
+              <BotAvatar seed={seed} mascot={nearMascot(-1)} color={color} name="" size={40} />
+            </button>
+            <BotAvatar seed={seed} mascot={shownMascot} color={color} name={`Mascota ${shownMascot}`} size={80} />
+            <button type="button" tabIndex={-1} aria-hidden="true" className="opacity-50 transition-opacity hover:opacity-80" onClick={() => stepMascot(1)}>
+              <BotAvatar seed={seed} mascot={nearMascot(1)} color={color} name="" size={40} />
+            </button>
+            <Button variant="ghost" size="none" className="p-1.5" aria-label="Mascota siguiente" onClick={() => stepMascot(1)}>
+              <ChevronRight size={16} aria-hidden="true" />
+            </Button>
+          </div>
+          <fieldset className="flex justify-center gap-1">
+            <legend className="sr-only">Color</legend>
+            {[{ from: '', name: 'Automático' }, ...AGENT_AVATAR_COLORS].map((item) => (
+              <label key={item.from} title={item.name} className="flex size-6 cursor-pointer items-center justify-center">
+                <input type="radio" name="agent-color" aria-label={`Color ${item.name}`} value={item.from}
+                  checked={color === item.from} onChange={() => setColor(item.from)} className="peer sr-only" />
+                <span style={{ backgroundColor: item.from || 'var(--bg-input)' }}
+                  className="flex size-5 items-center justify-center rounded-full ring-offset-1 ring-offset-[var(--bg-base)] peer-checked:ring-2 peer-checked:ring-[var(--text-primary)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent-primary)]">
+                  {color === item.from && <Check size={11} aria-hidden="true" className={item.from ? 'text-on-color' : 'text-[var(--text-primary)]'} />}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        </div>
+      )}
+    </>
+  );
+
+  const editTabs = profile && (
+    <>
+      {panel('general', (
+        <>
+          <div className="space-y-4">{identity}</div>
+          <AgentInstructionsFields value={guidance} onChange={setGuidance} showHouseRules />
+          <label className="block space-y-1.5">
+            <span className="block text-sm text-[var(--text-secondary)]">Mensaje inicial</span>
+            <Input value={starter} onChange={(e) => setStarter(e.target.value)} maxLength={500}
+              aria-label="Mensaje inicial del agente" placeholder="Se escribe al abrir una conversación" className="w-full" />
+          </label>
+        </>
+      ))}
+      {panel('model', (
+        <>
+          <Section title="Modelos">
+            <div className={CARD}>
+              <Row label="Modelo propio" hint="Para encargos delegados; si no, hereda el de la conversación.">
+                <Toggle
+                  checked={Boolean(model)}
+                  disabled={!model && providers.length === 0}
+                  aria-label="Usar un modelo propio del agente"
+                  onChange={(on) => setModel(on && providers[0]
+                    ? { provider: providers[0].id, model: providers[0].default_model }
+                    : null)}
+                />
+              </Row>
+              {model && <div className="py-2.5"><ModelPicker providers={providers} value={model} onChange={setModel} /></div>}
+              {(providers.length > 0 || fallbackModels.length > 0 || internalModel) && (
+                <ModelFallbacks providers={providers} fallbackModels={fallbackModels} setFallbackModels={setFallbackModels}
+                  selectFallback={selectFallback} internalModel={internalModel} setInternalModel={setInternalModel} />
+              )}
+            </div>
+          </Section>
+          <Section title="Presupuesto diario">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="space-y-1.5">
+                <span className="block px-1 text-sm text-[var(--text-secondary)]">Tokens</span>
+                <Input type="number" inputMode="numeric" min={1000} step={1000} value={dailyTokens}
+                  onChange={(e) => setDailyTokens(e.target.value)} aria-label="Presupuesto diario de tokens"
+                  placeholder="Sin límite" className="w-full" />
+              </label>
+              <label className="space-y-1.5">
+                <span className="block px-1 text-sm text-[var(--text-secondary)]">USD</span>
+                <Input type="number" inputMode="decimal" min={0} step="any" value={dailyUsd}
+                  onChange={(e) => setDailyUsd(e.target.value)} aria-label="Presupuesto diario en USD"
+                  placeholder="Sin límite" className="w-full" />
+              </label>
+            </div>
+            <p className={`${HINT} px-1`}>Al alcanzarlo, se pausa hasta mañana.</p>
+          </Section>
+        </>
+      ))}
+      {panel('memory', (
+        <div className={CARD}>
+          <div className="space-y-1.5 py-3">
+            <SegmentedControl<AgentMemoryScope>
+              aria-label="Memoria del agente"
+              value={memoryScope}
+              onChange={setMemoryScope}
+              options={[
+                { value: 'shared-read', label: 'Compartida' },
+                { value: 'own', label: 'Propia' },
+                { value: 'none', label: 'Ninguna' },
+              ]}
+            />
+            <p className={HINT}>{MEMORY_HINT[memoryScope]}</p>
+          </div>
+          <Row label="Consolidar cada noche" hint="A las 3:00, con su presupuesto diario.">
+            <Toggle checked={dreaming} disabled={memoryScope === 'none'} aria-label="Consolidar el diario cada noche"
+              onChange={setDreaming} />
+          </Row>
+          {dreaming && (
+            <Row label="Vida media de recencia">
+              <Input type="number" inputMode="numeric" min={1} max={365} step={1} value={recencyHalfLife}
+                onChange={(e) => setRecencyHalfLife(e.target.value)} aria-label="Vida media de recencia en días"
+                className="w-20 text-right" />
+              <span className="text-sm text-[var(--text-muted)]">días</span>
+            </Row>
+          )}
+        </div>
+      ))}
+      {panel('permissions', (
+        <>
+          <Section title="Rol">
+            <div className="space-y-1.5">
+              <SegmentedControl<AgentRole>
+                aria-label="Rol del agente"
+                value={role}
+                onChange={setRole}
+                options={[
+                  { value: 'explorer', label: 'Explorador' },
+                  { value: 'reviewer', label: 'Revisor' },
+                  { value: 'worker', label: 'Worker' },
+                ]}
+              />
+              <p className={`px-1 text-xs leading-relaxed ${role === 'worker' ? 'text-[var(--accent-yellow)]' : 'text-[var(--text-muted)]'}`}>
+                {ROLE_HINT[role]}
+              </p>
+            </div>
+          </Section>
+          <Section title="Herramientas">
+            <div className={CARD}>
+              <Row label="Permitir las nuevas" hint="Las que se instalen después.">
+                <Toggle checked={allTools} onChange={changeAllTools} aria-label="Permitir herramientas nuevas" />
+              </Row>
+              {groups.map((group) => (
+                <div key={group.label} className="py-2.5">
+                  <p className="mb-1 text-xs font-medium text-[var(--text-muted)]">{group.label}</p>
+                  <ul className="space-y-0.5">
+                    {group.items.map((tool) => (
+                      <li key={tool.name} className="flex min-h-8 items-center gap-3 text-sm text-[var(--text-secondary)]" title={tool.name}>
+                        <span className="min-w-0 flex-1 truncate">{METHOD_LABELS[tool.name] ?? tool.name}</span>
+                        <Toggle size="sm" checked={allowed(tool.name)} aria-label={`Permitir ${tool.name}`}
+                          onChange={(on) => setAllowed(tool.name, on)} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </Section>
+        </>
+      ))}
+      {panel('routines', (
+        <>
+          <AgentProactiveFields settings={proactive} onChange={setProactive} />
+          <AgentRoutines profileId={profile.id} maxRoutines={profile.max_routines} />
+          <AgentRoutineLimits maxRoutines={maxRoutines} setMaxRoutines={setMaxRoutines}
+            routineMinMinutes={routineMinMinutes} setRoutineMinMinutes={setRoutineMinMinutes} />
+        </>
+      ))}
+    </>
+  );
+
   return (
-    <div className="fixed inset-0 z-float flex items-center justify-center p-4"
+    <div className="fixed inset-0 z-float flex animate-fade-in items-center justify-center p-4"
       style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 72%, transparent)', backdropFilter: 'blur(4px)' }}>
     <form
       role="dialog"
@@ -181,16 +390,25 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
       aria-label={profile ? `Editar agente ${profile.name}` : browsingTemplates ? 'Plantillas de agentes' : 'Crear agente'}
       aria-busy={saving}
       onSubmit={(e) => { e.preventDefault(); if (!browsingTemplates) void save(); }}
+      onInvalidCapture={(e) => {
+        const hiddenPanel = (e.target as HTMLElement).closest<HTMLElement>('[role="tabpanel"][hidden]');
+        const owner = TABS.find((item) => hiddenPanel?.id === `agent-panel-${item.id}`);
+        const form = e.currentTarget;
+        if (!owner || e.target !== form.querySelector(':invalid')) return;
+        setTab(owner.id);
+        requestAnimationFrame(() => form.reportValidity());
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !savingRef.current) {
           e.stopPropagation();
           if (pickingLook) setPickingLook(false); else onClose();
         }
       }}
-      className="flex max-h-full w-full max-w-[520px] flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-lg"
+      className={`flex max-h-full w-full animate-scale-in flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
+        profile ? 'h-[640px] max-w-[600px]' : 'max-w-[520px]'}`}
     >
-      <header className="relative shrink-0 px-6 pb-1 pt-5">
-        <h2 className="pr-8 text-lg font-semibold leading-snug text-[var(--text-primary)]">{profile ? 'Editar agente' : browsingTemplates ? 'Plantillas de agentes' : 'Nuevo agente'}</h2>
+      <header className="relative shrink-0 px-6 pb-3 pt-5">
+        <h2 className="pr-8 text-lg font-semibold leading-snug text-[var(--text-primary)]">{profile ? 'Configurar bot' : browsingTemplates ? 'Plantillas de agentes' : 'Nuevo agente'}</h2>
         <button
           type="button"
           className="absolute right-4 top-4 flex size-7 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
@@ -213,252 +431,15 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         }} />
       ) : (
       <>
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-6 pb-2 pt-4">
+      {profile && <TabBar value={tab} onChange={setTab} />}
+      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-6 pb-5 pt-5">
       <fieldset disabled={saving} className="min-w-0 space-y-4">
-        <div className="flex items-center gap-4">
-          <button type="button" aria-label="Cambiar avatar" aria-expanded={pickingLook} onClick={() => setPickingLook((open) => !open)}
-            className="relative shrink-0 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]">
-            <BotAvatar seed={seed} mascot={shownMascot} color={color} name={name || 'Agente'} size={56} />
-            <span className="absolute -bottom-1 -right-1 flex size-5 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-primary)] ring-2 ring-[var(--bg-surface)]">
-              <Pencil size={10} aria-hidden="true" />
-            </span>
-          </button>
-          <Input autoFocus required value={name} onChange={(e) => setName(e.target.value)} maxLength={60} aria-label="Nombre del agente"
-            placeholder="Nombre" className="min-w-0 flex-1" />
-        </div>
-        {pickingLook && (
-          <div role="group" aria-label="Avatar del agente" className="space-y-3 rounded-2xl bg-[var(--bg-base)] p-4">
-            <div className="flex items-center justify-center gap-3">
-              <Button variant="ghost" size="none" className="p-1.5" aria-label="Mascota anterior" onClick={() => stepMascot(-1)}>
-                <ChevronLeft size={16} aria-hidden="true" />
-              </Button>
-              <button type="button" tabIndex={-1} aria-hidden="true" className="opacity-50 transition-opacity hover:opacity-80" onClick={() => stepMascot(-1)}>
-                <BotAvatar seed={seed} mascot={nearMascot(-1)} color={color} name="" size={40} />
-              </button>
-              <BotAvatar seed={seed} mascot={shownMascot} color={color} name={`Mascota ${shownMascot}`} size={88} />
-              <button type="button" tabIndex={-1} aria-hidden="true" className="opacity-50 transition-opacity hover:opacity-80" onClick={() => stepMascot(1)}>
-                <BotAvatar seed={seed} mascot={nearMascot(1)} color={color} name="" size={40} />
-              </button>
-              <Button variant="ghost" size="none" className="p-1.5" aria-label="Mascota siguiente" onClick={() => stepMascot(1)}>
-                <ChevronRight size={16} aria-hidden="true" />
-              </Button>
-            </div>
-            <fieldset className="flex justify-center gap-1">
-              <legend className="sr-only">Color</legend>
-              {[{ from: '', name: 'Automático' }, ...AGENT_AVATAR_COLORS].map((item) => (
-                <label key={item.from} title={item.name} className="flex size-6 cursor-pointer items-center justify-center">
-                  <input type="radio" name="agent-color" aria-label={`Color ${item.name}`} value={item.from}
-                    checked={color === item.from} onChange={() => setColor(item.from)} className="peer sr-only" />
-                  <span style={{ backgroundColor: item.from || 'var(--bg-input)' }}
-                    className="flex size-5 items-center justify-center rounded-full ring-offset-1 ring-offset-[var(--bg-base)] peer-checked:ring-2 peer-checked:ring-[var(--text-primary)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent-primary)]">
-                    {color === item.from && <Check size={11} aria-hidden="true" className={item.from ? 'text-on-color' : 'text-[var(--text-primary)]'} />}
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-          </div>
+        {editTabs || (
+          <>
+            {identity}
+            <AgentInstructionsFields value={guidance} onChange={setGuidance} showHouseRules={false} />
+          </>
         )}
-        <AgentInstructionsFields value={guidance} onChange={setGuidance} showHouseRules={Boolean(profile)} />
-        {profile && <details open className="group">
-          <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg py-1 text-base text-[var(--text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]">
-            Opciones avanzadas <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
-          </summary>
-          <div className="mt-3 divide-y divide-[var(--border-subtle)] rounded-2xl bg-[var(--bg-base)]">
-          <label className={FIELD}>
-            <span className={LABEL}>Descripción</span>
-            <Input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={200}
-              aria-label="Descripción del agente" placeholder="Para qué sirve" className="w-full" />
-          </label>
-          <div className={FIELD}>
-            <span className={LABEL}>Rol</span>
-            <div className="space-y-1.5">
-              <SegmentedControl<AgentRole>
-                aria-label="Rol del agente"
-                value={role}
-                onChange={setRole}
-                options={[
-                  { value: 'explorer', label: 'Explorador' },
-                  { value: 'reviewer', label: 'Revisor' },
-                  { value: 'worker', label: 'Worker' },
-                ]}
-              />
-              <span className={`block text-xs leading-relaxed ${role === 'worker' ? 'text-[var(--accent-yellow)]' : 'text-[var(--text-muted)]'}`}>
-                {ROLE_HINT[role]}
-              </span>
-            </div>
-          </div>
-          <div className={FIELD}>
-            <span className={LABEL}>Modelo</span>
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-base text-[var(--text-primary)]">Modelo propio al delegar</span>
-                <Toggle
-                  checked={Boolean(model)}
-                  disabled={!model && providers.length === 0}
-                  aria-label="Usar un modelo propio del agente"
-                  onChange={(on) => setModel(on && providers[0]
-                    ? { provider: providers[0].id, model: providers[0].default_model }
-                    : null)}
-                />
-              </div>
-              {model && <ModelPicker providers={providers} value={model} onChange={setModel} />}
-              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
-                Se usa cuando este agente recibe un encargo delegado en segundo plano; sin él hereda el modelo de la
-                conversación que delega.
-              </span>
-              {(providers.length > 0 || fallbackModels.length > 0 || internalModel) && (
-                <>
-                  <div className="space-y-1 pt-2">
-                    <span className="text-base text-[var(--text-primary)]">Modelos de respaldo</span>
-                    <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-                      Se prueban en este orden si el proveedor falla y el turno aún puede cambiar de modelo.
-                    </p>
-                    {fallbackModels.map((ref, index) => (
-                      <div className="flex items-center gap-2" key={index}>
-                        <span className="text-sm text-[var(--text-muted)]">{index + 1}.</span>
-                        <ModelPicker providers={providers} value={ref} label={`Modelo de respaldo ${index + 1}`}
-                          onChange={(next) => selectFallback(next, index)} />
-                        <Button variant="ghost" size="none" className="p-1.5" aria-label={`Quitar respaldo ${index + 1}`}
-                          onClick={() => setFallbackModels((items) => items.filter((_, i) => i !== index))}>
-                          <X size={14} aria-hidden="true" />
-                        </Button>
-                      </div>
-                    ))}
-                    {providers.length > 0 && fallbackModels.length < 3 && (
-                      <ModelPicker providers={providers} value={NO_MODEL} placeholder="Agregar respaldo"
-                        label="Agregar respaldo" onChange={(next) => selectFallback(next, fallbackModels.length)} />
-                    )}
-                  </div>
-                  <div className="space-y-1 pt-2">
-                    <span className="text-base text-[var(--text-primary)]">Modelo interno</span>
-                    <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-                      Para capturar recuerdos, consolidar el diario y resumir conversaciones largas.
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <ModelPicker providers={providers} value={internalModel ?? NO_MODEL}
-                        placeholder="Predeterminado" label="Elegir modelo interno" onChange={setInternalModel} />
-                      {internalModel && (
-                        <Button variant="ghost" size="none" className="p-1.5" aria-label="Quitar modelo interno" onClick={() => setInternalModel(null)}>
-                          <X size={14} aria-hidden="true" />
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-          <div className={FIELD}>
-            <span className={LABEL}>Memoria</span>
-            <div className="space-y-1.5">
-              <SegmentedControl<AgentMemoryScope>
-                aria-label="Memoria del agente"
-                value={memoryScope}
-                onChange={setMemoryScope}
-                options={[
-                  { value: 'shared-read', label: 'Compartida' },
-                  { value: 'own', label: 'Propia' },
-                  { value: 'none', label: 'Ninguna' },
-                ]}
-              />
-              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">{MEMORY_HINT[memoryScope]}</span>
-              <div className="flex items-center justify-between gap-3 pt-1">
-                <span className="text-base text-[var(--text-primary)]">Consolidar el diario cada noche</span>
-                <Toggle checked={dreaming} disabled={memoryScope === 'none'} aria-label="Consolidar el diario cada noche"
-                  onChange={setDreaming} />
-              </div>
-              {dreaming && (
-                <label className="block pt-1">
-                  <span className="mb-1 block text-xs text-[var(--text-muted)]">Vida media de recencia (días)</span>
-                  <Input type="number" inputMode="numeric" min={1} max={365} step={1} value={recencyHalfLife}
-                    onChange={(e) => setRecencyHalfLife(e.target.value)} aria-label="Vida media de recencia en días"
-                    className="w-full" />
-                </label>
-              )}
-              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
-                A las 3:00 consolida el diario en tres fases: agrupa menciones, puntúa recurrencia y recencia
-                (vida media configurable, 14 días por defecto) y usa el modelo solo para verdades duraderas,
-                fusiones y contradicciones. Gasta tokens de su presupuesto diario.
-              </span>
-            </div>
-          </div>
-          <label className={FIELD}>
-            <span className={LABEL}>Tokens por día</span>
-            <div className="space-y-1.5">
-              <Input type="number" inputMode="numeric" min={1000} step={1000} value={dailyTokens}
-                onChange={(e) => setDailyTokens(e.target.value)} aria-label="Presupuesto diario de tokens"
-                placeholder="Sin límite" className="w-full" />
-              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
-                Tokens de entrada y salida de todas sus conversaciones. Al agotarlos se detiene en un punto reanudable hasta el día siguiente.
-              </span>
-            </div>
-          </label>
-          <label className={FIELD}>
-            <span className={LABEL}>USD por día</span>
-            <div className="space-y-1.5">
-              <Input type="number" inputMode="decimal" min={0} step="any" value={dailyUsd}
-                onChange={(e) => setDailyUsd(e.target.value)} aria-label="Presupuesto diario en USD"
-                placeholder="Sin límite" className="w-full" />
-              <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
-                Al alcanzar este importe estimado, el Bot se detiene hasta el día siguiente. El uso sin tarifa no suma al límite.
-              </span>
-            </div>
-          </label>
-          <AgentRoutineLimits field={FIELD} label={LABEL} maxRoutines={maxRoutines} setMaxRoutines={setMaxRoutines}
-            routineMinMinutes={routineMinMinutes} setRoutineMinMinutes={setRoutineMinMinutes} />
-          <label className={FIELD}>
-            <span className={LABEL}>Mensaje inicial</span>
-            <Input value={starter} onChange={(e) => setStarter(e.target.value)} maxLength={500}
-              aria-label="Mensaje inicial del agente" placeholder="Opcional: se escribe al abrir el agente" className="w-full" />
-          </label>
-        </div>
-        <div className="mt-3 rounded-2xl bg-[var(--bg-base)] px-3 py-2.5">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-base text-[var(--text-primary)]">Todas las herramientas</span>
-            <Toggle checked={allTools} onChange={setAllTools} aria-label="Usar todas las herramientas" />
-          </div>
-          {allTools && (
-            <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-              Bloquea las que el agente nunca debe usar, también las que se añadan después.
-            </p>
-          )}
-          <div className="mt-2 space-y-2">
-            {groups.map((group) => (
-              <div key={group.label}>
-                <p className="text-xs font-medium text-[var(--text-muted)]">{group.label}</p>
-                <ul className="mt-1 max-h-40 space-y-1 overflow-auto">
-                  {group.items.map((tool) => (
-                    <li key={tool.name} className="flex items-center gap-2 text-sm text-[var(--text-secondary)]" title={tool.name}>
-                      <span className="min-w-0 flex-1 truncate">{METHOD_LABELS[tool.name] ?? tool.name}</span>
-                      <Toggle
-                        checked={allTools ? denied.has(tool.name) : selected.has(tool.name)}
-                        aria-label={`${allTools ? 'Bloquear' : 'Permitir'} ${tool.name}`}
-                        onChange={(on) => (allTools ? setDenied : setSelected)((prev) => {
-                          const next = new Set(prev);
-                          if (on) next.add(tool.name); else next.delete(tool.name);
-                          return next;
-                        })}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </div>
-        <AgentProactiveFields settings={proactive} onChange={setProactive} />
-        {profile && <AgentRoutines profileId={profile.id} maxRoutines={profile.max_routines}
-          routineMinMinutes={profile.routine_min_minutes} />}
-        <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
-          Tu pedido actual tiene prioridad sobre estas indicaciones; estas prevalecen sobre las preferencias de memoria.
-        </p>
-        <p className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">
-          Estas indicaciones se copian al crear una conversación. Las conversaciones existentes conservan las indicaciones con las que se crearon.
-        </p>
-        <p className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">
-          Las acciones del agente siguen el modo de permisos de la conversación. Las revisiones proactivas solo leen el estado de tus encargos.
-        </p>
-        </details>}
       </fieldset>
       </div>
       <footer className="flex shrink-0 items-center gap-2 border-t border-[var(--border-subtle)] px-6 py-4">

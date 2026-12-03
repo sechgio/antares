@@ -74,9 +74,11 @@ button.agent-sidebar-delete > svg {
 .agent-workspace .agent-message-answer {
   background: var(--bg-elevated);
 }
-.agent-workspace .agent-turn--compact .agent-message-answer:not(:has(.chat-visual, .agent-markdown-table, pre)) {
-  max-width: min(100%, 37.5rem);
+.agent-workspace .agent-turn--compact .agent-message-answer {
   line-height: var(--leading-normal);
+}
+.agent-workspace .agent-turn--compact .agent-markdown > :is(p, h3, h4, ul, ol) {
+  max-width: 36rem;
 }
 .agent-workspace .agent-transcript-turn:has(> .agent-turn--compact:only-child:empty) {
   display: none;
@@ -154,14 +156,35 @@ button.agent-sidebar-delete > svg {
   margin-top: 0.875rem;
 }
 .agent-workspace .agent-markdown > :is(h3, h4) {
-  margin-top: 1.5rem;
+  margin-top: 1.25rem;
   line-height: var(--leading-normal);
+  text-wrap: balance;
+}
+.agent-workspace .agent-markdown > :is(h3, h4) + * {
+  margin-top: 0.5rem;
 }
 .agent-workspace .agent-markdown > h3 {
-  font-size: var(--font-size-lg);
+  font-size: var(--font-size-md);
 }
 .agent-workspace .agent-markdown > h4 {
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-base);
+}
+.agent-workspace .agent-markdown > hr {
+  margin-block: 1.25rem;
+}
+.agent-workspace .agent-markdown input[type='checkbox'] {
+  appearance: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 1.5px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  background: transparent center / 0.625rem no-repeat;
+  opacity: 1;
+}
+.agent-workspace .agent-markdown input[type='checkbox']:checked {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-primary);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.2 5 8.5l4.5-5'/%3E%3C/svg%3E");
 }
 .agent-workspace .agent-markdown > :first-child {
   margin-top: 0;
@@ -203,15 +226,50 @@ button.agent-sidebar-delete > svg {
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
+.agent-workspace .agent-markdown-table table {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-normal);
+}
 .agent-workspace .agent-markdown-table :is(th, td) {
-  padding: 0.5rem 1rem 0.5rem 0;
-  min-width: 7rem;
+  padding: 0.4375rem 0.875rem 0.4375rem 0;
   vertical-align: top;
 }
+.agent-workspace .agent-markdown-table :is(th, td):last-child {
+  padding-right: 0;
+}
+.agent-workspace .agent-markdown-table td {
+  min-width: 4.5rem;
+}
+.agent-workspace .agent-markdown-table td:first-child {
+  min-width: 0;
+}
+.agent-workspace .agent-answer-row:has(.agent-markdown-table) > .agent-message-answer {
+  width: 100%;
+}
 .agent-workspace .agent-markdown-table th {
-  font-size: var(--font-size-sm);
+  white-space: nowrap;
   font-weight: var(--font-weight-medium);
   color: var(--text-muted);
+}
+.agent-workspace .agent-markdown .agent-link-list {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+.agent-workspace .agent-markdown .agent-link-list li + li {
+  margin-top: 0.5rem;
+}
+.agent-workspace .agent-markdown .agent-link-list li::marker {
+  color: var(--text-muted);
+}
+.agent-workspace :is(.agent-link-list__meta, .agent-link-list__note) {
+  display: block;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-normal);
+  color: var(--text-muted);
+}
+.agent-workspace .agent-link-list__meta {
+  margin-top: 0.125rem;
+  font-variant-numeric: tabular-nums;
 }
 .agent-workspace .agent-markdown-table :is(tbody tr, thead) {
   border-bottom: 1px solid var(--border-subtle);
@@ -610,11 +668,15 @@ button.agent-sidebar-delete > svg {
     agentActivityLabelPulse 2.8s var(--ease-in-out) 180ms infinite;
 }
 
-.agent-activity-roll {
-  position: relative;
+.agent-activity-frame {
   display: block;
   min-width: 0;
   overflow: hidden;
+  transition: width 200ms var(--ease-out);
+}
+.agent-activity-roll {
+  position: relative;
+  display: block;
 }
 .agent-activity-roll[data-previous]::before {
   content: attr(data-previous);
@@ -625,12 +687,12 @@ button.agent-sidebar-delete > svg {
   text-overflow: ellipsis;
   color: var(--text-secondary);
   pointer-events: none;
-  animation: agentActivityRollOut 260ms var(--ease-out) forwards;
+  animation: agentActivityRollOut 200ms var(--ease-out) forwards;
 }
 .agent-activity-roll[data-previous] > .agent-activity-label {
   animation:
-    agentActivityRollIn 260ms var(--ease-out),
-    agentActivityLabelPulse 2.8s var(--ease-in-out) 260ms infinite;
+    agentActivityRollIn 200ms var(--ease-out),
+    agentActivityLabelPulse 2.8s var(--ease-in-out) 200ms infinite;
 }
 
 .agent-activity-label.agent-activity-shimmer {
@@ -645,28 +707,25 @@ button.agent-sidebar-delete > svg {
 }
 .agent-activity-roll[data-previous] > .agent-activity-label.agent-activity-shimmer {
   animation:
-    agentActivityRollIn 260ms var(--ease-out),
-    agentShimmer 2.4s linear 260ms infinite;
+    agentActivityRollIn 200ms var(--ease-out),
+    agentShimmer 2.4s linear 200ms infinite;
 }
 
 @keyframes agentActivityRollOut {
   to {
     opacity: 0;
-    transform: translateY(-100%);
   }
 }
 
 @keyframes agentActivityRollIn {
   from {
     opacity: 0;
-    transform: translateY(100%);
   }
 }
 
 @keyframes agentActivityLabelIn {
   from {
     opacity: 0.9;
-    transform: translateY(var(--agent-activity-label-offset, 1px));
   }
 }
 
@@ -1619,7 +1678,6 @@ textarea.agent-panel__input {
   .agent-activity-label.agent-activity-shimmer,
   .agent-activity-roll[data-previous] > .agent-activity-label,
   .agent-activity-roll[data-previous] > .agent-activity-label.agent-activity-shimmer {
-    --agent-activity-label-offset: 0px;
     animation: agentActivityLabelIn 180ms var(--ease-out);
   }
   .agent-activity-label.agent-activity-shimmer {
@@ -1628,6 +1686,9 @@ textarea.agent-panel__input {
   }
   .agent-activity-roll[data-previous]::before {
     content: none;
+  }
+  .agent-activity-frame {
+    transition: none;
   }
   .agent-avatar[data-working='true'] .agent-avatar-eyes,
   .agent-shimmer,

@@ -94,6 +94,7 @@ it('abre la evidencia de archivo del plan con el visor y la sesión actuales', a
       evidence_ref: { kind: 'file', ref: 'anexo.txt' },
     }] },
   });
+  localStorage.setItem('antares-agent-transcript-view', 'verbose');
   const preview = vi.spyOn(agentApi, 'agentFilePreview').mockResolvedValue({
     kind: 'text', name: 'anexo.txt', size: 5, text: 'Cifras del anexo', truncated: false,
   });
@@ -111,6 +112,7 @@ it('oculta el plan completado de un encargo anterior al pedir algo nuevo', async
     { id: 'p', name: 'task_plan', params: plan, status: 'done' as const, gated: false }] };
   const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, plan,
     messages: [planned, { role: 'assistant', content: 'Informe revisado', ts: 2 }] });
+  localStorage.setItem('antares-agent-transcript-view', 'verbose');
   const { unmount } = render(<AgentView />);
   await clickChat('Primera');
   expect(await screen.findByText('Plan completado')).toBeVisible();
@@ -120,6 +122,18 @@ it('oculta el plan completado de un encargo anterior al pedir algo nuevo', async
   render(<AgentView />);
   await clickChat('Primera');
   expect(await screen.findByText('Entendido')).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Plan del agente' })).not.toBeInTheDocument();
+});
+
+it('oculta el plan en la vista normal', async () => {
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
+    ...empty,
+    messages: [{ role: 'assistant', content: 'Informe revisado', ts: 1 }],
+    plan: { goal: 'Revisar el informe', steps: [{ title: 'Contrastar el anexo', status: 'in_progress' }] },
+  });
+  render(<AgentView />);
+  await clickChat('Primera');
+  expect(await screen.findByText('Informe revisado')).toBeVisible();
   expect(screen.queryByRole('region', { name: 'Plan del agente' })).not.toBeInTheDocument();
 });
 

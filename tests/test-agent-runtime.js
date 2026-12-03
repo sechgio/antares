@@ -4960,6 +4960,94 @@ async function main() {
   }
 
   {
+    let finish;
+    let finished;
+    const arm = () => {
+      finished = new Promise((resolve) => {
+        finish = resolve;
+      });
+    };
+    arm();
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', async () => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const chunk = (delta) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
+        res.write(chunk({ role: 'assistant', content: 'Hola' }));
+        await finished;
+        res.write(chunk({ content: ' mundo' }));
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`);
+        res.write('data: [DONE]\n\n');
+        res.end();
+      });
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const { bridge } = makeBridge();
+    let session;
+    let endDuring = null;
+    const wiredBridge = async (method, params) => {
+      if (method === 'agent_internal_provider') {
+        return {
+          provider: 'openai',
+          style: 'openai_chat',
+          base_url: `http://127.0.0.1:${server.address().port}/v1`,
+          api_key: 'sk-wire',
+          auth_type: 'api_key',
+          extra_headers: {},
+          default_model: 'gpt-mock',
+        };
+      }
+      if (method === endDuring) {
+        endDuring = null;
+        finish();
+        await waitIdle(session.id);
+      }
+      return bridge(method, params);
+    };
+    const { MemoryStorage } = await import('@earendil-works/pi-durable');
+    await runtime.open({ storage: new MemoryStorage(), bridge: wiredBridge, skipImport: true });
+    ({ session } = await runtime.handlers.agent_session_create({ provider: 'openai', model: 'gpt-mock' }));
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'saluda' });
+    assert(
+      await waitFor(async () => {
+        const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
+        return listed.messages.some((m) => m.partial && m.content === 'Hola');
+      }, 5000),
+      'la respuesta parcial llega en vivo',
+    );
+    endDuring = 'agent_internal_artifacts';
+    const raced = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(
+      raced.messages.at(-1)?.role === 'assistant' && raced.messages.at(-1).content.startsWith('Hola'),
+      'la respuesta no desaparece si el turno termina mientras se lista el transcript',
+    );
+    const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    const answers = messages.filter((m) => m.role === 'assistant');
+    assert(
+      answers.length === 1 && answers[0].content === 'Hola mundo' && !answers[0].partial,
+      'la respuesta final aparece una sola vez',
+    );
+    arm();
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'otra vez' });
+    assert(
+      await waitFor(async () => {
+        const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
+        return listed.messages.at(-1)?.partial === true;
+      }, 5000),
+      'la segunda respuesta parcial llega en vivo',
+    );
+    endDuring = 'agent_internal_effects';
+    const settled = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    const tail = settled.messages.slice(settled.messages.findLastIndex((m) => m.role === 'user') + 1);
+    assert(
+      tail.length === 1 && tail[0].content === 'Hola mundo' && !tail[0].partial,
+      'el parcial leído antes de guardarse la respuesta no se duplica con ella',
+    );
+    server.close();
+    await runtime.shutdown();
+  }
+
+  {
     const hits = [];
     const server = http.createServer((req, res) => {
       let body = '';

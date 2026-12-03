@@ -20,6 +20,7 @@ import { groupTurns, placeArtifacts, placePanels, type TranscriptView } from './
 import { useConversationAttention } from './useConversationAttention';
 import { reuseMessages, isPartialMessage, visiblePlan } from './agentMessageSnapshot';
 import { useAgentProgress } from './useAgentProgress';
+import { useFollowBottom } from './useFollowBottom';
 
 const POLL_MS = 1500;
 const CHAT_CACHE_LIMIT = 6;
@@ -40,6 +41,7 @@ export function useAgentTranscript({
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyTarget, setHistoryTarget] = useState<number | null>(null);
   const [historySearchOpen, setHistorySearchOpen] = useState(false);
+  const [credentialsOpen, setCredentialsOpen] = useState(false);
   const [artifactShelfOpen, setArtifactShelfOpen] = useState(false);
   const [pendingTaskOrigin, setPendingTaskOrigin] = useState<{ session: string; id: string } | null>(null);
   const historyRequest = useRef(0);
@@ -220,6 +222,7 @@ export function useAgentTranscript({
     setHistoryBusy(false);
     setHistoryTarget(null);
     setArtifactShelfOpen(false);
+    setCredentialsOpen(false);
     if (sessionId) localStorage.setItem(SESSION_KEY, sessionId);
     setMessages(messageCacheRef.current.get(sessionId) ?? []);
     setMessagesSessionId('');
@@ -312,30 +315,7 @@ export function useAgentTranscript({
     setShowJump(false);
   }, [sessionId]);
 
-  useEffect(() => {
-    const list = listRef.current;
-    if (!list) return;
-    let frame = 0;
-    const follow = new ResizeObserver(() => {
-      if (!atBottomRef.current || frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        if (atBottomRef.current) list.scrollTo?.({ top: list.scrollHeight });
-      });
-    });
-    const watch = () => {
-      follow.disconnect();
-      for (const element of [list, ...list.children]) follow.observe(element);
-    };
-    watch();
-    const children = new MutationObserver(watch);
-    children.observe(list, { childList: true });
-    return () => {
-      children.disconnect();
-      follow.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  }, []);
+  useFollowBottom(listRef, atBottomRef);
 
   const onListScroll = () => {
     const el = listRef.current;
@@ -446,6 +426,8 @@ export function useAgentTranscript({
     historyBusy,
     historySearchOpen,
     setHistorySearchOpen,
+    credentialsOpen,
+    setCredentialsOpen,
     artifactShelfOpen,
     setArtifactShelfOpen,
     setPendingTaskOrigin,
