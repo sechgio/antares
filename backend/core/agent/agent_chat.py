@@ -165,6 +165,9 @@ def tool_specs() -> list[JsonObject]:
                     "inputSchema": tool["inputSchema"],
                     "mcp_server": str(server["name"]),
                     "mcp_tool": str(tool["name"]),
+                    "mcp_server_id": str(server["id"]),
+                    "read_only": tool.get("read_only") is True,
+                    **({"providers": [str(server["provider"])]} if server.get("provider") else {}),
                 }
             )
     return specs

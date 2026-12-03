@@ -174,4 +174,7 @@ async function run(name, params = {}, options = {}) {
   }
 }
 
-module.exports = { TOOLS, context, run, search };
+// Proveedores de Complementos cuya conexión activa estas herramientas.
+const PROVIDERS = ['microsoft'];
+
+module.exports = { TOOLS, PROVIDERS, context, run, search };

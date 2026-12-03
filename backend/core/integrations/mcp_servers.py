@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
 
-from backend.core.integrations import connector_states, http_guard, mcp_client, mcp_stdio, vault
+from backend.core.integrations import connections, connector_states, http_guard, mcp_client, mcp_stdio, vault
 from backend.core.integrations.mcp_stdio import declared_env as _stdio_env
 from backend.core.integrations.types import JsonObject
 from backend.utils.atomic_write import atomic_write_json
@@ -85,6 +85,14 @@ def _public(server: JsonObject) -> JsonObject:
     }
     if server.get("oauth"):
         public["oauth"] = server["oauth"]
+    if server.get("provider"):
+        public["provider"] = server["provider"]
+    status = _tools_status.get(str(server["id"])) or {}
+    public["health"] = connector_states.normalize_mcp(
+        str(status.get("status") or ""),
+        failures=int(status.get("failures") or 0),
+        backoff_active=float(status.get("backoff_until") or 0) > time.time(),
+    )
     return public
 
 
@@ -154,7 +162,7 @@ def add_server(
     oauth_secret = str((oauth or {}).get("client_secret") or "").strip()[:_MAX_SECRET_CHARS]
     with _lock:
         servers = _load()
-        if len(servers) >= MAX_SERVERS:
+        if sum(1 for s in servers if not s.get("provider")) >= MAX_SERVERS:
             raise ValueError(f"Máximo {MAX_SERVERS} servidores MCP")
         base = _slug(name)
         server_id = base
@@ -189,6 +197,37 @@ def add_server(
             if any(flat.values()):
                 vault.seal(f"mcp:{server_id}", _secrets_path(server_id), flat)
         return _public(server)
+
+
+def provider_server_id(provider: str) -> str:
+    return f"app-{_slug(provider)}"
+
+
+def ensure_provider_server(provider: str, label: str, url: str) -> JsonObject:
+    """Registra el servidor MCP remoto de un complemento conectado; usa los tokens del proveedor."""
+    if not url.startswith("https://"):
+        raise ValueError("El servidor MCP de un complemento debe usar https://")
+    server_id = provider_server_id(provider)
+    with _lock:
+        servers = _load()
+        current = next((s for s in servers if s.get("id") == server_id), None)
+        wanted = {"id": server_id, "name": label.strip()[:80] or provider, "transport": "http",
+                  "url": url, "command": "", "args": [], "provider": provider}
+        if current is None:
+            servers.append(wanted)
+        elif any(current.get(key) != value for key, value in wanted.items()):
+            current.update(wanted)
+        else:
+            return _public(current)
+        _save(servers)
+        _tools_cache.pop(server_id, None)
+        _tools_status.pop(server_id, None)
+        return _public(wanted if current is None else current)
+
+
+def remove_provider_server(provider: str) -> None:
+    with contextlib.suppress(ValueError):
+        remove_server(provider_server_id(provider))
 
 
 def remove_server(server_id: str) -> JsonObject:
@@ -262,6 +301,10 @@ def _redact(value: object, secrets: JsonObject) -> object:
 def _http_headers(server: JsonObject, secrets: JsonObject, *, force_token: bool = False) -> dict[str, str]:
     """Cabeceras HTTP del servidor: secretos del usuario más bearer OAuth si aplica."""
     headers = {str(k): str(v) for k, v in (secrets.get("headers") or {}).items()}
+    provider = server.get("provider")
+    if isinstance(provider, str) and provider:
+        headers["Authorization"] = f"Bearer {connections.fresh_tokens(provider, force=force_token)['access_token']}"
+        return headers
     oauth = server.get("oauth") or {}
     token_url = oauth.get("token_url")
     client_id = oauth.get("client_id")
@@ -283,9 +326,11 @@ def _http_with_401_retry(server: JsonObject, secrets: JsonObject, call: Callable
     try:
         return call(_http_headers(server, secrets))
     except mcp_client.McpError as err:
-        if not (oauth.get("token_url") and oauth.get("client_id")) or "HTTP 401" not in str(err):
+        linked = bool(server.get("provider"))
+        if not (linked or (oauth.get("token_url") and oauth.get("client_id"))) or "HTTP 401" not in str(err):
             raise
-        mcp_client.clear_client_token(str(oauth["token_url"]), str(oauth["client_id"]))
+        if not linked:
+            mcp_client.clear_client_token(str(oauth["token_url"]), str(oauth["client_id"]))
         return call(_http_headers(server, secrets, force_token=True))
 
 
@@ -302,7 +347,7 @@ def approval_context(
     real_name = _resolve_tool_name(server_id, advertised_name, advertised=True, cancelled=cancelled)
     tool = next(t for t in tools if t["name"] == real_name)
     if not tool.get("enabled", True):
-        raise ValueError("La herramienta MCP está deshabilitada; selecciónala en Conexiones")
+        raise ValueError("La herramienta MCP está deshabilitada; selecciónala en Complementos")
     config = {k: server.get(k) for k in ("id", "transport", "url", "command", "args", "tool_revision")}
     if server["transport"] == "stdio":
         config["stdio_approval"] = server.get("stdio_approval")
@@ -358,10 +403,12 @@ def list_tools(
         t = _redact(tool, secrets)
         if not isinstance(t, dict) or not t.get("name") or t["name"] != tool.get("name"):
             continue
+        annotations = t.get("annotations")
         clean.append({
             "name": str(t["name"]),
             "description": str(t.get("description") or "")[:300],
             "inputSchema": t.get("inputSchema") if isinstance(t.get("inputSchema"), dict) else {"type": "object", "properties": {}},
+            "read_only": isinstance(annotations, dict) and annotations.get("readOnlyHint") is True,
         })
     with _lock:
         if registration is not None and not mcp_stdio.pool.is_registered(server_id, registration):
@@ -442,7 +489,7 @@ def call_tool(
         registration = mcp_stdio.pool.registration(server_id) if server["transport"] == "stdio" else None
         tool = _resolve_tool_name(server_id, tool, advertised=advertised, cancelled=discovery_cancel)
         if tool in server.get("disabled_tools", []):
-            raise ValueError("La herramienta MCP está deshabilitada; selecciónala en Conexiones")
+            raise ValueError("La herramienta MCP está deshabilitada; selecciónala en Complementos")
     try:
         if server["transport"] == "http":
             def _call(headers: dict[str, str]) -> JsonObject:
@@ -534,7 +581,7 @@ def mentioned_servers(tokens: list[str]) -> list[JsonObject]:
             entry["tools"] = [agent_tool_name(server_id, str(tool["name"]))
                               for tool in list_tools(server_id) if tool.get("enabled", True)]
         except Exception:
-            entry["error"] = "no responde; revisa su conexión en Conexiones"
+            entry["error"] = "no responde; revisa su conexión en Complementos"
         found.append(entry)
     return found
 

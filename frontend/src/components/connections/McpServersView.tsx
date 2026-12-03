@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Plus, Terminal, Trash2, Wrench } from 'lucide-react';
-import { mcpApi, type McpServer, type McpTool } from '../../api/mcpApi';
+import { mcpApi, type McpServer } from '../../api/mcpApi';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
 import { useDialog } from '../../hooks/useDialog';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import ThemedSelect from '../ui/ThemedSelect';
-import Toggle from '../ui/Toggle';
+import McpToolPermissions from './McpToolPermissions';
 
 function parseSecretLines(text: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -57,43 +57,16 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
   const { addToast } = useToast();
   const { confirm } = useDialog();
   const [expanded, setExpanded] = useState(false);
-  const [tools, setTools] = useState<McpTool[] | null>(null);
-  const [loadingTools, setLoadingTools] = useState(false);
-  const [savingTool, setSavingTool] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState(false);
   const endpoint = server.transport === 'http' ? server.url : `${server.command} ${server.args.join(' ')}`;
+  const onLoadError = useCallback(() => {
+    setConnectionError(true);
+    setExpanded(false);
+  }, []);
 
-  const setEnabled = async (tool: McpTool, enabled: boolean) => {
-    if (savingTool) return;
-    setSavingTool(tool.name);
-    setTools((items) => items?.map((item) => item.name === tool.name ? { ...item, enabled } : item) ?? null);
-    try {
-      await mcpApi.mcpServerToolSet(server.id, tool.name, enabled);
-    } catch (err) {
-      setTools((items) => items?.map((item) => item.name === tool.name ? tool : item) ?? null);
-      addToast({ message: errorMessage(err, 'No se pudo guardar la selección de herramientas'), type: 'error' });
-    } finally {
-      setSavingTool(null);
-    }
-  };
-
-  const toggleTools = async () => {
-    const next = !expanded;
-    setExpanded(next);
-    if (next && (tools === null || server.transport === 'stdio') && !loadingTools) {
-      setLoadingTools(true);
-      try {
-        const res = await mcpApi.mcpServerTools(server.id);
-        setTools(res.tools);
-        setConnectionError(false);
-      } catch (err) {
-        setConnectionError(true);
-        addToast({ message: errorMessage(err, 'No se pudieron listar las herramientas'), type: 'error' });
-        setExpanded(false);
-      } finally {
-        setLoadingTools(false);
-      }
-    }
+  const toggleTools = () => {
+    setConnectionError(false);
+    setExpanded((value) => !value);
   };
 
   const remove = async () => {
@@ -146,32 +119,21 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
       <div className="mt-2 flex items-center gap-3 pl-11 text-xs text-[var(--text-secondary)]">
         <button
           type="button"
-          onClick={() => void toggleTools()}
+          onClick={toggleTools}
           className="flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
           {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           <Wrench size={12} />
           {server.tools_count != null ? `${server.tools_count} herramientas` : 'Ver herramientas'}
-          {loadingTools && '…'}
         </button>
         {server.secret_keys.length > 0 && <span>Claves: {server.secret_keys.join(', ')}</span>}
       </div>
       {connectionError && <p className="mt-1.5 pl-11 text-xs text-[var(--accent-yellow)]" role="status">No se pudo conectar; vuelve a verificar</p>}
 
-      {expanded && tools && (
-        <ul className="mt-2 max-h-44 space-y-1 overflow-y-auto rounded-lg bg-[var(--bg-input)] p-2">
-          {tools.map((t) => (
-            <li key={t.name} className="flex items-center gap-3 py-1 text-xs">
-              <div className="min-w-0 flex-1 break-words">
-                <code className="text-[var(--text-primary)]">{t.name}</code>
-                {t.description && <p className="text-[var(--text-secondary)]">{t.description}</p>}
-              </div>
-              <Toggle checked={t.enabled !== false} disabled={savingTool !== null}
-                aria-label={`Habilitar ${t.name}`} onChange={(enabled) => void setEnabled(t, enabled)} />
-            </li>
-          ))}
-          {!tools.length && <li className="text-xs text-[var(--text-secondary)]">Sin herramientas publicadas</li>}
-        </ul>
+      {expanded && (
+        <div className="mt-2 pl-11">
+          <McpToolPermissions serverId={server.id} onLoadError={onLoadError} />
+        </div>
       )}
       {server.transport === 'stdio' && <p className="mt-1.5 pl-11 text-xs text-[var(--text-muted)]">
         Este proceso se ejecuta con tu usuario de Windows. Puede acceder al sistema; los permisos de archivos de Antares no lo aíslan.
@@ -183,7 +145,7 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
 export default function McpServersView() {
   const { addToast } = useToast();
   const { confirm } = useDialog();
-  const [servers, setServers] = useState<McpServer[]>([]);
+  const [servers, setServers] = useState<McpServer[] | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
   const [transport, setTransport] = useState<'http' | 'stdio'>('stdio');
@@ -202,8 +164,9 @@ export default function McpServersView() {
   const refresh = useCallback(async () => {
     try {
       const res = await mcpApi.mcpServersList();
-      setServers(res.servers);
+      setServers(res.servers.filter((server) => !server.provider));
     } catch (err) {
+      setServers((current) => current ?? []);
       addToast({ message: errorMessage(err, 'No se pudieron cargar los servidores MCP'), type: 'error' });
     }
   }, [addToast]);
@@ -272,9 +235,12 @@ export default function McpServersView() {
 
   return (
     <div>
-      <div className="mb-2 flex items-center justify-between px-3">
-        <h2 className="text-sm font-medium text-[var(--text-muted)]">Servidores MCP</h2>
-        <Button size="sm" variant="ghost" onClick={() => setShowForm((v) => !v)}>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">Servidores MCP</h2>
+          <p className="mt-0.5 text-sm text-[var(--text-muted)]">Herramientas propias o de terceros por protocolo MCP.</p>
+        </div>
+        <Button size="sm" variant="ghost" className="shrink-0 whitespace-nowrap" onClick={() => setShowForm((v) => !v)}>
           <Plus size={13} className="mr-1" />
           Añadir servidor
         </Button>
@@ -412,13 +378,16 @@ export default function McpServersView() {
         </div>
       )}
 
+      {servers === null && (
+        <div aria-label="Cargando servidores MCP" className="h-20 animate-pulse rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] opacity-50" />
+      )}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        {servers.map((s) => (
+        {servers?.map((s) => (
           <ServerCard key={s.id} server={s} onDeleted={() => void refresh()} />
         ))}
       </div>
-      {!servers.length && !showForm && (
-        <p className="px-3 text-sm text-[var(--text-muted)]">Ningún servidor MCP registrado todavía.</p>
+      {servers?.length === 0 && !showForm && (
+        <p className="rounded-xl border border-dashed border-[var(--border-subtle)] px-4 py-5 text-center text-sm text-[var(--text-muted)]">Ningún servidor MCP registrado todavía.</p>
       )}
     </div>
   );

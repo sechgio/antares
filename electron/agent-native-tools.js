@@ -250,7 +250,7 @@ const SPECS = [
   })),
   ...Object.entries(CLOUD).map(([name, service]) => {
     const [label, schema, gated] = service.TOOLS[name];
-    return { name, module: 'connections', label, gated, kind: 'native', inputSchema: schema,
+    return { name, module: 'connections', label, gated, kind: 'native', inputSchema: schema, providers: service.PROVIDERS,
       description: `Conexiones · ${label} (${gated ? 'efecto: requiere aprobación del usuario' : 'lectura o borrador interno'})` };
   }),
   SCRIPT_SPEC,

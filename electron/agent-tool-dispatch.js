@@ -40,6 +40,7 @@ const dispatchWaiters = new Map();
 
 function dispatchCatalogTool(name, args, sessionId, api, context) {
   if (name === 'profile_propose') return require('./agent-profiles').profileProposal(args, sessionId, api);
+  if (name === 'connection_request') return require('./agent-connections').request(args, sessionId);
   return loadTools(args, sessionId, context);
 }
 

@@ -179,6 +179,10 @@ function extractTargets(name, args, context) {
       // servidor y la herramienta llega en el spec anunciado por el backend.
       targets.mcp_server = ctx.mcp_server.trim().toLowerCase();
       if (typeof ctx.mcp_tool === 'string' && ctx.mcp_tool.trim()) targets.mcp_tool = ctx.mcp_tool.trim().toLowerCase();
+      // El id del servidor no lleva espacios: permite reglas «servidor/herramienta» aunque el nombre los tenga.
+      if (typeof ctx.mcp_server_id === 'string' && ctx.mcp_server_id.trim()) {
+        targets.mcp_server_id = ctx.mcp_server_id.trim().toLowerCase();
+      }
     } else {
       const sep = mcpBody.indexOf('__');
       if (sep > 0) {
@@ -276,8 +280,9 @@ function mcpMatches(rule, targets) {
   const value = normalizeCommandValue(rule);
   if (!value || !targets.mcp_server) return false;
   const slash = value.indexOf('/');
-  if (slash === -1) return targets.mcp_server === value;
-  return targets.mcp_server === value.slice(0, slash) && targets.mcp_tool === value.slice(slash + 1);
+  const server = slash === -1 ? value : value.slice(0, slash);
+  if (targets.mcp_server !== server && targets.mcp_server_id !== server) return false;
+  return slash === -1 || targets.mcp_tool === value.slice(slash + 1);
 }
 
 function specificity(rule, targets) {

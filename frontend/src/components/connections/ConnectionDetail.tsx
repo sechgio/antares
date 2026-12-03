@@ -5,6 +5,7 @@ import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import { ProviderIcon } from './connectionIcons';
+import McpToolPermissions from './McpToolPermissions';
 
 interface Props {
   provider: ConnectionProviderSpec;
@@ -124,6 +125,11 @@ export default function ConnectionDetail({
 
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
         {p.status_message && <p role="status" className="text-sm text-[var(--text-secondary)]">{p.status_message}</p>}
+        {p.agent_tools === 'none' && (
+          <p className="rounded-lg bg-[var(--bg-input)] px-3 py-2 text-sm text-[var(--text-secondary)]">
+            {p.label} todavía no da herramientas al agente: la conexión solo guarda la autorización.
+          </p>
+        )}
         {!!p.missing_scopes?.length && <p className="break-words text-sm text-[var(--text-secondary)]">Permisos pendientes: {p.missing_scopes.join(', ')}</p>}
         {!p.configured && ['google', 'microsoft'].includes(p.id) && <p className="text-sm text-[var(--text-secondary)]">
           La aplicación pública de Antares para este proveedor aún no está registrada. Esta conexión queda pendiente de ese registro.
@@ -208,6 +214,15 @@ export default function ConnectionDetail({
               </p>
             )}
           </details>
+        )}
+
+        {p.connected && p.agent_tools === 'mcp' && (
+          <section aria-label={`Herramientas de ${p.label}`} className="border-t border-[var(--border-subtle)] pt-4">
+            <h4 className="mb-1 text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-secondary)]">
+              Herramientas del agente
+            </h4>
+            <McpToolPermissions serverId={`app-${p.id}`} />
+          </section>
         )}
 
         {!p.public_app && <div className="border-t border-[var(--border-subtle)] pt-4">

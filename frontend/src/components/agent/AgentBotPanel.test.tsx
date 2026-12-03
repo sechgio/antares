@@ -171,8 +171,8 @@ it('lista los conectores del agente, bloquea uno y lleva a reconectar el que lo 
   vi.spyOn(mcpApi, 'mcpServersList').mockResolvedValue({ servers: [] });
   vi.spyOn(agentApi, 'agentToolsList').mockResolvedValue({
     tools: [
-      { name: 'github_workflow_runs', gated: false, kind: 'native' },
-      { name: 'slack_post', gated: true, kind: 'native' },
+      { name: 'github_workflow_runs', gated: false, kind: 'native', providers: ['github'] },
+      { name: 'slack_post', gated: true, kind: 'native', providers: ['slack'] },
     ],
   });
   const saved = { ...profile, tools_deny: ['github_workflow_runs'] };

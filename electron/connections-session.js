@@ -31,6 +31,21 @@ function _tokensFile(providerId) {
 function _tokensNs(providerId) {
   return `connections:${providerId}:tokens`;
 }
+function _mcpClientFile(providerId) {
+  return `connections/${providerId}-mcp-client.json`;
+}
+function _mcpClientNs(providerId) {
+  return `connections:${providerId}:mcp-client`;
+}
+
+function _dynamicMcp(spec) {
+  return Boolean(spec.mcp && spec.mcp.registration === 'dynamic');
+}
+
+function _registeredClient(provider) {
+  const saved = readSecureJson(_mcpClientFile(provider), _mcpClientNs(provider));
+  return saved && typeof saved.client_id === 'string' && saved.client_id ? saved : null;
+}
 
 function _enqueueMirror(provider, task, onError) {
   const pending = (_mirrorPromises.get(provider) || Promise.resolve()).then(task).catch(onError);
@@ -55,6 +70,8 @@ function _mirrorToBackend(provider, tokens, cfg) {
           account: tokens.account,
           client_id: cfg ? cfg.clientId : undefined,
           client_secret: cfg ? cfg.clientSecret : undefined,
+          ...(tokens.token_url ? { token_url: tokens.token_url } : {}),
+          ...(tokens.resource ? { resource: tokens.resource } : {}),
         },
       }),
     (err) => {
@@ -96,6 +113,10 @@ function publicOAuthConfig(provider) {
 
 function loadOAuthConfig(provider) {
   const spec = getProvider(provider);
+  if (_dynamicMcp(spec)) {
+    const client = _registeredClient(provider);
+    return { clientId: client ? client.client_id : '', clientSecret: client?.client_secret || '', publicApp: true };
+  }
   const isPkce = spec && spec.auth && spec.auth.type === 'oauth_pkce';
   let cfg = readSecureJson(_oauthConfigFile(provider), _oauthConfigNs(provider));
   if (isPkce && cfg && (cfg.client_secret !== undefined || cfg.clientSecret !== undefined)) {
@@ -121,7 +142,8 @@ function loadOAuthConfig(provider) {
 function oauthConfigStatus(provider) {
   const cfg = loadOAuthConfig(provider);
   return {
-    configured: Boolean(cfg.clientId),
+    // Con registro dinámico Antares se registra solo al conectar: no hay credenciales que preparar.
+    configured: Boolean(cfg.clientId) || _dynamicMcp(getProvider(provider)),
     client_id_masked: cfg.clientId ? maskClientId(cfg.clientId) : undefined,
     public_app: Boolean(cfg.publicApp),
   };
@@ -154,7 +176,7 @@ function requireOAuthConfig(provider) {
   const spec = getProvider(provider);
   const cfg = loadOAuthConfig(provider);
   if (!cfg.clientId) {
-    throw new Error(`Credenciales de ${spec.label} no configuradas. En Conexiones guarda el Client ID de tu app.`);
+    throw new Error(`Credenciales de ${spec.label} no configuradas. En Complementos guarda el Client ID de tu app.`);
   }
   return cfg;
 }
@@ -167,6 +189,7 @@ function _safeTokens(tokens) {
     scope: tokens && tokens.scope,
     account: tokens && tokens.account,
     ...(tokens?.mail_enabled ? { mail_enabled: true } : {}),
+    ...(tokens?.mcp ? { mcp: true, token_url: tokens.token_url, resource: tokens.resource } : {}),
   };
 }
 
@@ -199,14 +222,14 @@ function _isInvalidGrant(body) {
   return /invalid_grant|invalid_client/i.test(String(body || ''));
 }
 
-async function _postToken(provider, fields, basic) {
+async function _postToken(provider, fields, basic, tokenUrl) {
   const spec = getProvider(provider);
   const headers = { Accept: 'application/json' };
   if (basic) {
     headers.Authorization = `Basic ${Buffer.from(`${basic.clientId}:${basic.clientSecret}`).toString('base64')}`;
   }
   const res = await fetchWithRetry(
-    spec.auth.token_url,
+    tokenUrl || spec.auth.token_url,
     { method: 'POST', headers, body: new URLSearchParams(fields) },
     { retries: 0, provider: `connections:${provider}` },
   );
@@ -236,7 +259,12 @@ async function _refreshTokens(provider, tokens) {
   const result = await require('./ipc-router')._callBackend('connections_token_refresh', { provider });
   if ((_tokenGenerations.get(provider) || 0) !== generation) return null;
   if (!result || !result.tokens || !result.tokens.access_token) return null;
-  return _saveTokens(provider, { ...result.tokens, account: tokens.account || result.tokens.account, mail_enabled: tokens.mail_enabled }, false);
+  return _saveTokens(provider, {
+    ...tokens,
+    ...result.tokens,
+    account: tokens.account || result.tokens.account,
+    mail_enabled: tokens.mail_enabled,
+  }, false);
 }
 
 function refreshTokens(provider, tokens) {
@@ -265,9 +293,21 @@ function cancelConnect(provider) {
   _pending.delete(provider);
 }
 
+async function _mcpClient(provider, spec, discovered, redirectUri) {
+  if (!_dynamicMcp(spec)) return requireOAuthConfig(provider);
+  const saved = _registeredClient(provider);
+  if (saved && saved.redirect_uri === redirectUri && saved.registration_endpoint === discovered.registration_endpoint) {
+    return { clientId: saved.client_id, clientSecret: saved.client_secret || '' };
+  }
+  const registered = await require('./connections-mcp-auth').register(discovered, redirectUri, spec.label);
+  writeSecureJson(_mcpClientFile(provider), _mcpClientNs(provider), registered);
+  return { clientId: registered.client_id, clientSecret: registered.client_secret || '' };
+}
+
 async function beginConnect(provider, onComplete, onError, mailEnabled = false) {
   cancelConnect(provider);
   const spec = getProvider(provider);
+  if (spec.mcp) return _beginMcpConnect(provider, spec, onComplete, onError);
   const cfg = requireOAuthConfig(provider);
 
   const port = await findAvailablePort(spec.auth.callback_port);
@@ -319,10 +359,64 @@ async function beginConnect(provider, onComplete, onError, mailEnabled = false) 
   return { url, redirect_uri: redirectUri };
 }
 
+async function _beginMcpConnect(provider, spec, onComplete, onError) {
+  const entry = { mcp: true, stop: null };
+  _pending.set(provider, entry);
+  const isCurrent = () => _pending.get(provider) === entry;
+  try {
+    const discovered = await require('./connections-mcp-auth').discover(spec.mcp.url);
+    const port = await findAvailablePort(spec.auth.callback_port);
+    const redirectUri = `http://127.0.0.1:${port}${spec.auth.callback_path}`;
+    const cfg = await _mcpClient(provider, spec, discovered, redirectUri);
+    if (!isCurrent()) throw new Error('Flujo OAuth cancelado');
+    Object.assign(entry, {
+      redirectUri,
+      codeVerifier: _generateCodeVerifier(),
+      scopes: discovered.scopes,
+      discovered,
+      cfg,
+      mailEnabled: false,
+    });
+    const oauthState = crypto.randomBytes(24).toString('base64url');
+    const params = new URLSearchParams({
+      client_id: cfg.clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      state: oauthState,
+      code_challenge: _generateCodeChallenge(entry.codeVerifier),
+      code_challenge_method: 'S256',
+      resource: discovered.resource,
+    });
+    if (discovered.scopes.length) params.set('scope', discovered.scopes.join(' '));
+    const { wireBrowserCallbackServer } = require('./oauth-session');
+    wireBrowserCallbackServer({
+      port,
+      expectedState: oauthState,
+      callbackPath: spec.auth.callback_path,
+      label: spec.label,
+      connect: async (code) => {
+        await _exchangeCode(provider, code, entry);
+        return getStatus(provider);
+      },
+      onComplete: (status) => { if (isCurrent()) onComplete(status); },
+      onError: (error) => { if (isCurrent()) onError(error); },
+      cancel: () => { if (isCurrent()) cancelConnect(provider); },
+      isCurrent,
+      setStop: (stop) => {
+        entry.stop = stop;
+      },
+    });
+    return { url: `${discovered.authorization_endpoint}?${params.toString()}`, redirect_uri: redirectUri };
+  } catch (err) {
+    if (isCurrent()) _pending.delete(provider);
+    throw err;
+  }
+}
+
 async function _exchangeCode(provider, code, pending) {
   if (_pending.get(provider) !== pending) throw new Error('Flujo OAuth cancelado');
   const spec = getProvider(provider);
-  const cfg = requireOAuthConfig(provider);
+  const cfg = pending.cfg || requireOAuthConfig(provider);
   const uri = pending.redirectUri;
   if (!uri) throw new Error('Flujo OAuth no iniciado');
   const basic =
@@ -336,11 +430,15 @@ async function _exchangeCode(provider, code, pending) {
     grant_type: 'authorization_code',
     ...(!basic && cfg.clientSecret ? { client_secret: cfg.clientSecret } : {}),
     ...(pending.codeVerifier ? { code_verifier: pending.codeVerifier } : {}),
+    ...(pending.discovered ? { resource: pending.discovered.resource } : {}),
     ...spec.auth.extra_token,
   };
-  const data = await _postToken(provider, fields, basic);
+  const data = await _postToken(provider, fields, basic, pending.discovered?.token_endpoint);
   if (_pending.get(provider) !== pending) throw new Error('Flujo OAuth cancelado');
   return _saveTokens(provider, {
+    ...(pending.discovered
+      ? { mcp: true, token_url: pending.discovered.token_endpoint, resource: pending.discovered.resource }
+      : {}),
     access_token: data.access_token,
     refresh_token: data.refresh_token,
     expiry_date: data.expires_in ? Date.now() + data.expires_in * 1000 : null,
@@ -373,6 +471,17 @@ async function probeAccount(provider) {
   }
 }
 
+// Vocabulario de salud compartido con los servidores MCP (backend/core/integrations/connector_states.py).
+const HEALTH = {
+  connecting: 'connecting',
+  unconfigured: 'disconnected',
+  unavailable: 'degraded',
+  disconnected: 'disconnected',
+  reauth_required: 'needs_auth',
+  missing_scopes: 'needs_auth',
+  connected: 'healthy',
+};
+
 const SCOPE_ALIASES = {
   email: ['https://www.googleapis.com/auth/userinfo.email'],
   profile: ['https://www.googleapis.com/auth/userinfo.profile'],
@@ -390,12 +499,15 @@ async function getStatus(provider) {
   const cfg = oauthConfigStatus(provider);
   let tokens = loadTokens(provider);
   const expired = !!tokens?.expiry_date && tokens.expiry_date <= Date.now();
-  if (expired && tokens.refresh_token) tokens = await getValidTokens(provider);
+  if (expired && tokens.refresh_token && !(spec.mcp && !tokens.mcp)) tokens = await getValidTokens(provider);
   const granted = String(tokens?.scope || '')
     .split(/[\s,]+/)
     .filter(Boolean);
   const missingScopes = (spec.auth.scopes || []).filter((scope) => !scopeGranted(granted, scope));
-  const current = !!tokens?.access_token && (!tokens.expiry_date || tokens.expiry_date > Date.now());
+  // Los tokens guardados antes de que el complemento pasara a MCP remoto no sirven para su servidor MCP:
+  // se conservan, pero piden volver a conectar para activar las herramientas del agente.
+  const legacy = Boolean(spec.mcp && tokens?.access_token && !tokens.mcp);
+  const current = !legacy && !!tokens?.access_token && (!tokens.expiry_date || tokens.expiry_date > Date.now());
   const state = _pending.has(provider)
     ? 'connecting'
     : !cfg.configured
@@ -415,7 +527,9 @@ async function getStatus(provider) {
     unconfigured: 'Falta registrar y configurar una aplicación OAuth',
     unavailable: 'No se pudo renovar la autorización; comprueba la conexión y vuelve a conectar si continúa',
     disconnected: 'Cuenta desconectada',
-    reauth_required: 'La autorización venció; vuelve a conectar la cuenta',
+    reauth_required: legacy
+      ? 'Vuelve a conectar la cuenta para que el agente pueda usar sus herramientas'
+      : 'La autorización venció; vuelve a conectar la cuenta',
     missing_scopes: 'Faltan permisos; vuelve a autorizar la cuenta',
     connected: 'Autorización vigente',
   };
@@ -426,6 +540,7 @@ async function getStatus(provider) {
     public_app: cfg.public_app,
     connected,
     state,
+    health: HEALTH[state],
     status_message: messages[state],
     missing_scopes: missingScopes,
     ...(spec.auth.mail_scopes?.length ? {

@@ -657,6 +657,15 @@ export default function AgentView({
             acceptedProposals={sidebar.acceptedProposals}
             onReviewProfile={(proposal) => sidebar.setEditing({ proposal })}
             onOpenProfile={openProfileSession}
+            onContinue={(text) =>
+              void queue.sendToSession({
+                session: sessionId,
+                text,
+                requestId: crypto.randomUUID(),
+                attachments: [],
+                correction: false,
+              })
+            }
           />
           <div className="mx-auto w-full max-w-[800px] shrink-0 px-4 pb-3">
             {rooms.length > 0 && <RoomRoster rooms={rooms} />}
