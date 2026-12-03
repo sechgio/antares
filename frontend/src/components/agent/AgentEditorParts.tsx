@@ -1,4 +1,11 @@
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { Dispatch, KeyboardEvent, ReactNode, SetStateAction } from 'react';
+import { X } from 'lucide-react';
+import type { AgentModelRef } from '../../api/agentApi';
+import type { AiProviderSpec } from '../../api/aiProvidersApi';
+import Button from '../ui/Button';
+import ModelPicker from './ModelPicker';
+
+const NO_MODEL = { provider: '', model: '' };
 
 export const CARD = 'divide-y divide-[var(--border-subtle)] rounded-xl bg-[var(--bg-base)] px-4';
 export const HINT = 'text-xs leading-relaxed text-[var(--text-muted)]';
@@ -74,5 +81,81 @@ export function TabBar({ value, onChange }: { value: Tab; onChange: (tab: Tab) =
         );
       })}
     </div>
+  );
+}
+
+export function ModelFallbacks({
+  providers,
+  fallbackModels,
+  setFallbackModels,
+  selectFallback,
+  internalModel,
+  setInternalModel,
+}: {
+  providers: AiProviderSpec[];
+  fallbackModels: AgentModelRef[];
+  setFallbackModels: Dispatch<SetStateAction<AgentModelRef[]>>;
+  selectFallback: (next: AgentModelRef, index: number) => void;
+  internalModel: AgentModelRef | null;
+  setInternalModel: (next: AgentModelRef | null) => void;
+}) {
+  return (
+    <>
+      <div className="py-2.5">
+        <p className="text-base text-[var(--text-primary)]">Respaldos</p>
+        <p className={HINT}>Se prueban en orden si el proveedor falla.</p>
+        <ol className="mt-1.5 space-y-0.5">
+          {fallbackModels.map((ref, index) => (
+            <li className="flex items-center gap-2" key={index}>
+              <span className="w-4 text-sm tabular-nums text-[var(--text-muted)]">{index + 1}</span>
+              <ModelPicker
+                providers={providers}
+                value={ref}
+                label={`Modelo de respaldo ${index + 1}`}
+                onChange={(next) => selectFallback(next, index)}
+              />
+              <Button
+                variant="ghost"
+                size="none"
+                className="ml-auto p-1.5"
+                aria-label={`Quitar respaldo ${index + 1}`}
+                onClick={() => setFallbackModels((items) => items.filter((_, i) => i !== index))}
+              >
+                <X size={14} aria-hidden="true" />
+              </Button>
+            </li>
+          ))}
+        </ol>
+        {providers.length > 0 && fallbackModels.length < 3 && (
+          <ModelPicker
+            providers={providers}
+            value={NO_MODEL}
+            placeholder="Agregar respaldo"
+            label="Agregar respaldo"
+            onChange={(next) => selectFallback(next, fallbackModels.length)}
+          />
+        )}
+      </div>
+      <Row label="Modelo interno" hint="Recuerdos, diario y resúmenes.">
+        <ModelPicker
+          providers={providers}
+          value={internalModel ?? NO_MODEL}
+          placeholder="Predeterminado"
+          label="Elegir modelo interno"
+          onChange={setInternalModel}
+        />
+        {internalModel && (
+          <Button
+            variant="ghost"
+            size="none"
+            className="p-1.5"
+            aria-label="Quitar modelo interno"
+            onClick={() => setInternalModel(null)}
+          >
+            <X size={14} aria-hidden="true" />
+          </Button>
+        )}
+      </Row>
+    </>
   );
 }

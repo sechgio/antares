@@ -1040,11 +1040,8 @@ async function messagesList(params, paged = false) {
   const session = await requireSession(sessionId);
   const conv = await conversation(sessionId);
   await projection.ensureWatcher(session);
-  const live = projection.liveFor(session.conversationId);
-  const revision = live.transcriptRevision ?? 0;
-  const partial = projection.partialText(session.conversationId);
-  const partialReasoning = projection.partialReasoning(session.conversationId);
-  const partialTs = live.generation?.message?.timestamp;
+  const revision = projection.liveFor(session.conversationId).transcriptRevision ?? 0;
+  const partial = projection.projectPartial(session.conversationId);
   const page = paged ? await projection.transcriptEntries(conv) : null;
   const { messages, pending, usage } = await projection.projectMessages(conv, session, page?.entries);
   if (paged) {
@@ -1052,17 +1049,8 @@ async function messagesList(params, paged = false) {
     messages.push(...queuedSteers);
   }
   const { artifacts, questions, panels, context } = await bridge('agent_internal_artifacts', { session_id: sessionId });
-  const persisted = partialTs !== undefined && messages.some((m) => m.role === 'assistant' && m.ts === partialTs);
-  if ((partial || partialReasoning) && !persisted) {
-    const reasoningMs = projection.partialReasoningMs(session.conversationId, partialReasoning);
-    messages.push({
-      role: 'assistant',
-      content: partial,
-      ...(partialReasoning ? { reasoning: partialReasoning } : {}),
-      ...(reasoningMs !== undefined ? { reasoning_ms: reasoningMs } : {}),
-      partial: true,
-      ts: Date.now(),
-    });
+  if (partial && !messages.some((m) => m.role === 'assistant' && m.ts === partial.ts)) {
+    messages.push({ ...partial, ts: Date.now() });
   }
   const running = projection.isRunning(session.conversationId);
   const delegations = await require('./agent-tasks').roster(sessionId);
@@ -1498,13 +1486,9 @@ async function filePreview(params) {
 async function attach(params) {
   const kind = params && params.kind === 'folder' ? 'folder' : 'files';
   let filePaths;
-  if (Array.isArray(params && params.resources)) {
-    const sessionId = String(params.session_id || '');
-    await requireSession(sessionId);
-    filePaths = [];
-    for (const resource of params.resources.slice(0, MAX_ATTACHMENTS))
-      filePaths.push(await _resolveResource(sessionId, resource));
-  } else if (Array.isArray(params && params.paths) || Array.isArray(params && params.data)) {
+  if (Array.isArray(params?.resources)) {
+    filePaths = await _sessionResourcePaths(params);
+  } else if (Array.isArray(params?.paths) || Array.isArray(params?.data)) {
     filePaths = [...(await _droppedPaths(params.paths)), ...(await _pastedFiles(params.data))];
   } else {
     const dialog = shared.dialog || require('electron').dialog;
@@ -1526,6 +1510,15 @@ async function attach(params) {
     return { id, name: path.basename(filePath), kind };
   });
   return { attachments };
+}
+
+async function _sessionResourcePaths(params) {
+  const sessionId = String(params.session_id || '');
+  await requireSession(sessionId);
+  const filePaths = [];
+  for (const resource of params.resources.slice(0, MAX_ATTACHMENTS))
+    filePaths.push(await _resolveResource(sessionId, resource));
+  return filePaths;
 }
 
 async function _resolveResource(sessionId, resource) {

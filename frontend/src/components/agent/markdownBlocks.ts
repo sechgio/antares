@@ -224,3 +224,15 @@ export function closeTrailingInline(text: string): string {
       .join('')
   );
 }
+
+function streamingBlocks(text: string): Block[] {
+  const raw = parseBlocks(text);
+  const last = raw[raw.length - 1];
+  const blocks = last?.kind === 'code' && last.open ? raw : parseBlocks(closeTrailingInline(text));
+  const tail = blocks[blocks.length - 1];
+  return tail?.kind === 'p' && tail.text.trimStart().startsWith('|') ? blocks.slice(0, -1) : blocks;
+}
+
+export function visibleBlocks(text: string, streaming: boolean): Block[] {
+  return streaming ? streamingBlocks(text) : cachedBlocks(text, false);
+}

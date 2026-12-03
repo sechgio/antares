@@ -17,9 +17,7 @@ import BotTemplatePicker from './BotTemplatePicker';
 import ModelPicker from './ModelPicker';
 import { METHOD_LABELS } from './methodLabels';
 import type { AgentProfileProposal } from './AgentProfileProposalCard';
-import { CARD, HINT, Row, Section, TABS, TabBar, type Tab } from './AgentEditorParts';
-
-const NO_MODEL = { provider: '', model: '' };
+import { CARD, HINT, ModelFallbacks, Row, Section, TABS, TabBar, type Tab } from './AgentEditorParts';
 
 const ROLE_HINT: Record<AgentRole, string> = {
   explorer: 'Solo lee e investiga.',
@@ -277,38 +275,8 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
               </Row>
               {model && <div className="py-2.5"><ModelPicker providers={providers} value={model} onChange={setModel} /></div>}
               {(providers.length > 0 || fallbackModels.length > 0 || internalModel) && (
-                <>
-                  <div className="py-2.5">
-                    <p className="text-base text-[var(--text-primary)]">Respaldos</p>
-                    <p className={HINT}>Se prueban en orden si el proveedor falla.</p>
-                    <ol className="mt-1.5 space-y-0.5">
-                      {fallbackModels.map((ref, index) => (
-                        <li className="flex items-center gap-2" key={index}>
-                          <span className="w-4 text-sm tabular-nums text-[var(--text-muted)]">{index + 1}</span>
-                          <ModelPicker providers={providers} value={ref} label={`Modelo de respaldo ${index + 1}`}
-                            onChange={(next) => selectFallback(next, index)} />
-                          <Button variant="ghost" size="none" className="ml-auto p-1.5" aria-label={`Quitar respaldo ${index + 1}`}
-                            onClick={() => setFallbackModels((items) => items.filter((_, i) => i !== index))}>
-                            <X size={14} aria-hidden="true" />
-                          </Button>
-                        </li>
-                      ))}
-                    </ol>
-                    {providers.length > 0 && fallbackModels.length < 3 && (
-                      <ModelPicker providers={providers} value={NO_MODEL} placeholder="Agregar respaldo"
-                        label="Agregar respaldo" onChange={(next) => selectFallback(next, fallbackModels.length)} />
-                    )}
-                  </div>
-                  <Row label="Modelo interno" hint="Recuerdos, diario y resúmenes.">
-                    <ModelPicker providers={providers} value={internalModel ?? NO_MODEL}
-                      placeholder="Predeterminado" label="Elegir modelo interno" onChange={setInternalModel} />
-                    {internalModel && (
-                      <Button variant="ghost" size="none" className="p-1.5" aria-label="Quitar modelo interno" onClick={() => setInternalModel(null)}>
-                        <X size={14} aria-hidden="true" />
-                      </Button>
-                    )}
-                  </Row>
-                </>
+                <ModelFallbacks providers={providers} fallbackModels={fallbackModels} setFallbackModels={setFallbackModels}
+                  selectFallback={selectFallback} internalModel={internalModel} setInternalModel={setInternalModel} />
               )}
             </div>
           </Section>

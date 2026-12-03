@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, EyeOff, KeyRound, ListTodo, MoreHorizontal, Pencil, Search, Trash2 } from 'lucide-react';
+import { Check, Copy, EyeOff, KeyRound, ListTodo, MoreHorizontal, Pencil, Search, Trash2, type LucideIcon } from 'lucide-react';
 import type { AgentMessage, AgentSession } from '../../api/agentApi';
 import type { TranscriptView } from './AgentTimeline';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
@@ -15,6 +15,20 @@ const VIEWS: { value: TranscriptView; label: string; hint: string }[] = [
 ];
 
 const ITEM = 'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-base text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)]';
+
+function MenuAction({ icon: Icon, label, onSelect, close }: {
+  icon: LucideIcon;
+  label: string;
+  onSelect?: () => void;
+  close: () => void;
+}) {
+  if (!onSelect) return null;
+  return (
+    <button type="button" role="menuitem" className={ITEM} onClick={() => { close(); onSelect(); }}>
+      <Icon size={14} className="text-[var(--text-secondary)]" /> {label}
+    </button>
+  );
+}
 
 export function conversationText(title: string, messages: AgentMessage[]): string {
   const lines = [`# ${title}`];
@@ -105,16 +119,8 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
               >
                 <Copy size={14} className="text-[var(--text-secondary)]" /> Copiar conversación
               </button>
-              {onSearchMessages && (
-                <button type="button" role="menuitem" className={ITEM} onClick={() => { close(); onSearchMessages(); }}>
-                  <Search size={14} className="text-[var(--text-secondary)]" /> Buscar mensajes
-                </button>
-              )}
-              {onSaveSecret && (
-                <button type="button" role="menuitem" className={ITEM} onClick={() => { close(); onSaveSecret(); }}>
-                  <KeyRound size={14} className="text-[var(--text-secondary)]" /> Guardar secreto
-                </button>
-              )}
+              <MenuAction icon={Search} label="Buscar mensajes" onSelect={onSearchMessages} close={close} />
+              <MenuAction icon={KeyRound} label="Guardar secreto" onSelect={onSaveSecret} close={close} />
               {onOpenAttentionInbox && (
                 <button type="button" role="menuitem" className={ITEM} aria-haspopup="dialog"
                   onClick={() => { close(); onOpenAttentionInbox(); }}>

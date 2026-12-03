@@ -8,7 +8,7 @@ import MarkdownLink, { bareUrlLabel } from './MarkdownLink';
 import { TablePanel } from './PanelRenderer';
 import ErrorBoundary from '../ui/ErrorBoundary';
 import { httpsSource, referencesIn } from './markdownSyntax';
-import { type Block, cachedBlocks, closeTrailingInline, parseBlocks, splitMarkdownBlocks } from './markdownBlocks';
+import { parseBlocks, splitMarkdownBlocks, visibleBlocks } from './markdownBlocks';
 import { FilePreviewContext, localPreviewResource } from './filePreviewContext';
 
 const ChatVisual = lazy(() => import('./ChatVisual'));
@@ -199,21 +199,11 @@ export function tableColumnsIn(text: string): ReadonlyMap<string, string[]> {
   }));
 }
 
-function settledBlocks(blocks: Block[]): Block[] {
-  const last = blocks[blocks.length - 1];
-  if (last?.kind === 'p' && last.text.trimStart().startsWith('|')) return blocks.slice(0, -1);
-  return blocks;
-}
-
 function MarkdownPart({ text, streaming, references, columns }: { text: string; streaming: boolean; references: ReadonlyMap<string, string>; columns: ReadonlyMap<string, string[]> }) {
   const onPreview = useContext(FilePreviewContext);
   const [expandedTable, setExpandedTable] = useState<number | null>(null);
   const renderInline = (value: string, key: string) => inline(value, key, onPreview, references);
-  const raw = cachedBlocks(text, streaming);
-  const last = raw[raw.length - 1];
-  const openCode = last?.kind === 'code' && last.open;
-  const parsed = streaming && !openCode ? cachedBlocks(closeTrailingInline(text), streaming) : raw;
-  const blocks = streaming ? settledBlocks(parsed) : parsed;
+  const blocks = visibleBlocks(text, streaming);
   return (
     <>
       {blocks.map((block, index) => {
