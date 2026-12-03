@@ -222,6 +222,9 @@ def test_turn_selection_withdraws_expired_and_revoked_versions(store, monkeypatc
     item = mem.remember("source", {"kind": "fact", "title": "San Martín", "content": "Código SM-17", "expires_in_days": 1})
     selected = mem.context("source", "San Martín", VERSIONS, profile_id="owner")
     assert selected["valid_until"] == now + 86400000
+    unrelated = mem.context("source", "Pronóstico del clima", VERSIONS, profile_id="owner")
+    assert item["id"] not in unrelated["items"]
+    assert unrelated["valid_until"] == selected["valid_until"]
     now = selected["valid_until"]
     expired = mem.context("source", "San Martín", VERSIONS, profile_id="owner")
     assert expired["context"] == ""
