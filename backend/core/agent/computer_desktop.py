@@ -120,7 +120,6 @@ _VK = _wxi.VK
 _EXTENDED = _wxi.EXTENDED
 _mouse = _wxi.mouse
 _key = _wxi.key
-_unicode = _wxi.unicode_input
 _dpi_lock = threading.Lock()
 _dpi_ready = False
 
@@ -321,19 +320,16 @@ def type_text(params: JsonObject, root: Path, token: _CancelEvent | None = None)
         raise ValueError("Indica el texto")
     if len(text) > 5_000:
         raise ValueError("El texto excede 5000 caracteres")
+    user32 = _user32()
+    window = user32.GetForegroundWindow()
     if driver.focused_is_password():
         raise policy.DriverRefused(policy.classify_action("type_text", target_password=True)["reason"])
-    for char in text.replace("\r\n", "\n"):
+    for inputs in _wxi.text_input_batches(text):
         if token is not None and token.cancelled:
             raise RunCancelled()
-        if char == "\n":
-            _send(_key(0x0D), _key(0x0D, up=True))
-        elif char == "\t":
-            _send(_key(0x09), _key(0x09, up=True))
-        else:
-            encoded = char.encode("utf-16-le")
-            units = [int.from_bytes(encoded[i:i + 2], "little") for i in range(0, len(encoded), 2)]
-            _send(*[_unicode(unit) for unit in units], *[_unicode(unit, up=True) for unit in units])
+        if not window or user32.GetForegroundWindow() != window:
+            raise policy.DriverRefused("La ventana activa cambió durante la escritura. Vuelve a observar el escritorio.")
+        _send(*inputs)
         time.sleep(0.004)
     if token is not None and token.cancelled:
         raise RunCancelled()

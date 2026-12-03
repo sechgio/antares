@@ -3,6 +3,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 
@@ -880,11 +881,11 @@ def test_desktop_stops_typing_when_the_turn_is_cancelled(store, monkeypatch):
         token.cancel()
 
     monkeypatch.setattr(computer_desktop, "_send", send)
-    monkeypatch.setattr(computer_desktop, "_settled", lambda *_: {"typed": True})
+    monkeypatch.setattr(computer_desktop, "_user32", lambda: SimpleNamespace(GetForegroundWindow=lambda: 1))
     monkeypatch.setattr(computer_desktop.driver, "focused_is_password", lambda: False)
     with pytest.raises(RunCancelled):
-        agent_tools.run("desktop_type", {"text": "abcd"}, store, "s1", token)
-    assert len(sent) == 2
+        agent_tools.run("desktop_type", {"text": "a" * 64}, store, "s1", token)
+    assert len(sent) == 64
     monkeypatch.setattr(computer_desktop, "observe", lambda *_: {"observed": True})
     assert _run(store, "desktop_observe") == {"observed": True}
 
@@ -892,10 +893,23 @@ def test_desktop_stops_typing_when_the_turn_is_cancelled(store, monkeypatch):
 def test_desktop_type_refuses_a_focused_password_field(store, monkeypatch):
     sent = []
     monkeypatch.setattr(computer_desktop, "_send", lambda *inputs: sent.extend(inputs))
+    monkeypatch.setattr(computer_desktop, "_user32", lambda: SimpleNamespace(GetForegroundWindow=lambda: 1))
     monkeypatch.setattr(computer_desktop.driver, "focused_is_password", lambda: True)
     with pytest.raises(ValueError, match="contraseña"):
         _run(store, "desktop_type", text="secreto")
     assert sent == []
+
+
+def test_desktop_type_stops_if_the_foreground_window_changes(store, monkeypatch):
+    sent = []
+    foreground = iter([1, 1, 2])
+    monkeypatch.setattr(computer_desktop, "_send", lambda *inputs: sent.append(inputs))
+    monkeypatch.setattr(computer_desktop, "_user32", lambda: SimpleNamespace(GetForegroundWindow=lambda: next(foreground)))
+    monkeypatch.setattr(computer_desktop.driver, "focused_is_password", lambda: False)
+
+    with pytest.raises(ValueError, match="La ventana activa cambió"):
+        _run(store, "desktop_type", text="abc\r\ntexto para la ventana original")
+    assert len(sent) == 1 and len(sent[0]) == 8
 
 
 def test_cancelled_desktop_action_does_not_execute_after_waiting(store, monkeypatch):
