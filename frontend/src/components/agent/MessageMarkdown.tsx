@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useContext, useMemo, useState, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Maximize2 } from 'lucide-react';
 import CopyButton from './CopyButton';
 import Button from '../ui/Button';
@@ -180,6 +180,17 @@ export function tableClipboard(headers: string[], rows: string[][]): { text: str
 
 const tableKey = (headers: string[]) => headers.map(plainCell).join('|');
 
+const NUMERIC_CELL = /^[-+−]?(?:S\/\.?|US\$|\$|€)?\s?[\d.,\s]*\d(?:[.,]\d+)?\s?%?$/;
+const PROSE_MIN_LENGTH = 32;
+
+export function tableColumnKinds(headers: string[], rows: string[][]): ('numeric' | 'prose' | null)[] {
+  return headers.map((_, n) => {
+    const cells = rows.map((row) => plainCell(row[n] ?? '').trim()).filter(Boolean);
+    if (cells.length && cells.every((cell) => NUMERIC_CELL.test(cell))) return 'numeric';
+    return cells.some((cell) => cell.length >= PROSE_MIN_LENGTH) ? 'prose' : null;
+  });
+}
+
 export function tableColumnsIn(text: string): ReadonlyMap<string, string[]> {
   const weights = new Map<string, number[]>();
   if (!text.includes('|')) return new Map();
@@ -197,6 +208,38 @@ export function tableColumnsIn(text: string): ReadonlyMap<string, string[]> {
     const total = values.reduce((sum, value) => sum + value, 0);
     return [key, values.map((value) => `${((value / total) * 100).toFixed(2)}%`)];
   }));
+}
+
+function FittedTable({ table, stacked, cursor }: { table: ReactNode; stacked: () => ReactNode; cursor: ReactNode }) {
+  const region = useRef<HTMLDivElement>(null);
+  const required = useRef(0);
+  const [fits, setFits] = useState(true);
+
+  useLayoutEffect(() => {
+    const node = region.current;
+    if (!node) return;
+    const measure = () => {
+      const width = node.clientWidth;
+      const tableNode = node.querySelector('table');
+      if (tableNode && tableNode.scrollWidth > width + 1) {
+        required.current = tableNode.scrollWidth;
+        setFits(false);
+      } else if (!tableNode && width >= required.current) {
+        setFits(true);
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  });
+
+  return (
+    <div ref={region} role="region" aria-label="Tabla de la respuesta" className="agent-markdown-table">
+      {fits ? table : stacked()}
+      {cursor}
+    </div>
+  );
 }
 
 function MarkdownPart({ text, streaming, references, columns }: { text: string; streaming: boolean; references: ReadonlyMap<string, string>; columns: ReadonlyMap<string, string[]> }) {
@@ -227,6 +270,11 @@ function MarkdownPart({ text, streaming, references, columns }: { text: string; 
             const writingRow = streaming && index === blocks.length - 1 && !text.endsWith('\n');
             const completeRows = writingRow ? block.rows.slice(0, -1) : block.rows;
             const layout = linkListLayout(block.headers, completeRows);
+            const kinds = tableColumnKinds(block.headers, completeRows);
+            const cellProps = (n: number) => ({
+              className: kinds[n] ? `is-${kinds[n]}` : undefined,
+              style: { textAlign: kinds[n] === 'numeric' && block.align[n] === 'left' ? 'right' as const : block.align[n] },
+            });
             if (layout) {
               return (
                 <ul key={key} className="agent-link-list">
@@ -260,41 +308,58 @@ function MarkdownPart({ text, streaming, references, columns }: { text: string; 
                     className="absolute -right-1 -top-3 z-10 border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-sm group-hover/table:opacity-100"
                   />
                 )}
-                <div
-                  role="region"
-                  aria-label="Tabla de la respuesta"
-                  tabIndex={0}
-                  className="agent-markdown-table overflow-x-auto"
-                >
-                  <table className="w-full border-collapse text-left">
-                    {columns.has(tableKey(block.headers)) && (
-                      <colgroup>
-                        {columns.get(tableKey(block.headers))!.map((width, n) => <col key={n} style={{ width }} />)}
-                      </colgroup>
-                    )}
-                    <thead>
-                      <tr>
-                        {block.headers.map((cell, n) => (
-                          <th key={n} scope="col" style={{ textAlign: block.align[n] }}>
-                            {renderInline(cell, `${key}-h${n}`)}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {block.rows.map((row, r) => (
-                        <tr key={r}>
-                          {block.headers.map((_, n) => (
-                            <td key={n} style={{ textAlign: block.align[n] }}>
-                              {renderInline(row[n] ?? '', `${key}-${r}-${n}`)}
-                            </td>
+                <FittedTable
+                  table={
+                    <table className="w-full border-collapse text-left">
+                      {columns.has(tableKey(block.headers)) && (
+                        <colgroup>
+                          {columns.get(tableKey(block.headers))!.map((width, n) => <col key={n} style={{ width }} />)}
+                        </colgroup>
+                      )}
+                      <thead>
+                        <tr>
+                          {block.headers.map((cell, n) => (
+                            <th key={n} scope="col" {...cellProps(n)}>
+                              {renderInline(cell, `${key}-h${n}`)}
+                            </th>
                           ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {cursor}
-                </div>
+                      </thead>
+                      <tbody>
+                        {block.rows.map((row, r) => (
+                          <tr key={r}>
+                            {block.headers.map((_, n) => (
+                              <td key={n} {...cellProps(n)}>
+                                {renderInline(row[n] ?? '', `${key}-${r}-${n}`)}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  }
+                  stacked={() => {
+                    const title = Math.max(0, kinds.indexOf('prose'));
+                    return (
+                      <ul className="agent-markdown-cards">
+                        {block.rows.map((row, r) => (
+                          <li key={r}>
+                            <p className="agent-markdown-cards__title">{renderInline(row[title] ?? '', `${key}-${r}-t`)}</p>
+                            <dl>
+                              {block.headers.map((header, n) => n !== title && (
+                                <div key={n} className={kinds[n] ? `is-${kinds[n]}` : undefined}>
+                                  <dt>{renderInline(header, `${key}-${r}-h${n}`)}</dt>
+                                  <dd>{row[n]?.trim() ? renderInline(row[n], `${key}-${r}-${n}`) : '—'}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </li>
+                        ))}
+                      </ul>
+                    );
+                  }}
+                  cursor={cursor}
+                />
                 {clipboard && block.rows.length > 8 && (
                   <Button size="sm" variant="ghost" onClick={() => setExpandedTable(index)}>
                     <Maximize2 size={14} /> Ampliar tabla

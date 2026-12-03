@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppWindow, ArrowLeft, ArrowRight, Ban, BookOpen, Camera, ChevronDown, ChevronRight, CircleCheck, Download, FilePen, FileText, FolderOpen, Globe, Hand, Keyboard, ListChecks, Loader2, Monitor, Mouse, Move, MousePointerClick, Network, Package, Plug, RotateCw, Search, ShieldCheck, Terminal, TriangleAlert, Upload, Wrench } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { agentApi, AgentApproval, AgentArtifact, AgentChannel, AgentMessage, AgentPanel, AgentQuestion, AgentToolCall, MailDraftPreview } from '../../api/agentApi';
@@ -753,17 +753,25 @@ export function placeArtifacts(turns: TimelineTurn[], artifacts: AgentArtifact[]
   return placed;
 }
 
-export function placePanels(turns: TimelineTurn[], panels: AgentPanel[]): Map<number, AgentPanel[]> {
-  const owner = new Map<string, number>();
-  for (const turn of turns) {
-    if (turn.role !== 'assistant') continue;
-    for (const call of turn.messages.flatMap((message) => message.tool_calls ?? [])) owner.set(call.id, turn.key);
+export function placePanels(turns: TimelineTurn[], panels: AgentPanel[], showUnlinked = true): Map<number, AgentPanel[]> {
+  const assistants = turns.filter((turn) => turn.role === 'assistant');
+  const owners = new Map<string, typeof assistants>();
+  for (const turn of assistants) {
+    for (const call of turn.messages.flatMap((message) => message.tool_calls ?? [])) {
+      const list = owners.get(call.id) ?? [];
+      if (!list.includes(turn)) owners.set(call.id, [...list, turn]);
+    }
   }
-  const fallback = [...turns].reverse().find((turn) => turn.role === 'assistant')?.key ?? -1;
+  const startedBy = (candidates: typeof assistants, at: number) =>
+    [...candidates].reverse().find((turn) => (turn.messages[0].ts ?? 0) <= at);
   const placed = new Map<number, AgentPanel[]>();
   for (const panel of panels) {
-    const key = owner.get(panel.call_id) ?? fallback;
-    placed.set(key, [...(placed.get(key) ?? []), panel]);
+    const candidates = owners.get(panel.call_id);
+    const turn = candidates
+      ? candidates.length === 1 ? candidates[0] : startedBy(candidates, panel.created_at) ?? candidates[0]
+      : showUnlinked ? startedBy(assistants, panel.created_at) : undefined;
+    if (!turn) continue;
+    placed.set(turn.key, [...(placed.get(turn.key) ?? []), panel]);
   }
   return placed;
 }
@@ -910,11 +918,18 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
   const activitySteps = hideReasoning ? steps.filter((entry) => entry.kind !== 'reasoning' || entry.streaming) : steps;
   return (
     <div className={`agent-trace-in agent-turn group min-w-0 ${compact ? 'agent-turn--compact space-y-1' : 'space-y-2'}`} role="group" aria-label={agent?.name ?? 'Agente'}>
-      {compact && messages.map((message, index) => message.content?.trim()
-        ? <AssistantBubble key={index} text={message.content} streaming={!!message.partial} /> : null)}
+      {compact && messages.map((message, index) => (
+        <Fragment key={index}>
+          {message.content?.trim() && <AssistantBubble text={message.content} streaming={!!message.partial} />}
+          {sessionId && onPanelRespond && panelEntries.filter((panel) => message.tool_calls?.some((call) => call.id === panel.call_id))
+            .map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
+        </Fragment>
+      ))}
       <TurnActivity entries={activitySteps} messages={messages} compact={compact} agent={agent} working={working} answering={!!answer}
         duration={duration} startedAt={startedAt} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />
-      {sessionId && onPanelRespond && panelEntries.map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
+      {sessionId && onPanelRespond && panelEntries
+        .filter((panel) => !compact || !messages.some((message) => message.tool_calls?.some((call) => call.id === panel.call_id)))
+        .map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
       {[...drafts].map(([id, draft]) => (
         <section key={id} aria-label="Borrador de correo" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
           <p className="text-base font-medium text-[var(--text-primary)]">Borrador guardado en {draft.provider === 'gmail' ? 'Gmail' : 'Outlook'} · Envío con aprobación</p>

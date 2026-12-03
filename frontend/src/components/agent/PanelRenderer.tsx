@@ -94,7 +94,7 @@ function ChoicePanel({ panel, props, onRespond }: PanelViewProps<z.infer<typeof 
   };
   return <PanelFrame title={props.prompt} answered={answered} dismissed={panel.status === 'dismissed'} onDismiss={dismiss}>
     <div className="agent-panel__options" onKeyDown={onKeyDown}>
-      {props.options.map((option, index) => <button key={option} type="button" className="agent-panel__option" aria-pressed={chosen === option}
+      {props.options.map((option, index) => (!answered || chosen === option) && <button key={option} type="button" className="agent-panel__option" aria-pressed={chosen === option}
         aria-keyshortcuts={shortcuts ? String(index + 1) : undefined} disabled={closed || pending !== null} onClick={() => void choose(option)}>
         {chosen === option && <Check size={14} aria-hidden="true" />}
         {shortcuts && <kbd aria-hidden="true" className="agent-panel__key">{index + 1}</kbd>}{option}
@@ -366,7 +366,7 @@ function PagePanel({ props, sessionId }: PanelViewProps<z.infer<typeof pageSchem
     {full && url && <PanelViewer title={props.title} icon={AppWindow} onClose={() => setFull(false)}
       actions={<>{saveButton}<button type="button" className="agent-panel__tool" aria-label="Abrir en una ventana aparte" title="Abrir en una ventana aparte"
         onClick={() => void openWindow()}><ExternalLink size={16} aria-hidden="true" /></button></>}>
-      <div ref={viewerSeat} className="agent-panel-viewer__content" />
+      <div ref={viewerSeat} className="agent-panel-viewer__content agent-panel-viewer__content--page" />
     </PanelViewer>}
   </section>;
 }

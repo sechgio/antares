@@ -700,7 +700,7 @@ export default function AgentView({
               })
             }
           />
-          <div className="mx-auto w-full max-w-[800px] shrink-0 px-4 pb-3">
+          <div className="mx-auto w-full max-w-[912px] shrink-0 px-4 pb-3">
             {rooms.length > 0 && <RoomRoster rooms={rooms} />}
             {!compactTranscript && (
               <AgentProgress

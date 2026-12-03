@@ -23,6 +23,10 @@ function ArtifactAction({ label, icon: Icon, title = label, ...props }: {
 
 const VISIBLE_RESULTS = 2;
 
+function displayName(name: string): string {
+  return name.replace(/^[0-9a-f]{8}-/i, '').replace(/-[0-9a-f]{12}(?=\.[a-z0-9]+$)/i, '').replace(/_/g, ' ');
+}
+
 function groupImageRuns(artifacts: AgentArtifact[]): AgentArtifact[][] {
   const runs: AgentArtifact[][] = [];
   for (const artifact of artifacts) {
@@ -134,24 +138,32 @@ function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: 
   const module = artifact.module || (artifact.family === 'canvas' ? 'canvas' : artifact.family === 'formato' ? 'formatos' : 'previewPanel');
   const id = ['canvas', 'formato'].includes(artifact.family) || (!artifact.module && artifact.family === 'html')
     ? artifact.template_id : artifact.sources?.find((source) => source.ids?.length)?.ids?.[0];
+  const receiptDetail = receipt ? `${channelLabel(receipt.channel) ?? 'Documentos'} · ${receiptText} · No reversible` : '';
   return (
-    <section aria-label={`Documento ${file.name}`} className="agent-artifact w-full overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 p-2.5">
-        <span className="agent-artifact-icon flex size-10 shrink-0 flex-col items-center justify-center rounded-lg" aria-hidden="true">
-          <FileText size={16} />
+    <section aria-label={`Documento ${file.name}`} className="agent-artifact w-full overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+      <div data-open={preview || showPrint ? '' : undefined} className="group flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+        <span className="agent-artifact-icon flex size-9 shrink-0 flex-col items-center justify-center rounded-lg" aria-hidden="true">
+          <FileText size={15} />
           <span className="text-2xs font-semibold leading-none tracking-wide">PDF</span>
         </span>
         <div className="min-w-0 flex-1 basis-40">
-          <p className="truncate text-base font-medium leading-relaxed text-[var(--text-primary)]" title={file.name}>{file.name}</p>
-          <p className="truncate text-xs leading-normal text-[var(--text-muted)]">
-            {file.pages} pág. · {Math.ceil(file.size / 1024)} KB · <span className={isReviewed ? 'text-[var(--accent-green)]' : ''}>{isReviewed ? 'PDF revisado' : 'Pendiente de revisión'}</span>
+          <p className="truncate text-sm font-medium leading-snug text-[var(--text-primary)]" title={file.name}>{displayName(file.name)}</p>
+          <p className="flex min-w-0 items-center gap-1 truncate text-xs leading-normal text-[var(--text-muted)]">
+            <span className="shrink-0">{file.pages} pág. · {Math.ceil(file.size / 1024)} KB ·</span>
+            <span className={`shrink-0 ${isReviewed ? 'text-[var(--accent-green)]' : ''}`}>{isReviewed ? 'PDF revisado' : 'Pendiente de revisión'}</span>
+            {receipt && <span role="group" aria-label="Recibo de la acción" title={receiptDetail} className="flex min-w-0 items-center gap-1">
+              <span aria-hidden="true">·</span>
+              <ShieldCheck size={12} className="shrink-0" aria-hidden="true" />
+              <span className="truncate">{receiptText}</span>
+              <span className="sr-only">{receiptDetail}</span>
+            </span>}
           </p>
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <Button size="sm" variant="secondary" disabled={busy} aria-expanded={!!preview}
-            onClick={() => { if (preview) setPreview(''); else void action('preview'); }}>
-            <Eye size={14} aria-hidden="true" />Vista previa
-          </Button>
+        <Button size="sm" variant="secondary" className="ml-auto" disabled={busy} aria-expanded={!!preview}
+          onClick={() => { if (preview) setPreview(''); else void action('preview'); }}>
+          <Eye size={14} aria-hidden="true" />Vista previa
+        </Button>
+        <div data-reveal-on-hover="true" className="flex shrink-0 items-center gap-0.5">
           <ArtifactAction label="Ver PDF en el navegador" icon={Globe} disabled={busy} onClick={() => void action('open_in_browser')} />
           <ArtifactAction label="Abrir PDF" icon={ExternalLink} disabled={busy} onClick={() => void action('open')} />
           {onOpenModule && <ArtifactAction label="Abrir módulo" icon={LayoutTemplate} onClick={() => onOpenModule(module, id)} />}
@@ -160,20 +172,10 @@ function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: 
             title={isReviewed ? 'Imprimir' : 'Revisa la vista previa antes de imprimir'} />
         </div>
       </div>
-      {(artifact.files.length > 1 || receipt) && <div className="space-y-2 px-2.5 pb-2.5">
-        {artifact.files.length > 1 && <ThemedSelect value={String(fileIndex)} aria-label="Archivo del resultado"
-          options={artifact.files.map((item, index) => ({ value: String(index), label: item.name }))}
-          onChange={(value) => { setFileIndex(Number(value)); setPage(0); setPreview(''); setReviewed(''); }} />}
-        {receipt && (
-          <div role="group" aria-label="Recibo de la acción"
-            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-normal text-[var(--text-muted)]">
-            <ShieldCheck size={12} className="shrink-0" aria-hidden="true" />
-            <span>{channelLabel(receipt.channel) ?? 'Documentos'}</span>
-            <span aria-hidden="true">·</span>
-            <span>{receiptText}</span>
-            <span>· No reversible</span>
-          </div>
-        )}
+      {artifact.files.length > 1 && <div className="px-3 pb-2.5">
+        <ThemedSelect value={String(fileIndex)} aria-label="Archivo del resultado"
+          options={artifact.files.map((item, index) => ({ value: String(index), label: displayName(item.name) }))}
+          onChange={(value) => { setFileIndex(Number(value)); setPage(0); setPreview(''); setReviewed(''); }} />
       </div>}
       {preview && <div className="space-y-2 border-t border-[var(--border-subtle)] bg-[var(--bg-base)] p-2.5">
         <img src={`data:image/png;base64,${preview}`} alt={`Página ${page + 1} de ${file.name}`} className="max-h-[65vh] w-full object-contain" />

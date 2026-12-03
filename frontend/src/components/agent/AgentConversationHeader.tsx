@@ -50,13 +50,13 @@ export function AgentConversationHeader({
   return (
     <>
       {session && (
-        <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 px-4 pb-2 pt-3 md:py-0">
-          <div className="flex h-8 min-w-[min(9rem,100%)] flex-1 items-center md:pl-8">
+        <header className="flex min-h-11 shrink-0 items-center gap-x-2 px-4 pb-2 pt-3 md:py-0">
+          <div className="flex h-8 min-w-0 flex-1 items-center md:pl-8">
             <span title={session.title} className="truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">
               {session.title || 'Conversación'}
             </span>
           </div>
-          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
+          <div className="ml-auto flex shrink-0 items-center justify-end gap-1.5">
             {context?.files.some((file) => file.path !== context.workspace) && (
               <WithHoverTooltip label="Archivos y accesos">
                 <Button
