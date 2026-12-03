@@ -1040,7 +1040,11 @@ async function messagesList(params, paged = false) {
   const session = await requireSession(sessionId);
   const conv = await conversation(sessionId);
   await projection.ensureWatcher(session);
-  const revision = projection.liveFor(session.conversationId).transcriptRevision ?? 0;
+  const live = projection.liveFor(session.conversationId);
+  const revision = live.transcriptRevision ?? 0;
+  const partial = projection.partialText(session.conversationId);
+  const partialReasoning = projection.partialReasoning(session.conversationId);
+  const partialTs = live.generation?.message?.timestamp;
   const page = paged ? await projection.transcriptEntries(conv) : null;
   const { messages, pending, usage } = await projection.projectMessages(conv, session, page?.entries);
   if (paged) {
@@ -1048,9 +1052,8 @@ async function messagesList(params, paged = false) {
     messages.push(...queuedSteers);
   }
   const { artifacts, questions, panels, context } = await bridge('agent_internal_artifacts', { session_id: sessionId });
-  const partial = projection.partialText(session.conversationId);
-  const partialReasoning = projection.partialReasoning(session.conversationId);
-  if (partial || partialReasoning) {
+  const persisted = partialTs !== undefined && messages.some((m) => m.role === 'assistant' && m.ts === partialTs);
+  if ((partial || partialReasoning) && !persisted) {
     const reasoningMs = projection.partialReasoningMs(session.conversationId, partialReasoning);
     messages.push({
       role: 'assistant',
