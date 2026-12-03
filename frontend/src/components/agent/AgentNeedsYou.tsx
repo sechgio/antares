@@ -9,7 +9,7 @@ const EMPTY: Inbox = { needs_you: [], suggestions: [] };
 
 function destinationLabel(target: AgentDecisionTarget | undefined) {
   if (target?.kind === 'file') return `Abrir evidencia · pág. ${target.page + 1}`;
-  return 'Abrir pregunta';
+  return target?.kind === 'question' ? 'Abrir pregunta' : 'Abrir chat';
 }
 
 export function useAgentInbox() {
@@ -80,7 +80,7 @@ export function AgentNeedsYou({ decisions, focus, onOpen }: {
             {item.recommended && (
               <p className="break-words text-[var(--text-secondary)]">Recomendada · {item.recommended}</p>
             )}
-            {item.target && item.session_id && (
+            {item.session_id && (
               <Button size="sm" variant="secondary" onClick={() => onOpen(item.session_id ?? '', item.target)}>
                 {destinationLabel(item.target)}
               </Button>
