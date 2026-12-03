@@ -1,7 +1,19 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
-import { agentApi } from '../../api/agentApi';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { agentApi, type AgentInboxItem } from '../../api/agentApi';
 import { AgentNeedsYou } from './AgentNeedsYou';
+
+const listeners = vi.hoisted(() => new Set<(method: string, params: unknown) => void>());
+vi.mock('../../api/core', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../api/core')>(),
+  onNotify: (listener: (method: string, params: unknown) => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  },
+}));
+
+beforeEach(() => listeners.clear());
+afterEach(() => vi.restoreAllMocks());
 
 it('muestra lo que te necesita y descarta una propuesta', async () => {
   vi.spyOn(agentApi, 'agentInboxList').mockResolvedValue({
@@ -20,4 +32,30 @@ it('muestra lo que te necesita y descarta una propuesta', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Descartar' }));
   expect(dismiss).toHaveBeenCalledWith('s1');
   expect(screen.queryByText('Quitar un clic')).not.toBeInTheDocument();
+});
+
+it('incorpora y retira una decisión en la misma vista, con su destino exacto', async () => {
+  let decisions: AgentInboxItem[] = [];
+  const list = vi.spyOn(agentApi, 'agentInboxList').mockImplementation(async () => ({ needs_you: decisions, suggestions: [] }));
+  const open = vi.fn();
+  render(<AgentNeedsYou onOpen={open} />);
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('region', { name: 'Te necesita' })).toBeNull();
+  decisions = [{
+    id: 'w2', number: 2, title: 'Informe pendiente', ask: '¿Pedimos corregir la ubicación?',
+    owner_name: 'Revisor de campo', options: ['Solicitar corrección', 'Revisar el PDF'],
+    recommended: 'Solicitar corrección', session_id: 'chat-2',
+    target: { kind: 'file', resource: 'C:/fixture/informe.pdf', page: 1 },
+  }];
+  const change = () => { for (const listener of listeners) listener('agent.changed', { inbox: true }); };
+  await act(async () => change());
+  expect(await screen.findByText('¿Pedimos corregir la ubicación?')).toBeVisible();
+  expect(screen.getByText(/Responsable.*Revisor de campo/)).toBeVisible();
+  expect(screen.getByText('Revisar el PDF')).toBeVisible();
+  expect(screen.getByText(/Recomendada.*Solicitar corrección/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /Abrir evidencia/ }));
+  expect(open).toHaveBeenCalledWith('chat-2', decisions[0].target);
+  decisions = [];
+  await act(async () => change());
+  await waitFor(() => expect(screen.queryByText('Informe pendiente')).toBeNull());
 });

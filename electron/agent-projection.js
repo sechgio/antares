@@ -409,7 +409,7 @@ async function searchTranscript(conv, query) {
 
 async function transcriptOrigin(conv, kind, ref) {
   let cursor;
-  let callId;
+  let callId = { decision: ref }[kind];
   do {
     const page = await conv.entries({}, 500, cursor, ctx());
     for (const entry of page.items) {

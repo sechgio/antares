@@ -34,6 +34,10 @@ export interface AgentScopedRule {
 
 export type AgentRunState = 'queued' | 'running' | 'waiting_approval' | 'blocked' | 'done' | 'failed' | 'cancelled' | 'uncertain';
 
+export type AgentDecisionTarget =
+  | { kind: 'question'; ref: string }
+  | { kind: 'file'; resource: string; page: number };
+
 export interface AgentInboxItem {
   id: string;
   number: number;
@@ -43,6 +47,8 @@ export interface AgentInboxItem {
   recommended?: string;
   owner_name?: string;
   session_id?: string;
+  target?: AgentDecisionTarget;
+  summary?: string;
 }
 
 export interface AgentInboxSuggestion {
@@ -679,7 +685,7 @@ export const agentApi = {
   agentMessagesSearch: (session_id: string, query: string) =>
     _invoke<{ matches: AgentTranscriptMatch[]; truncated: boolean }>('agent_messages_search', { session_id, query }),
 
-  agentMessageOrigin: (session_id: string, kind: 'artifact' | 'task', ref: string) =>
+  agentMessageOrigin: (session_id: string, kind: 'artifact' | 'task' | 'decision', ref: string) =>
     _invoke<{ id: number | null }>('agent_message_origin', { session_id, kind, ref }),
 
   agentRoomsList: (session_id: string) => _invoke<{ rooms: AgentRoom[] }>('agent_rooms_list', { session_id }),

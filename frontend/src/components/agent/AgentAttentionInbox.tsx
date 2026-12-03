@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
-import { agentApi, type AgentProactiveNotice, type AgentRunNode, type AgentSession, type AgentTask } from '../../api/agentApi';
+import { agentApi, type AgentDecisionTarget, type AgentProactiveNotice, type AgentRunNode, type AgentSession, type AgentTask } from '../../api/agentApi';
 import { onNotify } from '../../api/core';
 import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../hooks/useToast';
@@ -37,7 +37,7 @@ export default function AgentAttentionInbox({
   sessions: AgentSession[];
   onClose: () => void;
   onOpenTask: (task: AgentTask) => void;
-  onOpenSession?: (id: string) => void;
+  onOpenSession?: (id: string, target?: AgentDecisionTarget) => void;
   onOpenEspacios?: () => void;
 }) {
   const title = useId();

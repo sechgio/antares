@@ -88,6 +88,14 @@ def test_field_report_uses_the_existing_public_trial_and_private_reader():
     assert methods["agent_internal_field_report"]["lane"] == "heavy"
 
 
+def test_decision_origin_uses_the_existing_message_lookup():
+    import jsonschema
+
+    schema = _catalog()["methods"]["agent_message_origin"]["inputSchema"]
+    for kind in ("artifact", "task", "decision"):
+        jsonschema.validate({"session_id": "chat", "kind": kind, "ref": "reference"}, schema)
+
+
 def test_mcp_stdio_approval_is_internal_and_public_inputs_remain_compatible():
     import jsonschema
 

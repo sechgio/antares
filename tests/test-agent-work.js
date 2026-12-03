@@ -73,6 +73,10 @@ async function main() {
     bridge,
     skipImport: true,
   });
+  const updates = [];
+  runtime._internal.shared.notify = (method, payload) => {
+    if (method === 'agent.changed' && payload.inbox) updates.push(payload);
+  };
   const messages = (id) => runtime.handlers.agent_messages_list({ session_id: id });
   try {
     await tasks.stop();
@@ -111,13 +115,36 @@ async function main() {
       chatA.id,
     );
     assert.equal(added.item.version, 1);
+    await runtime.handlers.agent_tools_set({ session_id: chatA.id, names: ['work_item'] });
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('work_item', {
+        action: 'set', id: added.item.id, expected_version: 1, status: 'needs_you', ask: '¿Qué periodo reviso?',
+        options: ['Enero', 'Febrero'], recommended: 'Enero',
+      })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Esperaré tu elección.'),
+    ]);
+    const beforeQuestion = updates.length;
+    await runtime.handlers.agent_message_send({ session_id: chatA.id, content: 'Pregunta por el periodo', request_id: 'decision' });
+    await until(() => updates.length > beforeQuestion);
+    const entry = (await runtime.handlers.agent_inbox_list()).needs_you[0];
+    assert.equal(entry.owner_name, 'Ana');
+    assert.deepEqual(entry.options, ['Enero', 'Febrero']);
+    assert.equal(entry.target.kind, 'question');
+    const origin = await runtime.handlers.agent_message_origin({ session_id: chatA.id, kind: 'decision', ref: entry.target.ref });
+    assert.ok(origin.id > 0, 'la decisión apunta al turno que formuló la pregunta');
+    await until(async () => (await messages(chatA.id)).running === false);
+    const beforeResolve = updates.length;
+    await work.act('work_item', { action: 'set', id: added.item.id, expected_version: 2, status: 'in_progress' }, chatA.id);
+    assert.ok(updates.length > beforeResolve);
+    assert.deepEqual((await runtime.handlers.agent_inbox_list()).needs_you, []);
+    added.item.version = 3;
     await assert.rejects(
       work.act(
         'work_item',
         { action: 'set', id: added.item.id, expected_version: 9, status: 'needs_you', ask: '¿Mes?' },
         chatA.id,
       ),
-      /versión 1/,
+      /versión 3/,
     );
     const sharedWithOtherChat = await work.act('work_item', { action: 'show', id: added.item.id }, otherA.id);
     assert.equal(sharedWithOtherChat.item.title, 'Cierre', 'los chats del mismo agente comparten el expediente');
@@ -131,7 +158,7 @@ async function main() {
         subject: 'Nota',
         body: 'Sin despertar',
         item_id: added.item.id,
-        expected_version: 1,
+        expected_version: 3,
       },
       chatA.id,
     );
@@ -146,7 +173,7 @@ async function main() {
         subject: 'Duda',
         body: '¿Cierro el mes?',
         item_id: added.item.id,
-        expected_version: 2,
+        expected_version: 4,
       },
       chatA.id,
     );
@@ -301,6 +328,7 @@ async function main() {
     assert.equal(recoveredMail.length, 1, 'se recupera un único mensaje tras reiniciar');
     console.log('work ok');
   } finally {
+    runtime._internal.shared.notify = null;
     await runtime.shutdown();
     fs.rmSync(dir, { recursive: true, force: true });
   }

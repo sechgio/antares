@@ -1133,7 +1133,7 @@ async function messagesSearch(params) {
 
 async function messageOrigin(params) {
   const { kind, ref } = params;
-  if (!['artifact', 'task'].includes(kind) || typeof ref !== 'string' || !ref || ref.length > 200)
+  if (!['artifact', 'task', 'decision'].includes(kind) || typeof ref !== 'string' || !ref || ref.length > 200)
     throw validation('Indica un origen de conversación válido');
   const session = await requireSession(params.session_id);
   return { id: await projection.transcriptOrigin(await conversation(session.id), kind, ref) };

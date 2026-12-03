@@ -98,6 +98,7 @@ test('el ensayo confirmado habilita el vigilante existente y solo los hallazgos 
     fs.writeFileSync(incoming, 'fixture');
     await waitFor(async () => (await inbox()).length === 1);
     assert.match((await inbox())[0].ask, /nuevo\.pdf/);
+    assert.deepEqual((await inbox())[0].target, { kind: 'file', resource: incoming, page: 0 });
     assert.equal(
       (await tasks())
         .find((task) => task.origin_task_id === routine.id)

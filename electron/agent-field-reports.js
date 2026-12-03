@@ -46,7 +46,7 @@ async function activate(session, trial) {
   return { folder, binding, version: template.version };
 }
 
-function addDecision(doc, session, filePath, findings, output) {
+function addDecision(doc, session, filePath, findings, summary) {
   const policy = require('./agent-work-policy');
   const actor = {
     sessionId: session.id,
@@ -60,7 +60,7 @@ function addDecision(doc, session, filePath, findings, output) {
       action: 'add',
       title: `Revisar ${path.basename(filePath)}`.slice(0, 120),
       done_means: 'Decidir cómo atender los datos obligatorios faltantes.',
-      description: output,
+      description: summary,
     },
     actor,
   );
@@ -80,6 +80,7 @@ function addDecision(doc, session, filePath, findings, output) {
     actor,
   );
   doc.items[id].evidence = { resource: filePath, page: findings[0].page - 1 };
+  return true;
 }
 
 async function settle(state, session, task) {
@@ -137,8 +138,10 @@ async function settle(state, session, task) {
       outcome: { kind: clean ? 'noop' : 'done', output },
     });
     if (trial) current.output = clean ? `Sin novedad\n${output}` : output;
-    else if (!clean) addDecision(await tx.doc(state.WorkDoc), session, setup.path, result.findings, output);
+    else if (!clean)
+      return addDecision(await tx.doc(state.WorkDoc), session, setup.path, result.findings, findings.join('\n'));
   }, ctx());
+  if (changed) require('./agent-work').notifyInbox();
 }
 
 module.exports = { enqueueTrial, activate, verifiedTrial, settle };

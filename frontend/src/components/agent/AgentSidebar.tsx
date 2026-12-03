@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChartNoAxesColumn, ChevronDown, ChevronRight, EyeOff, Plus, Search, SlidersHorizontal } from 'lucide-react';
-import { type AgentProfile, type AgentSession } from '../../api/agentApi';
+import { type AgentDecisionTarget, type AgentProfile, type AgentSession } from '../../api/agentApi';
 import { type AiProviderSpec } from '../../api/aiProvidersApi';
 import Button from '../ui/Button';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
@@ -29,6 +29,7 @@ export function AgentSidebar({
   openProfileSession,
   sessionId,
   selectSession,
+  openDecision,
   renameSession,
   removeSession,
 }: {
@@ -40,6 +41,7 @@ export function AgentSidebar({
   openProfileSession: (profile: AgentProfile) => Promise<void>;
   sessionId: string;
   selectSession: (id: string) => void;
+  openDecision: (id: string, target?: AgentDecisionTarget) => void;
   renameSession: (id: string, title: string) => Promise<void>;
   removeSession: (id: string) => Promise<void>;
 }) {
@@ -110,7 +112,7 @@ export function AgentSidebar({
         {searchOpen && <SidebarSearch sidebar={sidebar} />}
 
         <div className="flex min-h-0 flex-1 flex-col px-1">
-          <AgentNeedsYou onOpen={selectSession} />
+          <AgentNeedsYou onOpen={openDecision} />
           {(() => {
             const query = search.trim();
             const textQuery = query.toLocaleLowerCase('es');

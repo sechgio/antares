@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { AgentFilePreviewTarget } from '../../api/agentApi';
+import type { AgentDecisionTarget, AgentFilePreviewTarget } from '../../api/agentApi';
 import { FilePreviewContext } from './filePreviewContext';
 import { PanelLeftClose, PanelLeftOpen, Settings2, X } from 'lucide-react';
 import {
@@ -49,7 +49,7 @@ export { reuseMessages } from './agentMessageSnapshot';
 
 const AgentFilePreview = lazy(() => import('./AgentFilePreview'));
 const BOT_PANEL_KEY = 'antares.agent.botPanel';
-type ConversationFilePreview = { sessionId: string; target: AgentFilePreviewTarget };
+type ConversationFilePreview = { sessionId: string; target: AgentFilePreviewTarget; page?: number };
 
 function useAgentSidePanels(browserOpen: boolean, filePreview: ConversationFilePreview | null, sessionId: string) {
   const [open, setOpen] = useState(() => {
@@ -181,7 +181,7 @@ export default function AgentView({
   const decisionRef = useRef<string | null>(null);
   const [filePreview, setFilePreview] = useState<ConversationFilePreview | null>(null);
   useEffect(() => {
-    setFilePreview(null);
+    setFilePreview((current) => current?.sessionId === sessionId ? current : null);
   }, [sessionId]);
   const [selectingWorkspace, setSelectingWorkspace] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -374,6 +374,16 @@ export default function AgentView({
     markRead(id);
     setSessionId(id);
     if (window.innerWidth < BOT_SIDEBAR_BREAKPOINT) setSidebarOpen(false);
+  };
+
+  const openDecision = (id: string, target?: AgentDecisionTarget) => {
+    setAttentionInboxOpen(false);
+    selectSession(id);
+    if (target?.kind === 'question') setPendingTaskOrigin({ session: id, id: target.ref, kind: 'decision' });
+    if (target?.kind === 'file') {
+      setBrowserOpen(false);
+      setFilePreview({ sessionId: id, target: { kind: 'resource', resource: target.resource }, page: target.page });
+    }
   };
 
   const openProfileSession = async (profile: AgentProfile) => {
@@ -601,6 +611,7 @@ export default function AgentView({
           openProfileSession={openProfileSession}
           sessionId={sessionId}
           selectSession={selectSession}
+          openDecision={openDecision}
           renameSession={renameSession}
           removeSession={removeSession}
         />
@@ -769,9 +780,10 @@ export default function AgentView({
             }
           >
             <AgentFilePreview
-              key={`${activePreview.sessionId}:${JSON.stringify(activePreview.target)}`}
+              key={`${activePreview.sessionId}:${JSON.stringify(activePreview.target)}:${activePreview.page}`}
               sessionId={activePreview.sessionId}
               target={activePreview.target}
+              initialPage={activePreview.page}
               onClose={() => setFilePreview(null)}
             />
           </Suspense>
@@ -799,10 +811,7 @@ export default function AgentView({
         )}
         {attentionInboxOpen && (
           <AgentAttentionInbox sessions={sessions} onClose={() => setAttentionInboxOpen(false)}
-            onOpenSession={(id) => {
-              setAttentionInboxOpen(false);
-              selectSession(id);
-            }}
+            onOpenSession={openDecision}
             onOpenEspacios={onOpenModule ? () => {
               setAttentionInboxOpen(false);
               onOpenModule('espacios');

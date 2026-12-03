@@ -66,6 +66,9 @@ if (!taskSave.inputSchema.properties.field_report_trial
   || memoryShare.agent_internal_field_report.lane !== 'heavy') {
   throw new Error('La revisión de PDF se ejecuta por el backend interno con el ensayo existente');
 }
+if (!['artifact', 'task', 'decision'].every(
+  (kind) => memoryShare.agent_message_origin.inputSchema.properties.kind.enum.includes(kind),
+)) throw new Error('El origen de decisiones amplía los destinos de historial publicados');
 
 const browserTab = new RegExp(memoryShare.agent_browser.inputSchema.properties.tab.pattern);
 if (!['agent', 'user', 'tab-1', 'tab-27'].every((id) => browserTab.test(id))
