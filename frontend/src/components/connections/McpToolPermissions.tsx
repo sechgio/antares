@@ -29,7 +29,9 @@ export function permissionOf(tool: McpTool, rules: AgentScopedRule[], serverId: 
 
 export function withPermission(rules: AgentScopedRule[], serverId: string, tool: string, next: ToolPermission) {
   const value = ruleValue(serverId, tool);
-  const kept = rules.filter((rule) => !(rule.scope === 'mcp' && rule.value.toLowerCase() === value && rule.decision === 'allow'));
+  const kept = rules.filter(
+    (rule) => !(rule.scope === 'mcp' && rule.value.toLowerCase() === value && rule.decision === 'allow'),
+  );
   return next === 'allow' ? [...kept, { scope: 'mcp' as const, value, decision: 'allow' as const }] : kept;
 }
 
@@ -64,7 +66,10 @@ export default function McpToolPermissions({ serverId, onLoadError }: { serverId
     if (saving) return;
     const before = { tools, rules };
     setSaving(tool.name);
-    setTools((items) => items?.map((item) => (item.name === tool.name ? { ...item, enabled: next !== 'block' } : item)) ?? null);
+    setTools(
+      (items) =>
+        items?.map((item) => (item.name === tool.name ? { ...item, enabled: next !== 'block' } : item)) ?? null,
+    );
     try {
       if ((tool.enabled !== false) !== (next !== 'block')) {
         await mcpApi.mcpServerToolSet(serverId, tool.name, next !== 'block');
@@ -92,14 +97,19 @@ export default function McpToolPermissions({ serverId, onLoadError }: { serverId
       <p className="mb-1.5 text-xs tabular-nums text-[var(--text-muted)]">
         {active} de {tools.length} activas
       </p>
-      <ul aria-label="Permisos de herramientas" className="custom-scrollbar max-h-72 divide-y divide-[var(--border-subtle)] overflow-y-auto">
+      <ul
+        aria-label="Permisos de herramientas"
+        className="custom-scrollbar max-h-72 divide-y divide-[var(--border-subtle)] overflow-y-auto"
+      >
         {tools.map((tool) => {
           const permission = permissionOf(tool, rules, serverId);
           return (
             <li key={tool.name} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2">
               <div className="min-w-[160px] flex-1">
                 <div className="flex items-center gap-1.5">
-                  <code className="truncate text-xs text-[var(--text-primary)]" title={tool.name}>{tool.name}</code>
+                  <code className="truncate text-xs text-[var(--text-primary)]" title={tool.name}>
+                    {tool.name}
+                  </code>
                   <span
                     className={`shrink-0 rounded-sm px-1 text-2xs font-medium ${
                       tool.read_only

@@ -13,35 +13,67 @@ vi.mock('../../api', () => ({
 }));
 
 const call = (over: Partial<AgentToolCall>): AgentToolCall => ({
-  id: 'c', name: 'connection_request', params: {}, gated: false, status: 'done', ...over,
+  id: 'c',
+  name: 'connection_request',
+  params: {},
+  gated: false,
+  status: 'done',
+  ...over,
 });
 
 const notion = (connected: boolean): ConnectionProviderSpec => ({
-  id: 'notion', label: 'Notion', description: '', docs: '', auth_type: 'mcp_oauth', requires_client_secret: false,
-  scopes: [], redirect_hint: '', provider: 'notion', configured: true, connected,
+  id: 'notion',
+  label: 'Notion',
+  description: '',
+  docs: '',
+  auth_type: 'mcp_oauth',
+  requires_client_secret: false,
+  scopes: [],
+  redirect_hint: '',
+  provider: 'notion',
+  configured: true,
+  connected,
 });
 
 beforeEach(() => vi.restoreAllMocks());
 
 it('lee la petición del agente y los fallos por falta de conexión', () => {
-  expect(readConnectionRequest(call({
-    result: JSON.stringify({ connection_request: { provider: 'notion', label: 'Notion', reason: 'Leer tus notas' } }),
-  }))).toEqual({ provider: 'notion', label: 'Notion', reason: 'Leer tus notas' });
-  expect(readConnectionRequest(call({
-    name: 'gdrive_search', status: 'failed',
-    result: JSON.stringify({ error: 'Conecta', code: 'connection_required', provider: 'google' }),
-  }))).toEqual({ provider: 'google' });
+  expect(
+    readConnectionRequest(
+      call({
+        result: JSON.stringify({
+          connection_request: { provider: 'notion', label: 'Notion', reason: 'Leer tus notas' },
+        }),
+      }),
+    ),
+  ).toEqual({ provider: 'notion', label: 'Notion', reason: 'Leer tus notas' });
+  expect(
+    readConnectionRequest(
+      call({
+        name: 'gdrive_search',
+        status: 'failed',
+        result: JSON.stringify({ error: 'Conecta', code: 'connection_required', provider: 'google' }),
+      }),
+    ),
+  ).toEqual({ provider: 'google' });
   expect(readConnectionRequest(call({ name: 'gdrive_search', result: JSON.stringify({ error: 'otro' }) }))).toBeNull();
-  expect(readConnectionRequest(call({ result: JSON.stringify({ connection_request: { provider: '../x' } }) }))).toBeNull();
+  expect(
+    readConnectionRequest(call({ result: JSON.stringify({ connection_request: { provider: '../x' } }) })),
+  ).toBeNull();
 });
 
 it('abre Complementos para conectar y, ya conectada, pide continuar una sola vez', async () => {
-  const providers = vi.spyOn(connectionsApi, 'connectionsProviders')
+  const providers = vi
+    .spyOn(connectionsApi, 'connectionsProviders')
     .mockResolvedValue({ providers: [notion(false)], categories: [] });
   const onOpen = vi.fn();
   const onContinue = vi.fn();
   render(
-    <AgentConnectionRequestCard request={{ provider: 'notion', reason: 'Leer tus notas' }} onOpen={onOpen} onContinue={onContinue} />,
+    <AgentConnectionRequestCard
+      request={{ provider: 'notion', reason: 'Leer tus notas' }}
+      onOpen={onOpen}
+      onContinue={onContinue}
+    />,
   );
   fireEvent.click(await screen.findByRole('button', { name: 'Conectar' }));
   expect(onOpen).toHaveBeenCalledWith('notion');

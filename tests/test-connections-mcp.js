@@ -21,11 +21,18 @@ function json(body, status = 200, headers = {}) {
       if (url === 'https://mcp.example.com/mcp') {
         return new Response('', {
           status: 401,
-          headers: { 'www-authenticate': 'Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"' },
+          headers: {
+            'www-authenticate':
+              'Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"',
+          },
         });
       }
       if (url === 'https://mcp.example.com/.well-known/oauth-protected-resource/mcp') {
-        return json({ resource: 'https://mcp.example.com/mcp', authorization_servers: ['https://auth.example.com'], scopes_supported: ['read', 'write'] });
+        return json({
+          resource: 'https://mcp.example.com/mcp',
+          authorization_servers: ['https://auth.example.com'],
+          scopes_supported: ['read', 'write'],
+        });
       }
       if (url === 'https://auth.example.com/.well-known/oauth-authorization-server') {
         return json({
@@ -48,7 +55,10 @@ function json(body, status = 200, headers = {}) {
     assert(found.resource === 'https://mcp.example.com/mcp', 'usa el recurso que publica el servidor');
     assert(found.scopes.join(' ') === 'read write', 'pide los scopes publicados');
     const client = await auth.register(found, 'http://127.0.0.1:42837/callback', 'Ejemplo');
-    assert(client.client_id === 'dyn-123' && client.redirect_uri === 'http://127.0.0.1:42837/callback', 'guarda el cliente registrado');
+    assert(
+      client.client_id === 'dyn-123' && client.redirect_uri === 'http://127.0.0.1:42837/callback',
+      'guarda el cliente registrado',
+    );
 
     // --- Un servidor que anuncia endpoints sin https se rechaza ---
     auth._setFetchForTests(async (url) => {
@@ -75,7 +85,10 @@ function json(body, status = 200, headers = {}) {
 
     // --- Catálogo: cada complemento declara de dónde salen sus herramientas ---
     const byId = new Map(listProviders().map((spec) => [spec.id, spec]));
-    assert(byId.get('notion').agent_tools === 'mcp' && byId.get('notion').mcp.registration === 'dynamic', 'Notion usa MCP con registro dinámico');
+    assert(
+      byId.get('notion').agent_tools === 'mcp' && byId.get('notion').mcp.registration === 'dynamic',
+      'Notion usa MCP con registro dinámico',
+    );
     assert(byId.get('asana').mcp.registration === 'manual', 'Asana pide un cliente registrado por el usuario');
     assert(byId.get('google').agent_tools === 'native', 'Google sigue con herramientas nativas');
     assert(byId.get('zoom').agent_tools === 'none', 'Zoom todavía no da herramientas al agente');
@@ -86,16 +99,25 @@ function json(body, status = 200, headers = {}) {
     const connected = connections.connectedProviderIds();
     assert(connected.has('google'), 'una app nativa con token cuenta como conectada');
     assert(!connected.has('notion'), 'un token anterior a MCP no activa las herramientas MCP');
-    const specs = connections.withoutDisconnected([
-      { name: 'gdrive_search', kind: 'native', providers: ['google'] },
-      { name: 'github_issue', kind: 'native', providers: ['github'] },
-      { name: 'web_open', kind: 'native' },
-    ], connected);
-    assert(specs.map((spec) => spec.name).join() === 'gdrive_search,web_open', 'oculta las herramientas de apps sin conectar');
+    const specs = connections.withoutDisconnected(
+      [
+        { name: 'gdrive_search', kind: 'native', providers: ['google'] },
+        { name: 'github_issue', kind: 'native', providers: ['github'] },
+        { name: 'web_open', kind: 'native' },
+      ],
+      connected,
+    );
+    assert(
+      specs.map((spec) => spec.name).join() === 'gdrive_search,web_open',
+      'oculta las herramientas de apps sin conectar',
+    );
     const request = connections.requestSpec(connected);
     const offered = request.inputSchema.properties.provider.enum;
     assert(offered.includes('notion') && offered.includes('github'), 'ofrece conectar las apps que faltan');
-    assert(!offered.includes('google') && !offered.includes('zoom'), 'no ofrece las conectadas ni las que no dan herramientas');
+    assert(
+      !offered.includes('google') && !offered.includes('zoom'),
+      'no ofrece las conectadas ni las que no dan herramientas',
+    );
     cloud._setDeps(null);
   } catch (err) {
     console.error(err);

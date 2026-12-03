@@ -54,7 +54,11 @@ async function _protectedResource(mcpUrl) {
       jsonrpc: '2.0',
       id: 0,
       method: 'initialize',
-      params: { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'antares', version: '1.0' } },
+      params: {
+        protocolVersion: MCP_PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: { name: 'antares', version: '1.0' },
+      },
     }),
   });
   const challenge = _challenge(res.headers && res.headers.get && res.headers.get('www-authenticate'));
@@ -113,7 +117,9 @@ async function discover(mcpUrlText) {
 
 async function register(discovered, redirectUri, label) {
   if (!discovered.registration_endpoint) {
-    throw new Error(`${label} no permite registrar Antares automáticamente; guarda el Client ID de tu app en Complementos.`);
+    throw new Error(
+      `${label} no permite registrar Antares automáticamente; guarda el Client ID de tu app en Complementos.`,
+    );
   }
   const res = await _fetch(discovered.registration_endpoint, {
     method: 'POST',

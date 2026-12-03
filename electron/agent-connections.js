@@ -16,7 +16,11 @@ function connectedForAgent(spec) {
 }
 
 function connectedProviderIds() {
-  return new Set(_providers().filter(connectedForAgent).map((spec) => spec.id));
+  return new Set(
+    _providers()
+      .filter(connectedForAgent)
+      .map((spec) => spec.id),
+  );
 }
 
 // Una herramienta nativa ligada a proveedores solo se anuncia si alguno de ellos está conectado;
@@ -77,4 +81,11 @@ async function request(args, sessionId) {
   };
 }
 
-module.exports = { CONNECTION_REQUEST, connectedForAgent, connectedProviderIds, withoutDisconnected, requestSpec, request };
+module.exports = {
+  CONNECTION_REQUEST,
+  connectedForAgent,
+  connectedProviderIds,
+  withoutDisconnected,
+  requestSpec,
+  request,
+};

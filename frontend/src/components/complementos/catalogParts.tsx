@@ -7,10 +7,20 @@ export const CATALOG_ROW =
   '-mx-2 flex min-w-0 items-center gap-3.5 rounded-xl px-2 py-2.5 text-left transition-colors duration-150 hover:bg-[color:color-mix(in_srgb,var(--text-primary)_3%,transparent)]';
 export const CATALOG_PILL =
   'flex h-8 w-[104px] shrink-0 items-center justify-center rounded-full text-sm font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] group-active:scale-[0.97]';
-export const PILL_SOLID = 'bg-[var(--bg-input)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] group-hover:bg-[var(--bg-elevated)]';
-export const PILL_QUIET = 'border border-[var(--border-subtle)] text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]';
+export const PILL_SOLID =
+  'bg-[var(--bg-input)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] group-hover:bg-[var(--bg-elevated)]';
+export const PILL_QUIET =
+  'border border-[var(--border-subtle)] text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]';
 
-export function SearchField({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+export function SearchField({
+  value,
+  onChange,
+  label,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+}) {
   return (
     <label className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3.5 transition-[border-color] duration-150 focus-within:border-[var(--border-active)]">
       <Search size={15} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
@@ -41,7 +51,15 @@ export function RefreshButton({ busy, label, onClick }: { busy: boolean; label: 
   );
 }
 
-export function FilterChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+export function FilterChip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
   return (
     <button
       type="button"
@@ -59,7 +77,11 @@ export function FilterChip({ active, onClick, children }: { active: boolean; onC
 }
 
 export function SectionHeading({ children }: { children: ReactNode }) {
-  return <h2 className="mb-1.5 flex h-6 items-center gap-2 text-base font-semibold text-[var(--text-primary)]">{children}</h2>;
+  return (
+    <h2 className="mb-1.5 flex h-6 items-center gap-2 text-base font-semibold text-[var(--text-primary)]">
+      {children}
+    </h2>
+  );
 }
 
 // La cabecera reserva la altura de la acción de la derecha: el subtítulo nunca comparte fila con ella,
@@ -68,7 +90,9 @@ export function CatalogHeader({ title, subtitle, action }: { title: string; subt
   return (
     <header>
       <div className="flex min-h-8 items-center justify-between gap-3">
-        <h1 className="min-w-0 truncate text-xl font-semibold leading-normal tracking-tight text-[var(--text-primary)]">{title}</h1>
+        <h1 className="min-w-0 truncate text-xl font-semibold leading-normal tracking-tight text-[var(--text-primary)]">
+          {title}
+        </h1>
         {action}
       </div>
       <p className="mt-0.5 text-base text-[var(--text-secondary)]">{subtitle}</p>
@@ -86,7 +110,15 @@ export function ChipRow({ label, children }: { label: string; children: ReactNod
 }
 
 // Mismas medidas que una fila real (y que el título de sección, si lo hay) para que el contenido no salte al llegar.
-export function RowSkeletons({ label, count = 8, heading = false }: { label: string; count?: number; heading?: boolean }) {
+export function RowSkeletons({
+  label,
+  count = 8,
+  heading = false,
+}: {
+  label: string;
+  count?: number;
+  heading?: boolean;
+}) {
   return (
     <div aria-label={label} className="mt-7">
       {heading && (
