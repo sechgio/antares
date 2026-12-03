@@ -44,6 +44,7 @@ function pruneTasks(doc) {
   const tasks = Object.values(doc.tasks);
   for (const old of tasks.filter((task) => !isActiveTask(task)).slice(0, Math.max(0, tasks.length - 199))) {
     delete doc.tasks[old.id];
+    delete doc.task_event_receipts?.[old.id];
   }
 }
 

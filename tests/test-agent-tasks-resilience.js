@@ -263,6 +263,17 @@ async function main() {
     await Promise.all([events.drainTaskEvents(), events.drainTaskEvents()]);
     assert.equal((await children('task_result_new')).length, 1, 'la entrega pendiente sobrevive al reinicio y es idempotente');
     const firstRun = (await taskOf(source.id)).runs.at(-1);
+    const { ctx } = require('../electron/agent-shared');
+    const { harness, TasksDoc } = runtime._internal.state();
+    await harness.commit(async (tx) => {
+      const doc = await tx.doc(TasksDoc);
+      events.pendTaskEvent(doc, doc.tasks[source.id], firstRun, 'task_result_new');
+    }, ctx());
+    await events.drainTaskEvents();
+    assert.equal((await children('task_result_new')).length, 1, 'el drenaje de una reentrega conserva un solo hijo');
+    const repeated = await events.fireEvent({ type: 'task_result_new', task_id: source.id, run_id: firstRun.id });
+    assert.equal(repeated.fired, 0);
+    assert.equal((await children('task_result_new')).length, 1, 'una reentrega del mismo evento conserva un solo hijo');
     await run('noop');
     assert.equal((await children('task_completed')).length, 2, 'el disparador anterior conserva el noop');
     assert.equal((await children('task_result_new')).length, 1, 'el noop no genera un resultado nuevo');
