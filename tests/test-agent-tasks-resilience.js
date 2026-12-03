@@ -110,6 +110,8 @@ async function main() {
     assert.equal(settled.runs.at(-1).noop, true, 'la corrida queda marcada como sin novedad');
     assert.equal(settled.runs.at(-1).status, 'delivered');
     assert.equal(settled.output, undefined, 'el noop no guarda salida en el encargo');
+    const { messages: noopMessages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert.ok(!noopMessages.some((message) => message.content.includes('Encargo programado: Repasa el panel')));
 
     // 2. noop en rutina: vuelve a pending con la siguiente ocurrencia y sin salida.
     const { scheduled: routine } = await runtime.handlers.agent_tasks_save({
@@ -233,12 +235,17 @@ async function main() {
     const runner = require('../electron/agent-schedule-runner');
     const events = require('../electron/agent-events-fire');
     const run = async (status) => {
+      const previous = (await taskOf(source.id)).runs.at(-1)?.id;
       faux.setResponses([
         fauxAssistantMessage([fauxToolCall('task_report', { status })], { stopReason: 'toolUse' }),
         fauxAssistantMessage('Resultado de la corrida'),
       ]);
       await runtime.handlers.agent_tasks_run({ id: source.id });
-      await until(async () => { await runner.tick(); return (await taskOf(source.id)).status === 'pending'; });
+      await until(async () => {
+        await runner.tick();
+        const latest = (await taskOf(source.id)).runs.at(-1);
+        return latest && latest.id !== previous && latest.status === 'delivered';
+      });
       await events.drainTaskEvents();
     };
     const drain = events.drainTaskEvents;

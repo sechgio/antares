@@ -348,11 +348,14 @@ export interface AgentQueueState {
 }
 
 export interface AgentTaskRun {
+  id?: string;
   at: number;
   due_at: number;
   status: 'delivered' | 'failed' | 'uncertain' | 'needs_input' | 'blocked';
   silent?: boolean;
   noop?: boolean;
+  output?: string;
+  verified_at?: number;
   late?: boolean;
   error?: string;
 }
@@ -362,9 +365,11 @@ export type AgentExternalTrigger =
   | { type: 'drive_file_added'; provider: 'google' | 'microsoft'; folder_id: string }
   | { type: 'webhook'; path: string };
 
+export type AgentTaskResultTrigger = { type: 'task_completed' | 'task_result_new' | 'task_result_verified'; task_id: string };
+
 type AgentTaskTrigger =
   | { type: 'file_changed'; path: string; pattern?: string }
-  | { type: 'task_completed'; task_id: string }
+  | AgentTaskResultTrigger
   | { type: 'sheet_row_added'; spreadsheet_id: string; range: string; key_column: string }
   | AgentExternalTrigger;
 
@@ -780,8 +785,8 @@ export const agentApi = {
   agentTasksRespond: (id: string, response: string) =>
     _invoke<{ answered: boolean; id: string }>('agent_tasks_respond', { id, response }),
 
-  agentTasksVerify: (id: string) =>
-    _invoke<{ verified: boolean; id: string }>('agent_tasks_verify', { id }),
+  agentTasksVerify: (id: string, runId?: string) =>
+    _invoke<{ verified: boolean; id: string }>('agent_tasks_verify', { id, ...(runId ? { run_id: runId } : {}) }),
 
   agentRendererResult: (id: string, result?: unknown, error?: string, uncertain = false) =>
     _invoke<{ accepted: boolean }>('agent_renderer_result', { id, result, error, ...(uncertain ? { uncertain: true } : {}) }),

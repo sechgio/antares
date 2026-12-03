@@ -255,10 +255,10 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
     }
   };
 
-  const verify = async (task: AgentTask) => {
+  const verify = async (task: AgentTask, runId = task.runs?.slice(-1)[0]?.id) => {
     setBusy(task.id);
     try {
-      await agentApi.agentTasksVerify(task.id);
+      await agentApi.agentTasksVerify(task.id, runId);
       await load();
       addToast({ message: 'Encargo verificado', type: 'success' });
     } catch (err) {
@@ -483,7 +483,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                           </Button>
                         </div>
                         {expanded === task.id && (
-                          <ScheduledTaskHistory task={task} />
+                          <ScheduledTaskHistory task={task} busy={busy !== null} onVerify={(runId) => void verify(task, runId)} />
                         )}
                       </li>
                     );

@@ -196,7 +196,10 @@ export default function AgentAttentionInbox({
                   <Button
                     size="sm"
                     disabled={busy}
-                    onClick={() => void actOnTask(() => agentApi.agentTasksVerify(task.id))}
+                    onClick={() => void actOnTask(() => {
+                      const runId = task.runs?.slice(-1)[0]?.id;
+                      return runId ? agentApi.agentTasksVerify(task.id, runId) : agentApi.agentTasksVerify(task.id);
+                    })}
                   >
                     Marcar verificado
                   </Button>

@@ -24,7 +24,7 @@ const {
   deferredDelivery,
   deferDelegations,
 } = require('./agent-delegation-delivery');
-const { fireEvent, fireTaskCompleted } = require('./agent-events-fire');
+const { fireEvent } = require('./agent-events-fire');
 const { planBrief, PLAN_STATUS } = require('./agent-plan');
 const { dreamTick, captureTick } = require('./agent-memory-jobs');
 const {
@@ -71,7 +71,6 @@ module.exports = {
   queueControl: queue.queueControl,
   fireEvent,
   _internal: {
-    fireTaskCompleted,
     delegationBrief,
     delegationReport,
     planBrief,

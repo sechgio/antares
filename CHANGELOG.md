@@ -9,6 +9,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Una rutina puede encadenarse a un resultado nuevo o esperar a que verifiques una corrida concreta. El historial indica qué corridas quedan por verificar.
+
 - Cada Bot sabe por escrito cuándo actuar y cuándo preguntarte.
 - Los Bots pueden darte un resumen matutino y avisarte solo cuando algo importa.
 - Al detener el cursor sobre un Bot en la barra lateral aparece una tarjeta con su avatar, descripción y la última respuesta con su antigüedad.

@@ -7,6 +7,9 @@ const {
   isActiveTask,
   pruneTasks,
   recordRun,
+  recordDelivery,
+  deliveryNotice,
+  deliveryAcceptance,
   transition,
   submissionOutcome,
   MAX_TASK_CONTINUATIONS,
@@ -190,7 +193,11 @@ async function settleQueueTask(state, session, task, claimToken) {
   const at = Date.now();
   if (submission.status === 'done') {
     const outcome = await submissionOutcome(session, submission);
-    await state.harness.commit(async (tx) => {
+    const turn = shared.turns.get(session.conversationId);
+    const acceptance = deliveryAcceptance(outcome, {
+      openSteps: (turn?.remaining || []).length > 0 || (turn?.failed || []).length > 0,
+    });
+    const delivered = await state.harness.commit(async (tx) => {
       const doc = await tx.doc(state.TasksDoc);
       const current = doc.tasks[task.id];
       if (!current || current.status !== 'delivering') return;
@@ -225,18 +232,19 @@ async function settleQueueTask(state, session, task, claimToken) {
         }
         return;
       }
+      if (acceptance !== 'complete') {
+        const error = 'Quedaron pasos del plan sin cerrar.';
+        transition(current, 'uncertain', error);
+        recordRun(current, { at, due_at: dueAt, status: 'uncertain', silent: !!current.silent, error });
+        return;
+      }
       transition(current, outcome.kind === 'noop' ? 'delivered' : 'to_verify');
       delete current.question;
-      if (outcome.kind !== 'noop' && outcome.output) current.output = outcome.output;
-      delete current.last_error;
-      recordRun(current, {
-        at,
-        due_at: dueAt,
-        status: 'delivered',
-        silent: !!current.silent,
-        ...(outcome.kind === 'noop' ? { noop: true } : {}),
-      });
+      recordDelivery(doc, current, { at, due_at: dueAt, outcome });
+      return true;
     }, ctx());
+    if (delivered && !task.origin_session_id && !task.silent && outcome.kind !== 'noop')
+      await deliveryNotice(session, queueRequestId(task), `Encargo en cola: ${task.content}`);
     return;
   }
   const aborted = submission.status === 'unanswered' && String(submission.reason) === 'aborted';
@@ -335,15 +343,6 @@ async function startQueueTask(state, session, task, claimToken) {
       shared.turns.delete(session.conversationId);
     }
     await projection.ensureWatcher(session);
-    if (!task.origin_session_id)
-      await conv.submit(
-        {
-          type: 'write',
-          requestId: `queue:${task.id}:notice`,
-          entry: { kind: shared.NOTICE_KIND, data: { text: `Encargo en cola: ${task.content}` } },
-        },
-        ctx(),
-      );
     await conv.submit(
       {
         type: 'input',

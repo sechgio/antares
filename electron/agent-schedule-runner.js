@@ -5,6 +5,8 @@ const { shared, ctx, conversation, wakeWaiters, sessions } = require('./agent-sh
 const {
   isActiveTask,
   recordRun,
+  recordDelivery,
+  deliveryNotice,
   transition,
   submissionOutcome,
   deliveryAcceptance,
@@ -16,7 +18,7 @@ const {
 } = require('./agent-task-utils');
 const { isRecurring, nextOccurrence } = require('./agent-schedule');
 const queue = require('./agent-queue');
-const { fireTaskCompleted } = require('./agent-events-fire');
+const taskEvents = require('./agent-events-fire');
 const { collectDelegations } = require('./agent-delegation-delivery');
 const { dreamTick, captureTick, abortDream, resetDreamCheck } = require('./agent-memory-jobs');
 const { proactiveTick, stopProactive } = require('./agent-proactive-runner');
@@ -30,21 +32,6 @@ let ticking = null;
 let claimToken = null;
 let reconciled = false;
 let reconciling = null;
-
-function completeDelivery(task, current, { noop = false } = {}) {
-  if (isRecurring(current)) {
-    current.due_at = nextOccurrence(current, task.due_at, Date.now());
-    transition(current, 'pending');
-  } else transition(current, noop ? 'delivered' : 'to_verify');
-  delete current.retry_at;
-  recordRun(current, {
-    at: Date.now(),
-    due_at: task.due_at,
-    status: 'delivered',
-    silent: !!current.silent,
-    ...(noop ? { noop: true } : {}),
-  });
-}
 
 // Una rutina o encargo que falla en racha quema presupuesto sin avisar; al
 // alcanzar el circuit breaker queda bloqueado y visible para el usuario en
@@ -117,8 +104,9 @@ async function settleScheduledTask(state, session, task) {
       recurring: isRecurring(task),
       openSteps: (turn?.remaining || []).length > 0 || (turn?.failed || []).length > 0,
     });
-    await state.harness.commit(async (tx) => {
-      const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
+    const delivered = await state.harness.commit(async (tx) => {
+      const doc = await tx.doc(state.TasksDoc);
+      const current = doc.tasks[task.id];
       if (!current || current.status !== 'delivering') return;
       delete current.claim_id;
       delete current.claimed_at;
@@ -157,15 +145,17 @@ async function settleScheduledTask(state, session, task) {
         return;
       }
       delete current.question;
-      if (outcome.kind !== 'noop' && outcome.output) current.output = outcome.output;
       delete current.last_error;
-      completeDelivery(task, current, { noop: outcome.kind === 'noop' });
+      if (isRecurring(current)) {
+        current.due_at = nextOccurrence(current, task.due_at, at);
+        transition(current, 'pending');
+      } else transition(current, outcome.kind === 'noop' ? 'delivered' : 'to_verify');
+      delete current.retry_at;
+      recordDelivery(doc, current, { at, due_at: task.due_at, outcome });
+      return true;
     }, ctx());
-    if (acceptance === 'complete') {
-      fireTaskCompleted(task.id).catch((err) =>
-        console.warn('[agent] trigger task_completed falló:', err && err.message),
-      );
-    }
+    if (delivered && !task.silent && outcome.kind !== 'noop')
+      await deliveryNotice(session, requestId, `Encargo programado: ${task.content}`);
     return;
   }
   const held = await summaryHoldError(session.id);
@@ -365,16 +355,6 @@ async function tick() {
         await require('./agent-runtime').memoryContext(session, task.content);
         const conv = await conversation(session.id);
         await require('./agent-projection').ensureWatcher(session);
-        if (!task.silent) {
-          await conv.submit(
-            {
-              type: 'write',
-              requestId: `schedule:${task.id}:${task.due_at}:notice`,
-              entry: { kind: shared.NOTICE_KIND, data: { text: `Encargo programado: ${task.content}` } },
-            },
-            ctx(),
-          );
-        }
         const { tasks } = await state.harness.snapshot(state.TasksDoc, ctx());
         if (tasks[task.id]?.status !== 'delivering' || tasks[task.id]?.claim_id !== claimToken) continue;
         const placed = await conv.submit(
@@ -440,6 +420,7 @@ async function tick() {
       }
     }
     await queue.tickQueue(state, claimToken);
+    await taskEvents.drainTaskEvents();
     await require('./agent-rooms').tickRooms(state);
     await require('./agent-work').deliverPending(state);
     await collectDelegations(state);

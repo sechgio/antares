@@ -51,7 +51,7 @@ const TOOL = {
       trigger: {
         type: 'object',
         properties: {
-          type: { type: 'string', enum: ['file_changed', 'task_completed'] },
+          type: { type: 'string', enum: ['file_changed', 'task_completed', 'task_result_new', 'task_result_verified'] },
           path: { type: 'string', maxLength: 500 },
           pattern: { type: 'string', maxLength: 200 },
           task_id: { type: 'string', maxLength: 100 },
@@ -480,11 +480,24 @@ async function verifyTask(params = {}) {
   const id = String(params.id || '');
   if (!id) throw validation('Indica el encargo que quieres verificar');
   return state.harness.commit(async (tx) => {
-    const task = (await tx.doc(state.TasksDoc)).tasks[id];
+    const doc = await tx.doc(state.TasksDoc);
+    const task = doc.tasks[id];
     if (!task) throw validation('El encargo programado no existe');
-    if (task.status === 'delivered') return { verified: true, id };
-    if (task.status !== 'to_verify') throw validation('El encargo no está pendiente de verificación');
-    transition(task, 'delivered', 'Verificado por el usuario');
+    const latest = task.runs?.at(-1);
+    if (!params.run_id && task.status === 'delivered') return { verified: true, id };
+    const run = params.run_id ? task.runs?.find((entry) => entry.id === params.run_id) : latest;
+    if (
+      (!params.run_id && task.status !== 'to_verify') ||
+      (params.run_id && !run) ||
+      (run && (run.noop || run.status !== 'delivered'))
+    ) throw validation('La corrida no está pendiente de verificación');
+    if (run && !run.verified_at) {
+      run.id ||= crypto.randomUUID();
+      run.verified_at = Date.now();
+      require('./agent-events-fire').pendTaskEvent(doc, task, run, 'task_result_verified');
+    }
+    if (task.status === 'to_verify' && (!params.run_id || params.run_id === latest?.id))
+      transition(task, 'delivered', 'Verificado por el usuario');
     return { verified: true, id };
   }, ctx());
 }
