@@ -230,6 +230,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- La campana de decisiones tiene su propio espacio en los Bots fijados al desplegar sus conversaciones.
 - Un agente con herramientas limitadas puede guardar su presentación tras la aprobación del usuario. Una vez guardada, sus respuestas siguen el rol acordado aunque el perfil no tenga otras instrucciones.
 - El primer mensaje de un chat se envía mientras se actualiza el historial. La interfaz muestra «Enviando mensaje…» hasta confirmar la recepción.
 - El agente precarga el catálogo de skills y puede empezar a responder mientras se termina de revisar.

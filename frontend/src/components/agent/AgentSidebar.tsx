@@ -300,7 +300,7 @@ export function AgentSidebar({
                       </button>;
                     }}
                   </BotHoverCard>
-                  {bell(profile.id, profile.name, 'absolute right-1 top-7')}
+                  {bell(profile.id, profile.name, 'mt-1')}
                   {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} absolute left-1 top-1.5 !size-5`)}
                 </SidebarItemMenu>
               );

@@ -1601,7 +1601,7 @@ it('abre y cierra Tareas de los Bots desde las opciones de la conversación', as
   expect(inbox).not.toBeInTheDocument();
 });
 
-it('muestra la campana en Bots y la decisión solo en el chat que la pidió', async () => {
+it.each([false, true])('muestra la campana y abre la decisión con el historial desplegado (fijado: %s)', async (pinned) => {
   const profile = { id: 'reports', name: 'Revisor', description: '', instructions: '', starter: '', tools: null, created_at: 1, updated_at: 1 };
   const chat = { ...session, id: 's2', title: 'Informe de campo', profile };
   let decisions: AgentInboxItem[] = [];
@@ -1611,6 +1611,7 @@ it('muestra la campana en Bots y la decisión solo en el chat que la pidió', as
   vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [session, chat] });
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
   localStorage.setItem('antares-agent-session', session.id);
+  if (pinned) localStorage.setItem('antares-agent-sidebar', JSON.stringify({ pinned: [profile.id] }));
   render(<AgentView />);
   const bots = await screen.findByRole('complementary', { name: 'Bots' });
   const row = await within(bots).findByRole('button', { name: 'Abrir conversación con Revisor' });
@@ -1620,6 +1621,11 @@ it('muestra la campana en Bots y la decisión solo en el chat que la pidió', as
   }];
   await act(async () => notify('agent.changed', { inbox: true }));
   const bell = await within(bots).findByRole('button', { name: 'Revisor · 1 decisión pendiente' });
+  const toggle = within(bots).getByRole('button', { name: 'Historial de Revisor' });
+  fireEvent.click(toggle);
+  const history = within(bots).getByRole('group', { name: 'Historial de Revisor' });
+  expect(within(history).getByRole('button', { name: 'Informe de campo' })).toBeVisible();
+  expect(history).not.toContainElement(bell);
   expect(screen.queryByText('¿Validas la ubicación?')).not.toBeInTheDocument();
   fireEvent.click(bell);
   const messages = screen.getByRole('region', { name: 'Mensajes' });
@@ -1628,6 +1634,9 @@ it('muestra la campana en Bots y la decisión solo en el chat que la pidió', as
   expect(question.closest('li')).toHaveFocus();
   expect(within(bots).queryByRole('region', { name: 'Te necesita' })).not.toBeInTheDocument();
   expect(within(bots).getByRole('button', { name: 'Abrir conversación con Revisor' })).toBe(row);
+  fireEvent.click(toggle);
+  expect(history).not.toBeInTheDocument();
+  expect(bell).toBeVisible();
   decisions = [];
   await act(async () => notify('agent.changed', { inbox: true }));
   await waitFor(() => expect(bell).not.toBeInTheDocument());
