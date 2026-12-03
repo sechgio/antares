@@ -1410,26 +1410,24 @@ async function messageSend(params) {
       ctx(),
     );
   }
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      if (skill) execution.requireSkill(session.conversationId, skill.id);
-      await conv.submit(
-        {
-          type: 'input',
-          content: input,
-          whenBusy,
-          ...(requestId ? { requestId } : {}),
-        },
-        ctx(),
-      );
-      if (skillIndex) shared.skillIndexes.set(session.conversationId, skillIndex.index);
-      break;
-    } catch (err) {
-      if (skill) execution.requireSkill(session.conversationId, null);
-      if (!(err && (err.name === 'ConversationBusy' || /busy/i.test(err.message || '')))) throw err;
-      if (attempt === 1) throw validation('Ya hay un turno en curso en esta conversación');
-      await Promise.race([conv.waitForIdle(ctx()), new Promise((r) => setTimeout(r, 5000))]);
+  const settleWork = require('./agent-work-context').beginUserChange(session, content, correction);
+  let submission;
+  try {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        if (skill) execution.requireSkill(session.conversationId, skill.id);
+        submission = await conv.submit({ type: 'input', content: input, whenBusy, requestId }, ctx());
+        if (skillIndex) shared.skillIndexes.set(session.conversationId, skillIndex.index);
+        break;
+      } catch (err) {
+        if (skill) execution.requireSkill(session.conversationId, null);
+        if (!(err && (err.name === 'ConversationBusy' || /busy/i.test(err.message || '')))) throw err;
+        if (attempt === 1) throw validation('Ya hay un turno en curso en esta conversación');
+        await Promise.race([conv.waitForIdle(ctx()), new Promise((r) => setTimeout(r, 5000))]);
+      }
     }
+  } finally {
+    await settleWork?.(submission);
   }
   if (correction) shared.turns.get(session.conversationId)?.calls.clear();
   try {

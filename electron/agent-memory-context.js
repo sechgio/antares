@@ -7,6 +7,7 @@ const { bridge, shared } = require('./agent-shared');
 const { searchSessions } = require('./agent-tool-dispatch');
 const { sessionProfile } = require('./agent-tool-registry');
 const { messageText } = require('./agent-turn-state');
+const { turnWork } = require('./agent-work-context');
 
 const RECALL =
   /\b(?:recuerd\w*|antes|anteriormente|cu[aá]l (?:es|era|fue)|c[oó]mo (?:era|qued[oó])|remember|previously)\b/i;
@@ -64,21 +65,24 @@ function redactMemoryMessages(messages, redact, current) {
   });
 }
 
-async function withTurnMemory(messages, session, profile, context, work = '') {
-  if (!session || session.delegation) return messages;
+async function withTurnMemory(messages, session, profile, context) {
+  if (!session) return messages;
   const current = messages.findLastIndex((message) => {
     if (message.role !== 'user') return false;
     const text = messageText(message.content, true);
     return text && !text.startsWith(shared.CHECK_MARKER) && !unwrapCompactionSummary(text);
   });
   const input = current < 0 ? '' : messageText(messages[current].content, true);
-  const text = RECALL.test(input) && /\b(?:antes|anterior|eso|lo mismo)\b/i.test(input) ? `${input}\n${work}` : input;
+  const work = await turnWork(session, input);
+  const text = RECALL.test(input) && /\b(?:antes|anterior|eso|lo mismo)\b/i.test(input)
+    ? `${input}\n${work.query || ''}`
+    : input;
   const read = (activeProfile) => require('./agent-runtime').memoryContext(session, text, activeProfile);
   let selected;
   let history = [];
   const lookup = RECALL.test(input) && !session.incognito && !session.delegation && profile?.memory_scope !== 'none';
   try {
-    selected = await read(profile);
+    selected = session.delegation ? {} : await read(profile);
     if (lookup && !(selected.matched ?? !!selected.context)) {
       const query = text.replace(RECALL, '').trim().slice(0, 200) || input.slice(0, 200);
       ({ matches: history } = await searchSessions({ query, limit: 3 }, session.id, context, true));
@@ -107,12 +111,12 @@ async function withTurnMemory(messages, session, profile, context, work = '') {
   }
   const redact = memoryRedactor(selected?.withdrawn);
   const cleaned = selected?.withdrawn?.length ? redactMemoryMessages(messages, redact, current) : messages;
-  if (current < 0) return cleaned;
   const evidence = history.flatMap((match) => {
     const excerpt = redact(match.excerpt);
     return excerpt === match.excerpt ? [{ ...match, excerpt }] : [];
   });
   const note = [
+    work.note,
     selected?.context &&
       `Memoria vigente. Si difiere de una cita histórica o del resumen, usa esta versión.\n${selected.context}`,
     evidence.length
@@ -125,10 +129,12 @@ async function withTurnMemory(messages, session, profile, context, work = '') {
     .filter(Boolean)
     .join('\n\n');
   if (!note) return cleaned;
-  const message = cleaned[current];
+  const target = current < 0 ? cleaned.findLastIndex((message) => message.role === 'user') : current;
+  if (target < 0) return cleaned;
+  const message = cleaned[target];
   const content = Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }];
   const prepared = cleaned.slice();
-  prepared[current] = {
+  prepared[target] = {
     ...message,
     content: [...content, { type: 'text', text: `${shared.CONTEXT_MARKER}\n${note}` }],
   };

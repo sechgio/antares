@@ -403,6 +403,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
       }));
     }
   }
+  const work = spec.kind === 'subagent' && await require('./agent-work-context').workerWork(sessionId);
   if (spec.kind === 'subagent') {
     const profile = await resolveProfile(args && args.agent);
     if (!profile)
@@ -430,7 +431,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
         id: profile.id,
         name: profile.name,
         role: profile.role || 'explorer',
-        instructions: profile.instructions,
+        instructions: require('./agent-work-context').workerInstructions(work, profile.instructions),
         ...(profile.identity ? { identity: profile.identity } : {}),
         tools: allows ? enabled.filter(allows) : null,
         memory_scope: profile.memory_scope || 'shared-read',
@@ -450,7 +451,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
       spec.kind === 'native'
         ? await dispatchNative(spec, request, context, shared.turnRuns.get(api.conversationId))
         : await dispatchAndWait(request, context, api);
-    return { text };
+    return { text: work ? await require('./agent-work-context').workerResult(sessionId, work, text) : text };
   } finally {
     if (spec.name === 'ask_user') shared.waitingInput.delete(sessionId);
   }
