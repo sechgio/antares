@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlertCircle, ChevronRight } from 'lucide-react';
 import { onNotify } from '../../api';
 import { connectionsApi, type ConnectionCategory, type ConnectionProviderSpec } from '../../api/connectionsApi';
@@ -45,6 +45,35 @@ function stateLabel(p: ConnectionProviderSpec): string {
           : 'Conectar';
 }
 
+type RowTone = 'connected' | 'attention' | 'idle';
+
+// Lo que dice una fila: su tono, la línea de estado bajo el nombre y la acción de la píldora.
+function rowView(p: ConnectionProviderSpec, connecting?: boolean): { tone: RowTone; status: string | null; action: string } {
+  if (p.connected) return { tone: 'connected', status: p.account || 'Conectada', action: 'Gestionar' };
+  const attention = p.health ? p.health === 'needs_auth' : p.state === 'missing_scopes' || p.state === 'reauth_required';
+  if (connecting) {
+    return { tone: attention ? 'attention' : 'idle', status: 'Conectando…', action: attention ? 'Reconectar' : 'Conectando…' };
+  }
+  if (attention) return { tone: 'attention', status: stateLabel(p), action: 'Reconectar' };
+  return { tone: 'idle', status: p.agent_tools === 'none' ? 'Sin herramientas del agente' : null, action: 'Conectar' };
+}
+
+const STATUS_TONE: Record<RowTone, string> = {
+  connected: 'text-[var(--text-muted)]',
+  attention: 'text-[var(--accent-yellow)]',
+  idle: 'text-[var(--text-muted)]',
+};
+const PILL_TONE: Record<RowTone, string> = {
+  connected: PILL_QUIET,
+  attention: `${PILL_SOLID} !text-[var(--accent-yellow)]`,
+  idle: PILL_SOLID,
+};
+const STATUS_MARK: Record<RowTone, ReactNode> = {
+  connected: <span className="size-1.5 shrink-0 rounded-full bg-[var(--accent-green)]" aria-hidden />,
+  attention: <AlertCircle size={12} className="shrink-0" aria-hidden />,
+  idle: null,
+};
+
 function Row({
   p,
   connecting,
@@ -54,18 +83,7 @@ function Row({
   connecting?: boolean;
   onOpen: (p: ConnectionProviderSpec) => void;
 }) {
-  const attention = !p.connected && (p.health ? p.health === 'needs_auth' : p.state === 'missing_scopes' || p.state === 'reauth_required');
-  const waiting = connecting && !p.connected;
-  const status = waiting
-    ? 'Conectando…'
-    : p.connected
-      ? p.account || 'Conectada'
-      : attention
-        ? stateLabel(p)
-        : p.agent_tools === 'none'
-          ? 'Sin herramientas del agente'
-          : null;
-  const action = p.connected ? 'Gestionar' : attention ? 'Reconectar' : waiting ? 'Conectando…' : 'Conectar';
+  const { tone, status, action } = rowView(p, connecting);
   return (
     <button
       type="button"
@@ -77,20 +95,36 @@ function Row({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-base font-semibold leading-snug text-[var(--text-primary)]">{p.label}</span>
         {status && (
-          <span
-            className={`mt-0.5 flex items-center gap-1.5 truncate text-xs ${
-              p.connected ? 'text-[var(--text-muted)]' : attention ? 'text-[var(--accent-yellow)]' : 'text-[var(--text-muted)]'
-            }`}
-          >
-            {p.connected && <span className="size-1.5 shrink-0 rounded-full bg-[var(--accent-green)]" aria-hidden />}
-            {attention && <AlertCircle size={12} className="shrink-0" aria-hidden />}
+          <span className={`mt-0.5 flex items-center gap-1.5 truncate text-xs ${STATUS_TONE[tone]}`}>
+            {STATUS_MARK[tone]}
             <span className="truncate">{status}</span>
           </span>
         )}
       </span>
-      <span className={`${CATALOG_PILL} ${p.connected ? PILL_QUIET : PILL_SOLID} ${attention ? '!text-[var(--accent-yellow)]' : ''}`}>
-        {action}
+      <span className={`${CATALOG_PILL} ${PILL_TONE[tone]}`}>{action}</span>
+    </button>
+  );
+}
+
+function ConnectedSummary({ connected, onClick }: { connected: ConnectionProviderSpec[]; onClick: () => void }) {
+  if (!connected.length) return null;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex h-8 shrink-0 items-center gap-2 rounded-full pl-1.5 pr-2 text-sm text-[var(--text-secondary)] transition-[background-color,color,transform] duration-150 hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] active:scale-[0.97]"
+    >
+      <span className="hidden -space-x-1.5 sm:flex" aria-hidden>
+        {connected.slice(0, 4).map((p) => (
+          <span key={p.id} className="rounded-md ring-2 ring-[var(--bg-base)]">
+            <ProviderIcon providerId={p.id} label={p.label} size={20} />
+          </span>
+        ))}
       </span>
+      <span className="tabular-nums">
+        {connected.length} {connected.length === 1 ? 'conectado' : 'conectados'}
+      </span>
+      <ChevronRight size={14} aria-hidden />
     </button>
   );
 }
@@ -254,25 +288,7 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
           <CatalogHeader
             title="Complementos"
             subtitle="Conecta tus aplicaciones para que el agente trabaje con ellas."
-            action={connected.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setFilter('connected')}
-                className="flex h-8 shrink-0 items-center gap-2 rounded-full pl-1.5 pr-2 text-sm text-[var(--text-secondary)] transition-[background-color,color,transform] duration-150 hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] active:scale-[0.97]"
-              >
-                <span className="hidden -space-x-1.5 sm:flex" aria-hidden>
-                  {connected.slice(0, 4).map((p) => (
-                    <span key={p.id} className="rounded-md ring-2 ring-[var(--bg-base)]">
-                      <ProviderIcon providerId={p.id} label={p.label} size={20} />
-                    </span>
-                  ))}
-                </span>
-                <span className="tabular-nums">
-                  {connected.length} {connected.length === 1 ? 'conectado' : 'conectados'}
-                </span>
-                <ChevronRight size={14} aria-hidden />
-              </button>
-            )}
+            action={<ConnectedSummary connected={connected} onClick={() => setFilter('connected')} />}
           />
 
           <div className="mt-5 flex items-center gap-1.5">

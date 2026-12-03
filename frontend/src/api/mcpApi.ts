@@ -12,7 +12,7 @@ export interface McpServer {
   disabled_tools?: string[];
   oauth?: { token_url: string; client_id: string; scopes: string[] } | null;
   /** Complemento que gestiona este servidor; se conecta y desconecta desde Complementos. */
-  provider?: string;
+  provider?: string | null;
   health?: ConnectorHealth;
 }
 

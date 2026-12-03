@@ -122,6 +122,12 @@ def gated_methods() -> list[str]:
     )
 
 
+def _linked_providers(server: JsonObject) -> JsonObject:
+    """Un servidor de complemento declara su proveedor, como las herramientas nativas."""
+    provider = server.get("provider")
+    return {"providers": [str(provider)]} if provider else {}
+
+
 def tool_specs() -> list[JsonObject]:
     from backend.core.agent import agent_tools as _agent_tools
     from backend.core.agent import modules
@@ -167,7 +173,7 @@ def tool_specs() -> list[JsonObject]:
                     "mcp_tool": str(tool["name"]),
                     "mcp_server_id": str(server["id"]),
                     "read_only": tool.get("read_only") is True,
-                    **({"providers": [str(server["provider"])]} if server.get("provider") else {}),
+                    **_linked_providers(server),
                 }
             )
     return specs

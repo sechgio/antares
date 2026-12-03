@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { CONNECTOR_HEALTH } = require('../electron/connections-providers');
+const { authorizationUrl } = require('../electron/oauth-session');
+const mcpAuth = require('../electron/connections-mcp-auth');
 
 function session(backend, extra = {}, overrides = {}) {
   const stored = new Map([
@@ -34,6 +36,7 @@ function session(backend, extra = {}, overrides = {}) {
       return backend(method, params);
     } },
     './app-log': { appendLogEvent: () => {} },
+    './connections-mcp-auth': mcpAuth,
     ...overrides,
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../electron/connections-session.js'), 'utf8'), {
@@ -99,7 +102,7 @@ async function main() {
       scopes: ['read'], mail_scopes: ['Mail.ReadWrite', 'Mail.Send'], callback_port: 42831, callback_path: '/callback', extra_authorize: {},
     } }) },
     './autoimg-google-fetch': { fetchWithRetry: async () => responses.shift() },
-    './oauth-session': { wireBrowserCallbackServer: (options) => callbacks.push(options) },
+    './oauth-session': { authorizationUrl, wireBrowserCallbackServer: (options) => callbacks.push(options) },
   });
   const begin = () => reauth.api.beginConnect('demo', () => outcomes.push('ok'), () => outcomes.push('error'));
   const reply = (data, ok = true) => ({ ok, text: async () => JSON.stringify(data) });
@@ -199,6 +202,7 @@ async function main() {
       './connections-providers': { CONNECTOR_HEALTH, getProvider: () => specOverride },
       './ipc-router': { _callBackend: async () => ({}) },
       './app-log': { appendLogEvent: () => {} },
+      './connections-mcp-auth': mcpAuth,
     };
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../electron/connections-session.js'), 'utf8'), {
       module, require: (name) => deps[name] || origRequire(name), Buffer, URLSearchParams, console,

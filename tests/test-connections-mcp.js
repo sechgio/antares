@@ -6,7 +6,8 @@ const { assert, finish } = require('./helpers/harness');
 const auth = require('../electron/connections-mcp-auth');
 const cloud = require('../electron/cloud-connector-common');
 const connections = require('../electron/agent-connections');
-const { listProviders } = require('../electron/connections-providers');
+const { CONNECTOR_HEALTH, listProviders } = require('../electron/connections-providers');
+const { authorizationUrl } = require('../electron/oauth-session');
 
 function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -121,9 +122,7 @@ function json(body, status = 200, headers = {}) {
     cloud._setDeps(null);
 
     // --- beginConnect: el flujo MCP usa el servidor descubierto y el clásico sigue igual ---
-    const connectUrl = async (spec) => {
-      const wired = [];
-      const stored = new Map();
+    const loadSession = (spec, stored = new Map(), wired = []) => {
       const module = { exports: {} };
       const deps = {
         './autoimg-secure-storage': {
@@ -136,8 +135,9 @@ function json(body, status = 200, headers = {}) {
           generateCodeVerifier: () => 'verifier',
           generateCodeChallenge: (v) => `challenge-of-${v}`,
         },
-        './connections-providers': { getProvider: () => spec },
+        './connections-providers': { CONNECTOR_HEALTH, getProvider: () => spec },
         './connections-mcp-auth': {
+          ...auth,
           discover: async () => ({
             resource: 'https://mcp.example.com/mcp',
             authorization_endpoint: 'https://auth.example.com/authorize',
@@ -145,8 +145,9 @@ function json(body, status = 200, headers = {}) {
             scopes: ['read'],
           }),
           clientFor: async () => ({ clientId: 'dyn-123', clientSecret: '' }),
+          registeredConfig: () => ({ clientId: 'dyn-123', clientSecret: '', publicApp: true }),
         },
-        './oauth-session': { wireBrowserCallbackServer: (opts) => wired.push(opts) },
+        './oauth-session': { authorizationUrl, wireBrowserCallbackServer: (opts) => wired.push(opts) },
         './autoimg-google-fetch': { fetchWithRetry: async () => ({ ok: true, json: async () => ({}) }) },
         './autoimg-security': { maskClientId: (id) => id },
         './ipc-router': { _callBackend: async () => ({}) },
@@ -159,8 +160,13 @@ function json(body, status = 200, headers = {}) {
         ),
         { module, require: (name) => deps[name] || require(name), Buffer, URLSearchParams, console, process },
       );
-      if (!spec.mcp) module.exports.saveOAuthConfig('demo', 'client-pkce', '');
-      const started = await module.exports.beginConnect(
+      return module.exports;
+    };
+    const connectUrl = async (spec) => {
+      const wired = [];
+      const session = loadSession(spec, new Map(), wired);
+      if (!spec.mcp) session.saveOAuthConfig('demo', 'client-pkce', '');
+      const started = await session.beginConnect(
         'demo',
         () => {},
         () => {},
@@ -212,6 +218,27 @@ function json(body, status = 200, headers = {}) {
       'OAuth clásico conserva extra_authorize y PKCE',
     );
     assert(!classic.searchParams.has('resource'), 'OAuth clásico no envía resource');
+
+    // --- Un token guardado antes de pasar a MCP se conserva, pero pide volver a conectar sin intentar renovarse ---
+    const legacyToken = { access_token: 'rest', refresh_token: 'R', expiry_date: Date.now() + 3600000, account: 'yo' };
+    const legacyStore = new Map([['connections/demo-tokens.json', legacyToken]]);
+    const legacySpec = {
+      label: 'Demo',
+      mcp: { url: 'https://mcp.example.com/mcp', registration: 'dynamic' },
+      auth: { type: 'mcp_oauth', scopes: [], ...callback },
+    };
+    const legacy = await loadSession(legacySpec, legacyStore).getStatus('demo');
+    assert(
+      legacy.state === 'reauth_required' && legacy.health === 'needs_auth',
+      'el token anterior a MCP pide reconectar',
+    );
+    assert(/herramientas/.test(legacy.status_message), 'explica que reconectar activa las herramientas del agente');
+    assert(legacyStore.get('connections/demo-tokens.json') === legacyToken, 'no toca el token guardado');
+    const fresh = new Map([['connections/demo-tokens.json', { ...legacyToken, mcp: true }]]);
+    assert(
+      (await loadSession(legacySpec, fresh).getStatus('demo')).state === 'connected',
+      'un token MCP vigente cuenta como conectado',
+    );
   } catch (err) {
     console.error(err);
     process.exit(1);

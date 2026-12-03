@@ -142,6 +142,27 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
   );
 }
 
+// Mientras carga reserva el alto de una tarjeta; vacía solo lo dice cuando ya respondió el backend.
+function ServerList({ servers, showEmpty, onDeleted }: { servers: McpServer[] | null; showEmpty: boolean; onDeleted: () => void }) {
+  if (servers === null) {
+    return (
+      <div aria-label="Cargando servidores MCP" className="h-20 animate-pulse rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] opacity-50" />
+    );
+  }
+  if (!servers.length) {
+    return showEmpty ? (
+      <p className="rounded-xl border border-dashed border-[var(--border-subtle)] px-4 py-5 text-center text-sm text-[var(--text-muted)]">Ningún servidor MCP registrado todavía.</p>
+    ) : null;
+  }
+  return (
+    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      {servers.map((s) => (
+        <ServerCard key={s.id} server={s} onDeleted={onDeleted} />
+      ))}
+    </div>
+  );
+}
+
 export default function McpServersView() {
   const { addToast } = useToast();
   const { confirm } = useDialog();
@@ -378,17 +399,7 @@ export default function McpServersView() {
         </div>
       )}
 
-      {servers === null && (
-        <div aria-label="Cargando servidores MCP" className="h-20 animate-pulse rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] opacity-50" />
-      )}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        {servers?.map((s) => (
-          <ServerCard key={s.id} server={s} onDeleted={() => void refresh()} />
-        ))}
-      </div>
-      {servers?.length === 0 && !showForm && (
-        <p className="rounded-xl border border-dashed border-[var(--border-subtle)] px-4 py-5 text-center text-sm text-[var(--text-muted)]">Ningún servidor MCP registrado todavía.</p>
-      )}
+      <ServerList servers={servers} showEmpty={!showForm} onDeleted={() => void refresh()} />
     </div>
   );
 }

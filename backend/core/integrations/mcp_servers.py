@@ -70,6 +70,25 @@ def _save(servers: list[JsonObject]) -> None:
     atomic_write_json(_servers_path(), {"servers": servers})
 
 
+def _read_only(tool: JsonObject) -> bool:
+    annotations = tool.get("annotations")
+    return isinstance(annotations, dict) and annotations.get("readOnlyHint") is True
+
+
+def _user_server_count(servers: list[JsonObject]) -> int:
+    """Servidores que añadió el usuario; los de complementos conectados no cuentan para el límite."""
+    return sum(1 for s in servers if not s.get("provider"))
+
+
+def _health(server_id: str) -> str:
+    status = _tools_status.get(server_id) or {}
+    return connector_states.normalize_mcp(
+        str(status.get("status") or ""),
+        failures=int(status.get("failures") or 0),
+        backoff_active=float(status.get("backoff_until") or 0) > time.time(),
+    )
+
+
 def _public(server: JsonObject) -> JsonObject:
     secrets = vault.open_sealed(f"mcp:{server['id']}", _secrets_path(server["id"])) or {}
     public: JsonObject = {
@@ -82,17 +101,11 @@ def _public(server: JsonObject) -> JsonObject:
         "secret_keys": sorted({key for group in ("headers", "env", "oauth") for key in (secrets.get(group) or {})}),
         "tools_count": server.get("tools_count"),
         "disabled_tools": server.get("disabled_tools", []),
+        "provider": server.get("provider"),
+        "health": _health(str(server["id"])),
     }
     if server.get("oauth"):
         public["oauth"] = server["oauth"]
-    if server.get("provider"):
-        public["provider"] = server["provider"]
-    status = _tools_status.get(str(server["id"])) or {}
-    public["health"] = connector_states.normalize_mcp(
-        str(status.get("status") or ""),
-        failures=int(status.get("failures") or 0),
-        backoff_active=float(status.get("backoff_until") or 0) > time.time(),
-    )
     return public
 
 
@@ -162,7 +175,7 @@ def add_server(
     oauth_secret = str((oauth or {}).get("client_secret") or "").strip()[:_MAX_SECRET_CHARS]
     with _lock:
         servers = _load()
-        if sum(1 for s in servers if not s.get("provider")) >= MAX_SERVERS:
+        if _user_server_count(servers) >= MAX_SERVERS:
             raise ValueError(f"Máximo {MAX_SERVERS} servidores MCP")
         base = _slug(name)
         server_id = base
@@ -298,39 +311,52 @@ def _redact(value: object, secrets: JsonObject) -> object:
     return value
 
 
-def _http_headers(server: JsonObject, secrets: JsonObject, *, force_token: bool = False) -> dict[str, str]:
-    """Cabeceras HTTP del servidor: secretos del usuario más bearer OAuth si aplica."""
-    headers = {str(k): str(v) for k, v in (secrets.get("headers") or {}).items()}
+def _bearer(server: JsonObject, secrets: JsonObject, *, force_token: bool) -> str | None:
+    """Token del servidor: el de su complemento conectado o uno OAuth client_credentials si lo declara."""
     provider = server.get("provider")
     if isinstance(provider, str) and provider:
-        headers["Authorization"] = f"Bearer {connections.fresh_tokens(provider, force=force_token)['access_token']}"
-        return headers
+        return str(connections.fresh_tokens(provider, force=force_token)["access_token"])
     oauth = server.get("oauth") or {}
     token_url = oauth.get("token_url")
     client_id = oauth.get("client_id")
-    if isinstance(token_url, str) and token_url and isinstance(client_id, str) and client_id:
-        token = mcp_client.client_credentials_token(
-            token_url,
-            client_id,
-            str((secrets.get("oauth") or {}).get("client_secret") or ""),
-            [str(s) for s in oauth.get("scopes") or []],
-            force=force_token,
-        )
+    if not (isinstance(token_url, str) and token_url and isinstance(client_id, str) and client_id):
+        return None
+    return mcp_client.client_credentials_token(
+        token_url,
+        client_id,
+        str((secrets.get("oauth") or {}).get("client_secret") or ""),
+        [str(s) for s in oauth.get("scopes") or []],
+        force=force_token,
+    )
+
+
+def _http_headers(server: JsonObject, secrets: JsonObject, *, force_token: bool = False) -> dict[str, str]:
+    """Cabeceras HTTP del servidor: secretos del usuario más bearer si aplica."""
+    headers = {str(k): str(v) for k, v in (secrets.get("headers") or {}).items()}
+    token = _bearer(server, secrets, force_token=force_token)
+    if token:
         headers["Authorization"] = f"Bearer {token}"
     return headers
 
 
-def _http_with_401_retry(server: JsonObject, secrets: JsonObject, call: Callable[[dict[str, str]], _T]) -> _T:
-    """Ejecuta la llamada HTTP; si un token OAuth fue rechazado (401), lo renueva una única vez."""
+def _forget_token(server: JsonObject) -> bool:
+    """Descarta el token rechazado para pedir otro; False si el servidor no usa un token renovable."""
+    if server.get("provider"):
+        return True
     oauth = server.get("oauth") or {}
+    if not (oauth.get("token_url") and oauth.get("client_id")):
+        return False
+    mcp_client.clear_client_token(str(oauth["token_url"]), str(oauth["client_id"]))
+    return True
+
+
+def _http_with_401_retry(server: JsonObject, secrets: JsonObject, call: Callable[[dict[str, str]], _T]) -> _T:
+    """Ejecuta la llamada HTTP; si un token fue rechazado (401), lo renueva una única vez."""
     try:
         return call(_http_headers(server, secrets))
     except mcp_client.McpError as err:
-        linked = bool(server.get("provider"))
-        if not (linked or (oauth.get("token_url") and oauth.get("client_id"))) or "HTTP 401" not in str(err):
+        if "HTTP 401" not in str(err) or not _forget_token(server):
             raise
-        if not linked:
-            mcp_client.clear_client_token(str(oauth["token_url"]), str(oauth["client_id"]))
         return call(_http_headers(server, secrets, force_token=True))
 
 
@@ -403,12 +429,11 @@ def list_tools(
         t = _redact(tool, secrets)
         if not isinstance(t, dict) or not t.get("name") or t["name"] != tool.get("name"):
             continue
-        annotations = t.get("annotations")
         clean.append({
             "name": str(t["name"]),
             "description": str(t.get("description") or "")[:300],
             "inputSchema": t.get("inputSchema") if isinstance(t.get("inputSchema"), dict) else {"type": "object", "properties": {}},
-            "read_only": isinstance(annotations, dict) and annotations.get("readOnlyHint") is True,
+            "read_only": _read_only(t),
         })
     with _lock:
         if registration is not None and not mcp_stdio.pool.is_registered(server_id, registration):

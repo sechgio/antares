@@ -10,14 +10,24 @@ function _mcpSpec(raw) {
   return { url: mcp.url, registration: mcp.registration === 'manual' ? 'manual' : 'dynamic' };
 }
 
+// De dónde salen las herramientas del agente y qué credenciales pide; null si la entrada no es válida.
+function _toolSource(raw, auth) {
+  if (auth.type !== 'mcp_oauth') {
+    if (typeof auth.authorize_url !== 'string' || typeof auth.token_url !== 'string') return null;
+    const agentTools = raw.agent_tools === 'none' ? 'none' : 'native';
+    return { mcp: null, agent_tools: agentTools, requires_client_secret: auth.requires_client_secret !== false };
+  }
+  const mcp = _mcpSpec(raw);
+  const manual = mcp?.registration === 'manual' && auth.requires_client_secret !== false;
+  return mcp && { mcp, agent_tools: 'mcp', requires_client_secret: manual };
+}
+
 function _normalizeSpec(id, raw) {
   if (!raw || typeof raw !== 'object') return null;
   const auth = raw.auth || {};
   if (!AUTH_TYPES.has(auth.type)) return null;
-  const mcp = auth.type === 'mcp_oauth' ? _mcpSpec(raw) : null;
-  if (auth.type === 'mcp_oauth' ? !mcp : typeof auth.authorize_url !== 'string' || typeof auth.token_url !== 'string') {
-    return null;
-  }
+  const source = _toolSource(raw, auth);
+  if (!source) return null;
   const scopes = Array.isArray(auth.scopes) ? auth.scopes.filter((s) => typeof s === 'string') : [];
   return {
     id,
@@ -25,8 +35,8 @@ function _normalizeSpec(id, raw) {
     description: String(raw.description || ''),
     docs: typeof raw.docs === 'string' ? raw.docs : '',
     category: typeof raw.category === 'string' ? raw.category : '',
-    mcp,
-    agent_tools: mcp ? 'mcp' : raw.agent_tools === 'none' ? 'none' : 'native',
+    mcp: source.mcp,
+    agent_tools: source.agent_tools,
     auth: {
       type: auth.type,
       authorize_url: auth.authorize_url,
@@ -38,8 +48,7 @@ function _normalizeSpec(id, raw) {
       callback_path: typeof auth.callback_path === 'string' && auth.callback_path.startsWith('/')
         ? auth.callback_path
         : '/callback',
-      requires_client_secret: mcp ? mcp.registration === 'manual' && auth.requires_client_secret !== false
-        : auth.requires_client_secret !== false,
+      requires_client_secret: source.requires_client_secret,
       extra_authorize: auth.extra_authorize && typeof auth.extra_authorize === 'object' ? auth.extra_authorize : {},
       extra_token: auth.extra_token && typeof auth.extra_token === 'object' ? auth.extra_token : {},
     },

@@ -160,6 +160,29 @@ function registeredClient(provider) {
   return saved && typeof saved.client_id === 'string' && saved.client_id ? saved : null;
 }
 
+// Credenciales que ve Complementos para un proveedor con registro dinámico: las del cliente que registró Antares.
+function registeredConfig(provider) {
+  const client = registeredClient(provider);
+  const clientId = client ? client.client_id : '';
+  // Con registro dinámico Antares se registra solo al conectar: no hay credenciales que preparar.
+  return { clientId, clientSecret: client?.client_secret || '', publicApp: true, status: { configured: true } };
+}
+
+// Campos que guarda un token MCP para renovarse contra el servidor de autorización que descubrió.
+function savedTokenFields(tokens) {
+  return tokens?.mcp ? { mcp: true, token_url: tokens.token_url, resource: tokens.resource } : {};
+}
+
+// Los tokens guardados antes de que el complemento pasara a MCP remoto no sirven para su servidor: se conservan,
+// pero el estado los trata como vencidos y sin renovación, y explica que reconectar activa las herramientas.
+function statusTokens(spec, tokens) {
+  if (!spec.mcp || !tokens?.access_token || tokens.mcp) return { tokens, messages: {} };
+  return {
+    tokens: { ...tokens, expiry_date: 1, refresh_token: undefined },
+    messages: { reauth_required: 'Vuelve a conectar la cuenta para que el agente pueda usar sus herramientas' },
+  };
+}
+
 // Con registro dinámico reutiliza el cliente guardado si sigue valiendo para esta redirección; si no, se registra.
 // Sin registro dinámico usa las credenciales que guardó el usuario (`manualConfig`).
 async function clientFor(provider, spec, discovered, redirectUri, manualConfig) {
@@ -173,4 +196,13 @@ async function clientFor(provider, spec, discovered, redirectUri, manualConfig) 
   return { clientId: client.client_id, clientSecret: client.client_secret || '' };
 }
 
-module.exports = { discover, register, registeredClient, clientFor, _setFetchForTests };
+module.exports = {
+  discover,
+  register,
+  registeredClient,
+  registeredConfig,
+  clientFor,
+  savedTokenFields,
+  statusTokens,
+  _setFetchForTests,
+};

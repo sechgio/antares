@@ -144,6 +144,12 @@ function validateAllowValue(scope, value) {
   }
 }
 
+// El id del servidor no lleva espacios: permite reglas «servidor/herramienta» aunque el nombre los tenga.
+function mcpServerIdTarget(ctx) {
+  const id = typeof ctx.mcp_server_id === 'string' ? ctx.mcp_server_id.trim().toLowerCase() : '';
+  return id ? { mcp_server_id: id } : {};
+}
+
 function extractTargets(name, args, context) {
   const tool = String(name || '');
   const params = args && typeof args === 'object' ? args : {};
@@ -179,10 +185,7 @@ function extractTargets(name, args, context) {
       // servidor y la herramienta llega en el spec anunciado por el backend.
       targets.mcp_server = ctx.mcp_server.trim().toLowerCase();
       if (typeof ctx.mcp_tool === 'string' && ctx.mcp_tool.trim()) targets.mcp_tool = ctx.mcp_tool.trim().toLowerCase();
-      // El id del servidor no lleva espacios: permite reglas «servidor/herramienta» aunque el nombre los tenga.
-      if (typeof ctx.mcp_server_id === 'string' && ctx.mcp_server_id.trim()) {
-        targets.mcp_server_id = ctx.mcp_server_id.trim().toLowerCase();
-      }
+      Object.assign(targets, mcpServerIdTarget(ctx));
     } else {
       const sep = mcpBody.indexOf('__');
       if (sep > 0) {
@@ -280,9 +283,13 @@ function mcpMatches(rule, targets) {
   const value = normalizeCommandValue(rule);
   if (!value || !targets.mcp_server) return false;
   const slash = value.indexOf('/');
-  const server = slash === -1 ? value : value.slice(0, slash);
-  if (targets.mcp_server !== server && targets.mcp_server_id !== server) return false;
-  return slash === -1 || targets.mcp_tool === value.slice(slash + 1);
+  if (slash === -1) return mcpServerIs(targets, value);
+  return mcpServerIs(targets, value.slice(0, slash)) && targets.mcp_tool === value.slice(slash + 1);
+}
+
+// Una regla nombra al servidor por su nombre o por su id.
+function mcpServerIs(targets, server) {
+  return targets.mcp_server === server || targets.mcp_server_id === server;
 }
 
 function specificity(rule, targets) {
