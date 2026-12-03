@@ -219,6 +219,7 @@ describe('frontend observability — redacción de secretos y PII', () => {
 
   it('redacta antes de truncar: un JWT al final no queda parcialmente expuesto', () => {
     const jwt = ['eyJhbGciOiJIUzI1NiJ9','eyJpc3MiOiJzdXBhYmFzZSJ9','abcdefghijklmnopqrstuvwxyz'].join('.');
+    // Sin redacción previa al truncado, el corte en 2000 dejaría un fragmento del JWT.
     const long = `${'a'.repeat(1980)} ${jwt}`;
     const message = captureMessage({ kind: 'app_error', message: long });
     expect(message).not.toContain('eyJhbGciOiJIUzI1NiJ9');
