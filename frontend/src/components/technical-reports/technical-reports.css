@@ -8,13 +8,13 @@
 }
 
 .tr-header {
-  height: 44px;
-  min-height: 44px;
+  height: 40px;
+  min-height: 40px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 0 18px;
+  gap: 12px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-base);
   position: relative;
@@ -2444,7 +2444,7 @@
 @media (max-width: 700px) {
   .tr-header {
     height: auto;
-    min-height: 44px;
+    min-height: 40px;
     flex-wrap: wrap;
     row-gap: 4px;
   }
