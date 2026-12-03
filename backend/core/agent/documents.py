@@ -71,28 +71,15 @@ TOOL_SPECS: list[JsonObject] = [
         "name": "file_read",
         "gated": False,
         "description": (
-            "Documentos · file_read (solo lectura): lee un archivo que el usuario nombró o un borrador: texto de "
-            "PDF por página, columnas y filas de Excel/CSV, o datos básicos de una imagen. "
-            "Para conciliar dos hojas .xlsx adjuntas por clave, usa reconcile en lugar de path. "
-            'Ejemplo de elemento: {"path":"ruta absoluta","sheet":"Registro","key":"ID","value":"Importe"}. '
-            "Encabezados en fila 1; value es opcional en ambas hojas. Se leen valores guardados de fórmulas. "
-            "Los conteos cubren ambas hojas completas si complete=true. Usa next_offset para seguir el detalle."
+            "Lee PDF, Excel/CSV o imágenes autorizados. Para conciliar usa reconcile en lugar de path."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "path": {"type": "string"},
                 "max_rows": {"type": "integer", "description": "Filas a devolver (máx. 200)"},
-                "reconcile": {
-                    "type": "array", "minItems": 2, "maxItems": 2,
-                    "description": "Fuentes izquierda y derecha, en ese orden, con encabezados exactos",
-                    "items": {
-                        "type": "object",
-                        "properties": {name: {"type": "string"} for name in ("path", "sheet", "key", "value")},
-                        "required": ["path", "sheet", "key"],
-                    },
-                },
-                "detail_offset": {"type": "integer", "minimum": 0, "description": "Inicio del detalle de la conciliación"},
+                "reconcile": {"type": "array", "items": {"type": "object"}, "description": "Dos hojas {path,sheet,key,value?}"},
+                "detail_offset": {"type": "integer"},
             },
         },
     },
@@ -112,12 +99,7 @@ _MAX_PAGE_CHARS = 4_000
 _MAX_FILE_BYTES = 100 * 1024 * 1024
 
 
-def read_file(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> JsonObject:
-    if "reconcile" in params:
-        from backend.core.agent import excel_reconciliation
-
-        return excel_reconciliation.run(params, grants)
-    value = params.get("path")
+def _file_source(value: object, grants: dict[str, JsonObject], root: Path) -> JsonObject:
     if not isinstance(value, str) or not value:
         raise ValueError("Indica la ruta del archivo")
     draft = drafts.inside(root, value)
@@ -126,9 +108,18 @@ def read_file(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> 
         source: JsonObject = {"path": str(draft), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
     else:
         source = resource_grants.check(value, grants)
-    path = Path(str(source["path"]))
     if int(source["size"]) > _MAX_FILE_BYTES:
         raise ValueError("El archivo excede 100 MiB")
+    return source
+
+
+def read_file(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> JsonObject:
+    if "reconcile" in params:
+        from backend.core.agent import excel_reconciliation
+
+        return excel_reconciliation.run(params, grants)
+    source = _file_source(params.get("path"), grants, root)
+    path = Path(str(source["path"]))
     suffix = path.suffix.lower()
     if suffix == ".pdf":
         import pymupdf

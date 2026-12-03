@@ -71,6 +71,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+- Al conciliar dos hojas de Excel adjuntas por una clave, el agente puede leerlas juntas y calcular coincidencias, valores distintos, faltantes y duplicados con sus filas de origen.
+- El agente comprueba el contenido exacto de los archivos de texto que escribe. Si la escritura ya aporta la comprobación, puede entregar el archivo sin releerlo. Si falta evidencia, indica qué queda pendiente.
 - Ctrl+B abre y cierra el panel lateral al instante, y los atajos Ctrl+6, Ctrl+7 y Ctrl+Shift+D abren Configuración sin animación. Con el ratón, el panel lateral se desliza sobre el contenido en lugar de empujarlo y Configuración se cierra con la misma transición que los demás diálogos. El panel flotante de la barra lateral espera un instante antes de abrirse, así que cruzar el rail con el puntero ya no lo hace parpadear. El menú de cuenta y la lista de temas de Apariencia aparecen desde su botón. Cambiar de sección en Configuración es instantáneo y, con movimiento reducido, los diálogos aparecen con un fundido sin escalar.
 - El agente recibe un aviso cuando encadena lecturas sin actuar y otro si lleva diez pasos sin publicar su plan. Las lecturas que exceden su presupuesto de exploración ya no cuentan como avance, así que un tramo que solo explora se pausa en vez de renovarse.
 - El chat del agente deja menos hueco entre el último mensaje y el campo de escritura. El botón «Ir al final» flota sobre la conversación y no reserva espacio.

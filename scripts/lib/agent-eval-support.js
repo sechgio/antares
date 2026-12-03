@@ -66,6 +66,10 @@ async function isolateElectron(dataDir) {
   await app.whenReady();
 }
 
+function exitElectron() {
+  if (process.versions.electron) require('electron').app.exit(process.exitCode || 0);
+}
+
 function observeRequests(runtime, simulated) {
   const {
     state,
@@ -106,4 +110,13 @@ function mockResponses(task, mock, workspace) {
   );
 }
 
-module.exports = { stepsOf, usageOf, traceMetrics, grantInputs, isolateElectron, observeRequests, mockResponses };
+module.exports = {
+  stepsOf,
+  usageOf,
+  traceMetrics,
+  grantInputs,
+  isolateElectron,
+  exitElectron,
+  observeRequests,
+  mockResponses,
+};

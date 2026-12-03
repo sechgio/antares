@@ -322,7 +322,99 @@ async function waitIdle(sessionId, timeoutMs = 15000) {
   return waitFor(async () => !(await runtime.handlers.agent_turn_status({ session_id: sessionId })).running, timeoutMs);
 }
 
+async function testFileOutputEvidence() {
+  const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
+  const { createHash } = require('node:crypto');
+  const { bridge } = makeBridge();
+  const output = path.join(os.tmpdir(), 'conciliacion.csv');
+  const other = path.join(os.tmpdir(), 'registro.csv');
+  const content = 'ID,Estado\nA,coincide\n';
+  const sha256 = createHash('sha256').update(content).digest('hex');
+  const schema = { type: 'object', properties: {} };
+  let selfVerified = false;
+  let writes = 0;
+  const tools = [
+    { name: 'fs_write', gated: true },
+    { name: 'fs_read', gated: false, replay_safe: true },
+  ].map((tool) => ({ ...tool, kind: 'backend', module: 'computer', inputSchema: schema }));
+  const faux = await openFaux([], async (method, params) => {
+    if (method === 'agent_internal_tools') {
+      const result = await bridge(method, params);
+      return { ...result, tools: [...result.tools, ...tools] };
+    }
+    if (method === 'agent_internal_dispatch' && params.name === 'fs_write') {
+      writes++;
+      return { result: JSON.stringify({
+        saved_path: output,
+        ...(selfVerified ? { criterion: 'file_content', sha256, verified: true } : {}),
+      }) };
+    }
+    if (method === 'agent_internal_dispatch' && params.name === 'fs_read') {
+      return { result: JSON.stringify({
+        criterion: 'file_content',
+        path: params.params.path,
+        sha256: params.params.wrong ? '0'.repeat(64) : sha256,
+        ...(params.params.partial ? { truncated: true, next_offset: 2 } : {}),
+      }) };
+    }
+    return bridge(method, params);
+  });
+  const call = (name, args) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: 'toolUse' });
+  const write = (extra) => call('fs_write', { path: output, content, ...extra });
+  const read = (path, extra) => call('fs_read', { path, verify_content: true, ...extra });
+  const verified = 'El resultado está verificado.';
+  const close = () => fauxAssistantMessage(verified);
+  const send = async (responses, mode = 'full', prompt = 'Entrega el resultado en conciliacion.csv') => {
+    faux.setResponses(responses);
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: mode });
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: prompt });
+    return { session_id: session.id };
+  };
+  const finish = async (params) => {
+    assert(await waitIdle(params.session_id), 'el turno de comprobación termina');
+    return runtime.handlers.agent_messages_list(params);
+  };
+  try {
+    const initialWrites = writes;
+    const unrelated = await finish(await send([
+      read(output), write(), read(other), write({ content: 'otro resultado' }), close(),
+      read(output, { partial: true }), read(output, { wrong: true }), close(),
+    ]));
+    assert(writes === initialWrites + 1, 'una lectura ajena no habilita reintentar la escritura incierta');
+    assert(unrelated.messages.at(-1).content.includes('Queda pendiente comprobar') &&
+      unrelated.messages.at(-1).content.includes('conciliacion.csv'), 'las lecturas anterior, ajena, parcial y con bytes distintos dejan pendiente el archivo');
+    assert(!unrelated.messages.some(({ content }) => content === verified), 'no queda un cierre falso visible');
+
+    const targeted = await finish(await send([write(), read(other), close(), read(output), close()]));
+    assert(targeted.messages.at(-1).content === verified && faux.getPendingResponseCount() === 0,
+      'la lectura dirigida de los bytes correctos permite cerrar después de descartar el cierre provisional');
+
+    selfVerified = true;
+    const self = await finish(await send([write(), close(), fauxAssistantMessage('Ronda redundante')]));
+    assert(self.messages.at(-1).content === verified && faux.getPendingResponseCount() === 1,
+      'la prueba aportada por la escritura permite cerrar sin lectura ni ronda adicional');
+
+    const direct = await finish(await send([fauxAssistantMessage('4')], 'full', '¿Cuánto es 2 + 2?'));
+    assert(direct.messages.at(-1).content === '4' && !direct.messages.some((message) => message.tool_calls?.length),
+      'una respuesta directa termina sin herramientas');
+
+    const before = writes;
+    const cancelled = await send([write(), close()], 'ask');
+    assert(await waitFor(async () => (await runtime.handlers.agent_turn_status(cancelled)).pending_approvals.length === 1),
+      'la escritura sigue esperando aprobación');
+    assert(writes === before && faux.getPendingResponseCount() === 1, 'la aprobación pendiente no ejecuta ni cierra');
+    await runtime.handlers.agent_turn_cancel(cancelled);
+    const stopped = await finish(cancelled);
+    assert(writes === before && !stopped.messages.some(({ content }) => content === verified),
+      'cancelar no escribe ni confirma el archivo');
+  } finally {
+    await runtime.shutdown();
+  }
+}
+
 async function main() {
+  await testFileOutputEvidence();
   {
     const { modelDefinition } = require('../electron/agent-execution');
     const define = (info, id) =>

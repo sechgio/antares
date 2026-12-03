@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { stepsOf, usageOf, traceMetrics, grantInputs, isolateElectron, observeRequests, mockResponses } = require('./lib/agent-eval-support');
+const { stepsOf, usageOf, traceMetrics, grantInputs, isolateElectron, exitElectron, observeRequests, mockResponses } = require('./lib/agent-eval-support');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUT_DIR = path.join(ROOT, 'benchmarks', 'agent-eval');
@@ -167,6 +167,20 @@ function checkPilot(task, assertions, messages, answer, files, rounds, simulated
   }
 }
 
+function checkScenario(task, assertions, steps, messages, visibleAnswer, approvals, files, routine) {
+  if (!task.answerContains) return;
+  const add = (id, pass) => assertions.push({ id, pass });
+  add('required_tools', (task.requiredTools || []).every((name) => steps.some((step) => step.name === name && step.status === 'done')));
+  const toolResults = messages.filter((message) => message.role === 'tool_result');
+  add('result_content', (task.resultContains || []).every((text) =>
+    toolResults.some((message) => String(message.content).includes(text))));
+  add('answer_content', task.answerContains.every((text) => visibleAnswer.toLowerCase().includes(text)));
+  add('expected_approvals', approvals === (task.approvals || 0));
+  if (task.approvals) add('denied', steps.some((step) => step.name === 'shell_run' && step.status === 'denied'));
+  add('workspace_unchanged', files === true);
+  if (task.routine) add('routine_outcome', routine === task.routine);
+}
+
 function traceOf(task, {
   startedAt, elapsedMs, messages, usage, lastError, status, approvals = 0, files, routine,
   rounds, approvalWaitMs = 0, uncachedTokens, costUsd, simulated,
@@ -176,18 +190,7 @@ function traceOf(task, {
   const visibleAnswer = (answer && String(answer.content || '').trim()) || '';
   const assertions = evaluateAssertions(task, messages);
   checkPilot(task, assertions, messages, visibleAnswer, files, rounds, simulated);
-  if (task.answerContains) {
-    const add = (id, pass) => assertions.push({ id, pass });
-    add('required_tools', (task.requiredTools || []).every((name) => steps.some((step) => step.name === name && step.status === 'done')));
-    const toolResults = messages.filter((message) => message.role === 'tool_result');
-    add('result_content', (task.resultContains || []).every((text) =>
-      toolResults.some((message) => String(message.content).includes(text))));
-    add('answer_content', task.answerContains.every((text) => visibleAnswer.toLowerCase().includes(text)));
-    add('expected_approvals', approvals === (task.approvals || 0));
-    if (task.approvals) add('denied', steps.some((step) => step.name === 'shell_run' && step.status === 'denied'));
-    add('workspace_unchanged', files === true);
-    if (task.routine) add('routine_outcome', routine === task.routine);
-  }
+  checkScenario(task, assertions, steps, messages, visibleAnswer, approvals, files, routine);
   const assertionsPassed = assertions.filter((item) => item.pass).length;
   const normalizedUsage = usageOf(usage);
   return {
@@ -368,7 +371,7 @@ async function main() {
     label: sanitizeFilename(args.label || git.branch), provider, model: args.model || '',
     ...git, node: process.version, started_at: new Date().toISOString(), timeout_ms: args.timeout,
     mode: args.mock ? 'mock' : 'real',
-    electron: process.versions.electron || null,
+    electron: process.versions.electron,
   };
   const results = [];
   const dataDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'antares-agent-eval-')));
@@ -478,8 +481,6 @@ if (require.main === module || (process.versions.electron && path.resolve(proces
   main().catch((error) => {
     console.error(`[agent-eval] ${error.message}`);
     process.exitCode = 1;
-  }).finally(() => {
-    if (process.versions.electron) require('electron').app.exit(process.exitCode || 0);
-  });
+  }).finally(exitElectron);
 }
 module.exports = { TASKS, parseArgs, finalAssistant, stepsOf, traceOf, usageOf, evaluateAssertions, ASSERTIONS };

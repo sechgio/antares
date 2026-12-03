@@ -1215,7 +1215,10 @@ function excelReconciliationHint(text, granted, tools) {
       !granted?.some((file) => path.extname(file).toLowerCase() === '.xlsx') ||
       !tools.some((tool) => tool.name === 'file_read')) return '';
   return 'Para conciliar los Excel adjuntos, usa primero file_read con reconcile si el pedido identifica las hojas y las columnas. ' +
-    'Selecciona ambas fuentes en una llamada. Usa la lectura habitual si necesitas identificar las columnas.';
+    'Envía dos fuentes .xlsx en orden izquierda/derecha, por ejemplo {"path":"ruta absoluta","sheet":"Registro","key":"ID","value":"Importe"}. ' +
+    'Usa encabezados exactos de la fila 1. Omite value en ambas fuentes si solo importa la clave. ' +
+    'La herramienta usa los valores de fórmulas guardados en el archivo. complete=true acredita los conteos sobre ambas hojas. ' +
+    'Pasa next_offset como detail_offset si faltan referencias solicitadas. Usa la lectura habitual para descubrir columnas.';
 }
 
 async function messageSend(params) {

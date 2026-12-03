@@ -71,6 +71,23 @@ def test_workspace_write_read_edit_and_search_round_trip(store):
     assert listing["workspace"] == str(root) and [e["name"] for e in listing["entries"]] == ["notas"]
 
 
+def test_write_and_targeted_read_prove_the_complete_file_bytes(store):
+    import hashlib
+
+    content = "ID,Estado\r\nA,coincide\r\n"
+    saved = _run(store, "fs_write", path="conciliacion.csv", content=content)
+    expected = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    output = store.drafts_dir("s1") / "conciliacion.csv"
+    assert output.read_bytes() == content.encode("utf-8")
+    assert saved["verified"] is True and saved["sha256"] == expected
+    assert _run(store, "fs_read", path="conciliacion.csv", verify_content=True) == {
+        "path": saved["saved_path"], "criterion": "file_content", "sha256": expected,
+    }
+
+    output.write_text("ID,Estado\nA,falta", encoding="utf-8")
+    assert _run(store, "fs_read", path="conciliacion.csv", verify_content=True)["sha256"] != expected
+
+
 def test_results_fit_the_runtime_budget_and_paginate(store):
     _run(store, "fs_write", path="largo.txt", content="\n".join(f"fila {i} " + "x" * 80 for i in range(2000)))
     first = _run(store, "fs_read", path="largo.txt")
