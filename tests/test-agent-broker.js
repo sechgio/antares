@@ -1,5 +1,7 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
+const path = require('node:path');
 const { assert, finish } = require('./helpers/harness');
 const runtime = require('../electron/agent-runtime');
 const execution = require('../electron/agent-execution');
@@ -91,11 +93,17 @@ function makeBridge() {
           state.dispatches.push(record);
           return { execute: 'meta', dispatch: record };
         }
+        const written = params.name === 'fs_write' && {
+          saved_path: path.resolve(params.params.path),
+          criterion: 'file_content',
+          sha256: createHash('sha256').update(params.params.content).digest('hex'),
+          verified: true,
+        };
         const record = {
           session_id: params.session_id, call_id: params.call_id, method: params.name,
           channel: params.channel || (approval && approval.channel) || null,
           approval_source: (approval && approval.source) || 'none',
-          status: 'succeeded', result: JSON.stringify({ ok: true, tool: params.name }),
+          status: 'succeeded', result: JSON.stringify({ ok: true, tool: params.name, ...written }),
           ...(params.name === 'fs_write' ? { undo: { available: true, kind: 'delete' } } : {}),
         };
         state.dispatches.push(record);

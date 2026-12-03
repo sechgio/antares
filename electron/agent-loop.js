@@ -25,7 +25,8 @@ const {
   closeTurnLog,
 } = require('./agent-turn-state');
 const { requiredSkills, beforeTool } = require('./agent-tool-gating');
-const { countsAsObservation, executeTool } = require('./agent-tool-execution');
+const { executeTool } = require('./agent-tool-execution');
+const { completeObservation, needsWriteObservation, pendingOutput, startFileCheck } = require('./agent-output-evidence');
 
 const BUDGET_WARNING_STEPS = 32;
 const FINAL_ROUND_NOTE =
@@ -129,12 +130,12 @@ async function refreshTools() {
       tools: registrations,
       hooks: [
         pi.hook(pi.ToolTask, {
-          beforeTool,
+          beforeTool: checkToolBeforeExecution,
           afterTool: (call, result, api) => {
             const turn = turnState(api.conversationId);
             if (!turn.toolCallIds.has(call.id)) {
               if (turn.toolCallIds.size >= 300) turn.toolCallIds.delete(turn.toolCallIds.keys().next().value);
-              turn.toolCallIds.set(call.id, !result.isError && countsAsObservation(shared.toolSpecs.get(call.name)));
+              turn.toolCallIds.set(call.id, completeObservation(shared.toolSpecs.get(call.name), result));
             }
           },
         }),
@@ -357,12 +358,14 @@ function emptyAnswer(answer) {
 }
 
 async function finishAnswer(answer, api, context) {
-  const check = planCheck(answer, api);
+  const turn = turnState(api.conversationId);
+  const pending = outputCheck(answer, turn, api);
+  const check = pending.check || (!pending.message && planCheck(answer, api));
   if (check) {
     answer.content = [];
     return check;
   }
-  const turn = turnState(api.conversationId);
+  if (pending.message) answer.content = [{ type: 'text', text: pending.message }];
   const unfinished = turn.remaining?.length || turn.failed?.length;
   if (unfinished) {
     answer.content.push({ type: 'text', text: '\n\nQuedan pasos pendientes en el plan. Puedes usar Reanudar para continuar.' });
@@ -377,6 +380,33 @@ async function finishAnswer(answer, api, context) {
   }
   await closeTurnLog(answer, api);
   return undefined;
+}
+
+async function checkToolBeforeExecution(call, api, context) {
+  if (call.name !== 'fs_write') return beforeTool(call, api, context);
+  const turn = turnState(api.conversationId);
+  if (needsWriteObservation(turn, call.arguments)) {
+    return { block: 'El resultado anterior quedó incierto. Comprueba el archivo exacto con fs_read y verify_content=true antes de volver a escribir.' };
+  }
+  const decision = await beforeTool(call, api, context);
+  startFileCheck(turn, call.arguments, !!decision?.block);
+  return decision;
+}
+
+function outputCheck(answer, turn, api) {
+  if (!['stop', 'length'].includes(answer.stopReason) || answer.errorMessage) return {};
+  const { unchecked, blocked, sheets } = pendingOutput(turn);
+  const targets = [...unchecked, ...blocked, ...sheets].slice(0, 4).map(shared.neutralizePlanText);
+  if (!targets.length) return {};
+  const pending = `Queda pendiente comprobar el resultado de ${targets.join(', ')}.`;
+  if (!(unchecked.length || sheets.length) || turn.outputCheckSent ||
+      (shared.rounds.get(api.conversationId) || 0) >= MAX_TOOL_STEPS) return { message: pending };
+  turn.outputCheckSent = true;
+  const advice = [
+    unchecked.length ? 'Comprueba el contenido del archivo exacto con fs_read y verify_content=true. Observa el resultado antes de reintentar la escritura.' : '',
+    sheets.length ? 'Comprueba las hojas y columnas exactas indicadas. Si una fuente sigue incompleta, indica cuál y su error.' : '',
+  ].filter(Boolean).join(' ');
+  return { check: { continue: `${shared.CHECK_MARKER} ${pending} ${advice}` } };
 }
 
 function needsVerification(turn) {

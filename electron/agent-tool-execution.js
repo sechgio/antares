@@ -6,6 +6,7 @@ const { stableJson } = require('./stable-json');
 const { clampRetryAfterMs, redactToolResult } = require('./agent-http');
 const { connectionErrorResult } = require('./cloud-connector-common');
 const script = require('./agent-script');
+const { completeObservation, countsAsObservation, incompleteOutputPlan, recordOutputEvidence, tracksGenericEffect } = require('./agent-output-evidence');
 const {
   shared,
   bridge,
@@ -36,26 +37,6 @@ const { searchSessions, dispatchAndWait, dispatchMeta, dispatchNative, dispatchC
 
 const REPLAY_SAFE_EFFECTS = new Set([...CHILD_CONTROL_TOOLS, 'agent_delegate', 'agent_message', 'agent_stop']);
 
-const OBSERVE_EXCLUDED_MODULES = new Set(['agent', 'plan', 'agenda']);
-const OBSERVE_TOOL_NAMES = new Set([
-  'desktop_observe',
-  'script_run',
-  'web_read',
-  'web_find',
-  'web_screenshot',
-  'web_text',
-  'web_console',
-  'web_network',
-  'web_wait',
-]);
-
-function countsAsObservation(spec) {
-  if (!spec) return false;
-  if (OBSERVE_TOOL_NAMES.has(spec.name)) return true;
-  if (spec.gated || spec.kind === 'meta' || spec.replay_safe !== true) return false;
-  return !OBSERVE_EXCLUDED_MODULES.has(spec.module);
-}
-
 const SCRIPT_TOOL = script.SCRIPT_TOOL;
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
@@ -76,8 +57,12 @@ async function resolveProfile(name) {
 
 const NO_ATTACH_IMAGE = /^cua_/;
 
-async function validateEvidenceRefs(args, turn, sessionId) {
+async function validatePlanEvidence(args, turn, sessionId) {
   const steps = Array.isArray(args && args.steps) ? args.steps : [];
+  return incompleteOutputPlan(steps, turn) || validateEvidenceRefs(steps, turn, sessionId);
+}
+
+async function validateEvidenceRefs(steps, turn, sessionId) {
   const missing = [];
   const resultsBySession = new Map();
   const toolResult = async (source, id) => {
@@ -90,8 +75,7 @@ async function validateEvidenceRefs(args, turn, sessionId) {
             const message = entry.model?.[0];
             return entry.kind === 'pi.tool-result' &&
               message &&
-              !message.isError &&
-              countsAsObservation(shared.toolSpecs.get(message.toolName))
+              completeObservation(shared.toolSpecs.get(message.toolName), message)
               ? [message.toolCallId]
               : [];
           }),
@@ -180,7 +164,7 @@ async function settleTaskPlanResult(spec, args, api, sessionId, text) {
   const rect = parsed && (Array.isArray(parsed.window_rect) ? parsed.window_rect : parsed.window && Array.isArray(parsed.window.rect) ? parsed.window.rect : null);
   if (rect) turnState(api.conversationId).uiRect = rect;
   if (spec.name === 'task_plan' && parsed && !script.toolFailure(parsed)) {
-    const refError = await validateEvidenceRefs(parsed.plan || args, turnState(api.conversationId), sessionId);
+    const refError = await validatePlanEvidence(parsed.plan || args, turnState(api.conversationId), sessionId);
     if (refError) {
       parsed = { error: refError };
       text = JSON.stringify(parsed);
@@ -206,14 +190,14 @@ async function settleTaskPlanResult(spec, args, api, sessionId, text) {
   }
   return { text, parsed, isError, planWarning };
 }
-async function trackToolProgress(spec, api, context, parsed, isError) {
+async function trackToolProgress(spec, args, api, context, parsed, isError) {
   const image = await attachToolImage(spec, api, context, parsed, isError);
   const turn = turnState(api.conversationId);
   if (turn.discoverySteps === undefined) await restoreDiscovery(turn, api, context);
   turn.toolSeq = (turn.toolSeq || 0) + 1;
   noteDiscoveryStep(turn, countsAsObservation(spec), spec.kind === 'meta');
   if (!isError) {
-    if (spec.gated) {
+    if (tracksGenericEffect(spec, turn, args)) {
       turn.lastEffectSeq = turn.toolSeq;
       turn.effects = (turn.effects || 0) + 1;
     }
@@ -288,7 +272,8 @@ function rememberToolFailure(spec, api, parsed, text, isError, exempt, repeated)
 }
 async function rememberToolOutcome(spec, args, api, context, settled) {
   const { text, parsed, isError } = settled;
-  const { image, turn } = await trackToolProgress(spec, api, context, parsed, isError);
+  const { image, turn } = await trackToolProgress(spec, args, api, context, parsed, isError);
+  recordOutputEvidence(turn, spec.name, args, parsed, isError, api.callId);
   const { repeated, exempt } = accountCallSignature(spec, args, turn, parsed, text, isError, image);
   rememberToolFailure(spec, api, parsed, text, isError, exempt, repeated);
   return image;

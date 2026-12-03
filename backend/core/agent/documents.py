@@ -71,16 +71,16 @@ TOOL_SPECS: list[JsonObject] = [
         "name": "file_read",
         "gated": False,
         "description": (
-            "Documentos · file_read (solo lectura): lee un archivo que el usuario nombró o un borrador: texto de "
-            "PDF por página, columnas y filas de Excel/CSV, o datos básicos de una imagen"
+            "Lee PDF, Excel/CSV o imágenes autorizados. Para conciliar usa reconcile en lugar de path."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "path": {"type": "string"},
                 "max_rows": {"type": "integer", "description": "Filas a devolver (máx. 200)"},
+                "reconcile": {"type": "array", "items": {"type": "object"}, "description": "Dos hojas {path,sheet,key,value?}"},
+                "detail_offset": {"type": "integer"},
             },
-            "required": ["path"],
         },
     },
     {
@@ -99,8 +99,7 @@ _MAX_PAGE_CHARS = 4_000
 _MAX_FILE_BYTES = 100 * 1024 * 1024
 
 
-def read_file(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> JsonObject:
-    value = params.get("path")
+def _file_source(value: object, grants: dict[str, JsonObject], root: Path) -> JsonObject:
     if not isinstance(value, str) or not value:
         raise ValueError("Indica la ruta del archivo")
     draft = drafts.inside(root, value)
@@ -109,9 +108,18 @@ def read_file(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> 
         source: JsonObject = {"path": str(draft), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
     else:
         source = resource_grants.check(value, grants)
-    path = Path(str(source["path"]))
     if int(source["size"]) > _MAX_FILE_BYTES:
         raise ValueError("El archivo excede 100 MiB")
+    return source
+
+
+def read_file(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> JsonObject:
+    if "reconcile" in params:
+        from backend.core.agent import excel_reconciliation
+
+        return excel_reconciliation.run(params, grants)
+    source = _file_source(params.get("path"), grants, root)
+    path = Path(str(source["path"]))
     suffix = path.suffix.lower()
     if suffix == ".pdf":
         import pymupdf
