@@ -415,7 +415,6 @@ def test_expired_memories_leave_context_and_search(store):
     assert item["expires_at"] is not None
     ctx = mem.context("s1", "caducable", dict(VERSIONS))
     assert "Dato caducable" in ctx["context"]
-    # Fuerza la expiración moviendo el reloj interno del item.
     mem._items[item["id"]]["expires_at"] = 0
     assert "Dato caducable" not in mem.context("s1", "caducable", dict(VERSIONS))["context"]
     assert not any(i["id"] == item["id"] for i in mem.search("caducable", session_id="s1"))
@@ -438,7 +437,6 @@ def test_supersede_replaces_and_links_the_old_memory(store):
     view = {i["id"]: i for i in mem.items()}
     assert view[old["id"]]["status"] == "superseded"
     assert new["id"] in view[old["id"]]["reason"]
-    # El reemplazado ya no se inyecta en contexto ni en búsqueda.
     assert "Precio viejo" not in mem.context("s1", "precio", dict(VERSIONS))["context"]
     assert not any(i["id"] == old["id"] for i in mem.search("precio", session_id="s1"))
     with pytest.raises(ValueError, match="no existe"):

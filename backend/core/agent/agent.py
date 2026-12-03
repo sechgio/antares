@@ -374,7 +374,7 @@ class AgentStore:
             artifact_versions.record(
                 self.base_dir, session_id, record, self.drafts_dir(session_id), {"session_id": session_id},
             )
-        except Exception:  # el historial es auxiliar y no debe abortar la entrega
+        except Exception:
             logging.getLogger(__name__).exception("No se pudo registrar la revisión del artefacto")
 
     def update_artifact_file_hashes(self, session_id: str, artifact_id: str, hashes: dict[int, str]) -> None:
