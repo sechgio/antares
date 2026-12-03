@@ -1,21 +1,33 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterator
 
 import pytest
-
-if sys.platform == "win32":
-    import comtypes.client
-
-    # Los tests llaman al driver en el hilo principal; en produccion el worker
-    # dedicado hace esta inicializacion COM al arrancar.
-    comtypes.CoInitialize()
-    # En memoria: los workers de xdist corromperían la caché compartida de comtypes.gen.
-    comtypes.client.gen_dir = None
 
 from backend.core.computer_use import driver
 from backend.core.computer_use import win32_input as wxi
 from backend.core.computer_use.targets import DriverError
+
+
+@pytest.fixture(scope="module", autouse=True)
+def isolate_comtypes_cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    if sys.platform != "win32":
+        yield
+        return
+
+    import comtypes.client
+    import comtypes.gen
+
+    directory = str(tmp_path_factory.mktemp("comtypes-gen"))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(comtypes.client, "gen_dir", directory)
+        patch.setattr(comtypes.gen, "__path__", [directory])
+        comtypes.CoInitialize()
+        try:
+            yield
+        finally:
+            comtypes.CoUninitialize()
 
 
 def _legacy_stream(text: str):
