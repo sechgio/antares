@@ -16,9 +16,30 @@ export interface McpServerDraft {
   secrets: KeyValue[];
 }
 
-export const emptyDraft = (): McpServerDraft => ({ name: '', transport: 'http', url: '', command: '', args: [], secrets: [] });
+export const emptyDraft = (): McpServerDraft => ({
+  name: '',
+  transport: 'http',
+  url: '',
+  command: '',
+  args: [],
+  secrets: [],
+});
 
-const GENERIC_LABELS = new Set(['mcp', 'api', 'www', 'app', 'server', 'servers', 'com', 'dev', 'io', 'ai', 'net', 'org', 'co']);
+const GENERIC_LABELS = new Set([
+  'mcp',
+  'api',
+  'www',
+  'app',
+  'server',
+  'servers',
+  'com',
+  'dev',
+  'io',
+  'ai',
+  'net',
+  'org',
+  'co',
+]);
 
 function titleCase(word: string): string {
   return word ? word[0].toUpperCase() + word.slice(1) : word;
@@ -38,8 +59,16 @@ export function nameFromUrl(text: string): string {
 /** Nombre a partir del paquete o script: `npx -y @scope/server-filesystem` → «Filesystem». */
 export function nameFromCommand(command: string, args: string[]): string {
   const target = args.find((arg) => !arg.startsWith('-')) ?? command;
-  const base = target.split(/[\\/]/).pop()?.replace(/@[^@]*$/, '').replace(/\.(py|js|mjs|ts|exe)$/i, '') ?? '';
-  const words = base.replace(/^(mcp-server-|server-|mcp-)|(-mcp-server|-mcp|-server)$/g, '').split(/[-_]+/).filter(Boolean);
+  const base =
+    target
+      .split(/[\\/]/)
+      .pop()
+      ?.replace(/@[^@]*$/, '')
+      .replace(/\.(py|js|mjs|ts|exe)$/i, '') ?? '';
+  const words = base
+    .replace(/^(mcp-server-|server-|mcp-)|(-mcp-server|-mcp|-server)$/g, '')
+    .split(/[-_]+/)
+    .filter(Boolean);
   return words.map(titleCase).join(' ') || command;
 }
 
@@ -62,16 +91,31 @@ function stringRecord(value: unknown, what: string): KeyValue[] {
 }
 
 function serverFromJson(name: string, raw: unknown): McpServerDraft {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`«${name || 'servidor'}» debe ser un objeto`);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+    throw new Error(`«${name || 'servidor'}» debe ser un objeto`);
   const config = raw as Record<string, unknown>;
   const label = typeof config.name === 'string' && config.name.trim() ? config.name.trim() : name;
-  const url = typeof config.url === 'string' ? config.url.trim() : typeof config.serverUrl === 'string' ? config.serverUrl.trim() : '';
+  const url =
+    typeof config.url === 'string'
+      ? config.url.trim()
+      : typeof config.serverUrl === 'string'
+        ? config.serverUrl.trim()
+        : '';
   if (url) {
-    return { name: label || nameFromUrl(url), transport: 'http', url, command: '', args: [], secrets: stringRecord(config.headers, 'headers') };
+    return {
+      name: label || nameFromUrl(url),
+      transport: 'http',
+      url,
+      command: '',
+      args: [],
+      secrets: stringRecord(config.headers, 'headers'),
+    };
   }
-  if (typeof config.command !== 'string' || !config.command.trim()) throw new Error(`«${label || 'servidor'}» necesita url o command`);
+  if (typeof config.command !== 'string' || !config.command.trim())
+    throw new Error(`«${label || 'servidor'}» necesita url o command`);
   const args = config.args ?? [];
-  if (!Array.isArray(args) || args.some((arg) => typeof arg !== 'string')) throw new Error(`args de «${label}» debe ser una lista de textos`);
+  if (!Array.isArray(args) || args.some((arg) => typeof arg !== 'string'))
+    throw new Error(`args de «${label}» debe ser una lista de textos`);
   const command = config.command.trim();
   return {
     name: label || nameFromCommand(command, args as string[]),
@@ -131,7 +175,8 @@ export function draftError(draft: McpServerDraft): string | null {
   }
   if (draft.args.length > 32) return 'Admite hasta 32 argumentos';
   const keys = draft.secrets.filter((row) => row.key.trim() || row.value.trim());
-  if (keys.some((row) => !row.key.trim())) return draft.transport === 'http' ? 'Cada cabecera necesita un nombre' : 'Cada variable necesita un nombre';
+  if (keys.some((row) => !row.key.trim()))
+    return draft.transport === 'http' ? 'Cada cabecera necesita un nombre' : 'Cada variable necesita un nombre';
   return null;
 }
 
