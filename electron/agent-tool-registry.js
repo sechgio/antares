@@ -33,7 +33,7 @@ async function allToolSpecs() {
   merged.set(reportTool.name, reportTool);
   const eventTool = require('./agent-events').TOOL;
   merged.set(eventTool.name, eventTool);
-  for (const tool of [...nativeTools().nativeToolSpecs(), ...require('./agent-work').TOOLS]) {
+  for (const tool of require('./agent-connections').forAgent([...nativeTools().nativeToolSpecs(), ...require('./agent-work').TOOLS])) {
     const current = merged.get(tool.name);
     merged.set(tool.name, {
       ...current,
@@ -279,7 +279,7 @@ async function loadTools(args, sessionId, context) {
           'agent_check',
           'agent_stop',
           'agent_room', 'work_item', 'agent_mail', 'look_around', 'skills_guide', 'agent_report',
-          'profile_propose',
+          'profile_propose', 'connection_request',
           'wait_event',
           ...mcpProxy.META,
         ].includes(spec.name)) &&

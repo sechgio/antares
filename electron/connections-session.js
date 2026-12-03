@@ -11,7 +11,7 @@ const {
   generateCodeVerifier: _generateCodeVerifier,
   generateCodeChallenge: _generateCodeChallenge,
 } = require('./autoimg-oauth-flow');
-const { getProvider } = require('./connections-providers');
+const { getProvider, CONNECTOR_HEALTH: HEALTH } = require('./connections-providers');
 
 const _pending = new Map();
 const _tokenCache = new Map();
@@ -55,6 +55,8 @@ function _mirrorToBackend(provider, tokens, cfg) {
           account: tokens.account,
           client_id: cfg ? cfg.clientId : undefined,
           client_secret: cfg ? cfg.clientSecret : undefined,
+          ...(tokens.token_url ? { token_url: tokens.token_url } : {}),
+          ...(tokens.resource ? { resource: tokens.resource } : {}),
         },
       }),
     (err) => {
@@ -96,6 +98,11 @@ function publicOAuthConfig(provider) {
 
 function loadOAuthConfig(provider) {
   const spec = getProvider(provider);
+  if (spec?.mcp?.registration === 'dynamic') return require('./connections-mcp-auth').registeredConfig(provider);
+  return _storedOAuthConfig(provider, spec);
+}
+
+function _storedOAuthConfig(provider, spec) {
   const isPkce = spec && spec.auth && spec.auth.type === 'oauth_pkce';
   let cfg = readSecureJson(_oauthConfigFile(provider), _oauthConfigNs(provider));
   if (isPkce && cfg && (cfg.client_secret !== undefined || cfg.clientSecret !== undefined)) {
@@ -124,6 +131,7 @@ function oauthConfigStatus(provider) {
     configured: Boolean(cfg.clientId),
     client_id_masked: cfg.clientId ? maskClientId(cfg.clientId) : undefined,
     public_app: Boolean(cfg.publicApp),
+    ...cfg.status,
   };
 }
 
@@ -154,7 +162,7 @@ function requireOAuthConfig(provider) {
   const spec = getProvider(provider);
   const cfg = loadOAuthConfig(provider);
   if (!cfg.clientId) {
-    throw new Error(`Credenciales de ${spec.label} no configuradas. En Conexiones guarda el Client ID de tu app.`);
+    throw new Error(`Credenciales de ${spec.label} no configuradas. En Complementos guarda el Client ID de tu app.`);
   }
   return cfg;
 }
@@ -167,6 +175,7 @@ function _safeTokens(tokens) {
     scope: tokens && tokens.scope,
     account: tokens && tokens.account,
     ...(tokens?.mail_enabled ? { mail_enabled: true } : {}),
+    ...require('./connections-mcp-auth').savedTokenFields(tokens),
   };
 }
 
@@ -199,14 +208,14 @@ function _isInvalidGrant(body) {
   return /invalid_grant|invalid_client/i.test(String(body || ''));
 }
 
-async function _postToken(provider, fields, basic) {
+async function _postToken(provider, fields, basic, tokenUrl) {
   const spec = getProvider(provider);
   const headers = { Accept: 'application/json' };
   if (basic) {
     headers.Authorization = `Basic ${Buffer.from(`${basic.clientId}:${basic.clientSecret}`).toString('base64')}`;
   }
   const res = await fetchWithRetry(
-    spec.auth.token_url,
+    tokenUrl,
     { method: 'POST', headers, body: new URLSearchParams(fields) },
     { retries: 0, provider: `connections:${provider}` },
   );
@@ -236,7 +245,8 @@ async function _refreshTokens(provider, tokens) {
   const result = await require('./ipc-router')._callBackend('connections_token_refresh', { provider });
   if ((_tokenGenerations.get(provider) || 0) !== generation) return null;
   if (!result || !result.tokens || !result.tokens.access_token) return null;
-  return _saveTokens(provider, { ...result.tokens, account: tokens.account || result.tokens.account, mail_enabled: tokens.mail_enabled }, false);
+  const merged = { ...tokens, ...result.tokens, account: tokens.account || result.tokens.account };
+  return _saveTokens(provider, { ...merged, mail_enabled: tokens.mail_enabled }, false);
 }
 
 function refreshTokens(provider, tokens) {
@@ -265,65 +275,77 @@ function cancelConnect(provider) {
   _pending.delete(provider);
 }
 
+// Cliente, scopes y PKCE del intento: credenciales guardadas en OAuth clásico; en MCP, el servidor de autorización
+// descubierto y el cliente registrado.
+async function _prepareAuthorization(provider, spec, entry, mailEnabled, isCurrent) {
+  if (!spec.mcp) {
+    const scopes = mailEnabled ? [...spec.auth.scopes, ...spec.auth.mail_scopes] : spec.auth.scopes;
+    const codeVerifier = spec.auth.type === 'oauth_pkce' ? _generateCodeVerifier() : null;
+    const cfg = requireOAuthConfig(provider);
+    const { authorize_url: endpoint, token_url: tokenUrl } = spec.auth;
+    return Object.assign(entry, { cfg, mailEnabled, scopes, codeVerifier, endpoint, tokenUrl });
+  }
+  const mcpAuth = require('./connections-mcp-auth');
+  const discovered = await mcpAuth.discover(spec.mcp.url);
+  const cfg = await mcpAuth.clientFor(provider, spec, discovered, entry.redirectUri, () => requireOAuthConfig(provider));
+  if (!isCurrent()) throw new Error('Flujo OAuth cancelado');
+  const { authorization_endpoint: endpoint, token_endpoint: tokenUrl, resource, scopes } = discovered;
+  Object.assign(entry, { cfg, endpoint, tokenUrl, resource, scopes, codeVerifier: _generateCodeVerifier() });
+  return Object.assign(entry, { tokenFields: { resource }, saved: { mcp: true, token_url: tokenUrl, resource } });
+}
+
+async function _completeConnect(provider, spec, code, entry) {
+  await _exchangeCode(provider, code, entry);
+  if (!spec.mcp) await probeAccount(provider);
+  return getStatus(provider);
+}
+
 async function beginConnect(provider, onComplete, onError, mailEnabled = false) {
   cancelConnect(provider);
   const spec = getProvider(provider);
-  const cfg = requireOAuthConfig(provider);
-
   const port = await findAvailablePort(spec.auth.callback_port);
   const redirectUri = `http://127.0.0.1:${port}${spec.auth.callback_path}`;
-  const usePkce = spec.auth.type === 'oauth_pkce';
-  const codeVerifier = usePkce ? _generateCodeVerifier() : null;
-  const oauthState = crypto.randomBytes(24).toString('base64url');
-  const scopes = mailEnabled ? [...spec.auth.scopes, ...spec.auth.mail_scopes] : spec.auth.scopes;
-  const entry = { redirectUri, codeVerifier, scopes, mailEnabled, stop: null };
+  const entry = { redirectUri, codeVerifier: null, scopes: [], mailEnabled: false, stop: null };
   _pending.set(provider, entry);
   const isCurrent = () => _pending.get(provider) === entry;
-
-  const params = new URLSearchParams({
-    client_id: cfg.clientId,
-    redirect_uri: redirectUri,
-    response_type: 'code',
-    state: oauthState,
-  });
-  if (scopes.length) params.set('scope', scopes.join(' '));
-  for (const [k, v] of Object.entries(spec.auth.extra_authorize)) {
-    params.set(k, String(v));
+  try {
+    await _prepareAuthorization(provider, spec, entry, mailEnabled, isCurrent);
+    const oauthState = crypto.randomBytes(24).toString('base64url');
+    const { wireBrowserCallbackServer, authorizationUrl } = require('./oauth-session');
+    wireBrowserCallbackServer({
+      port,
+      expectedState: oauthState,
+      callbackPath: spec.auth.callback_path,
+      label: spec.label,
+      connect: (code) => _completeConnect(provider, spec, code, entry),
+      onComplete: (status) => { if (isCurrent()) onComplete(status); },
+      onError: (error) => { if (isCurrent()) onError(error); },
+      cancel: () => { if (isCurrent()) cancelConnect(provider); },
+      isCurrent,
+      setStop: (stop) => {
+        entry.stop = stop;
+      },
+    });
+    const url = authorizationUrl(entry.endpoint, {
+      clientId: entry.cfg.clientId,
+      redirectUri,
+      state: oauthState,
+      scopes: entry.scopes,
+      extra: spec.auth.extra_authorize,
+      challenge: entry.codeVerifier ? _generateCodeChallenge(entry.codeVerifier) : undefined,
+      resource: entry.resource,
+    });
+    return { url, redirect_uri: redirectUri };
+  } catch (err) {
+    if (isCurrent()) _pending.delete(provider);
+    throw err;
   }
-  if (usePkce) {
-    params.set('code_challenge', _generateCodeChallenge(codeVerifier));
-    params.set('code_challenge_method', 'S256');
-  }
-  const url = `${spec.auth.authorize_url}?${params.toString()}`;
-
-  const { wireBrowserCallbackServer } = require('./oauth-session');
-  wireBrowserCallbackServer({
-    port,
-    expectedState: oauthState,
-    callbackPath: spec.auth.callback_path,
-    label: spec.label,
-    connect: async (code) => {
-      await _exchangeCode(provider, code, entry);
-      await probeAccount(provider);
-      return getStatus(provider);
-    },
-    onComplete: (status) => { if (isCurrent()) onComplete(status); },
-    onError: (error) => { if (isCurrent()) onError(error); },
-    cancel: () => { if (isCurrent()) cancelConnect(provider); },
-    isCurrent,
-    setStop: (stop) => {
-      entry.stop = stop;
-    },
-  });
-
-  return { url, redirect_uri: redirectUri };
 }
 
 async function _exchangeCode(provider, code, pending) {
   if (_pending.get(provider) !== pending) throw new Error('Flujo OAuth cancelado');
   const spec = getProvider(provider);
-  const cfg = requireOAuthConfig(provider);
-  const uri = pending.redirectUri;
+  const { cfg, redirectUri: uri } = pending;
   if (!uri) throw new Error('Flujo OAuth no iniciado');
   const basic =
     spec.auth.token_auth === 'basic' && cfg.clientSecret
@@ -336,11 +358,13 @@ async function _exchangeCode(provider, code, pending) {
     grant_type: 'authorization_code',
     ...(!basic && cfg.clientSecret ? { client_secret: cfg.clientSecret } : {}),
     ...(pending.codeVerifier ? { code_verifier: pending.codeVerifier } : {}),
+    ...pending.tokenFields,
     ...spec.auth.extra_token,
   };
-  const data = await _postToken(provider, fields, basic);
+  const data = await _postToken(provider, fields, basic, pending.tokenUrl);
   if (_pending.get(provider) !== pending) throw new Error('Flujo OAuth cancelado');
   return _saveTokens(provider, {
+    ...pending.saved,
     access_token: data.access_token,
     refresh_token: data.refresh_token,
     expiry_date: data.expires_in ? Date.now() + data.expires_in * 1000 : null,
@@ -388,7 +412,8 @@ function scopeGranted(granted, scope) {
 async function getStatus(provider) {
   const spec = getProvider(provider);
   const cfg = oauthConfigStatus(provider);
-  let tokens = loadTokens(provider);
+  const stored = require('./connections-mcp-auth').statusTokens(spec, loadTokens(provider));
+  let tokens = stored.tokens;
   const expired = !!tokens?.expiry_date && tokens.expiry_date <= Date.now();
   if (expired && tokens.refresh_token) tokens = await getValidTokens(provider);
   const granted = String(tokens?.scope || '')
@@ -418,6 +443,7 @@ async function getStatus(provider) {
     reauth_required: 'La autorización venció; vuelve a conectar la cuenta',
     missing_scopes: 'Faltan permisos; vuelve a autorizar la cuenta',
     connected: 'Autorización vigente',
+    ...stored.messages,
   };
   return {
     provider,
@@ -426,6 +452,7 @@ async function getStatus(provider) {
     public_app: cfg.public_app,
     connected,
     state,
+    health: HEALTH[state],
     status_message: messages[state],
     missing_scopes: missingScopes,
     ...(spec.auth.mail_scopes?.length ? {

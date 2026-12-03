@@ -291,6 +291,10 @@ export interface AgentToolSpec {
   gated: boolean;
   kind: 'backend' | 'mcp' | 'native' | 'subagent';
   module?: string | null;
+  /** Complementos cuya conexión activa la herramienta. */
+  providers?: string[];
+  /** Servidor MCP que publica la herramienta. */
+  mcp_server_id?: string;
 }
 
 export type AgentApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
@@ -659,6 +663,12 @@ export const agentApi = {
   agentPolicyGet: () =>
     _invoke<{ rules: AgentApprovalRules; scoped_rules?: AgentScopedRule[]; audit: AgentRuleAudit[] }>('agent_policy_get'),
 
+  agentPolicyScopedRulesSet: (scoped_rules: AgentScopedRule[]) =>
+    _invoke<{ rules: AgentApprovalRules; scoped_rules: AgentScopedRule[]; audit: AgentRuleAudit[] }>(
+      'agent_policy_rules_set',
+      { scoped_rules },
+    ),
+
   agentRunGraph: () => _invoke<{ nodes: AgentRunNode[]; roots: string[] }>('agent_run_graph'),
 
   agentSessionReasoningSet: (id: string, reasoning_effort: AgentReasoningEffort) =>
@@ -717,7 +727,7 @@ export const agentApi = {
         ...(skill_id ? { skill_id } : {}), delivery },
     ),
 
-  agentAttach: (kind: 'files' | 'folder', dropped?: { paths?: string[]; data?: { name: string; data: string }[] }) =>
+  agentAttach: (kind: 'files' | 'folder', dropped?: { paths?: string[]; data?: { name: string; data: string }[]; session_id?: string; resources?: string[] }) =>
     _invoke<{ attachments: AgentAttachment[] }>('agent_attach', { kind, ...dropped }),
 
   agentFilePreview: (session_id: string, target: AgentFilePreviewTarget, page = 0, sheet = 0) =>
@@ -817,6 +827,9 @@ export const agentApi = {
 
   agentFileInfo: (session_id: string, resources: string[]) =>
     _invoke<{ files: AgentFileInfo[] }>('agent_file_info', { session_id, resources }),
+
+  agentFileSave: (session_id: string, resource: string) =>
+    _invoke<{ saved?: true; cancelled?: true; name?: string }>('agent_file_save', { session_id, resource }),
 
   agentPrintersList: () => _invoke<{ printers: { name: string; default: boolean }[] }>('printers_list'),
 

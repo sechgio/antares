@@ -74,11 +74,30 @@ export default function ComplementosView() {
         </ul>
       </aside>
 
-      <div className="relative min-w-0 flex-1">
-        <div hidden={section !== 'complementos'} className="h-full">
-          <ConnectionsView detailId={detailId} onDetailChange={setDetailId} onProvidersChange={setProviders} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <nav aria-label="Secciones de personalización" className="flex h-11 shrink-0 items-end gap-5 border-b border-[var(--border-subtle)] px-6 md:hidden">
+          {SECTIONS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={section === id ? 'page' : undefined}
+              onClick={() => setSection(id)}
+              className={`-mb-px h-9 border-b-2 text-sm font-medium transition-colors duration-150 ${
+                section === id
+                  ? 'border-[var(--text-primary)] text-[var(--text-primary)]'
+                  : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+        <div className="relative min-h-0 flex-1">
+          <div hidden={section !== 'complementos'} className="h-full">
+            <ConnectionsView detailId={detailId} onDetailChange={setDetailId} onProvidersChange={setProviders} />
+          </div>
+          {section === 'habilidades' && <SkillsView />}
         </div>
-        {section === 'habilidades' && <SkillsView />}
       </div>
     </div>
   );

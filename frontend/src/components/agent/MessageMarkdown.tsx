@@ -3,11 +3,12 @@ import { Maximize2 } from 'lucide-react';
 import CopyButton from './CopyButton';
 import Button from '../ui/Button';
 import MarkdownCodeBlock from './MarkdownCodeBlock';
-import MarkdownList, { type MarkdownListItem } from './MarkdownList';
+import MarkdownList from './MarkdownList';
 import MarkdownLink, { bareUrlLabel } from './MarkdownLink';
 import { TablePanel } from './PanelRenderer';
 import ErrorBoundary from '../ui/ErrorBoundary';
-import { closesFence, FENCE, httpsSource, REFERENCE, referencesIn } from './markdownSyntax';
+import { httpsSource, referencesIn } from './markdownSyntax';
+import { parseBlocks, splitMarkdownBlocks, visibleBlocks } from './markdownBlocks';
 import { FilePreviewContext, localPreviewResource } from './filePreviewContext';
 
 const ChatVisual = lazy(() => import('./ChatVisual'));
@@ -44,7 +45,7 @@ function renderReferenceLink(token: string, key: string, onPreview: ((resource: 
   references: ReadonlyMap<string, string>): ReactNode {
   const label = token.slice(1, token.indexOf(']'));
   const reference = LINK_REFERENCE.exec(token);
-  const href = reference ? references.get((reference[2] || reference[1]).toLowerCase()) : token.slice(token.indexOf('(') + 1, -1);
+  const href = reference ? references.get((reference[2] || reference[1]).toLowerCase()) : token.slice(token.indexOf('](') + 2, -1);
   if (!href) return token;
   const resource = localPreviewResource(href);
   const external = httpsSource(href);
@@ -138,6 +139,33 @@ function plainCell(text: string): string {
     .replace(/[\t\r\n]+/g, ' ');
 }
 
+const LINK_CELL = /^\[[^\]\n]+\](\([^)\s]+\)|\[[^\]\n]+\])$/;
+const TITLE_HEADER = /t[íi]tulo|nombre|title|name/i;
+const LINK_HEADER = /^(enlaces?|links?|urls?|ver|v[íi]deos?)$/i;
+const META_MAX_AVERAGE = 36;
+
+type LinkListLayout = { link: number; title: number; meta: number[]; notes: number[] };
+
+export function linkListLayout(headers: string[], rows: string[][]): LinkListLayout | null {
+  const cells = (n: number) => rows.map((row) => (row[n] ?? '').trim());
+  const link = rows.length
+    ? headers.findIndex((_, n) => cells(n).every((cell) => LINK_CELL.test(cell)))
+    : headers.findIndex((header) => LINK_HEADER.test(plainCell(header).trim()));
+  if (link < 0) return null;
+  const rest = headers.map((_, n) => n).filter((n) => n !== link && plainCell(headers[n]).trim() !== '#'
+    && !(rows.length && cells(n).every((cell) => /^\d*$/.test(cell))));
+  const average = (n: number) => cells(n).reduce((sum, cell) => sum + plainCell(cell).length, 0) / rows.length;
+  const title = rest.find((n) => TITLE_HEADER.test(headers[n])) ?? rest[0];
+  if (title === undefined) return null;
+  const others = rest.filter((n) => n !== title);
+  return {
+    link,
+    title,
+    meta: others.filter((n) => average(n) <= META_MAX_AVERAGE),
+    notes: others.filter((n) => average(n) > META_MAX_AVERAGE),
+  };
+}
+
 const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -150,189 +178,32 @@ export function tableClipboard(headers: string[], rows: string[][]): { text: str
   return { text: body.map((row) => row.join('\t')).join('\n'), html };
 }
 
-type Block =
-  | { kind: 'p'; text: string }
-  | { kind: 'h'; level: number; text: string }
-  | { kind: 'ul' | 'ol'; items: MarkdownListItem[] }
-  | { kind: 'hr' }
-  | { kind: 'code'; text: string; lang?: string; open?: true }
-  | { kind: 'table'; headers: string[]; align: ('left' | 'center' | 'right')[]; rows: string[][] }
-  | { kind: 'quote'; text: string };
+const tableKey = (headers: string[]) => headers.map(plainCell).join('|');
 
-function tableCells(line: string): string[] {
-  const text = line
-    .trim()
-    .replace(/^\|/, '')
-    .replace(/(?<!\\)\|$/, '');
-  const cells: string[] = [];
-  let cell = '';
-  let fence = '';
-  for (let i = 0; i < text.length; i += 1) {
-    if (text[i] === '\\' && text[i + 1] === '|') {
-      cell += '|';
-      i += 1;
-    } else if (text[i] === '`') {
-      let end = i + 1;
-      while (text[end] === '`') end += 1;
-      const run = text.slice(i, end);
-      if (!fence) fence = run;
-      else if (run === fence) fence = '';
-      cell += run;
-      i += run.length - 1;
-    } else if (text[i] === '|' && !fence) {
-      cells.push(cell.trim());
-      cell = '';
-    } else cell += text[i];
+export function tableColumnsIn(text: string): ReadonlyMap<string, string[]> {
+  const weights = new Map<string, number[]>();
+  if (!text.includes('|')) return new Map();
+  for (const block of parseBlocks(text)) {
+    if (block.kind !== 'table') continue;
+    const key = tableKey(block.headers);
+    const current = weights.get(key) ?? block.headers.map(() => 0);
+    block.headers.forEach((header, n) => {
+      const longest = Math.max(plainCell(header).length, ...block.rows.map((row) => plainCell(row[n] ?? '').length));
+      current[n] = Math.max(current[n], Math.min(Math.max(longest, 3), 40));
+    });
+    weights.set(key, current);
   }
-  return [...cells, cell.trim()];
+  return new Map([...weights].map(([key, values]) => {
+    const total = values.reduce((sum, value) => sum + value, 0);
+    return [key, values.map((value) => `${((value / total) * 100).toFixed(2)}%`)];
+  }));
 }
 
-export function parseBlocks(source: string): Block[] {
-  const blocks: Block[] = [];
-  const lines = source.replace(/\r\n/g, '\n').split('\n');
-  let paragraph: string[] = [];
-  const flush = () => {
-    if (paragraph.length) blocks.push({ kind: 'p', text: paragraph.join('\n') });
-    paragraph = [];
-  };
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (line.includes('|') && i + 1 < lines.length) {
-      const headers = tableCells(line);
-      const separators = tableCells(lines[i + 1]);
-      if (headers.length === separators.length && separators.every((cell) => /^:?-{3,}:?$/.test(cell))) {
-        flush();
-        const rows: string[][] = [];
-        i += 2;
-        while (i < lines.length && lines[i].trim() && lines[i].includes('|')) rows.push(tableCells(lines[i++]));
-        i -= 1;
-        blocks.push({
-          kind: 'table',
-          headers,
-          rows,
-          align: separators.map((cell) => (cell.endsWith(':') ? (cell.startsWith(':') ? 'center' : 'right') : 'left')),
-        });
-        continue;
-      }
-    }
-    const opening = FENCE.exec(line);
-    if (opening) {
-      flush();
-      const lang = opening[2].trim().toLowerCase();
-      const code: string[] = [];
-      i += 1;
-      while (i < lines.length && !closesFence(lines[i], opening[1])) code.push(lines[i++]);
-      blocks.push({
-        kind: 'code',
-        text: code.join('\n'),
-        ...(lang ? { lang } : {}),
-        ...(i >= lines.length ? { open: true as const } : {}),
-      });
-      continue;
-    }
-    if (REFERENCE.test(line)) {
-      flush();
-      continue;
-    }
-    const heading = /^(#{1,4})\s+(.+)$/.exec(line);
-    const bullet = /^(\s*)[-*•]\s+(.+)$/.exec(line);
-    const numbered = /^(\s*)(\d+)[.)]\s+(.+)$/.exec(line);
-    const previous = blocks[blocks.length - 1];
-    if (!line.trim()) {
-      flush();
-    } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
-      flush();
-      blocks.push({ kind: 'hr' });
-    } else if (heading) {
-      flush();
-      blocks.push({ kind: 'h', level: heading[1].length, text: heading[2] });
-    } else if (bullet || numbered) {
-      flush();
-      const kind: 'ul' | 'ol' = bullet ? 'ul' : 'ol';
-      const indent = bullet ? bullet[1] : numbered![1];
-      const item = {
-        text: bullet ? bullet[2] : numbered![3],
-        depth: [...indent].reduce((width, char) => width + (char === '\t' ? 2 : 1), 0),
-        kind,
-        ...(numbered ? { start: Number(numbered[2]) } : {}),
-      };
-      const latest = blocks[blocks.length - 1];
-      if (latest && (latest.kind === 'ul' || latest.kind === 'ol') && (latest.kind === kind || item.depth > 0)) latest.items.push(item);
-      else blocks.push({ kind, items: [item] });
-    } else if (line.startsWith('>')) {
-      const text = line.replace(/^>\s?/, '');
-      if (previous?.kind === 'quote' && lines[i - 1].startsWith('>')) previous.text += `\n${text}`;
-      else {
-        flush();
-        blocks.push({ kind: 'quote', text });
-      }
-    } else {
-      paragraph.push(line);
-    }
-  }
-  flush();
-  return blocks;
-}
-
-const BLOCK_CACHE_ENTRIES = 200;
-const BLOCK_CACHE_CHARS = 1_048_576;
-const blockCache = new Map<string, Block[]>();
-let blockCacheChars = 0;
-
-export function cachedBlocks(text: string, streaming: boolean): Block[] {
-  if (streaming || text.length > BLOCK_CACHE_CHARS) return parseBlocks(text);
-  const hit = blockCache.get(text);
-  if (hit) {
-    blockCache.delete(text);
-    blockCache.set(text, hit);
-    return hit;
-  }
-  const blocks = parseBlocks(text);
-  blockCache.set(text, blocks);
-  blockCacheChars += text.length;
-  while (blockCache.size > BLOCK_CACHE_ENTRIES || blockCacheChars > BLOCK_CACHE_CHARS) {
-    const oldest = blockCache.keys().next().value;
-    if (oldest === undefined) break;
-    blockCache.delete(oldest);
-    blockCacheChars -= oldest.length;
-  }
-  return blocks;
-}
-
-const LIST_CONTINUATION = /^(?:[ \t]|[-*•](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$))/;
-
-export function splitMarkdownBlocks(text: string): string[] | null {
-  if (text.includes('\r')) return null;
-  const blocks: string[] = [];
-  let blockStart = 0;
-  let lineStart = 0;
-  let fence = '';
-  let afterBlank = false;
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (fence) {
-      if (closesFence(line, fence)) fence = '';
-    } else if (!trimmed) {
-      afterBlank = true;
-    } else {
-      if (afterBlank && lineStart > blockStart && !LIST_CONTINUATION.test(line)) {
-        blocks.push(text.slice(blockStart, lineStart));
-        blockStart = lineStart;
-      }
-      afterBlank = false;
-      fence = FENCE.exec(line)?.[1] ?? '';
-    }
-    lineStart += line.length + 1;
-  }
-  blocks.push(text.slice(blockStart));
-  return blocks.length > 1 ? blocks : null;
-}
-
-function MarkdownPart({ text, streaming, references }: { text: string; streaming: boolean; references: ReadonlyMap<string, string> }) {
+function MarkdownPart({ text, streaming, references, columns }: { text: string; streaming: boolean; references: ReadonlyMap<string, string>; columns: ReadonlyMap<string, string[]> }) {
   const onPreview = useContext(FilePreviewContext);
   const [expandedTable, setExpandedTable] = useState<number | null>(null);
   const renderInline = (value: string, key: string) => inline(value, key, onPreview, references);
-  const blocks = cachedBlocks(text, streaming);
+  const blocks = visibleBlocks(text, streaming);
   return (
     <>
       {blocks.map((block, index) => {
@@ -353,6 +224,32 @@ function MarkdownPart({ text, streaming, references }: { text: string; streaming
           }
           case 'table': {
             const clipboard = streaming && index === blocks.length - 1 ? null : tableClipboard(block.headers, block.rows);
+            const writingRow = streaming && index === blocks.length - 1 && !text.endsWith('\n');
+            const completeRows = writingRow ? block.rows.slice(0, -1) : block.rows;
+            const layout = linkListLayout(block.headers, completeRows);
+            if (layout) {
+              return (
+                <ul key={key} className="agent-link-list">
+                  {completeRows.map((row, r) => {
+                    const destination = LINK_CELL.exec((row[layout.link] ?? '').trim())?.[1];
+                    const title = plainCell(row[layout.title] ?? '').replace(/[[\]]/g, '') || plainCell(row[layout.link] ?? '');
+                    const meta = layout.meta.map((n) => row[n]?.trim()).filter(Boolean);
+                    return (
+                      <li key={r}>
+                        {destination ? renderInline(`[${title}]${destination}`, `${key}-${r}-t`) : title}
+                        {meta.length > 0 && (
+                          <span className="agent-link-list__meta">{renderInline(meta.join(' · '), `${key}-${r}-m`)}</span>
+                        )}
+                        {layout.notes.map((n) => row[n]?.trim() && (
+                          <span key={n} className="agent-link-list__note">{renderInline(row[n], `${key}-${r}-${n}`)}</span>
+                        ))}
+                      </li>
+                    );
+                  })}
+                  {cursor}
+                </ul>
+              );
+            }
             return (
               <div key={key} className="group/table relative">
                 {clipboard && (
@@ -369,7 +266,12 @@ function MarkdownPart({ text, streaming, references }: { text: string; streaming
                   tabIndex={0}
                   className="agent-markdown-table overflow-x-auto"
                 >
-                  <table className="w-full border-collapse text-left text-base leading-relaxed">
+                  <table className="w-full border-collapse text-left">
+                    {columns.has(tableKey(block.headers)) && (
+                      <colgroup>
+                        {columns.get(tableKey(block.headers))!.map((width, n) => <col key={n} style={{ width }} />)}
+                      </colgroup>
+                    )}
                     <thead>
                       <tr>
                         {block.headers.map((cell, n) => (
@@ -465,14 +367,15 @@ const MemoMarkdownPart = memo(MarkdownPart);
 
 function MessageMarkdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const references = useMemo(() => referencesIn(text), [text]);
+  const columns = useMemo(() => tableColumnsIn(text), [text]);
   const parts = splitMarkdownBlocks(text);
   return (
     <div className="agent-markdown min-w-0">
       {parts
         ? parts.map((part, index) => (
-          <MemoMarkdownPart key={index} text={part} references={references} streaming={streaming && index === parts.length - 1} />
+          <MemoMarkdownPart key={index} text={part} references={references} columns={columns} streaming={streaming && index === parts.length - 1} />
         ))
-        : <MemoMarkdownPart text={text} references={references} streaming={streaming} />}
+        : <MemoMarkdownPart text={text} references={references} columns={columns} streaming={streaming} />}
     </div>
   );
 }

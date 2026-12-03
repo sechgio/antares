@@ -43,7 +43,7 @@ it('muestra las habilidades del agente sin cargar sus instrucciones', async () =
     library: 'C:/skills', warnings: ['rota: encabezado inválido'], truncated: false,
   });
   render(<ComplementosView />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades' }));
+  fireEvent.click(within(screen.getByRole('complementary', { name: 'Personalizar' })).getByRole('button', { name: 'Habilidades' }));
   const skills = await screen.findByRole('region', { name: 'Habilidades disponibles' });
   expect(within(skills).getByText('pdf-review')).toBeInTheDocument();
   expect(screen.getByRole('note', { name: 'Habilidades omitidas' })).toHaveTextContent('rota: encabezado inválido');
@@ -62,7 +62,7 @@ it('crea una habilidad nueva y refresca el catálogo', async () => {
     skill: { id: 'b'.repeat(24), name: 'critico-docs', description: 'Revisión crítica de documentos' },
   });
   render(<ComplementosView />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades' }));
+  fireEvent.click(within(screen.getByRole('complementary', { name: 'Personalizar' })).getByRole('button', { name: 'Habilidades' }));
   await screen.findByText('Todavía no hay habilidades instaladas.');
 
   fireEvent.click(screen.getByRole('button', { name: 'Nueva habilidad' }));
@@ -86,7 +86,7 @@ it('normaliza las vocales acentuadas al crear una habilidad', async () => {
     skill: { id: 'c'.repeat(24), name: 'analisis-de-pdf', description: 'Analiza documentos PDF' },
   });
   render(<ComplementosView />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades' }));
+  fireEvent.click(within(screen.getByRole('complementary', { name: 'Personalizar' })).getByRole('button', { name: 'Habilidades' }));
   await screen.findByText('Todavía no hay habilidades instaladas.');
 
   fireEvent.click(screen.getByRole('button', { name: 'Nueva habilidad' }));
@@ -113,8 +113,8 @@ it('muestra el diff de una habilidad pendiente y la aprueba con su hash', async 
   });
   const approve = vi.spyOn(agentApi, 'agentSkillApprove').mockResolvedValue({ skill: { ...skill, review_status: 'approved' }, approved: true });
   render(<ComplementosView />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Revisar' }));
+  fireEvent.click(within(screen.getByRole('complementary', { name: 'Personalizar' })).getByRole('button', { name: 'Habilidades' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Revisar$/ }));
 
   expect(await screen.findByText('Revisar habilidad')).toBeInTheDocument();
   expect(screen.getByText('Instrucción nueva')).toBeInTheDocument();
@@ -132,7 +132,7 @@ it('agrupa las pendientes y filtra por estado de revisión', async () => {
     library: 'C:/skills', warnings: [], truncated: false,
   });
   render(<ComplementosView />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades' }));
+  fireEvent.click(within(screen.getByRole('complementary', { name: 'Personalizar' })).getByRole('button', { name: 'Habilidades' }));
   const skills = await screen.findByRole('region', { name: 'Habilidades disponibles' });
   expect(within(skills).getByRole('heading', { name: /Pendientes de revisión/ })).toBeInTheDocument();
   expect(within(skills).getByText('Biblioteca')).toBeInTheDocument();
@@ -144,4 +144,23 @@ it('agrupa las pendientes y filtra por estado de revisión', async () => {
   fireEvent.click(screen.getByRole('button', { name: /^Activas/ }));
   expect(screen.queryByText('pdf-review')).not.toBeInTheDocument();
   expect(screen.getByText('minutas')).toBeInTheDocument();
+});
+
+it('abre el detalle de una habilidad activa con su origen y ubicación', async () => {
+  vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValue({
+    skills: [{
+      id: 'g'.repeat(24), name: 'minutas', description: 'Redacta minutas', review_status: 'approved',
+      provenance: 'library', location: 'C:/skills/minutas/SKILL.md',
+    }],
+    library: 'C:/skills', warnings: [], truncated: false,
+  });
+  const review = vi.spyOn(agentApi, 'agentSkillReview');
+  render(<ComplementosView />);
+  fireEvent.click(within(screen.getByRole('complementary', { name: 'Personalizar' })).getByRole('button', { name: 'Habilidades' }));
+  fireEvent.click(await screen.findByRole('button', { name: /minutas/ }));
+
+  const dialog = await screen.findByRole('dialog', { name: 'minutas' });
+  expect(within(dialog).getByText('C:/skills/minutas/SKILL.md')).toBeInTheDocument();
+  expect(within(dialog).getByText('Biblioteca')).toBeInTheDocument();
+  expect(review).not.toHaveBeenCalled();
 });

@@ -264,8 +264,9 @@ function projectsAssistant(entry, message) {
 }
 
 function toolResultText(name, message) {
-  if (name === 'profile_propose' && !message.isError && Array.isArray(message.content)) {
-    const proposal = message.content.find((block) => block?.type === 'text' && block.text?.startsWith('{"profile_proposal":'));
+  const card = { profile_propose: '{"profile_proposal":', connection_request: '{"connection_request":' }[name];
+  if (card && !message.isError && Array.isArray(message.content)) {
+    const proposal = message.content.find((block) => block?.type === 'text' && block.text?.startsWith(card));
     if (proposal) return proposal.text;
   }
   return textOf(message);

@@ -32,29 +32,23 @@ export function AgentProactiveFields({
     ['quiet_end', 'Silencio hasta'],
   ] as const;
   return (
-    <fieldset className="space-y-3 rounded-2xl bg-[var(--bg-base)] px-3 py-2.5">
-      <legend className="px-1 text-base font-medium">Modo proactivo</legend>
-      <SegmentedControl
-        aria-label="Nivel proactivo"
-        value={settings.level}
-        onChange={(level) => onChange({ ...settings, level })}
-        options={[
-          { value: 'off', label: 'Apagado' },
-          { value: 'light', label: 'Ligero' },
-          { value: 'active', label: 'Activo' },
-        ]}
-      />
-      {settings.level !== 'off' && (
-        <>
-          <p className="text-xs text-[var(--text-secondary)]">
-            {settings.level === 'light'
-              ? 'Resumen y avisos de atención.'
-              : 'Resumen, avisos de atención y revisiones periódicas.'}{' '}
-            Durante el silencio pasan las preguntas y tus recordatorios.
-          </p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+    <fieldset className="space-y-2">
+      <legend className="mb-2 px-1 text-sm font-medium text-[var(--text-primary)]">Modo proactivo</legend>
+      <div className="space-y-3 rounded-xl bg-[var(--bg-base)] p-4">
+        <SegmentedControl
+          aria-label="Nivel proactivo"
+          value={settings.level}
+          onChange={(level) => onChange({ ...settings, level })}
+          options={[
+            { value: 'off', label: 'Apagado' },
+            { value: 'light', label: 'Ligero' },
+            { value: 'active', label: 'Activo' },
+          ]}
+        />
+        {settings.level !== 'off' && (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {times.map(([key, label]) => (
-              <label key={key} className="grid min-w-0 gap-1 text-sm">
+              <label key={key} className="grid min-w-0 gap-1.5 text-sm text-[var(--text-secondary)]">
                 {label}
                 <Input
                   type="time"
@@ -65,23 +59,23 @@ export function AgentProactiveFields({
                 />
               </label>
             ))}
+            {settings.level === 'active' && (
+              <label className="grid min-w-0 gap-1.5 text-sm text-[var(--text-secondary)]">
+                Revisar cada (minutos)
+                <Input
+                  type="number"
+                  required
+                  min={1}
+                  max={1440}
+                  className="min-w-0"
+                  value={settings.checkin_minutes || ''}
+                  onChange={(e) => onChange({ ...settings, checkin_minutes: Number(e.target.value) })}
+                />
+              </label>
+            )}
           </div>
-          {settings.level === 'active' && (
-            <label className="flex flex-wrap items-center gap-2 text-sm">
-              Revisar cada (minutos)
-              <Input
-                type="number"
-                required
-                min={1}
-                max={1440}
-                className="w-24"
-                value={settings.checkin_minutes || ''}
-                onChange={(e) => onChange({ ...settings, checkin_minutes: Number(e.target.value) })}
-              />
-            </label>
-          )}
-        </>
-      )}
+        )}
+      </div>
     </fieldset>
   );
 }

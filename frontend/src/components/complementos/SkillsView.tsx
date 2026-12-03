@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Plus, RefreshCw, Search, Sparkles } from 'lucide-react';
+import { Plus, Sparkles } from 'lucide-react';
 import { agentApi, type AgentSkill, type AgentSkillCreateParams, type AgentSkillReview } from '../../api/agentApi';
 import { parseUnifiedDiff } from '../agent/diffLines';
 import { FileDiff } from '../agent/FileDiff';
@@ -9,6 +9,20 @@ import Button from '../ui/Button';
 import { DialogSurface } from '../ui/Dialog';
 import Input from '../ui/Input';
 import Textarea from '../ui/Textarea';
+import {
+  CATALOG_GRID,
+  CATALOG_PILL,
+  CATALOG_ROW,
+  CATALOG_WIDTH,
+  CatalogHeader,
+  ChipRow,
+  FilterChip,
+  PILL_SOLID,
+  RefreshButton,
+  RowSkeletons,
+  SearchField,
+  SectionHeading,
+} from './catalogParts';
 
 const PROVENANCE_LABEL: Record<string, string> = {
   library: 'Biblioteca',
@@ -20,8 +34,6 @@ const PROVENANCE_LABEL: Record<string, string> = {
 };
 
 type SkillFilter = 'all' | 'pending' | 'approved';
-
-const GRID = 'grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))]';
 
 const isPending = (skill: AgentSkill) => skill.review_status === 'pending';
 
@@ -44,34 +56,91 @@ function emptySkillsMessage(hasSkills: boolean, query: string, filter: SkillFilt
   return filter === 'pending' ? 'No hay habilidades pendientes de revisión.' : 'No hay habilidades activas.';
 }
 
-function SkillCard({ skill, reviewBusy, opening, onReview }: {
+const TONES = ['--accent-blue', '--accent-green', '--accent-yellow', '--accent-red', '--accent-secondary'];
+
+function initials(name: string) {
+  const parts = name.split(/[-_\s]+/).filter(Boolean);
+  return (parts.length > 1 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
+}
+
+// Monograma con un tono estable por nombre: distingue las habilidades de un vistazo sin depender de iconos.
+function SkillMark({ name, pending }: { name: string; pending: boolean }) {
+  let hash = 0;
+  for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  const tone = `var(${TONES[hash % TONES.length]})`;
+  return (
+    <span
+      aria-hidden
+      className="relative flex size-10 shrink-0 items-center justify-center rounded-xl text-sm font-semibold tracking-tight"
+      style={{ color: tone, backgroundColor: `color-mix(in srgb, ${tone} 14%, transparent)` }}
+    >
+      {initials(name)}
+      {pending && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-[var(--accent-yellow)] ring-2 ring-[var(--bg-base)]" />}
+    </span>
+  );
+}
+
+function sourceLabel(skill: AgentSkill) {
+  return skill.provenance ? PROVENANCE_LABEL[skill.provenance] ?? skill.provenance : null;
+}
+
+function SkillRow({ skill, reviewBusy, opening, onOpen }: {
   skill: AgentSkill;
   reviewBusy: boolean;
   opening: boolean;
-  onReview: () => void;
+  onOpen: () => void;
 }) {
   const pending = isPending(skill);
-  const source = skill.provenance ? PROVENANCE_LABEL[skill.provenance] ?? skill.provenance : null;
+  const source = sourceLabel(skill);
   return (
-    <article className="flex min-h-[112px] flex-col rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 pb-3 pt-3.5 transition-colors duration-150 hover:border-[var(--border-medium)]">
-      <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-base font-medium leading-relaxed text-[var(--text-primary)]" title={skill.name}>
-          {skill.name}
+    <button
+      type="button"
+      onClick={onOpen}
+      disabled={pending && reviewBusy}
+      title={skill.description}
+      className={`group w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-default ${CATALOG_ROW}`}
+    >
+      <SkillMark name={skill.name} pending={pending} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-base font-semibold leading-snug text-[var(--text-primary)]">{skill.name}</span>
+        <span className="mt-0.5 block truncate text-xs text-[var(--text-muted)]">{skill.description}</span>
+      </span>
+      {pending ? (
+        <span className={`${CATALOG_PILL} ${PILL_SOLID} !text-[var(--accent-yellow)] group-disabled:opacity-60`}>
+          {opening ? 'Abriendo…' : 'Revisar'}
         </span>
-        {pending && <span className="size-1.5 shrink-0 rounded-full bg-[var(--accent-yellow)]" title="Pendiente de revisión" />}
+      ) : (
+        <span className="w-[104px] shrink-0 truncate text-right text-xs text-[var(--text-muted)]">{source}</span>
+      )}
+    </button>
+  );
+}
+
+function SkillDetail({ skill, onClose }: { skill: AgentSkill; onClose: () => void }) {
+  const source = sourceLabel(skill);
+  return (
+    <DialogSurface portal onClose={onClose} labelledBy="skill-detail-title" className="max-w-[30rem] p-6">
+      <div className="flex items-center gap-3.5">
+        <SkillMark name={skill.name} pending={false} />
+        <div className="min-w-0">
+          <h3 id="skill-detail-title" className="truncate text-md font-semibold text-[var(--text-primary)]">{skill.name}</h3>
+          {source && <p className="text-sm text-[var(--text-muted)]">{source}</p>}
+        </div>
       </div>
-      <p className="mt-1 line-clamp-2 flex-1 text-sm leading-relaxed text-[var(--text-muted)]" title={skill.description}>
-        {skill.description}
+      <p className="mt-4 whitespace-pre-wrap text-base leading-relaxed text-[var(--text-secondary)]">{skill.description}</p>
+      {skill.location && (
+        <div className="mt-4 rounded-xl bg-[var(--bg-input)] px-3.5 py-2.5">
+          <p className="text-xs font-medium text-[var(--text-muted)]">Ubicación</p>
+          <p className="mt-0.5 break-all font-mono text-xs text-[var(--text-secondary)]">{skill.location}</p>
+        </div>
+      )}
+      <p className="mt-4 text-sm text-[var(--text-muted)]">
+        El agente la consulta cuando la tarea encaja con su descripción. Para cambiarla, edita su SKILL.md.
       </p>
-      <div className="mt-3 flex h-7 items-center justify-between gap-2">
-        <span className="truncate text-xs text-[var(--text-muted)]">{source}</span>
-        {pending && (
-          <Button variant="secondary" size="none" className="h-7 shrink-0 px-3 text-sm font-medium" disabled={reviewBusy} onClick={onReview}>
-            {opening ? 'Abriendo…' : 'Revisar'}
-          </Button>
-        )}
+      <div className="mt-5 flex justify-end">
+        <Button variant="secondary" type="button" onClick={onClose}>Cerrar</Button>
       </div>
-    </article>
+    </DialogSurface>
   );
 }
 
@@ -105,6 +174,7 @@ export default function SkillsView() {
   const [reviewError, setReviewError] = useState('');
   const [reviewLoadingId, setReviewLoadingId] = useState<string | null>(null);
   const [approving, setApproving] = useState(false);
+  const [detail, setDetail] = useState<AgentSkill | null>(null);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -211,95 +281,54 @@ export default function SkillsView() {
 
   return (
     <div className="custom-scrollbar h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1680px] px-6 pb-12 pt-7 lg:px-10">
-        <header className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">Habilidades</h1>
-            <p className="mt-1 text-base text-[var(--text-secondary)]">
-              Instrucciones que el agente consulta para tareas especializadas. No otorgan permisos ni ejecutan scripts.
-            </p>
-          </div>
-          <Button variant="primary" size="none" onClick={openCreate} className="h-8 px-3.5 text-base">
-            <Plus size={14} strokeWidth={2.25} />
-            Nueva habilidad
-          </Button>
-        </header>
+      <div className={CATALOG_WIDTH}>
+        <CatalogHeader
+          title="Habilidades"
+          subtitle="Instrucciones que el agente consulta para tareas especializadas. No otorgan permisos ni ejecutan scripts."
+          action={
+            <Button variant="primary" size="none" onClick={openCreate} className="h-8 shrink-0 whitespace-nowrap rounded-full px-3.5 text-sm font-medium">
+              <Plus size={14} strokeWidth={2.25} />
+              Nueva habilidad
+            </Button>
+          }
+        />
 
-        <div className="mt-6 flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] pb-3">
-          <div role="group" aria-label="Filtrar habilidades" className="flex items-center gap-0.5 rounded-full bg-[var(--bg-input)] p-0.5">
-            {filters.map((f) => {
-              const active = filter === f.id;
-              return (
-                <button
-                  key={f.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setFilter(f.id)}
-                  className={`flex h-7 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors duration-150 ${
-                    active
-                      ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.25)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {f.label}
-                  {!loading && (
-                    <span className="tabular-nums text-xs text-[var(--text-muted)]">{f.count}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-          <div className="ml-auto flex items-center gap-1">
-            <label className="flex h-8 w-60 items-center gap-2 rounded-full border border-transparent bg-[var(--bg-input)] px-3 transition-colors duration-150 focus-within:border-[var(--border-active)] xl:w-72">
-              <Search size={13} className="shrink-0 text-[var(--text-muted)]" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar habilidades"
-                aria-label="Buscar habilidades"
-                spellCheck={false}
-                className="min-w-0 flex-1 bg-transparent text-base text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => void refresh()}
-              disabled={refreshing}
-              aria-label="Actualizar habilidades"
-              title="Actualizar"
-              className="flex size-8 items-center justify-center rounded-full text-[var(--text-muted)] transition-[color,background-color,transform] duration-150 hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] active:scale-[0.96] disabled:opacity-50"
-            >
-              <RefreshCw size={14} className={refreshing ? 'animate-spin' : undefined} />
-            </button>
-          </div>
+        <div className="mt-5 flex items-center gap-1.5">
+          <SearchField value={search} onChange={setSearch} label="Buscar habilidades" />
+          <RefreshButton busy={refreshing} label="Actualizar habilidades" onClick={() => void refresh()} />
         </div>
 
+        <ChipRow label="Filtrar habilidades">
+          {filters.map((f) => (
+            <FilterChip key={f.id} active={filter === f.id} onClick={() => setFilter(f.id)}>
+              {f.label}
+              <span className={`tabular-nums opacity-60 ${loading ? 'invisible' : ''}`}>{loading ? 0 : f.count}</span>
+            </FilterChip>
+          ))}
+        </ChipRow>
+
         {loading ? (
-          <div aria-label="Cargando habilidades" className={`mt-5 ${GRID}`}>
-            {Array.from({ length: 8 }, (_, i) => (
-              <div key={i} className="h-[112px] animate-pulse rounded-xl bg-[var(--bg-surface)]" />
-            ))}
-          </div>
+          <RowSkeletons label="Cargando habilidades" />
         ) : (
           <>
             {groups.length > 0 && (
-              <section aria-label="Habilidades disponibles" className="mt-5 space-y-7">
+              <section aria-label="Habilidades disponibles" className="mt-7 space-y-7">
                 {groups.map((group) => (
                   <div key={group.id}>
                     {group.label && (
-                      <h2 className="mb-2.5 flex items-center gap-2 text-xs font-medium uppercase tracking-eyebrow text-[var(--text-muted)]">
+                      <SectionHeading>
                         {group.label}
-                        <span className="tabular-nums normal-case tracking-normal">{group.items.length}</span>
-                      </h2>
+                        <span className="text-sm font-normal tabular-nums text-[var(--text-muted)]">{group.items.length}</span>
+                      </SectionHeading>
                     )}
-                    <div className={GRID}>
+                    <div className={CATALOG_GRID}>
                       {group.items.map((skill) => (
-                        <SkillCard
+                        <SkillRow
                           key={skill.id}
                           skill={skill}
                           reviewBusy={reviewLoadingId !== null}
                           opening={reviewLoadingId === (skill.review_id ?? skill.id)}
-                          onReview={() => void openReview(skill)}
+                          onOpen={() => (isPending(skill) ? void openReview(skill) : setDetail(skill))}
                         />
                       ))}
                     </div>
@@ -336,6 +365,8 @@ export default function SkillsView() {
         )}
       </div>
 
+      {detail && <SkillDetail skill={detail} onClose={() => setDetail(null)} />}
+
       {reviewing && (
         <DialogSurface portal onClose={() => setReviewing(null)} labelledBy="review-skill-title" className="max-w-[44rem] p-6">
           <h3 id="review-skill-title" className="text-md font-semibold text-[var(--text-primary)]">Revisar habilidad</h3>
@@ -358,7 +389,7 @@ export default function SkillsView() {
               <p className="text-base text-[var(--text-secondary)]">No hay diff textual disponible para esta revisión.</p>
             )}
           </div>
-          {reviewError && <p role="alert" className="mt-3 text-sm text-[var(--accent-red)]">{reviewError}</p>}
+          <p role="alert" className="mt-3 min-h-[1lh] text-sm text-[var(--accent-red)]">{reviewError}</p>
           <div className="mt-5 flex items-center justify-end gap-3">
             <Button variant="secondary" type="button" onClick={() => setReviewing(null)}>Cancelar</Button>
             <Button variant="primary" type="button" disabled={approving} onClick={() => void approveReview()}>

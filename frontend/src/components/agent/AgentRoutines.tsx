@@ -52,46 +52,36 @@ function routineDestination(conversations: { value: string; label: string }[], s
   return conversations.find(({ value }) => value === sessionId) ?? conversations[0];
 }
 
-export function AgentRoutineLimits({ field, label, maxRoutines, setMaxRoutines, routineMinMinutes, setRoutineMinMinutes }: {
-  field: string;
-  label: string;
+export function AgentRoutineLimits({ maxRoutines, setMaxRoutines, routineMinMinutes, setRoutineMinMinutes }: {
   maxRoutines: string;
   setMaxRoutines: (value: string) => void;
   routineMinMinutes: string;
   setRoutineMinMinutes: (value: string) => void;
 }) {
   return (
-    <>
-      <label className={field}>
-        <span className={label}>Máx. de rutinas</span>
-        <div className="space-y-1.5">
+    <section className="space-y-2">
+      <h3 className="px-1 text-sm font-medium text-[var(--text-primary)]">Límites de rutinas</h3>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="grid gap-1.5 text-sm text-[var(--text-secondary)]">
+          <span className="px-1">Máximo <span className="text-[var(--text-muted)]">(1–10)</span></span>
           <Input type="number" inputMode="numeric" min={1} max={10} step={1} value={maxRoutines}
             onChange={(e) => setMaxRoutines(e.target.value)} aria-label="Máximo de rutinas"
             placeholder="3" className="w-full" />
-          <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
-            De 1 a 10 rutinas activas. El valor predeterminado es 3.
-          </span>
-        </div>
-      </label>
-      <label className={field}>
-        <span className={label}>Intervalo mínimo</span>
-        <div className="space-y-1.5">
+        </label>
+        <label className="grid gap-1.5 text-sm text-[var(--text-secondary)]">
+          <span className="px-1">Intervalo mínimo <span className="text-[var(--text-muted)]">(min)</span></span>
           <Input type="number" inputMode="numeric" min={5} max={1440} step={1} value={routineMinMinutes}
             onChange={(e) => setRoutineMinMinutes(e.target.value)} aria-label="Intervalo mínimo de rutinas en minutos"
             placeholder="30" className="w-full" />
-          <span className="block text-xs leading-relaxed text-[var(--text-muted)]">
-            De 5 a 1440 minutos para las rutinas que programa el agente. El valor predeterminado es 30.
-          </span>
-        </div>
-      </label>
-    </>
+        </label>
+      </div>
+    </section>
   );
 }
 
-export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMinutes = 30 }: {
+export default function AgentRoutines({ profileId, maxRoutines = 3 }: {
   profileId: string;
   maxRoutines?: number;
-  routineMinMinutes?: number;
 }) {
   const { addToast } = useToast();
   const [sessions, setSessions] = useState<AgentSession[]>([]);
@@ -155,8 +145,9 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
 
   const full = routines.length >= maxRoutines;
   return (
-    <div className="mt-3 space-y-2 rounded-2xl bg-[var(--bg-base)] px-3 py-2.5">
-      <p className="text-base text-[var(--text-primary)]">Rutinas</p>
+    <section className="space-y-2">
+      <h3 className="px-1 text-sm font-medium text-[var(--text-primary)]">Rutinas</h3>
+      <div className="space-y-3 rounded-xl bg-[var(--bg-base)] p-4">
       {routines.length > 0 && (
         <ul className="space-y-1" aria-label="Rutinas del agente">
           {routines.map((task) => (
@@ -181,15 +172,17 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
         </ul>
       )}
       {!sessions.length ? (
-        <p className="text-xs leading-relaxed text-[var(--text-muted)]">Abre una conversación con este agente para programarle rutinas.</p>
+        <p className="text-xs leading-relaxed text-[var(--text-muted)]">Abre una conversación con este agente para programar rutinas.</p>
       ) : full ? (
         <p className="text-xs leading-relaxed text-[var(--text-muted)]">El agente ya tiene {maxRoutines} {maxRoutines === 1 ? 'rutina' : 'rutinas'}; cancela alguna para crear otra.</p>
       ) : (
         <div className="space-y-2">
-          <ThemedSelect aria-label="Conversación de la rutina" value={destination?.value ?? ''}
-            onChange={setSessionId} options={conversations} disabled={busy} />
-          <ThemedSelect aria-label="Disparador de la rutina" value={triggerType} options={triggerOptions} disabled={busy}
-            onChange={(value) => { setTriggerType(value); setFilter(''); }} />
+          <div className="grid grid-cols-2 gap-2">
+            <ThemedSelect aria-label="Conversación de la rutina" value={destination?.value ?? ''}
+              onChange={setSessionId} options={conversations} disabled={busy} />
+            <ThemedSelect aria-label="Disparador de la rutina" value={triggerType} options={triggerOptions} disabled={busy}
+              onChange={(value) => { setTriggerType(value); setFilter(''); }} />
+          </div>
           {(triggerType === 'email_received' || triggerType === 'drive_file_added') && (
             <ThemedSelect aria-label="Proveedor del disparador" value={provider}
               onChange={(value) => { setProvider(value === 'microsoft' ? 'microsoft' : 'google'); setFilter(''); }}
@@ -225,9 +218,7 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
           </div>
         </div>
       )}
-      <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-        Cada rutina se ejecuta en la conversación elegida, con su presupuesto y sus permisos. Máximo {maxRoutines}. Las que programe el propio agente se repiten como mucho cada {routineMinMinutes} minutos.
-      </p>
-    </div>
+      </div>
+    </section>
   );
 }
