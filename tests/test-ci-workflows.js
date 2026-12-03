@@ -1,10 +1,10 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { spawnSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const { load: parseYaml } = require('js-yaml');
 
-const { assert, assertActionsPinned, finish } = require('./helpers/harness');
+const { assert, assertActionsPinned, finish, makeTempDir } = require('./helpers/harness');
 const affected = require('../scripts/ci-affected.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -22,6 +22,92 @@ const STATIC_VITEST_CONFIG_PATH = path.join(ROOT, 'frontend', 'vitest.static.con
 const PANGO_SETUP_PATH = path.join(ROOT, 'scripts', 'install-ci-pango.ps1');
 const PREPUSH_HOOK_PATH = path.join(ROOT, '.githooks', 'pre-push');
 const PREPUSH_CHECK_PATH = path.join(ROOT, 'scripts', 'pre-push-check.js');
+
+function testChangelogCheck() {
+  const cwd = makeTempDir('antares-pr-changelog-');
+  const write = (file, contents) => {
+    const target = path.join(cwd, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, contents);
+  };
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const commit = () => {
+    git('add', '--', '*.md', 'package.json', '*.js');
+    git('commit', '--quiet', '-m', 'Fixture');
+    return git('rev-parse', 'HEAD');
+  };
+  const runCheck = (args, directory = cwd) =>
+    spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'check-pr-changelog.js'), ...args], {
+      cwd: directory,
+      encoding: 'utf8',
+    });
+
+  git('init', '--quiet', '--initial-branch=base');
+  git('config', 'user.name', 'Antares tests');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'commit.gpgSign', 'false');
+  git('config', 'core.hooksPath', path.join(cwd, '.git', 'hooks'));
+  git('config', 'core.autocrlf', 'false');
+  const changelog =
+    '# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- Nota heredada.\n  Con detalle.\n\n' +
+    '## [1.0.0] — 2026-10-01\n\n### Added\n\n- Nota publicada.\n';
+  write('CHANGELOG.md', changelog);
+  write('package.json', '{"version":"1.0.0"}\n');
+  write('electron/existing.js', 'module.exports = 1;\n');
+  write('tests/existing.js', 'module.exports = 2;\n');
+  const forkPoint = commit();
+  write('CHANGELOG.md', changelog.replace('- Nota heredada.\n  Con detalle.\n', ''));
+  const base = commit();
+  assert(runCheck([base, base]).status === 1, 'An empty PR diff fails');
+
+  const cases = [
+    ['A PR without a changelog entry fails even if its HEAD inherited one from the common base', 1],
+    ['A new note under Unreleased passes', 0, changelog.replace('- Nota heredada.', '- Nota nueva.\n- Nota heredada.')],
+    ['A substantive edit to an Unreleased note passes', 0, changelog.replace('Con detalle.', 'Con información actualizada.')],
+    ['A changelog edit outside Unreleased fails', 1, changelog.replace('Nota publicada.', 'Nota histórica editada.')],
+    ['A duplicate inherited note fails', 1, changelog.replace('### Fixed', '### Fixed\n\n- Nota heredada. Con detalle.')],
+    ['Whitespace and reflow alone fail', 1, changelog.replace('heredada.\n  Con detalle.', 'heredada.  Con\tdetalle.')],
+    ['An empty bullet and a new heading fail', 1, changelog.replace('### Fixed', '### Changed\n\n- \n\n### Fixed')],
+    ['A bullet inside fenced code fails', 1, changelog.replace('### Fixed', '### Fixed\n\n```md\n- Nota de ejemplo.\n```')],
+    ['An entry hidden in a comment fails', 1, changelog.replace('### Fixed', '### Fixed\n\n<!--\n- Nota oculta.\n-->')],
+    ['Deleting a continuation without adding content fails', 1, changelog.replace('  Con detalle.\n', '')],
+    ['Replacing the changelog with an empty file fails', 1, ''],
+  ];
+  for (const [label, expected, notes] of cases) {
+    git('switch', '--quiet', '--detach', forkPoint);
+    write('electron/existing.js', 'module.exports = 3;\n');
+    if (notes !== undefined) write('CHANGELOG.md', notes);
+    const result = runCheck([base, commit()]);
+    assert(result.status === expected && (expected === 0 || result.stderr.includes('CHANGELOG.md')), label);
+  }
+
+  git('switch', '--quiet', '--detach', forkPoint);
+  write('AGENTS.md', 'Development notes\n');
+  write('docs/verification/README.md', 'Verification notes\n');
+  git('mv', 'tests/existing.js', 'tests/renamed.js');
+  assert(runCheck([base, commit()]).status === 0, 'A PR touching only internal docs and isolated tests is exempt');
+  git('mv', 'electron/existing.js', 'tests/moved-from-product.js');
+  assert(runCheck([base, commit()]).status === 1, 'A rename from product code into tests still requires a note');
+  git('switch', '--quiet', '--detach', forkPoint);
+  git('mv', 'tests/existing.js', 'electron/moved-from-tests.js');
+  assert(runCheck([base, commit()]).status === 1, 'A rename from tests into product code still requires a note');
+  git('switch', '--quiet', '--detach', forkPoint);
+  write('README.md', 'Instructions for users and developers\n');
+  assert(runCheck([base, commit()]).status === 1, 'An ambiguous documentation path still requires a note');
+
+  git('switch', '--quiet', '--detach', forkPoint);
+  write('package.json', '{"version":"1.0.1"}\n');
+  write('CHANGELOG.md', changelog.replace('### Fixed', '## [1.0.1] — 2026-12-02\n\n### Fixed'));
+  assert(runCheck([base, commit()]).status === 0, 'A version bump can move an Unreleased note into the new dated release');
+  write('package.json', '{"version":"1.0.0"}\n');
+  assert(runCheck([base, commit()]).status === 1, 'An unmatched dated heading cannot make an inherited note count');
+
+  assert(runCheck([]).stderr.includes('SHA'), 'Calling the check without PR commits reports missing context');
+  const shallow = path.join(cwd, 'shallow');
+  git('clone', '--quiet', '--depth', '1', '--no-local', '--branch', 'base', cwd, shallow);
+  const shallowResult = runCheck([base, base], shallow);
+  assert(shallowResult.status === 1 && shallowResult.stderr.includes('fetch-depth: 0'), 'Shallow history fails with a fetch-depth hint');
+}
 
 function assertSingleWorker(config, label) {
   assert(
@@ -183,6 +269,21 @@ function run() {
     );
   }
   assert(!job('lint').includes('needs:'), 'Lint stays unselected so changed-file format and audits always gate the PR');
+  const lintSteps = workflow.jobs.lint.steps;
+  const lintCheckout = lintSteps.find((step) => step.name === 'Checkout repository');
+  const changelogCheck = lintSteps.find((step) => step.name === 'Check PR changelog');
+  assert(
+    changelogCheck?.if === "github.event_name == 'pull_request'" &&
+      changelogCheck.env.PR_BASE_SHA === '${{ github.event.pull_request.base.sha }}' &&
+      changelogCheck.env.PR_HEAD_SHA === '${{ github.event.pull_request.head.sha }}' &&
+      changelogCheck.run === 'node scripts/check-pr-changelog.js "$env:PR_BASE_SHA" "$env:PR_HEAD_SHA"' &&
+      lintCheckout?.with['fetch-depth'] === 0 &&
+      lintCheckout.with['persist-credentials'] === false &&
+      lintCheckout.with.filter === undefined &&
+      workflow.jobs.verify.needs.includes('lint'),
+    'The final gate requires changelog lint using full commit and blob history without retaining credentials',
+  );
+  testChangelogCheck();
   const devAudit = workflow.jobs['node-dev-audit'];
   const rollout = workflow.jobs.changes.steps.find((step) => step.id === 'audit-rollout');
   const verify = workflow.jobs.verify.steps[0];

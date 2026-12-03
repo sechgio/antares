@@ -76,6 +76,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 
 ### Changed
+- El lint de PR exige una nota en `CHANGELOG.md` cuando el PR incluye cambios de producto.
 - «Configurar bot» se organiza en pestañas. «Guardar secreto» se abre desde el menú ··· de la conversación y deja de flotar sobre el campo de escritura. En la vista normal del chat ya no se muestra la tarjeta del plan, y los diálogos modales pierden la sombra exterior.
 - El agente solo ve las herramientas de las apps conectadas. Zoom, Bitbucket y LinkedIn aparecen como «Sin herramientas del agente».
 - Complementos y Habilidades usan filas compactas con búsqueda y filtros por categoría o estado.
