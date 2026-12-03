@@ -63,14 +63,31 @@ function testChangelogCheck() {
   const cases = [
     ['A PR without a changelog entry fails even if its HEAD inherited one from the common base', 1],
     ['A new note under Unreleased passes', 0, changelog.replace('- Nota heredada.', '- Nota nueva.\n- Nota heredada.')],
-    ['A substantive edit to an Unreleased note passes', 0, changelog.replace('Con detalle.', 'Con información actualizada.')],
+    [
+      'A substantive edit to an Unreleased note passes',
+      0,
+      changelog.replace('Con detalle.', 'Con información actualizada.'),
+    ],
     ['A changelog edit outside Unreleased fails', 1, changelog.replace('Nota publicada.', 'Nota histórica editada.')],
-    ['A duplicate inherited note fails', 1, changelog.replace('### Fixed', '### Fixed\n\n- Nota heredada. Con detalle.')],
+    [
+      'A duplicate inherited note fails',
+      1,
+      changelog.replace('### Fixed', '### Fixed\n\n- Nota heredada. Con detalle.'),
+    ],
     ['Whitespace and reflow alone fail', 1, changelog.replace('heredada.\n  Con detalle.', 'heredada.  Con\tdetalle.')],
     ['An empty bullet and a new heading fail', 1, changelog.replace('### Fixed', '### Changed\n\n- \n\n### Fixed')],
-    ['A bullet inside fenced code fails', 1, changelog.replace('### Fixed', '### Fixed\n\n```md\n- Nota de ejemplo.\n```')],
+    [
+      'A bullet inside fenced code fails',
+      1,
+      changelog.replace('### Fixed', '### Fixed\n\n```md\n- Nota de ejemplo.\n```'),
+    ],
     ['An entry hidden in a comment fails', 1, changelog.replace('### Fixed', '### Fixed\n\n<!--\n- Nota oculta.\n-->')],
     ['Deleting a continuation without adding content fails', 1, changelog.replace('  Con detalle.\n', '')],
+    [
+      'Deleting note text and adding an unrelated line fails',
+      1,
+      changelog.replace('  Con detalle.\n', '').replace('# Changelog', '# Changelog\n\nKeep a Changelog'),
+    ],
     ['Replacing the changelog with an empty file fails', 1, ''],
   ];
   for (const [label, expected, notes] of cases) {
@@ -98,7 +115,10 @@ function testChangelogCheck() {
   git('switch', '--quiet', '--detach', forkPoint);
   write('package.json', '{"version":"1.0.1"}\n');
   write('CHANGELOG.md', changelog.replace('### Fixed', '## [1.0.1] — 2026-12-02\n\n### Fixed'));
-  assert(runCheck([base, commit()]).status === 0, 'A version bump can move an Unreleased note into the new dated release');
+  assert(
+    runCheck([base, commit()]).status === 0,
+    'A version bump can move an Unreleased note into the new dated release',
+  );
   write('package.json', '{"version":"1.0.0"}\n');
   assert(runCheck([base, commit()]).status === 1, 'An unmatched dated heading cannot make an inherited note count');
 
@@ -106,7 +126,10 @@ function testChangelogCheck() {
   const shallow = path.join(cwd, 'shallow');
   git('clone', '--quiet', '--depth', '1', '--no-local', '--branch', 'base', cwd, shallow);
   const shallowResult = runCheck([base, base], shallow);
-  assert(shallowResult.status === 1 && shallowResult.stderr.includes('fetch-depth: 0'), 'Shallow history fails with a fetch-depth hint');
+  assert(
+    shallowResult.status === 1 && shallowResult.stderr.includes('fetch-depth: 0'),
+    'Shallow history fails with a fetch-depth hint',
+  );
 }
 
 function assertSingleWorker(config, label) {

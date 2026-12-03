@@ -10,32 +10,43 @@ function git(args) {
   return execFileSync('git', args, { encoding: 'utf8' });
 }
 
-function noteTexts(text) {
-  return Array.from(text.matchAll(/^[-*][ \t]+(\S.*(?:\n[ \t]+\S.*)*)/gm), ([, note]) =>
-    note.replace(/\s+/g, ''),
-  ).filter((note) => /[\p{L}\p{N}]/u.test(note));
-}
-
-function parseChangelog(text) {
+function parseChangelog(text, addedLines = new Set()) {
+  const keepLineBreaks = (hidden) => hidden.replace(/[^\n]/g, '');
   const visible = text
     .replace(/\r\n/g, '\n')
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
-    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, '');
-  const all = new Set(noteTexts(visible));
-  const unreleased = new Set();
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, keepLineBreaks)
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, keepLineBreaks);
+  const addedStarts = new Set();
+  for (const [line, { index }] of Array.from(visible.matchAll(/^/gm)).entries()) {
+    if (addedLines.has(line + 1)) addedStarts.add(index);
+  }
+
+  const all = new Set();
+  const unreleased = new Map();
   const releases = new Map();
-  for (const block of visible.split(/^##[ \t]+/m).slice(1)) {
-    const [title, ...subsections] = block.split(/^###[ \t]+/m);
-    const heading = title.split('\n', 1)[0].trim();
-    const notes = subsections.flatMap((section) => {
-      const [category, ...lines] = section.split('\n');
-      return SECTIONS.has(category.trim()) ? noteTexts(lines.join('\n')) : [];
-    });
-    if (heading === '[Unreleased]') {
-      for (const note of notes) unreleased.add(note);
-    } else {
+  let section;
+  let inCategory = false;
+  for (const match of visible.matchAll(/^(?:(#{2,3})[ \t]+([^\n]*)|[-*][ \t]+(\S.*(?:\n[ \t]+\S.*)*))/gm)) {
+    const [entry, level, title, bullet] = match;
+    if (level === '##') {
+      const heading = title.trim();
       const version = heading.match(/^\[(\d+\.\d+\.\d+)\][ \t]*—[ \t]*\d{4}-\d{2}-\d{2}$/)?.[1];
-      if (version) releases.set(version, notes);
+      section = heading === '[Unreleased]' ? unreleased : undefined;
+      if (version) {
+        section = new Map();
+        releases.set(version, section);
+      }
+      inCategory = false;
+    } else if (level === '###') {
+      inCategory = SECTIONS.has(title.trim());
+    } else {
+      const note = bullet.replace(/\s+/g, '');
+      if (!/[\p{L}\p{N}]/u.test(note)) continue;
+      all.add(note);
+      if (section && inCategory) {
+        const added = Array.from(entry.matchAll(/^/gm)).some(({ index }) => addedStarts.has(match.index + index));
+        if (added || !section.has(note)) section.set(note, added);
+      }
     }
   }
   return { all, unreleased, releases };
@@ -48,10 +59,12 @@ function readChangelog(commit) {
     : '';
 }
 
-function hasUpdate(base, head) {
-  const [added] = git([
+function getAddedLines(base, head) {
+  const diff = git([
     'diff',
-    '--numstat',
+    '--unified=0',
+    '--inter-hunk-context=0',
+    '--no-color',
     '--no-ext-diff',
     '--no-textconv',
     '--no-renames',
@@ -60,21 +73,34 @@ function hasUpdate(base, head) {
     head,
     '--',
     CHANGELOG,
-  ]).split('\t');
-  if (!(Number(added) > 0)) return false;
+  ]);
+  const lines = new Set();
+  for (const [, start, count = '1'] of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
+    const end = Number(start) + Number(count);
+    for (let line = Number(start); line < end; line++) lines.add(line);
+  }
+  return lines;
+}
+
+function hasUpdate(base, head) {
+  const addedLines = getAddedLines(base, head);
+  if (addedLines.size === 0) return false;
 
   const before = parseChangelog(readChangelog(base));
-  const after = parseChangelog(readChangelog(head));
-  if ([...after.unreleased].some((note) => !before.all.has(note))) return true;
+  const after = parseChangelog(readChangelog(head), addedLines);
+  if ([...after.unreleased].some(([note, added]) => added && !before.all.has(note))) return true;
   if (after.releases.size === 0) return false;
 
   const version = JSON.parse(git(['show', `${head}:package.json`])).version;
   const releaseNotes = after.releases.get(version);
-  if (!releaseNotes?.length || before.releases.has(version)) return false;
+  if (!releaseNotes?.size || before.releases.has(version)) return false;
   const previousVersion = JSON.parse(git(['show', `${base}:package.json`])).version;
   return (
     version !== previousVersion &&
-    releaseNotes.some((note) => !before.all.has(note) || (before.unreleased.has(note) && !after.unreleased.has(note)))
+    [...releaseNotes].some(
+      ([note, added]) =>
+        (added && !before.all.has(note)) || (before.unreleased.has(note) && !after.unreleased.has(note)),
+    )
   );
 }
 
