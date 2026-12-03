@@ -9,20 +9,17 @@ const EMPTY: Inbox = { needs_you: [], suggestions: [] };
 
 function destinationLabel(target: AgentDecisionTarget | undefined) {
   if (target?.kind === 'file') return `Abrir evidencia · pág. ${target.page + 1}`;
-  return target?.kind === 'question' ? 'Abrir pregunta' : 'Abrir chat';
+  return 'Abrir pregunta';
 }
 
-export function AgentNeedsYou({ onOpen, hidden }: {
-  onOpen?: (sessionId: string, target?: AgentDecisionTarget) => void;
-  hidden?: boolean;
-}) {
-  const [inbox, setInbox] = useState<Inbox | null>(null);
+export function useAgentInbox() {
+  const [inbox, setInbox] = useState<Inbox>(EMPTY);
   const request = useRef(0);
 
   const refresh = useCallback(async () => {
     const current = ++request.current;
     const value = await agentApi.agentInboxList().catch(() => null);
-    if (current === request.current) setInbox((previous) => value ?? previous ?? EMPTY);
+    if (current === request.current && value) setInbox(value);
   }, []);
   useEffect(() => {
     const unsubscribe = onNotify((method, params) => {
@@ -38,21 +35,36 @@ export function AgentNeedsYou({ onOpen, hidden }: {
 
   const dismiss = (id: string) => {
     request.current += 1;
-    setInbox((current) =>
-      current ? { ...current, suggestions: current.suggestions.filter((item) => item.id !== id) } : current,
-    );
+    setInbox((current) => ({ ...current, suggestions: current.suggestions.filter((item) => item.id !== id) }));
     void agentApi.agentSuggestionDismiss(id).catch(refresh);
   };
 
-  if (hidden || !inbox || (!inbox.needs_you.length && !inbox.suggestions.length)) return null;
+  return { ...inbox, dismiss };
+}
+
+export function AgentNeedsYou({ decisions, focus, onOpen }: {
+  decisions: AgentInboxItem[];
+  focus: { id: string } | null;
+  onOpen: (sessionId: string, target?: AgentDecisionTarget) => void;
+}) {
+  useEffect(() => {
+    if (!focus) return;
+    const card = document.getElementById(`agent-decision-${focus.id}`);
+    card?.scrollIntoView?.({ block: 'nearest' });
+    card?.focus({ preventScroll: true });
+  }, [focus]);
+
+  if (!decisions.length) return null;
   return (
-    <section aria-label="Te necesita" className="mb-2 space-y-2">
-      <h3 className="px-1 text-sm font-medium text-[var(--text-secondary)]">Te necesita</h3>
-      <ul className="space-y-2">
-        {inbox.needs_you.map((item) => (
+    <section aria-label="Te necesita" className="space-y-3">
+      <h3 className="text-sm font-medium text-[var(--text-secondary)]">Te necesita</h3>
+      <ul className="space-y-3">
+        {decisions.map((item) => (
           <li
             key={item.id}
-            className="space-y-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1.5 text-base"
+            id={`agent-decision-${item.id}`}
+            tabIndex={-1}
+            className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-base outline-none focus:ring-1 focus:ring-[var(--accent-primary)]"
           >
             <p className="break-words font-medium text-[var(--text-primary)]">
               #{item.number} {item.title}
@@ -68,30 +80,37 @@ export function AgentNeedsYou({ onOpen, hidden }: {
             {item.recommended && (
               <p className="break-words text-[var(--text-secondary)]">Recomendada · {item.recommended}</p>
             )}
-            {item.session_id && onOpen && (
-              <Button size="sm" variant="secondary" onClick={() => {
-                if (!item.session_id) return;
-                if (item.target) onOpen(item.session_id, item.target);
-                else onOpen(item.session_id);
-              }}>
+            {item.target && item.session_id && (
+              <Button size="sm" variant="secondary" onClick={() => onOpen(item.session_id ?? '', item.target)}>
                 {destinationLabel(item.target)}
               </Button>
             )}
           </li>
         ))}
-        {inbox.suggestions.map((item) => (
-          <li
-            key={item.id}
-            className="space-y-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1.5 text-base"
-          >
-            <p className="break-words font-medium text-[var(--text-primary)]">{item.title}</p>
-            <p className="break-words text-[var(--text-secondary)]">{item.why}</p>
-            <Button size="sm" variant="ghost" onClick={() => dismiss(item.id)}>
-              Descartar
-            </Button>
-          </li>
-        ))}
       </ul>
     </section>
+  );
+}
+
+export function AgentSuggestions({ suggestions, onDismiss }: {
+  suggestions: AgentInboxSuggestion[];
+  onDismiss: (id: string) => void;
+}) {
+  if (!suggestions.length) return null;
+  return (
+    <ul aria-label="Propuestas" className="mb-2 space-y-2">
+      {suggestions.map((item) => (
+        <li
+          key={item.id}
+          className="space-y-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1.5 text-base"
+        >
+          <p className="break-words font-medium text-[var(--text-primary)]">{item.title}</p>
+          <p className="break-words text-[var(--text-secondary)]">{item.why}</p>
+          <Button size="sm" variant="ghost" onClick={() => onDismiss(item.id)}>
+            Descartar
+          </Button>
+        </li>
+      ))}
+    </ul>
   );
 }

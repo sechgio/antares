@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChartNoAxesColumn, ChevronDown, ChevronRight, EyeOff, Plus, Search, SlidersHorizontal } from 'lucide-react';
-import { type AgentDecisionTarget, type AgentProfile, type AgentSession } from '../../api/agentApi';
+import { Bell, ChartNoAxesColumn, ChevronDown, ChevronRight, EyeOff, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { type AgentInboxItem, type AgentProfile, type AgentSession } from '../../api/agentApi';
 import { type AiProviderSpec } from '../../api/aiProvidersApi';
 import Button from '../ui/Button';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
@@ -10,7 +10,6 @@ import AgentEditor from './AgentEditor';
 import SidebarItemMenu, { arrangeSidebar, toggleId } from './SidebarItemMenu';
 import type { useAgentSidebar } from './useAgentSidebar';
 import { DEFAULT_BOT, profileEditorProps } from './useAgentSidebar';
-import { AgentNeedsYou } from './AgentNeedsYou';
 import { BotHoverCard, SessionRow, SidebarGroupLabel, SidebarSearch, botActivityAge } from './AgentSidebarRows';
 
 const AGENT_LIMIT = 6;
@@ -19,6 +18,32 @@ const BOT_HEADER_BUTTON =
   'flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--agent-sidebar-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--agent-sidebar-title)]';
 
 const UsagePanel = lazy(() => import('./UsagePanel'));
+
+function DecisionBell({ name, decisions, onOpen, className = '' }: {
+  name: string;
+  decisions: AgentInboxItem[];
+  onOpen: (sessionId: string, decision: AgentInboxItem) => void;
+  className?: string;
+}) {
+  const first = decisions[0];
+  if (!first?.session_id) return null;
+  const count = decisions.length;
+  const label = `${name} · ${count} ${count === 1 ? 'decisión pendiente' : 'decisiones pendientes'}`;
+  return (
+    <WithHoverTooltip label={label} className={`shrink-0 ${className}`}>
+      <Button variant="none" size="none" aria-label={label}
+        className="inline-flex h-5 shrink-0 items-center gap-0.5 rounded-md bg-[var(--bg-elevated)] px-1 text-2xs tabular-nums text-[var(--agent-sidebar-title)] hover:bg-[var(--bg-input)]"
+        onClick={() => onOpen(first.session_id ?? '', first)}>
+        <Bell size={12} aria-hidden="true" />
+        {count}
+      </Button>
+    </WithHoverTooltip>
+  );
+}
+
+function decisionChat(item: AgentInboxItem) {
+  return item.session_id ?? '';
+}
 
 export function AgentSidebar({
   sidebar,
@@ -30,6 +55,7 @@ export function AgentSidebar({
   sessionId,
   selectSession,
   openDecision,
+  decisions,
   renameSession,
   removeSession,
 }: {
@@ -41,7 +67,8 @@ export function AgentSidebar({
   openProfileSession: (profile: AgentProfile) => Promise<void>;
   sessionId: string;
   selectSession: (id: string) => void;
-  openDecision: (id: string, target?: AgentDecisionTarget) => void;
+  openDecision: (id: string, decision: AgentInboxItem) => void;
+  decisions: AgentInboxItem[];
   renameSession: (id: string, title: string) => Promise<void>;
   removeSession: (id: string) => Promise<void>;
 }) {
@@ -82,6 +109,11 @@ export function AgentSidebar({
   } = sidebar;
   const [usageOpen, setUsageOpen] = useState(false);
   const editor = profileEditorProps(editing, provider);
+  const bell = (id: string, name: string, className?: string) => {
+    const chats = new Set(botChats.get(id)?.map((chat) => chat.id));
+    return <DecisionBell name={name} decisions={decisions.filter((item) => chats.has(decisionChat(item)))}
+      onOpen={openDecision} className={className} />;
+  };
   return (
     <>
       <Suspense fallback={null}>
@@ -112,7 +144,6 @@ export function AgentSidebar({
         {searchOpen && <SidebarSearch sidebar={sidebar} />}
 
         <div className="flex min-h-0 flex-1 flex-col px-1">
-          <AgentNeedsYou onOpen={openDecision} />
           {(() => {
             const query = search.trim();
             const textQuery = query.toLocaleLowerCase('es');
@@ -216,6 +247,7 @@ export function AgentSidebar({
                         </button>;
                       }}
                     </BotHoverCard>
+                    {bell(profile.id, profile.name)}
                     {historyToggle(profile.id, profile.name, BOT_HEADER_BUTTON)}
                     {menu.unread && (
                       <span aria-hidden="true" className="mx-1 h-2 w-2 shrink-0 rounded-full bg-[var(--accent-primary)]" />
@@ -268,6 +300,7 @@ export function AgentSidebar({
                       </button>;
                     }}
                   </BotHoverCard>
+                  {bell(profile.id, profile.name, 'absolute right-1 top-7')}
                   {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} absolute left-1 top-1.5 !size-5`)}
                 </SidebarItemMenu>
               );
@@ -320,6 +353,7 @@ export function AgentSidebar({
                     {agentsCollapsed && !searchOpen ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                     Bots
                   </button>
+                  {bell(DEFAULT_BOT, 'Antares')}
                   <WithHoverTooltip label="Buscar en Bots" shortcut="Ctrl+K">
                     <button
                       type="button"

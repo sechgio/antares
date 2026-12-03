@@ -1,4 +1,4 @@
-import { type ComponentProps } from 'react';
+import { type ComponentProps, type ReactNode } from 'react';
 import { ArrowDown } from 'lucide-react';
 import {
   agentApi,
@@ -71,6 +71,7 @@ export function AgentTranscript({
   acceptedProposals,
   onReviewProfile,
   onOpenProfile,
+  decisions,
 }: {
   transcript: ReturnType<typeof useAgentTranscript>;
   admitting: boolean;
@@ -94,6 +95,7 @@ export function AgentTranscript({
   acceptedProposals: Record<string, string>;
   onReviewProfile: (proposal: AgentProfileProposal) => void;
   onOpenProfile: (profile: AgentProfile) => Promise<void>;
+  decisions: ReactNode;
 }) {
   const {
     earlier,
@@ -323,6 +325,7 @@ export function AgentTranscript({
         {!showHero && plan && (
           <PlanCard plan={plan} running={running && !messagesStale} evidenceAction={planEvidenceAction} />
         )}
+        {decisions}
         {pending.map((a) => (
           <div key={a.id} id={`agent-approval-${a.id}`}>
             <ApprovalCard
