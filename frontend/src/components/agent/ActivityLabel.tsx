@@ -65,7 +65,7 @@ export default function ActivityLabel({ text, className = '' }: { text: string; 
   return (
     <span className={`agent-activity-frame ${className}`} style={width ? { width } : undefined}>
       <span key={roll.current} className="agent-activity-roll" data-previous={roll.previous}>
-        <span ref={labelRef} className="agent-activity-label agent-activity-shimmer block truncate">
+        <span ref={labelRef} className="agent-activity-label agent-activity-shimmer inline-block max-w-full truncate align-top">
           {roll.current}
         </span>
       </span>

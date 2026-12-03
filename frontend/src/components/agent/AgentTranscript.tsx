@@ -145,7 +145,7 @@ export function AgentTranscript({
   return (
     <>
       {session && earlier && (
-        <div className="mx-auto flex w-full max-w-[768px] justify-end px-4">
+        <div className="mx-auto flex w-full max-w-[880px] justify-end px-4">
           <Button size="sm" variant="ghost" onClick={jumpToEnd}>
             Volver a mensajes recientes
           </Button>
@@ -175,7 +175,7 @@ export function AgentTranscript({
         role="region"
         aria-label="Mensajes"
         tabIndex={-1}
-        className="custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-4 pb-3 pt-3 [&>*]:mx-auto [&>*]:max-w-[768px]"
+        className="custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-4 pb-3 pt-3 [&>*]:mx-auto [&>*]:max-w-[880px]"
       >
         {(earlier ? earlier.before : before) !== null && (
           <div className="flex justify-center">
@@ -225,7 +225,6 @@ export function AgentTranscript({
             const newDay = !!label && (!previous?.ts || dayLabel(previous.ts) !== label);
             const results = turnArtifacts.get(turn.key);
             const panels = turnPanels.get(turn.key);
-            const widePanel = panels?.some((panel) => panel.type === 'page' || panel.type === 'table') === true;
             const entryIds = (turn.role === 'user' ? [turn.message] : turn.messages).flatMap((message) =>
               message.id === undefined ? [] : [message.id],
             );
@@ -239,7 +238,7 @@ export function AgentTranscript({
                 id={`agent-turn-${turn.key}`}
                 data-entry-ids={entryIds.join(' ')}
                 tabIndex={-1}
-                className={`agent-transcript-turn space-y-4${widePanel ? ' agent-transcript-turn--panel' : ''}`}
+                className="agent-transcript-turn space-y-4"
               >
                 {newDay && <DaySeparator label={label} />}
                 {first.handoff ? (

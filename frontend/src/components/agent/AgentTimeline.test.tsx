@@ -1202,6 +1202,7 @@ it('deja un panel respondido deshabilitado y marcado al re-renderizarlo desde la
   expect(panel).toHaveAttribute('data-panel-state', 'answered');
   expect(within(panel).getByText('Respondido')).toBeVisible();
   expect(within(panel).getByRole('button', { name: 'PDF' })).toHaveAttribute('aria-pressed', 'true');
+  expect(within(panel).queryByRole('button', { name: 'Excel' })).toBeNull();
   for (const button of within(panel).getAllByRole('button')) expect(button).toBeDisabled();
 });
 
@@ -1409,8 +1410,47 @@ it('coloca cada panel en el turno de su llamada', () => {
     { role: 'user', content: 'Hola', ts: 1 }, ...panelTurn,
     { role: 'user', content: 'Sigue', ts: 3 }, { role: 'assistant', content: 'Listo', ts: 4 },
   ]);
-  const placed = placePanels(turns, [makePanel('choice', {}), makePanel('table', {}, { id: 'p2', call_id: 'perdida' })]);
+  const placed = placePanels(turns, [makePanel('choice', {}), makePanel('table', {}, { id: 'p2', call_id: 'perdida', created_at: 4 })]);
   const [first, second] = turns.filter((turn) => turn.role === 'assistant');
   expect(placed.get(first.key)?.map((panel) => panel.id)).toEqual(['p1']);
   expect(placed.get(second.key)?.map((panel) => panel.id)).toEqual(['p2']);
+});
+
+it('no arrastra al turno actual los paneles de mensajes anteriores sin cargar', () => {
+  const turns = groupTurns([{ role: 'user', content: 'Grafica', ts: 10 }, { role: 'assistant', content: 'Listo', ts: 11 }]);
+  const old = makePanel('page', {}, { id: 'vieja', call_id: 'no-cargada', created_at: 5 });
+  expect([...placePanels(turns, [old]).values()].flat()).toEqual([]);
+  const unlinked = makePanel('table', {}, { id: 'suelta', call_id: 'perdida', created_at: 12 });
+  expect([...placePanels(turns, [unlinked], false).values()].flat()).toEqual([]);
+});
+
+it('coloca por hora el panel cuyo id de llamada se repite en varios turnos', () => {
+  const call = (ts: number): AgentMessage => ({ role: 'assistant', content: '', ts, tool_calls: [
+    { id: 'call_0', name: 'page_create', params: {}, gated: false, status: 'done' }] });
+  const turns = groupTurns([
+    { role: 'user', content: 'Primera', ts: 1 }, call(2),
+    { role: 'user', content: 'Segunda', ts: 5 }, call(6),
+  ]);
+  const [first, second] = turns.filter((turn) => turn.role === 'assistant');
+  const placed = placePanels(turns, [
+    makePanel('page', {}, { id: 'a', call_id: 'call_0', created_at: 3 }),
+    makePanel('page', {}, { id: 'b', call_id: 'call_0', created_at: 7 }),
+  ]);
+  expect(placed.get(first.key)?.map((panel) => panel.id)).toEqual(['a']);
+  expect(placed.get(second.key)?.map((panel) => panel.id)).toEqual(['b']);
+});
+
+it('pinta el panel entre el texto que lo anuncia y el que viene después', () => {
+  const messages: AgentMessage[] = [
+    { role: 'assistant', content: 'Antes de la tabla', ts: 1, tool_calls: [
+      { id: 'show', name: 'panel_show', params: {}, gated: false, status: 'done' }] },
+    { role: 'assistant', content: 'Después de la tabla', ts: 2 },
+  ];
+  render(<AssistantTurn messages={messages} compact sessionId="s1" onPanelRespond={vi.fn()}
+    panels={[makePanel('table', { title: 'Datos', columns: ['A'], rows: [['1']] })]} />);
+  const panel = screen.getByRole('region', { name: 'Datos' });
+  const before = screen.getByText('Antes de la tabla');
+  const after = screen.getByText('Después de la tabla');
+  expect(before.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(panel.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

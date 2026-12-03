@@ -457,13 +457,30 @@ it('sugiere conectores y servidores MCP con @ e inserta la mención que habilita
   editComposer(composer, 'Revisa @gma');
   expect(screen.getByRole('option', { name: /Gmail\s*Buscar y leer correos/ })).toHaveAttribute('aria-selected', 'true');
   fireEvent.keyDown(composer, { key: 'Enter' });
-  expect(composer.textContent).toBe('Revisa @gmail ');
+  expect(composer.textContent).toBe('Revisa Gmail ');
+  expect(within(composer).getByText('Gmail').querySelector('svg')).toBeInTheDocument();
   editComposer(composer, 'Busca con @mi');
   await act(async () => {});
   expect(screen.getByRole('option', { name: /Mi Servidor\s*Servidor MCP · 3 herramientas/ })).toBeVisible();
   fireEvent.keyDown(composer, { key: 'Tab' });
-  expect(composer.textContent).toBe('Busca con @mi-servidor ');
+  expect(composer.textContent).toBe('Busca con Mi Servidor ');
   expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.keyDown(composer, { key: 'Enter' }); });
+  expect(agentApi.agentMessageSend).toHaveBeenCalledExactlyOnceWith(session.id, 'Busca con @mi-servidor', expect.any(String), []);
+});
+
+it('muestra como chip con icono un conector escrito a mano, pero no un correo', async () => {
+  localStorage.setItem('antares-agent-session', session.id);
+  localStorage.setItem('antares-agent-draft:s1', 'Usa @airtable y @gmail con ana@gmail.com');
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  vi.spyOn(mcpApi, 'mcpServersList').mockResolvedValue({ servers: [{
+    id: 'srv', name: 'Airtable', transport: 'http', url: 'https://mcp.airtable.com/mcp', command: '', args: [], secret_keys: [], tools_count: 3,
+  }] });
+  render(<AgentView />);
+  const composer = screen.getByRole('textbox', { name: 'Mensaje para el agente' });
+  await waitFor(() => expect(composer.textContent).toBe('Usa Airtable y Gmail con ana@gmail.com'));
+  expect(within(composer).getByText('Airtable').querySelector('svg')).toBeInTheDocument();
+  expect(localStorage.getItem('antares-agent-draft:s1')).toBe('Usa @airtable y @gmail con ana@gmail.com');
 });
 
 it('distingue bots con nombres repetidos y conserva el texto después del cursor', async () => {
@@ -3373,26 +3390,6 @@ it('invoca una skill con «/»: filtra el catálogo, elige con el teclado y env�
   await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
   expect(agentApi.agentMessageSend).toHaveBeenCalledExactlyOnceWith(session.id, 'Revisa el contrato', expect.any(String), [], false, 'a'.repeat(24));
   expect(screen.queryByLabelText('Skill activa')).not.toBeInTheDocument();
-});
-
-it('ensancha turnos con paneles de tabla o página sin ensanchar paneles de elección', async () => {
-  const tablePanel: AgentPanel = { id: 'p-table', session_id: 's1', call_id: 'table-call', type: 'table',
-    props: { title: 'Órdenes', columns: ['OT'], rows: [[1603]] }, status: 'open', response: null, created_at: 1 };
-  const choicePanel: AgentPanel = { id: 'p-choice', session_id: 's1', call_id: 'choice-call', type: 'choice',
-    props: { prompt: '¿Qué formato?', options: ['PDF', 'Excel'] }, status: 'open', response: null, created_at: 1 };
-  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, panels: [tablePanel, choicePanel], messages: [
-    { role: 'user', content: 'Exporta el informe', ts: 1 },
-    { role: 'assistant', content: '', ts: 2, tool_calls: [{ id: 'table-call', name: 'panel_show', params: {}, gated: false, status: 'done' }] },
-    { role: 'user', content: 'Sigue', ts: 3 },
-    { role: 'assistant', content: '', ts: 4, tool_calls: [{ id: 'choice-call', name: 'panel_show', params: {}, gated: false, status: 'done' }] },
-  ] });
-  render(<AgentView />);
-  await act(async () => {});
-  await clickChat('Primera');
-  const table = await screen.findByRole('region', { name: 'Órdenes' });
-  const choice = await screen.findByRole('region', { name: '¿Qué formato?' });
-  expect(table.closest('.agent-transcript-turn')).toHaveClass('agent-transcript-turn--panel');
-  expect(choice.closest('.agent-transcript-turn')).not.toHaveClass('agent-transcript-turn--panel');
 });
 
 it('responde un panel del chat como mensaje de usuario con referencia al panel', async () => {

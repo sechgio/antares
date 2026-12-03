@@ -743,7 +743,7 @@ export const agentApi = {
     _invoke<{ tools: AgentToolSpec[] }>('agent_tools_set', { session_id, names }),
 
   agentBrowser: (action: 'state' | 'bounds' | 'tab' | 'new' | 'close' | 'control' | 'allow' | 'open' | 'back' | 'forward' | 'reload',
-    extra: { url?: string; user?: boolean; tab?: string; bounds?: AgentBrowserBounds | null } = {}) =>
+    extra: { url?: string; user?: boolean; tab?: string; bounds?: AgentBrowserBounds | null; hidden?: boolean } = {}) =>
     _invoke<AgentBrowserState>('agent_browser', { action, ...extra }),
   agentBrowserCapture: () =>
     _invoke<{ png_base64: string; width: number; height: number; url: string; title: string }>('agent_browser', { action: 'capture' }),

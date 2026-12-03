@@ -92,6 +92,7 @@ function makeElectronStub() {
         webContents: fakeContents(ses),
         partition: ses.partitionId,
         setBounds() {},
+        setVisible() {},
         getBounds: () => ({ width: 1280, height: 860 }),
       };
       views.push(view);

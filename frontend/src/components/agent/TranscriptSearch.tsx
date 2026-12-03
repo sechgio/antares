@@ -42,7 +42,7 @@ export default function TranscriptSearch({
   return (
     <section
       aria-label="Búsqueda en la conversación"
-      className="mx-auto w-full max-w-[768px] px-4 pb-2"
+      className="mx-auto w-full max-w-[880px] px-4 pb-2"
       onKeyDown={(event) => {
         if (event.key === 'Escape') onClose();
       }}

@@ -29,32 +29,57 @@ it('revierte la selección si falla su persistencia y muestra sólo las claves p
   expect(screen.getByText('Claves: API_KEY')).toBeInTheDocument();
 });
 
-it('el JSON conserva argumentos con espacios y separa los secretos', async () => {
+it('pegar un JSON mcpServers registra los servidores marcados con sus secretos cifrados aparte', async () => {
   const add = vi.spyOn(mcpApi, 'mcpServerAdd').mockResolvedValue({ server: { id: 's2', name: 'Otro', transport: 'stdio', url: '', command: 'python', args: [], secret_keys: [], tools_count: null } });
   render(<McpServersView />);
   fireEvent.click(screen.getByRole('button', { name: 'Añadir servidor' }));
-  fireEvent.click(screen.getByRole('button', { name: 'JSON' }));
-  fireEvent.change(screen.getByRole('textbox', { name: 'Configuración JSON del servidor' }), { target: { value: JSON.stringify({ name: 'Otro', transport: 'stdio', command: 'python', args: ['archivo con espacios.py'] }) } });
-  fireEvent.click(screen.getByRole('button', { name: 'Formulario' }));
-  expect(screen.getByRole('textbox', { name: 'Nombre del servidor' })).toHaveValue('Otro');
-  fireEvent.click(screen.getByRole('button', { name: 'JSON' }));
-  expect(JSON.parse((screen.getByRole('textbox', { name: 'Configuración JSON del servidor' }) as HTMLTextAreaElement).value).args).toEqual(['archivo con espacios.py']);
-  fireEvent.change(screen.getByRole('textbox', { name: 'Secretos del servidor' }), { target: { value: 'API_KEY=secret' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Registrar servidor' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Importar desde JSON' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Configuración del servidor' }), { target: { value: JSON.stringify({ mcpServers: {
+    local: { command: 'python', args: ['archivo con espacios.py'], env: { API_KEY: 'secret' } },
+    remoto: { url: 'https://mcp.example.com/mcp' },
+  } }) } });
+  const found = screen.getByRole('list', { name: 'Servidores encontrados' });
+  fireEvent.click(within(found).getAllByRole('checkbox')[1]);
+  fireEvent.click(screen.getByRole('button', { name: 'Añadir 1 conector' }));
   await waitFor(() => expect(dialogConfirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Ejecución nativa en tu equipo' })));
-  await waitFor(() => expect(add).toHaveBeenCalledWith(expect.objectContaining({ args: ['archivo con espacios.py'], secrets: { env: { API_KEY: 'secret' } } })));
+  await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+  expect(add).toHaveBeenCalledWith({ name: 'local', transport: 'stdio', command: 'python', args: ['archivo con espacios.py'], secrets: { env: { API_KEY: 'secret' } } });
+});
+
+it('una URL se registra como servidor remoto sin pedir confirmación de ejecución nativa', async () => {
+  const add = vi.spyOn(mcpApi, 'mcpServerAdd').mockResolvedValue({ server: { id: 's4', name: 'Example', transport: 'http', url: 'https://mcp.example.com/mcp', command: '', args: [], secret_keys: [], tools_count: null } });
+  render(<McpServersView />);
+  fireEvent.click(screen.getByRole('button', { name: 'Añadir servidor' }));
+  expect(screen.getByRole('button', { name: 'Añadir conector' })).toBeDisabled();
+  fireEvent.change(screen.getByRole('textbox', { name: 'URL del servidor' }), { target: { value: 'https://mcp.example.com/mcp' } });
+  expect(screen.getByRole('textbox', { name: 'Nombre del conector' })).toHaveValue('Example');
+  fireEvent.click(screen.getByRole('button', { name: 'Añadir conector' }));
+  await waitFor(() => expect(add).toHaveBeenCalledWith({ name: 'Example', transport: 'http', url: 'https://mcp.example.com/mcp' }));
+  expect(dialogConfirm).not.toHaveBeenCalled();
 });
 
 it('no registra un servidor stdio si se rechaza la confirmación de ejecución nativa', async () => {
-  const add = vi.spyOn(mcpApi, 'mcpServerAdd').mockResolvedValue({ server: { id: 's3', name: 'Local', transport: 'stdio', url: '', command: 'python', args: [], secret_keys: [], tools_count: null } });
+  const add = vi.spyOn(mcpApi, 'mcpServerAdd');
   dialogConfirm.mockResolvedValueOnce(false);
   render(<McpServersView />);
   fireEvent.click(screen.getByRole('button', { name: 'Añadir servidor' }));
-  fireEvent.change(screen.getByRole('textbox', { name: 'Nombre del servidor' }), { target: { value: 'Local' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Registrar servidor' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Importar desde JSON' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Configuración del servidor' }), { target: { value: 'python mcp.py' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Usar configuración' }));
+  expect(screen.getByRole('textbox', { name: 'Comando' })).toHaveValue('python');
+  fireEvent.click(screen.getByRole('button', { name: 'Añadir conector' }));
   await waitFor(() => expect(dialogConfirm).toHaveBeenCalled());
   expect(add).not.toHaveBeenCalled();
   expect(addToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+});
+
+it('muestra por qué no reconoce lo pegado y no deja añadir', () => {
+  render(<McpServersView />);
+  fireEvent.click(screen.getByRole('button', { name: 'Añadir servidor' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Importar desde JSON' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Configuración del servidor' }), { target: { value: '{ roto' } });
+  expect(screen.getByRole('alert')).toHaveTextContent('El JSON no es válido');
+  expect(screen.getByRole('button', { name: 'Usar configuración' })).toBeDisabled();
 });
 
 it('«Permitir» guarda una regla con alcance mcp y la marca de escritura se ve', async () => {

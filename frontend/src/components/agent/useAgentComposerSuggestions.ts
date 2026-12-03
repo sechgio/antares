@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { mcpApi, type McpServer } from '../../api/mcpApi';
+import { hasProviderGlyph } from '../connections/connectionIcons';
 import { agentApi, type AgentProfile, type AgentSkill } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
@@ -7,10 +8,12 @@ import { useConversationDrafts } from './useConversationDrafts';
 import { type AgentComposerInputHandle } from './AgentComposerInput';
 import { useComposerAutocomplete, type ComposerSuggestion } from './useComposerAutocomplete';
 
+export type ConnectorMention = { mention: string; label: string; detail: string; brand: string | null };
+
 type ComposerOption =
   | { kind: 'bot'; profile: AgentProfile }
   | { kind: 'skill'; skill: AgentSkill }
-  | { kind: 'connector'; mention: string; label: string; detail: string; brand: string | null };
+  | ({ kind: 'connector' } & ConnectorMention);
 
 const CONNECTOR_MENTIONS = [
   ['drive', 'Google Drive', 'google', 'Buscar, descargar y subir archivos'],
@@ -33,6 +36,14 @@ function fuzzyGaps(query: string, text: string): number | null {
   }
   return gaps;
 }
+const normalizeBotName = (value: string) =>
+  value
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLocaleLowerCase('es')
+    .trim()
+    .replace(/[\s_]+/g, '-');
+
 export function useAgentComposerSuggestions({
   draft,
   drafts,
@@ -53,13 +64,21 @@ export function useAgentComposerSuggestions({
 
   const suggestionsRef = useRef<HTMLDivElement | null>(null);
 
-  const normalizeBotName = (value: string) =>
-    value
-      .normalize('NFKD')
-      .replace(/\p{M}/gu, '')
-      .toLocaleLowerCase('es')
-      .trim()
-      .replace(/[\s_]+/g, '-');
+  const connectors = useMemo<ConnectorMention[]>(
+    () => [
+      ...CONNECTOR_MENTIONS.map(([mention, label, brand, detail]) => ({ mention, label, detail, brand })),
+      ...mcpServers.map((server) => {
+        const mention = normalizeBotName(server.name);
+        return {
+          mention,
+          label: server.name,
+          detail: `Servidor MCP${server.tools_count === null ? '' : ` · ${server.tools_count} herramientas`}`,
+          brand: hasProviderGlyph(mention) ? mention : null,
+        };
+      }),
+    ],
+    [mcpServers],
+  );
   const composer = useComposerAutocomplete<ComposerOption>(draft, [
     {
       id: 'bot',
@@ -70,25 +89,10 @@ export function useAgentComposerSuggestions({
           .filter((profile) => normalizeBotName(profile.name).includes(query))
           .slice(0, 6)
           .map((profile) => ({ kind: 'bot' as const, profile }));
-        const connectors = [
-          ...CONNECTOR_MENTIONS.map(([mention, label, brand, detail]) => ({
-            kind: 'connector' as const,
-            mention,
-            label,
-            detail,
-            brand,
-          })),
-          ...mcpServers.map((server) => ({
-            kind: 'connector' as const,
-            mention: normalizeBotName(server.name),
-            label: server.name,
-            detail: `Servidor MCP${server.tools_count === null ? '' : ` · ${server.tools_count} herramientas`}`,
-            brand: null,
-          })),
-        ]
+        const matches = connectors
           .filter((item) => item.mention.includes(query) || normalizeBotName(item.label).includes(query))
           .slice(0, 10);
-        return [...bots, ...connectors];
+        return [...bots, ...matches.map((item) => ({ kind: 'connector' as const, ...item }))];
       },
     },
     {
@@ -125,8 +129,8 @@ export function useAgentComposerSuggestions({
   }, [selectedOptionId]);
   const skillsOpen = autocomplete?.id === 'skill';
   const mentionsOpen = autocomplete?.id === 'bot';
+  // Also loads on mount so a restored draft can show its MCP mentions as chips.
   useEffect(() => {
-    if (!mentionsOpen) return;
     let alive = true;
     mcpApi
       .mcpServersList()
@@ -180,5 +184,6 @@ export function useAgentComposerSuggestions({
     skills,
     pickSuggestion,
     draftRef,
+    connectors,
   };
 }

@@ -101,7 +101,7 @@ export function useAgentTranscript({
       ),
     [turns, artifacts, panels, before, earlier],
   );
-  const turnPanels = useMemo(() => placePanels(turns, panels), [turns, panels]);
+  const turnPanels = useMemo(() => placePanels(turns, panels, !earlier), [turns, panels, earlier]);
   const [lastTurn] = turns.filter((turn) => turn.role !== 'user' || !turn.message.received).slice(-1);
   const questionTurn =
     questions.length &&

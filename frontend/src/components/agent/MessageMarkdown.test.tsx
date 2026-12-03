@@ -98,7 +98,7 @@ it('renderiza tablas con alineación, código y barras escapadas sin interpretar
   expect(screen.getByText('Listo').tagName).toBe('STRONG');
   expect(screen.getByText('<img src=x>')).toBeVisible();
   expect(screen.queryByRole('img')).toBeNull();
-  expect(screen.getByRole('region', { name: 'Tabla de la respuesta' })).toHaveAttribute('tabindex', '0');
+  expect(screen.getByRole('region', { name: 'Tabla de la respuesta' })).not.toHaveClass('overflow-x-auto');
 });
 
 it('espera el separador de tabla y conserva celdas incompletas al recibir texto', () => {
@@ -302,6 +302,32 @@ it('comparte los anchos de columna entre tablas con las mismas cabeceras', () =>
     '| # | Título |\n|---|---|\n| 1 | Corto |\n\nTexto\n\n| # | Título |\n|---|---|\n| 2 | Un título bastante más largo |',
   );
   expect([...columns.values()]).toEqual([['9.68%', '90.32%']]);
+});
+
+it('da ancho legible al texto largo y no parte las cifras de una tabla', () => {
+  const text = '| Ítem | Código | Saldo | % avance |\n|---|---|---|---|\n'
+    + '| Alquiler de máquina de soldar con accesorios incluidos | SERV0059 | 129,397.20 | 46.08 % |';
+  render(<MessageMarkdown text={text} />);
+
+  expect(screen.getByRole('cell', { name: /Alquiler de máquina/ })).toHaveClass('is-prose');
+  expect(screen.getByRole('cell', { name: 'SERV0059' })).not.toHaveClass('is-numeric');
+  expect(screen.getByRole('cell', { name: '129,397.20' })).toHaveClass('is-numeric');
+  expect(screen.getByRole('cell', { name: '46.08 %' })).toHaveStyle({ textAlign: 'right' });
+  expect(screen.getByRole('columnheader', { name: 'Saldo' })).toHaveStyle({ textAlign: 'right' });
+});
+
+it('muestra cada fila como tarjeta cuando la tabla no cabe, sin scroll lateral', () => {
+  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900);
+  const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+  const text = '| Ítem | Código | Saldo |\n|---|---|---|\n'
+    + '| Alquiler de máquina de soldar con accesorios incluidos | SERV0059 | 129,397.20 |';
+  render(<MessageMarkdown text={text} />);
+
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.getByText('Alquiler de máquina de soldar con accesorios incluidos')).toHaveClass('agent-markdown-cards__title');
+  expect(screen.getByText('Saldo').nextElementSibling).toHaveTextContent('129,397.20');
+  scroll.mockRestore();
+  client.mockRestore();
 });
 
 it('no alterna entre tabla y lista mientras llega una tabla de enlaces', () => {

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AlertCircle, ChevronRight } from 'lucide-react';
+import { AlertCircle, ChevronRight, LoaderCircle, Plus } from 'lucide-react';
 import { onNotify } from '../../api';
 import { connectionsApi, type ConnectionCategory, type ConnectionProviderSpec } from '../../api/connectionsApi';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
 import { useDialog } from '../../hooks/useDialog';
-import ConnectionDetail from './ConnectionDetail';
+import ConnectionDetail, { type ConnectOutcome } from './ConnectionDetail';
+import McpServerDialog from './McpServerDialog';
 import McpServersView from './McpServersView';
 import { ProviderIcon } from './connectionIcons';
 import {
@@ -14,6 +15,7 @@ import {
   CATALOG_ROW,
   CATALOG_WIDTH,
   CatalogHeader,
+  CatalogToolbar,
   ChipRow,
   FilterChip,
   PILL_QUIET,
@@ -46,16 +48,18 @@ function stateLabel(p: ConnectionProviderSpec): string {
 }
 
 type RowTone = 'connected' | 'attention' | 'idle';
+/** Qué hace la píldora: abrir el detalle o empezar el inicio de sesión sin pasos previos (como «Add» en Orca). */
+type RowAction = 'manage' | 'connect' | 'setup' | 'wait';
 
 // Lo que dice una fila: su tono, la línea de estado bajo el nombre y la acción de la píldora.
-function rowView(p: ConnectionProviderSpec, connecting?: boolean): { tone: RowTone; status: string | null; action: string } {
-  if (p.connected) return { tone: 'connected', status: p.account || 'Conectada', action: 'Gestionar' };
+function rowView(p: ConnectionProviderSpec, connecting?: boolean): { tone: RowTone; status: string | null; label: string; action: RowAction } {
+  if (p.connected) return { tone: 'connected', status: p.account || 'Conectada', label: 'Gestionar', action: 'manage' };
   const attention = p.health ? p.health === 'needs_auth' : p.state === 'missing_scopes' || p.state === 'reauth_required';
-  if (connecting) {
-    return { tone: attention ? 'attention' : 'idle', status: 'Conectando…', action: attention ? 'Reconectar' : 'Conectando…' };
-  }
-  if (attention) return { tone: 'attention', status: stateLabel(p), action: 'Reconectar' };
-  return { tone: 'idle', status: p.agent_tools === 'none' ? 'Sin herramientas del agente' : null, action: 'Conectar' };
+  const tone: RowTone = attention ? 'attention' : 'idle';
+  if (connecting) return { tone, status: 'Termina en el navegador', label: 'Esperando…', action: 'wait' };
+  if (!p.configured) return { tone, status: null, label: 'Configurar', action: 'setup' };
+  if (attention) return { tone, status: stateLabel(p), label: 'Reconectar', action: 'connect' };
+  return { tone, status: null, label: 'Conectar', action: 'connect' };
 }
 
 const STATUS_TONE: Record<RowTone, string> = {
@@ -74,35 +78,48 @@ const STATUS_MARK: Record<RowTone, ReactNode> = {
   idle: null,
 };
 
+const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]';
+
 function Row({
   p,
   connecting,
   onOpen,
+  onConnect,
 }: {
   p: ConnectionProviderSpec;
   connecting?: boolean;
   onOpen: (p: ConnectionProviderSpec) => void;
+  onConnect: (p: ConnectionProviderSpec) => void;
 }) {
-  const { tone, status, action } = rowView(p, connecting);
+  const { tone, status, label, action } = rowView(p, connecting);
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(p)}
-      title={p.description}
-      className={`group w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${CATALOG_ROW}`}
-    >
-      <ProviderIcon providerId={p.id} label={p.label} size={40} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-base font-semibold leading-snug text-[var(--text-primary)]">{p.label}</span>
-        {status && (
+    <div className={CATALOG_ROW}>
+      <button type="button" onClick={() => onOpen(p)} title={p.description}
+        className={`flex min-w-0 flex-1 items-center gap-3.5 rounded-lg text-left ${FOCUS}`}>
+        <span className="relative shrink-0">
+          <ProviderIcon providerId={p.id} label={p.label} size={40} />
+          {p.connected && (
+            <span className="absolute -bottom-1 -right-1 size-3.5 rounded-full bg-[var(--accent-green)] ring-2 ring-[var(--bg-base)]" aria-hidden />
+          )}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-base font-semibold leading-snug text-[var(--text-primary)]">{p.label}</span>
           <span className={`mt-0.5 flex items-center gap-1.5 truncate text-xs ${STATUS_TONE[tone]}`}>
             {STATUS_MARK[tone]}
-            <span className="truncate">{status}</span>
+            <span className="truncate">{status ?? p.description}</span>
           </span>
-        )}
-      </span>
-      <span className={`${CATALOG_PILL} ${PILL_TONE[tone]}`}>{action}</span>
-    </button>
+        </span>
+      </button>
+      <button
+        type="button"
+        aria-label={`${label} ${p.label}`}
+        onClick={() => (action === 'connect' ? onConnect(p) : onOpen(p))}
+        className={`group ${CATALOG_PILL} ${PILL_TONE[tone]} gap-1.5 ${FOCUS}`}
+      >
+        {action === 'wait' && <LoaderCircle size={13} className="animate-spin" aria-hidden />}
+        {label}
+      </button>
+    </div>
   );
 }
 
@@ -129,6 +146,11 @@ function ConnectedSummary({ connected, onClick }: { connected: ConnectionProvide
   );
 }
 
+function emptyMessage(hasProviders: boolean, query: string): string {
+  if (!hasProviders) return 'No hay complementos configurados en el catálogo.';
+  return query ? `Sin resultados para «${query}».` : 'Todavía no hay complementos conectados.';
+}
+
 export default function ConnectionsView({ detailId, onDetailChange, onProvidersChange }: Props) {
   const { addToast } = useToast();
   const { confirm } = useDialog();
@@ -138,6 +160,10 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
   const [refreshing, setRefreshing] = useState(false);
   const [connecting, setConnecting] = useState<string | null>(null);
   const [awaitingId, setAwaitingId] = useState<string | null>(null);
+  const [authUrl, setAuthUrl] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<{ id: string; result: ConnectOutcome } | null>(null);
+  const [addingServer, setAddingServer] = useState(false);
+  const [serversKey, setServersKey] = useState(0);
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
 
@@ -147,7 +173,11 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
       setProviders(res.providers);
       setCategories(res.categories);
       onProvidersChange?.(res.providers);
-      setAwaitingId((id) => (id && res.providers.some((p) => p.id === id && p.connected) ? null : id));
+      setAwaitingId((id) => {
+        if (!id || !res.providers.some((p) => p.id === id && p.connected)) return id;
+        setOutcome({ id, result: { kind: 'done' } });
+        return null;
+      });
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudieron cargar los complementos'), type: 'error' });
     } finally {
@@ -161,8 +191,13 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
       if (method !== 'connections.changed') return;
       const payload = (params ?? {}) as { error?: string; provider?: string };
       if (payload.error) {
-        addToast({ message: payload.error, type: 'error' });
-        if (payload.provider) setAwaitingId((id) => (id === payload.provider ? null : id));
+        const failed = payload.provider;
+        if (failed) {
+          setAwaitingId((id) => (id === failed ? null : id));
+          setOutcome({ id: failed, result: { kind: 'failed', error: payload.error } });
+        } else {
+          addToast({ message: payload.error, type: 'error' });
+        }
       }
       void refresh();
     });
@@ -187,34 +222,36 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
       });
       addToast({ message: `Credenciales de ${p.label} guardadas cifradas`, type: 'success' });
       await refresh();
+      return true;
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudieron guardar las credenciales'), type: 'error' });
+      return false;
     }
   };
 
+  // Como «Add» en Orca: abre el detalle y arranca el inicio de sesión; la pantalla del proveedor es el consentimiento.
+  // Solo ampliar a envío de correo pide confirmación, porque deja al agente mandar mensajes en tu nombre.
   const connect = async (p: ConnectionProviderSpec, enableMail = false) => {
-    const scopes = enableMail ? [...p.scopes, ...(p.mail_scopes ?? [])] : p.scopes;
-    const permissions = scopes.length ? ` Permisos solicitados: ${scopes.join(', ')}.` : '';
-    const ok = await confirm({
-      title: `Autorizar ${p.label}`,
-      description:
-        `Se abrirá tu navegador para iniciar sesión en ${p.label}.${permissions} ` +
-        `Al completar el acceso volverás a Antares; los tokens se guardan cifrados en este equipo. `,
-      confirmLabel: 'Abrir navegador y autorizar',
-      cancelLabel: 'Cancelar',
-    });
-    if (!ok) return;
+    if (enableMail) {
+      const ok = await confirm({
+        title: `Activar borradores y envío en ${p.label}`,
+        description: `Se abrirá el navegador para conceder estos permisos: ${(p.mail_scopes ?? []).join(', ')}. `
+          + 'El agente podrá preparar y enviar correos en tu nombre.',
+        confirmLabel: 'Abrir navegador y autorizar',
+        cancelLabel: 'Cancelar',
+      });
+      if (!ok) return;
+    }
+    onDetailChange(p.id);
+    setOutcome(null);
+    setAuthUrl(null);
     setConnecting(p.id);
     try {
       if (enableMail) await connectionsApi.connectionsMailEnable(p.id, true);
-      else await connectionsApi.connectionsConnect(p.id);
+      else setAuthUrl((await connectionsApi.connectionsConnect(p.id))?.url ?? null);
       setAwaitingId(p.id);
-      addToast({
-        message: `Se abrió el navegador para autorizar ${p.label}. Completa el acceso y vuelve aquí.`,
-        type: 'success',
-      });
     } catch (err) {
-      addToast({ message: errorMessage(err, `No se pudo iniciar la conexión con ${p.label}`), type: 'error' });
+      setOutcome({ id: p.id, result: { kind: 'failed', error: errorMessage(err, `No se pudo iniciar la conexión con ${p.label}`) } });
     } finally {
       setConnecting(null);
     }
@@ -285,33 +322,43 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
     <div className="relative h-full">
       <div className="custom-scrollbar h-full overflow-y-auto">
         <div className={CATALOG_WIDTH}>
-          <CatalogHeader
-            title="Complementos"
-            subtitle="Conecta tus aplicaciones para que el agente trabaje con ellas."
-            action={<ConnectedSummary connected={connected} onClick={() => setFilter('connected')} />}
-          />
+          <CatalogToolbar>
+            <CatalogHeader
+              title="Complementos"
+              subtitle="Conecta tus aplicaciones para que el agente trabaje con ellas."
+              action={<ConnectedSummary connected={connected} onClick={() => setFilter('connected')} />}
+            />
 
-          <div className="mt-5 flex items-center gap-1.5">
-            <SearchField value={search} onChange={setSearch} label="Buscar complementos" />
-            <RefreshButton busy={refreshing} label="Actualizar complementos" onClick={() => void reload()} />
-          </div>
+            <div className="mt-3 flex items-center gap-1.5">
+              <SearchField value={search} onChange={setSearch} label="Buscar complementos" />
+              <button
+                type="button"
+                onClick={() => setAddingServer(true)}
+                className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3.5 text-sm font-medium text-[var(--text-secondary)] transition-[color,background-color,transform] duration-150 hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] active:scale-[0.97]"
+              >
+                <Plus size={15} aria-hidden />
+                Añadir por URL
+              </button>
+              <RefreshButton busy={refreshing} label="Actualizar complementos" onClick={() => void reload()} />
+            </div>
 
-          <ChipRow label="Filtrar complementos">
-            <FilterChip active={filter === 'all'} onClick={() => setFilter('all')}>Todos</FilterChip>
-            <FilterChip active={filter === 'connected'} onClick={() => setFilter('connected')}>Conectados</FilterChip>
-            {usedCategories.map((c) => (
-              <FilterChip key={c.id} active={filter === `category:${c.id}`} onClick={() => setFilter(`category:${c.id}`)}>
-                {c.label}
-              </FilterChip>
-            ))}
-          </ChipRow>
+            <ChipRow label="Filtrar complementos">
+              <FilterChip active={filter === 'all'} onClick={() => setFilter('all')}>Todos</FilterChip>
+              <FilterChip active={filter === 'connected'} onClick={() => setFilter('connected')}>Conectados</FilterChip>
+              {usedCategories.map((c) => (
+                <FilterChip key={c.id} active={filter === `category:${c.id}`} onClick={() => setFilter(`category:${c.id}`)}>
+                  {c.label}
+                </FilterChip>
+              ))}
+            </ChipRow>
+          </CatalogToolbar>
 
           {loading ? (
             <RowSkeletons label="Cargando complementos" count={24} heading />
           ) : (
             <>
               {groups.map((g) => (
-                <section key={g.id} aria-label={g.label} className="mt-7">
+                <section key={g.id} aria-label={g.label} className="mt-4">
                   <SectionHeading>{g.label}</SectionHeading>
                   <div className={CATALOG_GRID}>
                     {g.items.map((p) => (
@@ -320,6 +367,7 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
                         p={p}
                         connecting={connecting === p.id || awaitingId === p.id}
                         onOpen={(prov) => onDetailChange(prov.id)}
+                        onConnect={(prov) => void connect(prov)}
                       />
                     ))}
                   </div>
@@ -328,18 +376,14 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
 
               {!groups.length && (
                 <p className="mt-12 text-center text-base text-[var(--text-muted)]">
-                  {providers.length
-                    ? search.trim()
-                      ? `Sin resultados para «${search.trim()}».`
-                      : 'Todavía no hay complementos conectados.'
-                    : 'No hay complementos configurados en el catálogo.'}
+                  {emptyMessage(providers.length > 0, search.trim())}
                 </p>
               )}
             </>
           )}
 
-          <div className="mt-10 border-t border-[var(--border-subtle)] pt-7">
-            <McpServersView />
+          <div className="mt-6 border-t border-[var(--border-subtle)] pt-5">
+            <McpServersView refreshKey={serversKey} onAdd={() => setAddingServer(true)} />
           </div>
         </div>
       </div>
@@ -348,6 +392,9 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
         <ConnectionDetail
           provider={detail}
           connecting={connecting === detail.id || awaitingId === detail.id}
+          authUrl={awaitingId === detail.id ? authUrl : null}
+          outcome={outcome?.id === detail.id ? outcome.result : null}
+          onDismissOutcome={() => setOutcome(null)}
           onConnect={(p, enableMail) => void connect(p, enableMail)}
           onDisableMail={async (p) => {
             try { await connectionsApi.connectionsMailEnable(p.id, false); }
@@ -356,8 +403,11 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
           onCancel={(p) => void cancel(p)}
           onDisconnect={(p) => void disconnect(p)}
           onSaveCreds={saveCreds}
-          onClose={() => onDetailChange(null)}
+          onClose={() => { setOutcome(null); onDetailChange(null); }}
         />
+      )}
+      {addingServer && (
+        <McpServerDialog onClose={() => setAddingServer(false)} onAdded={() => setServersKey((k) => k + 1)} />
       )}
     </div>
   );

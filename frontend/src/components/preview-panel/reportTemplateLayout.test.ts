@@ -90,4 +90,19 @@ describe('report.html adaptive photo grid layout', () => {
 
     expect(html).toContain('class="photo-grid layout-9"');
   });
+
+  it.each([
+    [6, 6],
+    [9, 9],
+    [12, 9],
+  ])('renders %i images with a filled layout capped at 9', (count, expected) => {
+    const images = Array.from({ length: count }, (_, i) => createMockFile(`f${i}.jpg`));
+    const imageUrls = images.map((_, i) => `url${i}`);
+
+    const html = renderPreviewHtml({ data: {}, images, imageUrls, customTemplate });
+
+    expect(html).toContain(`class="photo-grid layout-${expected}"`);
+    expect((html.match(/<div class="photo-item">/g) || []).length).toBe(expected);
+    expect(html).toContain(`.layout-${expected} .photo-item img`);
+  });
 });

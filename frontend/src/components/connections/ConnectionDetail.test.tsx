@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { ConnectionProviderSpec } from '../../api/connectionsApi';
 import ConnectionDetail from './ConnectionDetail';
@@ -11,9 +11,9 @@ const google: ConnectionProviderSpec = {
   configured: true, connected: false, state: 'disconnected', status_message: 'Cuenta desconectada',
 };
 
-function renderDetail(provider: ConnectionProviderSpec, onConnect = vi.fn()) {
-  render(<ConnectionDetail provider={provider} connecting={false} onConnect={onConnect} onDisconnect={vi.fn()}
-    onSaveCreds={vi.fn()} onClose={vi.fn()} />);
+function renderDetail(provider: ConnectionProviderSpec, onConnect = vi.fn(), onSaveCreds = vi.fn()) {
+  render(<ConnectionDetail provider={provider} connecting={false} onConnect={onConnect} onCancel={vi.fn()} onDisconnect={vi.fn()}
+    onSaveCreds={onSaveCreds} onClose={vi.fn()} />);
   return onConnect;
 }
 
@@ -25,8 +25,24 @@ it('con la app pública de Antares conecta directo sin pedir Client ID', () => {
   expect(onConnect).toHaveBeenCalledOnce();
 });
 
-it('sin app pública conserva el formulario de credenciales propio', () => {
+it('sin credenciales pide las de una app propia y no conecta hasta tener Client ID', () => {
   renderDetail({ ...google, configured: false });
   expect(screen.getByLabelText('Client ID de Google')).toBeInTheDocument();
-  expect(screen.getByText('Conectar con Google').closest('button')).toBeDisabled();
+  expect(screen.getByText('Dirección de retorno (Redirect URI)')).toBeInTheDocument();
+  expect(screen.queryByText('Conectar con Google')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Guardar y conectar' })).toBeDisabled();
+});
+
+it('guarda las credenciales y conecta con un solo clic, sin conectar si el guardado falla', async () => {
+  const p = { ...google, configured: false };
+  const onConnect = vi.fn();
+  const onSaveCreds = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  renderDetail(p, onConnect, onSaveCreds);
+  fireEvent.change(screen.getByLabelText('Client ID de Google'), { target: { value: 'id-123' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar y conectar' }));
+  await waitFor(() => expect(onSaveCreds).toHaveBeenCalledTimes(1));
+  expect(onConnect).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar y conectar' }));
+  await waitFor(() => expect(onConnect).toHaveBeenCalledWith(p));
+  expect(onSaveCreds).toHaveBeenLastCalledWith(p, { clientId: 'id-123', clientSecret: '' });
 });

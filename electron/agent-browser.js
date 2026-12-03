@@ -42,7 +42,7 @@ const { run } = require('./agent-browser-tools');
 async function browserAction(params, browser = module.exports) {
   const action = String(params?.action || 'state');
   if (action === 'state') return browser.state();
-  if (action === 'bounds') return browser.dock(params.bounds || null);
+  if (action === 'bounds') return browser.dock(params.bounds || null, params.hidden === true);
   if (action === 'tab') return browser.activateTab(params.tab);
   if (action === 'new') return browser.newTab();
   if (action === 'close') return browser.closeTab(params.tab);

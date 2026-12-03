@@ -22,6 +22,14 @@ function viewportBounds(element: HTMLElement) {
   };
 }
 
+function boundsMessage(bounds: ReturnType<typeof viewportBounds> | null, hidden: boolean) {
+  return {
+    key: (hidden ? 'hidden:' : '') + JSON.stringify(bounds),
+    shown: !!bounds && !hidden,
+    payload: hidden ? { bounds, hidden } : { bounds },
+  };
+}
+
 export default function useAgentBrowserViewport({
   viewportRef,
   panelRef,
@@ -35,6 +43,7 @@ export default function useAgentBrowserViewport({
 }) {
   const [frozenPage, setFrozenPage] = useState<string | null>(null);
   const [pagePaused, setPagePaused] = useState(false);
+  const [pageOnTop, setPageOnTop] = useState(false);
   const annotatingRef = useRef(false);
   const capturingRef = useRef(false);
   const frozenRef = useRef(false);
@@ -54,7 +63,9 @@ export default function useAgentBrowserViewport({
   }, []);
 
   useEffect(() => {
-    if (!open) releaseFrozen();
+    if (open) return;
+    releaseFrozen();
+    setPageOnTop(false);
   }, [open, releaseFrozen]);
 
   const dockViewport = useCallback(async () => {
@@ -66,9 +77,11 @@ export default function useAgentBrowserViewport({
       await agentApi.agentBrowser('bounds', { bounds });
       boundsKeyRef.current = JSON.stringify(bounds);
       dockedRef.current = true;
+      setPageOnTop(true);
       return true;
     } catch {
       dockedRef.current = false;
+      setPageOnTop(false);
       return false;
     }
   }, [viewportRef]);
@@ -78,22 +91,32 @@ export default function useAgentBrowserViewport({
     if (!element) return undefined;
     mountedRef.current = true;
     let frame = 0;
-    const sendBounds = (bounds: ReturnType<typeof viewportBounds> | null) => {
-      const key = JSON.stringify(bounds);
+    const sendBounds = (bounds: ReturnType<typeof viewportBounds> | null, hidden?: boolean) => {
+      const { key, shown, payload } = boundsMessage(bounds, hidden === true);
       if (key === boundsKeyRef.current) return null;
       boundsKeyRef.current = key;
-      dockedRef.current = !!bounds;
-      const request = agentApi.agentBrowser('bounds', { bounds });
-      void request.catch(() => {
-        dockedRef.current = false;
-        boundsKeyRef.current = '';
-      });
+      dockedRef.current = shown;
+      // The native page paints above the DOM: report it on top as soon as it docks, off only once it has left.
+      setPageOnTop((current) => current || shown);
+      const request = agentApi.agentBrowser('bounds', payload);
+      void request.then(
+        () => {
+          if (!shown && boundsKeyRef.current === key) setPageOnTop(false);
+        },
+        () => {
+          dockedRef.current = false;
+          boundsKeyRef.current = '';
+          setPageOnTop(false);
+        },
+      );
       return request;
     };
     const clearFrozen = () => {
       frozenRef.current = false;
       setFrozenPage(null);
     };
+    // Hiding in place keeps the page at its size: undocking would resize it and make the site reflow.
+    const hideUnderOverlay = () => sendBounds(viewportBounds(element), true);
     const freezePage = () => {
       if (freezingRef.current || frozenRef.current || capturingRef.current) return;
       freezingRef.current = true;
@@ -114,13 +137,14 @@ export default function useAgentBrowserViewport({
           setFrozenPage(`data:image/png;base64,${shot.png_base64}`);
           requestAnimationFrame(() => {
             if (mountedRef.current && coveredRef.current && !annotatingRef.current && !capturingRef.current)
-              sendBounds(null);
+              hideUnderOverlay();
           });
         })
         .catch(() => {
           freezingRef.current = false;
           if (!mountedRef.current || annotatingRef.current || capturingRef.current) return;
-          if (!openRef.current || coveredRef.current) sendBounds(null);
+          if (!openRef.current) sendBounds(null);
+          else if (coveredRef.current) hideUnderOverlay();
           else void sendBounds(viewportBounds(element));
         });
     };
@@ -172,7 +196,7 @@ export default function useAgentBrowserViewport({
         }
         if (frozenRef.current) {
           setPagePaused(false);
-          sendBounds(null);
+          hideUnderOverlay();
           return;
         }
         if (!openRef.current || !dockedRef.current) {
@@ -208,5 +232,14 @@ export default function useAgentBrowserViewport({
     };
   }, [panelRef, setLayout, viewportRef]);
 
-  return { frozenPage, pagePaused, annotatingRef, capturingRef, reportRef, dockViewport, releaseFrozen };
+  return {
+    frozenPage,
+    pagePaused,
+    pageOnTop,
+    annotatingRef,
+    capturingRef,
+    reportRef,
+    dockViewport,
+    releaseFrozen,
+  };
 }

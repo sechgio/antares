@@ -9,6 +9,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Servidores MCP: un diálogo propio permite añadirlos pegando su configuración. En el chat, escribir `@conector` lo muestra como chip con su icono.
 - Una rutina puede encadenarse a un resultado nuevo o esperar a que verifiques una corrida concreta. El historial indica qué corridas quedan por verificar.
 - La plantilla «Revisor de informes de campo» vigila los PDF de una carpeta autorizada después de que confirmes un ensayo. Registra los datos obligatorios faltantes con su página y conserva el original.
 - Las decisiones de «Te necesita» aparecen en el chat que las pidió. Una campana en Bots indica cuántas quedan pendientes y te lleva al chat. La tarjeta abre la pregunta o la página del PDF cuando están disponibles.
@@ -86,6 +87,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - La línea de actividad del Agente avisa cuando espera un archivo, un correo o el resultado de otro Bot, entre otros eventos.
 - El Agente empieza por el resultado y usa respuestas breves en consultas simples. En Normal, el indicador de actividad deja espacio a la respuesta mientras escribe y vuelve si el Agente usa una herramienta.
 - Los cambios de tono de un Bot se aplican en el siguiente turno de sus chats y rutinas, incluidos los que ya existían.
+- Chat del agente: las tablas que no caben se muestran como tarjetas, una pregunta respondida muestra solo la opción elegida y las tarjetas de PDF muestran el nombre sin códigos, con las acciones secundarias al pasar el cursor.
+- Los menús del navegador del agente ya no quedan tapados por la página. En el informe, las cuadrículas de 6 a 9 fotos llenan su espacio.
 - El lint de PR exige una nota en `CHANGELOG.md` cuando el PR incluye cambios de producto.
 - Al conciliar dos hojas de Excel adjuntas por una clave, el agente puede leerlas juntas y calcular coincidencias, valores distintos, faltantes y duplicados con sus filas de origen.
 - El agente comprueba el contenido exacto de los archivos de texto que escribe. Si la escritura ya aporta la comprobación, puede entregar el archivo sin releerlo. Si falta evidencia, indica qué queda pendiente.

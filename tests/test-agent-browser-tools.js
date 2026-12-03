@@ -100,7 +100,7 @@ async function main() {
   stubModule('electron/window-manager.js', { getMainWindow: () => null });
   stubModule('electron', {
     BrowserWindow: function () { return parent; },
-    WebContentsView: function () { return { webContents: contents, setBounds: () => {}, getBounds: () => ({ width: 1280 }) }; },
+    WebContentsView: function () { return { webContents: contents, setBounds: () => {}, setVisible: () => {}, getBounds: () => ({ width: 1280 }) }; },
     nativeImage: { createFromBuffer: () => ({ getSize: () => ({ width: 2000, height: 4000 }),
       resize: () => ({ getSize: () => ({ width: 1280, height: 2560 }), toJPEG: () => Buffer.from('jpeg-1280') }),
       toJPEG: () => Buffer.from('jpeg-full'), toPNG: () => Buffer.from('png-cdp') }) },

@@ -238,6 +238,7 @@ export function AgentComposer({
           ref={draftRef}
           value={draft}
           profiles={profiles}
+          connectors={suggestions.connectors}
           onEdit={(text, caret) => {
             drafts.update(sessionId, () => ({ text }), true);
             composer.edited(caret);
