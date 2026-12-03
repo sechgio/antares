@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -75,7 +75,7 @@ export default function AgentBrowserPanel({
     estimatedHeight: 100,
     stopEscapePropagation: true,
   });
-  const { frozenPage, pagePaused, annotatingRef, capturingRef, reportRef, dockViewport, releaseFrozen } =
+  const { frozenPage, pagePaused, pageOnTop, annotatingRef, capturingRef, reportRef, dockViewport, releaseFrozen } =
     useAgentBrowserViewport({ viewportRef, panelRef, open: state.open && !externalAgent, setLayout });
   const minWidth = layout.available ? Math.min(340, layout.available / 2) : 340;
   const maxWidth = layout.available ? Math.max(minWidth, layout.available - 320) : 760;
@@ -114,6 +114,17 @@ export default function AgentBrowserPanel({
   useEffect(() => {
     if (!editing) setAddress(state.url);
   }, [state.url, editing]);
+
+  const [menuOverPage, setMenuOverPage] = useState(false);
+  const banner = !userTab && (state.user_control || busySeconds > 0);
+  useLayoutEffect(() => {
+    const popup = menu.popupRef.current;
+    const page = viewportRef.current;
+    if (!menu.position || !popup || !page) return;
+    const a = popup.getBoundingClientRect();
+    const b = page.getBoundingClientRect();
+    setMenuOverPage(a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
+  }, [menu.position, menu.popupRef, engines, shot, banner]);
 
   useEffect(() => {
     if (!menu.isOpen) return undefined;
@@ -365,7 +376,8 @@ export default function AgentBrowserPanel({
               style={{
                 top: menu.position?.top ?? -9999,
                 left: menu.position?.left ?? -9999,
-                visibility: menu.position ? 'visible' : 'hidden',
+                // Hidden until the native page steps aside, or it would paint over the menu.
+                visibility: menu.position && !(pageOnTop && menuOverPage) ? 'visible' : 'hidden',
               }}
             >
               {!userTab && (

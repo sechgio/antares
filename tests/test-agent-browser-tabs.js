@@ -64,7 +64,7 @@ async function tabsTest() {
       close() { contents.emit('destroyed'); },
     });
     const page = { webContents: contents, bounds: { width: 1280, height: 860 },
-      setBounds(next) { page.bounds = next; }, getBounds() { return page.bounds; } };
+      setBounds(next) { page.bounds = next; }, visible: true, setVisible(value) { page.visible = value; }, getBounds() { return page.bounds; } };
     pages.push(page);
     return page;
   };
@@ -95,6 +95,15 @@ async function tabsTest() {
   assert(current.active_tab === 'agent' && current.tabs[0].url === 'https://agent.example',
     'el agente abre en su propia pestaña');
   assert(mainChildren.has(agentPage), 'la pestaña activa se monta en la ventana principal');
+  const dockedBounds = agentPage.bounds;
+  const parked = await handleAgentCall('agent_browser', {
+    action: 'bounds', bounds: { x: 10, y: 20, width: 400, height: 500 }, hidden: true,
+  });
+  assert(parked.result.docked && mainChildren.has(agentPage) && !agentPage.visible
+    && JSON.stringify(agentPage.bounds) === JSON.stringify(dockedBounds),
+  'un menú encima oculta la vista en su sitio, sin redimensionar la página');
+  browser.dock({ x: 10, y: 20, width: 400, height: 500 });
+  assert(agentPage.visible && mainChildren.has(agentPage), 'al cerrar el menú la vista vuelve a verse');
   agentPage.webContents.emit('did-navigate');
   assert(agentPage.webContents.zoom === 1, 'la página del panel se ve al 100 % aunque el panel sea más estrecho que 1280 px');
 

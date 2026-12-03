@@ -143,7 +143,7 @@ async function browserTest() {
       close() { contents.emit('destroyed'); },
     });
     const view = { webContents: contents, bounds: { width: 1280, height: 860 },
-      setBounds(next) { view.bounds = next; }, getBounds() { return view.bounds; } };
+      setBounds(next) { view.bounds = next; }, setVisible() {}, getBounds() { return view.bounds; } };
     pages.push(view);
     return view;
   };

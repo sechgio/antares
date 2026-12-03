@@ -202,7 +202,7 @@ it('congela la página mientras el menú la tapa en vez de dejarla negra', async
   await act(async () => { document.body.appendChild(menu); });
   const frozen = await screen.findByTestId('agent-browser-frozen');
   expect(frozen).toHaveAttribute('src', 'data:image/png;base64,iVBOR');
-  expect(call).toHaveBeenLastCalledWith('bounds', { bounds: null });
+  expect(call).toHaveBeenLastCalledWith('bounds', { bounds: expect.objectContaining({ x: 600, y: 80 }), hidden: true });
   await act(async () => { menu.remove(); });
   await waitFor(() => expect(screen.queryByTestId('agent-browser-frozen')).not.toBeInTheDocument());
   expect(call).toHaveBeenLastCalledWith('bounds', { bounds: expect.objectContaining({ x: 600, y: 80 }) });

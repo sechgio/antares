@@ -50,7 +50,7 @@ function makeElectronStub() {
     WebContentsView: function (opts) {
       const session = opts.webPreferences.session;
       const view = { webContents: Object.assign(fakeContents(), { session }), partition: session.partitionId,
-        setBounds() {}, getBounds: () => ({ width: 1280, height: 860 }) };
+        setBounds() {}, setVisible() {}, getBounds: () => ({ width: 1280, height: 860 }) };
       views.push(view);
       return view;
     },

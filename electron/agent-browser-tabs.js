@@ -44,6 +44,8 @@ const AGENT_LEASE_MS = 10 * 60_000;
 
 let host = null;
 let docked = null;
+// Hidden in place behind a renderer overlay: same bounds, so the page does not reflow.
+let dockHidden = false;
 let activeTab = AGENT_TAB;
 let order = [AGENT_TAB, USER_TAB];
 let tabSeq = 0;
@@ -305,19 +307,22 @@ function mount(electron) {
     if (target === main) {
       const [width, height] = main.getContentSize();
       tab.view.setBounds(clampBounds(docked, main.webContents.getZoomFactor(), { width, height }));
+      tab.view.setVisible(!dockHidden);
     } else {
       tab.view.setBounds({ x: 0, y: 0, ...HOST_SIZE });
+      tab.view.setVisible(true);
     }
   }
 }
 
-function dock(bounds) {
+function dock(bounds, hidden = false) {
   const valid =
     bounds &&
     ['x', 'y', 'width', 'height'].every((key) => Number.isFinite(Number(bounds[key]))) &&
     Number(bounds.width) > 0 &&
     Number(bounds.height) > 0;
   docked = valid ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } : null;
+  dockHidden = !!docked && hidden === true;
   mount(require('electron'));
   return state();
 }
@@ -774,6 +779,7 @@ function close() {
   tabs.clear();
   host = null;
   docked = null;
+  dockHidden = false;
   activeTab = AGENT_TAB;
   order = [AGENT_TAB, USER_TAB];
   tabSeq = 0;

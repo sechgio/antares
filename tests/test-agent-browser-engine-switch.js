@@ -95,7 +95,7 @@ async function main() {
       };
     },
     WebContentsView: function () {
-      const view = { webContents: fakeContents(), setBounds() {}, getBounds: () => ({ width: 1280, height: 860 }) };
+      const view = { webContents: fakeContents(), setBounds() {}, setVisible() {}, getBounds: () => ({ width: 1280, height: 860 }) };
       views.push(view);
       return view;
     },

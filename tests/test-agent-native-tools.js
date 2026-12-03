@@ -140,7 +140,7 @@ async function exportTest() {
     let hostIgnoresMouse = false;
     const host = { ...makeParent('host'), on: () => {}, showInactive: () => { hostVisible = true; },
       setIgnoreMouseEvents: (value) => { hostIgnoresMouse = value; }, destroy: () => {} };
-    const page = { webContents: contents, setBounds: () => {}, getBounds: () => ({ width: 400, height: 500 }) };
+    const page = { webContents: contents, setBounds: () => {}, setVisible: () => {}, getBounds: () => ({ width: 400, height: 500 }) };
     stubModule('electron/window-manager.js', { getMainWindow: () => main });
     stubModule('electron', {
       BrowserWindow: function (options) { hostOpacity = options.opacity ?? 1; return host; },
@@ -324,7 +324,7 @@ async function exportTest() {
     stubModule('electron/window-manager.js', { getMainWindow: () => null });
     stubModule('electron', {
       BrowserWindow: function () { return parent; },
-      WebContentsView: function () { return { webContents: contents, setBounds: () => {}, getBounds: () => ({ width: 1280 }) }; },
+      WebContentsView: function () { return { webContents: contents, setBounds: () => {}, setVisible: () => {}, getBounds: () => ({ width: 1280 }) }; },
       session: { fromPartition: () => ({ setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {}, on: () => {},
         webRequest: { onBeforeRequest: () => {} },
         getUserAgent: () => 'Mozilla/5.0 Chrome/1 Electron/1', setUserAgent: () => {} }) },
