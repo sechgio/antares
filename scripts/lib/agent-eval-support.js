@@ -1,6 +1,11 @@
 'use strict';
 
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const ELECTRON_PROFILE = 'ANTARES_AGENT_EVAL_ELECTRON_PROFILE';
 
 function stepsOf(messages) {
   const resultAt = new Map();
@@ -62,8 +67,26 @@ async function grantInputs(task, handlers, bridge, sessionId, workspace, inputs)
 async function isolateElectron(dataDir) {
   if (!process.versions.electron) return;
   const { app } = require('electron');
-  app.setPath('userData', dataDir);
+  const profile = process.env[ELECTRON_PROFILE] || dataDir;
+  app.setPath('userData', profile);
+  app.setPath('sessionData', profile);
   await app.whenReady();
+}
+
+function launchElectron(script, args) {
+  const electron = require('electron');
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-eval-electron-'));
+  try {
+    const run = spawnSync(electron, [script, ...args], {
+      env: { ...process.env, [ELECTRON_PROFILE]: profile },
+      stdio: 'inherit',
+      windowsHide: true,
+    });
+    if (run.error) throw run.error;
+    process.exitCode = run.status ?? 1;
+  } finally {
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10 });
+  }
 }
 
 function exitElectron() {
@@ -116,6 +139,7 @@ module.exports = {
   traceMetrics,
   grantInputs,
   isolateElectron,
+  launchElectron,
   exitElectron,
   observeRequests,
   mockResponses,

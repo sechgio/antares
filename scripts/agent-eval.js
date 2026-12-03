@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { stepsOf, usageOf, traceMetrics, grantInputs, isolateElectron, exitElectron, observeRequests, mockResponses } = require('./lib/agent-eval-support');
+const { stepsOf, usageOf, traceMetrics, grantInputs, isolateElectron, launchElectron, exitElectron, observeRequests, mockResponses } = require('./lib/agent-eval-support');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUT_DIR = path.join(ROOT, 'benchmarks', 'agent-eval');
@@ -61,7 +61,7 @@ function parseArgs(argv) {
 
 function usage() {
   return (
-    'Uso: node scripts/agent-eval.js (--mock | --provider openai [--model m]) [--label L] [--out DIR] ' +
+    'Uso: node scripts/agent-eval.js [--electron] (--mock | --provider openai [--model m]) [--label L] [--out DIR] ' +
     `[--tasks id,...] [--timeout SEG] [--dry-run]\nTareas disponibles: ${[...TASKS, ...LEGACY_TASKS].map((task) => task.id).join(', ')}`
   );
 }
@@ -478,9 +478,17 @@ async function main() {
 }
 
 if (require.main === module || (process.versions.electron && path.resolve(process.argv[1] || '') === __filename)) {
-  main().catch((error) => {
+  run(process.argv.slice(2)).catch((error) => {
     console.error(`[agent-eval] ${error.message}`);
     process.exitCode = 1;
   }).finally(exitElectron);
+}
+
+async function run(args) {
+  if (args[0] === '--electron') {
+    launchElectron(__filename, args.slice(1));
+    return;
+  }
+  await main();
 }
 module.exports = { TASKS, parseArgs, finalAssistant, stepsOf, traceOf, usageOf, evaluateAssertions, ASSERTIONS };
