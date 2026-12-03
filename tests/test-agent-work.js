@@ -307,7 +307,7 @@ async function main() {
     const original = path.join(dir, 'original.txt');
     fs.writeFileSync(original, 'Contenido original');
     const assignment = (await work.act('work_item', {
-      action: 'add', title: 'Informe sintético', done_means: 'Copia revisada',
+      action: 'add', title: 'Padrón de noviembre · Norte', done_means: 'Copia revisada',
       next_step: 'Revisar la copia', blockers: 'Falta el anexo', decisions: 'Usar una copia de trabajo',
     }, chatA.id)).item;
     const { ctx, conversation, requireSession } = require('../electron/agent-shared');
@@ -339,10 +339,24 @@ async function main() {
     await runtime.shutdown();
     await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
     await tasks.stop();
-    const resumed = await send(otherA.id, `Retoma el expediente #${assignment.number}`);
+    const unrelated = (await work.act('work_item', {
+      action: 'add', title: 'Padrón de octubre', done_means: 'Verificar totales de octubre',
+    }, chatA.id)).item;
+    const resumed = await send(otherA.id, 'Sigue con el padrón de noviembre');
     for (const required of ['No modificar el original', 'Revisar la copia', 'Falta el anexo', 'Copia revisada']) {
       assert.ok(resumed.includes(required), `la ficha rehidratada incluye ${required}`);
     }
+    assert.ok(!resumed.includes(unrelated.done_means));
+    const duplicate = (await work.act('work_item', {
+      action: 'add', title: 'Padrón de noviembre · Sur', done_means: 'Verificar totales del Sur',
+    }, chatA.id)).item;
+    const ambiguous = await send(otherA.id, 'Sigue con el padrón de noviembre');
+    assert.ok(ambiguous.includes('pregunta cuál'));
+    for (const candidate of [assignment, duplicate]) {
+      assert.ok(ambiguous.includes(candidate.title));
+      assert.ok(!ambiguous.includes(candidate.done_means));
+    }
+    await send(otherA.id, `Retoma el expediente #${assignment.number}`);
     const delegated = await tasks.delegate(
       beto, { task: 'Revisa la copia' }, otherA.id,
       { taskId: 'original-audit', agent: async () => ({ tools: [{ name: 'canvas_list' }] }) }, {},
