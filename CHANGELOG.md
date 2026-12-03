@@ -9,6 +9,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- El panel de Memoria muestra el mensaje de origen, el Bot y la última versión seleccionada para el modelo. Los recuerdos antiguos sin una cita verificable se identifican como tales.
+- Los expedientes conservan las condiciones, decisiones y pendientes al compactar, reiniciar y reanudar desde otro chat del mismo Bot. Si una corrección cambia el expediente, el Bot vuelve a verificar el trabajo delegado antes de cerrarlo.
 - Cada Bot sabe por escrito cuándo actuar y cuándo preguntarte.
 - Los Bots pueden darte un resumen matutino y avisarte solo cuando algo importa.
 - Al detener el cursor sobre un Bot en la barra lateral aparece una tarjeta con su avatar, descripción y la última respuesta con su antigüedad.
@@ -226,6 +228,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Los Bots recuperan recuerdos pertinentes al cambiar de tema en un chat y usan la versión vigente tras corregir, caducar, borrar o revocar un recuerdo. Borrar un recuerdo conserva el historial de los chats.
 - Un agente con herramientas limitadas puede guardar su presentación tras la aprobación del usuario. Una vez guardada, sus respuestas siguen el rol acordado aunque el perfil no tenga otras instrucciones.
 - El primer mensaje de un chat se envía mientras se actualiza el historial. La interfaz muestra «Enviando mensaje…» hasta confirmar la recepción.
 - El agente precarga el catálogo de skills y puede empezar a responder mientras se termina de revisar.

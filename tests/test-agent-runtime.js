@@ -762,7 +762,7 @@ async function main() {
         'request = json.load(sys.stdin)',
         'method, params = request["method"], request["params"]',
         'try:',
-        '    result = with_store.remember(params["session_id"], params) if method == "remember" else agent_internal.HANDLERS[method](params)',
+        '    result = agent_internal.HANDLERS[method](params)',
         '    print(json.dumps(result))',
         'finally:',
         '    with_store.close()',
@@ -782,11 +782,19 @@ async function main() {
       return JSON.parse(child.stdout);
     };
     const requests = [];
-    const faux = await openFaux([], (method, params) =>
+    const { fauxProvider } = await import('@earendil-works/pi-ai');
+    const faux = fauxProvider();
+    const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
+    const dbPath = path.join(dir, 'agent.sqlite');
+    const memoryBridge = (method, params) =>
       ['agent_internal_memory_revision', 'agent_internal_memory_context'].includes(method)
         ? memoryBackend(method, params)
-        : bridge(method, params),
-    );
+        : bridge(method, params);
+    const open = async () => {
+      await runtime.open({ dir, storage: await openNodeSqliteStorage(dbPath), bridge: memoryBridge, skipImport: true });
+      runtime._internal._providerOverrides.set('faux', faux.provider);
+    };
+    await open();
     const { profile } = await runtime.handlers.agent_profile_save({
       name: 'Bot de prueba',
       instructions: 'Ayuda al usuario',
@@ -807,12 +815,14 @@ async function main() {
       const { session: source } = await create();
       const fact = 'El código de San Martín es SM-17';
       await send(source, fact);
-      const item = memoryBackend('remember', {
+      const origin = await require('../electron/agent-memory-jobs').rememberSource(source.id, fact);
+      assert(origin?.memory_message_id, 'el contenido se verifica contra el mensaje original');
+      memoryBackend('agent_internal_memory_capture', {
         session_id: source.id,
-        kind: 'fact',
-        title: 'San Martín',
-        content: fact,
+        facts: [{ title: 'San Martín', content: fact, message_id: origin.memory_message_id }],
+        up_to_ts: Date.now(),
       });
+      const { items: [item] } = memoryBackend('agent_memory_list', {});
       assert(item.profile_id === profile.id, 'el almacén guarda SM-17 para el Bot de origen');
       const { session: other } = await create();
       await send(other, 'Hablemos del clima');
@@ -823,6 +833,7 @@ async function main() {
         JSON.stringify(requests[2]).includes('SM-17'),
         'el proveedor recibe SM-17 al cambiar de tema en el mismo chat',
       );
+      assert(JSON.stringify(requests[2]).includes(origin.memory_message_id), 'el proveedor recibe el origen del recuerdo');
       memoryBackend('agent_memory_update', {
         id: item.id,
         action: 'edit',
@@ -834,6 +845,20 @@ async function main() {
         !JSON.stringify(requests.at(-1)).includes('SM-17'),
         'se oculta la versión anterior incluso en el chat original',
       );
+      const { conversation, ctx, requireSession } = require('../electron/agent-shared');
+      faux.setResponses([fauxAssistantMessage('## Encargo actual\nComprueba el código.\n## Datos clave\nCódigo anterior SM-17')]);
+      const compact = await (await conversation(source.id)).compact(undefined, ctx());
+      await runtime._internal.state().harness.waitForTask(compact, ctx());
+      const sourceConversation = (await requireSession(source.id)).conversationId;
+      assert(
+        (await runtime._internal.state().harness.commit((tx) => tx.latestHeadMarker(sourceConversation), ctx()))?.kind === 'pi.compaction',
+        'se recorta el historial en un checkpoint real',
+      );
+      await runtime.shutdown();
+      await open();
+      await send(source, '¿Cuál es el código de San Martín?');
+      assert(/SM-21/.test(JSON.stringify(requests.at(-1))), 'SM-21 sobrevive a la compactación y al reinicio');
+      assert(!/SM-17/.test(JSON.stringify(requests.at(-1))), 'la versión anterior se oculta también en el resumen');
       const { profile: outsider } = await runtime.handlers.agent_profile_save({
         name: 'Otro Bot',
         instructions: 'Ayuda',
@@ -864,6 +889,9 @@ async function main() {
         JSON.stringify(requests.at(-1)).includes('No hay evidencia verificable'),
         'el proveedor explica la falta de evidencia',
       );
+      await send(source, 'La referencia del canal Roble es ROB-25');
+      await send(other, '¿Cuál es la referencia del canal Roble?');
+      assert(JSON.stringify(requests.at(-1)).includes('ROB-25'), 'el mismo Bot recupera una cita del historial aunque no sea un recuerdo');
     } finally {
       await runtime.shutdown();
       fs.rmSync(dir, { recursive: true });

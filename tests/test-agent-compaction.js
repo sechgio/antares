@@ -148,9 +148,14 @@ function makeBridge() {
       case 'agent_internal_memory_revision':
         return { revision: state.memoryRevision || 0 };
       case 'agent_internal_memory_context': {
-        state.memoryCalls = [...(state.memoryCalls || []), params];
+        if (params.text) state.memoryCalls = [...(state.memoryCalls || []), params];
         if (state.memoryFailure) throw new Error('memoria temporalmente no disponible');
-        return { context: state.memory || '', items: [] };
+        const result = { context: state.memory || '', items: [], revision: state.memoryRevision || 0 };
+        if (state.afterSelection) {
+          state.afterSelection();
+          delete state.afterSelection;
+        }
+        return result;
       }
       case 'agent_internal_artifacts':
         return { artifacts: [], questions: [], context: { files: [], accounts: [] } };
@@ -939,7 +944,7 @@ async function main() {
       const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
       await runtime.handlers.agent_message_send({
         session_id: session.id,
-        content: 'Encargo: prepara el informe trimestral de ventas',
+        content: 'Encargo: prepara el informe trimestral de ventas. Prefiere los informes en PDF',
       });
       assert(await waitIdle(session.id), 'el primer turno termina');
       await fillUntilCompaction(session.id, script);
@@ -951,9 +956,9 @@ async function main() {
       const promotion = bridgeState.promotions[0];
       assert(promotion.session_id === session.id, 'la promoción usa la sesión compactada');
       assert(
-        JSON.stringify(promotion.items) ===
-          JSON.stringify([{ kind: 'preference', title: 'Formato', content: 'Prefiere los informes en PDF' }]),
-        'el secreto redactado no llega a la promoción',
+        promotion.items.length === 1 && promotion.items[0].kind === 'preference' &&
+          promotion.items[0].content === 'Prefiere los informes en PDF' && promotion.items[0].message_id,
+        'solo se promueve la cita literal del usuario con su identificador de mensaje',
       );
       assert(
         logLines.some((line) => line.includes(session.id) && line.includes('1 promovidos')),
@@ -1022,6 +1027,14 @@ async function main() {
     assert(!(await send()).includes('formato hexagonal'), 'el siguiente turno omite el recuerdo borrado');
     await send();
     assert(bridgeState.memoryCalls.length === 4, 'una selección vacía se vuelve a consultar en el siguiente turno');
+    bridgeState.memory = 'Formato obsoleto';
+    bridgeState.afterSelection = () => {
+      bridgeState.memoryRevision += 1;
+      bridgeState.memory = 'Formato corregido durante la selección';
+    };
+    const raced = await send();
+    assert(raced.includes('Formato corregido durante la selección') && !raced.includes('Formato obsoleto'),
+      'una corrección concurrente invalida la selección anterior antes de que la vea el proveedor');
     assert(script.summaries.length === 0, 'la prueba de memoria mide solo el refresco entre mensajes');
     await runtime.shutdown();
   }

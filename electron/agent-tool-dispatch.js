@@ -43,7 +43,90 @@ function dispatchCatalogTool(name, args, sessionId, api, context) {
   return loadTools(args, sessionId, context);
 }
 
+async function toolDispatchContext(spec, sessionId, args) {
+  if (spec.kind === 'native') return { context: await nativeContext(spec.name, sessionId, args) };
+  if (spec.name === 'memory_remember') {
+    const citation = await require('./agent-memory-jobs').rememberSource(sessionId, args.content);
+    if (citation) return { context: citation };
+  }
+  return {};
+}
+
 let indexSearch = Promise.resolve();
+
+function historyDocument(entry, session, automatic) {
+  if (!['pi.user', 'pi.assistant'].includes(entry.kind)) return undefined;
+  const message = entry.model && entry.model[0];
+  if (!message) return undefined;
+  if (
+    (automatic && message.role !== 'user') ||
+    (session.incognito_periods || []).some(
+      ([start, end]) =>
+        !message.timestamp || (message.timestamp >= start && message.timestamp <= (end ?? Infinity)),
+    )
+  )
+    return undefined;
+  const text =
+    typeof message.content === 'string'
+      ? message.content
+      : (message.content || [])
+          .filter((block) => block.type === 'text' && !String(block.text || '').startsWith(shared.CONTEXT_MARKER))
+          .map((block) => block.text || '')
+          .join('');
+  if (text.startsWith(shared.CHECK_MARKER) || text.startsWith(shared.CONTEXT_MARKER)) return undefined;
+  if (automatic && /[?¿]/.test(text)) return undefined;
+  const safe = sanitizeProviderError(text);
+  return { key: entry.id, session, entry, message, text: safe, ts: message.timestamp || 0 };
+}
+
+async function collectSessionHistory(candidates, { automatic, ranked, words, limit, context }) {
+  const matches = [];
+  const docs = [];
+  let searched = 0;
+  let truncated = automatic && candidates.length > 12;
+  for (const session of automatic ? candidates.slice(0, 12) : candidates) {
+    if (context?.abortSignal?.aborted) throw aborted();
+    const conv = await shared.state.harness.conversation(session.conversationId, context);
+    if (!conv) continue;
+    searched += 1;
+    let cursor;
+    for (let pageIndex = 0; pageIndex < (automatic ? 1 : 4); pageIndex += 1) {
+      if (context?.abortSignal?.aborted) throw aborted();
+      const page = await conv.entries({}, automatic ? 100 : 500, cursor, context);
+      for (const entry of page.items) {
+        const document = historyDocument(entry, session, automatic);
+        if (!document) continue;
+        const { message, text: safe } = document;
+        if (ranked) {
+          if (safe.trim())
+            docs.push(document);
+          continue;
+        }
+        const normalized = normal(safe);
+        if (!words.every((word) => normalized.includes(word))) continue;
+        const start = Math.max(0, normalized.indexOf(words[0]) - 80);
+        matches.push({
+          session_id: session.id,
+          title: session.title,
+          message_id: entry.id,
+          role: message.role,
+          ts: message.timestamp || 0,
+          excerpt: `${start ? '…' : ''}${safe.slice(start, start + 300)}${safe.length > start + 300 ? '…' : ''}`,
+        });
+        if (matches.length >= limit) {
+          truncated = true;
+          break;
+        }
+      }
+      cursor = page.nextCursor;
+      if (matches.length >= limit) break;
+      if (!cursor) break;
+    }
+    if (cursor) truncated = true;
+    if (matches.length >= limit) break;
+  }
+  return { matches, docs, searched, truncated };
+}
 
 async function searchSessions(args, currentSessionId, context, automatic = false) {
   const query = typeof args.query === 'string' ? args.query.trim() : '';
@@ -54,7 +137,6 @@ async function searchSessions(args, currentSessionId, context, automatic = false
     throw validation('Indica una conversación válida');
   const words = normal(query).split(/\s+/);
   const ranked = sessionSearch.available();
-  const docs = [];
   const map = await sessions();
   const current = map[currentSessionId];
   if (!current || current.incognito || current.delegation || (await sessionProfile(current))?.memory_scope === 'none')
@@ -71,66 +153,8 @@ async function searchSessions(args, currentSessionId, context, automatic = false
         authorized(session) && (args.session_id ? session.id === args.session_id : session.id !== currentSessionId),
     )
     .sort((first, second) => (second.updated_at || 0) - (first.updated_at || 0));
-  const matches = [];
-  let searched = 0;
-  let truncated = automatic && candidates.length > 12;
-  corpus: for (const session of automatic ? candidates.slice(0, 12) : candidates) {
-    if (context?.abortSignal?.aborted) throw aborted();
-    const conv = await shared.state.harness.conversation(session.conversationId, context);
-    if (!conv) continue;
-    searched += 1;
-    let cursor;
-    for (let pageIndex = 0; pageIndex < (automatic ? 1 : 4); pageIndex += 1) {
-      if (context?.abortSignal?.aborted) throw aborted();
-      const page = await conv.entries({}, automatic ? 100 : 500, cursor, context);
-      for (const entry of page.items) {
-        if (!['pi.user', 'pi.assistant'].includes(entry.kind)) continue;
-        const message = entry.model && entry.model[0];
-        if (!message) continue;
-        if (
-          (automatic && message.role !== 'user') ||
-          (session.incognito_periods || []).some(
-            ([start, end]) =>
-              !message.timestamp || (message.timestamp >= start && message.timestamp <= (end ?? Infinity)),
-          )
-        )
-          continue;
-        const text =
-          typeof message.content === 'string'
-            ? message.content
-            : (message.content || [])
-                .filter((block) => block.type === 'text' && !String(block.text || '').startsWith(shared.CONTEXT_MARKER))
-                .map((block) => block.text || '')
-                .join('');
-        if (text.startsWith(shared.CHECK_MARKER)) continue;
-        if (automatic && /[?¿]/.test(text)) continue;
-        const safe = sanitizeProviderError(text);
-        if (ranked) {
-          if (safe.trim())
-            docs.push({ key: entry.id, session, entry, message, text: safe, ts: message.timestamp || 0 });
-          continue;
-        }
-        const normalized = normal(safe);
-        if (!words.every((word) => normalized.includes(word))) continue;
-        const start = Math.max(0, normalized.indexOf(words[0]) - 80);
-        matches.push({
-          session_id: session.id,
-          title: session.title,
-          message_id: entry.id,
-          role: message.role,
-          ts: message.timestamp || 0,
-          excerpt: `${start ? '…' : ''}${safe.slice(start, start + 300)}${safe.length > start + 300 ? '…' : ''}`,
-        });
-        if (matches.length >= limit) {
-          truncated = true;
-          break corpus;
-        }
-      }
-      cursor = page.nextCursor;
-      if (!cursor) break;
-    }
-    if (cursor) truncated = true;
-  }
+  const { matches, docs, searched, truncated } = await collectSessionHistory(candidates, { automatic, ranked, words, limit, context });
+  let wasTruncated = truncated;
   if (ranked) {
     const started = performance.now();
     const search = indexSearch.then(() =>
@@ -155,7 +179,7 @@ async function searchSessions(args, currentSessionId, context, automatic = false
           `${start ? '…' : ''}${doc.text.slice(start, start + 300)}${doc.text.length > start + 300 ? '…' : ''}`,
       });
     }
-    truncated = truncated || picked.length > limit;
+    wasTruncated = wasTruncated || picked.length > limit;
   }
   const latest = await sessions();
   const requester = latest[currentSessionId];
@@ -170,7 +194,7 @@ async function searchSessions(args, currentSessionId, context, automatic = false
           )
         : [],
     searched_sessions: searched,
-    truncated,
+    truncated: wasTruncated,
   };
 }
 
@@ -455,6 +479,7 @@ function pollDispatch(sessionId, callId, context, onOutput, completion = {}) {
 }
 
 module.exports = {
+  toolDispatchContext,
   dispatchCatalogTool,
   searchSessions,
   dispatchAndWait,

@@ -1649,8 +1649,8 @@ function memoryContext(session, text, profile) {
     text,
     tools: [...shared.toolSpecs.values()].map(_toolVersion),
     accounts: _accounts(),
-    profile_id: session.profile?.id || null,
-    memory_scope: profile?.memory_scope || null,
+    profile_id: session.profile?.id,
+    memory_scope: profile?.memory_scope ?? null,
     incognito: session.incognito === true,
     private_memory: !session.delegation,
   });
@@ -1658,9 +1658,9 @@ function memoryContext(session, text, profile) {
 
 async function _promoteCandidates(session, summary) {
   if (session.incognito === true || session.delegation) return;
-  const items = compactionPolicy.memoryCandidates(summary);
-  if (!items.length) return;
   try {
+    const items = await require('./agent-memory-jobs').citedCompactionItems(session, compactionPolicy.memoryCandidates(summary));
+    if (!items.length) return;
     const counts = await bridge('agent_internal_memory_promote', { session_id: session.id, items });
     require('./app-log').logInfo(
       `[agent] memoria candidata de ${session.id}: ${counts.promoted} promovidos, ${counts.updated} renovados, ` +
@@ -1705,21 +1705,25 @@ async function _refreshCommittedMemory(sessionId) {
       typeof content === 'string' ? content : content?.[0]?.text,
     );
     if (!summary) return refreshed;
-    const profile = await execution.sessionProfile(session);
-    if (profile?.memory_scope !== 'none' && !session.incognito && !session.delegation)
-      await _promoteCandidates(session, summary);
-    const marked = await harness.commit(async (tx) => {
-      const current = (await tx.doc(SessionsDoc)).sessions[sessionId];
-      if (!current || current.deleted || (await tx.latestHeadMarker(session.conversationId))?.id !== head.id)
-        return false;
-      current.memory_checkpoint = head.id;
-      return true;
-    }, ctx());
-    if (!marked) continue;
+    if (!(await _markMemoryCheckpoint(session, head, summary))) continue;
     refreshed = true;
     shared.skillIndexes.delete(session.conversationId);
     compactionPolicy.recordCommittedCompaction(session, head, summary);
   }
+}
+
+async function _markMemoryCheckpoint(session, head, summary) {
+  const { harness, SessionsDoc } = shared.state;
+  const profile = await execution.sessionProfile(session);
+  if (profile?.memory_scope !== 'none' && !session.incognito && !session.delegation)
+    await _promoteCandidates(session, summary);
+  return harness.commit(async (tx) => {
+    const current = (await tx.doc(SessionsDoc)).sessions[session.id];
+    if (!current || current.deleted || (await tx.latestHeadMarker(session.conversationId))?.id !== head.id)
+      return false;
+    current.memory_checkpoint = head.id;
+    return true;
+  }, ctx());
 }
 
 async function _admittedRequest(session, requestId) {

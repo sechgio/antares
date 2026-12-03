@@ -1,9 +1,8 @@
 'use strict';
 
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
-const { markDelegatedRequest } = require('./agent-cache-telemetry');
 const { withAutonomyDocument } = require('./agent-prompts');
-const { withTurnMemory, withoutMemorySnapshots } = require('./agent-memory-context');
+const { prepareTurnRequest, withoutMemorySnapshots } = require('./agent-memory-context');
 const { shared, sessions, sessionForConversation, commitSessions } = require('./agent-shared');
 const mcpProxy = require('./agent-mcp-proxy');
 const { resolvePortableProfile } = require('./agent-profiles');
@@ -154,7 +153,7 @@ async function refreshTools() {
             const markdown = refreshAutonomy(session, profile || portableProfile);
             const currentMemory = withAutonomyDocument(withoutMemorySnapshots(messages), markdown);
             const turn = shared.turns.get(api.conversationId);
-            const prepared = withSentNotices(api.conversationId, envelopeToolResults(currentMemory), (list) => {
+            const prepared = withSentNotices(api.conversationId, envelopeToolResults(currentMemory), function turnNotices(list) {
               if (rounds >= MAX_TOOL_STEPS) return appendToolNotice(list, FINAL_ROUND_NOTE);
               if (turn?.segmentRenewed) {
                 delete turn.segmentRenewed;
@@ -166,17 +165,11 @@ async function refreshTools() {
               return discoveryReminder(warned || list, turn) || warned;
             });
             const compacted = await compactRequest(currentMemory, prepared, api, context);
-            const next = await withTurnMemory(
-              compacted ? withSentNotices(api.conversationId, envelopeToolResults(compacted)) : prepared,
-              session,
-              profile,
-              context,
-            );
+            const next = compacted ? withSentNotices(api.conversationId, envelopeToolResults(compacted)) : prepared;
             const arranged = leadingSystem(next);
             const input = arranged?.messages || next;
             const routed = session?.profile && (await routeRequest(input, profile, rounds, api, context));
-            const request = markDelegatedRequest(session, routed, input);
-            return request ? { messages: request } : arranged || (next !== messages ? { messages: next } : undefined);
+            return prepareTurnRequest(messages, routed, input, session, profile, context);
           },
           afterTools: settleToolRound,
           onYield: finishAnswer,

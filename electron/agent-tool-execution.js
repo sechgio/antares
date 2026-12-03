@@ -24,7 +24,6 @@ const mcpProxy = require('./agent-mcp-proxy');
 const { resolvePortableProfile } = require('./agent-profiles');
 const {
   nativeTools,
-  nativeContext,
   profileFilter,
   profileToolFilter,
   profileBudget,
@@ -33,7 +32,7 @@ const {
 } = require('./agent-tool-registry');
 const { turnState, noteToolResult, noteDiscoveryStep, restoreDiscovery, withinDiscoveryBudget, callSignature, errorSignature, blockModelFallback } = require('./agent-turn-state');
 const { requiredSkills, UI_ACTION_TOOLS, CHILD_CONTROL_TOOLS, beforeTool, callKey } = require('./agent-tool-gating');
-const { searchSessions, dispatchAndWait, dispatchMeta, dispatchNative, dispatchCatalogTool } = require('./agent-tool-dispatch');
+const { searchSessions, dispatchAndWait, dispatchMeta, dispatchNative, dispatchCatalogTool, toolDispatchContext } = require('./agent-tool-dispatch');
 
 const REPLAY_SAFE_EFFECTS = new Set([...CHILD_CONTROL_TOOLS, 'agent_delegate', 'agent_message', 'agent_stop']);
 
@@ -392,7 +391,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     params: args || {},
     approval_id: approvalId,
     channel: spec.channel || channelFor(spec.name, spec.module),
-    ...(spec.kind === 'native' ? { context: await nativeContext(spec.name, sessionId, args || {}) } : {}),
+    ...(await toolDispatchContext(spec, sessionId, args || {})),
   };
   if (spec.name === 'skills_list' || spec.name === 'skills_read') {
     request.context = { profile_id: (await requireSession(sessionId)).profile?.id || null };
@@ -403,7 +402,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
       }));
     }
   }
-  const work = spec.kind === 'subagent' && await require('./agent-work-context').workerWork(sessionId);
+  const work = await require('./agent-work-context').workerWork(spec, sessionId);
   if (spec.kind === 'subagent') {
     const profile = await resolveProfile(args && args.agent);
     if (!profile)
@@ -451,7 +450,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
       spec.kind === 'native'
         ? await dispatchNative(spec, request, context, shared.turnRuns.get(api.conversationId))
         : await dispatchAndWait(request, context, api);
-    return { text: work ? await require('./agent-work-context').workerResult(sessionId, work, text) : text };
+    return { text: await require('./agent-work-context').workerResult(sessionId, work, text) };
   } finally {
     if (spec.name === 'ask_user') shared.waitingInput.delete(sessionId);
   }

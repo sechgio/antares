@@ -545,7 +545,10 @@ interface AgentMemoryBase {
   date?: string;
   when?: string;
   steps?: { tool: string; purpose: string }[];
-  source: { kind: 'user' | 'agent'; session_id?: string; op_ids?: string[]; artifact_ids?: string[]; reverted_to?: number; via?: string; journal_ids?: string[] };
+  last_used_at?: number | null;
+  last_used_session_id?: string;
+  last_used_version?: number;
+  source: { kind: 'user' | 'agent'; session_id?: string; message_id?: string; op_ids?: string[]; artifact_ids?: string[]; reverted_to?: number; via?: string; journal_ids?: string[] };
   versions: { version: number; created_at: number; source: AgentMemoryBase['source'] }[];
 }
 

@@ -1,7 +1,8 @@
 'use strict';
 
 const policy = require('./agent-work-policy');
-const { shared, ctx, sessions } = require('./agent-shared');
+const { shared, ctx, sessions, conversation, validation } = require('./agent-shared');
+const { quoted } = require('./agent-task-utils');
 const { sanitizeProviderError } = require('./agent-provider-registry');
 
 function activeItem(doc, session, text = '') {
@@ -51,9 +52,10 @@ function beginUserChange(session, text, correction) {
   )
     return undefined;
   const { promise, resolve } = Promise.withResolvers();
-  const pending = admittedChanges.get(session.id) || new Set();
+  const home = policy.homeOf(session);
+  const pending = admittedChanges.get(home) || new Set();
   pending.add(promise);
-  admittedChanges.set(session.id, pending);
+  admittedChanges.set(home, pending);
   return async (submission) => {
     try {
       if (!submission) return;
@@ -74,14 +76,18 @@ function beginUserChange(session, text, correction) {
       }, ctx());
     } finally {
       pending.delete(promise);
-      if (!pending.size) admittedChanges.delete(session.id);
+      if (!pending.size) admittedChanges.delete(home);
       resolve();
     }
   };
 }
 
 async function waitForUserChanges(sessionId) {
-  while (admittedChanges.get(sessionId)?.size) await Promise.all(admittedChanges.get(sessionId));
+  if (!admittedChanges.size) return;
+  const session = (await sessions())[sessionId];
+  if (!session) return;
+  const home = policy.homeOf(session);
+  while (admittedChanges.get(home)?.size) await Promise.all(admittedChanges.get(home));
 }
 
 async function workSnapshot(session, text) {
@@ -98,8 +104,44 @@ function restrictionText(item) {
   return [item.constraints, ...directives].filter(Boolean).join('\n');
 }
 
+const ORIGIN_MAX = 400;
+
+function userRequest(entries) {
+  const last = entries.findLast((entry) => entry.kind === 'pi.user' && entry.model?.[0]);
+  const content = last?.model[0].content;
+  const blocks =
+    typeof content === 'string'
+      ? [{ type: 'text', text: content }]
+      : (content || []).filter((block) => block && block.type === 'text');
+  const first = String(blocks[0]?.text || '');
+  if (!first || first.startsWith(shared.CONTEXT_MARKER) || first.startsWith(shared.CHECK_MARKER)) return '';
+  return quoted(sanitizeProviderError(first), ORIGIN_MAX);
+}
+
 function delegationWork(item) {
   return item && { id: item.id, version: item.version, restrictions: restrictionText(item) };
+}
+
+async function delegationAssignment(parent, fork) {
+  const work = delegationWork(await workSnapshot(parent));
+  if (work) {
+    if (fork) throw validation('Delega el paso y sus fuentes autorizadas sin copiar el chat del expediente.');
+    return { work };
+  }
+  const entries = await require('./agent-projection').allEntries(await conversation(parent.id));
+  const origin = userRequest(entries);
+  return origin ? { origin } : {};
+}
+
+function withDelegationAssignment(previous, assignment) {
+  const next = { ...previous, ...assignment };
+  if (assignment.work) delete next.origin;
+  else delete next.work;
+  return next;
+}
+
+function delegationPlan(job, parentPlanText) {
+  return job.work ? '' : parentPlanText(job.parent_session_id);
 }
 
 function workChanged(doc, work) {
@@ -123,8 +165,16 @@ async function delegationInvalidity(child) {
   return (await delegationIsStale(parentId, work)) ? STALE_DELEGATION : '';
 }
 
-async function workerWork(sessionId) {
-  return delegationWork(await workSnapshot((await sessions())[sessionId]));
+async function delegationReportFor(child, entries, readOutcome, formatReport) {
+  const stale = await delegationInvalidity(child);
+  if (stale) return { outcome: { kind: 'blocked', reason: stale }, report: stale };
+  const outcome = readOutcome(child, entries);
+  return { outcome, report: formatReport(child, entries, outcome) };
+}
+
+async function workerWork(spec, sessionId) {
+  if (spec.kind === 'subagent') return delegationWork(await workSnapshot((await sessions())[sessionId]));
+  return undefined;
 }
 
 function workerInstructions(work, instructions) {
@@ -171,6 +221,11 @@ async function turnWork(session, input) {
 }
 
 module.exports = {
+  ORIGIN_MAX,
+  userRequest,
+  delegationAssignment,
+  withDelegationAssignment,
+  delegationPlan,
   activeItem,
   beginUserChange,
   workSnapshot,
@@ -179,6 +234,7 @@ module.exports = {
   delegationIsStale,
   delegationWork,
   delegationInvalidity,
+  delegationReportFor,
   workerWork,
   workerInstructions,
   workerResult,

@@ -21,10 +21,9 @@ const {
   requireDelegation,
 } = require('./agent-delegation-tools');
 const { parentPlanText } = require('./agent-plan');
-const { workSnapshot, delegationWork } = require('./agent-work-context');
+const { ORIGIN_MAX, userRequest, delegationAssignment, withDelegationAssignment, delegationPlan } = require('./agent-work-context');
 
 const MAX_DELEGATION_DEPTH = 1;
-const ORIGIN_MAX = 400;
 const PROFILE_ROLES = new Set(['explorer', 'reviewer', 'worker']);
 const MAX_CONTINUATION_ROUNDS = 10;
 const MAX_IDLE_MINUTES = 1440;
@@ -176,8 +175,7 @@ async function resumeDelegation({
   const lineage = lineageOf(api, parent, child.delegation);
   const state = shared.state;
   const now = Date.now();
-  const work = delegationWork(await workSnapshot(parent));
-  const origin = work ? '' : userRequest(await require('./agent-projection').allEntries(await conversation(sessionId)));
+  const assignment = await delegationAssignment(parent);
   const live = await state.harness.snapshot(shared.deps.pi.LiveDoc, parent.conversationId, ctx());
   const batch = live?.run?.taskId ? String(live.run.taskId) : '';
   const status = await state.harness.commit(async (tx) => {
@@ -189,20 +187,15 @@ async function resumeDelegation({
     if (!current.profile || current.profile.id !== profile.id) return 'agent';
     assertStepAvailable(doc.sessions, sessionId, current.delegation.step_id, child.id);
     current.delegation = {
-      ...current.delegation,
+      ...withDelegationAssignment(current.delegation, assignment),
       content: task,
       status: 'pending',
       round: (Number(current.delegation.round) || 0) + 1,
       ...lineage,
       ...(doneWhen ? { done_when: doneWhen } : {}),
-      ...(origin ? { origin } : {}),
       ...(next ? { continuation: next } : {}),
     };
     delete current.delegation.started_at;
-    if (work) {
-      current.delegation.work = work;
-      delete current.delegation.origin;
-    } else delete current.delegation.work;
     delete current.delegation.retry_at;
     current.delegation.delivery = { state: 'pending', attempts: 0 };
     delete current.delegation.result_request;
@@ -288,8 +281,7 @@ async function delegate(profile, args, sessionId, api, context) {
   const execution = require('./agent-execution');
   let child = (await sessions())[id];
   if (!child) {
-    const work = delegationWork(await workSnapshot(parent));
-    if (work && args.fork) throw validation('Delega el paso y sus fuentes autorizadas sin copiar el chat del expediente.');
+    const assignment = await delegationAssignment(parent, args.fork);
     const privateUsage = parent.incognito === true || parent.delegation?.usage_private === true;
     const routineId = privateUsage ? '' : await execution.usageRoutine(parent);
     const enabled = new Set((await api.agent(context)).tools.map((tool) => tool.name));
@@ -308,7 +300,6 @@ async function delegate(profile, args, sessionId, api, context) {
     );
     tools.push(WAKE_TOOL, PROGRESS_NOTE_TOOL, require('./agent-rooms').TOOL, TASK_REPORT_TOOL, ...coordination);
     const now = Date.now();
-    const origin = work ? '' : userRequest(await require('./agent-projection').allEntries(await conversation(sessionId)));
     const live = await state.harness.snapshot(shared.deps.pi.LiveDoc, parent.conversationId, ctx());
     const batch = live?.run?.taskId ? String(live.run.taskId) : '';
     let agentModel = { provider: parent.provider, modelId: parent.model };
@@ -379,7 +370,7 @@ async function delegate(profile, args, sessionId, api, context) {
             ...(stepId ? { step_id: stepId } : {}),
             ...(hookContext ? { hook_context: hookContext } : {}),
             ...(doneWhen ? { done_when: doneWhen } : {}),
-            ...(work ? { work } : origin ? { origin } : {}),
+            ...assignment,
             ...(batch ? { batch } : {}),
             ...(continuation ? { continuation } : {}),
           },
@@ -389,11 +380,10 @@ async function delegate(profile, args, sessionId, api, context) {
     if (args.fork === true) {
       const parentConv = await conversation(sessionId);
       const page = await parentConv.entries({}, 40, undefined, ctx());
-      const at = page.items.find(
-        (entry) =>
-          entry.kind !== 'pi.assistant' ||
-          !(entry.model?.[0]?.content || []).some((block) => block.type === 'toolCall'),
-      )?.id;
+      const at = page.items.find(function forkBase(entry) {
+        return entry.kind !== 'pi.assistant' ||
+          !(entry.model?.[0]?.content || []).some((block) => block.type === 'toolCall');
+      })?.id;
       if (!at) throw validation('No hay contexto de esta conversación que copiar todavía');
       await parentConv.fork(at, options, ctx());
     } else {
@@ -427,7 +417,7 @@ async function startChild(child) {
   const state = shared.state;
   await require('./agent-execution').ensureProvider(child.provider, child.model);
   const conv = await conversation(child.id);
-  const plan = child.delegation.work ? '' : await parentPlanText(child.delegation.parent_session_id);
+  const plan = await delegationPlan(child.delegation, parentPlanText);
   await require('./agent-projection').ensureWatcher(child);
   await conv.submit(
     {
@@ -451,18 +441,6 @@ async function startChild(child) {
     }
   }, ctx());
   wakeWaiters();
-}
-
-function userRequest(entries) {
-  const last = entries.findLast((entry) => entry.kind === 'pi.user' && entry.model?.[0]);
-  const content = last?.model[0].content;
-  const blocks =
-    typeof content === 'string'
-      ? [{ type: 'text', text: content }]
-      : (content || []).filter((block) => block && block.type === 'text');
-  const first = String(blocks[0]?.text || '');
-  if (!first || first.startsWith(shared.CONTEXT_MARKER) || first.startsWith(shared.CHECK_MARKER)) return '';
-  return quoted(require('./agent-execution').sanitizeProviderError(first), ORIGIN_MAX);
 }
 
 function delegationBrief(job, sharedPlan = '') {

@@ -83,11 +83,10 @@ function delegationCompletion(child, outcome) {
 
 async function delegationSnapshot(child) {
   const entries = await require('./agent-projection').allEntries(await conversation(child.id));
-  const stale = await require('./agent-work-context').delegationInvalidity(child);
-  const outcome = stale ? { kind: 'blocked', reason: stale } : delegationOutcome(child, entries);
+  const { outcome, report } = await require('./agent-work-context').delegationReportFor(child, entries, delegationOutcome, delegationReport);
   return {
     child,
-    report: stale || delegationReport(child, entries, outcome),
+    report,
     completion: delegationCompletion(child, outcome),
     awaiting_user: !child.last_error && outcome.kind === 'needs_input',
     question: child.last_error ? '' : outcome.question || '',
