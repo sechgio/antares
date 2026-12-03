@@ -76,7 +76,7 @@ def test_document_tools_are_reads_or_drafts_without_approval():
     assert "document_generate" not in agent_tools.EFFECT_TOOLS
 
 
-def test_reconcile_reads_named_sheets_and_keeps_source_rows(store, tmp_path):
+def test_reconcile_reads_named_sheets_and_keeps_source_rows(store, tmp_path, monkeypatch):
     from openpyxl import Workbook
 
     book = Workbook()
@@ -122,6 +122,25 @@ def test_reconcile_reads_named_sheets_and_keeps_source_rows(store, tmp_path):
     bad_sheet = _tool("file_read", {"reconcile": [sources[0], {**sources[1], "sheet": "Otra"}]})
     assert bad_sheet["complete"] is False and "counts" not in bad_sheet
     assert "No existe la hoja" in bad_sheet["sources"][1]["error"]
+
+    from backend.core.agent import excel_reconciliation
+
+    read = excel_reconciliation._read
+
+    def replace_after_left(args, grants):
+        result = read(args, grants)
+        if args["sheet"] == "Registro":
+            left["B2"] = 99
+            book.save(path)
+            stat = path.stat()
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+        return result
+
+    monkeypatch.setattr(excel_reconciliation, "_read", replace_after_left)
+    stale = _tool("file_read", {"reconcile": sources})
+    assert stale["complete"] is False and "counts" not in stale
+    assert "cambió" in stale["sources"][0]["error"]
+    assert stale["sources"][1]["rows"] == 3
 
 
 def test_catalog_discovers_all_families_and_new_templates(store, templates_dir, monkeypatch):

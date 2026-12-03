@@ -6,12 +6,13 @@ const { unwrapCompactionSummary } = require('./agent-request-budget');
 const { bridge, shared } = require('./agent-shared');
 const { searchSessions } = require('./agent-tool-dispatch');
 const { sessionProfile } = require('./agent-tool-registry');
-const { messageText } = require('./agent-turn-state');
+const { messageText, turnState } = require('./agent-turn-state');
 const { turnWork } = require('./agent-work-context');
 const { markDelegatedRequest } = require('./agent-cache-telemetry');
 
 const RECALL =
   /\b(?:recuerd\w*|antes|anteriormente|cu[aá]l (?:es|era|fue)|c[oó]mo (?:era|qued[oó])|remember|previously)\b/i;
+const turnSelections = new WeakMap();
 
 function withoutMemorySnapshots(messages) {
   return messages.map((message) => {
@@ -95,11 +96,16 @@ async function withTurnMemory(messages, session, profile, context) {
   const text =
     RECALL.test(input) && /\b(?:antes|anterior|eso|lo mismo)\b/i.test(input) ? `${input}\n${work.query || ''}` : input;
   const read = (activeProfile) => require('./agent-runtime').memoryContext(session, text, activeProfile);
+  const turn = turnState(session.conversationId);
+  const run = shared.turnRuns.get(session.conversationId);
+  const key = JSON.stringify([run, text, session.profile?.id, profile?.memory_scope, session.incognito]);
+  const cached = run == null ? undefined : turnSelections.get(turn);
   let selected;
   let history = [];
   const lookup = RECALL.test(input) && !session.incognito && !session.delegation && profile?.memory_scope !== 'none';
   try {
-    selected = session.delegation ? {} : await read(profile);
+    const reuse = cached?.key === key;
+    selected = session.delegation ? {} : reuse ? cached.selected : await read(profile);
     if (lookup && !(selected.matched ?? !!selected.context)) {
       const query = text.replace(RECALL, '').trim().slice(0, 200) || input.slice(0, 200);
       ({ matches: history } = await searchSessions({ query, limit: 3 }, session.id, context, true));
@@ -108,8 +114,9 @@ async function withTurnMemory(messages, session, profile, context) {
     const freshProfile = await sessionProfile(session);
     const revision =
       selected.revision === undefined ? undefined : (await bridge('agent_internal_memory_revision', {})).revision;
+    const sameScope = freshProfile?.memory_scope === profile?.memory_scope;
     if (
-      freshProfile?.memory_scope !== profile?.memory_scope ||
+      !sameScope ||
       (selected.revision !== undefined && selected.revision !== revision) ||
       (selected.valid_until && selected.valid_until <= Date.now())
     ) {
@@ -122,7 +129,11 @@ async function withTurnMemory(messages, session, profile, context) {
       )
         selected = undefined;
     }
+    if (run != null && sameScope && selected?.revision !== undefined)
+      turnSelections.set(turn, { key, selected });
+    else turnSelections.delete(turn);
   } catch {
+    turnSelections.delete(turn);
     selected = undefined;
     history = [];
   }

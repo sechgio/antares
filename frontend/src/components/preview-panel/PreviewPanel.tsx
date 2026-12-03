@@ -330,6 +330,10 @@ function processJinja2Template(
   processIfBlocks();
 
   html = html.replace(/\{%\s*set\s+img_count\s*=\s*report\.images\|length\s*%\}/g, '');
+  html = html.replace(
+    /\{\{\s*img_count\s+if\s+img_count\s*<\s*(\d+)\s+else\s+(\d+)\s*\}\}/g,
+    (_match: string, limit: string, fallback: string) => String(imageCount < Number(limit) ? imageCount : Number(fallback)),
+  );
   const imgCountPatterns = [
     { regex: /\{%\s*if\s+img_count\s*==\s*(\d+)\s*%\}([\s\S]*?)\{%\s*elif\s+img_count\s*==\s*(\d+)\s*%\}([\s\S]*?)\{%\s*else\s*%\}([\s\S]*?)\{%\s*endif\s*%\}/g, handler: (_m: string, c1: string, content1: string, c2: string, content2: string, elseContent: string) => { if (imageCount === parseInt(c1, 10)) return content1; if (imageCount === parseInt(c2, 10)) return content2; return elseContent; } },
     { regex: /\{%\s*if\s+img_count\s*==\s*(\d+)\s*%\}([\s\S]*?)\{%\s*else\s*%\}([\s\S]*?)\{%\s*endif\s*%\}/g, handler: (_m: string, count: string, ifContent: string, elseContent: string) => imageCount === parseInt(count, 10) ? ifContent : elseContent },

@@ -5,19 +5,36 @@ const { shared, ctx, sessions, conversation, validation } = require('./agent-sha
 const { quoted } = require('./agent-task-utils');
 const { sanitizeProviderError } = require('./agent-provider-registry');
 
-function activeItem(doc, session, text = '') {
-  if (!session || session.incognito || session.delegation) return undefined;
+const RESUME = /^\s*(?:retoma(?:r)?|contin[uú]a(?:r)?|reanuda(?:r)?|sigue|seguir)\b(?:\s+con\b)?\s*(.*)/i;
+
+function titleWords(text) {
+  return text.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\b(?:el|la|los|las|de|del|expediente)\b/g, ' ')
+    .trim().replace(/ +/g, ' ');
+}
+
+function resolveItem(doc, session, text = '') {
+  if (!session || session.deleted || session.incognito || session.delegation) return {};
   const open = Object.values(doc?.items || {}).filter(
     (item) => item.home === policy.homeOf(session) && policy.OPEN.has(item.status),
   );
   const number = /\bexpediente\s+#?w?(\d+)\b/i.exec(text);
-  if (number) return open.find((item) => item.number === Number(number[1]));
+  if (number) return { item: open.find((item) => item.number === Number(number[1])) };
+  const resume = RESUME.exec(text);
+  if (resume) {
+    const title = titleWords(resume[1]);
+    const matches = title ? open.filter((item) => ` ${titleWords(item.title)} `.includes(` ${title} `)) : open;
+    if (matches.length === 1) return { item: matches[0] };
+    if (title || matches.length > 1) return { candidates: matches };
+  }
   const selected = open.find((item) => item.id === session.active_work_id);
-  if (selected) return selected;
+  if (selected) return { item: selected };
   const linked = open.filter((item) => item.links.includes(session.id));
-  if (linked.length === 1) return linked[0];
-  if (open.length === 1 && /\b(?:retoma|retomar|contin[uú]a|continuar|reanuda|reanudar)\b/i.test(text)) return open[0];
-  return undefined;
+  return { item: linked.length === 1 ? linked[0] : undefined };
+}
+
+function activeItem(doc, session, text) {
+  return resolveItem(doc, session, text).item;
 }
 
 function userCondition(text, correction) {
@@ -48,7 +65,7 @@ function beginUserChange(session, text, correction) {
   if (
     session.incognito ||
     session.delegation ||
-    (!key && !/\b(?:expediente|retom\w*|rean[uú]d\w*|contin[uú]\w*)\b/i.test(text))
+    (!key && !RESUME.test(text) && !/\bexpediente\b/i.test(text))
   )
     return undefined;
   const { promise, resolve } = Promise.withResolvers();
@@ -90,13 +107,17 @@ async function waitForUserChanges(sessionId) {
   while (admittedChanges.get(home)?.size) await Promise.all(admittedChanges.get(home));
 }
 
-async function workSnapshot(session, text) {
+async function resolveWork(session, text) {
   const state = shared.state;
-  if (!state?.WorkDoc || !session || session.incognito || session.delegation) return undefined;
+  if (!state?.WorkDoc || !session || session.incognito || session.delegation) return {};
   await waitForUserChanges(session.id);
   const current = (await sessions())[session.id];
   const doc = await state.harness.snapshot(state.WorkDoc, ctx());
-  return activeItem(doc, current, text);
+  return resolveItem(doc, current, text);
+}
+
+async function workSnapshot(session) {
+  return (await resolveWork(session)).item;
 }
 
 function restrictionText(item) {
@@ -198,7 +219,12 @@ async function turnWork(session, input) {
           `Restricciones vigentes para tu encargo en el expediente ${work.id} (versión ${work.version}):\n${work.restrictions}`,
     };
   }
-  const item = await workSnapshot(session, input);
+  const { item, candidates } = await resolveWork(session, input);
+  if (candidates?.length) {
+    const labels = candidates.slice(0, 8).map(({ number, title }) => ({ number, title }));
+    return { note: `Hay varios expedientes que coinciden. Antes de continuar, pregunta cuál quiere retomar. Opciones: ${JSON.stringify(labels)}` };
+  }
+  if (candidates) return { note: 'No se encontró un expediente abierto autorizado con ese título. Pide el título exacto o el número antes de continuar.' };
   if (!item) return {};
   return {
     query: [item.title, item.description, item.next_step].filter(Boolean).join(' '),

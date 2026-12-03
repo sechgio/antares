@@ -148,7 +148,7 @@ def run(params: JsonObject, grants: dict[str, JsonObject]) -> JsonObject:
     offset, limit = params.get("detail_offset", 0), params.get("max_rows", 20)
     if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 200:
         raise ValueError("Usa detail_offset desde 0 y max_rows entre 1 y 200")
-    sheets: list[Sheet] = []
+    sheets: list[tuple[str, Sheet]] = []
     sources: list[JsonObject] = []
     for item in inputs:
         try:
@@ -156,12 +156,22 @@ def run(params: JsonObject, grants: dict[str, JsonObject]) -> JsonObject:
         except (ValueError, OSError, BadZipFile, KeyError, ParseError, InvalidFileException) as err:
             sources.append({"path": item.get("path"), "sheet": item.get("sheet"), "error": str(err)})
         else:
-            sheets.append(sheet)
+            sheets.append((str(item["path"]), sheet))
             sources.append(sheet.source)
-    result: JsonObject = {"criterion": "excel_reconciliation", "complete": len(sheets) == 2, "sources": sources}
-    if len(sheets) != 2:
+    for raw, sheet in sheets:
+        try:
+            current = resource_grants.check(raw, grants)
+            if (current["path"], current["size"], str(current["mtime_ns"])) != (
+                sheet.source["path"], sheet.source["size"], sheet.source["mtime_ns"],
+            ):
+                raise ValueError("El archivo cambió durante la conciliación. Vuelve a adjuntarlo.")
+        except (ValueError, OSError) as err:
+            sheet.source["error"] = str(err)
+    complete = len(sheets) == 2 and not any(source.get("error") for source in sources)
+    result: JsonObject = {"criterion": "excel_reconciliation", "complete": complete, "sources": sources}
+    if not complete:
         return result
-    left, right = sheets
+    (_, left), (_, right) = sheets
     details = _compare(left, right)
     counts = dict.fromkeys(("match", "different", "left_only", "right_only", "duplicate", "blank_key"), 0)
     for item in details:

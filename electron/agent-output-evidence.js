@@ -72,19 +72,29 @@ function tracksGenericEffect(spec, turn, args) {
   return spec.gated && !trackedWrite;
 }
 
+function matchesReconciliation(requested, result) {
+  return result?.complete === true && result.criterion === 'excel_reconciliation' && requested.length === 2 &&
+    Array.isArray(result.sources) && result.sources.length === 2 && requested.every((request, index) => {
+      const source = result.sources[index];
+      return source && !source.error && typeof request?.path === 'string' && path.isAbsolute(request.path) &&
+        matchesDestination(request.path, source.path) && request.sheet === source.sheet && request.key === source.key &&
+        (request.value ?? null) === source.value && /^\d+$/.test(source.mtime_ns);
+    });
+}
+
 function recordOutputEvidence(turn, name, args, result, failed, id) {
   if (name === 'file_read' && Array.isArray(args.reconcile)) {
     const key = stableJson(args.reconcile);
     turn.excelChecks ||= new Map();
-    if (!failed && result?.complete === true && result.criterion === 'excel_reconciliation') {
+    if (!failed && matchesReconciliation(args.reconcile, result)) {
       turn.excelChecks.delete(key);
     } else {
-      const failures = result?.sources?.filter((source) => source.error);
+      const failures = Array.isArray(result?.sources) ? result.sources.filter((source) => source?.error) : [];
       const sources = failures?.length ? failures : args.reconcile;
       turn.excelChecks.set(
         key,
         sources
-          .map((source) => `${source.path} [${source.sheet}]${source.error ? ` (${source.error})` : ''}`)
+          .map((source) => `${source?.path || 'archivo sin indicar'} [${source?.sheet || 'hoja sin indicar'}]${source?.error ? ` (${source.error})` : ''}`)
           .join(' y '),
       );
       turn.toolCallIds.set(id, false);

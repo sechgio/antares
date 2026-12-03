@@ -23,7 +23,7 @@ function Conversation({ onOpen }: { onOpen: (id: string, target?: AgentInboxItem
   );
 }
 
-it('muestra la decisión sin enlace en la conversación y permite descartar una propuesta', async () => {
+it('abre el chat cuando la decisión no tiene enlace preciso y permite descartar una propuesta', async () => {
   vi.spyOn(agentApi, 'agentInboxList').mockResolvedValue({
     needs_you: [{ id: 'w1', number: 1, title: 'Cierre', ask: '¿Qué mes?', recommended: 'Enero', session_id: 'chat-1' }],
     suggestions: [
@@ -35,7 +35,8 @@ it('muestra la decisión sin enlace en la conversación y permite descartar una 
   render(<Conversation onOpen={open} />);
   expect(await screen.findByRole('region', { name: 'Te necesita' })).toBeVisible();
   expect(screen.getByText('¿Qué mes?')).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Abrir chat' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir chat' }));
+  expect(open).toHaveBeenCalledWith('chat-1', undefined);
   fireEvent.click(screen.getByRole('button', { name: 'Descartar' }));
   expect(dismiss).toHaveBeenCalledWith('s1');
   expect(screen.queryByText('Quitar un clic')).not.toBeInTheDocument();

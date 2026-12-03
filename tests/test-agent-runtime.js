@@ -424,6 +424,18 @@ async function testFileOutputEvidence() {
 async function main() {
   await testFileOutputEvidence();
   {
+    const { pendingOutput, recordOutputEvidence } = require('../electron/agent-output-evidence');
+    const turn = { toolCallIds: new Map() };
+    const reconcile = ['Origen', 'Destino'].map((sheet) => ({ path: path.resolve(`${sheet}.xlsx`), sheet, key: 'ID' }));
+    const sources = reconcile.map((source) => ({ ...source, value: null, mtime_ns: '123' }));
+    const result = { criterion: 'excel_reconciliation', complete: true, sources };
+    const record = (evidence) => recordOutputEvidence(turn, 'file_read', { reconcile }, evidence, false, 'reconcile');
+    record({ ...result, sources: [sources[0], { ...sources[1], sheet: 'Otra' }] });
+    assert(pendingOutput(turn).sheets.length === 1, 'una conciliación de otra hoja deja pendiente el resultado pedido');
+    record(result);
+    assert(pendingOutput(turn).sheets.length === 0, 'el comprobante de las hojas exactas basta para cerrar');
+  }
+  {
     const { modelDefinition } = require('../electron/agent-execution');
     const define = (info, id) =>
       modelDefinition({ provider: 'p', style: 'openai_chat', ...info }, id, 'openai-completions');
@@ -886,10 +898,13 @@ async function main() {
     const faux = fauxProvider();
     const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
     const dbPath = path.join(dir, 'agent.sqlite');
-    const memoryBridge = (method, params) =>
-      ['agent_internal_memory_revision', 'agent_internal_memory_context'].includes(method)
+    let selections = 0;
+    const memoryBridge = (method, params) => {
+      if (method === 'agent_internal_memory_context') selections++;
+      return ['agent_internal_memory_revision', 'agent_internal_memory_context'].includes(method)
         ? memoryBackend(method, params)
         : bridge(method, params);
+    };
     const open = async () => {
       await runtime.open({ dir, storage: await openNodeSqliteStorage(dbPath), bridge: memoryBridge, skipImport: true });
       runtime._internal._providerOverrides.set('faux', faux.provider);
@@ -934,6 +949,23 @@ async function main() {
         'el proveedor recibe SM-17 al cambiar de tema en el mismo chat',
       );
       assert(JSON.stringify(requests[2]).includes(origin.memory_message_id), 'el proveedor recibe el origen del recuerdo');
+      const beforeRounds = selections;
+      const beforeRequests = requests.length;
+      faux.setResponses([
+        (context) => {
+          requests.push(context);
+          return fauxAssistantMessage([fauxToolCall('tools_load', { names: ['file_read'] })], { stopReason: 'toolUse' });
+        },
+        (context) => {
+          requests.push(context);
+          return fauxAssistantMessage('Recibido');
+        },
+      ]);
+      await runtime.handlers.agent_message_send({ session_id: other.id, content: 'Verifica el código de San Martín' });
+      assert(await waitIdle(other.id, 45000), 'termina el turno con herramientas');
+      assert(requests.length === beforeRequests + 2, 'el proveedor recibe dos solicitudes del mismo turno');
+      assert(requests.slice(-2).every((request) => JSON.stringify(request).includes('SM-17')), 'ambas solicitudes incluyen el recuerdo');
+      assert(selections === beforeRounds + 1, 'las rondas de herramientas reutilizan una sola selección de memoria');
       memoryBackend('agent_memory_update', {
         id: item.id,
         action: 'edit',

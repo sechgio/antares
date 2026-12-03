@@ -9,7 +9,7 @@ const { shared, ctx } = require('./agent-shared');
 async function fireEvent(event) {
   const state = shared.state;
   if (!state) return { fired: 0 };
-  const { matchesTrigger, inboxEntry, inboxAccept } = require('./agent-triggers');
+  const { matchesTrigger, inboxEntry, inboxAccept, TASK_TYPES } = require('./agent-triggers');
   const snapshot = await state.harness.snapshot(state.TasksDoc, ctx());
   const sheet = event.type === 'sheet_row_added';
   const candidates = sheet
@@ -38,6 +38,10 @@ async function fireEvent(event) {
         delete current.sheet_connection_error;
         delete doc.sheet_backoff;
         if (!event.rows.length) continue;
+      }
+      if (event.run_id && TASK_TYPES.has(event.type)) {
+        if (enqueueTaskEvent(doc, current, event, now)) fired += 1;
+        continue;
       }
       const outcome = inboxAccept(doc.trigger_inbox, inboxEntry(current.trigger, event, current.id));
       doc.trigger_inbox = outcome.items;
@@ -137,6 +141,18 @@ function pendTaskEvent(doc, task, run, type) {
   doc.pending_task_events[dedupeKey({ type }, event)] = { ...event, destinations };
 }
 
+function enqueueTaskEvent(doc, target, event, now) {
+  const { dedupeKey } = require('./agent-triggers');
+  const key = dedupeKey(target.trigger, event);
+  doc.task_event_receipts ||= {};
+  doc.task_event_receipts[target.id] ||= {};
+  const receipts = doc.task_event_receipts[target.id];
+  if (Object.hasOwn(receipts, key)) return false;
+  enqueueTrigger(doc, target, now);
+  receipts[key] = true;
+  return true;
+}
+
 async function drainTaskEvents() {
   const state = shared.state;
   if (!state) return;
@@ -149,7 +165,7 @@ async function drainTaskEvents() {
       for (const id of event.destinations) {
         const target = doc.tasks[id];
         if (target?.status === 'pending' && matchesTrigger(target.trigger, event))
-          enqueueTrigger(doc, target, Date.now());
+          enqueueTaskEvent(doc, target, event, Date.now());
       }
     }
     delete doc.pending_task_events;

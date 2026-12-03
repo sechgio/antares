@@ -78,4 +78,16 @@ describe('report.html adaptive photo grid layout', () => {
     expect(photoItemMatches.length).toBe(4);
     expect(html).not.toContain('<div class="photo-placeholder">');
   });
+
+  it.each([9, 10])('uses layout-9 with %i images', (count) => {
+    const images = Array.from({ length: count }, (_, index) => createMockFile(`foto${index}.jpg`));
+    const html = renderPreviewHtml({
+      data: {},
+      images,
+      imageUrls: images.map(({ name }) => name),
+      customTemplate,
+    });
+
+    expect(html).toContain('class="photo-grid layout-9"');
+  });
 });
