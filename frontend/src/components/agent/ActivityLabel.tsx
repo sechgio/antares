@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { phraseCycle } from './statusPhrase';
 
 const CYCLE_MS = 3500;
@@ -47,8 +47,15 @@ export default function ActivityLabel({ text, className = '' }: { text: string; 
   const shown = useCycledText(text);
   const [roll, setRoll] = useState<Roll>(() => ({ current: shown, since: Date.now() }));
   const [, wake] = useState(0);
+  const [width, setWidth] = useState<number>();
+  const labelRef = useRef<HTMLSpanElement>(null);
   const holdLeft = (now = Date.now()) => (phraseCycle(roll.current) ? 0 : HOLD_MS - (now - roll.since));
-  if (roll.current !== shown && holdLeft() <= 0) setRoll({ current: shown, previous: roll.current, since: Date.now() });
+  if (roll.current !== shown && holdLeft() <= 0) {
+    setRoll({ current: shown, previous: roll.current, since: Date.now() });
+  }
+  useLayoutEffect(() => {
+    if (labelRef.current) setWidth(labelRef.current.scrollWidth);
+  }, [roll.current]);
   useEffect(() => {
     const left = roll.current === shown ? 0 : holdLeft();
     if (left <= 0) return;
@@ -56,8 +63,12 @@ export default function ActivityLabel({ text, className = '' }: { text: string; 
     return () => window.clearTimeout(timer);
   });
   return (
-    <span key={roll.current} className={`agent-activity-roll ${className}`} data-previous={roll.previous}>
-      <span className="agent-activity-label agent-activity-shimmer block truncate">{roll.current}</span>
+    <span className={`agent-activity-frame ${className}`} style={width ? { width } : undefined}>
+      <span key={roll.current} className="agent-activity-roll" data-previous={roll.previous}>
+        <span ref={labelRef} className="agent-activity-label agent-activity-shimmer block truncate">
+          {roll.current}
+        </span>
+      </span>
     </span>
   );
 }

@@ -52,7 +52,7 @@ it('corrige, revierte y desactiva creando versiones por el usuario', async () =>
   fireEvent.change(screen.getByLabelText('Corregir Informe mensual'), { target: { value: 'Solo el día 1' } });
   await act(async () => { fireEvent.click(screen.getByText('Guardar corrección')); });
   expect(update).toHaveBeenLastCalledWith({ id: 'm1', action: 'edit', when: 'Solo el día 1' });
-  expect(screen.getByText('Corregido por ti')).toBeInTheDocument();
+  expect(screen.getByText('Corregido por ti en Memoria')).toBeInTheDocument();
   await act(async () => { fireEvent.click(screen.getByText('Volver a v2')); });
   expect(update).toHaveBeenLastCalledWith({ id: 'm1', action: 'revert', version: 2 });
   await act(async () => { fireEvent.click(screen.getByText('Activar')); });
@@ -79,7 +79,7 @@ it('hace visible el alcance de la memoria por perfil y la prioridad del pedido y
   await open();
   expect(screen.getByText(/Cada perfil conserva sus propios recuerdos; los recuerdos globales anteriores siguen disponibles/)).toBeVisible();
   expect(screen.getByText(/Tu pedido actual tiene prioridad; después, las indicaciones del agente y, por último, las preferencias de memoria/)).toBeVisible();
-  expect(screen.getByText('Indicado en una conversación')).toBeInTheDocument();
+  expect(screen.getByText('Origen del mensaje no verificable')).toBeInTheDocument();
 });
 
 it('corrige la fecha del diario junto con su contenido', async () => {
@@ -99,7 +99,7 @@ it('muestra el diario con su etiqueta y su fecha', async () => {
   expect(screen.getByText('Diario')).toBeInTheDocument();
   expect(screen.getByText('2026-10-30')).toBeInTheDocument();
   expect(screen.getByText('Se revisó el metrado')).toBeInTheDocument();
-  expect(screen.getByText('Indicado en una conversación')).toBeInTheDocument();
+  expect(screen.getByText('Origen del mensaje no verificable')).toBeInTheDocument();
 });
 
 it('confirma o descarta recuerdos inferidos pendientes', async () => {
@@ -114,11 +114,26 @@ it('confirma o descarta recuerdos inferidos pendientes', async () => {
   vi.mocked(agentApi.agentMemoryList).mockResolvedValue({ items: [inferred, second, procedure] });
   await open();
   expect(screen.getByText('Pendientes de confirmar')).toBeInTheDocument();
-  expect(screen.getAllByText('Inferido por la consolidación nocturna')).toHaveLength(2);
+  expect(screen.getAllByText('Origen del mensaje no verificable')).toHaveLength(2);
   await act(async () => { fireEvent.click(screen.getAllByText('Confirmar')[0]); });
   expect(update).toHaveBeenLastCalledWith({ id: 'i1', action: 'confirm' });
   await act(async () => { fireEvent.click(screen.getAllByText('Descartar')[0]); });
   expect(update).toHaveBeenLastCalledWith({ id: 'i2', action: 'discard' });
+});
+
+it('muestra el mensaje de origen y la versión seleccionada en un chat', async () => {
+  vi.mocked(agentApi.agentMemoryList).mockResolvedValue({ items: [{
+    ...journal, kind: 'fact', title: 'San Martín', content: 'SM-21', confidence: 'confirmed',
+    source: { kind: 'agent', session_id: 'chat-origen', message_id: 'mensaje-17' },
+    last_used_at: 1770000000000, last_used_version: 1, last_used_session_id: 'chat-destino',
+  }] });
+
+  await open();
+
+  expect(screen.getByText('SM-21')).toBeVisible();
+  expect(screen.getByText('Mensaje mensaje-17 · chat chat-origen')).toBeVisible();
+  expect(screen.getByText('Memoria general · Confirmado')).toBeVisible();
+  expect(screen.getByText(/Seleccionado para el modelo.*v1.*chat-destino/)).toBeVisible();
 });
 
 it('guarda los perfiles elegidos y puede revocar el acceso', async () => {

@@ -9,12 +9,6 @@ import { errorMessage } from '../../utils/errors';
 import Toggle from '../ui/Toggle';
 import { ProviderIcon } from '../connections/connectionIcons';
 
-const PROVIDER_TOOL_PREFIXES: Record<string, string[]> = {
-  google: ['gdrive_', 'gsheets_', 'gmail_'],
-  microsoft: ['onedrive_', 'excel_', 'outlook_'],
-  github: ['github_'],
-  slack: ['slack_'],
-};
 const EMPTY_LOGOS = ['google', 'microsoft', 'github', 'slack'];
 
 type Connector = {
@@ -53,8 +47,7 @@ export function botConnectors(
   servers: McpServer[],
   tools: AgentToolSpec[],
 ): Connector[] {
-  const names = tools.map((tool) => tool.name);
-  const matching = (prefixes: string[]) => names.filter((name) => prefixes.some((prefix) => name.startsWith(prefix)));
+  const matching = (owns: (tool: AgentToolSpec) => boolean) => tools.filter(owns).map((tool) => tool.name);
   return [
     ...providers
       .filter((p) => p.connected || needsOwner(p))
@@ -63,11 +56,11 @@ export function botConnectors(
         name: p.label,
         detail: p.account || p.description,
         icon: <ProviderIcon providerId={p.id} label={p.label} size={28} />,
-        tools: matching(PROVIDER_TOOL_PREFIXES[p.id] ?? []),
+        tools: matching((tool) => tool.providers?.includes(p.id) === true),
         fix: p.connected ? null : 'Reconectar',
         openId: p.id,
       })),
-    ...servers.map((server) => ({
+    ...servers.filter((server) => !server.provider).map((server) => ({
       key: `mcp:${server.id}`,
       name: server.name,
       detail: server.tools_count != null ? `${server.tools_count} herramientas MCP` : 'Servidor MCP',
@@ -76,7 +69,7 @@ export function botConnectors(
           <Terminal size={14} aria-hidden="true" />
         </span>
       ),
-      tools: matching([`mcp__${server.id}__`]),
+      tools: matching((tool) => tool.mcp_server_id === server.id),
       fix: null,
       openId: '',
     })),

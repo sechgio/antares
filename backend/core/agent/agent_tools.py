@@ -72,7 +72,7 @@ EFFECT_TOOLS = frozenset(name for name, spec in SPECS.items() if spec["gated"])
 
 def run(name: str, args: JsonObject, store: AgentStore, session_id: str, token: Any = None,
         *, profile_id: str | None = None, memory_scope: str | None = None,
-        profile_skills: list[JsonObject] | None = None) -> JsonObject:
+        profile_skills: list[JsonObject] | None = None, memory_message_id: object = None) -> JsonObject:
     root = store.drafts_dir(session_id)
     if name == "mcp_status":
         return {"servers": mcp_servers.server_statuses(refresh=args.get("refresh") is True)}
@@ -136,5 +136,6 @@ def run(name: str, args: JsonObject, store: AgentStore, session_id: str, token: 
             raise ValueError("panel_show admite choice, form o table; para páginas usa page_create")
         return {"panel": panels.validate(args)}
     if name in {"memory_search", "memory_explain", "memory_remember", "procedure_learn", "memory_forget", "memory_tidy"}:
-        return memory.run(name, args, store, session_id, profile_id=profile_id, memory_scope=memory_scope)
+        return memory.run(name, args, store, session_id, profile_id=profile_id, memory_scope=memory_scope,
+                          memory_message_id=memory_message_id)
     raise ValueError(f"Herramienta no disponible para el agente: {name}")

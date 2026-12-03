@@ -11,12 +11,19 @@ export interface McpServer {
   tools_count: number | null;
   disabled_tools?: string[];
   oauth?: { token_url: string; client_id: string; scopes: string[] } | null;
+  /** Complemento que gestiona este servidor; se conecta y desconecta desde Complementos. */
+  provider?: string | null;
+  health?: ConnectorHealth;
 }
+
+export type ConnectorHealth = 'healthy' | 'degraded' | 'needs_auth' | 'connecting' | 'disconnected' | 'disabled' | 'unverified';
 
 export interface McpTool {
   name: string;
   description: string;
   enabled?: boolean;
+  /** El servidor la anuncia como de solo lectura (annotations.readOnlyHint). */
+  read_only?: boolean;
 }
 
 export const mcpApi = {

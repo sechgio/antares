@@ -73,7 +73,7 @@ export default function ModalShell({
         ref={dialogRef}
         className={`flex w-full min-h-0 flex-col border-[var(--border-subtle)] bg-[var(--bg-base)] ${
           isDrawer
-            ? 'h-full max-w-xl border-l shadow-lg'
+            ? 'h-full max-w-xl border-l'
             : `${maxWidth} max-h-[calc(100dvh-2rem)] animate-scale-in rounded-2xl border`
         }`}
         data-placement={placement}

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Check, Plus, RefreshCw, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AlertCircle, ChevronRight } from 'lucide-react';
 import { onNotify } from '../../api';
 import { connectionsApi, type ConnectionCategory, type ConnectionProviderSpec } from '../../api/connectionsApi';
 import { errorMessage } from '../../utils/errors';
@@ -8,8 +8,23 @@ import { useDialog } from '../../hooks/useDialog';
 import ConnectionDetail from './ConnectionDetail';
 import McpServersView from './McpServersView';
 import { ProviderIcon } from './connectionIcons';
+import {
+  CATALOG_GRID,
+  CATALOG_PILL,
+  CATALOG_ROW,
+  CATALOG_WIDTH,
+  CatalogHeader,
+  ChipRow,
+  FilterChip,
+  PILL_QUIET,
+  PILL_SOLID,
+  RefreshButton,
+  RowSkeletons,
+  SearchField,
+  SectionHeading,
+} from '../complementos/catalogParts';
 
-type Filter = 'all' | 'connected';
+type Filter = 'all' | 'connected' | `category:${string}`;
 
 interface Props {
   detailId: string | null;
@@ -30,6 +45,35 @@ function stateLabel(p: ConnectionProviderSpec): string {
           : 'Conectar';
 }
 
+type RowTone = 'connected' | 'attention' | 'idle';
+
+// Lo que dice una fila: su tono, la línea de estado bajo el nombre y la acción de la píldora.
+function rowView(p: ConnectionProviderSpec, connecting?: boolean): { tone: RowTone; status: string | null; action: string } {
+  if (p.connected) return { tone: 'connected', status: p.account || 'Conectada', action: 'Gestionar' };
+  const attention = p.health ? p.health === 'needs_auth' : p.state === 'missing_scopes' || p.state === 'reauth_required';
+  if (connecting) {
+    return { tone: attention ? 'attention' : 'idle', status: 'Conectando…', action: attention ? 'Reconectar' : 'Conectando…' };
+  }
+  if (attention) return { tone: 'attention', status: stateLabel(p), action: 'Reconectar' };
+  return { tone: 'idle', status: p.agent_tools === 'none' ? 'Sin herramientas del agente' : null, action: 'Conectar' };
+}
+
+const STATUS_TONE: Record<RowTone, string> = {
+  connected: 'text-[var(--text-muted)]',
+  attention: 'text-[var(--accent-yellow)]',
+  idle: 'text-[var(--text-muted)]',
+};
+const PILL_TONE: Record<RowTone, string> = {
+  connected: PILL_QUIET,
+  attention: `${PILL_SOLID} !text-[var(--accent-yellow)]`,
+  idle: PILL_SOLID,
+};
+const STATUS_MARK: Record<RowTone, ReactNode> = {
+  connected: <span className="size-1.5 shrink-0 rounded-full bg-[var(--accent-green)]" aria-hidden />,
+  attention: <AlertCircle size={12} className="shrink-0" aria-hidden />,
+  idle: null,
+};
+
 function Row({
   p,
   connecting,
@@ -39,38 +83,48 @@ function Row({
   connecting?: boolean;
   onOpen: (p: ConnectionProviderSpec) => void;
 }) {
-  const attention = !p.connected && (p.state === 'missing_scopes' || p.state === 'reauth_required');
-  const label = connecting && !p.connected ? 'Conectando…' : stateLabel(p);
+  const { tone, status, action } = rowView(p, connecting);
   return (
     <button
       type="button"
       onClick={() => onOpen(p)}
-      className="group flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors duration-150 hover:bg-[color:color-mix(in_srgb,var(--text-primary)_4%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+      title={p.description}
+      className={`group w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${CATALOG_ROW}`}
     >
-      <ProviderIcon providerId={p.id} label={p.label} size={32} />
+      <ProviderIcon providerId={p.id} label={p.label} size={40} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">{p.label}</span>
-        <span className="block truncate text-sm leading-snug text-[var(--text-muted)]">{p.description}</span>
-      </span>
-      <span
-        title={label}
-        className={`flex size-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 ${
-          p.connected
-            ? 'text-[var(--accent-green)]'
-            : attention
-              ? 'text-[var(--accent-yellow)]'
-              : 'text-[var(--text-secondary)] group-hover:bg-[var(--bg-input)] group-hover:text-[var(--text-primary)]'
-        }`}
-      >
-        {p.connected ? (
-          <Check size={16} />
-        ) : attention ? (
-          <AlertCircle size={16} />
-        ) : (
-          <Plus size={20} />
+        <span className="block truncate text-base font-semibold leading-snug text-[var(--text-primary)]">{p.label}</span>
+        {status && (
+          <span className={`mt-0.5 flex items-center gap-1.5 truncate text-xs ${STATUS_TONE[tone]}`}>
+            {STATUS_MARK[tone]}
+            <span className="truncate">{status}</span>
+          </span>
         )}
-        <span className="sr-only">{label}</span>
       </span>
+      <span className={`${CATALOG_PILL} ${PILL_TONE[tone]}`}>{action}</span>
+    </button>
+  );
+}
+
+function ConnectedSummary({ connected, onClick }: { connected: ConnectionProviderSpec[]; onClick: () => void }) {
+  if (!connected.length) return null;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex h-8 shrink-0 items-center gap-2 rounded-full pl-1.5 pr-2 text-sm text-[var(--text-secondary)] transition-[background-color,color,transform] duration-150 hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] active:scale-[0.97]"
+    >
+      <span className="hidden -space-x-1.5 sm:flex" aria-hidden>
+        {connected.slice(0, 4).map((p) => (
+          <span key={p.id} className="rounded-md ring-2 ring-[var(--bg-base)]">
+            <ProviderIcon providerId={p.id} label={p.label} size={20} />
+          </span>
+        ))}
+      </span>
+      <span className="tabular-nums">
+        {connected.length} {connected.length === 1 ? 'conectado' : 'conectados'}
+      </span>
+      <ChevronRight size={14} aria-hidden />
     </button>
   );
 }
@@ -193,12 +247,14 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
     }
   };
 
-  const connectedCount = providers.filter((p) => p.connected).length;
+  const connected = providers.filter((p) => p.connected);
 
   const groups = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const category = filter.startsWith('category:') ? filter.slice('category:'.length) : null;
     const visible = providers.filter((p) => {
       if (filter === 'connected' && !p.connected) return false;
+      if (category !== null && (p.category || '') !== category) return false;
       if (!q) return true;
       return `${p.label} ${p.description}`.toLowerCase().includes(q);
     });
@@ -222,96 +278,67 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
     return ordered;
   }, [providers, categories, filter, search]);
 
+  const usedCategories = categories.filter((c) => providers.some((p) => p.category === c.id));
   const detail = providers.find((p) => p.id === detailId) ?? null;
-
-  if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center text-base text-[var(--text-secondary)]">
-        Cargando complementos…
-      </div>
-    );
-  }
-
-  const pill = (id: Filter, label: string, count: number) => (
-    <button
-      key={id}
-      type="button"
-      onClick={() => setFilter(id)}
-      aria-pressed={filter === id}
-      className={`rounded-full px-3 py-1 text-sm font-medium transition-colors duration-150 ${
-        filter === id
-          ? 'bg-[var(--bg-input)] text-[var(--text-primary)]'
-          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-      }`}
-    >
-      {label}
-      <span className="ml-1.5 tabular-nums text-[var(--text-muted)]">{count}</span>
-    </button>
-  );
 
   return (
     <div className="relative h-full">
       <div className="custom-scrollbar h-full overflow-y-auto">
-        <div className="mx-auto max-w-[860px] px-6 pb-10 pt-6 lg:px-10">
-          <header className="flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-xl font-semibold leading-normal tracking-tight text-[var(--text-primary)]">Complementos</h1>
-            <div className="flex items-center gap-1.5">
-              <label className="flex h-8 w-56 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 focus-within:border-[var(--border-active)]">
-                <Search size={13} className="shrink-0 text-[var(--text-muted)]" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Buscar complementos"
-                  aria-label="Buscar complementos"
-                  spellCheck={false}
-                  className="min-w-0 flex-1 bg-transparent text-base text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={() => void reload()}
-                disabled={refreshing}
-                aria-label="Actualizar complementos"
-                title="Actualizar"
-                className="flex size-8 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
-              >
-                <RefreshCw size={14} className={refreshing ? 'animate-spin' : undefined} />
-              </button>
-            </div>
-          </header>
+        <div className={CATALOG_WIDTH}>
+          <CatalogHeader
+            title="Complementos"
+            subtitle="Conecta tus aplicaciones para que el agente trabaje con ellas."
+            action={<ConnectedSummary connected={connected} onClick={() => setFilter('connected')} />}
+          />
 
-          <div role="group" aria-label="Filtrar complementos" className="mt-4 flex gap-1">
-            {pill('all', 'Todos', providers.length)}
-            {pill('connected', 'Conectados', connectedCount)}
+          <div className="mt-5 flex items-center gap-1.5">
+            <SearchField value={search} onChange={setSearch} label="Buscar complementos" />
+            <RefreshButton busy={refreshing} label="Actualizar complementos" onClick={() => void reload()} />
           </div>
 
-          {groups.map((g) => (
-            <section key={g.id} aria-label={g.label} className="mt-6">
-              <h2 className="mb-1 px-3 text-sm font-medium text-[var(--text-muted)]">{g.label}</h2>
-              <div className="grid grid-cols-1 gap-x-4 lg:grid-cols-2">
-                {g.items.map((p) => (
-                  <Row
-                    key={p.id}
-                    p={p}
-                    connecting={connecting === p.id || awaitingId === p.id}
-                    onOpen={(prov) => onDetailChange(prov.id)}
-                  />
-                ))}
-              </div>
-            </section>
-          ))}
+          <ChipRow label="Filtrar complementos">
+            <FilterChip active={filter === 'all'} onClick={() => setFilter('all')}>Todos</FilterChip>
+            <FilterChip active={filter === 'connected'} onClick={() => setFilter('connected')}>Conectados</FilterChip>
+            {usedCategories.map((c) => (
+              <FilterChip key={c.id} active={filter === `category:${c.id}`} onClick={() => setFilter(`category:${c.id}`)}>
+                {c.label}
+              </FilterChip>
+            ))}
+          </ChipRow>
 
-          {!groups.length && (
-            <p className="mt-10 text-center text-base text-[var(--text-muted)]">
-              {providers.length
-                ? search.trim()
-                  ? `Sin resultados para «${search.trim()}».`
-                  : 'Todavía no hay complementos conectados.'
-                : 'No hay complementos configurados en el catálogo.'}
-            </p>
+          {loading ? (
+            <RowSkeletons label="Cargando complementos" count={24} heading />
+          ) : (
+            <>
+              {groups.map((g) => (
+                <section key={g.id} aria-label={g.label} className="mt-7">
+                  <SectionHeading>{g.label}</SectionHeading>
+                  <div className={CATALOG_GRID}>
+                    {g.items.map((p) => (
+                      <Row
+                        key={p.id}
+                        p={p}
+                        connecting={connecting === p.id || awaitingId === p.id}
+                        onOpen={(prov) => onDetailChange(prov.id)}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ))}
+
+              {!groups.length && (
+                <p className="mt-12 text-center text-base text-[var(--text-muted)]">
+                  {providers.length
+                    ? search.trim()
+                      ? `Sin resultados para «${search.trim()}».`
+                      : 'Todavía no hay complementos conectados.'
+                    : 'No hay complementos configurados en el catálogo.'}
+                </p>
+              )}
+            </>
           )}
 
-          <div className="mt-8 border-t border-[var(--border-subtle)] pt-6">
+          <div className="mt-10 border-t border-[var(--border-subtle)] pt-7">
             <McpServersView />
           </div>
         </div>
