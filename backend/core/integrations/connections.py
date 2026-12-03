@@ -42,6 +42,15 @@ def _vault_path(provider: str) -> Path:
     return user_data_path(f"connections/{safe}.json")
 
 
+def _mcp_endpoints(tokens: JsonObject) -> JsonObject:
+    """Endpoint de token y recurso que un conector MCP descubre al conectar; solo se aceptan por https."""
+    return {
+        key: value
+        for key in ("token_url", "resource")
+        if isinstance(value := tokens.get(key), str) and value.startswith("https://")
+    }
+
+
 def put_tokens(provider: str, tokens: JsonObject) -> JsonObject:
     get_provider(provider)
     payload: JsonObject = {
@@ -52,6 +61,7 @@ def put_tokens(provider: str, tokens: JsonObject) -> JsonObject:
         "account": tokens.get("account"),
         "client_id": tokens.get("client_id"),
         "client_secret": tokens.get("client_secret"),
+        **_mcp_endpoints(tokens),
     }
     with _state_lock:
         vault.seal(provider, _vault_path(provider), payload)
@@ -104,7 +114,8 @@ def _refresh(provider: str, spec: JsonObject, tokens: JsonObject, generation: in
     if not refresh_token or not client_id:
         raise ValueError("reauth_required")
     auth = spec.get("auth") or {}
-    token_url = auth.get("token_url")
+    discovered = _mcp_endpoints(tokens)
+    token_url = discovered.pop("token_url", auth.get("token_url"))
     if not isinstance(token_url, str) or not token_url:
         raise ValueError("reauth_required")
     fields = {
@@ -118,6 +129,7 @@ def _refresh(provider: str, spec: JsonObject, tokens: JsonObject, generation: in
     elif client_secret:
         fields["client_secret"] = str(client_secret)
     fields.update({str(key): str(value) for key, value in (auth.get("extra_token") or {}).items()})
+    fields.update(discovered)
     data = _post_form(token_url, fields, basic)
     if not isinstance(data, dict) or not data.get("access_token"):
         raise ValueError(f"El proveedor no devolvió access_token al refrescar ({provider})")
@@ -135,7 +147,12 @@ def _refresh(provider: str, spec: JsonObject, tokens: JsonObject, generation: in
     return updated
 
 
-def fresh_tokens(provider: str) -> JsonObject:
+def _expired(tokens: JsonObject) -> bool:
+    expiry = tokens.get("expiry_date")
+    return isinstance(expiry, (int, float)) and expiry < time.time() * 1000 + _TOKEN_EXPIRY_SKEW_MS
+
+
+def fresh_tokens(provider: str, *, force: bool = False) -> JsonObject:
     get_provider(provider)
     with _state_lock:
         refresh_lock = _refresh_locks.setdefault(provider, threading.Lock())
@@ -144,14 +161,12 @@ def fresh_tokens(provider: str) -> JsonObject:
             tokens = get_tokens(provider)
             generation = _generations.get(provider, 0)
         if not tokens or not isinstance(tokens.get("access_token"), str) or not tokens["access_token"]:
-            raise ValueError(f"Sin conexión activa para {provider}; conéctalo desde Conexiones")
-        expiry = tokens.get("expiry_date")
-        expired = isinstance(expiry, (int, float)) and expiry < time.time() * 1000 + _TOKEN_EXPIRY_SKEW_MS
-        if expired:
+            raise ValueError(f"Sin conexión activa para {provider}; conéctalo desde Complementos")
+        if force or _expired(tokens):
             try:
                 tokens = _refresh(provider, get_provider(provider), tokens, generation)
             except Exception as err:
                 raise ValueError(
-                    f"La conexión con {provider} caducó y no se pudo refrescar; reconéctala en Conexiones"
+                    f"La conexión con {provider} caducó y no se pudo refrescar; reconéctala en Complementos"
                 ) from err
         return dict(tokens)

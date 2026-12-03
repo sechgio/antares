@@ -34,13 +34,7 @@ const {
   validateHouseRules,
 } = require('./agent-profiles');
 const { clearAutonomy, refreshAutonomy } = require('./agent-autonomy');
-const {
-  SKILLS_GUIDE,
-  agentInstructions,
-  legacyNotes,
-  migrateInstructions,
-  withMemorySnapshot,
-} = require('./agent-prompts');
+const { SKILLS_GUIDE, agentInstructions, legacyNotes, migrateInstructions } = require('./agent-prompts');
 
 const MAX_MESSAGE_CHARS = 12_000;
 const MAX_REQUEST_ID_CHARS = 100;
@@ -741,9 +735,15 @@ async function sessionIncognitoSet(params) {
     const doc = await tx.doc(shared.state.SessionsDoc);
     const current = doc.sessions[sessionId];
     if (!current || current.deleted) throw notFound(`Conversación no encontrada: ${sessionId}`);
-    if (params.incognito) current.incognito = true;
-    else delete current.incognito;
-    delete current.memory_revision;
+    if (params.incognito && !current.incognito) {
+      current.incognito = true;
+      current.incognito_periods = [...(current.incognito_periods || []), [Date.now()]];
+    } else if (!params.incognito && current.incognito) {
+      delete current.incognito;
+      // Older builds did not track when the private interval began.
+      const periods = current.incognito_periods || [[0]];
+      current.incognito_periods = [...periods.slice(0, -1), [periods.at(-1)?.[0] || 0, Date.now()]];
+    }
     current.updated_at = Date.now();
     return { session: toPublicSession(current) };
   }, ctx());
@@ -1041,6 +1041,7 @@ async function messagesList(params, paged = false) {
   const conv = await conversation(sessionId);
   await projection.ensureWatcher(session);
   const revision = projection.liveFor(session.conversationId).transcriptRevision ?? 0;
+  const partial = projection.projectPartial(session.conversationId);
   const page = paged ? await projection.transcriptEntries(conv) : null;
   const { messages, pending, usage } = await projection.projectMessages(conv, session, page?.entries);
   if (paged) {
@@ -1048,18 +1049,8 @@ async function messagesList(params, paged = false) {
     messages.push(...queuedSteers);
   }
   const { artifacts, questions, panels, context } = await bridge('agent_internal_artifacts', { session_id: sessionId });
-  const partial = projection.partialText(session.conversationId);
-  const partialReasoning = projection.partialReasoning(session.conversationId);
-  if (partial || partialReasoning) {
-    const reasoningMs = projection.partialReasoningMs(session.conversationId, partialReasoning);
-    messages.push({
-      role: 'assistant',
-      content: partial,
-      ...(partialReasoning ? { reasoning: partialReasoning } : {}),
-      ...(reasoningMs !== undefined ? { reasoning_ms: reasoningMs } : {}),
-      partial: true,
-      ts: Date.now(),
-    });
+  if (partial && !messages.some((m) => m.role === 'assistant' && m.ts === partial.ts)) {
+    messages.push({ ...partial, ts: Date.now() });
   }
   const running = projection.isRunning(session.conversationId);
   const delegations = await require('./agent-tasks').roster(sessionId);
@@ -1346,7 +1337,6 @@ async function messageSend(params) {
   ]
     .filter(Boolean)
     .join('\n\n');
-  await memoryContext(session, content);
   const agentConfig = await conv.agent(ctx());
   const storedInstructions = String(agentConfig.instructions || '');
   const instructions = migrateInstructions(storedInstructions);
@@ -1411,26 +1401,24 @@ async function messageSend(params) {
       ctx(),
     );
   }
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      if (skill) execution.requireSkill(session.conversationId, skill.id);
-      await conv.submit(
-        {
-          type: 'input',
-          content: input,
-          whenBusy,
-          ...(requestId ? { requestId } : {}),
-        },
-        ctx(),
-      );
-      if (skillIndex) shared.skillIndexes.set(session.conversationId, skillIndex.index);
-      break;
-    } catch (err) {
-      if (skill) execution.requireSkill(session.conversationId, null);
-      if (!(err && (err.name === 'ConversationBusy' || /busy/i.test(err.message || '')))) throw err;
-      if (attempt === 1) throw validation('Ya hay un turno en curso en esta conversación');
-      await Promise.race([conv.waitForIdle(ctx()), new Promise((r) => setTimeout(r, 5000))]);
+  const settleWork = require('./agent-work-context').beginUserChange(session, content, correction);
+  let submission;
+  try {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        if (skill) execution.requireSkill(session.conversationId, skill.id);
+        submission = await conv.submit({ type: 'input', content: input, whenBusy, requestId }, ctx());
+        if (skillIndex) shared.skillIndexes.set(session.conversationId, skillIndex.index);
+        break;
+      } catch (err) {
+        if (skill) execution.requireSkill(session.conversationId, null);
+        if (!(err && (err.name === 'ConversationBusy' || /busy/i.test(err.message || '')))) throw err;
+        if (attempt === 1) throw validation('Ya hay un turno en curso en esta conversación');
+        await Promise.race([conv.waitForIdle(ctx()), new Promise((r) => setTimeout(r, 5000))]);
+      }
     }
+  } finally {
+    await settleWork?.(submission);
   }
   if (correction) shared.turns.get(session.conversationId)?.calls.clear();
   try {
@@ -1495,7 +1483,9 @@ async function filePreview(params) {
 async function attach(params) {
   const kind = params && params.kind === 'folder' ? 'folder' : 'files';
   let filePaths;
-  if (Array.isArray(params && params.paths) || Array.isArray(params && params.data)) {
+  if (Array.isArray(params?.resources)) {
+    filePaths = await _sessionResourcePaths(params);
+  } else if (Array.isArray(params?.paths) || Array.isArray(params?.data)) {
     filePaths = [...(await _droppedPaths(params.paths)), ...(await _pastedFiles(params.data))];
   } else {
     const dialog = shared.dialog || require('electron').dialog;
@@ -1517,6 +1507,37 @@ async function attach(params) {
     return { id, name: path.basename(filePath), kind };
   });
   return { attachments };
+}
+
+async function _sessionResourcePaths(params) {
+  const sessionId = String(params.session_id || '');
+  await requireSession(sessionId);
+  const filePaths = [];
+  for (const resource of params.resources.slice(0, MAX_ATTACHMENTS))
+    filePaths.push(await _resolveResource(sessionId, resource));
+  return filePaths;
+}
+
+async function _resolveResource(sessionId, resource) {
+  if (typeof resource !== 'string' || !resource || resource.length > 4096) throw validation('Archivo no válido');
+  return (await bridge('agent_internal_file_resolve', { session_id: sessionId, resource })).path;
+}
+
+async function fileSave(params) {
+  const sessionId = String(params.session_id || '');
+  await requireSession(sessionId);
+  const source = await _resolveResource(sessionId, params.resource);
+  const dialog = shared.dialog || require('electron').dialog;
+  const win = shared.dialog ? undefined : require('./window-manager').getMainWindow();
+  const extension = path.extname(source).slice(1);
+  const choice = await dialog.showSaveDialog(win || undefined, {
+    title: 'Descargar archivo',
+    defaultPath: path.basename(source),
+    ...(extension ? { filters: [{ name: extension.toUpperCase(), extensions: [extension] }] } : {}),
+  });
+  if (!choice || choice.canceled || !choice.filePath) return { cancelled: true };
+  if (path.resolve(choice.filePath) !== path.resolve(source)) await fs.promises.copyFile(source, choice.filePath);
+  return { saved: true, name: path.basename(choice.filePath) };
 }
 
 async function _droppedPaths(paths) {
@@ -1646,74 +1667,24 @@ function skillsIndex(session, tools) {
   };
 }
 
-async function memoryContext(session, initialText) {
-  if (!(await regenerateMemorySnapshot(session.id))) await _writeMemorySnapshot(session, initialText);
-  return { context: '' };
-}
-
-async function _writeMemorySnapshot(session, initialText, checkpoint) {
-  const { harness, SessionsDoc, ProfilesDoc } = shared.state;
-  const { AgentDoc, configure } = shared.deps.pi;
-  const profileId = !session.profile?.portable ? session.profile?.id : null;
-  const profile = await execution.sessionProfile(session);
-  const scope = profile ? profile.memory_scope || 'shared-read' : null;
-  const scopeChanged = scope !== (session.memory_snapshot_scope ?? null);
-  let revision = null;
-  let context;
-  try {
-    ({ revision = null } = await bridge('agent_internal_memory_revision', {}));
-    if (!checkpoint && !scopeChanged && revision !== null && revision === session.memory_revision) return false;
-    ({ context } = await bridge('agent_internal_memory_context', {
-      session_id: session.id,
-      text: initialText,
-      tools: [...shared.toolSpecs.values()].map(_toolVersion),
-      accounts: _accounts(),
-      profile_id: session.profile?.id || null,
-      memory_scope: profile?.memory_scope || null,
-      incognito: session.incognito === true,
-      private_memory: !session.delegation,
-    }));
-    if (checkpoint && profile?.memory_scope !== 'none' && !session.incognito && !session.delegation) await _promoteCandidates(session, initialText);
-  } catch (error) {
-    if (checkpoint) throw error;
-    if (!scopeChanged) return false;
-    revision = null;
-    context = '';
-  }
-  return harness.commit(async (tx) => {
-    const current = (await tx.doc(SessionsDoc)).sessions[session.id];
-    if (!current || current.deleted) return false;
-    const currentProfile = profileId ? (await tx.doc(ProfilesDoc)).profiles[profileId] : null;
-    const currentScope = currentProfile ? currentProfile.memory_scope || 'shared-read' : null;
-    if (currentScope !== scope || !!current.incognito !== !!session.incognito) return false;
-    if (
-      checkpoint &&
-      (current.memory_checkpoint === checkpoint.id || (await tx.latestHeadMarker(session.conversationId))?.id !== checkpoint.id)
-    ) return false;
-    const storedScope = current.memory_snapshot_scope ?? null;
-    const staleRevision =
-      revision === null
-        ? current.memory_revision !== session.memory_revision || storedScope !== (session.memory_snapshot_scope ?? null)
-        : storedScope === scope &&
-          (current.memory_revision > revision || (!checkpoint && current.memory_revision === revision));
-    if (staleRevision) return false;
-    const stored = (await tx.doc(AgentDoc, session.conversationId)).instructions || '';
-    const instructions = withMemorySnapshot(stored, context);
-    if (instructions !== stored) await configure(tx, session.conversationId, { instructions });
-    if (revision === null) delete current.memory_revision;
-    else current.memory_revision = revision;
-    if (scope === null) delete current.memory_snapshot_scope;
-    else current.memory_snapshot_scope = scope;
-    if (checkpoint) current.memory_checkpoint = checkpoint.id;
-    return true;
-  }, ctx());
+function memoryContext(session, text, profile) {
+  return bridge('agent_internal_memory_context', {
+    session_id: session.id,
+    text,
+    tools: [...shared.toolSpecs.values()].map(_toolVersion),
+    accounts: _accounts(),
+    profile_id: session.profile?.id,
+    memory_scope: profile?.memory_scope ?? null,
+    incognito: session.incognito === true,
+    private_memory: !session.delegation,
+  });
 }
 
 async function _promoteCandidates(session, summary) {
   if (session.incognito === true || session.delegation) return;
-  const items = compactionPolicy.memoryCandidates(summary);
-  if (!items.length) return;
   try {
+    const items = await require('./agent-memory-jobs').citedCompactionItems(session, compactionPolicy.memoryCandidates(summary));
+    if (!items.length) return;
     const counts = await bridge('agent_internal_memory_promote', { session_id: session.id, items });
     require('./app-log').logInfo(
       `[agent] memoria candidata de ${session.id}: ${counts.promoted} promovidos, ${counts.updated} renovados, ` +
@@ -1729,7 +1700,9 @@ const memoryRefreshes = new Map();
 function regenerateMemorySnapshot(sessionId) {
   if (memoryRefreshes.has(sessionId)) return memoryRefreshes.get(sessionId);
   const refresh = _refreshCommittedMemory(sessionId)
-    .catch((err) => console.error(`[agent] no se pudo actualizar la memoria: ${execution.sanitizeProviderError(err.message)}`))
+    .catch((err) =>
+      console.error(`[agent] no se pudo actualizar la memoria: ${execution.sanitizeProviderError(err.message)}`),
+    )
     .finally(() => memoryRefreshes.delete(sessionId));
   memoryRefreshes.set(sessionId, refresh);
   return refresh;
@@ -1752,13 +1725,29 @@ async function _refreshCommittedMemory(sessionId) {
     const { session, head } = candidate;
     attempted = head.id;
     const content = head.model?.[0]?.content;
-    const summary = compactionPolicy.unwrapCompactionSummary(typeof content === 'string' ? content : content?.[0]?.text);
+    const summary = compactionPolicy.unwrapCompactionSummary(
+      typeof content === 'string' ? content : content?.[0]?.text,
+    );
     if (!summary) return refreshed;
-    if (!(await _writeMemorySnapshot(session, summary, head))) continue;
+    if (!(await _markMemoryCheckpoint(session, head, summary))) continue;
     refreshed = true;
     shared.skillIndexes.delete(session.conversationId);
     compactionPolicy.recordCommittedCompaction(session, head, summary);
   }
+}
+
+async function _markMemoryCheckpoint(session, head, summary) {
+  const { harness, SessionsDoc } = shared.state;
+  const profile = await execution.sessionProfile(session);
+  if (profile?.memory_scope !== 'none' && !session.incognito && !session.delegation)
+    await _promoteCandidates(session, summary);
+  return harness.commit(async (tx) => {
+    const current = (await tx.doc(SessionsDoc)).sessions[session.id];
+    if (!current || current.deleted || (await tx.latestHeadMarker(session.conversationId))?.id !== head.id)
+      return false;
+    current.memory_checkpoint = head.id;
+    return true;
+  }, ctx());
 }
 
 async function _admittedRequest(session, requestId) {
@@ -1790,6 +1779,8 @@ async function toolsList(params = {}) {
       gated: !!t.gated,
       kind: ['mcp', 'native'].includes(t.kind) ? t.kind : 'backend',
       module: t.module || null,
+      ...(Array.isArray(t.providers) ? { providers: t.providers } : {}),
+      ...(typeof t.mcp_server_id === 'string' ? { mcp_server_id: t.mcp_server_id } : {}),
       ...(enabled ? { enabled: enabled.has(t.name) } : {}),
     })),
   };
@@ -2231,6 +2222,7 @@ module.exports = {
     agent_attach: attach,
     agent_file_preview: filePreview,
     agent_file_info: fileInfo,
+    agent_file_save: fileSave,
     agent_context_remove_file: contextRemoveFile,
     agent_workspace_set: workspaceSet,
     agent_browser: (params) => require('./agent-browser').browserAction(params, shared.browser),

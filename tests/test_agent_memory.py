@@ -240,7 +240,8 @@ def test_memory_scope_limits_what_a_profile_reads_and_writes(store, tmp_path, re
     assert [item["id"] for item in mem.search("", session_id="a")] == [own["id"]]
     reloaded = reopen_memory()
     assert [item["id"] for item in reloaded.search("", session_id="a")] == [own["id"]]
-    assert reloaded.context("n", "formato idioma", VERSIONS, profile_id="role-a", memory_scope="none") == {"context": "", "items": []}
+    disabled = reloaded.context("n", "formato idioma", VERSIONS, profile_id="role-a", memory_scope="none")
+    assert disabled["context"] == "" and disabled["items"] == []
     assert reloaded.search("", session_id="n") == []
     with pytest.raises(ValueError, match="no usa memoria"):
         reloaded.remember("n", {"kind": "fact", "title": "Otro", "content": "x"})
@@ -259,10 +260,10 @@ def test_memory_context_handler_rejects_unknown_scope(store):
         agent_internal._memory_context({"session_id": "s1", "text": "x", "profile_id": "p", "memory_scope": "all"})
 
 
-def test_human_memory_changes_advance_a_persisted_revision(store):
+def test_memory_saves_and_human_changes_advance_a_persisted_revision(store):
     item = memory.memory_for(store).remember("s1", {"kind": "preference", "title": "Formato", "content": "PDF"})
     revision = agent_internal._memory_revision({})["revision"]
-    assert revision == 0
+    assert revision == 1
     for action in ("edit", "disable", "enable", "revert"):
         agent_internal._memory_update({"id": item["id"], "action": action, "content": "DOCX", "version": 1})
         revision += 1

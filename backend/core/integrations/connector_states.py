@@ -3,6 +3,10 @@
 MCP y los conectores cloud medían su estado con vocabularios distintos; este
 módulo fija la máquina de estados común y el backoff exponencial acotado que
 evita martillear servidores caídos sin impedir el reintento manual.
+
+Vocabulario (campo ``health``): healthy, degraded, needs_auth, connecting,
+disconnected, disabled y unverified. Los complementos OAuth lo calculan en
+``electron/connections-session.js`` (``HEALTH``) con estos mismos valores.
 """
 
 from __future__ import annotations

@@ -85,7 +85,21 @@ async function beginBrowserOAuthFlow(pending, { resolveTarget, buildAuthUrl, con
   return { url, redirect_uri: target.redirectUri };
 }
 
+// URL de autorización OAuth 2.0: PKCE S256 si hay challenge y el recurso (RFC 8707) si lo hay.
+function authorizationUrl(endpoint, { clientId, redirectUri, state, scopes = [], extra = {}, challenge, resource }) {
+  const params = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: 'code', state });
+  if (scopes.length) params.set('scope', scopes.join(' '));
+  for (const [k, v] of Object.entries(extra)) params.set(k, String(v));
+  if (challenge) {
+    params.set('code_challenge', challenge);
+    params.set('code_challenge_method', 'S256');
+  }
+  if (resource) params.set('resource', resource);
+  return `${endpoint}?${params.toString()}`;
+}
+
 module.exports = {
+  authorizationUrl,
   createPendingFlow,
   beginBrowserOAuthFlow,
   wireBrowserCallbackServer,

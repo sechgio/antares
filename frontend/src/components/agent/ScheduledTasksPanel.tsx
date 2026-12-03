@@ -299,7 +299,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
         role="dialog"
         aria-modal="true"
         aria-label="Encargos programados"
-        className="flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-base)] shadow-lg"
+        className="flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-base)]"
       >
         <header className="flex items-center gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
           <div className="flex size-9 items-center justify-center rounded-lg border border-[var(--accent-primary)] text-[var(--accent-text)]">

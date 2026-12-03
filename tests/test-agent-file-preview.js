@@ -38,6 +38,36 @@ async function main() {
     { session_id: 's1', resources: Array(21).fill('a.pdf') }, { session_id: 's1', resources: [1] }, { session_id: 's1' },
   ]) await assert.rejects(() => info(args));
   assert.equal(calls.length, 0, 'las consultas inválidas de tamaño no alcanzan el backend');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-file-save-'));
+  const source = path.join(dir, 'valo.xlsx');
+  fs.writeFileSync(source, 'excel');
+  shared.deps.bridge = async (method, params) => {
+    calls.push({ method, params });
+    if (params.resource === 'falta.xlsx') throw new Error('El archivo ya no existe o no está autorizado');
+    return { path: source, name: 'valo.xlsx' };
+  };
+  const target = path.join(dir, 'copia.xlsx');
+  let dialogOptions;
+  shared.dialog = { showSaveDialog: async (_win, options) => { dialogOptions = options; return { canceled: false, filePath: target }; } };
+  assert.deepEqual(await runtime.handlers.agent_file_save({ session_id: 's1', resource: 'valo.xlsx' }), { saved: true, name: 'copia.xlsx' });
+  assert.equal(fs.readFileSync(target, 'utf8'), 'excel');
+  assert.equal(dialogOptions.defaultPath, 'valo.xlsx');
+  assert.deepEqual(calls.pop(), { method: 'agent_internal_file_resolve', params: { session_id: 's1', resource: 'valo.xlsx' } });
+  shared.dialog = { showSaveDialog: async () => ({ canceled: true }) };
+  assert.deepEqual(await runtime.handlers.agent_file_save({ session_id: 's1', resource: 'valo.xlsx' }), { cancelled: true });
+  await assert.rejects(() => runtime.handlers.agent_file_save({ session_id: 's1', resource: 'falta.xlsx' }));
+  await assert.rejects(() => runtime.handlers.agent_file_save({ session_id: 'missing', resource: 'valo.xlsx' }));
+  calls.length = 0;
+  const forwarded = await runtime.handlers.agent_attach({ kind: 'files', session_id: 's1', resources: ['valo.xlsx'] });
+  assert.deepEqual(forwarded.attachments.map((item) => item.name), ['valo.xlsx']);
+  assert.equal(shared.attachments.get(forwarded.attachments[0].id).path, source);
+  await assert.rejects(() => runtime.handlers.agent_attach({ kind: 'files', session_id: 'missing', resources: ['valo.xlsx'] }));
+  await assert.rejects(() => runtime.handlers.agent_attach({ kind: 'files', session_id: 's1', resources: [1] }));
+  delete shared.dialog;
+  fs.rmSync(dir, { recursive: true, force: true });
   console.log('Vista previa nativa: permisos, adjuntos, expiración y parámetros verificados.');
 }
 

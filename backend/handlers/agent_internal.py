@@ -373,6 +373,19 @@ def _file_info(params: JsonObject) -> JsonObject:
 
 
 @with_locale
+@validate_params("session_id", "resource")
+def _file_resolve(params: JsonObject) -> JsonObject:
+    store = _store()
+    try:
+        target = _resource_target(store, str(params["session_id"]), params["resource"])
+        if not target.is_file():
+            raise ValueError(params["resource"])
+    except (ValueError, OSError) as err:
+        raise ValidationError("El archivo ya no existe o no está autorizado") from err
+    return {"path": str(target), "name": target.name}
+
+
+@with_locale
 @validate_params("session_id", "job_id")
 def _shell_job_status(params: JsonObject) -> JsonObject:
     store = _store()
@@ -856,7 +869,7 @@ def _grant_remove(params: JsonObject) -> JsonObject:
 
 
 def _memory_revision(params: JsonObject) -> JsonObject:
-    return {"revision": _memory().revision}
+    return {"revision": _memory().current_revision()}
 
 
 @with_locale
@@ -1170,6 +1183,7 @@ HANDLERS = {
     "agent_internal_path_status": _path_status,
     "agent_internal_file_preview": _file_preview,
     "agent_internal_file_info": _file_info,
+    "agent_internal_file_resolve": _file_resolve,
     "agent_internal_shell_job_status": _shell_job_status,
     "agent_shell_job_cancel": _shell_job_cancel,
     "agent_internal_shell_jobs_cancel_session": _shell_jobs_cancel_session,

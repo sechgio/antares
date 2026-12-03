@@ -328,6 +328,7 @@ module.exports = {
   browserOAuthCallbackHandlers,
   wireOAuthCallbackServer,
   exchangeBrowserOAuthCode,
+  connectionTokens: (provider) => _deps().session.loadTokens(provider),
   _setDeps: (deps) => {
     _overrides = deps;
   },
