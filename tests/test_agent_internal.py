@@ -72,6 +72,20 @@ def test_file_info_reports_size_only_for_authorized_files(store, tmp_path):
         info({"session_id": session, "resources": ["a.pdf"] * 21})
 
 
+def test_file_resolve_returns_path_only_for_authorized_files(store, tmp_path):
+    resolve = agent_internal.HANDLERS["agent_internal_file_resolve"]
+    session = "resolve-session"
+    draft = store.drafts_dir(session) / "valorizacion.xlsx"
+    draft.parent.mkdir(parents=True, exist_ok=True)
+    draft.write_bytes(b"x")
+    external = tmp_path / "privado.pdf"
+    external.write_bytes(b"secreto")
+    assert resolve({"session_id": session, "resource": str(draft)}) == {"path": str(draft.resolve()), "name": "valorizacion.xlsx"}
+    for resource in (str(external), str(draft.parent), "falta.pdf"):
+        with pytest.raises(ValidationError):
+            resolve({"session_id": session, "resource": resource})
+
+
 def test_selected_file_preview_does_not_persist_a_grant(store, tmp_path):
     selected = tmp_path / "selected.txt"
     selected.write_text("adjunto pendiente", encoding="utf-8")

@@ -704,7 +704,7 @@ export const agentApi = {
         ...(skill_id ? { skill_id } : {}), delivery },
     ),
 
-  agentAttach: (kind: 'files' | 'folder', dropped?: { paths?: string[]; data?: { name: string; data: string }[] }) =>
+  agentAttach: (kind: 'files' | 'folder', dropped?: { paths?: string[]; data?: { name: string; data: string }[]; session_id?: string; resources?: string[] }) =>
     _invoke<{ attachments: AgentAttachment[] }>('agent_attach', { kind, ...dropped }),
 
   agentFilePreview: (session_id: string, target: AgentFilePreviewTarget, page = 0, sheet = 0) =>
@@ -799,6 +799,9 @@ export const agentApi = {
 
   agentFileInfo: (session_id: string, resources: string[]) =>
     _invoke<{ files: AgentFileInfo[] }>('agent_file_info', { session_id, resources }),
+
+  agentFileSave: (session_id: string, resource: string) =>
+    _invoke<{ saved?: true; cancelled?: true; name?: string }>('agent_file_save', { session_id, resource }),
 
   agentPrintersList: () => _invoke<{ printers: { name: string; default: boolean }[] }>('printers_list'),
 
