@@ -7,6 +7,9 @@ const {
   isActiveTask,
   pruneTasks,
   recordRun,
+  recordDelivery,
+  deliveryNotice,
+  deliveryAcceptance,
   transition,
   submissionOutcome,
   MAX_TASK_CONTINUATIONS,
@@ -160,7 +163,12 @@ async function listTasks(params, ensureReconciled) {
   return { tasks, queues, ...proactiveItems(doc, sessionId) };
 }
 
+function isFieldReport(task) {
+  return Boolean(task.field_report || task.procedure_trial?.field_report);
+}
+
 async function settleQueueTask(state, session, task, claimToken) {
+  if (isFieldReport(task)) return require('./agent-field-reports').settle(state, session, task);
   let submission;
   try {
     submission = await state.harness.commit(
@@ -186,59 +194,9 @@ async function settleQueueTask(state, session, task, claimToken) {
     }, ctx());
     return;
   }
-  if (submission.status === 'queued' || submission.status === 'placed') return;
+  if (['queued', 'placed'].includes(submission.status)) return;
   const at = Date.now();
-  if (submission.status === 'done') {
-    const outcome = await submissionOutcome(session, submission);
-    await state.harness.commit(async (tx) => {
-      const doc = await tx.doc(state.TasksDoc);
-      const current = doc.tasks[task.id];
-      if (!current || current.status !== 'delivering') return;
-      const dueAt = Number(current.due_at) || current.created_at;
-      delete current.claim_id;
-      delete current.claimed_at;
-      delete current.retry_at;
-      delete current.current_request_id;
-      delete current.continuation_rounds;
-      if (outcome.kind === 'needs_input') {
-        transition(current, 'needs_input');
-        current.question = outcome.question;
-        if (outcome.output) current.output = outcome.output;
-        delete current.last_error;
-        recordRun(current, { at, due_at: dueAt, status: 'needs_input', silent: !!current.silent });
-        return;
-      }
-      if (outcome.kind === 'blocked') {
-        transition(current, 'blocked', outcome.reason);
-        delete current.question;
-        if (outcome.output) current.output = outcome.output;
-        current.last_error = outcome.reason;
-        recordRun(current, { at, due_at: dueAt, status: 'blocked', silent: !!current.silent, error: outcome.reason });
-        if (!doc.queues?.[current.session_id]?.paused) {
-          doc.queues = doc.queues || {};
-          doc.queues[current.session_id] = {
-            ...(doc.queues[current.session_id] || {}),
-            paused: true,
-            paused_reason: 'failed',
-            updated_at: at,
-          };
-        }
-        return;
-      }
-      transition(current, outcome.kind === 'noop' ? 'delivered' : 'to_verify');
-      delete current.question;
-      if (outcome.kind !== 'noop' && outcome.output) current.output = outcome.output;
-      delete current.last_error;
-      recordRun(current, {
-        at,
-        due_at: dueAt,
-        status: 'delivered',
-        silent: !!current.silent,
-        ...(outcome.kind === 'noop' ? { noop: true } : {}),
-      });
-    }, ctx());
-    return;
-  }
+  if (submission.status === 'done') return settleQueueResult(state, session, task, submission, at);
   const aborted = submission.status === 'unanswered' && String(submission.reason) === 'aborted';
   const rounds = Number(task.continuation_rounds) || 0;
   const resumable =
@@ -296,16 +254,62 @@ async function settleQueueTask(state, session, task, claimToken) {
       status: cancelled ? 'failed' : 'uncertain',
       ...(error ? { error } : {}),
     });
-    if (!doc.queues?.[current.session_id]?.paused) {
-      doc.queues = doc.queues || {};
-      doc.queues[current.session_id] = {
-        ...(doc.queues[current.session_id] || {}),
-        paused: true,
-        paused_reason: needsContinuation ? 'continuation' : cancelled ? 'cancelled' : 'failed',
-        updated_at: at,
-      };
-    }
+    pauseAfterOutcome(doc, current, needsContinuation ? 'continuation' : cancelled ? 'cancelled' : 'failed', at);
   }, ctx());
+}
+
+function pauseAfterOutcome(doc, task, reason, at) {
+  doc.queues ||= {};
+  const queue = doc.queues[task.session_id];
+  if (!queue?.paused) doc.queues[task.session_id] = { ...queue, paused: true, paused_reason: reason, updated_at: at };
+}
+
+async function settleQueueResult(state, session, task, submission, at) {
+  const outcome = await submissionOutcome(session, submission);
+  const turn = shared.turns.get(session.conversationId);
+  const acceptance = deliveryAcceptance(outcome, {
+    openSteps: (turn?.remaining || []).length > 0 || (turn?.failed || []).length > 0,
+  });
+  const delivered = await state.harness.commit(async (tx) => {
+    const doc = await tx.doc(state.TasksDoc);
+    const current = doc.tasks[task.id];
+    if (!current || current.status !== 'delivering') return;
+    const dueAt = Number(current.due_at) || current.created_at;
+    delete current.claim_id;
+    delete current.claimed_at;
+    delete current.retry_at;
+    delete current.current_request_id;
+    delete current.continuation_rounds;
+    if (outcome.kind === 'needs_input') {
+      transition(current, 'needs_input');
+      current.question = outcome.question;
+      if (outcome.output) current.output = outcome.output;
+      delete current.last_error;
+      recordRun(current, { at, due_at: dueAt, status: 'needs_input', silent: !!current.silent });
+      return;
+    }
+    if (outcome.kind === 'blocked') {
+      transition(current, 'blocked', outcome.reason);
+      delete current.question;
+      if (outcome.output) current.output = outcome.output;
+      current.last_error = outcome.reason;
+      recordRun(current, { at, due_at: dueAt, status: 'blocked', silent: !!current.silent, error: outcome.reason });
+      pauseAfterOutcome(doc, current, 'failed', at);
+      return;
+    }
+    if (acceptance !== 'complete') {
+      const error = 'Quedaron pasos del plan sin cerrar.';
+      transition(current, 'uncertain', error);
+      recordRun(current, { at, due_at: dueAt, status: 'uncertain', silent: !!current.silent, error });
+      return;
+    }
+    transition(current, outcome.kind === 'noop' ? 'delivered' : 'to_verify');
+    delete current.question;
+    recordDelivery(doc, current, { at, due_at: dueAt, outcome });
+    return true;
+  }, ctx());
+  if (delivered && !task.origin_session_id && !task.silent && outcome.kind !== 'noop')
+    await deliveryNotice(session, queueRequestId(task), `Encargo en cola: ${task.content}`);
 }
 
 async function startQueueTask(state, session, task, claimToken) {
@@ -323,7 +327,10 @@ async function startQueueTask(state, session, task, claimToken) {
     delete current.retry_at;
     return true;
   }, ctx());
-  if (!claimed) return;
+  if (claimed && !isFieldReport(task)) await submitQueueTask(state, session, task, claimToken);
+}
+
+async function submitQueueTask(state, session, task, claimToken) {
   let submitted = false;
   try {
     await require('./agent-execution').ensureProvider(session.provider, session.model);
@@ -334,15 +341,6 @@ async function startQueueTask(state, session, task, claimToken) {
       shared.turns.delete(session.conversationId);
     }
     await projection.ensureWatcher(session);
-    if (!task.origin_session_id)
-      await conv.submit(
-        {
-          type: 'write',
-          requestId: `queue:${task.id}:notice`,
-          entry: { kind: shared.NOTICE_KIND, data: { text: `Encargo en cola: ${task.content}` } },
-        },
-        ctx(),
-      );
     await conv.submit(
       {
         type: 'input',
@@ -414,6 +412,13 @@ async function startQueueTask(state, session, task, claimToken) {
   }
 }
 
+async function canStartQueueTask(task, session) {
+  if (isFieldReport(task)) return true;
+  const execution = require('./agent-execution');
+  const budget = await execution.unattendedBudget(await execution.sessionProfile(session));
+  return !budget.exhausted;
+}
+
 async function tickQueue(state, claimToken) {
   const doc = await state.harness.snapshot(state.TasksDoc, ctx());
   const sessionIds = [
@@ -477,14 +482,7 @@ async function tickQueue(state, claimToken) {
       if (!idle) continue;
       const pending = (await bridge('agent_internal_approvals_pending', { session_id: sessionId })).approvals;
       if (pending.length) continue;
-      if (
-        (
-          await require('./agent-execution').unattendedBudget(
-            await require('./agent-execution').sessionProfile(session),
-          )
-        ).exhausted
-      )
-        continue;
+      if (!(await canStartQueueTask(next, session))) continue;
       await startQueueTask(state, session, next, claimToken);
     } catch (err) {
       console.warn(

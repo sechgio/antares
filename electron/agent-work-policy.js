@@ -424,12 +424,19 @@ function inbox(snapshot) {
         recommended: item.recommended,
         owner_name: item.owner_name,
         session_id: item.asked_in || '',
+        ...decisionTarget(item),
       })),
     suggestions: doc.suggestions
       .filter((item) => !item.dismissed)
       .sort((a, b) => b.created_at - a.created_at)
       .map((item) => ({ id: item.id, title: item.title, why: item.why, ask: item.ask, session_id: item.session_id })),
   };
+}
+
+function decisionTarget(item) {
+  if (item.evidence) return { target: { kind: 'file', ...item.evidence }, summary: item.description };
+  if (item.question_call_id) return { target: { kind: 'question', ref: item.question_call_id } };
+  return {};
 }
 
 function dismissSuggestion(doc, id) {

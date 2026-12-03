@@ -5,7 +5,8 @@
 // encargo aunque el proceso se reinicie a mitad de la entrega.
 
 const EXTERNAL_TYPES = new Set(['email_received', 'drive_file_added', 'webhook']);
-const TRIGGER_TYPES = new Set(['file_changed', 'task_completed', 'sheet_row_added', ...EXTERNAL_TYPES]);
+const TASK_TYPES = new Set(['task_completed', 'task_result_new', 'task_result_verified']);
+const TRIGGER_TYPES = new Set(['file_changed', 'sheet_row_added', ...TASK_TYPES, ...EXTERNAL_TYPES]);
 const MAX_INBOX_ENTRIES = 500;
 const MAX_ACTIVATIONS_PER_HOUR = 10;
 
@@ -53,9 +54,10 @@ function validateTrigger(trigger) {
     if (trigger.pattern !== undefined && (typeof trigger.pattern !== 'string' || trigger.pattern.length > 200))
       throw new Error('El patrón del trigger no es válido');
   }
-  if (trigger.type === 'task_completed') {
+  if (TASK_TYPES.has(trigger.type)) {
     if (typeof trigger.task_id !== 'string' || !trigger.task_id.trim())
       throw new Error('El trigger necesita la tarea origen');
+    return { type: trigger.type, task_id: trigger.task_id.trim() };
   }
   if (trigger.type === 'sheet_row_added') {
     const { spreadsheet_id, range, key_column } = trigger;
@@ -100,7 +102,7 @@ function matchesTrigger(trigger, event) {
     if (name.includes('/')) return false; // solo el nivel directo: recursión explícita queda fuera de la v1
     return matchesPattern(name, trigger.pattern || '');
   }
-  if (trigger.type === 'task_completed') return trigger.task_id === event.task_id;
+  if (TASK_TYPES.has(trigger.type)) return [event.task_id, event.origin_task_id].includes(trigger.task_id);
   if (EXTERNAL_TYPES.has(trigger.type)) {
     if (trigger.type === 'webhook') return trigger.path === event.path;
     return (
@@ -126,10 +128,14 @@ function dedupeKey(trigger, event) {
     const minute = Math.floor(Number(event.at || 0) / 60000);
     return `file:${normalizePath(event.path)}:${minute}`;
   }
-  if (trigger.type === 'task_completed') return `task:${event.task_id}:${event.cycle || 0}`;
+  if (TASK_TYPES.has(trigger.type)) return taskEventKey(event);
   if (EXTERNAL_TYPES.has(trigger.type)) return `${trigger.type}:${event.id}`;
   if (trigger.type === 'sheet_row_added') return `${trigger.spreadsheet_id}:${trigger.range}:${event.rowKey}`;
   return null;
+}
+
+function taskEventKey(event) {
+  return event.run_id ? `${event.type}:${event.run_id}` : `task:${event.task_id}:${event.cycle || 0}`;
 }
 
 function inboxEntry(trigger, event, taskId) {
@@ -161,6 +167,7 @@ module.exports = {
   inboxEntry,
   inboxAccept,
   TRIGGER_TYPES,
+  TASK_TYPES,
   EXTERNAL_TYPES,
   validWebhookPath,
   normalizePath,

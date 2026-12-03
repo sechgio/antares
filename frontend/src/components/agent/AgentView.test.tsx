@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { agentApi, type AgentApproval, type AgentMessage, type AgentPanel, type AgentPermissionMode, type AgentReasoningEffort, type AgentSession } from '../../api/agentApi';
+import { agentApi, type AgentApproval, type AgentInboxItem, type AgentMessage, type AgentPanel, type AgentPermissionMode, type AgentReasoningEffort, type AgentSession } from '../../api/agentApi';
 import { aiProvidersApi, type AiProviderSpec } from '../../api/aiProvidersApi';
 import { mcpApi } from '../../api/mcpApi';
 import AgentView, { reuseMessages } from './AgentView';
@@ -1613,6 +1613,48 @@ it('abre y cierra Tareas de los Bots desde las opciones de la conversación', as
   expect(await within(inbox).findByText('No hay tareas de los Bots.')).toBeVisible();
   fireEvent.click(within(inbox).getByRole('button', { name: 'Cerrar Tareas de los Bots' }));
   expect(inbox).not.toBeInTheDocument();
+});
+
+it.each([false, true])('muestra la campana y abre la decisión con el historial desplegado (fijado: %s)', async (pinned) => {
+  const profile = { id: 'reports', name: 'Revisor', description: '', instructions: '', starter: '', tools: null, created_at: 1, updated_at: 1 };
+  const chat = { ...session, id: 's2', title: 'Informe de campo', profile };
+  let decisions: AgentInboxItem[] = [];
+  const notify = agentUpdates();
+  vi.spyOn(agentApi, 'agentInboxList').mockImplementation(async () => ({ needs_you: decisions, suggestions: [] }));
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [profile] });
+  vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [session, chat] });
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  localStorage.setItem('antares-agent-session', session.id);
+  if (pinned) localStorage.setItem('antares-agent-sidebar', JSON.stringify({ pinned: [profile.id] }));
+  render(<AgentView />);
+  const bots = await screen.findByRole('complementary', { name: 'Bots' });
+  const row = await within(bots).findByRole('button', { name: 'Abrir conversación con Revisor' });
+  decisions = [{
+    id: 'w1', number: 1, title: 'Comprobar informe', ask: '¿Validas la ubicación?', session_id: 's2',
+    owner_name: 'Revisor', options: ['Revisar'], recommended: 'Revisar',
+  }];
+  await act(async () => notify('agent.changed', { inbox: true }));
+  const bell = await within(bots).findByRole('button', { name: 'Revisor · 1 decisión pendiente' });
+  const toggle = within(bots).getByRole('button', { name: 'Historial de Revisor' });
+  fireEvent.click(toggle);
+  const history = within(bots).getByRole('group', { name: 'Historial de Revisor' });
+  expect(within(history).getByRole('button', { name: 'Informe de campo' })).toBeVisible();
+  expect(history).not.toContainElement(bell);
+  expect(screen.queryByText('¿Validas la ubicación?')).not.toBeInTheDocument();
+  fireEvent.click(bell);
+  const messages = screen.getByRole('region', { name: 'Mensajes' });
+  const question = await within(messages).findByText('¿Validas la ubicación?');
+  expect(question).toBeVisible();
+  expect(question.closest('li')).toHaveFocus();
+  expect(within(bots).queryByRole('region', { name: 'Te necesita' })).not.toBeInTheDocument();
+  expect(within(bots).getByRole('button', { name: 'Abrir conversación con Revisor' })).toBe(row);
+  fireEvent.click(toggle);
+  expect(history).not.toBeInTheDocument();
+  expect(bell).toBeVisible();
+  decisions = [];
+  await act(async () => notify('agent.changed', { inbox: true }));
+  await waitFor(() => expect(bell).not.toBeInTheDocument());
+  expect(question).not.toBeInTheDocument();
 });
 
 it('salta desde Entregables al turno que produjo el archivo', async () => {

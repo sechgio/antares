@@ -73,6 +73,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
   const [guidance, setGuidance] = useState({ instructions: draft.instructions, houseRules: profile?.house_rules ?? '' });
   const { fields: guidanceFields, message: savedMessage } = guidanceSave(guidance, profile);
   const [starter, setStarter] = useState(profile?.starter ?? '');
+  const [routineTemplate, setRoutineTemplate] = useState(profile?.routine_template);
   const [allTools, setAllTools] = useState(profile ? profile.tools === null : true);
   const [selected, setSelected] = useState<Set<string>>(new Set(profile?.tools ?? []));
   const [denied, setDenied] = useState<Set<string>>(new Set(profile?.tools_deny ?? []));
@@ -132,6 +133,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
       const res = await agentApi.agentProfileSave({
         ...draft.identity,
         name, color, ...draft.appearance, description, role, memory_scope: memoryScope, ...guidanceFields, starter,
+        ...(routineTemplate ? { routine_template: routineTemplate } : {}),
         daily_tokens: dailyTokens.trim() ? Number(dailyTokens) : null,
         ...(dailyUsd || profile?.daily_usd !== undefined ? { daily_usd: dailyUsd ? Number(dailyUsd) : null } : {}),
         ...(maxRoutines || profile?.max_routines !== undefined
@@ -427,6 +429,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
           setRole(template.role);
           setGuidance((current) => ({ ...current, instructions: template.instructions }));
           setStarter(template.starter);
+          setRoutineTemplate(template.routine_template);
           setBrowsingTemplates(false);
         }} />
       ) : (

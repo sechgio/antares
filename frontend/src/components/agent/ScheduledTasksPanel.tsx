@@ -255,10 +255,10 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
     }
   };
 
-  const verify = async (task: AgentTask) => {
+  const verify = async (task: AgentTask, runId?: string) => {
     setBusy(task.id);
     try {
-      await agentApi.agentTasksVerify(task.id);
+      await agentApi.agentTasksVerify(task.id, runId);
       await load();
       addToast({ message: 'Encargo verificado', type: 'success' });
     } catch (err) {
@@ -267,7 +267,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
       setBusy(null);
     }
   };
-
+  const verifyLatest = (task: AgentTask) => void verify(task, task.runs?.slice(-1)[0]?.id);
   const cancel = async (task: AgentTask) => {
     const ok = await confirm({
       title: 'Cancelar encargo',
@@ -412,7 +412,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                   onCancel={(task) => void cancel(task)}
                   onStop={(target) => void stopQueueTurn(target)}
                   onRespond={(task, response) => void respond(task, response)}
-                  onVerify={(task) => void verify(task)}
+                  onVerify={verifyLatest}
                   onScheduleTrial={(task) => setForm({
                     kind: 'schedule', sessionId: task.session_id, trialId: task.id,
                     content: `Ejecuta ${task.procedure_trial?.title ?? 'el procedimiento comprobado'}.`,
@@ -466,7 +466,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                           )}
                           {task.status === 'to_verify' && (
                             <Button variant="ghost" size="sm" aria-label={`Marcar verificado: ${task.content.slice(0, 60)}`}
-                              disabled={busy !== null} onClick={() => void verify(task)}>
+                              disabled={busy !== null} onClick={() => verifyLatest(task)}>
                               <Check size={12} /> Verificado
                             </Button>
                           )}
@@ -483,7 +483,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                           </Button>
                         </div>
                         {expanded === task.id && (
-                          <ScheduledTaskHistory task={task} />
+                          <ScheduledTaskHistory task={task} busy={busy !== null} onVerify={(runId) => void verify(task, runId)} />
                         )}
                       </li>
                     );
