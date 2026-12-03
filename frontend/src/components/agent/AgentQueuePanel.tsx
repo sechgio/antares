@@ -34,12 +34,24 @@ function taskStatusLabel(task: AgentTask, queue: AgentQueueState | undefined): s
   if (task.kind !== 'queue') return '';
   if (task.status === 'pending') return queue?.paused ? 'En pausa' : 'En cola';
   if (task.status === 'delivering') return 'Ejecutando';
-  if (task.status === 'delivered') return 'Completado';
+  if (task.status === 'delivered') return task.runs?.slice(-1)[0]?.noop ? 'Sin novedad' : 'Completado';
   if (task.status === 'cancelled') return 'Cancelado';
   if (task.status === 'needs_input') return 'Espera respuesta';
   if (task.status === 'blocked') return 'Bloqueado';
   if (task.status === 'to_verify') return 'Por verificar';
   return 'Incierto';
+}
+
+function canConfirmTrial(task: AgentTask) {
+  const run = task.runs?.slice(-1)[0];
+  return task.status === 'delivered' && task.procedure_trial && run?.noop && run.id && !run.verified_at;
+}
+
+function canScheduleTrial(task: AgentTask) {
+  const run = task.runs?.slice(-1)[0];
+  return task.status === 'delivered' && task.procedure_trial && !task.procedure_trial.field_report && (
+    run?.verified_at || (!run?.id && task.events?.some((event) => event.from === 'to_verify' && event.to === 'delivered'))
+  );
 }
 
 export function TaskReplyBox({ question, busy, onSubmit }: {
@@ -142,14 +154,14 @@ export default function AgentQueuePanel({ groups, sessions, busy, onToggle, onCa
                         <Pause size={12} /> Detener
                       </Button>
                     )}
-                    {task.status === 'to_verify' && (
+                    {(task.status === 'to_verify' || canConfirmTrial(task)) && (
                       <Button variant="ghost" size="sm" disabled={busy !== null}
                         aria-label={`Marcar verificado: ${task.content.slice(0, 60)}`}
                         onClick={() => onVerify(task)}>
-                        <Check size={12} /> Verificado
+                        <Check size={12} /> {task.procedure_trial ? `Confirmar ensayo v${task.procedure_trial.version}` : 'Verificado'}
                       </Button>
                     )}
-                    {task.status === 'delivered' && task.procedure_trial && onScheduleTrial && (
+                    {canScheduleTrial(task) && onScheduleTrial && (
                       <Button variant="ghost" size="sm" disabled={busy !== null}
                         onClick={() => onScheduleTrial(task)}>Programar rutina</Button>
                     )}

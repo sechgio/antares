@@ -42,14 +42,14 @@ async function fireEvent(event) {
       const outcome = inboxAccept(doc.trigger_inbox, inboxEntry(current.trigger, event, current.id));
       doc.trigger_inbox = outcome.items;
       if (!outcome.accepted) continue;
-      enqueueTrigger(doc, current, now, undefined, sheet ? event.rows : undefined);
+      enqueueTrigger(doc, current, now, undefined, sheet ? event.rows : undefined, event.path);
       fired += 1;
     }
     return { fired };
   }, ctx());
 }
 
-function enqueueTrigger(doc, task, now, trigger_output, sheet_rows) {
+function enqueueTrigger(doc, task, now, trigger_output, sheet_rows, filePath) {
   const sessionId = task.target_session_id || task.session_id;
   doc.queues ||= {};
   doc.queues[sessionId] ||= { paused: false, updated_at: now };
@@ -70,6 +70,7 @@ function enqueueTrigger(doc, task, now, trigger_output, sheet_rows) {
     runs: [],
     ...(trigger_output === undefined ? {} : { trigger_output }),
     ...(sheet_rows ? { sheet_rows } : {}),
+    ...(task.field_report ? { field_report: { ...task.field_report, path: filePath } } : {}),
   };
 }
 

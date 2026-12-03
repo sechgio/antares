@@ -61,6 +61,11 @@ if (!['task_completed', 'task_result_new', 'task_result_verified'].every((type) 
   || !taskVerify.properties.run_id || taskVerify.required.includes('run_id')) {
   throw new Error('El encadenamiento agrega condiciones y admite verificar una corrida por ID opcional');
 }
+if (!taskSave.inputSchema.properties.field_report_trial
+  || !memoryShare.agent_internal_field_report.internal
+  || memoryShare.agent_internal_field_report.lane !== 'heavy') {
+  throw new Error('La revisión de PDF se ejecuta por el backend interno con el ensayo existente');
+}
 
 const browserTab = new RegExp(memoryShare.agent_browser.inputSchema.properties.tab.pattern);
 if (!['agent', 'user', 'tab-1', 'tab-27'].every((id) => browserTab.test(id))

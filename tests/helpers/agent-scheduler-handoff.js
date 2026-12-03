@@ -149,4 +149,21 @@ module.exports = async function verifyHandoff({ faux, fauxAssistantMessage, faux
   assert.equal(created.trial_id, trial.id);
   assert.match(created.content, /Consultar los planos/);
   assert.doesNotMatch(created.content, /Anexo de muestra/);
+
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('task_report', { status: 'noop' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage('El anexo de muestra no tiene novedades.'),
+  ]);
+  const { scheduled: cleanTrial } = await handlers.agent_tasks_save({
+    session_id: session.id, kind: 'queue', content: 'Anexo limpio',
+    procedure_id: 'procedure-test', procedure_version: 1,
+  });
+  await until(async () => (await list()).find((task) => task.id === cleanTrial.id)?.status === 'delivered');
+  await assert.rejects(handlers.agent_tasks_save({ ...routine, trial_id: cleanTrial.id }), /Verifica la prueba/);
+  await handlers.agent_tasks_verify({ id: cleanTrial.id });
+  await assert.rejects(handlers.agent_tasks_save({ ...routine, trial_id: cleanTrial.id }), /Verifica la prueba/);
+  const cleanRun = (await list()).find((task) => task.id === cleanTrial.id).runs.at(-1);
+  await handlers.agent_tasks_verify({ id: cleanTrial.id, run_id: cleanRun.id });
+  const confirmed = await handlers.agent_tasks_save({ ...routine, trial_id: cleanTrial.id });
+  assert.equal(confirmed.scheduled.trial_id, cleanTrial.id);
 };

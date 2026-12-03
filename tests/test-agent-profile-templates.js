@@ -104,3 +104,17 @@ test('export incluye IDENTITY y excluye USER por defecto al compartir', () => {
   assert.equal(validateTemplate(exportTemplate(withIdentity, { includeUser: true })).user, 'Firma como Ana');
   assert.throws(() => validateTemplate({ format: TEMPLATE_FORMAT, name: 'x', user: 1 }), /user debe ser texto/);
 });
+
+test('la plantilla de informes viaja sin permisos, rutas, resultados ni credenciales', () => {
+  const bundle = exportTemplate({
+    ...profile, routine_template: 'field_report', workspace: 'C:/Informes', field_report: { binding: 'grant' },
+    trial_id: 'private-trial', api_key: 'secret',
+  });
+  assert.equal(bundle.format, 'antares-agent-template/v2');
+  assert.equal(validateTemplate(bundle).routine_template, 'field_report');
+  for (const key of ['workspace', 'field_report', 'trial_id', 'api_key']) {
+    assert.equal(key in bundle, false);
+    assert.throws(() => validateTemplate({ ...bundle, [key]: 'local' }), /campos no reconocidos/);
+  }
+  assert.throws(() => validateTemplate({ ...bundle, format: TEMPLATE_FORMAT }), /campos no reconocidos/);
+});

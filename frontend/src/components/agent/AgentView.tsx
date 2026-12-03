@@ -748,6 +748,7 @@ export default function AgentView({
             profile={activeProfile}
             chats={sidebar.botChats.get(activeProfile.id) ?? []}
             sessionId={sessionId}
+            workspace={context?.workspace}
             now={sidebar.botClock}
             onSelect={selectSession}
             onNewChat={() => {

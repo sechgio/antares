@@ -94,7 +94,7 @@ export default function AgentRoutines({ profileId, maxRoutines = 3, routineMinMi
     const own = all.filter((session) => session.profile?.id === profileId).sort((a, b) => b.updated_at - a.updated_at);
     const ids = new Set(own.map((session) => session.id));
     setSessions(own);
-    setSources(tasks.filter((task) => task.status !== 'cancelled' && !task.origin_task_id)
+    setSources(tasks.filter((task) => task.status !== 'cancelled' && !task.origin_task_id && !task.procedure_trial)
       .map((task) => ({ value: task.id, label: task.content.slice(0, 100) })));
     setRoutines(tasks.filter((task) => task.kind !== 'queue' && (task.interval_ms > 0 || task.calendar || isExternal(task.trigger?.type) || isTaskResult(task.trigger?.type))
       && ids.has(task.calendar ? task.target_session_id || task.session_id : task.session_id)

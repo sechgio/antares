@@ -204,14 +204,14 @@ async function schedule(args, sessionId, api) {
         scheduledDueAt += windowDelay(id, windowMinutes);
       }
       const checkRoutines = async (exceptId) => {
-        if (!profileId || (!interval && !calendar && !external)) return;
+        if (!profileId || (!interval && !calendar && !external && !api?.fieldReport)) return;
         const { sessions: byId } = await tx.doc(state.SessionsDoc);
         const active = Object.values(doc.tasks).filter(
           (task) =>
             task.id !== exceptId &&
             task.kind !== 'queue' &&
             isActiveTask(task) &&
-            (isRecurring(task) || EXTERNAL_TYPES.has(task.trigger?.type)) &&
+            (isRecurring(task) || EXTERNAL_TYPES.has(task.trigger?.type) || task.field_report) &&
             byId[task.target_session_id || task.session_id]?.profile?.id === profileId,
         );
         const maxRoutines = profile?.max_routines ?? DEFAULT_MAX_ROUTINES;
@@ -225,6 +225,7 @@ async function schedule(args, sessionId, api) {
         const task = doc.tasks[id];
         if (!task || task.session_id !== sessionId) throw validation('El encargo programado no existe');
         if (task.status !== 'pending') throw validation('Solo puedes editar encargos pendientes');
+        if (task.field_report) throw validation('Desactiva la rutina y completa un ensayo para cambiar su configuración.');
         if (
           task.calendar &&
           (!editingWithoutDate || args.timezone !== undefined || args.trigger !== undefined || args.agent !== undefined)
@@ -247,6 +248,9 @@ async function schedule(args, sessionId, api) {
         return scheduledResult(task);
       }
       if (doc.tasks[id]) return scheduledResult(doc.tasks[id]);
+      if (api?.fieldReport && Object.values(doc.tasks).some(
+        (task) => task.kind !== 'queue' && task.session_id === sessionId && task.field_report && isActiveTask(task),
+      )) throw validation('Ya hay una revisión de informes activa en esta conversación.');
       if (Object.values(doc.tasks).filter(isActiveTask).length >= 100)
         throw validation('Ya hay 100 encargos pendientes');
       await checkRoutines(null);
@@ -271,14 +275,16 @@ async function schedule(args, sessionId, api) {
         ...(apps ? { apps } : {}),
         ...(target ? { target_session_id: target.id } : {}),
         ...(api?.byUser && args.trial_id ? { trial_id: args.trial_id } : {}),
+        ...(api?.fieldReport ? { field_report: api.fieldReport } : {}),
       };
       doc.tasks[id] = task;
       return { scheduled: task };
     }, ctx())
-    .then((result) => {
-      require('./agent-file-watcher')
+    .then(async (result) => {
+      const watching = require('./agent-file-watcher')
         .syncWatchers()
         .catch(() => {});
+      if (api?.fieldReport) await watching;
       if (external) externalTriggers.poll();
       if (trigger?.type === 'sheet_row_added')
         require('./agent-sheet-watcher')
@@ -338,6 +344,7 @@ async function saveTask(params = {}) {
   }
   if (params.kind !== undefined && params.kind !== 'schedule') throw validation('Tipo de encargo no válido');
   if (params.procedure_id || params.procedure_version) throw validation('Primero añade la prueba a la cola');
+  let fieldReport;
   if (params.trial_id) {
     const { harness, TasksDoc } = shared.state;
     const trial = (await harness.snapshot(TasksDoc, ctx()))?.tasks?.[params.trial_id];
@@ -345,18 +352,27 @@ async function saveTask(params = {}) {
       params.id ||
       params.agent !== undefined ||
       trial?.session_id !== sessionId ||
-      trial.status !== 'delivered' ||
-      !trial.procedure_trial
+      !require('./agent-field-reports').verifiedTrial(trial)
     ) {
       throw validation('Verifica la prueba del procedimiento en esta conversación antes de programarlo');
     }
-    const procedure = await procedureFor(session, trial.procedure_trial.id, trial.procedure_trial.version);
-    params = { ...params, content: `${procedure.text}\nEncargo: ${params.content}` };
+    if (trial.procedure_trial.field_report) {
+      const template = require('../shared/agent-field-report.json');
+      fieldReport = await require('./agent-field-reports').activate(session, trial);
+      params = {
+        session_id: sessionId, trial_id: trial.id, content: template.title,
+        trigger: { ...template.trigger, path: fieldReport.folder },
+      };
+    } else {
+      const procedure = await procedureFor(session, trial.procedure_trial.id, trial.procedure_trial.version);
+      params = { ...params, content: `${procedure.text}\nEncargo: ${params.content}` };
+    }
   }
   const id = typeof params.id === 'string' && params.id ? params.id.slice(0, 64) : undefined;
   return schedule({ ...params, id, action: id ? 'update' : 'create' }, sessionId, {
     taskId: crypto.randomUUID(),
     byUser: true,
+    fieldReport,
   });
 }
 
@@ -486,15 +502,16 @@ async function verifyTask(params = {}) {
     const latest = task.runs?.at(-1);
     if (!params.run_id && task.status === 'delivered') return { verified: true, id };
     const run = params.run_id ? task.runs?.find((entry) => entry.id === params.run_id) : latest;
+    const confirmingNoopTrial = run?.noop && task.procedure_trial && params.run_id === latest?.id && task.status === 'delivered';
     if (
       (!params.run_id && task.status !== 'to_verify') ||
       (params.run_id && !run) ||
-      (run && (run.noop || run.status !== 'delivered'))
+      (run && (run.status !== 'delivered' || (run.noop && !confirmingNoopTrial)))
     ) throw validation('La corrida no está pendiente de verificación');
     if (run && !run.verified_at) {
       run.id ||= crypto.randomUUID();
       run.verified_at = Date.now();
-      require('./agent-events-fire').pendTaskEvent(doc, task, run, 'task_result_verified');
+      if (!run.noop && !task.procedure_trial) require('./agent-events-fire').pendTaskEvent(doc, task, run, 'task_result_verified');
     }
     if (task.status === 'to_verify' && (!params.run_id || params.run_id === latest?.id))
       transition(task, 'delivered', 'Verificado por el usuario');

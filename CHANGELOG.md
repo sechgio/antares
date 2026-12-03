@@ -10,6 +10,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Una rutina puede encadenarse a un resultado nuevo o esperar a que verifiques una corrida concreta. El historial indica qué corridas quedan por verificar.
+- La plantilla «Revisor de informes de campo» vigila los PDF de una carpeta autorizada después de que confirmes un ensayo. Registra los datos obligatorios faltantes con su página y conserva el original.
 
 - Cada Bot sabe por escrito cuándo actuar y cuándo preguntarte.
 - Los Bots pueden darte un resumen matutino y avisarte solo cuando algo importa.

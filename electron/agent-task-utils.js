@@ -82,6 +82,7 @@ function recordDelivery(doc, task, { at, due_at, outcome }) {
     ...(noop ? { noop: true } : outcome.output ? { output: outcome.output } : {}),
   });
   if (!noop && outcome.output) task.output = outcome.output;
+  if (task.procedure_trial) return run;
   const { pendTaskEvent } = require('./agent-events-fire');
   if (task.kind !== 'queue') pendTaskEvent(doc, task, run, 'task_completed');
   if (!noop) pendTaskEvent(doc, task, run, 'task_result_new');

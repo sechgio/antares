@@ -262,6 +262,7 @@ it.each([
   ['Planificador de visitas', 'explorer', 'ventanas de acceso', 'Organiza estas visitas de campo'],
   ['Redactor de avisos de servicio', 'explorer', 'público afectado', 'Redacta un aviso'],
   ['Preparador de informes de campo', 'explorer', 'Vincula cada foto o medición', 'Prepara un informe de campo'],
+  ['Revisor de informes de campo', 'reviewer', 'PDF de muestra', 'Ayúdame a revisar'],
   ['Comparador de cotizaciones', 'reviewer', 'Compara importes sobre una base común', 'Compara estas cotizaciones'],
 ])('crea %s con su propósito, rol y mensaje inicial', async (name, role, purpose, starter) => {
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
@@ -272,6 +273,7 @@ it.each([
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Crear y chatear' })); });
   expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     name, role, instructions: expect.stringContaining(purpose), starter: expect.stringContaining(starter),
+    ...(name === 'Revisor de informes de campo' ? { routine_template: 'field_report' } : {}),
   }));
 });
 

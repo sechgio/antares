@@ -76,6 +76,18 @@ def test_task_verification_preserves_the_legacy_request():
         jsonschema.validate({"id": "task", "run_id": ""}, schema)
 
 
+def test_field_report_uses_the_existing_public_trial_and_private_reader():
+    import jsonschema
+
+    methods = _catalog()["methods"]
+    save = methods["agent_tasks_save"]["inputSchema"]
+    jsonschema.validate({"kind": "queue", "session_id": "chat", "content": "Ensayo", "field_report_trial": True}, save)
+    profile = methods["agent_profile_save"]["inputSchema"]
+    jsonschema.validate({"name": "Revisor", "instructions": "", "routine_template": "field_report"}, profile)
+    assert methods["agent_internal_field_report"]["internal"]
+    assert methods["agent_internal_field_report"]["lane"] == "heavy"
+
+
 def test_mcp_stdio_approval_is_internal_and_public_inputs_remain_compatible():
     import jsonschema
 

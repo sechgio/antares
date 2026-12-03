@@ -164,6 +164,7 @@ async function listTasks(params, ensureReconciled) {
 }
 
 async function settleQueueTask(state, session, task, claimToken) {
+  if (task.field_report || task.procedure_trial?.field_report) return require('./agent-field-reports').settle(state, session, task);
   let submission;
   try {
     submission = await state.harness.commit(
@@ -331,7 +332,7 @@ async function startQueueTask(state, session, task, claimToken) {
     delete current.retry_at;
     return true;
   }, ctx());
-  if (!claimed) return;
+  if (!claimed || task.field_report || task.procedure_trial?.field_report) return;
   let submitted = false;
   try {
     await require('./agent-execution').ensureProvider(session.provider, session.model);
@@ -478,7 +479,7 @@ async function tickQueue(state, claimToken) {
       const pending = (await bridge('agent_internal_approvals_pending', { session_id: sessionId })).approvals;
       if (pending.length) continue;
       if (
-        (
+        !next.field_report && !next.procedure_trial?.field_report && (
           await require('./agent-execution').unattendedBudget(
             await require('./agent-execution').sessionProfile(session),
           )

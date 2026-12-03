@@ -7,6 +7,8 @@ const { validateRoutineLimits } = require('./agent-profiles');
 // Las credenciales nunca viajan: el modelo referencia proveedor+nombre, no llaves.
 
 const TEMPLATE_FORMAT = 'antares-agent-template/v1';
+const ROUTINE_TEMPLATE_FORMAT = 'antares-agent-template/v2';
+const fieldReport = require('../shared/agent-field-report.json');
 const MAX_BUNDLE_CHARS = 64 * 1024;
 
 const PROFILE_FIELDS = [
@@ -29,6 +31,10 @@ const PROFILE_FIELDS = [
 function exportTemplate(profile, { includeUser = false } = {}) {
   if (!profile || typeof profile !== 'object') throw new Error('El perfil no existe');
   const bundle = { format: TEMPLATE_FORMAT, name: profile.name };
+  if (profile.routine_template === fieldReport.id) {
+    bundle.format = ROUTINE_TEMPLATE_FORMAT;
+    bundle.routine_template = fieldReport.id;
+  }
   for (const field of PROFILE_FIELDS.slice(1)) {
     if (field === 'user' && !includeUser) continue;
     if (profile[field] !== undefined) bundle[field] = profile[field];
@@ -47,16 +53,19 @@ function validateTemplate(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('La plantilla debe ser un objeto JSON');
   }
-  if (raw.format !== TEMPLATE_FORMAT) {
+  if (raw.format !== TEMPLATE_FORMAT && raw.format !== ROUTINE_TEMPLATE_FORMAT) {
     throw new Error(`Formato de plantilla no reconocido: se esperaba ${TEMPLATE_FORMAT}`);
   }
   const serialized = JSON.stringify(raw);
   if (serialized.length > MAX_BUNDLE_CHARS) throw new Error('La plantilla excede el tamaño máximo');
   const unknown = Object.keys(raw).filter(
     (key) =>
-      key !== 'format' && key !== 'tools' && key !== 'tools_deny' && key !== 'model' && !PROFILE_FIELDS.includes(key),
+      key !== 'format' && key !== 'tools' && key !== 'tools_deny' && key !== 'model' &&
+      !(key === 'routine_template' && raw.format === ROUTINE_TEMPLATE_FORMAT) && !PROFILE_FIELDS.includes(key),
   );
   if (unknown.length) throw new Error(`La plantilla tiene campos no reconocidos: ${unknown.join(', ')}`);
+  if (raw.format === ROUTINE_TEMPLATE_FORMAT && raw.routine_template !== fieldReport.id)
+    throw new Error('La plantilla de rutina no está disponible');
   if (typeof raw.name !== 'string' || !raw.name.trim()) throw new Error('La plantilla necesita un nombre');
   for (const field of ['color', 'description', 'role', 'instructions', 'soul', 'identity', 'user', 'starter', 'memory_scope']) {
     if (raw[field] !== undefined && typeof raw[field] !== 'string') throw new Error(`El campo ${field} debe ser texto`);
@@ -80,6 +89,7 @@ function validateTemplate(raw) {
     }
   }
   const params = {};
+  if (raw.routine_template === fieldReport.id) params.routine_template = fieldReport.id;
   for (const field of PROFILE_FIELDS) {
     if (raw[field] !== undefined) params[field] = raw[field];
   }
