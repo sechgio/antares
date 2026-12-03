@@ -99,6 +99,21 @@ it.each([
   expect(save).toHaveBeenCalledWith({ session_id: 'new', content: 'Resume el evento', trigger });
 });
 
+it('encadena una rutina al resultado verificado de un encargo concreto', async () => {
+  vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ queues: [], tasks: [task('origen', {})] });
+  const save = vi.spyOn(agentApi, 'agentTasksSave').mockResolvedValue({ scheduled: task('nueva', {}) });
+  await act(async () => { render(<AgentRoutines profileId="bot" />); });
+  fireEvent.click(screen.getByRole('button', { name: 'Disparador de la rutina' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Resultado verificado' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Encargo de origen' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Rutina origen' }));
+  fireEvent.change(screen.getByLabelText('Encargo de la rutina'), { target: { value: 'Procesa el resultado' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Añadir' })); });
+  expect(save).toHaveBeenCalledWith({
+    session_id: 'new', content: 'Procesa el resultado', trigger: { type: 'task_result_verified', task_id: 'origen' },
+  });
+});
+
 it.each([3, 5])('aplica el máximo configurado con %i rutinas activas', async (count) => {
   const tasks = Array.from({ length: count }, (_, i) => task(String(i), {}));
   vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ queues: [], tasks });

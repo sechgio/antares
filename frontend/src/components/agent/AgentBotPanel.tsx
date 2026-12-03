@@ -18,6 +18,7 @@ import { agentApi, type AgentProfile, type AgentSession, type AgentTask } from '
 import { WithHoverTooltip } from '../ui/HoverTooltip';
 import { BotAvatar } from './AgentAvatar';
 import AgentBotConnectors from './AgentBotConnectors';
+import FieldReportRoutine from './FieldReportRoutine';
 import { botActivityAge } from './AgentSidebarRows';
 
 type Tab = 'home' | 'chats' | 'connectors';
@@ -111,6 +112,7 @@ export default function AgentBotPanel({
   profile,
   chats,
   sessionId,
+  workspace = null,
   now,
   onSelect,
   onNewChat,
@@ -121,6 +123,7 @@ export default function AgentBotPanel({
   profile: AgentProfile;
   chats: AgentSession[];
   sessionId: string;
+  workspace?: string | null;
   now: number;
   onSelect: (id: string) => void;
   onNewChat: () => void;
@@ -226,6 +229,11 @@ export default function AgentBotPanel({
             </PanelSection>
           )}
           <PanelSection title="Automatizaciones">
+            {profile.routine_template === 'field_report' && (
+              sessionId
+                ? <FieldReportRoutine key={sessionId} sessionId={sessionId} workspace={workspace} />
+                : <p className={NOTE}>Abre un chat para elegir la carpeta y ensayar la revisión de informes.</p>
+            )}
             {automations.map((task) => (
               <button
                 key={task.id}
@@ -242,7 +250,7 @@ export default function AgentBotPanel({
                 </span>
               </button>
             ))}
-            {automations.length === 0 && (
+            {automations.length === 0 && !profile.routine_template && (
               <p className={NOTE}>
                 Pide a {profile.name} en el chat que ejecute algo según una programación o cuando ocurra algo.
               </p>

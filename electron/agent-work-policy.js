@@ -15,6 +15,7 @@ const MAX_JOURNAL = 200;
 const MAX_SUGGESTIONS_PER_DAY = 5;
 const MAX_SUGGESTIONS = 100;
 const OPEN = new Set(['in_progress', 'needs_you', 'waiting']);
+const WORK_FIELDS = ['constraints', 'decisions', 'next_step', 'blockers', 'scheduled_task_id'];
 const STATUSES = new Set([...OPEN, 'done', 'cancelled']);
 const MAIL_TYPES = new Set(['question', 'handoff', 'status']);
 const RETIRE_REASONS = new Set(['stale', 'done', 'wrong', 'not-a-lesson']);
@@ -174,7 +175,22 @@ function publicItem(item) {
     created_at: item.created_at,
     updated_at: item.updated_at,
     closed_at: item.closed_at,
+    ...Object.fromEntries(WORK_FIELDS.filter((key) => item[key] !== undefined).map((key) => [key, item[key]])),
+    ...(item.user_conditions ? { user_conditions: item.user_conditions.map(
+      ({ key, text, source }) => ({ key, text, source: { ...source } }),
+    ) } : {}),
   };
+}
+
+function workFields(args) {
+  const fields = {};
+  for (const key of WORK_FIELDS) {
+    if (args[key] === undefined) continue;
+    const field = clip(args[key], key, key === 'scheduled_task_id' ? 120 : MAX_TEXT);
+    if (!field.ok) return field;
+    fields[key] = field.value;
+  }
+  return { ok: true, fields };
 }
 
 function addItem(doc, args, who, at) {
@@ -185,6 +201,8 @@ function addItem(doc, args, who, at) {
   if (!doneMeans.ok) return doneMeans;
   const description = clip(args.description, 'la descripción', MAX_TEXT);
   if (!description.ok) return description;
+  const context = workFields(args);
+  if (!context.ok) return context;
   doc.seq += 1;
   const item = {
     id: `w${doc.seq}`,
@@ -206,12 +224,15 @@ function addItem(doc, args, who, at) {
     created_at: at,
     updated_at: at,
     closed_at: 0,
+    ...context.fields,
   };
   doc.items[item.id] = item;
   return { ok: true, result: { item: publicItem(item) }, doc };
 }
 
 function setItem(doc, item, args, who, at) {
+  const context = workFields(args);
+  if (!context.ok) return context;
   const title = clip(args.title, 'el título', MAX_TITLE);
   if (!title.ok) return title;
   const doneMeans = clip(args.done_means, 'done_means', MAX_TEXT);
@@ -248,6 +269,7 @@ function setItem(doc, item, args, who, at) {
   item.recommended = recommended.value || (item.options.includes(item.recommended) ? item.recommended : '');
   if (status === 'needs_you') item.asked_in = who.sessionId;
   if (note.value) comment(item, who.name, note.value, at);
+  Object.assign(item, context.fields);
   bump(item, at);
   return { ok: true, result: { item: publicItem(item) }, doc };
 }
@@ -402,12 +424,19 @@ function inbox(snapshot) {
         recommended: item.recommended,
         owner_name: item.owner_name,
         session_id: item.asked_in || '',
+        ...decisionTarget(item),
       })),
     suggestions: doc.suggestions
       .filter((item) => !item.dismissed)
       .sort((a, b) => b.created_at - a.created_at)
       .map((item) => ({ id: item.id, title: item.title, why: item.why, ask: item.ask, session_id: item.session_id })),
   };
+}
+
+function decisionTarget(item) {
+  if (item.evidence) return { target: { kind: 'file', ...item.evidence }, summary: item.description };
+  if (item.question_call_id) return { target: { kind: 'question', ref: item.question_call_id } };
+  return {};
 }
 
 function dismissSuggestion(doc, id) {

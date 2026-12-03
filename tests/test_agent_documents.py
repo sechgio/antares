@@ -76,6 +76,54 @@ def test_document_tools_are_reads_or_drafts_without_approval():
     assert "document_generate" not in agent_tools.EFFECT_TOOLS
 
 
+def test_reconcile_reads_named_sheets_and_keeps_source_rows(store, tmp_path):
+    from openpyxl import Workbook
+
+    book = Workbook()
+    left = book.active
+    assert left is not None
+    left.title = "Registro"
+    right = book.create_sheet("Banco")
+    for sheet, values in (
+        (left, [("001", 1), (None, None), ("D", 4), ("D", 5), (None, 6)]),
+        (right, [("001", 2), ("D", 4), ("F", 8)]),
+    ):
+        sheet.append(("ID", "Importe"))
+        for row in values:
+            sheet.append(row)
+    path = tmp_path / "datos.xlsx"
+    book.save(path)
+    agent_internal.HANDLERS["agent_internal_grants_add"]({"session_id": "s1", "paths": [str(path)]})
+    sources = [{"path": str(path), "sheet": sheet.title, "key": "ID", "value": "Importe"} for sheet in (left, right)]
+
+    result = _tool("file_read", {"reconcile": sources, "max_rows": 2})
+    assert result["complete"] is True
+    assert [source["sheet"] for source in result["sources"]] == ["Registro", "Banco"]
+    assert [source["rows"] for source in result["sources"]] == [4, 3]
+    assert result["counts"] == {"match": 0, "different": 1, "left_only": 0, "right_only": 1, "duplicate": 1, "blank_key": 1}
+    assert result["details"] == [
+        {"key": "001", "kind": "different", "left": [2], "right": [2], "left_value": 1, "right_value": 2},
+        {"key": "D", "kind": "duplicate", "left": [4, 5], "right": [3]},
+    ]
+    detail = _tool("file_read", {"reconcile": sources, "detail_offset": result["next_offset"]})
+    assert detail["details"] == [
+        {"key": "F", "kind": "right_only", "left": [], "right": [4]},
+        {"key": None, "kind": "blank_key", "left": [6], "right": []},
+    ]
+    assert "next_offset" not in detail
+
+    unauthorized = tmp_path / "sin-grant.xlsx"
+    unauthorized.write_bytes(path.read_bytes())
+    partial = _tool("file_read", {"reconcile": [sources[0], {**sources[1], "path": str(unauthorized)}]})
+    assert partial["complete"] is False and "counts" not in partial
+    assert partial["sources"][0]["rows"] == 4
+    assert "no está autorizado" in partial["sources"][1]["error"]
+
+    bad_sheet = _tool("file_read", {"reconcile": [sources[0], {**sources[1], "sheet": "Otra"}]})
+    assert bad_sheet["complete"] is False and "counts" not in bad_sheet
+    assert "No existe la hoja" in bad_sheet["sources"][1]["error"]
+
+
 def test_catalog_discovers_all_families_and_new_templates(store, templates_dir, monkeypatch):
     from backend.core import formatos
     from backend.handlers import canvas

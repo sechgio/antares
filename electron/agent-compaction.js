@@ -109,7 +109,7 @@ const SUMMARY_SYSTEM_PROMPT = [
   '- El bloque «[Contexto de Antares]» del historial es memoria que se reinyecta sola: no lo resumas ni lo repitas.',
   '- Si el usuario expresó un hecho o preferencia duradera que aún no esté en memoria, añade al final una sección',
   '  «## Memoria candidata» con una línea por dato con el formato «- Hecho: <título> — <dato>» o',
-  '  «- Preferencia: <título> — <dato>», redactado como descripción y no como orden; si no hay, omítela.',
+  '  «- Preferencia: <título> — <dato>». Usa como dato una cita literal corta de un mensaje del usuario; si no hay, omítela.',
   '- Sé breve y exacto: conserva rutas, nombres, identificadores y errores literales.',
 ].join('\n');
 
@@ -849,7 +849,22 @@ async function beforeCompact(compaction, runtime, context) {
   const checkpoint = head?.kind === 'pi.compaction' && head.model?.includes(compaction.messages[0])
     ? compaction.messages[0]
     : undefined;
-  const parts = transcriptParts(compaction.messages, checkpoint);
+  let messages = compaction.messages;
+  let visibleCheckpoint = checkpoint;
+  try {
+    const session = (await sessions())[sessionId];
+    if (session && !session.delegation) {
+      const { memoryContext } = require('./agent-runtime');
+      const { memoryRedactor, redactMemoryMessages } = require('./agent-memory-context');
+      const profile = await require('./agent-execution').sessionProfile(session);
+      const { withdrawn } = await memoryContext(session, '', profile);
+      if (withdrawn?.length) {
+        messages = redactMemoryMessages(messages, memoryRedactor(withdrawn));
+        if (checkpoint) visibleCheckpoint = messages[0];
+      }
+    }
+  } catch {}
+  const parts = transcriptParts(messages, visibleCheckpoint);
   return settleCompactionSummary(sessionId, compaction, runtime, context, parts);
 }
 
@@ -958,6 +973,7 @@ module.exports = {
   releaseHeldTurn,
   resumeSummary,
   guardDataDirectives,
+  redactSecrets,
   promotable,
   memoryCandidates,
   recordCommittedCompaction,

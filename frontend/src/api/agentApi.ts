@@ -34,6 +34,10 @@ export interface AgentScopedRule {
 
 export type AgentRunState = 'queued' | 'running' | 'waiting_approval' | 'blocked' | 'done' | 'failed' | 'cancelled' | 'uncertain';
 
+export type AgentDecisionTarget =
+  | { kind: 'question'; ref: string }
+  | { kind: 'file'; resource: string; page: number };
+
 export interface AgentInboxItem {
   id: string;
   number: number;
@@ -43,6 +47,8 @@ export interface AgentInboxItem {
   recommended?: string;
   owner_name?: string;
   session_id?: string;
+  target?: AgentDecisionTarget;
+  summary?: string;
 }
 
 export interface AgentInboxSuggestion {
@@ -132,6 +138,7 @@ export interface AgentProactiveNotice {
 }
 
 export interface AgentProfile {
+  routine_template?: 'field_report';
   id: string;
   name: string;
   color?: string;
@@ -352,11 +359,14 @@ export interface AgentQueueState {
 }
 
 export interface AgentTaskRun {
+  id?: string;
   at: number;
   due_at: number;
   status: 'delivered' | 'failed' | 'uncertain' | 'needs_input' | 'blocked';
   silent?: boolean;
   noop?: boolean;
+  output?: string;
+  verified_at?: number;
   late?: boolean;
   error?: string;
 }
@@ -366,9 +376,11 @@ export type AgentExternalTrigger =
   | { type: 'drive_file_added'; provider: 'google' | 'microsoft'; folder_id: string }
   | { type: 'webhook'; path: string };
 
+export type AgentTaskResultTrigger = { type: 'task_completed' | 'task_result_new' | 'task_result_verified'; task_id: string };
+
 type AgentTaskTrigger =
   | { type: 'file_changed'; path: string; pattern?: string }
-  | { type: 'task_completed'; task_id: string }
+  | AgentTaskResultTrigger
   | { type: 'sheet_row_added'; spreadsheet_id: string; range: string; key_column: string }
   | AgentExternalTrigger;
 
@@ -393,7 +405,8 @@ export interface AgentTask {
   origin_task_id?: string;
   trigger?: AgentTaskTrigger;
   target_session_id?: string;
-  procedure_trial?: { id: string; version: number; title: string };
+  procedure_trial?: { id: string; version: number; title: string; field_report?: { folder: string } };
+  field_report?: { folder: string; version: number };
   trial_id?: string;
   runs?: AgentTaskRun[];
   last_run_at?: number;
@@ -549,7 +562,10 @@ interface AgentMemoryBase {
   date?: string;
   when?: string;
   steps?: { tool: string; purpose: string }[];
-  source: { kind: 'user' | 'agent'; session_id?: string; op_ids?: string[]; artifact_ids?: string[]; reverted_to?: number; via?: string; journal_ids?: string[] };
+  last_used_at?: number | null;
+  last_used_session_id?: string;
+  last_used_version?: number;
+  source: { kind: 'user' | 'agent'; session_id?: string; message_id?: string; op_ids?: string[]; artifact_ids?: string[]; reverted_to?: number; via?: string; journal_ids?: string[] };
   versions: { version: number; created_at: number; source: AgentMemoryBase['source'] }[];
 }
 
@@ -682,7 +698,7 @@ export const agentApi = {
   agentMessagesSearch: (session_id: string, query: string) =>
     _invoke<{ matches: AgentTranscriptMatch[]; truncated: boolean }>('agent_messages_search', { session_id, query }),
 
-  agentMessageOrigin: (session_id: string, kind: 'artifact' | 'task', ref: string) =>
+  agentMessageOrigin: (session_id: string, kind: 'artifact' | 'task' | 'decision', ref: string) =>
     _invoke<{ id: number | null }>('agent_message_origin', { session_id, kind, ref }),
 
   agentRoomsList: (session_id: string) => _invoke<{ rooms: AgentRoom[] }>('agent_rooms_list', { session_id }),
@@ -778,6 +794,11 @@ export const agentApi = {
   agentTasksCancel: (id: string) =>
     _invoke<{ cancelled: boolean; id: string }>('agent_tasks_cancel', { id }),
 
+  agentFieldReportTrial: (session_id: string) =>
+    _invoke<{ scheduled?: AgentTask; cancelled?: true }>('agent_tasks_save', {
+      session_id, kind: 'queue', content: 'Ensayo de informes de campo', field_report_trial: true,
+    }),
+
   agentTasksRun: (id: string) =>
     _invoke<{ scheduled: AgentTask }>('agent_tasks_run', { id }),
 
@@ -790,8 +811,8 @@ export const agentApi = {
   agentTasksRespond: (id: string, response: string) =>
     _invoke<{ answered: boolean; id: string }>('agent_tasks_respond', { id, response }),
 
-  agentTasksVerify: (id: string) =>
-    _invoke<{ verified: boolean; id: string }>('agent_tasks_verify', { id }),
+  agentTasksVerify: (id: string, runId?: string) =>
+    _invoke<{ verified: boolean; id: string }>('agent_tasks_verify', { id, run_id: runId }),
 
   agentRendererResult: (id: string, result?: unknown, error?: string, uncertain = false) =>
     _invoke<{ accepted: boolean }>('agent_renderer_result', { id, result, error, ...(uncertain ? { uncertain: true } : {}) }),
@@ -823,7 +844,7 @@ export const agentApi = {
   agentProfilesList: () => _invoke<{ profiles: AgentProfile[]; accepted_proposals?: Record<string, string> }>('agent_profiles_list'),
   agentUsageList: () => _invoke<{ rows: AgentDailyUsage[] }>('agent_usage_list'),
 
-  agentProfileSave: (p: { id?: string; proposal_id?: string; name: string; color?: string; mascot?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; house_rules?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; daily_usd?: number | null; proactive?: AgentProactiveSettings; max_routines?: number | null; routine_min_minutes?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: AgentModelRef | null; fallback_models?: AgentModelRef[]; internal_model?: AgentModelRef | null }) =>
+  agentProfileSave: (p: { routine_template?: AgentProfile['routine_template']; id?: string; proposal_id?: string; name: string; color?: string; mascot?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; house_rules?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; daily_usd?: number | null; proactive?: AgentProactiveSettings; max_routines?: number | null; routine_min_minutes?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: AgentModelRef | null; fallback_models?: AgentModelRef[]; internal_model?: AgentModelRef | null }) =>
     _invoke<{ profile: AgentProfile }>('agent_profile_save', p),
 
   agentProfileDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_profile_delete', { id }),

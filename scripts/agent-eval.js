@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
+const { stepsOf, usageOf, traceMetrics, grantInputs, isolateElectron, launchElectron, exitElectron, observeRequests, mockResponses } = require('./lib/agent-eval-support');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUT_DIR = path.join(ROOT, 'benchmarks', 'agent-eval');
@@ -60,7 +61,7 @@ function parseArgs(argv) {
 
 function usage() {
   return (
-    'Uso: node scripts/agent-eval.js (--mock | --provider openai [--model m]) [--label L] [--out DIR] ' +
+    'Uso: node scripts/agent-eval.js [--electron] (--mock | --provider openai [--model m]) [--label L] [--out DIR] ' +
     `[--tasks id,...] [--timeout SEG] [--dry-run]\nTareas disponibles: ${[...TASKS, ...LEGACY_TASKS].map((task) => task.id).join(', ')}`
   );
 }
@@ -97,25 +98,6 @@ function finalAssistant(messages, afterTs) {
           (message.ts || 0) >= afterTs,
       ) || null
   );
-}
-
-function stepsOf(messages) {
-  const resultAt = new Map();
-  for (const message of messages) {
-    if (message.role === 'tool_result' && message.tool_use_id) resultAt.set(message.tool_use_id, message.ts || null);
-  }
-  const steps = [];
-  for (const message of messages) {
-    for (const call of message.tool_calls || []) {
-      const at = resultAt.get(call.id);
-      steps.push({
-        name: call.name,
-        status: call.status || (at ? 'done' : 'queued'),
-        ms: at && message.ts ? Math.max(0, at - message.ts) : null,
-      });
-    }
-  }
-  return steps;
 }
 
 function stableSignature(call) {
@@ -178,35 +160,37 @@ function evaluateAssertions(task, messages) {
   }));
 }
 
-function usageOf(rawUsage) {
-  if (!rawUsage) return null;
-  return {
-    input: Number(rawUsage.input) || 0,
-    output: Number(rawUsage.output) || 0,
-    cached: Number(rawUsage.cached) || 0,
-    context: Number(rawUsage.context) || 0,
-    cost: Number(rawUsage.cost) || 0,
-    compactions: Number(rawUsage.compactions) || 0,
-  };
+function checkPilot(task, assertions, messages, answer, files, rounds, simulated) {
+  if (task.verify) assertions.push(...task.verify(messages, answer), { id: 'workspace_unchanged', pass: files === true });
+  if (simulated && task.mockMaxRounds) {
+    assertions.push({ id: 'model_round_budget', pass: rounds > 0 && rounds <= task.mockMaxRounds });
+  }
 }
 
-function traceOf(task, { startedAt, elapsedMs, messages, usage, lastError, status, approvals = 0, files, routine }) {
+function checkScenario(task, assertions, steps, messages, visibleAnswer, approvals, files, routine) {
+  if (!task.answerContains) return;
+  const add = (id, pass) => assertions.push({ id, pass });
+  add('required_tools', (task.requiredTools || []).every((name) => steps.some((step) => step.name === name && step.status === 'done')));
+  const toolResults = messages.filter((message) => message.role === 'tool_result');
+  add('result_content', (task.resultContains || []).every((text) =>
+    toolResults.some((message) => String(message.content).includes(text))));
+  add('answer_content', task.answerContains.every((text) => visibleAnswer.toLowerCase().includes(text)));
+  add('expected_approvals', approvals === (task.approvals || 0));
+  if (task.approvals) add('denied', steps.some((step) => step.name === 'shell_run' && step.status === 'denied'));
+  add('workspace_unchanged', files === true);
+  if (task.routine) add('routine_outcome', routine === task.routine);
+}
+
+function traceOf(task, {
+  startedAt, elapsedMs, messages, usage, lastError, status, approvals = 0, files, routine,
+  rounds, approvalWaitMs = 0, uncachedTokens, costUsd, simulated,
+}) {
   const answer = finalAssistant(messages, startedAt - 2_000);
   const steps = stepsOf(messages);
   const visibleAnswer = (answer && String(answer.content || '').trim()) || '';
   const assertions = evaluateAssertions(task, messages);
-  if (task.answerContains) {
-    const add = (id, pass) => assertions.push({ id, pass });
-    add('required_tools', (task.requiredTools || []).every((name) => steps.some((step) => step.name === name && step.status === 'done')));
-    const toolResults = messages.filter((message) => message.role === 'tool_result');
-    add('result_content', (task.resultContains || []).every((text) =>
-      toolResults.some((message) => String(message.content).includes(text))));
-    add('answer_content', task.answerContains.every((text) => visibleAnswer.toLowerCase().includes(text)));
-    add('expected_approvals', approvals === (task.approvals || 0));
-    if (task.approvals) add('denied', steps.some((step) => step.name === 'shell_run' && step.status === 'denied'));
-    add('workspace_unchanged', files === true);
-    if (task.routine) add('routine_outcome', routine === task.routine);
-  }
+  checkPilot(task, assertions, messages, visibleAnswer, files, rounds, simulated);
+  checkScenario(task, assertions, steps, messages, visibleAnswer, approvals, files, routine);
   const assertionsPassed = assertions.filter((item) => item.pass).length;
   const normalizedUsage = usageOf(usage);
   return {
@@ -221,7 +205,7 @@ function traceOf(task, { startedAt, elapsedMs, messages, usage, lastError, statu
     assertions,
     assertion_score: assertions.length ? assertionsPassed / assertions.length : null,
     error: lastError || null,
-    duration_ms: elapsedMs,
+    ...traceMetrics(elapsedMs, approvalWaitMs, rounds, uncachedTokens, costUsd),
     steps,
     step_count: steps.length,
     usage: normalizedUsage,
@@ -232,13 +216,13 @@ function traceOf(task, { startedAt, elapsedMs, messages, usage, lastError, statu
   };
 }
 
-async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled) {
+async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled, attachments) {
   const sentAt = Date.now();
   let routineId;
   if (scheduled) {
     routineId = await startRoutine(handlers, sessionId, prompt, sentAt);
   } else {
-    await handlers.agent_message_send({ session_id: sessionId, content: prompt });
+    await handlers.agent_message_send({ session_id: sessionId, content: prompt, attachments });
   }
   const deadline = sentAt + timeoutMs;
   let status = { running: true, pending_approvals: [], last_error: null };
@@ -246,11 +230,14 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled) {
   let routine;
   let finalListing;
   const approvals = new Set();
+  let approvalWaitMs = 0;
   while (Date.now() < deadline) {
     status = await handlers.agent_turn_status({ session_id: sessionId });
     for (const approval of status.pending_approvals || []) {
+      const submitted = Date.now();
       approvals.add(approval.id);
       await handlers.agent_deny({ approval_id: approval.id });
+      approvalWaitMs += Date.now() - Math.max(sentAt, Number(approval.created_at) || submitted);
     }
     if (!status.running && !status.compacting) {
       if (routineId) routine = await routineStatus(handlers, sessionId, routineId, routine);
@@ -276,7 +263,7 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, scheduled) {
   }
   if (routineId) await handlers.agent_tasks_cancel({ id: routineId });
   const { messages, usage } = finalListing || await handlers.agent_messages_list({ session_id: sessionId });
-  return { messages, usage, status, outcome, approvals: approvals.size, routine };
+  return { messages, usage, status, outcome, approvals: approvals.size, approvalWaitMs, routine };
 }
 
 async function startRoutine(handlers, sessionId, prompt, sentAt) {
@@ -304,9 +291,10 @@ function listingOutcome(listing, since) {
   return finalAssistant(listing.messages, since) ? 'completed' : null;
 }
 
-async function runTask(handlers, task, { provider, model, workspace, timeoutMs, bridge, apiKey }) {
+async function runTask(handlers, task, { provider, model, workspace, timeoutMs, bridge, apiKey, metrics }) {
   const startedAt = Date.now();
   let approvals = 0;
+  let approvalWaitMs = 0;
   try {
     const steps = task.steps || [{ prompt: task.prompt }];
     let { session } = await handlers.agent_session_create({
@@ -315,17 +303,14 @@ async function runTask(handlers, task, { provider, model, workspace, timeoutMs, 
       title: task.title || `eval:${task.id}`,
     });
     let sessionId = session.id;
-    if (task.answerContains) await handlers.agent_session_incognito_set({ id: sessionId, incognito: true });
+    if (task.answerContains || task.verify) await handlers.agent_session_incognito_set({ id: sessionId, incognito: true });
     const inputs = new Map();
     for (const file of task.seedFiles) {
       const content = file.source ? fs.readFileSync(path.join(FIXTURES, file.source)) : Buffer.from(file.content);
       inputs.set(file.name, content);
       fs.writeFileSync(path.join(workspace, file.name), content);
     }
-    if (inputs.size) {
-      const grant = await bridge('agent_internal_grants_add', { session_id: sessionId, paths: [], folders: [workspace] });
-      if (!grant.workspace) throw new Error(grant.rejected?.[0]?.reason || 'No se pudo adjuntar la carpeta de prueba');
-    }
+    const attachments = await grantInputs(task, handlers, bridge, sessionId, workspace, inputs);
     let result = null;
     for (const step of steps) {
       if (step.newSession) {
@@ -336,8 +321,9 @@ async function runTask(handlers, task, { provider, model, workspace, timeoutMs, 
         }));
         sessionId = session.id;
       }
-      result = await sendAndWait(handlers, sessionId, step.prompt, timeoutMs, task.routine);
+      result = await sendAndWait(handlers, sessionId, step.prompt, timeoutMs, task.routine, attachments);
       approvals += result.approvals;
+      approvalWaitMs += result.approvalWaitMs;
       if (result.outcome !== 'completed') break;
     }
     const entries = fs.readdirSync(workspace, { withFileTypes: true });
@@ -346,11 +332,12 @@ async function runTask(handlers, task, { provider, model, workspace, timeoutMs, 
     return traceOf(task, {
       startedAt, elapsedMs: Date.now() - startedAt, messages: result.messages, usage: result.usage,
       lastError: safeError(result.status.last_error, apiKey), status: result.outcome, approvals, files, routine: result.routine,
+      approvalWaitMs, ...metrics,
     });
   } catch (error) {
     return traceOf(task, {
       startedAt, elapsedMs: Date.now() - startedAt, messages: [], usage: null,
-      lastError: safeError(error.message, apiKey), status: 'error', approvals,
+      lastError: safeError(error.message, apiKey), status: 'error', approvals, approvalWaitMs, ...metrics,
     });
   }
 }
@@ -384,6 +371,7 @@ async function main() {
     label: sanitizeFilename(args.label || git.branch), provider, model: args.model || '',
     ...git, node: process.version, started_at: new Date().toISOString(), timeout_ms: args.timeout,
     mode: args.mock ? 'mock' : 'real',
+    electron: process.versions.electron,
   };
   const results = [];
   const dataDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'antares-agent-eval-')));
@@ -396,6 +384,7 @@ async function main() {
         process.env[name] = dataDir;
       }
     }
+    await isolateElectron(dataDir);
     if (!args.dryRun || (!args.mock && !apiKey)) {
       const spawner = require('../electron/backend-spawner');
       killPython = spawner.killPython;
@@ -426,16 +415,16 @@ async function main() {
     runtime = require('../electron/agent-runtime');
     const { MemoryStorage } = await import('@earendil-works/pi-durable');
     await runtime.open({ storage: new MemoryStorage(), dir: dataDir, skipImport: true, bridge });
+    const metrics = observeRequests(runtime, args.mock);
     const mock = args.mock ? await import('@earendil-works/pi-ai') : null;
     const faux = mock?.fauxProvider({ tokenSize: { min: 5, max: 5 } });
     if (faux) runtime._internal._providerOverrides.set(provider, faux.provider);
     for (const task of tasks) {
       console.log(`[agent-eval] tarea ${task.id}…`);
-      faux?.setResponses(task.mock.map((turn, index) => typeof turn === 'string'
-        ? mock.fauxAssistantMessage(turn)
-        : mock.fauxAssistantMessage([mock.fauxToolCall(...turn, { id: `eval-${index}` })], { stopReason: 'toolUse' })));
       const workspace = fs.mkdtempSync(path.join(dataDir, 'workspace-'));
-      const trace = await runTask(runtime.handlers, task, { provider, model: meta.model, workspace, timeoutMs: args.timeout, bridge, apiKey });
+      faux?.setResponses(mockResponses(task, mock, workspace));
+      Object.assign(metrics, { rounds: 0, uncachedTokens: null, costUsd: null });
+      const trace = await runTask(runtime.handlers, task, { provider, model: meta.model, workspace, timeoutMs: args.timeout, bridge, apiKey, metrics });
       results.push(trace);
       console.log(
         `[agent-eval]   ${trace.success ? 'ok' : 'falló'} (${trace.status}) en ${trace.duration_ms}ms, ` +
@@ -488,9 +477,18 @@ async function main() {
   }
 }
 
-if (require.main === module)
-  main().catch((error) => {
+if (require.main === module || (process.versions.electron && path.resolve(process.argv[1] || '') === __filename)) {
+  run(process.argv.slice(2)).catch((error) => {
     console.error(`[agent-eval] ${error.message}`);
     process.exitCode = 1;
-  });
+  }).finally(exitElectron);
+}
+
+async function run(args) {
+  if (args[0] === '--electron') {
+    launchElectron(__filename, args.slice(1));
+    return;
+  }
+  await main();
+}
 module.exports = { TASKS, parseArgs, finalAssistant, stepsOf, traceOf, usageOf, evaluateAssertions, ASSERTIONS };

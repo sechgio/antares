@@ -41,13 +41,38 @@ function sortMemoryItems(items: AgentMemoryItem[]): AgentMemoryItem[] {
 }
 
 function sourceText(item: AgentMemoryItem): string {
-  if (item.source.kind === 'user') {
-    return item.source.reverted_to ? `Restaurado a la versión ${item.source.reverted_to}` : 'Corregido por ti';
+  if (item.source.message_id && item.source.session_id) {
+    return `Mensaje ${item.source.message_id} · chat ${item.source.session_id}`;
   }
-  if (item.source.via === 'dreaming') return 'Inferido por la consolidación nocturna';
-  if (item.source.via === 'compaction') return 'Inferido al compactar una conversación';
+  if (item.source.kind === 'user') {
+    return item.source.reverted_to ? `Restaurado a la versión ${item.source.reverted_to}` : 'Corregido por ti en Memoria';
+  }
   const receipts = item.source.op_ids?.length ?? 0;
-  return receipts ? `Aprendido de ${receipts} comprobante${receipts === 1 ? '' : 's'}` : 'Indicado en una conversación';
+  return receipts ? `Aprendido de ${receipts} comprobante${receipts === 1 ? '' : 's'}` : 'Origen del mensaje no verificable';
+}
+
+function MemoryProvenance({ item, profiles }: { item: AgentMemoryItem; profiles: AgentProfile[] }) {
+  const owner = profiles.find((profile) => profile.id === item.profile_id)?.name;
+  const scope = owner ? `Bot ${owner}` : item.profile_id ? 'Bot no disponible' : 'Memoria general';
+  const expired = item.status === 'active' && !!item.expires_at && item.expires_at <= Date.now();
+  const confidence = expired ? 'Caducado' : item.confidence === 'confirmed' ? 'Confirmado' :
+    item.confidence === 'inferred' ? 'Inferido' : '';
+  const used = item.last_used_at ? new Date(item.last_used_at).toLocaleString('es') : '';
+  return (
+    <>
+      <p className="text-2xs text-[var(--text-muted)]">{sourceText(item)}</p>
+      <p className="text-2xs text-[var(--text-muted)]">
+        {scope}{confidence && ` · ${confidence}`}
+      </p>
+      {used && (
+        <p className="text-2xs text-[var(--text-muted)]">
+          Seleccionado para el modelo {used}
+          {item.last_used_version ? ` · v${item.last_used_version}` : ''}
+          {item.last_used_session_id ? ` · chat ${item.last_used_session_id}` : ''}
+        </p>
+      )}
+    </>
+  );
 }
 
 export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: {
@@ -105,7 +130,7 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
   const remove = async (item: AgentMemoryItem) => {
     const ok = await confirm({
       title: 'Borrar recuerdo',
-      description: `Se borrará «${item.title}» con todas sus versiones. El agente dejará de usarlo.`,
+      description: `Se borrará «${item.title}» con todas sus versiones. El historial de los chats se conserva.`,
       confirmLabel: 'Borrar',
       type: 'destructive',
     });
@@ -301,7 +326,7 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
                   {pending && <p className="text-2xs text-[var(--accent-yellow)]">
                     {item.kind === 'rule' ? 'Confirma la regla para aplicarla en cada turno.' : 'Inferido: confírmalo, corrígelo o descártalo.'}
                   </p>}
-                  <p className="text-2xs text-[var(--text-muted)]">{sourceText(item)}</p>
+                  <MemoryProvenance item={item} profiles={profiles} />
                   {shared.length > 0 && <p className="text-2xs text-[var(--text-secondary)]">
                     Compartido con {shared.map((id) => profiles.find((profile) => profile.id === id)?.name ?? 'perfil no disponible').join(', ')}
                   </p>}

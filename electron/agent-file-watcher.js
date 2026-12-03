@@ -7,11 +7,12 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { shared, ctx } = require('./agent-shared');
+const { bridge, shared, ctx } = require('./agent-shared');
 const { normalizePath } = require('./agent-triggers');
 
 const watchers = new Map(); // carpeta normalizada -> { watcher, folder }
 let stopped = false;
+let syncVersion = 0;
 
 function dropWatcher(key) {
   const entry = watchers.get(key);
@@ -56,9 +57,21 @@ function ensureWatcher(folder) {
   }
 }
 
+async function authorizedFolder(task) {
+  if (!task.field_report) return true;
+  const { folder, binding } = task.field_report;
+  try {
+    await bridge('agent_internal_field_report', { action: 'check', session_id: task.session_id, folder, binding });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function syncWatchers() {
   const state = shared.state;
   if (!state || stopped) return;
+  const version = ++syncVersion;
   let doc;
   try {
     doc = await state.harness.snapshot(state.TasksDoc, ctx());
@@ -67,16 +80,19 @@ async function syncWatchers() {
     return;
   }
   const needed = new Map();
-  for (const task of Object.values((doc && doc.tasks) || {})) {
-    if (!task || task.status !== 'pending' || !task.trigger || task.trigger.type !== 'file_changed') continue;
+  for (const task of Object.values(doc?.tasks ?? {})) {
+    if (task?.status !== 'pending' || task.trigger?.type !== 'file_changed') continue;
+    if (!(await authorizedFolder(task))) continue;
     needed.set(normalizePath(task.trigger.path), task.trigger.path);
   }
+  if (version !== syncVersion) return;
   for (const key of [...watchers.keys()]) if (!needed.has(key)) dropWatcher(key);
   for (const folder of needed.values()) ensureWatcher(folder);
 }
 
 function stop() {
   stopped = true;
+  syncVersion += 1;
   for (const key of [...watchers.keys()]) dropWatcher(key);
 }
 

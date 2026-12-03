@@ -27,10 +27,9 @@ async function fireEvent(event) {
     const now = Date.now();
     for (const task of candidates) {
       const current = doc.tasks[task.id];
-      if (!current || current.status !== 'pending' || !current.trigger) continue;
+      if (!current || current.status !== 'pending' || !matchesTrigger(current.trigger, event)) continue;
       if (sheet) {
         if (
-          !matchesTrigger(current.trigger, event) ||
           current.sheet_next_poll_at !== event.poll_at ||
           (current.target_session_id || current.session_id) !== event.session_id
         )
@@ -43,14 +42,14 @@ async function fireEvent(event) {
       const outcome = inboxAccept(doc.trigger_inbox, inboxEntry(current.trigger, event, current.id));
       doc.trigger_inbox = outcome.items;
       if (!outcome.accepted) continue;
-      enqueueTrigger(doc, current, now, undefined, sheet ? event.rows : undefined);
+      enqueueTrigger(doc, current, now, undefined, sheet ? event.rows : undefined, event.path);
       fired += 1;
     }
     return { fired };
   }, ctx());
 }
 
-function enqueueTrigger(doc, task, now, trigger_output, sheet_rows) {
+function enqueueTrigger(doc, task, now, trigger_output, sheet_rows, filePath) {
   const sessionId = task.target_session_id || task.session_id;
   doc.queues ||= {};
   doc.queues[sessionId] ||= { paused: false, updated_at: now };
@@ -70,8 +69,13 @@ function enqueueTrigger(doc, task, now, trigger_output, sheet_rows) {
     origin_task_id: task.id,
     runs: [],
     ...(trigger_output === undefined ? {} : { trigger_output }),
+    ...triggerFile(task, filePath),
     ...(sheet_rows ? { sheet_rows } : {}),
   };
+}
+
+function triggerFile(task, filePath) {
+  return task.field_report ? { field_report: { ...task.field_report, path: filePath } } : {};
 }
 
 async function commitExternalEvents(id, event, items, checkpoint) {
@@ -117,22 +121,44 @@ async function commitExternalEvents(id, event, items, checkpoint) {
   }, ctx());
 }
 
-async function fireTaskCompleted(sourceTaskId) {
+function pendTaskEvent(doc, task, run, type) {
+  const { matchesTrigger, dedupeKey } = require('./agent-triggers');
+  const event = {
+    type,
+    task_id: task.id,
+    run_id: run.id,
+    ...(task.origin_task_id ? { origin_task_id: task.origin_task_id } : {}),
+  };
+  const destinations = Object.values(doc.tasks)
+    .filter((target) => target.status === 'pending' && matchesTrigger(target.trigger, event))
+    .map((target) => target.id);
+  if (!destinations.length) return;
+  doc.pending_task_events ||= {};
+  doc.pending_task_events[dedupeKey({ type }, event)] = { ...event, destinations };
+}
+
+async function drainTaskEvents() {
   const state = shared.state;
-  if (!state) return { fired: 0 };
+  if (!state) return;
   const snapshot = await state.harness.snapshot(state.TasksDoc, ctx());
-  const source = (snapshot.tasks || {})[sourceTaskId];
-  if (!source) return { fired: 0 };
-  return fireEvent({
-    type: 'task_completed',
-    task_id: sourceTaskId,
-    cycle: (source.runs || []).length,
-    at: Date.now(),
-  });
+  if (!snapshot.pending_task_events) return;
+  const { matchesTrigger } = require('./agent-triggers');
+  await state.harness.commit(async (tx) => {
+    const doc = await tx.doc(state.TasksDoc);
+    for (const event of Object.values(doc.pending_task_events || {})) {
+      for (const id of event.destinations) {
+        const target = doc.tasks[id];
+        if (target?.status === 'pending' && matchesTrigger(target.trigger, event))
+          enqueueTrigger(doc, target, Date.now());
+      }
+    }
+    delete doc.pending_task_events;
+  }, ctx());
 }
 
 module.exports = {
   fireEvent,
   commitExternalEvents,
-  fireTaskCompleted,
+  pendTaskEvent,
+  drainTaskEvents,
 };

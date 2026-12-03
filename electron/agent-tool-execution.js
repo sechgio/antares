@@ -6,6 +6,7 @@ const { stableJson } = require('./stable-json');
 const { clampRetryAfterMs, redactToolResult } = require('./agent-http');
 const { connectionErrorResult } = require('./cloud-connector-common');
 const script = require('./agent-script');
+const { completeObservation, countsAsObservation, incompleteOutputPlan, recordOutputEvidence, tracksGenericEffect } = require('./agent-output-evidence');
 const {
   shared,
   bridge,
@@ -24,7 +25,6 @@ const mcpProxy = require('./agent-mcp-proxy');
 const { resolvePortableProfile } = require('./agent-profiles');
 const {
   nativeTools,
-  nativeContext,
   profileFilter,
   profileToolFilter,
   profileBudget,
@@ -33,29 +33,9 @@ const {
 } = require('./agent-tool-registry');
 const { turnState, noteToolResult, noteDiscoveryStep, restoreDiscovery, withinDiscoveryBudget, callSignature, errorSignature, blockModelFallback } = require('./agent-turn-state');
 const { requiredSkills, UI_ACTION_TOOLS, CHILD_CONTROL_TOOLS, beforeTool, callKey } = require('./agent-tool-gating');
-const { searchSessions, dispatchAndWait, dispatchMeta, dispatchNative, dispatchCatalogTool } = require('./agent-tool-dispatch');
+const { searchSessions, dispatchAndWait, dispatchMeta, dispatchNative, dispatchCatalogTool, toolDispatchContext } = require('./agent-tool-dispatch');
 
 const REPLAY_SAFE_EFFECTS = new Set([...CHILD_CONTROL_TOOLS, 'agent_delegate', 'agent_message', 'agent_stop']);
-
-const OBSERVE_EXCLUDED_MODULES = new Set(['agent', 'plan', 'agenda']);
-const OBSERVE_TOOL_NAMES = new Set([
-  'desktop_observe',
-  'script_run',
-  'web_read',
-  'web_find',
-  'web_screenshot',
-  'web_text',
-  'web_console',
-  'web_network',
-  'web_wait',
-]);
-
-function countsAsObservation(spec) {
-  if (!spec) return false;
-  if (OBSERVE_TOOL_NAMES.has(spec.name)) return true;
-  if (spec.gated || spec.kind === 'meta' || spec.replay_safe !== true) return false;
-  return !OBSERVE_EXCLUDED_MODULES.has(spec.module);
-}
 
 const SCRIPT_TOOL = script.SCRIPT_TOOL;
 
@@ -77,8 +57,12 @@ async function resolveProfile(name) {
 
 const NO_ATTACH_IMAGE = /^cua_/;
 
-async function validateEvidenceRefs(args, turn, sessionId) {
+async function validatePlanEvidence(args, turn, sessionId) {
   const steps = Array.isArray(args && args.steps) ? args.steps : [];
+  return incompleteOutputPlan(steps, turn) || validateEvidenceRefs(steps, turn, sessionId);
+}
+
+async function validateEvidenceRefs(steps, turn, sessionId) {
   const missing = [];
   const resultsBySession = new Map();
   const toolResult = async (source, id) => {
@@ -91,8 +75,7 @@ async function validateEvidenceRefs(args, turn, sessionId) {
             const message = entry.model?.[0];
             return entry.kind === 'pi.tool-result' &&
               message &&
-              !message.isError &&
-              countsAsObservation(shared.toolSpecs.get(message.toolName))
+              completeObservation(shared.toolSpecs.get(message.toolName), message)
               ? [message.toolCallId]
               : [];
           }),
@@ -181,7 +164,7 @@ async function settleTaskPlanResult(spec, args, api, sessionId, text) {
   const rect = parsed && (Array.isArray(parsed.window_rect) ? parsed.window_rect : parsed.window && Array.isArray(parsed.window.rect) ? parsed.window.rect : null);
   if (rect) turnState(api.conversationId).uiRect = rect;
   if (spec.name === 'task_plan' && parsed && !script.toolFailure(parsed)) {
-    const refError = await validateEvidenceRefs(parsed.plan || args, turnState(api.conversationId), sessionId);
+    const refError = await validatePlanEvidence(parsed.plan || args, turnState(api.conversationId), sessionId);
     if (refError) {
       parsed = { error: refError };
       text = JSON.stringify(parsed);
@@ -207,14 +190,14 @@ async function settleTaskPlanResult(spec, args, api, sessionId, text) {
   }
   return { text, parsed, isError, planWarning };
 }
-async function trackToolProgress(spec, api, context, parsed, isError) {
+async function trackToolProgress(spec, args, api, context, parsed, isError) {
   const image = await attachToolImage(spec, api, context, parsed, isError);
   const turn = turnState(api.conversationId);
   if (turn.discoverySteps === undefined) await restoreDiscovery(turn, api, context);
   turn.toolSeq = (turn.toolSeq || 0) + 1;
   noteDiscoveryStep(turn, countsAsObservation(spec), spec.kind === 'meta');
   if (!isError) {
-    if (spec.gated) {
+    if (tracksGenericEffect(spec, turn, args)) {
       turn.lastEffectSeq = turn.toolSeq;
       turn.effects = (turn.effects || 0) + 1;
     }
@@ -289,7 +272,8 @@ function rememberToolFailure(spec, api, parsed, text, isError, exempt, repeated)
 }
 async function rememberToolOutcome(spec, args, api, context, settled) {
   const { text, parsed, isError } = settled;
-  const { image, turn } = await trackToolProgress(spec, api, context, parsed, isError);
+  const { image, turn } = await trackToolProgress(spec, args, api, context, parsed, isError);
+  recordOutputEvidence(turn, spec.name, args, parsed, isError, api.callId);
   const { repeated, exempt } = accountCallSignature(spec, args, turn, parsed, text, isError, image);
   rememberToolFailure(spec, api, parsed, text, isError, exempt, repeated);
   return image;
@@ -392,7 +376,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     params: args || {},
     approval_id: approvalId,
     channel: spec.channel || channelFor(spec.name, spec.module),
-    ...(spec.kind === 'native' ? { context: await nativeContext(spec.name, sessionId, args || {}) } : {}),
+    ...(await toolDispatchContext(spec, sessionId, args || {})),
   };
   if (spec.name === 'skills_list' || spec.name === 'skills_read') {
     request.context = { profile_id: (await requireSession(sessionId)).profile?.id || null };
@@ -403,6 +387,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
       }));
     }
   }
+  const work = await require('./agent-work-context').workerWork(spec, sessionId);
   if (spec.kind === 'subagent') {
     const profile = await resolveProfile(args && args.agent);
     if (!profile)
@@ -430,7 +415,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
         id: profile.id,
         name: profile.name,
         role: profile.role || 'explorer',
-        instructions: profile.instructions,
+        instructions: require('./agent-work-context').workerInstructions(work, profile.instructions),
         ...(profile.identity ? { identity: profile.identity } : {}),
         tools: allows ? enabled.filter(allows) : null,
         memory_scope: profile.memory_scope || 'shared-read',
@@ -450,7 +435,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
       spec.kind === 'native'
         ? await dispatchNative(spec, request, context, shared.turnRuns.get(api.conversationId))
         : await dispatchAndWait(request, context, api);
-    return { text };
+    return { text: await require('./agent-work-context').workerResult(sessionId, work, text) };
   } finally {
     if (spec.name === 'ask_user') shared.waitingInput.delete(sessionId);
   }

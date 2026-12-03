@@ -73,6 +73,10 @@ async function main() {
     bridge,
     skipImport: true,
   });
+  const updates = [];
+  runtime._internal.shared.notify = (method, payload) => {
+    if (method === 'agent.changed' && payload.inbox) updates.push(payload);
+  };
   const messages = (id) => runtime.handlers.agent_messages_list({ session_id: id });
   try {
     await tasks.stop();
@@ -299,8 +303,100 @@ async function main() {
       String(message.content).includes(undelivered.body),
     );
     assert.equal(recoveredMail.length, 1, 'se recupera un único mensaje tras reiniciar');
+
+    const original = path.join(dir, 'original.txt');
+    fs.writeFileSync(original, 'Contenido original');
+    const assignment = (await work.act('work_item', {
+      action: 'add', title: 'Informe sintético', done_means: 'Copia revisada',
+      next_step: 'Revisar la copia', blockers: 'Falta el anexo', decisions: 'Usar una copia de trabajo',
+    }, chatA.id)).item;
+    const { ctx, conversation, requireSession } = require('../electron/agent-shared');
+    await Promise.all([chatA, chatB, otherA].map(async ({ id }) => (await conversation(id)).waitForIdle(ctx())));
+    const send = async (sessionId, content, correction = false) => {
+      let context;
+      faux.setResponses([(request) => {
+        context = JSON.stringify(request.messages);
+        return fauxAssistantMessage('Entendido');
+      }]);
+      await runtime.handlers.agent_message_send({ session_id: sessionId, content, correction });
+      await (await conversation(sessionId)).waitForIdle(ctx());
+      assert.ok(context?.includes(content), 'el proveedor recibió el turno solicitado');
+      return context;
+    };
+    const originalCondition = 'No modificar el original';
+    const amended = await send(chatA.id, originalCondition);
+    const protectedItem = (await work.act('work_item', { action: 'show', id: assignment.id }, chatA.id)).item;
+    assert.equal(protectedItem.user_conditions?.[0]?.text, originalCondition);
+    assert.ok(amended.includes('Condiciones vigentes'), 'el proveedor recibe la ficha con las condiciones vigentes');
+    assert.ok(protectedItem.user_conditions[0].source.submission_id);
+    faux.setResponses([fauxAssistantMessage('## Encargo actual\nPreparar el informe.'), fauxAssistantMessage('Entendido')]);
+    const compacted = await (await conversation(chatA.id)).compact(undefined, ctx());
+    const task = await runtime._internal.state().harness.waitForTask(compacted, ctx());
+    assert.equal(task.state.outcome.status, 'completed');
+    const chat = await requireSession(chatA.id);
+    const checkpoint = await runtime._internal.state().harness.commit((tx) => tx.latestHeadMarker(chat.conversationId), ctx());
+    assert.equal(checkpoint.kind, 'pi.compaction');
+    await runtime.shutdown();
+    await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
+    await tasks.stop();
+    const resumed = await send(otherA.id, `Retoma el expediente #${assignment.number}`);
+    for (const required of ['No modificar el original', 'Revisar la copia', 'Falta el anexo', 'Copia revisada']) {
+      assert.ok(resumed.includes(required), `la ficha rehidratada incluye ${required}`);
+    }
+    const delegated = await tasks.delegate(
+      beto, { task: 'Revisa la copia' }, otherA.id,
+      { taskId: 'original-audit', agent: async () => ({ tools: [{ name: 'canvas_list' }] }) }, {},
+    );
+    let brief;
+    faux.setResponses([(request) => {
+      brief = JSON.stringify(request);
+      return fauxAssistantMessage('Revisé la copia');
+    }]);
+    await tasks.startChild(await requireSession(delegated.session_id));
+    await (await conversation(delegated.session_id)).waitForIdle(ctx());
+    assert.ok(brief?.includes('No modificar el original'), 'el delegado recibe la condición vigente');
+    assert.ok(!/Falta el anexo|Usar una copia de trabajo/.test(brief), 'el delegado recibe solo sus condiciones');
+    assert.equal(fs.readFileSync(original, 'utf8'), 'Contenido original');
+    await send(otherA.id, 'Corrección: ahora puedes modificar el original', true);
+    await assert.rejects(
+      work.act('agent_report', { outcome: 'succeeded', summary: 'Entrega anterior' }, delegated.session_id),
+      /expediente cambió/,
+    );
+    const updated = (await work.act('work_item', { action: 'show', id: assignment.id }, chatA.id)).item;
+    assert.deepEqual(updated.user_conditions.map(({ text }) => text), ['Corrección: ahora puedes modificar el original']);
+    assert.equal(fs.readFileSync(original, 'utf8'), 'Contenido original');
+
+    const { session: decisionChat } = await runtime.handlers.agent_session_create({
+      provider: 'faux', model: 'faux-1', profile_id: ana.id, title: 'Revisión del periodo',
+    });
+    const decisionItem = (await work.act('work_item', {
+      action: 'add', title: 'Revisión del periodo', done_means: 'Periodo elegido',
+    }, decisionChat.id)).item;
+    await runtime.handlers.agent_tools_set({ session_id: decisionChat.id, names: ['work_item'] });
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('work_item', {
+        action: 'set', id: decisionItem.id, expected_version: 1, status: 'needs_you', ask: '¿Qué periodo reviso?',
+        options: ['Enero', 'Febrero'], recommended: 'Enero',
+      })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Esperaré tu elección.'),
+    ]);
+    const beforeQuestion = updates.length;
+    await runtime.handlers.agent_message_send({ session_id: decisionChat.id, content: 'Pregunta por el periodo', request_id: 'decision' });
+    await until(() => updates.length > beforeQuestion);
+    const entry = (await runtime.handlers.agent_inbox_list()).needs_you[0];
+    assert.equal(entry.owner_name, 'Ana');
+    assert.deepEqual(entry.options, ['Enero', 'Febrero']);
+    assert.equal(entry.target.kind, 'question');
+    const origin = await runtime.handlers.agent_message_origin({ session_id: decisionChat.id, kind: 'decision', ref: entry.target.ref });
+    assert.ok(origin.id > 0, 'la decisión apunta al turno que formuló la pregunta');
+    await (await conversation(decisionChat.id)).waitForIdle(ctx());
+    const beforeResolve = updates.length;
+    await work.act('work_item', { action: 'set', id: decisionItem.id, expected_version: 2, status: 'in_progress' }, decisionChat.id);
+    assert.ok(updates.length > beforeResolve);
+    assert.deepEqual((await runtime.handlers.agent_inbox_list()).needs_you, []);
     console.log('work ok');
   } finally {
+    runtime._internal.shared.notify = null;
     await runtime.shutdown();
     fs.rmSync(dir, { recursive: true, force: true });
   }

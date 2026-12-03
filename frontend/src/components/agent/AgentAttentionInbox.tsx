@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { agentApi, type AgentProactiveNotice, type AgentRunNode, type AgentSession, type AgentTask } from '../../api/agentApi';
 import { onNotify } from '../../api/core';
@@ -8,7 +8,6 @@ import { errorMessage } from '../../utils/errors';
 import Button from '../ui/Button';
 import { DialogSurface } from '../ui/Dialog';
 import { TaskReplyBox } from './AgentQueuePanel';
-import { AgentNeedsYou } from './AgentNeedsYou';
 import { AgentIdeaCard, AgentProactiveBudget, isProactiveEvent } from './AgentProactive';
 import AgentTaskToEspacios from './AgentTaskToEspacios';
 import { normalizeTrackedTaskStatus } from './trackedTaskStatus';
@@ -33,12 +32,14 @@ export default function AgentAttentionInbox({
   onOpenTask,
   onOpenSession,
   onOpenEspacios,
+  proposals,
 }: {
   sessions: AgentSession[];
   onClose: () => void;
   onOpenTask: (task: AgentTask) => void;
   onOpenSession?: (id: string) => void;
   onOpenEspacios?: () => void;
+  proposals?: ReactNode;
 }) {
   const title = useId();
   const { user } = useAuth();
@@ -119,7 +120,7 @@ export default function AgentAttentionInbox({
         <AgentTaskToEspacios key={exportDraft.userId} userId={exportDraft.userId} taskTitle={exportDraft.title}
           onBack={() => setDraft(null)} onOpenEspacios={onOpenEspacios} />
       ) : null}
-      <AgentNeedsYou hidden={Boolean(exportDraft)} onOpen={onOpenSession} />
+      <div hidden={Boolean(exportDraft)}>{proposals}</div>
       <ProactiveBudgetToggle hidden={Boolean(exportDraft)} />
       {!exportDraft && loadFailed && <p role="alert" className="mb-2 text-base text-[var(--accent-red)]">No se pudieron cargar todas las tareas.</p>}
       {!exportDraft && !loadFailed && !(rows.size + notices.length + ideas.length) && (
@@ -196,7 +197,10 @@ export default function AgentAttentionInbox({
                   <Button
                     size="sm"
                     disabled={busy}
-                    onClick={() => void actOnTask(() => agentApi.agentTasksVerify(task.id))}
+                    onClick={() => void actOnTask(() => {
+                      const runId = task.runs?.slice(-1)[0]?.id;
+                      return runId ? agentApi.agentTasksVerify(task.id, runId) : agentApi.agentTasksVerify(task.id);
+                    })}
                   >
                     Marcar verificado
                   </Button>

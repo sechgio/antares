@@ -115,7 +115,6 @@ async function main() {
       '_internal',
     ]);
     assert.deepEqual(Object.keys(tasksModule._internal), [
-      'fireTaskCompleted',
       'delegationBrief',
       'delegationReport',
       'planBrief',
@@ -235,6 +234,7 @@ async function main() {
     }]);
     await until(() => delivered === 1);
     await idle(session.id);
+    assert.ok(memoryTexts.includes(scheduled.content), 'la selección del turno programado usa el texto del encargo');
     await until(async () => {
       const listed = await runtime.handlers.agent_tasks_list({ session_id: session.id });
       return listed.tasks.some((task) => task.status === 'to_verify');
@@ -644,7 +644,7 @@ async function main() {
 main().then(triggerChain).then(dreamingRoutine).then(routedEncargos).catch((err) => { console.error(err); process.exitCode = 1; });
 
 // Integración del encadenamiento por eventos: el despacho atómico de
-// fireTaskCompleted sobre tareas reales creadas por la vía pública.
+// fireEvent sobre tareas reales creadas por la vía pública.
 async function triggerChain() {
   const { fauxProvider, fauxAssistantMessage } = await import('@earendil-works/pi-ai');
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
@@ -693,19 +693,19 @@ async function triggerChain() {
       /carpeta/,
     );
 
-    const first = await tasks._internal.fireTaskCompleted(sourceId);
+    const first = await tasks.fireEvent({ type: 'task_completed', task_id: sourceId, cycle: 1 });
     assert.equal(first.fired, 1, 'la primera completación dispara el encadenado');
     const listing = await runtime.handlers.agent_tasks_list({ session_id: session.id });
     const queued = listing.tasks.find((task) => task.kind === 'queue' && task.content === 'Encargo encadenado');
     assert.ok(queued, 'el encargo encadenado entra en la cola de la conversación');
     assert.equal(queued.origin_task_id, chained.scheduled.id, 'la cola referencia la automatización origen');
 
-    const again = await tasks._internal.fireTaskCompleted(sourceId);
+    const again = await tasks.fireEvent({ type: 'task_completed', task_id: sourceId, cycle: 1 });
     assert.equal(again.fired, 0, 'el mismo ciclo no se reentrega');
 
     await runtime.shutdown();
     await open();
-    const afterRestart = await tasks._internal.fireTaskCompleted(sourceId);
+    const afterRestart = await tasks.fireEvent({ type: 'task_completed', task_id: sourceId, cycle: 1 });
     assert.equal(afterRestart.fired, 0, 'la bandeja durable sobrevive al reinicio');
     console.log('[PASS] Encadenamiento task_completed: disparo atómico, dedupe y bandeja durable tras reinicio.');
 
@@ -849,6 +849,9 @@ async function dreamingRoutine() {
     if (method === 'agent_internal_memory_capture_input') return { since_ts: 0, memories: [] };
     if (method === 'agent_internal_memory_capture') {
       assert.ok(Number.isInteger(params.up_to_ts), `up_to_ts debe ser entero: ${params.up_to_ts}`);
+      assert.deepEqual(params.facts, [], 'una cita de la respuesta del asistente no autoriza guardar un hecho');
+      assert.equal(params.preferences?.[0]?.content, 'Prefiero los informes en PDF');
+      assert.ok(params.preferences[0].message_id, 'la cita aceptada conserva el identificador del mensaje');
       return { promoted: 0, updated: 0, deduplicated: 0 };
     }
     throw new Error(`Puente inesperado: ${method}`);
@@ -965,7 +968,10 @@ async function dreamingRoutine() {
     await tasks._internal.dreamTick(runtime._internal.state(), at(10, 3, 30));
     assert.equal(dreamReads().length, 4, 'desactivarla detiene hasta la lectura del diario');
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
-    replies.push('Conservo la preferencia.', '{"facts":[],"preferences":[]}');
+    replies.push('Conservo la preferencia.', JSON.stringify({
+      facts: [{ title: 'Conservación', content: 'Inventado', evidence: 'Conservo la preferencia.' }],
+      preferences: [{ title: 'Formato', content: 'PDF', evidence: 'Prefiero los informes en PDF' }],
+    }));
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Prefiero los informes en PDF' });
     await until(async () => !(await runtime.handlers.agent_turn_status({ session_id: session.id })).running);
     await tasks._internal.captureTick(runtime._internal.state(), Date.now() + 5 * 60 * 1000);
@@ -1090,7 +1096,7 @@ async function routedEncargos() {
     });
     assert.equal(chained.scheduled.session_id, origin.id, 'la automatización la administra su creador');
     assert.equal(chained.scheduled.target_session_id, dest.id, 'el trigger queda dirigido al destino');
-    const fired = await tasks._internal.fireTaskCompleted(fuente.scheduled.id);
+    const fired = await tasks.fireEvent({ type: 'task_completed', task_id: fuente.scheduled.id, cycle: 1 });
     assert.equal(fired.fired, 1, 'el trigger dirigido dispara su encargo');
     const spawned = (await runtime.handlers.agent_tasks_list({ session_id: dest.id })).tasks
       .find((task) => task.kind === 'queue' && task.content === 'Encadenado al destino');

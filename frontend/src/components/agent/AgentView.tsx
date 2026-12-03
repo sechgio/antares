@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { AgentFilePreviewTarget } from '../../api/agentApi';
+import type { AgentDecisionTarget, AgentFilePreviewTarget, AgentInboxItem } from '../../api/agentApi';
 import { FileForwardContext, FilePreviewContext } from './filePreviewContext';
 import { PanelLeftClose, PanelLeftOpen, Settings2, X } from 'lucide-react';
 import {
@@ -23,6 +23,7 @@ import { useToast } from '../../hooks/useToast';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { useConversationDrafts } from './useConversationDrafts';
 import AgentAttentionInbox from './AgentAttentionInbox';
+import { AgentNeedsYou, AgentSuggestions, useAgentInbox } from './AgentNeedsYou';
 import Button from '../ui/Button';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
 import ContextChips from './ContextChips';
@@ -49,7 +50,11 @@ export { reuseMessages } from './agentMessageSnapshot';
 
 const AgentFilePreview = lazy(() => import('./AgentFilePreview'));
 const BOT_PANEL_KEY = 'antares.agent.botPanel';
-type ConversationFilePreview = { sessionId: string; target: AgentFilePreviewTarget };
+type ConversationFilePreview = { sessionId: string; target: AgentFilePreviewTarget; page?: number };
+
+function showConversationHero(sessionId: string, messagesSessionId: string, empty: boolean, decisions: AgentInboxItem[]) {
+  return !sessionId || (messagesSessionId === sessionId && empty && decisions.length === 0);
+}
 
 function useAgentSidePanels(browserOpen: boolean, filePreview: ConversationFilePreview | null, sessionId: string) {
   const [open, setOpen] = useState(() => {
@@ -132,6 +137,9 @@ export default function AgentView({
   } = sidebar;
   const agentTools = useAgentTools({ sessionId, addToast });
   const transcript = useAgentTranscript({ sessionId, addToast });
+  const { needs_you, suggestions: inboxSuggestions, dismiss } = useAgentInbox();
+  const [decisionFocus, setDecisionFocus] = useState<{ id: string } | null>(null);
+  const chatDecisions = needs_you.filter((decision) => decision.session_id === sessionId);
   const {
     messages,
     setPendingTaskOrigin,
@@ -181,7 +189,7 @@ export default function AgentView({
   const decisionRef = useRef<string | null>(null);
   const [filePreview, setFilePreview] = useState<ConversationFilePreview | null>(null);
   useEffect(() => {
-    setFilePreview(null);
+    setFilePreview((current) => current?.sessionId === sessionId ? current : null);
   }, [sessionId]);
   const [selectingWorkspace, setSelectingWorkspace] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -376,6 +384,22 @@ export default function AgentView({
     if (window.innerWidth < BOT_SIDEBAR_BREAKPOINT) setSidebarOpen(false);
   };
 
+  const openDecision = (id: string, target?: AgentDecisionTarget) => {
+    setAttentionInboxOpen(false);
+    selectSession(id);
+    if (target?.kind === 'question') setPendingTaskOrigin({ session: id, id: target.ref, kind: 'decision' });
+    if (target?.kind === 'file') {
+      setBrowserOpen(false);
+      setFilePreview({ sessionId: id, target: { kind: 'resource', resource: target.resource }, page: target.page });
+    }
+  };
+  const focusDecision = (id: string, decision: AgentInboxItem) => {
+    setAttentionInboxOpen(false);
+    setDecisionFocus({ id: decision.id });
+    transcript.jumpToEnd();
+    selectSession(id);
+  };
+
   const openProfileSession = async (profile: AgentProfile) => {
     const selection = ++sessionSelectionRef.current;
     markRead(profile.id);
@@ -504,7 +528,7 @@ export default function AgentView({
     }
   };
 
-  const showHero = !sessionId || (messagesSessionId === sessionId && messages.length === 0);
+  const showHero = showConversationHero(sessionId, messagesSessionId, messages.length === 0, chatDecisions);
   const activeProfile = session?.profile ? (profiles.find((item) => item.id === session.profile?.id) ?? null) : null;
   const agentIdentity = useMemo(
     () => (session
@@ -607,6 +631,8 @@ export default function AgentView({
           openProfileSession={openProfileSession}
           sessionId={sessionId}
           selectSession={selectSession}
+          decisions={needs_you}
+          openDecision={focusDecision}
           renameSession={renameSession}
           removeSession={removeSession}
         />
@@ -646,6 +672,7 @@ export default function AgentView({
             session={session}
             sessionId={sessionId}
             showHero={showHero}
+            decisions={<AgentNeedsYou decisions={chatDecisions} focus={decisionFocus} onOpen={openDecision} />}
             agentIdentity={agentIdentity}
             readyProviders={readyProviders}
             onConfigureProvider={onConfigureProvider}
@@ -763,6 +790,7 @@ export default function AgentView({
             profile={activeProfile}
             chats={sidebar.botChats.get(activeProfile.id) ?? []}
             sessionId={sessionId}
+            workspace={context?.workspace}
             now={sidebar.botClock}
             onSelect={selectSession}
             onNewChat={() => {
@@ -783,9 +811,10 @@ export default function AgentView({
             }
           >
             <AgentFilePreview
-              key={`${activePreview.sessionId}:${JSON.stringify(activePreview.target)}`}
+              key={`${activePreview.sessionId}:${JSON.stringify(activePreview.target)}:${activePreview.page}`}
               sessionId={activePreview.sessionId}
               target={activePreview.target}
+              initialPage={activePreview.page}
               onClose={() => setFilePreview(null)}
             />
           </Suspense>
@@ -813,17 +842,15 @@ export default function AgentView({
         )}
         {attentionInboxOpen && (
           <AgentAttentionInbox sessions={sessions} onClose={() => setAttentionInboxOpen(false)}
-            onOpenSession={(id) => {
-              setAttentionInboxOpen(false);
-              selectSession(id);
-            }}
+            onOpenSession={openDecision}
+            proposals={<AgentSuggestions suggestions={inboxSuggestions} onDismiss={dismiss} />}
             onOpenEspacios={onOpenModule ? () => {
               setAttentionInboxOpen(false);
               onOpenModule('espacios');
             } : undefined}
             onOpenTask={(task) => {
               setAttentionInboxOpen(false);
-              setPendingTaskOrigin({ session: task.session_id, id: task.id });
+              setPendingTaskOrigin({ session: task.session_id, id: task.id, kind: 'task' });
               selectSession(task.session_id);
             }} />
         )}

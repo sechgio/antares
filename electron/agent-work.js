@@ -1,6 +1,7 @@
 'use strict';
 
 const policy = require('./agent-work-policy');
+const { waitForUserChanges, workChanged, STALE_DELEGATION } = require('./agent-work-context');
 const {
   shared,
   ctx,
@@ -53,13 +54,20 @@ const WORK_ITEM_TOOL = tool(
   'work_item',
   'Expediente del agente. add exige title y done_means. set usa expected_version. ' +
     'needs_you exige ask. waiting solo con espera externa. done y cancel escriben el diario. ' +
-    'list, show, comment, link, journal. El estado no va a la memoria.',
+    'Guarda condiciones en constraints, decisiones en decisions, pendientes en next_step y obstáculos en blockers. ' +
+    'scheduled_task_id enlaza un seguimiento existente. Actualiza la ficha con set si el usuario corrige el encargo. ' +
+    'list, show, comment, link, journal.',
   {
     action: str,
     id: str,
     title: str,
     done_means: str,
     description: str,
+    constraints: str,
+    decisions: str,
+    next_step: str,
+    blockers: str,
+    scheduled_task_id: str,
     status: { type: 'string', enum: ['in_progress', 'needs_you', 'waiting', 'done', 'cancelled'] },
     ask: str,
     options: { type: 'array', items: str },
@@ -160,7 +168,25 @@ function pickChat(map, profile, chatId, fromId) {
 async function commit(mutate) {
   const state = shared.state;
   if (!state || !state.WorkDoc) throw validation('El expediente todavía no está disponible.');
-  return state.harness.commit(async (tx) => mutate(policy.ensure(await tx.doc(state.WorkDoc)), tx), ctx());
+  return state.harness.commit(async (tx) => mutate(policy.ensure(await tx.doc(state.WorkDoc)), tx), ctx())
+    .then((decision) => {
+      if (decision?.doc) notifyInbox();
+      return decision;
+    });
+}
+
+function notifyInbox() {
+  require('./agent-projection').emitChanged({ inbox: true });
+}
+
+function applyWorkItem(doc, args, actor, callId) {
+  const decision = policy.applyItem(doc, args, actor);
+  if (args.action === 'set' && decision.result?.item?.status === 'needs_you') {
+    const item = doc.items[decision.result.item.id];
+    if (callId) item.question_call_id = callId;
+    else delete item.question_call_id;
+  }
+  return decision;
 }
 
 function reject(result) {
@@ -171,9 +197,11 @@ async function fileReport(session, args) {
   if (!session.delegation) {
     throw validation('agent_report solo lo usa el agente delegado, una vez, al terminar su encargo.');
   }
+  if (session.delegation.work) await waitForUserChanges(session.delegation.parent_session_id);
   const decision = await commit(async (doc, tx) => {
     const current = (await tx.doc(shared.state.SessionsDoc)).sessions[session.id];
     if (!current || !current.delegation) return { ok: false, error: 'La delegación ya no existe.' };
+    if (workChanged(doc, current.delegation.work)) return { ok: false, error: STALE_DELEGATION };
     const filed = policy.applyReport(current.delegation.report, args);
     if (!filed.ok) return filed;
     if (filed.report) {
@@ -289,7 +317,7 @@ async function retryDelivery(sessionId, mail, kind, fromName) {
   }
 }
 
-async function act(name, args, sessionId) {
+async function act(name, args, sessionId, callId) {
   const session = await requireSession(sessionId);
   if (name === 'skills_guide') return policy.guide().result;
   if (name === 'agent_report') return fileReport(session, args || {});
@@ -300,7 +328,20 @@ async function act(name, args, sessionId) {
       const linked = (await sessions())[String(args.session_id)];
       if (!linked || linked.deleted) throw validation('session_id no es una conversación abierta.');
     }
-    const decision = await commit((doc) => policy.applyItem(doc, args || {}, actor));
+    await waitForUserChanges(sessionId);
+    const decision = await commit(async (doc, tx) => {
+      const map = (await tx.doc(shared.state.SessionsDoc)).sessions;
+      if (args?.scheduled_task_id && ['add', 'set'].includes(args.action)) {
+        const task = (await tx.doc(shared.state.TasksDoc)).tasks[args.scheduled_task_id];
+        if (!task || task.kind === 'queue' || !map[task.session_id] || policy.homeOf(map[task.session_id]) !== actor.home)
+          return policy.fail('Selecciona un encargo programado de este Bot.');
+      }
+      const result = applyWorkItem(doc, args || {}, actor, callId);
+      const item = result.result?.item;
+      if (item?.home === actor.home && policy.OPEN.has(item.status) && !session.incognito && !session.delegation)
+        map[sessionId].active_work_id = item.id;
+      return result;
+    });
     if (!decision.ok) reject(decision);
     return decision.result;
   }
@@ -363,7 +404,7 @@ async function dispatch(name, args, sessionId, api, context) {
     const live = await api.snapshot(shared.deps.pi.LiveDoc, api.conversationId, context);
     if (live?.tools?.length !== 1) throw validation(`Llama ${name} sola en una ronda para cerrar el turno.`);
   }
-  const result = await act(name, args, sessionId);
+  const result = await act(name, args, sessionId, api.callId);
   return terminal
     ? { text: JSON.stringify({ ...result, end_turn: true }), control: { terminate: true } }
     : { text: JSON.stringify(result) };
@@ -395,6 +436,7 @@ module.exports = {
   act,
   deliverPending,
   inboxList,
+  notifyInbox,
   dismissSuggestion,
   pickProfile,
   pickChat,
