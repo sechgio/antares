@@ -912,6 +912,57 @@ def test_desktop_type_stops_if_the_foreground_window_changes(store, monkeypatch)
     assert len(sent) == 1 and len(sent[0]) == 8
 
 
+@pytest.mark.parametrize("titles", [("Informe A", "Informe B"), ("Informe", "Informe")])
+def test_desktop_focus_refuses_ambiguous_titles(store, monkeypatch, titles):
+    limit = computer_desktop._MAX_WINDOWS
+    listed = [titles[0], *(f"Ventana {index}" for index in range(limit)), titles[1]]
+    windows = [{"title": title, "_hwnd": hwnd} for hwnd, title in enumerate(listed, 1)]
+    monkeypatch.setattr(computer_desktop, "_windows", lambda cap=limit: windows[:cap])
+    monkeypatch.setattr(computer_desktop, "_user32", lambda: pytest.fail("intentó activar una ventana ambigua"))
+
+    with pytest.raises(ValueError, match="Varias ventanas"):
+        _run(store, "desktop_focus", title="informe")
+
+
+@pytest.mark.parametrize("already_focused", [True, False])
+def test_desktop_focus_prefers_the_exact_title_and_verifies_the_active_window(store, monkeypatch, already_focused):
+    windows = [{"title": "Informe anterior", "_hwnd": 1}, {"title": "Informe", "_hwnd": 2}]
+    foreground = 2 if already_focused else 1
+    calls = []
+
+    def activate(hwnd):
+        nonlocal foreground
+        foreground = hwnd
+        calls.append(hwnd)
+
+    user32 = SimpleNamespace(
+        GetForegroundWindow=lambda: foreground, IsIconic=lambda _: False, SetForegroundWindow=activate
+    )
+    monkeypatch.setattr(computer_desktop, "_windows", lambda *_: windows)
+    monkeypatch.setattr(computer_desktop, "_user32", lambda: user32)
+    monkeypatch.setattr(computer_desktop, "_send", lambda *_: calls.append("Alt"))
+    monkeypatch.setattr(computer_desktop, "observe", lambda _: {"active_window": windows[foreground - 1]["title"]})
+
+    assert _run(store, "desktop_focus", title=" INFORME ") == {
+        "focused": "Informe", "observation": {"active_window": "Informe"}
+    }
+    assert calls == ([] if already_focused else ["Alt", 2])
+
+
+def test_desktop_focus_rejects_an_activation_windows_did_not_apply(store, monkeypatch):
+    user32 = SimpleNamespace(
+        GetForegroundWindow=lambda: 1, IsIconic=lambda _: False, SetForegroundWindow=lambda _: True
+    )
+    monkeypatch.setattr(computer_desktop, "_windows", lambda *_: [{"title": "Informe mensual", "_hwnd": 2}])
+    monkeypatch.setattr(computer_desktop, "_user32", lambda: user32)
+    monkeypatch.setattr(computer_desktop, "_send", lambda *_: None)
+    monkeypatch.setattr(computer_desktop, "_SETTLE_S", 0)
+    monkeypatch.setattr(computer_desktop, "observe", lambda _: pytest.fail("capturó una ventana ajena"))
+
+    with pytest.raises(ValueError, match="primer plano"):
+        _run(store, "desktop_focus", title="mensual")
+
+
 def test_cancelled_desktop_action_does_not_execute_after_waiting(store, monkeypatch):
     started = threading.Event()
     release = threading.Event()
