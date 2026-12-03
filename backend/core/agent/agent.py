@@ -1039,7 +1039,8 @@ class AgentRunner:
                 tool_args: JsonObject = dict(raw_params) if isinstance(raw_params, dict) else {}
                 result = agent_tools.run(name, tool_args, self._store, str(session_id), token,
                                          profile_id=call.get("profile_id"), memory_scope=call.get("memory_scope"),
-                                         profile_skills=call.get("profile_skills"))
+                                         profile_skills=call.get("profile_skills"),
+                                         memory_message_id=call.get("approved_context", {}).get("memory_message_id"))
                 if isinstance(result.get("panel"), dict):
                     panel = self._store.add_panel(str(session_id), str(call.get("op_id") or uuid.uuid4().hex),
                                                   str(call.get("id") or ""), result["panel"])

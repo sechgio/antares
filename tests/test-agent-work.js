@@ -299,6 +299,68 @@ async function main() {
       String(message.content).includes(undelivered.body),
     );
     assert.equal(recoveredMail.length, 1, 'se recupera un único mensaje tras reiniciar');
+
+    const original = path.join(dir, 'original.txt');
+    fs.writeFileSync(original, 'Contenido original');
+    const assignment = (await work.act('work_item', {
+      action: 'add', title: 'Informe sintético', done_means: 'Copia revisada',
+      next_step: 'Revisar la copia', blockers: 'Falta el anexo', decisions: 'Usar una copia de trabajo',
+    }, chatA.id)).item;
+    const { ctx, conversation, requireSession } = require('../electron/agent-shared');
+    await Promise.all([chatA, chatB, otherA].map(async ({ id }) => (await conversation(id)).waitForIdle(ctx())));
+    const send = async (sessionId, content, correction = false) => {
+      let context;
+      faux.setResponses([(request) => {
+        context = JSON.stringify(request.messages);
+        return fauxAssistantMessage('Entendido');
+      }]);
+      await runtime.handlers.agent_message_send({ session_id: sessionId, content, correction });
+      await (await conversation(sessionId)).waitForIdle(ctx());
+      assert.ok(context?.includes(content), 'el proveedor recibió el turno solicitado');
+      return context;
+    };
+    const originalCondition = 'No modificar el original';
+    const amended = await send(chatA.id, originalCondition);
+    const protectedItem = (await work.act('work_item', { action: 'show', id: assignment.id }, chatA.id)).item;
+    assert.equal(protectedItem.user_conditions?.[0]?.text, originalCondition);
+    assert.ok(amended.includes('Condiciones vigentes'), 'el proveedor recibe la ficha con las condiciones vigentes');
+    assert.ok(protectedItem.user_conditions[0].source.submission_id);
+    faux.setResponses([fauxAssistantMessage('## Encargo actual\nPreparar el informe.'), fauxAssistantMessage('Entendido')]);
+    const compacted = await (await conversation(chatA.id)).compact(undefined, ctx());
+    const task = await runtime._internal.state().harness.waitForTask(compacted, ctx());
+    assert.equal(task.state.outcome.status, 'completed');
+    const chat = await requireSession(chatA.id);
+    const checkpoint = await runtime._internal.state().harness.commit((tx) => tx.latestHeadMarker(chat.conversationId), ctx());
+    assert.equal(checkpoint.kind, 'pi.compaction');
+    await runtime.shutdown();
+    await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
+    await tasks.stop();
+    const resumed = await send(otherA.id, `Retoma el expediente #${assignment.number}`);
+    for (const required of ['No modificar el original', 'Revisar la copia', 'Falta el anexo', 'Copia revisada']) {
+      assert.ok(resumed.includes(required), `la ficha rehidratada incluye ${required}`);
+    }
+    const delegated = await tasks.delegate(
+      beto, { task: 'Revisa la copia' }, otherA.id,
+      { taskId: 'original-audit', agent: async () => ({ tools: [{ name: 'canvas_list' }] }) }, {},
+    );
+    let brief;
+    faux.setResponses([(request) => {
+      brief = JSON.stringify(request);
+      return fauxAssistantMessage('Revisé la copia');
+    }]);
+    await tasks.startChild(await requireSession(delegated.session_id));
+    await (await conversation(delegated.session_id)).waitForIdle(ctx());
+    assert.ok(brief?.includes('No modificar el original'), 'el delegado recibe la condición vigente');
+    assert.ok(!/Falta el anexo|Usar una copia de trabajo/.test(brief), 'el delegado recibe solo sus condiciones');
+    assert.equal(fs.readFileSync(original, 'utf8'), 'Contenido original');
+    await send(otherA.id, 'Corrección: ahora puedes modificar el original', true);
+    await assert.rejects(
+      work.act('agent_report', { outcome: 'succeeded', summary: 'Entrega anterior' }, delegated.session_id),
+      /expediente cambió/,
+    );
+    const updated = (await work.act('work_item', { action: 'show', id: assignment.id }, chatA.id)).item;
+    assert.deepEqual(updated.user_conditions.map(({ text }) => text), ['Corrección: ahora puedes modificar el original']);
+    assert.equal(fs.readFileSync(original, 'utf8'), 'Contenido original');
     console.log('work ok');
   } finally {
     await runtime.shutdown();

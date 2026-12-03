@@ -327,7 +327,6 @@ async function startQueueTask(state, session, task, claimToken) {
   let submitted = false;
   try {
     await require('./agent-execution').ensureProvider(session.provider, session.model);
-    await require('./agent-runtime').memoryContext(session, task.content);
     const conv = await conversation(session.id);
     const projection = require('./agent-projection');
     if (!projection.isRunning(session.conversationId)) {
