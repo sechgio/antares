@@ -1,0 +1,12 @@
+{
+  "id": "field_report",
+  "title": "Revisor de informes de campo",
+  "version": 1,
+  "requirements": {
+    "folder": "Carpeta autorizada",
+    "sample": "PDF de muestra de esa carpeta",
+    "page": 1,
+    "fields": ["Fecha", "Ubicación", "Responsable"]
+  },
+  "trigger": { "type": "file_changed", "pattern": "*.pdf" }
+}

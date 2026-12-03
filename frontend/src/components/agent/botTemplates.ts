@@ -1,9 +1,11 @@
 import type { AgentProfile } from '../../api/agentApi';
+import fieldReport from '../../../../shared/agent-field-report.json';
 
 export type BotTemplate = Pick<AgentProfile, 'name' | 'description' | 'instructions' | 'starter'> & {
   role: Extract<AgentProfile['role'], 'explorer' | 'reviewer'>;
   category: string;
   color: string;
+  routine_template?: AgentProfile['routine_template'];
 };
 
 export const BOT_TEMPLATES: BotTemplate[] = [
@@ -16,6 +18,16 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     instructions:
       'Revisa el informe contra sus fuentes. Señala cifras inconsistentes, afirmaciones sin respaldo y omisiones. Cita la página o sección y propone una corrección concreta. Indica qué datos no pudiste verificar.',
     starter: 'Revisa el informe que te voy a adjuntar.',
+  },
+  {
+    name: fieldReport.title,
+    role: 'reviewer',
+    category: 'Documentos',
+    color: '#436F64',
+    description: 'Revisa los PDF nuevos o modificados en una carpeta autorizada.',
+    instructions: `Comprueba ${fieldReport.requirements.fields.join(', ')} en la página ${fieldReport.requirements.page}. Para activar la rutina, elige una carpeta autorizada y un PDF de muestra de esa carpeta. Después, confirma el ensayo.`,
+    starter: 'Ayúdame a revisar mis informes de campo.',
+    routine_template: 'field_report',
   },
   {
     name: 'Redactor de procedimientos',

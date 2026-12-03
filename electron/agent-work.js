@@ -168,7 +168,25 @@ function pickChat(map, profile, chatId, fromId) {
 async function commit(mutate) {
   const state = shared.state;
   if (!state || !state.WorkDoc) throw validation('El expediente todavía no está disponible.');
-  return state.harness.commit(async (tx) => mutate(policy.ensure(await tx.doc(state.WorkDoc)), tx), ctx());
+  return state.harness.commit(async (tx) => mutate(policy.ensure(await tx.doc(state.WorkDoc)), tx), ctx())
+    .then((decision) => {
+      if (decision?.doc) notifyInbox();
+      return decision;
+    });
+}
+
+function notifyInbox() {
+  require('./agent-projection').emitChanged({ inbox: true });
+}
+
+function applyWorkItem(doc, args, actor, callId) {
+  const decision = policy.applyItem(doc, args, actor);
+  if (args.action === 'set' && decision.result?.item?.status === 'needs_you') {
+    const item = doc.items[decision.result.item.id];
+    if (callId) item.question_call_id = callId;
+    else delete item.question_call_id;
+  }
+  return decision;
 }
 
 function reject(result) {
@@ -299,7 +317,7 @@ async function retryDelivery(sessionId, mail, kind, fromName) {
   }
 }
 
-async function act(name, args, sessionId) {
+async function act(name, args, sessionId, callId) {
   const session = await requireSession(sessionId);
   if (name === 'skills_guide') return policy.guide().result;
   if (name === 'agent_report') return fileReport(session, args || {});
@@ -318,7 +336,7 @@ async function act(name, args, sessionId) {
         if (!task || task.kind === 'queue' || !map[task.session_id] || policy.homeOf(map[task.session_id]) !== actor.home)
           return policy.fail('Selecciona un encargo programado de este Bot.');
       }
-      const result = policy.applyItem(doc, args || {}, actor);
+      const result = applyWorkItem(doc, args || {}, actor, callId);
       const item = result.result?.item;
       if (item?.home === actor.home && policy.OPEN.has(item.status) && !session.incognito && !session.delegation)
         map[sessionId].active_work_id = item.id;
@@ -386,7 +404,7 @@ async function dispatch(name, args, sessionId, api, context) {
     const live = await api.snapshot(shared.deps.pi.LiveDoc, api.conversationId, context);
     if (live?.tools?.length !== 1) throw validation(`Llama ${name} sola en una ronda para cerrar el turno.`);
   }
-  const result = await act(name, args, sessionId);
+  const result = await act(name, args, sessionId, api.callId);
   return terminal
     ? { text: JSON.stringify({ ...result, end_turn: true }), control: { terminate: true } }
     : { text: JSON.stringify(result) };
@@ -418,6 +436,7 @@ module.exports = {
   act,
   deliverPending,
   inboxList,
+  notifyInbox,
   dismissSuggestion,
   pickProfile,
   pickChat,

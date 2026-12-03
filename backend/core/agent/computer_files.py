@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import difflib
 import fnmatch
+import hashlib
 import itertools
 import json
 import ntpath
@@ -51,8 +52,7 @@ TOOL_SPECS: list[JsonObject] = [
         "gated": False,
         "module": "computer",
         "description": (
-            "Equipo · fs_read (solo lectura): lee un archivo de texto, código, Markdown, JSON o Word (.docx) con "
-            "números de línea; PDF, Excel/CSV e imágenes devuelven su contenido estructurado"
+            "Lee texto y Word con líneas numeradas, PDF, Excel/CSV o imágenes autorizados."
         ),
         "inputSchema": {
             "type": "object",
@@ -60,6 +60,7 @@ TOOL_SPECS: list[JsonObject] = [
                 "path": _PATH,
                 "offset": {"type": "integer", "minimum": 1, "description": "Primera línea (1 por defecto)"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 4000, "description": "Líneas a leer"},
+                "verify_content": {"type": "boolean"},
             },
             "required": ["path"],
         },
@@ -303,6 +304,14 @@ def _text_of(path: Path) -> str:
 
 def read_path(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> JsonObject:
     path = resolve(params.get("path"), grants, root)
+    if params.get("verify_content") is True:
+        digest = _content_digest(path)
+        _remember(path, root)
+        return {"path": str(path), "criterion": "file_content", "sha256": digest}
+    return _read_path(path, params, grants, root)
+
+
+def _read_path(path: Path, params: JsonObject, grants: dict[str, JsonObject], root: Path) -> JsonObject:
     if path.is_dir():
         return list_path({"path": str(path)}, grants, root)
     if not path.is_file():
@@ -408,6 +417,28 @@ def _write_docx(target: Path, content: str) -> None:
     document.save(str(target))
 
 
+def _content_digest(path: Path) -> str:
+    if path.suffix.lower() in _BINARY_EDIT | {".docx"}:
+        raise ValueError("La comprobación de contenido se admite para archivos de texto")
+    _no_links(path)
+    with path.open("rb") as handle:
+        data = handle.read(4 * _MAX_WRITE_CHARS + 1)
+    if len(data) > 4 * _MAX_WRITE_CHARS or b"\x00" in data[:4096]:
+        raise ValueError("El archivo es binario o excede el límite de comprobación")
+    return hashlib.sha256(data).hexdigest()
+
+
+def _write_evidence(path: Path, content: str) -> JsonObject:
+    if path.suffix.lower() in _BINARY_EDIT | {".docx"}:
+        return {}
+    try:
+        digest = _content_digest(path)
+    except (OSError, ValueError):
+        return {"uncertain": True}
+    matches = digest == hashlib.sha256(content.encode("utf-8")).hexdigest()
+    return {"criterion": "file_content", "sha256": digest, "verified": matches, **({} if matches else {"uncertain": True})}
+
+
 def write(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> JsonObject:
     path = resolve(params.get("path"), grants, root, write=True)
     content = params.get("content")
@@ -427,7 +458,7 @@ def write(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> Json
     else:
         _atomic_write(path, lambda temp: temp.write_text(content, encoding="utf-8", newline=""))
     _remember(path, root)
-    return {"saved_path": str(path), "replaced": existed, "size": path.stat().st_size}
+    return {"saved_path": str(path), "replaced": existed, "size": path.stat().st_size, **_write_evidence(path, content)}
 
 
 def _edit_docx(path: Path, old: str, new: str, replace_all: bool) -> int:

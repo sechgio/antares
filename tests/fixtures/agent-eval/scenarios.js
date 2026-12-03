@@ -15,6 +15,7 @@ const list = ['fs_list', {}];
 const report = (status) => ['task_report', { status }];
 
 module.exports = [
+  require('./excel-pilot'),
   {
     id: 'nis_mapeo',
     seedFiles: [photo('IMG_001.png'), photo('IMG_002.png'), mapping],

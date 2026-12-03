@@ -457,6 +457,39 @@ def _grants_check(params: JsonObject) -> JsonObject:
     return {"granted": True, **info}
 
 
+@with_locale
+@validate_params("session_id", "action")
+def _field_report(params: JsonObject) -> JsonObject:
+    from backend.core.agent import field_reports
+
+    session_id = str(params["session_id"])
+    store = _store()
+    grants = store.grants_for(session_id)
+    action = params["action"]
+    try:
+        folder = resource_grants.check_folder(str(store.workspace_dir(session_id)), grants)
+        record = grants[resource_grants.grant_key({"path": folder})]
+        binding = f"{record['dev']}:{record['ino']}"
+        if action != "prepare" and (params.get("folder"), params.get("binding")) != (folder, binding):
+            raise ValueError("La carpeta autorizada cambió. Vuelve a ensayar la rutina.")
+        if action == "check":
+            return {"folder": folder, "binding": binding}
+        candidate = Path(str(params.get("path") or ""))
+        if candidate.suffix.lower() != ".pdf" or candidate.parent != Path(folder):
+            raise ValueError("Elige un PDF dentro de la carpeta autorizada, sin subcarpetas.")
+        file_path = str(resource_grants.check(str(candidate), grants)["path"])
+        if action == "prepare":
+            return {"folder": folder, "binding": binding, "path": file_path}
+        fields, page = params.get("fields"), params.get("page")
+        if action != "review" or not isinstance(page, int) or page < 1 or not isinstance(fields, list) or not all(
+            isinstance(field, str) for field in fields
+        ) or not fields:
+            raise ValueError("El procedimiento de revisión no está disponible.")
+        return field_reports.review(Path(file_path), page, fields)
+    except (OSError, ValueError) as err:
+        raise ValidationError(str(err)) from err
+
+
 def _approval_error(approval: JsonObject | None) -> ValidationError:
     if approval is not None and approval.get("status") == "expired":
         return ValidationError("La aprobación expiró; vuelve a pedírselo al agente")
@@ -1179,6 +1212,7 @@ HANDLERS = {
     "agent_internal_effect_undo": _effect_undo,
     "agent_internal_grants_add": _grants_add,
     "agent_internal_grants_check": _grants_check,
+    "agent_internal_field_report": _field_report,
     "agent_internal_grants_revoke": _grants_revoke,
     "agent_internal_path_status": _path_status,
     "agent_internal_file_preview": _file_preview,

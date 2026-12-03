@@ -56,6 +56,19 @@ if (taskSave.handler !== 'native:agent' || taskSave.inputSchema.required.include
   !['email_received', 'drive_file_added', 'webhook'].every((type) => trigger.properties.type.enum.includes(type))) {
   throw new Error('Los disparadores externos amplían agent_tasks_save sin exponer la credencial local');
 }
+const taskVerify = memoryShare.agent_tasks_verify.inputSchema;
+if (!['task_completed', 'task_result_new', 'task_result_verified'].every((type) => trigger.properties.type.enum.includes(type))
+  || !taskVerify.properties.run_id || taskVerify.required.includes('run_id')) {
+  throw new Error('El encadenamiento agrega condiciones y admite verificar una corrida por ID opcional');
+}
+if (!taskSave.inputSchema.properties.field_report_trial
+  || !memoryShare.agent_internal_field_report.internal
+  || memoryShare.agent_internal_field_report.lane !== 'heavy') {
+  throw new Error('La revisión de PDF se ejecuta por el backend interno con el ensayo existente');
+}
+if (!['artifact', 'task', 'decision'].every(
+  (kind) => memoryShare.agent_message_origin.inputSchema.properties.kind.enum.includes(kind),
+)) throw new Error('El origen de decisiones amplía los destinos de historial publicados');
 
 const browserTab = new RegExp(memoryShare.agent_browser.inputSchema.properties.tab.pattern);
 if (!['agent', 'user', 'tab-1', 'tab-27'].every((id) => browserTab.test(id))

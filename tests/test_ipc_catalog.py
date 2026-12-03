@@ -55,6 +55,8 @@ def test_external_triggers_extend_task_save_without_a_renderer_secret():
     for trigger in (
         {"type": "file_changed", "path": "C:/datos"},
         {"type": "task_completed", "task_id": "t1"},
+        {"type": "task_result_new", "task_id": "t1"},
+        {"type": "task_result_verified", "task_id": "t1"},
         {"type": "email_received", "provider": "google", "query": "from:ventas@example.com"},
         {"type": "drive_file_added", "provider": "microsoft", "folder_id": "carpeta"},
         {"type": "webhook", "path": "/pedidos"},
@@ -62,6 +64,36 @@ def test_external_triggers_extend_task_save_without_a_renderer_secret():
         jsonschema.validate({**task, "trigger": trigger}, schema)
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({**task, "trigger": {"type": "webhook", "path": "/pedidos", "token": "no"}}, schema)
+
+
+def test_task_verification_preserves_the_legacy_request():
+    import jsonschema
+
+    schema = _catalog()["methods"]["agent_tasks_verify"]["inputSchema"]
+    jsonschema.validate({"id": "task"}, schema)
+    jsonschema.validate({"id": "task", "run_id": "run"}, schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"id": "task", "run_id": ""}, schema)
+
+
+def test_field_report_uses_the_existing_public_trial_and_private_reader():
+    import jsonschema
+
+    methods = _catalog()["methods"]
+    save = methods["agent_tasks_save"]["inputSchema"]
+    jsonschema.validate({"kind": "queue", "session_id": "chat", "content": "Ensayo", "field_report_trial": True}, save)
+    profile = methods["agent_profile_save"]["inputSchema"]
+    jsonschema.validate({"name": "Revisor", "instructions": "", "routine_template": "field_report"}, profile)
+    assert methods["agent_internal_field_report"]["internal"]
+    assert methods["agent_internal_field_report"]["lane"] == "heavy"
+
+
+def test_decision_origin_uses_the_existing_message_lookup():
+    import jsonschema
+
+    schema = _catalog()["methods"]["agent_message_origin"]["inputSchema"]
+    for kind in ("artifact", "task", "decision"):
+        jsonschema.validate({"session_id": "chat", "kind": kind, "ref": "reference"}, schema)
 
 
 def test_mcp_stdio_approval_is_internal_and_public_inputs_remain_compatible():

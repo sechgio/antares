@@ -7,12 +7,15 @@ import io
 import math
 from importlib import import_module
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile, ZipFile
 
 from backend.core.agent import sheet_layout
 from backend.core.integrations.types import JsonObject
+
+if TYPE_CHECKING:
+    from openpyxl.workbook import Workbook
 
 MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_TEXT_CHARS = 200_000
@@ -102,16 +105,20 @@ def _sheet_result(sheets: list[str], sheet: int, page: int, total_rows: int, tot
             "truncated": truncated or total_rows > MAX_ROWS or total_columns > MAX_COLUMNS}
 
 
-def _xlsx(path: Path, sheet: int, page: int) -> JsonObject:
+def open_xlsx(path: Path, *, read_only: bool) -> Workbook:
     from openpyxl import load_workbook
 
     _check_zip(path)
-    # Only the full loader exposes merges and column widths; past this size its memory cost outweighs the layout.
-    layout = path.stat().st_size <= MAX_LAYOUT_BYTES
     try:
-        workbook = load_workbook(path, read_only=not layout, data_only=True, keep_links=False)
+        return load_workbook(path, read_only=read_only, data_only=True, keep_links=False)
     except ValueError as err:
         raise ValueError("No se pudo leer el libro Excel; puede estar dañado") from err
+
+
+def _xlsx(path: Path, sheet: int, page: int) -> JsonObject:
+    # Only the full loader exposes merges and column widths; past this size its memory cost outweighs the layout.
+    layout = path.stat().st_size <= MAX_LAYOUT_BYTES
+    workbook = open_xlsx(path, read_only=not layout)
     try:
         return _xlsx_page(workbook, sheet, page, layout=layout)
     finally:

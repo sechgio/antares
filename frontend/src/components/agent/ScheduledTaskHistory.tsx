@@ -1,5 +1,6 @@
 import type { AgentTask, AgentTaskRun, AgentTaskStatus } from '../../api/agentApi';
 import { formatMoment } from '../../utils/dates';
+import Button from '../ui/Button';
 
 export const STATUS_LABELS: Record<AgentTaskStatus, string> = {
   pending: 'Programado',
@@ -20,7 +21,9 @@ const RUN_LABELS: Record<AgentTaskRun['status'], string> = {
   blocked: 'Bloqueado',
 };
 
-export default function ScheduledTaskHistory({ task }: { task: AgentTask }) {
+export default function ScheduledTaskHistory({ task, onVerify, busy }: {
+  task: AgentTask; onVerify?: (runId: string) => void; busy?: boolean;
+}) {
   const runs = [...(task.runs || [])].reverse();
   const events = [...(task.events || [])].reverse();
   return (
@@ -29,27 +32,35 @@ export default function ScheduledTaskHistory({ task }: { task: AgentTask }) {
         <p className="text-sm text-[var(--text-secondary)]">Todavía no se ejecutó.</p>
       ) : (
         <ul className="space-y-1">
-          {runs.map((run, index) => (
-            <li
-              key={`${run.at}-${index}`}
-              className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]"
-            >
-              <span
-                className={
-                  run.status === 'delivered'
-                    ? 'text-[var(--accent-green)]'
-                    : run.status === 'uncertain' || run.status === 'blocked'
-                      ? 'text-[var(--accent-red)]'
-                      : 'text-[var(--accent-yellow)]'
-                }
+          {runs.map((run, index) => {
+            const runId = run.id;
+            const review = runId && run.status === 'delivered' && !run.noop;
+            return (
+              <li
+                key={runId ?? `${run.at}-${index}`}
+                className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]"
               >
-                {run.noop ? 'Sin novedad' : RUN_LABELS[run.status]}
-              </span>
-              {run.late && <span>Atrasada</span>}
-              <span>{formatMoment(run.at, task.timezone)}</span>
-              {run.error && <span className="min-w-0 flex-1 break-all">{run.error}</span>}
-            </li>
-          ))}
+                <span
+                  className={
+                    run.status === 'delivered'
+                      ? 'text-[var(--accent-green)]'
+                      : run.status === 'uncertain' || run.status === 'blocked'
+                        ? 'text-[var(--accent-red)]'
+                        : 'text-[var(--accent-yellow)]'
+                  }
+                >
+                  {run.noop ? 'Sin novedad' : review ? (run.verified_at ? 'Verificado' : 'Por verificar') : RUN_LABELS[run.status]}
+                </span>
+                {run.late && <span>Atrasada</span>}
+                <span>{formatMoment(run.at, task.timezone)}</span>
+                {run.error && <span className="min-w-0 flex-1 break-all">{run.error}</span>}
+                {review && !run.verified_at && onVerify && (
+                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => onVerify(runId)}>Marcar verificado</Button>
+                )}
+                {run.output && <p className="basis-full whitespace-pre-wrap break-words">{run.output}</p>}
+              </li>
+            );
+          })}
         </ul>
       )}
       {events.length > 0 && (

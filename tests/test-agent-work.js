@@ -73,6 +73,10 @@ async function main() {
     bridge,
     skipImport: true,
   });
+  const updates = [];
+  runtime._internal.shared.notify = (method, payload) => {
+    if (method === 'agent.changed' && payload.inbox) updates.push(payload);
+  };
   const messages = (id) => runtime.handlers.agent_messages_list({ session_id: id });
   try {
     await tasks.stop();
@@ -361,8 +365,38 @@ async function main() {
     const updated = (await work.act('work_item', { action: 'show', id: assignment.id }, chatA.id)).item;
     assert.deepEqual(updated.user_conditions.map(({ text }) => text), ['Corrección: ahora puedes modificar el original']);
     assert.equal(fs.readFileSync(original, 'utf8'), 'Contenido original');
+
+    const { session: decisionChat } = await runtime.handlers.agent_session_create({
+      provider: 'faux', model: 'faux-1', profile_id: ana.id, title: 'Revisión del periodo',
+    });
+    const decisionItem = (await work.act('work_item', {
+      action: 'add', title: 'Revisión del periodo', done_means: 'Periodo elegido',
+    }, decisionChat.id)).item;
+    await runtime.handlers.agent_tools_set({ session_id: decisionChat.id, names: ['work_item'] });
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('work_item', {
+        action: 'set', id: decisionItem.id, expected_version: 1, status: 'needs_you', ask: '¿Qué periodo reviso?',
+        options: ['Enero', 'Febrero'], recommended: 'Enero',
+      })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Esperaré tu elección.'),
+    ]);
+    const beforeQuestion = updates.length;
+    await runtime.handlers.agent_message_send({ session_id: decisionChat.id, content: 'Pregunta por el periodo', request_id: 'decision' });
+    await until(() => updates.length > beforeQuestion);
+    const entry = (await runtime.handlers.agent_inbox_list()).needs_you[0];
+    assert.equal(entry.owner_name, 'Ana');
+    assert.deepEqual(entry.options, ['Enero', 'Febrero']);
+    assert.equal(entry.target.kind, 'question');
+    const origin = await runtime.handlers.agent_message_origin({ session_id: decisionChat.id, kind: 'decision', ref: entry.target.ref });
+    assert.ok(origin.id > 0, 'la decisión apunta al turno que formuló la pregunta');
+    await (await conversation(decisionChat.id)).waitForIdle(ctx());
+    const beforeResolve = updates.length;
+    await work.act('work_item', { action: 'set', id: decisionItem.id, expected_version: 2, status: 'in_progress' }, decisionChat.id);
+    assert.ok(updates.length > beforeResolve);
+    assert.deepEqual((await runtime.handlers.agent_inbox_list()).needs_you, []);
     console.log('work ok');
   } finally {
+    runtime._internal.shared.notify = null;
     await runtime.shutdown();
     fs.rmSync(dir, { recursive: true, force: true });
   }

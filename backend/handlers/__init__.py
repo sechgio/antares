@@ -39,6 +39,7 @@ _DEFERRED_HANDLER_MODULES: tuple[str, ...] = tuple(
 )
 
 HEAVY_METHOD_DEPS: dict[str, tuple[str, ...]] = {
+    "agent_internal_field_report": ("pymupdf",),
     "agent_internal_file_preview": ("pymupdf", "openpyxl", "docx"),
     "canvas_export_cmyk_pdf": ("pymupdf",),
     "db_clear": (),

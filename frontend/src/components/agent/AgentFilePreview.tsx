@@ -114,10 +114,10 @@ function PreviewFooter({ data, page, setPage, zoom, setZoom }: {
     </footer>) || null;
 }
 
-export default function AgentFilePreview({ sessionId, target, onClose }: {
-  sessionId: string; target: AgentFilePreviewTarget; onClose: () => void;
+export default function AgentFilePreview({ sessionId, target, initialPage = 0, onClose }: {
+  sessionId: string; target: AgentFilePreviewTarget; initialPage?: number; onClose: () => void;
 }) {
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(initialPage);
   const [sheet, setSheet] = useState(0);
   const [reload, setReload] = useState(0);
   const [zoom, setZoom] = useState(100);

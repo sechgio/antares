@@ -1,5 +1,7 @@
 'use strict';
 
+const { randomUUID } = require('node:crypto');
+
 const MAX_RUNS = 10;
 const MAX_EVENTS = 50;
 const MAX_QUESTION_CHARS = 500;
@@ -62,13 +64,41 @@ function transition(task, to, reason) {
 }
 
 function recordRun(task, entry) {
+  const run = { ...entry, id: randomUUID(), ...(task.late_due_at === entry.due_at ? { late: true } : {}) };
   task.runs = Array.isArray(task.runs) ? task.runs.slice(-(MAX_RUNS - 1)) : [];
-  task.runs.push(task.late_due_at === entry.due_at ? { ...entry, late: true } : entry);
+  task.runs.push(run);
   task.last_run_at = entry.at;
   task.last_status = entry.status;
   task.updated_at = entry.at;
   if (entry.error) task.last_error = entry.error;
   else if (entry.status === 'delivered') delete task.last_error;
+  return run;
+}
+
+function recordDelivery(doc, task, { at, due_at, outcome }) {
+  const noop = outcome.kind === 'noop';
+  const run = recordRun(task, {
+    at, due_at, status: 'delivered', silent: !!task.silent,
+    ...(noop ? { noop: true } : outcome.output ? { output: outcome.output } : {}),
+  });
+  if (!noop && outcome.output) task.output = outcome.output;
+  if (task.procedure_trial) return run;
+  const { pendTaskEvent } = require('./agent-events-fire');
+  if (task.kind !== 'queue') pendTaskEvent(doc, task, run, 'task_completed');
+  if (!noop) pendTaskEvent(doc, task, run, 'task_result_new');
+  return run;
+}
+
+async function deliveryNotice(session, requestId, text) {
+  const { conversation, ctx, shared } = require('./agent-shared');
+  try {
+    await (await conversation(session.id)).submit({
+      type: 'write', requestId: `${requestId}:notice`,
+      entry: { kind: shared.NOTICE_KIND, data: { text } },
+    }, ctx());
+  } catch (err) {
+    console.warn('[agent] no se pudo mostrar el aviso del encargo:', err?.name);
+  }
 }
 
 function quoted(text, max) {
@@ -157,9 +187,9 @@ function taskOutcome(text, entries) {
 // cierra el encargo si este turno dejó pasos del plan abiertos o fallidos.
 function deliveryAcceptance(outcome, { recurring = false, openSteps = false } = {}) {
   if (outcome?.kind === 'needs_input' || outcome?.kind === 'blocked') return outcome.kind;
+  if (openSteps) return 'open';
   if (outcome?.kind === 'noop') return 'complete';
   if (outcome?.kind !== 'done') return 'uncertain';
-  if (openSteps) return 'open';
   if (recurring && !outcome.reported) return 'unreported';
   return 'complete';
 }
@@ -249,6 +279,8 @@ module.exports = {
   isActiveTask,
   pruneTasks,
   recordRun,
+  recordDelivery,
+  deliveryNotice,
   transition,
   quoted,
   unmarked,

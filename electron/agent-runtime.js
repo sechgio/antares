@@ -451,6 +451,9 @@ async function profileSave(params = {}) {
   }
   const existing = params.id ? (await _profiles())[String(params.id)] : null;
   if (params.id && !existing) throw notFound('El agente ya no existe');
+  const routineTemplate = params.routine_template ?? existing?.routine_template;
+  if (routineTemplate !== undefined && routineTemplate !== require('../shared/agent-field-report.json').id)
+    throw validation('La plantilla de rutina no está disponible.');
   const deny = params.tools_deny === undefined ? existing?.tools_deny || [] : params.tools_deny;
   if (!Array.isArray(deny) || deny.some((name) => typeof name !== 'string')) {
     throw validation('Las herramientas bloqueadas deben ser una lista');
@@ -531,6 +534,7 @@ async function profileSave(params = {}) {
     ...(agentModel ? { model: agentModel } : {}),
     ...(fallbackModels?.length ? { fallback_models: fallbackModels } : {}),
     ...(internalModel ? { internal_model: internalModel } : {}),
+    ...(routineTemplate ? { routine_template: routineTemplate } : {}),
     created_at: existing ? existing.created_at : now,
     updated_at: now,
   };
@@ -1120,7 +1124,7 @@ async function messagesSearch(params) {
 
 async function messageOrigin(params) {
   const { kind, ref } = params;
-  if (!['artifact', 'task'].includes(kind) || typeof ref !== 'string' || !ref || ref.length > 200)
+  if (!['artifact', 'task', 'decision'].includes(kind) || typeof ref !== 'string' || !ref || ref.length > 200)
     throw validation('Indica un origen de conversación válido');
   const session = await requireSession(params.session_id);
   return { id: await projection.transcriptOrigin(await conversation(session.id), kind, ref) };
@@ -1163,7 +1167,9 @@ async function contextRemoveFile(params) {
   await requireSession(sessionId);
   const filePath = String(params.path || '');
   if (!filePath) throw validation('Indica el archivo que quieres retirar');
-  return bridge('agent_internal_grant_remove', { session_id: sessionId, path: filePath });
+  const result = await bridge('agent_internal_grant_remove', { session_id: sessionId, path: filePath });
+  void require('./agent-file-watcher').syncWatchers().catch(() => {});
+  return result;
 }
 
 async function workspaceSet(params) {
@@ -1190,15 +1196,29 @@ async function workspaceSet(params) {
       folders: [response.filePaths[0]],
     });
     if (!result.workspace) throw validation(result.rejected?.[0]?.reason || 'No se pudo activar la carpeta de trabajo');
+    void require('./agent-file-watcher').syncWatchers().catch(() => {});
     return { workspace: result.workspace };
   }
   const folder = typeof params.path === 'string' && params.path ? params.path : undefined;
-  return bridge('agent_internal_workspace_set', { session_id: sessionId, ...(folder ? { path: folder } : {}) });
+  const result = await bridge('agent_internal_workspace_set', { session_id: sessionId, ...(folder ? { path: folder } : {}) });
+  void require('./agent-file-watcher').syncWatchers().catch(() => {});
+  return result;
 }
 
 function chatDelivery(params) {
   const correction = params.correction === true;
   return { correction, whenBusy: correction || params.delivery === 'steer' ? 'steer' : 'followUp' };
+}
+
+function excelReconciliationHint(text, granted, tools) {
+  if (!/\b(?:concili|reconcil)\p{L}*/iu.test(text) ||
+      !granted?.some((file) => path.extname(file).toLowerCase() === '.xlsx') ||
+      !tools.some((tool) => tool.name === 'file_read')) return '';
+  return 'Para conciliar los Excel adjuntos, usa primero file_read con reconcile si el pedido identifica las hojas y las columnas. ' +
+    'Envía dos fuentes .xlsx en orden izquierda/derecha, por ejemplo {"path":"ruta absoluta","sheet":"Registro","key":"ID","value":"Importe"}. ' +
+    'Usa encabezados exactos de la fila 1. Omite value en ambas fuentes si solo importa la clave. ' +
+    'La herramienta usa los valores de fórmulas guardados en el archivo. complete=true acredita los conteos sobre ambas hojas. ' +
+    'Pasa next_offset como detail_offset si faltan referencias solicitadas. Usa la lectura habitual para descubrir columnas.';
 }
 
 async function messageSend(params) {
@@ -1362,6 +1382,7 @@ async function messageSend(params) {
     continuationNote,
     mentions.context,
     attachedNote,
+    excelReconciliationHint(mentionText, files.granted, agentConfig.tools),
     skillsNote,
     skillIndex?.note,
     ...legacyGuidance,
