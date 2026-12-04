@@ -1230,8 +1230,11 @@ async function requireChatInput(sessionId) {
   return session;
 }
 
-function explicitBotCollaboration(bots, content) {
-  return bots.size > 0 && /^(?:colabora|delega|asigna|encarga|p[ií]de(?:le)?)\b/iu.test(content);
+function explicitBotCollaboration(bots, content, mentionText) {
+  if (!bots.size) return false;
+  if (/^(?:colabora|delega|asigna|encarga|p[ií]de(?:le)?)\b/iu.test(content)) return true;
+  return content.startsWith('@') && !content.endsWith('?') &&
+    /^\s+(?:verifica|revisa|redacta|analiza|investiga|comprueba|prepara)\s+\S/iu.test(mentionText);
 }
 
 function botMentionNote(bots, delegationTool, explicit) {
@@ -1317,7 +1320,7 @@ async function messageSend(params) {
     },
   );
   const configuredTools = (await conv.agent(ctx())).tools;
-  const explicitCollaboration = explicitBotCollaboration(mentionedBots, content);
+  const explicitCollaboration = explicitBotCollaboration(mentionedBots, content, mentionText);
   const delegationTool = configuredTools.some((tool) => tool.name === 'agent_delegate')
     ? 'agent_delegate'
     : 'subagent_run';

@@ -45,7 +45,10 @@ const lastInput = (context) => {
         .map(({ text }) => text)
         .join('\n');
 };
-const used = (context, name) => context.messages.some((item) => item.role === 'toolResult' && item.toolName === name);
+const used = (context, name) =>
+  context.messages
+    .slice(context.messages.findLastIndex((item) => item.role === 'user') + 1)
+    .some((item) => item.role === 'toolResult' && item.toolName === name);
 
 async function main() {
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
@@ -106,8 +109,8 @@ async function main() {
         return tool('task_report', { status: 'done' });
       return fauxAssistantMessage('Fecha registrada: 4 de diciembre.');
     }
-    if (input.startsWith('Consulta @bot:')) {
-      if (!used(context, 'agent_delegate')) return tool('agent_delegate', { agent: 'Un revisor', task: 'No ejecutar' });
+    if (input.startsWith('Consulta @bot:') || input.startsWith('@bot:')) {
+      if (!used(context, 'agent_delegate')) return tool('agent_delegate', { agent: 'Revisor', task: 'No ejecutar' });
       return fauxAssistantMessage('Puedo contarte qué revisa ese Bot.');
     }
     if (input.startsWith('Línea base: revisa')) {
@@ -251,6 +254,10 @@ async function main() {
       await collect();
     };
     await send(origin.id, `Consulta @bot:${reviewer.id}: ¿qué tipos de informe revisa?`);
+    await send(origin.id, `@bot:${reviewer.id}`);
+    await send(origin.id, `@bot:${reviewer.id} ¿revisa informes de campo?`);
+    const casualCalls = (await transcript(origin.id)).messages.flatMap(({ tool_calls }) => tool_calls || []);
+    assert.equal(casualCalls.filter(({ name, status }) => name === 'agent_delegate' && status === 'denied').length, 3);
     assert.equal((await cards()).length, 0);
     assert(
       !Object.values(await sessions()).some((item) => item.delegation),
