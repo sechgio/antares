@@ -7425,6 +7425,40 @@ async function main() {
       'no revela resultados de herramientas, razonamiento, contexto inyectado ni sesiones borradas',
     );
     assert(calls[6].status === 'failed', 'un límite inválido devuelve un error');
+
+    const { searchSessions } = require('../electron/agent-tool-dispatch');
+    const { withCancel } = await import('@earendil-works/chord/context');
+    const { harness, ctx, SessionsDoc } = runtime._internal.state();
+    const { context } = withCancel(ctx);
+    const sourceConversation = (await harness.snapshot(SessionsDoc, ctx)).sessions[source.id].conversationId;
+    const conversation = harness.conversation;
+    let queuedEventRan = false;
+    let queuedEventRanBeforeNextPage = false;
+    harness.conversation = async (id, requestContext) => {
+      const conv = await conversation(id, requestContext);
+      if (!conv || id !== sourceConversation || requestContext !== context) return conv;
+      return {
+        entries: async (query, limit, cursor, entryContext) => {
+          if (cursor) {
+            queuedEventRanBeforeNextPage = queuedEventRan;
+            return { items: [], nextCursor: undefined };
+          }
+          const page = await conv.entries(query, limit, cursor, entryContext);
+          setImmediate(() => {
+            queuedEventRan = true;
+          });
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+          return { ...page, nextCursor: 'test-next-page' };
+        },
+      };
+    };
+    try {
+      const paginated = await searchSessions({ query: 'BÓREAL' }, session.id, context);
+      deepStrictEqual(paginated, found);
+      assert(queuedEventRanBeforeNextPage, 'la búsqueda de historial atiende al proceso principal entre páginas costosas');
+    } finally {
+      harness.conversation = conversation;
+    }
     await runtime.shutdown();
     fs.rmSync(dir, { recursive: true, force: true });
   }
