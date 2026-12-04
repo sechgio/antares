@@ -286,11 +286,22 @@ async function main() {
       subject: 'Recuperación',
       body: '¿Recibiste el último anexo?',
     };
+    const priorWork = (await work.act('work_item', {
+      action: 'add', title: 'Trabajo previo de Beto', done_means: 'Verificar el cierre anterior',
+    }, chatB.id)).item;
+    const handoffItem = (await work.act('work_item', {
+      action: 'add', title: 'Expediente para ceder', done_means: 'Conciliar la segunda hoja',
+    }, chatA.id)).item;
+    const handoff = {
+      action: 'send', type: 'handoff', to: beto.id, item_id: handoffItem.id, expected_version: handoffItem.version,
+      subject: 'Cesión', body: `Revisa la segunda hoja. El expediente ${priorWork.id} queda pendiente.`,
+    };
     try {
       projection.ensureWatcher = async () => {
         throw new Error('Entrega interrumpida');
       };
       await assert.rejects(work.act('agent_mail', undelivered, chatA.id), /Entrega interrumpida/);
+      await assert.rejects(work.act('agent_mail', handoff, chatA.id), /Entrega interrumpida/);
     } finally {
       projection.ensureWatcher = ensureWatcher;
     }
@@ -303,6 +314,23 @@ async function main() {
       String(message.content).includes(undelivered.body),
     );
     assert.equal(recoveredMail.length, 1, 'se recupera un único mensaje tras reiniciar');
+    const deliveredHandoffs = async () => (await messages(chatB.id)).messages.filter((message) =>
+      String(message.content).includes(handoff.body),
+    );
+    await until(async () => (await deliveredHandoffs()).length > 0);
+    const recoveredHandoff = await deliveredHandoffs();
+    assert.equal(recoveredHandoff.length, 1);
+    assert.ok(recoveredHandoff[0].content.includes(`work_item action=show id=${handoffItem.id}.`));
+    const received = (await work.act('work_item', { action: 'show', id: handoffItem.id }, chatB.id)).item;
+    assert.equal(received.owner_profile_id, beto.id);
+    await work.act('agent_mail', {
+      ...handoff, to: ana.id, chat: chatA.id, expected_version: received.version, body: 'Devuelvo la segunda hoja.',
+    }, chatB.id);
+    const returnedHandoff = async () => (await messages(chatA.id)).messages.find((message) =>
+      String(message.content).includes('Devuelvo la segunda hoja.'),
+    );
+    await until(returnedHandoff);
+    assert.ok((await returnedHandoff()).content.includes(`work_item action=show id=${handoffItem.id}.`));
 
     const original = path.join(dir, 'original.txt');
     fs.writeFileSync(original, 'Contenido original');

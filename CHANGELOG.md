@@ -251,6 +251,10 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Los Bots delegados pueden registrar su informe de cierre. Si el Bot principal retoma un encargo que falló, recibe el informe de la nueva ronda.
+- Al ceder un expediente a otro Bot, el mensaje indica qué ficha debe consultar el destinatario.
+- Las salas de Bots reintentan entregar el turno al abrirse o recuperarse. Si falla la entrega del resumen de cierre, Antares la intenta de nuevo al reabrir.
+- Una delegación retomada recibe sus propios avisos de continuación automática, aunque ya haya recibido avisos en rondas anteriores.
 - La importación de Excel procesa las hojas dispersas sin rellenar todas las filas hasta la última columna y recupera los datos que quedan fuera del rango declarado por el archivo.
 - La importación de Informes técnicos e Informes v2 lee solo las columnas con cabecera y conserva filas que contienen ceros o valores falsos.
 - Las instancias de Canvas heredan el tamaño final de su componente aunque también se muevan en el mismo gesto. La actualización tarda menos al redimensionar muchos componentes a la vez.

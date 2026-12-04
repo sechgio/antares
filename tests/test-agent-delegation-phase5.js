@@ -102,6 +102,21 @@ async function main() {
       }
       return fauxAssistantMessage('Necesito ese dato para terminar');
     }
+    if (input.includes('FASE5: cierre')) {
+      const corrected = input.includes('cierre corregido');
+      if (callCount(context, 'agent_report') < (corrected ? 2 : 1)) {
+        return fauxAssistantMessage(
+          [
+            fauxToolCall('agent_report', {
+              outcome: corrected ? 'succeeded' : 'failed',
+              summary: corrected ? 'Anexo verificado' : 'Faltó el anexo',
+            }),
+          ],
+          { stopReason: 'toolUse' },
+        );
+      }
+      return fauxAssistantMessage('Informe registrado');
+    }
     if (input.includes('Resultado del agente')) return fauxAssistantMessage('Informe recibido');
     return fauxAssistantMessage('Sin encargo');
   };
@@ -214,7 +229,7 @@ async function main() {
 
     await tasks.delegate(
       profile,
-      { agent: profile.id, task: 'FASE5: informe estructurado', resume: done.session_id },
+      { agent: profile.id, task: 'FASE5: cierre fallido', resume: done.session_id },
       parent.id,
       apiFor('fase5-turno-resume', 'call-resume'),
       {},
@@ -223,8 +238,31 @@ async function main() {
     assert.equal(resumed.status, 'pending');
     assert.equal(resumed.completion, undefined, 'una ronda nueva no hereda el informe terminal de la anterior');
 
+    await tasks.start();
+    const readResumed = () => tasks.checkDelegations({ session_id: done.session_id }, parent.id);
+    await until(async () => (await readResumed()).status === 'delivered');
+    const failedRound = (await readResumed()).completion;
+    assert.equal(failedRound.outcome, 'failed');
+    assert.equal(failedRound.output, 'Faltó el anexo');
+
+    await tasks.delegate(
+      profile,
+      { agent: profile.id, task: 'FASE5: cierre corregido', resume: done.session_id },
+      parent.id,
+      apiFor('fase5-turno-corregido', 'call-corregido'),
+      {},
+    );
+    await until(async () => (await readResumed()).status === 'delivered');
+    const correctedRound = (await readResumed()).completion;
+    assert.equal(correctedRound.outcome, 'succeeded');
+    assert.equal(correctedRound.output, 'Anexo verificado');
+    assert.equal(correctedRound.request_id, `delegate:${done.session_id}:2:result`);
+    await until(() =>
+      requestRoles.some(({ input }) => input.includes('Resultado del agente') && input.includes('Anexo verificado')),
+    );
+
     console.log(
-      '[PASS] completion durable de delegaciones: outcome estructurado, entrega exactamente una vez, reinicio conservando el informe y limpieza al retomar.',
+      '[PASS] completion durable de delegaciones: entrega única, recuperación tras reinicio e informe propio al retomar.',
     );
   } finally {
     await tasks.stop();
