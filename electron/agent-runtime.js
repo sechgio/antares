@@ -1145,13 +1145,21 @@ async function memoryShare(params) {
   return bridge('agent_internal_memory_share', params);
 }
 
+function planFromCall(call) {
+  try {
+    const normalized = planFromParams(JSON.parse(call.result).plan);
+    if (normalized) return normalized;
+  } catch {}
+  return planFromParams(call.params);
+}
+
 function _latestPlan(messages, saved) {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const calls = messages[i].tool_calls || [];
     for (let j = calls.length - 1; j >= 0; j -= 1) {
       const call = calls[j];
       if (call.name !== 'task_plan' || call.status !== 'done') continue;
-      const plan = planFromParams(call.params);
+      const plan = planFromCall(call);
       if (plan) return plan;
     }
   }
