@@ -83,7 +83,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- CI comprueba las reglas que antes solo describía AGENTS.md: Markdown versionado, mocks de Vitest, imports del renderer, Conventional Commits, pausas fijas en tests y tool specs planas del agente. AGENTS.md se reduce a lo que ningún check cubre y se retiran CODING_STANDARDS.md, CONTEXT.md y docs/verification.
 - El Agente reserva los avisos del chat para novedades que afectan la entrega y cierra con el resultado, la evidencia y los pendientes relevantes.
 - La línea de actividad del Agente avisa cuando espera un archivo, un correo o el resultado de otro Bot, entre otros eventos.
 - El Agente empieza por el resultado y usa respuestas breves en consultas simples. En Normal, el indicador de actividad deja espacio a la respuesta mientras escribe y vuelve si el Agente usa una herramienta.
@@ -184,6 +183,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El chat de Agent es más ancho (960 px en lugar de 720 px, con el compositor alineado) y los gráficos ocupan todo ese ancho, alineados con los mensajes del usuario, para que el contenido amplio no necesite scroll lateral.
 - En Complementos, conectar un proveedor pide antes de abrir el navegador una confirmación con los permisos exactos que se van a conceder, y mientras llega la autorización la lista muestra «Conectando…»: el estado se refresca solo cuando el navegador termina y «Cancelar conexión» (nuevo método IPC `connections_cancel`) abandona el intento sin bloquear ni obligar a esperar al tiempo de espera. Un error de autorización que llega por el canal `connections.changed` aparece como aviso en pantalla.
 - Agent consulta la memoria una vez por sesión y congela su bloque al final del prompt estable, detrás de las instrucciones fijas, en lugar de reinyectarla en cada turno: el prefijo cacheable del proveedor sobrevive entre turnos y el bloque solo se regenera al compactar o al abrir una conversación nueva. `memory_remember` y `procedure_learn` siguen guardando al disco sin alterar el turno en curso.
+- CI comprueba las reglas que antes solo describía AGENTS.md: Markdown versionado, mocks de Vitest, imports del renderer, Conventional Commits, pausas fijas en tests y tool specs planas del agente. AGENTS.md se reduce a lo que ningún check cubre y se retiran CODING_STANDARDS.md, CONTEXT.md y docs/verification.
 
 ### Removed
 - Antares ya no muestra notificaciones de Windows cuando un encargo de Agent necesita datos o aprobación, termina o requiere revisión con la ventana oculta; el icono de la bandeja se mantiene.
