@@ -29,7 +29,12 @@ describe('Artboard infinite canvas', () => {
     renderArtboard('rect', { onDrawLayer });
     const viewport = screen.getByTestId('canvas-viewport');
 
-    fireEvent.pointerDown(viewport, { pointerId: 1, button: 0, clientX: -mmToScreenPx(30, 1), clientY: -mmToScreenPx(20, 1) });
+    fireEvent.pointerDown(viewport, {
+      pointerId: 1,
+      button: 0,
+      clientX: -mmToScreenPx(30, 1),
+      clientY: -mmToScreenPx(20, 1),
+    });
     fireEvent.pointerUp(window, { pointerId: 1, clientX: -mmToScreenPx(10, 1), clientY: -mmToScreenPx(5, 1) });
 
     expect(onDrawLayer).toHaveBeenCalledTimes(1);
@@ -64,7 +69,12 @@ describe('Artboard infinite canvas', () => {
     );
     const viewport = screen.getByTestId('canvas-viewport');
 
-    fireEvent.pointerDown(viewport, { pointerId: 1, button: 0, clientX: -mmToScreenPx(50, 1), clientY: -mmToScreenPx(50, 1) });
+    fireEvent.pointerDown(viewport, {
+      pointerId: 1,
+      button: 0,
+      clientX: -mmToScreenPx(50, 1),
+      clientY: -mmToScreenPx(50, 1),
+    });
     fireEvent.pointerUp(window, { pointerId: 1, clientX: -mmToScreenPx(20, 1), clientY: -mmToScreenPx(20, 1) });
 
     expect(onSelectIds).toHaveBeenLastCalledWith(['off']);
@@ -85,7 +95,12 @@ describe('Artboard infinite canvas', () => {
     const onEyedropperPick = vi.fn();
     renderArtboard('select', { eyedropperActive: true, onEyedropperPick });
 
-    fireEvent.pointerDown(screen.getByTestId('canvas-viewport'), { pointerId: 1, button: 0, clientX: -50, clientY: -50 });
+    fireEvent.pointerDown(screen.getByTestId('canvas-viewport'), {
+      pointerId: 1,
+      button: 0,
+      clientX: -50,
+      clientY: -50,
+    });
 
     expect(onEyedropperPick).not.toHaveBeenCalled();
   });
@@ -118,7 +133,10 @@ describe('Artboard infinite canvas', () => {
   it('pans without switching the artboard out of native zoom', () => {
     let notify!: (zoom: number, pan: { x: number; y: number }) => void;
     const camera = {
-      subscribe: (listener: typeof notify) => { notify = listener; return () => {}; },
+      subscribe: (listener: typeof notify) => {
+        notify = listener;
+        return () => {};
+      },
       getZoom: () => 2,
       getPan: () => ({ x: 0, y: 0 }),
     };
