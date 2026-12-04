@@ -4,7 +4,7 @@ export function useCanvasDocumentWrites() {
   const deletingId = useRef<string | null>(null);
   const pendingWrites = useRef(new Map<string, Set<Promise<unknown>>>());
 
-  const trackDocumentWrite = useCallback(<Result,>(docId: string, write: () => Promise<Result>) => {
+  const trackDocumentWrite = useCallback(<Result>(docId: string, write: () => Promise<Result>) => {
     if (deletingId.current === docId) return undefined;
     const allWrites = pendingWrites.current;
     const writes = allWrites.get(docId) ?? new Set<Promise<unknown>>();
@@ -24,7 +24,9 @@ export function useCanvasDocumentWrites() {
     const writes = pendingWrites.current.get(docId);
     return {
       settledWrites: writes?.size ? Promise.allSettled(writes) : undefined,
-      release: () => { deletingId.current = null; },
+      release: () => {
+        deletingId.current = null;
+      },
     };
   }, []);
 
