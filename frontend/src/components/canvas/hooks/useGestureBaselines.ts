@@ -60,12 +60,13 @@ export function useGestureBaselines({ history, pageIndex }: UseGestureBaselinesO
 
   const setPageLayersLive = useCallback(
     (layers: CanvasLayer[]) => {
+      const current = history.documentRef.current;
       if (!gestureBaselineRef.current) {
-        gestureBaselineRef.current = cloneDocumentBaseline(history.document, pageIndex);
+        gestureBaselineRef.current = cloneDocumentBaseline(current, pageIndex);
       }
-      const layered = setActivePageLayers(history.document, pageIndex, layers);
+      const layered = setActivePageLayers(current, pageIndex, layers);
 
-      if (layered === history.document) return;
+      if (layered === current) return;
       history.updateSilent(syncImagesPerPage(layered));
     },
     [history, pageIndex],
@@ -75,9 +76,10 @@ export function useGestureBaselines({ history, pageIndex }: UseGestureBaselinesO
     const baseline = gestureBaselineRef.current;
     if (!baseline) return;
     gestureBaselineRef.current = null;
-    let doc = bakeAllInstances(history.document);
+    const current = history.documentRef.current;
+    let doc = bakeAllInstances(current, baseline);
     doc = syncChangedMasters(doc, baseline);
-    if (doc !== history.document) {
+    if (doc !== current) {
       history.updateSilent(syncImagesPerPage(doc));
     }
     history.commitFromBaseline(baseline);

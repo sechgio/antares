@@ -244,7 +244,7 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, task, attachm
       }
       if (!routineId || routine) {
         const listing = await handlers.agent_messages_list({ session_id: sessionId });
-        const result = listingOutcome(listing, sentAt - 2_000);
+        const result = listingOutcome(listing, sentAt - 2_000, status.running);
         if (result) {
           outcome = result;
           finalListing = listing;
@@ -282,11 +282,11 @@ async function routineStatus(handlers, sessionId, routineId, previous) {
   return run.status === 'delivered' ? 'done' : run.status;
 }
 
-function listingOutcome(listing, since) {
+function listingOutcome(listing, since, wasRunning) {
   if (listing.compacting) return null;
   if (listing.questions?.length) return 'needs_input';
   if (listing.running) return null;
-  if (listing.resumable || listing.can_resume_summary) return 'incomplete';
+  if (listing.resumable || listing.can_resume_summary) return wasRunning ? null : 'incomplete';
   return finalAssistant(listing.messages, since) ? 'completed' : null;
 }
 
@@ -489,4 +489,4 @@ async function run(args) {
   }
   await main();
 }
-module.exports = { TASKS, parseArgs, finalAssistant, stepsOf, traceOf, usageOf, evaluateAssertions, ASSERTIONS };
+module.exports = { TASKS, parseArgs, finalAssistant, stepsOf, traceOf, usageOf, evaluateAssertions, ASSERTIONS, sendAndWait };

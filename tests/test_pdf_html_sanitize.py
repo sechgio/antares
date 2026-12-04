@@ -77,8 +77,14 @@ def test_write_pdf_sanitized_passes_thread_font_config(monkeypatch) -> None:
     assert captured.get("font_config") is sentinel
 
 
-def test_write_pdf_sanitized_cache_hit_skips_second_render(monkeypatch) -> None:
+def test_write_pdf_sanitized_caches_identical_and_equivalent_html(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = {"n": 0}
+    sanitized: list[str] = []
+    original = pdf_html.sanitize_html_for_pdf
+
+    def sanitize(html: str) -> str:
+        sanitized.append(html)
+        return original(html)
 
     class FakeHTML:
         def __init__(self, *args, **kwargs) -> None:
@@ -89,11 +95,13 @@ def test_write_pdf_sanitized_cache_hit_skips_second_render(monkeypatch) -> None:
             target.write(b"%PDF-cached-body")
 
     monkeypatch.setattr(weasyprint, "HTML", FakeHTML)
+    monkeypatch.setattr(pdf_html, "sanitize_html_for_pdf", sanitize)
     html = "<html><body>same-payload</body></html>"
-    first = write_pdf_sanitized(html)
-    second = write_pdf_sanitized(html)
-    assert first == second == b"%PDF-cached-body"
+    equivalent_html = html + "<!-- irrelevant change -->"
+    for source in (html, html, equivalent_html, equivalent_html):
+        assert write_pdf_sanitized(source) == b"%PDF-cached-body"
     assert calls["n"] == 1
+    assert sanitized == [html, equivalent_html]
 
 
 def test_write_pdf_sanitized_cache_miss_on_different_html(monkeypatch) -> None:

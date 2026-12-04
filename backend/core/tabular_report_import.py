@@ -13,6 +13,7 @@ from backend.utils.text_decoding import decode_csv_bytes
 
 ReportRow = dict[str, Any]  # allowlist: tabular imports accept heterogeneous spreadsheet values
 NormalizeValue = Callable[[str], str]
+_MAX_CONSECUTIVE_EMPTY_ROWS = 50
 
 
 def normalize_tabular_header(value: str, *, strip_quotes: bool) -> str:
@@ -40,12 +41,12 @@ def normalize_tabular_key(
     return re.sub(r"[^a-z0-9]+", "_", text).strip("_")
 
 
-def _xlsx_row_dict(keys: list[str], values: tuple[Any, ...]) -> ReportRow:
-    return {
-        keys[index]: values[index]
-        for index in range(min(len(keys), len(values)))
-        if keys[index]
-    }
+def _xlsx_row_dict(columns: list[tuple[int, str]], values: tuple[Any, ...]) -> ReportRow:
+    return {key: values[index] for index, key in columns}
+
+
+def _has_xlsx_data(row: ReportRow) -> bool:
+    return any(value is not None and (not isinstance(value, str) or value.strip()) for value in row.values())
 
 
 def import_reports(
@@ -153,10 +154,11 @@ def parse_xlsx_rows(
     try:
         selected_sheet = None
         selected_header_index = -1
-        selected_headers: tuple[Any, ...] = ()
+        selected_columns: list[tuple[int, str]] = []
         best_sheet_score = -1
 
         for worksheet in workbook.worksheets:
+            worksheet.reset_dimensions()
             worksheet_headers = list(worksheet.iter_rows(min_row=1, max_row=10, values_only=True))
             if not worksheet_headers:
                 continue
@@ -181,40 +183,47 @@ def parse_xlsx_rows(
             if header_index == -1:
                 continue
 
-            headers = worksheet_headers[header_index]
-            keys = [normalize_key(str(header or "")) for header in headers]
-            has_rows = False
-            for empty_row_count, values in enumerate(
-                worksheet.iter_rows(min_row=header_index + 2, values_only=True),
-                start=1,
-            ):
-                row = _xlsx_row_dict(keys, values)
-                if any(value is not None and str(value or "").strip() != "" for value in row.values()):
-                    has_rows = True
-                    break
-                if empty_row_count >= 50:
-                    break
+            columns = [
+                (index, key)
+                for index, header in enumerate(worksheet_headers[header_index])
+                if (key := normalize_key(str(header or "")))
+            ]
+            if not columns:
+                continue
+            first_data_row = header_index + 2
+            has_rows = any(
+                _has_xlsx_data(_xlsx_row_dict(columns, values))
+                for values in worksheet.iter_rows(
+                    min_row=first_data_row,
+                    max_row=first_data_row + _MAX_CONSECUTIVE_EMPTY_ROWS - 1,
+                    max_col=columns[-1][0] + 1,
+                    values_only=True,
+                )
+            )
 
             if has_rows and best_score > best_sheet_score:
                 selected_sheet = worksheet
                 selected_header_index = header_index
-                selected_headers = headers
+                selected_columns = columns
                 best_sheet_score = best_score
 
         if selected_sheet is None:
             return []
 
-        keys = [normalize_key(str(header or "")) for header in selected_headers]
         rows: list[ReportRow] = []
         consecutive_empty = 0
-        for values in selected_sheet.iter_rows(min_row=selected_header_index + 2, values_only=True):
-            row = _xlsx_row_dict(keys, values)
-            if any(value is not None and str(value or "").strip() != "" for value in row.values()):
+        for values in selected_sheet.iter_rows(
+            min_row=selected_header_index + 2,
+            max_col=selected_columns[-1][0] + 1,
+            values_only=True,
+        ):
+            row = _xlsx_row_dict(selected_columns, values)
+            if _has_xlsx_data(row):
                 rows.append(row)
                 consecutive_empty = 0
             else:
                 consecutive_empty += 1
-                if consecutive_empty >= 50:
+                if consecutive_empty >= _MAX_CONSECUTIVE_EMPTY_ROWS:
                     break
 
         return rows

@@ -269,6 +269,58 @@ describe('components', () => {
     expect(inst.cssVars['--translate-x']).toBe(mm(20));
   });
 
+  it('indexes baseline layers once when synchronizing many component masters', () => {
+    const document = createEmptyDocument();
+    const masters = Array.from({ length: 200 }, (_, index) =>
+      createComponentFromLayer(createLayer('rect', { id: `master-${index}` }), document),
+    );
+    let idReads = 0;
+    const baseline = {
+      ...document,
+      layers: masters.map((master) => ({
+        ...master,
+        get id() {
+          idReads += 1;
+          return master.id;
+        },
+      })),
+    };
+    const current = { ...document, layers: masters };
+
+    expect(syncChangedMasters(current, baseline)).toBe(current);
+    expect(idReads).toBeLessThanOrEqual(2 * masters.length);
+  });
+
+  it('synchronizes all changed masters in one pass over their instances', () => {
+    const document = createEmptyDocument();
+    const masters = Array.from({ length: 200 }, (_, index) =>
+      createComponentFromLayer(createLayer('rect', { id: `master-${index}` }), document),
+    );
+    let instanceReads = 0;
+    const copies = masters.map((master) => {
+      const { instance } = instantiateComponent(master, document);
+      return {
+        ...instance,
+        meta: {
+          ...instance.meta,
+          get instanceOf() {
+            instanceReads += 1;
+            return master.id;
+          },
+        },
+      };
+    });
+    const baseline = { ...document, layers: [...masters, ...copies] };
+    const resized = masters.map((master) => ({ ...master, cssVars: { ...master.cssVars, '--width': '85mm' } }));
+    const current = { ...document, layers: [...resized, ...copies] };
+    const synced = syncChangedMasters(current, baseline);
+
+    expect(synced.layers.slice(masters.length).map((layer) => layer.cssVars['--width'])).toEqual(
+      copies.map(() => '85mm'),
+    );
+    expect(instanceReads).toBeLessThanOrEqual(2 * copies.length);
+  });
+
   it('applyInstanceOverrides: override wins over master', () => {
     const master = createComponentFromLayer(
       createLayer('rect', {

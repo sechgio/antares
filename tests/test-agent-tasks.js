@@ -6,8 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const runtime = require('../electron/agent-runtime');
 
-async function until(check) {
-  const deadline = Date.now() + 12000;
+async function until(check, timeout = 12000) {
+  const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     if (await check()) return;
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -544,7 +544,11 @@ async function main() {
       fauxAssistantMessage([fauxToolCall('canvas_list', { page: 40 })], { stopReason: 'toolUse' }),
     ]);
     require('../electron/agent-tasks').start();
-    await until(async () => (await runtime.handlers.agent_messages_list({ session_id: longJob.id })).resumable);
+    await until(
+      async () =>
+        (await runtime.activitySnapshot()).some((item) => item.id === longJob.id && item.status === 'waiting_input'),
+      30_000,
+    );
     await idle(longJob.id);
     const parked = await runtime.handlers.agent_messages_list({ session_id: longJob.id });
     assert.equal(parked.resumable, true, 'el presupuesto crea una continuación incluso sin un task_plan');
