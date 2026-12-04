@@ -28,6 +28,7 @@ async function main() {
   const { fauxProvider, fauxAssistantMessage } = await import('@earendil-works/pi-ai');
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-message-delivery-'));
+  let promptReads = null;
   const bridge = async (method) => {
     if (method === 'agent_internal_tools') return { tools: [
       { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: { type: 'object', properties: {} } },
@@ -36,9 +37,18 @@ async function main() {
     if (method === 'agent_internal_dispatch_result') return { result: JSON.stringify({ documents: ['Contrato'] }) };
     if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
     if (method === 'agent_internal_approvals_pending') return { approvals: [] };
+    if (method === 'agent_internal_memory_capture_input') return { since_ts: Date.now() };
     if (method === 'agent_internal_memory_context') return { context: '' };
-    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
-    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
+    if (method === 'agent_internal_mentions') {
+      promptReads?.push(method);
+      await Promise.resolve();
+      if (promptReads) assert.ok(promptReads.includes('agent_internal_artifacts'));
+      return { modules: [], unknown: ['desconocido'], ambiguous: [] };
+    }
+    if (method === 'agent_internal_artifacts') {
+      promptReads?.push(method);
+      return { artifacts: [], questions: [], context: {} };
+    }
     if (method === 'agent_internal_activity') return { attention: {} };
     throw new Error(`Puente inesperado: ${method}`);
   };
@@ -61,6 +71,28 @@ async function main() {
       name: 'Revisor', instructions: 'FASE6: prepara el informe', tools: null,
     });
     const { session: parent } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const { session: profiled } = await runtime.handlers.agent_session_create({
+      provider: 'faux', model: 'faux-1', profile_id: profile.id,
+    });
+    for (const session of [parent, profiled]) {
+      promptReads = [];
+      const plain = await runtime.handlers.agent_message_send({
+        session_id: session.id, content: 'Hola', request_id: 'plain',
+      });
+      assert.deepEqual(plain.mentions, { modules: [], unknown: [], ambiguous: [] });
+      assert.deepEqual(promptReads, ['agent_internal_artifacts']);
+      await until(async () => !(await runtime.handlers.agent_turn_status({ session_id: session.id })).running);
+
+      promptReads = [];
+      const tagged = await runtime.handlers.agent_message_send({
+        session_id: session.id, content: 'Usa @desconocido', request_id: 'tagged',
+      });
+      assert.deepEqual(tagged.mentions.unknown, ['desconocido']);
+      assert.deepEqual(promptReads.sort(), ['agent_internal_artifacts', 'agent_internal_mentions']);
+      await until(async () => !(await runtime.handlers.agent_turn_status({ session_id: session.id })).running);
+      promptReads = null;
+    }
+    console.log('[PASS] El chat general y el de un agente consultan menciones solo con @ y en paralelo con el contexto.');
     const delegated = await tasks.delegate(profile, { agent: profile.id, task: 'FASE6: prepara el informe' },
       parent.id, apiFor('fase6-turno-1', 'call-1'), {});
     await tasks.start();

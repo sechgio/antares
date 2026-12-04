@@ -16,6 +16,7 @@ import ThemedSelect from '../ui/ThemedSelect';
 import AgentQueuePanel, { TaskReplyBox, type AgentQueueGroup } from './AgentQueuePanel';
 import { calendarText } from './agentTaskSchedule';
 import ScheduledTaskHistory, { STATUS_LABELS } from './ScheduledTaskHistory';
+import { useScheduledRunControls } from './useScheduledRunControls';
 
 const STATUS_CLASSES: Record<AgentTaskStatus, string> = {
   pending: 'bg-[color-mix(in_srgb,var(--accent-primary)_10%,transparent)] text-[var(--accent-text)]',
@@ -87,14 +88,14 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (background = false) => {
+    if (!background) setLoading(true);
     try {
       const result = await agentApi.agentTasksList();
       setTasks(result.tasks);
       setQueues(result.queues || []);
     } catch (err) {
-      addToast({ message: errorMessage(err, 'No se pudieron leer los encargos'), type: 'error' });
+      if (!background) addToast({ message: errorMessage(err, 'No se pudieron leer los encargos'), type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -102,7 +103,11 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
 
   useEffect(() => {
     void load();
+    const timer = window.setInterval(() => void load(true), 2000);
+    return () => window.clearInterval(timer);
   }, [load]);
+
+  const { toggleSchedule, stopRun } = useScheduledRunControls(load, setBusy);
 
   const sessionOptions = useMemo(() => [
     { value: '', label: 'Todas las conversaciones' },
@@ -203,27 +208,6 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
       addToast({ message: queue.paused ? 'Cola reanudada' : 'Cola pausada', type: 'success' });
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudo cambiar la cola'), type: 'error' });
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const stopQueueTurn = async (sessionId: string) => {
-    const ok = await confirm({
-      title: 'Detener encargo en curso',
-      description: 'Se detendrá el turno que ejecuta la cola. Una herramienta ya iniciada puede seguir ejecutándose; comprueba su resultado.',
-      confirmLabel: 'Detener turno',
-      cancelLabel: 'Conservar',
-      type: 'destructive',
-    });
-    if (!ok) return;
-    setBusy(`queue:${sessionId}`);
-    try {
-      await agentApi.agentTurnCancel(sessionId);
-      await load();
-      addToast({ message: 'Turno detenido', type: 'success' });
-    } catch (err) {
-      addToast({ message: errorMessage(err, 'No se pudo detener el turno'), type: 'error' });
     } finally {
       setBusy(null);
     }
@@ -410,7 +394,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                   busy={busy}
                   onToggle={(next) => void toggleQueue(next)}
                   onCancel={(task) => void cancel(task)}
-                  onStop={(target) => void stopQueueTurn(target)}
+                  onStop={(task) => void stopRun(task)}
                   onRespond={(task, response) => void respond(task, response)}
                   onVerify={verifyLatest}
                   onScheduleTrial={(task) => setForm({
@@ -425,11 +409,12 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
               ) : scheduled.length > 0 ? (
                 <ul className="space-y-2" aria-label="Lista de encargos programados">
                   {scheduled.map((task) => {
+                    const stopped = task.status === 'cancelled' && !task.interval_ms && !task.calendar && task.runs?.slice(-1)[0]?.stopped;
                     return (
                       <li key={task.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                         <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
                           <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold uppercase tracking-eyebrow ${STATUS_CLASSES[task.status]}`}>
-                            {STATUS_LABELS[task.status]}
+                            {stopped ? 'Detenido' : STATUS_LABELS[task.status]}
                           </span>
                           <span className="min-w-0 flex-1 break-words text-base font-medium text-[var(--text-primary)]">{task.content}</span>
                           <span className="max-w-48 truncate text-xs text-[var(--text-muted)]">
@@ -440,6 +425,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                           <span>{formatMoment(task.due_at, task.timezone)}{task.calendar ? '' : ` · ${task.timezone || localTimezone()}`}</span>
                           <span>{task.calendar ? calendarText(task) : repeatText(task.interval_ms)}</span>
                           {task.silent && <span className="text-[var(--accent-yellow)]">Silencioso</span>}
+                          {task.paused && <span className="text-[var(--accent-yellow)]">Próximas corridas pausadas</span>}
                           {task.last_error && <span className="break-all text-[var(--accent-red)]">{task.last_error}</span>}
                         </div>
                         {task.output && task.status !== 'pending' && (
@@ -452,7 +438,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                           </div>
                         )}
                         <div className="flex flex-wrap items-center gap-1 border-t border-[var(--border-subtle)] px-2 py-1.5">
-                          {task.status !== 'delivering' && task.status !== 'cancelled' && task.status !== 'delivered' && (
+                          {!task.paused && task.status !== 'delivering' && task.status !== 'cancelled' && task.status !== 'delivered' && (
                             <Button variant="ghost" size="sm" aria-label={`Ejecutar ahora: ${task.content.slice(0, 60)}`}
                               disabled={busy !== null} onClick={() => void run(task)}>
                               <Play size={12} /> Ejecutar ahora
@@ -470,7 +456,17 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                               <Check size={12} /> Verificado
                             </Button>
                           )}
-                          {task.status !== 'cancelled' && task.status !== 'delivered' && (
+                          {(task.status === 'pending' || task.status === 'delivering' || task.status === 'needs_input') && (
+                            <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void toggleSchedule(task)}>
+                              <Pause size={12} /> {task.paused ? 'Reanudar próximas corridas' : 'Pausar próximas corridas'}
+                            </Button>
+                          )}
+                          {task.status === 'delivering' && task.active_run_id && (
+                            <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void stopRun(task)}>
+                              <X size={12} /> Detener esta corrida
+                            </Button>
+                          )}
+                          {task.status !== 'delivering' && task.status !== 'cancelled' && task.status !== 'delivered' && (
                             <Button variant="ghost" size="sm" aria-label={`Cancelar encargo: ${task.content.slice(0, 60)}`}
                               disabled={busy !== null} onClick={() => void cancel(task)}>
                               <Pause size={12} /> Cancelar

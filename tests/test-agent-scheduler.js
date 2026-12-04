@@ -7,6 +7,7 @@ const path = require('node:path');
 const runtime = require('../electron/agent-runtime');
 const scheduler = require('../electron/agent-tasks');
 const { ctx } = require('../electron/agent-shared');
+const verifyControls = require('./helpers/agent-scheduler-controls');
 const verifyHandoff = require('./helpers/agent-scheduler-handoff');
 const verifyContinuationLimit = require('./helpers/agent-scheduler-continuation');
 
@@ -475,6 +476,8 @@ async function main() {
     );
 
     await verifyHandoff({ faux, fauxAssistantMessage, fauxToolCall, until, future });
+
+    await verifyControls({ faux, fauxAssistantMessage, fauxToolCall, until, waitForAbort, future, dir, dbPath, openNodeSqliteStorage, bridge });
 
     console.log('[PASS] Planificador: validación, edición, silencio, historial y entrega única tras reiniciar.');
     console.log('[PASS] Cola FIFO: pausa, reanudación, orden, cancelación, persistencia y pausa automática tras fallo.');

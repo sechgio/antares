@@ -4,6 +4,7 @@ import type {
   AgentQueuePauseReason, AgentQueueState, AgentSession, AgentTask, AgentTaskStatus,
 } from '../../api/agentApi';
 import Button from '../ui/Button';
+import { STOP_EFFECT_LABELS } from './ScheduledTaskHistory';
 import Textarea from '../ui/Textarea';
 
 export interface AgentQueueGroup {
@@ -34,16 +35,17 @@ function taskStatusLabel(task: AgentTask, queue: AgentQueueState | undefined): s
   if (task.kind !== 'queue') return '';
   if (task.status === 'pending') return queue?.paused ? 'En pausa' : 'En cola';
   if (task.status === 'delivering') return 'Ejecutando';
-  if (task.status === 'delivered') return deliveredLabel(task);
-  if (task.status === 'cancelled') return 'Cancelado';
+  if (task.status === 'delivered' || task.status === 'cancelled') return finishedLabel(task);
   if (task.status === 'needs_input') return 'Espera respuesta';
   if (task.status === 'blocked') return 'Bloqueado';
   if (task.status === 'to_verify') return 'Por verificar';
   return 'Incierto';
 }
 
-function deliveredLabel(task: AgentTask) {
-  return task.runs?.slice(-1)[0]?.noop ? 'Sin novedad' : 'Completado';
+function finishedLabel(task: AgentTask) {
+  const run = task.runs?.slice(-1)[0];
+  if (task.status === 'cancelled') return run?.stopped ? 'Detenido' : 'Cancelado';
+  return run?.noop ? 'Sin novedad' : 'Completado';
 }
 
 function canConfirmTrial(task: AgentTask) {
@@ -99,7 +101,7 @@ export default function AgentQueuePanel({ groups, sessions, busy, onToggle, onCa
   busy: string | null;
   onToggle: (queue: AgentQueueState) => void;
   onCancel: (task: AgentTask) => void;
-  onStop: (sessionId: string) => void;
+  onStop: (task: AgentTask) => void;
   onRespond: (task: AgentTask, response: string) => void;
   onVerify: (task: AgentTask) => void;
   onScheduleTrial?: (task: AgentTask) => void;
@@ -144,6 +146,11 @@ export default function AgentQueuePanel({ groups, sessions, busy, onToggle, onCa
                     </span>
                     <span className="min-w-0 flex-1 break-words text-base text-[var(--text-primary)]">{task.content}</span>
                     {task.last_error && <span className="w-full break-all text-xs text-[var(--accent-red)]">{task.last_error}</span>}
+                    {task.runs?.slice(-1)[0]?.stopped && (
+                      <span className="w-full text-xs text-[var(--text-secondary)]">
+                        {STOP_EFFECT_LABELS[task.runs.slice(-1)[0]?.effect ?? 'unknown']}
+                      </span>
+                    )}
                     {task.status === 'pending' && (
                       <Button variant="ghost" size="sm" disabled={busy !== null}
                         aria-label={`Cancelar de la cola: ${task.content.slice(0, 60)}`}
@@ -151,11 +158,11 @@ export default function AgentQueuePanel({ groups, sessions, busy, onToggle, onCa
                         <X size={12} /> Cancelar
                       </Button>
                     )}
-                    {task.status === 'delivering' && (
+                    {task.status === 'delivering' && task.active_run_id && (
                       <Button variant="ghost" size="sm" disabled={busy !== null}
-                        aria-label={`Detener turno de la cola: ${task.content.slice(0, 60)}`}
-                        onClick={() => onStop(task.session_id)}>
-                        <Pause size={12} /> Detener
+                        aria-label={`Detener esta corrida: ${task.content.slice(0, 60)}`}
+                        onClick={() => onStop(task)}>
+                        <X size={12} /> Detener esta corrida
                       </Button>
                     )}
                     {(task.status === 'to_verify' || canConfirmTrial(task)) && (

@@ -84,7 +84,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- En Encargos puedes pausar y reanudar próximas corridas o detener la corrida en curso. Al detenerla, Antares indica qué se sabe sobre los cambios ya aplicados.
 - Canvas: moverse y hacer zoom con la rueda, el trackpad o arrastrando es más fluido. Las sombras y desenfoques ya no desaparecen mientras desplazas la vista.
+- El chat de Antares y los chats de agentes preparan los mensajes con menos consultas antes de enviarlos al modelo.
 - El Agente reserva los avisos del chat para novedades que afectan la entrega y cierra con el resultado, la evidencia y los pendientes relevantes.
 - La línea de actividad del Agente avisa cuando espera un archivo, un correo o el resultado de otro Bot, entre otros eventos.
 - El Agente empieza por el resultado y usa respuestas breves en consultas simples. En Normal, el indicador de actividad deja espacio a la respuesta mientras escribe y vuelve si el Agente usa una herramienta.
@@ -266,6 +268,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los documentos de Canvas vuelven a aparecer al actualizar la lista después de que otro proceso libere el archivo.
 - Canvas espera a confirmar que el documento falta en disco antes de propagar un borrado. Si el archivo está bloqueado, conserva la copia sincronizada y el guardado pendiente.
 - Tras un borrado confirmado, Canvas descarta los datos de recuperación anteriores aunque la limpieza falle o la app se cierre antes de terminar. Una edición de recuperación escrita después sigue disponible.
+- Canvas espera los guardados en curso del documento y del historial antes de borrarlo, para que una escritura pendiente no lo vuelva a crear.
 - Canvas muestra el nombre del documento y reconoce su identificador en archivos grandes con campos en un orden distinto o caracteres Unicode escapados.
 - Guardar un documento de Canvas existente evita recorrer el catálogo. Si varios archivos heredados tienen el mismo identificador interno, el guardado conserva todos los originales.
 - Canvas conserva el archivo original al fallar el guardado de un documento con nombre de archivo heredado, y conserva el historial y los datos de recuperación si el documento no puede eliminarse.
