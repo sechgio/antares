@@ -164,7 +164,8 @@ class TestCanvasIpcE2E:
         assert resp["result"]["deleted_id"] == doc_id
 
         resp = _rpc_call(proc, "canvas_get", {"id": doc_id})
-        assert "error" in resp, resp
+        assert resp["error"]["category"] == "NOT_FOUND"
+        assert resp["error"]["details"] == {"local_absence_confirmed": True}
 
         resp = _rpc_call(proc, "canvas_list", {})
         assert "result" in resp, resp

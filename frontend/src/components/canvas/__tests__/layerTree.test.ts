@@ -80,6 +80,34 @@ describe('layerTree', () => {
     expect(expanded.map((r) => `${r.layer.id}:${r.depth}`)).toEqual(['g1:0', 'a:1']);
   });
 
+  it('builds and flattens deeply nested layer groups', () => {
+    const layers = Array.from({ length: 7000 }, (_, index) =>
+      createLayer('group', {
+        id: `group-${index}`,
+        parentId: index === 0 ? undefined : `group-${index - 1}`,
+      }),
+    );
+    const tree = buildLayerTree(layers);
+    const expanded = new Set(layers.map((layer) => layer.id));
+    const rows = flattenLayerTree(tree, expanded);
+
+    expect(rows.map((row) => row.layer.id)).toEqual(layers.map((layer) => layer.id));
+    expect(rows.at(-1)).toMatchObject({ depth: layers.length - 1, hasChildren: false });
+  });
+
+  it('assigns children once when document layers repeat a parent id', () => {
+    const parent = createLayer('group', { id: 'g', name: 'Grupo' });
+    const repeated = createLayer('group', { id: 'g', parentId: 'g', name: 'Duplicado' });
+    const child = createLayer('rect', { id: 'c', parentId: 'g', name: 'Capa' });
+    const rows = flattenLayerTree(buildLayerTree([parent, repeated, child]), new Set(['g']));
+
+    expect(rows.map((row) => [row.layer.name, row.depth])).toEqual([
+      ['Grupo', 0],
+      ['Capa', 1],
+      ['Duplicado', 1],
+    ]);
+  });
+
   it('expandWithDescendants includes group children', () => {
     const group = createLayer('group', { id: 'g1' });
     const a = createLayer('text', { id: 'a', parentId: 'g1' });
@@ -114,6 +142,26 @@ describe('layerTree', () => {
     const expanded = expandAncestorsForSelection(new Set(), [outer, inner, child, other], ['c']);
     expect([...expanded].sort()).toEqual(['inner', 'outer']);
     expect(expanded.has('other')).toBe(false);
+  });
+
+  it('walks shared ancestor paths once for a large selection', () => {
+    let parentReads = 0;
+    const layers = Array.from({ length: 320 }, (_, index) => {
+      const parentId = index === 0 ? undefined : `group-${index - 1}`;
+      return {
+        ...createLayer('group', { id: `group-${index}` }),
+        get parentId() {
+          parentReads += 1;
+          return parentId;
+        },
+      };
+    });
+    const ids = layers.map((layer) => layer.id);
+    const byId = new Map(layers.map((layer) => [layer.id, layer]));
+    const expanded = expandAncestorsForSelection(new Set(), byId, ids);
+
+    expect([...expanded]).toEqual(ids.slice(0, -1));
+    expect(parentReads).toBeLessThanOrEqual(3 * layers.length);
   });
 
   it('moveSelection moves group descendants', () => {

@@ -5,7 +5,7 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { TASKS, parseArgs, finalAssistant, stepsOf, traceOf, usageOf, evaluateAssertions, ASSERTIONS } = require('../scripts/agent-eval');
+const { TASKS, parseArgs, finalAssistant, stepsOf, traceOf, usageOf, evaluateAssertions, ASSERTIONS, sendAndWait } = require('../scripts/agent-eval');
 
 const NOW = 1_000_000;
 const assistantMsg = (text, ts, extra = {}) => ({ ...extra, role: 'assistant', content: text, ts });
@@ -222,6 +222,23 @@ const cases = {
     });
     assert.notEqual(result.status, 0, 'sin proveedor la evaluación debe fallar');
     assert.match(result.stderr, /Falta el proveedor/);
+  },
+  'la evaluación espera el transcript final si el turno se pausa durante una consulta': async () => {
+    let reads = 0;
+    const resumeNotice = 'Puedes usar Reanudar para continuar.';
+    const handlers = {
+      agent_message_send: async () => {},
+      agent_turn_status: async () => ({ running: ++reads === 1 }),
+      agent_messages_list: async () => ({
+        running: false,
+        resumable: true,
+        messages: reads === 1 ? [] : [assistantMsg(resumeNotice, Date.now())],
+      }),
+    };
+    const result = await sendAndWait(handlers, 'session', directTask.prompt, 2_000, directTask, []);
+    assert.equal(reads, 2);
+    assert.equal(result.outcome, 'incomplete');
+    assert.equal(finalAssistant(result.messages, 0)?.content, resumeNotice);
   },
   'la CLI simulada escribe el informe y sale con error si falla una aserción': () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-test-agent-eval-'));

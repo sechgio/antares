@@ -271,9 +271,8 @@ def _parse_xlsx(path: Path, result: SpreadsheetResultBuilder) -> list[str]:
                     warnings.append(f"Se truncó a {MAX_SHEETS} hojas")
                     break
                 sheet_index = result.start_sheet(ws.title)
+                ws.reset_dimensions()
                 for row in ws.iter_rows(values_only=True):
-                    if row is None:
-                        continue
                     vals = _trim_row([_serialize_cell(v) for v in row])
                     if vals is None:
                         continue
