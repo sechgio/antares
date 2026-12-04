@@ -63,8 +63,12 @@ function isRendererSource(file) {
 }
 
 function isNodeOnlySpecifier(specifier) {
-  return specifier === 'electron' || specifier.startsWith('electron/') || specifier.startsWith('node:') ||
-    NODE_BUILTINS.has(specifier.split('/')[0]);
+  return (
+    specifier === 'electron' ||
+    specifier.startsWith('electron/') ||
+    specifier.startsWith('node:') ||
+    NODE_BUILTINS.has(specifier.split('/')[0])
+  );
 }
 
 function checkRendererImports(file, source) {
@@ -121,16 +125,13 @@ function checkTree(cwd = ROOT) {
 }
 
 function render(violations) {
-  return violations
-    .map((v) => `  ✗ [${v.rule}] ${v.file}${v.line ? `:${v.line}` : ''} — ${v.message}`)
-    .join('\n');
+  return violations.map((v) => `  ✗ [${v.rule}] ${v.file}${v.line ? `:${v.line}` : ''} — ${v.message}`).join('\n');
 }
 
 function run(argv = process.argv.slice(2)) {
   const rangeIndex = argv.indexOf('--commits');
-  const violations = rangeIndex === -1
-    ? checkTree()
-    : checkCommitSubjects(commitsInRange(argv[rangeIndex + 1], argv[rangeIndex + 2]));
+  const violations =
+    rangeIndex === -1 ? checkTree() : checkCommitSubjects(commitsInRange(argv[rangeIndex + 1], argv[rangeIndex + 2]));
   if (violations.length > 0) {
     console.error(`\nReglas del repositorio incumplidas (${violations.length}):\n${render(violations)}\n`);
     process.exit(1);

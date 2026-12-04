@@ -16,9 +16,17 @@ function testMarkdownAllowlist() {
     'backend/x.py',
   ];
   eq(rules.checkMarkdown(allowed).length, 0, 'la allowlist pasa');
-  const rejected = rules.checkMarkdown(['PLAN.md', 'CODING_STANDARDS.md', 'docs/verification/README.md', 'docs/adr/sub/x.md']);
-  eq(rejected.map((v) => v.file).join(','), 'PLAN.md,CODING_STANDARDS.md,docs/verification/README.md,docs/adr/sub/x.md',
-    'planes, guías retiradas y subcarpetas se rechazan');
+  const rejected = rules.checkMarkdown([
+    'PLAN.md',
+    'CODING_STANDARDS.md',
+    'docs/verification/README.md',
+    'docs/adr/sub/x.md',
+  ]);
+  eq(
+    rejected.map((v) => v.file).join(','),
+    'PLAN.md,CODING_STANDARDS.md,docs/verification/README.md,docs/adr/sub/x.md',
+    'planes, guías retiradas y subcarpetas se rechazan',
+  );
 }
 
 function testMockDefaults() {
@@ -28,7 +36,14 @@ function testMockDefaults() {
     'export const save = vi.fn().mockReturnValue(1);',
     "vi.mock('@/x', () => ({ f: vi.fn().mockRejectedValueOnce(new Error('x')) }));",
   ].join('\n');
-  eq(rules.checkMockDefaults('a.test.ts', bad).map((v) => v.line).join(','), '1,2,3', 'las impl encadenadas a nivel de módulo disparan');
+  eq(
+    rules
+      .checkMockDefaults('a.test.ts', bad)
+      .map((v) => v.line)
+      .join(','),
+    '1,2,3',
+    'las impl encadenadas a nivel de módulo disparan',
+  );
   const good = [
     'const load = vi.fn(async () => null);',
     'const render = (cb = vi.fn().mockResolvedValue(undefined)) => cb;',
@@ -68,7 +83,14 @@ function testCommitSubjects() {
     { sha: 'd'.repeat(40), parents: 1, subject: 'arregla cosas' },
     { sha: 'e'.repeat(40), parents: 1, subject: 'feature: nope' },
   ];
-  eq(rules.checkCommitSubjects(commits).map((v) => v.file[0]).join(','), 'd,e', 'solo los asuntos libres disparan; merges exentos');
+  eq(
+    rules
+      .checkCommitSubjects(commits)
+      .map((v) => v.file[0])
+      .join(','),
+    'd,e',
+    'solo los asuntos libres disparan; merges exentos',
+  );
 
   const cwd = makeTempDir('antares-repo-rules-');
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
