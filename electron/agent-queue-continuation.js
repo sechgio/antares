@@ -3,6 +3,7 @@
 const { randomUUID } = require('node:crypto');
 const { ctx } = require('./agent-shared');
 const { MAX_TASK_CONTINUATIONS, transition, submitContinuation } = require('./agent-task-utils');
+const { canClaimQueueTask, isStopping } = require('./agent-task-control');
 
 async function pauseQueueFor(state, sessionId, reason) {
   await state.harness.commit(async (tx) => {
@@ -45,8 +46,7 @@ async function resumeHeldQueueTask(state, session, task, claimToken) {
   const claimed = await state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
     const current = doc.tasks[task.id];
-    if (!current || current.status !== 'pending' || doc.queues?.[task.session_id]?.paused ||
-      doc.tasks[current.origin_task_id]?.paused) return false;
+    if (!canClaimQueueTask(doc, current)) return false;
     const running = Object.values(doc.tasks).some(
       (other) => other.kind === 'queue' && other.session_id === task.session_id && other.status === 'delivering',
     );
@@ -65,9 +65,7 @@ async function resumeHeldQueueTask(state, session, task, claimToken) {
   try {
     await require('./agent-execution').ensureProvider(session.provider, session.model);
     await require('./agent-projection').ensureWatcher(session);
-    const placed = await submitContinuation(state, session, task, requestId);
-    if (require('./agent-task-control').isStopping({ id: task.id, active_run_id: runId })) return;
-    if (!placed) throw new Error('No se pudo reanudar el encargo de la cola');
+    await submitHeldContinuation(state, session, task, requestId, runId);
   } catch (err) {
     const message = require('./agent-execution')
       .sanitizeProviderError(String(err?.message || err))
@@ -84,6 +82,12 @@ async function resumeHeldQueueTask(state, session, task, claimToken) {
     }, ctx());
     await pauseQueueFor(state, task.session_id, 'continuation');
   }
+}
+
+async function submitHeldContinuation(state, session, task, requestId, runId) {
+  const placed = await submitContinuation(state, session, task, requestId);
+  if (!placed && !isStopping({ id: task.id, active_run_id: runId }))
+    throw new Error('No se pudo reanudar el encargo de la cola');
 }
 
 module.exports = { pauseQueueFor, holdQueueTask, resumeHeldQueueTask };

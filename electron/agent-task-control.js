@@ -28,6 +28,12 @@ function isStopping(task) {
   return stopping.get(task.id)?.runId === activeRunId(task);
 }
 
+function canClaimQueueTask(doc, task) {
+  return (
+    task?.status === 'pending' && !doc.queues?.[task.session_id]?.paused && !doc.tasks[task.origin_task_id]?.paused
+  );
+}
+
 async function submitTaskInput(state, id, conv, draft) {
   const admission = (async () => {
     const allowed = await state.harness.commit(async (tx) => {
@@ -160,4 +166,12 @@ async function appliedEffects(tx, conversationId, entry, uncertain) {
   return uncertain || next ? 'unknown' : 'none';
 }
 
-module.exports = { isStopping, setTaskPaused, stopTaskRun, submitTaskInput, summarizeTask, taskRequestId };
+module.exports = {
+  canClaimQueueTask,
+  isStopping,
+  setTaskPaused,
+  stopTaskRun,
+  submitTaskInput,
+  summarizeTask,
+  taskRequestId,
+};

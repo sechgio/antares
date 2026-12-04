@@ -64,8 +64,12 @@ function transition(task, to, reason) {
   task.updated_at = Date.now();
 }
 
+function runId(entry) {
+  return entry.id || randomUUID();
+}
+
 function recordRun(task, entry) {
-  const run = { ...entry, id: entry.id || randomUUID(), ...(task.late_due_at === entry.due_at ? { late: true } : {}) };
+  const run = { ...entry, id: runId(entry), ...(task.late_due_at === entry.due_at ? { late: true } : {}) };
   task.runs = Array.isArray(task.runs) ? task.runs.slice(-(MAX_RUNS - 1)) : [];
   task.runs.push(run);
   task.last_run_at = entry.at;
@@ -201,6 +205,12 @@ function queueBudgetHold(aborted, continuation, rounds) {
   return (Number(rounds) || 0) >= MAX_TASK_CONTINUATIONS;
 }
 
+function canContinueTask(aborted, continuation, rounds) {
+  return aborted && !!continuation &&
+    continuation.reason !== 'token_budget' && continuation.reason !== 'usd_budget' &&
+    rounds < MAX_TASK_CONTINUATIONS;
+}
+
 function latestTaskOutcome(entries) {
   const { shared } = require('./agent-shared');
   const start = entries.findLastIndex((entry) => {
@@ -290,5 +300,6 @@ module.exports = {
   submissionOutcome,
   deliveryAcceptance,
   queueBudgetHold,
+  canContinueTask,
   submitContinuation,
 };

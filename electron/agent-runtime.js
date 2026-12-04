@@ -2021,15 +2021,12 @@ async function _settleRecoveredApproval(approval) {
   const callId = providerCallId(approval.call_id);
   const method = String(approval.method || '');
 
-  const already = await _resultEntryFor(conv, callId);
-  if (already) return;
+  if (await recoveredApprovalSettled(conv, approval, callId)) return;
 
   let text;
   let isError = false;
   let diagnostics;
   if (approval.status === 'approved') {
-    const taskId = Number(dispatchTaskId(approval.call_id));
-    if (taskId && (await shared.state.harness.getTask(taskId, ctx()))?.abortRequested) return;
     try {
       text = await execution.dispatchApproved(approval, ctx());
       try {
@@ -2065,6 +2062,12 @@ async function _settleRecoveredApproval(approval) {
     },
     ctx(),
   );
+}
+
+async function recoveredApprovalSettled(conv, approval, callId) {
+  if (await _resultEntryFor(conv, callId)) return true;
+  const taskId = Number(dispatchTaskId(approval.call_id));
+  return approval.status === 'approved' && taskId && (await shared.state.harness.getTask(taskId, ctx()))?.abortRequested;
 }
 
 function tasksList(params) {

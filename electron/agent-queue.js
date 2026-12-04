@@ -11,13 +11,13 @@ const {
   deliveryAcceptance,
   transition,
   submissionOutcome,
-  MAX_TASK_CONTINUATIONS,
   queueBudgetHold,
   submitContinuation,
+  canContinueTask,
   TASK_REPORT_PROMPT,
 } = require('./agent-task-utils');
 const { pauseQueueFor, holdQueueTask, resumeHeldQueueTask } = require('./agent-queue-continuation');
-const { isStopping, submitTaskInput, summarizeTask, taskRequestId } = require('./agent-task-control');
+const { canClaimQueueTask, isStopping, submitTaskInput, summarizeTask, taskRequestId } = require('./agent-task-control');
 
 const MAX_QUEUE_ITEMS = 50;
 const MAX_QUEUE_ITEMS_PER_TURN = 5;
@@ -196,12 +196,7 @@ async function settleQueueTask(state, session, task, claimToken) {
   if (submission.status === 'done') return settleQueueResult(state, session, task, submission, at);
   const aborted = submission.status === 'unanswered' && String(submission.reason) === 'aborted';
   const rounds = Number(task.continuation_rounds) || 0;
-  const resumable =
-    aborted &&
-    !!session.continuation &&
-    session.continuation.reason !== 'token_budget' &&
-    session.continuation.reason !== 'usd_budget' &&
-    rounds < MAX_TASK_CONTINUATIONS;
+  const resumable = canContinueTask(aborted, session.continuation, rounds);
   if (resumable) {
     const baseRequestId = String(task.current_request_id || queueRequestId(task));
     const nextRequestId = baseRequestId + ':cont' + String(rounds + 1);
@@ -314,8 +309,7 @@ async function startQueueTask(state, session, task, claimToken) {
   const claimed = await state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
     const current = doc.tasks[task.id];
-    if (!current || current.status !== 'pending' || doc.queues?.[task.session_id]?.paused ||
-      doc.tasks[current.origin_task_id]?.paused) return false;
+    if (!canClaimQueueTask(doc, current)) return false;
     const running = Object.values(doc.tasks).some(
       (other) => other.kind === 'queue' && other.session_id === task.session_id && other.status === 'delivering',
     );

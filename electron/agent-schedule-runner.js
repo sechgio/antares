@@ -11,7 +11,7 @@ const {
   submissionOutcome,
   deliveryAcceptance,
   MAX_STOP_REASON_CHARS,
-  MAX_TASK_CONTINUATIONS,
+  canContinueTask,
   submitContinuation,
   TASK_REPORT_PROMPT,
   consecutiveFailures,
@@ -118,12 +118,7 @@ async function settleScheduledTask(state, session, task) {
   }
   const aborted = submissionAborted(submission);
   const rounds = Number(task.continuation_rounds) || 0;
-  const resumable =
-    aborted &&
-    session.continuation &&
-    session.continuation.reason !== 'token_budget' &&
-    session.continuation.reason !== 'usd_budget' &&
-    rounds < MAX_TASK_CONTINUATIONS;
+  const resumable = canContinueTask(aborted, session.continuation, rounds);
   if (resumable) {
     const nextRequestId = requestId + ':cont' + String(rounds + 1);
     const placed = await submitContinuation(state, session, task, nextRequestId);
@@ -310,6 +305,11 @@ function ownsScheduleClaim(task) {
   return task?.status === 'delivering' && task.claim_id === claimToken;
 }
 
+function isDueSchedule(task) {
+  return task.kind !== 'queue' && task.status === 'pending' && !task.paused && !task.trigger &&
+    !(task.due_at > Date.now()) && !(task.retry_at > Date.now());
+}
+
 async function tick() {
   if (!shared.state || ticking) return;
   const state = shared.state;
@@ -324,15 +324,7 @@ async function tick() {
       await settleScheduledTask(state, session, task);
     }
     for (const task of Object.values(doc?.tasks || {})) {
-      if (
-        task.kind === 'queue' ||
-        task.status !== 'pending' ||
-        task.paused ||
-        task.trigger ||
-        task.due_at > Date.now() ||
-        task.retry_at > Date.now()
-      )
-        continue;
+      if (!isDueSchedule(task)) continue;
       const sessionDoc = await state.harness.snapshot(state.SessionsDoc, ctx());
       const session = sessionDoc.sessions[task.target_session_id || task.session_id];
       if (!session || session.deleted) {

@@ -470,7 +470,7 @@ async function respondToTask(params = {}) {
         whenBusy: 'followUp',
       },
     );
-    if (!placed) return { answered: false, id };
+    return { answered: !!placed, id };
   } catch (err) {
     const message = require('./agent-execution')
       .sanitizeProviderError(String((err && err.message) || err))
@@ -484,7 +484,6 @@ async function respondToTask(params = {}) {
     }, ctx());
     throw err;
   }
-  return { answered: true, id };
 }
 
 module.exports = {
