@@ -30,6 +30,7 @@ import {
   interfaceFontFor,
   applyThemeToCSS,
   composeTheme,
+  composeThemePreferences,
   hasCachedThemeCSS,
   normalizeThemeDensity,
   normalizeHexColor,
@@ -247,7 +248,7 @@ export default function AppearanceView() {
   const buildThemePayload = (): ThemeConfig => {
     const base = theme || ({} as ThemeConfig);
     return {
-      ...composeTheme(base, mode, accent),
+      ...composeThemePreferences(base, mode, accent),
       pointer_cursors: String(pointerCursors),
       sidebar_translucent: String(sidebarTranslucent),
       contrast: String(contrast),
