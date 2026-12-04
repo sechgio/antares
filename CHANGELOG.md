@@ -269,6 +269,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Guardar un documento de Canvas existente evita recorrer el catálogo. Si varios archivos heredados tienen el mismo identificador interno, el guardado conserva todos los originales.
 - Canvas conserva el archivo original al fallar el guardado de un documento con nombre de archivo heredado, y conserva el historial y los datos de recuperación si el documento no puede eliminarse.
 - Al iniciar, Canvas conserva un documento con nombre de archivo heredado cuando su copia de recuperación es más antigua.
+- La limpieza de imágenes de Canvas conserva las referencias en archivos de recuperación y se pospone cuando queda una lectura pendiente. Los archivos sin cambios reutilizan el resultado del escaneo.
 - La búsqueda en conversaciones del Agente cede el proceso principal entre páginas de historial cuando la lectura se prolonga.
 - El agente escribe textos largos más rápido con el teclado de Windows y detiene la escritura de escritorio si cambia la ventana activa.
 - El agente confirma que Windows activó la ventana solicitada y pide un destino preciso si el título coincide con varias ventanas.
