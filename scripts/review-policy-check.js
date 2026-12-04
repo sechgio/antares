@@ -266,7 +266,7 @@ function evaluatePolicy(pr, meta = {}) {
       'Alcance declarado',
       effectiveLines <= SIZE_WARN || sizeExempt || /cambio amplio/i.test(body),
       effectiveLines <= SIZE_WARN ? 'Diff acotado' : 'Declarado con `cambio amplio:` o la etiqueta `size/exempt`',
-      `${effectiveLines} líneas efectivas (>${SIZE_WARN}) sin \`cambio amplio:\` en el cuerpo ni etiqueta \`${EXEMPT_LABEL}\`. Declara la excepción del AGENTS.md o parte el PR.`,
+      `${effectiveLines} líneas efectivas (>${SIZE_WARN}) sin \`cambio amplio:\` en el cuerpo ni etiqueta \`${EXEMPT_LABEL}\`. Parte el PR o declara en el cuerpo \`cambio amplio: <archivos> — <por qué no hay vía mínima> — <riesgo> — <verificación>\` y separa el commit estructural del funcional. Desde ${SIZE_LARGE} líneas bloquea salvo con \`${EXEMPT_LABEL}\`.`,
     );
   }
 
