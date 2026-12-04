@@ -12,6 +12,7 @@ import { memoryCorrection, memoryText } from './memoryCorrection';
 const scopeLabels = { general: 'Memoria general', bot: 'Bot', shared: 'Compartido con este Bot' };
 const editsNextStep = (item: AgentMemoryItem, via: AgentMemoryConsultation['via']) =>
   item.kind === 'workstream' && item.workstream_status === 'activo' && via === 'context';
+const consultationKey = (id: string, version: number, via: AgentMemoryConsultation['via']) => `${id}:${version}:${via}`;
 
 export default function ResponseMemoryMenu({
   sessionId,
@@ -27,7 +28,7 @@ export default function ResponseMemoryMenu({
   const [items, setItems] = useState<AgentMemoryConsultation[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [editing, setEditing] = useState<{ item: AgentMemoryItem; text: string } | null>(null);
+  const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
   const title = useId();
 
   const close = () => {
@@ -125,7 +126,7 @@ export default function ResponseMemoryMenu({
           )}
           <ul className="max-h-[60vh] divide-y divide-[var(--border-subtle)] overflow-y-auto">
             {items.map(({ id, version, scope, title, text, confidence, via, message_origin: origin, current }) => (
-              <li key={`${id}:${version}:${via}`} className="space-y-1 py-2 text-sm">
+              <li key={consultationKey(id, version, via)} className="space-y-1 py-2 text-sm">
                 <p className="font-medium">
                   {' '}
                   {title ?? 'Recuerdo no disponible'} <span className="font-normal">· v{version}</span>
@@ -151,7 +152,7 @@ export default function ResponseMemoryMenu({
                     Abrir mensaje de origen
                   </Button>
                 )}
-                {current && editing?.item.id === id && editing.item.version === current.version ? (
+                {current && editing?.key === consultationKey(id, version, via) ? (
                   <form
                     className="space-y-1"
                     onSubmit={(event) => {
@@ -169,17 +170,20 @@ export default function ResponseMemoryMenu({
                   >
                     <Textarea
                       aria-label={`Corregir ${current.title}`}
+                      className="w-full"
                       rows={3}
                       maxLength={editsNextStep(current, via) ? 300 : 2000}
                       value={editing.text}
                       onChange={(event) => setEditing({ ...editing, text: event.target.value })}
                     />
-                    <Button type="submit" size="sm" variant="secondary" disabled={busy || !editing.text.trim()}>
-                      Guardar corrección
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
-                      Cancelar
-                    </Button>
+                    <div className="flex flex-wrap gap-1">
+                      <Button type="submit" size="sm" variant="secondary" disabled={busy || !editing.text.trim()}>
+                        Guardar corrección
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                        Cancelar
+                      </Button>
+                    </div>
                   </form>
                 ) : (
                   current && (
@@ -190,7 +194,7 @@ export default function ResponseMemoryMenu({
                         disabled={busy}
                         onClick={() =>
                           setEditing({
-                            item: current,
+                            key: consultationKey(id, version, via),
                             text:
                               current.kind === 'workstream' && editsNextStep(current, via)
                                 ? current.next_step

@@ -876,7 +876,11 @@ async function main() {
         'request = json.load(sys.stdin)',
         'method, params = request["method"], request["params"]',
         'try:',
-        '    result = agent_internal.HANDLERS[method](params)',
+        '    if method == "test_remember":',
+        '        message_id = params.get("context", {}).get("memory_message_id")',
+        '        result = with_store.remember(params["session_id"], params["params"], message_id=message_id)',
+        '    else:',
+        '        result = agent_internal.HANDLERS[method](params)',
         '    print(json.dumps(result))',
         'finally:',
         '    with_store.close()',
@@ -886,7 +890,7 @@ async function main() {
         ['run', '--project', '.', '--locked', '--extra', 'dev', 'python', '-c', script, dir],
         {
           cwd: path.resolve(__dirname, '..'),
-          env: { ...process.env, LOCALAPPDATA: dir, XDG_DATA_HOME: dir },
+          env: { ...process.env, LOCALAPPDATA: dir, XDG_DATA_HOME: dir, PYTHONUTF8: '1' },
           input: JSON.stringify({ method, params }),
           encoding: 'utf8',
           windowsHide: true,
@@ -902,6 +906,14 @@ async function main() {
     const dbPath = path.join(dir, 'agent.sqlite');
     let selections = 0;
     const memoryBridge = (method, params) => {
+      if (method === 'agent_internal_tools') return bridge(method, params).then((result) => ({
+        ...result, tools: [...result.tools, {
+          name: 'memory_remember', kind: 'backend', module: 'agent', description: 'Guarda un recuerdo',
+          gated: false, inputSchema: { type: 'object', properties: {} },
+        }],
+      }));
+      if (method === 'agent_internal_dispatch' && params.name === 'memory_remember')
+        return { result: JSON.stringify({ remembered: memoryBackend('test_remember', params) }) };
       if (method === 'agent_internal_memory_context') selections++;
       return ['agent_internal_memory_revision', 'agent_internal_memory_context', 'agent_internal_memory_consulted'].includes(method)
         ? memoryBackend(method, params)
@@ -1094,10 +1106,24 @@ async function main() {
       await send(resumed, 'Retoma el informe norte', reportAnswer);
       assert((await lastAnswer()) === 'Retomo con N-1 y reviso los anexos A.',
         'el Bot con proveedor sintético retoma el expediente correcto sin aclaraciones ni contexto del sur');
-      await send(resumed, 'Hoy usa otra plantilla, T-9', reportAnswer);
+      await runtime.handlers.agent_tools_set({ session_id: resumed.id, names: ['memory_remember'] });
+      faux.setResponses([
+        fauxAssistantMessage([fauxToolCall('memory_remember', {
+          kind: 'preference', title: 'Plantilla preferida', content: 'La plantilla habitual del usuario es T-9',
+        }), fauxToolCall('memory_remember', {
+          kind: 'fact', title: 'Unidad de inspección', content: 'La unidad de inspección es Central',
+        })], { stopReason: 'toolUse' }),
+        (context) => fauxAssistantMessage(reportAnswer(context)),
+      ]);
+      await runtime.handlers.agent_message_send({
+        session_id: resumed.id, content: 'Hoy usa otra plantilla, T-9. La unidad de inspección es Central.',
+      });
+      assert(await waitIdle(resumed.id, 45000), 'termina el encargo puntual con intento de guardar la preferencia');
       assert((await lastAnswer()) === 'Usaré T-9 en este encargo.', 'la petición puntual gana en el turno actual');
       const stored = memoryBackend('agent_memory_list', {});
-      assert(!JSON.stringify(stored).includes('T-9'), 'el encargo puntual no crea una memoria global');
+      assert(!stored.items.some((entry) => entry.content?.includes('T-9')), 'el encargo puntual no crea una memoria global');
+      const permanent = stored.items.find((entry) => entry.content === 'La unidad de inspección es Central');
+      assert(!!permanent?.source.message_id, 'el hecho duradero sí se guarda con su cita');
     } finally {
       await runtime.shutdown();
       if (previousTurnLog === undefined) delete process.env.TURN_LOG_PATH;

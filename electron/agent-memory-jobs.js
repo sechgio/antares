@@ -1,6 +1,6 @@
 'use strict';
 
-const { shared, ctx, conversation, sessions, bridge } = require('./agent-shared');
+const { shared, ctx, conversation, sessions, bridge, validation } = require('./agent-shared');
 const { promotable, redactSecrets } = require('./agent-compaction');
 
 let dreamCheckAt = 0;
@@ -243,14 +243,19 @@ async function recentMessages(session) {
   return messages;
 }
 
+function isTemporaryRequest(text, quote = '') {
+  return String(text || '').split(/\n|[.!?]\s+/).some((part) => {
+    const sentence = part.trim();
+    return TEMPORARY_REQUEST.test(sentence) && (sentence.includes(quote) || quote.includes(sentence));
+  });
+}
+
 function citeCandidate(title, quote, evidence) {
   if (!promotable(title, 120) || !promotable(quote, 240)) return undefined;
   const content = quote.trim();
   if (/[?¿]/.test(content)) return undefined;
   const source = evidence.findLast(({ text }) => text.includes(content));
-  const temporary = source?.text.split(/\n|[.!?]\s+/)
-    .some((sentence) => sentence.includes(content) && TEMPORARY_REQUEST.test(sentence.trim()));
-  return source && !temporary && { title: title.trim(), content, message_id: source.id };
+  return source && !isTemporaryRequest(source.text, content) && { title: title.trim(), content, message_id: source.id };
 }
 
 async function citedCompactionItems(session, items) {
@@ -265,8 +270,10 @@ async function citedCompactionItems(session, items) {
 async function rememberSource(sessionId, content) {
   const session = (await sessions())[sessionId];
   if (!session || session.deleted || session.incognito || session.delegation) return undefined;
-  const evidence = captureEvidence(await recentMessages(session), session);
-  const citation = citeCandidate('Recuerdo', content, evidence);
+  const messages = await recentMessages(session);
+  const citation = citeCandidate('Recuerdo', content, captureEvidence(messages, session));
+  if (!citation && isTemporaryRequest(messages.findLast((message) => message.role === 'user')?.content))
+    throw validation('La indicación puntual se aplica al encargo. Para guardar otro dato, cita la afirmación duradera del usuario.');
   return citation && { memory_message_id: citation.message_id };
 }
 
