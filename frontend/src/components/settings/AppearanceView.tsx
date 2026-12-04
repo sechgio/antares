@@ -123,7 +123,7 @@ export default function AppearanceView() {
   const presetListRef = useRef<HTMLDivElement | null>(null);
   const [theme, setTheme] = useState<ThemeConfig | null>(null);
   const [presets, setPresets] = useState<string[]>([]);
-  const [mode, setMode] = useState<ThemeMode>('dark');
+  const [mode, setMode] = useState<ThemeMode>('light');
   const [accent, setAccent] = useState(CUSTOM_ACCENT_KEY);
   const [presetOpen, setPresetOpen] = useState(false);
   const [pointerCursors, setPointerCursors] = useState(false);
@@ -157,7 +157,7 @@ export default function AppearanceView() {
 
     const initialTheme = cachedTheme || backendTheme || DEFAULT_THEME;
     const { nextMode, nextAccent } = commitThemeState(initialTheme, {
-      mode: 'dark',
+      mode: 'light',
       contrast: 60,
       interfaceFontSize: 13,
       codeFontSize: 12,
@@ -275,7 +275,7 @@ export default function AppearanceView() {
     try {
       const resetTheme = await api.resetTheme();
       const { nextMode, nextAccent } = commitThemeState(resetTheme, {
-        mode: 'dark',
+        mode: 'light',
         contrast: 60,
         interfaceFontSize: 13,
         codeFontSize: 12,

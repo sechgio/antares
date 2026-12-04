@@ -10,7 +10,7 @@
         }
       }
     }
-    var mode = localStorage.getItem('hc_theme_mode');
+    var mode = localStorage.getItem('hc_theme_mode') || 'light';
     if (mode) {
       root.dataset.themeMode = mode;
       var isLightMode = mode === 'light';

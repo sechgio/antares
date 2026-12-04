@@ -431,7 +431,7 @@ export function bootThemeFromBackend(fetchTheme: () => Promise<ThemeConfig>): ()
     .then((theme) => {
       if (cancelled || !theme) return;
       if (activeCacheSignature() !== cacheAtBoot) return;
-      const mode = (theme.mode as ThemeMode) || 'dark';
+      const mode = (theme.mode as ThemeMode) || 'light';
       applyThemeToCSS(theme, mode, accentKeyForTheme(theme));
     })
     .catch(() => {
