@@ -255,6 +255,19 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Al ceder un expediente a otro Bot, el mensaje indica qué ficha debe consultar el destinatario.
 - Las salas de Bots reintentan entregar el turno al abrirse o recuperarse. Si falla la entrega del resumen de cierre, Antares la intenta de nuevo al reabrir.
 - Una delegación retomada recibe sus propios avisos de continuación automática, aunque ya haya recibido avisos en rondas anteriores.
+- La importación de Excel procesa las hojas dispersas sin rellenar todas las filas hasta la última columna y recupera los datos que quedan fuera del rango declarado por el archivo.
+- La importación de Informes técnicos e Informes v2 lee solo las columnas con cabecera y conserva filas que contienen ceros o valores falsos.
+- Las instancias de Canvas heredan el tamaño final de su componente aunque también se muevan en el mismo gesto. La actualización tarda menos al redimensionar muchos componentes a la vez.
+- El panel Capas de Canvas mantiene visibles los nombres de los grupos profundamente anidados y evita recorrer sus ascendientes varias veces al seleccionar o buscar capas.
+- Las exportaciones PDF que repiten el mismo HTML reutilizan el documento en caché sin procesar otra vez las imágenes y el marcado.
+- Los documentos de Canvas vuelven a aparecer al actualizar la lista después de que otro proceso libere el archivo.
+- Canvas espera a confirmar que el documento falta en disco antes de propagar un borrado. Si el archivo está bloqueado, conserva la copia sincronizada y el guardado pendiente.
+- Tras un borrado confirmado, Canvas descarta los datos de recuperación anteriores aunque la limpieza falle o la app se cierre antes de terminar. Una edición de recuperación escrita después sigue disponible.
+- Canvas muestra el nombre del documento y reconoce su identificador en archivos grandes con campos en un orden distinto o caracteres Unicode escapados.
+- Guardar un documento de Canvas existente evita recorrer el catálogo. Si varios archivos heredados tienen el mismo identificador interno, el guardado conserva todos los originales.
+- Canvas conserva el archivo original al fallar el guardado de un documento con nombre de archivo heredado, y conserva el historial y los datos de recuperación si el documento no puede eliminarse.
+- Al iniciar, Canvas conserva un documento con nombre de archivo heredado cuando su copia de recuperación es más antigua.
+- La búsqueda en conversaciones del Agente cede el proceso principal entre páginas de historial cuando la lectura se prolonga.
 - El agente escribe textos largos más rápido con el teclado de Windows y detiene la escritura de escritorio si cambia la ventana activa.
 - El agente confirma que Windows activó la ventana solicitada y pide un destino preciso si el título coincide con varias ventanas.
 - La vista previa de órdenes de trabajo aplica la cuadrícula de fotos de la plantilla, incluida la de nueve fotos.

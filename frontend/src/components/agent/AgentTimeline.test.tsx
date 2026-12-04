@@ -1389,7 +1389,7 @@ it('guarda los ajustes de Design solo con una acción del usuario sobre el ifram
     await waitFor(() => expect(action).toHaveBeenCalledWith(expect.objectContaining({
       action: 'save_design_adjustments', sha256: 'h1', adjustments, artifact_id: 'a1', session_id: 's1',
     })));
-    expect(await screen.findByTitle('Borrador')).toHaveAttribute('src', 'http://127.0.0.1:4100/page/h2/content.html');
+    await waitFor(() => expect(screen.getByTitle('Borrador')).toHaveAttribute('src', 'http://127.0.0.1:4100/page/h2/content.html'));
   } finally {
     action.mockRestore();
   }

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createLayer } from '../constants';
 import { useCanvasHistory } from '../hooks/useCanvasHistory';
 import { useGestureBaselines } from '../hooks/useGestureBaselines';
+import { createComponentFromLayer, instantiateComponent } from '../ops/components';
 import { createGuide, moveGuide } from '../ops/guides';
 import { createEmptyDocument } from '../types';
 
@@ -48,6 +49,44 @@ describe('useGestureBaselines', () => {
     });
 
     expect(result.current.history.document.layers[0]?.cssVars['--translate-x']).toBe('40mm');
+  });
+
+  it.each([false, true])('inherits the final master size when the instance also moves: %s', (moveInstance) => {
+    const base = createEmptyDocument('Test');
+    const master = createComponentFromLayer(createLayer('rect', { pageIndex: 0 }), base);
+    const { instance } = instantiateComponent(master, base, { '--translate-x': '20mm' });
+    base.layers = [master, instance];
+    const masterWidth = master.cssVars['--width'];
+
+    const { result } = renderHook(() => {
+      const history = useCanvasHistory(base);
+      const gesture = useGestureBaselines({ history, pageIndex: 0 });
+      return { history, gesture };
+    });
+
+    const resized = { ...master, cssVars: { ...master.cssVars, '--width': '85mm' } };
+    const moved = moveInstance
+      ? { ...instance, cssVars: { ...instance.cssVars, '--translate-x': '40mm' } }
+      : instance;
+    act(() => {
+      const { gesture } = result.current;
+      gesture.setPageLayersLive(base.layers);
+      gesture.setPageLayersLive([resized, moved]);
+      gesture.commitPageLayersGesture();
+    });
+
+    const committed = result.current.history.document.layers[1];
+    expect(committed?.cssVars['--width']).toBe('85mm');
+    expect(committed?.meta?.overrideVars?.['--width']).toBeUndefined();
+    expect(committed?.cssVars['--translate-x']).toBe(moveInstance ? '40mm' : '20mm');
+    expect(committed?.meta?.overrideVars?.['--translate-x']).toBe(moveInstance ? '40mm' : '20mm');
+    expect(result.current.history.past).toHaveLength(1);
+
+    act(() => result.current.history.undo());
+    expect(result.current.history.document.layers[1]?.cssVars['--width']).toBe(masterWidth);
+    expect(result.current.history.document.layers[1]?.cssVars['--translate-x']).toBe('20mm');
+    act(() => result.current.history.redo());
+    expect(result.current.history.document.layers[1]).toEqual(committed);
   });
 
   it('onDocumentChangeLive coalesces repeated guide nudges into one undo entry', () => {

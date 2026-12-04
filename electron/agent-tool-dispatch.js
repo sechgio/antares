@@ -34,6 +34,7 @@ const DISPATCH_POLL_INTERVAL_MS = 400;
 const DISPATCH_POLL_MAX_FAILURES = 8;
 const DISPATCH_POLL_ERROR_BACKOFF_MAX_MS = 4000;
 const DISPATCH_POLL_DEADLINE_MS = require('../shared/ipc-method-catalog').TIMEOUTS.heavy;
+const SESSION_HISTORY_SLICE_MS = 8;
 
 const INTERRUPTED_RESULT = shared.INTERRUPTED_RESULT;
 const dispatchWaiters = new Map();
@@ -85,6 +86,7 @@ async function collectSessionHistory(candidates, { automatic, ranked, words, lim
   const docs = [];
   let searched = 0;
   let truncated = automatic && candidates.length > 12;
+  let sliceStartedAt = performance.now();
   for (const session of automatic ? candidates.slice(0, 12) : candidates) {
     if (context?.abortSignal?.aborted) throw aborted();
     const conv = await shared.state.harness.conversation(session.conversationId, context);
@@ -120,6 +122,11 @@ async function collectSessionHistory(candidates, { automatic, ranked, words, lim
         }
       }
       cursor = page.nextCursor;
+      if (performance.now() - sliceStartedAt >= SESSION_HISTORY_SLICE_MS) {
+        await new Promise((resolve) => setImmediate(resolve));
+        if (context?.abortSignal?.aborted) throw aborted();
+        sliceStartedAt = performance.now();
+      }
       if (matches.length >= limit) break;
       if (!cursor) break;
     }

@@ -179,7 +179,7 @@ export const LayerRow = memo(function LayerRow({
             capasDropPosition(layer, e.clientY, rect.top, rect.height),
           );
         }}
-        style={{ paddingLeft: `${8 + depth * 16}px` }}
+        style={{ paddingLeft: `min(${8 + depth * 16}px, 30%)` }}
       >
         {hasChildren ? (
           <Button variant="none" size="none"

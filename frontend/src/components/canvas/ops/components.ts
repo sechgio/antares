@@ -123,21 +123,33 @@ export function applyInstanceOverrides(
   } as LayerCssVars;
 }
 
+function deriveInstanceOverrides(
+  cssVars: LayerCssVars,
+  base: Partial<LayerCssVars>,
+  prevOverrides: Partial<LayerCssVars>,
+  previousCssVars?: LayerCssVars,
+): Partial<LayerCssVars> {
+  const overrideVars: Partial<LayerCssVars> = previousCssVars ? { ...prevOverrides } : {};
+  const keys = Object.keys(previousCssVars ? { ...previousCssVars, ...cssVars } : cssVars);
+  for (const key of keys) {
+    const value = cssVars[key];
+    if (previousCssVars && value === previousCssVars[key]) continue;
+    if (value === undefined || value === base[key]) delete overrideVars[key];
+    else overrideVars[key] = value;
+  }
+  return overrideVars;
+}
+
 export function bakeInstanceOverrides(
   instance: CanvasLayer,
   master: CanvasLayer | undefined,
   data?: Record<string, unknown>,
+  previousCssVars?: LayerCssVars,
 ): CanvasLayer {
   if (!instance.meta?.instanceOf) return instance;
-  const base = master
-    ? masterBaseCssVars(master, instance, undefined, data)
-    : ({} as LayerCssVars);
-  const overrideVars: Partial<LayerCssVars> = {};
-  for (const [key, value] of Object.entries(instance.cssVars)) {
-    if (value === undefined) continue;
-    if (value !== base[key]) overrideVars[key] = value;
-  }
+  const base = master ? masterBaseCssVars(master, instance, undefined, data) : {};
   const prevOverrides = instance.meta.overrideVars ?? {};
+  const overrideVars = deriveInstanceOverrides(instance.cssVars, base, prevOverrides, previousCssVars);
   if (cssVarsEqual(prevOverrides, overrideVars)) {
     const resolved = applyInstanceOverrides(instance, master, data);
     if (cssVarsEqual(instance.cssVars, resolved)) return instance;
@@ -156,16 +168,64 @@ export function bakeInstanceOverrides(
   };
 }
 
-export function bakeAllInstances(doc: CanvasDocument, data?: Record<string, unknown>): CanvasDocument {
-  let changed = false;
-  const layers = doc.layers.map((layer) => {
-    if (!layer.meta?.instanceOf) return layer;
-    const master = findComponentMaster(doc.layers, layer.meta.instanceOf);
-    const next = bakeInstanceOverrides(layer, master, data);
-    if (next !== layer) changed = true;
-    return next;
-  });
-  return changed ? { ...doc, layers } : doc;
+function baselineLayerLookup(baseline: CanvasDocument | undefined): (id: string) => CanvasLayer | undefined {
+  let baselineById: Map<string, CanvasLayer> | undefined;
+  return function getBaselineLayer(id) {
+    if (!baselineById) {
+      baselineById = new Map();
+      for (const layer of baseline?.layers ?? []) {
+        const layerId = layer.id;
+        if (!baselineById.has(layerId)) baselineById.set(layerId, layer);
+      }
+    }
+    return baselineById.get(id);
+  };
+}
+
+function updateComponentInstances(
+  doc: CanvasDocument,
+  update: (instance: CanvasLayer, masterId: string) => CanvasLayer,
+): CanvasDocument {
+  let layers: CanvasLayer[] | undefined;
+  for (const [index, layer] of doc.layers.entries()) {
+    const masterId = layer.meta?.instanceOf;
+    if (masterId === undefined) continue;
+    const next = update(layer, masterId);
+    if (next === layer) continue;
+    layers ??= doc.layers.slice();
+    layers[index] = next;
+  }
+  return layers ? { ...doc, layers } : doc;
+}
+
+function bakeGestureInstance(
+  instance: CanvasLayer,
+  previous: CanvasLayer | undefined,
+  layers: CanvasLayer[],
+  masterId: string,
+): CanvasLayer {
+  if (previous && (previous.cssVars === instance.cssVars || cssVarsEqual(previous.cssVars, instance.cssVars))) {
+    return instance;
+  }
+  const master = findComponentMaster(layers, masterId);
+  return bakeInstanceOverrides(instance, master, undefined, master ? previous?.cssVars : undefined);
+}
+
+export function bakeAllInstances(doc: CanvasDocument, baseline: CanvasDocument): CanvasDocument {
+  const getPrevious = baselineLayerLookup(baseline);
+  return updateComponentInstances(doc, (layer, masterId) =>
+    bakeGestureInstance(layer, getPrevious(layer.id), doc.layers, masterId),
+  );
+}
+
+function syncInstance(
+  layer: CanvasLayer,
+  master: CanvasLayer | undefined,
+  data?: Record<string, unknown>,
+): CanvasLayer {
+  if (!master) return layer;
+  const cssVars = applyInstanceOverrides(layer, master, data);
+  return cssVarsEqual(layer.cssVars, cssVars) ? layer : { ...layer, cssVars };
 }
 
 export function syncComponentToInstances(
@@ -174,15 +234,15 @@ export function syncComponentToInstances(
   nextMaster: CanvasLayer,
   data?: Record<string, unknown>,
 ): CanvasDocument {
-  let changed = false;
-  const layers = doc.layers.map((layer) => {
-    if (layer.meta?.instanceOf !== masterId) return layer;
-    const nextCss = applyInstanceOverrides(layer, nextMaster, data);
-    if (cssVarsEqual(layer.cssVars, nextCss)) return layer;
-    changed = true;
-    return { ...layer, cssVars: nextCss };
-  });
-  return changed ? { ...doc, layers } : doc;
+  return updateComponentInstances(doc, (layer, id) =>
+    syncInstance(layer, id === masterId ? nextMaster : undefined, data),
+  );
+}
+
+function masterAppearanceChanged(prev: CanvasLayer | undefined, next: CanvasLayer): boolean {
+  return !prev
+    || (prev.cssVars !== next.cssVars && !cssVarsEqual(prev.cssVars, next.cssVars))
+    || !variantsEqual(prev.meta?.variants, next.meta?.variants);
 }
 
 export function syncComponentFromLayer(
@@ -194,10 +254,14 @@ export function syncComponentFromLayer(
   if (next.meta?.instanceOf) return doc;
   const masterId = next.meta?.componentId;
   if (!masterId) return doc;
-  if (prev && cssVarsEqual(prev.cssVars, next.cssVars) && variantsEqual(prev.meta?.variants, next.meta?.variants)) {
-    return doc;
-  }
+  if (!masterAppearanceChanged(prev, next)) return doc;
   return syncComponentToInstances(doc, masterId, next, data);
+}
+
+function changedMasterId(layer: CanvasLayer, getPrevious: (id: string) => CanvasLayer | undefined): string | undefined {
+  const masterId = layer.meta?.componentId;
+  if (!masterId || layer.meta?.instanceOf) return undefined;
+  return masterAppearanceChanged(getPrevious(layer.id), layer) ? masterId : undefined;
 }
 
 export function syncChangedMasters(
@@ -205,13 +269,15 @@ export function syncChangedMasters(
   baseline: CanvasDocument | undefined,
   data?: Record<string, unknown>,
 ): CanvasDocument {
-  let out = doc;
+  const getPrevious = baselineLayerLookup(baseline);
+  const changed = new Map<string, CanvasLayer>();
   for (const layer of doc.layers) {
-    if (!layer.meta?.componentId || layer.meta.instanceOf) continue;
-    const prev = baseline?.layers.find((l) => l.id === layer.id);
-    out = syncComponentFromLayer(out, prev, layer, data);
+    const id = changedMasterId(layer, getPrevious);
+    if (id) changed.set(id, layer);
   }
-  return out;
+  return changed.size
+    ? updateComponentInstances(doc, (layer, id) => syncInstance(layer, changed.get(id), data))
+    : doc;
 }
 
 export function resetInstanceOverrides(

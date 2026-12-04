@@ -465,19 +465,19 @@ def setup_process(ipc: IPCProcess, fixtures: dict[str, Any]) -> dict[str, Any]:
     setup["canvas_document"] = canvas
     setup["canvas_id"] = canvas.get("id", "missing") if isinstance(canvas, dict) else "missing"
 
-    technical = result("technical_reports_create", {}).get("report", {})
+    technical = result("technical_reports_create", {}).get("item", {})
     setup["technical_report"] = technical
     setup["technical_id"] = (
         technical.get("id", "missing") if isinstance(technical, dict) else "missing"
     )
 
-    informe = result("informes_v2_create", {}).get("report", {})
+    informe = result("informes_v2_create", {}).get("item", {})
     setup["informe_report"] = informe
     setup["informe_id"] = (
         informe.get("id", "missing") if isinstance(informe, dict) else "missing"
     )
 
-    ficha = result("fichas_tecnicas_create", {}).get("ficha", {})
+    ficha = result("fichas_tecnicas_create", {}).get("item", {})
     setup["ficha_id"] = ficha.get("id", "missing") if isinstance(ficha, dict) else "missing"
 
     panel_result = result(
