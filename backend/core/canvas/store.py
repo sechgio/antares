@@ -249,10 +249,18 @@ class CanvasStore:
             raise ValueError(f"{kind} spill must be an object")
         return raw
 
+    def _document_spill_target(self, doc_id: str) -> Path:
+        target = self._path_for(doc_id)
+        try:
+            target.lstat()
+        except FileNotFoundError:
+            return self._find_path_by_inner_id(doc_id) or target
+        return target
+
     def _recover_document_spill(self, spill_path: Path) -> None:
         doc_id = spill_path.stem.removeprefix(DOCUMENT_SPILL_PREFIX)
         try:
-            raw = self._load_recoverable_spill(spill_path, self._path_for(doc_id), "document")
+            raw = self._load_recoverable_spill(spill_path, self._document_spill_target(doc_id), "document")
             if raw is None:
                 return
             document = normalize_document(raw)

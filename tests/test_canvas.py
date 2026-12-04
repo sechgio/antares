@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -546,6 +547,34 @@ def test_stale_document_spill_is_still_discarded(tmp_path: Path, monkeypatch: py
     store._recover_document_spill(spill)
 
     assert not spill.exists()
+
+
+@pytest.mark.parametrize("newer_spill", [False, True])
+def test_document_spill_is_compared_with_its_legacy_file(tmp_path: Path, newer_spill: bool) -> None:
+    document = create_empty_document(name="Último guardado")
+    doc_id = document["id"]
+    legacy = tmp_path / "legacy-filename.json"
+    original = encode_canvas_json(document)
+    legacy.write_bytes(original)
+    spill_dir = tmp_path / "spill"
+    spill_dir.mkdir()
+    spill = spill_dir / f"document__{doc_id}.json"
+    spill.write_bytes(encode_canvas_json({**document, "name": "Edición recuperada"}))
+    saved_time = 1_700_000_000
+    spill_time = saved_time + (60 if newer_spill else -60)
+    os.utime(legacy, (saved_time, saved_time))
+    os.utime(spill, (spill_time, spill_time))
+
+    restored = CanvasStore(tmp_path).get(doc_id)
+
+    assert restored is not None
+    assert not spill.exists()
+    if newer_spill:
+        assert restored["name"] == "Edición recuperada"
+    else:
+        assert restored["name"] == "Último guardado"
+        assert legacy.read_bytes() == original
+        assert not (tmp_path / f"{doc_id}.json").exists()
 
 
 def test_store_init_removes_orphan_tmp_files(tmp_path: Path) -> None:
