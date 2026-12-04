@@ -53,7 +53,8 @@ vi.mock('../sync/canvasCloudSync', async (importOriginal) => {
   };
 });
 
-vi.mock('../sync/cloudQueue', () => ({
+vi.mock('../sync/cloudQueue', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../sync/cloudQueue')>()),
   queueCanvasCloudPush: vi.fn(async () => {}),
   queueCanvasCloudDelete: vi.fn(),
 }));
@@ -160,6 +161,8 @@ import { getAgentCanvasEditor } from '../../agent/canvasEditor';
 import CanvasView from '../CanvasView';
 import { useCanvasBootstrap } from '../hooks/useCanvasBootstrap';
 import { queueCanvasCloudPush } from '../sync/cloudQueue';
+import { pendingCanvasPushes, recordPendingCanvasPush } from '../sync/pendingCloudOperations';
+import { persistDataUrlsAsCanvasAssets, serializeDocumentImages } from '../utils/imageBlobStore';
 import { loadCanvasPresets } from '../presets/loadPresets';
 import { boxCss } from './fixtures';
 
@@ -717,6 +720,7 @@ describe('CanvasView lifecycle', () => {
       expect(api.canvasSave).toHaveBeenCalledWith(expect.objectContaining({ id: localDoc.id }), {
         touch: true,
         slim: true,
+        expectedUpdatedAt: localDoc.updatedAt,
       });
     });
     expect(queueCanvasCloudPush).toHaveBeenCalledWith(expect.objectContaining({ id: localDoc.id }), {
@@ -753,15 +757,49 @@ describe('CanvasView lifecycle', () => {
     });
 
     vi.mocked(api.canvasSave).mockClear();
+    recordPendingCanvasPush({ id: localDoc.id });
     fireEvent.click(screen.getByTestId('sync-conflict-use-remote'));
 
     await waitFor(() => {
       expect(api.canvasSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'Remote2' }), {
         touch: false,
         slim: true,
+        expectedUpdatedAt: localDoc.updatedAt,
       });
+      expect(pendingCanvasPushes()).not.toContainEqual({ id: localDoc.id });
     });
     expect(screen.queryByTestId('sync-conflict-bar')).toBeNull();
+  });
+
+  it.each(['keep-local', 'use-remote'] as const)('finishes %s before deleting the Canvas document', async (choice) => {
+    await renderReady();
+    const remoteDoc = { ...docA, name: 'Remote', updatedAt: '2026-07-31T12:00:00.000Z' };
+    syncCanvasDocuments.mockResolvedValue({
+      pulled: 0, pushed: 0, deletedLocal: 0, skipped: false, pushErrors: 0,
+      conflict: { localDoc: docA, remoteDoc, localUpdatedAt: docA.updatedAt, remoteUpdatedAt: remoteDoc.updatedAt },
+    });
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    const resolveConflict = await screen.findByTestId(`sync-conflict-${choice}`);
+    const serialize = Promise.withResolvers<undefined>();
+    const started = Promise.withResolvers<undefined>();
+    const prepare = choice === 'keep-local' ? serializeDocumentImages : persistDataUrlsAsCanvasAssets;
+    vi.mocked(prepare).mockImplementationOnce(async (document) => {
+      started.resolve(undefined);
+      await serialize.promise;
+      return document;
+    });
+    vi.mocked(api.canvasList).mockResolvedValue({ documents: [docB] });
+
+    fireEvent.click(resolveConflict);
+    await started.promise;
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar documento' }));
+    await act(async () => serialize.resolve(undefined));
+    await waitFor(() => expect(api.canvasDelete).toHaveBeenCalledWith(docA.id));
+    expect(api.canvasSave).toHaveBeenCalledWith(expect.objectContaining({ id: docA.id }), expect.any(Object));
+    expect(vi.mocked(api.canvasSave).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(api.canvasDelete).mock.invocationCallOrder[0],
+    );
+    await waitFor(() => expect(currentStageDocument().id).toBe(docB.id));
   });
 
   it('keeps sidebar docs when refreshList fails transiently', async () => {
