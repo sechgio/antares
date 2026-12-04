@@ -4,6 +4,7 @@ import AppearanceView from './AppearanceView';
 import { ToastProvider } from '../../hooks/useToast';
 import ToastContainer from '../ui/Toast';
 import { invalidateApiCache } from '../../api';
+import { applyThemeToCSS } from '../../utils/themeApplier';
 
 beforeEach(() => {
   invalidateApiCache();
@@ -125,6 +126,33 @@ describe('AppearanceView', () => {
     expect(screen.getByRole('button', { name: /Imported Focus/i })).toBeInTheDocument();
     expect(document.documentElement.style.getPropertyValue('--bg-base')).toBe('#101826');
     expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('#14B8A6');
+  });
+
+  it('keeps the dark palette after saving light mode and reopening appearance', async () => {
+    let savedTheme = { ...baseTheme, mode: '' };
+    stubAppearanceBridge((method, params) => {
+      if (method === 'theme_save') savedTheme = { ...savedTheme, ...params };
+      if (method === 'theme_get' || method === 'theme_save') return savedTheme;
+      if (method === 'theme_presets') return { presets: [] };
+    });
+    const root = document.documentElement;
+    applyThemeToCSS(savedTheme, 'light', 'custom');
+    const firstView = renderAppearance();
+
+    expect(await screen.findByRole('button', { name: 'Claro' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await waitFor(() => {
+      expect(savedTheme.mode).toBe('light');
+      expect(savedTheme.bg).toBe(baseTheme.bg);
+    });
+
+    firstView.unmount();
+    renderAppearance();
+    fireEvent.click(await screen.findByRole('button', { name: 'Oscuro' }));
+
+    expect(root.dataset.themeMode).toBe('dark');
+    expect(root.style.getPropertyValue('--bg-base')).toBe(baseTheme.bg);
   });
 
   it('centers the settings workspace without constraining appearance to a narrow column', async () => {

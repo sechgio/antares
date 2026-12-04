@@ -62,7 +62,7 @@ export const ACCENTS = [
 const LEGACY_ACCENT_KEYS: Record<string, string> = { violet: 'azure', blue: 'graphite' };
 const DEFAULT_ACCENT_KEY = 'azure';
 
-const LIGHT_THEME: Partial<ThemeConfig> = {
+const LIGHT_THEME = {
   bg: '#F6F7FB',
   bg_secondary: '#FFFFFF',
   bg_elevated: '#EEF1F6',
@@ -72,7 +72,7 @@ const LIGHT_THEME: Partial<ThemeConfig> = {
   fg_secondary: '#475467',
   fg_tertiary: '#848D9E',
   border: '#D9DEE8',
-};
+} satisfies Partial<ThemeConfig>;
 
 const INFO_COLOR = '#3B82F6';
 
@@ -205,13 +205,19 @@ function isThemeConfig(value: unknown): value is ThemeConfig {
   return typeof candidate.bg === 'string' && typeof candidate.fg === 'string' && typeof candidate.accent === 'string';
 }
 
+function parseCachedTheme(cached: string): ThemeConfig | null {
+  const parsed = JSON.parse(cached) as unknown;
+  if (!isThemeConfig(parsed)) return null;
+  if (!('preferences' in parsed)) return parsed;
+  const { preferences, ...renderedTheme } = parsed;
+  return isThemeConfig(preferences) ? preferences : renderedTheme;
+}
+
 export function readCachedActiveTheme() {
   if (typeof window === 'undefined') return null;
   try {
     const cached = localStorage.getItem(THEME_ACTIVE_CACHE_KEY);
-    if (!cached) return null;
-    const parsed = JSON.parse(cached) as unknown;
-    return isThemeConfig(parsed) ? parsed : null;
+    return cached ? parseCachedTheme(cached) : null;
   } catch {
     return null;
   }
@@ -234,13 +240,11 @@ function ensureReadableTheme(theme: ThemeConfig): ThemeConfig {
   return { ...theme, fg: primary };
 }
 
-export function composeTheme(theme: ThemeConfig, mode: ThemeMode, accentKey: string): ThemeConfig {
-  const useLight = mode === 'light' || (mode === 'system' && !systemPrefersDark());
+export function composeThemePreferences(theme: ThemeConfig, mode: ThemeMode, accentKey: string): ThemeConfig {
   const accent = isKnownAccentKey(accentKey) ? selectedAccent(accentKey) : null;
   return ensureReadableTheme({
     ...theme,
     density: normalizeThemeDensity(theme.density),
-    ...(useLight ? LIGHT_THEME : {}),
     mode,
     accent_key: accent?.key || CUSTOM_ACCENT_KEY,
     interface_font: interfaceFontFor(theme.interface_font),
@@ -264,6 +268,15 @@ export function composeTheme(theme: ThemeConfig, mode: ThemeMode, accentKey: str
   } as ThemeConfig);
 }
 
+function applyModePalette(preferences: ThemeConfig, mode: ThemeMode): ThemeConfig {
+  const useLight = mode === 'light' || (mode === 'system' && !systemPrefersDark());
+  return useLight ? ensureReadableTheme({ ...preferences, ...LIGHT_THEME }) : preferences;
+}
+
+export function composeTheme(theme: ThemeConfig, mode: ThemeMode, accentKey: string): ThemeConfig {
+  return applyModePalette(composeThemePreferences(theme, mode, accentKey), mode);
+}
+
 function withDefaults(theme: ThemeConfig): ThemeConfig {
   const filled = { ...theme };
   for (const [key, value] of Object.entries(DEFAULT_THEME)) {
@@ -273,7 +286,8 @@ function withDefaults(theme: ThemeConfig): ThemeConfig {
 }
 
 export function computeThemeVars(theme: ThemeConfig, mode: ThemeMode, accentKey: string) {
-  const nextTheme = composeTheme(withDefaults(theme), mode, accentKey);
+  const preferences = composeThemePreferences(withDefaults(theme), mode, accentKey);
+  const nextTheme = applyModePalette(preferences, mode);
   const isLightTheme = relativeLuminance(nextTheme.bg) > 0.55;
   const fg = nextTheme.fg;
   const bg = nextTheme.bg;
@@ -338,11 +352,11 @@ export function computeThemeVars(theme: ThemeConfig, mode: ThemeMode, accentKey:
     '--app-density-scale': DENSITY_SCALE[density],
   };
 
-  return { theme: nextTheme, vars, isLightTheme, density };
+  return { theme: nextTheme, preferences, vars, isLightTheme, density };
 }
 
 export function applyThemeToCSS(theme: ThemeConfig, mode: ThemeMode, accentKey: string) {
-  const { theme: nextTheme, vars, isLightTheme, density } = computeThemeVars(theme, mode, accentKey);
+  const { theme: nextTheme, preferences, vars, isLightTheme, density } = computeThemeVars(theme, mode, accentKey);
   const root = document.documentElement;
 
   Object.entries(vars).forEach(([cssVar, value]) => {
@@ -359,7 +373,7 @@ export function applyThemeToCSS(theme: ThemeConfig, mode: ThemeMode, accentKey: 
 
   try {
     localStorage.setItem(THEME_CSS_CACHE_KEY, JSON.stringify(vars));
-    localStorage.setItem(THEME_ACTIVE_CACHE_KEY, JSON.stringify(nextTheme));
+    localStorage.setItem(THEME_ACTIVE_CACHE_KEY, JSON.stringify({ ...nextTheme, preferences }));
     localStorage.setItem(THEME_MODE_CACHE_KEY, mode);
     localStorage.setItem(THEME_DENSITY_CACHE_KEY, density);
   } catch {}
