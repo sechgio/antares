@@ -76,6 +76,23 @@ def test_document_tools_are_reads_or_drafts_without_approval():
     assert "document_generate" not in agent_tools.EFFECT_TOOLS
 
 
+def test_delegated_pdf_read_uses_recipient_grant(store, tmp_path):
+    pdf = tmp_path / "informe.pdf"
+    with fitz.open() as document:
+        document.new_page().insert_text((30, 30), "Fecha: ____")
+        document.new_page().insert_text((30, 30), "Firma: ____")
+        document.save(pdf)
+    grant = agent_internal.HANDLERS["agent_internal_grants_add"]
+    grant({"session_id": "origen", "paths": [str(pdf)]})
+    assert "error" in _tool("file_read", {"path": str(pdf)}, "revisor")
+    grant({"session_id": "revisor", "paths": [str(pdf)]})
+    report = _tool("file_read", {"path": str(pdf)}, "revisor")
+    assert [(page["page"], page["text"].strip()) for page in report["content"]] == [(1, "Fecha: ____"), (2, "Firma: ____")]
+    agent_internal.HANDLERS["agent_internal_grants_revoke"]({"session_id": "revisor", "path": str(pdf)})
+    assert "error" in _tool("file_read", {"path": str(pdf)}, "revisor")
+    assert _tool("file_read", {"path": str(pdf)}, "origen")["pages"] == 2
+
+
 def test_reconcile_reads_named_sheets_and_keeps_source_rows(store, tmp_path, monkeypatch):
     from openpyxl import Workbook
 

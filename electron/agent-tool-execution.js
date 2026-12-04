@@ -59,7 +59,7 @@ const NO_ATTACH_IMAGE = /^cua_/;
 
 async function validatePlanEvidence(args, turn, sessionId) {
   const steps = Array.isArray(args && args.steps) ? args.steps : [];
-  return incompleteOutputPlan(steps, turn) || validateEvidenceRefs(steps, turn, sessionId);
+  return incompleteOutputPlan(steps, turn) || await require('./agent-handoff').planConflict(sessionId, steps) || validateEvidenceRefs(steps, turn, sessionId);
 }
 
 async function validateEvidenceRefs(steps, turn, sessionId) {
@@ -431,14 +431,21 @@ async function dispatchTool(spec, args, sessionId, api, context) {
   }
   if (spec.name === 'ask_user') shared.waitingInput.add(sessionId);
   try {
-    const text =
-      spec.kind === 'native'
-        ? await dispatchNative(spec, request, context, shared.turnRuns.get(api.conversationId))
-        : await dispatchAndWait(request, context, api);
+    const text = await dispatchRegularTool(spec, request, context, api);
     return { text: await require('./agent-work-context').workerResult(sessionId, work, text) };
   } finally {
     if (spec.name === 'ask_user') shared.waitingInput.delete(sessionId);
   }
+}
+
+async function dispatchRegularTool(spec, request, context, api) {
+  if (spec.kind === 'native') return dispatchNative(spec, request, context, shared.turnRuns.get(api.conversationId));
+  if (spec.name === 'file_read') {
+    const session = await requireSession(request.session_id);
+    if (session.delegation?.handoff)
+      return require('./agent-handoff').readPdf(session, request.params, request, context, dispatchAndWait);
+  }
+  return dispatchAndWait(request, context, api);
 }
 
 async function attachToolImage(spec, api, context, parsed, isError) {

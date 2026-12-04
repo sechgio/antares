@@ -440,6 +440,19 @@ async function tick() {
   }
 }
 
+function nudgeHandoff(id) {
+  const state = shared.state;
+  setImmediate(async () => {
+    try {
+      if (!timer || shared.state !== state) return;
+      await collectDelegations(state, id);
+      const child = (await sessions())[id];
+      if (child?.delegation.status === 'working') await (await conversation(id)).waitForIdle(ctx());
+      if (timer && shared.state === state) await collectDelegations(state, id);
+    } catch {}
+  });
+}
+
 function start() {
   if (timer) return;
   claimToken = crypto.randomUUID();
@@ -475,6 +488,7 @@ async function stop() {
 }
 
 module.exports = {
+  nudgeHandoff,
   listTasks,
   cancelDelegations,
   cancelOrphanedRoutines,

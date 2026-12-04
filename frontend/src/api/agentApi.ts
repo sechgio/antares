@@ -2,6 +2,7 @@ import { _invoke, AntaresAPIError } from './core';
 import { createConcurrencyLimiter } from '../utils/concurrency';
 import type { AgentDelegation, AgentRole, AgentRoom } from './agentDelegation';
 import type { AgentPlanStatus } from './agentPlan';
+import type { AgentHandoff, AgentHandoffAction } from './agentHandoff';
 import type { CanvasDocument } from '../components/canvas/types';
 
 export type { AgentPlanStatus } from './agentPlan';
@@ -209,6 +210,7 @@ interface AgentTranscript {
   messages: AgentMessage[];
   running: boolean;
   delegations?: AgentDelegation[];
+  handoffs?: AgentHandoff[];
   plan?: AgentPlan | null;
   resumable?: boolean;
   can_resume?: boolean;
@@ -708,6 +710,8 @@ export const agentApi = {
     _invoke<{ id: number | null }>('agent_message_origin', { session_id, kind, ref }),
 
   agentRoomsList: (session_id: string) => _invoke<{ rooms: AgentRoom[] }>('agent_rooms_list', { session_id }),
+
+  agentHandoff: (params: AgentHandoffAction) => _invoke<{ accepted: boolean }>('agent_handoff', params),
 
   agentInboxList: () => _invoke<{ needs_you: AgentInboxItem[]; suggestions: AgentInboxSuggestion[] }>('agent_inbox_list'),
 

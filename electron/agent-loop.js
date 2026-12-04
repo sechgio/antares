@@ -146,6 +146,7 @@ async function refreshTools() {
             const portableProfile = resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
             const rounds = await toolBudget(api, context);
             const session = (await sessions())[await sessionForConversation(api.conversationId, api, context)];
+            await require('./agent-handoff').authorizeGeneration(session);
             const profile = await sessionProfile(session);
             const budget = await profileBudget(profile);
             if (budget?.exhausted)

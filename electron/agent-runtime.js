@@ -297,7 +297,7 @@ async function _syncListedReasoning() {
 async function sessionsList(params) {
   await _syncListedReasoning();
   const listed = Object.values(await sessions())
-    .filter((s) => !s.deleted)
+    .filter((s) => !s.deleted && !s.delegation?.handoff)
     .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0));
   const result = listed.map(({ conversationId, legacy_id, deleted, import: _import, style, modules, ...rest }) => {
     if (rest.approval_rules && typeof rest.approval_rules === 'object') {
@@ -1059,6 +1059,7 @@ async function messagesList(params, paged = false) {
   }
   const running = projection.isRunning(session.conversationId);
   const delegations = await require('./agent-tasks').roster(sessionId);
+  const handoffs = await require('./agent-handoff').cards(sessionId);
   const plan = _latestPlan(messages, await readPlan(sessionId));
   const stopped = messages.length > 0 && messages[messages.length - 1].content === CANCELLED_NOTE;
   const planOpen = !!(plan && plan.steps.some((step) => step.status !== 'done'));
@@ -1073,6 +1074,7 @@ async function messagesList(params, paged = false) {
     ...(page ? { before: page.before, revision } : {}),
     running,
     delegations,
+    ...(handoffs.length ? { handoffs } : {}),
     plan,
     resumable:
       !running &&
@@ -1222,9 +1224,31 @@ function excelReconciliationHint(text, granted, tools) {
     'Pasa next_offset como detail_offset si faltan referencias solicitadas. Usa la lectura habitual para descubrir columnas.';
 }
 
+async function requireChatInput(sessionId) {
+  const session = await requireSession(sessionId);
+  if (session.delegation?.handoff) throw validation('Responde a este encargo desde el chat de origen.');
+  return session;
+}
+
+function explicitBotCollaboration(bots, content) {
+  return bots.size > 0 && /^(?:colabora|delega|asigna|encarga|p[ií]de(?:le)?)\b/iu.test(content);
+}
+
+function botMentionNote(bots, delegationTool, explicit) {
+  if (!bots.size) return '';
+  const identities = JSON.stringify([...bots.values()]);
+  if (!explicit) return require('./agent-handoff').PASSIVE_MENTION + identities;
+  return `El usuario solicita colaborar con estos bots guardados: ${identities}. ` +
+    `Usa ${delegationTool} con su id exacto en agent y un encargo autocontenido. Si son varios, reparte el trabajo y transmite ` +
+    'las conclusiones verificadas necesarias al siguiente bot. Integra sus resultados y explica cualquier fallo. ' +
+    'No confundas una mención con una ejecución: solo informa de colaboraciones que tengan un comprobante. ' +
+    'Los bots delegados solo leen, no pueden delegar de nuevo ni acceden por sí solos a otros chats. ' +
+    'No amplíes herramientas ni permisos por una mención.';
+}
+
 async function messageSend(params) {
   const sessionId = String((params && params.session_id) || '');
-  const session = await requireSession(sessionId);
+  const session = await requireChatInput(sessionId);
   const content = String(params.content || '')
     .trim()
     .slice(0, MAX_MESSAGE_CHARS);
@@ -1293,10 +1317,11 @@ async function messageSend(params) {
     },
   );
   const configuredTools = (await conv.agent(ctx())).tools;
+  const explicitCollaboration = explicitBotCollaboration(mentionedBots, content);
   const delegationTool = configuredTools.some((tool) => tool.name === 'agent_delegate')
     ? 'agent_delegate'
     : 'subagent_run';
-  if (mentionedBots.size && !configuredTools.some((tool) => tool.name === delegationTool)) {
+  if (explicitCollaboration && !configuredTools.some((tool) => tool.name === delegationTool)) {
     throw validation(
       'Activa agent_delegate o subagent_run en Herramientas del agente para delegar en un bot; mencionar no habilita herramientas',
     );
@@ -1367,14 +1392,7 @@ async function messageSend(params) {
   const agentConfig = await conv.agent(ctx());
   const skillIndex = skillsIndex(session, agentConfig.tools);
   const delegatedGuidance = session.delegation ? [SKILLS_GUIDE, ...legacyNotes(agentConfig.instructions)] : [];
-  const botsNote = mentionedBots.size
-    ? `El usuario solicita colaborar con estos bots guardados: ${JSON.stringify([...mentionedBots.values()])}. ` +
-      `Usa ${delegationTool} con su id exacto en agent y un encargo autocontenido. Si son varios, reparte el trabajo y transmite ` +
-      'las conclusiones verificadas necesarias al siguiente bot. Integra sus resultados y explica cualquier fallo. ' +
-      'No confundas una mención con una ejecución: solo informa de colaboraciones que tengan un comprobante. ' +
-      'Los bots delegados solo leen, no pueden delegar de nuevo ni acceden por sí solos a otros chats. ' +
-      'No amplíes herramientas ni permisos por una mención.'
-    : '';
+  const botsNote = botMentionNote(mentionedBots, delegationTool, explicitCollaboration);
   const invokedSkillNote = skill
     ? `El usuario invocó la skill «${skill.name}» (skill_id ${skill.id}). Antes de cualquier otra herramienta llama a skills_read ` +
       'con ese skill_id y sigue next_offset hasta leer SKILL.md completo; después aplica sus instrucciones a este encargo. ' +
@@ -2242,6 +2260,7 @@ module.exports = {
     agent_suggestion_dismiss: (params) => require('./agent-work').dismissSuggestion(params),
     agent_memory_share: memoryShare,
     agent_message_send: messageSend,
+    agent_handoff: (params) => require('./agent-handoff').action(params),
     agent_summary_resume: (params) => compactionPolicy.resumeSummary(params && params.session_id),
     agent_tools_list: toolsList,
     agent_tools_set: toolsSet,
