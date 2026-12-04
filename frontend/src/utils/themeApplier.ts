@@ -205,16 +205,19 @@ function isThemeConfig(value: unknown): value is ThemeConfig {
   return typeof candidate.bg === 'string' && typeof candidate.fg === 'string' && typeof candidate.accent === 'string';
 }
 
+function parseCachedTheme(cached: string): ThemeConfig | null {
+  const parsed = JSON.parse(cached) as unknown;
+  if (!isThemeConfig(parsed)) return null;
+  if (!('preferences' in parsed)) return parsed;
+  const { preferences, ...renderedTheme } = parsed;
+  return isThemeConfig(preferences) ? preferences : renderedTheme;
+}
+
 export function readCachedActiveTheme() {
   if (typeof window === 'undefined') return null;
   try {
     const cached = localStorage.getItem(THEME_ACTIVE_CACHE_KEY);
-    if (!cached) return null;
-    const parsed = JSON.parse(cached) as unknown;
-    if (!isThemeConfig(parsed)) return null;
-    if (!('preferences' in parsed)) return parsed;
-    const { preferences, ...renderedTheme } = parsed;
-    return isThemeConfig(preferences) ? preferences : renderedTheme;
+    return cached ? parseCachedTheme(cached) : null;
   } catch {
     return null;
   }
