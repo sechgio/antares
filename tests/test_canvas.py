@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,64 @@ def test_store_save_can_preserve_updated_at(tmp_path: Path) -> None:
     assert saved["name"] == "Renamed"
     listed = store.list_documents()
     assert listed[0]["updatedAt"] == "2020-01-01T00:00:00.000Z"
+
+
+def test_store_failed_save_preserves_legacy_filename(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = CanvasStore(tmp_path)
+    document = create_empty_document(name="Legacy")
+    path = tmp_path / "legacy-filename.json"
+    original = encode_canvas_json(document)
+    path.write_bytes(original)
+    updated = {**document, "name": "Updated"}
+
+    def fail_write(path: Path, encoded: bytes) -> None:
+        raise PermissionError("cannot commit document")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(canvas_store_mod, "_write_atomic", fail_write)
+        with pytest.raises(PermissionError, match="cannot commit document"):
+            store.save(updated)
+
+    assert path.read_bytes() == original
+    reopened = CanvasStore(tmp_path)
+    assert reopened.get(document["id"])["name"] == "Legacy"
+    saved = reopened.save(updated)
+    assert not path.exists()
+    assert CanvasStore(tmp_path).get(saved["id"]) == saved
+
+
+def test_store_save_existing_document_preserves_files_with_shared_internal_id(tmp_path: Path) -> None:
+    store = CanvasStore(tmp_path)
+    document = store.create(name="Original")
+    copy_path = tmp_path / "z-separate-copy.json"
+    original = encode_canvas_json({**document, "name": "Separate file"})
+    copy_path.write_bytes(original)
+
+    saved = store.save({**document, "name": "Updated"})
+
+    assert copy_path.read_bytes() == original
+    assert store.get(saved["id"]) == saved
+    names = {row["name"] for row in CanvasStore(tmp_path).list_documents()}
+    assert names == {"Updated", "Separate file"}
+
+
+def test_store_save_preserves_ambiguous_legacy_files(tmp_path: Path) -> None:
+    document = create_empty_document(name="Canonical document")
+    originals = {
+        tmp_path / f"{stem}.json": encode_canvas_json({**document, "name": name})
+        for stem, name in (("a", "First copy"), ("z", "Second copy"))
+    }
+    for path, encoded in originals.items():
+        path.write_bytes(encoded)
+    store = CanvasStore(tmp_path)
+
+    saved = store.save(document)
+
+    assert {path: path.read_bytes() for path in originals} == originals
+    reopened = CanvasStore(tmp_path)
+    assert reopened.get(saved["id"]) == saved
+    assert reopened.delete(saved["id"])
+    assert [row["name"] for row in reopened.list_documents()] == ["First copy", "Second copy"]
 
 
 def test_store_conditional_save_preserves_concurrent_local_edit(tmp_path: Path) -> None:
@@ -490,6 +549,34 @@ def test_stale_document_spill_is_still_discarded(tmp_path: Path, monkeypatch: py
     assert not spill.exists()
 
 
+@pytest.mark.parametrize("newer_spill", [False, True])
+def test_document_spill_is_compared_with_its_legacy_file(tmp_path: Path, newer_spill: bool) -> None:
+    document = create_empty_document(name="Último guardado")
+    doc_id = document["id"]
+    legacy = tmp_path / "legacy-filename.json"
+    original = encode_canvas_json(document)
+    legacy.write_bytes(original)
+    spill_dir = tmp_path / "spill"
+    spill_dir.mkdir()
+    spill = spill_dir / f"document__{doc_id}.json"
+    spill.write_bytes(encode_canvas_json({**document, "name": "Edición recuperada"}))
+    saved_time = 1_700_000_000
+    spill_time = saved_time + (60 if newer_spill else -60)
+    os.utime(legacy, (saved_time, saved_time))
+    os.utime(spill, (spill_time, spill_time))
+
+    restored = CanvasStore(tmp_path).get(doc_id)
+
+    assert restored is not None
+    assert not spill.exists()
+    if newer_spill:
+        assert restored["name"] == "Edición recuperada"
+    else:
+        assert restored["name"] == "Último guardado"
+        assert legacy.read_bytes() == original
+        assert not (tmp_path / f"{doc_id}.json").exists()
+
+
 def test_store_init_removes_orphan_tmp_files(tmp_path: Path) -> None:
     docs_dir = tmp_path / "documents"
     docs_dir.mkdir()
@@ -720,6 +807,69 @@ def test_store_delete_cleans_pending_spills(tmp_path: Path) -> None:
     assert not history_spill.exists()
 
 
+def test_failed_document_delete_preserves_history_and_spills(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = CanvasStore(tmp_path)
+    monkeypatch.setattr("backend.core.canvas.get_canvas_store", lambda: store)
+    document = store.create(name="Locked")
+    doc_id = document["id"]
+    path = tmp_path / f"{doc_id}.json"
+    store.save_history(doc_id, [document], [])
+    history = store.get_history(doc_id)
+    store.spill_dir.mkdir()
+    spill = store.spill_dir / f"{doc_id}.json"
+    pending = encode_canvas_json({**document, "name": "Pending"})
+    spill.write_bytes(pending)
+    original = Path.unlink
+
+    def unlink(self: Path, missing_ok: bool = False) -> None:
+        if self == path:
+            raise PermissionError("document is locked")
+        original(self, missing_ok=missing_ok)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", unlink)
+        with pytest.raises(PermissionError, match="document is locked"):
+            canvas_handlers.canvas_delete({"id": doc_id})
+
+    assert store.get(doc_id) == document
+    assert store.get_history(doc_id) == history
+    assert spill.read_bytes() == pending
+    assert canvas_handlers.canvas_delete({"id": doc_id}) == {"success": True, "deleted_id": doc_id}
+    reopened = CanvasStore(tmp_path)
+    assert reopened.get(doc_id) is None
+    assert reopened.get_history(doc_id) == {"past": [], "future": []}
+
+
+@pytest.mark.parametrize("legacy_filename", [False, True])
+def test_canvas_get_confirms_absence_only_after_the_file_is_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legacy_filename: bool,
+) -> None:
+    store = CanvasStore(tmp_path)
+    monkeypatch.setattr("backend.core.canvas.get_canvas_store", lambda: store)
+    document = create_empty_document(name="Unavailable")
+    doc_id = document["id"]
+    path = tmp_path / f"{'legacy-file' if legacy_filename else doc_id}.json"
+    path.write_bytes(encode_canvas_json(document))
+    read_text = Path.read_text
+
+    def locked_read(self: Path, *, encoding: str) -> str:
+        if self == path:
+            raise PermissionError("document is locked")
+        return read_text(self, encoding=encoding)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", locked_read)
+        with pytest.raises(NotFoundError) as unavailable:
+            canvas_handlers.canvas_get({"id": doc_id})
+        assert unavailable.value.details == {"local_absence_confirmed": False}
+
+    assert canvas_handlers.canvas_get({"id": doc_id})["document"]["name"] == "Unavailable"
+    path.unlink()
+    with pytest.raises(NotFoundError) as absent:
+        canvas_handlers.canvas_get({"id": doc_id})
+    assert absent.value.details == {"local_absence_confirmed": True}
+
+
 def test_duplicate_document_new_ids() -> None:
     source = create_empty_document(name="Orig")
     source["layers"].append(
@@ -812,28 +962,43 @@ def test_corrupt_document_is_logged_and_skipped(tmp_path: Path, caplog: pytest.L
     assert any("broken.json" in record.getMessage() for record in caplog.records)
 
 
-def test_list_large_document_uses_extract_doc_meta(tmp_path: Path) -> None:
+@pytest.mark.parametrize("layers_first", [False, True], ids=["canonical", "layers-first"])
+def test_list_large_document_uses_top_level_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layers_first: bool,
+) -> None:
     store = CanvasStore(tmp_path)
-    body = create_empty_document(name="Large Doc")
-    body["id"] = "inner-large"
+    name = 'Documento "grande"'
+    body = create_empty_document(name=name)
+    body["id"] = "inner-diseño"
     body["updatedAt"] = "2026-08-02T12:00:00.000Z"
     body["layers"].append(
         canvas_layer("img1", "image", "Pad", {}, value=f"data:image/jpeg;base64,{'A' * 80_000}", pageIndex=0),
     )
+    if layers_first:
+        body = {"layers": body.pop("layers"), **body}
     path = tmp_path / "large-stem.json"
     path.write_text(json.dumps(body), encoding="utf-8")
     assert path.stat().st_size >= 65536
+    full_reads = 0
+    original = Path.read_text
 
+    def read_text(self: Path, *, encoding: str) -> str:
+        nonlocal full_reads
+        full_reads += self == path
+        return original(self, encoding=encoding)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
     listed = store.list_documents()
+    assert full_reads == int(layers_first)
     assert len(listed) == 1
     assert listed[0]["id"] == "large-stem"
-    assert listed[0]["name"] == "Large Doc"
+    assert listed[0]["name"] == name
     assert listed[0]["updatedAt"] == "2026-08-02T12:00:00.000Z"
 
-    by_inner = store.get("inner-large")
+    by_inner = store.get(body["id"])
     assert by_inner is not None
     assert by_inner["id"] == "large-stem"
-    assert by_inner["name"] == "Large Doc"
+    assert by_inner["name"] == name
 
 
 def test_corrupt_document_get_returns_none_and_logs(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -1353,9 +1518,9 @@ def test_store_index_reuses_unchanged_metadata(tmp_path: Path, monkeypatch: pyte
     reads: list[str] = []
     original = canvas_store_mod._extract_doc_meta
 
-    def counted(path: Path) -> tuple[str, str, str] | None:
+    def counted(path: Path, size: int) -> tuple[str, str, str] | None:
         reads.append(path.stem)
-        return original(path)
+        return original(path, size)
 
     monkeypatch.setattr(canvas_store_mod, "_extract_doc_meta", counted)
     changed = {**create_empty_document(name="Changed"), "id": "new-b", "updatedAt": "new"}
@@ -1425,13 +1590,43 @@ def test_store_index_preserves_alias_precedence_and_retries_unreadable_metadata(
     assert store.get("shared-alias")["name"] == "a"
     original = canvas_store_mod._extract_doc_meta
 
-    def readable_now(path: Path) -> tuple[str, str, str] | None:
-        return ("Recovered", "", "recovered-alias") if path.stem == "bad" else original(path)
+    def readable_now(path: Path, size: int) -> tuple[str, str, str] | None:
+        return ("Recovered", "", "recovered-alias") if path.stem == "bad" else original(path, size)
 
     monkeypatch.setattr(canvas_store_mod, "_extract_doc_meta", readable_now)
     (tmp_path / "new.json").write_text(json.dumps(create_empty_document(name="New")), encoding="utf-8")
     assert [item["name"] for item in store.list_documents()] == ["a", "Recovered", "New"]
     assert store.get("shared-alias")["name"] == "a"
+
+
+def test_store_index_retries_transient_read_failure_without_a_file_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = {**create_empty_document(name="Recoverable"), "id": "legacy-id"}
+    path = tmp_path / "document.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    (tmp_path / "invalid.json").write_text("invalid JSON", encoding="utf-8")
+    store = CanvasStore(tmp_path)
+    read_attempts: list[Path] = []
+    original = Path.read_text
+    locked = True
+
+    def read_text(self: Path, *, encoding: str) -> str:
+        read_attempts.append(self)
+        if self == path and locked:
+            raise PermissionError("temporary file lock")
+        return original(self, encoding=encoding)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    assert store.list_documents() == []
+    assert read_attempts.count(path) == 1
+    locked = False
+    assert store.list_documents() == [{"id": "document", "name": "Recoverable", "updatedAt": document["updatedAt"]}]
+    assert read_attempts.count(path) == 2
+    read_attempts.clear()
+    assert len(store.list_documents()) == 1
+    assert read_attempts == []
+    assert store.get("legacy-id")["id"] == "document"
 
 
 def test_store_index_detects_external_file_changes(tmp_path: Path) -> None:

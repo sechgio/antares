@@ -83,3 +83,26 @@ def test_batch_p95_within_tolerance() -> None:
     bench = _load_bench()
     assert bench.batches_agree(100.0, 110.0, tolerance=0.15) is True
     assert bench.batches_agree(100.0, 130.0, tolerance=0.15) is False
+
+
+def test_report_benchmark_uses_created_items(tmp_path: Path) -> None:
+    bench = _load_bench()
+    fixtures = bench.make_fixtures(tmp_path)
+    reports = {
+        "technical_reports": {"id": "technical"},
+        "informes_v2": {"id": "informe"},
+        "fichas_tecnicas": {"id": "ficha"},
+    }
+
+    class FixtureIPC:
+        def rpc(self, method: str, params: dict[str, object]) -> tuple[float, dict[str, object]]:
+            prefix = method.removesuffix("_create")
+            result = {"item": reports[prefix]} if prefix in reports else {}
+            return 0.0, {"result": result}
+
+    setup = bench.setup_process(FixtureIPC(), fixtures)
+    params = bench.build_params(fixtures, setup, [])
+    for prefix, report in reports.items():
+        assert params[f"{prefix}_get"] == {"id": report["id"]}
+    assert params["technical_reports_render_html"] == {"report": reports["technical_reports"]}
+    assert params["informes_v2_render_html"] == {"report": reports["informes_v2"]}

@@ -40,6 +40,12 @@ _SPILL_UNKNOWN = "unknown"
 
 _INVALID_STEM_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _SPILL_TMP_RE = re.compile(r"^(?P<spill>(?:document__|history__).+\.json)\.[0-9a-f]{32}\.tmp$")
+_METADATA_PREFIX_RE = re.compile(
+    r'\s*\{\s*"version"\s*:\s*[0-9]+\s*,\s*'
+    r'"id"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*'
+    r'"name"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*'
+    r'"updatedAt"\s*:\s*"(?:[^"\\]|\\.)*"(?=\s*[,}])',
+)
 _FileSignature = tuple[int, int, int, int]
 
 
@@ -127,38 +133,16 @@ def _meta_from_dict(raw: dict[str, Any]) -> tuple[str, str, str]:  # allowlist: 
     )
 
 
-def _extract_doc_meta(path: Path) -> tuple[str, str, str] | None:
+def _extract_doc_meta(path: Path, size: int) -> tuple[str, str, str] | None:
     try:
-        size = path.stat().st_size
-        if size < 65536:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            return _meta_from_dict(raw) if isinstance(raw, dict) else None
-
-        with path.open("r", encoding="utf-8", errors="ignore") as f:
-            head = f.read(8192)
-
-        name_match = re.search(r'"name"\s*:\s*"((?:[^"\\]|\\.)*)"', head)
-        updated_match = re.search(r'"updatedAt"\s*:\s*"((?:[^"\\]|\\.)*)"', head)
-        id_match = re.search(r'"id"\s*:\s*"((?:[^"\\]|\\.)*)"', head)
-
-        if name_match:
-            try:
-                doc_name = json.loads(f'"{name_match.group(1)}"')
-            except Exception:
-                doc_name = name_match.group(1)
-        else:
-            doc_name = "Sin título"
-
-        updated_at = updated_match.group(1) if updated_match else ""
-        inner_id = id_match.group(1) if id_match else ""
-
-        if not name_match or not id_match:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                return _meta_from_dict(raw)
-
-        return str(doc_name), str(updated_at), str(inner_id)
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as exc:
+        if size >= 65536:
+            with path.open("r", encoding="utf-8") as f:
+                prefix = _METADATA_PREFIX_RE.match(f.read(8192))
+            if prefix is not None:
+                return _meta_from_dict(json.loads(prefix[0] + "}"))
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return _meta_from_dict(raw) if isinstance(raw, dict) else None
+    except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as exc:
         logger.warning("Skipping unreadable canvas document %s: %s", path, exc)
         return None
 
@@ -265,10 +249,18 @@ class CanvasStore:
             raise ValueError(f"{kind} spill must be an object")
         return raw
 
+    def _document_spill_target(self, doc_id: str) -> Path:
+        target = self._path_for(doc_id)
+        try:
+            target.lstat()
+        except FileNotFoundError:
+            return self._find_path_by_inner_id(doc_id) or target
+        return target
+
     def _recover_document_spill(self, spill_path: Path) -> None:
         doc_id = spill_path.stem.removeprefix(DOCUMENT_SPILL_PREFIX)
         try:
-            raw = self._load_recoverable_spill(spill_path, self._path_for(doc_id), "document")
+            raw = self._load_recoverable_spill(spill_path, self._document_spill_target(doc_id), "document")
             if raw is None:
                 return
             document = normalize_document(raw)
@@ -360,35 +352,41 @@ class CanvasStore:
                     logger.warning("Could not remove stale canvas tmp %s: %s", tmp_path, exc)
 
     def _rebuild_index_if_stale(self) -> None:
-        paths = list(self.docs_dir.glob("*.json"))
+        paths: list[Path] = []
         current_signatures: dict[str, _FileSignature] = {}
-        for path in paths:
+        for path in self.docs_dir.glob("*.json"):
             signature = _file_signature(path)
             if signature is None:
                 continue
+            paths.append(path)
             current_signatures[path.stem] = signature
         if self._index_signatures == current_signatures:
             return
         previous_signatures = self._index_signatures or {}
         current_metadata: dict[str, tuple[str, str, str]] = {}
-        self._index_stems = set(current_signatures)
-        self._index_signatures = current_signatures
         self._inner_id_index = {}
         self._listing_cache = []
         for path in sorted(paths):
-            if path.stem not in current_signatures:
-                continue
-            meta = self._metadata_cache.get(path.stem)
-            if meta is None or previous_signatures.get(path.stem) != current_signatures[path.stem]:
-                meta = _extract_doc_meta(path)
+            doc_id = path.stem
+            meta = self._metadata_cache.get(doc_id)
+            signature = current_signatures[doc_id]
+            if meta is None or previous_signatures.get(doc_id) != signature:
+                _, _, size, _ = signature
+                try:
+                    meta = _extract_doc_meta(path, size)
+                except OSError as exc:
+                    logger.warning("Skipping unreadable canvas document %s: %s", path, exc)
+                    current_signatures.pop(doc_id)
+                    continue
             if meta is None:
                 continue
-            current_metadata[path.stem] = meta
+            current_metadata[doc_id] = meta
             doc_name, updated_at, inner_id = meta
-            doc_id = path.stem
             if inner_id:
                 self._inner_id_index[inner_id] = path
             self._listing_cache.append({"id": doc_id, "name": doc_name, "updatedAt": updated_at})
+        self._index_stems = set(current_signatures)
+        self._index_signatures = current_signatures
         self._metadata_cache = current_metadata
 
     def _find_path_by_inner_id(self, doc_id: str) -> Path | None:
@@ -427,6 +425,27 @@ class CanvasStore:
             if doc["id"] != path.stem:
                 doc["id"] = path.stem
             return doc
+
+    def confirms_document_absent(self, doc_id: str) -> bool:
+        path = self._path_for(doc_id)
+        with self._index_lock:
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                signatures = self._index_signatures
+                if signatures is None or any(meta[2] == doc_id for meta in self._metadata_cache.values()):
+                    return False
+                try:
+                    return all(
+                        candidate.stem in signatures and _file_signature(candidate) == signatures[candidate.stem]
+                        for candidate in self.docs_dir.iterdir()
+                        if candidate.match("*.json")
+                    )
+                except OSError:
+                    return False
+            except OSError:
+                return False
+            return False
 
     def _normalize_history_item(self, item: dict[str, Any]) -> dict[str, Any]:  # allowlist: dict[str, Any]
         if isinstance(item, dict) and item.get("type") == "diff":
@@ -685,16 +704,29 @@ class CanvasStore:
                 raise CanvasDocumentTooLargeError(
                     f"El documento Canvas excede el límite de almacenamiento ({MAX_CANVAS_DOCUMENT_BYTES} bytes)",
                 )
-            orphan = self._find_path_by_inner_id(doc["id"])
-            if orphan is not None and orphan != path:
-                with self._index_lock:
-                    with contextlib.suppress(OSError):
-                        orphan.unlink()
-                    self._drop_index_entry(orphan.stem)
             with self._index_lock:
-                _write_atomic(path, encoded)
+                self._write_document(path, encoded)
                 self._refresh_index_entry(doc, path)
             return doc
+
+    def _write_document(self, path: Path, encoded: bytes) -> None:
+        orphan = None
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            orphan = self._find_path_by_inner_id(path.stem)
+        _write_atomic(path, encoded)
+        if orphan is not None and orphan != path:
+            orphan_stem = orphan.stem
+            canonical_stem = path.stem
+            if any(
+                stem != orphan_stem and meta[2] == canonical_stem
+                for stem, meta in self._metadata_cache.items()
+            ):
+                return
+            with contextlib.suppress(OSError):
+                orphan.unlink(missing_ok=True)
+                self._drop_index_entry(orphan_stem)
 
     def create(self, *, name: str = "Sin título") -> dict[str, Any]:  # allowlist: dict[str, Any]
         return self.save(create_empty_document(name=name))
@@ -711,6 +743,14 @@ class CanvasStore:
                 spill_dir / f"{DOCUMENT_SPILL_PREFIX}{safe_id}.json",
                 spill_dir / f"{HISTORY_SPILL_PREFIX}{safe_id}.json",
             )
+            deleted = True
+            with self._index_lock:
+                try:
+                    path.unlink()
+                except FileNotFoundError:
+                    deleted = False
+                else:
+                    self._drop_index_entry(path.stem)
             with contextlib.suppress(OSError):
                 hist_path.unlink(missing_ok=True)
             for spill_path in spill_paths:
@@ -719,12 +759,7 @@ class CanvasStore:
             self._history_digests.pop(str(doc_id), None)
             self._history_signatures.pop(str(doc_id), None)
             self._history_layouts.pop(str(doc_id), None)
-            with self._index_lock:
-                if not path.exists():
-                    return False
-                path.unlink()
-                self._drop_index_entry(path.stem)
-            return True
+            return deleted
 
     def _refresh_index_entry(self, doc: dict[str, Any], path: Path) -> None:  # allowlist: dict[str, Any]
         with self._index_lock:

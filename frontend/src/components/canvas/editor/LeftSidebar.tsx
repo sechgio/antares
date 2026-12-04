@@ -12,7 +12,6 @@ import {
 import { FileText, Group, Minus, Plus, Trash2, Ungroup, PanelLeftClose, Search, LayoutTemplate } from 'lucide-react';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import {
-  ancestorIds,
   buildLayerTree,
   expandAncestorsForSelection,
   flattenLayerTree,
@@ -301,11 +300,8 @@ export default memo(function LeftSidebar({
 
     const expandAll = new Set(containerIds);
     const flat = flattenLayerTree(tree, expandAll);
-    const matchIds = new Set(flat.filter((r) => matches(r.layer)).map((r) => r.layer.id));
-    const keep = new Set(matchIds);
-    for (const id of matchIds) {
-      for (const aid of ancestorIds(layersById, id)) keep.add(aid);
-    }
+    const matchIds = flat.filter((r) => matches(r.layer)).map((r) => r.layer.id);
+    const keep = expandAncestorsForSelection(new Set(matchIds), layersById, matchIds);
     return flat.filter((r) => keep.has(r.layer.id));
   }, [tree, expandedIds, layerQuery, containerIds, layersById]);
   const pageLabel = (i: number) => pages?.[i]?.name ?? `Página ${i + 1}`;
