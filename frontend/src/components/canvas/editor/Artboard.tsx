@@ -529,15 +529,14 @@ function Artboard({
     applyLayerDomGeometry(frame, gestureLayersRef.current, imperativeMoveIdsRef.current);
   }, [gestureActive]);
 
-  const liveCamera = camera?.setLive ? camera : null;
-  const gestureZoom = liveCamera
-    ? (z: number) => liveCamera.setLive!(z, liveCamera.getPan())
-    : onZoom;
-  const gesturePan = liveCamera
-    ? (p: { x: number; y: number }) => liveCamera.setLive!(liveCamera.getZoom(), p)
-    : onPan;
-  const navRef = useRef({ zoom: displayZoom, pan: camera?.getPan() ?? pan, onZoom: gestureZoom, onPan: gesturePan });
-  navRef.current = { zoom: displayZoom, pan: camera?.getPan() ?? pan, onZoom: gestureZoom, onPan: gesturePan };
+  const navigation = { zoom: displayZoom, pan: camera?.getPan() ?? pan, onZoom, onPan };
+  if (camera?.setLive) {
+    const setLive = camera.setLive.bind(camera);
+    navigation.onZoom = (z) => setLive(z, camera.getPan());
+    navigation.onPan = (p) => setLive(camera.getZoom(), p);
+  }
+  const navRef = useRef(navigation);
+  navRef.current = navigation;
 
   const cameraMovingRef = useRef(false);
   const cameraMovingTimerRef = useRef<number | null>(null);
@@ -1063,6 +1062,7 @@ function Artboard({
       startPanDrag(e);
       return;
     }
+    if (e.currentTarget !== frameRef.current && e.target !== e.currentTarget) return;
     if (placing) {
       beginDraw(e);
       return;
@@ -1097,11 +1097,7 @@ function Artboard({
     }
     onCancelInertia?.();
     if (e.button !== 0) return;
-    if (canPanTool) {
-      startPanDrag(e);
-      return;
-    }
-    if (e.target === e.currentTarget) onToolPointerDown(e);
+    onToolPointerDown(e);
   };
 
   const designW = A4_WIDTH_PX;
