@@ -1,4 +1,4 @@
-import type { AgentTask, AgentTaskRun, AgentTaskStatus } from '../../api/agentApi';
+import type { AgentRunEffect, AgentTask, AgentTaskRun, AgentTaskStatus } from '../../api/agentApi';
 import { formatMoment } from '../../utils/dates';
 import Button from '../ui/Button';
 
@@ -19,6 +19,12 @@ const RUN_LABELS: Record<AgentTaskRun['status'], string> = {
   uncertain: 'Incierto',
   needs_input: 'Espera respuesta',
   blocked: 'Bloqueado',
+};
+
+export const STOP_EFFECT_LABELS: Record<AgentRunEffect, string> = {
+  applied: 'Una herramienta ya informó que aplicó cambios. Revisa el resultado antes de repetir la corrida.',
+  none: 'La corrida se detuvo sin aplicar cambios.',
+  unknown: 'Una acción iniciada pudo aplicar cambios. Revisa el resultado antes de repetir la corrida.',
 };
 
 export default function ScheduledTaskHistory({ task, onVerify, busy }: {
@@ -49,11 +55,12 @@ export default function ScheduledTaskHistory({ task, onVerify, busy }: {
                         : 'text-[var(--accent-yellow)]'
                   }
                 >
-                  {run.noop ? 'Sin novedad' : review ? (run.verified_at ? 'Verificado' : 'Por verificar') : RUN_LABELS[run.status]}
+                  {run.stopped ? 'Detenida' : run.noop ? 'Sin novedad' : review ? (run.verified_at ? 'Verificado' : 'Por verificar') : RUN_LABELS[run.status]}
                 </span>
                 {run.late && <span>Atrasada</span>}
                 <span>{formatMoment(run.at, task.timezone)}</span>
                 {run.error && <span className="min-w-0 flex-1 break-all">{run.error}</span>}
+                {run.stopped && run.effect && <span>{STOP_EFFECT_LABELS[run.effect]}</span>}
                 {review && !run.verified_at && onVerify && (
                   <Button variant="ghost" size="sm" disabled={busy} onClick={() => onVerify(runId)}>Marcar verificado</Button>
                 )}

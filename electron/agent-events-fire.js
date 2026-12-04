@@ -27,7 +27,7 @@ async function fireEvent(event) {
     const now = Date.now();
     for (const task of candidates) {
       const current = doc.tasks[task.id];
-      if (!current || current.status !== 'pending' || !matchesTrigger(current.trigger, event)) continue;
+      if (!current || current.paused || current.status !== 'pending' || !matchesTrigger(current.trigger, event)) continue;
       if (sheet) {
         if (
           current.sheet_next_poll_at !== event.poll_at ||
@@ -89,7 +89,7 @@ async function commitExternalEvents(id, event, items, checkpoint) {
   return state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
     const task = doc.tasks[id];
-    if (task?.status !== 'pending' || !matchesTrigger(task.trigger, event)) return { fired: 0 };
+    if (task?.status !== 'pending' || task.paused || !matchesTrigger(task.trigger, event)) return { fired: 0 };
     doc.trigger_state ||= {};
     const previous = doc.trigger_state[id];
     if (checkpoint && previous?.account !== checkpoint.account) return { fired: 0 };
@@ -134,7 +134,7 @@ function pendTaskEvent(doc, task, run, type) {
     ...(task.origin_task_id ? { origin_task_id: task.origin_task_id } : {}),
   };
   const destinations = Object.values(doc.tasks)
-    .filter((target) => target.status === 'pending' && matchesTrigger(target.trigger, event))
+    .filter((target) => target.status === 'pending' && !target.paused && matchesTrigger(target.trigger, event))
     .map((target) => target.id);
   if (!destinations.length) return;
   doc.pending_task_events ||= {};

@@ -27,7 +27,7 @@ const queued: AgentTask = {
   due_at: 0, interval_ms: 0, status: 'pending', created_at: 2, updated_at: 2, runs: [],
 };
 const runningQueued: AgentTask = {
-  ...queued, id: 'q2', seq: 2, content: 'Ejecutando cierre', status: 'delivering',
+  ...queued, id: 'q2', seq: 2, content: 'Ejecutando cierre', status: 'delivering', active_run_id: 'run-q2',
 };
 const pausedQueue: AgentQueueState = { session_id: 's1', paused: true, paused_reason: 'manual', pending: 1, running: 0 };
 
@@ -156,16 +156,29 @@ it('cancela un encargo pendiente de la cola', async () => {
   expect(agentApi.agentTasksCancel).toHaveBeenCalledWith('q1');
 });
 
-it('detiene el turno del encargo activo de la cola', async () => {
+it('detiene la corrida activa de la cola y muestra el estado de sus cambios', async () => {
   vi.mocked(agentApi.agentTasksList).mockResolvedValue({
     tasks: [pending, runningQueued],
     queues: [{ session_id: 's1', paused: false, pending: 0, running: 1 }],
   });
-  vi.spyOn(agentApi, 'agentTurnCancel').mockResolvedValue({ cancelled: true });
+  const stop = vi.spyOn(agentApi, 'agentTasksStop').mockResolvedValue({ stopped: true, effect: 'applied' });
   confirm.mockResolvedValueOnce(true);
   await open();
   expect(screen.getByText('Ejecutando')).toBeInTheDocument();
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Detener turno de la cola: Ejecutando cierre/ })); });
-  expect(agentApi.agentTurnCancel).toHaveBeenCalledWith('s1');
-  expect(addToast).toHaveBeenCalledWith({ message: 'Turno detenido', type: 'success' });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Detener esta corrida: Ejecutando cierre/ })); });
+  expect(stop).toHaveBeenCalledWith('q2', 'run-q2');
+  expect(addToast).toHaveBeenCalledWith({ message: expect.stringMatching(/ya informó que aplicó cambios/), type: 'warning' });
+});
+
+it('pausa y reanuda próximas corridas mientras la corrida actual sigue disponible para detener', async () => {
+  const running = { ...pending, status: 'delivering', active_run_id: 'run-t1' } satisfies AgentTask;
+  vi.mocked(agentApi.agentTasksList).mockResolvedValueOnce({ tasks: [running], queues: [] })
+    .mockResolvedValue({ tasks: [{ ...running, paused: true }], queues: [] });
+  const pause = vi.spyOn(agentApi, 'agentTasksPause').mockResolvedValue({ id: 't1', paused: true });
+  await open();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pausar próximas corridas' })); });
+  expect(pause).toHaveBeenCalledWith('t1', true);
+  expect(screen.getByRole('button', { name: 'Detener esta corrida' })).toBeEnabled();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Reanudar próximas corridas' })); });
+  expect(pause).toHaveBeenLastCalledWith('t1', false);
 });
