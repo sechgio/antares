@@ -85,6 +85,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - En Encargos puedes pausar y reanudar próximas corridas o detener la corrida en curso. Al detenerla, Antares indica qué se sabe sobre los cambios ya aplicados.
+- Antares abre en modo claro por defecto. Si ya elegiste Oscuro o Sistema y guardaste el tema, se conserva; «Restaurar» vuelve al modo claro.
 - Canvas: moverse y hacer zoom con la rueda, el trackpad o arrastrando es más fluido. Las sombras y desenfoques ya no desaparecen mientras desplazas la vista.
 - El chat de Antares y los chats de agentes preparan los mensajes con menos consultas antes de enviarlos al modelo.
 - El Agente reserva los avisos del chat para novedades que afectan la entrega y cierra con el resultado, la evidencia y los pendientes relevantes.

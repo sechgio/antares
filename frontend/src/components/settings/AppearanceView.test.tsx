@@ -11,6 +11,7 @@ beforeEach(() => {
 
 const baseTheme = {
   name: 'Precision Linear',
+  mode: 'dark',
   bg: '#0A0D12',
   bg_secondary: '#111522',
   fg: '#FFFFFF',
@@ -359,7 +360,7 @@ describe('AppearanceView', () => {
     expect(screen.queryByText('appearance.savedAlert')).not.toBeInTheDocument();
   });
 
-  it('falls back to DEFAULT_THEME when IPC fetch fails and there is no cache', async () => {
+  it('falls back to DEFAULT_THEME in light mode when IPC fetch fails and there is no cache', async () => {
     stubAppearanceBridge(async (method) => {
       if (method === 'theme_get') throw new Error('IPC disconnected');
       if (method === 'theme_presets') return { presets: [] };
@@ -368,8 +369,9 @@ describe('AppearanceView', () => {
     renderAppearance();
 
     expect(await screen.findByTestId('appearance-view')).toBeInTheDocument();
+
     await waitFor(() => {
-      expect(document.documentElement.style.getPropertyValue('--bg-base')).toBe('#0F172A');
+      expect(document.documentElement.style.getPropertyValue('--bg-base')).toBe('#F6F7FB');
       expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('#3B82F6');
     });
   });
