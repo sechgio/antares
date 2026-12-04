@@ -54,7 +54,7 @@ import { api } from '../../../api';
 import { reportFrontendEvent } from '../../../utils/observability';
 import { queueCanvasCloudDelete, queueCanvasCloudPush } from '../sync/cloudQueue';
 import { recordPendingCanvasDelete } from '../sync/pendingCloudOperations';
-import { hydrateHistorySteps } from '../utils/imageBlobStore';
+import { hydrateHistorySteps, serializeDocumentImages, serializeHistorySteps } from '../utils/imageBlobStore';
 
 function makeDoc(id: string, name = id): CanvasDocument {
   const doc = createEmptyDocument(name);
@@ -252,12 +252,88 @@ describe('useDocumentLifecycle', () => {
     expect(mocks.flashStatus).toHaveBeenCalledWith('Documento eliminado');
   });
 
+  it('delete: waits for a save preparing its document before removing it', async () => {
+    const document = makeDoc('doc-a', 'Alpha');
+    const serialization = Promise.withResolvers<CanvasDocument>();
+    vi.mocked(serializeDocumentImages).mockReturnValueOnce(serialization.promise);
+    vi.mocked(api.canvasDelete).mockResolvedValue({ success: true, deleted_id: document.id });
+    vi.mocked(api.canvasList).mockResolvedValue({ documents: [] });
+    vi.mocked(api.canvasCreate).mockResolvedValue({ document: makeDoc('doc-new') });
+    const { result } = renderLifecycle(document);
+
+    await act(async () => {
+      const save = result.current.onSave({ silent: true });
+      const deletion = result.current.onDeleteDoc();
+      const deletedBeforeSerialization = vi.mocked(api.canvasDelete).mock.calls.length;
+      expect(recordPendingCanvasDelete).toHaveBeenCalledWith(document.id, true);
+      expect(await result.current.onSave({ silent: true })).toBe(false);
+      serialization.resolve(document);
+      await Promise.all([save, deletion]);
+      expect(deletedBeforeSerialization).toBe(0);
+    });
+
+    expect(api.canvasSave).toHaveBeenCalledExactlyOnceWith(document, { slim: true });
+    expect(api.canvasDelete).toHaveBeenCalledExactlyOnceWith(document.id);
+    expect(vi.mocked(api.canvasSave).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(api.canvasDelete).mock.invocationCallOrder[0]);
+    expect(result.current.history.document.id).toBe('doc-new');
+  });
+
+  it('delete: drains an already-started history write before deleting its sidecar', async () => {
+    vi.useFakeTimers();
+    const document = makeDoc('doc-a');
+    const history = Promise.withResolvers<Awaited<ReturnType<typeof serializeHistorySteps>>>();
+    vi.mocked(serializeHistorySteps).mockReturnValueOnce(history.promise);
+    vi.mocked(api.canvasDelete).mockResolvedValue({ success: true, deleted_id: document.id });
+    vi.mocked(api.canvasList).mockResolvedValue({ documents: [] });
+    vi.mocked(api.canvasCreate).mockResolvedValue({ document: makeDoc('doc-new') });
+    const { result } = renderLifecycle(document);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+      expect(serializeHistorySteps).toHaveBeenCalled();
+      const deletion = result.current.onDeleteDoc();
+      const deletedBeforeSerialization = vi.mocked(api.canvasDelete).mock.calls.length;
+      history.resolve([]);
+      await deletion;
+      expect(deletedBeforeSerialization).toBe(0);
+    });
+
+    expect(api.canvasSaveHistory).toHaveBeenCalledExactlyOnceWith(document.id, [], []);
+    expect(vi.mocked(api.canvasSaveHistory).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(api.canvasDelete).mock.invocationCallOrder[0]);
+  });
+
+  it('delete: drains the history IPC even if its paired document save fails', async () => {
+    const history = Promise.withResolvers<Awaited<ReturnType<typeof api.canvasSaveHistory>>>();
+    vi.mocked(api.canvasSave).mockRejectedValueOnce(new Error('file locked'));
+    vi.mocked(api.canvasSaveHistory).mockReturnValueOnce(history.promise);
+    vi.mocked(api.canvasList).mockResolvedValue({ documents: [] });
+    vi.mocked(api.canvasCreate).mockResolvedValue({ document: makeDoc('doc-new') });
+    const { result } = renderLifecycle();
+
+    await act(async () => {
+      const save = result.current.onSave({ silent: true });
+      await waitFor(() => expect(api.canvasSaveHistory).toHaveBeenCalled());
+      const deletion = result.current.onDeleteDoc();
+      const deletedWithHistoryPending = vi.mocked(api.canvasDelete).mock.calls.length;
+      history.resolve({ success: true });
+      expect(await save).toBe(false);
+      await deletion;
+      expect(deletedWithHistoryPending).toBe(0);
+    });
+
+    expect(api.canvasDelete).toHaveBeenCalledExactlyOnceWith('doc-a');
+  });
+
   it('delete: reconciles the persisted intent when the local IPC result is uncertain', async () => {
     vi.mocked(api.canvasDelete).mockRejectedValueOnce(new Error('local delete failed'));
     const { result, mocks } = renderLifecycle();
     await act(async () => { await result.current.onDeleteDoc(); });
     expect(queueCanvasCloudDelete).toHaveBeenCalledWith('doc-a');
     expect(mocks.setStatus).toHaveBeenCalledWith('local delete failed');
+    await act(async () => { expect(await result.current.onSave({ silent: true })).toBe(true); });
+    expect(api.canvasSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'doc-a' }), { slim: true });
   });
 
   it('delete: creates a fresh doc when the list is empty and pushes it', async () => {
