@@ -3,6 +3,7 @@ import { api, onNotify } from '../../../api';
 import { acknowledgeCanvasFlush, registerCanvasFlushOwner } from '../../../utils/ackCanvasFlush';
 import { reportFrontendEvent } from '../../../utils/observability';
 import type { CanvasHistoryHandle } from './useCanvasHistory';
+import type { useCanvasDocumentWrites } from './useCanvasDocumentWrites';
 import type { CanvasDocument } from '../types';
 import {
   collectImageRefsFromHistory,
@@ -19,10 +20,39 @@ interface UseCanvasQuitFlushOptions {
   commitPageLayersGesture: () => void;
   onPanelCommitLive: () => void;
   onSave: (options?: { silent?: boolean }) => Promise<boolean>;
+  trackDocumentWrite: ReturnType<typeof useCanvasDocumentWrites>['trackDocumentWrite'];
   panelBaselineRef: MutableRefObject<CanvasDocument | null>;
   gestureBaselineRef: MutableRefObject<CanvasDocument | null>;
   renameBaselineRef: MutableRefObject<CanvasDocument | null>;
   isOpenDirty: () => boolean;
+}
+
+async function saveQuitFallback(history: CanvasHistoryHandle): Promise<boolean> {
+  const document = history.documentRef.current;
+  const revision = history.revisionRef.current;
+  const { past, future } = history;
+  const unpin = pinImageRefs([
+    ...collectImageRefsFromLayers(document.layers),
+    ...collectImageRefsFromHistory(past),
+    ...collectImageRefsFromHistory(future),
+  ]);
+  try {
+    const serialized = await serializeDocumentImages(document);
+    const [serializedPast, serializedFuture] = await Promise.all([
+      serializeHistorySteps(past),
+      serializeHistorySteps(future),
+    ]);
+    const results = await Promise.allSettled([
+      api.canvasSave(serialized, { slim: true }),
+      api.canvasSaveHistory(document.id, serializedPast, serializedFuture),
+    ]);
+    if (results.some((result) => result.status === 'rejected')) return false;
+    if (history.documentRef.current.id !== document.id || history.revisionRef.current !== revision) return false;
+    history.markSaved();
+    return true;
+  } finally {
+    unpin();
+  }
 }
 
 export function useCanvasQuitFlush({
@@ -32,6 +62,7 @@ export function useCanvasQuitFlush({
   commitPageLayersGesture,
   onPanelCommitLive,
   onSave,
+  trackDocumentWrite,
   panelBaselineRef,
   gestureBaselineRef,
   renameBaselineRef,
@@ -91,29 +122,9 @@ export function useCanvasQuitFlush({
         if (!saveOk) flushFailed ??= 'onSave_failed';
 
         if (history.hasUnsavedEditsRef.current) {
-          let unpin: (() => void) | undefined;
-          try {
-            unpin = pinImageRefs([
-              ...collectImageRefsFromLayers(history.documentRef.current.layers),
-              ...collectImageRefsFromHistory(history.past),
-              ...collectImageRefsFromHistory(history.future),
-            ]);
-            const serialized = await serializeDocumentImages(history.documentRef.current);
-            const [serializedPast, serializedFuture] = await Promise.all([
-              serializeHistorySteps(history.past),
-              serializeHistorySteps(history.future),
-            ]);
-            await Promise.all([
-              api.canvasSave(serialized, { slim: true }),
-              api.canvasSaveHistory(serialized.id, serializedPast, serializedFuture),
-            ]);
-            history.markSaved();
-            flushFailed = commitFailed;
-          } catch {
-            flushFailed = 'canvas_save_failed';
-          } finally {
-            unpin?.();
-          }
+          const saved = await trackDocumentWrite(history.documentRef.current.id, () => saveQuitFallback(history))
+            ?.catch(() => false);
+          flushFailed = saved ? commitFailed : 'canvas_save_failed';
         }
       }
       reportFrontendEvent({
@@ -132,6 +143,7 @@ export function useCanvasQuitFlush({
     history,
     onPanelCommitLive,
     onSave,
+    trackDocumentWrite,
     panelBaselineRef,
     gestureBaselineRef,
     renameBaselineRef,

@@ -456,6 +456,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     onDuplicate,
     onDeleteDoc,
     lastSaveRetryAfterMsRef,
+    trackDocumentWrite,
   } = useDocumentLifecycle({
     history,
     refreshList,
@@ -588,6 +589,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     commitPageLayersGesture,
     onPanelCommitLive,
     onSave,
+    trackDocumentWrite,
     panelBaselineRef,
     gestureBaselineRef,
     renameBaselineRef,

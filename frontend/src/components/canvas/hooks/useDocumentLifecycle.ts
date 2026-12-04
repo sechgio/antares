@@ -15,6 +15,7 @@ import {
   serializeHistorySteps,
 } from '../utils/imageBlobStore';
 import type { CanvasHistoryHandle } from './useCanvasHistory';
+import { useCanvasDocumentWrites } from './useCanvasDocumentWrites';
 import { reportFrontendError, reportFrontendEvent } from '../../../utils/observability';
 import { errorMessage } from '@/utils/errors';
 
@@ -95,6 +96,7 @@ export function useDocumentLifecycle({
 
   const lastSavedHistorySigRef = useRef('');
   const lastSaveRetryAfterMsRef = useRef<number | null>(null);
+  const { beginDeletion, trackDocumentWrite } = useCanvasDocumentWrites();
 
   const markHistoryPersisted = useCallback(
     (docId: string) => {
@@ -167,7 +169,7 @@ export function useDocumentLifecycle({
       const serialized = await serializeDocumentImages(document);
       const historyAlreadyPersisted =
         lastSavedHistorySigRef.current === `${snapshot.documentId}:${snapshot.revision}`;
-      const [savedRes, histPersistOk] = await Promise.all([
+      const [saveResult, historyResult] = await Promise.allSettled([
         api.canvasSave(serialized, { slim: true }),
         historyAlreadyPersisted
           ? Promise.resolve(true)
@@ -178,6 +180,10 @@ export function useDocumentLifecycle({
                 return false;
               }),
       ]);
+      if (saveResult.status === 'rejected') throw saveResult.reason;
+      if (historyResult.status === 'rejected') throw historyResult.reason;
+      const savedRes = saveResult.value;
+      const histPersistOk = historyResult.value;
       const saved = normalizeDocument({ ...serialized, ...savedRes.document });
       const current = isCurrentSnapshot(snapshot);
       if (current) {
@@ -241,8 +247,9 @@ export function useDocumentLifecycle({
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const persist = (attempt: number): void => {
       if (cancelled || lastSavedHistorySigRef.current === sig) return;
-      persistHistoryStacks(docId, history.past, history.future)
-        .then(() => {
+      const pending = trackDocumentWrite(docId, () => persistHistoryStacks(docId, history.past, history.future));
+      pending
+        ?.then(() => {
           if (cancelled) return;
           const currentSig = `${history.documentRef.current.id}:${history.revisionRef.current}`;
           if (currentSig === sig) lastSavedHistorySigRef.current = sig;
@@ -269,10 +276,11 @@ export function useDocumentLifecycle({
     history.revisionRef,
     historyReadyRef,
     persistHistoryStacks,
+    trackDocumentWrite,
     warnHistoryPersistFailed,
   ]);
 
-  const onSave = useCallback(
+  const save = useCallback(
     async (opts?: { silent?: boolean }): Promise<boolean> => {
       lastSaveRetryAfterMsRef.current = null;
       try {
@@ -300,6 +308,12 @@ export function useDocumentLifecycle({
       }
     },
     [applySavedDocumentKeepingImages, dismissedRemoteAtRef, flashStatus, history, isNewer, lastSaveRetryAfterMsRef, markHistoryPersisted, refreshList, saveCurrentDocument],
+  );
+
+  const onSave = useCallback(
+    (opts?: Parameters<typeof save>[0]) =>
+      trackDocumentWrite(history.documentRef.current.id, () => save(opts)) ?? Promise.resolve(false),
+    [history.documentRef, save, trackDocumentWrite],
   );
 
   const onOpenDoc = useCallback(
@@ -425,9 +439,11 @@ export function useDocumentLifecycle({
   const onDeleteDoc = useCallback(
     async () => {
       await withDocSwitchLock(async () => {
+        const deletedId = history.documentRef.current.id;
+        const { settledWrites, release } = beginDeletion(deletedId);
         try {
-          const deletedId = history.document.id;
           recordPendingCanvasDelete(deletedId, true);
+          if (settledWrites) await settledWrites;
           try {
             await api.canvasDelete(deletedId);
           } finally {
@@ -450,11 +466,14 @@ export function useDocumentLifecycle({
           flashStatus('Documento eliminado');
         } catch (err) {
           setStatus(errorMessage(err, 'Error al eliminar'));
+        } finally {
+          release();
         }
       });
     },
     [
       history,
+      beginDeletion,
       withDocSwitchLock,
       openDocumentWithHistory,
       refreshList,
@@ -467,5 +486,5 @@ export function useDocumentLifecycle({
     ],
   );
 
-  return { onSave, onOpenDoc, onNew, onDuplicate, onDeleteDoc, lastSaveRetryAfterMsRef };
+  return { onSave, onOpenDoc, onNew, onDuplicate, onDeleteDoc, lastSaveRetryAfterMsRef, trackDocumentWrite };
 }

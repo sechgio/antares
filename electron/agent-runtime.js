@@ -19,6 +19,7 @@ const {
   deleteSessionAndPlan,
   requireSession,
   conversation,
+  dispatchTaskId,
   providerCallId,
 } = require('./agent-shared');
 const execution = require('./agent-execution');
@@ -1329,8 +1330,15 @@ async function messageSend(params) {
           folders,
         })
       : { granted: [], rejected: [] };
-  const nativeNames = [...shared.toolSpecs.values()].filter((t) => t.kind === 'native').map((t) => t.name);
-  const mentions = await bridge('agent_internal_mentions', { text: mentionText, native_tools: nativeNames });
+  const [mentions, { context: fileContext }] = await Promise.all([
+    mentionText.includes('@')
+      ? bridge('agent_internal_mentions', {
+          text: mentionText,
+          native_tools: [...shared.toolSpecs.values()].filter((t) => t.kind === 'native').map((t) => t.name),
+        })
+      : { modules: [], unknown: [], ambiguous: [] },
+    bridge('agent_internal_artifacts', { session_id: sessionId }),
+  ]);
   const mentionedTools = [
     ...execution.moduleToolNames(mentions.modules || []),
     ...(mentions.mcp_tools || []).filter((name) => shared.toolSpecs.has(name)),
@@ -1343,7 +1351,6 @@ async function messageSend(params) {
       await conv.configure({ tools: [...current, ...extra].map((name) => ({ name })) }, ctx());
     }
   }
-  const { context: fileContext } = await bridge('agent_internal_artifacts', { session_id: sessionId });
   const workspace = fileContext?.workspace || files.workspace;
   const attachedNote = [
     attached.length
@@ -2020,8 +2027,7 @@ async function _settleRecoveredApproval(approval) {
   const callId = providerCallId(approval.call_id);
   const method = String(approval.method || '');
 
-  const already = await _resultEntryFor(conv, callId);
-  if (already) return;
+  if (await recoveredApprovalSettled(conv, approval, callId)) return;
 
   let text;
   let isError = false;
@@ -2062,6 +2068,12 @@ async function _settleRecoveredApproval(approval) {
     },
     ctx(),
   );
+}
+
+async function recoveredApprovalSettled(conv, approval, callId) {
+  if (await _resultEntryFor(conv, callId)) return true;
+  const taskId = Number(dispatchTaskId(approval.call_id));
+  return approval.status === 'approved' && taskId && (await shared.state.harness.getTask(taskId, ctx()))?.abortRequested;
 }
 
 function tasksList(params) {
@@ -2253,6 +2265,8 @@ module.exports = {
     agent_tasks_list: tasksList,
     agent_tasks_save: tasksSave,
     agent_tasks_cancel: tasksCancel,
+    agent_tasks_pause: (params) => require('./agent-task-control').setTaskPaused(params),
+    agent_tasks_stop: (params) => require('./agent-task-control').stopTaskRun(params),
     agent_tasks_run: tasksRun,
     agent_tasks_queue: tasksQueue,
     agent_tasks_respond: tasksRespond,

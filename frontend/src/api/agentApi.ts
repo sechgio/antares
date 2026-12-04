@@ -358,6 +358,8 @@ export interface AgentQueueState {
   running: number;
 }
 
+export type AgentRunEffect = 'applied' | 'none' | 'unknown';
+
 export interface AgentTaskRun {
   id?: string;
   at: number;
@@ -369,6 +371,8 @@ export interface AgentTaskRun {
   verified_at?: number;
   late?: boolean;
   error?: string;
+  stopped?: boolean;
+  effect?: AgentRunEffect;
 }
 
 export type AgentExternalTrigger =
@@ -398,6 +402,8 @@ export interface AgentTask {
   calendar?: AgentCalendarSchedule;
   window_minutes?: number;
   status: AgentTaskStatus;
+  paused?: boolean;
+  active_run_id?: string;
   created_at: number;
   updated_at?: number;
   timezone?: string;
@@ -793,6 +799,12 @@ export const agentApi = {
 
   agentTasksCancel: (id: string) =>
     _invoke<{ cancelled: boolean; id: string }>('agent_tasks_cancel', { id }),
+
+  agentTasksPause: (id: string, paused: boolean) =>
+    _invoke<{ id: string; paused: boolean }>('agent_tasks_pause', { id, paused }),
+
+  agentTasksStop: (id: string, run_id: string) =>
+    _invoke<{ stopped: true; effect: AgentRunEffect } | { stopped: false }>('agent_tasks_stop', { id, run_id }),
 
   agentFieldReportTrial: (session_id: string) =>
     _invoke<{ scheduled?: AgentTask; cancelled?: true }>('agent_tasks_save', {

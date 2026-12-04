@@ -3,7 +3,6 @@
 const crypto = require('node:crypto');
 const { shared, bridge, ctx, conversation, requireSession, validation } = require('./agent-shared');
 const {
-  MAX_RUNS,
   isActiveTask,
   pruneTasks,
   recordRun,
@@ -12,12 +11,13 @@ const {
   deliveryAcceptance,
   transition,
   submissionOutcome,
-  MAX_TASK_CONTINUATIONS,
   queueBudgetHold,
   submitContinuation,
+  canContinueTask,
   TASK_REPORT_PROMPT,
 } = require('./agent-task-utils');
 const { pauseQueueFor, holdQueueTask, resumeHeldQueueTask } = require('./agent-queue-continuation');
+const { canClaimQueueTask, isStopping, submitTaskInput, summarizeTask, taskRequestId } = require('./agent-task-control');
 
 const MAX_QUEUE_ITEMS = 50;
 const MAX_QUEUE_ITEMS_PER_TURN = 5;
@@ -150,11 +150,7 @@ async function listTasks(params, ensureReconciled) {
     .filter((task) => !sessionId || task.session_id === sessionId)
     .filter((task) => !task.proactive_idea || task.proactive_idea === 'accepted')
     .sort((a, b) => Number(a.due_at || 0) - Number(b.due_at || 0))
-    .map(({ sheet_rows, sheet_cursor, sheet_next_poll_at, sheet_connection_error, ...task }) => {
-      const summary = { ...task, runs: Array.isArray(task.runs) ? task.runs.slice(-MAX_RUNS) : [] };
-      delete summary.trigger_output;
-      return summary;
-    });
+    .map(summarizeTask);
   const queueSessions = new Set([
     ...Object.keys(doc?.queues || {}),
     ...tasks.filter((task) => task.kind === 'queue').map((task) => task.session_id),
@@ -168,11 +164,12 @@ function isFieldReport(task) {
 }
 
 async function settleQueueTask(state, session, task, claimToken) {
+  if (isStopping(task)) return;
   if (isFieldReport(task)) return require('./agent-field-reports').settle(state, session, task);
   let submission;
   try {
     submission = await state.harness.commit(
-      (tx) => tx.submissionByRequest(session.conversationId, String(task.current_request_id || queueRequestId(task))),
+      (tx) => tx.submissionByRequest(session.conversationId, taskRequestId(task)),
       ctx(),
     );
   } catch (err) {
@@ -199,16 +196,12 @@ async function settleQueueTask(state, session, task, claimToken) {
   if (submission.status === 'done') return settleQueueResult(state, session, task, submission, at);
   const aborted = submission.status === 'unanswered' && String(submission.reason) === 'aborted';
   const rounds = Number(task.continuation_rounds) || 0;
-  const resumable =
-    aborted &&
-    !!session.continuation &&
-    session.continuation.reason !== 'token_budget' &&
-    session.continuation.reason !== 'usd_budget' &&
-    rounds < MAX_TASK_CONTINUATIONS;
+  const resumable = canContinueTask(aborted, session.continuation, rounds);
   if (resumable) {
     const baseRequestId = String(task.current_request_id || queueRequestId(task));
     const nextRequestId = baseRequestId + ':cont' + String(rounds + 1);
     const placed = await submitContinuation(state, session, task, nextRequestId);
+    if (isStopping(task)) return;
     if (placed) {
       await state.harness.commit(async (tx) => {
         const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
@@ -316,12 +309,14 @@ async function startQueueTask(state, session, task, claimToken) {
   const claimed = await state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
     const current = doc.tasks[task.id];
-    if (!current || current.status !== 'pending' || doc.queues?.[task.session_id]?.paused) return false;
+    if (!canClaimQueueTask(doc, current)) return false;
     const running = Object.values(doc.tasks).some(
       (other) => other.kind === 'queue' && other.session_id === task.session_id && other.status === 'delivering',
     );
     if (running) return false;
     transition(current, 'delivering');
+    current.active_run_id = crypto.randomUUID();
+    delete current.admitting_request_id;
     current.claim_id = claimToken;
     current.claimed_at = Date.now();
     delete current.retry_at;
@@ -341,7 +336,7 @@ async function submitQueueTask(state, session, task, claimToken) {
       shared.turns.delete(session.conversationId);
     }
     await projection.ensureWatcher(session);
-    await conv.submit(
+    const placed = await submitTaskInput(state, task.id, conv,
       {
         type: 'input',
         content:
@@ -358,8 +353,8 @@ async function submitQueueTask(state, session, task, claimToken) {
         requestId: queueRequestId(task),
         whenBusy: 'reject',
       },
-      ctx(),
     );
+    if (!placed) return;
     submitted = true;
     await state.harness.commit(async (tx) => {
       const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
@@ -447,7 +442,8 @@ async function tickQueue(state, claimToken) {
         }, ctx());
         continue;
       }
-      const pendingQueue = queueTasks(doc, sessionId).filter(isActiveTask);
+      const pendingQueue = queueTasks(doc, sessionId).filter((task) =>
+        isActiveTask(task) && (task.status !== 'pending' || !doc.tasks[task.origin_task_id]?.paused));
       if (!pendingQueue.length) continue;
       const running = pendingQueue.find((task) => task.status === 'delivering');
       if (running) {
