@@ -69,24 +69,24 @@ def _cache_put(digest: str, source_digest: str, pdf: bytes) -> None:
             _PDF_CACHE.popitem(last=False)
 
 
-def write_pdf_sanitized(html_string: str) -> bytes:
-    source = str(html_string)
+def _prepare_pdf_source(source: str) -> bytes | tuple[str, str, str]:
     source_digest = hashlib.sha256(source.encode("utf-8", errors="surrogatepass")).hexdigest()
     cached = _cache_get_source(source_digest)
     if cached is not None:
         return cached
-    return _write_pdf_for_source(source, source_digest)
-
-
-def _write_pdf_for_source(source: str, source_digest: str) -> bytes:
-    from backend.core.import_guard import serialized_import
-
     cleaned = sanitize_html_for_pdf(source)
     digest = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
     cached = _cache_get(digest, source_digest)
-    if cached is not None:
-        return cached
+    return cached if cached is not None else (cleaned, digest, source_digest)
 
+
+def write_pdf_sanitized(html_string: str) -> bytes:
+    from backend.core.import_guard import serialized_import
+
+    prepared = _prepare_pdf_source(str(html_string))
+    if isinstance(prepared, bytes):
+        return prepared
+    cleaned, digest, source_digest = prepared
     with serialized_import():
         from weasyprint import HTML
 
