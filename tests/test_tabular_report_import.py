@@ -1,3 +1,8 @@
+from io import BytesIO
+
+import pytest
+from openpyxl import Workbook, load_workbook
+
 from backend.core import tabular_report_import
 from backend.core.tabular_report_import import (
     normalize_tabular_header,
@@ -65,10 +70,6 @@ def test_parse_csv_rows_solo_materializa_el_delimitador_elegido(monkeypatch) -> 
 
 
 def test_parse_xlsx_rows_usa_lectura_read_only_y_selecciona_la_mejor_hoja(monkeypatch) -> None:
-    from io import BytesIO
-
-    from openpyxl import Workbook, load_workbook
-
     workbook = Workbook()
     first = workbook.active
     first.append(["fecha"])
@@ -76,6 +77,7 @@ def test_parse_xlsx_rows_usa_lectura_read_only_y_selecciona_la_mejor_hoja(monkey
     second = workbook.create_sheet("mejor")
     second.append(["fecha", "valor"])
     second.append(["2", "ok"])
+    second.cell(row=4, column=120, value="nota fuera de la tabla")
     buffer = BytesIO()
     workbook.save(buffer)
     workbook.close()
@@ -84,7 +86,15 @@ def test_parse_xlsx_rows_usa_lectura_read_only_y_selecciona_la_mejor_hoja(monkey
         assert kwargs.get("read_only") is True
         return load_workbook(source, **kwargs)
 
+    row_dict = tabular_report_import._xlsx_row_dict
+    row_widths: list[int] = []
+
+    def record_row_width(columns, values):
+        row_widths.append(len(values))
+        return row_dict(columns, values)
+
     monkeypatch.setattr(tabular_report_import, "load_workbook", load_read_only)
+    monkeypatch.setattr(tabular_report_import, "_xlsx_row_dict", record_row_width)
     rows = tabular_report_import.parse_xlsx_rows(
         buffer.getvalue(),
         column_mapping={"fecha": "fecha", "valor": "valor"},
@@ -93,3 +103,45 @@ def test_parse_xlsx_rows_usa_lectura_read_only_y_selecciona_la_mejor_hoja(monkey
     )
 
     assert rows == [{"fecha": "2", "valor": "ok"}]
+    assert max(row_widths) == 2
+
+
+def test_parse_xlsx_rows_conserva_cero_y_falso_en_filas_dispersas() -> None:
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["cantidad", None, "ejecutado"])
+    sheet.append([0])
+    sheet.append([None, None, False])
+    buffer = BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+
+    rows = tabular_report_import.parse_xlsx_rows(
+        buffer.getvalue(),
+        column_mapping={"cantidad": "cantidad", "ejecutado": "ejecutado"},
+        normalize_header=str.lower,
+        normalize_key=str.lower,
+    )
+
+    assert rows == [{"cantidad": 0, "ejecutado": None}, {"cantidad": None, "ejecutado": False}]
+    assert rows[1]["ejecutado"] is False
+
+
+@pytest.mark.parametrize(("blank_rows", "found"), [(49, True), (50, False)])
+def test_parse_xlsx_rows_conserva_limite_de_filas_vacias(blank_rows: int, found: bool) -> None:
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["fecha"])
+    sheet.cell(row=blank_rows + 2, column=1, value="01/01/2026")
+    buffer = BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+
+    rows = tabular_report_import.parse_xlsx_rows(
+        buffer.getvalue(),
+        column_mapping={"fecha": "fecha"},
+        normalize_header=str.lower,
+        normalize_key=str.lower,
+    )
+
+    assert rows == ([{"fecha": "01/01/2026"}] if found else [])
