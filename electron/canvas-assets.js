@@ -50,23 +50,27 @@ function pendingAssetsPath() {
 
 async function readPendingAssets() {
   try {
-    const parsed = JSON.parse(await fsp.readFile(pendingAssetsPath(), 'utf8'));
-    if (
-      !Array.isArray(parsed) || !parsed.every(
-        (entry) => entry &&
-          typeof entry.id === 'string' &&
-          /^[a-f0-9]{32,128}$/i.test(entry.id) &&
-          typeof entry.at === 'number' &&
-          Number.isFinite(entry.at),
-      )
-    ) {
-      throw new Error('Invalid Canvas pending asset registry');
-    }
-    return parsed;
+    return parsePendingAssets(await fsp.readFile(pendingAssetsPath(), 'utf8'));
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     return [];
   }
+}
+
+function parsePendingAssets(text) {
+  const entries = JSON.parse(text);
+  if (
+    !Array.isArray(entries) || !entries.every(
+      (entry) => entry &&
+        typeof entry.id === 'string' &&
+        /^[a-f0-9]{32,128}$/i.test(entry.id) &&
+        typeof entry.at === 'number' &&
+        Number.isFinite(entry.at),
+    )
+  ) {
+    throw new Error('Invalid Canvas pending asset registry');
+  }
+  return entries;
 }
 
 async function writePendingAssets(entries) {
@@ -348,6 +352,12 @@ async function collectReferencedAssetIds() {
     }
   }
 
+  await assertStableReferenceScan(folders, files, signatures);
+  cachedReferences = next;
+  return referenced;
+}
+
+async function assertStableReferenceScan(folders, files, signatures) {
   for (const [directory, before] of folders) {
     const after = await listReferenceFiles(directory);
     if (after.key !== before.key || after.files.size !== before.files.size ||
@@ -362,8 +372,6 @@ async function collectReferencedAssetIds() {
       throw new Error('Canvas reference file changed during scan');
     }
   }
-  cachedReferences = next;
-  return referenced;
 }
 
 async function readReferenceIds(file) {
@@ -376,14 +384,14 @@ async function readReferenceIds(file) {
   return ids;
 }
 
-async function gcOrphanCanvasAssets({ nowMs = Date.now(), graceMs = GC_GRACE_MS } = {}) {
+async function findProtectedAssetIds(nowMs) {
   let referenced;
   let pending;
   try {
     referenced = await collectReferencedAssetIds();
     pending = await readPendingAssets();
   } catch {
-    return { removed: 0, kept: 0, skippedGrace: 0 };
+    return null;
   }
   const livePending = [];
   for (const entry of pending) {
@@ -394,6 +402,12 @@ async function gcOrphanCanvasAssets({ nowMs = Date.now(), graceMs = GC_GRACE_MS 
     livePending.push(entry);
   }
   await writePendingAssets(livePending);
+  return referenced;
+}
+
+async function gcOrphanCanvasAssets({ nowMs = Date.now(), graceMs = GC_GRACE_MS } = {}) {
+  const referenced = await findProtectedAssetIds(nowMs);
+  if (!referenced) return { removed: 0, kept: 0, skippedGrace: 0 };
   const dir = assetsDir();
   let entries;
   try {
