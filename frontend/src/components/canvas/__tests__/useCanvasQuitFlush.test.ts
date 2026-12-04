@@ -52,6 +52,7 @@ function makeHistory(): CanvasHistoryHandle {
   return {
     document,
     documentRef: { current: document },
+    revisionRef: { current: 0 },
     hasUnsavedEditsRef: { current: true },
     past: [],
     future: [],
@@ -74,6 +75,7 @@ function renderFlush(overrides?: Partial<Parameters<typeof useCanvasQuitFlush>[0
       commitPageLayersGesture: vi.fn(),
       onPanelCommitLive: vi.fn(),
       onSave: vi.fn(async () => true),
+      trackDocumentWrite: (_docId, write) => write(),
       panelBaselineRef: { current: null },
       gestureBaselineRef: { current: null },
       renameBaselineRef: { current: null },
@@ -117,6 +119,35 @@ describe('useCanvasQuitFlush', () => {
 
     await flush();
 
+    expect(history.markSaved).not.toHaveBeenCalled();
+    expect(ackMock.acknowledgeCanvasFlush).toHaveBeenCalledWith(false);
+  });
+
+  it('skips the fallback when deletion has closed writes for the document', async () => {
+    const history = makeHistory();
+    const trackDocumentWrite = vi.fn(() => undefined);
+    const flush = renderFlush({ history, onSave: async () => false, trackDocumentWrite });
+
+    await flush();
+
+    expect(trackDocumentWrite).toHaveBeenCalledExactlyOnceWith('doc-1', expect.any(Function));
+    expect(api.canvasSave).not.toHaveBeenCalled();
+    expect(api.canvasSaveHistory).not.toHaveBeenCalled();
+    expect(history.markSaved).not.toHaveBeenCalled();
+    expect(ackMock.acknowledgeCanvasFlush).toHaveBeenCalledWith(false);
+  });
+
+  it('leaves a newer revision dirty when an older fallback finishes saving', async () => {
+    const history = makeHistory();
+    vi.mocked(api.canvasSave).mockImplementationOnce(async () => {
+      history.revisionRef.current += 1;
+      return { document: history.document };
+    });
+    const flush = renderFlush({ history, onSave: async () => false });
+
+    await flush();
+
+    expect(api.canvasSaveHistory).toHaveBeenCalledWith('doc-1', [], []);
     expect(history.markSaved).not.toHaveBeenCalled();
     expect(ackMock.acknowledgeCanvasFlush).toHaveBeenCalledWith(false);
   });

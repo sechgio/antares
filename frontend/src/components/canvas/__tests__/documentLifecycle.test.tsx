@@ -265,6 +265,7 @@ describe('useDocumentLifecycle', () => {
       const save = result.current.onSave({ silent: true });
       const deletion = result.current.onDeleteDoc();
       const deletedBeforeSerialization = vi.mocked(api.canvasDelete).mock.calls.length;
+      expect(recordPendingCanvasDelete).toHaveBeenCalledWith(document.id, true);
       expect(await result.current.onSave({ silent: true })).toBe(false);
       serialization.resolve(document);
       await Promise.all([save, deletion]);
@@ -331,6 +332,8 @@ describe('useDocumentLifecycle', () => {
     await act(async () => { await result.current.onDeleteDoc(); });
     expect(queueCanvasCloudDelete).toHaveBeenCalledWith('doc-a');
     expect(mocks.setStatus).toHaveBeenCalledWith('local delete failed');
+    await act(async () => { expect(await result.current.onSave({ silent: true })).toBe(true); });
+    expect(api.canvasSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'doc-a' }), { slim: true });
   });
 
   it('delete: creates a fresh doc when the list is empty and pushes it', async () => {

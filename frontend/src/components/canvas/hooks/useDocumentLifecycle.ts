@@ -15,6 +15,7 @@ import {
   serializeHistorySteps,
 } from '../utils/imageBlobStore';
 import type { CanvasHistoryHandle } from './useCanvasHistory';
+import { useCanvasDocumentWrites } from './useCanvasDocumentWrites';
 import { reportFrontendError, reportFrontendEvent } from '../../../utils/observability';
 import { errorMessage } from '@/utils/errors';
 
@@ -95,23 +96,7 @@ export function useDocumentLifecycle({
 
   const lastSavedHistorySigRef = useRef('');
   const lastSaveRetryAfterMsRef = useRef<number | null>(null);
-  const deletingDocumentIdRef = useRef<string | null>(null);
-  const documentWritesRef = useRef(new Map<string, Set<Promise<unknown>>>());
-
-  const trackDocumentWrite = useCallback(<Result,>(docId: string, write: () => Promise<Result>) => {
-    if (deletingDocumentIdRef.current === docId) return undefined;
-    const allWrites = documentWritesRef.current;
-    const writes = allWrites.get(docId) ?? new Set<Promise<unknown>>();
-    allWrites.set(docId, writes);
-    const pending = write();
-    writes.add(pending);
-    const remove = () => {
-      writes.delete(pending);
-      if (!writes.size) allWrites.delete(docId);
-    };
-    void pending.then(remove, remove);
-    return pending;
-  }, []);
+  const { beginDeletion, trackDocumentWrite } = useCanvasDocumentWrites();
 
   const markHistoryPersisted = useCallback(
     (docId: string) => {
@@ -455,11 +440,10 @@ export function useDocumentLifecycle({
     async () => {
       await withDocSwitchLock(async () => {
         const deletedId = history.documentRef.current.id;
-        deletingDocumentIdRef.current = deletedId;
+        const { settledWrites, release } = beginDeletion(deletedId);
         try {
-          const writes = documentWritesRef.current.get(deletedId);
-          if (writes?.size) await Promise.allSettled(writes);
           recordPendingCanvasDelete(deletedId, true);
+          if (settledWrites) await settledWrites;
           try {
             await api.canvasDelete(deletedId);
           } finally {
@@ -483,12 +467,13 @@ export function useDocumentLifecycle({
         } catch (err) {
           setStatus(errorMessage(err, 'Error al eliminar'));
         } finally {
-          deletingDocumentIdRef.current = null;
+          release();
         }
       });
     },
     [
       history,
+      beginDeletion,
       withDocSwitchLock,
       openDocumentWithHistory,
       refreshList,
@@ -501,5 +486,5 @@ export function useDocumentLifecycle({
     ],
   );
 
-  return { onSave, onOpenDoc, onNew, onDuplicate, onDeleteDoc, lastSaveRetryAfterMsRef };
+  return { onSave, onOpenDoc, onNew, onDuplicate, onDeleteDoc, lastSaveRetryAfterMsRef, trackDocumentWrite };
 }
