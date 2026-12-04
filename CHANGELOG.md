@@ -265,6 +265,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Los documentos de Canvas vuelven a aparecer al actualizar la lista después de que otro proceso libere el archivo.
 - Canvas espera a confirmar que el documento falta en disco antes de propagar un borrado. Si el archivo está bloqueado, conserva la copia sincronizada y el guardado pendiente.
 - Tras un borrado confirmado, Canvas descarta los datos de recuperación anteriores aunque la limpieza falle o la app se cierre antes de terminar. Una edición de recuperación escrita después sigue disponible.
+- Canvas espera los guardados en curso del documento y del historial antes de borrarlo, para que una escritura pendiente no lo vuelva a crear.
 - Canvas muestra el nombre del documento y reconoce su identificador en archivos grandes con campos en un orden distinto o caracteres Unicode escapados.
 - Guardar un documento de Canvas existente evita recorrer el catálogo. Si varios archivos heredados tienen el mismo identificador interno, el guardado conserva todos los originales.
 - Canvas conserva el archivo original al fallar el guardado de un documento con nombre de archivo heredado, y conserva el historial y los datos de recuperación si el documento no puede eliminarse.
