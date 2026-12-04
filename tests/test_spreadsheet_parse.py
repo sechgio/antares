@@ -8,6 +8,7 @@ import tempfile
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+from zipfile import ZipFile
 
 import openpyxl
 import pytest
@@ -152,6 +153,59 @@ def test_parse_xlsx_does_not_copy_the_input_into_bytesio(tmp_path: Path, monkeyp
     result = spreadsheet_parse({"path": str(staged), "format_hint": "xlsx"})
 
     assert result["sheets"][0]["rows"] == [["HEADER"], ["value"]]
+
+
+def test_parse_xlsx_only_serializes_each_rows_used_width(tmp_path: Path, monkeypatch) -> None:
+    from backend.handlers import spreadsheet as ss
+
+    staged = tmp_path / "sparse.xlsx"
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.append(["id", "label"])
+    sheet.cell(row=4, column=1, value=0)
+    sheet.cell(row=5, column=1, value=False)
+    sheet.cell(row=5, column=120, value="edge")
+    workbook.create_sheet("Vacía")
+    workbook.save(staged)
+    workbook.close()
+
+    serialize_cell = ss._serialize_cell
+    serialized_cells = 0
+
+    def count_cell(value: object) -> object:
+        nonlocal serialized_cells
+        serialized_cells += 1
+        return serialize_cell(value)
+
+    monkeypatch.setattr(ss, "_serialize_cell", count_cell)
+    result = spreadsheet_parse({"path": str(staged), "format_hint": "xlsx"})
+
+    assert result["sheets"] == [
+        {"name": "Sheet", "rows": [["id", "label"], [0], [False, *([None] * 118), "edge"]]},
+        {"name": "Vacía", "rows": []},
+    ]
+    assert result["sheets"][0]["rows"][2][0] is False
+    assert serialized_cells == 123
+
+
+def test_parse_xlsx_recovers_values_outside_declared_sheet_dimensions(tmp_path: Path) -> None:
+    original = tmp_path / "original.xlsx"
+    _write_xlsx(original, [["HEADER", "VALOR"], ["primero", None, 0], ["último", False]])
+    staged = tmp_path / "incorrect-dimensions.xlsx"
+    with ZipFile(original) as source, ZipFile(staged, "w") as target:
+        for entry in source.infolist():
+            data = source.read(entry)
+            if entry.filename == "xl/worksheets/sheet1.xml":
+                assert b'<dimension ref="A1:C3"/>' in data
+                data = data.replace(b'<dimension ref="A1:C3"/>', b'<dimension ref="A1:A2"/>', 1)
+            target.writestr(entry, data)
+
+    result = spreadsheet_parse({"path": str(staged), "format_hint": "xlsx"})
+
+    assert result["sheets"] == [
+        {"name": "Sheet", "rows": [["HEADER", "VALOR"], ["primero", None, 0], ["último", False]]},
+    ]
 
 
 def test_parse_csv_via_hint_with_tmp_suffix(tmp_path: Path) -> None:
