@@ -12,14 +12,13 @@ function testMarkdownAllowlist() {
     'AGENTS.md',
     'CHANGELOG.md',
     'docs/adr/0001-x.md',
-    'docs/verification/README.md',
     '.github/pull_request_template.md',
     'backend/x.py',
   ];
   eq(rules.checkMarkdown(allowed).length, 0, 'la allowlist pasa');
-  const rejected = rules.checkMarkdown(['PLAN.md', 'docs/notes/plan.md', 'frontend/README.MD', 'docs/adr/sub/x.md']);
-  eq(rejected.map((v) => v.file).join(','), 'PLAN.md,docs/notes/plan.md,frontend/README.MD,docs/adr/sub/x.md',
-    'planes, notas y subcarpetas se rechazan');
+  const rejected = rules.checkMarkdown(['PLAN.md', 'CODING_STANDARDS.md', 'docs/verification/README.md', 'docs/adr/sub/x.md']);
+  eq(rejected.map((v) => v.file).join(','), 'PLAN.md,CODING_STANDARDS.md,docs/verification/README.md,docs/adr/sub/x.md',
+    'planes, guías retiradas y subcarpetas se rechazan');
 }
 
 function testMockDefaults() {

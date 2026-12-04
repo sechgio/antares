@@ -7,8 +7,8 @@ const { execFileSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 
 const MARKDOWN_ALLOWED = [
-  /^(?:AGENTS|CHANGELOG|CLAUDE|CODING_STANDARDS|README|CONTEXT)\.md$/,
-  /^docs\/(?:adr|verification)\/[^/]+\.md$/,
+  /^(?:AGENTS|CHANGELOG|CLAUDE|README)\.md$/,
+  /^docs\/adr\/[^/]+\.md$/,
   /^\.github\/pull_request_template\.md$/,
 ];
 
