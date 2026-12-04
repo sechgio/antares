@@ -9,6 +9,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Canvas: el lienzo es infinito. Dibujar, seleccionar con recuadro, lazo, curvar y cortar funcionan también fuera de la hoja.
 - Servidores MCP: un diálogo propio permite añadirlos pegando su configuración. En el chat, escribir `@conector` lo muestra como chip con su icono.
 - Una rutina puede encadenarse a un resultado nuevo o esperar a que verifiques una corrida concreta. El historial indica qué corridas quedan por verificar.
 - La plantilla «Revisor de informes de campo» vigila los PDF de una carpeta autorizada después de que confirmes un ensayo. Registra los datos obligatorios faltantes con su página y conserva el original.
@@ -83,6 +84,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Canvas: moverse y hacer zoom con la rueda, el trackpad o arrastrando es más fluido. Las sombras y desenfoques ya no desaparecen mientras desplazas la vista.
 - El Agente reserva los avisos del chat para novedades que afectan la entrega y cierra con el resultado, la evidencia y los pendientes relevantes.
 - La línea de actividad del Agente avisa cuando espera un archivo, un correo o el resultado de otro Bot, entre otros eventos.
 - El Agente empieza por el resultado y usa respuestas breves en consultas simples. En Normal, el indicador de actividad deja espacio a la respuesta mientras escribe y vuelve si el Agente usa una herramienta.

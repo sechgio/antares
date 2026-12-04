@@ -188,4 +188,29 @@ describe('useSmoothViewport', () => {
     unmount();
     expect(frames.size).toBe(0);
   });
+
+  it('setLive moves the camera every frame but throttles React commits', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { result } = renderHook(() => useSmoothViewport(1));
+      const seen: Array<{ x: number; y: number }> = [];
+      result.current.subscribe((_z, p) => seen.push(p));
+
+      act(() => result.current.setLive(1, { x: 10, y: 0 }));
+      expect(result.current.pan).toEqual({ x: 10, y: 0 });
+
+      (performance.now as ReturnType<typeof vi.fn>).mockReturnValue(16);
+      act(() => result.current.setLive(2, { x: 30, y: 5 }));
+      expect(seen.at(-1)).toEqual({ x: 30, y: 5 });
+      expect(result.current.getZoom()).toBe(2);
+      expect(result.current.pan).toEqual({ x: 10, y: 0 });
+      expect(result.current.zoom).toBe(1);
+
+      act(() => vi.advanceTimersByTime(120));
+      expect(result.current.pan).toEqual({ x: 30, y: 5 });
+      expect(result.current.zoom).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
