@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from backend.core.canvas.asset_publication import protect_canvas_asset_publication
 from backend.core.canvas.models import (
     create_empty_document,
     duplicate_document,
@@ -70,11 +71,12 @@ def _history_entry_size_ok(item: dict[str, Any]) -> bool:  # allowlist: dict[str
 def _write_atomic(path: Path, encoded: bytes) -> None:
     tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
     try:
-        with open(tmp, "wb") as f:
-            f.write(encoded)
-            f.flush()
-            os.fsync(f.fileno())
-        tmp.replace(path)
+        with protect_canvas_asset_publication(encoded):
+            with open(tmp, "wb") as f:
+                f.write(encoded)
+                f.flush()
+                os.fsync(f.fileno())
+            tmp.replace(path)
     except Exception:
         with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)

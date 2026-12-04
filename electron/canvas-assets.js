@@ -3,6 +3,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const os = require('os');
 const path = require('path');
+const { withCanvasAssetPublicationLock } = require('./canvas-asset-publication-lock');
 
 const ASSET_REF_PREFIX = 'canvas-asset:';
 const MAX_ASSET_BYTES = 64 * 1024 * 1024;
@@ -23,6 +24,10 @@ function _antaresUserData(...parts) {
 
 function assetsDir() {
   return _antaresUserData('canvas', 'assets');
+}
+
+function collectedAssetPath(id = '') {
+  return _antaresUserData('canvas', '.collected-assets', id);
 }
 
 function assetPath(assetId) {
@@ -48,11 +53,22 @@ function pendingAssetsPath() {
   return _antaresUserData('canvas', 'spill', 'pending-assets.json');
 }
 
+function pendingAssetsRecoveryPath() {
+  return `${pendingAssetsPath()}.recovered`;
+}
+
 async function readPendingAssets() {
+  const file = pendingAssetsPath();
+  const text = await fsp.readFile(file, 'utf8').catch((err) => {
+    if (err.code !== 'ENOENT') throw err;
+    return '[]';
+  });
   try {
-    return parsePendingAssets(await fsp.readFile(pendingAssetsPath(), 'utf8'));
+    return parsePendingAssets(text);
   } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+    if (!(error instanceof SyntaxError)) throw error;
+    await fsp.writeFile(pendingAssetsRecoveryPath(), '', { flush: true });
+    await fsp.rename(file, `${file}.invalid-${crypto.randomUUID()}`);
     return [];
   }
 }
@@ -68,7 +84,7 @@ function parsePendingAssets(text) {
         Number.isFinite(entry.at),
     )
   ) {
-    throw new Error('Invalid Canvas pending asset registry');
+    throw new SyntaxError('Invalid Canvas pending asset registry');
   }
   return entries;
 }
@@ -90,6 +106,7 @@ async function _markAssetPendingUnlocked(assetId) {
     const entries = (await readPendingAssets()).filter((e) => e.id !== assetId);
     entries.push({ id: assetId, at: Date.now() });
     await writePendingAssets(entries.slice(-MAX_PENDING_ASSET_MARKERS));
+    await fsp.rm(collectedAssetPath(assetId), { force: true });
   } catch {}
 }
 
@@ -390,13 +407,16 @@ async function findProtectedAssetIds(nowMs) {
   try {
     referenced = await collectReferencedAssetIds();
     pending = await readPendingAssets();
+    const recovery = await fsp.stat(pendingAssetsRecoveryPath()).catch((err) => {
+      if (err.code !== 'ENOENT') throw err;
+    });
+    if (recovery && nowMs - recovery.mtimeMs <= PENDING_ASSET_TTL_MS) return null;
   } catch {
     return null;
   }
   const livePending = [];
   for (const entry of pending) {
     const id = entry.id.toLowerCase();
-    if (referenced.has(id)) continue;
     if (nowMs - entry.at > PENDING_ASSET_TTL_MS) continue;
     referenced.add(id);
     livePending.push(entry);
@@ -419,6 +439,7 @@ async function gcOrphanCanvasAssets({ nowMs = Date.now(), graceMs = GC_GRACE_MS 
 
   let removed = 0;
   let skippedGrace = 0;
+  await fsp.mkdir(collectedAssetPath(), { recursive: true });
   for (const ent of entries) {
     if (!ent.isFile()) continue;
     const id = ent.name.toLowerCase();
@@ -432,6 +453,7 @@ async function gcOrphanCanvasAssets({ nowMs = Date.now(), graceMs = GC_GRACE_MS 
         skippedGrace += 1;
         continue;
       }
+      if (!isTemp) await fsp.writeFile(collectedAssetPath(id), '', { flush: true });
       await fsp.rm(full, { force: true });
       if (!isTemp) invalidateVerifiedAsset(id);
       removed += 1;
@@ -453,5 +475,7 @@ module.exports = {
   getCanvasAssetInfo: (ref) => withAssetWriteLock(() => getCanvasAssetInfo(ref), 0),
   canvasAssetUsageBytes,
   cachedCanvasAssetUsageBytes,
-  gcOrphanCanvasAssets: (options) => withAssetWriteLock(() => gcOrphanCanvasAssets(options), 0),
+  gcOrphanCanvasAssets: (options) => withAssetWriteLock(() => withCanvasAssetPublicationLock(
+    _antaresUserData('canvas', '.asset-gc.sqlite'), () => gcOrphanCanvasAssets(options),
+  ), 0),
 };

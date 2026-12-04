@@ -1,6 +1,7 @@
 const assert = require('assert');
 const crypto = require('crypto');
 const fs = require('fs');
+const { DatabaseSync } = require('node:sqlite');
 const { evictModule } = require('./helpers/harness');
 
 const fsp = fs.promises;
@@ -44,10 +45,6 @@ async function verifyReferenceScan({ assetsDir, gcOrphanCanvasAssets, docsDir, s
     assert.ok(fs.existsSync(orphan), 'unreadable pending registry defers collection');
 
     unavailable = null;
-    await fsp.writeFile(pendingFile, '[invalid JSON]');
-    await gcOrphanCanvasAssets(options);
-    assert.ok(fs.existsSync(orphan), 'an invalid pending registry defers collection');
-    assert.strictEqual(await fsp.readFile(pendingFile, 'utf8'), '[invalid JSON]');
     await fsp.writeFile(pendingFile, '[]');
     await gcOrphanCanvasAssets(options);
     assert.ok(fs.existsSync(initial), 'document reference is retained');
@@ -114,6 +111,30 @@ async function main() {
     const docsDir = path.join(fakeHome, 'Antares', 'canvas', 'documents');
     await fsp.mkdir(docsDir, { recursive: true });
     await fsp.writeFile(path.join(docsDir, 'doc1.json'), JSON.stringify({ layers: [{ value: kept.ref }] }), 'utf8');
+
+    const lockDatabase = new DatabaseSync(path.join(docsDir, '..', '.asset-gc.sqlite'));
+    const concurrentId = 'f'.repeat(64);
+    const concurrentAsset = path.join(assetsDir(), concurrentId);
+    await fsp.writeFile(concurrentAsset, 'bytes being published');
+    try {
+      lockDatabase.exec('BEGIN IMMEDIATE');
+      await gcOrphanCanvasAssets({ graceMs: 0 });
+      assert.ok(fs.existsSync(concurrentAsset), 'GC defers to an active Canvas publisher');
+    } finally {
+      lockDatabase.close();
+    }
+    await gcOrphanCanvasAssets({ graceMs: 0 });
+    assert.ok(!fs.existsSync(concurrentAsset), 'GC resumes after the publisher releases its lock');
+    assert.ok(fs.existsSync(path.join(docsDir, '..', '.collected-assets', concurrentId)), 'retirement is recorded');
+
+    const reuse = await putCanvasAsset(Buffer.from('shared by an open edit and a saved document'));
+    const reusePath = path.join(assetsDir(), reuse.asset_id);
+    const usingReuse = path.join(docsDir, 'reuse.json');
+    await fsp.writeFile(usingReuse, JSON.stringify({ layers: [{ value: reuse.ref }] }));
+    await gcOrphanCanvasAssets({ graceMs: 0 });
+    await fsp.unlink(usingReuse);
+    await gcOrphanCanvasAssets({ graceMs: 0 });
+    assert.ok(fs.existsSync(reusePath), 'an existing reference does not consume the reuse marker');
 
     const pendingAsset = await putCanvasAsset(Buffer.from('pending-asset-eeeeeeee'));
     const pendingAssetPath = path.join(assetsDir(), pendingAsset.asset_id);
@@ -304,6 +325,20 @@ async function main() {
 
     await verifyReferenceScan({ assetsDir, gcOrphanCanvasAssets, docsDir, spillDir, pendingFile });
     console.log('  ✓ GC removes stale orphans, keeps refs + grace');
+    const registryOrphan = await putCanvasAsset(Buffer.from('unpublished before registry corruption'));
+    const registryOrphanPath = path.join(assetsDir(), registryOrphan.asset_id);
+    await fsp.writeFile(pendingFile, '[invalid JSON]');
+    const recovered = await putCanvasAsset(Buffer.from('published after registry recovery'));
+    const recoveredEntries = JSON.parse(await fsp.readFile(pendingFile, 'utf8'));
+    assert.ok(recoveredEntries.some(entry => entry.id === recovered.asset_id), 'the new asset is registered');
+    const backup = (await fsp.readdir(spillDir)).find(name => name.startsWith('pending-assets.json.invalid-'));
+    assert.ok(backup, 'the corrupt registry is preserved');
+    assert.strictEqual(await fsp.readFile(path.join(spillDir, backup), 'utf8'), '[invalid JSON]');
+    await gcOrphanCanvasAssets({ nowMs: Date.now() + 60_000, graceMs: 0 });
+    assert.ok(fs.existsSync(registryOrphanPath), 'unknown pending references survive the recovery window');
+    await gcOrphanCanvasAssets({ nowMs: Date.now() + 8 * 24 * 60 * 60 * 1000, graceMs: 0 });
+    assert.ok(!fs.existsSync(registryOrphanPath), 'collection resumes after the recovery window');
+
     console.log('\nAll canvas-asset-gc tests passed.');
   } finally {
     if (prev === undefined) delete process.env.LOCALAPPDATA;
