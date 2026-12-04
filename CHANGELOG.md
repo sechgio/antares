@@ -83,6 +83,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- CI comprueba las reglas que antes solo describía AGENTS.md: Markdown versionado, mocks de Vitest, imports del renderer, Conventional Commits, pausas fijas en tests y tool specs planas del agente. AGENTS.md se reduce a lo que ningún check cubre y se retiran CODING_STANDARDS.md, CONTEXT.md y docs/verification.
 - El Agente reserva los avisos del chat para novedades que afectan la entrega y cierra con el resultado, la evidencia y los pendientes relevantes.
 - La línea de actividad del Agente avisa cuando espera un archivo, un correo o el resultado de otro Bot, entre otros eventos.
 - El Agente empieza por el resultado y usa respuestas breves en consultas simples. En Normal, el indicador de actividad deja espacio a la respuesta mientras escribe y vuelve si el Agente usa una herramienta.
