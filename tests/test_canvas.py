@@ -878,6 +878,8 @@ def test_committed_delete_spares_a_replacement_spill(
             assert CanvasStore(tmp_path).get(doc_id) is None
             assert temporary.is_file()
 
+    assert store.get_history(doc_id)["past"] == []
+    assert spill.is_file()
     if not interrupted_restore:
         assert canvas_handlers._spill_payload(doc_id, fresh) == str(spill)
     store.save_history(doc_id, [fresh], [])

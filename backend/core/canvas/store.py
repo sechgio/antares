@@ -206,7 +206,7 @@ class CanvasStore:
         self._history_digests: dict[str, str] = {}
         self._history_signatures: dict[str, _FileSignature] = {}
         self._history_layouts: dict[str, tuple[str, int, int, int, int, tuple[int, ...], tuple[int, ...]]] = {}
-        self._blocked_history: set[Path] = set()
+        self._blocked_history: dict[Path, _FileSignature | None] = {}
         self._recover_startup_spills()
         self._cleanup_orphan_tmp_files()
 
@@ -349,8 +349,9 @@ class CanvasStore:
         except (OSError, ValueError) as exc:
             logger.warning("Could not settle Canvas deletion for %s: %s", transaction.name, exc)
             blocked = set(self._spills_for_delete(transaction.name))
-            blocked.add(self.history_dir / f"{transaction.name}{_HISTORY_SPILL_SUFFIX}")
-        self._blocked_history.update(path for path in blocked if path.parent == self.history_dir)
+            history = self.history_dir / f"{transaction.name}{_HISTORY_SPILL_SUFFIX}"
+            self._blocked_history.setdefault(history, None)
+            blocked.add(history)
         return blocked
 
     def _finish_delete(self, transaction: Path, files: dict[str, _FileSignature] | None = None) -> set[Path]:
@@ -409,9 +410,13 @@ class CanvasStore:
                 if _sidecar_identity(path.lstat()) == signature:
                     path.unlink(missing_ok=True)
             except FileNotFoundError:
-                continue
+                pass
             except OSError:
                 blocked.add(path)
+                if name == "history":
+                    self._blocked_history[path] = signature
+                continue
+            self._blocked_history.pop(path, None)
         return blocked
 
     def _spill_owners(self, doc_id: str) -> set[str]:
@@ -653,11 +658,10 @@ class CanvasStore:
 
     def _current_history_file(self, path: Path) -> Path:
         if path in self._blocked_history:
-            self._blocked_history.remove(path)
-            doc_id = path.name.removesuffix(_HISTORY_SPILL_SUFFIX)
-            transaction = self.spill_dir / _DELETE_STAGING_DIR / doc_id
-            if path in self._try_finish_delete(transaction):
+            discarded = self._blocked_history[path]
+            if discarded is None or _sidecar_identity(path.lstat()) == discarded:
                 raise FileNotFoundError(path)
+            self._blocked_history.pop(path)
         return path
 
     def get_history(self, doc_id: str) -> dict[str, list[dict[str, Any]]]:  # allowlist: dict[str, Any]
@@ -710,6 +714,7 @@ class CanvasStore:
             if self.get_history_digest(str(doc_id)) == digest:
                 return True
             _write_atomic(path, encoded)
+            self._blocked_history.pop(path, None)
             self._history_digests[str(doc_id)] = digest
             self._history_layouts[str(doc_id)] = (
                 digest,
