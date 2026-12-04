@@ -257,7 +257,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El panel Capas de Canvas mantiene visibles los nombres de los grupos profundamente anidados y evita recorrer sus ascendientes varias veces al seleccionar o buscar capas.
 - Los documentos de Canvas vuelven a aparecer al actualizar la lista después de que otro proceso libere el archivo.
 - Canvas muestra el nombre del documento y reconoce su identificador en archivos grandes con campos en un orden distinto o caracteres Unicode escapados.
-- Guardar un documento de Canvas existente evita recorrer el catálogo y conserva los demás archivos que comparten su identificador interno.
+- Guardar un documento de Canvas existente evita recorrer el catálogo. Si varios archivos heredados tienen el mismo identificador interno, el guardado conserva todos los originales.
 - Canvas conserva el archivo original al fallar el guardado de un documento con nombre de archivo heredado, y conserva el historial y los datos de recuperación si el documento no puede eliminarse.
 - La búsqueda en conversaciones del Agente cede el proceso principal entre páginas de historial cuando la lectura se prolonga.
 - El agente escribe textos largos más rápido con el teclado de Windows y detiene la escritura de escritorio si cambia la ventana activa.

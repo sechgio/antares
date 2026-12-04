@@ -688,9 +688,16 @@ class CanvasStore:
             orphan = self._find_path_by_inner_id(path.stem)
         _write_atomic(path, encoded)
         if orphan is not None and orphan != path:
+            orphan_stem = orphan.stem
+            canonical_stem = path.stem
+            if any(
+                stem != orphan_stem and meta[2] == canonical_stem
+                for stem, meta in self._metadata_cache.items()
+            ):
+                return
             with contextlib.suppress(OSError):
                 orphan.unlink(missing_ok=True)
-                self._drop_index_entry(orphan.stem)
+                self._drop_index_entry(orphan_stem)
 
     def create(self, *, name: str = "Sin título") -> dict[str, Any]:  # allowlist: dict[str, Any]
         return self.save(create_empty_document(name=name))

@@ -79,6 +79,25 @@ def test_store_save_existing_document_preserves_files_with_shared_internal_id(tm
     assert names == {"Updated", "Separate file"}
 
 
+def test_store_save_preserves_ambiguous_legacy_files(tmp_path: Path) -> None:
+    document = create_empty_document(name="Canonical document")
+    originals = {
+        tmp_path / f"{stem}.json": encode_canvas_json({**document, "name": name})
+        for stem, name in (("a", "First copy"), ("z", "Second copy"))
+    }
+    for path, encoded in originals.items():
+        path.write_bytes(encoded)
+    store = CanvasStore(tmp_path)
+
+    saved = store.save(document)
+
+    assert {path: path.read_bytes() for path in originals} == originals
+    reopened = CanvasStore(tmp_path)
+    assert reopened.get(saved["id"]) == saved
+    assert reopened.delete(saved["id"])
+    assert [row["name"] for row in reopened.list_documents()] == ["First copy", "Second copy"]
+
+
 def test_store_conditional_save_preserves_concurrent_local_edit(tmp_path: Path) -> None:
     store = CanvasStore(tmp_path)
     base = store.save({**create_empty_document(), "updatedAt": "2026-09-01T00:00:00Z"}, touch=False)
