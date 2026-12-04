@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const addToast = vi.fn();
 const fileToDataUrl = vi.fn();
 const downloadBase64Pdf = vi.fn();
-const saveFeatureHistory = vi.fn().mockResolvedValue(undefined);
+const saveFeatureHistory = vi.fn(async () => undefined);
 const renderHtml = vi.fn();
 const htmlToPdf = vi.fn();
 const renderConsolidatedHtml = vi.fn();

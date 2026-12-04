@@ -70,7 +70,7 @@ function testCounters() {
   eq(measured.typeIgnore, 2, 'measure() reporta typeIgnore');
   eq(measured.anyInFrontend, 3, 'measure() reporta anyInFrontend');
   eq(measured.dictAnyBackend, 3, 'measure() reporta dictAnyBackend');
-  eq(Object.keys(measured).length, 4, 'measure() sólo expone métricas fiables');
+  eq(Object.keys(measured).length, 5, 'measure() sólo expone métricas fiables');
 
   const empty = tmpProject({ 'backend/core/a.py': 'x = 1\n' });
   eq(ratchet.countTypeIgnore(ratchet.collectSourceFiles(empty)), 0, 'sin ocurrencias cuenta 0');
@@ -99,7 +99,7 @@ function testCompare() {
   eq(rows.filter((r) => r.status === 'ok').length, 2, 'las métricas estables quedan en ok');
   eq(
     ratchet.evaluate({ typeIgnore: 1 }, null).filter((r) => r.status === 'nodata').length,
-    4,
+    ratchet.METRICS.length,
     'sin baseline ninguna métrica se juzga',
   );
 }

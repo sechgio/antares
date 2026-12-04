@@ -23,11 +23,13 @@ const METRICS = [
   { id: 'anyInFrontend', label: '`any` explícitos en frontend/src' },
   { id: 'dictAnyBackend', label: '`dict[str, Any]` sin allowlist en backend' },
   { id: 'largeFiles', label: `archivos fuente > ${LARGE_FILE_LINES} líneas` },
+  { id: 'fixedWaitsInTests', label: 'pausas fijas en tests (`time.sleep`, `setTimeout` en promesa)' },
 ];
 
 const TYPE_IGNORE_RE = /#\s*type:\s*ignore/;
 const ANY_RE = /:\s*any\b|<any>|[=,]\s*any\s*>|\bas\s+any\b/;
 const DICT_ANY_RE = /dict\[str,\s*Any\]/g;
+const FIXED_WAIT_RE = /\btime\.sleep\(|new Promise\(\(?\w*\)?\s*=>\s*setTimeout\(/;
 const DICT_ANY_ALLOW_RE = /#\s*(allowlist|type:\s*ignore|noqa\b)/i;
 
 function collectSourceFiles(rootDir = ROOT) {
@@ -100,6 +102,14 @@ function countDictAnyBackend(files) {
   return total;
 }
 
+function isTestSource(file) {
+  return file.includes(`${path.sep}tests${path.sep}`) || /\.test\.tsx?$/.test(file);
+}
+
+function countFixedWaits(files) {
+  return countMatchingLines(files.filter(isTestSource), FIXED_WAIT_RE);
+}
+
 function countLargeFiles(files) {
   return files.filter((f) => readText(f).split('\n').length > LARGE_FILE_LINES).length;
 }
@@ -111,6 +121,7 @@ function measure(rootDir = ROOT) {
     anyInFrontend: countAny(files),
     dictAnyBackend: countDictAnyBackend(files),
     largeFiles: countLargeFiles(files),
+    fixedWaitsInTests: countFixedWaits(files),
   };
 }
 

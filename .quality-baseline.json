@@ -16,6 +16,10 @@
     "largeFiles": {
       "value": 102,
       "direction": "max"
+    },
+    "fixedWaitsInTests": {
+      "value": 120,
+      "direction": "max"
     }
   }
 }

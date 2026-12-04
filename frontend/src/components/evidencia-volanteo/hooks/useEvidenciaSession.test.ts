@@ -1,8 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const loadSession = vi.fn().mockResolvedValue(null);
-const saveSession = vi.fn().mockResolvedValue(undefined);
+const loadSession = vi.fn(async () => null);
+const saveSession = vi.fn(async () => undefined);
 const storedToSession = vi.fn((s: unknown) => s);
 
 vi.mock('../utils/storage', () => ({

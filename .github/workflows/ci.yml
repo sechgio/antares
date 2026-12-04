@@ -112,6 +112,14 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/check-pr-changelog.js "$env:PR_BASE_SHA" "$env:PR_HEAD_SHA"
 
+      - name: Check PR commit subjects
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check-repo-rules.js --commits "$env:PR_BASE_SHA" "$env:PR_HEAD_SHA"
+
       - name: Setup lint toolchain
         uses: ./.github/actions/setup-ci
         with:
@@ -131,6 +139,7 @@ jobs:
         run: >-
           node scripts/with-budget.js 60 -- bun run check:any &&
           node scripts/with-budget.js 30 -- bun run check:ratchet &&
+          node scripts/with-budget.js 30 -- bun run check:rules &&
           node scripts/with-budget.js 60 -- bun run check:complexity &&
           node scripts/with-budget.js 90 -- bun run audit:python &&
           node scripts/with-budget.js 60 -- bun run audit:node

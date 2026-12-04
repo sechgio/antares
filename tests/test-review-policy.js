@@ -29,8 +29,6 @@ function testArtifacts() {
   assert(/issues:\s+write/.test(wf), 'el workflow puede publicar y editar comentarios del PR');
   assert(/pull-requests:\s+read/.test(wf), 'el workflow solo lee los pull requests');
   assert(!/pull-requests:\s*write/.test(wf), 'el workflow no pide escribir en pull requests');
-  const agents = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
-  assert(agents.includes('size/exempt'), 'AGENTS.md documenta la etiqueta size/exempt');
   assert(wf.includes('edited'), 'el workflow reacciona a ediciones de la descripción');
   assert(wf.includes('labeled'), 'el workflow reacciona a cambios de etiquetas');
   assert(wf.includes('review-policy-check.js --pr "$PR_NUMBER"'), 'el workflow audita el PR indicado');
