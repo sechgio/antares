@@ -258,6 +258,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las exportaciones PDF que repiten el mismo HTML reutilizan el documento en caché sin procesar otra vez las imágenes y el marcado.
 - Los documentos de Canvas vuelven a aparecer al actualizar la lista después de que otro proceso libere el archivo.
 - Canvas espera a confirmar que el documento falta en disco antes de propagar un borrado. Si el archivo está bloqueado, conserva la copia sincronizada y el guardado pendiente.
+- Tras un borrado confirmado, Canvas descarta los datos de recuperación anteriores aunque la limpieza falle o la app se cierre antes de terminar. Una edición de recuperación escrita después sigue disponible.
 - Canvas muestra el nombre del documento y reconoce su identificador en archivos grandes con campos en un orden distinto o caracteres Unicode escapados.
 - Guardar un documento de Canvas existente evita recorrer el catálogo. Si varios archivos heredados tienen el mismo identificador interno, el guardado conserva todos los originales.
 - Canvas conserva el archivo original al fallar el guardado de un documento con nombre de archivo heredado, y conserva el historial y los datos de recuperación si el documento no puede eliminarse.

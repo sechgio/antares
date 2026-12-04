@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import shutil
+import stat
 import threading
 import uuid
 from collections.abc import Iterator
@@ -23,7 +24,7 @@ from backend.core.canvas.models import (
 from backend.core.exceptions import ResourceLockedError, UnsupportedFormatVersionError
 from backend.utils.lazy import LazySingleton
 from backend.utils.paths import resource_path, user_data_path
-from backend.utils.validators import _WINDOWS_RESERVED_NAMES
+from backend.utils.validators import _WINDOWS_RESERVED_NAMES, sanitizar_nombre
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ MAX_CANVAS_HISTORY_BYTES = 64 * 1024 * 1024
 _HISTORY_SPILL_SUFFIX = "_history.json"
 DOCUMENT_SPILL_PREFIX = "document__"
 HISTORY_SPILL_PREFIX = "history__"
+_DELETE_STAGING_DIR = ".deletions"
 
 _SPILL_RECOVER = "recover"
 _SPILL_DISCARD = "discard"
@@ -81,10 +83,33 @@ def _write_atomic(path: Path, encoded: bytes) -> None:
 
 def _file_signature(path: Path) -> _FileSignature | None:
     try:
-        stat = path.stat()
+        info = path.stat()
     except OSError:
         return None
-    return (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino)
+    return (info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino)
+
+
+def _sidecar_identity(info: os.stat_result) -> _FileSignature:
+    return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size)
+
+
+def _require_delete_directory(path: Path) -> None:
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise NotADirectoryError(path)
+
+
+def _spill_owner(name: str) -> str | None:
+    temp = _SPILL_TMP_RE.fullmatch(name)
+    filename = temp.group("spill") if temp else name
+    normalized = os.path.normcase(filename)
+    if normalized == "pending-assets.json" or not normalized.endswith(".json"):
+        return None
+    stem = filename[:-5]
+    for prefix in (DOCUMENT_SPILL_PREFIX, HISTORY_SPILL_PREFIX):
+        if stem.startswith(prefix):
+            return stem.removeprefix(prefix)
+    return stem.removesuffix("_history")
 
 _store_singleton = LazySingleton(lambda docs_dir=None: CanvasStore(docs_dir))
 
@@ -165,6 +190,7 @@ class CanvasStore:
         self.history_dir = (self.docs_dir.parent / "history") if using_default else (self.docs_dir / "history")
         self.spill_dir = (self.docs_dir.parent / "spill") if using_default else (self.docs_dir / "spill")
         self._doc_locks: dict[str, _DocumentLockEntry] = {}
+        self._recovery_locks: dict[str, _DocumentLockEntry] = {}
         self._doc_locks_guard = threading.Lock()
         self._index_lock = threading.RLock()
         self.docs_dir.mkdir(parents=True, exist_ok=True)
@@ -180,7 +206,8 @@ class CanvasStore:
         self._history_digests: dict[str, str] = {}
         self._history_signatures: dict[str, _FileSignature] = {}
         self._history_layouts: dict[str, tuple[str, int, int, int, int, tuple[int, ...], tuple[int, ...]]] = {}
-        self._recover_pending_spills()
+        self._blocked_history: set[Path] = set()
+        self._recover_startup_spills()
         self._cleanup_orphan_tmp_files()
 
     def _safe_stem(self, doc_id: str) -> str:
@@ -197,14 +224,19 @@ class CanvasStore:
             raise ValueError(f"Invalid document id: {doc_id}")
         return safe
 
+    def _doc_lock(self, doc_id: str) -> contextlib.AbstractContextManager[None]:
+        return self._lock_id(self._doc_locks, self._safe_stem(doc_id))
+
+    def _recovery_lock(self, doc_id: str) -> contextlib.AbstractContextManager[None]:
+        return self._lock_id(self._recovery_locks, os.path.normcase(self._spill_id(doc_id)))
+
     @contextlib.contextmanager
-    def _doc_lock(self, doc_id: str) -> Iterator[None]:
-        stem = self._safe_stem(doc_id)
+    def _lock_id(self, locks: dict[str, _DocumentLockEntry], stem: str) -> Iterator[None]:
         with self._doc_locks_guard:
-            entry = self._doc_locks.get(stem)
+            entry = locks.get(stem)
             if entry is None:
                 entry = _DocumentLockEntry()
-                self._doc_locks[stem] = entry
+                locks[stem] = entry
             entry.users += 1
         acquired = False
         try:
@@ -216,14 +248,18 @@ class CanvasStore:
                 entry.lock.release()
             with self._doc_locks_guard:
                 entry.users -= 1
-                if entry.users == 0 and self._doc_locks.get(stem) is entry:
-                    self._doc_locks.pop(stem)
+                if entry.users == 0 and locks.get(stem) is entry:
+                    locks.pop(stem)
 
     def _path_for(self, doc_id: str) -> Path:
         return self.docs_dir / f"{self._safe_stem(doc_id)}.json"
 
     def _history_path_for(self, doc_id: str) -> Path:
         return self.history_dir / f"{self._safe_stem(doc_id)}_history.json"
+
+    @staticmethod
+    def _spill_id(doc_id: str) -> str:
+        return sanitizar_nombre(Path(doc_id).name) or "unknown"
 
     @staticmethod
     def _spill_comparison(spill_path: Path, target: Path) -> str:
@@ -293,22 +329,169 @@ class CanvasStore:
             return []
         return [item for item in value if isinstance(item, dict)]
 
-    def _recover_pending_spills(self) -> None:
+    def _recover_startup_spills(self) -> None:
+        root = self.spill_dir / _DELETE_STAGING_DIR
+        blocked: set[Path] = set()
+        try:
+            _require_delete_directory(root)
+            for transaction in root.iterdir():
+                blocked.update(self._try_finish_delete(transaction))
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            logger.warning("Canvas spill recovery deferred: %s", exc)
+            return
+        self._recover_pending_spills(blocked)
+
+    def _try_finish_delete(self, transaction: Path, files: dict[str, _FileSignature] | None = None) -> set[Path]:
+        try:
+            blocked = self._finish_delete(transaction, files)
+        except (OSError, ValueError) as exc:
+            logger.warning("Could not settle Canvas deletion for %s: %s", transaction.name, exc)
+            blocked = set(self._spills_for_delete(transaction.name))
+            blocked.add(self.history_dir / f"{transaction.name}{_HISTORY_SPILL_SUFFIX}")
+        self._blocked_history.update(path for path in blocked if path.parent == self.history_dir)
+        return blocked
+
+    def _finish_delete(self, transaction: Path, files: dict[str, _FileSignature] | None = None) -> set[Path]:
+        try:
+            _require_delete_directory(transaction)
+        except FileNotFoundError:
+            return set()
+        doc_id = self._safe_stem(transaction.name)
+        marker = transaction / "document"
+        journal = transaction / "sidecars.json"
+        try:
+            marker.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            recorded = files if files is not None else self._read_delete_journal(journal)
+            blocked = self._discard_deleted_sidecars(doc_id, recorded)
+            if blocked:
+                return blocked
+        try:
+            marker.unlink(missing_ok=True)
+            journal.unlink(missing_ok=True)
+            for temp in transaction.glob("sidecars.json.*.tmp"):
+                temp.unlink(missing_ok=True)
+            transaction.rmdir()
+        except OSError as exc:
+            logger.warning("Could not remove Canvas deletion journal for %s: %s", doc_id, exc)
+        return set()
+
+    def _sidecar_from_journal(self, doc_id: str, name: str) -> Path:
+        if name == "history":
+            return self._history_path_for(doc_id)
+        if Path(name).name != name or not self._spill_matches_delete(name, self._spill_owners(doc_id)):
+            raise ValueError("Invalid Canvas recovery filename in deletion journal")
+        return self.spill_dir / name
+
+    @staticmethod
+    def _read_delete_journal(journal: Path) -> dict[str, _FileSignature]:
+        if not stat.S_ISREG(journal.lstat().st_mode):
+            raise ValueError("Invalid Canvas deletion journal file")
+        data: object = json.loads(journal.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Invalid Canvas deletion journal")
+        files: dict[str, _FileSignature] = {}
+        for name, signature in data.items():
+            if not isinstance(signature, list) or len(signature) != 4 or any(type(value) is not int for value in signature):
+                raise ValueError("Invalid Canvas deletion journal entry")
+            files[name] = (signature[0], signature[1], signature[2], signature[3])
+        return files
+
+    def _discard_deleted_sidecars(self, doc_id: str, files: dict[str, _FileSignature]) -> set[Path]:
+        blocked: set[Path] = set()
+        for name, signature in files.items():
+            path = self._sidecar_from_journal(doc_id, name)
+            try:
+                if _sidecar_identity(path.lstat()) == signature:
+                    path.unlink(missing_ok=True)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                blocked.add(path)
+        return blocked
+
+    def _spill_owners(self, doc_id: str) -> set[str]:
+        return {os.path.normcase(doc_id), os.path.normcase(self._spill_id(doc_id))}
+
+    @staticmethod
+    def _spill_matches_delete(name: str, owners: set[str]) -> bool:
+        owner = _spill_owner(name)
+        return owner is not None and os.path.normcase(owner) in owners
+
+    def _spills_for_delete(self, doc_id: str) -> list[Path]:
+        owners = self._spill_owners(doc_id)
+        try:
+            with os.scandir(self.spill_dir) as entries:
+                return [Path(entry.path) for entry in entries if self._spill_matches_delete(entry.name, owners)]
+        except FileNotFoundError:
+            return []
+
+    def _delete_sidecar_signatures(self, doc_id: str) -> dict[str, _FileSignature]:
+        files = {path.name: path for path in self._spills_for_delete(doc_id)}
+        files["history"] = self._history_path_for(doc_id)
+        result = {}
+        for name, path in files.items():
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISDIR(info.st_mode):
+                result[name] = _sidecar_identity(info)
+        return result
+
+    @contextlib.contextmanager
+    def _stage_delete(self, doc_id: str) -> Iterator[Path | None]:
+        root = self.spill_dir / _DELETE_STAGING_DIR
+        transaction = root / doc_id
+        try:
+            _require_delete_directory(root)
+        except FileNotFoundError:
+            pass
+        else:
+            if transaction.exists() and self._finish_delete(transaction):
+                raise ResourceLockedError("No se pudo limpiar la recuperación de Canvas")
+        files = self._delete_sidecar_signatures(doc_id)
+        if not files:
+            yield None
+            return
+        transaction.mkdir(parents=True)
+        try:
+            _write_atomic(transaction / "sidecars.json", encode_canvas_json(files))
+            yield transaction / "document"
+        except OSError:
+            self._try_finish_delete(transaction, files)
+            raise
+        else:
+            self._try_finish_delete(transaction, files)
+
+    @staticmethod
+    def _spill_promotion_target(tmp_path: Path, blocked: set[Path]) -> Path | None:
+        match = _SPILL_TMP_RE.fullmatch(tmp_path.name)
+        if match is None:
+            return None
+        target = tmp_path.with_name(match.group("spill"))
+        return target if target not in blocked else None
+
+    def _recover_pending_spills(self, blocked: set[Path]) -> None:
         spill_dir = self.spill_dir
         if not spill_dir.is_dir():
             return
         for tmp_path in sorted(
-            spill_dir.glob("*.json.*.tmp"),
+            set(spill_dir.glob("*.json.*.tmp")) - blocked,
             key=lambda path: (_file_signature(path) or (0, 0, 0, 0))[0],
         ):
-            match = _SPILL_TMP_RE.fullmatch(tmp_path.name)
-            if match is None:
+            final_path = self._spill_promotion_target(tmp_path, blocked)
+            if final_path is None:
                 continue
             try:
                 raw = json.loads(tmp_path.read_text(encoding="utf-8"))
                 if not isinstance(raw, dict):
                     raise ValueError("canvas spill must be an object")
-                if match.group("spill").startswith(DOCUMENT_SPILL_PREFIX):
+                if final_path.name.startswith(DOCUMENT_SPILL_PREFIX):
                     normalize_document(raw)
             except OSError as exc:
                 logger.warning("Could not read interrupted canvas spill %s: %s", tmp_path, exc)
@@ -319,7 +502,6 @@ class CanvasStore:
                     tmp_path.unlink(missing_ok=True)
                 continue
 
-            final_path = spill_dir / match.group("spill")
             try:
                 if final_path.exists() and final_path.stat().st_mtime_ns > tmp_path.stat().st_mtime_ns:
                     tmp_path.unlink(missing_ok=True)
@@ -328,7 +510,7 @@ class CanvasStore:
             except OSError as exc:
                 logger.warning("Could not promote interrupted canvas spill %s: %s", tmp_path, exc)
 
-        for spill_path in sorted(spill_dir.glob("*.json")):
+        for spill_path in sorted(set(spill_dir.glob("*.json")) - blocked):
             if spill_path.name == "pending-assets.json":
                 continue
             if spill_path.name.startswith(HISTORY_SPILL_PREFIX) or (
@@ -469,13 +651,22 @@ class CanvasStore:
             selected.append(encoded)
         return selected
 
+    def _current_history_file(self, path: Path) -> Path:
+        if path in self._blocked_history:
+            self._blocked_history.remove(path)
+            doc_id = path.name.removesuffix(_HISTORY_SPILL_SUFFIX)
+            transaction = self.spill_dir / _DELETE_STAGING_DIR / doc_id
+            if path in self._try_finish_delete(transaction):
+                raise FileNotFoundError(path)
+        return path
+
     def get_history(self, doc_id: str) -> dict[str, list[dict[str, Any]]]:  # allowlist: dict[str, Any]
         with self._doc_lock(str(doc_id)):
             path = self._history_path_for(str(doc_id))
             if not path.exists():
                 return {"past": [], "future": []}
             try:
-                raw = json.loads(path.read_text(encoding="utf-8"))
+                raw = json.loads(self._current_history_file(path).read_text(encoding="utf-8"))
                 if not isinstance(raw, dict):
                     return {"past": [], "future": []}
                 past = [
@@ -540,7 +731,7 @@ class CanvasStore:
         with self._doc_lock(str(doc_id)):
             path = self._history_path_for(str(doc_id))
             try:
-                signature = _file_signature(path)
+                signature = _file_signature(self._current_history_file(path))
                 if signature is None:
                     raise FileNotFoundError(path)
                 cached = self._history_digests.get(str(doc_id))
@@ -630,7 +821,7 @@ class CanvasStore:
         with self._doc_lock(str(doc_id)):
             path = self._history_path_for(str(doc_id))
             try:
-                raw = path.read_bytes()
+                raw = self._current_history_file(path).read_bytes()
             except OSError as exc:
                 raise ValueError("La base del historial Canvas cambió") from exc
             if not base_digest or hashlib.sha256(raw).hexdigest() != base_digest:
@@ -732,34 +923,30 @@ class CanvasStore:
         return self.save(create_empty_document(name=name))
 
     def delete(self, doc_id: str) -> bool:
-        with self._doc_lock(str(doc_id)):
-            safe_id = self._safe_stem(str(doc_id))
-            path = self.docs_dir / f"{safe_id}.json"
-            hist_path = self.history_dir / f"{safe_id}{_HISTORY_SPILL_SUFFIX}"
-            spill_dir = self.spill_dir
-            spill_paths = (
-                spill_dir / f"{safe_id}.json",
-                spill_dir / f"{safe_id}{_HISTORY_SPILL_SUFFIX}",
-                spill_dir / f"{DOCUMENT_SPILL_PREFIX}{safe_id}.json",
-                spill_dir / f"{HISTORY_SPILL_PREFIX}{safe_id}.json",
-            )
-            deleted = True
-            with self._index_lock:
-                try:
-                    path.unlink()
-                except FileNotFoundError:
-                    deleted = False
-                else:
-                    self._drop_index_entry(path.stem)
-            with contextlib.suppress(OSError):
-                hist_path.unlink(missing_ok=True)
-            for spill_path in spill_paths:
-                with contextlib.suppress(OSError):
-                    spill_path.unlink()
-            self._history_digests.pop(str(doc_id), None)
-            self._history_signatures.pop(str(doc_id), None)
-            self._history_layouts.pop(str(doc_id), None)
+        path = self._path_for(str(doc_id))
+        safe_id = path.stem
+        with self._recovery_lock(safe_id), self._doc_lock(safe_id), self._stage_delete(safe_id) as marker:
+            deleted = self._commit_delete(path, marker)
+            self._history_digests.pop(safe_id, None)
+            self._history_signatures.pop(safe_id, None)
+            self._history_layouts.pop(safe_id, None)
             return deleted
+
+    def _commit_delete(self, path: Path, marker: Path | None) -> bool:
+        with self._index_lock:
+            try:
+                if marker is None:
+                    path.unlink()
+                else:
+                    if stat.S_ISDIR(path.lstat().st_mode):
+                        raise IsADirectoryError(path)
+                    path.replace(marker)
+            except FileNotFoundError:
+                if marker is not None:
+                    marker.touch(exist_ok=False)
+                return False
+            self._drop_index_entry(path.stem)
+            return True
 
     def _refresh_index_entry(self, doc: dict[str, Any], path: Path) -> None:  # allowlist: dict[str, Any]
         with self._index_lock:
