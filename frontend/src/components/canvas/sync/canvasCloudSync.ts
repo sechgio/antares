@@ -329,36 +329,49 @@ export async function markRemoteCanvasDeleted(id: string): Promise<boolean> {
   return true;
 }
 
-async function replayPendingCanvasDeletes(): Promise<void> {
+async function replayPendingCanvasDeletes(): Promise<Map<string, Error>> {
+  const errors = new Map<string, Error>();
   const ids = pendingCanvasDeletes(true);
-  if (ids.length === 0) return;
+  if (ids.length === 0) return errors;
   const supabase = await getSupabaseClient();
-  if (!supabase || !await sessionUserId()) return;
+  if (!supabase || !await sessionUserId()) return errors;
   for (const id of ids) {
     try {
-      await api.canvasGet(id);
-      clearPendingCanvasDelete(id);
-      continue;
+      await replayPendingCanvasDelete(id, supabase);
     } catch (err) {
-      if (!(err && typeof err === 'object' && 'category' in err && err.category === 'NOT_FOUND')) throw err;
-      if (!hasConfirmedLocalAbsence(err)) {
-        schedulePendingPushRetry();
-        continue;
-      }
+      errors.set(id, err instanceof Error ? err : new Error(errorMessage(err, String(err))));
     }
-    pendingPushById.delete(id);
-    clearPendingCanvasPush(id);
-    if (!await markRemoteCanvasDeleted(id)) {
-      const { data, error } = await withTimeout(
-        supabase.from('canvas_documents').select('deleted_at').eq('id', id).maybeSingle(),
-        CLOUD_SYNC_TIMEOUT_MS,
-        'canvas-confirm-deleted',
-      );
-      if (error) throw new Error(error.message);
-      if (data && !data.deleted_at) throw new Error('El servidor no confirmó el borrado del documento');
-    }
-    clearPendingCanvasDelete(id);
   }
+  if (errors.size) schedulePendingPushRetry();
+  return errors;
+}
+
+async function replayPendingCanvasDelete(
+  id: string,
+  supabase: NonNullable<Awaited<ReturnType<typeof getSupabaseClient>>>,
+): Promise<void> {
+  try {
+    await api.canvasGet(id);
+    clearPendingCanvasDelete(id);
+    return;
+  } catch (err) {
+    if (!(err && typeof err === 'object' && 'category' in err && err.category === 'NOT_FOUND')) throw err;
+    if (!hasConfirmedLocalAbsence(err)) {
+      schedulePendingPushRetry();
+      return;
+    }
+  }
+  discardCanvasCloudPush(id);
+  if (!await markRemoteCanvasDeleted(id)) {
+    const { data, error } = await withTimeout(
+      supabase.from('canvas_documents').select('deleted_at').eq('id', id).maybeSingle(),
+      CLOUD_SYNC_TIMEOUT_MS,
+      'canvas-confirm-deleted',
+    );
+    if (error) throw new Error(error.message);
+    if (data && !data.deleted_at) throw new Error('El servidor no confirmó el borrado del documento');
+  }
+  clearPendingCanvasDelete(id);
 }
 
 function hasConfirmedLocalAbsence(error: object): boolean {
@@ -437,6 +450,16 @@ type TargetedCanvasPullResult =
   | { kind: 'conflict'; conflict: SyncConflict }
   | { kind: 'deleted'; conflict: SyncConflict };
 
+function targetedPullConflict(
+  localDoc: CanvasDocument,
+  remote: { document: CanvasDocument; updatedAt: string },
+): TargetedCanvasPullResult {
+  return { kind: 'conflict', conflict: {
+    localDoc, remoteDoc: remote.document,
+    remoteUpdatedAt: remote.updatedAt, localUpdatedAt: localDoc.updatedAt || '',
+  } };
+}
+
 export async function pullCanvasDocument(
   documentId: string,
   options: { localDocument: CanvasDocument; openDirty: boolean; getOpenState?: SyncOptions['getOpenState'] },
@@ -463,21 +486,7 @@ export async function pullCanvasDocument(
 
   const localDocument = normalizeDocument(options.localDocument);
   const remoteUpdatedAt = metaRow.updated_at || metaRow.deleted_at || '';
-  if (metaRow.deleted_at) {
-    if (!isValidTimestamp(remoteUpdatedAt)) {
-      throw new Error('Invalid remote Canvas document deletion timestamp');
-    }
-    return {
-      kind: 'deleted',
-      conflict: {
-        localDoc: localDocument,
-        remoteDoc: null,
-        remoteUpdatedAt,
-        localUpdatedAt: localDocument.updatedAt || '',
-        remoteDeleted: true,
-      },
-    };
-  }
+  if (metaRow.deleted_at) return targetedPullDeletion(localDocument, remoteUpdatedAt);
 
   if (remoteUpdatedAt && !isValidTimestamp(remoteUpdatedAt)) {
     throw new Error('Invalid remote Canvas document timestamp');
@@ -505,16 +514,8 @@ export async function pullCanvasDocument(
     return { kind: 'unchanged', remoteUpdatedAt: remote.updatedAt };
   }
 
-  if (options.openDirty) {
-    return {
-      kind: 'conflict',
-      conflict: {
-        localDoc: localDocument,
-        remoteDoc: remote.document,
-        remoteUpdatedAt: remote.updatedAt,
-        localUpdatedAt: localDocument.updatedAt || '',
-      },
-    };
+  if (options.openDirty || hasPendingCanvasPush(documentId)) {
+    return targetedPullConflict(localDocument, remote);
   }
 
   const { assertDocumentImagesResolvable, persistDataUrlsAsCanvasAssets } = await import(
@@ -525,11 +526,8 @@ export async function pullCanvasDocument(
   if (pendingCanvasDeleteIds().has(documentId)) return { kind: 'unchanged' };
   const current = options.getOpenState?.();
   if (options.getOpenState && (!current || current.document.id !== documentId)) return { kind: 'unchanged' };
-  if (current?.dirty) {
-    return { kind: 'conflict', conflict: {
-      localDoc: current.document, remoteDoc: remote.document,
-      remoteUpdatedAt: remote.updatedAt, localUpdatedAt: current.document.updatedAt || '',
-    } };
+  if (current?.dirty || hasPendingCanvasPush(documentId)) {
+    return targetedPullConflict(current?.document ?? localDocument, remote);
   }
   try {
     await api.canvasSave(storedRemote, {
@@ -545,6 +543,14 @@ export async function pullCanvasDocument(
     kind: 'applied',
     document: storedRemote,
     remoteUpdatedAt: remote.updatedAt,
+  };
+}
+
+function targetedPullDeletion(localDoc: CanvasDocument, remoteUpdatedAt: string): TargetedCanvasPullResult {
+  if (!isValidTimestamp(remoteUpdatedAt)) throw new Error('Invalid remote Canvas document deletion timestamp');
+  return {
+    kind: 'deleted',
+    conflict: { localDoc, remoteDoc: null, remoteUpdatedAt, localUpdatedAt: localDoc.updatedAt || '', remoteDeleted: true },
   };
 }
 
@@ -571,10 +577,14 @@ let pushFlushPromise: Promise<void> | null = null;
 
 function hydratePendingCanvasPushes(): void {
   for (const pending of pendingCanvasPushes()) {
-    if (!pendingPushById.has(pending.id)) {
+    if (!pending.waitingForConflict && !pendingPushById.has(pending.id)) {
       pendingPushById.set(pending.id, pending);
     }
   }
+}
+
+function hasPendingCanvasPush(id: string): boolean {
+  return pendingPushById.has(id) || pendingCanvasPushes().some((item) => item.id === id);
 }
 
 function mergeSyncOptions(a: SyncOptions | null, b: SyncOptions): SyncOptions {
@@ -652,7 +662,7 @@ export async function syncCanvasDocuments(options: SyncOptions = {}): Promise<Sy
 async function runSync(options: SyncOptions): Promise<SyncResult> {
   const empty: SyncResult = { pulled: 0, pushed: 0, deletedLocal: 0, skipped: false, pushErrors: 0 };
   const deletingIds = pendingCanvasDeleteIds();
-  await replayPendingCanvasDeletes();
+  const deleteErrors = await replayPendingCanvasDeletes();
   const [remote, localRes] = await Promise.all([
     listRemoteCanvasMeta(),
     api.canvasList(),
@@ -666,9 +676,9 @@ async function runSync(options: SyncOptions): Promise<SyncResult> {
   let pulled = 0;
   let pushed = 0;
   let deletedLocal = 0;
-  let pushErrors = 0;
+  let pushErrors = deleteErrors.size;
   let pullErrors = 0;
-  let lastError: string | undefined;
+  let lastError = deleteErrors.values().next().value?.message;
   let reloadOpenId: string | undefined;
   let conflict: SyncConflict | undefined;
 
@@ -676,6 +686,7 @@ async function runSync(options: SyncOptions): Promise<SyncResult> {
   let conflictRemoteMeta: CanvasRemoteMeta | undefined;
   let conflictRemoteDeletedMeta: CanvasRemoteMeta | undefined;
   let currentDeletes = pendingCanvasDeleteIds();
+  const pendingPushes = new Map(pendingCanvasPushes().map((item) => [item.id, item]));
   for (const r of remote) {
     if (deletingIds.has(r.id) || currentDeletes.has(r.id)) continue;
     if (r.deleted_at) {
@@ -688,7 +699,7 @@ async function runSync(options: SyncOptions): Promise<SyncResult> {
         conflictRemoteDeletedMeta = r;
         continue;
       }
-      if (options.guarded) {
+      if (options.guarded || pendingPushes.has(r.id) || hasPendingCanvasPush(r.id)) {
         continue;
       }
       await api.canvasDelete(r.id);
@@ -703,11 +714,11 @@ async function runSync(options: SyncOptions): Promise<SyncResult> {
     if (!local) {
       toPullIds.push(r.id);
     } else if (remoteNewer) {
-      if (options.openDocumentId === r.id && options.openDirty) {
+      if (options.openDocumentId === r.id && (options.openDirty || pendingPushes.has(r.id))) {
         conflictRemoteMeta = r;
         continue;
       }
-      if (options.guarded) {
+      if (options.guarded || pendingPushes.has(r.id)) {
         continue;
       }
       toPullIds.push(r.id);
@@ -730,13 +741,15 @@ async function runSync(options: SyncOptions): Promise<SyncResult> {
         const doc = await persistDataUrlsAsCanvasAssets(remoteDoc);
         if (deletingIds.has(doc.id) || pendingCanvasDeleteIds().has(doc.id)) return;
         const current = options.getOpenState?.();
-        if (current?.document.id === doc.id && current.dirty) {
+        const pendingPush = hasPendingCanvasPush(doc.id);
+        if (current?.document.id === doc.id && (current.dirty || pendingPush)) {
           conflict = {
             localDoc: current.document, remoteDoc: doc,
             remoteUpdatedAt: doc.updatedAt || '', localUpdatedAt: current.document.updatedAt || '',
           };
           return;
         }
+        if (pendingPush) return;
         try {
           await api.canvasSave(doc, {
             touch: false, slim: true, expectedUpdatedAt: localById.get(doc.id)?.updatedAt || '',
@@ -816,17 +829,14 @@ async function runSync(options: SyncOptions): Promise<SyncResult> {
     }
   }
 
-  const pushCandidates: LocalSummary[] = [];
   currentDeletes = pendingCanvasDeleteIds();
-  for (const local of localById.values()) {
-    if (deletingIds.has(local.id) || currentDeletes.has(local.id)) continue;
-    const r = remoteById.get(local.id);
-    if (r?.deleted_at) continue;
-    const localTime = local.updatedAt || '';
-    const localIsNewer = !localTime ? Boolean(r) : isNewer(localTime, r?.updated_at);
-    if (r && !localIsNewer) continue;
-    pushCandidates.push(local);
-  }
+  const pushCandidates = Array.from(localById.values()).filter((local) => {
+    const id = local.id;
+    return !deletingIds.has(id)
+      && !currentDeletes.has(id)
+      && !pendingPushes.get(id)?.waitingForConflict
+      && shouldPushLocalDocument(local, remoteById.get(id));
+  });
 
   const PUSH_SYNC_CONCURRENCY = 4;
   for (let i = 0; i < pushCandidates.length; i += PUSH_SYNC_CONCURRENCY) {
@@ -870,6 +880,11 @@ async function runSync(options: SyncOptions): Promise<SyncResult> {
     reportFrontendError({ kind: 'sync_error', view: 'canvas.pull', message: lastError ?? 'Cloud pull failed' });
   }
   return { pulled, pushed, deletedLocal, reloadOpenId, skipped: false, pushErrors, pullErrors, lastError, conflict };
+}
+
+function shouldPushLocalDocument(local: LocalSummary, remote?: CanvasRemoteMeta): boolean {
+  if (!remote) return true;
+  return !remote.deleted_at && (!local.updatedAt || isNewer(local.updatedAt, remote.updated_at));
 }
 
 async function publishAcceptedPush(result: CanvasPushResult): Promise<void> {
@@ -919,22 +934,26 @@ function flushPendingPushes(): Promise<void> {
       throw err;
     }
     const batch = Array.from(pendingPushById.values());
-    pendingPushById.clear();
     let firstError: unknown = null;
     for (const item of batch) {
-      if (pendingCanvasDeleteIds().has(item.id)) continue;
+      if (pendingPushById.get(item.id) !== item || pendingCanvasDeleteIds().has(item.id)) continue;
       try {
         const doc = item.doc ?? normalizeDocument((await api.canvasGet(item.id)).document as CanvasDocument);
         const result = await pushCanvasDocumentResult(doc, item.options);
         if (!result.accepted) {
+          if (!result.updatedBy) throw new Error('La sesión de sincronización de Canvas no está disponible');
           firstError ??= new Error('El servidor conservó una versión más reciente del documento');
+          if (pendingPushById.get(item.id) === item) {
+            pendingPushById.delete(item.id);
+            recordPendingCanvasPush({ id: item.id, options: item.options, waitingForConflict: true });
+          }
         } else {
           await publishAcceptedPush(result);
+          if (pendingPushById.get(item.id) === item) discardCanvasCloudPush(item.id);
         }
-        if (!pendingPushById.has(item.id)) clearPendingCanvasPush(item.id);
       } catch (err) {
         firstError ??= err;
-        if (!pendingPushById.has(item.id)) {
+        if (pendingPushById.get(item.id) === item) {
           pendingPushById.set(item.id, { id: item.id, options: item.options });
           recordPendingCanvasPush({ id: item.id, options: item.options });
         }
@@ -954,7 +973,7 @@ function flushPendingPushes(): Promise<void> {
     const hasPendingDeletes = pendingCanvasDeletes().length > 0;
     if (hasPendingDeletes) schedulePendingPushRetry();
     else pushRetry.reset();
-    notifyPushHealth(hasPendingDeletes);
+    notifyPushHealth(hasPendingDeletes || pendingCanvasPushes().some((item) => item.waitingForConflict));
   });
   pushFlushPromise = flush;
   opChain = flush.catch(() => {});
@@ -970,6 +989,11 @@ export function queueCanvasCloudPush(
   return flushPendingPushes();
 }
 
+export function discardCanvasCloudPush(id: string): void {
+  pendingPushById.delete(id);
+  clearPendingCanvasPush(id);
+}
+
 export function _resetCanvasPushQueueForTests(): void {
   pendingPushById.clear();
   pushRetry.cancel();
@@ -980,12 +1004,13 @@ export function queueCanvasCloudDelete(id: string): Promise<void> {
   recordPendingCanvasDelete(id);
   const next = opChain.then(async () => {
     try {
-      await replayPendingCanvasDeletes();
+      const error = (await replayPendingCanvasDeletes()).get(id);
+      if (error) throw error;
       hydratePendingCanvasPushes();
       const hasPendingDeletes = pendingCanvasDeletes().length > 0;
       if (hasPendingDeletes || pendingPushById.size > 0) schedulePendingPushRetry();
       else pushRetry.cancel();
-      notifyPushHealth(hasPendingDeletes);
+      notifyPushHealth(hasPendingDeletes || pendingCanvasPushes().some((item) => item.waitingForConflict));
     } catch (err) {
       schedulePendingPushRetry();
       notifyPushHealth(true);

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.core import canvas as _canvas_core
+from backend.core.canvas.asset_publication import protect_canvas_asset_publication
 from backend.core.canvas.store import (
     DOCUMENT_SPILL_PREFIX,
     HISTORY_SPILL_PREFIX,
@@ -59,8 +60,9 @@ def _spill_payload(doc_id: str, payload: dict[str, Any], suffix: str = ".json") 
             final.parent.mkdir(parents=True, exist_ok=True)
             tmp = final.with_name(f"{final.name}.{uuid.uuid4().hex}.tmp")
             try:
-                tmp.write_bytes(encoded)
-                tmp.replace(final)
+                with protect_canvas_asset_publication(encoded):
+                    tmp.write_bytes(encoded)
+                    tmp.replace(final)
             except OSError:
                 with contextlib.suppress(OSError):
                     tmp.unlink(missing_ok=True)

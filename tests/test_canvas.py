@@ -17,6 +17,7 @@ from backend.core.canvas.models import (
 from backend.core.canvas.store import CanvasStore, encode_canvas_json, migrate_legacy_canvas_documents
 from backend.core.exceptions import NotFoundError, ResourceLockedError, ValidationError
 from backend.handlers import canvas as canvas_handlers
+from backend.utils.paths import user_data_path
 from tests.canvas_fixtures import box_css, canvas_layer
 
 
@@ -39,6 +40,30 @@ def test_store_save_can_preserve_updated_at(tmp_path: Path) -> None:
     assert saved["name"] == "Renamed"
     listed = store.list_documents()
     assert listed[0]["updatedAt"] == "2020-01-01T00:00:00.000Z"
+
+
+def test_canvas_save_does_not_publish_a_reference_to_a_collected_asset(tmp_path: Path) -> None:
+    store = CanvasStore(tmp_path)
+    document = store.create(name="Before")
+    asset_id = "b" * 64
+    document["layers"].append(canvas_layer("photo", "image", "Foto", {}, value=f"canvas-asset:{asset_id}"))
+    marker = user_data_path(f"canvas/.collected-assets/{asset_id}")
+    asset = user_data_path(f"canvas/assets/{asset_id}")
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        marker.touch()
+        with pytest.raises(ValueError, match="imagen"):
+            store.save(document)
+        reopened = CanvasStore(tmp_path)
+        assert not any(layer["id"] == "photo" for layer in reopened.get(document["id"])["layers"])
+
+        asset.parent.mkdir(parents=True, exist_ok=True)
+        asset.write_bytes(b"restored asset bytes")
+        saved = reopened.save(document)
+        assert any(layer["id"] == "photo" for layer in saved["layers"])
+    finally:
+        marker.unlink(missing_ok=True)
+        asset.unlink(missing_ok=True)
 
 
 def test_store_failed_save_preserves_legacy_filename(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -8,6 +8,7 @@ let deleteIndex: { raw: string; ids: string[]; members: ReadonlySet<string> } = 
 type PendingCanvasPush = {
   id: string;
   options?: { forceResurrect?: boolean };
+  waitingForConflict?: true;
 };
 
 function readPendingCanvasDeletes() {
@@ -36,18 +37,23 @@ export function recordPendingCanvasDelete(id: string, localPending = false): voi
   else localDeletesInFlight.delete(id);
 }
 
+function readPushConflictState(item: object): true | undefined {
+  return 'waitingForConflict' in item && item.waitingForConflict === true ? true : undefined;
+}
+
 export function pendingCanvasPushes(): PendingCanvasPush[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(PENDING_PUSHES_KEY) || '[]');
     if (!Array.isArray(parsed)) return [];
     return parsed.flatMap((item: unknown): PendingCanvasPush[] => {
       if (!item || typeof item !== 'object' || !('id' in item) || typeof item.id !== 'string') return [];
-      if (!('options' in item) || item.options === undefined) return [{ id: item.id }];
+      const push: PendingCanvasPush = { id: item.id, waitingForConflict: readPushConflictState(item) };
+      if (!('options' in item) || item.options === undefined) return [push];
       const options = item.options;
       if (!options || typeof options !== 'object') return [];
-      if (!('forceResurrect' in options)) return [{ id: item.id }];
+      if (!('forceResurrect' in options)) return [push];
       if (typeof options.forceResurrect !== 'boolean') return [];
-      return [{ id: item.id, options: { forceResurrect: options.forceResurrect } }];
+      return [{ ...push, options: { forceResurrect: options.forceResurrect } }];
     });
   } catch {
     return [];

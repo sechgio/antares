@@ -13,3 +13,9 @@ export function queueCanvasCloudDelete(id: string): Promise<void> {
   recordPendingCanvasDelete(id);
   return import('./canvasCloudSync').then((m) => m.queueCanvasCloudDelete(id));
 }
+
+export function discardCanvasCloudPush(id: string, isCurrent: () => boolean): Promise<void> {
+  return import('./canvasCloudSync').then((m) => {
+    if (isCurrent()) m.discardCanvasCloudPush(id);
+  });
+}

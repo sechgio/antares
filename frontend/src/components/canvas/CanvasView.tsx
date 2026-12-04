@@ -6,7 +6,7 @@ import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import './canvas.css';
 import { createLayer } from './constants';
 import type { CanvasPreset } from './presets/loadPresets';
-import { queueCanvasCloudPush } from './sync/cloudQueue';
+import { discardCanvasCloudPush, queueCanvasCloudPush } from './sync/cloudQueue';
 import { isNewer, type SyncConflict } from './sync/syncCompare';
 import type { SyncConflictChoice } from './hooks/useCanvasSync';
 import SyncConflictBar from './editor/SyncConflictBar';
@@ -355,67 +355,6 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     [history.hasUnsavedEditsRef, panelBaselineRef, gestureBaselineRef, editingLayerId],
   );
 
-  const onConflictResolve = useCallback(
-    (choice: SyncConflictChoice) => {
-      const conflict = syncConflictRef.current;
-      syncConflictRef.current = null;
-      setSyncConflict(null);
-      if (!conflict) return;
-
-      if (choice === 'keep-local') {
-        dismissedRemoteAtRef.current = conflict.remoteUpdatedAt;
-        void (async () => {
-          try {
-
-            const mem =
-              historyDocRef.current.id === conflict.localDoc.id
-                ? historyDocRef.current
-                : conflict.localDoc;
-            const serialized = await serializeDocumentImages(mem);
-            const res = await api.canvasSave(serialized, { touch: true, slim: true });
-            const saved = normalizeDocument({ ...serialized, ...res.document });
-            if (historyDocRef.current.id === saved.id) {
-              history.updateSilent(applySavedDocumentKeepingImages(mem, saved));
-              history.markSaved();
-            }
-            await queueCanvasCloudPush(saved, { forceResurrect: true });
-            await refreshList();
-          } catch {
-            dismissedRemoteAtRef.current = null;
-            syncConflictRef.current = null;
-            handleConflict(conflict);
-            flashStatus('No se pudo conservar la versión local', 4000);
-          }
-        })();
-        return;
-      }
-
-      if (conflict.remoteDeleted) {
-        dismissedRemoteAtRef.current = null;
-        void onDeleteDocRef.current();
-        return;
-      }
-
-      dismissedRemoteAtRef.current = null;
-      void (async () => {
-        try {
-          const { persistDataUrlsAsCanvasAssets } = await import('./utils/imageBlobStore');
-          const persistedRemote = await persistDataUrlsAsCanvasAssets(conflict.remoteDoc!);
-          await api.canvasSave(persistedRemote, { touch: false, slim: true });
-          const hydrated = await hydrateDocumentImages(persistedRemote, { strict: true });
-          history.replaceDocument(hydrated);
-          handleRemoteDocumentApplied(hydrated);
-          await refreshList();
-        } catch {
-          syncConflictRef.current = null;
-          handleConflict(conflict);
-          flashStatus('No se pudo aplicar la versión de la nube', 4000);
-        }
-      })();
-    },
-    [handleConflict, handleRemoteDocumentApplied, history, refreshList, flashStatus],
-  );
-
   const { runCloudSync, syncing: docsSyncing, syncStatus, realtimeStatus, collaborators } = useCanvasSync({
     historyDocRef,
     isOpenDirty,
@@ -470,6 +409,74 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     historyReadyRef,
     restoreGenerationRef,
   });
+
+  const onConflictResolve = useCallback(
+    (choice: SyncConflictChoice) => {
+      const conflict = syncConflictRef.current;
+      syncConflictRef.current = null;
+      setSyncConflict(null);
+      if (!conflict) return;
+
+      const id = conflict.localDoc.id;
+      if (choice === 'keep-local') {
+        const savedLocally = trackDocumentWrite(id, async () => {
+          dismissedRemoteAtRef.current = conflict.remoteUpdatedAt;
+          const revision = history.revisionRef.current;
+          const mem = historyDocRef.current.id === id ? historyDocRef.current : conflict.localDoc;
+          const serialized = await serializeDocumentImages(mem);
+          if (historyDocRef.current.id !== id || history.revisionRef.current !== revision) {
+            throw new Error('El documento cambió durante la sincronización');
+          }
+          const res = await api.canvasSave(serialized, { touch: true, slim: true, expectedUpdatedAt: mem.updatedAt || '' });
+          const saved = normalizeDocument({ ...serialized, ...res.document });
+          if (historyDocRef.current.id === id && history.revisionRef.current === revision) {
+            history.updateSilent(applySavedDocumentKeepingImages(mem, saved));
+            history.markSaved();
+          }
+          return { push: queueCanvasCloudPush(saved, { forceResurrect: true }) };
+        });
+        void savedLocally?.then(({ push }) => push).then(refreshList).catch(() => {
+          if (historyDocRef.current.id !== id) return;
+          dismissedRemoteAtRef.current = null;
+          handleConflict(conflict);
+          flashStatus('No se pudo conservar la versión local', 4000);
+        });
+        return;
+      }
+
+      dismissedRemoteAtRef.current = null;
+      if (conflict.remoteDeleted) {
+        void onDeleteDoc();
+        return;
+      }
+
+      const remote = conflict.remoteDoc;
+      if (!remote) return;
+      const revision = history.revisionRef.current;
+      const isCurrent = () => historyDocRef.current.id === id && history.revisionRef.current === revision;
+      const expectedUpdatedAt = historyDocRef.current.id === id
+        ? historyDocRef.current.updatedAt || '' : conflict.localUpdatedAt;
+      void trackDocumentWrite(id, async () => {
+        const { persistDataUrlsAsCanvasAssets } = await import('./utils/imageBlobStore');
+        const persistedRemote = await persistDataUrlsAsCanvasAssets(remote);
+        const hydrated = await hydrateDocumentImages(persistedRemote, { strict: true });
+        if (historyDocRef.current.id !== id) return;
+        if (history.revisionRef.current !== revision) throw new Error('El documento cambió durante la sincronización');
+        await api.canvasSave(persistedRemote, { touch: false, slim: true, expectedUpdatedAt });
+        await discardCanvasCloudPush(id, isCurrent);
+        if (isCurrent()) {
+          history.replaceDocument(hydrated);
+          handleRemoteDocumentApplied(hydrated);
+        }
+        await refreshList();
+      })?.catch(() => {
+        if (historyDocRef.current.id !== id) return;
+        handleConflict(conflict);
+        flashStatus('No se pudo aplicar la versión de la nube', 4000);
+      });
+    },
+    [handleConflict, handleRemoteDocumentApplied, history, refreshList, flashStatus, onDeleteDoc, trackDocumentWrite],
+  );
 
   const setPageLayers = useCallback(
     (layers: CanvasLayer[]) => {

@@ -8,6 +8,15 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS_DIR = REPO_ROOT / "supabase" / "migrations"
 CONFIG_TOML = REPO_ROOT / "supabase" / "config.toml"
 
+def test_priority_reconciliation_preserves_existing_values_and_scopes_the_check() -> None:
+    migration = (MIGRATIONS_DIR / "20261204221500_reconcile_espacios_task_priority.sql").read_text(encoding="utf-8")
+    updates = re.findall(r"UPDATE\s+public\.tareas\b[^;]+", migration, flags=re.IGNORECASE)
+    assert len(updates) == 1 and re.search(r"WHERE\s+priority\s+IS\s+NULL\s*$", updates[0], flags=re.IGNORECASE)
+    assert "conrelid = 'public.tareas'::regclass AND conname = 'tareas_priority_check'" in migration
+    assert "CHECK (priority IN ('low', 'normal', 'high', 'urgent')) NOT VALID" in migration
+    assert "IF NOT EXISTS (SELECT 1 FROM public.tareas WHERE priority NOT IN" in migration
+
+
 EXPECTED_PUBLIC_AUTHENTICATED_RPCS = {
     "is_active_user",
     "is_admin",

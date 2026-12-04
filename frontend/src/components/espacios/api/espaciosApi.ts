@@ -43,8 +43,9 @@ function requireData<T>(data: T | null, action: string): T {
 
 async function deleteById(table: string, id: string): Promise<void> {
   const client = requireClient();
-  const { error } = await client.from(table).delete().eq('id', id);
+  const { data, error } = await client.from(table).delete().eq('id', id).select('id').maybeSingle();
   throwOnError(error);
+  requireData(data, 'No se pudo confirmar el borrado');
 }
 
 export async function fetchEspacios(): Promise<Espacio[]> {

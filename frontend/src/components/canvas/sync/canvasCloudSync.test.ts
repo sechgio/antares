@@ -773,6 +773,33 @@ describe('syncCanvasDocuments', () => {
 describe('opChain push serialization', () => {
   beforeEach(resetMocks);
 
+  it('keeps a refused deletion pending without blocking other incoming or outgoing documents', async () => {
+    const incoming = makeDoc({ id: 'incoming' });
+    const outgoing = makeDoc({ id: 'outgoing' });
+    recordPendingCanvasDelete('refused');
+    vi.mocked(api.canvasGet).mockImplementation(async (id) => {
+      if (id === outgoing.id) return { document: outgoing };
+      throw confirmedAbsence;
+    });
+    vi.mocked(api.canvasList).mockResolvedValue({ documents: [outgoing] });
+    supabaseMock.rpc.mockImplementation(async (method, params) =>
+      method === 'canvas_delete_document_lww_v2' && params.p_id === 'refused'
+        ? { data: null, error: { message: 'Solo el creador puede eliminarlo' } }
+        : { data: true, error: null },
+    );
+    enqueue([{ id: incoming.id, updated_at: incoming.updatedAt }]);
+    enqueue([{ document: incoming, updated_at: incoming.updatedAt }]);
+
+    expect(await syncCanvasDocuments()).toMatchObject({ skipped: false, pulled: 1, pushed: 1, pushErrors: 1 });
+    await expect(queueCanvasCloudPush(outgoing)).resolves.toBeUndefined();
+    await expect(queueCanvasCloudDelete('allowed')).resolves.toBeUndefined();
+    expect(localStorage.getItem('antares:canvas:pending-deletes')).toBe('["refused"]');
+
+    supabaseMock.rpc.mockResolvedValue({ data: true, error: null });
+    await expect(queueCanvasCloudDelete('refused')).resolves.toBeUndefined();
+    expect(localStorage.getItem('antares:canvas:pending-deletes')).toBeNull();
+  });
+
   it('replays an offline deletion after a restart before importing remote documents', async () => {
     supabaseMock.getSession.mockResolvedValue({ data: { session: null } });
     await queueCanvasCloudDelete('doc-1');
@@ -1211,6 +1238,7 @@ describe('opChain push serialization', () => {
         updatedAt: '2026-07-22T12:00:00Z',
       }))).rejects.toThrow('El servidor conservó');
       expect(events.at(-1)).toBe(true);
+      expect(pendingCanvasPushes()).toEqual([{ id: 'doc-rejected', waitingForConflict: true }]);
       expect(realtimeMock.broadcastCanvasDocumentSaved).not.toHaveBeenCalled();
       const calls = supabaseMock.rpc.mock.calls.length;
       await vi.advanceTimersByTimeAsync(120_000);
@@ -1552,6 +1580,35 @@ describe('pushCanvasDocument', () => {
 
 describe('pullCanvasDocument', () => {
   beforeEach(resetMocks);
+
+  it('preserves a locally saved edit with a rejected cloud push when the owner edits later', async () => {
+    const localDocument = makeDoc({ name: 'Local edit', updatedAt: '2026-07-22T10:00:00Z' });
+    const remote = makeDoc({ name: 'Owner edit', updatedAt: '2026-07-22T12:00:00Z' });
+    supabaseMock.rpc.mockResolvedValueOnce({ data: null, error: { message: 'Solo el creador puede escribirlo' } });
+    await expect(queueCanvasCloudPush(localDocument)).rejects.toThrow('Solo el creador');
+
+    enqueue({ updated_at: remote.updatedAt });
+    enqueue({ document: remote, updated_at: remote.updatedAt });
+    expect(await pullCanvasDocument(localDocument.id, { localDocument, openDirty: false })).toMatchObject({
+      kind: 'conflict', conflict: { localDoc: localDocument, remoteDoc: remote },
+    });
+    expect(api.canvasSave).not.toHaveBeenCalled();
+    expect(pendingCanvasPushes()).toEqual([{ id: localDocument.id }]);
+  });
+
+  it('preserves a locally saved edit even when LWW has already rejected that snapshot', async () => {
+    const localDocument = makeDoc({ name: 'Local edit', updatedAt: '2026-07-22T10:00:00Z' });
+    const remote = makeDoc({ name: 'Owner edit', updatedAt: '2026-07-22T12:00:00Z' });
+    supabaseMock.rpc.mockResolvedValueOnce({ data: false, error: null });
+    await expect(queueCanvasCloudPush(localDocument)).rejects.toThrow('El servidor conservó');
+
+    enqueue({ updated_at: remote.updatedAt });
+    enqueue({ document: remote, updated_at: remote.updatedAt });
+    expect(await pullCanvasDocument(localDocument.id, { localDocument, openDirty: false })).toMatchObject({
+      kind: 'conflict', conflict: { localDoc: localDocument, remoteDoc: remote },
+    });
+    expect(api.canvasSave).not.toHaveBeenCalled();
+  });
 
   it('does not persist a pull when the editor became dirty during the fetch', async () => {
     const localDocument = makeDoc({ updatedAt: '2026-07-22T10:00:00Z' });
