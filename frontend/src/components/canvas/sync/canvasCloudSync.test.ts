@@ -14,6 +14,7 @@ import { isNewer } from './syncCompare';
 import { notifyPushHealth, subscribeCanvasPushHealth } from './pushHealth';
 import {
   recordPendingCanvasDelete,
+  recordPendingCanvasPush,
   clearPendingCanvasDelete,
   pendingCanvasPushes,
 } from './pendingCloudOperations';
@@ -91,6 +92,8 @@ function makeDoc(overrides: Partial<CanvasDocument> = {}): CanvasDocument {
 function enqueue(data: unknown, error: unknown = null): void {
   supabaseMock.responses.push({ data, error });
 }
+
+const confirmedAbsence = { category: 'NOT_FOUND', details: { local_absence_confirmed: true } };
 
 function resetMocks(): void {
   for (const id of JSON.parse(localStorage.getItem('antares:canvas:pending-deletes') || '[]')) clearPendingCanvasDelete(id);
@@ -777,6 +780,7 @@ describe('opChain push serialization', () => {
     _resetCanvasPushQueueForTests();
     supabaseMock.getSession.mockResolvedValue({ data: { session: { user: { id: 'user-1' } } } });
     vi.mocked(api.canvasList).mockResolvedValue({ documents: [] });
+    vi.mocked(api.canvasGet).mockRejectedValue(confirmedAbsence);
     enqueue([{ id: 'doc-1', updated_at: '2026-07-22T12:00:00Z', deleted_at: '2026-07-22T12:00:00Z' }]);
     const result = await syncCanvasDocuments();
     expect(result.pulled).toBe(0);
@@ -787,6 +791,7 @@ describe('opChain push serialization', () => {
 
   it('retains the deletion when the server fails and excludes it from a pull already in flight', async () => {
     vi.mocked(api.canvasList).mockResolvedValue({ documents: [] });
+    vi.mocked(api.canvasGet).mockRejectedValue(confirmedAbsence);
     enqueue([{ id: 'doc-1', updated_at: '2026-07-22T12:00:00Z' }]);
     let release!: (response: { data: unknown; error: null }) => void;
     supabaseMock.responses.push(new Promise((resolve) => { release = resolve; }));
@@ -812,6 +817,32 @@ describe('opChain push serialization', () => {
     expect(JSON.parse(localStorage.getItem('antares:canvas:pending-deletes') || '[]')).toEqual(['doc-1']);
   });
 
+  it('preserves the cloud copy and pending save when deletion replay cannot confirm local absence', async () => {
+    const doc = makeDoc();
+    recordPendingCanvasPush({ id: doc.id });
+    vi.mocked(api.canvasGet).mockRejectedValue({ category: 'NOT_FOUND' });
+    try {
+      await queueCanvasCloudDelete(doc.id);
+      expect(supabaseMock.rpc).not.toHaveBeenCalled();
+      expect(pendingCanvasPushes()).toEqual([{ id: doc.id }]);
+
+      await queueCanvasCloudPush(makeDoc({ id: 'unrelated' }));
+      expect(supabaseMock.rpc.mock.calls.map(([method]) => method)).toEqual(['canvas_push_document_lww_v2']);
+      expect(pendingCanvasPushes()).toEqual([{ id: doc.id }]);
+
+      vi.mocked(api.canvasGet).mockResolvedValue({ document: doc });
+      await queueCanvasCloudPush(makeDoc({ id: 'unrelated' }));
+      expect(supabaseMock.rpc).toHaveBeenCalledWith('canvas_push_document_lww_v2', expect.objectContaining({
+        p_document: expect.objectContaining({ id: doc.id, updatedAt: doc.updatedAt }),
+      }));
+      expect(supabaseMock.rpc.mock.calls.map(([method]) => method)).not.toContain('canvas_delete_document_lww_v2');
+      expect(localStorage.getItem('antares:canvas:pending-deletes')).toBeNull();
+      expect(pendingCanvasPushes()).toEqual([]);
+    } finally {
+      _resetCanvasPushQueueForTests();
+    }
+  });
+
   it('keeps retrying an offline deletion until a session returns', async () => {
     vi.useFakeTimers();
     try {
@@ -820,7 +851,7 @@ describe('opChain push serialization', () => {
       await vi.advanceTimersByTimeAsync(5_000);
       expect(supabaseMock.rpc).not.toHaveBeenCalled();
       supabaseMock.getSession.mockResolvedValue({ data: { session: { user: { id: 'user-1' } } } });
-      vi.mocked(api.canvasGet).mockRejectedValue({ category: 'NOT_FOUND' });
+      vi.mocked(api.canvasGet).mockRejectedValue(confirmedAbsence);
       await vi.advanceTimersByTimeAsync(10_000);
       expect(supabaseMock.rpc).toHaveBeenCalledWith('canvas_delete_document_lww_v2', expect.objectContaining({ p_id: 'doc-1' }));
       expect(localStorage.getItem('antares:canvas:pending-deletes')).toBeNull();
@@ -1039,11 +1070,13 @@ describe('opChain push serialization', () => {
 
   it('discards a pending push when its document is deleted', async () => {
     localStorage.setItem('antares:canvas:pending-pushes', JSON.stringify([{ id: 'doc-deleted' }]));
+    vi.mocked(api.canvasGet).mockRejectedValue(confirmedAbsence);
     await queueCanvasCloudDelete('doc-deleted');
     expect(pendingCanvasPushes()).toEqual([]);
   });
 
   it('serializes delete behind a pending push', async () => {
+    vi.mocked(api.canvasGet).mockRejectedValue(confirmedAbsence);
     const events: string[] = [];
     let releasePush!: () => void;
     const pushGate = new Promise<void>((resolve) => {
@@ -1083,6 +1116,7 @@ describe('opChain push serialization', () => {
       await vi.advanceTimersByTimeAsync(0);
       await failed;
 
+      vi.mocked(api.canvasGet).mockRejectedValue(confirmedAbsence);
       await queueCanvasCloudDelete(doc.id);
       await vi.advanceTimersByTimeAsync(120_000);
 
@@ -1114,6 +1148,7 @@ describe('opChain push serialization', () => {
       await failed;
       expect(events.at(-1)).toBe(true);
 
+      vi.mocked(api.canvasGet).mockRejectedValue(confirmedAbsence);
       await queueCanvasCloudDelete(doc.id);
 
       expect(events.at(-1)).toBe(false);

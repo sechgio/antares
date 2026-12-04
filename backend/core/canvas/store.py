@@ -418,6 +418,27 @@ class CanvasStore:
                 doc["id"] = path.stem
             return doc
 
+    def confirms_document_absent(self, doc_id: str) -> bool:
+        path = self._path_for(doc_id)
+        with self._index_lock:
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                signatures = self._index_signatures
+                if signatures is None or any(meta[2] == doc_id for meta in self._metadata_cache.values()):
+                    return False
+                try:
+                    return all(
+                        candidate.stem in signatures and _file_signature(candidate) == signatures[candidate.stem]
+                        for candidate in self.docs_dir.iterdir()
+                        if candidate.match("*.json")
+                    )
+                except OSError:
+                    return False
+            except OSError:
+                return False
+            return False
+
     def _normalize_history_item(self, item: dict[str, Any]) -> dict[str, Any]:  # allowlist: dict[str, Any]
         if isinstance(item, dict) and item.get("type") == "diff":
             return item

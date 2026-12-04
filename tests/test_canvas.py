@@ -811,6 +811,36 @@ def test_failed_document_delete_preserves_history_and_spills(tmp_path: Path, mon
     assert reopened.get_history(doc_id) == {"past": [], "future": []}
 
 
+@pytest.mark.parametrize("legacy_filename", [False, True])
+def test_canvas_get_confirms_absence_only_after_the_file_is_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legacy_filename: bool,
+) -> None:
+    store = CanvasStore(tmp_path)
+    monkeypatch.setattr("backend.core.canvas.get_canvas_store", lambda: store)
+    document = create_empty_document(name="Unavailable")
+    doc_id = document["id"]
+    path = tmp_path / f"{'legacy-file' if legacy_filename else doc_id}.json"
+    path.write_bytes(encode_canvas_json(document))
+    read_text = Path.read_text
+
+    def locked_read(self: Path, *, encoding: str) -> str:
+        if self == path:
+            raise PermissionError("document is locked")
+        return read_text(self, encoding=encoding)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", locked_read)
+        with pytest.raises(NotFoundError) as unavailable:
+            canvas_handlers.canvas_get({"id": doc_id})
+        assert unavailable.value.details == {"local_absence_confirmed": False}
+
+    assert canvas_handlers.canvas_get({"id": doc_id})["document"]["name"] == "Unavailable"
+    path.unlink()
+    with pytest.raises(NotFoundError) as absent:
+        canvas_handlers.canvas_get({"id": doc_id})
+    assert absent.value.details == {"local_absence_confirmed": True}
+
+
 def test_duplicate_document_new_ids() -> None:
     source = create_empty_document(name="Orig")
     source["layers"].append(

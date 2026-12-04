@@ -183,9 +183,12 @@ def canvas_bootstrap(params: dict[str, Any]) -> dict[str, Any]:
 @validate_params("id")
 def canvas_get(params: dict[str, Any]) -> dict[str, Any]:
     doc_id = str(params["id"])
-    document = _canvas_core.get_canvas_store().get(doc_id)
+    store = _canvas_core.get_canvas_store()
+    document = store.get(doc_id)
     if document is None:
-        raise NotFoundError("Documento no encontrado")
+        raise NotFoundError(
+            "Documento no encontrado", details={"local_absence_confirmed": store.confirms_document_absent(doc_id)},
+        )
     return {"document": document}
 
 

@@ -334,16 +334,19 @@ async function replayPendingCanvasDeletes(): Promise<void> {
   const supabase = await getSupabaseClient();
   if (!supabase || !await sessionUserId()) return;
   for (const id of ids) {
-    pendingPushById.delete(id);
     try {
-      const local = await api.canvasGet(id);
-      if (local?.document) {
-        clearPendingCanvasDelete(id);
-        continue;
-      }
+      await api.canvasGet(id);
+      clearPendingCanvasDelete(id);
+      continue;
     } catch (err) {
       if (!(err && typeof err === 'object' && 'category' in err && err.category === 'NOT_FOUND')) throw err;
+      if (!hasConfirmedLocalAbsence(err)) {
+        schedulePendingPushRetry();
+        continue;
+      }
     }
+    pendingPushById.delete(id);
+    clearPendingCanvasPush(id);
     if (!await markRemoteCanvasDeleted(id)) {
       const { data, error } = await withTimeout(
         supabase.from('canvas_documents').select('deleted_at').eq('id', id).maybeSingle(),
@@ -355,6 +358,14 @@ async function replayPendingCanvasDeletes(): Promise<void> {
     }
     clearPendingCanvasDelete(id);
   }
+}
+
+function hasConfirmedLocalAbsence(error: object): boolean {
+  const details = 'details' in error ? error.details : null;
+  return (
+    !!details && typeof details === 'object' &&
+    'local_absence_confirmed' in details && details.local_absence_confirmed === true
+  );
 }
 
 async function fetchRemoteDocuments(ids: string[]): Promise<CanvasDocument[]> {
@@ -558,12 +569,8 @@ let pushFlushQueued = false;
 let pushFlushPromise: Promise<void> | null = null;
 
 function hydratePendingCanvasPushes(): void {
-  const deletedIds = new Set(pendingCanvasDeletes());
   for (const pending of pendingCanvasPushes()) {
-    if (deletedIds.has(pending.id)) {
-      pendingPushById.delete(pending.id);
-      clearPendingCanvasPush(pending.id);
-    } else if (!pendingPushById.has(pending.id)) {
+    if (!pendingPushById.has(pending.id)) {
       pendingPushById.set(pending.id, pending);
     }
   }
@@ -968,16 +975,13 @@ export function _resetCanvasPushQueueForTests(): void {
 export function queueCanvasCloudDelete(id: string): Promise<void> {
   recordPendingCanvasDelete(id);
   const next = opChain.then(async () => {
-    pendingPushById.delete(id);
-    clearPendingCanvasPush(id);
-    if (pendingPushById.size === 0) {
-      pushRetry.cancel();
-      notifyPushHealth(false);
-    }
     try {
       await replayPendingCanvasDeletes();
-      if (pendingCanvasDeletes().length > 0) schedulePendingPushRetry();
-      notifyPushHealth(pendingCanvasDeletes().length > 0);
+      hydratePendingCanvasPushes();
+      const hasPendingDeletes = pendingCanvasDeletes().length > 0;
+      if (hasPendingDeletes || pendingPushById.size > 0) schedulePendingPushRetry();
+      else pushRetry.cancel();
+      notifyPushHealth(hasPendingDeletes);
     } catch (err) {
       schedulePendingPushRetry();
       notifyPushHealth(true);
