@@ -136,12 +136,13 @@ def _tools(params: JsonObject) -> JsonObject:
     tools = []
     for spec in _agent_chat.tool_specs():
         name = str(spec.get("name") or "")
+        replay_safe = _agent_chat.replay_safe(name)
         tools.append(
             {
                 **spec,
                 "kind": "mcp" if _mcp_servers.parse_agent_tool(name) is not None else "backend",
-                "replay_safe": _agent_chat.replay_safe(name),
-                "delegable": _agent_chat.replay_safe(name),
+                "replay_safe": replay_safe,
+                "delegable": replay_safe,
             }
         )
     return {"tools": tools, "credential_redaction": True}
@@ -425,7 +426,7 @@ def _mentions(params: JsonObject) -> JsonObject:
     context = []
     if result["modules"]:
         native = params.get("native_tools")
-        names = [str(spec["name"]) for spec in _agent_chat.tool_specs()]
+        names = [str(spec["name"]) for spec in _agent_chat.local_tool_specs()]
         names += [str(n) for n in native if isinstance(n, str)] if isinstance(native, list) else []
         context.append(_agent_modules.mention_context(result["modules"], names))
     if servers:

@@ -86,6 +86,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 - En Encargos puedes pausar y reanudar próximas corridas o detener la corrida en curso. Al detenerla, Antares indica qué se sabe sobre los cambios ya aplicados.
 - Canvas: moverse y hacer zoom con la rueda, el trackpad o arrastrando es más fluido. Las sombras y desenfoques ya no desaparecen mientras desplazas la vista.
+- El chat de Antares y los chats de agentes preparan los mensajes con menos consultas antes de enviarlos al modelo.
 - El Agente reserva los avisos del chat para novedades que afectan la entrega y cierra con el resultado, la evidencia y los pendientes relevantes.
 - La línea de actividad del Agente avisa cuando espera un archivo, un correo o el resultado de otro Bot, entre otros eventos.
 - El Agente empieza por el resultado y usa respuestas breves en consultas simples. En Normal, el indicador de actividad deja espacio a la respuesta mientras escribe y vuelve si el Agente usa una herramienta.

@@ -13,6 +13,7 @@ import urllib.request
 import uuid
 from collections.abc import Callable
 from email.utils import parsedate_to_datetime
+from functools import cache
 from typing import Any
 
 from backend.core.integrations import ai_providers, http_guard, mcp_servers
@@ -46,14 +47,19 @@ def _denied(method: str) -> bool:
     return method in _DENIED_METHODS or method.startswith(_DENIED_PREFIXES)
 
 
-def readonly_methods() -> list[str]:
+@cache
+def _readonly_methods() -> frozenset[str]:
     from backend.core.agent import agent_tools
 
-    return sorted({m for m in ORCHESTRATABLE_METHODS if not _denied(m)} | agent_tools.READ_TOOLS)
+    return frozenset({m for m in ORCHESTRATABLE_METHODS if not _denied(m)} | agent_tools.READ_TOOLS)
+
+
+def readonly_methods() -> list[str]:
+    return sorted(_readonly_methods())
 
 
 def replay_safe(method: str) -> bool:
-    return method in readonly_methods() and (
+    return method in _readonly_methods() and (
         is_idempotent(method) or method in {
             "fs_list", "fs_read", "fs_search", "skills_list", "skills_read", "memory_search", "mcp_status", "shell_output",
             "shell_job_status",
@@ -128,7 +134,7 @@ def _linked_providers(server: JsonObject) -> JsonObject:
     return {"providers": [str(provider)]} if provider else {}
 
 
-def tool_specs() -> list[JsonObject]:
+def local_tool_specs() -> list[JsonObject]:
     from backend.core.agent import agent_tools as _agent_tools
     from backend.core.agent import modules
 
@@ -155,6 +161,11 @@ def tool_specs() -> list[JsonObject]:
         if m not in agent_tools else dict(agent_tools[m])
         for m in gated_methods()
     ]
+    return specs
+
+
+def tool_specs() -> list[JsonObject]:
+    specs = local_tool_specs()
     for server in mcp_servers.list_servers():
         try:
             tools = mcp_servers.list_tools(str(server["id"]))
