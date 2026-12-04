@@ -822,6 +822,10 @@ export default function AgentView({
         {browserOpen && (
           <AgentBrowserPanel
             onClose={() => setBrowserOpen(false)}
+            handoverCallId={running && messagesSessionId === sessionId
+              ? messages.flatMap((message) => message.tool_calls ?? [])
+                .find((call) => call.name === 'web_handover' && call.status === 'running')?.id
+              : undefined}
             onAnnotate={
               sessionId
                 ? (files, source, notes) => {

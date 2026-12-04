@@ -235,23 +235,32 @@ function describe(item) {
   return (
     `${item.ref} ${item.tag}${item.type ? `[${item.type}]` : ''} «${item.label}»` +
     `${item.states && item.states.length ? ` (${item.states.join(', ')})` : ''}` +
-    `${item.value ? ` = ${item.value}` : ''}${item.href ? ` → ${item.href.slice(0, 90)}` : ''}` +
+    `${item.value ? ` = ${item.value}` : ''}${item.href ? ` → ${redactUrlSecrets(item.href).slice(0, 90)}` : ''}` +
     `${item.options && item.options.length ? ` opciones: ${item.options.join(' | ')}` : ''}` +
     `${item.frame ? ' [marco]' : ''}${item.off ? ' [fuera de vista]' : ''}`
   );
 }
 
-async function snapshot(contents, offset = 0, budget = RESULT_BUDGET) {
+function snapshotElements(items, hideValues) {
+  if (!hideValues) return items.map(describe);
+  return items.map((item) => describe({ ...item, value: '', options: [], href: item.href?.split(/[?#]/, 1)[0] }));
+}
+
+function snapshotUrl(url, hideValues) {
+  return hideValues ? String(url).split(/[?#]/, 1)[0] : redactUrlSecrets(url);
+}
+
+async function snapshot(contents, offset = 0, budget = RESULT_BUDGET, hideValues) {
   const page = await contents.executeJavaScript(SNAPSHOT, true);
   refDocuments.set(contents, page.time_origin);
   const start = Math.max(0, Number(offset) || 0);
   const text = String(page.text || '');
   const result = fit(
     {
-      url: redactUrlSecrets(page.url),
+      url: snapshotUrl(page.url, hideValues),
       title: page.title,
       text: text.slice(start, start + MAX_TEXT),
-      elements: page.elements.map(describe),
+      elements: snapshotElements(page.elements, hideValues),
     },
     budget,
   );

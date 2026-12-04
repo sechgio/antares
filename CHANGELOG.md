@@ -9,6 +9,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Agent prioriza la herramienta de la operación y verifica la cuenta solicitada al leer Google Sheets. Una cesión del navegador conserva el turno y la pestaña abiertos hasta que pulses «Continuar». El detalle del turno muestra la vía empleada.
 - Canvas: el lienzo es infinito. Dibujar, seleccionar con recuadro, lazo, curvar y cortar funcionan también fuera de la hoja.
 - Servidores MCP: un diálogo propio permite añadirlos pegando su configuración. En el chat, escribir `@conector` lo muestra como chip con su icono.
 - Una rutina puede encadenarse a un resultado nuevo o esperar a que verifiques una corrida concreta. El historial indica qué corridas quedan por verificar.

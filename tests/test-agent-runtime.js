@@ -322,6 +322,55 @@ async function waitIdle(sessionId, timeoutMs = 15000) {
   return waitFor(async () => !(await runtime.handlers.agent_turn_status({ session_id: sessionId })).running, timeoutMs);
 }
 
+async function testSheetRoute() {
+  const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
+  const { bridge, state } = makeBridge();
+  const cloud = require('../electron/cloud-connector-common');
+  const tokens = { access_token: 'prueba', account: 'bot@example.com', scope: 'https://www.googleapis.com/auth/spreadsheets.readonly' };
+  let reads = 0;
+  cloud._setDeps({
+    session: {
+      loadTokens: (provider) => provider === 'google' ? tokens : null,
+      getValidTokens: async () => tokens,
+    },
+    fetch: async () => {
+      reads += 1;
+      return Response.json({ range: 'A1', values: [['HOJA-42']] });
+    },
+  });
+  const discover = fauxAssistantMessage([fauxToolCall('tools_load', { names: ['gsheets_read'] })], { stopReason: 'toolUse' });
+  const toolCalls = async (id) => (await runtime.handlers.agent_messages_list({ session_id: id })).messages.flatMap((m) => m.tool_calls || []);
+  try {
+    const faux = await openFaux([
+      discover,
+      fauxAssistantMessage([fauxToolCall('gsheets_read', { spreadsheet_id: 'hoja-prueba', range: 'A1', account: tokens.account })],
+        { stopReason: 'toolUse' }),
+      fauxAssistantMessage('HOJA-42'),
+    ], bridge);
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Lee la hoja de prueba con bot@example.com' });
+    assert(await waitIdle(session.id), 'termina el turno de lectura de Sheets');
+    const calls = await toolCalls(session.id);
+    assert(calls.map((tool) => tool.name).join() === 'tools_load,gsheets_read' && reads === 1 &&
+      calls[1].status === 'done' && JSON.parse(calls[1].result).values[0][0] === 'HOJA-42',
+    'el turno lee la hoja por el conector autorizado sin navegador ni escritorio');
+
+    const { profile } = await runtime.handlers.agent_profile_save({
+      name: 'Bot sin Sheets', instructions: 'Solo verifica el acceso.', tools: ['tools_load'], tools_deny: ['gsheets_read'],
+    });
+    const { session: blocked } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    faux.setResponses([discover, fauxAssistantMessage('Sheets está bloqueado para este Bot')]);
+    await runtime.handlers.agent_message_send({ session_id: blocked.id, content: 'Lee la hoja de prueba' });
+    assert(await waitIdle(blocked.id), 'termina el turno del Bot con Sheets bloqueado');
+    const denied = await toolCalls(blocked.id);
+    assert(denied.length === 1 && JSON.parse(denied[0].result).unavailable[0]?.code === 'connector_blocked' &&
+      reads === 1 && state.dispatches.length === 1, 'el Bot con el conector bloqueado no consulta ni cambia de vía');
+  } finally {
+    await runtime.shutdown();
+    cloud._setDeps(null);
+  }
+}
+
 async function testFileOutputEvidence() {
   const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
   const { createHash } = require('node:crypto');
@@ -422,6 +471,7 @@ async function testFileOutputEvidence() {
 }
 
 async function main() {
+  await testSheetRoute();
   await testFileOutputEvidence();
   {
     const { pendingOutput, recordOutputEvidence } = require('../electron/agent-output-evidence');
@@ -6031,10 +6081,11 @@ async function main() {
         result.tools.push(
           { name: 'task_plan', gated: false, kind: 'backend', module: 'plan', inputSchema: schema },
           { name: 'desktop_peek', gated: false, kind: 'backend', module: 'computer', inputSchema: schema },
+          { name: 'web_screenshot', gated: false, kind: 'backend', module: 'computer', inputSchema: schema },
         );
         return result;
       }
-      if (method === 'agent_internal_dispatch' && params.name === 'desktop_peek') {
+      if (method === 'agent_internal_dispatch' && ['desktop_peek', 'web_screenshot'].includes(params.name)) {
         return {
           result: JSON.stringify({
             observation: { image: { path: params.params.outside ? outside : shot, mime: 'image/jpeg' } },
@@ -6059,7 +6110,7 @@ async function main() {
           ],
           { stopReason: 'toolUse' },
         ),
-        fauxAssistantMessage([fauxToolCall('desktop_peek', {}), fauxToolCall('desktop_peek', { outside: true })], {
+        fauxAssistantMessage([fauxToolCall('web_screenshot', {}), fauxToolCall('web_screenshot', { outside: true }), fauxToolCall('desktop_peek', {})], {
           stopReason: 'toolUse',
         }),
         fauxAssistantMessage('Sigo después'),
@@ -6079,10 +6130,13 @@ async function main() {
     const context = runtime._internal.shared.deps.chord.BACKGROUND_CONTEXT;
     const map = await runtime._internal.state().harness.snapshot(runtime._internal.state().SessionsDoc, context);
     const conv = await runtime._internal.state().harness.conversation(map.sessions[session.id].conversationId, context);
-    const results = (await require('../electron/agent-projection').allEntries(conv))
-      .filter((entry) => entry.kind === 'pi.tool-result' && entry.model[0].toolName === 'desktop_peek')
-      .map((entry) => entry.model[0].content.filter((block) => block.type === 'image'));
-    assert(results.length === 2, 'las dos observaciones quedan en el registro durable');
+    const captures = (await require('../electron/agent-projection').allEntries(conv))
+      .filter((entry) => entry.kind === 'pi.tool-result').map((entry) => entry.model[0]);
+    const results = captures.filter((result) => result.toolName === 'web_screenshot')
+      .map((result) => result.content.filter((block) => block.type === 'image'));
+    assert(results.length === 2, 'las dos observaciones web quedan en el registro durable');
+    const desktop = captures.find((result) => result.toolName === 'desktop_peek');
+    assert(desktop && desktop.content.every((block) => block.type === 'text'), 'la captura global no llega al modelo');
     assert(
       results.filter((images) => images.length === 1 && images[0].data === fs.readFileSync(shot).toString('base64'))
         .length === 1,
@@ -6100,7 +6154,7 @@ async function main() {
     const textOnly = fauxProvider({ provider: 'texto', models: [{ id: 'solo-texto', input: ['text'] }] });
     runtime._internal._providerOverrides.set('texto', textOnly.provider);
     textOnly.setResponses([
-      fauxAssistantMessage([fauxToolCall('desktop_peek', {})], { stopReason: 'toolUse' }),
+      fauxAssistantMessage([fauxToolCall('web_screenshot', {})], { stopReason: 'toolUse' }),
       fauxAssistantMessage('visto'),
     ]);
     const { session: plain } = await runtime.handlers.agent_session_create({ provider: 'texto', model: 'solo-texto' });

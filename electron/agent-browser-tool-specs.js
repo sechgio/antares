@@ -52,7 +52,7 @@ const TOOLS = {
   web_forward: ['Avanzar a la página siguiente', { type: 'object', properties: {} }, false],
   web_reload: ['Recargar la página actual', { type: 'object', properties: {} }, false],
   web_handover: [
-    'Ceder el control manual del navegador al usuario hasta que lo devuelva',
+    'Esperar un paso manual sensible en la pestaña de este encargo y releerla al pulsar Continuar. Llama a esta herramienta por separado.',
     { type: 'object', properties: {} },
     false,
   ],
