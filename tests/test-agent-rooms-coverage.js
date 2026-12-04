@@ -200,6 +200,11 @@ async function main() {
       assert.match(String(brokenSummary?.content || ''), /UNDELIVERED; no se pudo entregar el turno/,
         'el resumen explica por qué se perdió el turno');
       assert.equal(brokenRead.close_reason, 'completada', 'la sala no se queda abierta esperando a un miembro caído');
+
+      const opening = await rooms.act({ action: 'create', topic: 'Primer turno imposible',
+        members: [fourth.session_id, third.session_id], rounds: 1, turn_seconds: 30 }, parent.id);
+      assert.match(await roomText(opening.room_id, parent.id), /\(UNDELIVERED\) no se pudo entregar el turno/);
+      await until(async () => /Habló C/.test(await roomText(opening.room_id, parent.id)));
     } finally {
       execution.ensureProvider = ensureProvider;
     }

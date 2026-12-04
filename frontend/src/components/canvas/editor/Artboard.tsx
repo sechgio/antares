@@ -39,7 +39,7 @@ import {
 } from '../ops/guides';
 import { expandWithDescendants } from '../ops/layerTree';
 import { applyWheelBurst } from '../ops/viewportNav';
-import { CULLING_MARGIN_MM, filterVisibleLayers, visiblePageRectMm } from '../ops/viewportCulling';
+import { CULLING_MARGIN_MM, filterVisibleLayers, reuseIfSameLayers, visiblePageRectMm } from '../ops/viewportCulling';
 import { compositionHiddenLayerIds } from '../ops/booleanOps';
 import { indexComponentMasters } from '../ops/components';
 import { createWheelGestureRaf } from '../ops/gestureRaf';
@@ -141,6 +141,7 @@ interface ArtboardProps {
     subscribe: (listener: (zoom: number, pan: { x: number; y: number }) => void) => () => void;
     getZoom: () => number;
     getPan: () => { x: number; y: number };
+    setLive?: (zoom: number, pan: { x: number; y: number }) => void;
   };
 }
 
@@ -528,14 +529,21 @@ function Artboard({
     applyLayerDomGeometry(frame, gestureLayersRef.current, imperativeMoveIdsRef.current);
   }, [gestureActive]);
 
-  const navRef = useRef({ zoom: displayZoom, pan: camera?.getPan() ?? pan, onZoom, onPan });
-  navRef.current = { zoom: displayZoom, pan: camera?.getPan() ?? pan, onZoom, onPan };
+  const navigation = { zoom: displayZoom, pan: camera?.getPan() ?? pan, onZoom, onPan };
+  if (camera?.setLive) {
+    const setLive = camera.setLive.bind(camera);
+    navigation.onZoom = (z) => setLive(z, camera.getPan());
+    navigation.onPan = (p) => setLive(camera.getZoom(), p);
+  }
+  const navRef = useRef(navigation);
+  navRef.current = navigation;
 
   const cameraMovingRef = useRef(false);
   const cameraMovingTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (!camera) return;
     return camera.subscribe((z, p) => {
+      const panOnly = z === zoomRef.current && !cameraMovingRef.current;
       zoomRef.current = z;
       navRef.current.zoom = z;
       navRef.current.pan = p;
@@ -543,6 +551,9 @@ function Artboard({
       if (panLayer) {
         panLayer.style.transform = `translate3d(calc(-50% + ${p.x}px), calc(-50% + ${p.y}px), 0)`;
       }
+      // Pan sin cambio de zoom: basta mover la capa de pan; alternar el modo
+      // del artboard (zoom CSS ↔ scale) forzaría dos re-layouts completos.
+      if (panOnly) return;
       const frame = frameRef.current;
       if (frame) {
         if (!cameraMovingRef.current) {
@@ -625,6 +636,7 @@ function Artboard({
   const layerById = useMemo(() => new Map(displayLayers.map((l) => [l.id, l])), [displayLayers]);
   const masterById = useMemo(() => indexComponentMasters(displayLayers), [displayLayers]);
 
+  const renderLayersRef = useRef<CanvasLayer[] | null>(null);
   const viewRectMm = useMemo(
     () =>
       viewportSize
@@ -645,10 +657,12 @@ function Artboard({
     if (editingLayerId) always.add(editingLayerId);
     if (pathEditingLayerId) always.add(pathEditingLayerId);
     const compositionHidden = compositionHiddenLayerIds(contentLayers);
-    return filterVisibleLayers(contentLayers, viewRectMm, always).filter(
+    const next = filterVisibleLayers(contentLayers, viewRectMm, always).filter(
       (layer) => !compositionHidden.has(layer.id),
     );
+    return reuseIfSameLayers(renderLayersRef.current, next);
   }, [contentLayers, viewRectMm, selectedIds, editingLayerId, pathEditingLayerId]);
+  renderLayersRef.current = renderLayers;
 
   const editableSelected = useMemo(
     () =>
@@ -1043,6 +1057,39 @@ function Artboard({
     setLassoPts,
   });
 
+  const onToolPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button === 1 || canPanTool) {
+      startPanDrag(e);
+      return;
+    }
+    if (e.currentTarget !== frameRef.current && e.target !== e.currentTarget) return;
+    if (placing) {
+      beginDraw(e);
+      return;
+    }
+    if (tool === 'lasso' && e.button === 0) {
+      beginLasso(e);
+      return;
+    }
+    if (tool === 'bend' && e.button === 0) {
+      beginBend(e);
+      return;
+    }
+    if (tool === 'cut' && e.button === 0) {
+      beginCut(e);
+      return;
+    }
+    if (tool === 'select' && e.button === 0) {
+      if (eyedropperActiveRef.current) {
+        if (e.currentTarget === frameRef.current) onEyedropperPickRef.current?.('#FFFFFF');
+        return;
+      }
+      beginMarquee(e);
+    }
+  };
+
+  // Lienzo infinito: el área fuera de la página acepta las mismas
+  // herramientas que la página (dibujar, recuadro, lazo, curvar, cortar).
   const onCanvasPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button === 1) {
       startPanDrag(e);
@@ -1050,10 +1097,7 @@ function Artboard({
     }
     onCancelInertia?.();
     if (e.button !== 0) return;
-    if (canPanTool) {
-      startPanDrag(e);
-      return;
-    }
+    onToolPointerDown(e);
   };
 
   const designW = A4_WIDTH_PX;
@@ -1140,35 +1184,7 @@ function Artboard({
                   : 'default',
             letterSpacing: 'normal',
           } as CSSProperties}
-          onPointerDown={(e) => {
-            if (e.button === 1 || canPanTool) {
-              startPanDrag(e);
-              return;
-            }
-            if (placing) {
-              beginDraw(e);
-              return;
-            }
-            if (tool === 'lasso' && e.button === 0) {
-              beginLasso(e);
-              return;
-            }
-            if (tool === 'bend' && e.button === 0) {
-              beginBend(e);
-              return;
-            }
-            if (tool === 'cut' && e.button === 0) {
-              beginCut(e);
-              return;
-            }
-            if (tool === 'select' && e.button === 0) {
-              if (eyedropperActiveRef.current) {
-                onEyedropperPickRef.current?.('#FFFFFF');
-                return;
-              }
-              beginMarquee(e);
-            }
-          }}
+          onPointerDown={onToolPointerDown}
           onPointerMove={onFramePointerMove}
           onPointerLeave={onFramePointerLeave}
         >
@@ -1196,8 +1212,8 @@ function Artboard({
             masterById={masterById}
             selectedIdSet={selectedIdSet}
             movingActive={gestureLayers !== null || gestureActive === 'transform'}
-            panning={panning || cameraMoving}
-            interactive={interactive && !panning}
+            panning={cameraMoving}
+            interactive={interactive}
             editingLayerId={editingLayerId}
             pathEditingLayerId={pathEditingLayerId}
             editingSelectAll={editingSelectAll}

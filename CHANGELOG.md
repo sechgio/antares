@@ -9,6 +9,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Canvas: el lienzo es infinito. Dibujar, seleccionar con recuadro, lazo, curvar y cortar funcionan también fuera de la hoja.
 - Servidores MCP: un diálogo propio permite añadirlos pegando su configuración. En el chat, escribir `@conector` lo muestra como chip con su icono.
 - Una rutina puede encadenarse a un resultado nuevo o esperar a que verifiques una corrida concreta. El historial indica qué corridas quedan por verificar.
 - La plantilla «Revisor de informes de campo» vigila los PDF de una carpeta autorizada después de que confirmes un ensayo. Registra los datos obligatorios faltantes con su página y conserva el original.
@@ -83,6 +84,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Canvas: moverse y hacer zoom con la rueda, el trackpad o arrastrando es más fluido. Las sombras y desenfoques ya no desaparecen mientras desplazas la vista.
 - El Agente reserva los avisos del chat para novedades que afectan la entrega y cierra con el resultado, la evidencia y los pendientes relevantes.
 - La línea de actividad del Agente avisa cuando espera un archivo, un correo o el resultado de otro Bot, entre otros eventos.
 - El Agente empieza por el resultado y usa respuestas breves en consultas simples. En Normal, el indicador de actividad deja espacio a la respuesta mientras escribe y vuelve si el Agente usa una herramienta.
@@ -252,6 +254,10 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Los Bots delegados pueden registrar su informe de cierre. Si el Bot principal retoma un encargo que falló, recibe el informe de la nueva ronda.
+- Al ceder un expediente a otro Bot, el mensaje indica qué ficha debe consultar el destinatario.
+- Las salas de Bots reintentan entregar el turno al abrirse o recuperarse. Si falla la entrega del resumen de cierre, Antares la intenta de nuevo al reabrir.
+- Una delegación retomada recibe sus propios avisos de continuación automática, aunque ya haya recibido avisos en rondas anteriores.
 - La importación de Excel procesa las hojas dispersas sin rellenar todas las filas hasta la última columna y recupera los datos que quedan fuera del rango declarado por el archivo.
 - La importación de Informes técnicos e Informes v2 lee solo las columnas con cabecera y conserva filas que contienen ceros o valores falsos.
 - Las instancias de Canvas heredan el tamaño final de su componente aunque también se muevan en el mismo gesto. La actualización tarda menos al redimensionar muchos componentes a la vez.
@@ -264,6 +270,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Guardar un documento de Canvas existente evita recorrer el catálogo. Si varios archivos heredados tienen el mismo identificador interno, el guardado conserva todos los originales.
 - Canvas conserva el archivo original al fallar el guardado de un documento con nombre de archivo heredado, y conserva el historial y los datos de recuperación si el documento no puede eliminarse.
 - Al iniciar, Canvas conserva un documento con nombre de archivo heredado cuando su copia de recuperación es más antigua.
+- La limpieza de imágenes de Canvas conserva las referencias en archivos de recuperación y se pospone cuando queda una lectura pendiente. Los archivos sin cambios reutilizan el resultado del escaneo.
 - La búsqueda en conversaciones del Agente cede el proceso principal entre páginas de historial cuando la lectura se prolonga.
 - El agente escribe textos largos más rápido con el teclado de Windows y detiene la escritura de escritorio si cambia la ventana activa.
 - El agente confirma que Windows activó la ventana solicitada y pide un destino preciso si el título coincide con varias ventanas.

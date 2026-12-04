@@ -7,6 +7,84 @@ const fsp = fs.promises;
 const os = require('os');
 const path = require('path');
 
+async function verifyReferenceScan({ assetsDir, gcOrphanCanvasAssets, docsDir, spillDir, pendingFile }) {
+  const ids = ['reference', 'replacement', 'recovery', 'orphan']
+    .map(value => crypto.createHash('sha256').update(value).digest('hex'));
+  const [initial, replacement, recovery, orphan] = ids.map(id => path.join(assetsDir(), id));
+  const document = path.join(docsDir, 'gc-reference-scan.json');
+  const recoveryFile = path.join(spillDir, 'document__gc-reference.json.' + 'a'.repeat(32) + '.tmp');
+  const contents = file => JSON.stringify({ layers: [{ value: 'canvas-asset:' + path.basename(file) }] });
+  const original = fsp.readFile;
+  const recorded = [];
+  let unavailable = document;
+  let addedDuringRead;
+  const options = { nowMs: Date.now() + 60_000, graceMs: 0 };
+  await Promise.all([
+    ...[initial, replacement, recovery, orphan].map(file => fsp.writeFile(file, path.basename(file))),
+    fsp.writeFile(document, contents(initial)),
+    fsp.writeFile(recoveryFile, contents(recovery).replace('canvas-asset:', '\\u0063anvas-asset:')),
+  ]);
+  const modifiedAt = new Date(Date.now() - 10_000);
+  await fsp.utimes(document, modifiedAt, modifiedAt);
+  fsp.readFile = async (file, ...args) => {
+    if (file === unavailable) throw Object.assign(new Error('Locked by test'), { code: 'EBUSY' });
+    if (file === document && addedDuringRead) {
+      await fsp.writeFile(addedDuringRead, contents(orphan));
+      addedDuringRead = null;
+    }
+    if (file === document || file === recoveryFile) recorded.push(file);
+    return original.call(fsp, file, ...args);
+  };
+  try {
+    await gcOrphanCanvasAssets(options);
+    assert.ok(fs.existsSync(initial), 'unreadable document keeps its image');
+    assert.ok(fs.existsSync(orphan), 'without a complete scan, collection does not start');
+    unavailable = pendingFile;
+    await gcOrphanCanvasAssets(options);
+    assert.ok(fs.existsSync(orphan), 'unreadable pending registry defers collection');
+
+    unavailable = null;
+    await fsp.writeFile(pendingFile, '[invalid JSON]');
+    await gcOrphanCanvasAssets(options);
+    assert.ok(fs.existsSync(orphan), 'an invalid pending registry defers collection');
+    assert.strictEqual(await fsp.readFile(pendingFile, 'utf8'), '[invalid JSON]');
+    await fsp.writeFile(pendingFile, '[]');
+    await gcOrphanCanvasAssets(options);
+    assert.ok(fs.existsSync(initial), 'document reference is retained');
+    assert.ok(fs.existsSync(recovery), 'interrupted recovery reference is retained');
+    assert.ok(!fs.existsSync(orphan), 'collection resumes after unlock');
+    recorded.length = 0;
+    await gcOrphanCanvasAssets(options);
+    assert.deepStrictEqual(recorded, [], 'stable document and recovery bytes are reused');
+
+    const old = await fsp.stat(document);
+    const staging = document + '.replacement';
+    await fsp.writeFile(replacement, 'replacement');
+    await fsp.writeFile(staging, contents(replacement));
+    await fsp.utimes(staging, old.atime, old.mtime);
+    await fsp.rename(staging, document);
+    const replaced = await fsp.stat(document);
+    assert.strictEqual(replaced.size, old.size);
+    assert.strictEqual(replaced.mtimeMs, old.mtimeMs);
+    await gcOrphanCanvasAssets({ nowMs: Date.now() + 60_000, graceMs: 0 });
+    assert.deepStrictEqual(recorded, [document], 'same-size replacement invalidates the cache');
+    assert.ok(!fs.existsSync(initial), 'superseded reference can be collected');
+    assert.ok(fs.existsSync(replacement), 'new reference survives');
+    assert.ok(fs.existsSync(recovery));
+
+    await fsp.writeFile(orphan, 'late reference');
+    await fsp.writeFile(document, contents(replacement) + '\n');
+    addedDuringRead = path.join(docsDir, 'gc-reference-added-during-scan.json');
+    await gcOrphanCanvasAssets(options);
+    assert.strictEqual(addedDuringRead, null, 'a document arrived after directory enumeration');
+    assert.ok(fs.existsSync(orphan), 'collection defers when the directory changed');
+    await gcOrphanCanvasAssets(options);
+    assert.ok(fs.existsSync(orphan), 'the next scan sees the new reference');
+  } finally {
+    fsp.readFile = original;
+  }
+}
+
 async function main() {
   console.log('Testing canvas asset GC...\n');
 
@@ -224,6 +302,7 @@ async function main() {
       assert.ok(pendingIds.has(id), 'cada asset concurrente quedó en pending-assets.json');
     }
 
+    await verifyReferenceScan({ assetsDir, gcOrphanCanvasAssets, docsDir, spillDir, pendingFile });
     console.log('  ✓ GC removes stale orphans, keeps refs + grace');
     console.log('\nAll canvas-asset-gc tests passed.');
   } finally {

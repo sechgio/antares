@@ -10,6 +10,7 @@ import { selectLayersByIds } from '../ops/mixedSelection';
 import { resolveBooleanRender } from '../ops/booleanOps';
 import type { CanvasDocument } from '../types';
 import { boxCss } from './fixtures';
+import { reuseIfSameLayers } from '../ops/viewportCulling';
 
 
 function makeLayers(n: number) {
@@ -27,6 +28,17 @@ function makeLayers(n: number) {
 }
 
 describe('canvas perf hot path', () => {
+  it('reuseIfSameLayers keeps the previous array when the visible set is unchanged', () => {
+    const layers = makeLayers(5);
+    const prev = layers.slice(0, 3);
+    expect(reuseIfSameLayers(prev, layers.slice(0, 3))).toBe(prev);
+    const grown = layers.slice(0, 4);
+    expect(reuseIfSameLayers(prev, grown)).toBe(grown);
+    const swapped = [layers[0]!, layers[1]!, layers[4]!];
+    expect(reuseIfSameLayers(prev, swapped)).toBe(swapped);
+    expect(reuseIfSameLayers(null, prev)).toBe(prev);
+  });
+
   it('moveSelection preserves identity of untouched layers (300)', () => {
     const layers = makeLayers(300);
     const next = moveSelection(layers, ['l0'], 2, 1);

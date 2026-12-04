@@ -34,6 +34,8 @@ async function main() {
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
   const tasks = require('../electron/agent-tasks');
   const rooms = require('../electron/agent-rooms');
+  const projection = require('../electron/agent-projection');
+  const { ensureWatcher } = projection;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-rooms-restart-'));
   const bridge = async (method) => {
     if (method === 'agent_internal_tools') return { tools: [
@@ -49,12 +51,15 @@ async function main() {
   };
   const faux = fauxProvider({ models: [{ id: 'faux-1' }] });
   runtime._internal._providerOverrides.set('faux', faux.provider);
+  let releaseFirst;
+  const firstTurn = new Promise((resolve) => { releaseFirst = resolve; });
   const respond = async (context) => {
     const seen = allText(context);
     const roomTurn = (context.messages || []).some((message) => message.role === 'user'
       && JSON.stringify(message.content).includes('Te toca hablar'));
     if (!roomTurn) return fauxAssistantMessage('Sin turno');
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    if (seen.includes('Cierre pendiente')) return fauxAssistantMessage('Esperando el cierre');
+    if (seen.includes('REINICIO_A')) await firstTurn;
     const post = seen.includes('REINICIO_A') ? 'A tras reiniciar' : 'B tras reiniciar';
     return turnCalls(context) < 1
       ? fauxAssistantMessage([fauxToolCall('agent_room', { action: 'post', message: post })], { stopReason: 'toolUse' })
@@ -70,7 +75,7 @@ async function main() {
     }
     const { session: parent } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const delegate = (name, task) => tasks.delegate(saved[name], { agent: saved[name].id, task }, parent.id,
-      { taskId: `restart-${name}`, agent: async () => ({ tools: [{ name: 'canvas_list' }] }) }, {});
+      { taskId: `restart-${task}`, agent: async () => ({ tools: [{ name: 'canvas_list' }] }) }, {});
     const a = await delegate('Reinicio A', 'REINICIO_A: espera el turno');
     const b = await delegate('Reinicio B', 'REINICIO_B: espera el turno');
     const created = await rooms.act({ action: 'create', topic: 'Tras reiniciar', members: [a.session_id, b.session_id],
@@ -81,13 +86,24 @@ async function main() {
       room.turn.deadline = Date.now() - 60000;
       room.turn.assigned_boot = 'boot-anterior';
     }, state.ctx);
-    await rooms.tickRooms(state);
+    let reoffers = 0;
+    try {
+      projection.ensureWatcher = async (session) => {
+        if (session.id === a.session_id && ++reoffers === 1) throw new Error('Entrega interrumpida al reabrir');
+        return ensureWatcher(session);
+      };
+      await rooms.tickRooms(state);
+    } finally {
+      projection.ensureWatcher = ensureWatcher;
+    }
+    assert.equal(reoffers, 2, 'la entrega del turno recuperado reintenta el fallo transitorio');
     const resumed = await rooms.act({ action: 'read', room_id: created.room_id }, parent.id);
     assert.equal(resumed.status, 'open', 'la sala sigue abierta tras el arranque');
     assert.equal(resumed.turn.member, a.session_id, 'el turno heredado conserva a su miembro');
     assert.ok(resumed.turn.deadline > Date.now() + 50000, 'el turno recibe una ventana completa al reabrir');
     assert.ok(!resumed.transcript.includes('(TIMEOUT)'), 'la app cerrada no se registra como timeout del miembro');
 
+    releaseFirst();
     await tasks.start();
     await until(async () => (await rooms.act({ action: 'read', room_id: created.room_id }, parent.id)).status === 'closed');
     const closed = await rooms.act({ action: 'read', room_id: created.room_id }, parent.id);
@@ -97,9 +113,37 @@ async function main() {
     assert.ok(!closed.transcript.includes('(TIMEOUT)') && !closed.transcript.includes('(SKIPPED)'),
       'ningún miembro pierde su turno por el tiempo que la app estuvo cerrada');
 
+    await tasks.stop();
+    const c = await delegate('Reinicio A', 'Espera el cierre manual A');
+    const d = await delegate('Reinicio B', 'Espera el cierre manual B');
+    const pending = await rooms.act({ action: 'create', topic: 'Cierre pendiente',
+      members: [c.session_id, d.session_id], rounds: 1, turn_seconds: 60 }, parent.id);
+    try {
+      projection.ensureWatcher = async (session) => {
+        if (session.id === parent.id) throw new Error('Entrega interrumpida al cerrar');
+        return ensureWatcher(session);
+      };
+      const closing = await rooms.act({ action: 'close', room_id: pending.room_id }, parent.id);
+      assert.equal(closing.status, 'closed');
+      await runtime.shutdown();
+    } finally {
+      projection.ensureWatcher = ensureWatcher;
+    }
+    await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
+    await tasks.stop();
+    const reopened = runtime._internal.state();
+    await rooms.tickRooms(reopened);
+    await rooms.tickRooms(reopened);
+    const summaries = async () => (await runtime.handlers.agent_messages_list({ session_id: parent.id })).messages
+      .filter((message) => String(message.content).startsWith('[Contexto de Antares]\nSala «Cierre pendiente» cerrada'));
+    await until(async () => (await summaries()).length > 0);
+    assert.equal((await summaries()).length, 1);
+    assert.match((await summaries())[0].content, /CANCELLED/);
+
     console.log('[PASS] salas tras reiniciar: un turno asignado en un arranque anterior recibe una ventana nueva, '
       + 'se reentrega y la sala completa sus turnos sin TIMEOUT ni SKIPPED.');
   } finally {
+    releaseFirst();
     await tasks.stop();
     await runtime.shutdown();
     fs.rmSync(dir, { recursive: true, force: true });

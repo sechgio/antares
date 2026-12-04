@@ -135,10 +135,13 @@ export default function DesignStage({
   onEyedropperPick,
   children,
 }: DesignStageProps) {
-  const { zoom, pan, setZoom, setPan, animateTo, startInertia, cancelInertia, getZoom, getPan, subscribe } =
+  const { zoom, pan, setZoom, setPan, setLive, animateTo, startInertia, cancelInertia, getZoom, getPan, subscribe } =
     useSmoothViewport(1);
 
-  const camera = useMemo(() => ({ subscribe, getZoom, getPan }), [subscribe, getZoom, getPan]);
+  const camera = useMemo(
+    () => ({ subscribe, getZoom, getPan, setLive }),
+    [subscribe, getZoom, getPan, setLive],
+  );
 
   const handleEditValue = useCallback(
     (id: string, v: string, h?: number) => onEditValue(id, v, h, 1),
