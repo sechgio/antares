@@ -236,11 +236,9 @@ def canvas_create(params: dict[str, Any]) -> dict[str, Any]:
 @validate_params("id")
 def canvas_delete(params: dict[str, Any]) -> dict[str, Any]:
     doc_id = str(params["id"])
-    try:
-        deleted = _canvas_core.get_canvas_store().delete(doc_id)
-    finally:
-        _cleanup_spill(doc_id)
-        _cleanup_spill(doc_id, "_history.json")
+    deleted = _canvas_core.get_canvas_store().delete(doc_id)
+    _cleanup_spill(doc_id)
+    _cleanup_spill(doc_id, "_history.json")
     if not deleted:
         raise NotFoundError("Documento no encontrado")
     return {"success": True, "deleted_id": doc_id}

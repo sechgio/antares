@@ -158,7 +158,7 @@ def _extract_doc_meta(path: Path) -> tuple[str, str, str] | None:
                 return _meta_from_dict(raw)
 
         return str(doc_name), str(updated_at), str(inner_id)
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as exc:
         logger.warning("Skipping unreadable canvas document %s: %s", path, exc)
         return None
 
@@ -360,35 +360,39 @@ class CanvasStore:
                     logger.warning("Could not remove stale canvas tmp %s: %s", tmp_path, exc)
 
     def _rebuild_index_if_stale(self) -> None:
-        paths = list(self.docs_dir.glob("*.json"))
+        paths: list[Path] = []
         current_signatures: dict[str, _FileSignature] = {}
-        for path in paths:
+        for path in self.docs_dir.glob("*.json"):
             signature = _file_signature(path)
             if signature is None:
                 continue
+            paths.append(path)
             current_signatures[path.stem] = signature
         if self._index_signatures == current_signatures:
             return
         previous_signatures = self._index_signatures or {}
         current_metadata: dict[str, tuple[str, str, str]] = {}
-        self._index_stems = set(current_signatures)
-        self._index_signatures = current_signatures
         self._inner_id_index = {}
         self._listing_cache = []
         for path in sorted(paths):
-            if path.stem not in current_signatures:
-                continue
-            meta = self._metadata_cache.get(path.stem)
-            if meta is None or previous_signatures.get(path.stem) != current_signatures[path.stem]:
-                meta = _extract_doc_meta(path)
+            doc_id = path.stem
+            meta = self._metadata_cache.get(doc_id)
+            if meta is None or previous_signatures.get(doc_id) != current_signatures[doc_id]:
+                try:
+                    meta = _extract_doc_meta(path)
+                except OSError as exc:
+                    logger.warning("Skipping unreadable canvas document %s: %s", path, exc)
+                    current_signatures.pop(doc_id)
+                    continue
             if meta is None:
                 continue
-            current_metadata[path.stem] = meta
+            current_metadata[doc_id] = meta
             doc_name, updated_at, inner_id = meta
-            doc_id = path.stem
             if inner_id:
                 self._inner_id_index[inner_id] = path
             self._listing_cache.append({"id": doc_id, "name": doc_name, "updatedAt": updated_at})
+        self._index_stems = set(current_signatures)
+        self._index_signatures = current_signatures
         self._metadata_cache = current_metadata
 
     def _find_path_by_inner_id(self, doc_id: str) -> Path | None:
@@ -685,14 +689,13 @@ class CanvasStore:
                 raise CanvasDocumentTooLargeError(
                     f"El documento Canvas excede el límite de almacenamiento ({MAX_CANVAS_DOCUMENT_BYTES} bytes)",
                 )
-            orphan = self._find_path_by_inner_id(doc["id"])
-            if orphan is not None and orphan != path:
-                with self._index_lock:
-                    with contextlib.suppress(OSError):
-                        orphan.unlink()
-                    self._drop_index_entry(orphan.stem)
             with self._index_lock:
+                orphan = self._find_path_by_inner_id(doc["id"])
                 _write_atomic(path, encoded)
+                if orphan is not None and orphan != path:
+                    with contextlib.suppress(OSError):
+                        orphan.unlink(missing_ok=True)
+                        self._drop_index_entry(orphan.stem)
                 self._refresh_index_entry(doc, path)
             return doc
 
@@ -711,6 +714,14 @@ class CanvasStore:
                 spill_dir / f"{DOCUMENT_SPILL_PREFIX}{safe_id}.json",
                 spill_dir / f"{HISTORY_SPILL_PREFIX}{safe_id}.json",
             )
+            deleted = True
+            with self._index_lock:
+                try:
+                    path.unlink()
+                except FileNotFoundError:
+                    deleted = False
+                else:
+                    self._drop_index_entry(path.stem)
             with contextlib.suppress(OSError):
                 hist_path.unlink(missing_ok=True)
             for spill_path in spill_paths:
@@ -719,12 +730,7 @@ class CanvasStore:
             self._history_digests.pop(str(doc_id), None)
             self._history_signatures.pop(str(doc_id), None)
             self._history_layouts.pop(str(doc_id), None)
-            with self._index_lock:
-                if not path.exists():
-                    return False
-                path.unlink()
-                self._drop_index_entry(path.stem)
-            return True
+            return deleted
 
     def _refresh_index_entry(self, doc: dict[str, Any], path: Path) -> None:  # allowlist: dict[str, Any]
         with self._index_lock:
