@@ -355,6 +355,61 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     [history.hasUnsavedEditsRef, panelBaselineRef, gestureBaselineRef, editingLayerId],
   );
 
+  const { runCloudSync, syncing: docsSyncing, syncStatus, realtimeStatus, collaborators } = useCanvasSync({
+    historyDocRef,
+    isOpenDirty,
+    refreshList,
+    replaceDocument: history.replaceDocument,
+    onConflict: handleConflict,
+    active,
+    documentId: history.document.id,
+    documentReady: !loading,
+    initialGuarded: true,
+    onRemoteDocumentApplied: handleRemoteDocumentApplied,
+  });
+
+  useEffect(() => {
+    if (!syncConflictRef.current) return;
+    if (syncConflictRef.current.localDoc.id === history.document.id) return;
+    syncConflictRef.current = null;
+    setSyncConflict(null);
+    dismissedRemoteAtRef.current = null;
+  }, [history.document.id]);
+
+  useCanvasBootstrap({
+    replaceDocument: history.replaceDocument,
+    restoreHistory: history.restoreHistory,
+    historyReadyRef,
+    restoreGenerationRef,
+    currentDocumentRef: history.documentRef,
+    currentRevisionRef: history.revisionRef,
+    setDocs,
+    setLoading,
+    runCloudSync,
+  });
+
+  const {
+    onSave,
+    onOpenDoc,
+    onNew,
+    onDuplicate,
+    onDeleteDoc,
+    lastSaveRetryAfterMsRef,
+    trackDocumentWrite,
+  } = useDocumentLifecycle({
+    history,
+    refreshList,
+    flashStatus,
+    setStatus,
+    setSelectedIds,
+    setPageIndex,
+    setDocs,
+    resetViewportPan,
+    dismissedRemoteAtRef,
+    historyReadyRef,
+    restoreGenerationRef,
+  });
+
   const onConflictResolve = useCallback(
     (choice: SyncConflictChoice) => {
       const conflict = syncConflictRef.current;
@@ -415,61 +470,6 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     },
     [handleConflict, handleRemoteDocumentApplied, history, refreshList, flashStatus],
   );
-
-  const { runCloudSync, syncing: docsSyncing, syncStatus, realtimeStatus, collaborators } = useCanvasSync({
-    historyDocRef,
-    isOpenDirty,
-    refreshList,
-    replaceDocument: history.replaceDocument,
-    onConflict: handleConflict,
-    active,
-    documentId: history.document.id,
-    documentReady: !loading,
-    initialGuarded: true,
-    onRemoteDocumentApplied: handleRemoteDocumentApplied,
-  });
-
-  useEffect(() => {
-    if (!syncConflictRef.current) return;
-    if (syncConflictRef.current.localDoc.id === history.document.id) return;
-    syncConflictRef.current = null;
-    setSyncConflict(null);
-    dismissedRemoteAtRef.current = null;
-  }, [history.document.id]);
-
-  useCanvasBootstrap({
-    replaceDocument: history.replaceDocument,
-    restoreHistory: history.restoreHistory,
-    historyReadyRef,
-    restoreGenerationRef,
-    currentDocumentRef: history.documentRef,
-    currentRevisionRef: history.revisionRef,
-    setDocs,
-    setLoading,
-    runCloudSync,
-  });
-
-  const {
-    onSave,
-    onOpenDoc,
-    onNew,
-    onDuplicate,
-    onDeleteDoc,
-    lastSaveRetryAfterMsRef,
-    trackDocumentWrite,
-  } = useDocumentLifecycle({
-    history,
-    refreshList,
-    flashStatus,
-    setStatus,
-    setSelectedIds,
-    setPageIndex,
-    setDocs,
-    resetViewportPan,
-    dismissedRemoteAtRef,
-    historyReadyRef,
-    restoreGenerationRef,
-  });
 
   const setPageLayers = useCallback(
     (layers: CanvasLayer[]) => {
