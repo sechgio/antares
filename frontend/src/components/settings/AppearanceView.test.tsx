@@ -369,6 +369,7 @@ describe('AppearanceView', () => {
     renderAppearance();
 
     expect(await screen.findByTestId('appearance-view')).toBeInTheDocument();
+
     await waitFor(() => {
       expect(document.documentElement.style.getPropertyValue('--bg-base')).toBe('#F6F7FB');
       expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('#3B82F6');
