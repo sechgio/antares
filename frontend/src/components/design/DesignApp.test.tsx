@@ -39,7 +39,7 @@ vi.mock('@/api/aiProvidersApi', () => ({
 
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
 vi.mock('@/utils/deliverRenderedDocument', () => ({ askPdfSavePath: (...a: unknown[]) => askPdfSavePath(...a) }));
-vi.mock('@/utils/history', () => ({ saveFeatureHistory: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('@/utils/history', () => ({ saveFeatureHistory: vi.fn(async () => undefined) }));
 
 const document_: DesignDocument = {
   version: 1,

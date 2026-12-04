@@ -6,7 +6,7 @@ const addToast = vi.fn();
 const confirm = vi.fn();
 const fileToDataUrl = vi.fn();
 const downloadBase64Pdf = vi.fn();
-const saveFeatureHistory = vi.fn().mockResolvedValue(undefined);
+const saveFeatureHistory = vi.fn(async () => undefined);
 const renderHtml = vi.fn();
 const htmlToPdf = vi.fn();
 const renderConsolidatedHtml = vi.fn();

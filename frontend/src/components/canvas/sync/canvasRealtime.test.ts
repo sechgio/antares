@@ -137,7 +137,7 @@ describe('canvas realtime transport', () => {
       onPresence: vi.fn(),
       onStatus: vi.fn(),
     });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await vi.waitFor(() => expect(channel.track).toHaveBeenCalledWith(presence));
     const initialTrackCalls = channel.track.mock.calls.length;
     await activeSubscription.updatePresence({ ...presence });
     await activeSubscription.updatePresence({ ...presence, mode: 'editing' });
@@ -152,13 +152,11 @@ describe('canvas realtime transport', () => {
       onPresence: vi.fn(),
       onStatus: vi.fn(),
     });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await vi.waitFor(() => expect(channel.track).toHaveBeenCalledWith(presence));
     const initialTrackCalls = channel.track.mock.calls.length;
 
     subscriptionStatus?.('SUBSCRIBED');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(channel.track).toHaveBeenCalledTimes(initialTrackCalls + 1);
+    await vi.waitFor(() => expect(channel.track).toHaveBeenCalledTimes(initialTrackCalls + 1));
     expect(channel.track).toHaveBeenLastCalledWith(presence);
   });
 

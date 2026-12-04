@@ -4,7 +4,7 @@ const dialogSave = vi.fn();
 const selladorApply = vi.fn();
 const acquireStagedFile = vi.fn();
 const fileToBase64 = vi.fn();
-const saveFeatureHistory = vi.fn().mockResolvedValue(undefined);
+const saveFeatureHistory = vi.fn(async () => undefined);
 
 vi.mock("../../api", () => ({
   api: {

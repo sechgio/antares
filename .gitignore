@@ -79,8 +79,6 @@ opencode.json
 docs/*
 !docs/adr/
 !docs/adr/**
-!docs/verification/
-!docs/verification/**
 
 cua-driver/*
 !cua-driver/manifest.json

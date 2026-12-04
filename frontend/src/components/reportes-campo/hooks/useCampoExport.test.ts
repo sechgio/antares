@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const addToast = vi.fn();
 const exportReportPdf = vi.fn();
 const exportConsolidatedReportPdf = vi.fn();
-const saveFeatureHistory = vi.fn().mockResolvedValue(undefined);
+const saveFeatureHistory = vi.fn(async () => undefined);
 
 vi.mock("../../../hooks/useToast", () => ({ useToast: () => ({ addToast }) }));
 vi.mock("../../../utils/history", () => ({
