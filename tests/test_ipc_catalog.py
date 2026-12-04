@@ -147,6 +147,22 @@ def test_agent_proactive_adds_optional_profile_settings_and_idea_actions():
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({"id": "idea", "idea": "true"}, schema)
 
+def test_task_controls_require_an_explicit_pause_or_run_id() -> None:
+    import jsonschema
+
+    methods = _catalog()["methods"]
+    for method, payload in (
+        ("agent_tasks_pause", {"id": "task", "paused": False}),
+        ("agent_tasks_stop", {"id": "task", "run_id": "run"}),
+    ):
+        entry = methods[method]
+        assert entry["handler"] == "native:agent" and entry["validateNativeInput"]
+        jsonschema.validate(payload, entry["inputSchema"])
+        for invalid in ({"id": "task"}, {**payload, "session_id": "other"}):
+            with pytest.raises(jsonschema.ValidationError):
+                jsonschema.validate(invalid, entry["inputSchema"])
+
+
 def test_supabase_admin_invoke_allows_only_the_two_admin_functions() -> None:
     import jsonschema
 

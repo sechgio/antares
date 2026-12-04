@@ -402,6 +402,7 @@ async function runTaskNow(params = {}) {
     if (task.kind === 'queue') throw validation('Un encargo en cola se ejecuta en orden; no se puede adelantar');
     if (task.status === 'cancelled') throw validation('El encargo está cancelado');
     if (task.status === 'delivered') throw validation('El encargo ya se entregó');
+    if (task.paused) throw validation('Reanuda el encargo antes de ejecutarlo');
     if (task.status === 'delivering')
       throw validation('El encargo ya se está entregando; espera a que termine o cancélalo');
     transition(task, 'pending', 'Ejecutar ahora');
@@ -437,6 +438,8 @@ async function respondToTask(params = {}) {
     const current = (await tx.doc(state.TasksDoc)).tasks[id];
     if (!current || current.status !== 'needs_input') return false;
     transition(current, 'delivering', 'El usuario respondió a tu pregunta');
+    current.active_run_id = crypto.randomUUID();
+    delete current.admitting_request_id;
     current.current_request_id = requestId;
     current.reply_count = reply;
     return true;
@@ -454,7 +457,7 @@ async function respondToTask(params = {}) {
         ctx(),
       );
     }
-    await conv.submit(
+    const placed = await require('./agent-task-control').submitTaskInput(state, id, conv,
       {
         type: 'input',
         content:
@@ -466,8 +469,8 @@ async function respondToTask(params = {}) {
         requestId,
         whenBusy: 'followUp',
       },
-      ctx(),
     );
+    if (!placed) return { answered: false, id };
   } catch (err) {
     const message = require('./agent-execution')
       .sanitizeProviderError(String((err && err.message) || err))

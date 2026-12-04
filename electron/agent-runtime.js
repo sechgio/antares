@@ -19,6 +19,7 @@ const {
   deleteSessionAndPlan,
   requireSession,
   conversation,
+  dispatchTaskId,
   providerCallId,
 } = require('./agent-shared');
 const execution = require('./agent-execution');
@@ -2027,6 +2028,8 @@ async function _settleRecoveredApproval(approval) {
   let isError = false;
   let diagnostics;
   if (approval.status === 'approved') {
+    const taskId = Number(dispatchTaskId(approval.call_id));
+    if (taskId && (await shared.state.harness.getTask(taskId, ctx()))?.abortRequested) return;
     try {
       text = await execution.dispatchApproved(approval, ctx());
       try {
@@ -2253,6 +2256,8 @@ module.exports = {
     agent_tasks_list: tasksList,
     agent_tasks_save: tasksSave,
     agent_tasks_cancel: tasksCancel,
+    agent_tasks_pause: (params) => require('./agent-task-control').setTaskPaused(params),
+    agent_tasks_stop: (params) => require('./agent-task-control').stopTaskRun(params),
     agent_tasks_run: tasksRun,
     agent_tasks_queue: tasksQueue,
     agent_tasks_respond: tasksRespond,

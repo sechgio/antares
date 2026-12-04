@@ -50,6 +50,16 @@ const VALID_TIMEOUTS = new Set(['normal', 'long', 'heavy']);
 const VALID_LANES = new Set(['sync', 'light', 'heavy']);
 
 const taskSave = memoryShare.agent_tasks_save;
+for (const [method, payload] of [
+  ['agent_tasks_pause', { id: 'task', paused: true }],
+  ['agent_tasks_stop', { id: 'task', run_id: 'run' }],
+]) {
+  const entry = memoryShare[method];
+  assert.equal(entry.handler, 'native:agent');
+  assert.ok(entry.validateNativeInput && !entry.internal && !entry.orchestratable);
+  assert.doesNotThrow(() => assertNativeInput(entry.inputSchema, payload));
+  assert.throws(() => assertNativeInput(entry.inputSchema, { id: 'task' }), /no cumplen el esquema/);
+}
 const trigger = taskSave.inputSchema.properties.trigger;
 if (taskSave.handler !== 'native:agent' || taskSave.inputSchema.required.includes('trigger') ||
   trigger.additionalProperties !== false || trigger.properties.token ||

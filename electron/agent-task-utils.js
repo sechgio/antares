@@ -65,7 +65,7 @@ function transition(task, to, reason) {
 }
 
 function recordRun(task, entry) {
-  const run = { ...entry, id: randomUUID(), ...(task.late_due_at === entry.due_at ? { late: true } : {}) };
+  const run = { ...entry, id: entry.id || randomUUID(), ...(task.late_due_at === entry.due_at ? { late: true } : {}) };
   task.runs = Array.isArray(task.runs) ? task.runs.slice(-(MAX_RUNS - 1)) : [];
   task.runs.push(run);
   task.last_run_at = entry.at;
@@ -229,7 +229,7 @@ async function submitContinuation(state, session, task, requestId) {
     const conv = await conversation(session.id);
     const checkpoint = (await continuationContext(session)) ||
       'El turno anterior se interrumpió antes de completar el encargo.';
-    const placed = await conv.submit(
+    const placed = await require('./agent-task-control').submitTaskInput(state, task.id, conv,
       {
         type: 'input',
         content:
@@ -239,7 +239,6 @@ async function submitContinuation(state, session, task, requestId) {
         requestId,
         whenBusy: 'followUp',
       },
-      ctx(),
     );
     return !!placed;
   } catch (err) {
@@ -262,7 +261,7 @@ function resolveTimezone(value) {
 }
 
 function scheduledResult(task) {
-  return { scheduled: task.calendar ? JSON.parse(JSON.stringify(task)) : { ...task } };
+  return { scheduled: JSON.parse(JSON.stringify(task)) };
 }
 
 module.exports = {
