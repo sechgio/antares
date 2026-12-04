@@ -51,16 +51,20 @@ function pendingAssetsPath() {
 async function readPendingAssets() {
   try {
     const parsed = JSON.parse(await fsp.readFile(pendingAssetsPath(), 'utf8'));
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (e) =>
-        e &&
-        typeof e.id === 'string' &&
-        /^[a-f0-9]{32,128}$/i.test(e.id) &&
-        typeof e.at === 'number' &&
-        Number.isFinite(e.at),
-    );
-  } catch {
+    if (
+      !Array.isArray(parsed) || !parsed.every(
+        (entry) => entry &&
+          typeof entry.id === 'string' &&
+          /^[a-f0-9]{32,128}$/i.test(entry.id) &&
+          typeof entry.at === 'number' &&
+          Number.isFinite(entry.at),
+      )
+    ) {
+      throw new Error('Invalid Canvas pending asset registry');
+    }
+    return parsed;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
     return [];
   }
 }
@@ -282,37 +286,107 @@ function canvasDocsAndHistoryDirs() {
   return [path.join(base, 'documents'), path.join(base, 'history'), path.join(base, 'spill')];
 }
 
-async function collectReferencedAssetIds(roots = canvasDocsAndHistoryDirs()) {
-  const ids = new Set();
-  for (const root of roots) {
-    let entries;
-    try {
-      entries = await fsp.readdir(root, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const ent of entries) {
-      if (!ent.isFile() || !ent.name.endsWith('.json')) continue;
-      let text;
-      try {
-        text = await fsp.readFile(path.join(root, ent.name), 'utf8');
-      } catch {
-        continue;
-      }
-      ASSET_REF_SCAN_RE.lastIndex = 0;
-      let m;
-      while ((m = ASSET_REF_SCAN_RE.exec(text)) !== null) {
-        ids.add(m[1].toLowerCase());
+const MAX_CACHED_REFERENCE_FILES = 1024;
+const MAX_CACHED_REFS_PER_FILE = 64;
+const REFERENCE_STAT_BATCH_SIZE = 16;
+const CANVAS_REFERENCE_FILE_RE = /\.json(?:\.[a-f0-9]{32}\.tmp)?$/i;
+let cachedReferences = new Map();
+
+function referenceStatKey(info) {
+  return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':');
+}
+
+async function listReferenceFiles(directory) {
+  let info;
+  try {
+    info = await fsp.lstat(directory, { bigint: true });
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return { key: null, files: new Set() };
+  }
+  if (!info.isDirectory()) throw new Error('Invalid Canvas reference directory');
+  const files = new Set();
+  for (const entry of await fsp.readdir(directory, { withFileTypes: true })) {
+    if (!CANVAS_REFERENCE_FILE_RE.test(entry.name)) continue;
+    if (!entry.isFile()) throw new Error('Invalid Canvas reference file');
+    files.add(path.join(directory, entry.name));
+  }
+  return { key: referenceStatKey(info), files };
+}
+
+async function referenceFileKey(file) {
+  const info = await fsp.lstat(file, { bigint: true });
+  if (!info.isFile()) throw new Error('Invalid Canvas reference file');
+  return referenceStatKey(info);
+}
+
+async function collectReferencedAssetIds() {
+  const folders = new Map();
+  const files = [];
+  for (const directory of canvasDocsAndHistoryDirs()) {
+    const snapshot = await listReferenceFiles(directory);
+    folders.set(directory, snapshot);
+    for (const file of snapshot.files) files.push(file);
+  }
+
+  const referenced = new Set();
+  const next = new Map();
+  const signatures = new Map();
+  for (let offset = 0; offset < files.length; offset += REFERENCE_STAT_BATCH_SIZE) {
+    const batch = files.slice(offset, offset + REFERENCE_STAT_BATCH_SIZE);
+    const keys = await Promise.all(batch.map(referenceFileKey));
+    for (let index = 0; index < batch.length; index++) {
+      const file = batch[index];
+      const key = keys[index];
+      signatures.set(file, key);
+      const cached = cachedReferences.get(file);
+      const ids = cached?.key === key ? cached.ids : await readReferenceIds(file);
+      for (const id of ids) referenced.add(id);
+      if (next.size < MAX_CACHED_REFERENCE_FILES && ids.size <= MAX_CACHED_REFS_PER_FILE) {
+        next.set(file, { key, ids });
       }
     }
   }
+
+  for (const [directory, before] of folders) {
+    const after = await listReferenceFiles(directory);
+    if (after.key !== before.key || after.files.size !== before.files.size ||
+        [...after.files].some((file) => !before.files.has(file))) {
+      throw new Error('Canvas references changed during scan');
+    }
+  }
+  for (let offset = 0; offset < files.length; offset += REFERENCE_STAT_BATCH_SIZE) {
+    const batch = files.slice(offset, offset + REFERENCE_STAT_BATCH_SIZE);
+    const keys = await Promise.all(batch.map(referenceFileKey));
+    if (batch.some((file, index) => signatures.get(file) !== keys[index])) {
+      throw new Error('Canvas reference file changed during scan');
+    }
+  }
+  cachedReferences = next;
+  return referenced;
+}
+
+async function readReferenceIds(file) {
+  const text = await fsp.readFile(file, 'utf8');
+  const ids = new Set();
+  const decoded = text.includes('\\')
+    ? text.replace(/\\u00([0-7][0-9a-f])/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    : text;
+  for (const [, id] of decoded.matchAll(ASSET_REF_SCAN_RE)) ids.add(id.toLowerCase());
   return ids;
 }
 
 async function gcOrphanCanvasAssets({ nowMs = Date.now(), graceMs = GC_GRACE_MS } = {}) {
-  const referenced = await collectReferencedAssetIds();
+  let referenced;
+  let pending;
+  try {
+    referenced = await collectReferencedAssetIds();
+    pending = await readPendingAssets();
+  } catch {
+    return { removed: 0, kept: 0, skippedGrace: 0 };
+  }
   const livePending = [];
-  for (const entry of await readPendingAssets()) {
+  for (const entry of pending) {
     const id = entry.id.toLowerCase();
     if (referenced.has(id)) continue;
     if (nowMs - entry.at > PENDING_ASSET_TTL_MS) continue;
