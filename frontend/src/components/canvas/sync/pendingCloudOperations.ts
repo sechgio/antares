@@ -1,18 +1,33 @@
 const PENDING_DELETES_KEY = 'antares:canvas:pending-deletes';
 const PENDING_PUSHES_KEY = 'antares:canvas:pending-pushes';
 const localDeletesInFlight = new Set<string>();
+let deleteIndex: { raw: string; ids: string[]; members: ReadonlySet<string> } = {
+  raw: '[]', ids: [], members: new Set(),
+};
 
 type PendingCanvasPush = {
   id: string;
   options?: { forceResurrect?: boolean };
 };
 
-export function pendingCanvasDeletes(readyOnly = false): string[] {
-  const ids: unknown = JSON.parse(localStorage.getItem(PENDING_DELETES_KEY) || '[]');
+function readPendingCanvasDeletes() {
+  const raw = localStorage.getItem(PENDING_DELETES_KEY) || '[]';
+  if (raw === deleteIndex.raw) return deleteIndex;
+  const ids: unknown = JSON.parse(raw);
   if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) {
     throw new Error('El registro de borrados pendientes de Canvas es inválido');
   }
-  return readyOnly ? ids.filter((id) => !localDeletesInFlight.has(id)) : ids;
+  deleteIndex = { raw, ids, members: new Set(ids) };
+  return deleteIndex;
+}
+
+export function pendingCanvasDeleteIds(): ReadonlySet<string> {
+  return readPendingCanvasDeletes().members;
+}
+
+export function pendingCanvasDeletes(readyOnly = false): string[] {
+  const { ids } = readPendingCanvasDeletes();
+  return readyOnly ? ids.filter((id) => !localDeletesInFlight.has(id)) : ids.slice();
 }
 
 export function recordPendingCanvasDelete(id: string, localPending = false): void {

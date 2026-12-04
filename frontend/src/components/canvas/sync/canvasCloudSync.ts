@@ -15,6 +15,7 @@ import { reportFrontendError, reportFrontendEvent } from '../../../utils/observa
 import { errorMessage } from '@/utils/errors';
 import { withTimeout } from '@/utils/async';
 import {
+  pendingCanvasDeleteIds,
   pendingCanvasDeletes,
   recordPendingCanvasDelete,
   clearPendingCanvasDelete,
@@ -440,7 +441,7 @@ export async function pullCanvasDocument(
   documentId: string,
   options: { localDocument: CanvasDocument; openDirty: boolean; getOpenState?: SyncOptions['getOpenState'] },
 ): Promise<TargetedCanvasPullResult> {
-  if (pendingCanvasDeletes().includes(documentId)) return { kind: 'unchanged' };
+  if (pendingCanvasDeleteIds().has(documentId)) return { kind: 'unchanged' };
   const supabase = await getSupabaseClient();
   if (!supabase) return { kind: 'unchanged' };
   const uid = await sessionUserId();
@@ -521,7 +522,7 @@ export async function pullCanvasDocument(
   );
   await assertDocumentImagesResolvable(remote.document);
   const storedRemote = await persistDataUrlsAsCanvasAssets(remote.document);
-  if (pendingCanvasDeletes().includes(documentId)) return { kind: 'unchanged' };
+  if (pendingCanvasDeleteIds().has(documentId)) return { kind: 'unchanged' };
   const current = options.getOpenState?.();
   if (options.getOpenState && (!current || current.document.id !== documentId)) return { kind: 'unchanged' };
   if (current?.dirty) {
@@ -650,7 +651,7 @@ export async function syncCanvasDocuments(options: SyncOptions = {}): Promise<Sy
 
 async function runSync(options: SyncOptions): Promise<SyncResult> {
   const empty: SyncResult = { pulled: 0, pushed: 0, deletedLocal: 0, skipped: false, pushErrors: 0 };
-  const deletingIds = new Set(pendingCanvasDeletes());
+  const deletingIds = pendingCanvasDeleteIds();
   await replayPendingCanvasDeletes();
   const [remote, localRes] = await Promise.all([
     listRemoteCanvasMeta(),
@@ -674,8 +675,9 @@ async function runSync(options: SyncOptions): Promise<SyncResult> {
   const toPullIds: string[] = [];
   let conflictRemoteMeta: CanvasRemoteMeta | undefined;
   let conflictRemoteDeletedMeta: CanvasRemoteMeta | undefined;
+  let currentDeletes = pendingCanvasDeleteIds();
   for (const r of remote) {
-    if (deletingIds.has(r.id) || pendingCanvasDeletes().includes(r.id)) continue;
+    if (deletingIds.has(r.id) || currentDeletes.has(r.id)) continue;
     if (r.deleted_at) {
       const localDeleted = localById.get(r.id);
       if (!localDeleted) continue;
@@ -690,6 +692,7 @@ async function runSync(options: SyncOptions): Promise<SyncResult> {
         continue;
       }
       await api.canvasDelete(r.id);
+      currentDeletes = pendingCanvasDeleteIds();
       deletedLocal += 1;
       localById.delete(r.id);
       continue;
@@ -725,7 +728,7 @@ async function runSync(options: SyncOptions): Promise<SyncResult> {
       }
       const settled = await Promise.allSettled(docs.map(async (remoteDoc) => {
         const doc = await persistDataUrlsAsCanvasAssets(remoteDoc);
-        if (deletingIds.has(doc.id) || pendingCanvasDeletes().includes(doc.id)) return;
+        if (deletingIds.has(doc.id) || pendingCanvasDeleteIds().has(doc.id)) return;
         const current = options.getOpenState?.();
         if (current?.document.id === doc.id && current.dirty) {
           conflict = {
@@ -814,8 +817,9 @@ async function runSync(options: SyncOptions): Promise<SyncResult> {
   }
 
   const pushCandidates: LocalSummary[] = [];
+  currentDeletes = pendingCanvasDeleteIds();
   for (const local of localById.values()) {
-    if (deletingIds.has(local.id) || pendingCanvasDeletes().includes(local.id)) continue;
+    if (deletingIds.has(local.id) || currentDeletes.has(local.id)) continue;
     const r = remoteById.get(local.id);
     if (r?.deleted_at) continue;
     const localTime = local.updatedAt || '';
@@ -918,7 +922,7 @@ function flushPendingPushes(): Promise<void> {
     pendingPushById.clear();
     let firstError: unknown = null;
     for (const item of batch) {
-      if (pendingCanvasDeletes().includes(item.id)) continue;
+      if (pendingCanvasDeleteIds().has(item.id)) continue;
       try {
         const doc = item.doc ?? normalizeDocument((await api.canvasGet(item.id)).document as CanvasDocument);
         const result = await pushCanvasDocumentResult(doc, item.options);

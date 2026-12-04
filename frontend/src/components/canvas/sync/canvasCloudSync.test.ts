@@ -807,6 +807,34 @@ describe('opChain push serialization', () => {
     expect(JSON.parse(localStorage.getItem('antares:canvas:pending-deletes') || '[]')).toEqual(['doc-1']);
   });
 
+  it('reads the pending deletion queue once per catalog scan', async () => {
+    const docs = Array.from({ length: 100 }, (_, i) => makeDoc({ id: `doc-${i}` }));
+    vi.mocked(api.canvasList).mockResolvedValue({ documents: docs });
+    enqueue(docs.map((doc) => ({ id: doc.id, updated_at: doc.updatedAt })));
+    const read = vi.spyOn(Storage.prototype, 'getItem');
+    try {
+      expect(await syncCanvasDocuments()).toMatchObject({ skipped: false, pulled: 0, pushed: 0 });
+      const reads = read.mock.calls.filter(([key]) => key === 'antares:canvas:pending-deletes');
+      expect(reads).toHaveLength(4);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('sees a pending deletion added while applying a remote deletion', async () => {
+    vi.mocked(api.canvasList).mockResolvedValue({ documents: [makeDoc({ id: 'removed' })] });
+    vi.mocked(api.canvasDelete).mockImplementation(async (id) => {
+      recordPendingCanvasDelete('doc-1', true);
+      return { success: true, deleted_id: id };
+    });
+    enqueue([
+      { id: 'removed', updated_at: '2026-07-23T12:00:00Z', deleted_at: '2026-07-23T12:00:00Z' },
+      { id: 'doc-1', updated_at: '2026-07-22T12:00:00Z' },
+    ]);
+    expect(await syncCanvasDocuments()).toMatchObject({ skipped: false, deletedLocal: 1, pulled: 0 });
+    expect(supabaseMock.chainable.in).not.toHaveBeenCalled();
+  });
+
   it('does not send a prepared deletion while the document still exists locally', async () => {
     vi.mocked(api.canvasGet).mockResolvedValue({ document: makeDoc() });
     vi.mocked(api.canvasList).mockResolvedValue({ documents: [makeDoc()] });
