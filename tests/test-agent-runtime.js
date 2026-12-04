@@ -4767,6 +4767,7 @@ async function main() {
 
   for (const failure of ['adjunto', 'proveedor', 'menciones', 'admisión']) {
     const { bridge, state } = makeBridge();
+    const correction = failure === 'menciones' ? 'no borres @sellador' : 'no borres';
     let rejectCorrection = false;
     let sawCorrection = false;
     const faux = await openFaux(
@@ -4806,7 +4807,7 @@ async function main() {
     try {
       await runtime.handlers.agent_message_send({
         session_id: session.id,
-        content: 'no borres',
+        content: correction,
         request_id: 'correction-retry',
         correction: true,
         ...(failure === 'adjunto' ? { attachments: ['caducado'] } : {}),
@@ -4818,14 +4819,14 @@ async function main() {
     assert([...state.approvals.values()][0].status === 'pending', `${failure}: la aprobación anterior sigue pendiente`);
     const beforeRetry = await runtime.handlers.agent_messages_list({ session_id: session.id });
     assert(
-      !sawCorrection && !beforeRetry.messages.some((m) => m.role === 'user' && m.content === 'no borres'),
+      !sawCorrection && !beforeRetry.messages.some((m) => m.role === 'user' && m.content === correction),
       `${failure}: la corrección rechazada no se presenta como recibida`,
     );
     rejectCorrection = false;
     runtime._internal._providerOverrides.set('faux', faux.provider);
     const retried = await runtime.handlers.agent_message_send({
       session_id: session.id,
-      content: 'no borres',
+      content: correction,
       request_id: 'correction-retry',
       correction: true,
     });

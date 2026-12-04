@@ -1329,8 +1329,15 @@ async function messageSend(params) {
           folders,
         })
       : { granted: [], rejected: [] };
-  const nativeNames = [...shared.toolSpecs.values()].filter((t) => t.kind === 'native').map((t) => t.name);
-  const mentions = await bridge('agent_internal_mentions', { text: mentionText, native_tools: nativeNames });
+  const [mentions, { context: fileContext }] = await Promise.all([
+    mentionText.includes('@')
+      ? bridge('agent_internal_mentions', {
+          text: mentionText,
+          native_tools: [...shared.toolSpecs.values()].filter((t) => t.kind === 'native').map((t) => t.name),
+        })
+      : { modules: [], unknown: [], ambiguous: [] },
+    bridge('agent_internal_artifacts', { session_id: sessionId }),
+  ]);
   const mentionedTools = [
     ...execution.moduleToolNames(mentions.modules || []),
     ...(mentions.mcp_tools || []).filter((name) => shared.toolSpecs.has(name)),
@@ -1343,7 +1350,6 @@ async function messageSend(params) {
       await conv.configure({ tools: [...current, ...extra].map((name) => ({ name })) }, ctx());
     }
   }
-  const { context: fileContext } = await bridge('agent_internal_artifacts', { session_id: sessionId });
   const workspace = fileContext?.workspace || files.workspace;
   const attachedNote = [
     attached.length

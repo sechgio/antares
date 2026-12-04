@@ -39,7 +39,13 @@ def test_mentions_resolve_aliases_accents_and_ignore_emails():
     assert modules.resolve_mentions("sin menciones")["modules"] == []
 
 
-def test_mention_context_lists_tools_and_unavailable_reasons():
+def test_mention_context_lists_tools_and_unavailable_reasons(monkeypatch):
+    from backend.core.integrations import mcp_servers
+
+    def unrelated_servers():
+        raise AssertionError("Las etiquetas de Antares no consultan el catálogo de servidores MCP")
+
+    monkeypatch.setattr(mcp_servers, "list_servers", unrelated_servers)
     out = agent_internal.HANDLERS["agent_internal_mentions"](
         {"text": "Usa @sellador, @autoimg y @espacios", "native_tools": ["autoimg_status", "espacios_list"]}
     )
