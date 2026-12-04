@@ -257,6 +257,11 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Canvas conserva una edición guardada localmente si la nube la rechaza y pide resolver el conflicto antes de reemplazarla. Si un borrado remoto falla, los demás documentos siguen sincronizándose.
+- Resolver un conflicto de Canvas y borrar el documento en seguida ya no permite que un guardado tardío vuelva a crearlo.
+- Canvas coordina la limpieza de imágenes con los guardados y conserva una copia del registro de imágenes pendientes si se corrompe.
+- Espacios confirma los borrados con el servidor y recupera la vista si la operación no se aplica.
+- La migración de prioridad de Espacios completa la restricción de tareas sin reemplazar las prioridades registradas.
 - Los Bots delegados pueden registrar su informe de cierre. Si el Bot principal retoma un encargo que falló, recibe el informe de la nueva ronda.
 - Al ceder un expediente a otro Bot, el mensaje indica qué ficha debe consultar el destinatario.
 - Las salas de Bots reintentan entregar el turno al abrirse o recuperarse. Si falla la entrega del resumen de cierre, Antares la intenta de nuevo al reabrir.

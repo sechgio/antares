@@ -79,6 +79,7 @@ const createProyecto = vi.fn();
 const createBoardColumn = vi.fn();
 const deleteEspacio = vi.fn();
 const deleteProyecto = vi.fn();
+const deleteTarea = vi.fn();
 const updateTarea = vi.fn();
 
 vi.mock('../api/espaciosApi', () => ({
@@ -96,7 +97,7 @@ vi.mock('../api/espaciosApi', () => ({
   updateTarea: (...args: unknown[]) => updateTarea(...args),
   deleteEspacio: (...args: unknown[]) => deleteEspacio(...args),
   deleteProyecto: (...args: unknown[]) => deleteProyecto(...args),
-  deleteTarea: vi.fn(),
+  deleteTarea: (...args: unknown[]) => deleteTarea(...args),
 }));
 
 let realtimeChange:
@@ -129,6 +130,7 @@ describe('useEspaciosSync', () => {
     fetchProyectos.mockReset();
     fetchTareas.mockReset();
     fetchBoardColumns.mockReset();
+    deleteTarea.mockReset();
     updateTarea.mockReset();
     fetchEspacios.mockResolvedValue([espacioA, espacioB]);
     fetchProyectos.mockImplementation(async (espacioId: string) =>
@@ -598,6 +600,28 @@ describe('useEspaciosSync', () => {
 
     expect(result.current.tareas.some((t) => t.id === 'tarea-a')).toBe(false);
     expect(result.current.tareas.some((t) => t.id === 'tarea-new')).toBe(true);
+  });
+
+  it('restores an optimistically hidden task when the server does not confirm the deletion', async () => {
+    const { result } = renderHook(() => useEspaciosSync('user-1'));
+    await waitFor(() => expect(result.current.tareas).toEqual([tareaA]));
+    act(() => result.current.softRemoveTarea(tareaA.id));
+    expect(result.current.tareas).toEqual([]);
+
+    deleteTarea.mockRejectedValueOnce(new Error('No se pudo confirmar el borrado'));
+    await act(async () => {
+      await expect(result.current.commitDeleteTarea(tareaA.id)).rejects.toThrow('No se pudo confirmar');
+    });
+    expect(result.current.tareas).toEqual([tareaA]);
+
+    act(() => result.current.softRemoveTarea(tareaA.id));
+    deleteTarea.mockResolvedValueOnce(undefined);
+    fetchTareas.mockResolvedValue([]);
+    await act(async () => {
+      await result.current.commitDeleteTarea(tareaA.id);
+      await result.current.reloadAll(true);
+    });
+    expect(result.current.tareas).toEqual([]);
   });
 
   it('restoreTarea does not inject a task into a different active project', async () => {
