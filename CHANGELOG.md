@@ -256,6 +256,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las instancias de Canvas heredan el tamaño final de su componente aunque también se muevan en el mismo gesto. La actualización tarda menos al redimensionar muchos componentes a la vez.
 - El panel Capas de Canvas mantiene visibles los nombres de los grupos profundamente anidados y evita recorrer sus ascendientes varias veces al seleccionar o buscar capas.
 - Los documentos de Canvas vuelven a aparecer al actualizar la lista después de que otro proceso libere el archivo.
+- Canvas muestra el nombre del documento y reconoce su identificador en archivos grandes con campos en un orden distinto o caracteres Unicode escapados.
+- Guardar un documento de Canvas existente evita recorrer el catálogo y conserva los demás archivos que comparten su identificador interno.
 - Canvas conserva el archivo original al fallar el guardado de un documento con nombre de archivo heredado, y conserva el historial y los datos de recuperación si el documento no puede eliminarse.
 - El agente escribe textos largos más rápido con el teclado de Windows y detiene la escritura de escritorio si cambia la ventana activa.
 - El agente confirma que Windows activó la ventana solicitada y pide un destino preciso si el título coincide con varias ventanas.

@@ -64,6 +64,21 @@ def test_store_failed_save_preserves_legacy_filename(tmp_path: Path, monkeypatch
     assert CanvasStore(tmp_path).get(saved["id"]) == saved
 
 
+def test_store_save_existing_document_preserves_files_with_shared_internal_id(tmp_path: Path) -> None:
+    store = CanvasStore(tmp_path)
+    document = store.create(name="Original")
+    copy_path = tmp_path / "z-separate-copy.json"
+    original = encode_canvas_json({**document, "name": "Separate file"})
+    copy_path.write_bytes(original)
+
+    saved = store.save({**document, "name": "Updated"})
+
+    assert copy_path.read_bytes() == original
+    assert store.get(saved["id"]) == saved
+    names = {row["name"] for row in CanvasStore(tmp_path).list_documents()}
+    assert names == {"Updated", "Separate file"}
+
+
 def test_store_conditional_save_preserves_concurrent_local_edit(tmp_path: Path) -> None:
     store = CanvasStore(tmp_path)
     base = store.save({**create_empty_document(), "updatedAt": "2026-09-01T00:00:00Z"}, touch=False)
@@ -869,28 +884,43 @@ def test_corrupt_document_is_logged_and_skipped(tmp_path: Path, caplog: pytest.L
     assert any("broken.json" in record.getMessage() for record in caplog.records)
 
 
-def test_list_large_document_uses_extract_doc_meta(tmp_path: Path) -> None:
+@pytest.mark.parametrize("layers_first", [False, True], ids=["canonical", "layers-first"])
+def test_list_large_document_uses_top_level_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layers_first: bool,
+) -> None:
     store = CanvasStore(tmp_path)
-    body = create_empty_document(name="Large Doc")
-    body["id"] = "inner-large"
+    name = 'Documento "grande"'
+    body = create_empty_document(name=name)
+    body["id"] = "inner-diseño"
     body["updatedAt"] = "2026-08-02T12:00:00.000Z"
     body["layers"].append(
         canvas_layer("img1", "image", "Pad", {}, value=f"data:image/jpeg;base64,{'A' * 80_000}", pageIndex=0),
     )
+    if layers_first:
+        body = {"layers": body.pop("layers"), **body}
     path = tmp_path / "large-stem.json"
     path.write_text(json.dumps(body), encoding="utf-8")
     assert path.stat().st_size >= 65536
+    full_reads = 0
+    original = Path.read_text
 
+    def read_text(self: Path, *, encoding: str) -> str:
+        nonlocal full_reads
+        full_reads += self == path
+        return original(self, encoding=encoding)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
     listed = store.list_documents()
+    assert full_reads == int(layers_first)
     assert len(listed) == 1
     assert listed[0]["id"] == "large-stem"
-    assert listed[0]["name"] == "Large Doc"
+    assert listed[0]["name"] == name
     assert listed[0]["updatedAt"] == "2026-08-02T12:00:00.000Z"
 
-    by_inner = store.get("inner-large")
+    by_inner = store.get(body["id"])
     assert by_inner is not None
     assert by_inner["id"] == "large-stem"
-    assert by_inner["name"] == "Large Doc"
+    assert by_inner["name"] == name
 
 
 def test_corrupt_document_get_returns_none_and_logs(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -1410,9 +1440,9 @@ def test_store_index_reuses_unchanged_metadata(tmp_path: Path, monkeypatch: pyte
     reads: list[str] = []
     original = canvas_store_mod._extract_doc_meta
 
-    def counted(path: Path) -> tuple[str, str, str] | None:
+    def counted(path: Path, size: int) -> tuple[str, str, str] | None:
         reads.append(path.stem)
-        return original(path)
+        return original(path, size)
 
     monkeypatch.setattr(canvas_store_mod, "_extract_doc_meta", counted)
     changed = {**create_empty_document(name="Changed"), "id": "new-b", "updatedAt": "new"}
@@ -1482,8 +1512,8 @@ def test_store_index_preserves_alias_precedence_and_retries_unreadable_metadata(
     assert store.get("shared-alias")["name"] == "a"
     original = canvas_store_mod._extract_doc_meta
 
-    def readable_now(path: Path) -> tuple[str, str, str] | None:
-        return ("Recovered", "", "recovered-alias") if path.stem == "bad" else original(path)
+    def readable_now(path: Path, size: int) -> tuple[str, str, str] | None:
+        return ("Recovered", "", "recovered-alias") if path.stem == "bad" else original(path, size)
 
     monkeypatch.setattr(canvas_store_mod, "_extract_doc_meta", readable_now)
     (tmp_path / "new.json").write_text(json.dumps(create_empty_document(name="New")), encoding="utf-8")

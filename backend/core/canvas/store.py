@@ -40,6 +40,12 @@ _SPILL_UNKNOWN = "unknown"
 
 _INVALID_STEM_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _SPILL_TMP_RE = re.compile(r"^(?P<spill>(?:document__|history__).+\.json)\.[0-9a-f]{32}\.tmp$")
+_METADATA_PREFIX_RE = re.compile(
+    r'\s*\{\s*"version"\s*:\s*[0-9]+\s*,\s*'
+    r'"id"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*'
+    r'"name"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*'
+    r'"updatedAt"\s*:\s*"(?:[^"\\]|\\.)*"(?=\s*[,}])',
+)
 _FileSignature = tuple[int, int, int, int]
 
 
@@ -127,37 +133,15 @@ def _meta_from_dict(raw: dict[str, Any]) -> tuple[str, str, str]:  # allowlist: 
     )
 
 
-def _extract_doc_meta(path: Path) -> tuple[str, str, str] | None:
+def _extract_doc_meta(path: Path, size: int) -> tuple[str, str, str] | None:
     try:
-        size = path.stat().st_size
-        if size < 65536:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            return _meta_from_dict(raw) if isinstance(raw, dict) else None
-
-        with path.open("r", encoding="utf-8", errors="ignore") as f:
-            head = f.read(8192)
-
-        name_match = re.search(r'"name"\s*:\s*"((?:[^"\\]|\\.)*)"', head)
-        updated_match = re.search(r'"updatedAt"\s*:\s*"((?:[^"\\]|\\.)*)"', head)
-        id_match = re.search(r'"id"\s*:\s*"((?:[^"\\]|\\.)*)"', head)
-
-        if name_match:
-            try:
-                doc_name = json.loads(f'"{name_match.group(1)}"')
-            except Exception:
-                doc_name = name_match.group(1)
-        else:
-            doc_name = "Sin título"
-
-        updated_at = updated_match.group(1) if updated_match else ""
-        inner_id = id_match.group(1) if id_match else ""
-
-        if not name_match or not id_match:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                return _meta_from_dict(raw)
-
-        return str(doc_name), str(updated_at), str(inner_id)
+        if size >= 65536:
+            with path.open("r", encoding="utf-8") as f:
+                prefix = _METADATA_PREFIX_RE.match(f.read(8192))
+            if prefix is not None:
+                return _meta_from_dict(json.loads(prefix[0] + "}"))
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return _meta_from_dict(raw) if isinstance(raw, dict) else None
     except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as exc:
         logger.warning("Skipping unreadable canvas document %s: %s", path, exc)
         return None
@@ -377,9 +361,11 @@ class CanvasStore:
         for path in sorted(paths):
             doc_id = path.stem
             meta = self._metadata_cache.get(doc_id)
-            if meta is None or previous_signatures.get(doc_id) != current_signatures[doc_id]:
+            signature = current_signatures[doc_id]
+            if meta is None or previous_signatures.get(doc_id) != signature:
+                _, _, size, _ = signature
                 try:
-                    meta = _extract_doc_meta(path)
+                    meta = _extract_doc_meta(path, size)
                 except OSError as exc:
                     logger.warning("Skipping unreadable canvas document %s: %s", path, exc)
                     current_signatures.pop(doc_id)
@@ -690,14 +676,21 @@ class CanvasStore:
                     f"El documento Canvas excede el límite de almacenamiento ({MAX_CANVAS_DOCUMENT_BYTES} bytes)",
                 )
             with self._index_lock:
-                orphan = self._find_path_by_inner_id(doc["id"])
-                _write_atomic(path, encoded)
-                if orphan is not None and orphan != path:
-                    with contextlib.suppress(OSError):
-                        orphan.unlink(missing_ok=True)
-                        self._drop_index_entry(orphan.stem)
+                self._write_document(path, encoded)
                 self._refresh_index_entry(doc, path)
             return doc
+
+    def _write_document(self, path: Path, encoded: bytes) -> None:
+        orphan = None
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            orphan = self._find_path_by_inner_id(path.stem)
+        _write_atomic(path, encoded)
+        if orphan is not None and orphan != path:
+            with contextlib.suppress(OSError):
+                orphan.unlink(missing_ok=True)
+                self._drop_index_entry(orphan.stem)
 
     def create(self, *, name: str = "Sin título") -> dict[str, Any]:  # allowlist: dict[str, Any]
         return self.save(create_empty_document(name=name))
