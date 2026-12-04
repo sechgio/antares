@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import threading
 import uuid
 from pathlib import Path
 from typing import Any
@@ -30,13 +29,11 @@ from backend.utils.validators import sanitizar_nombre
 
 logger = logging.getLogger(__name__)
 
-_spill_replace_lock = threading.Lock()
-
 
 def _spill_file_path(doc_id: str, suffix: str = ".json", *, legacy: bool = False) -> Path:
     store = _canvas_core.get_canvas_store()
     spill_dir = store.spill_dir
-    safe_id = sanitizar_nombre(Path(str(doc_id)).name) or "unknown"
+    safe_id = store._spill_id(doc_id)
     if legacy:
         return spill_dir / f"{safe_id}{suffix}"
     prefix = HISTORY_SPILL_PREFIX if suffix == "_history.json" else DOCUMENT_SPILL_PREFIX
@@ -44,32 +41,32 @@ def _spill_file_path(doc_id: str, suffix: str = ".json", *, legacy: bool = False
 
 
 def _spill_payload(doc_id: str, payload: dict[str, Any], suffix: str = ".json") -> str | None:
-    tmp: Path | None = None
     try:
-        max_bytes = MAX_CANVAS_HISTORY_BYTES if suffix == "_history.json" else MAX_CANVAS_DOCUMENT_BYTES
-        encoded = encode_canvas_json(payload)
-        if len(encoded) > max_bytes:
-            log_event(
-                logger,
-                logging.WARNING,
-                "canvas.spill_rejected",
-                outcome="rejected",
-                bytes=len(encoded),
-                message=f"canvas spill rejected above storage budget: doc_id={Path(str(doc_id)).name} suffix={suffix} bytes={len(encoded)} max={max_bytes}",
-            )
-            return None
-        final = _spill_file_path(doc_id, suffix)
-        spill_dir = final.parent
-        spill_dir.mkdir(parents=True, exist_ok=True)
-        tmp = final.with_name(f"{final.name}.{uuid.uuid4().hex}.tmp")
-        tmp.write_bytes(encoded)
-        with _spill_replace_lock:
-            tmp.replace(final)
+        with _canvas_core.get_canvas_store()._recovery_lock(doc_id):
+            max_bytes = MAX_CANVAS_HISTORY_BYTES if suffix == "_history.json" else MAX_CANVAS_DOCUMENT_BYTES
+            encoded = encode_canvas_json(payload)
+            if len(encoded) > max_bytes:
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "canvas.spill_rejected",
+                    outcome="rejected",
+                    bytes=len(encoded),
+                    message=f"canvas spill rejected above storage budget: doc_id={Path(str(doc_id)).name} suffix={suffix} bytes={len(encoded)} max={max_bytes}",
+                )
+                return None
+            final = _spill_file_path(doc_id, suffix)
+            final.parent.mkdir(parents=True, exist_ok=True)
+            tmp = final.with_name(f"{final.name}.{uuid.uuid4().hex}.tmp")
+            try:
+                tmp.write_bytes(encoded)
+                tmp.replace(final)
+            except OSError:
+                with contextlib.suppress(OSError):
+                    tmp.unlink(missing_ok=True)
+                raise
         return str(final)
     except Exception as exc:
-        if tmp is not None:
-            with contextlib.suppress(OSError):
-                tmp.unlink(missing_ok=True)
         log_event(
             logger,
             logging.WARNING,
@@ -240,8 +237,6 @@ def canvas_create(params: dict[str, Any]) -> dict[str, Any]:
 def canvas_delete(params: dict[str, Any]) -> dict[str, Any]:
     doc_id = str(params["id"])
     deleted = _canvas_core.get_canvas_store().delete(doc_id)
-    _cleanup_spill(doc_id)
-    _cleanup_spill(doc_id, "_history.json")
     if not deleted:
         raise NotFoundError("Documento no encontrado")
     return {"success": True, "deleted_id": doc_id}

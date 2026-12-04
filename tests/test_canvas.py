@@ -819,15 +819,15 @@ def test_failed_document_delete_preserves_history_and_spills(tmp_path: Path, mon
     spill = store.spill_dir / f"{doc_id}.json"
     pending = encode_canvas_json({**document, "name": "Pending"})
     spill.write_bytes(pending)
-    original = Path.unlink
+    original = Path.replace
 
-    def unlink(self: Path, missing_ok: bool = False) -> None:
+    def replace(self: Path, target: Path) -> Path:
         if self == path:
             raise PermissionError("document is locked")
-        original(self, missing_ok=missing_ok)
+        return original(self, target)
 
     with monkeypatch.context() as patch:
-        patch.setattr(Path, "unlink", unlink)
+        patch.setattr(Path, "replace", replace)
         with pytest.raises(PermissionError, match="document is locked"):
             canvas_handlers.canvas_delete({"id": doc_id})
 
@@ -838,6 +838,99 @@ def test_failed_document_delete_preserves_history_and_spills(tmp_path: Path, mon
     reopened = CanvasStore(tmp_path)
     assert reopened.get(doc_id) is None
     assert reopened.get_history(doc_id) == {"past": [], "future": []}
+
+
+@pytest.mark.parametrize("interrupted_restore", [False, True])
+def test_committed_delete_spares_a_replacement_spill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, interrupted_restore: bool,
+) -> None:
+    store = CanvasStore(tmp_path)
+    monkeypatch.setattr("backend.core.canvas.get_canvas_store", lambda: store)
+    doc = store.create(name="Original")
+    doc_id = doc["id"]
+    fresh = {**doc, "name": "Restored after deletion"}
+    store.spill_dir.mkdir()
+    spill = canvas_handlers._spill_file_path(doc_id)
+    spill.write_bytes(encode_canvas_json({**doc, "name": "Before deletion"}))
+    store.save_history(doc_id, [doc], [])
+    history = store.history_dir / f"{doc_id}_history.json"
+    original_unlink = Path.unlink
+
+    def blocked_unlink(self: Path, missing_ok: bool = False) -> None:
+        if self in (spill, history):
+            raise PermissionError("file is locked")
+        original_unlink(self, missing_ok=missing_ok)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", blocked_unlink)
+        assert store.delete(doc_id) is True
+        reopened = CanvasStore(tmp_path)
+        assert reopened.get(doc_id) is None
+        for instance in (store, reopened):
+            assert instance.get_history(doc_id)["past"] == []
+            assert instance.get_history_digest(doc_id) is None
+        assert spill.is_file()
+        if interrupted_restore:
+            temporary = spill.with_name(f"{spill.name}.{'b' * 32}.tmp")
+            temporary.write_bytes(encode_canvas_json(fresh))
+            older = spill.stat().st_mtime - 60
+            os.utime(temporary, (older, older))
+            assert CanvasStore(tmp_path).get(doc_id) is None
+            assert temporary.is_file()
+
+    assert store.get_history(doc_id)["past"] == []
+    assert spill.is_file()
+    if not interrupted_restore:
+        assert canvas_handlers._spill_payload(doc_id, fresh) == str(spill)
+    store.save_history(doc_id, [fresh], [])
+    restored = CanvasStore(tmp_path)
+    assert restored.get(doc_id) == fresh
+    assert restored.get_history(doc_id)["past"] == [fresh]
+    assert not spill.exists()
+    assert CanvasStore(tmp_path).get(doc_id) == fresh
+
+
+@pytest.mark.parametrize("interruption", ["writing_journal", "before_commit", "after_commit"])
+def test_interrupted_document_delete_resolves_before_spill_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, interruption: str,
+) -> None:
+    store = CanvasStore(tmp_path)
+    document = store.create(name="On disk")
+    doc_id = document["id"]
+    canonical = tmp_path / f"{doc_id}.json"
+    store.spill_dir.mkdir()
+    pending = {**document, "name": "Pending edit"}
+    temporary = store.spill_dir / f"document__{doc_id}.json.{'a' * 32}.tmp"
+    temporary.write_bytes(encode_canvas_json(pending))
+    history = store.spill_dir / f"history__{doc_id}.json"
+    history.write_bytes(encode_canvas_json({"past": [document], "future": []}))
+    now = canonical.stat().st_mtime + 10
+    os.utime(temporary, (now, now))
+    original_replace = Path.replace
+
+    def replace(self: Path, target: Path) -> Path:
+        if interruption == "before_commit" and self == canonical:
+            raise KeyboardInterrupt
+        if interruption == "writing_journal" and target.name == "sidecars.json":
+            raise KeyboardInterrupt
+        return original_replace(self, target)
+
+    def stop_after_removal(_stem: str) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        if interruption == "after_commit":
+            patch.setattr(store, "_drop_index_entry", stop_after_removal)
+        else:
+            patch.setattr(Path, "replace", replace)
+        with pytest.raises(KeyboardInterrupt):
+            store.delete(doc_id)
+
+    committed = interruption == "after_commit"
+    for _ in range(2):
+        reopened = CanvasStore(tmp_path)
+        assert reopened.get(doc_id) == (None if committed else pending)
+        assert reopened.get_history(doc_id)["past"] == ([] if committed else [document])
 
 
 @pytest.mark.parametrize("legacy_filename", [False, True])

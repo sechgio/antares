@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -91,6 +92,59 @@ def test_delete_cleans_document_and_history_spills(tmp_path: Path, monkeypatch: 
     assert result == {"success": True, "deleted_id": document_id}
     assert not document_spill.exists()
     assert not history_spill.exists()
+
+
+@pytest.mark.parametrize("pause_at", ["encoding", "temporary_file"])
+def test_delete_waits_for_an_in_progress_spill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pause_at: str,
+) -> None:
+    store = CanvasStore(tmp_path)
+    _install_store(monkeypatch, store)
+    document = store.create(name="Delete while spilling")
+    doc_id = document["id"]
+    written = Event()
+    release = Event()
+    deletion_started = Event()
+    write_bytes = Path.write_bytes
+    encode = canvas_handlers.encode_canvas_json
+
+    def pause() -> None:
+        written.set()
+        assert release.wait(5)
+
+    def pause_encoding(payload: object) -> bytes:
+        pause()
+        return encode(payload)
+
+    def pause_spill(self: Path, data: bytes) -> int:
+        size = write_bytes(self, data)
+        if self.parent == store.spill_dir and self.suffix == ".tmp":
+            pause()
+        return size
+
+    def delete() -> dict[str, object]:
+        deletion_started.set()
+        return canvas_handlers.canvas_delete({"id": doc_id})
+
+    if pause_at == "encoding":
+        monkeypatch.setattr(canvas_handlers, "encode_canvas_json", pause_encoding)
+    else:
+        monkeypatch.setattr(Path, "write_bytes", pause_spill)
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        writing = workers.submit(canvas_handlers._spill_payload, doc_id, document)
+        try:
+            assert written.wait(5)
+            with store._doc_locks_guard:
+                assert doc_id in store._recovery_locks
+            assert workers.submit(store.get, doc_id).result(timeout=5) == document
+            deleting = workers.submit(delete)
+            assert deletion_started.wait(5)
+        finally:
+            release.set()
+        assert writing.result(timeout=5) is not None
+        assert deleting.result(timeout=5)["success"] is True
+
+    assert CanvasStore(tmp_path).get(doc_id) is None
 
 
 def test_delete_cleans_spills_when_document_is_not_persisted(
