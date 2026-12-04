@@ -863,6 +863,8 @@ async function main() {
     const { bridge } = makeBridge();
     const { spawnSync } = require('node:child_process');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-memory-regression-'));
+    const previousTurnLog = process.env.TURN_LOG_PATH;
+    process.env.TURN_LOG_PATH = path.join(dir, 'turns.jsonl');
     const memoryBackend = (method, params) => {
       const script = [
         'import json, sys',
@@ -901,7 +903,7 @@ async function main() {
     let selections = 0;
     const memoryBridge = (method, params) => {
       if (method === 'agent_internal_memory_context') selections++;
-      return ['agent_internal_memory_revision', 'agent_internal_memory_context'].includes(method)
+      return ['agent_internal_memory_revision', 'agent_internal_memory_context', 'agent_internal_memory_consulted'].includes(method)
         ? memoryBackend(method, params)
         : bridge(method, params);
     };
@@ -916,11 +918,11 @@ async function main() {
     });
     const create = () =>
       runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
-    const send = async (session, content) => {
+    const send = async (session, content, respond = () => 'Recibido') => {
       faux.setResponses([
         (context) => {
           requests.push(context);
-          return fauxAssistantMessage('Recibido');
+          return fauxAssistantMessage(respond(context));
         },
       ]);
       await runtime.handlers.agent_message_send({ session_id: session.id, content });
@@ -966,13 +968,30 @@ async function main() {
       assert(requests.length === beforeRequests + 2, 'el proveedor recibe dos solicitudes del mismo turno');
       assert(requests.slice(-2).every((request) => JSON.stringify(request).includes('SM-17')), 'ambas solicitudes incluyen el recuerdo');
       assert(selections === beforeRounds + 1, 'las rondas de herramientas reutilizan una sola selección de memoria');
-      memoryBackend('agent_memory_update', {
-        id: item.id,
-        action: 'edit',
-        content: 'El código de San Martín es SM-21',
+      const page = await runtime.handlers.agent_messages_page({ session_id: other.id });
+      const answer = page.messages.findLast((message) => message.role === 'assistant');
+      const consulted = (edit) => runtime.handlers.agent_memory_consulted({
+        session_id: other.id, message_id: answer.id, ...(edit && { edit }),
       });
-      await send(source, '¿Cuál es el código de San Martín?');
+      const beforeCorrection = (await consulted()).items[0];
+      assert(beforeCorrection?.id === item.id && beforeCorrection.version === 1 && beforeCorrection.via === 'context',
+        'la respuesta conserva la versión enviada en el turno');
+      assert(beforeCorrection.message_origin.message_id === origin.memory_message_id, 'la vista resuelve el mensaje de origen');
+      assert(!requests.some((request) => JSON.stringify(request).includes('antaresMemory')), 'los metadatos locales no se envían al proveedor');
+      const afterCorrection = (await consulted({
+        id: item.id, version: 1, action: 'edit', content: 'El código de San Martín es SM-21',
+      })).items[0];
+      assert(afterCorrection.version === 1 && afterCorrection.text.includes('SM-17') && afterCorrection.current.version === 2,
+        'editar desde la respuesta conserva la referencia original y crea una versión vigente');
+      await send(source, '¿Cuál es el código de San Martín?', ({ messages }) =>
+        /SM-21/.test(JSON.stringify(messages)) ? 'El código vigente es SM-21.' : '¿Cuál es el código vigente?');
       assert(JSON.stringify(requests.at(-1)).includes('SM-21'), 'la corrección aparece en el siguiente turno');
+      const corrected = (await runtime.handlers.agent_messages_page({ session_id: source.id }))
+        .messages.findLast((message) => message.role === 'assistant');
+      assert(corrected.content === 'El código vigente es SM-21.', 'el proveedor sintético aplica la corrección sin preguntar');
+      const log = (await require('../electron/turn-log').listTurns({ session: source.id })).at(-1);
+      assert(log?.status === 'ok' && !/SM-17|SM-21/.test(JSON.stringify(log)),
+        'el registro del turno conserva el resultado sin incluir texto de memoria');
       assert(
         !JSON.stringify(requests.at(-1)).includes('SM-17'),
         'se oculta la versión anterior incluso en el chat original',
@@ -988,6 +1007,12 @@ async function main() {
       );
       await runtime.shutdown();
       await open();
+      assert((await consulted()).items[0].current.version === 2, 'la consulta y la corrección sobreviven al reinicio');
+      const { profile: withoutMemory } = await runtime.handlers.agent_profile_save({ ...profile, memory_scope: 'none' });
+      assert(!(await consulted()).items.length, 'un perfil sin memoria pierde acceso a los detalles previos');
+      await send(other, '¿Cuál es el código de San Martín?');
+      assert(!/SM-17|SM-21/.test(JSON.stringify(requests.at(-1))), 'un perfil sin memoria tampoco recibe el dato en el prompt');
+      await runtime.handlers.agent_profile_save({ ...withoutMemory, memory_scope: 'shared-read' });
       await send(source, '¿Cuál es el código de San Martín?');
       assert(/SM-21/.test(JSON.stringify(requests.at(-1))), 'SM-21 sobrevive a la compactación y al reinicio');
       assert(!/SM-17/.test(JSON.stringify(requests.at(-1))), 'la versión anterior se oculta también en el resumen');
@@ -1006,12 +1031,22 @@ async function main() {
         'otro Bot no recibe el dato por memoria ni por historial',
       );
       await runtime.handlers.agent_session_incognito_set({ id: other.id, incognito: true });
+      assert(!(await consulted()).items.length, 'incógnito no puede leer el detalle de los recuerdos');
       await send(other, '¿Cuál es el código de San Martín?');
       assert(!/SM-17|SM-21/.test(JSON.stringify(requests.at(-1))), 'incógnito no recupera el dato');
       await runtime.handlers.agent_session_incognito_set({ id: other.id, incognito: false });
       await send(other, '¿Cuál es el código de San Martín?');
       assert(JSON.stringify(requests.at(-1)).includes('SM-21'), 'al salir de incógnito se recupera la versión vigente');
+      await consulted({ id: item.id, version: 2, action: 'disable' });
+      await send(other, 'Verifica el código de San Martín');
+      assert(!JSON.stringify(requests.at(-1)).includes('SM-21'), 'desactivar desde la respuesta surte efecto en el siguiente turno');
+      memoryBackend('agent_memory_update', { id: item.id, action: 'enable' });
+      await send(other, 'Verifica el código de San Martín');
+      assert(JSON.stringify(requests.at(-1)).includes('SM-21'), 'reactivar en Memoria devuelve el dato');
       memoryBackend('agent_memory_delete', { id: item.id });
+      const deleted = (await consulted()).items[0];
+      assert(deleted.version === 1 && !deleted.text && !deleted.title && !deleted.current && !deleted.message_origin,
+        'la consulta histórica conserva la referencia y no reconstruye el recuerdo borrado');
       await send(other, '¿Cuál es el código de San Martín?');
       assert(
         !/SM-17|SM-21/.test(JSON.stringify(requests.at(-1))),
@@ -1024,8 +1059,49 @@ async function main() {
       await send(source, 'La referencia del canal Roble es ROB-25');
       await send(other, '¿Cuál es la referencia del canal Roble?');
       assert(JSON.stringify(requests.at(-1)).includes('ROB-25'), 'el mismo Bot recupera una cita del historial aunque no sea un recuerdo');
+      const reports = [
+        { session: source, code: 'N-1', title: 'Informe norte', decision: 'Revisar anexos A' },
+        { session: other, code: 'S-2', title: 'Informe sur', decision: 'Omitir anexos B' },
+      ];
+      const state = runtime._internal.state();
+      for (const [index, report] of reports.entries()) {
+        await send(report.session, `Para ${report.title} usamos ${report.code}. ${report.decision}.`);
+        memoryBackend('agent_internal_memory_capture', {
+          session_id: report.session.id,
+          facts: [{ title: `Plantilla ${report.title}`, content: `Usamos la plantilla ${report.code}` }],
+          up_to_ts: Date.now(),
+        });
+        await state.harness.commit(async (tx) => {
+          const doc = await tx.doc(state.WorkDoc);
+          const id = `work-${index + 1}`;
+          doc.items[id] = {
+            id, number: index + 1, version: 1, home: profile.id, status: 'in_progress',
+            title: report.title, decisions: report.decision, links: [report.session.id],
+          };
+        }, ctx());
+      }
+      const { session: resumed } = await create();
+      const reportAnswer = ({ messages }) => {
+        const prompt = JSON.stringify(messages);
+        const user = messages.findLast((message) => message.role === 'user');
+        if (/Hoy usa otra plantilla/.test(JSON.stringify(user.content))) return 'Usaré T-9 en este encargo.';
+        if (/N-1/.test(prompt) && /Revisar anexos A/.test(prompt) && !/S-2|Omitir anexos B/.test(prompt))
+          return 'Retomo con N-1 y reviso los anexos A.';
+        return '¿Qué plantilla o decisión corresponde?';
+      };
+      const lastAnswer = async () => (await runtime.handlers.agent_messages_page({ session_id: resumed.id }))
+        .messages.findLast((message) => message.role === 'assistant').content;
+      await send(resumed, 'Retoma el informe norte', reportAnswer);
+      assert((await lastAnswer()) === 'Retomo con N-1 y reviso los anexos A.',
+        'el Bot con proveedor sintético retoma el expediente correcto sin aclaraciones ni contexto del sur');
+      await send(resumed, 'Hoy usa otra plantilla, T-9', reportAnswer);
+      assert((await lastAnswer()) === 'Usaré T-9 en este encargo.', 'la petición puntual gana en el turno actual');
+      const stored = memoryBackend('agent_memory_list', {});
+      assert(!JSON.stringify(stored).includes('T-9'), 'el encargo puntual no crea una memoria global');
     } finally {
       await runtime.shutdown();
+      if (previousTurnLog === undefined) delete process.env.TURN_LOG_PATH;
+      else process.env.TURN_LOG_PATH = previousTurnLog;
       fs.rmSync(dir, { recursive: true });
     }
   }

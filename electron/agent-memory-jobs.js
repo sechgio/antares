@@ -17,6 +17,7 @@ const CAPTURE_QUIET_MS = 4 * 60 * 1000;
 const CAPTURE_MAX_MESSAGES = 40;
 const CAPTURE_MAX_TOKENS = 1400;
 const SECRET_DISCLOSURE = /\b(?:password|contrase[ñn]a|secreto|api[-_ ]?key|token)\s*(?:es\b|[:=])/i;
+const TEMPORARY_REQUEST = /^(?:solo\s+)?(?:hoy|esta vez|por esta vez|para este (?:encargo|mensaje)|en este turno)[,\s]+(?:usa|utiliza|aplica|emplea|cambia|prefiero|quiero)\b/i;
 let capturing = null;
 const CAPTURE_PROMPT = [
   'Eres la fase de captura de la memoria local de un agente de Antares. Lees una conversación recién cerrada',
@@ -247,7 +248,9 @@ function citeCandidate(title, quote, evidence) {
   const content = quote.trim();
   if (/[?¿]/.test(content)) return undefined;
   const source = evidence.findLast(({ text }) => text.includes(content));
-  return source && { title: title.trim(), content, message_id: source.id };
+  const temporary = source?.text.split(/\n|[.!?]\s+/)
+    .some((sentence) => sentence.includes(content) && TEMPORARY_REQUEST.test(sentence.trim()));
+  return source && !temporary && { title: title.trim(), content, message_id: source.id };
 }
 
 async function citedCompactionItems(session, items) {

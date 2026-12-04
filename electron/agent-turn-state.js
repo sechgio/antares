@@ -246,14 +246,36 @@ function noteToolResult(api, name, text, isError) {
   try {
     const turn = shared.turns.get(api.conversationId);
     if (!turn || !turn.log) return;
-    turn.log.tool_calls.push({
-      name: String(name || ''),
-      applied: !isError,
-      verified: { kind: 'capture', value: boundedSummary(text) },
-    });
+    recordToolResult(turn.log, name, text, isError);
   } catch (err) {
     console.error('[agent] registro de turnos: llamada no registrada:', (err && err.message) || err);
   }
+}
+
+function recordToolResult(record, name, text, isError) {
+  if (/^(memory_|procedure_learn$|sessions_search$)/.test(name)) record.memoryPrivate = true;
+  record.tool_calls.push({
+    name: String(name || ''),
+    applied: !isError,
+    verified: { kind: 'capture', value: boundedSummary(text) },
+  });
+}
+
+function turnLogContent(record, message, error) {
+  if (record.memoryPrivate) {
+    return {
+      tool_calls: record.tool_calls.map(({ name, applied }) => ({ name, applied })),
+      security_reviews: record.security_reviews?.map(({ method, verdict }) => ({ method, verdict })),
+      error: error ? 'Error del turno' : null,
+    };
+  }
+  return {
+    tool_calls: record.tool_calls,
+    security_reviews: record.security_reviews,
+    input_summary: record.input_summary || '',
+    output_summary: boundedSummary(messageText(message.content)),
+    error: message.stopReason === 'length' && !error ? 'respuesta truncada por límite de longitud' : error,
+  };
 }
 
 async function closeTurnLog(message, api) {
@@ -273,11 +295,7 @@ async function closeTurnLog(message, api) {
       started_at: record.started_at,
       ended_at: new Date().toISOString(),
       status: stopReason === 'stop' && !error ? 'ok' : stopReason === 'aborted' ? 'failed' : 'error',
-      tool_calls: record.tool_calls,
-      security_reviews: record.security_reviews,
-      input_summary: record.input_summary || '',
-      output_summary: boundedSummary(messageText(message && message.content)),
-      error: stopReason === 'length' && !error ? 'respuesta truncada por límite de longitud' : error,
+      ...turnLogContent(record, message, error),
     });
   } catch (err) {
     console.error('[agent] registro de turnos: no se pudo escribir', record.turn_id, ':', (err && err.message) || err);
