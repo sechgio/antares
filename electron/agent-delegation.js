@@ -200,6 +200,7 @@ async function resumeDelegation({
     current.delegation.delivery = { state: 'pending', attempts: 0 };
     delete current.delegation.result_request;
     delete current.delegation.completion;
+    delete current.delegation.report;
     delete current.delegation.inline_waits;
     delete current.delegation.cancelled_at;
     delete current.delegation.cancelled_reason;

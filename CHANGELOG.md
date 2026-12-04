@@ -251,6 +251,10 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Los Bots delegados pueden registrar su informe de cierre. Si el Bot principal retoma un encargo que falló, recibe el informe de la nueva ronda.
+- Al ceder un expediente a otro Bot, el mensaje indica qué ficha debe consultar el destinatario.
+- Las salas de Bots reintentan entregar el turno al abrirse o recuperarse. Si falla la entrega del resumen de cierre, Antares la intenta de nuevo al reabrir.
+- Una delegación retomada recibe sus propios avisos de continuación automática, aunque ya haya recibido avisos en rondas anteriores.
 - El agente escribe textos largos más rápido con el teclado de Windows y detiene la escritura de escritorio si cambia la ventana activa.
 - El agente confirma que Windows activó la ventana solicitada y pide un destino preciso si el título coincide con varias ventanas.
 - La vista previa de órdenes de trabajo aplica la cuadrícula de fotos de la plantilla, incluida la de nueve fotos.

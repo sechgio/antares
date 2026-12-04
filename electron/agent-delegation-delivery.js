@@ -231,10 +231,12 @@ async function continuationStep(state, child) {
   const conv = await conversation(child.id);
   await require('./agent-projection').ensureWatcher(child);
   const checkpoint = await continuationContext(child);
+  // Omitir la ronda inicial conserva los IDs de entrega ya guardados.
+  const requestId = ['delegate-nudge', child.id, Number(child.delegation.round), round].filter(Boolean).join(':');
   await conv.submit(
     {
       type: 'write',
-      requestId: `delegate-nudge:${child.id}:${round}`,
+      requestId,
       entry: {
         kind: shared.NOTICE_KIND,
         data: { text: `Continuación automática ${round}/${config.max_rounds} del encargo` },
@@ -246,7 +248,7 @@ async function continuationStep(state, child) {
     {
       type: 'input',
       whenBusy: 'followUp',
-      requestId: `delegate-nudge:${child.id}:${round}:input`,
+      requestId: `${requestId}:input`,
       content:
         `${shared.CONTEXT_MARKER}\n${config.nudge || DEFAULT_NUDGE}\n` +
         (checkpoint ? `${checkpoint}\n` : '') +

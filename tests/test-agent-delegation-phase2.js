@@ -63,8 +63,10 @@ async function main() {
     const input = lastUser(context);
     const source = JSON.stringify(context.messages);
     if (input.startsWith(shared.CHECK_MARKER)) return fauxAssistantMessage('');
+    if (input.includes('Continúa con la tercera parte tras el bloqueo')) return fauxAssistantMessage('Tercera parte terminada');
     if (input.includes('SOLO_CONTINUO')) {
       continuoSources.push(source);
+      if (input.includes('TERCERA PARTE')) return fauxAssistantMessage('');
       if (input.includes('SEGUNDA PARTE')) return fauxAssistantMessage('Segunda parte terminada');
       if (callCount(context, 'canvas_list') === 0) return fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' });
       return fauxAssistantMessage('');
@@ -234,6 +236,16 @@ async function main() {
     const directCheck = await tasks.checkDelegations({ session_id: directChild.id }, parent.id);
     assert.equal(directCheck.status, 'delivered');
     assert.equal(directCheck.rounds, 0, 'no se consumió ninguna reanudación');
+
+    await tasks.delegate(writer, {
+      agent: writer.id, task: 'SOLO_CONTINUO: TERCERA PARTE', resume: child.id,
+      max_rounds: 1, idle_minutes: 0, nudge: 'Continúa con la tercera parte tras el bloqueo',
+    }, parent.id, { taskId: 'p2-resume-nudge', agent: async () => ({ tools: [] }) }, {});
+    const recheck = () => tasks.checkDelegations({ session_id: child.id }, parent.id);
+    await until(async () => (await recheck()).status === 'delivered');
+    assert.equal((await recheck()).completion.output, 'Tercera parte terminada');
+    const thirdRoundMessages = (await messages(child.id)).messages;
+    assert.equal(thirdRoundMessages.filter((message) => message.content === 'Continuación automática 1/1 del encargo').length, 1);
 
     console.log('[PASS] delegaciones Fase 2: continuación automática con nudge, retomar conservando historial, '
       + 'rechazos de resume, fork con contexto heredado y modelo propio, y respuesta completa sin reanudar.');

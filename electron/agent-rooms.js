@@ -351,19 +351,27 @@ async function extendTurn(state, roomId, turn) {
     .catch(() => {});
 }
 
-async function deliver(state, roomId, room, turn) {
-  const startedAt = Date.now();
-  let status = 'error';
+async function submitTurnWithRetry(state, room) {
   for (const wait of DELIVERY_BACKOFF_MS) {
-    if (wait) {
-      await new Promise((resolve) => setTimeout(resolve, wait));
-      if (!(await isCurrentTurn(state, roomId, turn))) return 'stale';
-    }
-    status = await submitTurn(state, room, turn);
-    if (status !== 'error') break;
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    const status = await submitTurn(state, room, room.turn);
+    if (status !== 'error') return status;
   }
+  return 'error';
+}
+
+async function deliver(state, room) {
+  const { id: roomId, turn } = room;
+  const startedAt = Date.now();
+  const status = await submitTurnWithRetry(state, room);
   if (status === 'ok') await markDelivered(state, roomId, turn, startedAt);
-  return status;
+  if (status === 'error') {
+    await settle(state, roomId, turn.member, 'UNDELIVERED', [], '', 'no se pudo entregar el turno', '', turn).catch(
+      () => {},
+    );
+    return (await state.harness.snapshot(state.RoomsDoc, ctx()))?.rooms?.[roomId] ?? room;
+  }
+  return room;
 }
 
 async function notifyParent(state, room, kind) {
@@ -405,7 +413,19 @@ async function notifyParent(state, room, kind) {
   wakeWaiters();
 }
 
-async function settle(state, roomId, memberId, outcome, messages = [], turnKey = '', reason = '', replyTo = '') {
+async function deliverClose(state, room) {
+  try {
+    await notifyParent(state, room, 'close');
+    await state.harness.commit(async (tx) => {
+      const current = (await tx.doc(state.RoomsDoc)).rooms[room.id];
+      if (current) delete current.close_summary_pending;
+    }, ctx());
+  } catch {
+    // El cierre queda pendiente y los IDs de entrega deduplican el próximo intento.
+  }
+}
+
+async function settle(state, roomId, memberId, outcome, messages = [], turnKey = '', reason = '', replyTo = '', expectedTurn) {
   if (!OUTCOMES.has(outcome)) throw validation('Resultado de turno no válido');
   const raw = (Array.isArray(messages) ? messages : [messages]).filter(
     (value) => value !== undefined && value !== null && value !== '',
@@ -425,6 +445,9 @@ async function settle(state, roomId, memberId, outcome, messages = [], turnKey =
     }
     if (!room || room.status !== 'open') return { closedRoom: true };
     if (memberId && room.turn.member !== memberId) return { wrongTurn: true };
+    if (expectedTurn && (room.turn.round !== expectedTurn.round || room.turn.index !== expectedTurn.index)) {
+      return { wrongTurn: true };
+    }
     const map = await tx.doc(state.SessionsDoc);
     const ownerId = memberId || room.turn.member;
     const agent = memberName(map.sessions, ownerId);
@@ -455,6 +478,7 @@ async function settle(state, roomId, memberId, outcome, messages = [], turnKey =
       room.status = 'closed';
       room.closed_at = now;
       room.close_reason = 'completada';
+      room.close_summary_pending = true;
       for (const id of room.members) {
         const current = map.sessions[id];
         if (current?.delegation) delete current.delegation.room_id;
@@ -464,20 +488,14 @@ async function settle(state, roomId, memberId, outcome, messages = [], turnKey =
     const index = nextIndex % room.members.length;
     const deadline = now + room.turn_seconds * 1000;
     room.turn = { round: nextRound, index, member: nextMember, deadline, assigned_boot: shared.boot };
-    const snapshot = plain(room);
-    return { next: { ...snapshot.turn }, room: snapshot };
+    return { room: plain(room) };
   }, ctx());
   if (!result || result.closedRoom) throw validation('La sala ya no está abierta');
   if (result.wrongTurn) throw validation('No es tu turno en la sala; espera a que te toque');
   if (result.duplicate) return result;
   wakeWaiters();
-  if (result.closed) await notifyParent(state, result.room, 'close');
-  else {
-    const delivery = await deliver(state, roomId, result.room, result.next);
-    if (delivery === 'error') {
-      await settle(state, roomId, result.next.member, 'UNDELIVERED', [], '', 'no se pudo entregar el turno').catch(() => {});
-    }
-  }
+  if (result.closed) await deliverClose(state, result.room);
+  else await deliver(state, result.room);
   return result;
 }
 
@@ -502,6 +520,7 @@ async function finish(state, roomId, reason) {
     current.status = 'closed';
     current.closed_at = now;
     current.close_reason = reason;
+    current.close_summary_pending = true;
     for (const id of current.members) {
       const member = map.sessions[id];
       if (member?.delegation) delete member.delegation.room_id;
@@ -510,7 +529,7 @@ async function finish(state, roomId, reason) {
   }, ctx());
   if (!room) throw validation('La sala ya no está abierta');
   wakeWaiters();
-  await notifyParent(state, room, 'close');
+  await deliverClose(state, room);
   return room;
 }
 
@@ -580,9 +599,8 @@ async function createRoom(state, args, parentId) {
     return plain(created);
   }, ctx());
   if (!room) throw validation('No se pudo abrir la sala; revisa que las delegaciones sigan activas');
-  await notifyParent(state, room, 'open');
-  await submitTurn(state, room, room.turn);
-  return { ...publicRoom(room, map), status: 'open' };
+  await notifyParent(state, room, 'open').catch(() => {});
+  return publicRoom(await deliver(state, room), map);
 }
 
 function targetRoom(rooms, args, caller) {
@@ -698,8 +716,8 @@ async function tickRooms(state) {
   const rooms = doc?.rooms || {};
   const map = await sessions();
   let changed = false;
-  for (const room of Object.values(rooms)) {
-    if (room.status !== 'open') continue;
+  for (const room of Object.values(rooms).filter((item) => item.close_summary_pending)) await deliverClose(state, room);
+  for (const room of Object.values(rooms).filter((item) => item.status === 'open')) {
     const parent = map[room.parent_session_id];
     if (!parent || parent.deleted) {
       await finish(state, room.id, 'sin conversación principal').catch(() => {});
@@ -734,7 +752,7 @@ async function tickRooms(state) {
     const resumed = await resumeTurn(state, room.id, room.turn);
     if (resumed) {
       changed = true;
-      await submitTurn(state, resumed, resumed.turn);
+      await deliver(state, resumed);
       continue;
     }
     if (room.turn.deadline <= Date.now()) {

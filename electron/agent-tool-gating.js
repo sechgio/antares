@@ -314,7 +314,7 @@ function guardRepetition(admitted, api) {
 
 async function guardToolPolicy(admitted, api, context) {
   const { call, spec, session, sessionId, enabledName, childControl, repeated, failing } = admitted;
-  if (session.delegation && !childControl && spec.delegable !== true) {
+  if (session.delegation && !childControl && spec.delegable !== true && call.name !== 'agent_report') {
     return gateBlock({ block: 'El agente delegado solo puede usar lecturas idempotentes autorizadas' });
   }
   const retryDelay = Math.max(repeated.retryAt || 0, failing?.retryAt || 0) - Date.now();
