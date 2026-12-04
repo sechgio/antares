@@ -12,7 +12,7 @@ _FONT_CONFIG = threading.local()
 
 _PDF_CACHE_MAX_ENTRIES = 2
 _PDF_CACHE_MAX_BYTES = 8 * 1024 * 1024
-_PDF_CACHE: OrderedDict[str, bytes] = OrderedDict()
+_PDF_CACHE: OrderedDict[str, tuple[str, bytes]] = OrderedDict()
 _PDF_CACHE_LOCK = threading.Lock()
 
 
@@ -39,36 +39,56 @@ def deny_external_url_fetcher(url: str, **kwargs: Any) -> Any:
     return urls.URLFetcherResponse(url, body=b"")
 
 
-def _cache_get(digest: str) -> bytes | None:
+def _cache_get_source(source_digest: str) -> bytes | None:
     with _PDF_CACHE_LOCK:
-        pdf = _PDF_CACHE.get(digest)
-        if pdf is None:
+        for digest, (cached_source, pdf) in _PDF_CACHE.items():
+            if cached_source == source_digest:
+                _PDF_CACHE.move_to_end(digest)
+                return pdf
+    return None
+
+
+def _cache_get(digest: str, source_digest: str) -> bytes | None:
+    with _PDF_CACHE_LOCK:
+        cached = _PDF_CACHE.get(digest)
+        if cached is None:
             return None
+        _, pdf = cached
+        _PDF_CACHE[digest] = (source_digest, pdf)
         _PDF_CACHE.move_to_end(digest)
         return pdf
 
 
-def _cache_put(digest: str, pdf: bytes) -> None:
+def _cache_put(digest: str, source_digest: str, pdf: bytes) -> None:
     if len(pdf) > _PDF_CACHE_MAX_BYTES:
         return
     with _PDF_CACHE_LOCK:
-        _PDF_CACHE[digest] = pdf
+        _PDF_CACHE[digest] = (source_digest, pdf)
         _PDF_CACHE.move_to_end(digest)
         while len(_PDF_CACHE) > _PDF_CACHE_MAX_ENTRIES:
             _PDF_CACHE.popitem(last=False)
 
 
 def write_pdf_sanitized(html_string: str) -> bytes:
+    source = str(html_string)
+    source_digest = hashlib.sha256(source.encode("utf-8", errors="surrogatepass")).hexdigest()
+    cached = _cache_get_source(source_digest)
+    if cached is not None:
+        return cached
+    return _write_pdf_for_source(source, source_digest)
+
+
+def _write_pdf_for_source(source: str, source_digest: str) -> bytes:
     from backend.core.import_guard import serialized_import
+
+    cleaned = sanitize_html_for_pdf(source)
+    digest = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
+    cached = _cache_get(digest, source_digest)
+    if cached is not None:
+        return cached
 
     with serialized_import():
         from weasyprint import HTML
-
-    cleaned = sanitize_html_for_pdf(html_string)
-    digest = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
-    cached = _cache_get(digest)
-    if cached is not None:
-        return cached
 
     pdf_buffer = BytesIO()
     HTML(string=cleaned, url_fetcher=deny_external_url_fetcher).write_pdf(
@@ -76,5 +96,5 @@ def write_pdf_sanitized(html_string: str) -> bytes:
         font_config=_thread_font_config(),
     )
     pdf = pdf_buffer.getvalue()
-    _cache_put(digest, pdf)
+    _cache_put(digest, source_digest, pdf)
     return pdf
