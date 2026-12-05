@@ -21,7 +21,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Notion, Linear, Jira, Todoist, Figma, GitLab, ClickUp, Airtable, Dropbox, Asana, HubSpot y Discord dan herramientas al agente desde su servidor MCP oficial. Al conectarlas, Antares descubre su autorización OAuth y se registra solo cuando el servicio lo permite; Asana, HubSpot y Discord piden el Client ID de tu app. Si ya tenías alguna conectada, vuelve a conectarla para activar sus herramientas.
 - Cada herramienta de un complemento o servidor MCP puede marcarse como Permitir, Preguntar o Bloquear, e indica si solo lee o también escribe.
 - Si una tarea necesita una app sin conectar, el agente muestra en el chat una tarjeta para conectarla y, una vez conectada, un botón para continuar.
-- Agent prioriza la herramienta de la operación y verifica la cuenta solicitada al leer Google Sheets. Una cesión del navegador conserva el turno y la pestaña abiertos hasta que pulses «Continuar». El detalle del turno muestra la vía empleada.
 - Habilidades: cada una tiene un monograma de color y al pulsarla se abre su descripción completa, su origen y la ubicación de su SKILL.md. En ventanas estrechas, unas pestañas dan acceso a Complementos y Habilidades.
 - Cada Bot sabe por escrito cuándo actuar y cuándo preguntarte.
 - Los Bots pueden darte un resumen matutino y avisarte solo cuando algo importa.
