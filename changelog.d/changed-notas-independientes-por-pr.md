@@ -1,0 +1,1 @@
+- Las notas de cambios se agregan por PR y se reúnen al preparar la versión para evitar conflictos en el historial.

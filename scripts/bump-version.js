@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
+const { consolidateChangelog } = require('./lib/changelog-notes');
 
 function bumpVersion(current, type) {
   const [major, minor, patch] = current.split('.').map(Number);
@@ -41,6 +42,13 @@ const rootPkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 const newVersion = bumpVersion(rootPkg.version, type);
 
 console.log(`Bumping version: ${rootPkg.version} → ${newVersion}\n`);
+
+try {
+  consolidateChangelog(newVersion);
+} catch (error) {
+  console.error(`✗ ${error.message}`);
+  process.exit(1);
+}
 
 rootPkg.version = newVersion;
 fs.writeFileSync('package.json', JSON.stringify(rootPkg, null, 2) + '\n', 'utf8');
