@@ -36,6 +36,54 @@ function estimateRequest({ messages = [], tools = [] }, estimator) {
   return transcript + (tools.length ? estimator.estimateTextTokens(JSON.stringify(tools)) : 0);
 }
 
+function foldsSystemMessages(model) {
+  return (
+    (model.api === 'openai-completions' || model.api === 'anthropic-messages') &&
+    model.compat?.supportsMidConvoSystemMessages !== true
+  );
+}
+
+function effectiveContext(model, context, collapseSystemMessages) {
+  if (foldsSystemMessages(model) && context.messages?.findLastIndex((message) => message.role === 'system') > 0) {
+    return { ...context, ...collapseSystemMessages(context) };
+  }
+  return context;
+}
+
+function withPayloadTools(model, context, payload) {
+  if (!foldsSystemMessages(model) || !Array.isArray(payload?.messages)) return context;
+  const head = context.messages?.[0];
+  const messages = head?.role === 'system'
+    ? [{ ...head, toolsAdded: undefined, toolsRemoved: undefined }, ...context.messages.slice(1)]
+    : context.messages;
+  return { messages, tools: payload.tools || [] };
+}
+
+async function withWorkingWindow(api) {
+  const { collapseSystemMessages } = await import('@earendil-works/pi-ai/utils/transcript');
+  const estimator = await import('@earendil-works/pi-ai/utils/estimate');
+  const wrap = (stream) => (model, context, options) => {
+    if (!model?.workingWindow) return stream(model, context, options);
+    const effective = effectiveContext(model, context, collapseSystemMessages);
+    return stream({ ...model, contextWindow: model.workingWindow }, effective, {
+      ...options,
+      onPayload: async (payload, target) => {
+        const replacement = await options?.onPayload?.(payload, target);
+        const next = replacement === undefined ? payload : replacement;
+        const input = estimateRequest(withPayloadTools(model, effective, next), estimator);
+        const output = next?.max_completion_tokens ?? next?.max_tokens ?? 0;
+        if (input >= model.workingWindow || input + output > model.workingWindow) {
+          throw new Error(
+            'context_length_exceeded: el encargo y su contexto superan la ventana del modelo. Reduce los adjuntos o divide el encargo.',
+          );
+        }
+        return next;
+      },
+    });
+  };
+  return { ...api, stream: wrap(api.stream), streamSimple: wrap(api.streamSimple) };
+}
+
 function clipMiddle(text, max, marker) {
   if (text.length <= max) return text;
   const half = Math.floor((max - marker.length) / 2);
@@ -395,9 +443,11 @@ module.exports = {
   clipMiddle,
   compactMessages,
   deduplicateFileReads,
+  effectiveContext,
   estimateRequest,
   estimateRequestMessage,
   fitSummaryTranscript,
   requestBudget,
   unwrapCompactionSummary,
+  withWorkingWindow,
 };

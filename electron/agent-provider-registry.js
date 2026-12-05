@@ -2,7 +2,14 @@
 
 const { withDelegationRole, withCacheTelemetry } = require('./agent-cache-telemetry');
 const { shared, bridge } = require('./agent-shared');
-const { compactMessages, estimateRequest, estimateRequestMessage, requestBudget } = require('./agent-request-budget');
+const {
+  compactMessages,
+  effectiveContext,
+  estimateRequest,
+  estimateRequestMessage,
+  requestBudget,
+  withWorkingWindow,
+} = require('./agent-request-budget');
 const mcpProxy = require('./agent-mcp-proxy');
 const compaction = require('./agent-compaction');
 const { turnState } = require('./agent-turn-state');
@@ -193,6 +200,12 @@ async function catalogModels(provider) {
   return module[entry[1]] || {};
 }
 
+async function providerApi(anthropic) {
+  if (anthropic) return withWorkingWindow(withCacheTelemetry(shared.deps.aiAnthropic.anthropicMessagesApi()));
+  const api = await withWorkingWindow(withCacheTelemetry(shared.deps.aiOpenai.openAICompletionsApi()));
+  return cappedOpenAIApi(api);
+}
+
 async function buildProvider(record) {
   const { createProvider } = await import('@earendil-works/pi-ai');
   const { info, modelIds } = record;
@@ -222,32 +235,8 @@ async function buildProvider(record) {
       },
     },
     models: [...modelIds].map((id) => modelDefinition(info, id, api, anthropic ? catalog[id] : undefined, catalog[id])),
-    api: withWorkingWindow(
-      anthropic
-        ? withCacheTelemetry(shared.deps.aiAnthropic.anthropicMessagesApi())
-        : cappedOpenAIApi(withCacheTelemetry(shared.deps.aiOpenai.openAICompletionsApi())),
-    ),
+    api: await providerApi(anthropic),
   });
-}
-
-function withWorkingWindow(api) {
-  const wrap = (stream) => (model, context, options) => {
-    if (!model?.workingWindow) return stream(model, context, options);
-    return stream({ ...model, contextWindow: model.workingWindow }, context, {
-      ...options,
-      onPayload: async (payload, target) => {
-        tokenEstimator ||= await import('@earendil-works/pi-ai/utils/estimate');
-        const input = estimateRequest(context, tokenEstimator);
-        if (input >= model.workingWindow) {
-          throw new Error(
-            'context_length_exceeded: el encargo y su contexto superan la ventana del modelo. Reduce los adjuntos o divide el encargo.',
-          );
-        }
-        return options?.onPayload?.(payload, target);
-      },
-    });
-  };
-  return { ...api, stream: wrap(api.stream), streamSimple: wrap(api.streamSimple) };
 }
 
 function preserveToolBreakpoint(tools, retained) {
@@ -347,6 +336,8 @@ async function compactRequest(messages, prepared, api, context) {
   const budget = requestBudget(window, model && (api.settings.stream?.maxTokens ?? model.maxTokens));
   if (!budget) return undefined;
   tokenEstimator ||= await import('@earendil-works/pi-ai/utils/estimate');
+  const { collapseSystemMessages } = await import('@earendil-works/pi-ai/utils/transcript');
+  const effective = effectiveContext(model, { messages: prepared }, collapseSystemMessages);
   const anchor = messages.find((message) => message.role === 'user')?.timestamp;
   const previous = requestCuts.get(api.conversationId);
   const current =
@@ -362,8 +353,8 @@ async function compactRequest(messages, prepared, api, context) {
     // Usage can describe an earlier pruned request, while prepared still contains the full tool results.
     estimate: () =>
       Math.max(
-        tokenEstimator.estimateContextTokens(prepared).tokens,
-        estimateRequest({ messages: prepared }, tokenEstimator),
+        tokenEstimator.estimateContextTokens(effective).tokens,
+        estimateRequest(effective, tokenEstimator),
       ),
     messageTokens: (message) => estimateRequestMessage(message, tokenEstimator),
   });

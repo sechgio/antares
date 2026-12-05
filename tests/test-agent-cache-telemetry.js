@@ -35,7 +35,7 @@ const tools = [{ type: 'function', function: { name: 'fs_read', description: 'le
 
 async function testClaudeCache(latest) {
   const { anthropicMessagesApi } = await import('@earendil-works/pi-ai/api/anthropic-messages.lazy');
-  const api = withWorkingWindow(withCacheTelemetry(anthropicMessagesApi()));
+  const api = await withWorkingWindow(withCacheTelemetry(anthropicMessagesApi()));
   const model = modelDefinition(
     { provider: 'anthropic', style: 'anthropic_messages', base_url: 'https://api.anthropic.com' },
     'claude-sonnet-4-6',
@@ -120,6 +120,22 @@ async function main() {
     'el log lleva hashes del prefijo y de la sesión');
     assert(!JSON.stringify(prefix).includes('contenido privado') && !JSON.stringify(prefix).includes('prompt estable'),
       'el log no incluye contenido del usuario ni del sistema');
+
+    for (const kind of ['memory_flush', 'compaction']) {
+      await send(api, queue, undefined, { messages: [user('historial sintético')] }, {
+        antaresRequest: { kind, sessionId: session }, cacheRetention: 'none',
+      });
+      const usage = latest(`agent.${kind}_usage`);
+      assert(usage?.prompt === 45 && usage.session === prefix.session,
+        `el uso de ${kind} se registra por separado sin un identificador de caché del proveedor`);
+      assert(latest('agent.cache_prefix').request_id === prefix.request_id && !JSON.stringify(usage).includes(session),
+        `la operación interna ${kind} no altera el prefijo ni registra el identificador original`);
+    }
+    const eventCount = events.length;
+    await send(api, queue, undefined, { messages: [user('historial sintético')] }, {
+      antaresRequest: { kind: 'unknown', sessionId: session },
+    });
+    assert(events.length === eventCount, 'una operación interna desconocida no crea eventos de uso');
 
     await send(api, queue, session, { system: system('prompt estable'), tools, messages: [user('contenido privado'), assistant] });
     prefix = latest('agent.cache_prefix');

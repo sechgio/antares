@@ -669,7 +669,12 @@ async function flushMemory(runtime, model, parts, sessionId) {
       { role: 'system', content: FLUSH_SYSTEM_PROMPT, timestamp: Date.now() },
       { role: 'user', content: [{ type: 'text', text: prompt }], timestamp: Date.now() },
     ], tools: [FLUSH_TOOL] },
-    { cacheRetention: 'none', maxTokens: FLUSH_MAX_TOKENS, signal: runtime.signal },
+    {
+      cacheRetention: 'none',
+      maxTokens: FLUSH_MAX_TOKENS,
+      signal: runtime.signal,
+      antaresRequest: { kind: 'memory_flush', sessionId },
+    },
   );
   try { await execution.recordProfileUsage(session, message); } catch {}
   const entries = journalEntries(message);
@@ -723,7 +728,12 @@ async function summarize(runtime, model, parts, session, instructions) {
           },
         ],
       },
-      { cacheRetention: 'none', maxTokens, signal: runtime.signal },
+      {
+        cacheRetention: 'none',
+        maxTokens,
+        signal: runtime.signal,
+        antaresRequest: { kind: 'compaction', sessionId: session?.id },
+      },
     );
     await recordSummaryUsage(runtime, message);
     await execution.recordDailyUsage(session, message);

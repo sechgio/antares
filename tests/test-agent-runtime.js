@@ -769,7 +769,7 @@ async function main() {
     );
     const { withWorkingWindow } = require('../electron/agent-execution');
     const seen = [];
-    const wrappedApi = withWorkingWindow({
+    const wrappedApi = await withWorkingWindow({
       stream: (model) => seen.push(model.contextWindow),
       streamSimple: (model) => seen.push(model.contextWindow),
     });
@@ -784,7 +784,7 @@ async function main() {
       await options.onPayload({});
       requests += 1;
     };
-    const guarded = withWorkingWindow({ stream: send, streamSimple: send });
+    const guarded = await withWorkingWindow({ stream: send, streamSimple: send });
     const small = { contextWindow: 40, workingWindow: 40 };
     await guarded.streamSimple(small, { messages: [{ role: 'user', content: 'hola' }] }, {});
     const overflow = await guarded.streamSimple(small, {
@@ -796,6 +796,43 @@ async function main() {
     }, {}).catch((error) => error.message);
     assert(requests === 1 && overflow?.includes('context_length_exceeded') && toolOverflow?.includes('context_length_exceeded'),
       'una petición que ni siquiera cabe tras recortar falla antes de enviarse y activa la ruta de desborde');
+
+    const { stream, streamSimple } = await import('@earendil-works/pi-ai/api/openai-completions');
+    const adapter = await withWorkingWindow({ stream, streamSimple });
+    const fixture = {
+      ...modelDefinition(openai, 'gpt-5.5', 'openai-completions'),
+      baseUrl: 'http://127.0.0.1:1/v1',
+      workingWindow: 8192,
+      maxTokens: 512,
+    };
+    const removed = { name: 'retirada', description: 'catálogo sintético '.repeat(2100), parameters: {} };
+    const active = { name: 'vigente', description: 'herramienta sintética', parameters: {} };
+    const messages = [
+      { role: 'system', content: 'instrucciones', toolsAdded: [removed], timestamp: 0 },
+      { role: 'user', content: 'primer mensaje', timestamp: 1 },
+      { role: 'system', content: '', toolsRemoved: [{ name: removed.name }], toolsAdded: [active], timestamp: 2 },
+      { role: 'user', content: 'segundo mensaje', timestamp: 3 },
+    ];
+    let payload;
+    const options = {
+      apiKey: 'test-only',
+      cacheRetention: 'none',
+      maxRetries: 0,
+      fetch: async () => { throw new Error('transporte de prueba'); },
+      onPayload: (body) => { payload = body; },
+    };
+    await adapter.streamSimple(fixture, { messages }, options).result();
+    assert(
+      payload?.tools.map((tool) => tool.function.name).join() === active.name && payload.max_completion_tokens === 512,
+      'el adaptador ignora el esquema retirado al calcular el contexto y la salida de una petición que sí cabe',
+    );
+    const oversized = await adapter.streamSimple(fixture, { messages: messages.slice(0, 2) }, options).result();
+    assert(oversized.errorMessage?.includes('context_length_exceeded'), 'la guarda sigue bloqueando un esquema activo demasiado grande');
+    const noOutputRoom = await adapter.streamSimple(fixture, { messages }, {
+      ...options,
+      onPayload: (body) => ({ ...body, max_completion_tokens: fixture.workingWindow }),
+    }).result();
+    assert(noOutputRoom.errorMessage?.includes('context_length_exceeded'), 'la ventana conserva espacio para la salida pedida al proveedor');
     assert(
       modelDefinition(
         anthropicCatalog,
