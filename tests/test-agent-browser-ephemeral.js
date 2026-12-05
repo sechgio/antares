@@ -49,8 +49,8 @@ function fakeContents(ses) {
     executeJavaScript: async () => ({
       url: contents.url,
       title: contents.title,
-      text: 'Hola',
-      elements: [],
+      text: contents.text || 'Hola',
+      elements: contents.elements || [],
       time_origin: 1,
     }),
     executeJavaScriptInIsolatedWorld: async () => ({ url: contents.url, time_origin: 1 }),
@@ -152,12 +152,86 @@ async function rejects(promise) {
   return null;
 }
 
+async function humanStep(browser, views) {
+  const sessionId = 'verificacion-sintetica';
+  const controller = new AbortController();
+  const options = { sessionId, profileId: 'bot-verificador', signal: controller.signal };
+  const started = performance.now();
+  const previousViews = views.length;
+  await browser.run('web_open', { url: 'https://publico.example/verificar' }, options);
+  const view = views.at(-1);
+  const approval = await browser.approvalContext(undefined, sessionId, options.profileId);
+  let returned = false;
+  const pending = browser.run('web_handover', {}, options).then((result) => {
+    returned = true;
+    return result;
+  });
+  await new Promise(setImmediate);
+  const waiting = !returned;
+  const waitStarted = performance.now();
+  if (!browser.state().user_control) await browser.browserAction({ action: 'control', user: true, tab: 'agent' });
+  view.webContents.text = 'Verificación completada · comprobante PRUEBA-42';
+  view.webContents.elements = [
+    { ref: '1', tag: 'input', label: 'Dato manual', value: 'PRUEBA-SECRETA' },
+    { ref: '2', tag: 'a', label: 'Detalle', href: 'https://publico.example/recibo?test=PRUEBA-SECRETA' },
+  ];
+  await new Promise(setImmediate);
+  await browser.browserAction({ action: 'control', user: false, tab: 'agent' });
+  const humanWait = performance.now() - waitStarted;
+  const result = await pending;
+  const verified = waiting ? result.page : await browser.run('web_read', {}, options);
+  console.log(JSON.stringify({
+    scenario: 'B', browser_opens: views.length - previousViews, desktop_actions: 0,
+    human_interventions: 1, duplicate_steps: 0, extra_page_reads: waiting ? 0 : 1,
+    total_ms: performance.now() - started, human_wait_ms: humanWait,
+  }));
+  assert(waiting, 'la cesión espera al usuario en la llamada original');
+  assert(verified?.text.includes('PRUEBA-42') && view === views.at(-1),
+    'retomar verifica el comprobante en la misma pestaña sin repetir el paso humano');
+  assert(!JSON.stringify(verified).includes('PRUEBA-SECRETA'), 'la lectura de retorno omite los valores ingresados por el usuario');
+  const oldApproval = await rejects(browser.run('web_click', { ref: '1' }, { ...options, approvedContext: approval }));
+  assert(oldApproval?.code === 'PAGE_CHANGED', 'la acción aprobada antes de la cesión requiere una aprobación nueva');
+  browser.release(sessionId);
+}
+
+async function interruptedHumanSteps(browser, views) {
+  for (const outcome of ['PAGE_CHANGED', 'HANDOVER_CANCELLED', 'HANDOVER_LOST']) {
+    const controller = new AbortController();
+    const options = { sessionId: 'prueba-interrumpida', profileId: 'bot-verificador', signal: controller.signal };
+    await browser.run('web_open', { url: 'https://publico.example/verificar' }, options);
+    const view = views.at(-1);
+    const pending = rejects(browser.run('web_handover', {}, options));
+    await new Promise(setImmediate);
+    await browser.browserAction({ action: 'control', user: true, tab: 'agent' });
+    if (outcome === 'PAGE_CHANGED') {
+      const foreign = await rejects(browser.run('web_open', { url: 'https://otro.example' },
+        { sessionId: 'otro-chat', profileId: 'otro-bot' }));
+      assert(foreign?.code === 'BROWSER_BUSY' && views.at(-1) === view, 'otro Bot no desplaza una cesión activa');
+      await browser.navigate('open', 'https://publico.example/otro?code=PRUEBA-SECRETA', 'agent');
+      await browser.browserAction({ action: 'control', user: false, tab: 'agent' });
+    } else if (outcome === 'HANDOVER_CANCELLED') {
+      controller.abort();
+    } else {
+      view.webContents.close();
+    }
+    const error = await pending;
+    assert(error?.code === outcome && !error.message.includes('PRUEBA-SECRETA'), `${outcome} se informa sin exponer credenciales`);
+    assert(!browser.handoverPending(options.sessionId) && !browser.state().user_control, 'la cesión libera el control');
+    browser.release(options.sessionId);
+    assert(view.webContents.isDestroyed(), 'se libera la partición efímera al cerrar el turno');
+  }
+}
+
 async function main() {
   const { instances, views } = makeElectronStub();
   const browser = require('../electron/agent-browser');
   const timers = installInertTimers();
   const realNow = Date.now;
   try {
+    await humanStep(browser, views);
+    await interruptedHumanSteps(browser, views);
+    views.length = 0;
+    instances.clear();
     const persistentBefore = instances.size;
     await browser.run('web_open', { url: 'https://publico.example' }, { sessionId: 'tarea-1' });
     const first = views[0];

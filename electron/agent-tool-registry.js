@@ -316,7 +316,7 @@ async function loadTools(args, sessionId, context) {
       gated: !!spec.gated,
       description: String(spec.description || '').slice(0, 160),
     })),
-    ...(found.length ? {} : { note: 'Sin coincidencias; llama a tools_load sin argumentos para ver los módulos' }),
+    ...require('./agent-connections').catalogAvailability({ names, specs, found, allows, limit: MAX_LOADED_TOOLS }),
   });
   return { text, control: { addTools: added } };
 }

@@ -6,7 +6,7 @@ import { connectionsApi, type ConnectionProviderSpec } from '../../api/connectio
 import { ProviderIcon } from '../connections/connectionIcons';
 import { CATALOG_PILL, PILL_QUIET, PILL_SOLID } from '../complementos/catalogParts';
 
-export type ConnectionRequest = { provider: string; label?: string; reason?: string };
+export type ConnectionRequest = { provider: string; label?: string; reason?: string; reauthorize?: boolean };
 
 const CONNECTION_CODES = new Set([
   'connection_required',
@@ -42,7 +42,15 @@ export function readConnectionRequest(call: AgentToolCall): ConnectionRequest | 
     };
   }
   if (typeof result.code === 'string' && CONNECTION_CODES.has(result.code) && typeof result.provider === 'string') {
-    return /^[a-z0-9_-]{1,64}$/.test(result.provider) ? { provider: result.provider } : null;
+    if (!/^[a-z0-9_-]{1,64}$/.test(result.provider)) return null;
+    const reauthorize = result.code === 'connection_reauth_required' || result.code === 'connection_missing_scopes';
+    return {
+      provider: result.provider,
+      ...(reauthorize ? {
+        reauthorize,
+        ...(typeof result.error === 'string' ? { reason: result.error.slice(0, 200) } : {}),
+      } : {}),
+    };
   }
   return null;
 }
@@ -58,6 +66,7 @@ export function AgentConnectionRequestCard({
 }) {
   const [spec, setSpec] = useState<ConnectionProviderSpec | null>(null);
   const [continued, setContinued] = useState(false);
+  const [renewed, setRenewed] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -70,8 +79,12 @@ export function AgentConnectionRequestCard({
         .catch(() => {});
     load();
     const off = onNotify((method, params) => {
-      const changed = (params ?? {}) as { provider?: string };
-      if (method === 'connections.changed' && (!changed.provider || changed.provider === request.provider)) load();
+      if (method !== 'connections.changed' || !params || typeof params !== 'object') return;
+      if ('provider' in params && params.provider && params.provider !== request.provider) return;
+      if ('provider' in params && params.provider === request.provider && 'connected' in params && params.connected === true) {
+        setRenewed(true);
+      }
+      load();
     });
     return () => {
       alive = false;
@@ -80,8 +93,12 @@ export function AgentConnectionRequestCard({
   }, [request.provider]);
 
   const label = spec?.label ?? request.label ?? request.provider;
-  const connected = spec?.connected === true;
+  const connected = spec?.connected === true && (!request.reauthorize || renewed);
   const waiting = spec?.state === 'connecting';
+  const continueTask = () => {
+    setContinued(true);
+    onContinue?.(`Ya conecté ${label}. Continúa con la tarea.`);
+  };
 
   return (
     <section
@@ -91,7 +108,7 @@ export function AgentConnectionRequestCard({
       <ProviderIcon providerId={request.provider} label={label} size={36} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-base font-semibold text-[var(--text-primary)]">
-          {connected ? `${label} conectado` : `Conecta ${label}`}
+          {connected ? `${label} conectado` : request.reauthorize ? `Vuelve a conectar ${label}` : `Conecta ${label}`}
         </p>
         <p className="mt-0.5 line-clamp-2 text-sm text-[var(--text-muted)]">
           {connected
@@ -103,10 +120,7 @@ export function AgentConnectionRequestCard({
         <button
           type="button"
           disabled={continued || !onContinue}
-          onClick={() => {
-            setContinued(true);
-            onContinue?.(`Ya conecté ${label}. Continúa con la tarea.`);
-          }}
+          onClick={continueTask}
           className={`${CATALOG_PILL} ${continued ? PILL_QUIET : PILL_SOLID} disabled:cursor-default`}
         >
           {continued ? (
@@ -119,14 +133,22 @@ export function AgentConnectionRequestCard({
           )}
         </button>
       ) : (
-        <button
-          type="button"
-          disabled={!onOpen}
-          onClick={() => onOpen?.(request.provider)}
-          className={`${CATALOG_PILL} ${PILL_SOLID}`}
-        >
-          {waiting ? 'Conectando…' : 'Conectar'}
-        </button>
+        <div className="flex flex-wrap justify-end gap-1.5">
+          {request.reauthorize && spec?.connected && (
+            <button type="button" disabled={continued || !onContinue} onClick={continueTask}
+              className={`${CATALOG_PILL} ${PILL_QUIET}`}>
+              {continued ? 'Enviado' : 'Ya renové'}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!onOpen}
+            onClick={() => onOpen?.(request.provider)}
+            className={`${CATALOG_PILL} ${PILL_SOLID}`}
+          >
+            {waiting ? 'Conectando…' : request.reauthorize ? 'Reconectar' : 'Conectar'}
+          </button>
+        </div>
       )}
     </section>
   );

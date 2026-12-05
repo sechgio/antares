@@ -101,6 +101,19 @@ it('avisa de la espera humana y permite liberarla', async () => {
   unmount();
 });
 
+it('toma el control y continúa en la pestaña del encargo', async () => {
+  const call = vi.spyOn(agentApi, 'agentBrowser').mockImplementation(async (action, extra) => ({
+    ...base, open: true, user_control: action === 'control' && extra?.user === true,
+  }));
+  render(<AgentBrowserPanel onClose={vi.fn()} handoverCallId="paso-manual" />);
+  const take = await screen.findByRole('button', { name: 'Tomar el control' });
+  await act(async () => { fireEvent.click(take); });
+  expect(call).toHaveBeenCalledWith('control', { user: true, tab: 'agent' });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Continuar' })); });
+  expect(call).toHaveBeenCalledWith('control', { user: false, tab: 'agent' });
+  expect(screen.queryByRole('button', { name: 'Tomar el control' })).not.toBeInTheDocument();
+});
+
 const tab = (id: string, extra: Partial<NonNullable<AgentBrowserState['tabs']>[number]> = {}) => ({
   id, label: id === 'agent' ? 'Agente' : 'Nueva pestaña', open: false, url: '', title: '', loading: false,
   can_go_back: false, can_go_forward: false, user_control: false, busy_until: 0, busy_reason: '' as const, active: false, ...extra,

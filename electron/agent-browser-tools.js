@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const preview = require('./agent-preview');
 const {
   browserError,
@@ -27,6 +28,7 @@ const {
   refId,
   pageText,
   observeAfter,
+  settle,
 } = require('./agent-browser-page');
 const {
   pageReported,
@@ -41,6 +43,7 @@ const {
   userControlError,
   userBusyError,
   busyRemaining,
+  controlIsHeld,
   acquireAgent,
   switchAgentPartition,
   tabContents,
@@ -48,6 +51,7 @@ const {
   notify,
   tabEntry,
   setUserControl,
+  waitForHandover,
   agentTab,
   current,
   approvalContext,
@@ -86,7 +90,7 @@ const READ_TOOLS = new Set([
 const NAVIGATION_TOOLS = new Set(['web_open', 'web_back', 'web_forward', 'web_reload']);
 
 async function waitForHumanIdle(name, tab, signal) {
-  if (tab && tab.userControl) throw userControlError();
+  if (controlIsHeld(tab)) throw userControlError();
   if (READ_TOOLS.has(name)) return;
   if (!NAVIGATION_TOOLS.has(name)) {
     const remaining = busyRemaining(tab);
@@ -96,12 +100,12 @@ async function waitForHumanIdle(name, tab, signal) {
   const deadline = Date.now() + USER_WAIT_MAX_MS;
   let remaining = busyRemaining(tab);
   while (remaining > 0) {
-    if (tab && tab.userControl) throw userControlError();
+    if (controlIsHeld(tab)) throw userControlError();
     if (Date.now() + remaining > deadline) throw userBusyError(remaining);
     await delay(Math.min(remaining, 200), signal);
     remaining = busyRemaining(tab);
   }
-  if (tab && tab.userControl) throw userControlError();
+  if (controlIsHeld(tab)) throw userControlError();
 }
 
 async function previewUrl(file, resolvePath) {
@@ -114,6 +118,55 @@ async function previewUrl(file, resolvePath) {
   if (!folder || folder.type !== 'folder')
     throw new Error('La carpeta del archivo no está autorizada; adjúntala en el mensaje');
   return (await preview.open(status.path, { onReload: reloadPreview })).url;
+}
+
+function handoverDestination(contents) {
+  const url = contents.getURL();
+  const policy = require('./agent-browser-policy');
+  const host = policy.hostOf(url);
+  if (!host || policy.isBlocked(host)) {
+    throw browserError('La política del navegador no autoriza este destino', 'HANDOVER_BLOCKED');
+  }
+  return createHash('sha256').update(url).digest('hex');
+}
+
+async function resumeHandover(tab, contents, signal) {
+  const destination = handoverDestination(contents);
+  const assertDestination = () => {
+    if (tabContents(tab) !== contents || !alive(contents) || handoverDestination(contents) !== destination) {
+      throw browserError(
+        'El destino cambió durante el paso manual. El paso quedó sin verificar. Comprueba el destino y solicita una nueva aprobación para cualquier acción pendiente.',
+        'PAGE_CHANGED',
+      );
+    }
+  };
+  return waitForHandover(tab, contents, signal, async () => {
+    assertDestination();
+    await settle(contents, signal);
+    const page = await snapshot(contents, 0, undefined, true);
+    signal.throwIfAborted();
+    assertDestination();
+    return {
+      handed_over: true,
+      resumed: true,
+      page,
+      instruction: 'Comprueba si el usuario ya completó el paso en esta página. Si quedó sin confirmar, infórmalo antes de repetir cualquier acción.',
+    };
+  });
+}
+
+function handover(tab, sessionId, profileKey, signal) {
+  if (sessionId && signal) {
+    if (tab?.handover) throw userControlError();
+    if (tab?.sessionId !== sessionId) {
+      throw browserError('Abre primero el sitio autorizado en la pestaña de esta conversación', 'HANDOVER_LOST');
+    }
+    return resumeHandover(tab, current(AGENT_TAB, sessionId, profileKey), signal);
+  }
+  if (profileKey) current(AGENT_TAB, sessionId, profileKey);
+  if (tab && sessionId) tab.sessionId ||= sessionId;
+  setUserControl(true, AGENT_TAB);
+  return { handed_over: true, ...state() };
 }
 
 async function run(
@@ -140,6 +193,7 @@ async function run(
   const profileKey = profileKeyFor(profileId);
   let tab = tabs.get(AGENT_TAB);
   acquireAgent(sessionId, name !== 'web_open' && name !== 'web_download');
+  if (name === 'web_handover') return handover(tab, sessionId, profileKey, signal);
   const mark = diagnosticMark();
   await waitForHumanIdle(name, tab, signal);
   signal?.throwIfAborted();
@@ -185,12 +239,8 @@ async function run(
     await load(contents, target, signal);
     return snapshot(contents);
   }
-  const contents = name !== 'web_handover' || profileKey ? current(AGENT_TAB, sessionId, profileKey) : null;
+  const contents = current(AGENT_TAB, sessionId, profileKey);
   if (tab && sessionId) tab.sessionId ||= sessionId;
-  if (name === 'web_handover') {
-    setUserControl(true, AGENT_TAB);
-    return { handed_over: true, ...state() };
-  }
   if (name === 'web_read') return snapshot(contents, params.offset);
   if (name === 'web_screenshot') return screenshot(contents, dir, params.full_page === true);
   if (name === 'web_back') {

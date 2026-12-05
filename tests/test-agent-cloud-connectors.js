@@ -12,7 +12,7 @@ const gmail = require('../electron/gmail-service');
 const outlook = require('../electron/microsoft-mail-service');
 const github = require('../electron/github-service');
 const slack = require('../electron/slack-service');
-const { nativeToolSpecs } = require('../electron/agent-native-tools');
+const { nativeToolSpecs, nativeToolContext, runNativeTool } = require('../electron/agent-native-tools');
 
 const TOKEN = 'token-secreto-123';
 const SCOPES = {
@@ -26,12 +26,12 @@ function setup(routes, scopes = SCOPES, session = {}) {
   const calls = [];
   cloud._setDeps({
     session: {
-      getValidTokens: async () => ({ access_token: TOKEN }),
+      getValidTokens: async (provider) => ({ access_token: TOKEN, account: `${provider}@example.com` }),
       loadTokens: (provider) => ({ access_token: TOKEN, account: `${provider}@example.com`, scope: scopes[provider] }),
       ...session,
     },
-    fetch: async (url, options = {}) => {
-      calls.push({ url, method: options.method || 'GET', headers: options.headers || {}, body: options.body });
+    fetch: async (url, options = {}, fetchOptions) => {
+      calls.push({ url, method: options.method || 'GET', headers: options.headers || {}, body: options.body, retries: fetchOptions.retries });
       for (const [match, handler] of routes) {
         if (match(url, options)) return handler(url, options);
       }
@@ -62,6 +62,34 @@ async function main() {
   }
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-cloud-')));
   try {
+    const reads = setup([[has('/spreadsheets/prueba-hoja/values/'), () => json({ range: 'A1', values: [['PRUEBA-42']] })]]);
+    const args = { spreadsheet_id: 'prueba-hoja', range: 'A1', account: 'google@example.com' };
+    const started = performance.now();
+    const approvedContext = await nativeToolContext('gsheets_read', 'bot-prueba', args);
+    const read = await runNativeTool('gsheets_read', args, { sessionId: 'bot-prueba', approvedContext });
+    console.log(JSON.stringify({
+      scenario: 'A', browser_opens: 0, desktop_actions: 0, human_interventions: 0, duplicate_steps: reads.length - 1,
+      total_ms: performance.now() - started, human_wait_ms: 0,
+    }));
+    assert(read.values[0][0] === 'PRUEBA-42' && reads.length === 1, 'lee la hoja con el conector autorizado una sola vez');
+    const wrong = await rejects(nativeToolContext('gsheets_read', 'bot-prueba', { ...args, account: 'otra@example.com' }));
+    assert(wrong?.code === 'connection_account_mismatch' && reads.length === 1, 'la cuenta equivocada se rechaza antes de consultar');
+    const switchedCalls = setup([], SCOPES, {
+      getValidTokens: async () => ({ access_token: TOKEN, account: 'otra@example.com' }),
+    });
+    const switched = await rejects(runNativeTool('gsheets_read', args, { sessionId: 'bot-prueba', approvedContext }));
+    assert(switched?.code === 'connection_account_mismatch' && !switchedCalls.length, 'una conexión sustituida no se usa para la lectura');
+    const legacy = { access_token: TOKEN, scope: SCOPES.google };
+    setup([[has('/spreadsheets/prueba-hoja/values/'), () => json({ range: 'A1', values: [['PRUEBA-42']] })]],
+      SCOPES, { loadTokens: () => legacy, getValidTokens: async () => legacy });
+    const legacyRead = await google.run('gsheets_read', { spreadsheet_id: 'prueba-hoja', range: 'A1' });
+    assert(legacyRead.values[0][0] === 'PRUEBA-42', 'una conexión anterior sin etiqueta de cuenta sigue pudiendo leer');
+    for (const [status, code] of [[403, 'connector_blocked'], [405, 'connector_operation_unavailable'], [503, 'connector_temporary_failure']]) {
+      const attempts = setup([[has('/spreadsheets/prueba-hoja/values/'), () => json({}, status)]]);
+      const failed = await rejects(runNativeTool('gsheets_read', args, { sessionId: 'bot-prueba', approvedContext }));
+      assert(failed?.code === code && attempts.length === 1, `la respuesta ${status} se identifica como ${code}`);
+    }
+
     const specs = nativeToolSpecs().filter((spec) => spec.module === 'connections');
     assert(specs.length === 27, 'veintisiete herramientas registradas en Conexiones, incluidas las de pases');
     assert(specs.filter((spec) => spec.gated).map((spec) => spec.name).sort().join() ===
@@ -220,7 +248,14 @@ async function main() {
       [has('/values/Hoja1!A1%3AB1?valueRender'), () => json({ range: 'Hoja1!A1:B1', values: [['1', 'x']] })],
     ]);
     const reconciled = await google.run('gsheets_update_range', { spreadsheet_id: 'sheet0001', range: 'Hoja1!A1:B1', values: [[1, 'x']] });
-    assert(reconciled.reconciled === true && calls.filter((c) => c.method === 'PUT').length === 1, 'la lectura confirma el cambio sin repetir la escritura');
+    assert(reconciled.reconciled === true && calls.map((call) => call.method).join() === 'PUT,GET' && calls[0].retries === 0,
+      'la lectura confirma el cambio antes de que el transporte pueda repetir la escritura');
+    calls = setup([
+      [has('?valueInputOption', 'PUT'), () => new Response('{"updatedRange":')],
+      [has('?valueRenderOption'), () => json({ values: [['distinto']] })],
+    ]);
+    const unconfirmed = await rejects(google.run('gsheets_update_range', { spreadsheet_id: 'sheet0001', range: 'A1', values: [['nuevo']] }));
+    assert(unconfirmed?.uncertain && calls.map((call) => call.method).join() === 'PUT,GET', 'una escritura que no se pudo verificar queda incierta');
     setup([
       [has(':append', 'POST'), () => new Response('error', { status: 503 })],
     ]);

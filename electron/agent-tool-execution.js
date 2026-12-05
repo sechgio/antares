@@ -55,7 +55,7 @@ async function resolveProfile(name) {
   return exact || (matches.length === 1 ? matches[0] : null);
 }
 
-const NO_ATTACH_IMAGE = /^cua_/;
+const NO_ATTACH_IMAGE = /^(cua_|desktop_)/;
 
 async function validatePlanEvidence(args, turn, sessionId) {
   const steps = Array.isArray(args && args.steps) ? args.steps : [];
@@ -429,7 +429,8 @@ async function dispatchTool(spec, args, sessionId, api, context) {
       },
     };
   }
-  if (spec.name === 'ask_user') shared.waitingInput.add(sessionId);
+  const waitsForUser = spec.name === 'ask_user' || spec.name === 'web_handover';
+  if (waitsForUser) shared.waitingInput.add(sessionId);
   try {
     const text =
       spec.kind === 'native'
@@ -437,7 +438,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
         : await dispatchAndWait(request, context, api);
     return { text: await require('./agent-work-context').workerResult(sessionId, work, text) };
   } finally {
-    if (spec.name === 'ask_user') shared.waitingInput.delete(sessionId);
+    if (waitsForUser) shared.waitingInput.delete(sessionId);
   }
 }
 
