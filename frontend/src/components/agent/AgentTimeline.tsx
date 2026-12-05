@@ -438,6 +438,17 @@ function MailDraftContent({ draft }: { draft: MailDraftPreview }) {
   );
 }
 
+function toolRoute(call: AgentToolCall) {
+  if (call.name === 'web_handover') return 'Navegador · Paso manual en la pestaña del encargo';
+  if (call.name.startsWith('web_')) return 'Navegador · Operación sobre una página web';
+  if (call.name.startsWith('cua_')) return 'Escritorio de Windows · Control de la aplicación';
+  if (call.channel === 'cloud' || call.name === 'mcp_call' || call.name.startsWith('mcp_')) {
+    return 'Conector · Operación del servicio';
+  }
+  if (call.name === 'fs_read') return 'Herramienta nativa · Lectura de un archivo local';
+  return null;
+}
+
 function ToolCallStep({ call, verbose }: { call: AgentToolCall; verbose?: boolean }) {
   if ((call.name === 'memory_remember' || call.name === 'procedure_learn') && memoryWriteItem(call)) {
     return <MemoryChangeStep call={call} />;
@@ -448,9 +459,11 @@ function ToolCallStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
     return <FileChangeStep call={call} status={CALL_STATUS_LABEL[call.status] ?? call.status} className={TASK_ROW} />;
   }
   const detail = call.result || null;
+  const route = toolRoute(call);
   const params = Object.keys(call.params).length > 0 ? JSON.stringify(call.params, null, 2) : null;
   const failed = call.status === 'failed';
   const denied = call.status === 'denied';
+  const expandable = !denied && (route || params || detail);
   const live = call.status === 'running';
   const Icon = live ? Loader2 : denied ? Ban : toolIcon(call.name);
   const arg = call.name === 'skills_read' ? skillName(call) : keyArgument(call.params);
@@ -466,14 +479,15 @@ function ToolCallStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
         {CALL_STATUS_LABEL[call.status] ?? call.status}
       </span>
       {live && <Elapsed since={call.started_at} />}
-      {!denied && (params || detail) && <ChevronRight size={14} className="shrink-0 text-[var(--text-muted)] transition-transform duration-200 group-open:rotate-90" aria-hidden="true" />}
+      {expandable && <ChevronRight size={14} className="shrink-0 text-[var(--text-muted)] transition-transform duration-200 group-open:rotate-90" aria-hidden="true" />}
     </>
   );
-  if (denied || (!params && !detail)) return <div className={`group ${TASK_ROW}`}>{row}</div>;
+  if (!expandable) return <div className={`group ${TASK_ROW}`}>{row}</div>;
   return (
     <details className="group" open={verbose || undefined}>
       <summary className={`agent-tool-row ${TASK_ROW} cursor-pointer list-none`}>{row}</summary>
       <div className={`${TASK_BODY} mb-1.5 mt-1 space-y-2`}>
+        {route && <p className="text-sm text-[var(--text-muted)]">{route}</p>}
         {params && <ToolCode label="Entrada">{params}</ToolCode>}
         {detail && (call.status === 'done' && (call.name === 'skills_list' || call.name === 'skills_read')
           ? <SkillOutput method={call.name} result={detail} />

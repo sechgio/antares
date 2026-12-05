@@ -88,6 +88,26 @@ function forAgent(specs) {
   return [...withoutDisconnected(specs, connected), ...(ask ? [ask] : [])];
 }
 
+function catalogAvailability({ names, specs, found, allows, limit }) {
+  const note = found.length ? {} : { note: 'Sin coincidencias; llama a tools_load sin argumentos para ver los módulos' };
+  const missing = [...new Set(names)].filter((name) => !specs.some((spec) => spec.name === name)).slice(0, limit);
+  if (!missing.length) return note;
+  const { shared } = require('./agent-shared');
+  const native = (shared.nativeTools || require('./agent-native-tools')).nativeToolSpecs();
+  const connected = connectedProviderIds();
+  return {
+    ...note,
+    unavailable: missing.map((name) => {
+      const spec = shared.toolSpecs.get(name) || native.find((tool) => tool.name === name);
+      if (spec && allows && !allows(name)) return { name, code: 'connector_blocked' };
+      if (spec?.providers?.length && spec.providers.every((id) => !connected.has(id))) {
+        return { name, code: 'connection_required', providers: spec.providers };
+      }
+      return { name, code: 'connector_operation_unavailable' };
+    }),
+  };
+}
+
 module.exports = {
   CONNECTION_REQUEST,
   connectedForAgent,
@@ -95,5 +115,6 @@ module.exports = {
   withoutDisconnected,
   requestSpec,
   forAgent,
+  catalogAvailability,
   request,
 };

@@ -31,8 +31,14 @@ function connectionErrorResult(err) {
     : null;
 }
 
+function connectorStatus(status) {
+  if (status === 403 || status === 423) return 'connector_blocked';
+  if (status === 405 || status === 501) return 'connector_operation_unavailable';
+  if (status === 429 || status >= 500) return 'connector_temporary_failure';
+}
+
 function _httpError(provider, label, res) {
-  const retry = res.headers && res.headers.get && res.headers.get('retry-after');
+  const retry = res.headers?.get?.('retry-after');
   const message =
     {
       401: `${label} rechazó la autorización. Vuelve a conectar la cuenta en Complementos.`,
@@ -46,7 +52,7 @@ function _httpError(provider, label, res) {
   const err =
     res.status === 401 ? new ConnectionError(provider, 'connection_reauth_required', message) : new Error(message);
   err.status = res.status;
-  return err;
+  return Object.assign(err, { code: err.code ?? connectorStatus(res.status) });
 }
 
 async function bearerRequest({
@@ -99,7 +105,18 @@ function assertCredential(tokens, expected, label) {
   }
 }
 
-async function request(provider, label, url, options = {}, { raw = false, account, pinnedTokens, fetchOpts, expectedCredential } = {}) {
+function tokensForAccount(tokens, expected, provider, label, rejectAccountChange) {
+  if (tokens && expected !== undefined && tokens.account !== expected) {
+    if (rejectAccountChange) {
+      throw new ConnectionError(provider, 'connection_account_mismatch',
+        `La cuenta de ${label} cambió. Confirma la cuenta antes de continuar.`);
+    }
+    return null;
+  }
+  return tokens;
+}
+
+async function request(provider, label, url, options = {}, { raw = false, account, pinnedTokens, fetchOpts, expectedCredential, rejectAccountChange } = {}) {
   const { session, fetch } = _deps();
   const res = await bearerRequest({
     fetch,
@@ -113,7 +130,7 @@ async function request(provider, label, url, options = {}, { raw = false, accoun
     getTokens: async () => {
       const tokens = pinnedTokens || (await session.getValidTokens(provider));
       assertCredential(tokens, expectedCredential, label);
-      return account === undefined || tokens?.account === account ? tokens : null;
+      return tokensForAccount(tokens, account, provider, label, rejectAccountChange);
     },
     assertSessionCurrent: pinnedTokens ? () => {
       const current = session.loadTokens(provider);
@@ -128,12 +145,18 @@ async function request(provider, label, url, options = {}, { raw = false, accoun
     onFetchError: () => {
       const err = new Error(`Sin respuesta de ${label}`);
       err.transport = true;
+      err.code = 'connector_temporary_failure';
       return err;
     },
   });
   if (!res.ok) throw _httpError(provider, label, res);
   if (raw) return res;
-  return res.status === 204 ? {} : res.json();
+  return res.status === 204 ? {} : res.json().catch(() => {
+    const err = new Error(`Respuesta incompleta de ${label}`);
+    err.transport = true;
+    err.code = 'connector_temporary_failure';
+    throw err;
+  });
 }
 
 function browserOAuthCallbackHandlers({ label, connect, onComplete, onError, cancel }) {

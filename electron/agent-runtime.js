@@ -1061,7 +1061,7 @@ async function messagesList(params, paged = false) {
   const delegations = await require('./agent-tasks').roster(sessionId);
   const handoffs = await require('./agent-handoff').cards(sessionId);
   const plan = _latestPlan(messages, await readPlan(sessionId));
-  const stopped = messages.length > 0 && messages[messages.length - 1].content === CANCELLED_NOTE;
+  const stopped = messages.at(-1)?.content.startsWith(CANCELLED_NOTE) === true;
   const planOpen = !!(plan && plan.steps.some((step) => step.status !== 'done'));
   const hold = activeSummaryHold(session);
   noteSummaryHold(messages, hold);
@@ -1881,7 +1881,8 @@ async function turnCancel(params) {
   await projection.ensureWatcher(session);
   const live = projection.liveFor(session.conversationId);
   const pending = (await bridge('agent_internal_approvals_pending', { session_id: sessionId })).approvals;
-  const busy = !!live.run || (live.inbox || []).length > 0;
+  const busy = live.run || live.inbox?.length;
+  const handover = require('./agent-browser').handoverPending(sessionId);
   const conv = await conversation(sessionId);
   const [children] = await Promise.all([
     require('./agent-tasks')
@@ -1898,7 +1899,12 @@ async function turnCancel(params) {
     .submit(
       {
         type: 'write',
-        entry: { kind: NOTICE_KIND, data: { text: CANCELLED_NOTE } },
+        entry: {
+          kind: NOTICE_KIND,
+          data: {
+            text: handover ? `${CANCELLED_NOTE} El paso manual del navegador quedó pendiente de verificación.` : CANCELLED_NOTE,
+          },
+        },
       },
       ctx(),
     )

@@ -87,6 +87,7 @@ const TOOLS = {
       properties: {
         spreadsheet_id: { type: 'string' },
         range: { type: 'string', description: 'Rango A1, p. ej. Hoja1!A1:D20' },
+        account: { type: 'string', description: 'Cuenta de Google indicada por el usuario, si la especificó' },
       },
       required: ['spreadsheet_id', 'range'],
     },
@@ -137,12 +138,31 @@ function _request(url, options, fetchOptions) {
   return cloud.request('google', 'Google', url, options, fetchOptions);
 }
 
-async function context(name) {
-  return cloud.accountContext(
+async function context(name, params) {
+  const connected = cloud.accountContext(
     'google',
     'Google',
     TOOLS[name][3].map((scope) => `${SCOPE}${scope}`),
   );
+  return sheetAccountContext(name, params, connected);
+}
+
+const SHEET_OPERATIONS = new Set(['gsheets_read', 'gsheets_update_range', 'gsheets_append']);
+
+function sheetAccountContext(name, params, connected) {
+  if (name === 'gsheets_read' && params?.account && connected.account.toLowerCase() !== params.account.trim().toLowerCase()) {
+    throw new cloud.ConnectionError('google', 'connection_account_mismatch',
+      'La cuenta conectada no coincide con la solicitada. Pide al usuario confirmar la cuenta antes de continuar.');
+  }
+  if (SHEET_OPERATIONS.has(name) && connected.account === 'Cuenta de Google') {
+    return { ...connected, account_id: cloud.connectionCredentialId('google') };
+  }
+  return connected;
+}
+
+async function sheetAccess(name, params, { approvedContext }) {
+  const { account, account_id } = approvedContext || await context(name, params);
+  return account_id ? { expectedCredential: account_id } : { account, rejectAccountChange: true };
 }
 
 async function _meta(fileId) {
@@ -258,7 +278,7 @@ async function sheetValues(spreadsheetId, range, options, fetchOptions) {
   );
 }
 
-async function updateRange(params) {
+async function updateRange(params, fetchOptions) {
   const id = _id(params.spreadsheet_id, 'Hoja');
   const values = neutralizeCells(cloud.matrix(params.values));
   const body = await cloud.write(
@@ -267,9 +287,9 @@ async function updateRange(params) {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ range: params.range, values }),
-      }),
+      }, { ...fetchOptions, fetchOpts: { retries: 0 } }),
     async () => {
-      const current = await sheetValues(id, params.range);
+      const current = await sheetValues(id, params.range, undefined, fetchOptions);
       return cloud.sameValues(current.values || [], values) ? { updatedRange: current.range } : null;
     },
   );
@@ -281,7 +301,7 @@ async function updateRange(params) {
   };
 }
 
-async function append(params) {
+async function append(params, fetchOptions) {
   const id = _id(params.spreadsheet_id, 'Hoja');
   const body = await cloud.write(() =>
     _request(
@@ -291,6 +311,7 @@ async function append(params) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ values: neutralizeCells(cloud.matrix(params.values)) }),
       },
+      fetchOptions,
     ),
   );
   return {
@@ -321,13 +342,13 @@ async function run(name, params = {}, options = {}) {
       };
     }
     case 'gsheets_read': {
-      const body = await sheetValues(params.spreadsheet_id, params.range);
+      const body = await sheetValues(params.spreadsheet_id, params.range, undefined, await sheetAccess(name, params, options));
       return { spreadsheet_id: String(params.spreadsheet_id), range: body.range, values: body.values || [] };
     }
     case 'gsheets_update_range':
-      return updateRange(params);
+      return updateRange(params, await sheetAccess(name, params, options));
     case 'gsheets_append':
-      return append(params);
+      return append(params, await sheetAccess(name, params, options));
     default:
       throw new Error(`Herramienta de Google no disponible: ${name}`);
   }

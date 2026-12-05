@@ -66,12 +66,59 @@ function useMenuVisibility(
   return position && !(pageOnTop && overPage) ? 'visible' : 'hidden';
 }
 
+function BrowserControlStatus({
+  open,
+  userControl,
+  handoverCallId,
+  busySeconds,
+  onControl,
+  onAllow,
+}: {
+  open: boolean;
+  userControl: boolean;
+  handoverCallId?: string;
+  busySeconds: number;
+  onControl: (user: boolean, tab?: 'agent') => Promise<boolean>;
+  onAllow: () => void;
+}) {
+  const [continued, setContinued] = useState<string>();
+  const handover = !!handoverCallId && handoverCallId !== continued;
+  if (!userControl && !(open && handover) && !busySeconds) return null;
+  const take = open && handover && !userControl;
+  const message = userControl
+    ? handover ? 'Tienes el control. Completa el paso y pulsa Continuar.'
+      : 'Tienes el control: el agente no usará el navegador hasta que se lo devuelvas.'
+    : take ? 'El agente espera a que completes el paso en esta página.'
+      : `El agente espera porque usaste la página. Se reanudará en ${busySeconds} s.`;
+  const label = userControl ? handover ? 'Continuar' : 'Devolver' : take ? 'Tomar el control' : 'Permitir al agente';
+  return (
+    <div
+      role="status"
+      className={`flex shrink-0 items-center gap-2 border-t border-[var(--border-subtle)] px-3 py-1.5 text-sm ${userControl ? 'text-[var(--accent-yellow)]' : 'text-[var(--text-secondary)]'}`}
+    >
+      <span className="min-w-0 flex-1">{message}</span>
+      <button
+        type="button"
+        onClick={async () => {
+          if (!userControl && !take) return onAllow();
+          if (await onControl(take, handover ? 'agent' : undefined) && userControl) setContinued(handoverCallId);
+        }}
+        className={`shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium hover:bg-[var(--bg-input)] ${userControl ? '' : 'text-[var(--accent-primary-hover)]'}`}
+      >
+        {label}
+      </button>
+    </div>
+  );
+}
+
 export default function AgentBrowserPanel({
   onClose,
   onAnnotate,
+  handoverCallId,
 }: {
   onClose: () => void;
   onAnnotate?: (files: File[], source: string, notes: string[]) => void;
+  handoverCallId?: string;
 }) {
   const { addToast } = useToast();
   const { confirm } = useDialog();
@@ -535,39 +582,15 @@ export default function AgentBrowserPanel({
             />
           </form>
         </div>
-        {!userTab && state.user_control && (
-          <div
-            role="status"
-            className="flex shrink-0 items-center gap-2 border-t border-[var(--border-subtle)] px-3 py-1.5 text-sm text-[var(--accent-yellow)]"
-          >
-            <span className="min-w-0 flex-1">
-              Tienes el control: el agente no usará el navegador hasta que se lo devuelvas.
-            </span>
-            <button
-              type="button"
-              onClick={() => void run('control', { user: false })}
-              className="shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium hover:bg-[var(--bg-input)]"
-            >
-              Devolver
-            </button>
-          </div>
-        )}
-        {!userTab && !state.user_control && busySeconds > 0 && (
-          <div
-            role="status"
-            className="flex shrink-0 items-center gap-2 border-t border-[var(--border-subtle)] px-3 py-1.5 text-sm text-[var(--text-secondary)]"
-          >
-            <span className="min-w-0 flex-1">
-              El agente espera porque usaste la página. Se reanudará en {busySeconds} s.
-            </span>
-            <button
-              type="button"
-              onClick={() => void run('allow')}
-              className="shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium text-[var(--accent-primary-hover)] hover:bg-[var(--bg-input)]"
-            >
-              Permitir al agente
-            </button>
-          </div>
+        {!userTab && (
+          <BrowserControlStatus
+            open={state.open}
+            userControl={state.user_control}
+            handoverCallId={handoverCallId}
+            busySeconds={busySeconds}
+            onControl={(user, tab) => run('control', { user, tab })}
+            onAllow={() => void run('allow')}
+          />
         )}
         <div
           ref={viewportRef}
