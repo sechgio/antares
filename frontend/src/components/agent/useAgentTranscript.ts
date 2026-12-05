@@ -47,7 +47,10 @@ export function useAgentTranscript({
   const [historySearchOpen, setHistorySearchOpen] = useState(false);
   const [credentialsOpen, setCredentialsOpen] = useState(false);
   const [artifactShelfOpen, setArtifactShelfOpen] = useState(false);
-  const [pendingTaskOrigin, setPendingTaskOrigin] = useState<{ session: string; id: string; kind: 'task' | 'decision' } | null>(null);
+  const [pendingTaskOrigin, setPendingTaskOrigin] = useState<(
+    { session: string; id: string; kind: 'task' | 'decision' } |
+    { session: string; id: number; kind: 'message' }
+  ) | null>(null);
   const historyRequest = useRef(0);
   const loadedEarlier = useRef(false);
   const prependAnchor = useRef<{ node: HTMLElement; top: number } | null>(null);
@@ -420,11 +423,12 @@ export function useAgentTranscript({
     }
   };
 
-  useEffect(() => {
+  useEffect(function visitPendingOrigin() {
     if (pendingTaskOrigin?.session !== sessionId || loadingMessages) return;
     setPendingTaskOrigin(null);
-    void jumpToOrigin(pendingTaskOrigin.kind, pendingTaskOrigin.id);
-  }, [pendingTaskOrigin, sessionId, loadingMessages, jumpToOrigin]);
+    if (pendingTaskOrigin.kind === 'message') void visitHistory(pendingTaskOrigin.id);
+    else void jumpToOrigin(pendingTaskOrigin.kind, pendingTaskOrigin.id);
+  }, [pendingTaskOrigin, sessionId, loadingMessages, jumpToOrigin, visitHistory]);
 
   const hasArtifacts = artifacts.some((artifact) => artifact.files.length > 0);
   return {

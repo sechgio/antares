@@ -588,6 +588,25 @@ type EntityMemory = Extract<AgentMemoryItem, { kind: 'entity' }>;
 type AgentMemoryEditFields = Partial<Pick<WorkstreamMemory, 'workstream_status' | 'next_step'>
   & Pick<EntityMemory, 'entity_type' | 'aliases'>>;
 
+export interface AgentMemoryConsultation {
+  id: string;
+  version: number;
+  confidence: 'inferred' | 'confirmed';
+  via: 'context' | 'search';
+  scope?: 'general' | 'bot' | 'shared';
+  title?: string;
+  text?: string;
+  current?: AgentMemoryItem;
+  message_origin?: { session_id: string; message_id: string };
+}
+
+type ConsultedMemoryEdit = { id: string; version: number } & (
+  | { action: 'edit'; content: string }
+  | { action: 'edit'; when: string }
+  | { action: 'edit'; next_step: string }
+  | { action: 'disable' }
+);
+
 export interface AgentSkill {
   id: string;
   name: string;
@@ -866,6 +885,8 @@ export const agentApi = {
   agentProfileDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_profile_delete', { id }),
 
   agentMemoryList: () => _invoke<{ items: AgentMemoryItem[] }>('agent_memory_list'),
+  agentMemoryConsulted: (session_id: string, message_id: number, edit?: ConsultedMemoryEdit) =>
+    _invoke<{ items: AgentMemoryConsultation[] }>('agent_memory_consulted', { session_id, message_id, ...(edit && { edit }) }),
   agentMemoryShare: (id: string, version: number, profile_ids: string[]) =>
     _invoke<{ item: AgentMemoryItem }>('agent_memory_share', { id, version, profile_ids }),
   agentSkillsList: (includeReviewable = false) =>
