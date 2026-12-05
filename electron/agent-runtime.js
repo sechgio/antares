@@ -237,6 +237,7 @@ async function _restoreExecutionContext() {
   await execution.refreshTools();
   const { harness } = shared.state;
   const { pi } = shared.deps;
+  const providers = new Map();
   for (const session of Object.values(await sessions())) {
     if (session.deleted) continue;
     if (session.profile?.portable) {
@@ -245,8 +246,10 @@ async function _restoreExecutionContext() {
     const live = await harness.snapshot(pi.LiveDoc, session.conversationId, ctx());
     const inbox = await harness.snapshot(pi.InboxDoc, session.conversationId, ctx());
     const pending = !!live?.run || !!inbox?.items.length;
+    const key = JSON.stringify([session.provider, session.model]);
+    if (!providers.has(key)) providers.set(key, execution.ensureProvider(session.provider, session.model));
     try {
-      await execution.ensureProvider(session.provider, session.model);
+      await providers.get(key);
     } catch (error) {
       if (pending) throw error;
     }

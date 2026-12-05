@@ -1,4 +1,4 @@
-import React, { useState, Suspense, useCallback, useEffect, startTransition } from 'react';
+import React, { useState, Suspense, useCallback, useEffect } from 'react';
 import Sidebar from './components/layout/Sidebar';
 import TitleBar from './components/layout/TitleBar';
 import { ToastProvider, useToast } from './hooks/useToast';
@@ -7,7 +7,7 @@ import { useKeyboardShortcut } from './hooks/useKeyboardShortcut';
 import ToastContainer from './components/ui/Toast';
 import Dialog from './components/ui/Dialog';
 import ErrorBoundary from './components/ui/ErrorBoundary';
-import { DEFAULT_TAB, FULL_BLEED_TABS, TAB_DEFINITIONS, type TabId, type ConfigSectionId } from './navigation';
+import { FULL_BLEED_TABS, TAB_DEFINITIONS, type TabId, type ConfigSectionId } from './navigation';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import EspaciosAuthSkeleton from './components/espacios/components/EspaciosAuthSkeleton';
 import { subscribeHistoryReexecute } from './components/history/historyEvents';
@@ -19,6 +19,7 @@ import { errorMessage } from '@/utils/errors';
 import { bootThemeFromBackend } from './utils/themeApplier';
 import { usePluginEnabled } from './plugins';
 import { KEEP_ALIVE_VIEWS, useKeepAliveViews } from './hooks/useKeepAliveViews';
+import { useAppNavigation } from './hooks/useAppNavigation';
 import { runStaggeredIdle } from './utils/staggeredIdle';
 import PreviewPanelView from './components/preview-panel/PreviewPanelView';
 
@@ -205,8 +206,8 @@ function isRendererToolNotification(method: string, params: unknown): params is 
 function AppContent() {
   const { addToast } = useToast();
   const { user, loading: authLoading } = useAuth();
-  const [activeTab, setActiveTab] = useState<TabId>(DEFAULT_TAB);
-  const [canvasMounted, setCanvasMounted] = useState(false);
+  const { activeTab, canvasMounted, setCanvasMounted, getInitialAgentSessions, handleTabChange, returnToConversion } =
+    useAppNavigation();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsMounted, setSettingsMounted] = useState(false);
   const [settingsAnimateEntry, setSettingsAnimateEntry] = useState(true);
@@ -214,12 +215,6 @@ function AppContent() {
   const [petEnabled, setPetEnabled] = useState(isPetMascotEnabled);
   const stickyNotesEnabled = usePluginEnabled('sticky-notes');
 
-  const handleTabChange = useCallback((tab: TabId) => {
-    startTransition(() => {
-      if (tab === 'canvas') setCanvasMounted(true);
-      setActiveTab(tab);
-    });
-  }, []);
   const openSettings = useCallback((section: ConfigSectionId, animateEntry?: boolean) => {
     prefetchSettingsModal();
     setSettingsSection(section);
@@ -366,10 +361,10 @@ function AppContent() {
 
   useEffect(() => {
     return subscribeHistoryReexecute(() => {
-      setActiveTab('convert');
+      returnToConversion();
       setSettingsOpen(false);
     });
-  }, []);
+  }, [returnToConversion]);
 
   const keepAliveOrder = useKeepAliveViews(activeTab);
   const needsCloudAuth = CLOUD_AUTH_TABS.has(activeTab);
@@ -441,7 +436,11 @@ function AppContent() {
                     <div className={`h-full min-h-0 ${isFullBleed ? 'overflow-hidden' : 'overflow-y-auto px-6 py-4 [scrollbar-gutter:stable]'}`}>
                       <ErrorBoundary key={activeTab} view={activeTab}>
                         {activeTab === 'agent' ? (
-                          <AgentView onConfigureProvider={openProvidersSection} onOpenModule={openAgentModule} />
+                          <AgentView
+                            getInitialSessions={getInitialAgentSessions}
+                            onConfigureProvider={openProvidersSection}
+                            onOpenModule={openAgentModule}
+                          />
                         ) : (
                           <ActiveView />
                         )}

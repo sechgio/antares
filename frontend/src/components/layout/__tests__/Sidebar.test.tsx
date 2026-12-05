@@ -24,10 +24,16 @@ vi.mock('../TaskNotificationsBell', () => ({
 
 const GROUP_IDS = ['general', 'produccion', 'reportes', 'herramientas', 'agent', 'complementos'];
 
-function renderSidebar(props: { activeTab?: TabId; onTabChange?: (tab: TabId) => void; onOpenSettings?: () => void } = {}) {
+function renderSidebar(props: {
+  activeTab?: TabId;
+  onTabChange?: (tab: TabId) => void;
+  onPrefetchTab?: (tab: TabId) => void;
+  onOpenSettings?: () => void;
+} = {}) {
   return render(
     <ToastProvider>
-      <Sidebar activeTab={props.activeTab ?? 'convert'} onTabChange={props.onTabChange ?? vi.fn()} onOpenSettings={props.onOpenSettings} />
+      <Sidebar activeTab={props.activeTab ?? 'convert'} onTabChange={props.onTabChange ?? vi.fn()}
+        onPrefetchTab={props.onPrefetchTab} onOpenSettings={props.onOpenSettings} />
     </ToastProvider>,
   );
 }
@@ -226,13 +232,18 @@ describe('Sidebar', () => {
 
   it('opens Agent from its rail icon without peeking or opening the panel', () => {
     const onTabChange = vi.fn();
-    renderSidebar({ onTabChange });
+    const onPrefetchTab = vi.fn();
+    renderSidebar({ onTabChange, onPrefetchTab });
     const sidebar = screen.getByTestId('app-sidebar');
     fireEvent.click(screen.getByTestId('sidebar-toggle'));
 
     const agentIcon = screen.getByTestId('sidebar-group-agent');
     fireEvent.mouseEnter(agentIcon);
+    expect(onPrefetchTab).toHaveBeenCalledWith('agent');
+    onPrefetchTab.mockClear();
     fireEvent.focus(agentIcon);
+    expect(onPrefetchTab).toHaveBeenCalledWith('agent');
+    expect(onTabChange).not.toHaveBeenCalled();
 
     const peek = screen.getByTestId('sidebar-peek');
     expect(peek).toHaveAttribute('aria-hidden', 'true');
