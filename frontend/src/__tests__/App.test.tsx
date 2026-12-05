@@ -1,11 +1,24 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from '../App';
 import { findSidebarTab } from './sidebarNav';
 import { TAB_DEFINITIONS } from '../navigation';
 import { connectionsApi } from '../api/connectionsApi';
 import { aiProvidersApi } from '../api/aiProvidersApi';
 import { mcpApi } from '../api/mcpApi';
+
+import { agentApi } from '../api/agentApi';
+
+const { agentViewReady, releaseAgentView } = vi.hoisted(() => {
+  let releaseAgentView = () => {};
+  const agentViewReady = new Promise<void>((resolve) => { releaseAgentView = resolve; });
+  return { agentViewReady, releaseAgentView };
+});
+
+vi.mock('../components/agent', async (importOriginal) => {
+  await agentViewReady;
+  return importOriginal();
+});
 
 const { mockSupabase } = vi.hoisted(() => {
   const empty = { data: [] as unknown[], error: null };
@@ -84,6 +97,47 @@ describe('App', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Producción' })).toBeInTheDocument();
     });
+  });
+
+  it('loads the conversation list during Agent navigation and reuses it when the view mounts', async () => {
+    const session = { id: 'restored', title: 'Historial', provider: 'local', model: 'test',
+      created_at: 1, updated_at: 1, last_error: null };
+    const list = vi.spyOn(agentApi, 'agentSessionsList').mockResolvedValue({ sessions: [session] });
+    const messages = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
+      messages: [{ role: 'assistant', content: 'Mensaje restaurado', ts: 1 }],
+      running: false,
+      pending_approvals: [],
+    });
+    localStorage.setItem('antares-agent-session', session.id);
+    try {
+      render(<App />);
+      const agent = screen.getByTestId('sidebar-group-agent');
+      await act(async () => {
+        fireEvent.click(agent);
+        fireEvent.click(agent);
+      });
+      expect(list).toHaveBeenCalledExactlyOnceWith(true);
+      expect(messages).not.toHaveBeenCalled();
+
+      await act(async () => {
+        releaseAgentView();
+        await import('../components/agent');
+      });
+      expect(await screen.findByText('Mensaje restaurado')).toBeVisible();
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(messages).toHaveBeenCalledWith(session.id);
+
+      fireEvent.click(await findSidebarTab('Conversión'));
+      await screen.findByText(/Arrastra imágenes o videos aquí/);
+      fireEvent.click(screen.getByTestId('sidebar-group-agent'));
+      expect(await screen.findByText('Mensaje restaurado')).toBeVisible();
+      expect(list).toHaveBeenCalledTimes(2);
+    } finally {
+      releaseAgentView();
+      localStorage.removeItem('antares-agent-session');
+      list.mockRestore();
+      messages.mockRestore();
+    }
   });
 
   it('keeps window controls outside the collapsible navigation', async () => {

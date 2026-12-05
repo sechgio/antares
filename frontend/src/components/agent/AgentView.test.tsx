@@ -5,10 +5,20 @@ import { aiProvidersApi, type AiProviderSpec } from '../../api/aiProvidersApi';
 import { mcpApi } from '../../api/mcpApi';
 import AgentView, { reuseMessages } from './AgentView';
 
-const { addToast, confirm } = vi.hoisted(() => ({ addToast: vi.fn(), confirm: vi.fn() }));
+const { addToast, confirm, loadedPanels } = vi.hoisted(() => ({
+  addToast: vi.fn(), confirm: vi.fn(), loadedPanels: new Set<'browser' | 'tasks'>(),
+}));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
 vi.mock('../../hooks/useDialog', () => ({ useDialog: () => ({ confirm }) }));
+vi.mock('./AgentBrowserPanel', (importOriginal) => {
+  loadedPanels.add('browser');
+  return importOriginal();
+});
+vi.mock('./ScheduledTasksPanel', (importOriginal) => {
+  loadedPanels.add('tasks');
+  return importOriginal();
+});
 
 type Snapshot = Awaited<ReturnType<typeof agentApi.agentMessagesList>>;
 function deferred<T>() {
@@ -313,7 +323,7 @@ it('crea el agente y abre su conversación sin enviar mensajes ni duplicarla al 
   render(<AgentView />);
   await act(async () => {});
   fireEvent.click(screen.getByRole('button', { name: 'Crear agente' }));
-  const editor = within(screen.getByRole('dialog', { name: 'Crear agente' }));
+  const editor = within(await screen.findByRole('dialog', { name: 'Crear agente' }));
   fireEvent.change(editor.getByLabelText('Nombre del agente'), { target: { value: profile.name } });
   fireEvent.change(editor.getByLabelText('Indicaciones del agente'), { target: { value: profile.instructions } });
   fireEvent.click(editor.getByRole('button', { name: 'Cambiar avatar' }));
@@ -348,12 +358,12 @@ it('permite cancelar, editar y crear una propuesta de agente desde el historial'
   expect(card.getByText(proposal.description)).toBeVisible();
   expect(save).not.toHaveBeenCalled();
   fireEvent.click(card.getByRole('button', { name: 'Revisar y crear' }));
-  const editor = within(screen.getByRole('dialog', { name: 'Crear agente' }));
+  const editor = within(await screen.findByRole('dialog', { name: 'Crear agente' }));
   expect(editor.getByLabelText('Indicaciones del agente')).toHaveValue(proposal.instructions);
   fireEvent.click(editor.getByRole('button', { name: 'Cancelar' }));
   expect(save).not.toHaveBeenCalled();
   fireEvent.click(card.getByRole('button', { name: 'Revisar y crear' }));
-  const reopened = within(screen.getByRole('dialog', { name: 'Crear agente' }));
+  const reopened = within(await screen.findByRole('dialog', { name: 'Crear agente' }));
   fireEvent.change(reopened.getByLabelText('Nombre del agente'), { target: { value: profile.name } });
   fireEvent.click(reopened.getByRole('button', { name: 'Crear agente' }));
   await card.findByText('Agente creado');
@@ -382,7 +392,7 @@ it('guarda el agente sin proveedor y muestra el perfil sin intentar abrir un cha
   render(<AgentView />);
   await act(async () => {});
   fireEvent.click(screen.getByRole('button', { name: 'Crear agente' }));
-  const editor = within(screen.getByRole('dialog', { name: 'Crear agente' }));
+  const editor = within(await screen.findByRole('dialog', { name: 'Crear agente' }));
   fireEvent.change(editor.getByLabelText('Nombre del agente'), { target: { value: profile.name } });
   fireEvent.change(editor.getByLabelText('Indicaciones del agente'), { target: { value: profile.instructions } });
   await act(async () => { fireEvent.click(editor.getByRole('button', { name: 'Crear agente' })); });
@@ -837,7 +847,7 @@ it('abre el menú compacto del bot con clic derecho y permite editarlo con tecla
 
   fireEvent.contextMenu(row, { clientX: 210, clientY: 35 });
   await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Configurar bot' })); });
-  const dialog = within(screen.getByRole('dialog', { name: 'Editar agente Revisor' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Editar agente Revisor' }));
   expect(dialog.getByLabelText('Nombre del agente')).toHaveValue('Revisor');
   fireEvent.click(dialog.getByRole('button', { name: 'Cancelar' }));
   expect(screen.queryByRole('dialog', { name: 'Editar agente Revisor' })).not.toBeInTheDocument();
@@ -1366,6 +1376,69 @@ it('restaura el historial mientras todavía se cargan los proveedores', async ()
   await act(async () => { providers.resolve({ providers: [] }); });
 });
 
+it('vuelve a pedir la lista si la lectura que empezó al navegar falla durante el arranque', async () => {
+  const initial = deferred<{ sessions: AgentSession[] }>();
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
+    ...empty, messages: [{ role: 'assistant', content: 'Historial recuperado', ts: 1 }],
+  });
+  localStorage.setItem('antares-agent-session', session.id);
+
+  render(<AgentView getInitialSessions={() => initial.promise} />);
+  expect(agentApi.agentSessionsList).not.toHaveBeenCalled();
+  await act(async () => { initial.reject(new Error('El backend todavía se está iniciando')); });
+
+  expect(await screen.findByText('Historial recuperado')).toBeVisible();
+  expect(agentApi.agentSessionsList).toHaveBeenCalledExactlyOnceWith(true);
+  expect(addToast).not.toHaveBeenCalled();
+});
+
+it('muestra el historial antes de cargar el navegador o los encargos programados', async () => {
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
+    ...empty, messages: [{ role: 'assistant', content: 'Historial restaurado', ts: 1 }],
+  });
+  vi.spyOn(agentApi, 'agentBrowser').mockResolvedValue({
+    open: false, url: '', title: '', loading: false, can_go_back: false, can_go_forward: false,
+    docked: true, user_control: false,
+  });
+  localStorage.setItem('antares-agent-session', session.id);
+
+  render(<AgentView />);
+  expect(await screen.findByText('Historial restaurado')).toBeVisible();
+  expect(loadedPanels.size).toBe(0);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Navegador del agente' }));
+  const browser = await screen.findByRole('complementary', { name: 'Navegador del agente' });
+  fireEvent.click(within(browser).getByRole('button', { name: 'Cerrar el navegador' }));
+  expect(browser).not.toBeInTheDocument();
+  expect(loadedPanels.has('tasks')).toBe(false);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Encargos programados' }));
+  const tasks = await screen.findByRole('dialog', { name: 'Encargos programados' });
+  fireEvent.click(within(tasks).getByRole('button', { name: 'Cerrar encargos programados' }));
+  expect(tasks).not.toBeInTheDocument();
+  expect(screen.getByText('Historial restaurado')).toBeVisible();
+});
+
+it('pinta los mensajes recientes antes de montar el resto del historial', async () => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+  const messages = Array.from({ length: 30 }, (_, index): AgentMessage => ({
+    id: index + 1,
+    role: index % 2 === 0 ? 'user' : 'assistant',
+    content: 'Mensaje ' + (index + 1),
+    ts: index + 1,
+  }));
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, messages });
+  localStorage.setItem('antares-agent-session', session.id);
+
+  render(<AgentView />);
+  expect(await screen.findByText('Mensaje 30')).toBeVisible();
+  expect(screen.queryByText('Mensaje 1')).not.toBeInTheDocument();
+  await act(async () => { vi.advanceTimersToNextFrame(); });
+  expect(screen.queryByText('Mensaje 1')).not.toBeInTheDocument();
+  await act(async () => { vi.advanceTimersToNextFrame(); });
+  expect(screen.getByText('Mensaje 1')).toBeVisible();
+});
+
 it('abre otro chat sin esperar una lectura anterior y revalida el historial recordado al volver', async () => {
   const second = { ...session, id: 's2', title: 'Segunda' };
   vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [session, second] });
@@ -1703,25 +1776,32 @@ it.each([false, true])('muestra la campana y abre la decisión con el historial 
   expect(question).not.toBeInTheDocument();
 });
 
-it('salta desde Entregables al turno que produjo el archivo', async () => {
+it.each([false, true])('salta desde Entregables al turno que produjo el archivo (en la página: %s)', async (inPage) => {
+  const produced = { id: 12, role: 'assistant' as const, content: 'Preparé la entrega', ts: 12 };
+  const recent = Array.from({ length: 6 }, (_, index): AgentMessage => ({
+    id: 25 + index, role: 'user', content: 'Turno ' + index, ts: 25 + index,
+  }));
+  if (inPage) vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
   localStorage.setItem('antares-agent-session', session.id);
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
-    ...empty, before: 25, messages: [{ id: 25, role: 'user', content: 'Último turno', ts: 25 }],
+    ...empty, before: inPage ? null : 25, messages: inPage ? [produced, ...recent] : recent,
     artifacts: [{
       id: 'r1', family: 'informe', template_id: 'i', template_revision: '1',
       files: [{ name: 'entrega.pdf', sha256: 'hash', pages: 1, mime: 'application/pdf', size: 99 }],
     }],
   });
   const origin = vi.spyOn(agentApi, 'agentMessageOrigin').mockResolvedValue({ id: 12 });
-  vi.spyOn(agentApi, 'agentMessagesAround').mockResolvedValue({
-    before: null, messages: [{ id: 12, role: 'assistant', content: 'Preparé la entrega', ts: 12 }],
-  });
+  const around = vi.spyOn(agentApi, 'agentMessagesAround').mockResolvedValue({ before: null, messages: [produced] });
   render(<AgentView />);
+  await screen.findByText('Turno 5');
+  if (inPage) expect(screen.queryByText(produced.content)).not.toBeInTheDocument();
   fireEvent.click(await screen.findByRole('button', { name: 'Entregables' }));
   const shelf = screen.getByRole('dialog', { name: 'Entregables de la conversación' });
   fireEvent.click(within(shelf).getByRole('button', { name: 'entrega.pdf' }));
-  expect(await screen.findByText('Preparé la entrega')).toBeVisible();
+  const message = await screen.findByText(produced.content);
+  expect(message.closest('[data-entry-ids]')).toHaveFocus();
   expect(origin).toHaveBeenCalledWith('s1', 'artifact', 'r1');
+  if (inPage) expect(around).not.toHaveBeenCalled();
 });
 
 it('aísla borrador y selector de archivos tardío al alternar conversaciones', async () => {

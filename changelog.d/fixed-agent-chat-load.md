@@ -1,0 +1,1 @@
+- Agentes empieza a cargar el historial al abrir la vista y muestra primero los mensajes recientes. El navegador, el editor de Bots y los encargos programados se cargan al abrir sus paneles.
