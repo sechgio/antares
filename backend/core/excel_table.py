@@ -4,8 +4,11 @@ import math
 import re
 import sys
 from collections.abc import Iterable, Iterator, Sequence
+from importlib import import_module
+from io import StringIO
 from pathlib import Path
 from typing import IO, Any
+from zipfile import is_zipfile
 
 from backend.core.import_guard import serialized_import
 
@@ -71,11 +74,10 @@ def _cell_value(cell: Any) -> Any:
     return value
 
 
-def _sheet_rows(sheet: Any) -> list[list[Any]]:
+def _rectangular_rows(values: Iterable[list[Any]]) -> list[list[Any]]:
     rows: list[list[Any]] = []
     last_with_data = 0
-    for number, cells in enumerate(sheet.rows, 1):
-        row = [_cell_value(cell) for cell in cells]
+    for number, row in enumerate(values, 1):
         while row and (row[-1] is None or row[-1] == ""):
             row.pop()
         if row:
@@ -86,6 +88,37 @@ def _sheet_rows(sheet: Any) -> list[list[Any]]:
     for row in rows:
         row.extend([None] * (width - len(row)))
     return rows
+
+
+def _xls_rows(path: Path) -> list[list[Any]]:
+    with serialized_import():
+        xlrd = import_module("xlrd")
+        compdoc = import_module("xlrd.compdoc")
+
+    try:
+        workbook = xlrd.open_workbook(str(path), on_demand=True, ragged_rows=True, logfile=StringIO())
+    except (xlrd.XLRDError, compdoc.CompDocError) as exc:
+        raise ValueError("No se pudo leer el libro Excel; puede estar dañado o cifrado") from exc
+
+    def cell_value(cell: Any) -> Any:
+        kind, value = cell.ctype, cell.value
+        if kind == xlrd.XL_CELL_BOOLEAN:
+            return bool(value)
+        if kind == xlrd.XL_CELL_ERROR:
+            return _NAN
+        if kind == xlrd.XL_CELL_DATE:
+            return xlrd.xldate_as_datetime(value, workbook.datemode)
+        if kind == xlrd.XL_CELL_NUMBER and value.is_integer():
+            return int(value)
+        return value if value != "" else None
+
+    try:
+        if not workbook.nsheets:
+            return []
+        sheet = workbook.sheet_by_index(0)
+        return _rectangular_rows([cell_value(cell) for cell in sheet.row(index)] for index in range(sheet.nrows))
+    finally:
+        workbook.release_resources()
 
 
 def _header_names(cells: list[Any]) -> list[Any]:
@@ -144,35 +177,50 @@ def _infer_column(values: list[Any]) -> tuple[list[Any], str]:
     return [_NAN if _is_missing(value) else value for value in values], "object"
 
 
-def read_table(path: str | Path, *, as_text: bool = False) -> ExcelTable:
+def _table_values(body: list[list[Any]], width: int, *, preserve_text: bool) -> list[list[Any]]:
+    inferred = [_infer_column([row[i] for row in body]) for i in range(width)]
+    if {kind for _values, kind in inferred} == {"int", "float"}:
+        inferred = [([float(v) for v in values], "float") for values, _kind in inferred]
+    values = zip(*(column for column, _kind in inferred), strict=True)
+    if preserve_text:
+        return [
+            [original if isinstance(original, (str, bool)) else value for original, value in zip(raw, converted, strict=True)]
+            for raw, converted in zip(body, values, strict=True)
+        ]
+    return [list(row) for row in values]
+
+
+def read_table(path: str | Path, *, as_text: bool = False, preserve_text: bool = False) -> ExcelTable:
     """Primera hoja, con la cabecera en la primera fila.
 
     Cada columna toma un único tipo: si todos sus valores son numéricos, los
     textos numéricos pasan a número y un hueco la vuelve decimal. En una tabla
     solo numérica basta una columna decimal para que todas lo sean.
     """
-    with serialized_import():
-        from openpyxl import load_workbook
+    excel_path = Path(path)
+    is_legacy = excel_path.suffix.lower() == ".xls" and not is_zipfile(excel_path)
+    if is_legacy:
+        rows = _xls_rows(excel_path)
+    else:
+        with serialized_import():
+            from openpyxl import load_workbook
 
-    # Con una ruta, openpyxl en modo read_only mantiene el archivo abierto en Windows.
-    with Path(path).open("rb") as source:
-        workbook = load_workbook(source, read_only=True, data_only=True, keep_links=False)
-        try:
-            sheet = workbook.worksheets[0]
-            sheet.reset_dimensions()
-            rows = _sheet_rows(sheet)
-        finally:
-            workbook.close()
+        # Con una ruta, openpyxl en modo read_only mantiene el archivo abierto en Windows.
+        with excel_path.open("rb") as source:
+            workbook = load_workbook(source, read_only=True, data_only=True, keep_links=False)
+            try:
+                sheet = workbook.worksheets[0]
+                sheet.reset_dimensions()
+                rows = _rectangular_rows([_cell_value(cell) for cell in cells] for cells in sheet.rows)
+            finally:
+                workbook.close()
     if not rows:
         return ExcelTable([], [])
     columns = _header_names(rows[0])
     body = rows[1:]
     if as_text:
         return ExcelTable(columns, [[_NAN if _is_missing(v) else str(v) for v in row] for row in body])
-    inferred = [_infer_column([row[i] for row in body]) for i in range(len(columns))]
-    if {kind for _values, kind in inferred} == {"int", "float"}:
-        inferred = [([float(v) for v in values], "float") for values, _kind in inferred]
-    return ExcelTable(columns, [list(row) for row in zip(*(values for values, _kind in inferred), strict=True)])
+    return ExcelTable(columns, _table_values(body, len(columns), preserve_text=preserve_text))
 
 
 def write_table(target: str | Path | IO[bytes], columns: Sequence[str], rows: Iterable[Sequence[Any]]) -> int:

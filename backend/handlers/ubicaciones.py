@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from backend.core.exceptions import ValidationError
 from backend.core.observability import bind_context, log_event
 from backend.core.ubicaciones import cache as _ubic_cache
 from backend.core.ubicaciones import client as _ubic_client
@@ -86,8 +87,8 @@ def _manual_datos(manual_data: dict) -> dict[str, Any]:  # allowlist: dict[str, 
         "direccion": str(manual_data.get("direccion", "")).strip(),
         "localidad": str(manual_data.get("localidad", "")).strip(),
         "distrito": str(manual_data.get("distrito", "")).strip(),
-        "lat": _coerce_coord(manual_data.get("lat")),
-        "lon": _coerce_coord(manual_data.get("lon")),
+        "lat": _coerce_coord(manual_data.get("lat"), limit=90),
+        "lon": _coerce_coord(manual_data.get("lon"), limit=180),
     }
 
 
@@ -112,7 +113,9 @@ def _try_geocode(datos: dict, *, enabled: bool, country: str | None) -> tuple[fl
     )
     if not query:
         return None
-    return _ubic_geocode.geocode_address(query, country=country)
+    return _ubic_geocode.geocode_address(
+        query, country=country, require_street=bool(str(datos.get("direccion", "")).strip()),
+    )
 
 
 def _geocode_failure(datos: dict) -> dict[str, str]:
@@ -125,6 +128,18 @@ def _geocode_failure(datos: dict) -> dict[str, str]:
     }
 
 
+def _preview_coordinate_error(
+    datos: dict, *, geocode_enabled: bool, details: dict[str, int] | None,
+) -> ValueError | ValidationError:
+    message = "La fila no tiene coordenadas validas."
+    if geocode_enabled:
+        if _geocode_failure(datos)["motivo"] == "missing_address":
+            message = "La fila no tiene coordenadas ni una dirección para geocodificar."
+        else:
+            message = "No se pudo geocodificar la dirección; revise la dirección o la conexión."
+    return ValidationError(message, details=details) if details is not None else ValueError(message)
+
+
 @with_locale
 def handle_preview_ubicacion(payload: dict) -> dict[str, Any]:  # allowlist: dict[str, Any]
     excel_path = payload.get("excelPath")
@@ -135,6 +150,7 @@ def handle_preview_ubicacion(payload: dict) -> dict[str, Any]:  # allowlist: dic
     map_opts = _map_opts_from_payload(payload)
     custom_styles = payload.get("customStyles") or None
     geocode_enabled, geocode_country = _geocode_opts_from_payload(payload)
+    row_details = None
 
     if not excel_path and not manual_data:
         raise ValueError("Falta la ruta del Excel o datos manuales.")
@@ -148,32 +164,29 @@ def handle_preview_ubicacion(payload: dict) -> dict[str, Any]:  # allowlist: dic
             raise ValueError("Falta la ruta del Excel o datos manuales.")
         df, (col_cod, col_dir, col_loc, col_dist, col_lat, col_lon) = _load_excel_data(excel_path)
         total_filas = len(df)
+        row_details = {"total_filas": total_filas}
 
         if (col_lat is None or col_lon is None) and not (
             geocode_enabled and _has_address_columns(col_dir, col_loc, col_dist)
         ):
             raise ValueError("El Excel debe tener columnas 'latitud' y 'longitud'.")
 
-        if row_index >= total_filas:
-            raise ValueError("No hay mas filas para previsualizar.")
+        if not 0 <= row_index < total_filas:
+            raise ValidationError("No hay mas filas para previsualizar.", details=row_details)
 
         row = df.record(row_index)
         datos = _extract_row_data(row, row_index, col_cod, col_dir, col_loc, col_dist, col_lat, col_lon)
         excel_ctx = _sync_excel_context(excel_path)
 
-    lat = _coerce_coord(datos["lat"])
-    lon = _coerce_coord(datos["lon"])
+    lat = _coerce_coord(datos["lat"], limit=90)
+    lon = _coerce_coord(datos["lon"], limit=180)
     if lat is None or lon is None:
         geocoded = _try_geocode(datos, enabled=geocode_enabled, country=geocode_country)
         if geocoded is not None:
             lat, lon = geocoded
             datos["_geocoded_by"] = "nominatim"
     if lat is None or lon is None:
-        if geocode_enabled:
-            if _geocode_failure(datos)["motivo"] == "missing_address":
-                raise ValueError("La fila no tiene coordenadas ni una dirección para geocodificar.")
-            raise ValueError("No se pudo geocodificar la dirección; revise la dirección o la conexión.")
-        raise ValueError("La fila no tiene coordenadas validas.")
+        raise _preview_coordinate_error(datos, geocode_enabled=geocode_enabled, details=row_details)
     datos["lat"] = lat
     datos["lon"] = lon
 
@@ -233,6 +246,11 @@ def handle_preview_ubicacion(payload: dict) -> dict[str, Any]:  # allowlist: dic
     return data
 
 
+def _omitted_row_count(total: int, valid: int) -> dict[str, int]:
+    omitted = total - valid
+    return {"omitidasSinCoordenadas": omitted} if omitted > 0 else {}
+
+
 @with_locale
 def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: dict[str, Any]
     excel_path = payload.get("excelPath")
@@ -250,6 +268,7 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
     os.makedirs(output_dir, exist_ok=True)
 
     valid_rows: list[dict] = []
+    total_filas = 1
     geocodificados = 0
     geocode_failures: list[dict[str, str]] = []
 
@@ -269,6 +288,7 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
         if not isinstance(excel_path, str) or not excel_path:
             raise ValueError("Faltan rutas de entrada/salida o datos manuales.")
         df, (col_cod, col_dir, col_loc, col_dist, col_lat, col_lon) = _load_excel_data(excel_path)
+        total_filas = len(df)
 
         if (col_lat is None or col_lon is None) and not (
             geocode_enabled and _has_address_columns(col_dir, col_loc, col_dist)
@@ -277,8 +297,8 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
 
         for index, row in df.records():
             datos = _extract_row_data(row, index, col_cod, col_dir, col_loc, col_dist, col_lat, col_lon)
-            lat = _coerce_coord(datos["lat"])
-            lon = _coerce_coord(datos["lon"])
+            lat = _coerce_coord(datos["lat"], limit=90)
+            lon = _coerce_coord(datos["lon"], limit=180)
             if lat is None or lon is None:
                 geocoded = _try_geocode(datos, enabled=geocode_enabled, country=geocode_country)
                 if geocoded is not None:
@@ -293,6 +313,7 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
             datos["lon"] = lon
             valid_rows.append(datos)
 
+    omitted_rows = _omitted_row_count(total_filas, len(valid_rows))
     if not valid_rows:
         if geocode_enabled and geocode_failures:
             return {
@@ -303,11 +324,12 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
                 "consolidatedPath": None,
                 "geocodificados": 0,
                 "geocodeFailures": geocode_failures,
+                **omitted_rows,
             }
         raise ValueError("No hay filas con coordenadas validas para generar.")
 
     if not consolidado:
-        used_stems: dict[str, int] = {}
+        used_stems = {entry.stem.casefold(): 1 for entry in Path(output_dir).iterdir() if entry.suffix.lower() == ".pdf"}
         for row_data in valid_rows:
             row_data["_out_filename"] = _unique_pdf_filename(row_data["cod_componente"], used_stems)
 
@@ -325,7 +347,7 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
         try:
             if not consolidado:
                 out_path = os.path.join(output_dir, d["_out_filename"])
-                generar_imagen_ubicacion(d, out_path, formato, map_opts=map_opts, custom_styles=custom_styles)
+                generar_imagen_ubicacion(d, out_path, formato, map_opts=map_opts, custom_styles=custom_styles, overwrite=False)
                 ok = True
                 return (True, None)
             if consolidated_temp_dir is None:
@@ -421,6 +443,7 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
         "outputDir": output_dir,
         "consolidado": consolidado,
         "consolidatedPath": consolidated_path,
+        **omitted_rows,
     }
     if geocode_enabled:
         result["geocodificados"] = geocodificados

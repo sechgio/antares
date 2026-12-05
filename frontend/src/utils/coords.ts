@@ -3,8 +3,11 @@ type ParsedCoords = { lat: string; lon: string };
 const COORD_PART = /^-?\d+(\.\d+)?$/;
 
 export function isValidCoord(value: string): boolean {
-  const trimmed = value.trim();
-  return trimmed.length > 0 && COORD_PART.test(trimmed);
+  return COORD_PART.test(value.trim());
+}
+
+export function hasValidCoordinates(lat: string, lon: string): boolean {
+  return isValidCoord(lat) && isValidCoord(lon) && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lon)) <= 180;
 }
 
 export function parseCombinedCoords(value: string): ParsedCoords | null {
@@ -13,8 +16,7 @@ export function parseCombinedCoords(value: string): ParsedCoords | null {
 
   const latPart = value.slice(0, commaIndex).trim();
   const lonPart = value.slice(commaIndex + 1).trim();
-  if (!latPart || !lonPart) return null;
-  if (!COORD_PART.test(latPart) || !COORD_PART.test(lonPart)) return null;
+  if (!hasValidCoordinates(latPart, lonPart)) return null;
 
   return { lat: latPart, lon: lonPart };
 }

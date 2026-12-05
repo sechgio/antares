@@ -62,6 +62,7 @@ export interface GenerarUbicacionesParams {
 export interface GenerarUbicacionesData {
   generados: number;
   fallidos: number;
+  omitidasSinCoordenadas?: number;
   outputDir: string;
   consolidado: boolean;
   consolidatedPath: string | null;

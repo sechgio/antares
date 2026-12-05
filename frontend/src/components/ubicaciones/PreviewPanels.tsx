@@ -71,7 +71,7 @@ export const RealPreviewPanel: React.FC<{
     distrito: string;
   };
 }> = ({
-  preview,
+  preview: activePreview,
   loading,
   error,
   rowIndex,
@@ -83,16 +83,8 @@ export const RealPreviewPanel: React.FC<{
   inputMode = 'excel',
   manualData,
 }) => {
-  const meta = inputMode === 'manual' && manualData
-    ? manualData
-    : preview
-      ? {
-          cod_componente: preview.cod_componente,
-          direccion: preview.direccion,
-          localidad: preview.localidad,
-          distrito: preview.distrito,
-        }
-      : null;
+  const preview = activePreview?.row_index === rowIndex ? activePreview : null;
+  const meta = inputMode === 'manual' && manualData ? manualData : preview;
   const showMeta = meta && (
     meta.cod_componente || meta.direccion || meta.localidad || meta.distrito
   );
@@ -231,11 +223,16 @@ export const ResultPanel: React.FC<{ result: Result; outputDir: string }> = ({ r
   if (!result) return null;
 
   if (result.success) {
-    const isConsolidado = result.data?.consolidado;
     const generados = result.data?.generados ?? 0;
+    const isConsolidado = result.data?.consolidado && generados > 0;
     const fallidos = result.data?.fallidos ?? 0;
     const geocodeFailures = result.data?.geocodeFailures ?? [];
-    const allFailed = generados === 0 && (fallidos > 0 || geocodeFailures.length > 0);
+    const omitidas = Math.max(0, (result.data?.omitidasSinCoordenadas ?? 0) - geocodeFailures.length);
+    const allFailed = generados === 0 && fallidos + omitidas + geocodeFailures.length > 0;
+    const omissionWarnings = [
+      { count: fallidos, reason: 'por error' },
+      { count: omitidas, reason: 'por falta de coordenadas válidas' },
+    ].filter(({ count }) => count > 0);
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8">
         <div className={`w-16 h-16 rounded-full flex items-center justify-center mb-5 ${allFailed ? 'bg-[color:color-mix(in_srgb,var(--accent-yellow)_15%,transparent)]' : 'bg-[color:color-mix(in_srgb,var(--accent-green)_15%,transparent)]'}`}>
@@ -261,11 +258,11 @@ export const ResultPanel: React.FC<{ result: Result; outputDir: string }> = ({ r
             </>
           )}
         </p>
-        {fallidos > 0 && (
-          <p className="text-base text-accent-yellow mb-5">
-            {fallidos} fila{fallidos !== 1 ? 's' : ''} omitida{fallidos !== 1 ? 's' : ''} por error
+        {omissionWarnings.map(({ count, reason }) => (
+          <p className="text-base text-accent-yellow mb-5" key={reason}>
+            {count} {count === 1 ? 'fila omitida' : 'filas omitidas'} {reason}
           </p>
-        )}
+        ))}
         {(result.data?.geocodificados ?? 0) > 0 && (
           <p className="text-sm text-[var(--text-muted)] mb-5 -mt-3">
             {result.data!.geocodificados} {result.data!.geocodificados !== 1 ? 'ubicaciones' : 'ubicación'} resuelta{result.data!.geocodificados !== 1 ? 's' : ''} desde dirección

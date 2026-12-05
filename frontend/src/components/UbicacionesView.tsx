@@ -16,9 +16,9 @@ import { SegmentedControl } from './ui/SegmentedControl';
 import { api } from '../api';
 import { useToast } from '../hooks/useToast';
 import { useLocalStorageState } from '../hooks/useLocalStorageState';
-import { stageFileForIpc } from '../utils/stageFile';
+import { acquireStagedFile, type StagedFileHandle } from '../utils/stageFile';
 import { errorMessage } from '../utils/errors';
-import { parseCombinedCoords, isValidCoord } from '../utils/coords';
+import { hasValidCoordinates, parseCombinedCoords } from '../utils/coords';
 import { DesignPanel } from './ubicaciones/DesignPanel';
 import { ManualEntryForm } from './ubicaciones/ManualEntryForm';
 import { EmptyPreviewPanel, RealPreviewPanel, ResultPanel } from './ubicaciones/PreviewPanels';
@@ -79,8 +79,6 @@ export const UbicacionesView: React.FC = () => {
   const [result, setResult] = useState<Result>(null);
   const [isDragging, setIsDragging] = useState(false);
 
-  const [excelPath, setExcelPath] = useState<string>('');
-
   const [zoom, setZoom] = useLocalStorageState<number>(LS_ZOOM, {
     parse: (s) => (s ? parseInt(s, 10) : 18),
     fallback: 18,
@@ -126,12 +124,10 @@ export const UbicacionesView: React.FC = () => {
       scheduleStylePreview,
       scheduleMapRefetch,
       clearPreview,
-      resetPreview,
-      invalidateFetches,
     },
-    refs: { excelFileRef, lastParamsRef, prevFormatoRef },
+    refs: { lastParamsRef, prevFormatoRef },
   } = useUbicacionesPreview({
-    excelPath,
+    excelFile,
     inputMode,
     manualData,
     formato,
@@ -168,10 +164,10 @@ export const UbicacionesView: React.FC = () => {
   const updateProvider = useCallback((newProvider: string) => {
     setProvider(newProvider);
     syncParams({ provider: newProvider });
-    if (excelPath || inputMode === 'manual') {
+    if (excelFile || inputMode === 'manual') {
       scheduleMapRefetch(50);
     }
-  }, [setProvider, syncParams, excelPath, inputMode, scheduleMapRefetch]);
+  }, [setProvider, syncParams, excelFile, inputMode, scheduleMapRefetch]);
 
   const handleApiKeyChange = useCallback((providerId: string, value: string) => {
     setApiKeys((prev) => {
@@ -185,20 +181,20 @@ export const UbicacionesView: React.FC = () => {
   const updateGeocode = useCallback((enabled: boolean) => {
     setGeocode(enabled);
     syncParams({ geocode: enabled });
-    if (!enabled && inputMode === 'manual' && (!isValidCoord(manualData.lat) || !isValidCoord(manualData.lon))) {
+    if (!enabled && inputMode === 'manual' && !hasValidCoordinates(manualData.lat, manualData.lon)) {
       clearPreview();
-    } else if (excelPath || inputMode === 'manual') {
+    } else if (excelFile || inputMode === 'manual') {
       scheduleMapRefetch(50);
     }
-  }, [setGeocode, syncParams, excelPath, inputMode, manualData, clearPreview, scheduleMapRefetch]);
+  }, [setGeocode, syncParams, excelFile, inputMode, manualData, clearPreview, scheduleMapRefetch]);
 
   const updateGeocodeCountry = useCallback((value: string) => {
     setGeocodeCountry(value);
     syncParams({ geocodeCountry: value });
-    if (geocode && (excelPath || inputMode === 'manual')) {
+    if (geocode && (excelFile || inputMode === 'manual')) {
       scheduleMapRefetch(300);
     }
-  }, [setGeocodeCountry, syncParams, geocode, excelPath, inputMode, scheduleMapRefetch]);
+  }, [setGeocodeCountry, syncParams, geocode, excelFile, inputMode, scheduleMapRefetch]);
 
   const resetStyles = useCallback(() => {
     setCustomStyles(DEFAULT_STYLES);
@@ -207,29 +203,18 @@ export const UbicacionesView: React.FC = () => {
   }, [setCustomStyles, syncParams, scheduleStylePreview]);
 
   const loadExcelFile = useCallback(
-    async (file: File) => {
-      const token = await stageFileForIpc(file);
-      if (!token) {
-        setExcelFile(null);
-        setExcelPath('');
-        resetPreview();
-        addToast({
-          message: 'No se pudo preparar el archivo Excel.',
-          type: 'error',
-        });
-        return;
-      }
-      excelFileRef.current = file;
+    (file: File) => {
       setExcelFile(file);
       setResult(null);
       clearPreview();
       setPreviewRowIndex(0);
+      setTotalFilas(0);
       prevFormatoRef.current = formato;
-      setExcelPath(token);
+      syncParams({ excelFile: file, previewRowIndex: 0 });
       setPreviewLoading(true);
-      triggerPreviewFetch(0, { excelPathOverride: token });
+      triggerPreviewFetch(0);
     },
-    [triggerPreviewFetch, formato, addToast, resetPreview, clearPreview, setPreviewRowIndex, setPreviewLoading, excelFileRef, prevFormatoRef],
+    [triggerPreviewFetch, formato, clearPreview, setPreviewRowIndex, setTotalFilas, setPreviewLoading, syncParams, prevFormatoRef],
   );
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -248,11 +233,9 @@ export const UbicacionesView: React.FC = () => {
   };
 
   const handleRemoveExcel = () => {
-    invalidateFetches();
-    excelFileRef.current = null;
     setExcelFile(null);
-    setExcelPath('');
-    resetPreview();
+    syncParams({ excelFile: null, previewRowIndex: 0 });
+    clearPreview();
     setResult(null);
     setPreviewRowIndex(0);
     setTotalFilas(0);
@@ -276,7 +259,7 @@ export const UbicacionesView: React.FC = () => {
 
   const handleGenerate = async () => {
     if (inputMode === 'excel' && !excelFile) return;
-    if (inputMode === 'manual' && (!manualData.lat || !manualData.lon) && !(geocode && hasManualAddress(manualData))) {
+    if (inputMode === 'manual' && !hasValidManualCoords && !manualCanGeocode) {
       setResult({ success: false, error: 'Ingresa latitud y longitud válidas' });
       return;
     }
@@ -285,19 +268,11 @@ export const UbicacionesView: React.FC = () => {
     setIsProcessing(true);
     setResult(null);
 
+    let stagedFile: StagedFileHandle | undefined;
     try {
       if (!window.electronAPI) {
         setResult({ success: false, error: 'API de Antares no disponible.' });
         return;
-      }
-
-      let path = '';
-      if (inputMode === 'excel' && excelFile) {
-        path = (await stageFileForIpc(excelFile)) || '';
-        if (!path) {
-          setResult({ success: false, error: 'No se pudo preparar el archivo Excel.' });
-          return;
-        }
       }
 
       const {
@@ -314,8 +289,12 @@ export const UbicacionesView: React.FC = () => {
         geocodeCountry: genGeocodeCountry,
       } = lastParamsRef.current;
 
+      if (genInputMode === 'excel' && excelFile) {
+        stagedFile = await acquireStagedFile(excelFile);
+        if (!stagedFile.token) throw new Error('No se pudo preparar el archivo Excel.');
+      }
       const response = await api.generarUbicaciones({
-        excelPath: genInputMode === 'excel' ? path : null,
+        excelPath: stagedFile?.token ?? null,
         outputDir: genOutputDir,
         formato: genFormato,
         consolidado: genOutputMode === 'consolidado',
@@ -331,45 +310,28 @@ export const UbicacionesView: React.FC = () => {
     } catch (err: unknown) {
       setResult({ success: false, error: errorMessage(err, 'Error desconocido') });
     } finally {
+      stagedFile?.release();
       setIsProcessing(false);
     }
   };
 
   const handleManualChange = (field: keyof typeof manualData, value: string) => {
     setResult(null);
-    if (field === 'lat') {
-      const parsed = parseCombinedCoords(value);
-      if (parsed) {
-        setManualData((prev) => {
-          const next = { ...prev, lat: parsed.lat, lon: parsed.lon };
-          syncParams({ manualData: next });
-          return next;
-        });
-        if (isValidCoord(parsed.lat) && isValidCoord(parsed.lon)) {
-          scheduleMapPreview(true);
-        } else {
-          clearPreview();
-        }
-        lonInputRef.current?.focus();
-        return;
-      }
+    const combinedCoords = field === 'lat' ? parseCombinedCoords(value) : null;
+    const next = { ...lastParamsRef.current.manualData, ...(combinedCoords ?? { [field]: value }) };
+    setManualData(next);
+    syncParams({ manualData: next });
+    if (combinedCoords) lonInputRef.current?.focus();
+
+    const validCoordinates = hasValidCoordinates(next.lat, next.lon);
+    if (!validCoordinates && !(geocode && hasManualAddress(next))) {
+      clearPreview();
+      return;
     }
-    setManualData((prev) => {
-      const next = { ...prev, [field]: value };
-      syncParams({ manualData: next });
-      return next;
-    });
     const isCoordChange = field === 'lat' || field === 'lon';
-    if (isCoordChange) {
-      const nextLat = field === 'lat' ? value : manualData.lat;
-      const nextLon = field === 'lon' ? value : manualData.lon;
-      if (isValidCoord(nextLat) && isValidCoord(nextLon)) {
-        scheduleMapPreview(false);
-      } else if (geocode && hasManualAddress(manualData)) {
-        scheduleMapPreview(false);
-      } else {
-        clearPreview();
-      }
+    if (isCoordChange || (!validCoordinates && field !== 'cod_componente')) {
+      clearPreview();
+      scheduleMapPreview(Boolean(combinedCoords));
       return;
     }
     scheduleTextPreview();
@@ -379,7 +341,8 @@ export const UbicacionesView: React.FC = () => {
     if (previewRowIndex > 0) {
       const newIndex = previewRowIndex - 1;
       setPreviewRowIndex(newIndex);
-      schedulePreview(newIndex);
+      syncParams({ previewRowIndex: newIndex });
+      triggerPreviewFetch(newIndex);
     }
   };
 
@@ -387,11 +350,12 @@ export const UbicacionesView: React.FC = () => {
     if (totalFilas > 0 && previewRowIndex < totalFilas - 1) {
       const newIndex = previewRowIndex + 1;
       setPreviewRowIndex(newIndex);
-      schedulePreview(newIndex);
+      syncParams({ previewRowIndex: newIndex });
+      triggerPreviewFetch(newIndex);
     }
   };
 
-  const hasValidManualCoords = isValidCoord(manualData.lat) && isValidCoord(manualData.lon);
+  const hasValidManualCoords = hasValidCoordinates(manualData.lat, manualData.lon);
   const manualCanGeocode = geocode && hasManualAddress(manualData);
   const canGenerate = (inputMode === 'excel' ? !!excelFile : hasValidManualCoords || manualCanGeocode) && !!outputDir && !isProcessing;
   const folderName = outputDir ? outputDir.split('\\').pop() || outputDir.split('/').pop() : '';
@@ -425,14 +389,11 @@ export const UbicacionesView: React.FC = () => {
                   setInputMode(nextMode);
                   syncParams({ inputMode: nextMode });
                   setResult(null);
-                  if (nextMode === 'excel' && excelPath) {
+                  clearPreview();
+                  if (nextMode === 'excel' && excelFile) {
                     schedulePreview(previewRowIndex);
-                  } else if (nextMode === 'manual') {
-                    if ((isValidCoord(manualData.lat) && isValidCoord(manualData.lon)) || manualCanGeocode) {
-                      schedulePreview(0);
-                    } else {
-                      clearPreview();
-                    }
+                  } else if (nextMode === 'manual' && (hasValidManualCoords || manualCanGeocode)) {
+                    schedulePreview(0);
                   }
                 }}
                 options={[
@@ -509,22 +470,24 @@ export const UbicacionesView: React.FC = () => {
                   </span>
                 </label>
                 {geocode && (
-                  <div className="flex items-center gap-2 pl-5">
-                    <label htmlFor="ubicaciones-geocode-country" className="text-2xs font-semibold text-[var(--text-muted)] uppercase shrink-0 tracking-eyebrow">
-                      País (ISO)
-                    </label>
-                    <input
-                      id="ubicaciones-geocode-country"
-                      type="text"
-                      value={geocodeCountry}
-                      onChange={(e) => updateGeocodeCountry(e.target.value)}
-                      className="bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-sm text-xs px-2 py-1 text-[var(--text-primary)] w-16 outline-none focus:border-[var(--accent-primary)] transition-colors"
-                      placeholder="pe"
-                      maxLength={30}
-                    />
-                    <span className="text-2xs text-[var(--text-muted)] leading-tight">
-                      Envía la dirección a Nominatim y conserva la consulta en caché local. Úsalo solo en lotes ocasionales; evita datos personales o confidenciales. © OpenStreetMap contributors.
-                    </span>
+                  <div className="space-y-1 pl-5">
+                    <div className="flex items-center gap-2">
+                      <label htmlFor="ubicaciones-geocode-country" className="text-2xs font-semibold text-[var(--text-muted)] uppercase shrink-0 tracking-eyebrow">
+                        País (ISO)
+                      </label>
+                      <input
+                        id="ubicaciones-geocode-country"
+                        type="text"
+                        value={geocodeCountry}
+                        onChange={(e) => updateGeocodeCountry(e.target.value)}
+                        className="bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-sm text-xs px-2 py-1 text-[var(--text-primary)] w-16 outline-none focus:border-[var(--accent-primary)] transition-colors"
+                        placeholder="pe"
+                        maxLength={30}
+                      />
+                    </div>
+                    <p className="text-2xs text-[var(--text-muted)] leading-tight">
+                      Envía a Nominatim · © OpenStreetMap contributors
+                    </p>
                   </div>
                 )}
               </div>
@@ -632,7 +595,7 @@ export const UbicacionesView: React.FC = () => {
             preview={preview}
             loading={isPreviewLoading()}
             error={previewError}
-            rowIndex={previewRowIndex}
+            rowIndex={inputMode === 'excel' ? previewRowIndex : 0}
             totalFilas={inputMode === 'excel' ? totalFilas : 1}
             isProcessing={isProcessing}
             onPrev={handlePrevRow}

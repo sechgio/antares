@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import re
+import unicodedata
 from io import BytesIO
 from typing import Any, cast
 
@@ -48,7 +50,7 @@ _PIN_TIP_X_RATIO = 0.4846
 _PIN_TIP_RATIO = 0.7432
 _MAP_OVERLAY_ALPHA = 120
 _BG_RGB = (246, 246, 246)
-_MAP_CAPTURE_VERSION = 5
+_MAP_CAPTURE_VERSION = 6
 _FOOTER_LAYOUT_VERSION = 2
 
 
@@ -205,11 +207,15 @@ def _output_pdf_filename(cod_componente: str) -> str:
 
 def _unique_pdf_filename(cod_componente: str, used_stems: dict[str, int]) -> str:
     stem = sanitizar_nombre(str(cod_componente)) or "ubicacion"
-    count = used_stems.get(stem, 0)
-    used_stems[stem] = count + 1
-    if count == 0:
-        return f"{stem}.pdf"
-    return f"{stem}_{count + 1}.pdf"
+    key = stem.casefold()
+    count = used_stems.get(key, 0)
+    candidate = stem
+    while candidate.casefold() in used_stems:
+        count += 1
+        candidate = f"{stem}_{count}"
+    used_stems[key] = max(1, count)
+    used_stems.setdefault(candidate.casefold(), 1)
+    return f"{candidate}.pdf"
 
 
 def _split_coord_column(df: Any, column: str) -> tuple[str, str]:
@@ -219,18 +225,31 @@ def _split_coord_column(df: Any, column: str) -> tuple[str, str]:
     return "lat_tmp", "lon_tmp"
 
 
+def _column_words(header: str) -> tuple[str, ...]:
+    ascii_header = unicodedata.normalize("NFKD", header).encode("ascii", "ignore").decode("ascii")
+    return tuple(re.findall(r"[a-z0-9]+", ascii_header.lower()))
+
+
+def _match_column(headers: dict[str, tuple[str, ...]], aliases: set[str]) -> str | None:
+    exact = next((column for column, words in headers.items() if " ".join(words) in aliases), None)
+    if exact is not None:
+        return exact
+    return next((column for column, words in headers.items() if aliases.intersection(words)), None)
+
+
 def _parse_excel_columns(df: Any) -> tuple[Any, ...]:
     df.columns = [str(c).strip().lower() for c in df.columns]
-
-    col_cod = next((c for c in df.columns if "cod" in c or "componente" in c), None)
-    col_dir = next((c for c in df.columns if "direcci" in c), None)
-    col_loc = next((c for c in df.columns if "localidad" in c or "urb" in c), None)
-    col_dist = next((c for c in df.columns if "distrito" in c), None)
-    col_lat = next((c for c in df.columns if "lat" in c), None)
-    col_lon = next((c for c in df.columns if "lon" in c), None)
+    headers = {column: _column_words(column) for column in df.columns}
+    col_cod = _match_column(headers, {"cod componente", "codigo componente", "codigo de componente", "componente"})
+    col_cod = col_cod or _match_column(headers, {"cod", "codigo"})
+    col_dir = _match_column(headers, {"direccion", "direcciones"})
+    col_loc = _match_column(headers, {"localidad", "urbanizacion", "urb"})
+    col_dist = _match_column(headers, {"distrito"})
+    col_lat = _match_column(headers, {"latitud", "latitude", "lat"})
+    col_lon = _match_column(headers, {"longitud", "longitude", "lon", "lng", "long"})
 
     if not col_lat or not col_lon:
-        col_coord = next((c for c in df.columns if "coord" in c or "link" in c), None)
+        col_coord = _match_column(headers, {"coord", "coords", "coordenadas", "coordinates", "link"})
         if col_coord:
             col_lat, col_lon = _split_coord_column(df, col_coord)
         else:
@@ -404,12 +423,14 @@ def generar_imagen_ubicacion(
     formato: str,
     map_opts: dict[str, Any] | None = None,  # allowlist: dict[str, Any]
     custom_styles: dict | None = None,
+    *,
+    overwrite: bool = True,
 ) -> None:
     final_img = render_imagen_ubicacion(datos, formato, map_opts=map_opts, custom_styles=custom_styles)
     try:
         rgb = final_img.convert("RGB")
         try:
-            with atomic_output_file(output_path, extension=None, overwrite=True, write_token=True) as target:
+            with atomic_output_file(output_path, extension=None, overwrite=overwrite, write_token=True) as target:
                 rgb.save(target.tmp_path, "PDF", resolution=300.0)
         finally:
             rgb.close()

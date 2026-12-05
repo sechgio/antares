@@ -20,7 +20,6 @@ from backend.core.excel_table import ExcelTable, read_table
 from backend.core.observability import bind_context
 from backend.core.ubicaciones.client import (
     _MAP_ZOOM,
-    _coord_key,
     _resolve_api_key,
     _resolve_provider,
     fetch_static_map,
@@ -230,8 +229,8 @@ def _map_cache_key(
     preview: bool,
     map_opts: dict[str, Any] | None = None,  # allowlist: dict[str, Any]
 ) -> tuple[Any, ...]:
-    cap_w, cap_h = _map_capture_size(formato, preview=preview)
-    return (_MAP_CAPTURE_VERSION, *_coord_key(lat, lon), formato, cap_w, cap_h, *_map_opts_fingerprint(map_opts))
+    cap_w, cap_h = _map_capture_size(formato)
+    return (_MAP_CAPTURE_VERSION, lat, lon, formato, cap_w, cap_h, *_map_opts_fingerprint(map_opts))
 
 
 def _screenshot_has_map_tiles(screenshot_bytes: bytes) -> bool:
@@ -282,7 +281,7 @@ def _load_excel_data(excel_path: str) -> tuple[Any, tuple[Any, ...]]:
         if cached and cached[0] == signature:
             _excel_cache.move_to_end(cache_key)
             return cached[1], cached[2]
-    df = read_table(excel_path)
+    df = read_table(excel_path, preserve_text=True)
     cols = _parse_excel_columns(df)
     entry_bytes = _estimate_excel_cache_bytes(df)
     with _cache_lock:
@@ -313,7 +312,8 @@ def _manual_preview_ctx(datos: dict) -> tuple[Any, ...]:
     lon = float(datos["lon"])
     return (
         "manual",
-        *_coord_key(lat, lon),
+        lat,
+        lon,
         str(datos.get("cod_componente", "")),
         str(datos.get("direccion", "")),
         str(datos.get("localidad", "")),
@@ -357,7 +357,7 @@ def _get_cached_map_screenshot(
     if not is_owner:
         return pending.result()
 
-    cap_w, cap_h = _map_capture_size(formato, preview=preview)
+    cap_w, cap_h = _map_capture_size(formato)
     provider = _resolve_provider(map_opts)
     try:
         zoom = int(map_opts["zoom"]) if map_opts and map_opts.get("zoom") is not None else _MAP_ZOOM
@@ -456,6 +456,14 @@ def _encode_preview_data(
     }
 
 
+def _cache_rendered_preview(cache_key: tuple[Any, ...], data: dict, screenshot_bytes: bytes) -> None:
+    if not _screenshot_has_map_tiles(screenshot_bytes):
+        return
+    with _cache_lock:
+        _preview_composed_cache[cache_key] = data
+        _trim_cache(_preview_composed_cache, _MAX_COMPOSED_CACHE)
+
+
 def _compose_and_cache_preview(
     excel_ctx: tuple[str, tuple[int, int, int]] | tuple[Any, ...],
     row_index: int,
@@ -476,9 +484,7 @@ def _compose_and_cache_preview(
     )
     styles_hash = json.dumps(custom_styles, sort_keys=True) if custom_styles else ""
     cache_key = _composed_preview_key(excel_ctx, row_index, formato, styles_hash, map_opts)
-    with _cache_lock:
-        _preview_composed_cache[cache_key] = data
-        _trim_cache(_preview_composed_cache, _MAX_COMPOSED_CACHE)
+    _cache_rendered_preview(cache_key, data, screenshot_bytes)
     return data
 
 
