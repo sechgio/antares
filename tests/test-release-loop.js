@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { execFileSync, execSync } = require('child_process');
+const { execFileSync, execSync, spawnSync } = require('child_process');
 
 const { assert, finish, makeTempDir } = require('./helpers/harness');
 
@@ -52,16 +52,55 @@ function run() {
   }
 
   const bumpDir = makeTempDir('antares-bump-version-');
+  const bumpScript = path.join(ROOT, 'scripts', 'bump-version.js');
   const packagePath = path.join(bumpDir, 'package.json');
   const changelogPath = path.join(bumpDir, 'CHANGELOG.md');
   const changelog = '# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- Pending fix\n';
   fs.writeFileSync(packagePath, JSON.stringify({ version: '1.2.3' }));
   fs.writeFileSync(changelogPath, changelog);
 
-  execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'bump-version.js'), 'patch'], { cwd: bumpDir });
+  execFileSync(process.execPath, [bumpScript, 'patch'], { cwd: bumpDir });
 
   assert(JSON.parse(fs.readFileSync(packagePath, 'utf8')).version === '1.2.4', 'bump updates the package version');
   assert(fs.readFileSync(changelogPath, 'utf8') === changelog, 'bump leaves the manually edited changelog intact');
+
+  const history = '\r\n## [1.2.4] — 2026-12-02\r\n\r\n### Changed\r\n\r\n- Published note\r\n';
+  const original = changelog.replace(/\n/g, '\r\n') + history;
+  fs.writeFileSync(changelogPath, original);
+  const notesDir = path.join(bumpDir, 'changelog.d');
+  fs.mkdirSync(notesDir);
+  const fix = path.join(notesDir, 'fixed-another-fix.md');
+  const feature = path.join(notesDir, 'added-new-feature.md');
+  fs.writeFileSync(fix, '- Another fix\r\n');
+  fs.writeFileSync(feature, '<!-- Omitted feature -->\n');
+  const invalid = spawnSync(process.execPath, [bumpScript, 'patch'], { cwd: bumpDir, encoding: 'utf8' });
+  assert(
+    invalid.status === 1 &&
+      invalid.stderr.includes('added-new-feature.md') &&
+      JSON.parse(fs.readFileSync(packagePath, 'utf8')).version === '1.2.4' &&
+      fs.readFileSync(changelogPath, 'utf8') === original &&
+      fs.existsSync(fix),
+    'A malformed fragment stops the bump before changing the changelog or version',
+  );
+  fs.writeFileSync(feature, '- New feature\n');
+  execFileSync(process.execPath, [bumpScript, 'patch'], { cwd: bumpDir });
+  const updated = fs.readFileSync(changelogPath, 'utf8');
+  assert(
+    /## \[Unreleased\]\r\n\r\n## \[1\.2\.5\] — \d{4}-\d{2}-\d{2}/.test(updated) &&
+      updated.includes('### Fixed\r\n\r\n- Pending fix\r\n- Another fix') &&
+      updated.includes('### Added\r\n\r\n- New feature') &&
+      updated.endsWith(history),
+    'Bump groups fragments and existing pending notes in the dated release and preserves prior releases',
+  );
+  assert(fs.readdirSync(notesDir).length === 0, 'Bump removes the incorporated fragments');
+
+  fs.writeFileSync(packagePath, JSON.stringify({ version: '1.2.4' }));
+  fs.writeFileSync(fix, '- Another fix\r\n');
+  execFileSync(process.execPath, [bumpScript, 'patch'], { cwd: bumpDir });
+  assert(
+    fs.readdirSync(notesDir).length === 0 && fs.readFileSync(changelogPath, 'utf8') === updated,
+    'Retry after writing the release finishes consuming notes without duplicating them',
+  );
 
   finish();
 }
