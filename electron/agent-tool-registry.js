@@ -354,7 +354,7 @@ function profileFilter(profile) {
 }
 
 async function profileToolFilter(session) {
-  return profileFilter(await sessionProfile(session));
+  return require('./agent-memory-trace').filterMemoryTools(session, profileFilter(await sessionProfile(session)), MEMORY_TOOLS);
 }
 
 function localDay(now = Date.now()) {
@@ -467,7 +467,7 @@ function profileInitialTools(profile, specs) {
 async function toolEnabled(sessionId, name, context) {
   const session = (await sessions())[sessionId];
   const profile = await sessionProfile(session);
-  const allows = profileFilter(profile);
+  const allows = require('./agent-memory-trace').filterMemoryTools(session, profileFilter(profile), MEMORY_TOOLS);
   if (allows?.(name) === false && !require('./agent-profiles').allowsPendingOnboardingSave(session, profile, name)) return false;
   const conv = await conversation(sessionId);
   return (await conv.agent(context)).tools.some((tool) => tool.name === name);

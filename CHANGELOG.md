@@ -9,7 +9,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Agent prioriza la herramienta de la operación y verifica la cuenta solicitada al leer Google Sheets. Una cesión del navegador conserva el turno y la pestaña abiertos hasta que pulses «Continuar». El detalle del turno muestra la vía empleada.
+- El menú de cada respuesta de Agent abre «Memoria consultada». Muestra la versión enviada al modelo y permite corregir o desactivar los recuerdos que administra el usuario desde esa conversación.
 - Canvas: el lienzo es infinito. Dibujar, seleccionar con recuadro, lazo, curvar y cortar funcionan también fuera de la hoja.
 - Servidores MCP: un diálogo propio permite añadirlos pegando su configuración. En el chat, escribir `@conector` lo muestra como chip con su icono.
 - Una rutina puede encadenarse a un resultado nuevo o esperar a que verifiques una corrida concreta. El historial indica qué corridas quedan por verificar.
@@ -21,6 +21,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Notion, Linear, Jira, Todoist, Figma, GitLab, ClickUp, Airtable, Dropbox, Asana, HubSpot y Discord dan herramientas al agente desde su servidor MCP oficial. Al conectarlas, Antares descubre su autorización OAuth y se registra solo cuando el servicio lo permite; Asana, HubSpot y Discord piden el Client ID de tu app. Si ya tenías alguna conectada, vuelve a conectarla para activar sus herramientas.
 - Cada herramienta de un complemento o servidor MCP puede marcarse como Permitir, Preguntar o Bloquear, e indica si solo lee o también escribe.
 - Si una tarea necesita una app sin conectar, el agente muestra en el chat una tarjeta para conectarla y, una vez conectada, un botón para continuar.
+- Agent prioriza la herramienta de la operación y verifica la cuenta solicitada al leer Google Sheets. Una cesión del navegador conserva el turno y la pestaña abiertos hasta que pulses «Continuar». El detalle del turno muestra la vía empleada.
 - Habilidades: cada una tiene un monograma de color y al pulsarla se abre su descripción completa, su origen y la ubicación de su SKILL.md. En ventanas estrechas, unas pestañas dan acceso a Complementos y Habilidades.
 - Cada Bot sabe por escrito cuándo actuar y cuándo preguntarte.
 - Los Bots pueden darte un resumen matutino y avisarte solo cuando algo importa.
@@ -85,6 +86,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- El instalador completo de Windows pesa menos gracias a una compresión sin pérdida que conserva las actualizaciones diferenciales.
 - En Encargos puedes pausar y reanudar próximas corridas o detener la corrida en curso. Al detenerla, Antares indica qué se sabe sobre los cambios ya aplicados.
 - Antares abre en modo claro por defecto. Si ya elegiste Oscuro o Sistema y guardaste el tema, se conserva; «Restaurar» vuelve al modo claro. Guardar en Claro conserva los colores que usa Oscuro.
 - Canvas: moverse y hacer zoom con la rueda, el trackpad o arrastrando es más fluido. Las sombras y desenfoques ya no desaparecen mientras desplazas la vista.
@@ -258,6 +260,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Agent mantiene las indicaciones puntuales en el encargo aunque el modelo las reformule al intentar guardarlas. Corregir un recuerdo desde una respuesta abre un solo editor por consulta.
 - Canvas conserva una edición guardada localmente si la nube la rechaza y pide resolver el conflicto antes de reemplazarla. Si un borrado remoto falla, los demás documentos siguen sincronizándose.
 - Resolver un conflicto de Canvas y borrar el documento en seguida ya no permite que un guardado tardío vuelva a crearlo.
 - Canvas coordina la limpieza de imágenes con los guardados y conserva una copia del registro de imágenes pendientes si se corrompe.

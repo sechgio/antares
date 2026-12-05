@@ -36,6 +36,12 @@ assert.match(compaction, /session\.delegation/);
 
 assert.equal(typeof catalog.methods.agent_session_incognito_set, 'object');
 assert.equal(typeof catalog.methods.agent_memory_explain, 'object');
+const consulted = catalog.methods.agent_memory_consulted;
+assert.equal(consulted.handler, 'native:agent');
+assert.equal(consulted.validateNativeInput, true);
+assert.equal(consulted.inputSchema.additionalProperties, false);
+assert.deepEqual(Object.keys(consulted.inputSchema.properties).sort(), ['edit', 'message_id', 'session_id']);
+assert.equal(catalog.methods.agent_internal_memory_consulted.internal, true);
 assert.match(JSON.stringify(catalog.methods.agent_internal_memory_context.inputSchema.properties), /private_memory/);
 assert.match(JSON.stringify(catalog.methods.agent_internal_memory_context.inputSchema.properties), /incognito/);
 

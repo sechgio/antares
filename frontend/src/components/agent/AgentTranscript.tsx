@@ -141,6 +141,14 @@ export function AgentTranscript({
     showJump,
     announcement,
   } = transcript;
+  const memoryOrigin = (sourceSession: string, message: number) => {
+    if (sourceSession === sessionId) {
+      void visitHistory(message);
+      return;
+    }
+    transcript.setPendingTaskOrigin({ session: sourceSession, id: message, kind: 'message' });
+    selectSession(sourceSession);
+  };
   const liveSince = [...messages].reverse().find((message) => message.role === 'user')?.ts;
   return (
     <>
@@ -281,6 +289,8 @@ export function AgentTranscript({
                     sessionId={sessionId}
                     onPanelRespond={respondPanelStable}
                     onOpenModule={onOpenModule}
+                    memoryOrigin={messagesSessionId === sessionId && !session?.incognito &&
+                      activeProfile?.memory_scope !== 'none' ? memoryOrigin : undefined}
                     results={
                       results && (
                         <ArtifactList

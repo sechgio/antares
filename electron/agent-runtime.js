@@ -1690,7 +1690,7 @@ function skillsIndex(session, tools) {
   };
 }
 
-function memoryContext(session, text, profile) {
+function memoryContext(session, text, profile, workSessions) {
   return bridge('agent_internal_memory_context', {
     session_id: session.id,
     text,
@@ -1700,6 +1700,7 @@ function memoryContext(session, text, profile) {
     memory_scope: profile?.memory_scope ?? null,
     incognito: session.incognito === true,
     private_memory: !session.delegation,
+    work_session_ids: workSessions,
   });
 }
 
@@ -2247,6 +2248,7 @@ module.exports = {
     agent_inbox_list: () => require('./agent-work').inboxList(),
     agent_suggestion_dismiss: (params) => require('./agent-work').dismissSuggestion(params),
     agent_memory_share: memoryShare,
+    agent_memory_consulted: require('./agent-memory-trace').consultedMemory,
     agent_message_send: messageSend,
     agent_summary_resume: (params) => compactionPolicy.resumeSummary(params && params.session_id),
     agent_tools_list: toolsList,
