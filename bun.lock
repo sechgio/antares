@@ -29,6 +29,9 @@
   "trustedDependencies": [
     "electron",
   ],
+  "patchedDependencies": {
+    "app-builder-lib@26.17.0": "patches/app-builder-lib@26.17.0.patch",
+  },
   "overrides": {
     "@electron/get": "^5.1.0",
     "builder-util-runtime": "^9.7.0",

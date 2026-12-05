@@ -1,0 +1,19 @@
+diff --git a/out/fileTransformer.js b/out/fileTransformer.js
+index 79b42fe5..3ce1d8ec 100644
+--- a/out/fileTransformer.js
++++ b/out/fileTransformer.js
+@@ -71,3 +71,3 @@ function cleanupPackageJson(data, options) {
+                 (options.isRemovePackageKeywords && prop === "keywords") ||
+-                (options.isMain && prop === "devDependencies") ||
++                (options.isMain && (prop === "devDependencies" || prop === "patchedDependencies")) ||
+                 (!options.isMain && prop === "bugs") ||
+diff --git a/out/targets/differentialUpdateInfoBuilder.js b/out/targets/differentialUpdateInfoBuilder.js
+index 87f8a777..e61c0ebd 100644
+--- a/out/targets/differentialUpdateInfoBuilder.js
++++ b/out/targets/differentialUpdateInfoBuilder.js
+@@ -54,3 +54,4 @@ function configureDifferentialAwareArchiveOptions(archiveOptions) {
+      */
+-    archiveOptions.dictSize = 1;
++    // Keep per-file compression for blockmaps while giving large files a wider match window.
++    archiveOptions.dictSize = archiveOptions.compression === "maximum" ? 64 : 1;
+     // solid compression leads to a lot of changed blocks
