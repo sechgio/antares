@@ -23,6 +23,28 @@ describe('UbicacionesView ResultPanel', () => {
     expect(screen.getByText('1 fila omitida por error')).toBeInTheDocument();
   });
 
+  it('reports rows omitted for invalid coordinates separately from rendering failures', () => {
+    render(
+      <ResultPanel
+        result={{
+          success: true,
+          data: {
+            generados: 3,
+            fallidos: 1,
+            omitidasSinCoordenadas: 2,
+            consolidado: false,
+            consolidatedPath: null,
+            outputDir,
+          },
+        }}
+        outputDir={outputDir}
+      />,
+    );
+    expect(screen.getByText('3 PDFs')).toBeInTheDocument();
+    expect(screen.getByText('1 fila omitida por error')).toBeInTheDocument();
+    expect(screen.getByText('2 filas omitidas por falta de coordenadas válidas')).toBeInTheDocument();
+  });
+
   it('does not show a green check when every row failed', () => {
     render(<ResultPanel result={{ success: true, data: { generados: 0, fallidos: 5, consolidado: false } }} outputDir={outputDir} />);
     expect(screen.getByText('Proceso completado con errores')).toBeInTheDocument();
@@ -45,7 +67,8 @@ describe('UbicacionesView ResultPanel', () => {
           data: {
             generados: 0,
             fallidos: 0,
-            consolidado: false,
+            omitidasSinCoordenadas: 2,
+            consolidado: true,
             geocodeFailures: [
               { cod_componente: 'UBI-1', motivo: 'missing_address' },
               { cod_componente: 'UBI-2', motivo: 'not_found' },
@@ -58,6 +81,9 @@ describe('UbicacionesView ResultPanel', () => {
 
     expect(screen.getByText('Proceso completado con errores')).toBeInTheDocument();
     expect(screen.getByText('2 direcciones sin resolver')).toBeInTheDocument();
+    expect(screen.getByText('0 PDFs')).toBeInTheDocument();
+    expect(screen.queryByText('1 PDF consolidado')).not.toBeInTheDocument();
+    expect(screen.queryByText(/omitidas por falta de coordenadas/)).not.toBeInTheDocument();
     expect(screen.getByText(/UBI-1: sin dirección.*UBI-2: sin resultado o servicio no disponible/)).toBeInTheDocument();
   });
 

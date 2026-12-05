@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api } from '../../api';
-import { isValidCoord } from '../../utils/coords';
-import { stageFileForIpc } from '../../utils/stageFile';
+import { AntaresAPIError } from '../../api/core';
+import { hasValidCoordinates } from '../../utils/coords';
+import { acquireStagedFile, type StagedFileHandle } from '../../utils/stageFile';
 import {
   resolvePreviewImageSrc,
   type CustomStyles,
@@ -12,7 +13,7 @@ import {
 } from './ubicacionesTypes';
 
 interface UbicacionesPreviewDeps {
-  excelPath: string;
+  excelFile: File | null;
   inputMode: 'excel' | 'manual';
   manualData: ManualData;
   formato: 'vertical' | 'horizontal';
@@ -30,17 +31,21 @@ export function hasManualAddress(data: ManualData): boolean {
   return Boolean(data.direccion?.trim() || data.localidad?.trim() || data.distrito?.trim());
 }
 
+function previewErrorRowCount(error: unknown): number | undefined {
+  const count = error instanceof AntaresAPIError ? error.details?.total_filas : undefined;
+  return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+}
+
 type PreviewFetchOptions = {
   recomposeOnly?: boolean;
   softLoad?: boolean;
-  excelPathOverride?: string;
 };
 
 type LastParams = UbicacionesPreviewDeps & { previewRowIndex: number };
 
 export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
   const {
-    excelPath,
+    excelFile,
     inputMode,
     manualData,
     formato,
@@ -62,10 +67,9 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
 
   const fetchIdRef = useRef(0);
   const mountedRef = useRef(true);
-  const excelFileRef = useRef<File | null>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stylePreviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const mapPreviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stylePreviewTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const mapPreviewTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hasPreviewRef = useRef(false);
   const prevFormatoRef = useRef(formato);
 
@@ -77,7 +81,7 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
 
   useEffect(() => {
     lastParamsRef.current = {
-      excelPath,
+      excelFile,
       inputMode,
       manualData,
       formato,
@@ -91,7 +95,7 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
       geocodeCountry,
       previewRowIndex,
     };
-  }, [excelPath, inputMode, manualData, formato, outputDir, outputMode, customStyles, provider, zoom, apiKeys, geocode, geocodeCountry, previewRowIndex]);
+  }, [excelFile, inputMode, manualData, formato, outputDir, outputMode, customStyles, provider, zoom, apiKeys, geocode, geocodeCountry, previewRowIndex]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -103,9 +107,9 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
 
   useEffect(() => {
     return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      if (stylePreviewTimerRef.current) clearTimeout(stylePreviewTimerRef.current);
-      if (mapPreviewTimerRef.current) clearTimeout(mapPreviewTimerRef.current);
+      clearTimeout(debounceRef.current);
+      clearTimeout(stylePreviewTimerRef.current);
+      clearTimeout(mapPreviewTimerRef.current);
     };
   }, []);
 
@@ -119,7 +123,7 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
       options?: PreviewFetchOptions,
     ) => {
       const {
-        excelPath: pathFromState,
+        excelFile: currentFile,
         inputMode: currentInputMode,
         manualData: currentManualData,
         formato: currentFormato,
@@ -131,22 +135,14 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
         geocodeCountry: currentGeocodeCountry,
       } = lastParamsRef.current;
 
-      const path = options?.excelPathOverride ?? pathFromState;
-      if (currentInputMode === 'excel' && !path) return;
+      if (currentInputMode === 'excel' && !currentFile) return;
       if (
         currentInputMode === 'manual'
-        && (!isValidCoord(currentManualData.lat) || !isValidCoord(currentManualData.lon))
+        && !hasValidCoordinates(currentManualData.lat, currentManualData.lon)
         && !(currentGeocode && hasManualAddress(currentManualData))
       ) {
         return;
       }
-
-      let excelToken = path;
-      if (currentInputMode === 'excel' && excelFileRef.current) {
-        const fresh = await stageFileForIpc(excelFileRef.current);
-        if (fresh) excelToken = fresh;
-      }
-      if (currentInputMode === 'excel' && !excelToken) return;
 
       const myId = ++fetchIdRef.current;
       const softLoad =
@@ -155,9 +151,15 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
         setPreviewLoading(true);
       }
       setPreviewError(null);
+      let stagedFile: StagedFileHandle | undefined;
       try {
+        if (currentInputMode === 'excel' && currentFile) {
+          stagedFile = await acquireStagedFile(currentFile);
+          if (myId !== fetchIdRef.current) return;
+          if (!stagedFile.token) throw new Error('No se pudo preparar el archivo Excel.');
+        }
         const resp = await api.previewUbicacion({
-          excelPath: excelToken || null,
+          excelPath: stagedFile?.token ?? null,
           formato: currentFormato,
           rowIndex,
           recomposeOnly: options?.recomposeOnly === true,
@@ -186,8 +188,11 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
         hasPreviewRef.current = true;
       } catch (err: unknown) {
         if (myId !== fetchIdRef.current) return;
+        const rowCount = previewErrorRowCount(err);
+        if (rowCount !== undefined) setTotalFilas(rowCount);
         setPreviewError(err instanceof Error ? err.message : 'Error de conexion');
       } finally {
+        stagedFile?.release();
         if (myId === fetchIdRef.current) {
           setPreviewLoading(false);
         }
@@ -217,7 +222,6 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
           recomposeOnly: needsMapRefetch
             ? false
             : (options?.recomposeOnly ?? prev?.recomposeOnly ?? true),
-          excelPathOverride: options?.excelPathOverride ?? prev?.excelPathOverride,
         };
         return;
       }
@@ -240,10 +244,10 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
   );
 
   const scheduleStylePreview = useCallback(() => {
-    if (stylePreviewTimerRef.current) clearTimeout(stylePreviewTimerRef.current);
+    clearTimeout(stylePreviewTimerRef.current);
     stylePreviewTimerRef.current = setTimeout(() => {
-      const { excelPath: path, inputMode: mode } = lastParamsRef.current;
-      if (path || mode === 'manual') {
+      const { excelFile: file, inputMode: mode } = lastParamsRef.current;
+      if (file || mode === 'manual') {
         triggerPreviewFetch(undefined, { recomposeOnly: true, softLoad: true });
       }
     }, 32);
@@ -251,10 +255,10 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
 
   const scheduleMapRefetch = useCallback(
     (delayMs: number) => {
-      if (mapPreviewTimerRef.current) clearTimeout(mapPreviewTimerRef.current);
+      clearTimeout(mapPreviewTimerRef.current);
       mapPreviewTimerRef.current = setTimeout(() => {
-        const { excelPath: path, inputMode: mode } = lastParamsRef.current;
-        if (path || mode === 'manual') {
+        const { excelFile: file, inputMode: mode } = lastParamsRef.current;
+        if (file || mode === 'manual') {
           triggerPreviewFetch(undefined, { recomposeOnly: false, softLoad: true });
         }
       }, delayMs);
@@ -267,7 +271,7 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
       rowIndex: number,
       options?: PreviewFetchOptions & { debounceMs?: number },
     ) => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
+      clearTimeout(debounceRef.current);
       const { debounceMs, ...fetchOptions } = options ?? {};
       debounceRef.current = setTimeout(() => {
         triggerPreviewFetch(rowIndex, fetchOptions);
@@ -288,7 +292,7 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
   );
 
   useEffect(() => {
-    if (!excelPath && inputMode !== 'manual') {
+    if (!excelFile && inputMode !== 'manual') {
       setPreview(null);
       hasPreviewRef.current = false;
       setPreviewError(null);
@@ -297,13 +301,13 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
     if (prevFormatoRef.current === formato) return;
     prevFormatoRef.current = formato;
     triggerPreviewFetch(previewRowIndex, { recomposeOnly: true, softLoad: true });
-  }, [formato, excelPath, inputMode, previewRowIndex, triggerPreviewFetch]);
+  }, [formato, excelFile, inputMode, previewRowIndex, triggerPreviewFetch]);
 
   useEffect(() => {
     if (
       inputMode === 'manual'
       && (
-        (isValidCoord(manualData.lat) && isValidCoord(manualData.lon))
+        hasValidCoordinates(manualData.lat, manualData.lon)
         || (geocode && hasManualAddress(manualData))
       )
     ) {
@@ -312,18 +316,17 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
   }, []);
 
   const clearPreview = useCallback(() => {
+    fetchIdRef.current += 1;
+    hasPendingFetchRef.current = false;
+    pendingRowIndexRef.current = null;
+    pendingOptionsRef.current = null;
+    clearTimeout(debounceRef.current);
+    clearTimeout(stylePreviewTimerRef.current);
+    clearTimeout(mapPreviewTimerRef.current);
     setPreview(null);
     hasPreviewRef.current = false;
     setPreviewError(null);
-  }, []);
-
-  const resetPreview = useCallback(() => {
-    clearPreview();
     setPreviewLoading(false);
-  }, [clearPreview]);
-
-  const invalidateFetches = useCallback(() => {
-    fetchIdRef.current += 1;
   }, []);
 
   return {
@@ -340,9 +343,7 @@ export function useUbicacionesPreview(deps: UbicacionesPreviewDeps) {
       scheduleStylePreview,
       scheduleMapRefetch,
       clearPreview,
-      resetPreview,
-      invalidateFetches,
     },
-    refs: { excelFileRef, lastParamsRef, prevFormatoRef },
+    refs: { lastParamsRef, prevFormatoRef },
   };
 }
