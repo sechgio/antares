@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const { shared, ctx, conversation, requireSession, sessions, validation, wakeWaiters } = require('./agent-shared');
+const { isLegacyChild } = require('./agent-delegation-tools');
 
 const MAX_MEMBERS = 4;
 const MAX_ROUNDS = 3;
@@ -555,7 +556,7 @@ async function createRoom(state, args, parentId) {
   const map = await sessions();
   for (const id of ids) {
     const member = map[id];
-    if (!member || member.deleted || !member.delegation || member.delegation.parent_session_id !== parentId) {
+    if (!isLegacyChild(member, parentId)) {
       throw validation(`La conversación ${id} no es una delegación de esta conversación`);
     }
     if (!ACTIVE_DELEGATION.has(member.delegation.status)) {

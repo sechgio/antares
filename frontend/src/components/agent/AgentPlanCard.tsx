@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronDown, CircleArrowRight, CircleCheck, CircleDashed, CircleX } from 'lucide-react';
 import type { AgentPlan } from '../../api/agentApi';
 
@@ -44,10 +44,12 @@ function currentPlanStep(steps: AgentPlan['steps']) {
     ?? steps[steps.length - 1];
 }
 
-export function PlanCard({ plan, running, evidenceAction }: {
+export function PlanCard({ plan, running, evidenceAction, assignStep, focusedStep }: {
   plan: AgentPlan;
   running: boolean;
   evidenceAction?: (evidence: PlanEvidence) => (() => void) | undefined;
+  assignStep?: (step: AgentPlan['steps'][number]) => (() => void) | undefined;
+  focusedStep?: { id: string } | null;
 }) {
   const [openOverride, setOpenOverride] = useState<boolean | null>(null);
   const done = plan.steps.filter((step) => step.status === 'done').length;
@@ -56,6 +58,15 @@ export function PlanCard({ plan, running, evidenceAction }: {
   const paused = !running && !complete;
   const current = currentPlanStep(plan.steps);
   const open = openOverride ?? failed > 0;
+  useEffect(() => {
+    if (focusedStep) setOpenOverride(true);
+  }, [focusedStep]);
+  useEffect(() => {
+    if (!focusedStep || !open) return;
+    const row = document.getElementById(`agent-plan-step-${focusedStep.id}`);
+    row?.scrollIntoView?.({ block: 'nearest' });
+    row?.focus({ preventScroll: true });
+  }, [focusedStep, open]);
   const headline = complete ? plan.goal : current?.title || plan.goal;
   return (
     <section aria-label="Plan del agente" className="agent-trace-in w-full rounded-xl bg-[color:color-mix(in_srgb,var(--text-primary)_4%,transparent)] text-base leading-relaxed">
@@ -78,9 +89,11 @@ export function PlanCard({ plan, running, evidenceAction }: {
           <ol className="space-y-1 px-3 pb-2.5">
             {plan.steps.map((step, index) => {
               const openEvidence = step.evidence_ref && evidenceAction?.(step.evidence_ref);
+              const assign = assignStep?.(step);
               const status = paused && step.status === 'in_progress' ? 'pending' : step.status;
               return (
-                <li key={step.id ?? `${index}-${step.title}`} className="flex items-start gap-2">
+                <li key={step.id ?? `${index}-${step.title}`} id={step.id ? `agent-plan-step-${step.id}` : undefined}
+                  tabIndex={step.id ? -1 : undefined} className="flex items-start gap-2">
                   <span key={status} data-animate={running || undefined} className="agent-plan-icon flex h-5 shrink-0 items-center"><PlanStepIcon status={status} /></span>
                   <span className="min-w-0">
                     <span className="sr-only">{STATUS_LABEL[status]}. </span>
@@ -90,6 +103,12 @@ export function PlanCard({ plan, running, evidenceAction }: {
                       <button type="button" aria-label={`Abrir evidencia de ${step.title}`} onClick={openEvidence}
                         className="agent-plan-evidence mt-0.5 block text-xs leading-normal text-[var(--text-secondary)] underline decoration-[var(--border-medium)] underline-offset-2 transition-colors hover:text-[var(--text-primary)] hover:decoration-current">
                         Abrir evidencia
+                      </button>
+                    )}
+                    {assign && (
+                      <button type="button" aria-label={`Asignar ${step.title} a un Bot`} onClick={assign}
+                        className="mt-0.5 block text-xs text-[var(--text-secondary)] underline decoration-[var(--border-medium)] underline-offset-2">
+                        Asignar a un Bot
                       </button>
                     )}
                   </span>

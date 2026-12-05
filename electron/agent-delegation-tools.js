@@ -20,6 +20,21 @@ const FINISHED_DELEGATION = { delivered: 'entregada', cancelled: 'cancelada' };
 const MAX_WAKE_CHARS = 2000;
 const MAX_PROGRESS_NOTE_CHARS = 500;
 const MAX_WAKES_PER_ROUND = 3;
+const ROLE_PROMPT = {
+  explorer: 'Investiga y devuelve hallazgos verificables. Solo puedes leer datos: no modifiques nada ni pidas aprobaciones.',
+  reviewer: 'Revisa el material, contrasta la evidencia y emite un veredicto claro. Solo puedes leer datos: no modifiques nada.',
+};
+
+function roleInstructions(profile, role, visible) {
+  if (visible) return `Eres el agente «${profile.name}» de Antares. Responde en español. ` +
+    'Limítate al encargo asignado. Entrega hallazgos o un borrador de texto en tu respuesta. Usa task_report ' +
+    'para registrar el resultado o la pregunta exacta que necesita el usuario. Cita las páginas que hayas leído. ';
+  return `Eres el agente «${profile.name}» de Antares, con rol ${role === 'reviewer' ? 'revisor' : 'explorador'}. ` +
+    `Responde en español. ${ROLE_PROMPT[role]} ` +
+    'Si algo bloquea tu encargo y la conversación principal debe saberlo antes de tu informe, avísale con ' +
+    `agent_wake_parent (máximo ${MAX_WAKES_PER_ROUND} veces por ronda) o deja un avance con agent_progress_note. ` +
+    'Si la conversación principal te inscribe en una sala, participa en tu turno con agent_room. Cierra una vez con agent_report. ';
+}
 
 const CHECK_TOOL = {
   name: 'agent_check',
@@ -151,11 +166,31 @@ const PROGRESS_NOTE_TOOL = {
   },
 };
 
+function isLegacyChild(child, parentId) {
+  return child && !child.deleted && child.delegation && !child.delegation.handoff && child.delegation.parent_session_id === parentId;
+}
+
+function markChildStarted(job) {
+  job.status = 'working';
+  job.started_at = Date.now();
+  job.delivery = { state: 'pending', attempts: 0 };
+  delete job.retry_at;
+  delete job.handoff?.admitting;
+}
+
+async function recordChildStart(id) {
+  const { harness, SessionsDoc } = shared.state;
+  await harness.commit(async (tx) => {
+    const current = (await tx.doc(SessionsDoc)).sessions[id];
+    if (current && !current.deleted && current.delegation.status === 'pending') markChildStarted(current.delegation);
+  }, ctx());
+}
+
 async function requireDelegation(parentId, rawId) {
   const id = typeof rawId === 'string' ? rawId.trim() : '';
   if (!id) throw validation('Indica la conversación de la delegación (session_id)');
   const child = (await sessions())[id];
-  if (!child || child.deleted || !child.delegation || child.delegation.parent_session_id !== parentId) {
+  if (!isLegacyChild(child, parentId)) {
     throw validation(`La conversación ${id} no es una delegación de esta conversación`);
   }
   return child;
@@ -247,13 +282,7 @@ async function describeDelegation(child) {
 
 async function roster(sessionId) {
   const active = Object.values(await sessions())
-    .filter(
-      (child) =>
-        !child.deleted &&
-        child.delegation &&
-        child.delegation.parent_session_id === sessionId &&
-        ACTIVE_DELEGATION.has(child.delegation.status),
-    )
+    .filter((child) => isLegacyChild(child, sessionId) && ACTIVE_DELEGATION.has(child.delegation.status))
     .sort(
       (first, second) =>
         (first.delegation.started_at || first.created_at) - (second.delegation.started_at || second.created_at),
@@ -445,6 +474,9 @@ async function stopDelegation(args, sessionId) {
 }
 
 module.exports = {
+  isLegacyChild,
+  recordChildStart,
+  roleInstructions,
   CHECK_TOOL,
   TRANSCRIPT_TOOL,
   MESSAGE_TOOL,

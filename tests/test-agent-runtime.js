@@ -3846,13 +3846,13 @@ async function main() {
     await runtime.handlers.agent_tools_set({ session_id: session.id, names: ['canvas_list'] });
     let disabled;
     try {
-      await runtime.handlers.agent_message_send({ session_id: session.id, content: `Consulta @bot:${researcher.id}` });
+      await runtime.handlers.agent_message_send({ session_id: session.id, content: `Colabora con @bot:${researcher.id}` });
     } catch (err) {
       disabled = err;
     }
     assert(
       disabled && disabled.message.includes('subagent_run'),
-      'mencionar un bot no habilita delegación desactivada',
+      'pedir una colaboración con un bot no habilita la delegación desactivada',
     );
     held.session_id = session.id;
     try {

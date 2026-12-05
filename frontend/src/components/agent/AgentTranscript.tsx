@@ -21,11 +21,21 @@ import QuestionCard from './QuestionCard';
 import { STATUS_LABELS } from './ScheduledTaskHistory';
 import { ApprovalCard, AssistantTurn, DaySeparator, MessageRow, dayLabel } from './AgentTimeline';
 import { PlanCard } from './AgentPlanCard';
+import AgentHandoffs from './AgentHandoffs';
 import ActivityLabel, { ElapsedTime } from './ActivityLabel';
 import { AgentProfileProposalCard, readProfileProposal, type AgentProfileProposal } from './AgentProfileProposalCard';
 import { AgentConnectionRequestCard, readConnectionRequest } from './AgentConnectionRequestCard';
 import { AgentChatIdeas } from './AgentProactive';
 import type { useAgentTranscript } from './useAgentTranscript';
+
+function showChatPlan(transcript: ReturnType<typeof useAgentTranscript>, profiles: AgentProfile[], showHero: boolean) {
+  if (showHero || transcript.changingSession) return false;
+  return transcript.handoffs.length > 0 || (transcript.plan && (!transcript.compactTranscript || profiles.length > 0));
+}
+
+function assignableProfiles(session: AgentSession | null, profiles: AgentProfile[]) {
+  return session?.incognito ? [] : profiles;
+}
 
 function TranscriptCredentials({
   session, earlier, context, messagesSessionId, open, onClose, onRefresh,
@@ -134,6 +144,7 @@ export function AgentTranscript({
     reloadVisibleMessages,
     attention,
     plan,
+    handoffs,
     running,
     messagesStale,
     pending,
@@ -150,6 +161,7 @@ export function AgentTranscript({
     selectSession(sourceSession);
   };
   const liveSince = [...messages].reverse().find((message) => message.role === 'user')?.ts;
+  const recipients = assignableProfiles(session, profiles);
   return (
     <>
       {session && earlier && (
@@ -357,8 +369,10 @@ export function AgentTranscript({
             {!admitting && <ElapsedTime since={liveSince} />}
           </div>
         )}
-        {!showHero && plan && !compactTranscript && (
-          <PlanCard plan={plan} running={running && !messagesStale} evidenceAction={planEvidenceAction} />
+        {showChatPlan(transcript, recipients, showHero) && (
+          <AgentHandoffs key={`handoffs:${sessionId}`} origin={sessionId} plan={plan} running={running && !messagesStale}
+            evidenceAction={planEvidenceAction} profiles={recipients} sessions={sessions}
+            files={context?.files} items={handoffs} refresh={() => void reloadVisibleMessages()} />
         )}
         {decisions}
         {pending.map((a) => (

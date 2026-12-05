@@ -224,20 +224,8 @@ async function admitToolCall(call, api, context) {
   }
   const sessionId = await sessionForConversation(api.conversationId, api, context);
   const session = await requireSession(sessionId);
-  const trialRead =
-    (spec.kind === 'backend' && spec.delegable === true && !spec.gated) ||
-    ['task_plan', 'task_report'].includes(call.name);
-  if (!trialRead) {
-    const { harness, TasksDoc } = shared.state;
-    const tasks = (await harness.snapshot(TasksDoc, context))?.tasks || {};
-    if (
-      Object.values(tasks).some(
-        (task) => task.session_id === sessionId && task.status === 'delivering' && task.procedure_trial,
-      )
-    ) {
-      return gateBlock({ block: 'La prueba de un procedimiento solo admite lecturas. Describe cómo ejecutarías este paso.' });
-    }
-  }
+  const workBlock = await guardWorkAdmission(session, call, spec, context);
+  if (workBlock) return workBlock;
   if (call.name === 'mail_send' && !(await mailRunAllowsSend(api.conversationId, context))) {
     return gateBlock({
       block:
@@ -251,6 +239,27 @@ async function admitToolCall(call, api, context) {
   const profileBlock = await blockMcpProfileTool(session, enabledName, call);
   if (profileBlock) return profileBlock;
   return { call, enabledName, spec, sessionId, session, childControl };
+}
+
+async function guardWorkAdmission(session, call, spec, context) {
+  if (session.delegation?.handoff && !['file_read', 'task_report'].includes(call.name))
+    return gateBlock({ block: 'El traspaso solo admite leer el PDF asignado y entregar el resultado.' });
+  if (['agent_delegate', 'subagent_run'].includes(call.name) && await require('./agent-handoff').passiveMention(session.id))
+    return gateBlock({ block: 'La mención identifica un Bot. Para asignarle un paso usa el selector del plan.' });
+  const trialRead =
+    (spec.kind === 'backend' && spec.delegable === true && !spec.gated) ||
+    ['task_plan', 'task_report'].includes(call.name);
+  if (!trialRead) {
+    const { harness, TasksDoc } = shared.state;
+    const tasks = (await harness.snapshot(TasksDoc, context))?.tasks || {};
+    if (
+      Object.values(tasks).some(
+        (task) => task.session_id === session.id && task.status === 'delivering' && task.procedure_trial,
+      )
+    ) {
+      return gateBlock({ block: 'La prueba de un procedimiento solo admite lecturas. Describe cómo ejecutarías este paso.' });
+    }
+  }
 }
 
 function guardRepetition(admitted, api) {
