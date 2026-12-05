@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Brain } from 'lucide-react';
 import { agentApi, type AgentMemoryItem, type AgentProfile } from '../../api/agentApi';
@@ -11,6 +11,7 @@ import { WithHoverTooltip } from '../ui/HoverTooltip';
 import Input from '../ui/Input';
 import Textarea from '../ui/Textarea';
 import { METHOD_LABELS } from './methodLabels';
+import { memoryCorrection, memoryText } from './memoryCorrection';
 
 const KIND_LABELS: Record<AgentMemoryItem['kind'], string> = {
   preference: 'Preferencia',
@@ -83,7 +84,8 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
   const [items, setItems] = useState<AgentMemoryItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [kindFilter, setKindFilter] = useState('');
-  const visibleItems = kindFilter ? items.filter((item) => item.kind === kindFilter) : items;
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const visibleItems = items.filter((item) => (!focusedId || item.id === focusedId) && (!kindFilter || item.kind === kindFilter));
   const [editing, setEditing] = useState<{
     id: string; text: string; date?: string;
     workstream?: Pick<Extract<AgentMemoryItem, { kind: 'workstream' }>, 'workstream_status' | 'next_step'>;
@@ -100,6 +102,20 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
     maxHeightCap: 480,
     stopEscapePropagation: true,
   });
+  const { open } = menu;
+  useEffect(() => {
+    const focusItem = (event: Event) => {
+      if (!(event instanceof CustomEvent) || event.detail?.sessionId !== sessionId) return;
+      const item: AgentMemoryItem = event.detail.item;
+      setItems([item]);
+      setKindFilter('');
+      setEditing(null);
+      setFocusedId(item.id);
+      open();
+    };
+    window.addEventListener('agent:open-memory', focusItem);
+    return () => window.removeEventListener('agent:open-memory', focusItem);
+  }, [sessionId, open]);
 
   const load = async () => {
     setLoading(true);
@@ -113,7 +129,10 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
   };
 
   const toggle = () => {
-    if (!menu.isOpen) void load();
+    if (!menu.isOpen) {
+      setFocusedId(null);
+      void load();
+    }
     menu.toggle();
   };
 
@@ -217,7 +236,7 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
             {visibleItems.map((item, index) => {
               const pending = isPendingConfirmation(item);
               const previousPending = index > 0 && isPendingConfirmation(visibleItems[index - 1]);
-              const text = item.kind === 'procedure' ? item.when ?? '' : item.content ?? '';
+              const text = memoryText(item);
               const older = item.versions.filter((v) => v.version < item.version);
               const previous = older[older.length - 1];
               const targets = profiles.filter((profile) =>
@@ -363,7 +382,7 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
                           onClick={() => void apply({
                             id: item.id,
                             action: 'edit',
-                            ...(item.kind === 'procedure' ? { when: editing.text } : { content: editing.text }),
+                            ...memoryCorrection(item, editing.text),
                             ...(item.kind === 'journal' && editing.date ? { date: editing.date } : {}),
                             ...editing.workstream,
                             ...(editing.entity && {

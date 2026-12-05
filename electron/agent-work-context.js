@@ -113,7 +113,16 @@ async function resolveWork(session, text) {
   await waitForUserChanges(session.id);
   const current = (await sessions())[session.id];
   const doc = await state.harness.snapshot(state.WorkDoc, ctx());
-  return resolveItem(doc, current, text);
+  const resolved = resolveItem(doc, current, text);
+  return { ...resolved, memorySessions: exclusiveWorkLinks(doc, resolved.item) };
+}
+
+function exclusiveWorkLinks(doc, active) {
+  if (!active) return undefined;
+  const otherLinks = new Set(Object.values(doc.items)
+    .filter((item) => item.id !== active.id && item.home === active.home)
+    .flatMap((item) => item.links));
+  return active.links.filter((sessionId) => !otherLinks.has(sessionId));
 }
 
 async function workSnapshot(session) {
@@ -219,15 +228,16 @@ async function turnWork(session, input) {
           `Restricciones vigentes para tu encargo en el expediente ${work.id} (versión ${work.version}):\n${work.restrictions}`,
     };
   }
-  const { item, candidates } = await resolveWork(session, input);
+  const { item, candidates, memorySessions } = await resolveWork(session, input);
   if (candidates?.length) {
     const labels = candidates.slice(0, 8).map(({ number, title }) => ({ number, title }));
-    return { note: `Hay varios expedientes que coinciden. Antes de continuar, pregunta cuál quiere retomar. Opciones: ${JSON.stringify(labels)}` };
+    return { memorySessions: [], note: `Hay varios expedientes que coinciden. Antes de continuar, pregunta cuál quiere retomar. Opciones: ${JSON.stringify(labels)}` };
   }
-  if (candidates) return { note: 'No se encontró un expediente abierto autorizado con ese título. Pide el título exacto o el número antes de continuar.' };
+  if (candidates) return { memorySessions: [], note: 'No se encontró un expediente abierto autorizado con ese título. Pide el título exacto o el número antes de continuar.' };
   if (!item) return {};
   return {
-    query: [item.title, item.description, item.next_step].filter(Boolean).join(' '),
+    query: item.title,
+    memorySessions,
     note: [
       `Expediente #${item.number}, versión ${item.version} (${item.status}). Usa esta ficha para continuar y actualizar el trabajo con work_item.`,
       `Objetivo: ${item.title}`,

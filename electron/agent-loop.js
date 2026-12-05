@@ -180,6 +180,7 @@ async function refreshTools() {
             try {
               const sessionId = await sessionForConversation(api.conversationId, api, context);
               const turn = turnState(api.conversationId);
+              if (turn.memoryConsulted?.length) message.antaresMemory = turn.memoryConsulted;
               trackSilentTurn(message, turn, !!messageText(message.content).trim());
               if (emptyAnswer(message) && turn.emptyAnswerRetried) {
                 message.stopReason = 'error';
