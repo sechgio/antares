@@ -310,13 +310,18 @@ def _is_na(value: Any) -> bool:
         return False
 
 
-def _coerce_coord(value: Any) -> float | None:
-    if _is_na(value):
+def _bounded_coordinate(coord: float, limit: float) -> float | None:
+    return coord if -limit <= coord <= limit and math.isfinite(coord) else None
+
+
+def _coerce_coord(value: Any, *, limit: float = math.inf) -> float | None:
+    if isinstance(value, bool):
         return None
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        coord = float(str(value).replace(",", "."))
+    except (TypeError, ValueError, OverflowError):
         return None
+    return _bounded_coordinate(coord, limit)
 
 
 def _coord_key(lat: float, lon: float) -> tuple[float, float]:
@@ -324,22 +329,18 @@ def _coord_key(lat: float, lon: float) -> tuple[float, float]:
 
 
 def _parse_combined_coord_value(val: Any) -> tuple[float | None, float | None]:
-    if _is_na(val):
-        return None, None
     text = str(val).strip()
-    if not text:
-        return None, None
     for pattern in _COMBINED_COORD_URL_PATTERNS:
         match = pattern.search(text)
         if match:
-            lat = _coerce_coord(match.group(1))
-            lon = _coerce_coord(match.group(2))
+            lat = _coerce_coord(match.group(1), limit=90)
+            lon = _coerce_coord(match.group(2), limit=180)
             if lat is not None and lon is not None:
                 return lat, lon
-    parts = text.split(",")
-    if len(parts) < 2:
+    parts = text.split(";" if ";" in text else ",")
+    if len(parts) != 2:
         return None, None
-    return _coerce_coord(parts[0].strip()), _coerce_coord(parts[1].strip())
+    return _coerce_coord(parts[0], limit=90), _coerce_coord(parts[1], limit=180)
 
 
 __all__ = [

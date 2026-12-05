@@ -25,6 +25,7 @@ _GEOCODE_MIN_INTERVAL_S = 1.1
 _GEOCODE_CACHE_FILE = "ubicaciones_geocode_cache.json"
 _GEOCODE_CACHE_MAX = 2000
 _GEOCODE_NEGATIVE_TTL_S = 24 * 3600
+_STREET_MIN_PLACE_RANK = 26
 _COUNTRY_RE = re.compile(r"^[a-z]{2}(,[a-z]{2})*$")
 
 _geocode_http_lock = threading.Lock()
@@ -127,9 +128,34 @@ def _cache_put(key: str, value: tuple[float, float] | None) -> None:
         _save_cache()
 
 
-def _request_geocode(query: str, country: str | None) -> tuple[tuple[float, float] | None, bool]:
+def _select_geocode(
+    results: list[object], *, require_street: bool,
+) -> tuple[tuple[float, float] | None, bool]:
+    cacheable = True
+    for result in results:
+        if not isinstance(result, dict):
+            cacheable = False
+            continue
+        lat = _coerce_coord(result.get("lat"), limit=90)
+        lon = _coerce_coord(result.get("lon"), limit=180)
+        if lat is None or lon is None:
+            cacheable = False
+            continue
+        if not require_street:
+            return (lat, lon), True
+        rank = result.get("place_rank")
+        if type(rank) is not int:
+            cacheable = False
+        elif rank >= _STREET_MIN_PLACE_RANK:
+            return (lat, lon), True
+    return None, cacheable
+
+
+def _request_geocode(
+    query: str, country: str | None, *, require_street: bool,
+) -> tuple[tuple[float, float] | None, bool]:
     global _last_request_at
-    params = {"format": "jsonv2", "limit": "1", "q": query}
+    params = {"format": "jsonv2", "limit": "5" if require_street else "1", "q": query}
     if country:
         params["countrycodes"] = country
     url = f"{_nominatim_url()}?{urllib.parse.urlencode(params)}"
@@ -147,29 +173,27 @@ def _request_geocode(query: str, country: str | None) -> tuple[tuple[float, floa
         return None, False
     if not isinstance(results, list):
         return None, False
-    if not results:
-        return None, True
-    first = results[0]
-    if not isinstance(first, dict):
-        return None, False
-    lat = _coerce_coord(first.get("lat"))
-    lon = _coerce_coord(first.get("lon"))
-    if lat is None or lon is None or not -90 <= lat <= 90 or not -180 <= lon <= 180:
-        return None, False
-    return (lat, lon), True
+    return _select_geocode(results, require_street=require_street)
 
 
-def geocode_address(query: str, *, country: str | None = None) -> tuple[float, float] | None:
+def _geocode_cache_key(normalized: str, country: str | None, *, require_street: bool) -> str:
+    scope = "street|" if require_street else ""
+    return f"{scope}{country or ''}|{normalized}"
+
+
+def geocode_address(
+    query: str, *, country: str | None = None, require_street: bool = False,
+) -> tuple[float, float] | None:
     normalized = _normalize_query(query)
     if not normalized:
         return None
     country_code = normalize_country(country)
-    cache_key = f"{country_code or ''}|{normalized}"
+    cache_key = _geocode_cache_key(normalized, country_code, require_street=require_street)
     with _geocode_http_lock:
         hit, cached = _cache_get(cache_key)
         if hit:
             return cached
-        coords, cacheable = _request_geocode(normalized, country_code)
+        coords, cacheable = _request_geocode(normalized, country_code, require_street=require_street)
         if cacheable:
             _cache_put(cache_key, coords)
     log_event(
