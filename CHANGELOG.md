@@ -17,7 +17,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las decisiones de «Te necesita» aparecen en el chat que las pidió. Una campana en Bots indica cuántas quedan pendientes y te lleva al chat. La tarjeta abre la pregunta o la página del PDF cuando están disponibles.
 - El panel de Memoria muestra el mensaje de origen, el Bot y la última versión seleccionada para el modelo. Los recuerdos antiguos sin una cita verificable se identifican como tales.
 - Los expedientes conservan las condiciones, decisiones y pendientes al compactar, reiniciar y reanudar desde otro chat del mismo Bot. Si una corrección cambia el expediente, el Bot vuelve a verificar el trabajo delegado antes de cerrarlo.
-- Los pasos de un plan se pueden asignar a un Bot desde el chat. La tarjeta muestra el avance, permite responder preguntas y conserva el resultado y la revisión en el encargo original.
 - Las tarjetas de archivos que crea el agente permiten descargarlos con «Guardar como» o reenviarlos como adjunto al cuadro de mensaje.
 - Notion, Linear, Jira, Todoist, Figma, GitLab, ClickUp, Airtable, Dropbox, Asana, HubSpot y Discord dan herramientas al agente desde su servidor MCP oficial. Al conectarlas, Antares descubre su autorización OAuth y se registra solo cuando el servicio lo permite; Asana, HubSpot y Discord piden el Client ID de tu app. Si ya tenías alguna conectada, vuelve a conectarla para activar sus herramientas.
 - Cada herramienta de un complemento o servidor MCP puede marcarse como Permitir, Preguntar o Bloquear, e indica si solo lee o también escribe.
