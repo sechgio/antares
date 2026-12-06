@@ -116,7 +116,7 @@ async function commitExternalEvents(id, event, items, checkpoint) {
         doc,
         task,
         now,
-        require('./agent-execution').toolOutputBlock(`trigger:${event.type}`, item.payload),
+        require('./agent-loop').toolOutputBlock(`trigger:${event.type}`, item.payload),
       );
       fired += 1;
     }

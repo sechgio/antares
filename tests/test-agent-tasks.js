@@ -280,7 +280,7 @@ async function main() {
     const internal = runtime._internal.state();
     await internal.harness.commit(async (tx) => {
       const doc = await tx.doc(internal.ProfilesDoc);
-      doc.usage = { ...(doc.usage || {}), [limited.id]: { day: require('../electron/agent-execution').localDay(), tokens: 1000 } };
+      doc.usage = { ...(doc.usage || {}), [limited.id]: { day: require('../electron/agent-tool-registry').localDay(), tokens: 1000 } };
     }, internal.ctx);
     const { scheduled: deferred } = await runtime.handlers.agent_tasks_save({
       session_id: limitedSession.id, content: 'Resumen sin presupuesto', due_at: new Date(Date.now() + 1500).toISOString(),
@@ -489,10 +489,10 @@ async function main() {
     const unavailable = (await runtime.handlers.agent_sessions_list()).sessions
       .find((item) => item.delegation?.content === 'Primer encargo: proveedor no disponible');
     await runtime.handlers.agent_session_model_set({ id: unavailable.id, provider: 'faux', model: 'unavailable' });
-    const execution = require('../electron/agent-execution');
-    const ensureProvider = execution.ensureProvider;
+    const providerRegistry = require('../electron/agent-provider-registry');
+    const ensureProvider = providerRegistry.ensureProvider;
     let failedStarts = 0;
-    execution.ensureProvider = async (provider, model) => {
+    providerRegistry.ensureProvider = async (provider, model) => {
       if (model === 'unavailable') { failedStarts += 1; throw new Error('Proveedor temporalmente no disponible'); }
       return ensureProvider(provider, model);
     };
@@ -504,7 +504,7 @@ async function main() {
       assert.equal(failedStarts, 1, 'un proveedor caído no bloquea otras delegaciones ni se reintenta cada segundo');
     } finally {
       await require('../electron/agent-tasks').stop();
-      execution.ensureProvider = ensureProvider;
+      providerRegistry.ensureProvider = ensureProvider;
       await runtime.handlers.agent_turn_cancel({ session_id: unavailable.id });
       require('../electron/agent-tasks').start();
     }
@@ -614,7 +614,7 @@ async function main() {
 
     const { session: defaultSession } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const globalState = runtime._internal.state();
-    const globalDay = require('../electron/agent-execution').localDay();
+    const globalDay = require('../electron/agent-tool-registry').localDay();
     await globalState.harness.commit(async (tx) => {
       const doc = await tx.doc(globalState.ProfilesDoc);
       const usage = { ...(doc.usage || {}), [limited.id]: { day: globalDay, tokens: 2_000_000 } };

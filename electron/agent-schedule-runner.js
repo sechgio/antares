@@ -83,7 +83,8 @@ function submissionAborted(submission) {
 }
 
 async function settleScheduledTask(state, session, task) {
-  const execution = require('./agent-execution');
+  const providerRegistry = require('./agent-provider-registry');
+  const toolRegistry = require('./agent-tool-registry');
   const requestId = taskRequestId(task);
   let submission;
   try {
@@ -91,7 +92,7 @@ async function settleScheduledTask(state, session, task) {
   } catch (err) {
     console.warn(
       '[agent] scheduled task status failed:',
-      execution.sanitizeProviderError(String((err && err.message) || err)),
+      providerRegistry.sanitizeProviderError(String((err && err.message) || err)),
     );
     return;
   }
@@ -136,7 +137,7 @@ async function settleScheduledTask(state, session, task) {
   }
   const error = aborted
     ? 'El turno se detuvo antes de completar el encargo.'
-    : execution
+    : providerRegistry
         .sanitizeProviderError(String(submission.detail || submission.reason || 'El turno no produjo respuesta'))
         .slice(0, 300);
   await state.harness.commit(async (tx) => {
@@ -333,8 +334,9 @@ async function tick() {
         }, ctx());
         continue;
       }
-      const execution = require('./agent-execution');
-      const budget = await execution.unattendedBudget(await execution.sessionProfile(session));
+      const providerRegistry = require('./agent-provider-registry');
+      const toolRegistry = require('./agent-tool-registry');
+      const budget = await toolRegistry.unattendedBudget(await toolRegistry.sessionProfile(session));
       if (budget && budget.exhausted) {
         const midnight = new Date();
         midnight.setHours(24, 0, 0, 0);
@@ -357,7 +359,7 @@ async function tick() {
           return true;
         }, ctx());
         if (!claimed) continue;
-        await require('./agent-execution').ensureProvider(session.provider, session.model);
+        await require('./agent-provider-registry').ensureProvider(session.provider, session.model);
         const conv = await conversation(session.id);
         await require('./agent-projection').ensureWatcher(session);
         const { tasks } = await state.harness.snapshot(state.TasksDoc, ctx());
@@ -389,7 +391,7 @@ async function tick() {
           current.updated_at = Date.now();
         }, ctx());
       } catch (err) {
-        const message = require('./agent-execution')
+        const message = require('./agent-provider-registry')
           .sanitizeProviderError(String(err?.message || err))
           .slice(0, 300);
         try {

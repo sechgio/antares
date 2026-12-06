@@ -172,7 +172,7 @@ function applyEvent(convId, event) {
           const session = sessions[sessionId];
           if (session)
             session.last_error =
-              require('./agent-execution').sanitizeProviderError(event.message).slice(0, 300) || session.last_error;
+              require('./agent-provider-registry').sanitizeProviderError(event.message).slice(0, 300) || session.last_error;
         }).catch(() => {});
         if (event.kind === 'pi.compaction') {
           conversation(sessionId)

@@ -6,7 +6,7 @@ const { quoted, transition } = require('./agent-task-utils');
 const { pendTaskEvent } = require('./agent-events-fire');
 
 async function procedureFor(session, id, version) {
-  const profile = await require('./agent-execution').sessionProfile(session);
+  const profile = await require('./agent-tool-registry').sessionProfile(session);
   if (session.incognito || profile?.memory_scope === 'none') throw validation('Esta conversación no usa memoria');
   const { item } = await bridge('agent_memory_explain', { id });
   if (

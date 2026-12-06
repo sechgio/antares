@@ -66,7 +66,7 @@ function changed(id) {
 }
 
 function clean(value, max) {
-  return unmarked(require('./agent-execution').sanitizeProviderError(value || ''))
+  return unmarked(require('./agent-provider-registry').sanitizeProviderError(value || ''))
     .trim()
     .slice(0, max);
 }

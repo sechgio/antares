@@ -286,7 +286,7 @@ async function submitTurn(state, room, turn) {
   } catch (err) {
     console.warn(
       '[agent] room turn delivery failed:',
-      require('./agent-execution').sanitizeProviderError(String(err?.message || err)),
+      require('./agent-provider-registry').sanitizeProviderError(String(err?.message || err)),
     );
     return 'error';
   }

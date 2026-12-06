@@ -36,7 +36,7 @@ function delegationEvidence(entries) {
   if (failed.length) {
     const failedNames = [...new Set(failed.map((msg) => msg.toolName).filter(Boolean))].join(', ');
     const detail = quoted(
-      require('./agent-execution').sanitizeProviderError(
+      require('./agent-provider-registry').sanitizeProviderError(
         (failed.at(-1).content || [])
           .filter((block) => block && block.type === 'text')
           .map((block) => block.text)
@@ -279,7 +279,7 @@ function deferredDelivery(previous, attempts, now) {
 }
 
 async function deferDelegations(state, children, err) {
-  const message = require('./agent-execution')
+  const message = require('./agent-provider-registry')
     .sanitizeProviderError(String(err?.message || err))
     .slice(0, 300);
   const now = Date.now();

@@ -3,7 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { shared } = require('../electron/agent-shared');
-const execution = require('../electron/agent-execution');
+const toolRegistry = require('../electron/agent-tool-registry');
+const agentLoop = require('../electron/agent-loop');
 const { basePromptEstimate } = require('../electron/agent-prompt-budget');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -74,10 +75,10 @@ async function agentPromptCheck() {
   );
   shared.deps = { bridge: async () => JSON.parse(dump), chord: { BACKGROUND_CONTEXT: {} } };
   shared.state = { harness: { snapshot: async () => ({}) } };
-  const specs = await execution.allToolSpecs();
+  const specs = await toolRegistry.allToolSpecs();
   const estimate = await basePromptEstimate(specs, {
-    defaultToolNames: execution.defaultToolNames,
-    reminderTexts: execution.reminderTexts,
+    defaultToolNames: toolRegistry.defaultToolNames,
+    reminderTexts: agentLoop.reminderTexts,
   });
   console.log(
     `[agentPrompt] prompt base estimado en ${estimate.tokens} tokens ` +

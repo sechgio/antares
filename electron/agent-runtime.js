@@ -22,7 +22,12 @@ const {
   dispatchTaskId,
   providerCallId,
 } = require('./agent-shared');
-const execution = require('./agent-execution');
+const providerRegistry = require('./agent-provider-registry');
+const agentLoop = require('./agent-loop');
+const toolRegistry = require('./agent-tool-registry');
+const agentWork = require('./agent-work');
+const toolGating = require('./agent-tool-gating');
+const toolDispatch = require('./agent-tool-dispatch');
 const projection = require('./agent-projection');
 const { validateRules } = require('./agent-channels');
 const compactionPolicy = require('./agent-compaction');
@@ -183,7 +188,7 @@ async function _open(options = {}) {
         options.compaction || (options.settings && options.settings.compaction) || compactionPolicy.loadPolicy(dir),
       ...(options.retry ? { retry: options.retry } : {}),
     };
-    execution.routeModelRequests(models, { ...pi.DEFAULT_RETRY_POLICY, ...settings.retry });
+    providerRegistry.routeModelRequests(models, { ...pi.DEFAULT_RETRY_POLICY, ...settings.retry });
     const harness = instrumentHarness(await pi.Harness.open(storage, { models, registry, settings }, ctx()));
     shared.boot = crypto.randomUUID();
     shared.state = {
@@ -234,7 +239,7 @@ async function _open(options = {}) {
 }
 
 async function _restoreExecutionContext() {
-  await execution.refreshTools();
+  await agentLoop.refreshTools();
   const { harness } = shared.state;
   const { pi } = shared.deps;
   for (const session of Object.values(await sessions())) {
@@ -246,7 +251,7 @@ async function _restoreExecutionContext() {
     const inbox = await harness.snapshot(pi.InboxDoc, session.conversationId, ctx());
     const pending = !!live?.run || !!inbox?.items.length;
     try {
-      await execution.ensureProvider(session.provider, session.model);
+      await providerRegistry.ensureProvider(session.provider, session.model);
     } catch (error) {
       if (pending) throw error;
     }
@@ -270,7 +275,7 @@ function toPublicSession(current) {
   }
   rest.reasoning_levels = rest.reasoning_levels
     ? [...rest.reasoning_levels]
-    : execution.supportsReasoning(style, rest.model)
+    : providerRegistry.supportsReasoning(style, rest.model)
       ? LEGACY_REASONING
       : [];
   return JSON.parse(JSON.stringify(rest));
@@ -284,7 +289,7 @@ async function _syncListedReasoning() {
     if (!ready.has(key)) {
       ready.set(
         key,
-        await execution.ensureProvider(session.provider, session.model).then(
+        await providerRegistry.ensureProvider(session.provider, session.model).then(
           () => true,
           () => false,
         ),
@@ -305,7 +310,7 @@ async function sessionsList(params) {
     }
     return {
       ...rest,
-      reasoning_levels: rest.reasoning_levels ?? (execution.supportsReasoning(style, rest.model) ? LEGACY_REASONING : []),
+      reasoning_levels: rest.reasoning_levels ?? (providerRegistry.supportsReasoning(style, rest.model) ? LEGACY_REASONING : []),
     };
   });
   if (params?.include_profile_activity === true) {
@@ -316,7 +321,7 @@ async function sessionsList(params) {
       seen.add(profileId);
       const reply = await conversation(session.id).then(projection.profileReply).catch(() => null);
       if (reply && !SECRET_RE.test(reply.text)) {
-        result[index].last_reply = { text: execution.sanitizeProviderError(reply.text).slice(0, 240), at: reply.at };
+        result[index].last_reply = { text: providerRegistry.sanitizeProviderError(reply.text).slice(0, 240), at: reply.at };
       }
     }));
   }
@@ -368,7 +373,7 @@ async function profileModel(raw) {
   if ([provider, model].some((value) => /^xai-[a-z0-9_-]{20,}$/i.test(value))) {
     throw validation('Un agente no guarda contraseñas, claves ni tokens');
   }
-  await execution.ensureProvider(provider, model);
+  await providerRegistry.ensureProvider(provider, model);
   return { provider, model };
 }
 
@@ -460,7 +465,7 @@ async function profileSave(params = {}) {
     throw validation('Las herramientas bloqueadas deben ser una lista');
   }
   if (Array.isArray(tools) || deny.length) {
-    const available = new Set((await execution.allToolSpecs()).map((tool) => tool.name));
+    const available = new Set((await toolRegistry.allToolSpecs()).map((tool) => tool.name));
     if ([...(tools || []), ...deny].some((name) => !available.has(name)))
       throw validation('La selección contiene herramientas no disponibles');
   }
@@ -502,7 +507,7 @@ async function profileSave(params = {}) {
     }
     const provider = _text(rawModel.provider, 'un proveedor', 120, true);
     const modelId = _text(rawModel.model, 'un modelo', 120, true);
-    await execution.ensureProvider(provider, modelId);
+    await providerRegistry.ensureProvider(provider, modelId);
     agentModel = { provider, model: modelId };
   }
   let fallbackModels = existing?.fallback_models;
@@ -593,15 +598,15 @@ async function templateImport(params = {}) {
 async function sessionCreate(params) {
   const provider = params && params.provider;
   if (typeof provider !== 'string' || !provider) throw validation('Falta el parámetro provider');
-  const info = await execution.providerInfo(provider);
+  const info = await providerRegistry.providerInfo(provider);
   const requested = typeof params.model === 'string' ? params.model : '';
   const savedProfile = params.profile_id ? (await _profiles())[String(params.profile_id)] : null;
   const portableProfile = params.profile_id && !savedProfile ? loadAgentProfile(String(params.profile_id)) : null;
   const profile = savedProfile || (portableProfile && { ...portableProfile, id: portableProfile.slug });
   const model = (requested || portableProfile?.model || String(info.default_model || '')).slice(0, 120);
   const title = String(params.title || (profile && profile.name) || '').slice(0, 120);
-  await Promise.all([execution.refreshTools(), execution.ensureProvider(provider, model)]);
-  const levels = await execution.reasoningLevels(provider, model);
+  await Promise.all([agentLoop.refreshTools(), providerRegistry.ensureProvider(provider, model)]);
+  const levels = await providerRegistry.reasoningLevels(provider, model);
   const needsOnboarding = savedProfile
     ? savedProfileNeedsOnboarding(savedProfile)
     : Boolean(portableProfile && !portableProfile.onboarded_at);
@@ -609,15 +614,15 @@ async function sessionCreate(params) {
   const conv = await shared.state.harness.createConversation(
     {
       ownership: { kind: 'ownerless' },
-      agent: { model: { provider, modelId: model }, thinkingLevel: execution.thinkingLevelFor(levels), instructions },
+      agent: { model: { provider, modelId: model }, thinkingLevel: providerRegistry.thinkingLevelFor(levels), instructions },
     },
     ctx(),
   );
-  const initialTools = execution.profileInitialTools(profile, [...shared.toolSpecs.values()]);
+  const initialTools = toolRegistry.profileInitialTools(profile, [...shared.toolSpecs.values()]);
   const tools = initialTools && needsOnboarding && !profile?.tools_deny?.includes('profile_onboarding_save')
     ? [...new Set([...initialTools, 'profile_onboarding_save'])]
     : initialTools;
-  await conv.configure({ tools: execution.toolSelection(tools) }, ctx());
+  await conv.configure({ tools: agentWork.toolSelection(tools) }, ctx());
   const now = Date.now();
   const session = {
     id: crypto.randomBytes(6).toString('hex'),
@@ -654,7 +659,7 @@ async function sessionCreate(params) {
       );
     } catch (error) {
       console.error(
-        `[agent] no se pudo iniciar el onboarding: ${execution.sanitizeProviderError(String(error?.message || error))}`,
+        `[agent] no se pudo iniciar el onboarding: ${providerRegistry.sanitizeProviderError(String(error?.message || error))}`,
       );
     }
   }
@@ -681,9 +686,9 @@ async function sessionModelSet(params) {
   const provider = _text(params.provider, 'un proveedor', 120, true);
   const model = _text(params.model, 'un modelo', 120, true);
   const session = await requireSession(sessionId);
-  const info = await execution.providerInfo(provider);
-  await execution.ensureProvider(provider, model);
-  const levels = await execution.reasoningLevels(provider, model);
+  const info = await providerRegistry.providerInfo(provider);
+  await providerRegistry.ensureProvider(provider, model);
+  const levels = await providerRegistry.reasoningLevels(provider, model);
   const { pi } = shared.deps;
   return shared.state.harness.commit(async (tx) => {
     const live = await tx.doc(pi.LiveDoc, session.conversationId);
@@ -694,7 +699,7 @@ async function sessionModelSet(params) {
     if (!current || current.deleted) throw notFound(`Conversación no encontrada: ${sessionId}`);
     await pi.configure(tx, session.conversationId, {
       model: { provider, modelId: model },
-      thinkingLevel: execution.thinkingLevelFor(levels, current.reasoning_effort),
+      thinkingLevel: providerRegistry.thinkingLevelFor(levels, current.reasoning_effort),
     });
     current.provider = provider;
     current.model = model;
@@ -708,10 +713,10 @@ async function sessionModelSet(params) {
 async function sessionReasoningSet(params) {
   const sessionId = _text(params.id, 'la conversación', 120, true);
   const effort = params.reasoning_effort;
-  if (!execution.REASONING_EFFORTS.includes(effort)) throw validation('Nivel de razonamiento no válido');
+  if (!providerRegistry.REASONING_EFFORTS.includes(effort)) throw validation('Nivel de razonamiento no válido');
   const session = await requireSession(sessionId);
-  await execution.ensureProvider(session.provider, session.model);
-  const levels = await execution.reasoningLevels(session.provider, session.model);
+  await providerRegistry.ensureProvider(session.provider, session.model);
+  const levels = await providerRegistry.reasoningLevels(session.provider, session.model);
   const { pi } = shared.deps;
   return shared.state.harness.commit(async (tx) => {
     const live = await tx.doc(pi.LiveDoc, session.conversationId);
@@ -720,7 +725,7 @@ async function sessionReasoningSet(params) {
     const doc = await tx.doc(shared.state.SessionsDoc);
     const current = doc.sessions[sessionId];
     if (!current || current.deleted) throw notFound(`Conversación no encontrada: ${sessionId}`);
-    await pi.configure(tx, session.conversationId, { thinkingLevel: execution.thinkingLevelFor(levels, effort) });
+    await pi.configure(tx, session.conversationId, { thinkingLevel: providerRegistry.thinkingLevelFor(levels, effort) });
     current.reasoning_effort = effort;
     current.reasoning_levels = levels;
     current.updated_at = Date.now();
@@ -779,7 +784,7 @@ async function refreshSessionAutonomy(session) {
   if (!session.profile) return;
   const current = (await sessions())[session.id];
   const portable = shared.state.portableProfiles.get(session.conversationId);
-  const profile = await execution.sessionProfile(current);
+  const profile = await toolRegistry.sessionProfile(current);
   refreshAutonomy(current, profile || portable?.profile);
 }
 
@@ -976,14 +981,14 @@ async function sessionRulesSet(params) {
 }
 
 async function _syncReasoning(session) {
-  const levels = await execution.reasoningLevels(session.provider, session.model);
+  const levels = await providerRegistry.reasoningLevels(session.provider, session.model);
   if (JSON.stringify(levels) === JSON.stringify(session.reasoning_levels)) return;
   const { pi } = shared.deps;
   await shared.state.harness.commit(async (tx) => {
     const current = (await tx.doc(shared.state.SessionsDoc)).sessions[session.id];
     if (!current || current.deleted) return;
     await pi.configure(tx, session.conversationId, {
-      thinkingLevel: execution.thinkingLevelFor(levels, current.reasoning_effort),
+      thinkingLevel: providerRegistry.thinkingLevelFor(levels, current.reasoning_effort),
     });
     current.reasoning_levels = levels;
   }, ctx());
@@ -1065,9 +1070,9 @@ async function messagesList(params, paged = false) {
   const planOpen = !!(plan && plan.steps.some((step) => step.status !== 'done'));
   const hold = activeSummaryHold(session);
   noteSummaryHold(messages, hold);
-  const contextWindow = execution.contextWindowFor(session);
-  const profile = await execution.sessionProfile(session);
-  const budget = await execution.profileBudget(profile);
+  const contextWindow = providerRegistry.contextWindowFor(session);
+  const profile = await toolRegistry.sessionProfile(session);
+  const budget = await toolRegistry.profileBudget(profile);
   const credentialPasses = running ? await require('./agent-http').activePasses(sessionId).catch(() => undefined) : undefined;
   return {
     messages,
@@ -1098,7 +1103,7 @@ async function messagesList(params, paged = false) {
     context_window: contextWindow,
     compaction_thresholds: compactionPolicy.thresholdsFor(
       shared.state.compaction,
-      execution.compactionWindowFor(session),
+      providerRegistry.compactionWindowFor(session),
     ),
     compacting: (projection.liveFor(session.conversationId).compactions || []).length > 0,
     ...(budget?.limit ? { token_budget: { limit: budget.limit, used: budget.used } } : {}),
@@ -1274,7 +1279,7 @@ async function messageSend(params) {
   if (admitted) {
     if (correction && admitted.status === 'queued') {
       const { denied } = await bridge('agent_internal_approvals_deny_session', { session_id: sessionId });
-      for (const id of denied || []) execution.notifyDecision(id);
+      for (const id of denied || []) toolGating.notifyDecision(id);
     }
     return { accepted: true, duplicate: true };
   }
@@ -1282,7 +1287,7 @@ async function messageSend(params) {
   const pending = (await bridge('agent_internal_approvals_pending', { session_id: sessionId })).approvals;
   if (pending.length && whenBusy !== 'steer')
     throw validation('Resuelve primero las aprobaciones pendientes de esta conversación');
-  const budget = await execution.profileBudget(await execution.sessionProfile(session));
+  const budget = await toolRegistry.profileBudget(await toolRegistry.sessionProfile(session));
   if (budget && budget.exhausted) {
     throw validation(
       budget.usdExhausted
@@ -1290,7 +1295,7 @@ async function messageSend(params) {
         : 'Este agente agotó su presupuesto diario de tokens; podrás seguir mañana o al ampliar su presupuesto',
     );
   }
-  await Promise.all([execution.refreshTools(), execution.ensureProvider(session.provider, session.model)]);
+  await Promise.all([agentLoop.refreshTools(), providerRegistry.ensureProvider(session.provider, session.model)]);
   await _syncReasoning(session);
   const conv = await conversation(sessionId);
   const saved = Object.values(await _profiles());
@@ -1376,14 +1381,14 @@ async function messageSend(params) {
     bridge('agent_internal_artifacts', { session_id: sessionId }),
   ]);
   const mentionedTools = [
-    ...execution.moduleToolNames(mentions.modules || []),
+    ...toolRegistry.moduleToolNames(mentions.modules || []),
     ...(mentions.mcp_tools || []).filter((name) => shared.toolSpecs.has(name)),
   ];
   if (mentionedTools.length) {
     const current = (await conv.agent(ctx())).tools.map((tool) => tool.name);
-    const allows = await execution.profileToolFilter(session);
+    const allows = await toolRegistry.profileToolFilter(session);
     const extra = mentionedTools.filter((name) => !current.includes(name) && (!allows || allows(name)));
-    if (current.includes(execution.TOOLS_LOAD) && extra.length) {
+    if (current.includes(toolRegistry.TOOLS_LOAD) && extra.length) {
       await conv.configure({ tools: [...current, ...extra].map((name) => ({ name })) }, ctx());
     }
   }
@@ -1441,7 +1446,7 @@ async function messageSend(params) {
   if (!projection.isRunning(session.conversationId)) {
     shared.rounds.delete(session.conversationId);
     shared.turns.delete(session.conversationId);
-    execution.requireSkill(session.conversationId, null);
+    toolGating.requireSkill(session.conversationId, null);
   }
   if (skill && skill.warning) {
     await conv.submit(
@@ -1458,12 +1463,12 @@ async function messageSend(params) {
   try {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        if (skill) execution.requireSkill(session.conversationId, skill.id);
+        if (skill) toolGating.requireSkill(session.conversationId, skill.id);
         submission = await conv.submit({ type: 'input', content: input, whenBusy, requestId }, ctx());
         if (skillIndex) shared.skillIndexes.set(session.conversationId, skillIndex.index);
         break;
       } catch (err) {
-        if (skill) execution.requireSkill(session.conversationId, null);
+        if (skill) toolGating.requireSkill(session.conversationId, null);
         if (!(err && (err.name === 'ConversationBusy' || /busy/i.test(err.message || '')))) throw err;
         if (attempt === 1) throw validation('Ya hay un turno en curso en esta conversación');
         await Promise.race([conv.waitForIdle(ctx()), new Promise((r) => setTimeout(r, 5000))]);
@@ -1478,7 +1483,7 @@ async function messageSend(params) {
   } catch {}
   if (correction && pending.length) {
     const { denied } = await bridge('agent_internal_approvals_deny_session', { session_id: sessionId });
-    for (const id of denied || []) execution.notifyDecision(id);
+    for (const id of denied || []) toolGating.notifyDecision(id);
   }
   await commitSessions((map) => {
     const s = map[sessionId];
@@ -1744,7 +1749,7 @@ async function _promoteCandidates(session, summary) {
         `${counts.deduplicated} deduplicados, ${counts.rejected} descartados`,
     );
   } catch (err) {
-    console.error(`[agent] no se pudo promover la memoria candidata: ${execution.sanitizeProviderError(err.message)}`);
+    console.error(`[agent] no se pudo promover la memoria candidata: ${providerRegistry.sanitizeProviderError(err.message)}`);
   }
 }
 
@@ -1754,7 +1759,7 @@ function regenerateMemorySnapshot(sessionId) {
   if (memoryRefreshes.has(sessionId)) return memoryRefreshes.get(sessionId);
   const refresh = _refreshCommittedMemory(sessionId)
     .catch((err) =>
-      console.error(`[agent] no se pudo actualizar la memoria: ${execution.sanitizeProviderError(err.message)}`),
+      console.error(`[agent] no se pudo actualizar la memoria: ${providerRegistry.sanitizeProviderError(err.message)}`),
     )
     .finally(() => memoryRefreshes.delete(sessionId));
   memoryRefreshes.set(sessionId, refresh);
@@ -1791,7 +1796,7 @@ async function _refreshCommittedMemory(sessionId) {
 
 async function _markMemoryCheckpoint(session, head, summary) {
   const { harness, SessionsDoc } = shared.state;
-  const profile = await execution.sessionProfile(session);
+  const profile = await toolRegistry.sessionProfile(session);
   if (profile?.memory_scope !== 'none' && !session.incognito && !session.delegation)
     await _promoteCandidates(session, summary);
   return harness.commit(async (tx) => {
@@ -1816,13 +1821,13 @@ async function toolsList(params = {}) {
   let tools;
   let session = null;
   if (params.session_id) {
-    await execution.refreshTools();
+    await agentLoop.refreshTools();
     const conv = await conversation(String(params.session_id));
     session = (await sessions())[String(params.session_id)] || null;
     enabled = new Set((await conv.agent(ctx())).tools.map((tool) => tool.name));
     tools = [...shared.toolSpecs.values()];
   } else {
-    tools = await execution.allToolSpecs();
+    tools = await toolRegistry.allToolSpecs();
   }
   loadSkillCatalog(tools);
   tools = tools.filter((tool) => !['agent_wake_parent', 'agent_progress_note'].includes(tool.name) || !!session?.delegation);
@@ -1845,20 +1850,20 @@ async function toolsSet(params) {
   if (names !== null && (!Array.isArray(names) || names.some((name) => typeof name !== 'string'))) {
     throw validation('Selecciona una lista de herramientas o restablece la selección');
   }
-  const available = new Set((await execution.allToolSpecs()).map((tool) => tool.name));
+  const available = new Set((await toolRegistry.allToolSpecs()).map((tool) => tool.name));
   if (names && names.some((name) => !available.has(name)))
     throw validation('La selección contiene herramientas no disponibles');
   const session = await requireSession(String(params.session_id || ''));
-  const allows = await execution.profileToolFilter(session);
+  const allows = await toolRegistry.profileToolFilter(session);
   if (allows && names && names.some((name) => !allows(name))) {
     throw validation('El agente guardado de esta conversación no permite alguna de esas herramientas');
   }
-  await execution.refreshTools();
+  await agentLoop.refreshTools();
   const selected =
     names !== null
       ? [...new Set(names)]
-      : execution.profileInitialTools(await execution.sessionProfile(session), [...shared.toolSpecs.values()]);
-  await conv.configure({ tools: execution.toolSelection(selected) }, ctx());
+      : toolRegistry.profileInitialTools(await toolRegistry.sessionProfile(session), [...shared.toolSpecs.values()]);
+  await conv.configure({ tools: agentWork.toolSelection(selected) }, ctx());
   return toolsList(params);
 }
 
@@ -2001,7 +2006,7 @@ async function approve(params, approved) {
       else await saveSessionRule(String(approval.session_id), String(approval.channel), 'allow');
     } catch {}
   }
-  execution.notifyDecision(approvalId);
+  toolGating.notifyDecision(approvalId);
   if (remembered !== null && remembered.startsWith('web_')) {
     try {
       const policy = require('./agent-browser-policy');
@@ -2009,7 +2014,7 @@ async function approve(params, approved) {
       if (domain && !policy.isBlocked(domain)) policy.addAlwaysAllowed(domain);
     } catch {}
   }
-  const approvalCall = approval && execution.callKey(String(approval.session_id), String(approval.call_id));
+  const approvalCall = approval && toolGating.callKey(String(approval.session_id), String(approval.call_id));
   const approvalSession = approval && (await sessions())[String(approval.session_id)];
   const approvalLive = approvalSession && shared.live.get(approvalSession.conversationId);
   const liveWait =
@@ -2070,7 +2075,7 @@ async function _settleRecoveredApproval(approval) {
   let diagnostics;
   if (approval.status === 'approved') {
     try {
-      text = await execution.dispatchApproved(approval, ctx());
+      text = await toolDispatch.dispatchApproved(approval, ctx());
       try {
         isError = !!JSON.parse(text).error;
       } catch {}

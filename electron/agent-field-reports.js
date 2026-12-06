@@ -7,7 +7,7 @@ const { bridge, ctx, shared, validation } = require('./agent-shared');
 const { recordDelivery, recordRun, transition } = require('./agent-task-utils');
 
 async function enqueueTrial(session) {
-  const profile = await require('./agent-execution').sessionProfile(session);
+  const profile = await require('./agent-tool-registry').sessionProfile(session);
   if (session.incognito || profile?.routine_template !== template.id)
     throw validation('El ensayo está disponible en un chat del Revisor de informes de campo.');
   const dialog = shared.dialog || require('electron').dialog;
@@ -33,7 +33,7 @@ async function enqueueTrial(session) {
 }
 
 async function activate(session, trial) {
-  const profile = await require('./agent-execution').sessionProfile(session);
+  const profile = await require('./agent-tool-registry').sessionProfile(session);
   if (
     session.incognito ||
     profile?.routine_template !== template.id ||
@@ -87,7 +87,7 @@ async function settle(state, session, task) {
   const setup = trial?.field_report || task.field_report;
   let result;
   try {
-    const profile = await require('./agent-execution').sessionProfile(session);
+    const profile = await require('./agent-tool-registry').sessionProfile(session);
     if (
       session.incognito ||
       profile?.routine_template !== template.id ||
