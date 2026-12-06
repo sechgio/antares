@@ -20,7 +20,6 @@ from backend.core.agent import undo as undo_journal
 from backend.core.agent.agent_chat import replay_safe, result_failed, scrub_secrets, tool_specs
 from backend.core.agent.cancel import RunCancelled, _CancelEvent, await_or_cancel
 from backend.core.agent.profile_usage import ProfileUsage
-from backend.core.exceptions import DatabaseError
 from backend.core.integrations import mcp_servers
 from backend.core.integrations.types import JsonObject
 from backend.core.ipc_catalog import (
@@ -30,7 +29,7 @@ from backend.core.ipc_catalog import (
     timeout_ms_for,
     write_path_keys_for,
 )
-from backend.core.json_store import backup_corrupt_file
+from backend.core.json_store import read_json_or, unreadable_store
 from backend.core.scheduler import get_scheduler
 from backend.utils.atomic_write import atomic_write_json
 from backend.utils.paths import user_data_path
@@ -120,25 +119,6 @@ def summarize_result(full: str) -> str:
                        **({"isError": True} if result_failed(full) else {})}, ensure_ascii=False)
 
 
-def _unreadable_store(path: Path, problem: str) -> DatabaseError:
-    try:
-        backup = backup_corrupt_file(path)
-    except OSError:
-        return DatabaseError(f"{problem} en {path}; no se pudo crear el backup")
-    return DatabaseError(f"{problem} en {path}; se guardó una copia en {backup.name}")
-
-
-def _read_json_or(path: Path, missing: object) -> object:
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return missing
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise _unreadable_store(path, "JSON corrupto") from exc
-
-
 class AgentStore:
     def __init__(self, base_dir: Path | None = None) -> None:
         base = base_dir or user_data_path("ai-agent")
@@ -187,9 +167,9 @@ class AgentStore:
 
     @staticmethod
     def _read(path: Path) -> dict[str, JsonObject]:
-        data = _read_json_or(path, {})
+        data = read_json_or(path, {})
         if not isinstance(data, dict):
-            raise _unreadable_store(path, "Formato JSON incompatible")
+            raise unreadable_store(path, "Formato JSON incompatible")
         return dict(data)
 
     def _write_sessions(self) -> None:
@@ -210,9 +190,9 @@ class AgentStore:
 
     def _read_messages(self, session_id: str) -> list[JsonObject]:
         path = self._messages_path(session_id)
-        data = _read_json_or(path, [])
+        data = read_json_or(path, [])
         if not isinstance(data, list):
-            raise _unreadable_store(path, "Formato JSON incompatible")
+            raise unreadable_store(path, "Formato JSON incompatible")
         return list(data)
 
     def _write_messages(self, session_id: str, messages: list[JsonObject]) -> None:

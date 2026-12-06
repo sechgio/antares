@@ -5,6 +5,7 @@ import threading
 import pytest
 
 from backend.core.agent import agent, agent_chat
+from backend.core.exceptions import DatabaseError
 from backend.core.ipc_catalog import ORCHESTRATABLE_METHODS, backend_methods
 from tests.agent_store_seed import read_messages, seed_message, seed_session
 
@@ -462,7 +463,7 @@ def test_tool_results_scrub_secrets():
 def test_store_refuses_to_start_over_an_unreadable_file(tmp_path, name):
     (tmp_path / name).write_text("{roto", encoding="utf-8")
 
-    with pytest.raises(agent.DatabaseError, match="JSON corrupto"):
+    with pytest.raises(DatabaseError, match="JSON corrupto"):
         agent.AgentStore(tmp_path)
 
     assert (tmp_path / name).read_text(encoding="utf-8") == "{roto"
@@ -472,7 +473,7 @@ def test_store_refuses_to_start_over_an_unreadable_file(tmp_path, name):
 def test_store_refuses_a_file_that_is_not_an_object(tmp_path):
     (tmp_path / "grants.json").write_text("[]", encoding="utf-8")
 
-    with pytest.raises(agent.DatabaseError, match="incompatible"):
+    with pytest.raises(DatabaseError, match="incompatible"):
         agent.AgentStore(tmp_path)
 
 
@@ -481,3 +482,12 @@ def test_store_starts_empty_when_its_files_do_not_exist(tmp_path):
 
     assert store.get_session("nada") is None
     assert json.loads((tmp_path / "questions.json").read_text(encoding="utf-8")) == {}
+
+
+def test_memory_store_refuses_to_start_over_an_unreadable_file(tmp_path):
+    from backend.core.agent.memory import MemoryStore
+
+    (tmp_path / "memory.json").write_text("{roto", encoding="utf-8")
+    with pytest.raises(DatabaseError, match="JSON corrupto"):
+        MemoryStore(tmp_path)
+    assert (tmp_path / "memory.json").read_text(encoding="utf-8") == "{roto"

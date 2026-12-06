@@ -1,1 +1,1 @@
-- Agent ya no reemplaza aprobaciones, permisos, preguntas ni conversaciones cuando su archivo está dañado: guarda una copia y avisa del error.
+- Agent, su memoria, la memoria de Design, los servidores MCP y el índice de versiones de artefactos conservan su archivo cuando está dañado: guardan una copia y avisan del error en vez de empezar vacíos.

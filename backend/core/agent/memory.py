@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from backend.core.agent.memory_index import Doc, MemoryIndex
 from backend.core.integrations.types import JsonObject
+from backend.core.json_store import read_json_or, unreadable_store
 from backend.utils.atomic_write import atomic_write_json
 from backend.utils.validators import sanitizar_nombre
 
@@ -440,11 +441,9 @@ class MemoryStore:
     def __init__(self, base_dir: Path) -> None:
         self._path = base_dir / "memory.json"
         self._lock = threading.RLock()
-        data: JsonObject = {}
-        try:
-            data = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
+        data = read_json_or(self._path, {})
+        if not isinstance(data, dict):
+            raise unreadable_store(self._path, "Formato JSON incompatible")
         self._items: dict[str, JsonObject] = dict(data.get("items") or {})
         self._applied: dict[str, list[str]] = dict(data.get("applied") or {})
         self._tool_versions: dict[str, str] = dict(data.get("tool_versions") or {})

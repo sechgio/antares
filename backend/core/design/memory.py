@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 import threading
 import uuid
@@ -9,6 +8,7 @@ from typing import Any
 
 from backend.core.design.models import utc_now_iso
 from backend.core.design.types import Memory, Note
+from backend.core.json_store import read_json_or
 from backend.utils.atomic_write import atomic_write_json
 from backend.utils.paths import user_data_path
 
@@ -65,16 +65,8 @@ class DesignMemory:
 
     def load(self) -> Memory:
         with self._lock:
-            try:
-                data = self._path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                return default_memory()
-            try:
-                parsed = json.loads(data)
-            except json.JSONDecodeError:
-                logger.warning("[designMemory] fichero corrupto, se ignora: %s", self._path.name)
-                return default_memory()
-            return normalize_memory(parsed)
+            parsed = read_json_or(self._path, None)
+            return default_memory() if parsed is None else normalize_memory(parsed)
 
     def save(self, memory: Memory) -> Memory:
         normalized = normalize_memory(memory)

@@ -16,6 +16,7 @@ from typing import TypeVar
 from backend.core.integrations import connections, connector_states, http_guard, mcp_client, mcp_stdio, vault
 from backend.core.integrations.mcp_stdio import declared_env as _stdio_env
 from backend.core.integrations.types import JsonObject
+from backend.core.json_store import read_json_or, unreadable_store
 from backend.utils.atomic_write import atomic_write_json
 from backend.utils.paths import user_data_path
 
@@ -57,12 +58,9 @@ def _is_loopback_url(url: str) -> bool:
 
 def _load() -> list[JsonObject]:
     path = _servers_path()
-    if not path.exists():
-        return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    data = read_json_or(path, {})
+    if not isinstance(data, dict):
+        raise unreadable_store(path, "Formato JSON incompatible")
     return [s for s in data.get("servers", []) if isinstance(s, dict)]
 
 

@@ -48,6 +48,25 @@ def backup_corrupt_file(path: Path) -> Path:
     return backup_path
 
 
+def unreadable_store(path: Path, problem: str) -> DatabaseError:
+    try:
+        backup = backup_corrupt_file(path)
+    except OSError:
+        return DatabaseError(f"{problem} en {path}; no se pudo crear el backup")
+    return DatabaseError(f"{problem} en {path}; se guardó una copia en {backup.name}")
+
+
+def read_json_or(path: Path, missing: object) -> object:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return missing
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise unreadable_store(path, "JSON corrupto") from exc
+
+
 class JsonDocumentStore:
     not_found_template = "Documento no encontrado: {id}"
 

@@ -9,13 +9,13 @@ recuperables. Las revisiones se podan por artefacto para acotar el disco.
 from __future__ import annotations
 
 import hashlib
-import json
 import shutil
 import threading
 import time
 from pathlib import Path
 
 from backend.core.agent import drafts
+from backend.core.json_store import read_json_or, unreadable_store
 from backend.utils.atomic_write import atomic_write_json
 
 MAX_REVISIONS = 20
@@ -41,11 +41,11 @@ def _safe(value: str) -> str:
 
 
 def _read_index(base: Path) -> dict:
-    try:
-        data = json.loads(_index_path(base).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    path = _index_path(base)
+    data = read_json_or(path, {})
+    if not isinstance(data, dict):
+        raise unreadable_store(path, "Formato JSON incompatible")
+    return data
 
 
 def _write_index(base: Path, index: dict) -> None:
