@@ -85,6 +85,14 @@ scripts/    Automatización, build y releases
 tests/      Pruebas unitarias e integración
 ```
 
+## Añadir un método IPC
+
+1. Decláralo en `shared/ipc-method-catalog.json`, con `handler` `backend:<módulo>` o `native:<bucket>` y su `inputSchema`.
+2. Backend: añade la función al `HANDLERS` de `backend/handlers/<módulo>.py`. Nativo: añade la rama `method === '<nombre>'` al handler del bucket en `electron/`, que devuelve el resultado sin envolver.
+3. Expón la llamada tipada en `frontend/src/api/`.
+
+`tests/test_handler_registry_lazy.py` y `tests/test-electron-native-parity.js` fallan si un método del catálogo no tiene handler.
+
 ## Agente y skills
 
 - La barra lateral separa **Conversaciones** y **Agentes** guardados. Escribe `@` en el mensaje para mencionar un agente guardado.
