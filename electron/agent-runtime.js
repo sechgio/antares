@@ -571,7 +571,7 @@ async function profileDelete(params = {}) {
   if (!removed) throw notFound('El agente ya no existe');
   (await profileConversations(id)).forEach(clearAutonomy);
   require('./agent-file-watcher').syncWatchers().catch(() => {});
-  await (shared.browser || require('./agent-browser')).clearProfileStorage(id);
+  await require('./agent-browser').clearProfileStorage(id);
   return { deleted: true, id };
 }
 
@@ -2296,7 +2296,6 @@ module.exports = {
     agent_file_save: fileSave,
     agent_context_remove_file: contextRemoveFile,
     agent_workspace_set: workspaceSet,
-    agent_browser: (params) => require('./agent-browser').browserAction(params, shared.browser),
     agent_profiles_list: profilesList,
     agent_profile_save: profileSave,
     agent_profile_delete: profileDelete,

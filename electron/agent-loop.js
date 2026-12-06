@@ -457,7 +457,6 @@ function planCheck(answer, api) {
 module.exports = {
   budgetWarningText,
   planReminderText,
-  discoveryReminderText,
   reminderTexts,
   refreshTools,
   leadingSystem,

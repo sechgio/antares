@@ -278,7 +278,6 @@ module.exports = {
   scheduledResult,
   resolveTimezone,
   MAX_RUNS,
-  MAX_EVENTS,
   MAX_QUESTION_CHARS,
   MAX_OUTPUT_CHARS,
   MAX_MESSAGE_CHARS,

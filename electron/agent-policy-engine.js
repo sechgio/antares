@@ -426,7 +426,6 @@ async function reviewSecurity(input, provider, options = {}) {
 
 module.exports = {
   SCOPES,
-  DECISIONS,
   MAX_SCOPED_RULES,
   MANUAL_ONLY,
   approvalGate,
@@ -438,10 +437,7 @@ module.exports = {
   commandMatches,
   pathMatches,
   domainMatches,
-  SECURITY_REVIEW_VERDICTS,
-  SECURITY_REVIEW_TIMEOUT_MS,
   securityReviewInput,
-  buildSecurityReviewPrompt,
   parseSecurityReview,
   reviewSecurity,
 };

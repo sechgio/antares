@@ -4,6 +4,9 @@ const { channelFor } = require('./agent-channels');
 const { usageCounts } = require('./agent-cache-telemetry');
 const { shared, bridge, conversation, profiles, sessions, requireSession, ctx } = require('./agent-shared');
 const mcpProxy = require('./agent-mcp-proxy');
+const { localDay } = require('./agent-work-policy');
+
+const { normal } = mcpProxy;
 
 const SUBAGENT_TOOL = 'subagent_run';
 
@@ -178,13 +181,6 @@ function moduleToolNames(modules) {
   return [...shared.toolSpecs.values()].filter((spec) => wanted.has(spec.module)).map((spec) => spec.name);
 }
 
-function normal(text) {
-  return String(text || '')
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase();
-}
-
 const SEARCH_STOPWORDS = new Set([
   'para',
   'con',
@@ -355,11 +351,6 @@ function profileFilter(profile) {
 
 async function profileToolFilter(session) {
   return require('./agent-memory-trace').filterMemoryTools(session, profileFilter(await sessionProfile(session)), MEMORY_TOOLS);
-}
-
-function localDay(now = Date.now()) {
-  const date = new Date(now);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 const DEFAULT_UNATTENDED_DAILY_TOKENS = 2_000_000;

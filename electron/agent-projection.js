@@ -240,7 +240,7 @@ function projectPartial(convId) {
   const content = partialText(convId);
   const reasoning = partialReasoning(convId);
   if (!content && !reasoning) return null;
-  const reasoningMs = timing.partialReasoningMs(convId, reasoning);
+  const reasoningMs = timing.reasoningTime(convId, reasoning);
   return {
     role: 'assistant', content, partial: true,
     ts: liveFor(convId).generation?.message?.timestamp ?? Date.now(),
@@ -580,7 +580,7 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
       );
       const legacy = Array.isArray(entry.data && entry.data.tool_calls) ? entry.data.tool_calls : null;
       const reasoning = timing.reasoningOf(msg);
-      const reasoningMs = timing.partialReasoningMs(convId, reasoning);
+      const reasoningMs = timing.reasoningTime(convId, reasoning);
       messages.push({
         role: 'assistant',
         ...entryId(entry),
@@ -714,9 +714,6 @@ module.exports = {
   notifyChanged,
   liveFor,
   isRunning,
-  partialText,
-  partialReasoning,
-  partialReasoningMs: timing.partialReasoningMs,
   projectPartial,
   profileReply,
   transcriptEntries,

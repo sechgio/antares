@@ -3281,7 +3281,7 @@ async function main() {
   }
   {
     const calls = [];
-    runtime._internal.shared.browser = {
+    const fakeBrowser = {
       state: () => ({ open: false, user_control: false }),
       dock: (bounds) => {
         calls.push(['dock', bounds]);
@@ -3310,7 +3310,7 @@ async function main() {
         return { engine: { id: engine, label: 'Google Chrome' } };
       },
     };
-    const handle = runtime.handlers.agent_browser;
+    const handle = (params) => require('../electron/agent-browser').browserAction(params, fakeBrowser);
     assert((await handle({ action: 'state' })).open === false, 'agent_browser devuelve el estado del navegador');
     assert(
       (await handle({ action: 'bounds', bounds: { x: 1, y: 2, width: 300, height: 200 } })).docked === true,
@@ -3367,7 +3367,6 @@ async function main() {
     } finally {
       runtime.open = open;
     }
-    runtime._internal.shared.browser = undefined;
   }
   for (const name of INTERNAL_RPCS) {
     assert(INTERNAL_SET.has(name), `${name} es internal:true`);

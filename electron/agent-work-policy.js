@@ -452,8 +452,6 @@ function guide() {
 }
 
 module.exports = {
-  PROTOCOL_VERSION,
-  GUIDE,
   MAX_TEXT,
   MAX_SUBJECT,
   MAX_MAIL,

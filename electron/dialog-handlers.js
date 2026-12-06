@@ -53,7 +53,14 @@ function registerFileInputPath(rawPath) {
   }
 }
 
-const OPEN_DIALOG_METHODS = new Set(['dialog_files', 'dialog_dest']);
+function requiredAssetRef(params) {
+  const ref = params.ref || params.asset_id;
+  const assetId = parseAssetRef(ref) ?? ref;
+  if (typeof assetId !== 'string' || !/^[a-f0-9]{32,128}$/i.test(assetId)) {
+    throw new Error('canvas asset ref required');
+  }
+  return ref;
+}
 
 async function handleDialogCall(method, params = {}, dialog, window, electronModules = {}) {
   const webContentsId = _webContentsIdFromWindow(window);
@@ -133,11 +140,7 @@ async function handleDialogCall(method, params = {}, dialog, window, electronMod
   }
 
   if (method === 'canvas_asset_get') {
-    const ref = params.ref || params.asset_id;
-    const assetId = parseAssetRef(ref) ?? ref;
-    if (typeof assetId !== 'string' || !/^[a-f0-9]{32,128}$/i.test(assetId)) {
-      throw new Error('canvas asset ref required');
-    }
+    const ref = requiredAssetRef(params);
     const buf = await getCanvasAsset(ref);
     const chunk =
       buf.byteOffset === 0 && buf.byteLength === buf.buffer.byteLength
@@ -151,13 +154,8 @@ async function handleDialogCall(method, params = {}, dialog, window, electronMod
   }
 
   if (method === 'canvas_asset_info') {
-    const ref = params.ref || params.asset_id;
-    const assetId = parseAssetRef(ref) ?? ref;
-    if (typeof assetId !== 'string' || !/^[a-f0-9]{32,128}$/i.test(assetId)) {
-      throw new Error('canvas asset ref required');
-    }
-    const res = await getCanvasAssetInfo(ref);
-    return res;
+    const ref = requiredAssetRef(params);
+    return await getCanvasAssetInfo(ref);
   }
 
   if (method === 'local_thumbnail') {
@@ -212,7 +210,7 @@ async function handleDialogCall(method, params = {}, dialog, window, electronMod
     return await runFolderDialog(params, dialog, window);
   }
 
-  if (OPEN_DIALOG_METHODS.has(method)) return await runOpenDialog(method, params, dialog, window);
+  if (method === 'dialog_files' || method === 'dialog_dest') return await runOpenDialog(method, params, dialog, window);
   throw new Error(`Método nativo no soportado: ${method}`);
 }
 

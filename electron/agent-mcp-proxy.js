@@ -228,6 +228,7 @@ function origin(args) {
 }
 
 module.exports = {
+  normal,
   MCP_SEARCH,
   MCP_CALL,
   META,

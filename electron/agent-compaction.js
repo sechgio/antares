@@ -983,7 +983,5 @@ module.exports = {
   recordCommittedCompaction,
   flushAudit,
   flushAuditSync,
-  flushEntries,
-  flushMemory,
   beforeCompact,
 };

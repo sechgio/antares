@@ -2,7 +2,8 @@
 
 const crypto = require('node:crypto');
 const { shared, ctx, conversation, requireSession, sessions, validation, wakeWaiters } = require('./agent-shared');
-const { isLegacyChild } = require('./agent-delegation-tools');
+const { isLegacyChild, ACTIVE_DELEGATION } = require('./agent-delegation-tools');
+const { unmarked } = require('./agent-task-utils');
 
 const MAX_MEMBERS = 4;
 const MAX_ROUNDS = 3;
@@ -22,7 +23,6 @@ const MAX_TURN_GRACES = 2;
 const DELIVERY_BACKOFF_MS = [0, 250, 750];
 const MAX_ROOMS = 50;
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
-const ACTIVE_DELEGATION = new Set(['pending', 'working']);
 const OUTCOMES = new Set(['SENT', 'PASS', 'SKIPPED', 'TIMEOUT', 'CANCELLED', 'ERROR', 'UNDELIVERED']);
 let prunedAt = 0;
 
@@ -119,12 +119,6 @@ function roomMentions(posts, room, map) {
     }
   }
   return [...targets];
-}
-
-function unmarked(text) {
-  return String(text || '')
-    .replaceAll(shared.CONTEXT_MARKER, '(Contexto de Antares)')
-    .replaceAll(shared.CHECK_MARKER, '(Comprobación de Antares)');
 }
 
 function plain(value) {

@@ -423,7 +423,6 @@ function reportHeadline(child, result) {
 }
 
 module.exports = {
-  NAMES,
   isInitialTool,
   defaultToolNames,
   toolSelection,
@@ -432,16 +431,9 @@ module.exports = {
   handles,
   dispatch,
   DELEGATED_TOOLS,
-  WORK_ITEM_TOOL,
-  MAIL_TOOL,
-  LOOK_TOOL,
-  GUIDE_TOOL,
-  REPORT_TOOL,
   act,
   deliverPending,
   inboxList,
   notifyInbox,
   dismissSuggestion,
-  pickProfile,
-  pickChat,
 };
