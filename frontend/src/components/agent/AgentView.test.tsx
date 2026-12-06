@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { agentApi, type AgentApproval, type AgentInboxItem, type AgentMessage, type AgentPanel, type AgentPermissionMode, type AgentReasoningEffort, type AgentSession } from '../../api/agentApi';
 import { aiProvidersApi, type AiProviderSpec } from '../../api/aiProvidersApi';
 import { mcpApi } from '../../api/mcpApi';
-import AgentView, { reuseMessages } from './AgentView';
+import AgentView from './AgentView';
+import { reuseMessages } from './agentMessageSnapshot';
 
 const { addToast, confirm } = vi.hoisted(() => ({ addToast: vi.fn(), confirm: vi.fn() }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null }) }));

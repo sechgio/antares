@@ -559,20 +559,6 @@ export function useEspaciosSync(userId: string | undefined) {
     [reloadActiveProyecto, loadTareas, tareas, activeProyectoId],
   );
 
-  const removeTarea = useCallback(
-    async (id: string) => {
-      setTareas((prev) => prev.filter((t) => t.id !== id));
-      try {
-        await deleteTarea(id);
-        emitDueNotificationsInvalidate();
-      } catch (err) {
-        await reloadActiveProyecto(loadTareas);
-        throw err;
-      }
-    },
-    [reloadActiveProyecto, loadTareas],
-  );
-
   const softRemoveTarea = useCallback((id: string) => {
     pendingDeleteIdsRef.current.add(id);
     setTareas((prev) => prev.filter((t) => t.id !== id));
@@ -778,7 +764,6 @@ export function useEspaciosSync(userId: string | undefined) {
       patchBoardColumn,
       removeBoardColumn,
       patchTarea,
-      removeTarea,
       softRemoveTarea,
       restoreTarea,
       commitDeleteTarea,
@@ -818,7 +803,6 @@ export function useEspaciosSync(userId: string | undefined) {
       patchBoardColumn,
       removeBoardColumn,
       patchTarea,
-      removeTarea,
       softRemoveTarea,
       restoreTarea,
       commitDeleteTarea,

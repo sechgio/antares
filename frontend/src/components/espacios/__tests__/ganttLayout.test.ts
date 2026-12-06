@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardColumn, Tarea } from '../types';
-import { toLocalDateString } from '../utils/dates';
+import { toIsoDateLocal } from '../../../utils/dates';
 import {
   applyGanttDragDelta,
   buildDays,
@@ -58,7 +58,7 @@ describe('resolveTaskRange', () => {
 
   it('anchors undated tasks on the local creation day, not UTC', () => {
     const t = makeTarea({ id: '1', title: 'A', created_at: '2026-07-02T02:00:00.000Z' });
-    const expected = toLocalDateString(new Date('2026-07-02T02:00:00.000Z'));
+    const expected = toIsoDateLocal(new Date('2026-07-02T02:00:00.000Z'));
     expect(resolveTaskRange(t)).toEqual({ start: expected, end: expected });
   });
 });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarClock, Check, Pause, Pencil, Play, Plus, RefreshCw, X } from 'lucide-react';
 import {
   agentApi, type AgentQueueState, type AgentSession, type AgentTask,
-  type AgentTaskKind, type AgentTaskStatus,
+  type AgentTaskKind,
 } from '../../api/agentApi';
 import { formatMoment } from '../../utils/dates';
 import { errorMessage } from '../../utils/errors';
@@ -15,19 +15,8 @@ import Textarea from '../ui/Textarea';
 import ThemedSelect from '../ui/ThemedSelect';
 import AgentQueuePanel, { TaskReplyBox, type AgentQueueGroup } from './AgentQueuePanel';
 import { calendarText } from './agentTaskSchedule';
-import ScheduledTaskHistory, { STATUS_LABELS } from './ScheduledTaskHistory';
+import ScheduledTaskHistory, { STATUS_LABELS, TASK_STATUS_CLASSES } from './ScheduledTaskHistory';
 import { useScheduledRunControls } from './useScheduledRunControls';
-
-const STATUS_CLASSES: Record<AgentTaskStatus, string> = {
-  pending: 'bg-[color-mix(in_srgb,var(--accent-primary)_10%,transparent)] text-[var(--accent-text)]',
-  delivering: 'bg-[color-mix(in_srgb,var(--accent-yellow)_14%,transparent)] text-[var(--accent-yellow)]',
-  delivered: 'bg-[color-mix(in_srgb,var(--accent-green)_12%,transparent)] text-[var(--accent-green)]',
-  cancelled: 'bg-[var(--bg-input)] text-[var(--text-muted)]',
-  uncertain: 'bg-[color-mix(in_srgb,var(--accent-red)_10%,transparent)] text-[var(--accent-red)]',
-  needs_input: 'bg-[color-mix(in_srgb,var(--accent-yellow)_14%,transparent)] text-[var(--accent-yellow)]',
-  blocked: 'bg-[color-mix(in_srgb,var(--accent-red)_10%,transparent)] text-[var(--accent-red)]',
-  to_verify: 'bg-[color-mix(in_srgb,var(--accent-green)_12%,transparent)] text-[var(--accent-green)]',
-};
 
 type TaskForm = {
   id?: string;
@@ -413,7 +402,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                     return (
                       <li key={task.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                         <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
-                          <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold uppercase tracking-eyebrow ${STATUS_CLASSES[task.status]}`}>
+                          <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold uppercase tracking-eyebrow ${TASK_STATUS_CLASSES[task.status]}`}>
                             {stopped ? 'Detenido' : STATUS_LABELS[task.status]}
                           </span>
                           <span className="min-w-0 flex-1 break-words text-base font-medium text-[var(--text-primary)]">{task.content}</span>

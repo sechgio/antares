@@ -1,11 +1,7 @@
 import { toIsoDateLocal } from '../../../utils/dates';
 
-export function toLocalDateString(date: Date): string {
-  return toIsoDateLocal(date);
-}
-
 export function localTodayString(): string {
-  return toLocalDateString(new Date());
+  return toIsoDateLocal(new Date());
 }
 
 export function addDaysToIsoDate(isoDate: string, days: number): string {
@@ -13,7 +9,7 @@ export function addDaysToIsoDate(isoDate: string, days: number): string {
   if (!year || !month || !day) return isoDate;
   const date = new Date(year, month - 1, day);
   date.setDate(date.getDate() + days);
-  return toLocalDateString(date);
+  return toIsoDateLocal(date);
 }
 
 export function daysBetweenIsoDates(fromIso: string, toIso: string): number | null {

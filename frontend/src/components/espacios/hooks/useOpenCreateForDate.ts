@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { toLocalDateString } from '../utils/dates';
+import { toIsoDateLocal } from '../../../utils/dates';
 
 export function useOpenCreateForDate(
   onAddTask?: () => void,
@@ -8,7 +8,7 @@ export function useOpenCreateForDate(
   return useCallback(
     (date: string | Date) => {
       if (onAddTaskOnDate) {
-        onAddTaskOnDate(typeof date === 'string' ? date : toLocalDateString(date));
+        onAddTaskOnDate(typeof date === 'string' ? date : toIsoDateLocal(date));
         return;
       }
       onAddTask?.();

@@ -46,7 +46,6 @@ import { AgentMessageQueue, AgentSendReceipts } from './AgentMessageQueue';
 import { AgentTranscript } from './AgentTranscript';
 import { AgentConversationHeader } from './AgentConversationHeader';
 
-export { reuseMessages } from './agentMessageSnapshot';
 
 const AgentFilePreview = lazy(() => import('./AgentFilePreview'));
 const BOT_PANEL_KEY = 'antares.agent.botPanel';

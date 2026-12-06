@@ -7,8 +7,8 @@ import {
   getBackendStatus,
   onNotify,
   _resetBackendReadyForTests,
-  _resetCanvasHistoryTransportForTests,
 } from '../api';
+import { resetCanvasHistoryTransportForTests } from '../api/canvasHistoryTransport';
 
 const mockInvoke = vi.fn();
 const mockOnNotify = vi.fn();
@@ -16,7 +16,7 @@ const mockReportRendererError = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
-  _resetCanvasHistoryTransportForTests();
+  resetCanvasHistoryTransportForTests();
   window.electronAPI = {
     invoke: mockInvoke,
     onNotify: mockOnNotify,

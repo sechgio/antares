@@ -4,20 +4,20 @@ import {
   daysBetweenIsoDates,
   formatDisplayDate,
   formatRelativeDate,
-  toLocalDateString,
 } from '../utils/dates';
+import { toIsoDateLocal } from '../../../utils/dates';
 
-describe('toLocalDateString', () => {
+describe('toIsoDateLocal', () => {
   it('formats the local calendar day', () => {
     const date = new Date(2026, 2, 15, 23, 59, 0);
-    expect(toLocalDateString(date)).toBe('2026-03-15');
+    expect(toIsoDateLocal(date)).toBe('2026-03-15');
   });
 
   it('avoids UTC day shift from toISOString near midnight', () => {
     const date = new Date(2026, 2, 15, 0, 30, 0);
-    expect(toLocalDateString(date)).toBe('2026-03-15');
+    expect(toIsoDateLocal(date)).toBe('2026-03-15');
     if (date.toISOString().slice(0, 10) !== '2026-03-15') {
-      expect(toLocalDateString(date)).not.toBe(date.toISOString().slice(0, 10));
+      expect(toIsoDateLocal(date)).not.toBe(date.toISOString().slice(0, 10));
     }
   });
 });
