@@ -44,7 +44,6 @@
     "format:check": "node scripts/check-format.js",
     "typecheck:backend": "uv run --project . --locked --extra dev mypy --platform win32 backend",
     "typecheck:frontend": "cd frontend && bun check && bun check -p tsconfig.node.json",
-    "typecheck:frontend:tsc": "cd frontend && bun x tsc --noEmit",
     "audit:python": "uv run --project . --locked --extra dev python scripts/audit_python.py",
     "audit:node": "bun audit --omit=dev --audit-level=high && bun audit --cwd frontend --omit=dev --audit-level=high",
     "audit:node:dev": "bun audit --audit-level=high && bun audit --cwd frontend --audit-level=high",

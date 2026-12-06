@@ -64,7 +64,7 @@ uv sync --locked --extra dev --extra build
 bun run build:win
 ```
 
-Las migraciones de Supabase están en `supabase/migrations/`. Sus reglas están en [CODING_STANDARDS.md](CODING_STANDARDS.md#supabase).
+Las migraciones de Supabase están en `supabase/migrations/`; `tests/test_supabase_schema_audit.py` verifica sus políticas y grants.
 
 ## Arquitectura
 
@@ -97,8 +97,6 @@ tests/      Pruebas unitarias e integración
 ## Documentación
 
 - [AGENTS.md](AGENTS.md): reglas para agentes, alcance de cambios y flujo de PR.
-- [CODING_STANDARDS.md](CODING_STANDARDS.md): estándares por área.
-- [CONTEXT.md](CONTEXT.md): vocabulario del dominio.
 - [CHANGELOG.md](CHANGELOG.md): historial de versiones.
 
 ## Licencia
