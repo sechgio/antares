@@ -341,35 +341,3 @@ def _parse_combined_coord_value(val: Any) -> tuple[float | None, float | None]:
     if len(parts) != 2:
         return None, None
     return _coerce_coord(parts[0], limit=90), _coerce_coord(parts[1], limit=180)
-
-
-__all__ = [
-    "_COMBINED_COORD_URL_PATTERNS",
-    "_COORD_PRECISION",
-    "_GOOGLE_STATIC_URL",
-    "_HTTP_TIMEOUT",
-    "_HTTP_USER_AGENT",
-    "_MAP_FETCH_MAX_DIM",
-    "_MAP_PROVIDER_DEFAULT",
-    "_MAP_ZOOM",
-    "_MAX_MAP_ZOOM",
-    "_MAX_RENDER_WORKERS",
-    "_MIN_MAP_ZOOM",
-    "_OSM_TILE_SIZE",
-    "_XYZ_PROVIDERS",
-    "_cap_fetch_size",
-    "_coerce_coord",
-    "_coord_key",
-    "_fallback_map_bytes",
-    "_fetch_google_static_map",
-    "_fetch_xyz_tiles_map",
-    "_google_static_map_size",
-    "_http_get",
-    "_is_na",
-    "_lonlat_to_webmercator_pixel",
-    "_parse_combined_coord_value",
-    "_redact_url_for_log",
-    "_resolve_api_key",
-    "_resolve_provider",
-    "fetch_static_map",
-]

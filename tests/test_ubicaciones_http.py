@@ -3,6 +3,7 @@ from __future__ import annotations
 import urllib.error
 from email.message import Message
 
+from backend.core.ubicaciones import client as ubic_client
 from backend.handlers import ubicaciones as ub
 
 
@@ -39,10 +40,10 @@ def test_http_get_retries_transient_http_errors_and_honors_retry_after(monkeypat
             raise _http_error(429, '0')
         return _Response(b'tile')
 
-    monkeypatch.setattr(ub.urllib.request, 'urlopen', fake_urlopen)
+    monkeypatch.setattr(ubic_client.urllib.request, 'urlopen', fake_urlopen)
     monkeypatch.setattr(ub.time, 'sleep', sleeps.append)
 
-    assert ub._http_get('https://tiles.test/tile.png', {}, timeout=2, deadline=5) == b'tile'
+    assert ubic_client._http_get('https://tiles.test/tile.png', {}, timeout=2, deadline=5) == b'tile'
     assert calls == 2
     assert sleeps == [0]
 
@@ -58,10 +59,10 @@ def test_http_get_retries_network_error_until_success(monkeypatch) -> None:
             raise TimeoutError('timed out')
         return _Response(b'tile')
 
-    monkeypatch.setattr(ub.urllib.request, 'urlopen', fake_urlopen)
+    monkeypatch.setattr(ubic_client.urllib.request, 'urlopen', fake_urlopen)
     monkeypatch.setattr(ub.time, 'sleep', lambda _seconds: None)
 
-    assert ub._http_get('https://tiles.test/tile.png', {}, timeout=2, deadline=5) == b'tile'
+    assert ubic_client._http_get('https://tiles.test/tile.png', {}, timeout=2, deadline=5) == b'tile'
     assert calls == 2
 
 
@@ -73,8 +74,8 @@ def test_http_get_does_not_retry_non_transient_http_error(monkeypatch) -> None:
         calls += 1
         raise _http_error(404)
 
-    monkeypatch.setattr(ub.urllib.request, 'urlopen', fake_urlopen)
+    monkeypatch.setattr(ubic_client.urllib.request, 'urlopen', fake_urlopen)
     monkeypatch.setattr(ub.time, 'sleep', lambda _seconds: None)
 
-    assert ub._http_get('https://tiles.test/missing.png', {}, timeout=2, deadline=5) is None
+    assert ubic_client._http_get('https://tiles.test/missing.png', {}, timeout=2, deadline=5) is None
     assert calls == 1

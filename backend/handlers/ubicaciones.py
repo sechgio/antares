@@ -6,17 +6,12 @@ import logging
 import os
 import tempfile
 import time
-import urllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from backend.core.exceptions import ValidationError
 from backend.core.observability import bind_context, log_event
-from backend.core.ubicaciones import cache as _ubic_cache
-from backend.core.ubicaciones import client as _ubic_client
-from backend.core.ubicaciones import composer as _ubic_composer
-from backend.core.ubicaciones import consolidator as _ubic_consolidator
 from backend.core.ubicaciones import geocode as _ubic_geocode
 from backend.core.ubicaciones.cache import (
     _cache_lock,
@@ -52,17 +47,6 @@ from backend.core.ubicaciones.consolidator import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _export_legacy_ubicaciones_surface() -> None:
-    module_globals = globals()
-    module_globals.setdefault("urllib", urllib)
-    for submodule in (_ubic_cache, _ubic_client, _ubic_composer, _ubic_consolidator):
-        for name in submodule.__all__:
-            module_globals.setdefault(name, getattr(submodule, name))
-
-
-_export_legacy_ubicaciones_surface()
 
 
 def _map_opts_from_payload(payload: dict) -> dict[str, Any]:  # allowlist: dict[str, Any]

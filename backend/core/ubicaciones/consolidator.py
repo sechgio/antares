@@ -86,16 +86,3 @@ def _save_consolidated_writer(writer: Any, output_dir: str) -> str:
         raise
 
     return _write_consolidated_pdf(tmp_path, base_path)
-
-
-__all__ = [
-    "_CONSOLIDATED_PDF_NAME",
-    "_MAX_CONSOLIDATED_PAGE_BYTES",
-    "_consolidated_pdf_permission_error",
-    "_is_destination_locked",
-    "_save_consolidated_writer",
-    "_write_consolidated_pdf",
-    "append_page_to_writer",
-    "close_consolidated_writer",
-    "create_consolidated_writer",
-]

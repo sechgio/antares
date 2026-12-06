@@ -15,8 +15,11 @@ from pypdf import PdfReader
 from backend.core.excel_table import ExcelTable
 from backend.core.exceptions import ValidationError
 from backend.core.ubicaciones import cache as u_cache
+from backend.core.ubicaciones import cache as ubic_cache
 from backend.core.ubicaciones import client as u_client
+from backend.core.ubicaciones import client as ubic_client
 from backend.core.ubicaciones import composer as u_composer
+from backend.core.ubicaciones import composer as ubic_composer
 from backend.handlers import ubicaciones as ub
 
 
@@ -37,47 +40,47 @@ def _stub_fetch_static_map(monkeypatch: pytest.MonkeyPatch) -> None:
 class TestProviderResolution:
     def test_default_is_osm(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("ANTARES_MAP_PROVIDER", raising=False)
-        assert ub._resolve_provider(None) == "osm"
+        assert ubic_client._resolve_provider(None) == "osm"
 
     def test_env_overrides_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("ANTARES_MAP_PROVIDER", "google")
-        assert ub._resolve_provider(None) == "google"
+        assert ubic_client._resolve_provider(None) == "google"
 
     def test_payload_overrides_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("ANTARES_MAP_PROVIDER", "google")
-        assert ub._resolve_provider({"provider": "osm"}) == "osm"
+        assert ubic_client._resolve_provider({"provider": "osm"}) == "osm"
 
     def test_lowercased(self) -> None:
-        assert ub._resolve_provider({"provider": "GOOGLE"}) == "google"
+        assert ubic_client._resolve_provider({"provider": "GOOGLE"}) == "google"
 
 
 def test_resolve_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ANTARES_GOOGLE_MAPS_KEY", raising=False)
     monkeypatch.delenv("ANTARES_MAPS_API_KEY", raising=False)
-    assert ub._resolve_api_key(None) is None
-    assert ub._resolve_api_key({"google_maps_key": "abc"}) == "abc"
-    assert ub._resolve_api_key({"api_key": "xyz"}) == "xyz"
+    assert ubic_client._resolve_api_key(None) is None
+    assert ubic_client._resolve_api_key({"google_maps_key": "abc"}) == "abc"
+    assert ubic_client._resolve_api_key({"api_key": "xyz"}) == "xyz"
     monkeypatch.setenv("ANTARES_GOOGLE_MAPS_KEY", "envkey")
-    assert ub._resolve_api_key(None) == "envkey"
-    assert ub._resolve_api_key({"api_key": "pk"}) == "pk"
+    assert ubic_client._resolve_api_key(None) == "envkey"
+    assert ubic_client._resolve_api_key({"api_key": "pk"}) == "pk"
 
 
 class TestCapFetchSize:
     def test_no_upscale_when_under_cap(self) -> None:
-        assert ub._cap_fetch_size(600, 800) == (600, 800)
+        assert ubic_client._cap_fetch_size(600, 800) == (600, 800)
 
     def test_caps_long_side_preserving_aspect(self) -> None:
-        w, h = ub._cap_fetch_size(2480, 3386)
-        assert max(w, h) <= ub._MAP_FETCH_MAX_DIM
+        w, h = ubic_client._cap_fetch_size(2480, 3386)
+        assert max(w, h) <= ubic_client._MAP_FETCH_MAX_DIM
         assert w / h == pytest.approx(2480 / 3386, rel=0.01)
 
     def test_never_zero(self) -> None:
-        w, h = ub._cap_fetch_size(1, 1)
+        w, h = ubic_client._cap_fetch_size(1, 1)
         assert w >= 1 and h >= 1
 
 
 def test_lonlat_to_webmercator_pixel_origin() -> None:
-    x, y = ub._lonlat_to_webmercator_pixel(-180.0, 0.0, 0)
+    x, y = ubic_client._lonlat_to_webmercator_pixel(-180.0, 0.0, 0)
     assert x == pytest.approx(0.0, abs=1e-3)
     assert y == pytest.approx(128.0, abs=1e-3)
 
@@ -91,8 +94,8 @@ def test_lonlat_to_webmercator_pixel_origin() -> None:
 )
 def test_webmercator_center_round_trips_to_requested_coordinates(lat: float, lon: float) -> None:
     zoom = 18
-    center_x, center_y = ub._lonlat_to_webmercator_pixel(lon, lat, zoom)
-    world_size = (2 ** zoom) * ub._OSM_TILE_SIZE
+    center_x, center_y = ubic_client._lonlat_to_webmercator_pixel(lon, lat, zoom)
+    world_size = (2 ** zoom) * ubic_client._OSM_TILE_SIZE
 
     recovered_lon = center_x / world_size * 360.0 - 180.0
     recovered_lat = math.degrees(math.atan(math.sinh(math.pi * (1.0 - 2.0 * center_y / world_size))))
@@ -103,55 +106,55 @@ def test_webmercator_center_round_trips_to_requested_coordinates(lat: float, lon
 
 def test_fetch_static_map_osm_returns_image(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ANTARES_MAP_PROVIDER", "osm")
-    tile = _png_bytes((ub._OSM_TILE_SIZE, ub._OSM_TILE_SIZE), (60, 120, 160))
-    monkeypatch.setattr(u_client, "_http_get", lambda url, headers, timeout=ub._HTTP_TIMEOUT: tile)
+    tile = _png_bytes((ubic_client._OSM_TILE_SIZE, ubic_client._OSM_TILE_SIZE), (60, 120, 160))
+    monkeypatch.setattr(u_client, "_http_get", lambda url, headers, timeout=ubic_client._HTTP_TIMEOUT: tile)
 
-    data = ub.fetch_static_map(-12.046, -77.042, 800, 600, zoom=18, provider="osm")
+    data = ubic_client.fetch_static_map(-12.046, -77.042, 800, 600, zoom=18, provider="osm")
     img = Image.open(BytesIO(data))
-    assert img.size == ub._cap_fetch_size(800, 600)
-    assert ub._screenshot_has_map_tiles(data)
+    assert img.size == ubic_client._cap_fetch_size(800, 600)
+    assert ubic_cache._screenshot_has_map_tiles(data)
 
 
 def test_osm_live_smoke_plaza_de_armas_lima(tmp_path: Path) -> None:
     if os.environ.get("ANTARES_RUN_NETWORK_TESTS") != "1":
         pytest.skip("set ANTARES_RUN_NETWORK_TESTS=1 to run live OSM smoke test")
 
-    data = ub.fetch_static_map(-12.0464, -77.0428, 600, 400, zoom=18, provider="osm")
+    data = ubic_client.fetch_static_map(-12.0464, -77.0428, 600, 400, zoom=18, provider="osm")
     output = tmp_path / "plaza-de-armas-lima.png"
     output.write_bytes(data)
 
     with Image.open(output) as image:
         assert image.size == (600, 400)
-    assert ub._screenshot_has_map_tiles(data)
+    assert ubic_cache._screenshot_has_map_tiles(data)
 
 
 def test_fetch_xyz_tiles_map_downloads_tiles_in_parallel(monkeypatch: pytest.MonkeyPatch) -> None:
-    tile = _png_bytes((ub._OSM_TILE_SIZE, ub._OSM_TILE_SIZE), (60, 120, 160))
+    tile = _png_bytes((ubic_client._OSM_TILE_SIZE, ubic_client._OSM_TILE_SIZE), (60, 120, 160))
     calls: list[str] = []
 
-    def fake_get(url: str, headers: dict[str, str], timeout: int = ub._HTTP_TIMEOUT) -> bytes:
+    def fake_get(url: str, headers: dict[str, str], timeout: int = ubic_client._HTTP_TIMEOUT) -> bytes:
         calls.append(url)
         return tile
 
     monkeypatch.setattr(u_client, "_http_get", fake_get)
-    img = ub._fetch_xyz_tiles_map(-12.046, -77.042, 850, 568, 18, ub._XYZ_PROVIDERS["osm"])
+    img = ubic_client._fetch_xyz_tiles_map(-12.046, -77.042, 850, 568, 18, ubic_client._XYZ_PROVIDERS["osm"])
     assert img.size == (850, 568)
     assert len(calls) >= 2
 
 
 def test_fetch_static_map_fallback_on_http_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(u_client, "_http_get", lambda *a, **k: None)
-    data = ub.fetch_static_map(-12.0, -77.0, 800, 600, zoom=18, provider="osm")
+    data = ubic_client.fetch_static_map(-12.0, -77.0, 800, 600, zoom=18, provider="osm")
     img = Image.open(BytesIO(data))
-    fw, fh = ub._cap_fetch_size(800, 600)
+    fw, fh = ubic_client._cap_fetch_size(800, 600)
     assert img.size == (fw, fh)
-    assert not ub._screenshot_has_map_tiles(data)
+    assert not ubic_cache._screenshot_has_map_tiles(data)
 
 
 def test_map_screenshot_fetch_is_single_flight(monkeypatch: pytest.MonkeyPatch) -> None:
     import threading
 
-    ub._clear_ubicaciones_caches()
+    ubic_cache._clear_ubicaciones_caches()
     started = threading.Event()
     release = threading.Event()
     calls = 0
@@ -176,13 +179,13 @@ def test_map_screenshot_fetch_is_single_flight(monkeypatch: pytest.MonkeyPatch) 
         assert second.result(timeout=2) == screenshot
 
     assert calls == 1
-    ub._clear_ubicaciones_caches()
+    ubic_cache._clear_ubicaciones_caches()
 
 
 def test_map_fallback_uses_short_negative_cache(monkeypatch: pytest.MonkeyPatch) -> None:
-    ub._clear_ubicaciones_caches()
+    ubic_cache._clear_ubicaciones_caches()
     calls = 0
-    fallback = ub._fallback_map_bytes(320, 240)
+    fallback = ubic_client._fallback_map_bytes(320, 240)
 
     def fake_fetch(*args, **kwargs):
         nonlocal calls
@@ -198,46 +201,46 @@ def test_map_fallback_uses_short_negative_cache(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(u_cache, "_MAP_NEGATIVE_TTL_SECONDS", 0.0)
     ub._get_cached_map_screenshot(-12.0, -77.0, "vertical", preview=True)
     assert calls == 2
-    ub._clear_ubicaciones_caches()
+    ubic_cache._clear_ubicaciones_caches()
 
 
 def test_fetch_static_map_google_without_key_falls_back() -> None:
-    data = ub.fetch_static_map(-12.0, -77.0, 800, 600, zoom=18, provider="google", api_key=None)
-    assert not ub._screenshot_has_map_tiles(data)
+    data = ubic_client.fetch_static_map(-12.0, -77.0, 800, 600, zoom=18, provider="google", api_key=None)
+    assert not ubic_cache._screenshot_has_map_tiles(data)
 
 
 def test_fetch_static_map_google_with_key(monkeypatch: pytest.MonkeyPatch) -> None:
     called: dict[str, str] = {}
 
-    def fake_get(url, headers, timeout=ub._HTTP_TIMEOUT):
+    def fake_get(url, headers, timeout=ubic_client._HTTP_TIMEOUT):
         called["url"] = url
         return _png_bytes((640, 640), (90, 140, 190))
 
     monkeypatch.setattr(u_client, "_http_get", fake_get)
-    data = ub.fetch_static_map(-12.0, -77.0, 800, 600, zoom=18, provider="google", api_key="TESTKEY")
+    data = ubic_client.fetch_static_map(-12.0, -77.0, 800, 600, zoom=18, provider="google", api_key="TESTKEY")
     parsed = urllib.parse.urlparse(called["url"])
     query = urllib.parse.parse_qs(parsed.query)
     assert parsed.netloc == "maps.googleapis.com"
     assert query["center"] == ["-12.0,-77.0"]
     assert query["key"] == ["TESTKEY"]
-    assert ub._screenshot_has_map_tiles(data)
+    assert ubic_cache._screenshot_has_map_tiles(data)
 
 
 def test_google_static_map_size_preserves_aspect_ratio() -> None:
-    assert ub._google_static_map_size(800, 600) == (640, 480)
-    assert ub._google_static_map_size(600, 800) == (480, 640)
-    assert ub._google_static_map_size(600, 400) == (600, 400)
+    assert ubic_client._google_static_map_size(800, 600) == (640, 480)
+    assert ubic_client._google_static_map_size(600, 800) == (480, 640)
+    assert ubic_client._google_static_map_size(600, 400) == (600, 400)
 
 
 def test_fetch_static_map_google_requests_proportional_viewport(monkeypatch: pytest.MonkeyPatch) -> None:
     called: dict[str, str] = {}
 
-    def fake_get(url, headers, timeout=ub._HTTP_TIMEOUT):
+    def fake_get(url, headers, timeout=ubic_client._HTTP_TIMEOUT):
         called["url"] = url
         return _png_bytes((640, 640), (90, 140, 190))
 
     monkeypatch.setattr(u_client, "_http_get", fake_get)
-    ub.fetch_static_map(-12.0, -77.0, 749, 1024, zoom=18, provider="google", api_key="TESTKEY")
+    ubic_client.fetch_static_map(-12.0, -77.0, 749, 1024, zoom=18, provider="google", api_key="TESTKEY")
 
     query = urllib.parse.parse_qs(urllib.parse.urlparse(called["url"]).query)
     assert query["size"] == ["468x640"]
@@ -339,12 +342,12 @@ def test_excel_cache_reloads_when_content_changes_without_mtime_change(tmp_path:
         wb.save(xlsx)
         os.utime(xlsx, ns=(fixed_ns, fixed_ns))
 
-    ub._clear_ubicaciones_caches()
+    ubic_cache._clear_ubicaciones_caches()
     write_address("Avenida Roja")
     first, _ = ub._load_excel_data(str(xlsx))
     write_address("Avenida Azul")
     second, _ = ub._load_excel_data(str(xlsx))
-    ub._clear_ubicaciones_caches()
+    ubic_cache._clear_ubicaciones_caches()
 
     assert first.record(0)["direccion"] == "Avenida Roja"
     assert second.record(0)["direccion"] == "Avenida Azul"
@@ -359,32 +362,32 @@ def test_excel_cache_does_not_retain_oversized_tables(tmp_path: Path, monkeypatc
     wb.save(xlsx)
 
     monkeypatch.setattr(u_cache, "_MAX_EXCEL_CACHE_BYTES", 1)
-    ub._clear_ubicaciones_caches()
+    ubic_cache._clear_ubicaciones_caches()
     ub._load_excel_data(str(xlsx))
 
-    assert len(ub._excel_cache) == 0
+    assert len(ubic_cache._excel_cache) == 0
 
 
 def test_parse_combined_coord_value_rejects_invalid_text() -> None:
-    assert ub._parse_combined_coord_value("invalid") == (None, None)
-    assert ub._parse_combined_coord_value("abc, def") == (None, None)
+    assert ubic_client._parse_combined_coord_value("invalid") == (None, None)
+    assert ubic_client._parse_combined_coord_value("abc, def") == (None, None)
 
 
 def test_parse_combined_coord_value_parses_numeric_pair() -> None:
-    lat, lon = ub._parse_combined_coord_value("-12.0464, -77.0428")
+    lat, lon = ubic_client._parse_combined_coord_value("-12.0464, -77.0428")
     assert lat == pytest.approx(-12.0464)
     assert lon == pytest.approx(-77.0428)
 
 
 def test_parse_combined_coord_value_uses_latitude_longitude_order() -> None:
-    lat, lon = ub._parse_combined_coord_value("-77.0428, -12.0464")
+    lat, lon = ubic_client._parse_combined_coord_value("-77.0428, -12.0464")
     assert lat == pytest.approx(-77.0428)
     assert lon == pytest.approx(-12.0464)
 
 
 def test_parse_combined_coord_value_parses_google_maps_url() -> None:
     url = "https://maps.google.com/?q=-12.0464,-77.0428"
-    lat, lon = ub._parse_combined_coord_value(url)
+    lat, lon = ubic_client._parse_combined_coord_value(url)
     assert lat == pytest.approx(-12.0464)
     assert lon == pytest.approx(-77.0428)
 
@@ -821,7 +824,7 @@ def test_preview_composed_cache_differs_by_formato() -> None:
     }
 
     def fake_map(lat, lon, formato, preview=True, map_opts=None):
-        w, h = ub._map_capture_size(formato, preview=preview)
+        w, h = ubic_composer._map_capture_size(formato, preview=preview)
         return _png_bytes((w, h), (80, 120, 160))
 
     with patch.object(ub, "_get_cached_map_screenshot", side_effect=fake_map):
@@ -844,15 +847,15 @@ def test_preview_composed_cache_differs_by_formato() -> None:
 def test_xyz_providers_embed_api_key_in_tile_url(
     monkeypatch: pytest.MonkeyPatch, provider: str, needle: str,
 ) -> None:
-    tile = _png_bytes((ub._OSM_TILE_SIZE, ub._OSM_TILE_SIZE), (60, 120, 160))
+    tile = _png_bytes((ubic_client._OSM_TILE_SIZE, ubic_client._OSM_TILE_SIZE), (60, 120, 160))
     seen: list[str] = []
 
-    def fake_get(url: str, headers: dict[str, str], timeout: int = ub._HTTP_TIMEOUT) -> bytes:
+    def fake_get(url: str, headers: dict[str, str], timeout: int = ubic_client._HTTP_TIMEOUT) -> bytes:
         seen.append(url)
         return tile
 
     monkeypatch.setattr(u_client, "_http_get", fake_get)
-    ub.fetch_static_map(-12.046, -77.042, 400, 300, zoom=16, provider=provider, api_key="TEST-KEY-123")
+    ubic_client.fetch_static_map(-12.046, -77.042, 400, 300, zoom=16, provider=provider, api_key="TEST-KEY-123")
     assert seen
     assert any(needle in url and "TEST-KEY-123" in url for url in seen)
 
