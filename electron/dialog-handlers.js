@@ -53,6 +53,8 @@ function registerFileInputPath(rawPath) {
   }
 }
 
+const OPEN_DIALOG_METHODS = new Set(['dialog_files', 'dialog_dest']);
+
 async function handleDialogCall(method, params = {}, dialog, window, electronModules = {}) {
   const webContentsId = _webContentsIdFromWindow(window);
 
@@ -210,7 +212,7 @@ async function handleDialogCall(method, params = {}, dialog, window, electronMod
     return await runFolderDialog(params, dialog, window);
   }
 
-  if (method === 'dialog_files' || method === 'dialog_dest') return await runOpenDialog(method, params, dialog, window);
+  if (OPEN_DIALOG_METHODS.has(method)) return await runOpenDialog(method, params, dialog, window);
   throw new Error(`Método nativo no soportado: ${method}`);
 }
 

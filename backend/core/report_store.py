@@ -22,6 +22,10 @@ def next_report_number(reports: list[ReportDocument]) -> int:
     return current + 1
 
 
+def store_path(db_path: str | Path | None, default: Path) -> str | Path:
+    return default if db_path is None else db_path
+
+
 class ReportStore(JsonDocumentStore):
     def __init__(
         self,

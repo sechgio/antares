@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from backend.core.report_store import ReportStore, next_report_number
+from backend.core.report_store import ReportStore, next_report_number, store_path
 from backend.core.technical_reports.models import TechnicalReport, create_empty_report
 from backend.utils.lazy import LazySingleton
 from backend.utils.paths import user_data_path
@@ -14,7 +14,7 @@ class TechnicalReportsDB(ReportStore):
 
     def __init__(self, db_path: str | Path | None = None) -> None:
         super().__init__(
-            db_path if db_path is not None else DEFAULT_DB_PATH,
+            store_path(db_path, DEFAULT_DB_PATH),
             TechnicalReport.normalize,
             create_empty_report,
             next_report_number,

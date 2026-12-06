@@ -9,7 +9,7 @@ from backend.core.fichas_tecnicas.models import (
     create_empty_ficha,
     next_ficha_number,
 )
-from backend.core.report_store import ReportStore
+from backend.core.report_store import ReportStore, store_path
 from backend.utils.lazy import LazySingleton
 from backend.utils.paths import user_data_path
 
@@ -21,7 +21,7 @@ class FichasTecnicasDB(ReportStore):
 
     def __init__(self, db_path: str | Path | None = None) -> None:
         super().__init__(
-            db_path if db_path is not None else DEFAULT_DB_PATH,
+            store_path(db_path, DEFAULT_DB_PATH),
             FichaTecnica.normalize,
             create_empty_ficha,
             next_ficha_number,
