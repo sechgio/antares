@@ -1,0 +1,1 @@
+- Agent ya no reemplaza aprobaciones, permisos, preguntas ni conversaciones cuando su archivo está dañado: guarda una copia y avisa del error.

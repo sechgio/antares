@@ -456,3 +456,28 @@ def test_tool_results_scrub_secrets():
         "name": "visible",
     }})
     assert scrubbed["config"] == {"secret": "…", "headers": "…", "_file_grants": "…", "name": "visible"}
+
+
+@pytest.mark.parametrize("name", ["approvals.json", "grants.json", "questions.json"])
+def test_store_refuses_to_start_over_an_unreadable_file(tmp_path, name):
+    (tmp_path / name).write_text("{roto", encoding="utf-8")
+
+    with pytest.raises(agent.DatabaseError, match="JSON corrupto"):
+        agent.AgentStore(tmp_path)
+
+    assert (tmp_path / name).read_text(encoding="utf-8") == "{roto"
+    assert list(tmp_path.glob(f"{name}.corrupt.*.bak"))
+
+
+def test_store_refuses_a_file_that_is_not_an_object(tmp_path):
+    (tmp_path / "grants.json").write_text("[]", encoding="utf-8")
+
+    with pytest.raises(agent.DatabaseError, match="incompatible"):
+        agent.AgentStore(tmp_path)
+
+
+def test_store_starts_empty_when_its_files_do_not_exist(tmp_path):
+    store = agent.AgentStore(tmp_path)
+
+    assert store.get_session("nada") is None
+    assert json.loads((tmp_path / "questions.json").read_text(encoding="utf-8")) == {}
