@@ -5,10 +5,9 @@ from backend.core.integrations import ai_providers as _ai_providers
 from backend.core.integrations import connections as _connections
 from backend.core.integrations import mcp_servers as _mcp_servers
 from backend.core.integrations.types import JsonObject
-from backend.handlers.common import validate_params, with_locale
+from backend.handlers.common import validate_params
 
 
-@with_locale
 @validate_params("provider", "tokens")
 def _connection_token_put(params: JsonObject) -> JsonObject:
     provider = str(params["provider"])
@@ -33,9 +32,6 @@ def _sync_provider_server(provider: str, *, connected: bool) -> None:
         _mcp_servers.ensure_provider_server(provider, str(spec.get("label") or provider), mcp["url"])
     else:
         _mcp_servers.remove_provider_server(provider)
-
-
-@with_locale
 @validate_params("provider")
 def _connection_token_delete(params: JsonObject) -> JsonObject:
     provider = str(params["provider"])
@@ -45,16 +41,10 @@ def _connection_token_delete(params: JsonObject) -> JsonObject:
         return deleted
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-
-
-@with_locale
 @validate_params("provider")
 def _connection_token_refresh(params: JsonObject) -> JsonObject:
     tokens = _connections.fresh_tokens(str(params["provider"]))
     return {"tokens": {key: tokens.get(key) for key in ("access_token", "refresh_token", "expiry_date", "scope", "account")}}
-
-
-@with_locale
 def _ai_providers_list(params: JsonObject) -> JsonObject:
     specs = _ai_providers.load_provider_specs()
     providers: list[JsonObject] = []
@@ -97,9 +87,6 @@ def _ai_providers_list(params: JsonObject) -> JsonObject:
                 "invalid": True,
             })
     return {"providers": providers}
-
-
-@with_locale
 @validate_params("provider")
 def _ai_provider_save(params: JsonObject) -> JsonObject:
     provider = str(params["provider"])
@@ -109,18 +96,12 @@ def _ai_provider_save(params: JsonObject) -> JsonObject:
         return {"provider": _ai_providers.public_state(provider)}
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-
-
-@with_locale
 @validate_params("provider")
 def _ai_provider_delete(params: JsonObject) -> JsonObject:
     try:
         return _ai_providers.delete_config(str(params["provider"]))
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-
-
-@with_locale
 @validate_params("label", "api", "base_url", "model")
 def _ai_provider_custom_save(params: JsonObject) -> JsonObject:
     fields = ("id", "label", "api", "base_url", "model", "api_key", "remove_key", "vision", "reasoning", "context_window")
@@ -128,9 +109,6 @@ def _ai_provider_custom_save(params: JsonObject) -> JsonObject:
         return _ai_providers.upsert_custom({k: params[k] for k in fields if k in params})
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-
-
-@with_locale
 @validate_params("provider")
 def _ai_provider_status(params: JsonObject) -> JsonObject:
     try:

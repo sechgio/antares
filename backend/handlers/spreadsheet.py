@@ -18,7 +18,6 @@ from typing import Any
 
 from backend.core.excel_table import write_table
 from backend.core.spreadsheet_spill import SpreadsheetResultBuilder, is_indexed_sheet_cache, load_indexed_sheet_page
-from backend.handlers.common import with_locale
 from backend.utils.atomic_write import atomic_output_file
 from backend.utils.text_decoding import sniff_csv
 
@@ -341,9 +340,6 @@ def _parse_csv(path: Path, result: SpreadsheetResultBuilder) -> list[str]:
             result.append_row(sheet_index, vals)
             row_count += 1
     return warnings
-
-
-@with_locale
 def spreadsheet_parse(params: dict[str, Any]) -> dict[str, Any]:
     p, is_temp = _resolve_input_path(params)
     result: SpreadsheetResultBuilder | None = None
@@ -369,9 +365,6 @@ def spreadsheet_parse(params: dict[str, Any]) -> dict[str, Any]:
         if is_temp:
             with contextlib.suppress(OSError):
                 p.unlink(missing_ok=True)
-
-
-@with_locale
 def spreadsheet_get_rows(params: dict[str, Any]) -> dict[str, Any]:
     cache_path = _resolve_cache_path(params)
     try:
@@ -429,9 +422,6 @@ def spreadsheet_get_rows(params: dict[str, Any]) -> dict[str, Any]:
         "total": total,
         "has_more": offset + len(page) < total,
     }
-
-
-@with_locale
 def spreadsheet_export_volantes_template(params: dict[str, Any]) -> dict[str, Any]:
     output_path = str(params.get("output_path") or params.get("path") or "").strip() or None
     resolved = str(params.get("_resolved_output_path") or output_path or "").strip() or output_path

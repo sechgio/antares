@@ -33,7 +33,7 @@ from backend.core.integrations import ai_providers as _ai_providers
 from backend.core.integrations import mcp_servers as _mcp_servers
 from backend.core.integrations.types import JsonObject
 from backend.core.ipc_catalog import input_schema_for
-from backend.handlers.common import validate_params, with_locale
+from backend.handlers.common import validate_params
 from backend.ipc_protocol import send_notification
 
 logger = logging.getLogger(__name__)
@@ -129,9 +129,6 @@ def _try_locks(keys: list[str]) -> list[threading.Lock] | None:
 def _release(locks: list[threading.Lock]) -> None:
     for lock in reversed(locks):
         lock.release()
-
-
-@with_locale
 def _tools(params: JsonObject) -> JsonObject:
     tools = []
     for spec in _agent_chat.tool_specs():
@@ -146,9 +143,6 @@ def _tools(params: JsonObject) -> JsonObject:
             }
         )
     return {"tools": tools, "credential_redaction": True}
-
-
-@with_locale
 @validate_params("provider")
 def _provider(params: JsonObject) -> JsonObject:
     provider = str(params["provider"])
@@ -184,9 +178,6 @@ def _provider(params: JsonObject) -> JsonObject:
         "custom": bool(spec.get("custom")),
         "capabilities": spec.get("capabilities") or {},
     }
-
-
-@with_locale
 @validate_params("profile_id", "day")
 def _profile_usage(params: JsonObject) -> JsonObject:
     store = _store()
@@ -273,9 +264,6 @@ def _intent(session_id: str, method: str, params: JsonObject, context: JsonObjec
 
 def _intent_fingerprint(session_id: str, method: str, params: JsonObject, context: JsonObject | None = None) -> str:
     return _agent.fingerprint(method, _intent(session_id, method, params, context))
-
-
-@with_locale
 @validate_params("session_id", "paths")
 def _grants_add(params: JsonObject) -> JsonObject:
     session_id = str(params["session_id"])
@@ -304,9 +292,6 @@ def _grants_add(params: JsonObject) -> JsonObject:
     if folders_granted:
         result["workspace"] = _store().set_workspace(session_id, folders_granted[-1])
     return result
-
-
-@with_locale
 @validate_params("session_id")
 def _workspace_set(params: JsonObject) -> JsonObject:
     path = params.get("path")
@@ -314,9 +299,6 @@ def _workspace_set(params: JsonObject) -> JsonObject:
         return {"workspace": _store().set_workspace(str(params["session_id"]), path if isinstance(path, str) and path else None)}
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("session_id", "path")
 def _path_status(params: JsonObject) -> JsonObject:
     store = _store()
@@ -325,9 +307,6 @@ def _path_status(params: JsonObject) -> JsonObject:
         return computer_files.stat_path(params["path"], store.grants_for(session_id), store.workspace_dir(session_id))
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("session_id")
 def _file_preview(params: JsonObject) -> JsonObject:
     store = _store()
@@ -349,9 +328,6 @@ def _resource_target(store, session_id: str, value: object) -> Path:
 
 
 _FILE_INFO_LIMIT = 20
-
-
-@with_locale
 @validate_params("session_id", "resources")
 def _file_info(params: JsonObject) -> JsonObject:
     store = _store()
@@ -371,9 +347,6 @@ def _file_info(params: JsonObject) -> JsonObject:
         except (ValueError, OSError):
             files.append({"resource": value, "exists": False})
     return {"files": files}
-
-
-@with_locale
 @validate_params("session_id", "resource")
 def _file_resolve(params: JsonObject) -> JsonObject:
     store = _store()
@@ -384,9 +357,6 @@ def _file_resolve(params: JsonObject) -> JsonObject:
     except (ValueError, OSError) as err:
         raise ValidationError("El archivo ya no existe o no está autorizado") from err
     return {"path": str(target), "name": target.name}
-
-
-@with_locale
 @validate_params("session_id", "job_id")
 def _shell_job_status(params: JsonObject) -> JsonObject:
     store = _store()
@@ -395,9 +365,6 @@ def _shell_job_status(params: JsonObject) -> JsonObject:
         return computer_jobs.status({"job_id": params["job_id"]}, store.drafts_dir(session_id), session_id)
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("session_id", "job_id")
 def _shell_job_cancel(params: JsonObject) -> JsonObject:
     store = _store()
@@ -406,15 +373,9 @@ def _shell_job_cancel(params: JsonObject) -> JsonObject:
         return computer_jobs.cancel({"job_id": params["job_id"]}, store.drafts_dir(session_id), session_id)
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("session_id")
 def _shell_jobs_cancel_session(params: JsonObject) -> JsonObject:
     return {"cancelled": computer_jobs.cancel_session(str(params["session_id"]))}
-
-
-@with_locale
 @validate_params("text")
 def _mentions(params: JsonObject) -> JsonObject:
     result = _agent_modules.resolve_mentions(str(params["text"]))
@@ -437,18 +398,12 @@ def _mentions(params: JsonObject) -> JsonObject:
     if context:
         result["context"] = "\n\n".join(context)
     return result
-
-
-@with_locale
 @validate_params("session_id")
 def _grants_revoke(params: JsonObject) -> JsonObject:
     path = params.get("path")
     if isinstance(path, str) and path:
         return {"revoked": _store().revoke_grant(str(params["session_id"]), path)}
     return {"revoked": _store().revoke_grants(str(params["session_id"]))}
-
-
-@with_locale
 @validate_params("session_id", "path")
 def _grants_check(params: JsonObject) -> JsonObject:
     try:
@@ -456,9 +411,6 @@ def _grants_check(params: JsonObject) -> JsonObject:
     except ValueError as err:
         raise ValidationError(str(err)) from err
     return {"granted": True, **info}
-
-
-@with_locale
 @validate_params("session_id", "action")
 def _field_report(params: JsonObject) -> JsonObject:
     from backend.core.agent import field_reports
@@ -495,9 +447,6 @@ def _approval_error(approval: JsonObject | None) -> ValidationError:
     if approval is not None and approval.get("status") == "expired":
         return ValidationError("La aprobación expiró; vuelve a pedírselo al agente")
     return ValidationError("Aprobación inexistente o ya decidida")
-
-
-@with_locale
 @validate_params("session_id", "call_id", "method")
 def _approval_ensure(params: JsonObject) -> JsonObject:
     session_id = str(params["session_id"])
@@ -563,15 +512,9 @@ def _guard_decision(
     if verdict["decision"] != "approve" or method not in _GUARD_AUTOAPPROVE_METHODS:
         return store.get_approval(approval_id)
     return store.decide_approval(approval_id, True, "smart")
-
-
-@with_locale
 @validate_params("approval_id")
 def _approval_status(params: JsonObject) -> JsonObject:
     return {"approval": _store().get_approval(str(params["approval_id"]))}
-
-
-@with_locale
 @validate_params("approval_id", "approve")
 def _approval_decide(params: JsonObject) -> JsonObject:
     approval_id = str(params["approval_id"])
@@ -587,9 +530,6 @@ def _approval_decide(params: JsonObject) -> JsonObject:
                 {"kind": "computer_app", "app": app, "key": f"app:{os.path.normcase(app)}"},
             ])
     return {"approval": approval}
-
-
-@with_locale
 @validate_params("session_id")
 def _approvals_pending(params: JsonObject) -> JsonObject:
     approvals = _store().pending_approvals(str(params["session_id"]))
@@ -600,9 +540,6 @@ def _approvals_pending(params: JsonObject) -> JsonObject:
             if verdict is not None and verdict["decision"] != "approve":
                 approval.update(risk=verdict["risk"], risk_reason=verdict["reason"])
     return {"approvals": approvals}
-
-
-@with_locale
 @validate_params("session_id")
 def _approvals_deny_session(params: JsonObject) -> JsonObject:
     return {"denied": _store().deny_pending_approvals(str(params["session_id"]))}
@@ -610,9 +547,6 @@ def _approvals_deny_session(params: JsonObject) -> JsonObject:
 
 def _dispatch_error(message: str) -> JsonObject:
     return {"result": json.dumps({"error": message}, ensure_ascii=False)}
-
-
-@with_locale
 @validate_params("session_id", "call_id", "name")
 def _dispatch(params: JsonObject) -> JsonObject:
     session_id = str(params["session_id"])
@@ -747,9 +681,6 @@ def _dispatch(params: JsonObject) -> JsonObject:
 
     threading.Thread(target=_run, name=f"agent-dispatch-{op_id}", daemon=True).start()
     return {"result": None, "dispatch": record}
-
-
-@with_locale
 @validate_params("session_id", "call_id")
 def _dispatch_result(params: JsonObject) -> JsonObject:
     session_id, call_id = str(params["session_id"]), str(params["call_id"])
@@ -781,9 +712,6 @@ def _recovered(record: JsonObject) -> bool:
     except json.JSONDecodeError:
         return False
     return isinstance(data, dict) and data.get("recovered") is True
-
-
-@with_locale
 @validate_params("session_id")
 def _effects(params: JsonObject) -> JsonObject:
     receipts = []
@@ -798,9 +726,6 @@ def _effects(params: JsonObject) -> JsonObject:
             "undo": _undo_summary(record),
         })
     return {"dispatches": receipts}
-
-
-@with_locale
 @validate_params("session_id", "call_id")
 def _effect_undo(params: JsonObject) -> JsonObject:
     session_id, call_id = str(params["session_id"]), str(params["call_id"])
@@ -822,9 +747,6 @@ def _effect_undo(params: JsonObject) -> JsonObject:
         raise ValidationError(f"No se pudo deshacer la acción: {err}") from err
     finally:
         _release(acquired)
-
-
-@with_locale
 @validate_params("session_id", "call_id", "op_id", "result")
 def _dispatch_finish(params: JsonObject) -> JsonObject:
     try:
@@ -864,9 +786,6 @@ def _finish_native(params: JsonObject) -> JsonObject:
     if record is None or record.get("op_id") != params["op_id"]:
         raise NotFoundError(f"Dispatch no encontrado: {call_id}")
     return {"result": (record.get("summary") or record.get("result")) if record.get("status") != "running" else None}
-
-
-@with_locale
 @validate_params("session_id", "params")
 def _document_plan(params: JsonObject) -> JsonObject:
     session_id = str(params["session_id"])
@@ -881,9 +800,6 @@ def _workspace_path(session_id: str) -> str | None:
     store = _store()
     workspace = store.workspace_dir(session_id)
     return None if workspace == store.drafts_dir(session_id) else str(workspace)
-
-
-@with_locale
 @validate_params("session_id")
 def _artifacts(params: JsonObject) -> JsonObject:
     session_id = str(params["session_id"])
@@ -894,9 +810,6 @@ def _artifacts(params: JsonObject) -> JsonObject:
             "panels": _store().panels_for(session_id),
             "context": {"files": sorted(files, key=lambda f: f["path"]), "accounts": _store().accounts_for(session_id),
                         "workspace": _workspace_path(session_id)}}
-
-
-@with_locale
 @validate_params("session_id", "path")
 def _grant_remove(params: JsonObject) -> JsonObject:
     return {"removed": _store().revoke_grant(str(params["session_id"]), str(params["path"]))}
@@ -913,9 +826,6 @@ def _memory_templates(memory: _memory_store.MemoryStore, params: JsonObject) -> 
         except Exception:
             logger.warning("No se pudo leer el catálogo de plantillas; la suspensión por plantilla queda desactivada", exc_info=True)
     return None
-
-
-@with_locale
 @validate_params("session_id", "text")
 def _memory_context(params: JsonObject) -> JsonObject:
     raw = params.get("tools")
@@ -938,9 +848,6 @@ def _memory_context(params: JsonObject) -> JsonObject:
         raise ValidationError("private_memory debe ser verdadero o falso")
     return memory.context(str(params["session_id"]), str(params["text"]), versions, _memory_templates(memory, params), accounts, profile_id,
                           memory_scope, incognito, private_memory, params.get("work_session_ids"))
-
-
-@with_locale
 @validate_params("session_id", "refs")
 def _memory_consulted(params: JsonObject) -> JsonObject:
     edit = params.get("edit")
@@ -953,42 +860,27 @@ def _memory_consulted(params: JsonObject) -> JsonObject:
         )}
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("session_id", "items")
 def _memory_promote(params: JsonObject) -> JsonObject:
     try:
         return _memory().promote(str(params["session_id"]), list(params["items"]))
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("session_id", "entries")
 def _memory_flush(params: JsonObject) -> JsonObject:
     try:
         return _memory().flush_journal(str(params["session_id"]), params.get("entries"))
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("profile_id", "days")
 def _memory_dream_input(params: JsonObject) -> JsonObject:
     half_life = params.get("recency_half_life_days", 14)
     if not isinstance(half_life, int) or isinstance(half_life, bool) or not 1 <= half_life <= 365:
         raise ValidationError("recency_half_life_days debe ser un entero entre 1 y 365")
     return _memory().dream_input(str(params["profile_id"]), int(params["days"]), half_life)
-
-
-@with_locale
 @validate_params("session_id")
 def _memory_capture_input(params: JsonObject) -> JsonObject:
     return _memory().capture_input(str(params["session_id"]), params.get("memory_scope"))
-
-
-@with_locale
 @validate_params("session_id", "up_to_ts")
 def _memory_capture(params: JsonObject) -> JsonObject:
     try:
@@ -997,9 +889,6 @@ def _memory_capture(params: JsonObject) -> JsonObject:
                                  int(params["up_to_ts"]))
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("profile_id", "journal_ids")
 def _memory_consolidate(params: JsonObject) -> JsonObject:
     try:
@@ -1014,23 +903,14 @@ def _memory_consolidate(params: JsonObject) -> JsonObject:
                                      deep=params.get("deep") if isinstance(params.get("deep"), dict) else None)
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 def _memory_list(params: JsonObject) -> JsonObject:
     return {"items": _memory().items()}
-
-
-@with_locale
 def _skills_list(params: JsonObject) -> JsonObject:
     store = _store()
     library = store.base_dir / "skills"
     if params.get("include_reviewable") is True:
         return skills.management_catalog(library, store.all_grants())
     return skills.library_catalog(library)
-
-
-@with_locale
 @validate_params("skill_id")
 def _skill_review(params: JsonObject) -> JsonObject:
     store = _store()
@@ -1038,9 +918,6 @@ def _skill_review(params: JsonObject) -> JsonObject:
         return {"review": skills.review_detail(params["skill_id"], store.all_grants(), store.base_dir / "skills")}
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("skill_id", "hash")
 def _skill_approve(params: JsonObject) -> JsonObject:
     store = _store()
@@ -1048,9 +925,6 @@ def _skill_approve(params: JsonObject) -> JsonObject:
         return skills.approve(params["skill_id"], params["hash"], store.all_grants(), store.base_dir / "skills")
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("name", "description")
 def _skill_create(params: JsonObject) -> JsonObject:
     library = _store().base_dir / "skills"
@@ -1058,9 +932,6 @@ def _skill_create(params: JsonObject) -> JsonObject:
         return {"skill": skills.create(library, params["name"], params["description"], params.get("body") or "")}
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("session_id", "skill_id")
 def _skill_resolve(params: JsonObject) -> JsonObject:
     session_id = str(params["session_id"])
@@ -1073,58 +944,37 @@ def _skill_resolve(params: JsonObject) -> JsonObject:
                                         store.base_dir / "skills", agent_id=profile_id)}
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("id", "action")
 def _memory_update(params: JsonObject) -> JsonObject:
     try:
         return {"item": _memory().update(str(params["id"]), params)}
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("id", "version", "profile_ids")
 def _memory_share(params: JsonObject) -> JsonObject:
     try:
         return {"item": _memory().share(str(params["id"]), params["version"], params["profile_ids"])}
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("id")
 def _memory_explain(params: JsonObject) -> JsonObject:
     try:
         return _memory().explain(str(params["id"]))
     except ValueError as err:
         raise NotFoundError(str(err)) from err
-
-
-@with_locale
 @validate_params("id")
 def _memory_delete(params: JsonObject) -> JsonObject:
     if not _memory().delete(str(params["id"])):
         raise NotFoundError("El recuerdo ya no existe")
     return {"deleted": True}
-
-
-@with_locale
 def _activity(params: JsonObject) -> JsonObject:
     return {"attention": _store().attention()}
-
-
-@with_locale
 @validate_params("session_id", "question_id", "answers")
 def _question_answer(params: JsonObject) -> JsonObject:
     try:
         return {"question": _store().answer_question(str(params["session_id"]), str(params["question_id"]), params["answers"])}
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("session_id", "panel_id", "response")
 def _panel_respond(params: JsonObject) -> JsonObject:
     try:
@@ -1132,18 +982,12 @@ def _panel_respond(params: JsonObject) -> JsonObject:
     except ValueError as err:
         raise ValidationError(str(err)) from err
     return {"panel": panel, "message": message}
-
-
-@with_locale
 @validate_params("session_id", "artifact_id", "action")
 def _artifact_action(params: JsonObject) -> JsonObject:
     try:
         return artifacts.action(_store(), str(params["session_id"]), params)
     except ValueError as err:
         raise ValidationError(str(err)) from err
-
-
-@with_locale
 @validate_params("session_id", "call_id", "method", "params")
 def _artifact_effect(params: JsonObject) -> JsonObject:
     if params["method"] not in {"artifact_print", "drafts_save"}:
@@ -1154,9 +998,6 @@ def _artifact_effect(params: JsonObject) -> JsonObject:
         except ValueError as err:
             raise ValidationError(str(err)) from err
     return {"approval": _approval_ensure({**params, "channel": "documents"})["approval"]}
-
-
-@with_locale
 @validate_params("session_id", "call_id")
 def _dispatch_cancel(params: JsonObject) -> JsonObject:
     record = _store().get_dispatch(str(params["session_id"]), str(params["call_id"]))

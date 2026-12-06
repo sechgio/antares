@@ -1,17 +1,12 @@
 from __future__ import annotations
 
 from backend.core.integrations.types import JsonObject
-from backend.handlers.common import with_locale
 
 
-@with_locale
 def _printers_list(params: JsonObject) -> JsonObject:
     from backend.core.printing import list_printers
 
     return {"printers": list_printers()}
-
-
-@with_locale
 def _print_pdf(params: JsonObject) -> JsonObject:
     from backend.core.printing import print_pdf
 

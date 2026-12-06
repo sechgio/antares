@@ -67,7 +67,6 @@ from backend.core.scheduler import (
 )
 from backend.handlers import HANDLERS, HEAVY_METHOD_DEPS, WARM_CRITICAL_DONE
 from backend.ipc_protocol import _Skip, read_message, send_notification, send_response
-from backend.utils.i18n import t
 from backend.utils.validators import redact_internal_error
 
 _shutdown_requested = False
@@ -431,7 +430,7 @@ def main() -> None:
 
     warm_thread: threading.Thread | None = None
     if not _shutdown_requested:
-        logger.info(t("info.backend_ready"))
+        logger.info("Backend IPC iniciado. Esperando mensajes en stdin...")
         ready_payload: dict[str, Any] = {
             "status": "ok" if not _warm_failed_core else "degraded",
             "backend_version": get_context()["backend_version"],
@@ -551,7 +550,7 @@ def main() -> None:
         except Exception:
             logger.warning("No se pudieron detener los jobs de shell", exc_info=True)
         close_connection()
-        logger.info(t("info.backend_shutdown"))
+        logger.info("Backend IPC finalizado.")
 
 
 if __name__ == "__main__":

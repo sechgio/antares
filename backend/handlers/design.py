@@ -13,7 +13,7 @@ from backend.core.design.store import get_design_store
 from backend.core.design.types import JsonObject
 from backend.core.exceptions import NotFoundError, ValidationError
 from backend.core.observability import log_event
-from backend.handlers.common import validate_params, with_locale
+from backend.handlers.common import validate_params
 from backend.utils.atomic_write import atomic_output_file
 from backend.utils.pdf_html import write_pdf_sanitized
 from backend.utils.validators import sanitizar_nombre
@@ -53,32 +53,20 @@ def _filename_for(document: JsonObject, output_path: str | None) -> str:
             return candidate
         return f"{candidate}{_PDF_EXTENSION}"
     return f"{stem}{_PDF_EXTENSION}"
-
-
-@with_locale
 @validate_params()
 def design_list(params: JsonObject) -> JsonObject:
     return {"designs": _store().list_documents()}
-
-
-@with_locale
 @validate_params("id")
 def design_get(params: JsonObject) -> JsonObject:
     design_id = str(params.get("id") or "").strip()
     if not design_id:
         raise ValidationError("Falta 'id'")
     return {"document": _require_document(design_id)}
-
-
-@with_locale
 @validate_params()
 def design_create_empty(params: JsonObject) -> JsonObject:
     name = params.get("name")
     document = _store().create_empty(name if isinstance(name, str) else None)
     return {"document": document}
-
-
-@with_locale
 @validate_params("id")
 def design_delete(params: JsonObject) -> JsonObject:
     design_id = str(params.get("id") or "").strip()
@@ -87,9 +75,6 @@ def design_delete(params: JsonObject) -> JsonObject:
     if not _store().delete_document(design_id):
         raise NotFoundError(f"No existe el diseño: {design_id}")
     return {"deleted": True, "id": design_id}
-
-
-@with_locale
 @validate_params("prompt", "provider")
 def design_generate(params: JsonObject) -> JsonObject:
     provider = str(params.get("provider") or "").strip()
@@ -134,9 +119,6 @@ def design_generate(params: JsonObject) -> JsonObject:
         provider=provider,
     )
     return {"document": saved}
-
-
-@with_locale
 @validate_params()
 def design_render_html(params: JsonObject) -> JsonObject:
     document = _document_from_params(params)
@@ -145,9 +127,6 @@ def design_render_html(params: JsonObject) -> JsonObject:
         "slideCount": len(document.get("slides") or []),
         "page": document.get("page"),
     }
-
-
-@with_locale
 @validate_params()
 def design_export_pdf(params: JsonObject) -> JsonObject:
     document = _document_from_params(params)
@@ -174,29 +153,17 @@ def design_export_pdf(params: JsonObject) -> JsonObject:
     ) as target:
         saved_path = str(target.destination)
     return {"filename": filename, "saved_path": saved_path}
-
-
-@with_locale
 @validate_params()
 def design_preflight(params: JsonObject) -> JsonObject:
     document = _document_from_params(params)
     return run_preflight(document)
-
-
-@with_locale
 @validate_params()
 def design_memory_get(params: JsonObject) -> JsonObject:
     return {"memory": get_design_memory().load()}
-
-
-@with_locale
 @validate_params("text")
 def design_memory_add(params: JsonObject) -> JsonObject:
     memory = get_design_memory().add(str(params.get("text") or ""))
     return {"memory": memory, "noteCount": len(memory["notes"])}
-
-
-@with_locale
 @validate_params("id")
 def design_memory_update(params: JsonObject) -> JsonObject:
     try:
@@ -206,9 +173,6 @@ def design_memory_update(params: JsonObject) -> JsonObject:
     except LookupError as exc:
         raise NotFoundError(str(exc)) from exc
     return {"memory": memory}
-
-
-@with_locale
 @validate_params("id")
 def design_memory_delete(params: JsonObject) -> JsonObject:
     try:
@@ -216,9 +180,6 @@ def design_memory_delete(params: JsonObject) -> JsonObject:
     except LookupError as exc:
         raise NotFoundError(str(exc)) from exc
     return {"memory": memory}
-
-
-@with_locale
 @validate_params()
 def design_memory_clear(params: JsonObject) -> JsonObject:
     return {"memory": get_design_memory().clear()}

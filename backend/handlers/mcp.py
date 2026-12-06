@@ -3,15 +3,11 @@ from __future__ import annotations
 from backend.core.exceptions import ValidationError
 from backend.core.integrations import mcp_servers
 from backend.core.integrations.types import JsonObject
-from backend.handlers.common import validate_params, with_locale
+from backend.handlers.common import validate_params
 
 
-@with_locale
 def _servers_list(params: JsonObject) -> JsonObject:
     return {"servers": mcp_servers.list_servers()}
-
-
-@with_locale
 @validate_params("name", "transport")
 def _server_add(params: JsonObject) -> JsonObject:
     secrets = params.get("secrets")
@@ -31,18 +27,12 @@ def _server_add(params: JsonObject) -> JsonObject:
         }
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-
-
-@with_locale
 @validate_params("server")
 def _server_delete(params: JsonObject) -> JsonObject:
     try:
         return mcp_servers.remove_server(str(params["server"]))
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-
-
-@with_locale
 @validate_params("server")
 def _server_tools(params: JsonObject) -> JsonObject:
     try:
@@ -52,9 +42,6 @@ def _server_tools(params: JsonObject) -> JsonObject:
         return {"tools": mcp_servers.list_tools(server_id, force=True)}
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-
-
-@with_locale
 def _stdio_prepare(params: JsonObject) -> JsonObject:
     try:
         return mcp_servers.prepare_stdio(
@@ -62,9 +49,6 @@ def _stdio_prepare(params: JsonObject) -> JsonObject:
         )
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-
-
-@with_locale
 @validate_params("server", "tool")
 def _tool_call(params: JsonObject) -> JsonObject:
     args = params.get("args")
@@ -76,9 +60,6 @@ def _tool_call(params: JsonObject) -> JsonObject:
         )
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-
-
-@with_locale
 @validate_params("server", "tool", "enabled")
 def _tool_set(params: JsonObject) -> JsonObject:
     if not isinstance(params["enabled"], bool):

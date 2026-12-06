@@ -18,7 +18,6 @@ from backend.core.renamer import RenamerEngine
 from backend.core.scheduler import get_scheduler
 from backend.core.state import ProcessState, log_message
 from backend.ipc_protocol import send_notification
-from backend.utils.i18n import set_locale, t
 from backend.utils.validators import redact_internal_error
 
 try:
@@ -44,7 +43,6 @@ def _run_conversion_job(job: Job) -> None:
 
     try:
         with _heartbeat(job_id, state, is_default):
-            set_locale(params.get("locale", "es"))
             job_t0 = time.perf_counter()
             files = params.get("files", [])
             destino = params.get("destino", "")
@@ -211,7 +209,7 @@ def _run_conversion_job(job: Job) -> None:
                         )
                     else:
                         state.err_count += 1
-                        item_log = (t("error.process_failed", file=name, error=error), "error")
+                        item_log = (f"Error procesando {name}: {error}", "error")
                     state.progress = int((completed / total) * 100)
                     state.current_file = name
                     is_last = completed == total
@@ -239,7 +237,7 @@ def _run_conversion_job(job: Job) -> None:
                 with state._lock:
                     cancel_requested = state.cancel_requested
                 if cancel_requested:
-                    log_message(t("info.process_cancelled"), "warn", state=state)
+                    log_message("Proceso cancelado por el usuario", "warn", state=state)
 
             cancelled = _drive_chunk_loop(
                 job,
@@ -257,9 +255,9 @@ def _run_conversion_job(job: Job) -> None:
                 job.result = {"ok_count": ok_count, "err_count": err_count, "cancelled": cancelled}
 
             if cancelled:
-                log_message(t("info.process_cancelled"), "warn", state=state)
+                log_message("Proceso cancelado por el usuario", "warn", state=state)
             else:
-                log_message(t("info.process_complete", ok=ok_count, err=err_count), "info", state=state)
+                log_message(f"Proceso finalizado. Exitosos: {ok_count}, Errores: {err_count}", "info", state=state)
             with state._lock:
                 final_progress = state.progress
             _notify_complete(job, ok_count, err_count, cancelled=cancelled, progress=final_progress)
@@ -403,7 +401,7 @@ def _drive_chunk_loop(
                 if cancel_just_seen:
                     cancelled = True
             if cancel_just_seen:
-                log_message(t("info.process_cancelled"), "warn", state=state)
+                log_message("Proceso cancelado por el usuario", "warn", state=state)
             if cancelled:
                 for future in list(in_flight):
                     future.cancel()

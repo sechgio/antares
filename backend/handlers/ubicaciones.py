@@ -50,7 +50,6 @@ from backend.core.ubicaciones.consolidator import (
     close_consolidated_writer,
     create_consolidated_writer,
 )
-from backend.handlers.common import with_locale
 
 logger = logging.getLogger(__name__)
 
@@ -138,9 +137,6 @@ def _preview_coordinate_error(
         else:
             message = "No se pudo geocodificar la dirección; revise la dirección o la conexión."
     return ValidationError(message, details=details) if details is not None else ValueError(message)
-
-
-@with_locale
 def handle_preview_ubicacion(payload: dict) -> dict[str, Any]:  # allowlist: dict[str, Any]
     excel_path = payload.get("excelPath")
     manual_data = payload.get("manualData")
@@ -249,9 +245,6 @@ def handle_preview_ubicacion(payload: dict) -> dict[str, Any]:  # allowlist: dic
 def _omitted_row_count(total: int, valid: int) -> dict[str, int]:
     omitted = total - valid
     return {"omitidasSinCoordenadas": omitted} if omitted > 0 else {}
-
-
-@with_locale
 def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: dict[str, Any]
     excel_path = payload.get("excelPath")
     manual_data = payload.get("manualData")

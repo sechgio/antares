@@ -57,7 +57,6 @@ class TestEmitHeartbeat:
             "send_notification",
             lambda method, params: calls.append(method),
         )
-        monkeypatch.setattr(conversion_job, "set_locale", lambda *_a, **_k: None)
 
         job = Job(
             id="default",

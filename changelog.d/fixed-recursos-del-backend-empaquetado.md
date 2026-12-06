@@ -1,0 +1,1 @@
+- El backend empaquetado incluye el esquema de Design y muestra los mensajes de conversión en español en vez de claves internas.

@@ -24,7 +24,7 @@ from backend.core.scheduler import (
     _available_bytes,
     is_memory_pressure,
 )
-from backend.handlers.common import validate_params, with_locale
+from backend.handlers.common import validate_params
 from backend.utils.atomic_write import atomic_output_file
 from backend.utils.validators import sanitizar_nombre
 
@@ -158,13 +158,8 @@ def _check_history_memory_pressure(doc_id: str, past: Any, future: Any) -> None:
         "canvas_save_history",
         f"historial en espera, reintente en {MEMORY_PRESSURE_RETRY_AFTER_MS}ms",
     )
-
-@with_locale
 def canvas_list(params: dict[str, Any]) -> dict[str, Any]:
     return {"documents": _canvas_core.get_canvas_store().list_documents()}
-
-
-@with_locale
 def canvas_bootstrap(params: dict[str, Any]) -> dict[str, Any]:
     store = _canvas_core.get_canvas_store()
     documents = store.list_documents()
@@ -176,9 +171,6 @@ def canvas_bootstrap(params: dict[str, Any]) -> dict[str, Any]:
         except UnsupportedFormatVersionError:
             logger.warning("canvas bootstrap: latest document uses a newer format; skipping auto-open")
     return {"documents": documents, "document": document}
-
-
-@with_locale
 @validate_params("id")
 def canvas_get(params: dict[str, Any]) -> dict[str, Any]:
     doc_id = str(params["id"])
@@ -200,9 +192,6 @@ def _document_meta(document: dict[str, Any]) -> dict[str, Any]:
         "page": document.get("page"),
         "pages": document.get("pages"),
     }
-
-
-@with_locale
 @validate_params("document")
 def canvas_save(params: dict[str, Any]) -> dict[str, Any]:
     document = params["document"]
@@ -226,15 +215,10 @@ def canvas_save(params: dict[str, Any]) -> dict[str, Any]:
     if params.get("slim"):
         return {"document": _document_meta(saved), "slim": True}
     return {"document": saved}
-
-@with_locale
 def canvas_create(params: dict[str, Any]) -> dict[str, Any]:
     name = str(params.get("name") or "Sin título")
     document = _canvas_core.get_canvas_store().create(name=name)
     return {"document": document}
-
-
-@with_locale
 @validate_params("id")
 def canvas_delete(params: dict[str, Any]) -> dict[str, Any]:
     doc_id = str(params["id"])
@@ -242,9 +226,6 @@ def canvas_delete(params: dict[str, Any]) -> dict[str, Any]:
     if not deleted:
         raise NotFoundError("Documento no encontrado")
     return {"success": True, "deleted_id": doc_id}
-
-
-@with_locale
 @validate_params("id")
 def canvas_duplicate(params: dict[str, Any]) -> dict[str, Any]:
     doc_id = str(params["id"])
@@ -254,9 +235,6 @@ def canvas_duplicate(params: dict[str, Any]) -> dict[str, Any]:
 
 
 _MAX_INLINE_PDF_BYTES = 40 * 1024 * 1024
-
-
-@with_locale
 @validate_params("document")
 def canvas_export_cmyk_pdf(params: dict[str, Any]) -> dict[str, Any]:
     import base64
@@ -344,17 +322,11 @@ def canvas_export_cmyk_pdf(params: dict[str, Any]) -> dict[str, Any]:
         "filename": filename,
         "pdf_base64": encoded,
     }
-
-
-@with_locale
 @validate_params("id")
 def canvas_get_history(params: dict[str, Any]) -> dict[str, Any]:
     doc_id = str(params["id"])
     history_data = _canvas_core.get_canvas_store().get_history(doc_id)
     return history_data
-
-
-@with_locale
 @validate_params("id")
 def canvas_save_history(params: dict[str, Any]) -> dict[str, Any]:
     doc_id = str(params["id"])
