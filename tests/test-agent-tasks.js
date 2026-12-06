@@ -5,15 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const runtime = require('../electron/agent-runtime');
-
-async function until(check, timeout = 12000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error('El encargo no terminó a tiempo');
-}
+const { contextAnswer, until } = require('./helpers/agent-faux');
 
 async function main() {
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
@@ -47,15 +39,10 @@ async function main() {
     }
     if (method === 'agent_internal_dispatch_finish') return { result: params.result };
     if (method === 'agent_internal_dispatch_result') return { result: slow ? null : JSON.stringify({ documents: ['Comprobante'] }) };
-    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
-    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
     if (method === 'agent_internal_memory_context') { memoryTexts.push(String(params.text || '')); return { context: '' }; }
-    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
-    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
-    if (method === 'agent_internal_activity') return { attention: {} };
     if (method === 'agent_internal_profile_usage') return { tokens: 0 };
     if (method === 'agent_internal_grants_add') { granted.push(params); return { granted: [], rejected: [] }; }
-    throw new Error(`Puente inesperado: ${method}`);
+    return contextAnswer(method);
   };
   const open = async () => {
     const faux = fauxProvider();
@@ -659,14 +646,8 @@ async function triggerChain() {
   const dbPath = path2.join(dir, 'agent.sqlite');
   const bridge = async (method) => {
     if (method === 'agent_internal_tools') return { tools: [] };
-    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
-    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
-    if (method === 'agent_internal_memory_context') return { context: '' };
-    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
-    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
-    if (method === 'agent_internal_activity') return { attention: {} };
     if (method === 'agent_internal_profile_usage') return { tokens: 0 };
-    throw new Error(`Puente inesperado: ${method}`);
+    return contextAnswer(method);
   };
   const open = async () => {
     const faux = fauxProvider();
@@ -836,12 +817,7 @@ async function dreamingRoutine() {
   };
   const bridge = async (method, params) => {
     if (method === 'agent_internal_tools') return { tools: [] };
-    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
-    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
     if (method === 'agent_internal_memory_context') { memoryTexts.push(String(params.text || '')); return { context: '' }; }
-    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
-    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
-    if (method === 'agent_internal_activity') return { attention: {} };
     if (method === 'agent_internal_profile_usage') return { tokens: delegatedTokens };
     if (method === 'agent_internal_memory_dream_input' || method === 'agent_internal_memory_consolidate') {
       calls.push({ method, params });
@@ -858,7 +834,7 @@ async function dreamingRoutine() {
       assert.ok(params.preferences[0].message_id, 'la cita aceptada conserva el identificador del mensaje');
       return { promoted: 0, updated: 0, deduplicated: 0 };
     }
-    throw new Error(`Puente inesperado: ${method}`);
+    return contextAnswer(method);
   };
   const open = async () => {
     const faux = fauxProvider({ models: [{ id: 'faux-1' }, { id: 'faux-internal' }] });
@@ -1017,15 +993,9 @@ async function routedEncargos() {
     }
     if (method === 'agent_internal_dispatch_finish') return { result: params.result };
     if (method === 'agent_internal_dispatch_result') return { result: JSON.stringify({ documents: ['Comprobante'] }) };
-    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
-    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
-    if (method === 'agent_internal_memory_context') return { context: '' };
-    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
-    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
-    if (method === 'agent_internal_activity') return { attention: {} };
     if (method === 'agent_internal_profile_usage') return { tokens: 0 };
     if (method === 'agent_internal_grants_add') { granted.push(params); return { granted: [], rejected: [] }; }
-    throw new Error(`Puente inesperado: ${method}`);
+    return contextAnswer(method);
   };
   const open = async () => {
     const faux = fauxProvider();

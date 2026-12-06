@@ -8,15 +8,7 @@ const runtime = require('../electron/agent-runtime');
 const tasks = require('../electron/agent-tasks');
 const { conversation, deleteSessionAndPlan, readPlan, savePlan, sessions } = require('../electron/agent-shared');
 const projection = require('../electron/agent-projection');
-
-async function until(check, timeout = 20000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error('La espera no terminó a tiempo');
-}
+const { contextAnswer, until } = require('./helpers/agent-faux');
 
 async function main() {
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
@@ -86,13 +78,8 @@ async function main() {
     if (method === 'agent_internal_dispatch_result') return { result: JSON.stringify({ recorded: true }) };
     if (method === 'agent_internal_provider')
       return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
-    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
-    if (method === 'agent_internal_memory_context') return { context: '' };
-    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
-    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
-    if (method === 'agent_internal_activity') return { attention: {} };
     if (method === 'agent_internal_profile_usage') return { tokens: 0 };
-    throw new Error(`Puente inesperado: ${method}`);
+    return contextAnswer(method);
   };
   const faux = fauxProvider({ models: [{ id: 'faux-1' }] });
   runtime._internal._providerOverrides.set('faux', faux.provider);

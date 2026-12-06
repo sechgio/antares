@@ -8,21 +8,7 @@ const runtime = require('../electron/agent-runtime');
 const tasks = require('../electron/agent-tasks');
 const { conversation } = require('../electron/agent-shared');
 const projection = require('../electron/agent-projection');
-
-async function until(check, timeout = 20000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error('La espera no terminó a tiempo');
-}
-
-function lastUser(context) {
-  const users = (context.messages || []).filter((message) => message.role === 'user');
-  return users.length ? (typeof users.at(-1).content === 'string' ? users.at(-1).content
-    : (users.at(-1).content || []).filter((block) => block.type === 'text').map((block) => block.text).join('\n')) : '';
-}
+const { contextAnswer, lastUser, until } = require('./helpers/agent-faux');
 
 async function main() {
   const { fauxProvider, fauxAssistantMessage } = await import('@earendil-works/pi-ai');
@@ -35,10 +21,7 @@ async function main() {
     ] };
     if (method === 'agent_internal_dispatch') return { result: JSON.stringify({ documents: ['Contrato'] }) };
     if (method === 'agent_internal_dispatch_result') return { result: JSON.stringify({ documents: ['Contrato'] }) };
-    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
-    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
     if (method === 'agent_internal_memory_capture_input') return { since_ts: Date.now() };
-    if (method === 'agent_internal_memory_context') return { context: '' };
     if (method === 'agent_internal_mentions') {
       promptReads?.push(method);
       await Promise.resolve();
@@ -49,8 +32,7 @@ async function main() {
       promptReads?.push(method);
       return { artifacts: [], questions: [], context: {} };
     }
-    if (method === 'agent_internal_activity') return { attention: {} };
-    throw new Error(`Puente inesperado: ${method}`);
+    return contextAnswer(method);
   };
   const faux = fauxProvider({ models: [{ id: 'faux-1' }] });
   runtime._internal._providerOverrides.set('faux', faux.provider);

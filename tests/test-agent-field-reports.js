@@ -8,6 +8,7 @@ const test = require('node:test');
 const { setTimeout: delay } = require('node:timers/promises');
 const runtime = require('../electron/agent-runtime');
 const template = require('../shared/agent-field-report.json');
+const { contextAnswer } = require('./helpers/agent-faux');
 
 async function waitFor(predicate) {
   const deadline = Date.now() + 10000;
@@ -31,7 +32,6 @@ test('el ensayo confirmado habilita el vigilante existente y solo los hallazgos 
   const bridge = async (method, params) => {
     if (method === 'agent_internal_tools') return { tools: [] };
     if (method === 'agent_internal_provider') return { style: 'openai_chat', default_model: 'faux-1' };
-    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
     if (method === 'agent_internal_field_report') {
       if (params.action === 'prepare') return { folder, binding, path: sample };
       assert.equal(params.folder, folder);
@@ -45,9 +45,8 @@ test('el ensayo confirmado habilita el vigilante existente y solo los hallazgos 
         ? { status: 'clean', checked, findings: [] }
         : { status: 'findings', checked, findings: [{ field: 'Responsable', page: 1, reason: 'Falta Responsable.' }] };
     }
-    if (method === 'agent_internal_activity') return { attention: {} };
     if (method === 'agent_internal_memory_capture_input') return { skip: true };
-    throw new Error(`Puente inesperado: ${method}`);
+    return contextAnswer(method);
   };
   runtime._internal._providerOverrides.set('faux', fauxProvider().provider);
   try {

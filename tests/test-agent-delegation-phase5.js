@@ -5,37 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const runtime = require('../electron/agent-runtime');
-
-async function until(check, timeout = 20000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error('La espera no terminó a tiempo');
-}
-
-function textOf(content) {
-  return typeof content === 'string'
-    ? content
-    : (content || [])
-        .filter((block) => block.type === 'text')
-        .map((block) => block.text)
-        .join('\n');
-}
-
-function lastUser(context) {
-  const users = (context.messages || []).filter((message) => message.role === 'user');
-  return users.length ? textOf(users.at(-1).content) : '';
-}
-
-function callCount(context, name) {
-  return (context.messages || []).flatMap((message) =>
-    message.role === 'assistant'
-      ? (message.content || []).filter((block) => block.type === 'toolCall' && block.name === name)
-      : [],
-  ).length;
-}
+const { callCount, contextAnswer, lastUser, textOf, until } = require('./helpers/agent-faux');
 
 async function main() {
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
@@ -61,12 +31,7 @@ async function main() {
     if (method === 'agent_internal_dispatch_result') return { result: JSON.stringify({ documents: ['Expediente'] }) };
     if (method === 'agent_internal_provider')
       return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
-    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
-    if (method === 'agent_internal_memory_context') return { context: '' };
-    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
-    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
-    if (method === 'agent_internal_activity') return { attention: {} };
-    throw new Error(`Puente inesperado: ${method}`);
+    return contextAnswer(method);
   };
   const faux = fauxProvider({ models: [{ id: 'faux-1' }] });
   const streamSimple = faux.provider.streamSimple;

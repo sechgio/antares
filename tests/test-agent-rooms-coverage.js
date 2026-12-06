@@ -7,15 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const runtime = require('../electron/agent-runtime');
 const { ctx, commitSessions } = require('../electron/agent-shared');
-
-async function until(check, timeout = 25000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error('La espera no terminó a tiempo');
-}
+const { contextAnswer, until } = require('./helpers/agent-faux');
 
 function allText(context) {
   return JSON.stringify((context.messages || []).map((message) => message.content));
@@ -54,13 +46,7 @@ async function main() {
       if (holdDispatch) await holdDispatch;
       return { result: JSON.stringify({ documents: ['Comprobante'] }) };
     }
-    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
-    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
-    if (method === 'agent_internal_memory_context') return { context: '' };
-    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
-    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
-    if (method === 'agent_internal_activity') return { attention: {} };
-    throw new Error(`Puente inesperado: ${method}`);
+    return contextAnswer(method);
   };
   const faux = fauxProvider({ models: [{ id: 'faux-1' }] });
   runtime._internal._providerOverrides.set('faux', faux.provider);
