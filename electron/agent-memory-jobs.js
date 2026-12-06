@@ -203,7 +203,6 @@ async function dreamProfile(state, profile, signal) {
 
 async function dreamDue(state, now, signal) {
   if (new Date(now).getHours() < DREAM_HOUR) return;
-  const agentLoop = require('./agent-loop');
   const toolRegistry = require('./agent-tool-registry');
   const providerRegistry = require('./agent-provider-registry');
   const day = toolRegistry.localDay(now);

@@ -645,7 +645,6 @@ function compactionCycle(parts) {
 
 async function flushMemory(runtime, model, parts, sessionId) {
   const toolRegistry = require('./agent-tool-registry');
-  const providerRegistry = require('./agent-provider-registry');
   const session = (await sessions())[sessionId];
   if (!session) return { skipped: 'sin sesión' };
   if (session.incognito === true) return { skipped: 'incógnito' };
@@ -686,7 +685,6 @@ function summaryFocusPrefix(instructions) {
 
 async function summarize(runtime, model, parts, session, instructions) {
   const toolRegistry = require('./agent-tool-registry');
-  const providerRegistry = require('./agent-provider-registry');
   const profile = await toolRegistry.sessionProfile(session);
   const { isRetryableAssistantError, retryDelayMs } = await import('@earendil-works/pi-ai/utils/retry');
   const { estimateTextTokens } = await import('@earendil-works/pi-ai/utils/estimate');

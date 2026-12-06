@@ -84,7 +84,6 @@ function submissionAborted(submission) {
 
 async function settleScheduledTask(state, session, task) {
   const providerRegistry = require('./agent-provider-registry');
-  const toolRegistry = require('./agent-tool-registry');
   const requestId = taskRequestId(task);
   let submission;
   try {
@@ -334,7 +333,6 @@ async function tick() {
         }, ctx());
         continue;
       }
-      const providerRegistry = require('./agent-provider-registry');
       const toolRegistry = require('./agent-tool-registry');
       const budget = await toolRegistry.unattendedBudget(await toolRegistry.sessionProfile(session));
       if (budget && budget.exhausted) {
