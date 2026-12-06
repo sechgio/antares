@@ -80,7 +80,6 @@ electron/   Proceso principal, IPC, ventanas y auto-updater
 frontend/   Interfaz React + TypeScript + Vite
 backend/    Servicio Python: core/, handlers/ (IPC) y templates/ (WeasyPrint)
 formatos/   Plantillas PDF de solo lectura incluidas en la app
-data/       Datos editables por el usuario
 shared/     Contratos y presupuestos compartidos
 scripts/    Automatización, build y releases
 tests/      Pruebas unitarias e integración

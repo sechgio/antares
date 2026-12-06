@@ -14,7 +14,7 @@ from backend.core.canvas.models import (
     next_copy_name,
     normalize_document,
 )
-from backend.core.canvas.store import CanvasStore, encode_canvas_json, migrate_legacy_canvas_documents
+from backend.core.canvas.store import CanvasStore, encode_canvas_json
 from backend.core.exceptions import NotFoundError, ResourceLockedError, ValidationError
 from backend.handlers import canvas as canvas_handlers
 from backend.utils.paths import user_data_path
@@ -636,50 +636,7 @@ def test_default_docs_dir_uses_user_data(monkeypatch: pytest.MonkeyPatch, tmp_pa
         "user_data_path",
         lambda rel: user_root / rel,
     )
-    monkeypatch.setattr(
-        canvas_store_mod,
-        "resource_path",
-        lambda rel: tmp_path / "legacy_unused" / rel,
-    )
     assert canvas_store_mod._default_docs_dir() == user_root / "canvas" / "documents"
-
-
-def test_migrate_legacy_copies_missing_json_only(tmp_path: Path) -> None:
-    legacy = tmp_path / "legacy"
-    dest = tmp_path / "user"
-    legacy.mkdir()
-    dest.mkdir()
-    (legacy / "a.json").write_text('{"id":"a","name":"A"}', encoding="utf-8")
-    (legacy / "b.json").write_text('{"id":"b","name":"B"}', encoding="utf-8")
-    (dest / "b.json").write_text('{"id":"b","name":"KEEP"}', encoding="utf-8")
-
-    copied = migrate_legacy_canvas_documents(source=legacy, dest=dest)
-    assert copied == 1
-    assert (dest / "a.json").is_file()
-    assert (dest / "b.json").read_text(encoding="utf-8") == '{"id":"b","name":"KEEP"}'
-
-
-def test_store_migrates_legacy_when_using_default_dir(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    user_docs = tmp_path / "user" / "canvas" / "documents"
-    legacy = tmp_path / "legacy" / "data" / "canvas" / "documents"
-    legacy.mkdir(parents=True)
-    doc = create_empty_document(name="Migrada")
-    doc["id"] = "mig"
-    (legacy / "mig.json").write_text(json.dumps(doc), encoding="utf-8")
-    monkeypatch.setattr(canvas_store_mod, "user_data_path", lambda rel: tmp_path / "user" / rel)
-    monkeypatch.setattr(
-        canvas_store_mod,
-        "resource_path",
-        lambda rel: tmp_path / "legacy" / rel,
-    )
-
-    store = CanvasStore()
-    assert store.docs_dir == user_docs
-    loaded = store.get("mig")
-    assert loaded is not None
-    assert loaded["name"] == "Migrada"
 
 
 def test_store_crud_roundtrip(tmp_path: Path) -> None:

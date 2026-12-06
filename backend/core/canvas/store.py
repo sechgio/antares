@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import stat
 import threading
 import uuid
@@ -24,7 +23,7 @@ from backend.core.canvas.models import (
 )
 from backend.core.exceptions import ResourceLockedError, UnsupportedFormatVersionError
 from backend.utils.lazy import LazySingleton
-from backend.utils.paths import resource_path, user_data_path
+from backend.utils.paths import user_data_path
 from backend.utils.validators import _WINDOWS_RESERVED_NAMES, sanitizar_nombre
 
 logger = logging.getLogger(__name__)
@@ -120,36 +119,8 @@ def _default_docs_dir() -> Path:
     return user_data_path("canvas/documents")
 
 
-def _legacy_docs_dir() -> Path:
-    return resource_path("data/canvas/documents")
-
-
 def get_canvas_store(docs_dir: str | Path | None = None) -> CanvasStore:
     return _store_singleton.get(docs_dir)
-
-
-def migrate_legacy_canvas_documents(*, source: Path, dest: Path) -> int:
-    if not source.is_dir():
-        return 0
-    try:
-        if source.resolve() == dest.resolve():
-            return 0
-    except OSError:
-        if source == dest:
-            return 0
-
-    dest.mkdir(parents=True, exist_ok=True)
-    copied = 0
-    for path in source.glob("*.json"):
-        target = dest / path.name
-        if target.exists():
-            continue
-        try:
-            shutil.copy2(path, target)
-            copied += 1
-        except OSError:
-            continue
-    return copied
 
 
 def _meta_from_dict(raw: dict[str, Any]) -> tuple[str, str, str]:  # allowlist: dict[str, Any]
@@ -184,8 +155,6 @@ class CanvasStore:
     def __init__(
         self,
         docs_dir: str | Path | None = None,
-        *,
-        migrate_legacy: bool | None = None,
     ) -> None:
         using_default = docs_dir is None
         self.docs_dir = Path(docs_dir) if docs_dir is not None else _default_docs_dir()
@@ -197,9 +166,6 @@ class CanvasStore:
         self._index_lock = threading.RLock()
         self.docs_dir.mkdir(parents=True, exist_ok=True)
         self.history_dir.mkdir(parents=True, exist_ok=True)
-        should_migrate = migrate_legacy if migrate_legacy is not None else using_default
-        if should_migrate:
-            migrate_legacy_canvas_documents(source=_legacy_docs_dir(), dest=self.docs_dir)
         self._index_stems: set[str] | None = None
         self._index_signatures: dict[str, _FileSignature] | None = None
         self._metadata_cache: dict[str, tuple[str, str, str]] = {}

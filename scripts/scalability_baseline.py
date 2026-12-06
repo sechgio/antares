@@ -500,7 +500,7 @@ def run_spreadsheet_scenario(fixtures: dict[str, Any], scale: str, *, clock: Clo
 def run_canvas_sync_scenario(fixtures: dict[str, Any], scale: str, *, clock: Clock, rss_sampler: RssSampler, workdir: Path) -> dict[str, Any]:
     from backend.core.canvas.store import CanvasStore
 
-    store = CanvasStore(workdir / "canvas-documents", migrate_legacy=False)
+    store = CanvasStore(workdir / "canvas-documents")
 
     def transform(document: dict[str, Any]) -> dict[str, Any]:
         store.save(document)

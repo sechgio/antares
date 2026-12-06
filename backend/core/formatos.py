@@ -7,7 +7,6 @@ import logging
 import math
 import os
 import re
-import shutil
 import sys
 import threading
 import uuid
@@ -27,30 +26,14 @@ MAX_UNCOMPRESSED_RATIO = 100
 MAX_UPLOAD_PDF_PAGES = 1000
 _FORMATOS_PREVIEW_MIN_DPI = 72
 
-_PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
 _BUILTIN_DIR = Path(resource_path("formatos"))
-_LEGACY_DATA_DIR = _PROJECT_DIR / "data" / "formatos"
 _DATA_DIR = user_data_path("formatos")
 _UPLOADS_DIR = _DATA_DIR / "uploads"
 _CATALOG_PATH = _DATA_DIR / "catalog.json"
 
 
-def _migrate_legacy_data_dir() -> None:
-    legacy_catalog = _LEGACY_DATA_DIR / "catalog.json"
-    if _CATALOG_PATH.exists() or not legacy_catalog.is_file():
-        return
-    shutil.copy2(legacy_catalog, _CATALOG_PATH)
-    legacy_uploads = _LEGACY_DATA_DIR / "uploads"
-    if legacy_uploads.is_dir():
-        for src in legacy_uploads.iterdir():
-            if src.is_file():
-                shutil.copy2(src, _UPLOADS_DIR / src.name)
-    logger.info("Catálogo de formatos migrado de %s a %s", _LEGACY_DATA_DIR, _DATA_DIR)
-
-
 try:
     _UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    _migrate_legacy_data_dir()
 except Exception:
     logger.exception("No se pudo inicializar el directorio de formatos en datos de usuario")
 
