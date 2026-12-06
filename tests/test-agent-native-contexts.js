@@ -74,7 +74,7 @@ async function contextTests() {
   stub('../electron/autoimg-user-store', { loadSheetConfig: () => ({ sheet_id: sheet }) });
   stub('../electron/google-sheets-service', { getSheetId: () => sheet });
   let effects = 0;
-  stub('../electron/autoimg-handlers', { handleAutoimgCall: async () => { effects += 1; return { handled: true, result: { ok: true } }; } });
+  stub('../electron/autoimg-handlers', { handleAutoimgCall: async () => { effects += 1; return { ok: true }; } });
   const { nativeToolContext } = require('../electron/agent-native-tools');
   {
     let pageUrl = 'https://example.com/informe';

@@ -3354,7 +3354,7 @@ async function main() {
           action: 'bounds',
           bounds: null,
         });
-        hidden = response.handled && response.result.docked === false;
+        hidden = response.docked === false;
       } catch {}
       assert(hidden, 'salir de Agent retira el navegador sin inicializar el motor de conversaciones');
       let needsRuntime = false;

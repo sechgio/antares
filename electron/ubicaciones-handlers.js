@@ -1,15 +1,12 @@
-const { UBICACIONES_METHODS } = require('./ubicaciones-ipc-methods');
 const {
   getMaskedUbicacionesApiKeys,
   setUbicacionesApiKeys,
 } = require('./ubicaciones-secure-keys');
 
 async function handleUbicacionesCall(method, params = {}) {
-  if (!UBICACIONES_METHODS.has(method)) return { handled: false };
-
   switch (method) {
     case 'ubicaciones_keys_get':
-      return { handled: true, result: getMaskedUbicacionesApiKeys() };
+      return getMaskedUbicacionesApiKeys();
 
     case 'ubicaciones_keys_set': {
       const raw = params.keys && typeof params.keys === 'object' ? params.keys : {};
@@ -22,11 +19,11 @@ async function handleUbicacionesCall(method, params = {}) {
         merged[k] = s;
       }
       setUbicacionesApiKeys(merged);
-      return { handled: true, result: getMaskedUbicacionesApiKeys() };
+      return getMaskedUbicacionesApiKeys();
     }
 
     default:
-      return { handled: false };
+      throw new Error(`Método nativo no soportado: ${method}`);
   }
 }
 

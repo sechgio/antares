@@ -1,4 +1,3 @@
-const { SPOTIFY_METHODS } = require('./spotify-ipc-methods');
 const session = require('./spotify-session');
 const client = require('./spotify-client');
 const { emit } = require('./autoimg-notify');
@@ -273,17 +272,15 @@ function _dispatch(table, defaultAction) {
 }
 
 async function handleSpotifyCall(method, params = {}) {
-  if (!SPOTIFY_METHODS.has(method)) return { handled: false };
-
   try {
     switch (method) {
       case 'spotify_oauth_config_status': {
-        return { handled: true, result: session.getOAuthConfigStatus() };
+        return session.getOAuthConfigStatus();
       }
 
       case 'spotify_oauth_config_save': {
         const result = session.saveOAuthConfig(params.client_id || '', params.redirect_uri || '');
-        return { handled: true, result };
+        return result;
       }
 
       case 'spotify_auth_start': {
@@ -295,39 +292,39 @@ async function handleSpotifyCall(method, params = {}) {
           }),
         );
         await shell.openExternal(result.url);
-        return { handled: true, result: { ...result, opened: true } };
+        return { ...result, opened: true };
       }
 
       case 'spotify_auth_cancel':
         session.cancelBrowserOAuthFlow();
-        return { handled: true, result: { success: true } };
+        return { success: true };
 
       case 'spotify_auth_status':
-        return { handled: true, result: await session.getAuthStatus() };
+        return await session.getAuthStatus();
 
       case 'spotify_auth_revoke':
-        return { handled: true, result: await session.revokeAuth() };
+        return await session.revokeAuth();
 
       case 'spotify_playback':
-        return { handled: true, result: await _dispatch(_PLAYBACK_ACTIONS, 'get_state')(params) };
+        return await _dispatch(_PLAYBACK_ACTIONS, 'get_state')(params);
 
       case 'spotify_devices':
-        return { handled: true, result: await _dispatch(_DEVICES_ACTIONS, 'list')(params) };
+        return await _dispatch(_DEVICES_ACTIONS, 'list')(params);
 
       case 'spotify_queue':
-        return { handled: true, result: await _dispatch(_QUEUE_ACTIONS, 'get')(params) };
+        return await _dispatch(_QUEUE_ACTIONS, 'get')(params);
 
       case 'spotify_search':
-        return { handled: true, result: await _search(params) };
+        return await _search(params);
 
       case 'spotify_playlists':
-        return { handled: true, result: await _dispatch(_PLAYLISTS_ACTIONS, 'list')(params) };
+        return await _dispatch(_PLAYLISTS_ACTIONS, 'list')(params);
 
       case 'spotify_library':
-        return { handled: true, result: await _library(params) };
+        return await _library(params);
 
       default:
-        return { handled: false };
+        throw new Error(`Método nativo no soportado: ${method}`);
     }
   } catch (err) {
     throw _sanitizeError(err);

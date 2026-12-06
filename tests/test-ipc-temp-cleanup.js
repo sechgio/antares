@@ -89,8 +89,7 @@ async function main() {
   const { result_file_token: token } = router._maybeTokenizeResultPaths('spreadsheet_parse', { result_path: cleanupSpill }, { webContents: { id: 1 } });
   const cap = resolveCapability(token, 'read', 1);
   const cleaned = await handleDialogCall('file_token_cleanup', { token: cap.token }, {}, { webContents: { id: 1 } });
-  assert.strictEqual(cleaned.handled, true);
-  assert.strictEqual(cleaned.result.cleaned, true);
+  assert.strictEqual(cleaned.cleaned, true);
   assert.strictEqual(fs.existsSync(cleanupSpill), false, 'file_token_cleanup deletes spill');
   let revoked = false;
   try {
