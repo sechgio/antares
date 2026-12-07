@@ -1,1 +1,0 @@
-- Se unificaron las celdas de diámetros del informe técnico, la persistencia de imágenes de evidencia, la espera de navegación y el formato UTC del backend.

@@ -1,1 +1,1 @@
-- Se retiraron estilos y código interno sin uso, se unificaron utilidades duplicadas y se eliminaron reglas para dependencias ausentes.
+- Se eliminó código interno sin uso y se redujo la duplicación en Canvas, los informes, la navegación y el empaquetado.
