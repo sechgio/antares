@@ -1,5 +1,4 @@
-import { AnimatePresence } from 'framer-motion';
-import { motion } from '../../../lib/motion';
+import { AnimatePresence, motion } from '../../../lib/motion';
 import {
   Calendar,
   Columns3,

@@ -118,7 +118,6 @@ export default defineConfig(({ mode }) => ({
         manualChunks(id) {
           if (id.includes('\0vite/preload-helper')) return 'vite-preload';
           const n = id.replace(/\\/g, '/');
-          if (n.includes('/node_modules/framer-motion/')) return 'vendor-framer';
           if (/\/node_modules\/react-dom\/(?:server|cjs\/react-dom-server)/.test(n)) return 'vendor-react-server';
           if (n.includes('/node_modules/react-dom/') || n.includes('/node_modules/scheduler/')) {
             return 'vendor-react';

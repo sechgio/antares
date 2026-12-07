@@ -30,7 +30,6 @@
     "@fullcalendar/timegrid": "^6.1.21",
     "@supabase/supabase-js": "2.112.4",
     "dompurify": "^3.4.17",
-    "framer-motion": "^12.38.0",
     "html-to-image": "^1.11.13",
     "lucide-react": "^1.28.0",
     "pdfjs-dist": "^4.10.38",

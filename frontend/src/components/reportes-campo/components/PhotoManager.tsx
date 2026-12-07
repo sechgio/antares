@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { AnimatePresence, useReducedMotion } from 'framer-motion';
-import { motion } from '../../../lib/motion';
-import type { Variants } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from '../../../lib/motion';
+import type { Variants } from '../../../lib/motion';
 import { ChevronDown, ImagePlus, Trash2 } from 'lucide-react';
 import type { PhotoFile } from '../types';
 import Button from '@/components/ui/Button';
