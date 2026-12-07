@@ -1,12 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { Check, Pencil } from 'lucide-react';
-import * as z from 'zod/mini';
+import { parseQuestionItems, parseQuestionResult } from './panelSchemas';
 import { agentApi, type AgentQuestion, type AgentToolCall } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
-
-const questionItems = z.array(z.object({ id: z.string(), prompt: z.string() })).check(z.minLength(1), z.maxLength(3));
 
 export function optionLabel(option: import('../../api/agentApi').AgentQuestionOption): string {
   return typeof option === 'string' ? option : option.label;
@@ -15,18 +13,17 @@ export function optionLabel(option: import('../../api/agentApi').AgentQuestionOp
 function optionDescription(option: import('../../api/agentApi').AgentQuestionOption): string | undefined {
   return typeof option === 'string' ? undefined : option.description;
 }
-const questionResult = z.object({ answers: z.record(z.string(), z.string()) });
 
 export function answeredQuestion(call: AgentToolCall) {
   if (call.name !== 'ask_user' || call.status !== 'done' || !call.result) return null;
-  const items = questionItems.safeParse(call.params.questions);
-  if (!items.success) return null;
+  const items = parseQuestionItems(call.params.questions);
+  if (!items) return null;
   try {
-    const result = questionResult.safeParse(JSON.parse(call.result));
-    if (!result.success) return null;
-    const { answers } = result.data;
-    if (items.data.some(({ id }) => !Object.prototype.hasOwnProperty.call(answers, id) || !answers[id].trim())) return null;
-    return items.data.map(({ id, prompt }) => ({ id, prompt, answer: answers[id] }));
+    const result = parseQuestionResult(JSON.parse(call.result));
+    if (!result) return null;
+    const { answers } = result;
+    if (items.some(({ id }) => !Object.prototype.hasOwnProperty.call(answers, id) || !answers[id].trim())) return null;
+    return items.map(({ id, prompt }) => ({ id, prompt, answer: answers[id] }));
   } catch {
     return null;
   }
