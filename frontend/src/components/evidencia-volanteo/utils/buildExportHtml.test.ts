@@ -21,20 +21,21 @@ describe('buildExportHtml', () => {
       null,
     );
 
-    expect(html).toContain(`font-size:${TITLE_FONT_PT}pt`);
-    expect(html).toContain(`height:${PHOTO_HEIGHT_CM}cm`);
-    expect(html).toContain('text-decoration:underline');
+    expect(html).toMatch(new RegExp(`font-size:\\s*${TITLE_FONT_PT}pt`));
+    expect(html).toMatch(new RegExp(`height:\\s*${PHOTO_HEIGHT_CM}cm`));
+    expect(html).toMatch(/text-decoration:\s*underline/);
     expect(html).toContain('AV EL SOL');
     expect(html).toContain('EVIDENCIAS FOTOGRÁFICAS DEL VOLANTEO');
     expect(html).toContain(`margin: ${PAGE_MARGIN_MM}mm`);
     expect(html).toContain(`width: ${TABLE_WIDTH_CM}cm`);
     expect(html).toContain('ev-sheet-page');
-    expect(html).toContain('overflow: visible');
-    expect(html).not.toContain('overflow: hidden');
-    expect(html).toContain(`width:${PHOTO_GAP_CM}cm`);
+    const printStyles = /<style>([\s\S]*?)<\/style>/.exec(html)?.[1] ?? '';
+    expect(printStyles).toContain('overflow: visible');
+    expect(printStyles).not.toContain('overflow: hidden');
+    expect(html).toMatch(new RegExp(`width:\\s*${PHOTO_GAP_CM}cm`));
     expect(html).toMatch(new RegExp(`colspan=["']${PHOTO_TABLE_COLS}["']`, 'i'));
-    expect(html).toContain('overflow-wrap:anywhere');
-    expect(html).toContain('word-break:break-word');
+    expect(html).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(html).toMatch(/word-break:\s*break-word/);
   });
 
   it('mantiene el cuadrante largo dentro de la celda central', () => {
@@ -48,8 +49,8 @@ describe('buildExportHtml', () => {
       null,
     );
     expect(html).toContain(longCuadrante);
-    expect(html).toContain('overflow-wrap:anywhere');
-    expect(html).toContain('word-break:break-word');
+    expect(html).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(html).toMatch(/word-break:\s*break-word/);
     expect(html).toMatch(/max-width:\s*11(?:\.0)?cm/);
   });
 

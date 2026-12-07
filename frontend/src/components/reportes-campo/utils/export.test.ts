@@ -93,9 +93,9 @@ describe('reportes-campo report model', () => {
             logoLeft: null,
             logoRight: null,
         });
-        expect(htmlFour).toContain('object-fit:contain');
+        expect(htmlFour).toMatch(/object-fit:\s*contain/);
         expect(htmlFour).not.toContain('aspect-ratio');
-        expect(htmlFour).not.toContain('object-fit:fill');
+        expect(htmlFour).not.toMatch(/object-fit:\s*fill/);
 
         const htmlSix = buildReportPdfHtml({
             config,
@@ -104,8 +104,8 @@ describe('reportes-campo report model', () => {
             logoLeft: null,
             logoRight: null,
         });
-        expect(htmlSix).toContain('object-fit:fill');
-        expect(htmlSix).not.toContain('object-fit:contain');
+        expect(htmlSix).toMatch(/object-fit:\s*fill/);
+        expect(htmlSix).not.toMatch(/object-fit:\s*contain/);
     });
 
     it('builds consolidated HTML for multiple panels with distinct headers', () => {
