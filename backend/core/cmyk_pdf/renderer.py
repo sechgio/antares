@@ -83,6 +83,9 @@ def _decode_canvas_manifest(value: Any) -> bytes | None:
     return raw
 
 
+decode_canvas_manifest = _decode_canvas_manifest
+
+
 def _parse_rotate_deg(css_vars: dict[str, Any]) -> float:
     raw = css_vars.get("--rotate") or "0deg"
     s = str(raw).strip().lower().removesuffix("deg").strip()

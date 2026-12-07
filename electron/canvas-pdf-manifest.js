@@ -1,6 +1,5 @@
 const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
 const MAX_MANIFEST_B64_CHARS = Math.ceil(MAX_MANIFEST_BYTES / 3) * 4;
-const MANIFEST_FILENAME = 'antares-canvas-manifest.json';
 
 function decodeManifest(manifestB64) {
   if (typeof manifestB64 !== 'string' || !manifestB64 || /[^A-Za-z0-9+/=]/.test(manifestB64)) {
@@ -24,19 +23,29 @@ function decodeManifest(manifestB64) {
   return bytes;
 }
 
-async function embedCanvasManifest(pdfBytes, manifestB64) {
+function normalizePdfInput(pdfBytes) {
   if (!pdfBytes || (typeof pdfBytes !== 'string' && !(pdfBytes instanceof Uint8Array))) {
     throw new Error('PDF requerido para adjuntar el manifiesto');
   }
-  const manifest = decodeManifest(manifestB64);
-  const { PDFDocument } = await import('pdf-lib');
-  const source = Buffer.from(pdfBytes);
-  const pdf = await PDFDocument.load(source, { updateMetadata: false });
-  await pdf.attach(manifest, MANIFEST_FILENAME, {
-    mimeType: 'application/json',
-    description: 'Antares Canvas document manifest',
+  return Buffer.from(pdfBytes).toString('base64');
+}
+
+function extractEmbeddedPdf(result) {
+  if (!result || typeof result.pdf_base64 !== 'string') {
+    throw new Error('El backend no devolvió el PDF con el manifiesto');
+  }
+  return Buffer.from(result.pdf_base64, 'base64');
+}
+
+async function embedCanvasManifest(pdfBytes, manifestB64) {
+  const pdfBase64 = normalizePdfInput(pdfBytes);
+  decodeManifest(manifestB64);
+  const { _callBackend } = require('./ipc-router');
+  const result = await _callBackend('canvas_embed_pdf_manifest', {
+    pdf_base64: pdfBase64,
+    canvas_manifest_b64: manifestB64,
   });
-  return Buffer.from(await pdf.save({ useObjectStreams: true }));
+  return extractEmbeddedPdf(result);
 }
 
 module.exports = {

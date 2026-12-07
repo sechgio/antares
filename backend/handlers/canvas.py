@@ -390,6 +390,50 @@ def canvas_save_history(params: dict[str, Any]) -> dict[str, Any]:
         result["digest"] = store.get_history_digest(doc_id)
     return result
 
+_MAX_EMBED_PDF_BYTES = 150 * 1024 * 1024
+
+
+@with_locale
+@validate_params()
+def canvas_embed_pdf_manifest(params: dict[str, Any]) -> dict[str, Any]:  # allowlist: dict[str, Any] — frontera IPC validada por @validate_params
+    import base64 as _base64
+
+    import pymupdf
+
+    from backend.core.cmyk_pdf.renderer import _CANVAS_MANIFEST_FILENAME, decode_canvas_manifest
+
+    pdf_b64 = params.get("pdf_base64")
+    if not isinstance(pdf_b64, str) or not pdf_b64:
+        raise ValueError("PDF requerido para adjuntar el manifiesto")
+    if len(pdf_b64) > ((_MAX_EMBED_PDF_BYTES + 2) // 3) * 4:
+        raise ValueError("El PDF supera el límite de 150 MB")
+    try:
+        pdf_bytes = _base64.b64decode(pdf_b64, validate=True)
+    except Exception as exc:
+        raise ValueError("pdf_base64 no es base64 válido") from exc
+    if not pdf_bytes or len(pdf_bytes) > _MAX_EMBED_PDF_BYTES:
+        raise ValueError("El PDF supera el límite de 150 MB")
+    if not pdf_bytes.startswith(b"%PDF-"):
+        raise ValueError("El contenido no es un PDF válido")
+    manifest = decode_canvas_manifest(params.get("canvas_manifest_b64"))
+    if manifest is None:
+        raise ValueError("canvas_manifest_b64 requerido")
+
+    pdf = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        pdf.embfile_add(
+            _CANVAS_MANIFEST_FILENAME,
+            manifest,
+            filename=_CANVAS_MANIFEST_FILENAME,
+            ufilename=_CANVAS_MANIFEST_FILENAME,
+            desc="Antares Canvas document manifest",
+        )
+        result = pdf.tobytes(clean=True, deflate=True)
+    finally:
+        pdf.close()
+    return {"pdf_base64": _base64.b64encode(result).decode("ascii")}
+
+
 HANDLERS = {
     "canvas_list": canvas_list,
     "canvas_bootstrap": canvas_bootstrap,
@@ -399,6 +443,7 @@ HANDLERS = {
     "canvas_delete": canvas_delete,
     "canvas_duplicate": canvas_duplicate,
     "canvas_export_cmyk_pdf": canvas_export_cmyk_pdf,
+    "canvas_embed_pdf_manifest": canvas_embed_pdf_manifest,
     "canvas_get_history": canvas_get_history,
     "canvas_save_history": canvas_save_history,
 }
