@@ -34,6 +34,24 @@ function defaultImage(buffer) {
   return require('electron').nativeImage.createFromBuffer(buffer);
 }
 
+function createLoadWaiters() {
+  const loads = new Set();
+  return {
+    waitForLoad() {
+      const done = new Promise((resolve, reject) => loads.add({ resolve, reject }));
+      done.catch(() => {});
+      return done;
+    },
+    settleLoads(error) {
+      for (const load of [...loads]) {
+        loads.delete(load);
+        if (error) load.reject(error);
+        else load.resolve();
+      }
+    },
+  };
+}
+
 async function createCdpContents(transport, { targetId, sessionId, imageFromBuffer = defaultImage }) {
   const contents = new EventEmitter();
   const debuggerEvents = new EventEmitter();
@@ -45,7 +63,7 @@ async function createCdpContents(transport, { targetId, sessionId, imageFromBuff
     history: { index: 0, entries: [] },
     frameId: null,
   };
-  const loads = new Set();
+  const { waitForLoad, settleLoads } = createLoadWaiters();
   let attached = false;
   const call = (method, params = {}) => transport.send(method, params, sessionId);
   const browserCall = (method, params = {}) => transport.send(method, params);
@@ -55,13 +73,6 @@ async function createCdpContents(transport, { targetId, sessionId, imageFromBuff
       const history = await call('Page.getNavigationHistory');
       page.history = { index: history.currentIndex, entries: history.entries || [] };
     } catch {}
-  };
-  const settleLoads = (error) => {
-    for (const load of [...loads]) {
-      loads.delete(load);
-      if (error) load.reject(error);
-      else load.resolve();
-    }
   };
   const destroy = () => {
     if (page.destroyed) return;
@@ -155,8 +166,7 @@ async function createCdpContents(transport, { targetId, sessionId, imageFromBuff
       return value;
     },
     async loadURL(url) {
-      const done = new Promise((resolve, reject) => loads.add({ resolve, reject }));
-      done.catch(() => {});
+      const done = waitForLoad();
       const result = await call('Page.navigate', { url: String(url) });
       if (result.errorText) {
         settleLoads(new Error(`${result.errorText} cargando ${url}`));
@@ -211,4 +221,4 @@ async function createCdpContents(transport, { targetId, sessionId, imageFromBuff
   return contents;
 }
 
-module.exports = { createCdpContents, allowed };
+module.exports = { createCdpContents, createLoadWaiters, allowed };

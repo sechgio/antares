@@ -1,0 +1,1 @@
+- Se simplificaron los atajos de Canvas, se reutilizaron estilos y controles en la vista previa de Fichas Técnicas y se retiraron dos reglas redundantes del empaquetado.

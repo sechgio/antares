@@ -1,0 +1,1 @@
+- Se retiraron estilos y código interno sin uso, se unificaron utilidades duplicadas y se eliminaron reglas para dependencias ausentes.

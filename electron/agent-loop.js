@@ -24,7 +24,7 @@ const {
   noteTurnStart,
   closeTurnLog,
 } = require('./agent-turn-state');
-const { requiredSkills, beforeTool } = require('./agent-tool-gating');
+const { beforeTool } = require('./agent-tool-gating');
 const { executeTool } = require('./agent-tool-execution');
 const { completeObservation, needsWriteObservation, pendingOutput, startFileCheck } = require('./agent-output-evidence');
 
