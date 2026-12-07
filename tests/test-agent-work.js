@@ -146,7 +146,7 @@ async function main() {
       {
         action: 'send',
         type: 'question',
-        to: 'Beto',
+        to: '@Beto',
         subject: 'Duda',
         body: '¿Cierro el mes?',
         item_id: added.item.id,
@@ -175,7 +175,7 @@ async function main() {
           fauxToolCall('agent_mail', {
             action: 'send',
             type: 'question',
-            to: beto.id,
+            to: `@bot:${beto.id}`,
             subject: 'Prueba',
             body: '¿Cuadra también febrero?',
           }),
