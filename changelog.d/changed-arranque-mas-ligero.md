@@ -1,0 +1,1 @@
+- La ventana principal arranca más ligero: el panel de vista previa se carga bajo demanda en lugar de incluirse en el paquete inicial, que baja de 328 a 199 KB.
