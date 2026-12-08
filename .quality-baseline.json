@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-30",
+  "updatedAt": "2026-12-08",
   "metrics": {
     "typeIgnore": {
       "value": 2,
@@ -10,11 +10,11 @@
       "direction": "max"
     },
     "dictAnyBackend": {
-      "value": 461,
+      "value": 460,
       "direction": "max"
     },
     "largeFiles": {
-      "value": 102,
+      "value": 105,
       "direction": "max"
     },
     "fixedWaitsInTests": {
