@@ -170,7 +170,7 @@ def test_edit_no_op_returns_without_rewriting(store, monkeypatch):
     def forbidden(*_args, **_kwargs):
         raise AssertionError("una edición sin cambios no debe escribir")
 
-    monkeypatch.setattr(computer_files, "_atomic_write", forbidden)
+    monkeypatch.setattr(computer_files, "replace_via_temp", forbidden)
     result = _run(store, "fs_edit", path="igual.txt", old="hola", new="hola")
     assert result["replacements"] == 1 and result["diff"] == ""
 

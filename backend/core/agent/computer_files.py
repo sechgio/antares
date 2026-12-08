@@ -8,13 +8,12 @@ import json
 import ntpath
 import os
 import re
-import tempfile
 import threading
-from collections.abc import Callable
 from pathlib import Path
 
 from backend.core.agent import documents, drafts, resource_grants
 from backend.core.integrations.types import JsonObject
+from backend.utils.atomic_write import replace_via_temp
 
 _MAX_LIST = 150
 _MAX_READ_CHARS = 4_500
@@ -392,17 +391,6 @@ def _glob_match(relative: str, name: str, wanted: str) -> bool:
     return fnmatch.fnmatch(relative, wanted) or (wanted.startswith("**/") and fnmatch.fnmatch(relative, wanted[3:]))
 
 
-def _atomic_write(path: Path, write: Callable[[Path], object]) -> None:
-    descriptor, temp = tempfile.mkstemp(prefix=".antares-", suffix=path.suffix or ".tmp", dir=path.parent)
-    os.close(descriptor)
-    try:
-        write(Path(temp))
-        os.replace(temp, path)
-    except BaseException:
-        Path(temp).unlink(missing_ok=True)
-        raise
-
-
 def _write_docx(target: Path, content: str) -> None:
     import docx
 
@@ -454,9 +442,9 @@ def write(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> Json
         _require_seen(path, root)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.suffix.lower() == ".docx":
-        _atomic_write(path, lambda temp: _write_docx(temp, content))
+        replace_via_temp(path, lambda temp: _write_docx(temp, content))
     else:
-        _atomic_write(path, lambda temp: temp.write_text(content, encoding="utf-8", newline=""))
+        replace_via_temp(path, lambda temp: temp.write_text(content, encoding="utf-8", newline=""))
     _remember(path, root)
     return {"saved_path": str(path), "replaced": existed, "size": path.stat().st_size, **_write_evidence(path, content)}
 
@@ -486,7 +474,7 @@ def _edit_docx(path: Path, old: str, new: str, replace_all: bool) -> int:
             paragraph.add_run(replaced)
         count += hits
     if count:
-        _atomic_write(path, lambda temp: document.save(str(temp)))
+        replace_via_temp(path, lambda temp: document.save(str(temp)))
     return count
 
 
@@ -596,7 +584,7 @@ def edit(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> JsonO
             f"El archivo usa {encoding}; el texto nuevo no se puede representar en esa codificación. "
             "Reescríbelo con fs_write para convertirlo a UTF-8."
         ) from None
-    _atomic_write(path, lambda temp: temp.write_text(text, encoding=encoding, newline=""))
+    replace_via_temp(path, lambda temp: temp.write_text(text, encoding=encoding, newline=""))
     _remember(path, root)
     return {"path": str(path), "replacements": count, "size": path.stat().st_size,
             "encoding": encoding, "diff": _diff(before, text, path.name),

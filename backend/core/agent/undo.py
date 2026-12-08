@@ -3,11 +3,11 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
-import tempfile
 import time
 from pathlib import Path
 
 from backend.core.integrations.types import JsonObject
+from backend.utils.atomic_write import replace_via_temp
 
 MAX_SNAPSHOT_BYTES = 25 * 1024 * 1024
 UNDO_METHODS = frozenset({"fs_write", "fs_edit", "drafts_save"})
@@ -145,16 +145,13 @@ class UndoJournal:
         if not snapshot.is_file() or _sha256(snapshot) != undo.get("before_sha256"):
             raise ValueError("La copia previa ya no está disponible")
         path.parent.mkdir(parents=True, exist_ok=True)
-        descriptor, temp = tempfile.mkstemp(prefix=".antares-undo-", suffix=path.suffix or ".tmp", dir=path.parent)
-        os.close(descriptor)
-        try:
+
+        def restore(temp: Path) -> None:
             shutil.copy2(snapshot, temp)
-            if _sha256(Path(temp)) != undo.get("before_sha256"):
+            if _sha256(temp) != undo.get("before_sha256"):
                 raise ValueError("La copia restaurada no coincide con el original")
-            os.replace(temp, path)
-        except BaseException:
-            Path(temp).unlink(missing_ok=True)
-            raise
+
+        replace_via_temp(path, restore, prefix=".antares-undo-")
 
     def prune(self, max_age_days: int = 7, max_bytes: int = 512 * 1024 * 1024) -> list[str]:
         try:

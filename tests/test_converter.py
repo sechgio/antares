@@ -165,7 +165,7 @@ class TestConvertirImagen:
         assert salida.read_text(encoding="utf-8") == "TXTIMG:RGB:100x100:77"
 
     def test_escribe_via_tmp_y_replace(self, imagen_rgb, tmp_path, monkeypatch) -> None:
-        import backend.core.converter as conv
+        import backend.utils.atomic_write as atomic_write
 
         replace_calls: list[tuple[str, str]] = []
         real_replace = os.replace
@@ -174,7 +174,7 @@ class TestConvertirImagen:
             replace_calls.append((str(src), str(dst)))
             return real_replace(src, dst)
 
-        monkeypatch.setattr(conv.os, "replace", tracking_replace)
+        monkeypatch.setattr(atomic_write.os, "replace", tracking_replace)
 
         salida = tmp_path / "atomic.jpg"
         resultado = convertir_imagen(imagen_rgb, salida, "JPEG", calidad=90)

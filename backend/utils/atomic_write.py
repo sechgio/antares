@@ -4,8 +4,9 @@ import contextlib
 import json
 import os
 import stat
+import tempfile
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
@@ -192,3 +193,16 @@ def atomic_write_text(path: str | Path, content: str) -> None:
 
 def atomic_write_json(path: str | Path, payload: Any, *, indent: int | None = 2) -> None:
     atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=indent))
+
+
+def replace_via_temp(
+    path: Path, write: Callable[[Path], object], *, prefix: str = ".antares-", suffix: str | None = None
+) -> None:
+    descriptor, temp = tempfile.mkstemp(prefix=prefix, suffix=suffix or path.suffix or ".tmp", dir=path.parent)
+    os.close(descriptor)
+    try:
+        write(Path(temp))
+        os.replace(temp, path)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise

@@ -1,16 +1,13 @@
 from __future__ import annotations
 
-import contextlib
-import os
 import shutil
-import tempfile
-from collections.abc import Callable
 from pathlib import Path
 
 from PIL import Image, ImageOps
 
 from backend.core.format_registry import get_registry
 from backend.core.image_limits import apply_default_pixels_limit
+from backend.utils.atomic_write import replace_via_temp
 
 apply_default_pixels_limit()
 
@@ -84,27 +81,12 @@ def copiar_archivo(
         raise ValueError("symlink no permitido en ruta de destino")
 
     try:
-        _write_staged(ruta_destino, lambda tmp: shutil.copy2(ruta_origen, tmp))
+        replace_via_temp(ruta_destino, lambda tmp: shutil.copy2(ruta_origen, tmp), prefix=f".{ruta_destino.stem}-", suffix=".antares-tmp")
     except FileNotFoundError as exc:
         msg = f"No se encontró el archivo: {ruta_origen}"
         raise FileNotFoundError(msg) from exc
 
     return ruta_destino
-
-
-def _write_staged(ruta_destino: Path, write: Callable[[Path], object]) -> None:
-    fd, tmp_name = tempfile.mkstemp(
-        dir=str(ruta_destino.parent), prefix=f".{ruta_destino.stem}-", suffix=".antares-tmp"
-    )
-    os.close(fd)
-    tmp_destino = Path(tmp_name)
-    try:
-        write(tmp_destino)
-        os.replace(tmp_destino, ruta_destino)
-    except Exception:
-        with contextlib.suppress(OSError):
-            tmp_destino.unlink(missing_ok=True)
-        raise
 
 
 def _ensure_mode(img: Image.Image, target_modes: tuple[str, ...]) -> Image.Image:
@@ -254,6 +236,6 @@ def convertir_imagen(
                 pil_formato = PIL_FORMAT_MAP.get(formato, formato)
                 img.save(tmp_destino, format=pil_formato, **save_kwargs)
 
-        _write_staged(ruta_destino, _save_tmp)
+        replace_via_temp(ruta_destino, _save_tmp, prefix=f".{ruta_destino.stem}-", suffix=".antares-tmp")
 
     return ruta_destino
