@@ -1,1 +1,0 @@
-- Las pruebas internas del agente se ejecutan en una fracción del tiempo: los sondeos y ciclos del planificador admiten una cadencia de prueba sin alterar la de producción, y las comprobaciones de memoria y skills reutilizan un único intérprete de Python en lugar de arrancar uno por operación.

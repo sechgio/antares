@@ -1,1 +1,0 @@
-- Los paneles y preguntas del agente validan sus datos con comprobadores propios de una función en lugar de zod, eliminando la dependencia sin cambiar qué datos se aceptan o rechazan.

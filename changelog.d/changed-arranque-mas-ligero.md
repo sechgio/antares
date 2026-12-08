@@ -1,1 +1,1 @@
-- La ventana principal arranca más ligero: el panel de vista previa se carga bajo demanda en lugar de incluirse en el paquete inicial, que baja de 328 a 199 KB.
+- Antares carga la vista previa bajo demanda, reduce el tamaño de instalación al reutilizar los componentes de exportación PDF y acelera las suites de pruebas del agente.

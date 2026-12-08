@@ -1,1 +1,0 @@
-- La exportación de PDF de reportes de campo y evidencia de volanteo genera su HTML con el renderizador de la propia app, eliminando el paquete de servidor de React (183 KB menos en la instalación).

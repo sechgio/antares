@@ -1,1 +1,0 @@
-- El manifiesto editable de los PDF de Canvas lo adjunta ahora el backend con PyMuPDF en lugar de pdf-lib, eliminando 555 KB del paquete de Electron sin cambiar el formato del archivo resultante.
