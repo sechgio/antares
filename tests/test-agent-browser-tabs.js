@@ -151,10 +151,9 @@ async function tabsTest() {
 
   const readA = await browser.run('web_read', {}, { sessionId: 'conversation-a' });
   assert(readA.url === 'https://agent-2.example', 'la conversación propietaria lee su página');
-  let leaseBlocked = null;
-  try { await browser.run('web_read', {}, { sessionId: 'conversation-b' }); } catch (err) { leaseBlocked = err; }
-  assert(leaseBlocked?.code === 'BROWSER_BUSY' && leaseBlocked.recoverable === true,
-    'otra conversación no puede usar la pestaña del agente');
+  const foreign = await browser.run('web_read', {}, { sessionId: 'conversation-b' }).catch((err) => err);
+  assert(/no tiene ninguna página abierta/.test(foreign.message),
+    'una conversación sin superficie no puede leer la página de otra');
   browser.release('conversation-a');
   const readB = await browser.run('web_read', {}, { sessionId: 'conversation-b' }).catch((err) => err);
   assert(/no tiene ninguna página abierta/.test(readB.message),
@@ -175,9 +174,6 @@ async function tabsTest() {
   current = browser.closeTab('tab-1');
   assert(current.active_tab === 'agent' && current.tabs.length === 1 && !mainChildren.has(extraPage),
     'al cerrar la última se activa la del agente y se retira la vista cerrada');
-  let agentClose = null;
-  try { browser.closeTab('agent'); } catch (err) { agentClose = err; }
-  assert(agentClose, 'la pestaña del agente no se puede cerrar');
   let isolated = null;
   agentPage.webContents.executeJavaScriptInIsolatedWorld = async (world, scripts) => { isolated = { world, code: scripts[0].code }; return { tag: 'a' }; };
   const picked = await browser.inspect(0.5, 0.25);
@@ -205,6 +201,9 @@ async function tabsTest() {
   let capped = null;
   try { browser.newTab(); } catch (err) { capped = err; }
   assert(capped && browser.state().tabs.length === 9, 'el usuario puede tener hasta ocho pestañas');
+  const closed = browser.closeTab('agent');
+  assert(!closed.tabs.find((tab) => tab.id === 'agent').open && !hostChildren.has(agentPage),
+    'cerrar una superficie de conversación deja disponible la pestaña inicial');
   browser.close();
   assert(browser.state().tabs.map((tab) => tab.id).join() === 'agent,user', 'cerrar el navegador restaura las pestañas iniciales');
 }

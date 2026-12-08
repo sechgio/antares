@@ -1781,25 +1781,32 @@ it('muestra la campana y abre la decisión con el historial desplegado', async (
   expect(question).not.toBeInTheDocument();
 });
 
-it('salta desde Entregables al turno que produjo el archivo', async () => {
+it.each([false, true])('salta desde Entregables al turno que produjo el archivo (en la página: %s)', async (inPage) => {
+  const produced = { id: 12, role: 'assistant' as const, content: 'Preparé la entrega', ts: 12 };
+  const recent = Array.from({ length: 6 }, (_, index): AgentMessage => ({
+    id: 25 + index, role: 'user', content: 'Turno ' + index, ts: 25 + index,
+  }));
+  if (inPage) vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
   localStorage.setItem('antares-agent-session', session.id);
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
-    ...empty, before: 25, messages: [{ id: 25, role: 'user', content: 'Último turno', ts: 25 }],
+    ...empty, before: inPage ? null : 25, messages: inPage ? [produced, ...recent] : recent,
     artifacts: [{
       id: 'r1', family: 'informe', template_id: 'i', template_revision: '1',
       files: [{ name: 'entrega.pdf', sha256: 'hash', pages: 1, mime: 'application/pdf', size: 99 }],
     }],
   });
   const origin = vi.spyOn(agentApi, 'agentMessageOrigin').mockResolvedValue({ id: 12 });
-  vi.spyOn(agentApi, 'agentMessagesAround').mockResolvedValue({
-    before: null, messages: [{ id: 12, role: 'assistant', content: 'Preparé la entrega', ts: 12 }],
-  });
+  const around = vi.spyOn(agentApi, 'agentMessagesAround').mockResolvedValue({ before: null, messages: [produced] });
   render(<AgentView />);
+  await screen.findByText('Turno 5');
+  if (inPage) expect(screen.queryByText(produced.content)).not.toBeInTheDocument();
   fireEvent.click(await screen.findByRole('button', { name: 'Entregables' }));
   const shelf = screen.getByRole('dialog', { name: 'Entregables de la conversación' });
   fireEvent.click(within(shelf).getByRole('button', { name: 'entrega.pdf' }));
-  expect(await screen.findByText('Preparé la entrega')).toBeVisible();
+  const message = await screen.findByText(produced.content);
+  expect(message.closest('[data-entry-ids]')).toHaveFocus();
   expect(origin).toHaveBeenCalledWith('s1', 'artifact', 'r1');
+  if (inPage) expect(around).not.toHaveBeenCalled();
 });
 
 it('aísla borrador y selector de archivos tardío al alternar conversaciones', async () => {

@@ -277,12 +277,19 @@ async function main() {
     const guide = await work.act('skills_guide', {}, chatA.id);
     assert.match(guide.protocol, /versión 1/);
 
-    const projection = require('../electron/agent-projection');
-    const { ensureWatcher } = projection;
+    const { ctx, conversation, requireSession } = require('../electron/agent-shared');
+    const policy = require('../electron/agent-work-policy');
+    const { markDelivered } = policy;
+    const recipient = await conversation(chatB.id);
+    const { session: closingChat } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: beto.id });
+    const closingRecipient = await conversation(closingChat.id);
+    const conversationPrototype = Object.getPrototypeOf(recipient);
+    const { submit } = conversationPrototype;
     const undelivered = {
       action: 'send',
       type: 'question',
       to: beto.id,
+      chat: chatB.id,
       subject: 'Recuperación',
       body: '¿Recibiste el último anexo?',
     };
@@ -293,23 +300,58 @@ async function main() {
       action: 'add', title: 'Expediente para ceder', done_means: 'Conciliar la segunda hoja',
     }, chatA.id)).item;
     const handoff = {
-      action: 'send', type: 'handoff', to: beto.id, item_id: handoffItem.id, expected_version: handoffItem.version,
+      action: 'send', type: 'handoff', to: beto.id, chat: chatB.id, item_id: handoffItem.id, expected_version: handoffItem.version,
       subject: 'Cesión', body: `Revisa la segunda hoja. El expediente ${priorWork.id} queda pendiente.`,
     };
+    let pending;
+    let transferred;
+    let lost;
     try {
-      projection.ensureWatcher = async () => {
-        throw new Error('Entrega interrumpida');
+      conversationPrototype.submit = function submitInterrupted(draft, context) {
+        if ([recipient.id, closingRecipient.id].includes(this.id) && draft.type === 'input' && draft.content.includes(undelivered.body)) {
+          throw new Error('Entrega interrumpida tras el aviso');
+        }
+        return submit.call(this, draft, context);
       };
-      await assert.rejects(work.act('agent_mail', undelivered, chatA.id), /Entrega interrumpida/);
-      await assert.rejects(work.act('agent_mail', handoff, chatA.id), /Entrega interrumpida/);
+      policy.markDelivered = (doc, id, kind) => {
+        if (kind === 'handoff') throw new Error('Confirmación interrumpida tras el input');
+        return markDelivered(doc, id, kind);
+      };
+      pending = await work.act('agent_mail', undelivered, chatA.id);
+      assert.equal(pending.receipt.state, 'pending');
+      assert.equal(pending.receipt.recipient_session_id, chatB.id);
+      assert.equal(pending.woke, false);
+      transferred = await work.act('agent_mail', handoff, chatA.id);
+      assert.equal(transferred.receipt.recipient_session_id, chatB.id);
+      assert.equal(transferred.receipt.request_id, `mail:${transferred.mail_id}:handoff`);
+      assert.notEqual(transferred.receipt.state, 'pending');
+      const beforeRestart = (await work.act('agent_mail', { action: 'read' }, chatA.id)).mail;
+      assert.equal(beforeRestart.find((mail) => mail.id === transferred.mail_id).delivered, false);
+      lost = await work.act('agent_mail', { ...undelivered, chat: closingChat.id }, chatA.id);
+      assert.equal(lost.receipt.state, 'pending');
     } finally {
-      projection.ensureWatcher = ensureWatcher;
+      conversationPrototype.submit = submit;
+      policy.markDelivered = markDelivered;
     }
+    await runtime.handlers.agent_session_delete({ id: closingChat.id });
     await runtime.shutdown();
     await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
     await tasks.stop();
     await work.deliverPending(runtime._internal.state());
     await work.deliverPending(runtime._internal.state());
+    const afterRestart = (await work.act('agent_mail', { action: 'read' }, chatA.id)).mail;
+    for (const delivery of [pending, transferred]) {
+      const mail = afterRestart.find((item) => item.id === delivery.mail_id);
+      assert.equal(mail.delivered, true);
+      assert.equal(mail.receipt.request_id, delivery.receipt.request_id);
+    }
+    const retried = await work.act('agent_mail', undelivered, chatA.id);
+    assert.equal(retried.duplicate, true);
+    assert.equal(retried.receipt.request_id, pending.receipt.request_id);
+    const closedDelivery = afterRestart.find((mail) => mail.id === lost.mail_id);
+    assert.equal(closedDelivery.receipt.request_id, lost.receipt.request_id);
+    assert.equal(closedDelivery.receipt.state, 'unreachable');
+    assert.equal(closedDelivery.delivered, false);
     const recoveredMail = (await messages(chatB.id)).messages.filter((message) =>
       String(message.content).includes(undelivered.body),
     );
@@ -340,7 +382,6 @@ async function main() {
       action: 'add', title: 'Padrón de noviembre · Norte', done_means: 'Copia revisada',
       next_step: 'Revisar la copia', blockers: 'Falta el anexo', decisions: 'Usar una copia de trabajo',
     }, chatA.id)).item;
-    const { ctx, conversation, requireSession } = require('../electron/agent-shared');
     await Promise.all([chatA, chatB, otherA].map(async ({ id }) => (await conversation(id)).waitForIdle(ctx())));
     const send = async (sessionId, content, correction = false) => {
       let context;

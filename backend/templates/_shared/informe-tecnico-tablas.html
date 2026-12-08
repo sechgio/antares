@@ -5,11 +5,15 @@
                     <td class="center">{{ report.inspeccion.{% endraw %}[[ observations ]] }}</td>
                     <td class="center">{{ report.inspeccion.[[ suggestions ]] }}</td>
 {% endmacro %}
-{# Los saltos de linea forman parte de la revision del HTML compuesto. #}
-{% set diameter_cell_end = {
-    'expression': '\n                        }}',
-    'wrapped': ' }}\n                    ',
-    'inline': ' }}'
+{# Estos separadores preservan la revisión publicada del HTML compuesto byte a byte. #}
+{% set legacy_diameter_endings = {
+    'report.valvulas.diametros': [' }}\n                    '],
+    'report.valvulas.impulsion': [' }}\n                    '],
+    'report.valvulas.aduccion': [' }}', ' }}\n                    '],
+    'report.valvulas.bypass': [' }}'],
+    'report.valvulas.desague': [' }}'],
+    'report.canastillas.succion': [' }}\n                    ', '\n                        }}'],
+    'report.canastillas.desague': [' }}\n                    ', '\n                        }}']
 } %}
-{% macro diameter_cells(row, diameters, layout='expression') %}{% for diameter in diameters %}                    <td class="center">{{ [[ row ]]['[[ diameter ]]'] if [[ row ]]['[[ diameter ]]'] else ''[[ diameter_cell_end[layout] ]]</td>
+{% macro legacy_diameter_cells(row, diameters) %}{% set endings = legacy_diameter_endings.get(row, ['\n                        }}']) %}{% for diameter in diameters %}                    <td class="center">{{ [[ row ]]['[[ diameter ]]'] if [[ row ]]['[[ diameter ]]'] else ''[[ endings[-1] if loop.revindex <= 2 else endings[0] ]]</td>
 {% endfor %}{% endmacro %}

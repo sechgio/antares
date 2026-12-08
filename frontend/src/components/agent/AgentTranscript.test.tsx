@@ -60,6 +60,7 @@ function transcriptFor(messages: AgentMessage[]): TranscriptState {
     attention: null,
     plan: null,
     handoffs: [],
+    historyTarget: null,
     running: true,
     messagesStale: false,
     pending: [],

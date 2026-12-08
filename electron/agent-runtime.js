@@ -23,6 +23,7 @@ const {
   providerCallId,
 } = require('./agent-shared');
 const execution = require('./agent-execution');
+const messageAdmission = require('./agent-message-admission');
 const projection = require('./agent-projection');
 const { validateRules } = require('./agent-channels');
 const compactionPolicy = require('./agent-compaction');
@@ -207,12 +208,14 @@ async function _open(options = {}) {
         options.compaction || (options.settings && options.settings.compaction) || compactionPolicy.loadPolicy(dir),
       ...(options.retry ? { retry: options.retry } : {}),
     };
-    execution.routeModelRequests(models, { ...pi.DEFAULT_RETRY_POLICY, ...settings.retry });
+    const requestAttempts = new Map();
+    execution.routeModelRequests(models, { ...pi.DEFAULT_RETRY_POLICY, ...settings.retry }, requestAttempts);
     const harness = instrumentHarness(await pi.Harness.open(storage, { models, registry, settings }, ctx()));
     shared.boot = crypto.randomUUID();
     shared.state = {
       harness,
       models,
+      requestAttempts,
       registry,
       SessionsDoc,
       ProfilesDoc,
@@ -223,6 +226,7 @@ async function _open(options = {}) {
       BudgetDoc,
       RoomsDoc,
       WorkDoc,
+      MessageAdmissionsDoc: messageAdmission.defineMessageAdmissions(pi),
       PlanDoc,
       compaction: settings.compaction,
       dir,
@@ -239,6 +243,7 @@ async function _open(options = {}) {
     shared.globalRules = { ...(policy && policy.rules ? policy.rules : {}) };
     shared.globalScopedRules = Array.isArray(policy && policy.scoped_rules) ? policy.scoped_rules.map((rule) => ({ ...rule })) : [];
     await _indexConversations();
+    await messageAdmission.recoverAdmissions(shared.state);
     await _restoreExecutionContext();
     if (!options.skipImport) {
       await require('./agent-import').importLegacySessions(shared.state, options.importSourceDir);
@@ -257,6 +262,12 @@ async function _open(options = {}) {
   }
 }
 
+function loadStartupProvider(providers, { provider, model }) {
+  const key = JSON.stringify([provider, model]);
+  if (!providers.has(key)) providers.set(key, execution.ensureProvider(provider, model));
+  return providers.get(key);
+}
+
 async function _restoreExecutionContext() {
   await execution.refreshTools();
   const { harness } = shared.state;
@@ -270,10 +281,9 @@ async function _restoreExecutionContext() {
     const live = await harness.snapshot(pi.LiveDoc, session.conversationId, ctx());
     const inbox = await harness.snapshot(pi.InboxDoc, session.conversationId, ctx());
     const pending = !!live?.run || !!inbox?.items.length;
-    const key = JSON.stringify([session.provider, session.model]);
-    if (!providers.has(key)) providers.set(key, execution.ensureProvider(session.provider, session.model));
+    const providerReady = loadStartupProvider(providers, session);
     try {
-      await providers.get(key);
+      await providerReady;
     } catch (error) {
       if (pending) throw error;
     }
@@ -1047,6 +1057,7 @@ async function sessionDelete(params) {
     .cancelSession(sessionId)
     .catch(() => {});
   await deleteSessionAndPlan(sessionId);
+  require('./agent-browser').closeConversationSurface(sessionId);
   clearAutonomy(session);
   const watcher = shared.watchers.get(session.conversationId);
   if (watcher) {
@@ -1329,15 +1340,16 @@ async function messageSend(params) {
     typeof params.request_id === 'string' && params.request_id
       ? params.request_id.slice(0, MAX_REQUEST_ID_CHARS)
       : undefined;
-  const { correction, whenBusy } = chatDelivery(params);
-  const admitted = requestId && (await _admittedRequest(session, requestId));
-  if (admitted) {
-    if (correction && admitted.status === 'queued') {
-      const { denied } = await bridge('agent_internal_approvals_deny_session', { session_id: sessionId });
-      for (const id of denied || []) execution.notifyDecision(id);
-    }
-    return { accepted: true, duplicate: true };
-  }
+  const delivery = chatDelivery(params);
+  return messageAdmission.sendOrReplay(
+    session,
+    requestId,
+    () => sendNewMessage(session, content, requestId, params, delivery),
+  );
+}
+
+async function prepareChatSubmission(session, content, requestId, params, { correction, whenBusy }) {
+  const sessionId = session.id;
   resolvePortableProfile(shared.state.portableProfiles, session.conversationId);
   // Los adjuntos añaden grants que cambian los artefactos: solo sin ellos se puede leer por adelantado.
   let artifactsRead = null;
@@ -1506,6 +1518,17 @@ async function messageSend(params) {
           ...(context ? [{ type: 'text', text: `${shared.CONTEXT_MARKER}\n${context}` }] : []),
         ]
       : content;
+  return {
+    conv, input, skill, skillIndex, files, mentions,
+    title: sessionTitleFrom(content, mentionedBots),
+    approvals: correction ? pending.map(({ id }) => id) : [],
+  };
+}
+
+async function sendNewMessage(session, content, requestId, params, delivery) {
+  const { correction, whenBusy } = delivery;
+  const { conv, input, skill, skillIndex, files, mentions, title, approvals } =
+    await prepareChatSubmission(session, content, requestId, params, delivery);
   if (!projection.isRunning(session.conversationId)) {
     shared.rounds.delete(session.conversationId);
     shared.turns.delete(session.conversationId);
@@ -1521,50 +1544,44 @@ async function messageSend(params) {
       ctx(),
     );
   }
-  const settleWork = require('./agent-work-context').beginUserChange(session, content, correction);
-  let submission;
-  try {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        if (skill) execution.requireSkill(session.conversationId, skill.id);
-        submission = await conv.submit({ type: 'input', content: input, whenBusy, requestId }, ctx());
-        if (skillIndex) shared.skillIndexes.set(session.conversationId, skillIndex.index);
-        break;
-      } catch (err) {
-        if (skill) execution.requireSkill(session.conversationId, null);
-        if (!(err && (err.name === 'ConversationBusy' || /busy/i.test(err.message || '')))) throw err;
-        if (attempt === 1) throw validation('Ya hay un turno en curso en esta conversación');
-        await Promise.race([conv.waitForIdle(ctx()), new Promise((r) => setTimeout(r, 5000))]);
-      }
-    }
-  } finally {
-    await settleWork?.(submission);
-  }
+  await messageAdmission.admitPreparedMessage(
+    session,
+    requestId,
+    {
+      content,
+      title,
+      correction,
+      approvals,
+      modules: (mentions.modules || []).map((id) => ({ id, label: mentions.labels?.[id] || id })),
+      attachments: Array.isArray(params.attachments) ? params.attachments.slice(0, MAX_ATTACHMENTS).map(String) : [],
+    },
+    (admissionId) => submitChatInput(session, conv, { type: 'input', content: input, whenBusy, requestId: admissionId }, skill, skillIndex),
+  );
   if (correction) shared.turns.get(session.conversationId)?.calls.clear();
   try {
-    require('./agent-browser').resetUserActivity();
+    require('./agent-browser').resetUserActivity(session.id);
   } catch {}
-  if (correction && pending.length) {
-    const { denied } = await bridge('agent_internal_approvals_deny_session', { session_id: sessionId });
-    for (const id of denied || []) execution.notifyDecision(id);
-  }
-  await commitSessions((map) => {
-    const s = map[sessionId];
-    if (s) {
-      const known = new Map((s.modules || []).map((m) => [m.id, m]));
-      for (const id of mentions.modules || [])
-        known.set(id, { id, label: (mentions.labels && mentions.labels[id]) || id });
-      s.modules = [...known.values()].slice(-12);
-      s.updated_at = Date.now();
-      if (s.title === 'Conversación' || s.title === s.profile?.name) s.title = sessionTitleFrom(content, mentionedBots) || s.title;
-    }
-  });
-  for (const id of Array.isArray(params.attachments) ? params.attachments : []) shared.attachments.delete(String(id));
   return {
     accepted: true,
     files,
     mentions: { modules: mentions.modules, unknown: mentions.unknown, ambiguous: mentions.ambiguous },
   };
+}
+
+async function submitChatInput(session, conv, draft, skill, skillIndex) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      if (skill) execution.requireSkill(session.conversationId, skill.id);
+      const submission = await conv.submit(draft, ctx());
+      if (skillIndex) shared.skillIndexes.set(session.conversationId, skillIndex.index);
+      return submission;
+    } catch (err) {
+      if (skill) execution.requireSkill(session.conversationId, null);
+      if (!(err && (err.name === 'ConversationBusy' || /busy/i.test(err.message || '')))) throw err;
+      if (attempt === 1) throw validation('Ya hay un turno en curso en esta conversación');
+      await Promise.race([conv.waitForIdle(ctx()), new Promise((r) => setTimeout(r, 5000))]);
+    }
+  }
 }
 
 async function fileInfo(params) {
@@ -1869,14 +1886,6 @@ async function _markMemoryCheckpoint(session, head, summary) {
     current.memory_checkpoint = head.id;
     return true;
   }, ctx());
-}
-
-async function _admittedRequest(session, requestId) {
-  const found = await shared.state.harness.commit(
-    (tx) => tx.submissionByRequest(session.conversationId, requestId),
-    ctx(),
-  );
-  return found;
 }
 
 async function toolsList(params = {}) {

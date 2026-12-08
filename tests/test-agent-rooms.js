@@ -128,6 +128,17 @@ async function main() {
       .some((message) => String(message.content).includes('Informe de «Sala B»')));
     const closed = await rooms.act({ action: 'read', room_id: created.room_id }, parent.id);
     assert.equal(closed.status, 'closed');
+    assert.equal(closed.turn_receipts.length, 4, 'los cuatro turnos conservan su recibo cuando la sala cierra');
+    assert.equal(closed.turn_receipts[0].request_id, `room-turn:${created.room_id}:0:0`);
+    assert.equal(closed.turn_receipts[0].recipient_session_id, a.session_id);
+    assert.match(closed.receipt.request_id, /^room-close-summary:/);
+    const { harness, RoomsDoc, ctx } = runtime._internal.state();
+    await harness.commit(async (tx) => {
+      const { rooms: stored } = await tx.doc(RoomsDoc);
+      for (const entry of stored[created.room_id].log) delete entry.turn_index;
+    }, ctx);
+    const older = await rooms.act({ action: 'read', room_id: created.room_id }, parent.id);
+    assert.deepEqual(older.turn_receipts, closed.turn_receipts, 'las salas guardadas antes del cambio conservan los recibos');
     assert.match(closed.transcript, /Ronda 1, Sala A: Dato A/);
     assert.match(closed.transcript, /Ronda 2, Sala B: Dato B/);
     assert.equal((closed.transcript.match(/Dato [AB]/g) || []).length, 4, 'cada miembro habló en las dos rondas');

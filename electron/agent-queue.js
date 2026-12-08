@@ -17,7 +17,16 @@ const {
   TASK_REPORT_PROMPT,
 } = require('./agent-task-utils');
 const { pauseQueueFor, holdQueueTask, resumeHeldQueueTask } = require('./agent-queue-continuation');
-const { canClaimQueueTask, isStopping, submitTaskInput, summarizeTask, taskRequestId } = require('./agent-task-control');
+const {
+  beginTaskRun,
+  canClaimQueueTask,
+  isCurrentTaskRun,
+  ownsTaskRun,
+  isStopping,
+  submitTaskInput,
+  summarizeTask,
+  taskRunDelivery,
+} = require('./agent-task-control');
 
 const MAX_QUEUE_ITEMS = 50;
 const MAX_QUEUE_ITEMS_PER_TURN = 5;
@@ -166,12 +175,9 @@ function isFieldReport(task) {
 async function settleQueueTask(state, session, task, claimToken) {
   if (isStopping(task)) return;
   if (isFieldReport(task)) return require('./agent-field-reports').settle(state, session, task);
-  let submission;
+  let delivery;
   try {
-    submission = await state.harness.commit(
-      (tx) => tx.submissionByRequest(session.conversationId, taskRequestId(task)),
-      ctx(),
-    );
+    delivery = await taskRunDelivery(state, session, task);
   } catch (err) {
     console.warn(
       '[agent] queue status failed:',
@@ -179,11 +185,13 @@ async function settleQueueTask(state, session, task, claimToken) {
     );
     return;
   }
+  if (!delivery) return;
+  const { submission, rounds, nextRequestId, runId } = delivery;
   if (!submission) {
     if (task.claim_id === claimToken) return;
     await state.harness.commit(async (tx) => {
       const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-      if (!current || current.status !== 'delivering') return;
+      if (!isCurrentTaskRun(current, task)) return;
       transition(current, 'pending');
       delete current.claim_id;
       delete current.claimed_at;
@@ -195,23 +203,9 @@ async function settleQueueTask(state, session, task, claimToken) {
   const at = Date.now();
   if (submission.status === 'done') return settleQueueResult(state, session, task, submission, at);
   const aborted = submission.status === 'unanswered' && String(submission.reason) === 'aborted';
-  const rounds = Number(task.continuation_rounds) || 0;
-  const resumable = canContinueTask(aborted, session.continuation, rounds);
-  if (resumable) {
-    const baseRequestId = String(task.current_request_id || queueRequestId(task));
-    const nextRequestId = baseRequestId + ':cont' + String(rounds + 1);
-    const placed = await submitContinuation(state, session, task, nextRequestId);
-    if (isStopping(task)) return;
-    if (placed) {
-      await state.harness.commit(async (tx) => {
-        const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-        if (!current || current.status !== 'delivering') return;
-        current.current_request_id = nextRequestId;
-        current.continuation_rounds = rounds + 1;
-        current.updated_at = Date.now();
-      }, ctx());
-      return;
-    }
+  if (canContinueTask(aborted, session.continuation, rounds)) {
+    const placed = await submitContinuation(state, session, task, nextRequestId, runId);
+    if (placed || isStopping(task)) return;
   }
   if (queueBudgetHold(aborted, session.continuation, rounds)) {
     await holdQueueTask(state, task);
@@ -232,7 +226,7 @@ async function settleQueueTask(state, session, task, claimToken) {
   await state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
     const current = doc.tasks[task.id];
-    if (!current || current.status !== 'delivering') return;
+    if (!isCurrentTaskRun(current, task)) return;
     transition(current, cancelled ? 'cancelled' : 'uncertain', error);
     delete current.claim_id;
     delete current.claimed_at;
@@ -266,7 +260,7 @@ async function settleQueueResult(state, session, task, submission, at) {
   const delivered = await state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
     const current = doc.tasks[task.id];
-    if (!current || current.status !== 'delivering') return;
+    if (!isCurrentTaskRun(current, task)) return;
     const dueAt = Number(current.due_at) || current.created_at;
     delete current.claim_id;
     delete current.claimed_at;
@@ -306,7 +300,7 @@ async function settleQueueResult(state, session, task, submission, at) {
 }
 
 async function startQueueTask(state, session, task, claimToken) {
-  const claimed = await state.harness.commit(async (tx) => {
+  const runId = await state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
     const current = doc.tasks[task.id];
     if (!canClaimQueueTask(doc, current)) return false;
@@ -314,18 +308,13 @@ async function startQueueTask(state, session, task, claimToken) {
       (other) => other.kind === 'queue' && other.session_id === task.session_id && other.status === 'delivering',
     );
     if (running) return false;
-    transition(current, 'delivering');
-    current.active_run_id = crypto.randomUUID();
-    delete current.admitting_request_id;
-    current.claim_id = claimToken;
-    current.claimed_at = Date.now();
     delete current.retry_at;
-    return true;
+    return beginTaskRun(current, { claimToken });
   }, ctx());
-  if (claimed && !isFieldReport(task)) await submitQueueTask(state, session, task, claimToken);
+  if (runId && !isFieldReport(task)) await submitQueueTask(state, session, task, runId);
 }
 
-async function submitQueueTask(state, session, task, claimToken) {
+async function submitQueueTask(state, session, task, runId) {
   let submitted = false;
   try {
     await require('./agent-execution').ensureProvider(session.provider, session.model);
@@ -353,12 +342,13 @@ async function submitQueueTask(state, session, task, claimToken) {
         requestId: queueRequestId(task),
         whenBusy: 'reject',
       },
+      runId,
     );
     if (!placed) return;
     submitted = true;
     await state.harness.commit(async (tx) => {
       const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-      if (!current || current.status !== 'delivering') return;
+      if (!ownsTaskRun(current, runId)) return;
       current.current_request_id = queueRequestId(task);
       current.continuation_rounds = 0;
     }, ctx());
@@ -370,7 +360,7 @@ async function submitQueueTask(state, session, task, claimToken) {
     if (err?.name === 'ConversationBusy' || /busy/i.test(String(err?.message || ''))) {
       await state.harness.commit(async (tx) => {
         const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-        if (!current || current.status !== 'delivering' || current.claim_id !== claimToken) return;
+        if (!ownsTaskRun(current, runId)) return;
         transition(current, 'pending');
         current.retry_at = Date.now() + 2000;
         delete current.claim_id;
@@ -382,7 +372,7 @@ async function submitQueueTask(state, session, task, claimToken) {
     await state.harness.commit(async (tx) => {
       const doc = await tx.doc(state.TasksDoc);
       const current = doc.tasks[task.id];
-      if (!current || current.status !== 'delivering' || current.claim_id !== claimToken) return;
+      if (!ownsTaskRun(current, runId)) return;
       transition(current, 'uncertain', message);
       current.last_error = message;
       delete current.claim_id;

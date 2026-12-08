@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { requestKind, usageCounts } = require('../../electron/agent-cache-telemetry');
 
 const ELECTRON_PROFILE = 'ANTARES_AGENT_EVAL_ELECTRON_PROFILE';
 
@@ -46,6 +47,18 @@ function usageOf(rawUsage) {
     context: Number(rawUsage.context) || 0,
     cost: Number(rawUsage.cost) || 0,
     compactions: Number(rawUsage.compactions) || 0,
+  };
+}
+
+function traceUsage(rawUsage, requestUsage) {
+  const usage = usageOf(rawUsage);
+  const recorded = Object.values(requestUsage || {}).filter(({ responses }) => responses > 0);
+  const projectedPrompt = Number(rawUsage?.prompt) || (usage && usage.input + usage.cached);
+  const recordedTokens = recorded.reduce((sum, counts) => sum + counts.input + counts.output + counts.cache_read + counts.cache_write, 0);
+  return {
+    usage,
+    request_usage: requestUsage ? structuredClone(requestUsage) : null,
+    tokens: recorded.length ? recordedTokens : usage ? projectedPrompt + usage.output : null,
   };
 }
 
@@ -115,17 +128,28 @@ function exitElectron() {
 
 function observeRequests(runtime, simulated) {
   const { models } = runtime._internal.shared.state;
-  const metrics = { simulated, rounds: 0 };
+  const metrics = { simulated, rounds: 0, requestUsage: {} };
   const setProvider = models.setProvider.bind(models);
   const observe = (stream) => (...args) => {
+    const requestUsage = metrics.requestUsage;
+    const kind = requestKind(args[2]);
+    requestUsage[kind] ||= { requests: 0, responses: 0, ...usageCounts() };
+    const counts = requestUsage[kind];
+    counts.requests++;
     metrics.rounds++;
     const events = stream(...args);
     void events.result().then(({ usage }) => {
       if (!usage) return;
-      const input = Number(usage.input) || 0;
-      const writes = Number(usage.cacheWrite) || 0;
-      metrics.uncachedTokens = (metrics.uncachedTokens || 0) +
-        (simulated ? Math.max(input, writes) : input + writes) + (Number(usage.output) || 0);
+      const { input, output, cache_read, cache_write } = usageCounts(usage);
+      // The faux provider includes cache writes in input. Real adapters report them separately.
+      const uncachedInput = simulated ? Math.max(input, cache_write) : input + cache_write;
+      counts.responses++;
+      counts.input += uncachedInput - cache_write;
+      counts.output += output;
+      counts.cache_read += cache_read;
+      counts.cache_write += cache_write;
+      if (requestUsage !== metrics.requestUsage) return;
+      metrics.uncachedTokens = (metrics.uncachedTokens || 0) + uncachedInput + output;
       if (!simulated && usage.cost?.total > 0) metrics.costUsd = (metrics.costUsd || 0) + usage.cost.total;
     }).catch(() => {});
     return events;
@@ -152,6 +176,7 @@ module.exports = {
   finalAssistant,
   stepsOf,
   usageOf,
+  traceUsage,
   traceMetrics,
   grantInputs,
   inputsUnchanged,

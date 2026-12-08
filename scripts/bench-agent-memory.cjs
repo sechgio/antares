@@ -105,13 +105,13 @@ async function main() {
       shared.turnRuns.set(session.conversationId, run + 1);
       const text = mode === 'empty' ? 'Zyzzyva' : `Obra${String((run % 6) * 4).padStart(2, '0')} Dato1`;
       const messages = [{ role: 'user', content: text }];
-      if (mode === 'round') await prepareTurnRequest(messages, null, messages, session, profile);
+      if (mode === 'round') await prepareTurnRequest(messages, session, profile);
       samples = { recovery: 0, sqlReads: 0, bridgeReads: 0 };
       const start = performance.now();
       if (mode === 'cold') await call('cold', {});
-      const prepared = await prepareTurnRequest(messages, null, messages, session, profile);
+      const prepared = await prepareTurnRequest(messages, session, profile);
       const preparation = performance.now() - start;
-      const context = prepared?.messages[0].content;
+      const context = prepared.messages[0].content;
       const note = Array.isArray(context)
         ? context
             .slice(1)

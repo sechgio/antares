@@ -3,13 +3,15 @@
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { withAutonomyDocument, withCurrentInstructions } = require('./agent-prompts');
 const { prepareTurnRequest, withoutMemorySnapshots } = require('./agent-memory-context');
+const { waitForTurnAdmission } = require('./agent-message-admission');
 const { shared, sessions, sessionForConversation, commitSessions } = require('./agent-shared');
 const mcpProxy = require('./agent-mcp-proxy');
 const { resolvePortableProfile } = require('./agent-profiles');
 const { refreshAutonomy } = require('./agent-autonomy');
 const compaction = require('./agent-compaction');
 const { trackSilentTurn, trackSilentToolRound } = require('./agent-turn-policy');
-const { sanitizeProviderError, compactRequest, routeRequest } = require('./agent-provider-registry');
+const { sanitizeProviderError, loadModelRoute, beginModelAttempt } = require('./agent-provider-registry');
+const { createRequestFitter } = require('./agent-request-budget');
 const { allToolSpecs, sessionProfile, profileBudget, recordProfileUsage } = require('./agent-tool-registry');
 const {
   MAX_TOOL_STEPS,
@@ -143,10 +145,12 @@ async function refreshTools() {
         pi.hook(pi.CompactionTask, { beforeCompact: (c, r, context) => compaction.beforeCompact(c, r, context) }),
         pi.hook(pi.GenerationTask, {
           beforeRequest: async ({ messages }, api, context) => {
+            const register = await beginModelAttempt(api, context);
             await compaction.releaseHeldTurn(api, context);
             const portableProfile = resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
             const rounds = await toolBudget(api, context);
             const session = (await sessions())[await sessionForConversation(api.conversationId, api, context)];
+            await waitForTurnAdmission(session, api.conversationId, context);
             await require('./agent-handoff').authorizeGeneration(session);
             const profile = await sessionProfile(session);
             const budget = await profileBudget(profile);
@@ -156,9 +160,15 @@ async function refreshTools() {
             const markdown = refreshAutonomy(session, profile || portableProfile);
             const cleaned = withoutMemorySnapshots(messages);
             const instructed = session?.delegation ? cleaned : withCurrentInstructions(cleaned, profile || portableProfile);
-            const currentMemory = withAutonomyDocument(instructed, markdown);
+            const route = session?.profile ? await loadModelRoute(profile, rounds, api, context) : undefined;
+            const { messages: enriched, redact } = await prepareTurnRequest(
+              withAutonomyDocument(instructed, markdown),
+              session,
+              profile,
+              context,
+            );
             const turn = shared.turns.get(api.conversationId);
-            const prepared = withSentNotices(api.conversationId, envelopeToolResults(currentMemory), function turnNotices(list) {
+            withSentNotices(api.conversationId, enriched, function turnNotices(list) {
               if (rounds >= MAX_TOOL_STEPS) return appendToolNotice(list, FINAL_ROUND_NOTE);
               if (turn?.segmentRenewed) {
                 delete turn.segmentRenewed;
@@ -169,12 +179,14 @@ async function refreshTools() {
               const warned = (!renews && budgetWarning(planned || list, rounds)) || planned;
               return discoveryReminder(warned || list, turn) || warned;
             });
-            const compacted = await compactRequest(currentMemory, prepared, api, context);
-            const next = compacted ? withSentNotices(api.conversationId, envelopeToolResults(compacted)) : prepared;
-            const arranged = leadingSystem(next);
-            const input = arranged?.messages || next;
-            const routed = session?.profile && (await routeRequest(input, profile, rounds, api, context));
-            return prepareTurnRequest(messages, routed, input, session, profile, context);
+            const notices = requestNotices(api.conversationId, redact);
+            const present = (candidate) => {
+              const list = applySentNotices(envelopeToolResults(candidate), notices);
+              return leadingSystem(list)?.messages || list;
+            };
+            const prepare = await createRequestFitter(api.conversationId, enriched, present);
+            register({ route, prepare, delegated: Boolean(session?.delegation) });
+            return { messages: present(enriched) };
           },
           afterTools: settleToolRound,
           onYield: finishAnswer,
@@ -303,23 +315,37 @@ function discoveryReminder(messages, turn) {
 }
 
 const sentNotices = new Map();
+const noticeBlocks = (content) => (Array.isArray(content) ? content : [{ type: 'text', text: String(content || '') }]);
 
-function withSentNotices(conversationId, messages, notify) {
-  const sent = sentNotices.get(conversationId) || new Map();
-  const blocksOf = (content) => (Array.isArray(content) ? content : [{ type: 'text', text: String(content || '') }]);
-  const present = new Set();
-  let next = messages.map((message) => {
+function requestNotices(conversationId, redact) {
+  return new Map(
+    Array.from(sentNotices.get(conversationId) || [], ([id, blocks]) => [
+      id,
+      blocks.map((block) => ({ ...block, text: redact(block.text) })),
+    ]),
+  );
+}
+
+function applySentNotices(messages, sent, present = new Set()) {
+  if (!sent?.size) return messages;
+  return messages.map((message) => {
     const blocks = message && message.role === 'toolResult' ? sent.get(message.toolCallId) : undefined;
     if (!blocks) return message;
     present.add(message.toolCallId);
-    return { ...message, content: [...blocksOf(message.content), ...blocks] };
+    return { ...message, content: [...noticeBlocks(message.content), ...blocks] };
   });
+}
+
+function withSentNotices(conversationId, messages, notify) {
+  const sent = sentNotices.get(conversationId) || new Map();
+  const present = new Set();
+  let next = applySentNotices(messages, sent, present);
   for (const id of sent.keys()) if (!present.has(id)) sent.delete(id);
   const last = messages[messages.length - 1];
   const notified =
     last && last.role === 'toolResult' && last.toolCallId && !present.has(last.toolCallId) ? notify?.(next) : undefined;
   if (notified) {
-    sent.set(last.toolCallId, notified[notified.length - 1].content.slice(blocksOf(last.content).length));
+    sent.set(last.toolCallId, notified[notified.length - 1].content.slice(noticeBlocks(last.content).length));
     next = notified;
   }
   if (sent.size) sentNotices.set(conversationId, sent);

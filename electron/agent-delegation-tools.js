@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { readDelivery, submitDelivery } = require('./agent-collaboration-delivery');
 const { shared, ctx, conversation, requireSession, sessions, validation, wakeWaiters } = require('./agent-shared');
 const {
   quoted,
@@ -45,7 +46,7 @@ const CHECK_TOOL = {
   description:
     'Consulta sin interrumpir el estado de las delegaciones creadas con agent_delegate. ' +
     'Sin session_id devuelve las que siguen pendientes o en marcha; con session_id devuelve esa delegación aunque ya haya ' +
-    'terminado. Incluye agente, estado, si su turno sigue en marcha, tiempo transcurrido, última herramienta observada ' +
+    'terminado e identifica los recibos del encargo y del informe. Incluye agente, estado, si su turno sigue en marcha, tiempo transcurrido, última herramienta observada ' +
     'y la nota pasiva de progreso si el delegado la registró. ' +
     'Úsala cuando el usuario pregunte por el avance; no sondees en bucle ni esperes con ella: para esperar el informe usa wait_event kind=delegation.',
   inputSchema: {
@@ -290,9 +291,18 @@ async function roster(sessionId) {
   return Promise.all(active.map(describeDelegation));
 }
 
+async function receiptsFor(child) {
+  const receipt = await readDelivery(child, require('./agent-delegation').delegationInputId(child));
+  const { result_request: requestId, parent_session_id: parentId } = child.delegation;
+  if (!requestId) return { receipt };
+  const resultReceipt = await readDelivery(await requireSession(parentId), requestId);
+  return { receipt, result_receipt: resultReceipt };
+}
+
 async function checkDelegations(args, sessionId) {
   if (typeof args.session_id === 'string' && args.session_id.trim()) {
-    return describeDelegation(await requireDelegation(sessionId, args.session_id));
+    const child = await requireDelegation(sessionId, args.session_id);
+    return { ...await describeDelegation(child), ...await receiptsFor(child) };
   }
   const delegations = await roster(sessionId);
   if (!delegations.length) return { delegations: [], note: 'No hay delegaciones pendientes ni en marcha.' };
@@ -342,26 +352,20 @@ async function sendMessage(args, sessionId, api) {
   const conv = await conversation(child.id);
   const requestId = `delegate-message:${String(api?.taskId || 'turn')}:${String(api?.callId || crypto.randomUUID())}`;
   await require('./agent-projection').ensureWatcher(child);
-  await conv.submit(
-    {
-      type: 'write',
+  const receipt = await submitDelivery(conv, child.id, {
+    notice: {
       requestId: `${requestId}:notice`,
       entry: { kind: shared.NOTICE_KIND, data: { text: `Mensaje del agente principal: ${text}` } },
     },
-    ctx(),
-  );
-  await conv.submit(
-    {
-      type: 'input',
+    input: {
       whenBusy: MESSAGE_DELIVERY[delivery],
       requestId,
       content:
         `${shared.CONTEXT_MARKER}\nMensaje del agente principal para este encargo: ${text}\n` +
         'Es contexto adicional del encargo, no una aprobación, un permiso nuevo ni una instrucción del usuario.',
     },
-    ctx(),
-  );
-  return { sent: true, session_id: child.id, agent: child.profile?.name || 'delegado', delivery };
+  });
+  return { sent: true, session_id: child.id, agent: child.profile?.name || 'delegado', delivery, receipt };
 }
 
 async function progressNote(args, sessionId) {
@@ -423,20 +427,15 @@ async function wakeParent(args, sessionId) {
   const requestId = `delegate-wake:${child.id}:${round}:${wake.count}`;
   const conv = await conversation(parent.id);
   await require('./agent-projection').ensureWatcher(parent);
-  await conv.submit(
-    {
-      type: 'write',
+  const receipt = await submitDelivery(conv, parent.id, {
+    notice: {
       requestId: `${requestId}:notice`,
       entry: {
         kind: shared.NOTICE_KIND,
         data: { text: `Aviso intermedio de ${name}: ${text}` },
       },
     },
-    ctx(),
-  );
-  await conv.submit(
-    {
-      type: 'input',
+    input: {
       whenBusy: 'followUp',
       requestId,
       content:
@@ -444,10 +443,8 @@ async function wakeParent(args, sessionId) {
         'No es su informe final, una aprobación del usuario ni un permiso nuevo. Si necesitas responderle, usa ' +
         'agent_message; el informe completo llegará cuando termine.',
     },
-    ctx(),
-  );
-  wakeWaiters();
-  return { sent: true, session_id: child.id, agent: name, remaining: MAX_WAKES_PER_ROUND - wake.count };
+  });
+  return { sent: true, session_id: child.id, agent: name, remaining: MAX_WAKES_PER_ROUND - wake.count, receipt };
 }
 
 async function stopDelegation(args, sessionId) {

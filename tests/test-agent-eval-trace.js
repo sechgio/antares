@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { TASKS, parseArgs, finalAssistant, stepsOf, traceOf, usageOf, evaluateAssertions, ASSERTIONS, sendAndWait } = require('../scripts/agent-eval');
+const { observeRequests } = require('../scripts/lib/agent-eval-support');
 
 const NOW = 1_000_000;
 const assistantMsg = (text, ts, extra = {}) => ({ ...extra, role: 'assistant', content: text, ts });
@@ -83,6 +84,30 @@ const cases = {
     const errored = traceOf(task, { ...base, status: 'error', messages: [assistantMsg('x', NOW + 1_000)] });
     assert.equal(errored.success, false);
     assert.equal(traceOf(task, { ...base, status: 'timeout', messages: [] }).success, false);
+  },
+  'traceOf suma escrituras de caché y cuenta el uso interno aunque no figure en la conversación visible': () => {
+    const base = { startedAt: NOW, elapsedMs: 1, status: 'completed', messages: [] };
+    const requestUsage = {
+      generation: { requests: 1, responses: 1, input: 12, output: 5, cache_read: 20, cache_write: 7 },
+      compaction: { requests: 1, responses: 1, input: 10, output: 2, cache_read: 0, cache_write: 0 },
+      memory_flush: { requests: 1, responses: 1, input: 4, output: 3, cache_read: 0, cache_write: 0 },
+    };
+    assert.equal(traceOf(directTask, { ...base, requestUsage }).tokens, 63);
+    assert.deepEqual(traceOf(directTask, { ...base, requestUsage }).request_usage, requestUsage);
+    assert.equal(traceOf(directTask, { ...base, usage: { input: 12, output: 5, cached: 20, prompt: 39 } }).tokens, 44);
+  },
+  'el observador cuenta una sola vez las escrituras incluidas en la entrada simulada': async () => {
+    for (const simulated of [true, false]) {
+      const models = { setProvider(provider) { this.provider = provider; } };
+      const metrics = observeRequests({ _internal: { shared: { state: { models } } } }, simulated);
+      const stream = () => ({ result: async () => ({ usage: { input: 10, output: 2, cacheRead: 20, cacheWrite: 10 } }) });
+      models.setProvider({ stream, streamSimple: stream });
+      await models.provider.streamSimple(null, null, { antaresRequest: { kind: 'compaction' } }).result();
+      assert.deepEqual(metrics.requestUsage.compaction, {
+        requests: 1, responses: 1, input: simulated ? 0 : 10, output: 2, cache_read: 20, cache_write: 10,
+      });
+      assert.equal(metrics.uncachedTokens, simulated ? 12 : 22);
+    }
   },
   'traceOf recorta la respuesta a un máximo razonable': () => {
     const trace = traceOf(directTask, {

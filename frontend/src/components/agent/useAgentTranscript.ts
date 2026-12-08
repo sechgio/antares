@@ -505,6 +505,7 @@ export function useAgentTranscript({
     sessionIdRef,
     changingSession,
     loadingMessages,
+    historyTarget,
     listRef,
     atBottomRef,
     showJump,

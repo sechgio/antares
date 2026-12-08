@@ -405,7 +405,7 @@ const LOCAL_TOOLS = {
   http_request: leaseHttp.runTool,
 };
 
-async function runNativeTool(name, params, { sessionId, approvedContext, profileId, browserMode, signal, leaseRun } = {}) {
+async function runNativeTool(name, params, { sessionId, approvedContext, profileId, browserMode, browserLabel, signal, leaseRun } = {}) {
   if (!SPECS.some((s) => s.name === name)) throw new Error(`Herramienta nativa no disponible: ${name}`);
   if (name === SCRIPT_TOOL) throw new Error('script_run se ejecuta en el motor del agente, no en el backend');
   if (REPORT_EXPORTS[name]) return exportReportPdf(REPORT_EXPORTS[name], params || {}, sessionId);
@@ -423,7 +423,7 @@ async function runNativeTool(name, params, { sessionId, approvedContext, profile
   if (CUA.has(name)) return require('./agent-cua').run(name, params || {}, { sessionId, dir: `${draftsDir(sessionId)}.screens` });
   if (WEB[name]) {
     return require('./agent-browser').run(name, params || {},
-      { dir: `${draftsDir(sessionId)}.screens`, drafts: draftsDir(sessionId), approvedContext, sessionId, profileId, browserMode, signal,
+      { dir: `${draftsDir(sessionId)}.screens`, drafts: draftsDir(sessionId), approvedContext, sessionId, profileId, browserMode, browserLabel, signal,
         resolvePath: sessionId
           ? (target) => require('./ipc-router')._callBackend('agent_internal_path_status', { session_id: sessionId, path: target })
           : null });

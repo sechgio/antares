@@ -478,6 +478,7 @@ export type AgentPanelResponse = { choice: string } | { values: Record<string, s
 
 export interface AgentBrowserTab {
   id: string;
+  role?: 'conversation' | 'agent' | 'user';
   label: string;
   open: boolean;
   url: string;

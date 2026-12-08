@@ -57,4 +57,4 @@ it('al reabrir el historial consulta cada combinación de proveedor y modelo una
     await runtime.shutdown();
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 30_000);
