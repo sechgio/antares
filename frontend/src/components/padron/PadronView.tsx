@@ -1029,20 +1029,19 @@ export default function PadronView() {
             </Button>
           </WithHoverTooltip>
           <div className="vpad-badges">
-            <span className="vpad-badge">
-              {isWaterCutNotice
+            {[
+              isWaterCutNotice
                 ? "Aviso corte de agua"
                 : orientation === "landscape"
                   ? "Horizontal"
-                  : "Vertical"}
-            </span>
-            <span className="vpad-badge">
-              {isWaterCutNotice
-                ? waterCutVisibleItems.length
-                : visibleItems.length}{" "}
-              ítems
-            </span>
-            <span className="vpad-badge">{activePagesCount} página(s)</span>
+                  : "Vertical",
+              `${isWaterCutNotice ? waterCutVisibleItems.length : visibleItems.length} ítems`,
+              `${activePagesCount} página(s)`,
+            ].map((label) => (
+              <span key={label} className="vpad-badge" title={label}>
+                {label}
+              </span>
+            ))}
           </div>
           {activePagesCount > MAX_PREVIEW_PAGES && (
             <div className="vpad-preview-nav">
@@ -1100,7 +1099,7 @@ export default function PadronView() {
                   onClick={() => setIsExcelModalOpen(true)}
                 >
                   <FileSpreadsheet size={14} aria-hidden />
-                  Excel
+                  <span className="vpad-tool-chip-label">Excel</span>
                 </Button>
               </WithHoverTooltip>
             </div>
@@ -1152,7 +1151,7 @@ export default function PadronView() {
                 onClick={openTutorial}
               >
                 <HelpCircle size={14} aria-hidden />
-                Cómo usar
+                <span className="vpad-tool-chip-label">Cómo usar</span>
               </Button>
             </WithHoverTooltip>
           </div>

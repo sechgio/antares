@@ -6,7 +6,7 @@ import { getElectronFilePath } from '../utils/pdfAssets';
 type ThumbnailViewState =
   | { kind: 'out_of_view' }
   | { kind: 'fetching' }
-  | { kind: 'ready'; displaySrc: string; imageLoaded: boolean }
+  | { kind: 'ready'; displaySrc: string; imageLoaded: boolean; extremeAspect?: boolean }
   | { kind: 'error' };
 
 interface ThumbnailProps {
@@ -26,8 +26,11 @@ export default function Thumbnail({ path, fileToken, file, size = 48, variant = 
   const filename = useMemo(() => path.split(/[\\/]/).pop() || path, [path]);
   const ext = useMemo(() => filename.split('.').pop()?.toUpperCase() ?? '', [filename]);
 
-  const handleLoad = useCallback(() => {
-    setState((prev) => (prev.kind === 'ready' ? { ...prev, imageLoaded: true } : prev));
+  const handleLoad = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
+    const { naturalWidth, naturalHeight } = event.currentTarget;
+    const ratio = naturalHeight > 0 ? naturalWidth / naturalHeight : 1;
+    const extremeAspect = ratio > 2 || ratio < 0.5;
+    setState((prev) => (prev.kind === 'ready' ? { ...prev, imageLoaded: true, extremeAspect } : prev));
   }, []);
 
   const handleError = useCallback(() => {
@@ -111,7 +114,7 @@ export default function Thumbnail({ path, fileToken, file, size = 48, variant = 
           src={state.displaySrc}
           alt=""
           loading="lazy"
-          className={`h-full w-full object-cover transition-[opacity,transform] duration-200 ease-[var(--ease-out)] group-hover:scale-105 ${
+          className={`h-full w-full ${state.extremeAspect ? 'object-contain' : 'object-cover'} transition-[opacity,transform] duration-200 ease-[var(--ease-out)] group-hover:scale-105 ${
             isCard ? 'rounded-lg' : 'rounded-lg border border-bdr-subtle shadow-sm'
           } ${state.imageLoaded ? 'opacity-100' : 'opacity-0'}`}
           onLoad={handleLoad}

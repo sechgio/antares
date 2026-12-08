@@ -169,7 +169,7 @@ export default function FolioControls({
           aria-haspopup="dialog"
         >
           <Hash size={14} aria-hidden />
-          Foleado
+          <span className="vpad-tool-chip-label">Foleado</span>
           {!isDefault && totalPages > 0 && (
             <span className="vpad-folio-summary tabular-nums">{summary}</span>
           )}

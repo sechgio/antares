@@ -33,8 +33,8 @@ const TOOL = {
     'at_local_time HH:MM (days_of_week 0-6, diario por defecto) o cron de 5 campos. ' +
     'Calendario: zona IANA, sin due_at/every_minutes. window_minutes limita el retraso. ' +
     'sheet_row_added: spreadsheet_id, range, key_column absoluta. ' +
-    'enqueue FIFO; pause/resume cola; cancel por id. agent: id/nombre único, con sus permisos. ' +
-    'apps: notepad, calc, mspaint, explorer, cmd, powershell, control o taskmgr (máx. 8 apps/25 efectos). ' +
+    'task_result_new omite «sin novedad». enqueue FIFO; pause/resume cola; cancel por id. agent: id/nombre único. ' +
+    'El agente usa sus permisos. apps: notepad, calc, mspaint, explorer, cmd, powershell, control o taskmgr (máx. 8 apps/25 efectos). ' +
     'Ignora concesiones. Sin apps pide aprobación. Nunca encoles por iniciativa propia.',
   inputSchema: {
     type: 'object',

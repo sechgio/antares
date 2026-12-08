@@ -28,7 +28,8 @@ interface CellData {
 }
 
 const COL_WIDTH = 152;
-const ROW_HEIGHT = 198;
+const SCROLLBAR = 6;
+const CARD_CHROME = 28;
 
 type CellComponentProps = {
   ariaAttributes: { "aria-colindex": number; role: "gridcell" };
@@ -44,7 +45,7 @@ const MemoizedFileGridCell = React.memo(function FileGridCell(
   if (idx >= files.length) return <div style={style} />;
   const f = files[idx];
   return (
-    <div style={style}>
+    <div style={style} className="p-1">
       <FileCard
         path={f}
         selected={selectedFiles.has(f)}
@@ -79,7 +80,9 @@ export default function FileGrid({ files, selectedFiles, selectedFile, onFileCli
     return () => observer.disconnect();
   }, []);
 
-  const columnCount = dimensions ? Math.max(1, Math.floor(dimensions.width / COL_WIDTH)) : 1;
+  const usableWidth = dimensions ? dimensions.width - SCROLLBAR : COL_WIDTH;
+  const columnCount = Math.max(1, Math.floor(usableWidth / COL_WIDTH));
+  const columnWidth = Math.max(COL_WIDTH, Math.floor(usableWidth / columnCount));
   const rowCount = Math.ceil(files.length / columnCount);
 
   const cellProps = useMemo<CellData>(() => ({
@@ -91,11 +94,11 @@ export default function FileGrid({ files, selectedFiles, selectedFile, onFileCli
       {files.length > 0 && dimensions && (
         <Grid
           columnCount={columnCount}
-          columnWidth={COL_WIDTH}
+          columnWidth={columnWidth}
           defaultHeight={dimensions.height}
           defaultWidth={dimensions.width}
           rowCount={rowCount}
-          rowHeight={ROW_HEIGHT}
+          rowHeight={columnWidth + CARD_CHROME}
           overscanCount={3}
           cellComponent={MemoizedFileGridCell as (props: CellComponentProps) => React.ReactElement | null}
           cellProps={cellProps}

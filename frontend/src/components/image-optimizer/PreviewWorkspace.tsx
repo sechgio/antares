@@ -8,6 +8,7 @@ import { BeforeAfterSlider, ItemSummary, ProgressBar, previewStageShellClass } f
 import ItemOverridesPanel from './ItemOverridesPanel';
 import { formatBytes } from '../../utils/format';
 import Button from '@/components/ui/Button';
+import MiddleTruncate from '@/components/ui/MiddleTruncate';
 
 interface PreviewWorkspaceProps {
   items: ImageItem[];
@@ -217,12 +218,11 @@ export default function PreviewWorkspace({
 
         <div className="flex h-10 shrink-0 items-center gap-2 px-1.5">
           <div className="min-w-0 flex-1 overflow-hidden">
-            <p
-              className={`truncate text-sm leading-tight text-[var(--text-primary)] ${item.excluded ? 'line-through opacity-50' : ''}`}
-              title={outputName !== item.originalName ? item.originalName : undefined}
-            >
-              {outputName}
-            </p>
+            <MiddleTruncate
+              text={outputName}
+              title={outputName !== item.originalName ? `${outputName}\n${item.originalName}` : outputName}
+              className={`text-sm leading-tight text-[var(--text-primary)] ${item.excluded ? 'line-through opacity-50' : ''}`}
+            />
             <p className="mt-0.5 truncate whitespace-nowrap font-mono text-xs tabular-nums leading-tight text-[var(--text-secondary)]">
               {item.sourceWidth && item.sourceHeight ? `${item.sourceWidth}×${item.sourceHeight} · ` : ''}
               {formatBytes(item.originalSize)}

@@ -86,8 +86,22 @@ function recordOutputEvidence(turn, name, args, result, failed, id) {
   if (name === 'file_read' && Array.isArray(args.reconcile)) {
     const key = stableJson(args.reconcile);
     turn.excelChecks ||= new Map();
+    turn.excelPages ||= new Map();
     if (!failed && matchesReconciliation(args.reconcile, result)) {
-      turn.excelChecks.delete(key);
+      const revision = result.sources.map((source) => source.mtime_ns).join(':');
+      const read = turn.excelPages.get(key);
+      const covered = read?.revision === revision ? read.covered : 0;
+      const offset = Number.isInteger(args.detail_offset) ? args.detail_offset : 0;
+      const end = Number.isInteger(result.next_offset) ? result.next_offset : Infinity;
+      const next = offset <= covered ? Math.max(covered, end) : covered;
+      if (next === Infinity) {
+        turn.excelChecks.delete(key);
+        turn.excelPages.delete(key);
+        return;
+      }
+      turn.excelPages.set(key, { revision, covered: next });
+      const paths = args.reconcile.map((source) => `${source.path} [${source.sheet}]`).join(' y ');
+      turn.excelChecks.set(key, `${paths} (faltan detalles desde detail_offset ${next})`);
     } else {
       const failures = Array.isArray(result?.sources) ? result.sources.filter((source) => source?.error) : [];
       const sources = failures?.length ? failures : args.reconcile;
@@ -128,6 +142,28 @@ function recordOutputEvidence(turn, name, args, result, failed, id) {
   }
 }
 
+function absolutePaths(values) {
+  return values.filter((value) => typeof value === 'string' && path.isAbsolute(value)).map(fileKey);
+}
+
+function effectTarget(parsed) {
+  return absolutePaths([parsed?.saved_path, parsed?.output_path])[0];
+}
+
+function observesOtherFile(target, args, parsed) {
+  if (!target) return false;
+  const reconcile = Array.isArray(args?.reconcile) ? args.reconcile : [];
+  const sources = Array.isArray(parsed?.sources) ? parsed.sources : [];
+  const read = absolutePaths([
+    args?.path,
+    parsed?.path,
+    parsed?.source?.path,
+    ...reconcile.map((source) => source?.path),
+    ...sources.map((source) => source?.path),
+  ]);
+  return read.length > 0 && !read.includes(target);
+}
+
 function matchesDestination(requested, actual) {
   return (
     typeof actual === 'string' &&
@@ -156,8 +192,10 @@ function incompleteOutputPlan(steps, turn) {
 module.exports = {
   completeObservation,
   countsAsObservation,
+  effectTarget,
   incompleteOutputPlan,
   needsWriteObservation,
+  observesOtherFile,
   pendingOutput,
   recordOutputEvidence,
   startFileCheck,

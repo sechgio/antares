@@ -7,6 +7,7 @@ import { glassPanelClass } from './ui';
 import { buildExportNameMap, resolveSettingsForItem } from './utils';
 import { formatBytes } from '../../utils/format';
 import Button from '@/components/ui/Button';
+import MiddleTruncate from '@/components/ui/MiddleTruncate';
 
 interface QueuePanelProps {
   items: ImageItem[];
@@ -236,9 +237,10 @@ export default function QueuePanel({
           </div>
 
           <div className="min-w-0 flex-1 overflow-hidden">
-            <p className={`truncate text-base leading-tight text-[var(--text-primary)] ${item.excluded ? 'line-through' : ''}`}>
-              {outputName}
-            </p>
+            <MiddleTruncate
+              text={outputName}
+              className={`text-base leading-tight text-[var(--text-primary)] ${item.excluded ? 'line-through' : ''}`}
+            />
             <p className="mt-1 truncate whitespace-nowrap font-mono text-sm tabular-nums leading-tight text-[var(--text-secondary)]">
               {formatBytes(item.originalSize)}
               {hasResult && item.resultSize != null && (

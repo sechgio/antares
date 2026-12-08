@@ -109,9 +109,10 @@ export function CatalogToolbar({ children }: { children: ReactNode }) {
 }
 
 // Una sola fila con desplazamiento horizontal: los filtros que llegan con los datos no cambian su altura.
+// El borde final se desvanece para anunciar que hay más; el relleno deja nítido el último filtro al llegar al final.
 export function ChipRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div role="group" aria-label={label} className="no-scrollbar mt-2.5 flex h-8 gap-1.5 overflow-x-auto">
+    <div role="group" aria-label={label} className="no-scrollbar mt-2.5 flex h-8 gap-1.5 overflow-x-auto pr-8 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]">
       {children}
     </div>
   );

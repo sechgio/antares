@@ -231,6 +231,9 @@ const SEARCH_STOPWORDS = new Set([
   'with',
 ]);
 
+const SPREADSHEET_WORDS = /^(?:excel|xlsx|xlsm|xls|csv|hojas?|concilia\w*)$/;
+const SPREADSHEET_TOOLS = ['file_read', 'fs_read'];
+
 function rankTools(specs, args, enabled) {
   const modules = Array.isArray(args.modules) ? args.modules.map(String) : [];
   const query = normal(args.query);
@@ -243,10 +246,12 @@ function rankTools(specs, args, enabled) {
     const name = normal(spec.name);
     const hint = hints(spec.module);
     const description = normal(`${spec.label || ''} ${spec.description || ''}`);
+    const spreadsheet = SPREADSHEET_TOOLS.indexOf(spec.name);
+    const intent = spreadsheet >= 0 && words.some((word) => SPREADSHEET_WORDS.test(word)) ? 5 - spreadsheet : 0;
     return words.reduce(
       (total, word) =>
         total + (name.includes(word) ? 3 : 0) + (hint.includes(word) ? 2 : 0) + (description.includes(word) ? 1 : 0),
-      0,
+      intent,
     );
   };
   const scored = specs

@@ -35,4 +35,14 @@ describe('ThemedSelect', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it('mutes the placeholder until a value is chosen', () => {
+    const { rerender } = render(
+      <ThemedSelect value="" onChange={vi.fn()} options={options} placeholder="Elegir" aria-label="Cantidad" />,
+    );
+    expect(screen.getByText('Elegir')).toHaveClass('text-[var(--text-muted)]');
+
+    rerender(<ThemedSelect value="two" onChange={vi.fn()} options={options} placeholder="Elegir" aria-label="Cantidad" />);
+    expect(screen.getByText('Dos')).toHaveClass('text-[var(--text-primary)]');
+  });
 });

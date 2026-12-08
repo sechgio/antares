@@ -53,7 +53,7 @@ function tool(name, description, properties, required = ['action']) {
 const WORK_ITEM_TOOL = tool(
   'work_item',
   'Expediente del agente. add exige title y done_means. set usa expected_version. ' +
-    'needs_you exige ask. waiting solo con espera externa. done y cancel escriben el diario. ' +
+    'needs_you exige ask y en note su evidencia. waiting solo con espera externa. done y cancel escriben el diario. ' +
     'Guarda condiciones en constraints, decisiones en decisions, pendientes en next_step y obstáculos en blockers. ' +
     'scheduled_task_id enlaza un seguimiento existente. Actualiza la ficha con set si el usuario corrige el encargo. ' +
     'list, show, comment, link, journal.',
