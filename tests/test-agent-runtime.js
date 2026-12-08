@@ -1,9 +1,6 @@
 'use strict';
 
-// El sondeo de despachos en producción es 400ms; aquí interesa el orden de los
-// pasos, no la cadencia real, y cada espera se pagaba en pared. La prueba de
-// backoff anula esta compresión localmente porque verifica la cadencia real.
-process.env.ANTARES_DISPATCH_POLL_MS = '10';
+require('./helpers/agent-test-timing').useFastDispatchPolling();
 
 const fs = require('fs');
 const http = require('http');
@@ -14,6 +11,7 @@ const { assert, assertOrExit, finish, flushAsyncTurns, redirectUserData, stubMod
 const { deepStrictEqual, rejects } = require('node:assert/strict');
 const { getEventListeners } = require('node:events');
 const { mock } = require('node:test');
+const { startPythonProbe } = require('./helpers/python-probe');
 
 const realBrowserCatalog = require('../electron/agent-browser');
 stubModule('electron/agent-cua.js', {
@@ -916,8 +914,6 @@ async function main() {
 
   {
     const { bridge } = makeBridge();
-    const { spawn } = require('node:child_process');
-    const { createInterface } = require('node:readline');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-memory-regression-'));
     const previousTurnLog = process.env.TURN_LOG_PATH;
     process.env.TURN_LOG_PATH = path.join(dir, 'turns.jsonl');
@@ -944,51 +940,8 @@ async function main() {
       '        send_response(result, request["id"])',
       '    except Exception as error:',
       '        send_response(None, request["id"], error=str(error))',
+      'with_store.close()',
     ].join('\n');
-    const child = spawn(
-      'uv',
-      ['run', '--project', '.', '--locked', '--extra', 'dev', 'python', '-u', '-c', script, dir],
-      {
-        cwd: path.resolve(__dirname, '..'),
-        env: { ...process.env, LOCALAPPDATA: dir, XDG_DATA_HOME: dir, PYTHONUTF8: '1' },
-        windowsHide: true,
-      },
-    );
-    const pending = new Map();
-    let sequence = 0;
-    let stderr = '';
-    child.stderr.on('data', (chunk) => {
-      stderr = (stderr + chunk).slice(-2000);
-    });
-    const failPending = (error) => {
-      for (const waiter of pending.values()) {
-        clearTimeout(waiter.timer);
-        waiter.reject(error);
-      }
-      pending.clear();
-    };
-    child.on('error', failPending);
-    child.on('close', () => failPending(new Error(`El backend de memoria terminó: ${stderr}`)));
-    createInterface({ input: child.stdout }).on('line', (line) => {
-      const response = JSON.parse(line);
-      const waiter = pending.get(response.id);
-      if (!waiter) return;
-      pending.delete(response.id);
-      clearTimeout(waiter.timer);
-      if (response.error) waiter.reject(new Error(response.error));
-      else waiter.resolve(response.result);
-    });
-    const memoryBackend = (method, params = {}) =>
-      new Promise((resolve, reject) => {
-        const id = ++sequence;
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          reject(new Error(`Timeout del backend de memoria: ${method}; ${stderr}`));
-        }, 30_000);
-        pending.set(id, { resolve, reject, timer });
-        child.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
-      });
-    const exited = new Promise((resolve) => child.once('close', resolve));
     const requests = [];
     const { fauxProvider } = await import('@earendil-works/pi-ai');
     const faux = fauxProvider();
@@ -1013,24 +966,29 @@ async function main() {
       await runtime.open({ dir, storage: await openNodeSqliteStorage(dbPath), bridge: memoryBridge, skipImport: true });
       runtime._internal._providerOverrides.set('faux', faux.provider);
     };
-    await open();
-    const { profile } = await runtime.handlers.agent_profile_save({
-      name: 'Bot de prueba',
-      instructions: 'Ayuda al usuario',
+    const python = startPythonProbe('El backend de memoria', script, {
+      args: [dir],
+      env: { LOCALAPPDATA: dir, XDG_DATA_HOME: dir, PYTHONUTF8: '1' },
     });
-    const create = () =>
-      runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
-    const send = async (session, content, respond = () => 'Recibido') => {
-      faux.setResponses([
-        (context) => {
-          requests.push(context);
-          return fauxAssistantMessage(respond(context));
-        },
-      ]);
-      await runtime.handlers.agent_message_send({ session_id: session.id, content });
-      assert(await waitIdle(session.id, 45000), 'termina el turno de la regresión de memoria');
-    };
+    const memoryBackend = (method, params = {}) => python.request({ method, params });
     try {
+      await open();
+      const { profile } = await runtime.handlers.agent_profile_save({
+        name: 'Bot de prueba',
+        instructions: 'Ayuda al usuario',
+      });
+      const create = () =>
+        runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+      const send = async (session, content, respond = () => 'Recibido') => {
+        faux.setResponses([
+          (context) => {
+            requests.push(context);
+            return fauxAssistantMessage(respond(context));
+          },
+        ]);
+        await runtime.handlers.agent_message_send({ session_id: session.id, content });
+        assert(await waitIdle(session.id, 45000), 'termina el turno de la regresión de memoria');
+      };
       const { session: source } = await create();
       const fact = 'El código de San Martín es SM-17';
       await send(source, fact);
@@ -1215,9 +1173,7 @@ async function main() {
       const permanent = stored.items.find((entry) => entry.content === 'La unidad de inspección es Central');
       assert(!!permanent?.source.message_id, 'el hecho duradero sí se guarda con su cita');
     } finally {
-      child.stdin.end();
-      child.kill();
-      await exited;
+      await python.close();
       await runtime.shutdown();
       if (previousTurnLog === undefined) delete process.env.TURN_LOG_PATH;
       else process.env.TURN_LOG_PATH = previousTurnLog;
@@ -8060,8 +8016,6 @@ async function main() {
   }
 
   {
-    const { spawn } = require('node:child_process');
-    const { createInterface } = require('node:readline');
     const script = String.raw`
 import json
 import sys
@@ -8123,62 +8077,10 @@ for line in sys.stdin:
     except Exception as error:
         send_response(None, request["id"], error=str(error))
 `;
-    const child = spawn(
-      'uv',
-      [
-        'run',
-        '--project',
-        path.resolve(__dirname, '..'),
-        '--locked',
-        '--extra',
-        'dev',
-        'python',
-        '-u',
-        '-c',
-        script,
-      ],
-      {
-        cwd: path.resolve(__dirname, '..'),
-        windowsHide: true,
-        env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
-      },
-    );
-    const pending = new Map();
-    let sequence = 0;
-    let stderr = '';
-    child.stderr.on('data', (chunk) => {
-      stderr = (stderr + chunk).slice(-2000);
+    const python = startPythonProbe('El bridge Python', script, {
+      env: { PYTHONDONTWRITEBYTECODE: '1' },
     });
-    const closed = new Promise((resolve) => child.once('close', resolve));
-    const failPending = (error) => {
-      for (const waiter of pending.values()) {
-        clearTimeout(waiter.timer);
-        waiter.reject(error);
-      }
-      pending.clear();
-    };
-    child.on('error', failPending);
-    child.on('close', () => failPending(new Error(`El bridge Python terminó: ${stderr}`)));
-    const lines = createInterface({ input: child.stdout });
-    lines.on('line', (line) => {
-      const response = JSON.parse(line);
-      const waiter = pending.get(response.id);
-      if (!waiter) return;
-      pending.delete(response.id);
-      clearTimeout(waiter.timer);
-      if (response.error) waiter.reject(new Error(response.error));
-      else waiter.resolve(response.result);
-    });
-    const rpc = (method, params = {}) =>
-      new Promise((resolve, reject) => {
-        const id = ++sequence;
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          reject(new Error(`Timeout del bridge de prueba: ${method}; ${stderr}`));
-        }, 30_000);
-        pending.set(id, { resolve, reject, timer });
-        child.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
-      });
+    const rpc = (method, params = {}) => python.request({ method, params });
     try {
       const { bridge } = makeBridge();
       const delegated = [];
@@ -8288,11 +8190,7 @@ for line in sys.stdin:
       assert(state.cancellations === 1, 'Detener envía una cancelación al subagente real');
     } finally {
       await runtime.shutdown();
-      child.stdin.end();
-      const timer = setTimeout(() => child.kill(), 3000);
-      await closed;
-      clearTimeout(timer);
-      lines.close();
+      await python.close();
     }
   }
 

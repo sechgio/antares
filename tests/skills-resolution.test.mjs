@@ -1,8 +1,7 @@
-import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { startPythonProbe } from './helpers/python-probe.js';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const probe = `
@@ -64,62 +63,29 @@ for line in sys.stdin:
                 os.environ[key] = value
         os.environ.update(request.get('env') or {})
         try:
-            send_response(execute(request['options']), request['id'])
+            result = execute(request['options'])
         finally:
             os.chdir(NEUTRAL_CWD)
+        send_response(result, request['id'])
     except Exception as error:
         send_response(None, request['id'], error=str(error))
 `;
 
 let root;
-let child;
-let stderr = '';
-let sequence = 0;
-const pending = new Map();
+let python;
 
 beforeAll(() => {
-  child = spawn('uv', ['run', '--project', repo, '--locked', '--extra', 'dev', 'python', '-u', '-c', probe], {
-    cwd: repo,
+  python = startPythonProbe('El probe de skills', probe, {
     env: {
-      ...process.env,
       PYTHONPATH: repo,
       PYTHONUTF8: '1',
       SKILLS_HOME: '',
       ORBS_SHARED_HOME: '',
     },
-    stdio: ['pipe', 'pipe', 'pipe'],
-    windowsHide: true,
-  });
-  child.stderr.on('data', (chunk) => {
-    stderr = (stderr + chunk).slice(-2000);
-  });
-  const failPending = (error) => {
-    for (const waiter of pending.values()) {
-      clearTimeout(waiter.timer);
-      waiter.reject(error);
-    }
-    pending.clear();
-  };
-  child.on('error', failPending);
-  child.on('close', () => failPending(new Error(`El probe de skills terminó: ${stderr}`)));
-  createInterface({ input: child.stdout }).on('line', (line) => {
-    const response = JSON.parse(line);
-    const waiter = pending.get(response.id);
-    if (!waiter) return;
-    pending.delete(response.id);
-    clearTimeout(waiter.timer);
-    if (response.error) waiter.reject(new Error(response.error));
-    else waiter.resolve(response.result);
   });
 });
 
-afterAll(async () => {
-  if (!child) return;
-  const exited = new Promise((resolve) => child.once('close', resolve));
-  child.stdin.end();
-  child.kill();
-  await exited;
-});
+afterAll(() => python?.close());
 
 beforeEach(() => {
   root = realpathSync.native(mkdtempSync(path.join(repo, '_temp-antares-skills-')));
@@ -139,18 +105,9 @@ function install(relative, body = 'Instrucciones', header = true) {
 }
 
 function runProbe(options, env = {}) {
-  return new Promise((resolve, reject) => {
-    const id = ++sequence;
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error(`Timeout del probe de skills; ${stderr}`));
-    }, 30000);
-    pending.set(id, { resolve, reject, timer });
-    child.stdin.write(`${JSON.stringify({
-      id,
-      options: { root, ...options },
-      env: { SKILLS_EXTERNAL_HOMES: path.join(root, 'external-skills'), ...env },
-    })}\n`);
+  return python.request({
+    options: { root, ...options },
+    env: { SKILLS_EXTERNAL_HOMES: path.join(root, 'external-skills'), ...env },
   });
 }
 

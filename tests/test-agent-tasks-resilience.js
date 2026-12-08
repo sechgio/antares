@@ -1,7 +1,5 @@
 'use strict';
-
-process.env.ANTARES_AGENT_TICK_MS = '25';
-process.env.ANTARES_DISPATCH_POLL_MS = '10';
+require('./helpers/agent-test-timing').useFastAgentTiming();
 // Resiliencia de rutinas: noop semántico, circuit breaker de fallos consecutivos
 // y reanudación de entregas interrumpidas al cerrar la app.
 

@@ -1,7 +1,5 @@
 'use strict';
-
-process.env.ANTARES_AGENT_TICK_MS = '25';
-process.env.ANTARES_DISPATCH_POLL_MS = '10';
+require('./helpers/agent-test-timing').useFastAgentTiming();
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
