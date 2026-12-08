@@ -139,7 +139,7 @@ test('las marcas son exclusivas, NOTHING es exacto y hay como máximo tres Ideas
   }
 });
 
-test('dos revisiones sin novedades consumen presupuesto y no escriben en el chat', async () => {
+test('sin señales nuevas no se llama al modelo; un plazo que vence sí cuenta como cambio', async () => {
   const { fauxProvider, fauxAssistantMessage } = await import('@earendil-works/pi-ai');
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
   const path = require('node:path');
@@ -196,10 +196,9 @@ test('dos revisiones sin novedades consumen presupuesto y no escriben en el chat
     await pass(8);
     assert.equal(usage.length, 0);
     await settings({ level: 'active', checkin_minutes: 1 });
-    faux.setResponses([reply, reply]);
     await pass(8);
     await pass(8, 1);
-    assert.equal(usage.length, 2);
+    assert.equal(usage.length, 0);
     const tasks = await list();
     assert.deepEqual(tasks.tasks, []);
     assert.equal(tasks.notices, undefined);
@@ -216,21 +215,28 @@ test('dos revisiones sin novedades consumen presupuesto y no escriben en el chat
       },
     };
     const input = { profile, session, signals: [] };
-    const tokens = usage.reduce((sum, entry) => sum + entry.input + entry.output, 0);
-    assert.ok(tokens > 0);
-    assert.equal((await state.harness.snapshot(state.ProfilesDoc)).usage[profile.id].tokens, tokens);
-    assert.deepEqual((await runtime.handlers.agent_messages_list({ session_id: session.id })).messages, []);
-    assert.deepEqual(notifications, []);
+    assert.deepEqual(await runCheckin(state, input, options), { kind: 'nothing' });
+    assert.equal(claimed, 0);
     const full = Array.from({ length: 8 }, () => 'a'.repeat(490));
     assert.equal(
       await runCheckin(state, { ...input, profile: { ...profile, daily_tokens: 1000 }, signals: full }, options),
       null,
     );
     assert.equal(claimed, 0);
-    faux.setResponses([fauxAssistantMessage('UPDATE: Una novedad inventada')]);
-    assert.equal(await runCheckin(state, input, options), null);
+    let remembered;
+    faux.setResponses([reply]);
+    const fresh = { ...input, signals: ['Por verificar: Revisar acta'] };
+    const remember = (print) => {
+      remembered = print;
+    };
+    assert.deepEqual(await runCheckin(state, fresh, { ...options, remember }), { kind: 'nothing' });
+    assert.equal(claimed, 1);
+    assert.equal(usage.length, 1);
+    assert.ok((await state.harness.snapshot(state.ProfilesDoc)).usage[profile.id].tokens > 0);
+    assert.deepEqual(await runCheckin(state, { ...fresh, seen: remembered }, options), { kind: 'nothing' });
     assert.equal(claimed, 1);
     assert.deepEqual(notifications, []);
+    usage.length = 0;
 
     await settings({ level: 'active', checkin_minutes: 1, brief_at: '07:00' });
     await runtime.handlers.agent_settings_set({ proactive_daily_turns: 4 });
@@ -242,6 +248,16 @@ test('dos revisiones sin novedades consumen presupuesto y no escriben en el chat
         status: 'to_verify',
         content: 'Revisar informe de abril',
         due_at: taskAt,
+        interval_ms: 0,
+        created_at: taskAt,
+        updated_at: taskAt,
+      };
+      (await tx.doc(state.TasksDoc)).tasks.deadline = {
+        id: 'deadline',
+        session_id: session.id,
+        status: 'pending',
+        content: 'Enviar el acta firmada',
+        due_at: taskAt + 90_000,
         interval_ms: 0,
         created_at: taskAt,
         updated_at: taskAt,
@@ -260,14 +276,16 @@ test('dos revisiones sin novedades consumen presupuesto y no escriben en el chat
     assert.equal(parked.claim_id, undefined);
     assert.equal(parked.current_request_id, undefined);
     assert.equal(notifications.filter(([, event]) => event.attention).length, 1);
+    assert.equal(usage.length, 2);
     await pass(22, 3);
-    assert.equal((await state.harness.snapshot(state.TasksDoc, ctx())).proactive.turns, 4);
+    assert.equal(usage.length, 2);
+    assert.equal((await state.harness.snapshot(state.TasksDoc, ctx())).proactive.turns, 2);
 
     await runtime.shutdown();
     state = await open();
     await scheduler.stop();
     assert.equal((await runtime.handlers.agent_settings_get()).proactive_daily_turns, 4);
-    assert.equal((await state.harness.snapshot(state.TasksDoc, ctx())).proactive.turns, 4);
+    assert.equal((await state.harness.snapshot(state.TasksDoc, ctx())).proactive.turns, 2);
     assert.equal((await list()).tasks.find((task) => task.id === parked.id).status, 'needs_input');
     await settings({ level: 'light' });
     await pass(31, 1, 301);
@@ -280,6 +298,20 @@ test('dos revisiones sin novedades consumen presupuesto y no escriben en el chat
     assert.match(notices[0].text, /pendiente de revisión/);
     assert.match(notices[0].text, /Por verificar/);
     await settings({ level: 'active' });
+    await pass(31, 30);
+    assert.equal(usage.length, 2);
+    await state.harness.commit(async (tx) => {
+      (await tx.doc(state.TasksDoc)).tasks.annex = {
+        id: 'annex',
+        session_id: session.id,
+        status: 'to_verify',
+        content: 'Confirmar los anexos',
+        due_at: taskAt,
+        interval_ms: 0,
+        created_at: taskAt,
+        updated_at: taskAt,
+      };
+    }, ctx());
     faux.setResponses([fauxAssistantMessage('IDEA: Preparar una lista de anexos\nIDEA: Revisar la fecha del informe')]);
     await pass(32);
     const ideas = (await list()).ideas;

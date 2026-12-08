@@ -1,6 +1,6 @@
 'use strict';
 
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { shared, ctx, validation } = require('./agent-shared');
 const { resolveTimezone, transition, scheduledResult, recordRun } = require('./agent-task-utils');
 const {
@@ -23,7 +23,7 @@ let running;
 let controller;
 let nextPoll = 0;
 
-function checkinOutcome(message, hasSignals) {
+function checkinOutcome(message) {
   const { sanitizeProviderError } = require('./agent-execution');
   const { promotable } = require('./agent-compaction');
   const text = (message.content || [])
@@ -33,15 +33,20 @@ function checkinOutcome(message, hasSignals) {
   if (sanitizeProviderError(text) !== text) return null;
   const result = parseOutput(text);
   if (!result || result.kind === 'nothing') return result;
-  if (!hasSignals) return null;
   const lines = result.kind === 'ideas' ? result.ideas : [result.text];
   return lines.every((line) => promotable(line, 500)) ? result : null;
 }
 
-async function runCheckin(state, { profile, session, signals }, { now, signal, claimTurn }) {
+function fingerprint(signals) {
+  return createHash('sha256').update(JSON.stringify(signals)).digest('hex');
+}
+
+async function runCheckin(state, { profile, session, signals, seen }, { now, signal, claimTurn, remember }) {
   const execution = require('./agent-execution');
   const { promotable } = require('./agent-compaction');
   const safeSignals = signals.filter((text) => promotable(text, 500) && execution.sanitizeProviderError(text) === text);
+  const print = fingerprint(safeSignals);
+  if (!safeSignals.length || print === seen) return { kind: 'nothing' };
   const ref = profile.internal_model || profile.model || { provider: session.provider, model: session.model };
   const data = execution.toolOutputBlock('estado_local', JSON.stringify(safeSignals));
   const budget = await execution.unattendedBudget(profile);
@@ -62,7 +67,8 @@ async function runCheckin(state, { profile, session, signals }, { now, signal, c
   );
   await execution.recordProfileUsage({ profile: { id: profile.id }, ...ref }, message);
   if (message.stopReason !== 'stop' || signal?.aborted) return null;
-  return checkinOutcome(message, safeSignals.length > 0);
+  await remember?.(print);
+  return checkinOutcome(message);
 }
 
 function notify(sessionId, attention = true) {
@@ -293,6 +299,14 @@ async function reserveCheckin(state, target, now) {
   }, ctx());
 }
 
+async function rememberSignals(state, target, print) {
+  await state.harness.commit(async (tx) => {
+    const doc = await tx.doc(state.TasksDoc);
+    doc.proactive ||= {};
+    doc.proactive.seen = { ...doc.proactive.seen, [target.sessionId]: print };
+  }, ctx());
+}
+
 async function completePass(state, action, signal, now, timezone) {
   const { target } = action;
   if (signal?.aborted) return;
@@ -325,6 +339,7 @@ async function proactivePass(state, at, idle, signal, clock = () => at) {
   const current = (await state.harness.snapshot(state.TasksDoc, ctx())) ?? doc;
   for (const target of targets) {
     target.summary = [...entriesFor(current.proactive?.deferred, target.sessionId), ...target.agenda];
+    target.seen = current.proactive?.seen?.[target.sessionId];
   }
   const preferences = await state.harness.snapshot(state.SettingsDoc, ctx());
   const ledger = { ...current.proactive, limit: preferences?.proactive_daily_turns };
@@ -340,6 +355,7 @@ async function proactivePass(state, at, idle, signal, clock = () => at) {
         claimed = await reserveCheckin(state, action.target, localTime(clock(), timezone));
         return claimed;
       },
+      remember: (print) => rememberSignals(state, action.target, print),
     }).catch(() => null);
     if (outcome && outcome.kind !== 'nothing') {
       return completePass(state, { ...action, outcome }, signal, localTime(clock(), timezone), timezone);

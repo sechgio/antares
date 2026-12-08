@@ -1295,12 +1295,14 @@ function chatDelivery(params) {
 function excelReconciliationHint(text, granted, tools) {
   if (!/\b(?:concili|reconcil)\p{L}*/iu.test(text) ||
       !granted?.some((file) => path.extname(file).toLowerCase() === '.xlsx') ||
-      !tools.some((tool) => tool.name === 'file_read')) return '';
+      !tools.some((tool) => tool.name === 'file_read') ||
+      !shared.toolSpecs.get('file_read')?.inputSchema?.properties?.reconcile) return '';
   return 'Para conciliar los Excel adjuntos, usa primero file_read con reconcile si el pedido identifica las hojas y las columnas. ' +
     'Envía dos fuentes .xlsx en orden izquierda/derecha, por ejemplo {"path":"ruta absoluta","sheet":"Registro","key":"ID","value":"Importe"}. ' +
     'Usa encabezados exactos de la fila 1. Omite value en ambas fuentes si solo importa la clave. ' +
     'La herramienta usa los valores de fórmulas guardados en el archivo. complete=true acredita los conteos sobre ambas hojas. ' +
-    'Pasa next_offset como detail_offset si faltan referencias solicitadas. Usa la lectura habitual para descubrir columnas.';
+    'Si aparece next_offset, pásalo como detail_offset hasta leer todos los detalles: el resultado queda pendiente mientras falte una página. ' +
+    'Usa la lectura habitual para descubrir columnas.';
 }
 
 async function requireChatInput(sessionId) {

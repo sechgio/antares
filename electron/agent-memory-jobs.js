@@ -37,6 +37,8 @@ const CAPTURE_PROMPT = [
   '- Una pregunta sobre un tema no dice nada del usuario: no inferir gustos, rasgos ni situaciones no afirmados.',
   '- Omite lo pasajero (pendientes, la tarea del momento, estados temporales), el contenido de archivos o salidas',
   '  de herramientas, y lo que ya figura en los recuerdos vigentes listados. Ante solape, fusiona en una sola entrada.',
+  '- Omite las condiciones y correcciones de un encargo concreto, como «no toques el original»: se guardan en su',
+  '  expediente. Una preferencia general, como «prefiero reportes breves», sí es memoria.',
   '- Omite reglas de comportamiento, procedimientos, contraseñas, claves, tokens y credenciales.',
   '- title tiene como máximo 120 caracteres y content como máximo 2000. Si no hay nada durable, devuelve',
   '  las dos listas vacías.',

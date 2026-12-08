@@ -171,7 +171,63 @@ function mockResponses(task, mock, workspace) {
   );
 }
 
+function median(values) {
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  if (!sorted.length) return null;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function perCorrectDelivery(runs, field, succeeded) {
+  const values = runs.map((run) => run[field]);
+  if (!succeeded || values.some((value) => !Number.isFinite(value))) return null;
+  return values.reduce((sum, value) => sum + value, 0) / succeeded;
+}
+
+// La latencia cuenta solo entregas correctas; el gasto incluye también las fallidas.
+function summarizeRuns(results) {
+  const byTask = new Map();
+  for (const result of results) byTask.set(result.id, [...(byTask.get(result.id) || []), result]);
+  return Object.fromEntries([...byTask].map(([id, runs]) => {
+    const correct = runs.filter((run) => run.success);
+    return [id, {
+      runs: runs.length,
+      succeeded: correct.length,
+      median_correct_delivery_ms: median(correct.map((run) => run.correct_delivery_ms)),
+      median_model_rounds: median(correct.map((run) => run.model_rounds)),
+      uncached_tokens_per_correct_delivery: perCorrectDelivery(runs, 'uncached_tokens', correct.length),
+      cost_per_correct_delivery_usd: perCorrectDelivery(runs, 'cost_usd', correct.length),
+    }];
+  }));
+}
+
+function summaryLines(byTask) {
+  return Object.entries(byTask).map(([id, item]) =>
+    `[agent-eval] ${id}: ${item.succeeded}/${item.runs} correctas, mediana ${item.median_correct_delivery_ms ?? '-'}ms, ` +
+    `${item.median_model_rounds ?? '-'} rondas, ${item.uncached_tokens_per_correct_delivery ?? '-'} tokens sin caché ` +
+    `y ${item.cost_per_correct_delivery_usd ?? '-'} USD por entrega correcta`);
+}
+
+function traceLine(trace) {
+  return `[agent-eval]   ${trace.success ? `ok, entrega correcta en ${trace.correct_delivery_ms}ms` : 'falló'} ` +
+    `(${trace.status}) en ${trace.duration_ms}ms, ` +
+    `${trace.step_count} pasos, ${trace.tokens ?? 'sin uso'} tokens, ${trace.approvals_requested} aprobaciones`;
+}
+
+// Una tarea puede alterar el catálogo de herramientas que ve el proveedor, p. ej. para forzar una ruta de referencia.
+function withTaskTools(call, currentTask) {
+  return async (method, params) => {
+    const result = await call(method, params);
+    const task = currentTask();
+    return method === 'agent_internal_tools' && task?.tools ? { ...result, tools: task.tools(result.tools) } : result;
+  };
+}
+
 module.exports = {
+  summarizeRuns,
+  summaryLines,
+  traceLine,
+  withTaskTools,
   currentTurn,
   finalAssistant,
   stepsOf,

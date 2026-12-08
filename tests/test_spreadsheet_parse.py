@@ -217,6 +217,15 @@ def test_parse_csv_via_hint_with_tmp_suffix(tmp_path: Path) -> None:
     assert result["sheets"][0]["rows"] == [["A", "B"], ["1", "2"]]
 
 
+def test_parse_csv_names_sheet_after_the_original_file(tmp_path: Path) -> None:
+    staged = tmp_path / "antares-staged_582036a6ee22484c89d120462dcb27ae_ordenes.csv"
+    staged.write_text("A,B\n1,2\n", encoding="utf-8")
+
+    result = spreadsheet_parse({"path": str(staged), "_resolved_file_token_name": "ordenes.csv"})
+
+    assert result["sheets"][0]["name"] == "ordenes"
+
+
 def test_parse_csv_reads_semicolon_delimited_file(tmp_path: Path) -> None:
     staged = tmp_path / "datos-semi.csv.tmp"
     staged.write_text("A;B\n1;2\n", encoding="utf-8-sig")

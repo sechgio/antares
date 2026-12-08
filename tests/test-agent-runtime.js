@@ -489,6 +489,35 @@ async function main() {
     assert(pendingOutput(turn).sheets.length === 1, 'una conciliación de otra hoja deja pendiente el resultado pedido');
     record(result);
     assert(pendingOutput(turn).sheets.length === 0, 'el comprobante de las hojas exactas basta para cerrar');
+    const paged = { toolCallIds: new Map() };
+    const page = (offset, next, mtime = '123') =>
+      recordOutputEvidence(
+        paged, 'file_read', { reconcile, ...(offset ? { detail_offset: offset } : {}) },
+        { ...result, sources: sources.map((source) => ({ ...source, mtime_ns: mtime })), ...(next ? { next_offset: next } : {}) },
+        false, `page-${offset}`,
+      );
+    page(0, 20);
+    assert(/detail_offset 20/.test(pendingOutput(paged).sheets[0]), 'la primera página deja pendientes las discrepancias restantes');
+    page(40);
+    assert(pendingOutput(paged).sheets.length === 1, 'saltar una página no acredita la conciliación');
+    page(20, 40, '456');
+    assert(/detail_offset 0/.test(pendingOutput(paged).sheets[0]), 'si el archivo cambió, la lectura vuelve a empezar');
+    page(0, 20, '456');
+    page(20, 40, '456');
+    page(40, undefined, '456');
+    assert(pendingOutput(paged).sheets.length === 0, 'leer todas las páginas en orden cierra la conciliación');
+    const { effectTarget, observesOtherFile } = require('../electron/agent-output-evidence');
+    const output = effectTarget({ saved_path: path.resolve('informe.xlsx') });
+    assert(
+      observesOtherFile(output, { path: path.resolve('Origen.xlsx') }, { source: { path: path.resolve('Origen.xlsx') } }),
+      'leer otro archivo no comprueba el entregable recién escrito',
+    );
+    assert(
+      !observesOtherFile(output, { path: 'informe.xlsx' }, { source: { path: path.resolve('informe.xlsx') } }),
+      'leer el archivo entregado sí lo comprueba',
+    );
+    assert(!observesOtherFile(output, {}, { image: {} }), 'una observación sin archivo conserva el criterio anterior');
+    assert(!observesOtherFile(undefined, { path: path.resolve('Origen.xlsx') }, {}), 'sin archivo de salida cualquier lectura vale');
   }
   {
     const { modelDefinition } = require('../electron/agent-execution');
@@ -921,6 +950,18 @@ async function main() {
       rankTools(searchable, { modules: ['printing'] }, enabled).length === 2,
       'pedir un módulo sigue cargando todas sus herramientas',
     );
+    const sheets = [
+      { name: 'panel_aviso_corte_parse_excel', module: 'panelAvisoCorte', description: 'Aviso de Corte' },
+      { name: 'fs_read', module: 'computer', description: 'Lee texto y Word, PDF, Excel/CSV o imágenes autorizados.' },
+      { name: 'file_read', module: 'documents', description: 'Lee PDF, Excel/CSV o imágenes. Para conciliar usa reconcile.' },
+    ];
+    for (const query of ['excel', 'comparar hojas de excel', 'leer xlsx']) {
+      assert(
+        JSON.stringify(rankTools(sheets, { query }, enabled).slice(0, 2).map((spec) => spec.name)) ===
+          '["file_read","fs_read"]',
+        `«${query}» muestra primero las herramientas que leen y concilian Excel`,
+      );
+    }
     enabled.add('canvas_apply_layers');
     assert(
       ranked('canvas_apply_layers')[0] === 'canvas_apply_layers',

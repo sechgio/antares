@@ -107,7 +107,7 @@ async function prepareTurnRequest(messages, session, profile, context) {
     const reuse = cached?.key === key;
     selected = session.delegation ? {} : reuse ? cached.selected : await read(profile);
     if (lookup && !(selected.matched ?? !!selected.context)) {
-      const query = text.replace(RECALL, '').trim().slice(0, 200) || input.slice(0, 200);
+      const query = input.replace(RECALL, '').trim().slice(0, 200) || input.slice(0, 200);
       ({ matches: history } = await searchSessions({ query, limit: 3 }, session.id, context, true));
     }
     // Revalidate after asynchronous history search and before adding any bytes to the request.

@@ -6,7 +6,10 @@ const { stableJson } = require('./stable-json');
 const { clampRetryAfterMs, redactToolResult } = require('./agent-http');
 const { connectionErrorResult } = require('./cloud-connector-common');
 const script = require('./agent-script');
-const { completeObservation, countsAsObservation, incompleteOutputPlan, recordOutputEvidence, tracksGenericEffect } = require('./agent-output-evidence');
+const {
+  completeObservation, countsAsObservation, effectTarget, incompleteOutputPlan, observesOtherFile, recordOutputEvidence,
+  tracksGenericEffect,
+} = require('./agent-output-evidence');
 const {
   shared,
   bridge,
@@ -202,9 +205,10 @@ async function trackToolProgress(spec, args, api, context, parsed, isError) {
     if (tracksGenericEffect(spec, turn, args)) {
       turn.lastEffectSeq = turn.toolSeq;
       turn.effects = (turn.effects || 0) + 1;
+      turn.effectTarget = effectTarget(parsed);
     }
     const selfObserves = parsed && typeof parsed === 'object' && (parsed.page || parsed.observation || parsed.image || parsed.screenshot);
-    if (countsAsObservation(spec) || selfObserves) {
+    if ((countsAsObservation(spec) || selfObserves) && !observesOtherFile(turn.effectTarget, args, parsed)) {
       turn.lastObserveSeq = turn.toolSeq;
     }
   }

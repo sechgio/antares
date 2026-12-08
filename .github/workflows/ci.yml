@@ -311,7 +311,7 @@ jobs:
     name: Agent evaluation with real provider (Windows)
     if: github.event_name == 'workflow_dispatch' && inputs.agent_eval_real
     runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-2vcpu-windows-2025' || 'windows-latest' }}
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -333,6 +333,12 @@ jobs:
         run: |
           if (-not $env:AGENT_EVAL_OPENAI_API_KEY) { throw 'Set the ANTARES_AGENT_EVAL_OPENAI_API_KEY secret' }
           node scripts/agent-eval.js --provider openai --timeout 45
+
+      - name: Compare Excel reconciliation routes with real provider
+        if: ${{ !cancelled() }}
+        env:
+          AGENT_EVAL_OPENAI_API_KEY: ${{ secrets.ANTARES_AGENT_EVAL_OPENAI_API_KEY }}
+        run: node scripts/agent-eval.js --provider openai --timeout 90 --label excel-rutas --tasks excel_conciliacion_secuencial,excel_conciliacion,excel_conciliacion_secuencial,excel_conciliacion,excel_conciliacion_secuencial,excel_conciliacion,excel_conciliacion_secuencial,excel_conciliacion,excel_conciliacion_secuencial,excel_conciliacion
 
       - name: Upload real agent evaluation
         if: always()
