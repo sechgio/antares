@@ -61,7 +61,25 @@ export function planStepText(calls: { name: string; status: string; params?: Rec
   return null;
 }
 
-export function liveStatus(toolLabel: string, planStep: string | null): string {
+const MAX_STATUS_CHARS = 60;
+const SETTLED_FAILURES = ['denied', 'failed', 'interrupted'];
+
+export function modelStatus(calls: { name: string; status: string; params?: Record<string, unknown> }[]): string | null {
+  const call = [...calls]
+    .reverse()
+    .find((item) => ['status_set', 'task_plan'].includes(item.name) && !SETTLED_FAILURES.includes(item.status));
+  const raw = call?.name === 'status_set' ? call.params?.status : null;
+  if (typeof raw !== 'string') return null;
+  const text = raw.replace(/\s+/g, ' ').replace(/^est[aá]\s+/i, '').replace(/^[\s."'«»]+|[\s."'«»]+$/g, '').slice(0, MAX_STATUS_CHARS).trimEnd();
+  return text ? text.charAt(0).toLocaleUpperCase('es') + text.slice(1) : null;
+}
+
+function awaitsSomeone(label: string): boolean {
+  return label === 'Necesita tu respuesta' || label === 'Esperando un evento' || [...WAIT_LABELS.values()].includes(label);
+}
+
+export function liveStatus(toolLabel: string, planStep: string | null, status: string | null = null): string {
+  if (status && !awaitsSomeone(toolLabel)) return status;
   return planStep && phraseCycle(toolLabel) ? planStep : toolLabel;
 }
 

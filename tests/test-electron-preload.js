@@ -125,6 +125,9 @@ async function run() {
         'path registration must not send without the main-issued nonce',
       );
     }
+    await exposedApi.setWindowBackground('#F6F7FB');
+    assert(invokeCalls.at(-1)[0] === 'window-background' && invokeCalls.at(-1)[1] === '#F6F7FB',
+      'the theme base color uses its private window channel');
     await exposedApi.canvasFlushAck();
     assert(invokeCalls.some(([channel]) => channel === 'canvas-flush-ack'), 'canvas flush ACK should use its private channel');
     await exposedApi.canvasFlushAck(false);

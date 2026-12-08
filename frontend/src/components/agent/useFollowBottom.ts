@@ -4,13 +4,9 @@ export function useFollowBottom(listRef: RefObject<HTMLDivElement | null>, atBot
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    let frame = 0;
+    // ResizeObserver entrega antes del paint: desplazar aquí evita un frame con el final cortado.
     const follow = new ResizeObserver(() => {
-      if (!atBottomRef.current || frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        if (atBottomRef.current) list.scrollTo?.({ top: list.scrollHeight });
-      });
+      if (atBottomRef.current) list.scrollTo?.({ top: list.scrollHeight });
     });
     const watch = () => {
       follow.disconnect();
@@ -22,7 +18,6 @@ export function useFollowBottom(listRef: RefObject<HTMLDivElement | null>, atBot
     return () => {
       children.disconnect();
       follow.disconnect();
-      cancelAnimationFrame(frame);
     };
   }, []);
 }

@@ -56,6 +56,9 @@ export function useAgentMessageQueue({
     | 'atBottomRef'
     | 'loadingMessages'
     | 'messagesStale'
+    | 'showOptimistic'
+    | 'admitOptimistic'
+    | 'dropOptimistic'
   >;
 }) {
   const {
@@ -68,6 +71,9 @@ export function useAgentMessageQueue({
     atBottomRef,
     loadingMessages,
     messagesStale,
+    showOptimistic,
+    admitOptimistic,
+    dropOptimistic,
   } = transcript;
   const [sending, setSending] = useState(false);
   const sendInFlightRef = useRef(false);
@@ -113,7 +119,9 @@ export function useAgentMessageQueue({
   const visibleReceipts = receiptsForSession.filter(
     (receipt) => receipt.phase !== 'received' || receipt === latestReceipt,
   );
-  const receiptsQuiet = visibleReceipts.every((receipt) => receipt.phase === 'received');
+  const receiptsQuiet = visibleReceipts.every(
+    (receipt) => receipt.phase === 'received' || (receipt.phase === 'sending' && !receipt.intent.correction),
+  );
   const admitting = receiptsForSession.some(
     (receipt) => receipt.phase === 'sending' && !receipt.intent.correction && !receipt.intent.delivery,
   );
@@ -165,6 +173,7 @@ export function useAgentMessageQueue({
       setSendingCorrection(true);
     }
     recordReceipt({ intent, phase: 'sending' });
+    if (!correction) showOptimistic(id, requestId, intent.text);
     setQueued((previous) =>
       previous.some((item) => item.session === id && item.requestId === requestId)
         ? previous
@@ -204,12 +213,14 @@ export function useAgentMessageQueue({
         addToast({ message: `@${mention.mention} es ambiguo; escribe el nombre completo del módulo`, type: 'warning' });
       }
       state.version += 1;
+      admitOptimistic(requestId);
       void refreshSessions();
       await loadMessages(id);
       return true;
     } catch (err) {
       const reason = errorMessage(err, 'No se pudo enviar el mensaje');
       recordReceipt({ intent, phase: 'unconfirmed', reason });
+      dropOptimistic(requestId);
       if (id === sessionIdRef.current) {
         if (!correction && !delivery) setRunning(false);
         addToast({ message: reason, type: 'error' });
@@ -244,6 +255,8 @@ export function useAgentMessageQueue({
       return;
     }
     const version = drafts.version(sessionId);
+    const firstRequestId = sessionId || defer ? undefined : newRequestId();
+    if (firstRequestId) showOptimistic('', firstRequestId, content);
     if (!steer) {
       sendInFlightRef.current = true;
       setSending(true);
@@ -267,7 +280,7 @@ export function useAgentMessageQueue({
           JSON.stringify(receipt.intent.attachments) === JSON.stringify(attachmentIds) &&
           receipt.intent.skillId === skill?.id,
       );
-      const requestId = failed?.intent.requestId ?? newRequestId();
+      const requestId = failed?.intent.requestId ?? firstRequestId ?? newRequestId();
       if (defer && !failed) {
         setQueued((q) => [...q, { session: id, text: content, requestId, attachments: attachmentIds }]);
         drafts.update(id, (current) => ({
@@ -292,6 +305,7 @@ export function useAgentMessageQueue({
         });
       }
     } finally {
+      if (firstRequestId) dropOptimistic(firstRequestId, '');
       if (!steer) {
         sendInFlightRef.current = false;
         setSending(false);

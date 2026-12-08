@@ -16,6 +16,7 @@ from backend.core.agent import (
     canvas_edit,
     computer_files,
     computer_jobs,
+    design_project,
     documents,
     drafts,
     file_preview,
@@ -61,7 +62,8 @@ _native_leases: dict[str, list[threading.Lock]] = {}
 _NATIVE_PREFIXES = ("autoimg_", "technical_reports_export_pdf", "informes_v2_export_pdf", "fichas_tecnicas_export_pdf",
                     "document_generate", "padron_", "volantes_", "espacios_", "canvas_fill_fields", "canvas_apply_layers",
                     "gdrive_", "gsheets_", "onedrive_", "gmail_", "outlook_", "github_",
-                    "excel_", "web_", "cua_", "mail_draft", "mail_send", "slack_")
+                    "excel_", "web_", "cua_", "mail_draft", "mail_send", "slack_", "profile_onboarding_save",
+                    "design_board_screenshot", "design_board_measure")
 _APP_SCOPED_PREFIXES = ("cua_",)
 _CLOUD_UPLOADS = frozenset({"gdrive_upload", "onedrive_upload"})
 _META_METHODS = frozenset({"task_schedule"})
@@ -133,6 +135,9 @@ def _release(locks: list[threading.Lock]) -> None:
 
 @with_locale
 def _tools(params: JsonObject) -> JsonObject:
+    revision = _mcp_servers.catalog_revision()
+    if revision is not None and params.get("revision") == revision:
+        return {"unchanged": True, "revision": revision, "credential_redaction": True}
     tools = []
     for spec in _agent_chat.tool_specs():
         name = str(spec.get("name") or "")
@@ -140,12 +145,13 @@ def _tools(params: JsonObject) -> JsonObject:
         tools.append(
             {
                 **spec,
-                "kind": "mcp" if _mcp_servers.parse_agent_tool(name) is not None else "backend",
+                "kind": "mcp" if spec.get("mcp_server_id") or _mcp_servers.parse_agent_tool(name) is not None
+                else "backend",
                 "replay_safe": replay_safe,
                 "delegable": replay_safe,
             }
         )
-    return {"tools": tools, "credential_redaction": True}
+    return {"tools": tools, "credential_redaction": True, **({"revision": revision} if revision else {})}
 
 
 @with_locale
@@ -877,6 +883,17 @@ def _document_plan(params: JsonObject) -> JsonObject:
     return plan
 
 
+@with_locale
+@validate_params("session_id", "name")
+def _design_board(params: JsonObject) -> JsonObject:
+    try:
+        return design_project.board_document(
+            str(params["session_id"]), str(params["name"]), params.get("review") is True
+        )
+    except ValueError as err:
+        raise ValidationError(str(err)) from err
+
+
 def _workspace_path(session_id: str) -> str | None:
     store = _store()
     workspace = store.workspace_dir(session_id)
@@ -893,7 +910,8 @@ def _artifacts(params: JsonObject) -> JsonObject:
             "questions": _store().questions_for(session_id),
             "panels": _store().panels_for(session_id),
             "context": {"files": sorted(files, key=lambda f: f["path"]), "accounts": _store().accounts_for(session_id),
-                        "workspace": _workspace_path(session_id)}}
+                        "workspace": _workspace_path(session_id),
+                        "design_project": design_project.project_title(session_id)}}
 
 
 @with_locale
@@ -1224,6 +1242,7 @@ HANDLERS = {
     "agent_internal_shell_jobs_cancel_session": _shell_jobs_cancel_session,
     "agent_internal_mentions": _mentions,
     "agent_internal_document_plan": _document_plan,
+    "agent_internal_design_board": _design_board,
     "agent_canvas_fill": canvas_edit.fill_fields,
     "agent_canvas_apply_layers": canvas_edit.apply_layers,
     "agent_internal_artifacts": _artifacts,

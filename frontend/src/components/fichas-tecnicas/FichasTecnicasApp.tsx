@@ -201,7 +201,7 @@ export default function FichasTecnicasApp() {
               <Button
                 variant="none"
                 size="none"
-                className="rounded-full bg-[var(--accent-red)] p-3 text-[var(--text-on-accent)] shadow-lg disabled:opacity-40"
+                className="rounded-full bg-[var(--danger-fill)] p-3 text-[var(--text-on-danger)] shadow-lg disabled:opacity-40"
                 disabled={currentIndex <= 0 || busy}
                 onClick={() => goRelative(-1)}
                 aria-label="Anterior"
@@ -218,7 +218,7 @@ export default function FichasTecnicasApp() {
               <Button
                 variant="none"
                 size="none"
-                className="rounded-full bg-[var(--accent-red)] p-3 text-[var(--text-on-accent)] shadow-lg disabled:opacity-40"
+                className="rounded-full bg-[var(--danger-fill)] p-3 text-[var(--text-on-danger)] shadow-lg disabled:opacity-40"
                 disabled={
                   currentIndex < 0 || currentIndex >= fichas.length - 1 || busy
                 }

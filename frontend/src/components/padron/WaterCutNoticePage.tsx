@@ -52,7 +52,7 @@ export default function WaterCutNoticePage({
           <h1>AVISO DE CORTE DEL SERVICIO DE AGUA POTABLE, POR TRABAJOS DE MEJORAMIENTO EN EL SISTEMA</h1>
         </div>
         <div className="vpad-cut-logo">
-          <img src={sedapalLogo} alt="Sedapal" />
+          <img src={sedapalLogo} alt="Sedapal" width={1000} height={386} />
         </div>
       </header>
 

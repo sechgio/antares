@@ -9,7 +9,7 @@ from backend.utils.atomic_write import atomic_output_file
 from backend.utils.validators import sanitizar_nombre
 
 _PDF_MAGIC = b"%PDF"
-_MAX_PREVIEW_WIDTH = 2400
+_MAX_PREVIEW_WIDTH = 4000
 
 
 @with_locale

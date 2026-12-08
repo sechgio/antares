@@ -89,7 +89,7 @@ describe('GeneratePanel wizard', () => {
     await waitFor(() => {
       expect(picker.querySelectorAll('option')).toHaveLength(2);
     });
-    expect(screen.getByText(/Diseño actual · 1 capas/)).toBeTruthy();
+    expect(screen.getByText(/Diseño actual · 1 capa/)).toBeTruthy();
   });
 
   it('lists templates via canvasList without calling runCloudSync on mount', async () => {
@@ -105,7 +105,7 @@ describe('GeneratePanel wizard', () => {
     const design = docWithLayers('Diseño actual', 'doc-design');
     const { rerender } = render(<GeneratePanel document={design} />);
 
-    await waitFor(() => expect(screen.getByText(/Diseño actual · 1 capas/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Diseño actual · 1 capa/)).toBeTruthy());
 
     const updated = docWithLayers('Diseño actual', 'doc-design');
     updated.layers.push(createLayer('text', { name: 'Nuevo', value: 'Hola' }));
@@ -165,7 +165,7 @@ describe('GeneratePanel wizard', () => {
         files: [new File(['ID,NIS\nA-1,100'], 'datos.csv', { type: 'text/csv' })],
       },
     });
-    await waitFor(() => expect(screen.getByText('1 registros cargados')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('1 registro cargado')).toBeTruthy());
 
     const imageInputs = container.querySelectorAll('input[accept="image/*"]');
     const imageInput = imageInputs[imageInputs.length - 1] as HTMLInputElement;
@@ -196,12 +196,12 @@ describe('GeneratePanel wizard', () => {
 
     await waitFor(() => expect(canvasGet).toHaveBeenCalledWith('doc-other'));
     await waitFor(() => {
-      expect(screen.getByText(/Otra plantilla · 1 capas/)).toBeTruthy();
+      expect(screen.getByText(/Otra plantilla · 1 capa/)).toBeTruthy();
     });
 
     fireEvent.change(picker, { target: { value: 'doc-design' } });
     await waitFor(() => {
-      expect(screen.getByText(/Diseño actual · 1 capas/)).toBeTruthy();
+      expect(screen.getByText(/Diseño actual · 1 capa/)).toBeTruthy();
     });
     expect(canvasGet).toHaveBeenCalledTimes(1);
   });
@@ -246,7 +246,7 @@ describe('GeneratePanel wizard', () => {
       },
     });
 
-    await waitFor(() => expect(screen.getByText('1 registros cargados')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('1 registro cargado')).toBeTruthy());
 
     await waitFor(() => {
       const heading = screen.getByText('Mapeo de Columnas');
@@ -300,7 +300,7 @@ describe('GeneratePanel wizard', () => {
       },
     });
 
-    await waitFor(() => expect(screen.getByText('1 registros cargados')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('1 registro cargado')).toBeTruthy());
 
     for (const key of ['NIS', 'OK', 'FIRMA', 'DIRECCION']) {
       expect(screen.getByLabelText(`Mapeo ${key}`)).toBeTruthy();

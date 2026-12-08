@@ -27,7 +27,7 @@ const steps: TutorialStep[] = [
   {
     title: "Paso 3: Define el rango",
     description:
-      "En el panel izquierdo, seccion 'Formato de salida', ajusta el total de items y el rango inicial/final que quieres incluir en el documento.",
+      "En el panel izquierdo, ajusta el total de items y el rango inicial/final que quieres incluir en el documento.",
     icon: <IconSliders />,
     selector: ".vpad-section-format",
   },

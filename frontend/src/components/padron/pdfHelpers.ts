@@ -29,8 +29,16 @@ export function loadImageAsBase64(url: string): Promise<string> {
       }
       ctx.drawImage(img, 0, 0);
       try {
-        const dataUrl = canvas.toDataURL('image/png');
-        resolve(dataUrl);
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            resolve(url);
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : url);
+          reader.onerror = () => resolve(url);
+          reader.readAsDataURL(blob);
+        }, 'image/png');
       } catch {
         resolve(url);
       }

@@ -275,7 +275,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
   return (
     <div
       data-testid="agent-tasks-overlay"
-      className="fixed inset-0 z-menu-raised flex items-center justify-center bg-[color-mix(in_srgb,var(--bg-base)_88%,transparent)] p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-menu-raised flex items-center justify-center bg-[color-mix(in_srgb,var(--bg-base)_88%,transparent)] p-4 backdrop-blur-[6px]"
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
       <div
@@ -283,7 +283,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
         role="dialog"
         aria-modal="true"
         aria-label="Encargos programados"
-        className="flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-base)]"
+        className="flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg"
       >
         <header className="flex items-center gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
           <div className="flex size-9 items-center justify-center rounded-lg border border-[var(--accent-primary)] text-[var(--accent-text)]">
@@ -319,7 +319,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
         <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-5 py-3">
           {form && (
             <form
-              className="mb-3 space-y-3 rounded-xl border border-[var(--accent-primary)] bg-[var(--bg-surface)] p-3"
+              className="mb-3 space-y-3 rounded-xl border border-[var(--accent-primary)] bg-[var(--bg-elevated)] p-3"
               onSubmit={(event) => { event.preventDefault(); void save(); }}
             >
               <div className="flex items-center gap-2">
@@ -411,7 +411,7 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                   {scheduled.map((task) => {
                     const stopped = task.status === 'cancelled' && !task.interval_ms && !task.calendar && task.runs?.slice(-1)[0]?.stopped;
                     return (
-                      <li key={task.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                      <li key={task.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
                         <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
                           <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold uppercase tracking-eyebrow ${STATUS_CLASSES[task.status]}`}>
                             {stopped ? 'Detenido' : STATUS_LABELS[task.status]}

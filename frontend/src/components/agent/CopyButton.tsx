@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 
-function writeClipboard(text: string, html?: string): Promise<void> {
+export function writeClipboard(text: string, html?: string): Promise<void> {
   if (html && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
     return navigator.clipboard.write([new ClipboardItem({
       'text/html': new Blob([html], { type: 'text/html' }),
@@ -18,7 +18,7 @@ export default function CopyButton({ text, html, label = 'Copiar respuesta', cla
       type="button"
       className={`flex size-5 items-center justify-center rounded-md text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] focus-visible:opacity-100 ${className}`}
       aria-label={copied ? 'Copiado' : label}
-      title={copied ? 'Copiado' : 'Copiar'}
+      title={copied ? 'Copiado' : label}
       onClick={() => {
         void writeClipboard(text, html).then(() => {
           setCopied(true);

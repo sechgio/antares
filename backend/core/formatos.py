@@ -418,6 +418,7 @@ def render_template_page(fmt_id: str, page_num: int, max_width: int = 1200) -> d
         max_width=max_width,
         minimum_dpi=_FORMATOS_PREVIEW_MIN_DPI,
         enforce_max_width=True,
+        image_format="jpeg",
     )
 
 

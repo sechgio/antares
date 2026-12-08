@@ -3,6 +3,7 @@ import type { PdfImportOptionsValue, PdfImportPreflight } from '../import/pdfImp
 import { DEFAULT_PDF_IMPORT_LIMITS } from '../import/pdfImportLimits';
 import Button from '@/components/ui/Button';
 import { DialogSurface } from '@/components/ui/Dialog';
+import { countLabel } from '@/utils/format';
 
 interface PdfImportOptionsDialogProps {
   preflight: PdfImportPreflight;
@@ -29,7 +30,7 @@ export default function PdfImportOptionsDialog({
     <DialogSurface onClose={onCancel} onBackdropClose={() => {}} labelledBy="pdf-import-options-title" className="max-w-md p-5">
         <h2 id="pdf-import-options-title" className="text-md font-semibold">Importar PDF</h2>
         <p className="mt-1 text-sm text-[var(--cv-text-muted)]">
-          {preflight.pageCount} páginas detectadas. Selecciona el rango editable.
+          {countLabel(preflight.pageCount, 'página detectada', 'páginas detectadas')}. Selecciona el rango editable.
         </p>
         <div className="mt-4 grid grid-cols-2 gap-3">
           <label className="text-sm">

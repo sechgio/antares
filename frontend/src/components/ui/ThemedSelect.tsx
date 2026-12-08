@@ -222,7 +222,7 @@ export default function ThemedSelect({
           panelRef={menuRef}
           ariaLabel={ariaLabel}
           position={menuBox}
-          className="fixed z-menu-raised overflow-y-auto rounded-lg border p-1 shadow-lg custom-scrollbar"
+          className="agent-popover-in fixed z-menu-raised overflow-y-auto rounded-lg border p-1 shadow-lg custom-scrollbar"
           positionStyle={(position) => ({
             top: position.top,
             left: position.left,

@@ -226,7 +226,7 @@ async function admitToolCall(call, api, context) {
   const session = await requireSession(sessionId);
   const trialRead =
     (spec.kind === 'backend' && spec.delegable === true && !spec.gated) ||
-    ['task_plan', 'task_report'].includes(call.name);
+    ['task_plan', 'status_set', 'task_report'].includes(call.name);
   if (!trialRead) {
     const { harness, TasksDoc } = shared.state;
     const tasks = (await harness.snapshot(TasksDoc, context))?.tasks || {};

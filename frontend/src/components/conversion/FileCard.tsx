@@ -64,7 +64,7 @@ export default React.memo(function FileCard({ path, selected, isPrimary, onClick
 
         <Button variant="none" size="none"
           onClick={onRemove}
-          className={`absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-primary)] backdrop-blur-sm transition duration-200 hover:bg-[var(--accent-red)] hover:text-[var(--text-on-accent)] shadow-sm ${
+          className={`absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-primary)] backdrop-blur-sm transition duration-200 hover:bg-[var(--danger-fill)] hover:text-[var(--text-on-danger)] shadow-sm ${
             showRemove || isPrimary ? 'opacity-100' : 'opacity-0'
           }`}
           style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 60%, transparent)' }}

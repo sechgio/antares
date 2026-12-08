@@ -229,7 +229,14 @@ export default memo(function LeftSidebar({
       const originW = width;
       handle.setPointerCapture(event.pointerId);
       setResizing(true);
-      const raf = createGestureRaf((next: number) => onWidthChange(next));
+      const panel = handle.closest('aside');
+      const app = handle.closest<HTMLElement>('.canvas-app');
+      let latest = originW;
+      const raf = createGestureRaf((next: number) => {
+        latest = next;
+        if (panel) panel.style.width = `${next}px`;
+        app?.style.setProperty('--cv-left-panel-width', `${next}px`);
+      });
       const onMove = (ev: PointerEvent) => {
         raf.schedule(clampLeftPanelWidth(originW + (ev.clientX - originX)));
       };
@@ -240,6 +247,7 @@ export default memo(function LeftSidebar({
       };
       const onUp = () => {
         raf.flush();
+        if (latest !== originW) onWidthChange(latest);
         setResizing(false);
         try {
           handle.releasePointerCapture(event.pointerId);

@@ -566,7 +566,6 @@ function Artboard({
           frame.style.backfaceVisibility = 'hidden';
         }
         frame.style.transform = `scale(${z})`;
-        frame.style.setProperty('--cv-camera-zoom', String(z));
       }
       const pageLabel = pageLabelRef.current;
       if (pageLabel) {

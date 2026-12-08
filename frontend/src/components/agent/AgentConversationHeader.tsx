@@ -28,6 +28,7 @@ export function AgentConversationHeader({
   setIncognito,
   setAttentionInboxOpen,
   botPanel,
+  showActions = true,
 }: {
   transcript: ReturnType<typeof useAgentTranscript>;
   agentTools: ReturnType<typeof useAgentTools>;
@@ -44,12 +45,13 @@ export function AgentConversationHeader({
   setIncognito: (id: string, incognito: boolean) => Promise<void>;
   setAttentionInboxOpen: (open: boolean) => void;
   botPanel?: BotPanelControls;
+  showActions?: boolean;
 }) {
   const { context, messages, transcriptView, setTranscriptView, setHistorySearchOpen, setCredentialsOpen, hasArtifacts, setArtifactShelfOpen } = transcript;
   const { toolsMenu, setToolsQuery, setToolsFilter, toolCount } = agentTools;
   return (
     <>
-      {session && (
+      {session && showActions && (
         <header className="flex min-h-11 shrink-0 items-center gap-x-2 px-4 pb-2 pt-3 md:py-0">
           <div className="flex h-8 min-w-0 flex-1 items-center md:pl-8">
             <span title={session.title} className="truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">

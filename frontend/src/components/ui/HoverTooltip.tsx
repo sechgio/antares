@@ -3,6 +3,7 @@ import {
   cloneElement,
   isValidElement,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -119,6 +120,73 @@ function hasTooltipLabel(label: ReactNode): boolean {
   return true;
 }
 
+const OPEN_DELAY_MS = 400;
+const WARM_WINDOW_MS = 300;
+const POINTER_FOCUS_MS = 500;
+let openCount = 0;
+let warmUntil = 0;
+
+// Al recorrer una toolbar, el siguiente tooltip aparece sin espera ni fundido.
+function isWarm(): boolean {
+  return openCount > 0 || Date.now() < warmUntil;
+}
+
+function useTooltipOpen(canShow: boolean) {
+  const [state, setState] = useState({ open: false, instant: false });
+  const timer = useRef<number | undefined>(undefined);
+  const openRef = useRef(false);
+  const pointerDownAt = useRef(-Infinity);
+
+  const setOpen = useCallback((open: boolean, instant: boolean) => {
+    if (open !== openRef.current) {
+      openCount += open ? 1 : -1;
+      if (!open) warmUntil = Date.now() + WARM_WINDOW_MS;
+      openRef.current = open;
+    }
+    setState((prev) => (prev.open === open && prev.instant === instant ? prev : { open, instant }));
+  }, []);
+
+  const hide = useCallback(() => {
+    window.clearTimeout(timer.current);
+    setOpen(false, false);
+  }, [setOpen]);
+
+  const showOnHover = useCallback(() => {
+    if (!canShow || openRef.current) return;
+    window.clearTimeout(timer.current);
+    if (isWarm()) {
+      setOpen(true, true);
+      return;
+    }
+    timer.current = window.setTimeout(() => setOpen(true, false), OPEN_DELAY_MS);
+  }, [canShow, setOpen]);
+
+  // El foco que provoca un clic no reabre el tooltip; el foco por teclado sí.
+  const showOnFocus = useCallback(() => {
+    if (!canShow || Date.now() - pointerDownAt.current < POINTER_FOCUS_MS) return;
+    window.clearTimeout(timer.current);
+    setOpen(true, isWarm());
+  }, [canShow, setOpen]);
+
+  const onPointerDown = useCallback(() => {
+    pointerDownAt.current = Date.now();
+    hide();
+  }, [hide]);
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current);
+      if (openRef.current) {
+        openCount -= 1;
+        openRef.current = false;
+      }
+    },
+    [],
+  );
+
+  return { open: state.open, instant: state.instant, showOnHover, showOnFocus, hide, onPointerDown };
+}
+
 function useTooltipPosition(
   active: boolean,
   placement: Placement,
@@ -177,6 +245,7 @@ function TooltipBubble({
   caretOffset,
   coords,
   visible,
+  instant,
   tipRef,
 }: {
   label: ReactNode;
@@ -185,6 +254,7 @@ function TooltipBubble({
   caretOffset: number;
   coords: CSSProperties | null;
   visible: boolean;
+  instant: boolean;
   tipRef: RefObject<HTMLDivElement | null>;
 }) {
   const caretStyle: CSSProperties =
@@ -199,7 +269,7 @@ function TooltipBubble({
       className={cn(
         'fixed',
         TOOLTIP_SURFACE,
-        'transition-opacity duration-100 ease-[var(--ease-out)] motion-reduce:transition-none',
+        !instant && 'transition-opacity duration-100 ease-[var(--ease-out)] motion-reduce:transition-none',
         visible && coords ? 'opacity-100' : 'opacity-0',
       )}
       style={coords ?? { top: 0, left: 0 }}
@@ -226,31 +296,28 @@ export function HoverTooltip({
 }) {
   const markerRef = useRef<HTMLSpanElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
   const getTrigger = useCallback(() => markerRef.current?.parentElement ?? null, []);
   const canShow = hasTooltipLabel(label);
+  const { open, instant, showOnHover, showOnFocus, hide, onPointerDown } = useTooltipOpen(canShow);
   const active = open && canShow;
   const { coords, resolvedPlacement, caretOffset } = useTooltipPosition(active, placement, getTrigger, tipRef);
 
   useLayoutEffect(() => {
     const parent = markerRef.current?.parentElement;
     if (!parent) return;
-    const show = () => {
-      if (!hasTooltipLabel(label)) return;
-      setOpen(true);
-    };
-    const hide = () => setOpen(false);
-    parent.addEventListener('mouseenter', show);
+    parent.addEventListener('mouseenter', showOnHover);
     parent.addEventListener('mouseleave', hide);
-    parent.addEventListener('focusin', show);
+    parent.addEventListener('focusin', showOnFocus);
     parent.addEventListener('focusout', hide);
+    parent.addEventListener('pointerdown', onPointerDown);
     return () => {
-      parent.removeEventListener('mouseenter', show);
+      parent.removeEventListener('mouseenter', showOnHover);
       parent.removeEventListener('mouseleave', hide);
-      parent.removeEventListener('focusin', show);
+      parent.removeEventListener('focusin', showOnFocus);
       parent.removeEventListener('focusout', hide);
+      parent.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [label]);
+  }, [showOnHover, showOnFocus, hide, onPointerDown]);
 
   return (
     <>
@@ -264,6 +331,7 @@ export function HoverTooltip({
               caretOffset={caretOffset}
               coords={coords}
               visible={open}
+              instant={instant}
               tipRef={tipRef}
             />,
             document.body,
@@ -290,9 +358,9 @@ export function WithHoverTooltip({
 }) {
   const triggerRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
   const getTrigger = useCallback(() => triggerRef.current, []);
   const canShow = hasTooltipLabel(label);
+  const { open, instant, showOnHover, showOnFocus, hide, onPointerDown } = useTooltipOpen(canShow);
   const active = open && canShow;
   const { coords, resolvedPlacement, caretOffset } = useTooltipPosition(active, placement, getTrigger, tipRef);
 
@@ -301,21 +369,16 @@ export function WithHoverTooltip({
     ? cloneElement(child as ReactElement<{ title?: string }>, { title: undefined })
     : child;
 
-  const show = () => {
-    if (!canShow) return;
-    setOpen(true);
-  };
-  const hide = () => setOpen(false);
-
   return (
     <div
       ref={triggerRef}
       className={triggerClass(className)}
       style={style}
-      onMouseEnter={show}
+      onMouseEnter={showOnHover}
       onMouseLeave={hide}
-      onFocus={show}
+      onFocus={showOnFocus}
       onBlur={hide}
+      onPointerDown={onPointerDown}
     >
       {cleaned}
       {active
@@ -327,6 +390,7 @@ export function WithHoverTooltip({
               caretOffset={caretOffset}
               coords={coords}
               visible={open}
+              instant={instant}
               tipRef={tipRef}
             />,
             document.body,

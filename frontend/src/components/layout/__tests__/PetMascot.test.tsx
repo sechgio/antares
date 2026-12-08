@@ -34,20 +34,13 @@ describe('PetMascot', () => {
     expect(mascot.style.width).toBe(`${192 * 1.25}px`);
   });
 
-  it('does not commit React renders for each autonomous movement frame', async () => {
+  it('walks with a compositor animation instead of per-frame React renders', async () => {
     localStorage.setItem('petdex_enabled', 'true');
-    localStorage.setItem('petdex_pet_spritesheet', 'https://assets.petdex.dev/pets/belayer-cat-7fa042c8b542/sprite.webp');
-
-    const frames = new Map<number, FrameRequestCallback>();
-    let nextFrameId = 1;
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-      const frameId = nextFrameId++;
-      frames.set(frameId, callback);
-      return frameId;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (frameId: number) => {
-      frames.delete(frameId);
-    });
+    localStorage.setItem('petdex_pos_x', '500');
+    localStorage.setItem('petdex_pos_y', '100');
+    const animation = { currentTime: 1000, onfinish: null, cancel: vi.fn() };
+    const animate = vi.fn(() => animation);
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
 
     let commitCount = 0;
     render(
@@ -57,28 +50,23 @@ describe('PetMascot', () => {
     );
 
     const mascot = await screen.findByTestId('pet-mascot-container');
-    const runNextFrame = (time: number) => {
-      const pending = [...frames.values()];
-      frames.clear();
-      expect(pending).toHaveLength(1);
-      act(() => pending[0](time));
-    };
+    await waitFor(() => expect(animate).toHaveBeenCalledTimes(1));
+    const [keyframes, options] = animate.mock.calls[0] as unknown as [Keyframe[], KeyframeAnimationOptions];
+    expect(keyframes[0].transform).toBe('translate3d(500px, 100px, 0)');
+    expect(keyframes[1].transform).toBe('translate3d(0px, 100px, 0)');
+    expect(options).toMatchObject({ easing: 'linear', fill: 'forwards' });
+    expect(screen.getByTestId('pet-mascot-sprite').className).toContain('pet-mascot-frames');
 
-    const initialCommitCount = commitCount;
-    const firstFrameTime = performance.now() + 16.7;
-    for (let frame = 1; frame <= 8; frame += 1) {
-      runNextFrame(firstFrameTime + frame * 16.7);
-    }
+    const commitsWhileWalking = commitCount;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(commitCount).toBe(commitsWhileWalking);
 
-    const walkingCommitCount = commitCount;
-    const walkingTransform = mascot.style.transform;
-    runNextFrame(firstFrameTime + 9 * 16.7);
-    runNextFrame(firstFrameTime + 10 * 16.7);
-    runNextFrame(firstFrameTime + 11 * 16.7);
+    fireEvent.mouseEnter(mascot);
+    const walkedX = 500 - (12 / 130) * 1000;
+    expect(animation.cancel).toHaveBeenCalled();
+    expect(mascot.style.transform).toBe(`translate3d(${walkedX}px, 100px, 0)`);
 
-    expect(commitCount).toBe(walkingCommitCount);
-    expect(mascot.style.transform).not.toBe(walkingTransform);
-    expect(commitCount).toBeGreaterThan(initialCommitCount);
+    Reflect.deleteProperty(HTMLElement.prototype, 'animate');
   });
 
   it('triggers reaction animation on mouse hover', async () => {
@@ -92,7 +80,7 @@ describe('PetMascot', () => {
     fireEvent.mouseEnter(mascot);
 
     await waitFor(() => {
-      const sprite = mascot.firstChild as HTMLDivElement;
+      const sprite = screen.getByTestId('pet-mascot-sprite');
       expect(sprite.style.backgroundPosition).toContain('-624px');
     });
   });
@@ -108,7 +96,7 @@ describe('PetMascot', () => {
     fireEvent.click(mascot);
 
     await waitFor(() => {
-      const sprite = mascot.firstChild as HTMLDivElement;
+      const sprite = screen.getByTestId('pet-mascot-sprite');
       expect(sprite.style.backgroundPosition).toContain('-832px');
     });
   });
@@ -149,7 +137,7 @@ describe('PetMascot', () => {
     fireEvent.pointerUp(window, { clientX: 200, clientY: 200, pointerId: 1 });
     fireEvent.click(mascot);
 
-    const sprite = mascot.firstChild as HTMLDivElement;
+    const sprite = screen.getByTestId('pet-mascot-sprite');
     expect(sprite.style.backgroundPosition).not.toContain('-832px');
   });
 

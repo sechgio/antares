@@ -60,7 +60,7 @@ export default function TitleBar() {
           <Button variant="none" size="none"
             aria-label="Cerrar"
             onClick={() => handleWindowAction('closeWindow')}
-            className={cn(WINDOW_BUTTON, 'hover:bg-[var(--accent-red)] hover:text-[var(--text-on-accent)]')}
+            className={cn(WINDOW_BUTTON, 'hover:bg-[var(--danger-fill)] hover:text-[var(--text-on-danger)]')}
           >
             <X size={16} />
           </Button>

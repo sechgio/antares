@@ -31,9 +31,16 @@
       }
     }
     root.dataset.theme = isLightMode ? 'light' : 'dark';
+    root.style.colorScheme = root.dataset.theme;
     var density = localStorage.getItem('hc_theme_density');
     if (density) {
       root.dataset.themeDensity = density;
+    }
+    var api = window.electronAPI;
+    if (api && api.setWindowBackground) {
+      var cachedBg = vars && vars['--bg-base'];
+      var bg = /^#[0-9a-fA-F]{6}$/.test(cachedBg) ? cachedBg : isLightMode ? '#FCFCFC' : '#121212';
+      api.setWindowBackground(bg).catch(function () {});
     }
   } catch (e) {}
 })();

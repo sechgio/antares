@@ -1,4 +1,4 @@
-import React, { useState, Suspense, useCallback, useEffect, startTransition } from 'react';
+import React, { useState, Suspense, useCallback, useEffect, useRef, startTransition } from 'react';
 import Sidebar from './components/layout/Sidebar';
 import TitleBar from './components/layout/TitleBar';
 import { ToastProvider, useToast } from './hooks/useToast';
@@ -12,6 +12,7 @@ import { AuthProvider, useAuth } from './auth/AuthContext';
 import EspaciosAuthSkeleton from './components/espacios/components/EspaciosAuthSkeleton';
 import { subscribeHistoryReexecute } from './components/history/historyEvents';
 import { agentApi } from './api/agentApi';
+import { useTranscriptCacheOwner } from './components/agent/transcriptCache';
 import { api, onNotify } from './api';
 import { acknowledgeCanvasFlush, hasCanvasFlushOwner } from './utils/ackCanvasFlush';
 import { reportFrontendError } from './utils/observability';
@@ -205,6 +206,7 @@ function isRendererToolNotification(method: string, params: unknown): params is 
 function AppContent() {
   const { addToast } = useToast();
   const { user, loading: authLoading } = useAuth();
+  useTranscriptCacheOwner(user);
   const [activeTab, setActiveTab] = useState<TabId>(DEFAULT_TAB);
   const [canvasMounted, setCanvasMounted] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -213,8 +215,16 @@ function AppContent() {
   const [settingsSection, setSettingsSection] = useState<ConfigSectionId>('appearance');
   const [petEnabled, setPetEnabled] = useState(isPetMascotEnabled);
   const stickyNotesEnabled = usePluginEnabled('sticky-notes');
+  const agentSessionsAtEntry = useRef<ReturnType<typeof agentApi.agentSessionsList> | undefined>(undefined);
+  const getInitialAgentSessions = useCallback(() => agentSessionsAtEntry.current, []);
 
   const handleTabChange = useCallback((tab: TabId) => {
+    if (tab !== 'agent') {
+      agentSessionsAtEntry.current = undefined;
+    } else if (!agentSessionsAtEntry.current) {
+      agentSessionsAtEntry.current = agentApi.agentSessionsList(true);
+      void agentSessionsAtEntry.current.catch(() => {});
+    }
     startTransition(() => {
       if (tab === 'canvas') setCanvasMounted(true);
       setActiveTab(tab);
@@ -366,6 +376,7 @@ function AppContent() {
 
   useEffect(() => {
     return subscribeHistoryReexecute(() => {
+      agentSessionsAtEntry.current = undefined;
       setActiveTab('convert');
       setSettingsOpen(false);
     });
@@ -402,7 +413,7 @@ function AppContent() {
               ) : (
                 <Suspense
                   fallback={
-                    <div className="flex h-full items-center justify-center text-base text-[var(--text-muted)]">
+                    <div className="loading-reveal flex h-full items-center justify-center text-base text-[var(--text-muted)]">
                       Cargando...
                     </div>
                   }
@@ -441,7 +452,11 @@ function AppContent() {
                     <div className={`h-full min-h-0 ${isFullBleed ? 'overflow-hidden' : 'overflow-y-auto px-6 py-4 [scrollbar-gutter:stable]'}`}>
                       <ErrorBoundary key={activeTab} view={activeTab}>
                         {activeTab === 'agent' ? (
-                          <AgentView onConfigureProvider={openProvidersSection} onOpenModule={openAgentModule} />
+                          <AgentView
+                            getInitialSessions={getInitialAgentSessions}
+                            onConfigureProvider={openProvidersSection}
+                            onOpenModule={openAgentModule}
+                          />
                         ) : (
                           <ActiveView />
                         )}

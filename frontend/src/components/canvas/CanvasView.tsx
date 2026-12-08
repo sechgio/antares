@@ -15,6 +15,7 @@ import CanvasPresenceBadge from './editor/CanvasPresenceBadge';
 import BottomToolbar from './editor/BottomToolbar';
 import ContextMenu, { type CanvasContextMenuState } from './editor/ContextMenu';
 import CommandPalette from './editor/CommandPalette';
+import FindReplaceBar from './editor/FindReplaceBar';
 import DesignStage, { type ViewportNavApi } from './editor/DesignStage';
 import LeftSidebar from './editor/LeftSidebar';
 import PreviewViewport from './editor/PreviewViewport';
@@ -202,6 +203,8 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
   const [contextMenu, setContextMenu] = useState<CanvasContextMenuState | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const openFind = useCallback(() => setFindOpen(true), []);
   const propsClipboardRef = useRef<Partial<LayerCssVars> | null>(null);
   const [enteredGroupId, setEnteredGroupId] = useState<string | null>(null);
   const [eyedropperActive, setEyedropperActive] = useState(false);
@@ -1206,6 +1209,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     setTool,
     setRenameRequest,
     setPaletteOpen,
+    openFind,
     setShowShortcuts,
     setEyedropperActive,
     setContextMenu,
@@ -1410,6 +1414,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     onRemovePage,
     onRenamePage,
     zoomToFit,
+    openFind,
     zoomToSelection,
     toggleBothPanels,
     togglePreview,
@@ -1639,6 +1644,14 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
                 onClose={() => setContextMenu(null)}
               />
             )}
+            {findOpen && (
+              <FindReplaceBar
+                layers={history.document.layers}
+                onReveal={(match) => onSelectLayerById(match.layerId)}
+                onReplaceLayers={setAllLayers}
+                onClose={() => setFindOpen(false)}
+              />
+            )}
             {palette && (
               <CommandPalette
                 commands={palette.commands}
@@ -1798,7 +1811,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
         </div>
         )
       ) : (
-        <Suspense fallback={<div className="canvas-app canvas-loading">Cargando generador…</div>}>
+        <Suspense fallback={<div className="canvas-app canvas-loading loading-reveal">Cargando generador…</div>}>
           <GeneratePanel document={history.document} runCloudSync={runCloudSync} />
         </Suspense>
       )}

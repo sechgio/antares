@@ -128,7 +128,7 @@ export function RowSkeletons({
   heading?: boolean;
 }) {
   return (
-    <div aria-label={label} className="mt-4">
+    <div aria-label={label} className="loading-reveal mt-4">
       {heading && (
         <div className="mb-1.5 flex h-6 items-center">
           <div className="h-3.5 w-24 animate-pulse rounded bg-[var(--bg-input)]" />

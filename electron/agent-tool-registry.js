@@ -20,8 +20,23 @@ const MAX_LOADED_TOOLS = 25;
 
 const MAX_DEFAULT_TOOLS = 102;
 
+let backendCatalog = null;
+
+async function backendToolSpecs() {
+  const reply = await bridge('agent_internal_tools', backendCatalog ? { revision: backendCatalog.revision } : {});
+  if (reply.unchanged && backendCatalog && reply.revision === backendCatalog.revision) {
+    return { ...reply, tools: backendCatalog.tools.map((tool) => ({ ...tool })) };
+  }
+  if (reply.unchanged) {
+    backendCatalog = null;
+    return backendToolSpecs();
+  }
+  backendCatalog = reply.revision ? { revision: reply.revision, tools: reply.tools.map((tool) => ({ ...tool })) } : null;
+  return reply;
+}
+
 async function allToolSpecs() {
-  const { tools, credential_redaction } = await bridge('agent_internal_tools', {});
+  const { tools, credential_redaction } = await backendToolSpecs();
   shared.credentialRedaction = credential_redaction === true;
   for (const tool of tools) {
     if (tool.delegable === undefined) tool.delegable = tool.kind === 'backend' && tool.replay_safe === true;

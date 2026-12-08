@@ -75,6 +75,17 @@ function readNullableString(
   return fallback;
 }
 
+// Uploads are always data: URLs; any other string is a bundled asset URL from an
+// older build, which may no longer exist, so it resolves to the current default.
+function readImageSlot(
+  record: Record<string, unknown> | null,
+  key: string,
+  fallback: string | null,
+): string | null {
+  const value = readNullableString(record, key, fallback);
+  return value === null || value.startsWith("data:") ? value : fallback;
+}
+
 function isBulletStyle(value: unknown): value is BulletStyle {
   return typeof value === "string" && BULLET_STYLES.has(value as BulletStyle);
 }
@@ -123,16 +134,16 @@ function normalizeRecord(value: unknown): FlyerRecord | null {
 function normalizeBrand(value: unknown): BrandConfig {
   const brand = asRecord(value);
   return {
-    logoIzquierdo: readNullableString(brand, "logoIzquierdo", DEFAULT_BRAND.logoIzquierdo),
-    logoDerecho: readNullableString(brand, "logoDerecho", DEFAULT_BRAND.logoDerecho),
+    logoIzquierdo: readImageSlot(brand, "logoIzquierdo", DEFAULT_BRAND.logoIzquierdo),
+    logoDerecho: readImageSlot(brand, "logoDerecho", DEFAULT_BRAND.logoDerecho),
   };
 }
 
 function normalizeFooter(value: unknown): FooterConfig {
   const footer = asRecord(value);
   return {
-    logoOperativo: readNullableString(footer, "logoOperativo", DEFAULT_FOOTER.logoOperativo),
-    servicioAgua: readNullableString(footer, "servicioAgua", DEFAULT_FOOTER.servicioAgua),
+    logoOperativo: readImageSlot(footer, "logoOperativo", DEFAULT_FOOTER.logoOperativo),
+    servicioAgua: readImageSlot(footer, "servicioAgua", DEFAULT_FOOTER.servicioAgua),
   };
 }
 

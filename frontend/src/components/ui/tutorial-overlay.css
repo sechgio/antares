@@ -14,24 +14,29 @@
     border: 2px solid var(--accent-primary);
     border-radius: var(--radius-xl);
     z-index: var(--z-tutorial);
+    box-shadow:
+        0 0 0 4px color-mix(in srgb, var(--accent-primary) 15%, transparent),
+        0 0 15px var(--accent-primary),
+        inset 0 0 8px var(--accent-primary);
+}
+
+/* El pulso anima solo la opacidad de una capa con la sombra final: animar box-shadow repinta cada frame. */
+.tutorial-spotlight-ring::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: inherit;
+    box-shadow:
+        0 0 0 8px color-mix(in srgb, var(--accent-primary) 35%, transparent),
+        0 0 25px var(--accent-primary),
+        inset 0 0 14px var(--accent-primary);
+    opacity: 0;
     animation: tutorial-spotlight-pulse 2s infinite ease-in-out;
 }
 
 @keyframes tutorial-spotlight-pulse {
-    0%,
-    100% {
-        box-shadow:
-            0 0 0 4px color-mix(in srgb, var(--accent-primary) 15%, transparent),
-            0 0 15px var(--accent-primary),
-            inset 0 0 8px var(--accent-primary);
-        border-color: var(--accent-primary);
-    }
     50% {
-        box-shadow:
-            0 0 0 8px color-mix(in srgb, var(--accent-primary) 35%, transparent),
-            0 0 25px var(--accent-primary),
-            inset 0 0 14px var(--accent-primary);
-        border-color: color-mix(in srgb, var(--accent-primary) 80%, white);
+        opacity: 1;
     }
 }
 
@@ -96,7 +101,9 @@
 }
 
 .tutorial-progress-fill {
+    width: 100%;
     height: 100%;
+    transform-origin: left center;
     background: var(--accent-primary);
     border-radius: var(--radius-sm);
 }
@@ -250,7 +257,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .tutorial-spotlight-ring,
+    .tutorial-spotlight-ring::after,
     .tutorial-trigger-btn svg {
         animation: none;
     }

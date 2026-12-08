@@ -569,6 +569,66 @@ def test_success_resets_backoff_and_reports_healthy(mcp_root, monkeypatch):
     assert entry["backoff_seconds"] == 0
 
 
+def test_expired_agent_catalog_answers_at_once_and_refreshes_in_background(mcp_root, monkeypatch):
+    monkeypatch.setattr(mcp_servers, "_tools_cache", {})
+    monkeypatch.setattr(mcp_servers, "_tools_status", {})
+    monkeypatch.setattr(mcp_servers, "_tools_refreshing", set())
+    server = mcp_servers.add_server("Lento", "http", url="https://example.test/mcp")
+    monkeypatch.setattr(mcp_client, "list_tools_http", lambda *args: [{"name": "viejo"}])
+    assert [t["name"] for t in mcp_servers.catalog_tools(server["id"])] == ["viejo"]
+    stamp, tools = mcp_servers._tools_cache[server["id"]]
+    mcp_servers._tools_cache[server["id"]] = (stamp - mcp_servers._TOOLS_TTL_S - 1, tools)
+    release = threading.Event()
+
+    def slow(*args):
+        assert release.wait(5)
+        return [{"name": "nuevo"}]
+
+    monkeypatch.setattr(mcp_client, "list_tools_http", slow)
+    started = time.monotonic()
+    assert [t["name"] for t in mcp_servers.catalog_tools(server["id"])] == ["viejo"]
+    assert [t["name"] for t in mcp_servers.catalog_tools(server["id"])] == ["viejo"]
+    assert time.monotonic() - started < 1, "el envío no espera a la red con una caché caducada"
+    release.set()
+    deadline = time.monotonic() + 5
+    while server["id"] in mcp_servers._tools_refreshing and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert [t["name"] for t in mcp_servers.catalog_tools(server["id"])] == ["nuevo"]
+
+
+def test_failed_background_refresh_stops_announcing_stale_tools(mcp_root, monkeypatch):
+    monkeypatch.setattr(mcp_servers, "_tools_cache", {})
+    monkeypatch.setattr(mcp_servers, "_tools_status", {})
+    monkeypatch.setattr(mcp_servers, "_tools_refreshing", set())
+    server = mcp_servers.add_server("Caído", "http", url="https://example.test/mcp")
+    mcp_servers._tools_cache[server["id"]] = (time.time() - mcp_servers._TOOLS_TTL_S - 1, [{"name": "viejo"}])
+    monkeypatch.setattr(mcp_client, "list_tools_http", lambda *args: (_ for _ in ()).throw(RuntimeError("caído")))
+    assert [t["name"] for t in mcp_servers.catalog_tools(server["id"])] == ["viejo"]
+    deadline = time.monotonic() + 5
+    while server["id"] in mcp_servers._tools_refreshing and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert server["id"] not in mcp_servers._tools_cache
+    with pytest.raises(ValueError, match="caído"):
+        mcp_servers.catalog_tools(server["id"])
+
+
+def test_tool_catalog_revision_tracks_every_announced_input(mcp_root, monkeypatch):
+    monkeypatch.setattr(mcp_servers, "_tools_cache", {})
+    monkeypatch.setattr(mcp_servers, "_tools_status", {})
+    monkeypatch.setattr(mcp_servers, "_tools_refreshing", set())
+    server = mcp_servers.add_server("Huella", "http", url="https://example.test/mcp")
+    assert mcp_servers.catalog_revision() is None, "sin caché la lista debe consultarse"
+    monkeypatch.setattr(mcp_client, "list_tools_http", lambda *args: [{"name": "uno"}])
+    mcp_servers.list_tools(server["id"])
+    first = mcp_servers.catalog_revision()
+    assert first and mcp_servers.catalog_revision() == first
+    mcp_servers.set_tool_enabled(server["id"], "uno", False)
+    assert mcp_servers.catalog_revision() not in (None, first), "desactivar una herramienta cambia la huella"
+    stamp, tools = mcp_servers._tools_cache[server["id"]]
+    mcp_servers._tools_cache[server["id"]] = (stamp - mcp_servers._TOOLS_TTL_S - 1, tools)
+    assert mcp_servers.catalog_revision() is None, "una caché caducada obliga a recalcular"
+
+
 def test_backoff_seconds_are_capped():
     from backend.core.integrations import connector_states
 

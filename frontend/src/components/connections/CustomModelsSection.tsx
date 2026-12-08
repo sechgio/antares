@@ -339,7 +339,7 @@ function CustomModelEditor({
         aria-modal="true"
         aria-labelledby={`${baseId}-title`}
         tabIndex={-1}
-        className="flex max-h-[min(90vh,720px)] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--bg-base)] animate-scale-in"
+        className="flex max-h-[min(90vh,720px)] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg animate-scale-in"
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !form.saving) {
             event.stopPropagation();
@@ -659,14 +659,11 @@ export default function CustomModelsSection({
 
   return (
     <section className="mt-8" aria-label="Modelos personalizados">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-md font-semibold text-[var(--text-primary)]">
             Modelos personalizados · {providers.length}
           </h3>
-          <p className="mt-1 max-w-2xl text-sm text-[var(--text-secondary)]">
-            Usa modelos con tus propias claves. Las claves se guardan cifradas en este equipo y aparecen en el selector de modelos del Agente.
-          </p>
         </div>
         <Button size="sm" variant="primary" onClick={openCreate}>
           <Plus size={14} />
@@ -778,7 +775,7 @@ export default function CustomModelsSection({
         </ul>
       ) : (
         <p className="mt-4 rounded-xl border border-dashed border-[var(--border-subtle)] px-4 py-6 text-center text-sm text-[var(--text-muted)]">
-          Todavía no hay modelos personalizados. Añade uno para usar tus propias claves en el Agente.
+          Sin modelos personalizados.
         </p>
       )}
 

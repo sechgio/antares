@@ -28,7 +28,7 @@ export default function RunDetail({ run, onReexecute, onDelete }: RunDetailProps
   const successRate = total > 0 ? Math.round((run.ok_count / total) * 100) : 100;
 
   return (
-    <div className="p-6 sm:p-8 space-y-6 animate-fade-in max-w-[860px] mx-auto">
+    <div className="space-y-4 pb-2 animate-fade-in">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2 mb-1.5">
@@ -37,7 +37,7 @@ export default function RunDetail({ run, onReexecute, onDelete }: RunDetailProps
               {t(meta.labelKey)}
             </span>
           </div>
-          <h3 className="text-xl font-semibold leading-tight text-[var(--text-primary)]">
+          <h3 className="text-lg font-semibold leading-tight text-[var(--text-primary)]">
             {t('history.execution', { id: run.id })}
           </h3>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
@@ -85,7 +85,7 @@ export default function RunDetail({ run, onReexecute, onDelete }: RunDetailProps
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {stats.map((stat) => (
-          <div key={stat.label} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 transition-colors hover:border-[var(--border-medium)]">
+          <div key={stat.label} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5">
             <div className="eyebrow mb-1.5">{stat.label}</div>
             <div className={`text-md font-semibold leading-tight ${stat.color || 'text-[var(--text-primary)]'}`}>{stat.value}</div>
           </div>

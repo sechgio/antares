@@ -93,6 +93,7 @@ function makeBridge() {
     revoked: [],
     attention: {},
     workspaceBySession: new Map(),
+    designBySession: new Map(),
   };
   const bridge = async (method, params) => {
     switch (method) {
@@ -120,6 +121,7 @@ function makeBridge() {
             files: state.grants.flatMap((g) => g.paths.map((p) => ({ path: p, folder: false }))),
             accounts: ['ana@example.com'],
             workspace: state.workspaceBySession.get(params.session_id) || null,
+            design_project: state.designBySession.get(params.session_id) || null,
           },
         };
       case 'agent_internal_grant_remove':
@@ -2496,122 +2498,47 @@ async function main() {
 
   {
     const { bridge } = makeBridge();
-    let seen = '';
     let requests = 0;
-    const dispatchedQuestions = [];
-    const onboardingBridge = async (method, params) => {
-      const result = await bridge(method, params);
-      if (method === 'agent_internal_dispatch' && params.name === 'ask_user') {
-        dispatchedQuestions.push(params.params.questions.map(({ id }) => id));
-      }
-      if (method === 'agent_internal_tools') {
-        result.tools.push({
-          name: 'ask_user',
-          kind: 'backend',
-          module: 'documents',
-          gated: false,
-          inputSchema: { type: 'object', properties: {} },
-        });
-      }
-      return result;
-    };
-    const purpose = { id: 'proposito', prompt: '¿Para qué te gustaría usar este agente principalmente?' };
-    const preferences = { id: 'preferencias', prompt: '¿Cómo prefieres que trabaje contigo?' };
-    const ask = (...questions) => fauxToolCall('ask_user', { questions });
-    const introduction = '¡Hola! Soy Revisor interactivo.';
-    const introduce = (context) => {
-      requests += 1;
-      seen = JSON.stringify(context.messages);
-      return requests === 1
-        ? fauxAssistantMessage([{ type: 'text', text: introduction }, ask(purpose, preferences)], { stopReason: 'toolUse' })
-        : fauxAssistantMessage(introduction);
-    };
-    const faux = await openFaux([
-      introduce,
-      fauxAssistantMessage([ask(purpose), ask(preferences)], { stopReason: 'toolUse' }),
-      fauxAssistantMessage([ask(preferences)], { stopReason: 'toolUse' }),
-      fauxAssistantMessage('Gracias por tus respuestas.'),
-      introduce,
-    ], onboardingBridge);
-    const { profile } = await runtime.handlers.agent_profile_save({
-      name: 'Revisor interactivo',
-      instructions: '',
-      tools: ['ask_user'],
-    });
-    assert(profile.instructions === '', 'el agente se guarda sin instrucciones permanentes');
-    const { session } = await runtime.handlers.agent_session_create({
-      provider: 'faux',
-      model: 'faux-1',
-      profile_id: profile.id,
-    });
-    assert(await waitFor(() => seen), 'el agente sin instrucciones arranca solo');
-    assert(await waitIdle(session.id), 'la presentación inicial termina');
-    deepStrictEqual(dispatchedQuestions, [['proposito'], ['preferencias']],
-      'la presentación solo despacha una pregunta por ronda aunque el modelo las agrupe');
+    await openFaux([
+      () => {
+        requests += 1;
+        return fauxAssistantMessage('Hola.');
+      },
+    ], bridge);
+    const { profile } = await runtime.handlers.agent_profile_save({ name: 'Revisor interactivo', instructions: '', tools: null });
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    assert(await waitIdle(session.id), 'el chat del agente nuevo queda listo');
+    assert(requests === 0, 'un agente guardado no arranca una presentación conversada: la hace la pantalla de bienvenida');
     assert(
-      seen.includes('¿Para qué te gustaría usar este agente principalmente?') &&
-        seen.includes('Programar y desplegar proyectos') &&
-        seen.includes('Organizar archivos y documentos') &&
-        seen.includes('Investigar y resumir información') &&
-        seen.includes('Automatizar tareas repetitivas') &&
-        seen.includes('Otra cosa'),
-      'el onboarding pregunta el propósito con opciones interactivas',
+      (await runtime.handlers.agent_messages_list({ session_id: session.id })).messages.length === 0,
+      'la conversación nueva abre vacía para mostrar la bienvenida',
     );
-    assert(
-      seen.includes('ask_user') &&
-        seen.includes('profile_onboarding_save') &&
-        seen.includes('confirmación explícita') &&
-        seen.includes('USER.md'),
-      'el onboarding usa la tarjeta de preguntas y prepara el guardado confirmado',
-    );
-    const transcript = await runtime.handlers.agent_messages_list({ session_id: session.id });
-    assert(
-      !transcript.messages.some((message) => message.role === 'user'),
-      'el arranque automático no aparece como un mensaje escrito por el usuario',
-    );
-    assert(
-      transcript.messages.some(
-        (message) => message.role === 'assistant' && message.content.includes('Revisor interactivo'),
-      ),
-      'el agente se presenta en la conversación nueva',
-    );
-    assert(requests === 1, 'la primera conversación lanza una sola presentación');
-    assert(!(await runtime.handlers.agent_profiles_list({})).profiles[0].onboarded_at,
-      'presentar al agente no completa su configuración');
-    const { session: retry } = await runtime.handlers.agent_session_create({
-      provider: 'faux',
-      model: 'faux-1',
-      profile_id: profile.id,
+    let rejected = '';
+    try {
+      await runtime.handlers.agent_profile_onboard({
+        id: profile.id,
+        identity: { name: profile.name, role: 'Revisor', tone: 'Directo' },
+        user: `token=${'x'.repeat(20)}`,
+      });
+    } catch (error) {
+      rejected = error.message;
+    }
+    assert(/secreto/.test(rejected), 'la bienvenida rechaza preferencias con secretos');
+    const { profile: onboarded } = await runtime.handlers.agent_profile_onboard({
+      id: profile.id,
+      identity: { name: profile.name, role: 'Revisor de código', tone: 'Directo y cercano' },
+      user: ['- Idioma: Español', '- Zona horaria: America/Lima'].join('\n'),
+      description: 'Revisa los cambios y propone correcciones.',
+      starter: 'Revisa los cambios de mi rama actual.',
     });
-    assert(await waitFor(() => requests === 2), 'el segundo chat retoma una presentación sin confirmar');
-    assert(await waitIdle(retry.id), 'la presentación retomada termina');
-    const { toolEnabled } = require('../electron/agent-tool-registry');
-    const { ctx } = require('../electron/agent-shared');
-    assert(await toolEnabled(retry.id, 'profile_onboarding_save', ctx()), 'la lista limitada permite guardar la presentación pendiente');
-    const { saveSessionOnboarding } = require('../electron/agent-profiles');
-    await saveSessionOnboarding(retry.id, {
-      confirmed: true,
-      identity: { name: profile.name, role: 'Revisor', tone: 'Claro' },
-      user: 'Prefiere informes breves',
-    });
-    assert(!(await toolEnabled(retry.id, 'profile_onboarding_save', ctx())), 'el guardado excepcional se cierra tras completar la presentación');
-    const { session: confirmed } = await runtime.handlers.agent_session_create({
-      provider: 'faux',
-      model: 'faux-1',
-      profile_id: profile.id,
-    });
-    assert(await waitIdle(confirmed.id), 'el chat del perfil confirmado está listo');
+    assert(onboarded.onboarded_at && /Rol: Revisor de código/.test(onboarded.identity), 'la bienvenida guarda IDENTITY');
+    assert(/America\/Lima/.test(onboarded.user), 'la bienvenida guarda USER');
     assert(
-      (await runtime.handlers.agent_messages_list({ session_id: confirmed.id })).messages.length === 0,
-      'el perfil confirmado abre sin repetir la presentación',
+      onboarded.description === 'Revisa los cambios y propone correcciones.' && onboarded.starter === 'Revisa los cambios de mi rama actual.',
+      'la bienvenida rellena la descripción y el mensaje inicial vacíos',
     );
-    faux.setResponses([
-      fauxAssistantMessage([ask(purpose, preferences)], { stopReason: 'toolUse' }),
-      fauxAssistantMessage('Gracias.'),
-    ]);
-    await runtime.handlers.agent_message_send({ session_id: confirmed.id, content: 'Pide los datos juntos' });
-    assert(await waitIdle(confirmed.id), 'la conversación normal permite responder un grupo');
-    deepStrictEqual(dispatchedQuestions.at(-1), ['proposito', 'preferencias']);
+    const listed = (await runtime.handlers.agent_profiles_list({})).profiles.find((item) => item.id === profile.id);
+    assert(listed.onboarded_at === onboarded.onboarded_at, 'la lista de agentes refleja la presentación guardada');
     await runtime.shutdown();
   }
 
@@ -3615,9 +3542,14 @@ async function main() {
       tools: [],
     });
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
-    const content = 'Colabora @Investigador con @"Revisor de PDFs" y consulta @sellador';
+    const content = `Colabora @bot:${researcher.id} con @"Revisor de PDFs" y consulta @sellador`;
     const response = await runtime.handlers.agent_message_send({ session_id: session.id, content });
     assert(await waitIdle(session.id), 'la colaboración mencionada termina');
+    assert(
+      (await runtime.handlers.agent_sessions_list()).sessions.find((item) => item.id === session.id).title ===
+        'Colabora @Investigador con @"Revisor de PDFs" y consulta @se',
+      'el título muestra el nombre del bot mencionado, no su identificador',
+    );
     assert(
       response.mentions.modules.join() === 'sellador' && response.mentions.unknown.length === 0,
       'los bots se resuelven aparte y se conservan las menciones de módulos',
@@ -4037,6 +3969,29 @@ async function main() {
     assert(await waitIdle(session.id), 'termina el turno sin raíz');
     assert(seen[3].includes('Sin carpeta de trabajo activa'), 'el siguiente turno deja de usar una raíz desactivada');
     runtime._internal.shared.dialog = null;
+    await runtime.shutdown();
+  }
+
+  {
+    const { bridge, state } = makeBridge();
+    const seen = [];
+    const reply = (context) => {
+      seen.push(JSON.stringify(context.messages));
+      return fauxAssistantMessage('ok');
+    };
+    await openFaux([reply, reply], bridge);
+    const design = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    state.designBySession.set(design.session.id, 'Landing X');
+    await runtime.handlers.agent_message_send({ session_id: design.session.id, content: 'crea una landing' });
+    assert(await waitIdle(design.session.id), 'termina el turno de Design');
+    assert(
+      seen[0].includes('proyecto de Design «Landing X»') && seen[0].includes('design_board_write'),
+      'una conversación de Design dibuja en su lienzo',
+    );
+    const plain = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_message_send({ session_id: plain.session.id, content: 'crea una landing' });
+    assert(await waitIdle(plain.session.id), 'termina el turno normal');
+    assert(!seen[1].includes('proyecto de Design'), 'el resto de conversaciones no recibe la nota de Design');
     await runtime.shutdown();
   }
 
@@ -6418,33 +6373,31 @@ async function main() {
         fauxAssistantMessage([fauxToolCall('write_effect', { path: 'informe.txt' })], { stopReason: 'toolUse' }),
         fauxAssistantMessage([fauxToolCall('write_effect', { path: 'anexo.txt' })], { stopReason: 'toolUse' }),
         fauxAssistantMessage('Listo, informe escrito.'),
-        fauxAssistantMessage([fauxToolCall('read_check', { path: 'informe.txt' })], { stopReason: 'toolUse' }),
-        fauxAssistantMessage('Verificado: el informe contiene los datos.'),
+        fauxAssistantMessage('Esta respuesta no debe pedirse.'),
       ],
       verifyBridge,
     );
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'escribe el informe' });
-    assert(await waitIdle(session.id), 'el turno con verificación de cierre termina');
+    assert(await waitIdle(session.id), 'el turno con cierre sin observar termina');
     const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
     const texts = listed.messages.filter((m) => m.role === 'assistant').map((m) => m.content);
     assert(
-      !texts.includes('Listo, informe escrito.') && texts.at(-1).startsWith('Verificado:'),
-      'el chat muestra solo el cierre verificado',
+      texts.at(-1).startsWith('Listo, informe escrito.') && texts.at(-1).includes('No volví a comprobar el resultado'),
+      'la respuesta ya mostrada se conserva y avisa de que no se volvió a comprobar',
     );
     assert(
       listed.messages.filter((m) => m.role === 'user').length === 1,
-      'la verificación de cierre no aparece como mensaje del usuario',
+      'no se inyecta una comprobación como mensaje del usuario',
     );
-    assert(faux.getPendingResponseCount() === 0, 'la verificación de cierre se pide una sola vez');
+    assert(faux.getPendingResponseCount() === 1, 'el modelo no reescribe la respuesta que el usuario ya vio');
     assert(await waitFor(() => released.length === 1), 'el navegador se libera al terminar el turno');
     assert(released[0] === session.id, 'se libera el navegador de esta conversación');
 
     faux.setResponses([
       fauxAssistantMessage([fauxToolCall('write_effect', { path: 'informe.txt' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage([fauxToolCall('write_effect', { path: 'anexo.txt' })], { stopReason: 'toolUse' }),
-      fauxAssistantMessage('Informe escrito.'),
       fauxAssistantMessage('Informe entregado.'),
     ]);
     const { session: resumed } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
@@ -6458,7 +6411,7 @@ async function main() {
     assert(await waitIdle(resumed.id), 'el turno reanudado termina sin volver a observar');
     const delivered = await runtime.handlers.agent_messages_list({ session_id: resumed.id });
     assert(
-      delivered.messages.at(-1).content === 'Informe entregado.' && !delivered.can_resume && !delivered.resumable,
+      delivered.messages.at(-1).content.startsWith('Informe entregado.') && !delivered.can_resume && !delivered.resumable,
       'una entrega final borra la continuación aunque las últimas acciones no se observaran',
     );
     browserRelease.mock.restore();

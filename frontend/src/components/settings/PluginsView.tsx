@@ -7,61 +7,83 @@ interface NativePluginDef {
   name: string;
   description: string;
   icon: LucideIcon;
+  group: 'tools' | 'music';
 }
 
 const NATIVE_PLUGINS: NativePluginDef[] = [
   {
     id: 'sticky-notes',
     name: 'Sticky Notes',
-    description: 'Notas adhesivas flotantes dentro de la ventana de Antares.',
+    description: 'Notas adhesivas flotantes dentro de la ventana.',
     icon: StickyNote,
+    group: 'tools',
   },
   {
     id: 'radio-live',
     name: 'Radio Live',
-    description: 'Radio en vivo en la barra de título.',
+    description: 'Emisoras en vivo.',
     icon: Radio,
+    group: 'music',
   },
   {
     id: 'spotify',
     name: 'Spotify',
-    description: 'Widget de Spotify en la barra de título.',
+    description: 'Controla tu reproducción de Spotify.',
     icon: Music,
+    group: 'music',
   },
   {
     id: 'audius',
     name: 'Audius',
-    description: 'Música de Audius en la barra de título. Gratis y sin suscripción.',
+    description: 'Música gratis y sin suscripción.',
     icon: Headphones,
+    group: 'music',
   },
   {
     id: 'jamendo',
     name: 'Jamendo',
-    description: 'Música Creative Commons de Jamendo en la barra de título.',
+    description: 'Música Creative Commons.',
     icon: Disc3,
+    group: 'music',
   },
   {
     id: 'archive',
     name: 'Archive',
-    description: 'Conciertos y netlabels de Internet Archive en la barra de título.',
+    description: 'Conciertos y netlabels de Internet Archive.',
     icon: Library,
+    group: 'music',
   },
 ];
+
+const GROUPS = [
+  { id: 'tools', label: 'Herramientas' },
+  { id: 'music', label: 'Música en la barra de título' },
+] as const;
+
+const SHORTCUTS: Partial<Record<PluginId, Array<[string, string]>>> = {
+  'sticky-notes': [['Ctrl+Shift+N', 'nueva nota'], ['Ctrl+Alt+S', 'recoger todas']],
+};
 
 function PluginRow({ plugin }: { plugin: NativePluginDef }) {
   const enabled = usePluginEnabled(plugin.id);
   const Icon = plugin.icon;
+  const shortcuts = SHORTCUTS[plugin.id];
   return (
-    <div
-      className="flex items-center gap-3 border-b border-[var(--border-subtle)] px-4 py-3 last:border-b-0"
-      data-testid={`plugin-row-${plugin.id}`}
-    >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-elevated)] text-[var(--accent-text)]">
-        <Icon size={17} strokeWidth={1.8} />
-      </span>
+    <div className="flex items-center gap-3 px-4 py-3" data-testid={`plugin-row-${plugin.id}`}>
+      <Icon size={18} strokeWidth={1.8} className="shrink-0 text-[var(--text-secondary)]" />
       <div className="min-w-0 flex-1">
-        <div className="text-base font-medium text-[var(--text-primary)]">{plugin.name}</div>
-        <div className="truncate text-sm text-[var(--text-muted)]">{plugin.description}</div>
+        <div className="text-sm font-medium text-[var(--text-primary)]">{plugin.name}</div>
+        <div className="truncate text-xs text-[var(--text-muted)]">{plugin.description}</div>
+        {shortcuts && (
+          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--text-muted)]">
+            {shortcuts.map(([keys, action]) => (
+              <span key={keys}>
+                <kbd className="rounded border border-[var(--border-subtle)] px-1 py-px font-mono text-2xs text-[var(--text-secondary)]">{keys}</kbd>{' '}
+                {action}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
       <Toggle
         checked={enabled}
@@ -74,19 +96,17 @@ function PluginRow({ plugin }: { plugin: NativePluginDef }) {
 
 export default function PluginsView() {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-6">
-      <p className="text-sm text-[var(--text-muted)]">
-        Activa o desactiva plugins de Antares. Los cambios se aplican al instante.
-      </p>
-      <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-        {NATIVE_PLUGINS.map((plugin) => (
-          <PluginRow key={plugin.id} plugin={plugin} />
-        ))}
-      </div>
-      <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-        Sticky Notes: <kbd className="rounded-sm bg-[var(--bg-elevated)] px-1 py-0.5 font-mono">Ctrl+Shift+N</kbd> nueva nota,{' '}
-        <kbd className="rounded-sm bg-[var(--bg-elevated)] px-1 py-0.5 font-mono">Ctrl+Alt+S</kbd> recoger todas.
-      </p>
+    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-5 px-6 pb-6">
+      {GROUPS.map((group) => (
+        <section key={group.id} aria-label={group.label}>
+          <h3 className="mb-2 text-sm font-medium text-[var(--text-secondary)]">{group.label}</h3>
+          <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            {NATIVE_PLUGINS.filter((plugin) => plugin.group === group.id).map((plugin) => (
+              <PluginRow key={plugin.id} plugin={plugin} />
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }

@@ -17,7 +17,7 @@ const profile: AgentProfile = {
 
 afterEach(() => vi.restoreAllMocks());
 
-it('suma el uso, filtra por Bot y rutina y exporta el subconjunto sin contenido', async () => {
+it('agrupa el uso por origen y por Bot, enfoca una serie y descarga solo esa', async () => {
   vi.spyOn(agentApi, 'agentUsageList').mockResolvedValue({
     rows: [
       { day: '2026-08-31', profile_id: 'p1', routine_id: 'r1', tokens: 80, unpriced_tokens: 0, cost_usd: 0.02 },
@@ -25,40 +25,35 @@ it('suma el uso, filtra por Bot y rutina y exporta el subconjunto sin contenido'
       { day: '2026-08-30', profile_id: '', routine_id: '', tokens: 20, unpriced_tokens: 20, cost_usd: null },
     ],
   });
-  vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({
-    queues: [],
-    tasks: [
-      {
-        id: 'r1',
-        session_id: 's1',
-        content: 'Resume el informe',
-        due_at: 1,
-        interval_ms: 60000,
-        status: 'pending',
-        created_at: 1,
-      },
-    ],
-  });
   const download = vi.spyOn(downloads, 'downloadBase64Blob').mockImplementation(() => {});
   const close = vi.fn();
   const configure = vi.fn();
   render(<UsagePanel profiles={[profile]} onClose={close} onConfigure={configure} />);
-  expect(await screen.findByText('150 tokens')).toBeInTheDocument();
-  expect(screen.getByText('Sin tarifa')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Filtrar por Bot' }));
-  fireEvent.click(screen.getByRole('option', { name: 'Revisor' }));
+
+  expect(await screen.findByText('$0,0300')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Tú/ })).toHaveTextContent('$0,0100');
+  expect(screen.getByRole('button', { name: /Rutinas/ })).toHaveTextContent('$0,0200');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Tokens' }));
+  expect(screen.getByText('150 tokens')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Por Bot' }));
+  fireEvent.click(screen.getByRole('button', { name: /Revisor/ }));
   expect(screen.getByText('130 tokens')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Configurar presupuesto' }));
   expect(configure).toHaveBeenCalledWith(profile);
-  fireEvent.click(screen.getByRole('button', { name: 'Filtrar por rutina' }));
-  fireEvent.click(await screen.findByRole('option', { name: 'Resume el informe' }));
-  expect(screen.getByText('80 tokens')).toBeInTheDocument();
-  expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2);
-  fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Descargar CSV' }));
+  expect(screen.getByRole('button', { name: 'CSV descargado' })).toBeInTheDocument();
+  const chart = screen.getByRole('img', { name: /Uso diario/ });
+  fireEvent.keyDown(chart, { key: 'ArrowLeft' });
+  expect(within(screen.getByRole('status')).getByText('Sin uso')).toBeInTheDocument();
   const [csv, filename] = download.mock.calls[0];
   expect(filename).toBe('uso-bots.csv');
   expect(atob(csv)).toBe(
-    'dia,bot_id,rutina_id,tokens,costo_usd,tokens_sin_tarifa\r\n"2026-08-31","p1","r1","80","0.020000000","0"',
+    'dia,bot_id,rutina_id,tokens,costo_usd,tokens_sin_tarifa\r\n' +
+      '"2026-08-31","p1","r1","80","0.020000000","0"\r\n' +
+      '"2026-08-30","p1","","50","0.010000000","0"',
   );
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(close).toHaveBeenCalledOnce();

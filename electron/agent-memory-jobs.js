@@ -14,10 +14,12 @@ const DREAM_CHECK_MS = 60 * 1000;
 const DREAM_MAX_TOKENS = 2048;
 const DREAM_MAX_ITEMS = 20;
 const CAPTURE_QUIET_MS = 4 * 60 * 1000;
+const CAPTURE_CHECK_MS = 60 * 1000;
 const CAPTURE_MAX_MESSAGES = 40;
 const CAPTURE_MAX_TOKENS = 1400;
 const SECRET_DISCLOSURE = /\b(?:password|contrase[ñn]a|secreto|api[-_ ]?key|token)\s*(?:es\b|[:=])/i;
 let capturing = null;
+let captureCheckAt = 0;
 const CAPTURE_PROMPT = [
   'Eres la fase de captura de la memoria local de un agente de Antares. Lees una conversación recién cerrada',
   'y extraes SOLO lo durable. No conversas con nadie: responde ÚNICAMENTE con un objeto JSON válido, sin texto',
@@ -397,7 +399,8 @@ async function captureDue(state, now, signal) {
 }
 
 function captureTick(state, now = Date.now()) {
-  if (capturing) return capturing;
+  if (capturing || now < captureCheckAt) return capturing;
+  captureCheckAt = now + CAPTURE_CHECK_MS;
   captureAbort = new AbortController();
   capturing = captureDue(state, now, captureAbort.signal)
     .catch((err) => console.warn('[agent] la captura de memoria falló:', err?.message))

@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Activity, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../../i18n';
 import { History, Palette, X, Users, PawPrint, Puzzle, Cpu, type LucideIcon } from 'lucide-react';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
@@ -7,18 +7,27 @@ import { useAuth } from '../../auth/AuthContext';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import Button from '@/components/ui/Button';
 
-const AppearanceView = React.lazy(() => import('./AppearanceView'));
-const HistoryView = React.lazy(() => import('../history/HistoryView'));
-const PanelView = React.lazy(() => import('./PanelView'));
-const PetdexView = React.lazy(() => import('./PetdexView'));
-const PluginsView = React.lazy(() => import('./PluginsView'));
-const ProvidersView = React.lazy(() => import('../connections/ProvidersView'));
+const SECTION_LOADERS = {
+  appearance: () => import('./AppearanceView'),
+  history: () => import('../history/HistoryView'),
+  panel: () => import('./PanelView'),
+  petdex: () => import('./PetdexView'),
+  plugins: () => import('./PluginsView'),
+  providers: () => import('../connections/ProvidersView'),
+} satisfies Record<ConfigSectionId, () => Promise<{ default: React.ComponentType }>>;
 
-const sectionFallback = (
-  <div className="flex h-full items-center justify-center text-sm text-[var(--text-muted)]">
-    Cargando...
-  </div>
-);
+const SECTION_VIEWS: Record<ConfigSectionId, React.LazyExoticComponent<React.ComponentType>> = {
+  appearance: React.lazy(SECTION_LOADERS.appearance),
+  history: React.lazy(SECTION_LOADERS.history),
+  panel: React.lazy(SECTION_LOADERS.panel),
+  petdex: React.lazy(SECTION_LOADERS.petdex),
+  plugins: React.lazy(SECTION_LOADERS.plugins),
+  providers: React.lazy(SECTION_LOADERS.providers),
+};
+
+function preloadSections() {
+  for (const load of Object.values(SECTION_LOADERS)) void load();
+}
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -46,15 +55,6 @@ const SECTION_LABEL_KEYS: Record<ConfigSectionId, string> = {
   providers: 'tab.providers',
 };
 
-const SECTION_HINTS: Record<ConfigSectionId, string> = {
-  appearance: 'Personaliza el aspecto de la aplicación',
-  history: 'Revisa las ejecuciones anteriores',
-  panel: 'Gestiona usuarios y permisos',
-  petdex: 'Colecciona y activa mascotas animadas',
-  plugins: 'Activa y desactiva plugins',
-  providers: 'Configura claves y modelos de IA',
-};
-
 const SECTION_OVERFLOW: Record<ConfigSectionId, string> = {
   appearance: 'h-full overflow-y-auto',
   history: 'h-full overflow-hidden',
@@ -62,15 +62,6 @@ const SECTION_OVERFLOW: Record<ConfigSectionId, string> = {
   petdex: 'h-full overflow-y-auto',
   plugins: 'h-full overflow-y-auto',
   providers: 'h-full overflow-hidden',
-};
-
-const SECTION_VIEWS: Record<ConfigSectionId, React.LazyExoticComponent<React.ComponentType>> = {
-  appearance: AppearanceView,
-  history: HistoryView,
-  panel: PanelView,
-  petdex: PetdexView,
-  plugins: PluginsView,
-  providers: ProvidersView,
 };
 
 const EXIT_MS = 140;
@@ -107,6 +98,20 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
   );
 
   useFocusTrap(overlayRef, isOpen);
+
+  const [visited, setVisited] = useState<ReadonlySet<ConfigSectionId>>(() => new Set([section]));
+  if (!visited.has(section)) setVisited(new Set(visited).add(section));
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const ric = window.requestIdleCallback?.bind(window);
+    if (!ric) {
+      const id = window.setTimeout(preloadSections, 200);
+      return () => window.clearTimeout(id);
+    }
+    const id = ric(preloadSections, { timeout: 1000 });
+    return () => window.cancelIdleCallback(id);
+  }, [isOpen]);
 
   const visibleSectionDefs = useMemo(
     () => CONFIG_SECTION_DEFINITIONS.filter((def) => def.id !== 'panel' || user?.isAdmin),
@@ -158,8 +163,6 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
 
   if (!mounted) return null;
 
-  const SectionView = SECTION_VIEWS[section];
-
   return (
     <div
       ref={overlayRef}
@@ -177,18 +180,14 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
         aria-modal="true"
         aria-label="Configuración"
         tabIndex={-1}
-        className={`app-dialog-panel relative flex h-full w-full max-w-[1380px] max-h-[900px] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-base)]${panelAnimation}`}
+        className={`app-dialog-panel relative flex h-full w-full max-w-[1150px] max-h-[860px] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-base)]${panelAnimation}`}
       >
         <aside
           data-testid="settings-modal-sidebar"
           aria-label="Secciones de configuración"
-          className="flex w-[230px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+          className="flex w-[220px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 pb-3 pt-4"
         >
-          <div className="flex h-14 shrink-0 items-center border-b border-[var(--border-subtle)] px-4">
-            <div className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">Configuración</div>
-          </div>
-
-          <nav className="flex flex-col gap-1 p-2" aria-label="Secciones">
+          <nav className="flex flex-col gap-0.5" aria-label="Secciones">
             {sections.map((def) => {
               const Icon = def.icon;
               const isActive = section === def.id;
@@ -198,63 +197,51 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
                   onClick={() => onSectionChange(def.id)}
                   aria-current={isActive ? 'page' : undefined}
                   data-testid={`settings-section-${def.id}`}
-                  className={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-base font-medium transition-colors duration-150 ease-[var(--ease-out)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                  className={`flex h-9 items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium transition-colors duration-150 ease-[var(--ease-out)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                     isActive
-                      ? 'bg-[var(--accent-primary-glow)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
+                      ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <span
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors duration-150 ease-[var(--ease-out)] ${
-                      isActive
-                        ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)]'
-                        : 'bg-[var(--bg-elevated)] text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <Icon size={15} strokeWidth={1.8} />
-                  </span>
+                  <Icon size={16} strokeWidth={1.8} className="shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{def.label}</span>
-                  {isActive && (
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-primary)]" aria-hidden="true" />
-                  )}
                 </Button>
               );
             })}
           </nav>
-
-          <div className="mt-auto flex h-8 shrink-0 items-center border-t border-[var(--border-subtle)] px-4 text-2xs leading-none text-[var(--text-muted)]">
-            <span className="font-mono">Esc</span> para cerrar
-          </div>
         </aside>
 
         <div className="relative flex min-w-0 flex-1 flex-col bg-[var(--bg-base)]">
-          <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6">
-            <div className="flex min-w-0 items-center gap-3">
-              <h2 className="truncate text-md font-semibold text-[var(--text-primary)]">
-                {t(SECTION_LABEL_KEYS[section])}
-              </h2>
-              <span className="hidden text-xs font-medium text-[var(--text-muted)] sm:inline">
-                {SECTION_HINTS[section]}
-              </span>
-            </div>
-            <WithHoverTooltip label="Cerrar (Esc)" placement="bottom">
-              <Button variant="none" size="none"
-                onClick={onClose}
-                aria-label="Cerrar configuración"
-                data-testid="settings-modal-close"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors duration-150 ease-[var(--ease-out)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-              >
-                <X size={16} />
-              </Button>
-            </WithHoverTooltip>
+          <WithHoverTooltip label="Cerrar (Esc)" placement="bottom" className="absolute right-5 top-[22px] z-10">
+            <Button variant="none" size="none"
+              onClick={onClose}
+              aria-label="Cerrar configuración"
+              data-testid="settings-modal-close"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors duration-150 ease-[var(--ease-out)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            >
+              <X size={18} />
+            </Button>
+          </WithHoverTooltip>
+
+          <header className="shrink-0 px-6 pb-4 pr-16 pt-6">
+            <h2 className="truncate text-lg font-semibold leading-7 text-[var(--text-primary)]">
+              {t(SECTION_LABEL_KEYS[section])}
+            </h2>
           </header>
 
           <div className="relative min-h-0 flex-1 overflow-hidden">
-            <div className={SECTION_OVERFLOW[section]}>
-              <Suspense fallback={sectionFallback}>
-                <SectionView />
-              </Suspense>
-            </div>
+            {sections.filter((def) => visited.has(def.id)).map((def) => {
+              const SectionView = SECTION_VIEWS[def.id];
+              return (
+                <Activity key={def.id} mode={def.id === section ? 'visible' : 'hidden'}>
+                  <div className={SECTION_OVERFLOW[def.id]}>
+                    <Suspense fallback={null}>
+                      <SectionView />
+                    </Suspense>
+                  </div>
+                </Activity>
+              );
+            })}
           </div>
         </div>
       </div>

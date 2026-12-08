@@ -1540,7 +1540,7 @@
     color: var(--vpad-primary) !important;
     -webkit-text-fill-color: var(--vpad-primary);
     font-family: inherit;
-    font-size: var(--font-size-md);
+    font-size: var(--font-size-sm);
     font-weight: var(--font-weight-semibold);
     letter-spacing: var(--tracking-tight);
     line-height: var(--leading-tight);
@@ -1691,8 +1691,13 @@
 .vpad-folio-menu--toolbar .vpad-folio-menu-list {
     left: 0;
     right: auto;
-    min-width: max(100%, 200px);
+    min-width: 100%;
+    width: max-content;
     transform-origin: top left;
+}
+
+.vpad-folio-menu--toolbar .vpad-folio-menu-option-label {
+    font-size: var(--font-size-sm);
 }
 
 .vpad-folio-popover {

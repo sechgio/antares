@@ -11,6 +11,7 @@ from backend.core.agent import (
     computer_jobs,
     computer_shell,
     design_canvas,
+    design_project,
     documents,
     drafts,
     memory,
@@ -33,7 +34,7 @@ SPECS: dict[str, JsonObject] = {
                  *computer_files.TOOL_SPECS, *computer_shell.TOOL_SPECS, *computer_jobs.TOOL_SPECS,
                  *computer_desktop.TOOL_SPECS,
                  *task_plan.TOOL_SPECS, *skills.TOOL_SPECS, *pages.TOOL_SPECS, *panels.TOOL_SPECS,
-                 *design_canvas.TOOL_SPECS)
+                 *design_canvas.TOOL_SPECS, *design_project.TOOL_SPECS)
 }
 SPECS["mcp_status"] = {
     "name": "mcp_status", "module": "connections", "gated": False,
@@ -99,6 +100,8 @@ def run(name: str, args: JsonObject, store: AgentStore, session_id: str, token: 
         return computer_desktop.run(name, args, root, token)
     if name == "task_plan":
         return task_plan.update(args)
+    if name == "status_set":
+        return task_plan.set_status(args)
     if name == "drafts_list":
         return drafts.list_drafts(root)
     if name == "drafts_save":
@@ -131,6 +134,8 @@ def run(name: str, args: JsonObject, store: AgentStore, session_id: str, token: 
         return design_canvas.write(args, store, session_id)
     if name == "design_canvas_read":
         return design_canvas.read(args, store, session_id)
+    if name in design_project.NAMES:
+        return design_project.run(name, args, store, session_id)
     if name == "panel_show":
         if args.get("type") not in {"choice", "form", "table"}:
             raise ValueError("panel_show admite choice, form o table; para páginas usa page_create")

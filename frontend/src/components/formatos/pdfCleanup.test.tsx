@@ -31,10 +31,17 @@ afterEach(() => {
 
 it('libera el PDF al desmontar Formatos durante un frame pendiente', async () => {
   const destroy = vi.fn(async () => {});
-  getDocument.mockReturnValue({ promise: Promise.resolve({ numPages: 1, destroy }) });
+  const getPage = vi.fn(async () => ({ getViewport: () => ({ width: 595, height: 842 }) }));
+  getDocument.mockReturnValue({ promise: Promise.resolve({ numPages: 1, destroy, getPage }) });
   const frame = vi.fn(() => 1);
   vi.stubGlobal('requestAnimationFrame', frame);
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private cb: (entries: unknown[]) => void) {}
+    observe(target: Element) { queueMicrotask(() => this.cb([{ target, isIntersecting: true }])); }
+    unobserve() {}
+    disconnect() {}
+  });
   vi.spyOn(window.electronAPI!, 'invoke').mockImplementation(async (method: string) => {
     if (method === 'formatos_list') return { formats: [{
       id: 'simple-overlay', nombre: 'Formato prueba', origen: 'builtin', enabled: true,

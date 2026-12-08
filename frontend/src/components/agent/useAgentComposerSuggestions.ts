@@ -121,11 +121,17 @@ export function useAgentComposerSuggestions({
         : `agent-skill-${option.skill.id}`;
   const selectedOptionId = autocomplete?.selected ? optionId(autocomplete.selected) : undefined;
   const listboxId = autocomplete?.id === 'bot' ? 'agent-bot-mentions' : 'agent-skill-options';
+  // Scrolls only the listbox: scrollIntoView would also scroll the chat and the view behind the palette.
   useEffect(() => {
-    const option = Array.from(suggestionsRef.current?.children ?? []).find(
-      (item) => item.getAttribute('aria-selected') === 'true',
+    const list = suggestionsRef.current;
+    const option = Array.from(list?.children ?? []).find(
+      (item): item is HTMLElement => item.getAttribute('aria-selected') === 'true',
     );
-    option?.scrollIntoView({ block: 'nearest' });
+    if (!list || !option) return;
+    const top = option.offsetTop - list.offsetTop;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (top + option.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = top + option.offsetHeight - list.clientHeight;
   }, [selectedOptionId]);
   const skillsOpen = autocomplete?.id === 'skill';
   const mentionsOpen = autocomplete?.id === 'bot';
@@ -142,8 +148,11 @@ export function useAgentComposerSuggestions({
       alive = false;
     };
   }, [mentionsOpen]);
+  // Prefetched on mount so «/» shows the catalog at once; reopening refreshes it in place.
+  const skillsRequested = useRef(false);
   useEffect(() => {
-    if (!skillsOpen) return;
+    if (!skillsOpen && skillsRequested.current) return;
+    skillsRequested.current = true;
     let alive = true;
     agentApi
       .agentSkillsList()
@@ -151,8 +160,8 @@ export function useAgentComposerSuggestions({
         if (alive) setSkills(res.skills.filter((skill) => skill.review_status !== 'pending'));
       })
       .catch((err: unknown) => {
-        if (!alive) return;
-        setSkills([]);
+        if (!alive || !skillsOpen) return;
+        setSkills((current) => current ?? []);
         addToast({ message: errorMessage(err, 'No se pudo cargar el catálogo de skills'), type: 'error' });
       });
     return () => {

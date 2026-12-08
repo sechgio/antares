@@ -119,12 +119,12 @@ export default function ImageGallery({ artifact, sessionId, onRefresh }: { artif
           disabled={saving} onClick={() => void save(index)}><Download size={14} aria-hidden="true" /></Button>
       </figure>)}
     </div>
-    {selected !== null && file && <DialogSurface portal labelledBy={titleId} onClose={() => setSelected(null)} className="max-w-6xl p-3">
+    {selected !== null && file && <DialogSurface portal shadow={false} labelledBy={titleId} onClose={() => setSelected(null)} className="max-w-6xl overflow-hidden p-0">
       <div onKeyDown={(event) => {
         if (event.key === 'ArrowLeft' && selected > 0) { event.preventDefault(); open(selected - 1); }
         if (event.key === 'ArrowRight' && selected + 1 < artifact.files.length) { event.preventDefault(); open(selected + 1); }
       }}>
-        <div className="mb-3 flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 px-4 py-2.5">
           <h2 id={titleId} className="min-w-0 flex-1 truncate text-base font-medium">{file.title}</h2>
           <span className="text-sm text-[var(--text-muted)]">{selected + 1} / {artifact.files.length}</span>
           <Button size="sm" variant="ghost" aria-label="Imagen anterior" disabled={selected === 0} onClick={() => open(selected - 1)}><ChevronLeft size={16} /></Button>
@@ -135,7 +135,7 @@ export default function ImageGallery({ artifact, sessionId, onRefresh }: { artif
           <Button size="sm" variant="ghost" aria-label="Descargar imagen" disabled={saving} onClick={() => void save(selected)}><Download size={16} /></Button>
           <Button size="sm" variant="ghost" aria-label="Cerrar imagen" onClick={() => setSelected(null)}><X size={16} /></Button>
         </div>
-        <div className={`flex h-[75vh] overflow-auto rounded-lg bg-[var(--bg-elevated)] ${zoom ? 'items-start' : 'items-center justify-center'}`}>
+        <div className={`flex h-[75vh] overflow-auto ${zoom ? 'items-start' : 'items-center justify-center'}`}>
           <ImagePreview sessionId={sessionId}
             artifactId={artifact.id} fileIndex={selected} file={file} fullSize zoom={zoom} />
         </div>

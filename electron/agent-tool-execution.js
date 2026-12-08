@@ -119,10 +119,12 @@ async function executeTool(spec, args, api, context) {
   const blocked = await rejectBlockedExecution(spec, args, api, context, sessionId, session);
   if (blocked) return blocked;
   const dispatched = await dispatchWithOverlay(spec, args, sessionId, api, context);
-  const settled = await settleTaskPlanResult(spec, args, api, sessionId, dispatched.text);
+  const design = require('./agent-design-tools');
+  const settled = await design.withFit(spec, args, sessionId, await settleTaskPlanResult(spec, args, api, sessionId, dispatched.text));
   const image = await rememberToolOutcome(spec, args, api, context, settled);
   const recorded = recordToolHooks(session, spec, api, settled.isError);
-  return assembleToolContent(recorded.pre, settled.text, settled.planWarning, image, recorded.post, settled.isError, dispatched.control);
+  const warning = [settled.planWarning, design.missingImageNote(spec, settled.isError, image)].filter(Boolean).join('\n\n');
+  return assembleToolContent(recorded.pre, settled.text, warning, image, recorded.post, settled.isError, dispatched.control);
 }
 async function rejectBlockedExecution(spec, args, api, context, sessionId, session) {
   const childControl = !!session.delegation && CHILD_CONTROL_TOOLS.has(spec.name);

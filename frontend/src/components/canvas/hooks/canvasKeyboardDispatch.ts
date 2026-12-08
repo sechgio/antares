@@ -480,6 +480,15 @@ const IDLE_SHORTCUTS: readonly CanvasShortcut[] = [
   },
   {
     when: always,
+    combo: (event) => mod(event) && !event.shiftKey && !event.altKey && event.code === 'KeyF',
+    action: (event, ctx) => {
+      event.preventDefault();
+      ctx.openFind();
+      return true;
+    },
+  },
+  {
+    when: always,
     combo: (event) => isEditableKeyboardTarget(event.target) && !isDuplicate(event),
     action: () => true,
   },

@@ -1114,7 +1114,7 @@ describe('CanvasView lifecycle', () => {
         expect.objectContaining({ pageStart: 1, pageEnd: 1, mixedPagePolicy: 'reject' }),
       ),
     );
-    await waitFor(() => expect(screen.getByText(/1 importados · 0 aproximados/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/1 importado · 0 aproximados/)).toBeInTheDocument());
     expect(screen.getByText('PDF rect')).toBeInTheDocument();
 
     let signal: AbortSignal | undefined;

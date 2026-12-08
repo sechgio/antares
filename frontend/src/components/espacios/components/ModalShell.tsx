@@ -62,7 +62,7 @@ export default function ModalShell({
       ref={overlayRef}
       className={`fixed inset-0 z-50 flex ${isDrawer ? 'justify-end' : 'items-center justify-center p-4 animate-fade-in'}`}
       style={{
-        backgroundColor: `color-mix(in srgb, var(--bg-base) ${isDrawer ? 30 : 85}%, transparent)`,
+        backgroundColor: `color-mix(in srgb, var(--bg-base) ${isDrawer ? 30 : 88}%, transparent)`,
         backdropFilter: isDrawer ? undefined : 'blur(6px)',
       }}
       onClick={(e) => {
@@ -71,10 +71,10 @@ export default function ModalShell({
     >
       <div
         ref={dialogRef}
-        className={`flex w-full min-h-0 flex-col border-[var(--border-subtle)] bg-[var(--bg-base)] ${
+        className={`flex w-full min-h-0 flex-col border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg ${
           isDrawer
             ? 'h-full max-w-xl border-l'
-            : `${maxWidth} max-h-[calc(100dvh-2rem)] animate-scale-in rounded-2xl border`
+            : `${maxWidth} max-h-[calc(100dvh-2rem)] animate-scale-in rounded-xl border`
         }`}
         data-placement={placement}
         tabIndex={-1}

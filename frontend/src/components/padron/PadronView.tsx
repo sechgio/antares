@@ -158,7 +158,7 @@ export default function PadronView() {
   const [logosLoaded, setLogosLoaded] = useState(false);
   const [pdfProgress, setPdfProgress] = useState("");
   const [previewPageOffset, setPreviewPageOffset] = useState(0);
-  const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [sidebarVisible, setSidebarVisible] = useState(false);
   const [isTutorialOpen, setIsTutorialOpen] = useState(false);
   const [isExcelModalOpen, setIsExcelModalOpen] = useState(false);
   const [folioConfig, setFolioConfig] = useState<FolioConfig>(
@@ -180,13 +180,28 @@ export default function PadronView() {
   }, [orientation, outputFormat]);
 
   useEffect(() => {
-    Promise.all([
-      loadImageAsBase64(ACCIONA_LOGO),
-      loadImageAsBase64(SEDAPAL_LOGO),
-    ]).then(([acciona, sedapal]) => {
-      setLogosBase64({ acciona, sedapal });
-      setLogosLoaded(true);
-    });
+    let cancelled = false;
+    const load = () => {
+      Promise.all([
+        loadImageAsBase64(ACCIONA_LOGO),
+        loadImageAsBase64(SEDAPAL_LOGO),
+      ]).then(([acciona, sedapal]) => {
+        if (cancelled) return;
+        setLogosBase64({ acciona, sedapal });
+        setLogosLoaded(true);
+      });
+    };
+    if (typeof window.requestIdleCallback !== "function") {
+      load();
+      return () => {
+        cancelled = true;
+      };
+    }
+    const idleId = window.requestIdleCallback(load, { timeout: 1500 });
+    return () => {
+      cancelled = true;
+      window.cancelIdleCallback(idleId);
+    };
   }, []);
 
   const isWaterCutNotice = isWaterCutFormat(outputFormat);
@@ -804,7 +819,6 @@ export default function PadronView() {
         {sidebarVisible && (
           <div className="vpad-config-panel">
             <section className="vpad-section vpad-section-format">
-              <h3 className="vpad-section-title">Formato de salida</h3>
               <div className="vpad-inset-group">
                 <div className="vpad-inset-row vpad-inset-row-triple">
                   {isWaterCutNotice ? (
@@ -1079,7 +1093,7 @@ export default function PadronView() {
                   className="vpad-tool-chip vpad-btn-excel"
                   onClick={() => setIsExcelModalOpen(true)}
                 >
-                  <FileSpreadsheet size={16} aria-hidden />
+                  <FileSpreadsheet size={14} aria-hidden />
                   Excel
                 </Button>
               </WithHoverTooltip>
@@ -1131,7 +1145,7 @@ export default function PadronView() {
                 className="vpad-tool-chip vpad-tool-chip-quiet tutorial-trigger-btn"
                 onClick={openTutorial}
               >
-                <HelpCircle size={16} aria-hidden />
+                <HelpCircle size={14} aria-hidden />
                 Cómo usar
               </Button>
             </WithHoverTooltip>
@@ -1151,7 +1165,7 @@ export default function PadronView() {
                     <WaterCutNoticePage
                       headerData={waterCutData}
                       items={pageItems as WaterCutItem[]}
-                      sedapalLogo={logosBase64.sedapal || SEDAPAL_LOGO}
+                      sedapalLogo={SEDAPAL_LOGO}
                       pageNumber={getPageFolio(globalIndex, physicalFolios)}
                       totalPages={folioLabelTotal}
                       pageNumberStyle={folioConfig.pageNumberStyle}
@@ -1163,8 +1177,8 @@ export default function PadronView() {
                       headerData={headerData}
                       items={pageItems as PadronItem[]}
                       orientation={orientation}
-                      accionaLogo={logosBase64.acciona || ACCIONA_LOGO}
-                      sedapalLogo={logosBase64.sedapal || SEDAPAL_LOGO}
+                      accionaLogo={ACCIONA_LOGO}
+                      sedapalLogo={SEDAPAL_LOGO}
                       pageNumber={getPageFolio(globalIndex, physicalFolios)}
                       totalPages={folioLabelTotal}
                       isFirstPage={globalIndex === 0}

@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { ChevronLeft, ChevronRight, FileText, RotateCw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { agentApi, type AgentFilePreview as FilePreviewData, type AgentFilePreviewTarget } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
+import { useToast } from '../../hooks/useToast';
+import type { ArtifactPreviewTarget } from './filePreviewContext';
 import Button from '../ui/Button';
 import SpreadsheetGrid from './SpreadsheetGrid';
 
@@ -88,12 +90,13 @@ function PreviewResizer({ panelRef, width, setWidth }: {
       }} />;
 }
 
-function PreviewFooter({ data, page, setPage, zoom, setZoom }: {
+function PreviewFooter({ data, page, setPage, zoom, setZoom, action }: {
   data: FilePreviewData | null;
   page: number;
   setPage: Dispatch<SetStateAction<number>>;
   zoom: number;
   setZoom: Dispatch<SetStateAction<number>>;
+  action?: ReactNode;
 }) {
   const pages = data?.kind === 'pdf' ? data.pages : 0;
   const raster = data?.kind === 'pdf' || data?.kind === 'image';
@@ -104,6 +107,7 @@ function PreviewFooter({ data, page, setPage, zoom, setZoom }: {
         <span aria-live="polite">{page + 1} / {pages}</span>
         <Button variant="ghost" size="none" className="size-8" aria-label="Página siguiente" disabled={page + 1 >= pages} onClick={() => setPage((value) => value + 1)}><ChevronRight size={16} /></Button>
       </>}
+      {action}
       {raster && <div className="ml-auto flex items-center gap-1">
         <Button variant="ghost" size="none" className="size-8" aria-label="Alejar" disabled={zoom <= 50} onClick={() => setZoom((value) => value - 25)}><ZoomOut size={14} /></Button>
         <Button variant="ghost" size="sm" onClick={() => setZoom(100)} aria-label="Ajustar al ancho">{zoom}%</Button>
@@ -114,8 +118,36 @@ function PreviewFooter({ data, page, setPage, zoom, setZoom }: {
     </footer>) || null;
 }
 
+function loadPreview(sessionId: string, target: AgentFilePreviewTarget | ArtifactPreviewTarget, page: number, sheet: number): Promise<FilePreviewData> {
+  if (target.kind !== 'artifact') return agentApi.agentFilePreview(sessionId, target, page, sheet);
+  return agentApi.agentArtifactAction({ session_id: sessionId, artifact_id: target.artifactId, file_index: target.fileIndex,
+    action: 'preview', sha256: target.sha256, page, request_id: crypto.randomUUID() }).then((result) => {
+    if (!result.png_base64) throw new Error('No se pudo previsualizar el PDF');
+    return { kind: 'pdf', name: target.name, size: target.size, png_base64: result.png_base64, pages: result.pages ?? 1, page };
+  });
+}
+
+function ArtifactReviewButton({ sessionId, target }: { sessionId: string; target: ArtifactPreviewTarget }) {
+  const { addToast } = useToast();
+  const [reviewed, setReviewed] = useState(target.reviewed);
+  const [busy, setBusy] = useState(false);
+  const review = async () => {
+    setBusy(true);
+    try {
+      const result = await agentApi.agentArtifactAction({ session_id: sessionId, artifact_id: target.artifactId,
+        file_index: target.fileIndex, action: 'review', sha256: target.sha256, request_id: crypto.randomUUID() });
+      if (result.reviewed) { setReviewed(true); target.onReviewed(); }
+    } catch (err) {
+      addToast({ message: errorMessage(err, 'No se pudo marcar el PDF como revisado'), type: 'error' });
+    } finally { setBusy(false); }
+  };
+  return <Button size="sm" disabled={busy || reviewed} onClick={() => void review()}>
+    {reviewed ? 'PDF revisado' : 'He revisado este PDF'}
+  </Button>;
+}
+
 export default function AgentFilePreview({ sessionId, target, initialPage = 0, onClose }: {
-  sessionId: string; target: AgentFilePreviewTarget; initialPage?: number; onClose: () => void;
+  sessionId: string; target: AgentFilePreviewTarget | ArtifactPreviewTarget; initialPage?: number; onClose: () => void;
 }) {
   const [page, setPage] = useState(initialPage);
   const [sheet, setSheet] = useState(0);
@@ -125,7 +157,7 @@ export default function AgentFilePreview({ sessionId, target, initialPage = 0, o
   const [width, setWidth] = useState<number | null>(storedWidth);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const name = target.kind === 'attachment' ? target.name : target.resource.split(/[\\/]/).pop() || target.resource;
+  const name = target.kind === 'resource' ? target.resource.split(/[\\/]/).pop() || target.resource : target.name;
   useEffect(() => {
     const previous = document.activeElement;
     closeRef.current?.focus();
@@ -134,7 +166,7 @@ export default function AgentFilePreview({ sessionId, target, initialPage = 0, o
   useEffect(() => {
     let active = true;
     setState({ kind: 'loading' });
-    void agentApi.agentFilePreview(sessionId, target, page, sheet).then((data) => {
+    void loadPreview(sessionId, target, page, sheet).then((data) => {
       if (active) setState({ kind: 'ready', data });
     }).catch((err: unknown) => {
       if (active) setState({ kind: 'error', message: errorMessage(err, 'No se pudo previsualizar el archivo') });
@@ -154,7 +186,7 @@ export default function AgentFilePreview({ sessionId, target, initialPage = 0, o
       <Button variant="ghost" size="none" className="size-8" aria-label="Recargar vista previa" onClick={() => setReload((value) => value + 1)}><RotateCw size={14} /></Button>
       <Button ref={closeRef} variant="ghost" size="none" className="size-8" aria-label="Cerrar vista previa" onClick={onClose}><X size={16} /></Button>
     </header>
-    {state.kind === 'ready' && state.data.kind === 'spreadsheet'
+    {state.kind === 'ready' && state.data.kind === 'spreadsheet' && target.kind !== 'artifact'
       ? state.data.rows.length
         ? <SpreadsheetGrid key={`${state.data.sheet}:${reload}`} first={state.data}
           loadPage={async (next) => {
@@ -170,7 +202,8 @@ export default function AgentFilePreview({ sessionId, target, initialPage = 0, o
             : <PreviewContent data={state.data} zoom={zoom} />}
       </div>}
     {data?.kind === 'spreadsheet' && data.sheets.length > 1 && <SheetTabs sheets={data.sheets} active={sheet} onSelect={setSheet} />}
-    <PreviewFooter data={data} page={page} setPage={setPage} zoom={zoom} setZoom={setZoom} />
+    <PreviewFooter data={data} page={page} setPage={setPage} zoom={zoom} setZoom={setZoom}
+      action={target.kind === 'artifact' && <ArtifactReviewButton sessionId={sessionId} target={target} />} />
   </aside>
   </div>;
 }

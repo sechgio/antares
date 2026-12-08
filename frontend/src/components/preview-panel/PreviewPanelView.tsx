@@ -1344,11 +1344,11 @@ export default function PreviewPanelView() {
 
         {showColumnModal && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center"
+            className="fixed inset-0 z-50 flex items-center justify-center animate-fade-in"
             role="presentation"
             style={{
               backgroundColor:
-                "color-mix(in srgb, var(--bg-base) 85%, transparent)",
+                "color-mix(in srgb, var(--bg-base) 88%, transparent)",
               backdropFilter: "blur(6px)",
             }}
             onClick={(event) => {
@@ -1366,7 +1366,7 @@ export default function PreviewPanelView() {
                 addCustomColumn();
               }}
               onKeyDown={handleCustomColumnKeyDown}
-              className="bg-[var(--bg-base)] border border-[var(--border-subtle)] rounded-xl p-5 w-full max-w-md mx-4"
+              className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-5 w-full max-w-md mx-4 shadow-lg animate-scale-in"
             >
               <h3
                 id="preview-column-modal-title"

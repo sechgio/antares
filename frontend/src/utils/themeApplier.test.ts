@@ -7,6 +7,7 @@ import {
   THEME_DENSITY_CACHE_KEY,
   THEME_MODE_CACHE_KEY,
   applyThemeToCSS,
+  applyThemeWithCrossfade,
   bootThemeFromBackend,
   restoreCachedTheme,
 } from './themeApplier';
@@ -125,9 +126,52 @@ describe('bootThemeFromBackend', () => {
     expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('');
     cancel();
   });
+
+  it('keeps the active cached theme over an older backend theme', async () => {
+    applyThemeToCSS(backendTheme, 'dark', 'custom');
+    const cachedVars = localStorage.getItem(THEME_CSS_CACHE_KEY);
+    const fetchTheme = vi.fn(async () => ({ ...backendTheme, bg: '#F6F7FB', mode: undefined }));
+
+    const cancel = bootThemeFromBackend(fetchTheme);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(fetchTheme).not.toHaveBeenCalled();
+    expect(localStorage.getItem(THEME_CSS_CACHE_KEY)).toBe(cachedVars);
+    expect(document.documentElement.dataset.themeMode).toBe('dark');
+    cancel();
+  });
+});
+
+describe('color-scheme', () => {
+  it('follows the app theme instead of the OS', () => {
+    applyThemeToCSS(backendTheme, 'dark', 'custom');
+    expect(document.documentElement.style.colorScheme).toBe('dark');
+
+    applyThemeToCSS(backendTheme, 'light', 'custom');
+    expect(document.documentElement.style.colorScheme).toBe('light');
+
+    document.documentElement.style.colorScheme = '';
+    restoreCachedTheme();
+    expect(document.documentElement.style.colorScheme).toBe('light');
+  });
 });
 
 describe('applyThemeToCSS', () => {
+  it('paints the native window with the theme base color', () => {
+    const api = window.electronAPI!;
+    const setWindowBackground = vi.fn(async () => ({}));
+    api.setWindowBackground = setWindowBackground;
+    try {
+      applyThemeToCSS(backendTheme, 'dark', 'custom');
+      expect(setWindowBackground).toHaveBeenLastCalledWith(
+        document.documentElement.style.getPropertyValue('--bg-base').toUpperCase(),
+      );
+      expect(setWindowBackground).toHaveBeenLastCalledWith(expect.stringMatching(/^#[0-9A-F]{6}$/));
+    } finally {
+      delete api.setWindowBackground;
+    }
+  });
+
   it('persists the composed theme into all caches', () => {
     applyThemeToCSS(backendTheme, 'dark', 'custom');
 
@@ -167,6 +211,23 @@ describe('applyThemeToCSS', () => {
     expect(JSON.parse(localStorage.getItem(THEME_ACTIVE_CACHE_KEY) || '{}').accent).toBe('#84CC16');
   });
 
+  it.each([
+    [true, 'dark'],
+    [false, 'light'],
+  ])('follows the OS color scheme in system mode (prefers dark: %s)', (prefersDark, expected) => {
+    const matchMedia = vi.fn((query: string) => ({
+      matches: query === '(prefers-color-scheme: dark)' && prefersDark,
+    }));
+    vi.stubGlobal('matchMedia', matchMedia);
+    try {
+      applyThemeToCSS(backendTheme, 'system', 'custom');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(document.documentElement.dataset.theme).toBe(expected);
+  });
+
   it('marks a light custom theme for legacy module selectors', () => {
     applyThemeToCSS({ ...backendTheme, bg: '#FFFFFF', bg_secondary: '#F8FAFC' }, 'dark', 'custom');
 
@@ -176,16 +237,65 @@ describe('applyThemeToCSS', () => {
   });
 });
 
+describe('applyThemeWithCrossfade', () => {
+  const root = document.documentElement;
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+
+  function stubReducedMotion(reduce: boolean) {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduce') }));
+  }
+
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+    delete doc.startViewTransition;
+  });
+
+  it('crossfades the swap and suppresses per-element transitions while applying', () => {
+    stubReducedMotion(false);
+    const startViewTransition = vi.fn((cb: () => void) => cb());
+    doc.startViewTransition = startViewTransition;
+    let switchingDuringApply = false;
+
+    applyThemeWithCrossfade(() => { switchingDuringApply = root.classList.contains('theme-switching'); });
+
+    expect(startViewTransition).toHaveBeenCalledTimes(1);
+    expect(switchingDuringApply).toBe(true);
+    expect(root.classList.contains('theme-switching')).toBe(false);
+  });
+
+  it('applies instantly without a view transition under reduced motion', () => {
+    stubReducedMotion(true);
+    const startViewTransition = vi.fn();
+    doc.startViewTransition = startViewTransition;
+    const apply = vi.fn();
+
+    applyThemeWithCrossfade(apply);
+
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(startViewTransition).not.toHaveBeenCalled();
+  });
+
+  it('still applies when the browser lacks view transitions', () => {
+    stubReducedMotion(false);
+    const apply = vi.fn();
+
+    applyThemeWithCrossfade(apply);
+
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(root.classList.contains('theme-switching')).toBe(false);
+  });
+});
+
 describe('DEFAULT_THEME', () => {
-  it('matches the canonical Slate Modern identity and defines all required theme tokens', () => {
-    expect(DEFAULT_THEME.name).toBe('Slate Modern');
-    expect(DEFAULT_THEME.bg).toBe('#0F172A');
-    expect(DEFAULT_THEME.bg_secondary).toBe('#1E293B');
-    expect(DEFAULT_THEME.fg).toBe('#F8FAFC');
-    expect(DEFAULT_THEME.accent).toBe('#3B82F6');
-    expect(DEFAULT_THEME.border).toBe('#334155');
-    expect(DEFAULT_THEME.error).toBe('#EF4444');
-    expect(DEFAULT_THEME.warning).toBe('#F59E0B');
-    expect(DEFAULT_THEME.success).toBe('#10B981');
+  it('matches the canonical Neutro identity and defines all required theme tokens', () => {
+    expect(DEFAULT_THEME.name).toBe('Neutro');
+    expect(DEFAULT_THEME.bg).toBe('#121212');
+    expect(DEFAULT_THEME.bg_secondary).toBe('#161616');
+    expect(DEFAULT_THEME.fg).toBe('#F5F5F5');
+    expect(DEFAULT_THEME.accent).toBe('#116DD2');
+    expect(DEFAULT_THEME.border).toBe('#2C2C2C');
+    expect(DEFAULT_THEME.error).toBe('#E72E3B');
+    expect(DEFAULT_THEME.warning).toBe('#F59312');
+    expect(DEFAULT_THEME.success).toBe('#14C16F');
   });
 });

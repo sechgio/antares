@@ -20,6 +20,7 @@ const DENSITY_SCALE: Record<ThemeDensity, string> = {
   spacious: '1.12',
 };
 
+export const DEFAULT_INTERFACE_FONT_SIZE = 14;
 export const DEFAULT_INTERFACE_FONT = 'Inter, "Segoe UI", system-ui, sans-serif';
 export const DEFAULT_CODE_FONT = 'ui-monospace, "Cascadia Mono", Consolas, monospace';
 const LEGACY_DEFAULT_INTERFACE_FONTS = new Set([
@@ -45,7 +46,7 @@ const MIN_TEXT_CONTRAST = 4.5;
 const MIN_UI_CONTRAST = 3;
 
 export const ACCENTS = [
-  { key: 'azure', label: 'Azul', color: '#3B82F6', hover: '#2563EB', light: '#93C5FD', dark: '#1E40AF' },
+  { key: 'azure', label: 'Azul', color: '#116DD2', hover: '#0C58AA', light: '#1784FB', dark: '#085AB2' },
   { key: 'graphite', label: 'Grafito', color: '#475467', hover: '#344054', light: '#D0D5DD', dark: '#101828' },
   { key: 'teal', label: 'Turquesa', color: '#14B8A6', hover: '#0F766E', light: '#5EEAD4', dark: '#115E59' },
   { key: 'green', label: 'Lima', color: '#84CC16', hover: '#65A30D', light: '#BEF264', dark: '#365314' },
@@ -63,22 +64,22 @@ const LEGACY_ACCENT_KEYS: Record<string, string> = { violet: 'azure', blue: 'gra
 const DEFAULT_ACCENT_KEY = 'azure';
 
 const LIGHT_THEME = {
-  bg: '#F6F7FB',
+  bg: '#FCFCFC',
   bg_secondary: '#FFFFFF',
-  bg_elevated: '#EEF1F6',
-  bg_input: '#E6EAF1',
-  fg: '#121826',
-  fg_muted: '#5B6577',
-  fg_secondary: '#475467',
-  fg_tertiary: '#848D9E',
-  border: '#D9DEE8',
+  bg_elevated: '#F1F1F1',
+  bg_input: '#E8E8E8',
+  fg: '#1C1C1C',
+  fg_muted: '#808080',
+  fg_secondary: '#656565',
+  fg_tertiary: '#A4A4A4',
+  border: '#E4E4E4',
 } satisfies Partial<ThemeConfig>;
 
 const INFO_COLOR = '#3B82F6';
 
 function systemPrefersDark() {
   if (typeof window === 'undefined' || !window.matchMedia) return true;
-  return window.matchMedia('dark)').matches;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
 function canonicalAccentKey(value?: string) {
@@ -313,6 +314,7 @@ export function computeThemeVars(theme: ThemeConfig, mode: ThemeMode, accentKey:
   const controlBorder = ensureContrast(nextTheme.border, [surface, elevated], MIN_UI_CONTRAST, fg);
   const mediumBorder = nextTheme.border_medium || shadeHex(nextTheme.border, isLightTheme ? -0.12 : 0.12).toUpperCase();
   const error = towardFg(nextTheme.error);
+  const dangerFill = ensureContrast(nextTheme.error, ['#FFFFFF'], MIN_TEXT_CONTRAST, '#000000');
   const shadowAlpha = isLightTheme ? '14%' : '45%';
 
   const vars: Record<string, string> = {
@@ -325,7 +327,8 @@ export function computeThemeVars(theme: ThemeConfig, mode: ThemeMode, accentKey:
     '--text-muted': mutedText,
     '--text-tertiary': tertiaryText,
     '--text-on-accent': onAccent,
-    '--text-on-danger': readableTextFor(error),
+    '--text-on-danger': readableTextFor(dangerFill),
+    '--text-on-primary': bg,
     '--accent-primary': accent,
     '--accent-primary-hover': nextTheme.accent_light,
     '--accent-primary-glow': `${accent}33`,
@@ -334,6 +337,9 @@ export function computeThemeVars(theme: ThemeConfig, mode: ThemeMode, accentKey:
     '--accent-blue': towardFg(INFO_COLOR),
     '--accent-green': towardFg(nextTheme.success),
     '--accent-red': error,
+    '--danger-fill': dangerFill,
+    '--primary-fill': fg,
+    '--primary-fill-hover': mixHexColors(fg, bg, 0.12),
     '--accent-yellow': towardFg(nextTheme.warning),
     '--border-subtle': nextTheme.border,
     '--border-medium': mediumBorder,
@@ -346,13 +352,19 @@ export function computeThemeVars(theme: ThemeConfig, mode: ThemeMode, accentKey:
     '--selection-fg': onAccent,
     '--app-interface-font': nextTheme.interface_font,
     '--app-code-font': nextTheme.code_font,
-    '--app-font-size': `${nextTheme.interface_font_size || '13'}px`,
+    '--app-font-size': `${nextTheme.interface_font_size || DEFAULT_INTERFACE_FONT_SIZE}px`,
     '--app-code-font-size': `${nextTheme.code_font_size || '12'}px`,
     '--app-contrast': String(contrast),
     '--app-density-scale': DENSITY_SCALE[density],
   };
 
   return { theme: nextTheme, preferences, vars, isLightTheme, density };
+}
+
+function syncWindowBackground(color: string) {
+  const hex = normalizeHexColor(color);
+  if (!hex) return;
+  window.electronAPI?.setWindowBackground?.(hex).catch(() => {});
 }
 
 export function applyThemeToCSS(theme: ThemeConfig, mode: ThemeMode, accentKey: string) {
@@ -365,11 +377,13 @@ export function applyThemeToCSS(theme: ThemeConfig, mode: ThemeMode, accentKey: 
 
   root.dataset.themeMode = mode;
   root.dataset.theme = isLightTheme ? 'light' : 'dark';
+  root.style.colorScheme = root.dataset.theme;
   root.classList.toggle('theme-light', isLightTheme);
   root.classList.toggle('theme-dark', !isLightTheme);
   root.dataset.pointerCursors = nextTheme.pointer_cursors || 'false';
   root.dataset.sidebarTranslucent = nextTheme.sidebar_translucent || 'false';
   root.dataset.themeDensity = density;
+  syncWindowBackground(vars['--bg-base']);
 
   try {
     localStorage.setItem(THEME_CSS_CACHE_KEY, JSON.stringify(vars));
@@ -377,6 +391,22 @@ export function applyThemeToCSS(theme: ThemeConfig, mode: ThemeMode, accentKey: 
     localStorage.setItem(THEME_MODE_CACHE_KEY, mode);
     localStorage.setItem(THEME_DENSITY_CACHE_KEY, density);
   } catch {}
+}
+
+export function applyThemeWithCrossfade(apply: () => void): void {
+  const root = document.documentElement;
+  const swap = () => {
+    root.classList.add('theme-switching');
+    apply();
+    void getComputedStyle(root).color;
+    root.classList.remove('theme-switching');
+  };
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (reduceMotion || typeof document.startViewTransition !== 'function') {
+    swap();
+    return;
+  }
+  document.startViewTransition(swap);
 }
 
 export function restoreCachedTheme(): void {
@@ -427,6 +457,8 @@ export function restoreCachedTheme(): void {
         document.documentElement.style.setProperty('--app-density-scale', DENSITY_SCALE[normalizedDensity]);
       }
     }
+    const resolved = document.documentElement.dataset.theme;
+    if (resolved === 'light' || resolved === 'dark') document.documentElement.style.colorScheme = resolved;
   } catch {}
 }
 
@@ -441,6 +473,7 @@ function activeCacheSignature(): string | null {
 export function bootThemeFromBackend(fetchTheme: () => Promise<ThemeConfig>): () => void {
   let cancelled = false;
   const cacheAtBoot = activeCacheSignature();
+  if (cacheAtBoot) return () => {};
   fetchTheme()
     .then((theme) => {
       if (cancelled || !theme) return;

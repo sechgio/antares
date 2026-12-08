@@ -1,4 +1,5 @@
 import { _invoke } from './core';
+import { createAssetBridge } from './designAssets';
 
 export type DesignPagePreset = 'a4' | 'a4-landscape' | '16x9' | '16x10' | '4x3';
 
@@ -88,33 +89,106 @@ export interface DesignMemory {
   notes: DesignNote[];
 }
 
+export type CanvasNoteFill = 'yellow' | 'gray' | 'blue' | 'green' | 'pink';
+
+export interface CanvasBoard {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  title?: string;
+  html: string;
+}
+
+export interface CanvasNote {
+  x: number;
+  y: number;
+  text: string;
+  w?: number;
+  s?: number;
+  fill?: CanvasNoteFill;
+  kind?: 'title1';
+}
+
+export interface DesignCanvas {
+  version: number;
+  kind: 'canvas';
+  id: string;
+  title: string;
+  prompt: string;
+  updatedAt: string;
+  boards: Record<string, CanvasBoard>;
+  order: string[];
+  notes: Record<string, CanvasNote>;
+  revision?: number;
+  agentSessionId?: string;
+}
+
+export interface DesignCanvasVersion {
+  versionId: string;
+  updatedAt: string;
+  revision: number;
+  boardCount: number;
+  reason: string;
+}
+
+export interface DesignCanvasTrashItem {
+  id: string;
+  name: string;
+  deletedAt: string;
+  boardCount: number;
+}
+
+export interface DesignCanvasListItem {
+  id: string;
+  name: string;
+  updatedAt: string;
+  boardCount: number;
+  cover?: { html: string; w: number; h: number };
+  agentSessionId?: string;
+}
+
+const assets = createAssetBridge((names) => _invoke<{ assets: Record<string, string> }>('design_canvas_assets', { names }));
+
+async function withImages<T extends { canvas: DesignCanvas }>(pending: Promise<T>): Promise<T> {
+  const result = await pending;
+  return { ...result, canvas: await assets.fromRefs(result.canvas) };
+}
+
 export const designApi = {
-  designList: () => _invoke<{ designs: DesignListItem[] }>('design_list'),
+  designCanvasList: () => _invoke<{ canvases: DesignCanvasListItem[] }>('design_canvas_list'),
 
-  designGet: (id: string) => _invoke<{ document: DesignDocument }>('design_get', { id }),
+  designCanvasGet: (id: string) => withImages(_invoke<{ canvas: DesignCanvas }>('design_canvas_get', { id, refs: true })),
 
-  designDelete: (id: string) => _invoke<{ deleted: boolean; id: string }>('design_delete', { id }),
+  designCanvasCreateEmpty: () => withImages(_invoke<{ canvas: DesignCanvas }>('design_canvas_create_empty', { refs: true })),
 
-  designGenerate: (body: { prompt: string; provider: string; model?: string; page_preset?: DesignPagePreset }) =>
-    _invoke<{ document: DesignDocument }>('design_generate', body),
-
-  designRenderHtml: (body: { id?: string; document?: DesignDocument }) =>
-    _invoke<{ html: string; slideCount: number; page: DesignPage }>('design_render_html', body),
-
-  designPreflight: (body: { id?: string; document?: DesignDocument }) =>
-    _invoke<DesignPreflight>('design_preflight', body),
-
-  designMemoryGet: () => _invoke<DesignMemoryResponse>('design_memory_get'),
-
-  designMemoryAdd: (text: string) => _invoke<DesignMemoryResponse>('design_memory_add', { text }),
-
-  designMemoryDelete: (id: string) => _invoke<DesignMemoryResponse>('design_memory_delete', { id }),
-
-  designExportPdf: (body: { id?: string; document?: DesignDocument; outputPath?: string; overwrite?: boolean; notes?: boolean }) => {
-    const { outputPath, ...params } = body;
-    return _invoke<
-      | { pdf_base64: string; filename: string; saved_path?: undefined }
-      | { pdf_base64?: undefined; filename: string; saved_path: string }
-    >('design_export_pdf', outputPath === undefined ? params : { ...params, output_path: outputPath });
+  designCanvasSave: async (canvas: DesignCanvas, baseRevision?: number) => {
+    const sent = await assets.toRefs(canvas);
+    return withImages(_invoke<{ canvas: DesignCanvas; conflict?: boolean }>('design_canvas_save', baseRevision === undefined ? { canvas: sent, refs: true } : { canvas: sent, base_revision: baseRevision, refs: true }));
   },
+
+  designCanvasBind: (id: string, sessionId: string) =>
+    withImages(_invoke<{ canvas: DesignCanvas }>('design_canvas_bind', { id, session_id: sessionId, refs: true })),
+
+  designCanvasView: (id: string, view: { board: string; path: string; label: string } | null) =>
+    _invoke<{ ok: boolean }>('design_canvas_view', view ? { id, ...view } : { id }),
+
+  designCanvasHistory: (id: string) => _invoke<{ versions: DesignCanvasVersion[] }>('design_canvas_history', { id }),
+
+  designCanvasRestore: (id: string, versionId: string) =>
+    withImages(_invoke<{ canvas: DesignCanvas }>('design_canvas_restore', { id, version_id: versionId, refs: true })),
+
+  designCanvasExportPdf: (id: string) =>
+    _invoke<{ pdf_base64: string; filename: string }>('design_canvas_export_pdf', { id }),
+
+  designCanvasExportPng: (id: string, board: string) =>
+    _invoke<{ png_base64: string; filename: string }>('design_canvas_export_png', { id, board }),
+
+  designCanvasTrash: () => _invoke<{ canvases: DesignCanvasTrashItem[] }>('design_canvas_trash'),
+
+  designCanvasTrashRestore: (id: string) => withImages(_invoke<{ canvas: DesignCanvas }>('design_canvas_trash_restore', { id, refs: true })),
+
+  designCanvasTrashPurge: (id: string) => _invoke<{ deleted: boolean; id: string }>('design_canvas_trash_purge', { id }),
+
+  designCanvasDelete: (id: string) => _invoke<{ deleted: boolean; id: string }>('design_canvas_delete', { id }),
 };

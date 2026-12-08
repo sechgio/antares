@@ -23,6 +23,8 @@ _lock = threading.RLock()
 _TOOLS_TTL_S = 300.0
 _tools_cache: dict[str, tuple[float, list[JsonObject]]] = {}
 _tools_status: dict[str, JsonObject] = {}
+_tools_refreshing: set[str] = set()
+_CATALOG_EPOCH = hashlib.sha256(f"{time.time_ns()}:{id(_tools_cache)}".encode()).hexdigest()
 
 _ID_RE = re.compile(r"[^a-z0-9_-]+")
 _TOOL_NAME_RE = re.compile(r"[^a-zA-Z0-9_-]+")
@@ -381,6 +383,57 @@ def approval_context(
                            sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return {"account": f"MCP: {server['name']}", "server_id": server_id, "server_name": str(server["name"]), "tool": real_name,
             "tool_version": hashlib.sha256(canonical.encode("utf-8")).hexdigest()}
+
+
+def catalog_tools(server_id: str) -> list[JsonObject]:
+    """Herramientas que se anuncian al agente: una caché caducada se sirve mientras se renueva en segundo plano."""
+    with _lock:
+        cached = _tools_cache.get(server_id)
+        if cached and time.time() - cached[0] >= _TOOLS_TTL_S:
+            server = get_server(server_id)
+            if server["transport"] == "stdio":
+                mcp_stdio.verify_command(server["command"], server.get("args") or [], server.get("stdio_approval"))
+            if server_id not in _tools_refreshing:
+                _tools_refreshing.add(server_id)
+                threading.Thread(target=_refresh_catalog, args=(server_id, cached), name="mcp-tools-refresh",
+                                 daemon=True).start()
+            return [{**tool, "enabled": tool["name"] not in server.get("disabled_tools", [])} for tool in cached[1]]
+    return list_tools(server_id)
+
+
+def catalog_revision() -> str | None:
+    """Huella de lo que catalog_tools anunciaría ahora sin ir a la red; None si alguna lista requiere consultarla."""
+    now = time.time()
+    parts: list[object] = [_CATALOG_EPOCH]
+    with _lock:
+        for server in _load():
+            server_id = str(server["id"])
+            cached = _tools_cache.get(server_id)
+            if cached and now - cached[0] < _TOOLS_TTL_S:
+                if server["transport"] == "stdio":
+                    try:
+                        mcp_stdio.verify_command(server["command"], server.get("args") or [], server.get("stdio_approval"))
+                    except Exception:
+                        return None
+                parts.append([server, cached[0]])
+                continue
+            backoff_until = float((_tools_status.get(server_id) or {}).get("backoff_until") or 0)
+            if cached or backoff_until <= now:
+                return None
+            parts.append([server, None, backoff_until])
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def _refresh_catalog(server_id: str, stale: tuple[float, list[JsonObject]]) -> None:
+    try:
+        list_tools(server_id)
+    except Exception:
+        with _lock:
+            if _tools_cache.get(server_id) is stale:
+                _tools_cache.pop(server_id, None)
+    finally:
+        with _lock:
+            _tools_refreshing.discard(server_id)
 
 
 def list_tools(

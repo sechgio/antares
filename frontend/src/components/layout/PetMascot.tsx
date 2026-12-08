@@ -1,19 +1,28 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 
 type MascotState = 'idle' | 'walking' | 'reacting' | 'clicked';
 type Position = { x: number; y: number };
+type Direction = 1 | -1;
+type Walk = { animation: Animation; fromX: number; toX: number; duration: number };
 
 const SPRITE_W = 192;
 const SPRITE_H = 208;
+const SPRITE_COLUMNS = 8;
 const DRAG_THRESHOLD_PX = 5;
+const WALK_SPEED_PX_PER_MS = 12 / 130;
+const MEAN_WALK_MS = 6500;
+const MIN_WALK_MS = 1000;
+const EDGE_TURN_PX = 100;
+
+function maxX(scale: number) {
+  return Math.max(window.innerWidth - SPRITE_W * scale, 0);
+}
 
 function clampPosition(x: number, y: number, scale: number) {
-  const petWidth = SPRITE_W * scale;
-  const petHeight = SPRITE_H * scale;
   return {
-    x: Math.min(Math.max(x, 0), window.innerWidth - petWidth),
-    y: Math.min(Math.max(y, 0), window.innerHeight - petHeight),
+    x: Math.min(Math.max(x, 0), maxX(scale)),
+    y: Math.min(Math.max(y, 0), Math.max(window.innerHeight - SPRITE_H * scale, 0)),
   };
 }
 
@@ -31,8 +40,21 @@ function savePosition(x: number, y: number) {
   localStorage.setItem('petdex_pos_y', String(Math.round(y)));
 }
 
-function applyPosition(element: HTMLDivElement | null, position: Position) {
-  if (element) element.style.transform = `translate3d(${position.x}px, ${position.y}px, 0)`;
+function toTransform(position: Position) {
+  return `translate3d(${position.x}px, ${position.y}px, 0)`;
+}
+
+function walkX(walk: Walk) {
+  const progress = Math.min(Number(walk.animation.currentTime ?? 0) / walk.duration, 1);
+  return walk.fromX + (walk.toX - walk.fromX) * progress;
+}
+
+function randomWalkMs() {
+  return Math.max(-Math.log(1 - Math.random()) * MEAN_WALK_MS, MIN_WALK_MS);
+}
+
+function randomIdleMs() {
+  return (Math.floor(Math.random() * 20) + 15) * 130;
 }
 
 export default function PetMascot() {
@@ -44,52 +66,117 @@ export default function PetMascot() {
     movement: 'walk' as 'static' | 'walk',
   });
 
-  const [direction, setDirection] = useState<1 | -1>(-1);
+  const [direction, setDirection] = useState<Direction>(-1);
   const [mascotState, setMascotState] = useState<MascotState>('idle');
-  const [frameCol, setFrameCol] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
   const stateRef = useRef<MascotState>('idle');
-  const dirRef = useRef<1 | -1>(-1);
-  const idleTicksRef = useRef(0);
+  const dirRef = useRef<Direction>(-1);
   const reactionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const behaviorTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const walkRef = useRef<Walk | null>(null);
   const isDraggingRef = useRef(false);
   const didDragRef = useRef(false);
   const pointerSessionRef = useRef(false);
   const pointerStartRef = useRef({ x: 0, y: 0 });
   const dragOffsetRef = useRef({ x: 0, y: 0 });
-  const pendingDragPosRef = useRef<{ x: number; y: number } | null>(null);
   const posRef = useRef<Position | null>(null);
   const configRef = useRef(config);
   const mascotRef = useRef<HTMLDivElement | null>(null);
 
   const readPosition = useCallback((): Position => {
-    const current = posRef.current;
-    if (current) return current;
-
-    const initial = loadSavedPosition(1);
-    posRef.current = initial;
-    return initial;
+    if (!posRef.current) posRef.current = loadSavedPosition(1);
+    return posRef.current;
   }, []);
 
   const writePosition = useCallback((next: Position) => {
     posRef.current = next;
-    applyPosition(mascotRef.current, next);
+    if (mascotRef.current) mascotRef.current.style.transform = toTransform(next);
   }, []);
 
-  useEffect(() => {
-    configRef.current = config;
-  }, [config]);
+  const setState = useCallback((next: MascotState) => {
+    stateRef.current = next;
+    setMascotState(next);
+  }, []);
+
+  const clearBehaviorTimer = useCallback(() => {
+    if (behaviorTimeoutRef.current) clearTimeout(behaviorTimeoutRef.current);
+    behaviorTimeoutRef.current = null;
+  }, []);
+
+  // Fija la posición animada como base antes de cancelar, para que no salte.
+  const stopWalkAnimation = useCallback(() => {
+    const walk = walkRef.current;
+    if (!walk) return;
+    walkRef.current = null;
+    walk.animation.onfinish = null;
+    writePosition({ x: walkX(walk), y: readPosition().y });
+    walk.animation.cancel();
+  }, [readPosition, writePosition]);
+
+  // El desplazamiento corre en el compositor: no depende de que el hilo principal esté libre.
+  const startWalkAnimation = useCallback((requested: Direction) => {
+    stopWalkAnimation();
+    const element = mascotRef.current;
+    if (!element || typeof element.animate !== 'function') return;
+
+    const from = readPosition();
+    const limit = maxX(configRef.current.scale);
+    let dir = requested;
+    if (dir === 1 && from.x >= limit - 1) dir = -1;
+    else if (dir === -1 && from.x <= 1) dir = 1;
+
+    const toX = dir === 1 ? limit : 0;
+    const duration = Math.abs(toX - from.x) / WALK_SPEED_PX_PER_MS;
+    if (duration < 1) return;
+
+    dirRef.current = dir;
+    setDirection(dir);
+    const animation = element.animate(
+      [{ transform: toTransform(from) }, { transform: toTransform({ x: toX, y: from.y }) }],
+      { duration, easing: 'linear', fill: 'forwards' },
+    );
+    const walk = { animation, fromX: from.x, toX, duration };
+    walkRef.current = walk;
+    animation.onfinish = () => {
+      if (walkRef.current === walk) startWalkAnimation(dir === 1 ? -1 : 1);
+    };
+  }, [readPosition, stopWalkAnimation]);
+
+  const beginWalking = useMemo(() => {
+    const pickDirection = (): Direction => {
+      const x = readPosition().x;
+      if (x < EDGE_TURN_PX) return 1;
+      if (x > maxX(configRef.current.scale) - EDGE_TURN_PX) return -1;
+      return Math.random() > 0.5 ? 1 : -1;
+    };
+    const idle = () => {
+      stopWalkAnimation();
+      setState('idle');
+      behaviorTimeoutRef.current = setTimeout(() => walk(pickDirection()), randomIdleMs());
+    };
+    const walk = (dir: Direction) => {
+      clearBehaviorTimer();
+      setState('walking');
+      startWalkAnimation(dir);
+      behaviorTimeoutRef.current = setTimeout(idle, randomWalkMs());
+    };
+    return walk;
+  }, [clearBehaviorTimer, readPosition, setState, startWalkAnimation, stopWalkAnimation]);
+
+  const pauseBehavior = useCallback(() => {
+    clearBehaviorTimer();
+    stopWalkAnimation();
+  }, [clearBehaviorTimer, stopWalkAnimation]);
 
   const resumeMovement = useCallback(() => {
     if (configRef.current.movement === 'walk') {
-      stateRef.current = 'walking';
-      setMascotState('walking');
+      beginWalking(dirRef.current);
       return;
     }
-    stateRef.current = 'idle';
-    setMascotState('idle');
-  }, []);
+    pauseBehavior();
+    setState('idle');
+  }, [beginWalking, pauseBehavior, setState]);
 
   const loadConfig = useCallback(() => {
     const enabled = localStorage.getItem('petdex_enabled') === 'true';
@@ -98,126 +185,45 @@ export default function PetMascot() {
     const opacity = Number(localStorage.getItem('petdex_opacity')) || 100;
     const movement = (localStorage.getItem('petdex_movement') as 'static' | 'walk') || 'walk';
 
-    setConfig({ enabled, spritesheetUrl, scale, opacity, movement });
+    const next = { enabled, spritesheetUrl, scale, opacity, movement };
+    configRef.current = next;
+    setConfig(next);
     const currentPosition = readPosition();
     writePosition(clampPosition(currentPosition.x, currentPosition.y, scale));
   }, [readPosition, writePosition]);
 
   useEffect(() => {
     loadConfig();
-
-    const handleConfigChange = () => {
-      loadConfig();
-    };
-
-    window.addEventListener('petdex-config-changed', handleConfigChange);
-    return () => window.removeEventListener('petdex-config-changed', handleConfigChange);
+    window.addEventListener('petdex-config-changed', loadConfig);
+    return () => window.removeEventListener('petdex-config-changed', loadConfig);
   }, [loadConfig]);
+
+  useLayoutEffect(() => {
+    if (config.enabled) writePosition(readPosition());
+  }, [config.enabled, config.scale, readPosition, writePosition]);
+
+  useEffect(() => {
+    if (!config.enabled) return;
+    resumeMovement();
+    return pauseBehavior;
+  }, [config.enabled, config.movement, config.scale, pauseBehavior, resumeMovement]);
 
   useEffect(() => {
     const handleResize = () => {
-      const currentPosition = readPosition();
-      writePosition(clampPosition(currentPosition.x, currentPosition.y, config.scale));
+      const walking = walkRef.current !== null;
+      stopWalkAnimation();
+      const current = readPosition();
+      writePosition(clampPosition(current.x, current.y, configRef.current.scale));
+      if (walking) startWalkAnimation(dirRef.current);
     };
 
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, [config.scale, readPosition, writePosition]);
+  }, [readPosition, startWalkAnimation, stopWalkAnimation, writePosition]);
 
-  useLayoutEffect(() => {
-    if (config.enabled) applyPosition(mascotRef.current, readPosition());
-  }, [config.enabled, config.scale, readPosition]);
-
-  useEffect(() => {
-    if (!config.enabled) return;
-
-    let rafId = 0;
-    let lastTime = performance.now();
-    let frameAccum = 0;
-    const TICK_MS = 130;
-    const walkSpeed = 12 / TICK_MS;
-
-    const tick = () => {
-      setFrameCol((f) => (f + 1) % 8);
-
-      const currentState = stateRef.current;
-      const petWidth = SPRITE_W * config.scale;
-
-      if (config.movement === 'static') {
-        if (currentState !== 'reacting' && currentState !== 'clicked') {
-          setMascotState('idle');
-          stateRef.current = 'idle';
-        }
-        return;
-      }
-
-      if (currentState === 'reacting' || currentState === 'clicked') return;
-
-      if (currentState === 'walking') {
-        if (Math.random() < 0.02) {
-          stateRef.current = 'idle';
-          setMascotState('idle');
-          idleTicksRef.current = Math.floor(Math.random() * 20) + 15;
-        }
-      } else if (currentState === 'idle') {
-        idleTicksRef.current -= 1;
-        if (idleTicksRef.current <= 0) {
-          let nextDir: 1 | -1 = Math.random() > 0.5 ? 1 : -1;
-          const currentX = readPosition().x;
-          if (currentX < 100) nextDir = 1;
-          else if (currentX > window.innerWidth - petWidth - 100) nextDir = -1;
-
-          dirRef.current = nextDir;
-          setDirection(nextDir);
-          stateRef.current = 'walking';
-          setMascotState('walking');
-        }
-      }
-    };
-
-    const loop = (time: number) => {
-      const dt = Math.min(Math.max(time - lastTime, 0), 100);
-      lastTime = time;
-
-      if (pendingDragPosRef.current) {
-        const next = pendingDragPosRef.current;
-        pendingDragPosRef.current = null;
-        writePosition(next);
-      }
-
-      if (!isDraggingRef.current) {
-        frameAccum += dt;
-        if (frameAccum >= TICK_MS) {
-          frameAccum %= TICK_MS;
-          tick();
-        }
-
-        if (stateRef.current === 'walking' && config.movement === 'walk') {
-          const petWidth = SPRITE_W * config.scale;
-          const currentDir = dirRef.current;
-          const currentPosition = readPosition();
-          let nextX = currentPosition.x + currentDir * walkSpeed * dt;
-
-          if (currentDir === 1 && nextX >= window.innerWidth - petWidth) {
-            dirRef.current = -1;
-            setDirection(-1);
-            nextX = window.innerWidth - petWidth;
-          } else if (currentDir === -1 && nextX <= 0) {
-            dirRef.current = 1;
-            setDirection(1);
-            nextX = 0;
-          }
-
-          writePosition({ ...currentPosition, x: nextX });
-        }
-      }
-
-      rafId = requestAnimationFrame(loop);
-    };
-
-    rafId = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafId);
-  }, [config.enabled, config.movement, config.scale, readPosition, writePosition]);
+  useEffect(() => () => {
+    if (reactionTimeoutRef.current) clearTimeout(reactionTimeoutRef.current);
+  }, []);
 
   const getRow = () => {
     if (mascotState === 'clicked') return 4;
@@ -226,16 +232,25 @@ export default function PetMascot() {
     return 0;
   };
 
+  const react = (next: 'reacting' | 'clicked', durationMs: number) => {
+    if (reactionTimeoutRef.current) clearTimeout(reactionTimeoutRef.current);
+    pauseBehavior();
+    setState(next);
+    reactionTimeoutRef.current = setTimeout(() => {
+      if (stateRef.current === next) resumeMovement();
+    }, durationMs);
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
 
+    pauseBehavior();
+    if (stateRef.current === 'walking') setState('idle');
     didDragRef.current = false;
     pointerSessionRef.current = true;
     pointerStartRef.current = { x: e.clientX, y: e.clientY };
-    dragOffsetRef.current = {
-      x: e.clientX - readPosition().x,
-      y: e.clientY - readPosition().y,
-    };
+    const start = readPosition();
+    dragOffsetRef.current = { x: e.clientX - start.x, y: e.clientY - start.y };
 
     const handlePointerMove = (ev: PointerEvent) => {
       if (!pointerSessionRef.current) return;
@@ -248,16 +263,15 @@ export default function PetMascot() {
         isDraggingRef.current = true;
         setIsDragging(true);
         if (reactionTimeoutRef.current) clearTimeout(reactionTimeoutRef.current);
-        stateRef.current = 'idle';
-        setMascotState('idle');
+        setState('idle');
       }
 
       didDragRef.current = true;
-      pendingDragPosRef.current = clampPosition(
+      writePosition(clampPosition(
         ev.clientX - dragOffsetRef.current.x,
         ev.clientY - dragOffsetRef.current.y,
         configRef.current.scale,
-      );
+      ));
     };
 
     const endPointerSession = () => {
@@ -271,13 +285,11 @@ export default function PetMascot() {
       if (isDraggingRef.current) {
         isDraggingRef.current = false;
         setIsDragging(false);
-        const final = pendingDragPosRef.current ?? readPosition();
-        pendingDragPosRef.current = null;
-        writePosition(final);
+        const final = readPosition();
         savePosition(final.x, final.y);
       }
 
-      resumeMovement();
+      if (stateRef.current !== 'reacting' && stateRef.current !== 'clicked') resumeMovement();
     };
 
     window.addEventListener('pointermove', handlePointerMove);
@@ -286,35 +298,17 @@ export default function PetMascot() {
   };
 
   const handleMouseEnter = () => {
-    if (isDraggingRef.current || mascotState === 'clicked') return;
-    if (reactionTimeoutRef.current) clearTimeout(reactionTimeoutRef.current);
-
-    setMascotState('reacting');
-    stateRef.current = 'reacting';
-    setFrameCol(0);
-
-    reactionTimeoutRef.current = setTimeout(() => {
-      if (stateRef.current === 'reacting') resumeMovement();
-    }, 2000);
+    if (isDraggingRef.current || stateRef.current === 'clicked') return;
+    react('reacting', 2000);
   };
 
   const handleClick = () => {
     if (didDragRef.current) return;
-    if (reactionTimeoutRef.current) clearTimeout(reactionTimeoutRef.current);
-
-    setMascotState('clicked');
-    stateRef.current = 'clicked';
-    setFrameCol(0);
-
-    reactionTimeoutRef.current = setTimeout(() => {
-      if (stateRef.current === 'clicked') resumeMovement();
-    }, 1500);
+    react('clicked', 1500);
   };
 
   if (!config.enabled || !config.spritesheetUrl) return null;
 
-  const w = SPRITE_W * config.scale;
-  const h = SPRITE_H * config.scale;
   const activeRow = getRow();
 
   return (
@@ -331,13 +325,13 @@ export default function PetMascot() {
           position: 'fixed',
           left: 0,
           top: 0,
-          width: `${w}px`,
-          height: `${h}px`,
+          width: `${SPRITE_W * config.scale}px`,
+          height: `${SPRITE_H * config.scale}px`,
           cursor: isDragging ? 'grabbing' : 'grab',
           touchAction: 'none',
           overflow: 'hidden',
           opacity: config.opacity / 100,
-          transition: isDragging || mascotState === 'walking' ? 'none' : 'transform 0.15s ease-out',
+          willChange: 'transform',
           userSelect: 'none',
         }}
       >
@@ -345,14 +339,25 @@ export default function PetMascot() {
           style={{
             width: `${SPRITE_W}px`,
             height: `${SPRITE_H}px`,
-            backgroundImage: `url(${config.spritesheetUrl})`,
-            backgroundPosition: `-${frameCol * SPRITE_W}px -${activeRow * SPRITE_H}px`,
             transform: `scale(${config.scale})`,
             transformOrigin: 'top left',
-            imageRendering: 'pixelated',
             pointerEvents: 'none',
           }}
-        />
+        >
+          <div
+            key={activeRow}
+            data-testid="pet-mascot-sprite"
+            className="pet-mascot-frames"
+            style={{
+              width: `${SPRITE_W * SPRITE_COLUMNS}px`,
+              height: `${SPRITE_H}px`,
+              backgroundImage: `url(${config.spritesheetUrl})`,
+              backgroundPosition: `0px -${activeRow * SPRITE_H}px`,
+              backgroundRepeat: 'no-repeat',
+              imageRendering: 'pixelated',
+            }}
+          />
+        </div>
       </div>
     </WithHoverTooltip>
   );

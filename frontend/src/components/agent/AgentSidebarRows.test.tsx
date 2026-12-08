@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import type { AgentProfile } from '../../api/agentApi';
-import { BotHoverCard, botActivityAge, botActivityRelative } from './AgentSidebarRows';
+import type { AgentProfile, AgentSession } from '../../api/agentApi';
+import { BotHoverCard, SessionRow, botActivityAge, botActivityRelative } from './AgentSidebarRows';
 
 it('resume la actividad en minutos, horas, días, semanas y años', () => {
   const minute = 60_000;
@@ -44,4 +44,12 @@ it('muestra la tarjeta del bot al detenerse sobre él y la oculta al salir', () 
   fireEvent.mouseLeave(trigger);
   expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   vi.useRealTimers();
+});
+
+it('una conversación con título en blanco muestra el nombre por defecto', () => {
+  const noop = vi.fn();
+  const menu = { id: 's1', name: '   ', noun: 'conversación', renameLabel: 'Renombrar', pinned: false, unread: false, hidden: false,
+    onPin: noop, onUnread: noop, onHidden: noop, onSection: noop, onRename: async () => {}, onDelete: noop, onCopied: noop };
+  render(<SessionRow session={{ id: 's1', title: '   ' } as AgentSession} active={false} onSelect={noop} menu={menu} />);
+  expect(screen.getByRole('button', { name: 'Conversación' })).toBeInTheDocument();
 });

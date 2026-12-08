@@ -212,8 +212,8 @@ describe('AppearanceView', () => {
       expect(document.documentElement.style.getPropertyValue('--app-density-scale')).toBe('0.88');
       expect(screen.getByLabelText('Contraste')).toHaveValue('72');
       expect(screen.getByRole('button', { name: 'Densidad compacta' })).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.getByLabelText('Tamano de fuente de la interfaz')).toHaveValue(14);
-      expect(screen.getByLabelText('Tamano de fuente del codigo')).toHaveValue(13);
+      expect(screen.getByLabelText('Tamaño de fuente de la interfaz')).toHaveValue(14);
+      expect(screen.getByLabelText('Tamaño de fuente del código')).toHaveValue(13);
     });
   });
 
@@ -399,8 +399,8 @@ describe('AppearanceView', () => {
     expect(await screen.findByTestId('appearance-view')).toBeInTheDocument();
 
     await waitFor(() => {
-      expect(document.documentElement.style.getPropertyValue('--bg-base')).toBe('#F6F7FB');
-      expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('#3B82F6');
+      expect(document.documentElement.style.getPropertyValue('--bg-base')).toBe('#FCFCFC');
+      expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('#116DD2');
     });
   });
 

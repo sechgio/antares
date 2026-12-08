@@ -217,9 +217,9 @@ export default function SidebarItemMenu({
           menu.toggle();
         }}
         data-reveal-on-hover={revealOnHover}
-        className="absolute right-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)]"
+        className={`absolute flex items-center justify-center text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] ${revealOnHover ? 'right-1 top-1 size-5 rounded-full bg-[var(--bg-base)] shadow-[0_0_0_1px_color-mix(in_srgb,var(--text-primary)_10%,transparent)] hover:bg-[var(--bg-input)]' : 'right-1.5 size-6 rounded-md hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)]'}`}
       >
-        <MoreHorizontal size={16} />
+        <MoreHorizontal size={revealOnHover ? 14 : 16} />
       </Button>
       {menu.isOpen &&
         createPortal(

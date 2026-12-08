@@ -40,6 +40,7 @@ function makeInput(doc: CanvasDocument, overrides: Partial<CanvasPaletteInput> =
     onRemovePage: vi.fn(),
     onRenamePage: vi.fn(),
     zoomToFit: vi.fn(),
+    openFind: vi.fn(),
     zoomToSelection: vi.fn(),
     toggleBothPanels: vi.fn(),
     togglePreview: vi.fn(),

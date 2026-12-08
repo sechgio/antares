@@ -4,6 +4,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { api } from '../../api';
 import type { VisualMapping } from '../../types';
 import MappingOverlay from './MappingOverlay';
+import { pageWidthCss } from './formatHelpers';
 import type { PdfPageSize } from './mappingCoords';
 import {
   formatMappingLoadError,
@@ -25,6 +26,11 @@ interface MappingPreviewPanelProps {
 type LoadStage = 'rendering' | 'template' | 'idle';
 
 const CONTAINER_WIDTH_RELOAD_THRESHOLD = 48;
+// Must stay in sync with _MAX_PREVIEW_WIDTH in backend/handlers/formatos.py.
+const MAX_RENDER_WIDTH = 4000;
+const RENDER_PIXEL_RATIO = 2;
+const ZOOM_SETTLE_MS = 250;
+const UPSCALE_TOLERANCE = 1.1;
 
 async function loadPdfFromBlob(blob: Blob): Promise<PDFDocumentProxy> {
   const { ensurePdfJs } = await import('../sellador/pdfjs');
@@ -62,6 +68,11 @@ export default function MappingPreviewPanel({
   const [error, setError] = useState<string | null>(null);
   const [renderKey, setRenderKey] = useState(0);
   const [containerWidth, setContainerWidth] = useState(0);
+  const [settledZoom, setSettledZoom] = useState(zoom);
+  const [requestedWidth, setRequestedWidth] = useState(0);
+  // Widest image the backend actually returned when it delivered less than
+  // asked (it caps preview DPI); asking for more would return the same image.
+  const backendCeilingRef = useRef<number | null>(null);
 
   const pageNum = Math.max(1, mapping.page + 1);
 
@@ -90,7 +101,26 @@ export default function MappingPreviewPanel({
   }, []);
 
   useEffect(() => {
-    if (containerWidth <= 0) return undefined;
+    const timer = window.setTimeout(() => setSettledZoom(zoom), ZOOM_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [zoom]);
+
+  // Only ask for a bigger image when the current one would look blurry; zooming
+  // out or shrinking the panel keeps the sharper image already loaded.
+  const neededWidth = containerWidth > 0
+    ? Math.min(
+      Math.round(containerWidth * (Math.max(settledZoom, 100) / 100) * RENDER_PIXEL_RATIO),
+      MAX_RENDER_WIDTH,
+    )
+    : 0;
+  useEffect(() => {
+    if (neededWidth <= 0) return;
+    const target = Math.min(neededWidth, backendCeilingRef.current ?? Infinity);
+    setRequestedWidth((prev) => (prev > 0 && target <= prev * UPSCALE_TOLERANCE ? prev : target));
+  }, [neededWidth]);
+
+  useEffect(() => {
+    if (requestedWidth <= 0) return undefined;
 
     const generation = ++loadGenerationRef.current;
     const targetChanged =
@@ -98,6 +128,7 @@ export default function MappingPreviewPanel({
       || lastLoadTargetRef.current.pageNum !== pageNum;
     if (targetChanged) {
       cachedImageRef.current = null;
+      backendCeilingRef.current = null;
       lastLoadTargetRef.current = { formatId, pageNum };
     }
     const hasCachedImage = cachedImageRef.current !== null;
@@ -110,11 +141,10 @@ export default function MappingPreviewPanel({
       setPageSize(null);
     }
 
-    const targetPixelWidth = Math.round(Math.min(containerWidth * 2, 1800));
 
     async function renderFromPdf(pdf: PDFDocumentProxy) {
       const targetPage = Math.min(pageNum, pdf.numPages);
-      const rendered = await renderMappingPageToDataUrl(pdf, targetPage, containerWidth);
+      const rendered = await renderMappingPageToDataUrl(pdf, targetPage, requestedWidth, 1);
       if (generation !== loadGenerationRef.current) return false;
       cachedImageRef.current = { url: rendered.url, size: rendered.pageSize };
       setPageImageUrl(rendered.url);
@@ -127,9 +157,12 @@ export default function MappingPreviewPanel({
       const res = await api.formatosRenderTemplatePage({
         format_id: formatId,
         page_num: pageNum,
-        max_width: targetPixelWidth,
+        max_width: requestedWidth,
       });
       if (generation !== loadGenerationRef.current) return false;
+      if (res.rendered_width && res.rendered_width < requestedWidth * 0.95) {
+        backendCeilingRef.current = res.rendered_width;
+      }
       const url = `data:${res.mime_type};base64,${res.image_base64}`;
       const size = { width: res.page_width, height: res.page_height };
       cachedImageRef.current = { url, size };
@@ -206,7 +239,7 @@ export default function MappingPreviewPanel({
     });
 
     return () => { loadGenerationRef.current += 1; };
-  }, [containerWidth, formatId, pageNum, renderKey]);
+  }, [requestedWidth, formatId, pageNum, renderKey]);
 
   const handleMappingRectChange = (partial: Pick<VisualMapping, 'x' | 'y' | 'width' | 'height'>) => {
     onChange({ ...mapping, ...partial });
@@ -235,8 +268,8 @@ export default function MappingPreviewPanel({
   }
 
   return (
-    <div ref={containerRef} className="relative z-[1] h-full w-full overflow-y-auto" style={{ scrollbarWidth: 'thin', scrollbarColor: 'var(--scrollbar-thumb) transparent' }}>
-      <div className="flex flex-col items-center px-4 py-6">
+    <div ref={containerRef} className="relative z-[1] h-full w-full overflow-auto" style={{ containerType: 'inline-size', scrollbarWidth: 'thin', scrollbarColor: 'var(--scrollbar-thumb) transparent' }}>
+      <div className="flex min-w-full w-max flex-col items-center px-4 py-6">
         {loading && !pageImageUrl ? (
           <div className="flex items-center gap-2 py-16 text-[var(--text-muted)]">
             <Loader2 size={16} className="animate-spin text-[var(--accent-text)]" />
@@ -248,7 +281,7 @@ export default function MappingPreviewPanel({
         {pageImageUrl && pageSize ? (
           <div
             className="relative mx-auto rounded-xl bg-paper shadow-lg"
-            style={{ width: `${zoom}%`, maxWidth: '100%' }}
+            style={{ width: pageWidthCss(zoom) }}
           >
             <div className="relative">
               <img

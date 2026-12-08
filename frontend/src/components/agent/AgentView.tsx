@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentDecisionTarget, AgentFilePreviewTarget, AgentInboxItem } from '../../api/agentApi';
-import { FileForwardContext, FilePreviewContext } from './filePreviewContext';
+import { ArtifactPreviewContext, FileForwardContext, FilePreviewContext, type ArtifactPreviewTarget } from './filePreviewContext';
+import { revealTurn } from './revealTurn';
 import { PanelLeftClose, PanelLeftOpen, Settings2, X } from 'lucide-react';
 import {
   agentApi,
@@ -28,9 +29,7 @@ import Button from '../ui/Button';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
 import ContextChips from './ContextChips';
 import { toggleId } from './SidebarItemMenu';
-import AgentBrowserPanel from './AgentBrowserPanel';
 import AgentBotPanel from './AgentBotPanel';
-import ScheduledTasksPanel from './ScheduledTasksPanel';
 import SubagentRoster from './SubagentRoster';
 import RoomRoster from './RoomRoster';
 import AgentProgress from './AgentProgress';
@@ -45,15 +44,18 @@ import { AgentComposer } from './AgentComposer';
 import { AgentMessageQueue, AgentSendReceipts } from './AgentMessageQueue';
 import { AgentTranscript } from './AgentTranscript';
 import { AgentConversationHeader } from './AgentConversationHeader';
+import { forgetTranscript } from './transcriptCache';
 
 export { reuseMessages } from './agentMessageSnapshot';
 
 const AgentFilePreview = lazy(() => import('./AgentFilePreview'));
+const AgentBrowserPanel = lazy(() => import('./AgentBrowserPanel'));
+const ScheduledTasksPanel = lazy(() => import('./ScheduledTasksPanel'));
 const BOT_PANEL_KEY = 'antares.agent.botPanel';
-type ConversationFilePreview = { sessionId: string; target: AgentFilePreviewTarget; page?: number };
+type ConversationFilePreview = { sessionId: string; target: AgentFilePreviewTarget | ArtifactPreviewTarget; page?: number };
 
 function showConversationHero(sessionId: string, messagesSessionId: string, empty: boolean, decisions: AgentInboxItem[]) {
-  return !sessionId || (messagesSessionId === sessionId && empty && decisions.length === 0);
+  return (!sessionId && empty) || (messagesSessionId === sessionId && empty && decisions.length === 0);
 }
 
 function useAgentSidePanels(browserOpen: boolean, filePreview: ConversationFilePreview | null, sessionId: string) {
@@ -97,10 +99,14 @@ function SidebarToggle({ open, onToggle }: { open: boolean; onToggle: () => void
 }
 
 export default function AgentView({
+  getInitialSessions,
   onConfigureProvider,
   onOpenModule,
+  pinnedSessionId,
 }: {
   active?: boolean;
+  pinnedSessionId?: string;
+  getInitialSessions?: () => ReturnType<typeof agentApi.agentSessionsList> | undefined;
   onConfigureProvider?: () => void;
   onOpenModule?: (module: string, id?: string) => void;
 }) {
@@ -108,14 +114,25 @@ export default function AgentView({
   const { confirm } = useDialog();
   const [providers, setProviders] = useState<AiProviderSpec[]>([]);
   const [sessions, setSessions] = useState<AgentSession[]>([]);
-  const [sessionId, setSessionId] = useState('');
+  const [sessionId, setSessionId] = useState(pinnedSessionId ?? '');
   const sessionSelectionRef = useRef(0);
+  const observeDock = useCallback((dock: HTMLDivElement | null) => {
+    if (!dock || typeof ResizeObserver === 'undefined') return;
+    const conversation = dock.parentElement;
+    const observer = new ResizeObserver(() => conversation?.style.setProperty('--agent-dock-h', `${dock.offsetHeight}px`));
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, []);
   const sessionsRequestRef = useRef(0);
   const profileCreationsRef = useRef(new Map<string, Promise<AgentSession | null>>());
-  const refreshSessions = useCallback(async (created?: AgentSession) => {
+  const refreshSessions = useCallback(async (
+    created?: AgentSession,
+    initialRequest?: ReturnType<typeof agentApi.agentSessionsList>,
+  ) => {
     const request = ++sessionsRequestRef.current;
     try {
-      const res = await agentApi.agentSessionsList(true);
+      const readSessions = () => agentApi.agentSessionsList(true);
+      const res = await (initialRequest ? initialRequest.catch(readSessions) : readSessions());
       const listed = created && !res.sessions.some((item) => item.id === created.id)
         ? [created, ...res.sessions]
         : res.sessions;
@@ -136,7 +153,7 @@ export default function AgentView({
     markRead,
   } = sidebar;
   const agentTools = useAgentTools({ sessionId, addToast });
-  const transcript = useAgentTranscript({ sessionId, addToast });
+  const transcript = useAgentTranscript({ sessionId, addToast, remember: !pinnedSessionId });
   const { needs_you, suggestions: inboxSuggestions, dismiss } = useAgentInbox();
   const [decisionFocus, setDecisionFocus] = useState<{ id: string } | null>(null);
   const chatDecisions = needs_you.filter((decision) => decision.session_id === sessionId);
@@ -152,7 +169,6 @@ export default function AgentView({
     rooms,
     tokenBudget,
     messagesStale,
-    messageCacheRef,
     messagesVersionRef,
     sessionIdRef,
     turns,
@@ -222,12 +238,17 @@ export default function AgentView({
         addToast({ message: errorMessage(err, 'No se pudieron cargar los proveedores'), type: 'error' });
       }
     })();
+  }, [addToast]);
+
+  useEffect(() => {
+    let active = true;
     void (async () => {
-      const restored = await refreshSessions();
-      const saved = localStorage.getItem(SESSION_KEY);
-      if (sessionSelectionRef.current === 0 && saved && restored?.some((s) => s.id === saved)) setSessionId(saved);
+      const restored = await refreshSessions(undefined, getInitialSessions?.());
+      const saved = pinnedSessionId || localStorage.getItem(SESSION_KEY);
+      if (active && sessionSelectionRef.current === 0 && saved && restored?.some((s) => s.id === saved)) setSessionId(saved);
     })();
-  }, [addToast, refreshSessions]);
+    return () => { active = false; };
+  }, [getInitialSessions, refreshSessions, pinnedSessionId]);
 
   useEffect(
     () =>
@@ -341,7 +362,7 @@ export default function AgentView({
       drafts.discard(id);
       restoredDrafts.current.delete(id);
       setPausedQueues((current) => toggleId(current, id, false));
-      messageCacheRef.current.delete(id);
+      forgetTranscript(id);
       const version = messagesVersionRef.current.get(id);
       if (version) version.version += 1;
       else messagesVersionRef.current.set(id, { version: 1, pending: 0 });
@@ -566,6 +587,15 @@ export default function AgentView({
     },
     [sessionId],
   );
+  const previewArtifact = useCallback(
+    (target: ArtifactPreviewTarget) => {
+      if (sessionId) {
+        setBrowserOpen(false);
+        setFilePreview({ sessionId, target });
+      }
+    },
+    [sessionId],
+  );
   const forwardResource = (resource: string) => {
     if (!sessionId) return;
     void queue.attachToDraft(async () =>
@@ -581,7 +611,7 @@ export default function AgentView({
     const turn = document.getElementById(`agent-turn-${turnKey}`);
     const artifact = evidence.kind === 'artifact' && document.getElementById(`agent-artifact-${evidence.ref}`);
     (artifact || turn)?.scrollIntoView({ block: 'nearest' });
-    turn?.focus({ preventScroll: true });
+    revealTurn(turn);
   }, []);
   useEffect(() => {
     if (!pendingEvidence || pendingEvidence.session_id !== sessionId || messagesStale) return;
@@ -610,6 +640,7 @@ export default function AgentView({
 
   return (
     <FilePreviewContext.Provider value={previewResource}>
+    <ArtifactPreviewContext.Provider value={previewArtifact}>
     <FileForwardContext.Provider value={forwardResource}>
       <div
         className="agent-workspace relative flex h-full min-h-0 bg-[var(--bg-surface)]"
@@ -622,7 +653,7 @@ export default function AgentView({
           }
         }}
       >
-        <AgentSidebar
+        {!pinnedSessionId && <AgentSidebar
           sidebar={sidebar}
           provider={provider}
           readyProviders={readyProviders}
@@ -635,13 +666,13 @@ export default function AgentView({
           openDecision={focusDecision}
           renameSession={renameSession}
           removeSession={removeSession}
-        />
+        />}
 
         <main
           aria-label="Conversación del agente"
           className="agent-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-base)] max-md:pt-9"
         >
-          <SidebarToggle open={sidebarOpen} onToggle={() => setSidebarOpen((open) => !open)} />
+          {!pinnedSessionId && <SidebarToggle open={sidebarOpen} onToggle={() => setSidebarOpen((open) => !open)} />}
           {onConfigureProvider && (
             <Button variant="none" size="none" aria-label="Configurar proveedor" onClick={onConfigureProvider}
               className="absolute left-11 top-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:hidden">
@@ -664,6 +695,7 @@ export default function AgentView({
             setIncognito={setIncognito}
             setAttentionInboxOpen={setAttentionInboxOpen}
             botPanel={activeProfile ? botPanel : undefined}
+            showActions={!pinnedSessionId}
           />
 
           <AgentTranscript
@@ -690,6 +722,10 @@ export default function AgentView({
             acceptedProposals={sidebar.acceptedProposals}
             onReviewProfile={(proposal) => sidebar.setEditing({ proposal })}
             onOpenProfile={openProfileSession}
+            onOnboarded={(saved) => {
+              sidebar.saveProfile(saved);
+              if (saved.starter && sessionId) drafts.update(sessionId, () => ({ text: saved.starter }), true);
+            }}
             onContinue={(text) =>
               void queue.sendToSession({
                 session: sessionId,
@@ -700,7 +736,7 @@ export default function AgentView({
               })
             }
           />
-          <div className="mx-auto w-full max-w-[912px] shrink-0 px-4 pb-3">
+          <div ref={observeDock} className="agent-composer-dock absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-[912px] px-4 pb-3">
             {rooms.length > 0 && <RoomRoster rooms={rooms} />}
             {!compactTranscript && (
               <AgentProgress
@@ -714,7 +750,7 @@ export default function AgentView({
               <div
                 role="region"
                 aria-label="Atención del agente"
-                className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-2"
+                className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--agent-panel)] px-3 py-2 shadow-sm"
               >
                 <p className="min-w-0 flex-1 text-base text-[var(--text-secondary)]">{attention.text}</p>
                 <Button
@@ -820,25 +856,29 @@ export default function AgentView({
           </Suspense>
         )}
         {browserOpen && (
-          <AgentBrowserPanel
-            onClose={() => setBrowserOpen(false)}
-            onAnnotate={
-              sessionId
-                ? (files, source, notes) => {
-                    void attachFiles(files);
-                    const context = notes.length ? `\n${notes.join('\n')}\n` : '';
-                    if (!draft.trim()) {
-                      drafts.update(sessionId, () => ({ text: `Mira mi anotación sobre ${source}: ${context}` }), true);
-                    } else if (context) {
-                      drafts.update(sessionId, () => ({ text: `${draft.trimEnd()}\n${context}` }), true);
+          <Suspense fallback={null}>
+            <AgentBrowserPanel
+              onClose={() => setBrowserOpen(false)}
+              onAnnotate={
+                sessionId
+                  ? (files, source, notes) => {
+                      void attachFiles(files);
+                      const context = notes.length ? `\n${notes.join('\n')}\n` : '';
+                      if (!draft.trim()) {
+                        drafts.update(sessionId, () => ({ text: `Mira mi anotación sobre ${source}: ${context}` }), true);
+                      } else if (context) {
+                        drafts.update(sessionId, () => ({ text: `${draft.trimEnd()}\n${context}` }), true);
+                      }
                     }
-                  }
-                : undefined
-            }
-          />
+                  : undefined
+              }
+            />
+          </Suspense>
         )}
         {tasksOpen && session && (
-          <ScheduledTasksPanel sessions={sessions} sessionId={session.id} onClose={() => setTasksOpen(false)} />
+          <Suspense fallback={null}>
+            <ScheduledTasksPanel sessions={sessions} sessionId={session.id} onClose={() => setTasksOpen(false)} />
+          </Suspense>
         )}
         {attentionInboxOpen && (
           <AgentAttentionInbox sessions={sessions} onClose={() => setAttentionInboxOpen(false)}
@@ -894,6 +934,7 @@ export default function AgentView({
         <AgentToolsPopover agentTools={agentTools} sessionId={sessionId} />
       </div>
     </FileForwardContext.Provider>
+    </ArtifactPreviewContext.Provider>
     </FilePreviewContext.Provider>
   );
 }

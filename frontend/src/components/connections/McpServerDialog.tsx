@@ -60,7 +60,7 @@ function ConnectorForm({
     onChange({ ...draft, command, args });
   };
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       <label className="block">
         <span className={LABEL}>Nombre</span>
         <Input
@@ -351,39 +351,36 @@ export default function McpServerDialog({ onClose, onAdded }: { onClose: () => v
         onPaste={onFormPaste}
         className="flex max-h-[88vh] flex-col"
       >
-        <div className="relative shrink-0 px-6 pb-5 pt-6 text-center">
-          {importing && (
-            <button
-              type="button"
-              onClick={() => setView('form')}
-              aria-label="Volver al formulario"
-              className={`absolute left-4 top-4 ${ICON_BUTTON}`}
-            >
-              <ArrowLeft size={18} />
+        <div className="shrink-0 px-5 pb-4 pt-4">
+          <div className="flex items-center gap-2">
+            {importing && (
+              <button
+                type="button"
+                onClick={() => setView('form')}
+                aria-label="Volver al formulario"
+                className={`-ml-1.5 ${ICON_BUTTON}`}
+              >
+                <ArrowLeft size={16} />
+              </button>
+            )}
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-[var(--accent-secondary)] text-[var(--bg-base)]">
+              {importing ? <FileJson size={14} /> : <Plug size={14} />}
+            </span>
+            <h3 id="mcp-add-title" className="min-w-0 flex-1 truncate text-md font-semibold text-[var(--text-primary)]">
+              {importing ? 'Importar configuración' : 'Añadir un conector personalizado'}
+            </h3>
+            <button type="button" onClick={onClose} aria-label="Cerrar" className={`-mr-1.5 ${ICON_BUTTON}`}>
+              <X size={16} />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar"
-            className={`absolute right-4 top-4 ${ICON_BUTTON}`}
-          >
-            <X size={18} />
-          </button>
-          <span className="mx-auto flex size-10 items-center justify-center rounded-xl bg-[var(--accent-secondary)] text-[var(--bg-base)]">
-            {importing ? <FileJson size={20} /> : <Plug size={20} />}
-          </span>
-          <h3 id="mcp-add-title" className="mt-3 text-md font-semibold text-[var(--text-primary)]">
-            {importing ? 'Importar configuración' : 'Añadir un conector personalizado'}
-          </h3>
+          </div>
           {importing && (
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
               Pega el JSON de Claude, Cursor o VS Code, una URL o un comando.
             </p>
           )}
         </div>
 
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+        <div key={view} className="custom-scrollbar animate-fade-in min-h-0 flex-1 overflow-y-auto px-5 pb-5">
           {importing ? (
             <>
               <Textarea
@@ -453,7 +450,7 @@ export default function McpServerDialog({ onClose, onAdded }: { onClose: () => v
               <button
                 type="button"
                 onClick={() => openImport()}
-                className="mt-5 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
               >
                 <FileJson size={13} aria-hidden />
                 Importar desde JSON
@@ -470,17 +467,17 @@ export default function McpServerDialog({ onClose, onAdded }: { onClose: () => v
           )}
         </div>
 
-        <div className="flex items-center gap-3 border-t border-[var(--border-subtle)] px-6 py-4">
-          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
-            Cancelar
-          </Button>
+        <div className="flex items-center gap-2 border-t border-[var(--border-subtle)] px-5 py-3.5">
           <p
             role="alert"
-            className="min-w-0 flex-1 truncate text-right text-xs text-[var(--accent-red)]"
+            className="min-w-0 flex-1 truncate text-xs text-[var(--accent-red)]"
             title={shownError ?? undefined}
           >
             {shownError}
           </p>
+          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+            Cancelar
+          </Button>
           <Button type="submit" size="sm" disabled={submitDisabled} pending={saving} pendingLabel="Añadiendo…">
             {submitLabel}
           </Button>

@@ -22,6 +22,7 @@ from backend.core.json_store import backup_corrupt_file
 from backend.utils.atomic_write import atomic_output_file, atomic_write_json
 
 _MAX_BYTES = 64 * 1024
+_MAX_READ_BYTES = 256 * 1024
 _MAX_DESCRIPTION = 1024
 _PAGE_CHARS = 4000
 _MAX_CANDIDATES = 256
@@ -162,9 +163,9 @@ def _read(path: Path, grants: dict[str, JsonObject], workspace: Path, library: P
 
 def _read_text(target: Path) -> str:
     with target.open("rb") as handle:
-        content = handle.read(_MAX_BYTES + 1)
-    if len(content) > _MAX_BYTES:
-        raise ValueError("El archivo de la skill excede 64 KiB")
+        content = handle.read(_MAX_READ_BYTES + 1)
+    if len(content) > _MAX_READ_BYTES:
+        raise ValueError(f"El archivo de la skill excede {_MAX_READ_BYTES // 1024} KiB")
     try:
         return content.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -209,10 +210,10 @@ def _snapshot_tree(root: Path, main_text: str | None = None) -> JsonObject:
                             while chunk := handle.read(64 * 1024):
                                 digest.update(chunk)
                                 size += len(chunk)
-                                missing = _MAX_BYTES + 1 - len(text_data)
+                                missing = _MAX_READ_BYTES + 1 - len(text_data)
                                 if missing > 0:
                                     text_data.extend(chunk[:missing])
-                    if size <= _MAX_BYTES:
+                    if size <= _MAX_READ_BYTES:
                         with contextlib.suppress(UnicodeDecodeError):
                             texts[rel] = bytes(text_data).decode("utf-8-sig")
             except OSError:
@@ -437,12 +438,22 @@ def _scan(folder: Path, grants: dict[str, JsonObject], workspace: Path, library:
         own_file = folder / "SKILL.md"
         candidates = [own_file] if own_file.is_file() and own_file.parent != library else []
         children = list(itertools.islice(folder.iterdir(), _MAX_CANDIDATES + 1))
+        mirrored = {os.path.normcase(os.path.realpath(home)) for home in _external_homes() if home != folder}
         candidates.extend(child / "SKILL.md"
                           for child in sorted(children[:_MAX_CANDIDATES], key=lambda item: item.name.casefold())
-                          if child.is_dir() and (child / "SKILL.md").is_file())
+                          if child.is_dir() and (child / "SKILL.md").is_file()
+                          and not _mirrors_external(child, mirrored))
         return candidates, len(children) > _MAX_CANDIDATES
     except (OSError, ValueError):
         return [], False
+
+
+def _mirrors_external(child: Path, homes: set[str]) -> bool:
+    # Skill managers install into ~/.agents/skills and link the same folder from
+    # ~/.claude/skills or ~/.codex/skills; that copy is already listed from its home.
+    real = os.path.realpath(child)
+    return (os.path.normcase(real) != os.path.normcase(str(child))
+            and os.path.normcase(os.path.dirname(real)) in homes)
 
 
 def _candidates(grants: dict[str, JsonObject], workspace: Path, library: Path,

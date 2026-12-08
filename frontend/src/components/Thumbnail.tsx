@@ -99,8 +99,10 @@ export default function Thumbnail({ path, fileToken, file, size = 48, variant = 
       style={isCard ? undefined : { width: size, height: size }}
     >
       {isImageLoading && (
-        <div className="absolute inset-0 animate-pulse bg-dark-elevated">
-          <div className="h-full w-full bg-gradient-to-r from-transparent via-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)] to-transparent animate-shimmer" />
+        <div className="loading-reveal absolute inset-0">
+          <div className="h-full w-full animate-pulse bg-dark-elevated">
+            <div className="h-full w-full bg-gradient-to-r from-transparent via-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)] to-transparent animate-shimmer" />
+          </div>
         </div>
       )}
 
@@ -109,7 +111,7 @@ export default function Thumbnail({ path, fileToken, file, size = 48, variant = 
           src={state.displaySrc}
           alt=""
           loading="lazy"
-          className={`h-full w-full object-cover transition duration-300 group-hover:scale-105 ${
+          className={`h-full w-full object-cover transition-[opacity,transform] duration-200 ease-[var(--ease-out)] group-hover:scale-105 ${
             isCard ? 'rounded-lg' : 'rounded-lg border border-bdr-subtle shadow-sm'
           } ${state.imageLoaded ? 'opacity-100' : 'opacity-0'}`}
           onLoad={handleLoad}

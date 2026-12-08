@@ -28,6 +28,7 @@ export interface CanvasKeyboardInput {
   setTool: Dispatch<SetStateAction<CanvasTool>>;
   setRenameRequest: Dispatch<SetStateAction<{ layerId: string; nonce: number } | null>>;
   setPaletteOpen: Dispatch<SetStateAction<boolean>>;
+  openFind: () => void;
   setShowShortcuts: Dispatch<SetStateAction<boolean>>;
   setEyedropperActive: Dispatch<SetStateAction<boolean>>;
   setContextMenu: Dispatch<SetStateAction<CanvasContextMenuState | null>>;
@@ -84,6 +85,7 @@ export function useCanvasKeyboard(input: CanvasKeyboardInput): void {
     setTool,
     setRenameRequest,
     setPaletteOpen,
+    openFind,
     setShowShortcuts,
     setEyedropperActive,
     setContextMenu,
@@ -140,6 +142,7 @@ export function useCanvasKeyboard(input: CanvasKeyboardInput): void {
         setTool,
         setRenameRequest,
         setPaletteOpen,
+        openFind,
         setShowShortcuts,
         setEyedropperActive,
         setContextMenu,
@@ -195,6 +198,7 @@ export function useCanvasKeyboard(input: CanvasKeyboardInput): void {
     setTool,
     setRenameRequest,
     setPaletteOpen,
+    openFind,
     setShowShortcuts,
     setEyedropperActive,
     setContextMenu,

@@ -13,6 +13,7 @@
     --vgen-on-accent: var(--text-on-accent);
     --vgen-danger: var(--accent-red);
     --vgen-on-danger: var(--text-on-danger);
+    --vgen-danger-fill: var(--danger-fill);
     --vgen-shadow-sm: var(--shadow-sm);
     --vgen-shadow-md: var(--shadow-md);
     --vgen-shadow-float: var(--shadow-lg);
@@ -428,7 +429,7 @@ textarea.vgen-input {
 }
 
 .v-icon-btn.danger:hover {
-    background: var(--vgen-danger);
+    background: var(--vgen-danger-fill);
     color: var(--vgen-on-danger);
     border-color: var(--vgen-danger);
 }
@@ -1782,7 +1783,7 @@ textarea.vgen-input {
 }
 
 .vgen-floating-panel-btn.close:hover {
-    background: var(--vgen-danger);
+    background: var(--vgen-danger-fill);
     border-color: var(--vgen-danger);
     color: var(--vgen-on-danger);
 }
@@ -2173,9 +2174,9 @@ textarea.vgen-input {
     .vgen-app *,
     .vgen-app *::before,
     .vgen-app *::after {
-        animation-duration: 0.01ms !important;
+        animation-duration: 0s !important;
         animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
+        transition-duration: 0s !important;
         scroll-behavior: auto !important;
     }
 

@@ -20,6 +20,7 @@ export const formatosApi = {
       image_base64: string;
       page_width: number;
       page_height: number;
+      rendered_width?: number;
       mime_type: string;
     }>('formatos_render_template_page', body),
   formatosUpdateMapping: (format_id: string, mapping: VisualMapping) =>

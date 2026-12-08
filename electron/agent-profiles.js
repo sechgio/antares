@@ -267,6 +267,10 @@ function allowsPendingOnboardingSave(session, profile, tool) {
 
 function validateOnboarding(params = {}) {
   if (params.confirmed !== true) throw new Error('El usuario debe confirmar explícitamente antes de guardar');
+  return validateOnboardingContent(params);
+}
+
+function validateOnboardingContent(params = {}) {
   const raw = params.identity;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('identity debe ser un objeto');
   const identity = {
@@ -347,27 +351,35 @@ function savePortableOnboarding(slug, data) {
 
 async function saveSessionOnboarding(sessionId, params) {
   const data = validateOnboarding(params);
-  const { shared, sessions, ctx } = require('./agent-shared');
+  const { sessions } = require('./agent-shared');
   const session = (await sessions())[String(sessionId || '')];
   if (!session || !session.profile || !session.profile.id) throw new Error('Esta conversación no tiene un agente de perfil');
   if (session.profile.portable) {
     const onboardedAt = savePortableOnboarding(session.profile.id, data);
     return { saved: true, onboarded_at: onboardedAt };
   }
-  let onboardedAt = 0;
+  const profile = await saveProfileOnboarding(session.profile.id, data);
+  return { saved: true, onboarded_at: profile.onboarded_at };
+}
+
+// La pantalla de bienvenida rellena descripción y mensaje inicial solo si el usuario los dejó vacíos.
+async function saveProfileOnboarding(profileId, data, extras = {}) {
+  const { shared, ctx } = require('./agent-shared');
   const saved = await shared.state.harness.commit(async (tx) => {
     const doc = await tx.doc(shared.state.ProfilesDoc);
-    const profile = doc.profiles[session.profile.id];
-    if (!profile) return false;
-    onboardedAt = Date.now();
+    const profile = doc.profiles[profileId];
+    if (!profile) return null;
+    const now = Date.now();
     profile.identity = data.identityMarkdown;
     profile.user = data.userMarkdown;
-    profile.onboarded_at = onboardedAt;
-    profile.updated_at = onboardedAt;
-    return true;
+    if (extras.description && !profile.description) profile.description = extras.description;
+    if (extras.starter && !profile.starter) profile.starter = extras.starter;
+    profile.onboarded_at = now;
+    profile.updated_at = now;
+    return JSON.parse(JSON.stringify(profile));
   }, ctx());
   if (!saved) throw new Error('El agente ya no existe');
-  return { saved: true, onboarded_at: onboardedAt };
+  return saved;
 }
 
 function resolvePortableProfile(registry, conversationId) {
@@ -432,7 +444,9 @@ module.exports = {
   savedProfileNeedsOnboarding,
   allowsPendingOnboardingSave,
   saveSessionOnboarding,
+  saveProfileOnboarding,
   validateOnboarding,
+  validateOnboardingContent,
   savePortableOnboarding,
   resolveTargetSession,
 };

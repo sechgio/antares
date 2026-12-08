@@ -314,6 +314,8 @@ async function main() {
       String(message.content).includes(undelivered.body),
     );
     assert.equal(recoveredMail.length, 1, 'se recupera un único mensaje tras reiniciar');
+    assert.match(recoveredMail[0].content, /con el resultado primero; respondes a ese agente, no al usuario/,
+      'la pregunta de otro agente pide responderle a él, no al usuario');
     const deliveredHandoffs = async () => (await messages(chatB.id)).messages.filter((message) =>
       String(message.content).includes(handoff.body),
     );

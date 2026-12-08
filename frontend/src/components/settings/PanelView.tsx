@@ -6,6 +6,7 @@ import ThemedSelect from '../ui/ThemedSelect';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../hooks/useToast';
+import { useDialog } from '../../hooks/useDialog';
 import Button from '@/components/ui/Button';
 
 type AdminUser = {
@@ -26,6 +27,7 @@ export default function PanelView() {
   const { t } = useTranslation();
   const { user: currentUser } = useAuth();
   const { addToast } = useToast();
+  const { confirm } = useDialog();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -141,7 +143,13 @@ export default function PanelView() {
       addToast({ message: t('panel.cannotDeleteSelf'), type: 'error' });
       return;
     }
-    if (!confirm(t('panel.confirmDelete', { email: u.email }))) return;
+    const ok = await confirm({
+      title: t('panel.delete'),
+      description: t('panel.confirmDelete', { email: u.email }),
+      type: 'destructive',
+      confirmLabel: t('panel.delete'),
+    });
+    if (!ok) return;
     setActionLoading(`delete-${u.user_id}`);
     const { data, error: deleteError } = await supabase.functions.invoke('admin-delete-user', {
       body: { user_id: u.user_id },
@@ -154,7 +162,7 @@ export default function PanelView() {
       await loadUsers();
     }
     setActionLoading(null);
-  }, [currentUser, loadUsers, addToast, t]);
+  }, [currentUser, loadUsers, addToast, confirm, t]);
 
   if (!currentUser?.isAdmin) {
     return (

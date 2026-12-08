@@ -148,7 +148,7 @@ export default function CropEditor({ image, aspectRatio, cropOrigin, onClose, on
       role="dialog"
       aria-modal="true"
       aria-labelledby="crop-editor-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_srgb,var(--bg-base)_90%,transparent)] backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_srgb,var(--bg-base)_88%,transparent)] backdrop-blur-[6px] p-4"
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}

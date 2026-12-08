@@ -9,39 +9,43 @@
 
 /* Generado desde shared/default-theme.json vía computeThemeVars; themeTokens.test.ts verifica la paridad. */
 :root {
-  --bg-base: #0F172A;
-  --bg-surface: #1E293B;
-  --bg-elevated: #283345;
-  --bg-input: #303B4D;
-  --text-primary: #F8FAFC;
-  --text-secondary: #CBD5E1;
-  --text-muted: #94A3B8;
-  --text-tertiary: #64748B;
-  --text-on-accent: #111827;
-  --text-on-danger: #111827;
-  --accent-primary: #3B82F6;
-  --accent-primary-hover: #93C5FD;
-  --accent-primary-glow: #3B82F633;
-  --accent-text: #619AF7;
+  --bg-base: #121212;
+  --bg-surface: #161616;
+  --bg-elevated: #202020;
+  --bg-input: #282828;
+  --text-primary: #F5F5F5;
+  --text-secondary: #A9A9A9;
+  --text-muted: #8E8E8E;
+  --text-tertiary: #6B6B6B;
+  --text-on-accent: #FFFFFF;
+  --text-on-danger: #FFFFFF;
+  --text-on-primary: #121212;
+  --accent-primary: #116DD2;
+  --accent-primary-hover: #1784FB;
+  --accent-primary-glow: #116DD233;
+  --accent-text: #488EDA;
   --accent-secondary: #06B6D4;
-  --accent-blue: #619AF7;
-  --accent-green: #10B981;
-  --accent-red: #F27778;
-  --accent-yellow: #F59E0B;
-  --border-subtle: #334155;
-  --border-medium: #526074;
-  --border-control: #727C8A;
-  --border-active: #3B82F6;
+  --accent-blue: #4287F6;
+  --accent-green: #14C16F;
+  --accent-red: #EA5660;
+  --danger-fill: #DE2C39;
+  --primary-fill: #F5F5F5;
+  --primary-fill-hover: #DADADA;
+  --accent-yellow: #F59312;
+  --border-subtle: #2C2C2C;
+  --border-medium: #4B4B4B;
+  --border-control: #6C6C6C;
+  --border-active: #116DD2;
   --chart-violet: #A855F7;
   --chart-pink: #EC4899;
   --shadow-color: color-mix(in srgb, #000000 45%, transparent);
-  --scrollbar-thumb: #94A3B855;
-  --scrollbar-thumb-hover: #94A3B888;
-  --selection-bg: #3B82F655;
-  --selection-fg: #111827;
+  --scrollbar-thumb: #8E8E8E55;
+  --scrollbar-thumb-hover: #8E8E8E88;
+  --selection-bg: #116DD255;
+  --selection-fg: #FFFFFF;
   --app-interface-font: Inter, "Segoe UI", system-ui, sans-serif;
   --app-code-font: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --app-font-size: 13px;
+  --app-font-size: 14px;
   --app-code-font-size: 12px;
   --app-contrast: 60;
   --app-density-scale: 1;
@@ -100,29 +104,32 @@
 }
 
 html.theme-light {
-  --bg-base: #F6F7FB;
+  --bg-base: #FCFCFC;
   --bg-surface: #FFFFFF;
-  --bg-elevated: #EEF1F6;
-  --bg-input: #E6EAF1;
-  --text-primary: #121826;
-  --text-secondary: #475467;
-  --text-muted: #5B6577;
-  --text-tertiary: #848D9E;
+  --bg-elevated: #F1F1F1;
+  --bg-input: #E8E8E8;
+  --text-primary: #1C1C1C;
+  --text-secondary: #656565;
+  --text-muted: #6C6C6C;
+  --text-tertiary: #8E8E8E;
   --text-on-danger: #FFFFFF;
-  --accent-text: #3169C4;
-  --accent-secondary: #0B778E;
-  --accent-blue: #3169C4;
-  --accent-green: #11795D;
-  --accent-red: #C33B3E;
-  --accent-yellow: #916317;
-  --border-subtle: #D9DEE8;
-  --border-medium: #BABFC9;
-  --border-control: #818793;
+  --text-on-primary: #FCFCFC;
+  --accent-text: #116ACB;
+  --accent-secondary: #0F788A;
+  --accent-blue: #346AC2;
+  --accent-green: #18784A;
+  --accent-red: #CF2C37;
+  --accent-yellow: #965F16;
+  --border-subtle: #E4E4E4;
+  --border-medium: #C5C5C5;
+  --border-control: #848484;
   --shadow-color: color-mix(in srgb, #000000 14%, transparent);
-  --scrollbar-thumb: #5B657755;
-  --scrollbar-thumb-hover: #5B657788;
+  --scrollbar-thumb: #80808055;
+  --scrollbar-thumb-hover: #80808088;
   --chart-violet: #7E22CE;
   --chart-pink: #BE185D;
+  --primary-fill: #1C1C1C;
+  --primary-fill-hover: #373737;
 }
 
 @tailwind base;
@@ -516,6 +523,9 @@ html.theme-light {
   .animate-shimmer {
     animation: shimmer 1.5s infinite linear;
   }
+  .loading-reveal {
+    animation: fadeIn 160ms var(--ease-out) 300ms both;
+  }
   .agent-popover-in {
     transform-origin: top left;
     animation: agentPopoverIn 140ms var(--ease-out);
@@ -566,6 +576,15 @@ html.theme-light {
 @keyframes scaleIn {
   from { opacity: 0; transform: scale(0.96); }
   to { opacity: 1; transform: scale(1); }
+}
+
+/* Recorre los 8 frames de una fila del spritesheet de la mascota en el compositor. */
+.pet-mascot-frames {
+  animation: pet-mascot-frames 1040ms steps(8) infinite;
+}
+
+@keyframes pet-mascot-frames {
+  to { transform: translateX(-100%); }
 }
 
 @keyframes shimmer {
@@ -715,10 +734,10 @@ html.theme-light {
   [data-surface="autoimg"] *,
   [data-surface="autoimg"] *::before,
   [data-surface="autoimg"] *::after {
-    animation-duration: 0.01ms !important;
+    animation-duration: 0s !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
     transition-delay: 0ms !important;
   }
 
@@ -918,4 +937,16 @@ html.theme-light {
     min-height: 18rem;
     max-height: 32rem;
   }
+}
+
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+  animation-timing-function: var(--ease-out);
 }
