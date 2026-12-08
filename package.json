@@ -96,11 +96,9 @@
   "overrides": {
     "vite": "^7.3.8",
     "tar": "8.0.5",
-    "dompurify": "^3.4.17",
     "js-yaml": "^4.3.2",
     "builder-util-runtime": "^9.7.0",
     "nanoid": "^3.3.18",
-    "shell-quote": "^1.12.0",
     "@electron/get": "^5.1.0"
   },
   "trustedDependencies": [
