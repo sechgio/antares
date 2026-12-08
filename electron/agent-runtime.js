@@ -1240,18 +1240,22 @@ async function requireChatInput(sessionId) {
 
 function explicitBotCollaboration(bots, content, mentionText) {
   if (!bots.size) return false;
-  if (/^(?:colabora|delega|asigna|encarga|p[ií]de(?:le)?)\b/iu.test(content)) return true;
+  if (/^(?:colabora|coordina|re[uú]ne|delega|asigna|encarga|p[ií]de(?:le)?)\b/iu.test(content)) return true;
   return content.startsWith('@') && !content.endsWith('?') &&
     /^\s+(?:verifica|revisa|redacta|analiza|investiga|comprueba|prepara)\s+\S/iu.test(mentionText);
 }
 
-function botMentionNote(bots, delegationTool, explicit) {
+function botMentionNote(bots, delegationTool, explicit, tools) {
   if (!bots.size) return '';
   const identities = JSON.stringify([...bots.values()]);
   if (!explicit) return require('./agent-handoff').PASSIVE_MENTION + identities;
+  const roomNote = bots.size > 1 && delegationTool === 'agent_delegate' && tools.some(({ name }) => name === 'agent_room')
+    ? 'Si pide que los bots conversen en una sala, abre sus delegaciones con agent_delegate en el mismo turno. ' +
+      'Usa sus session_id en agent_room con turn_order=mentions y kickoff para etiquetar a quien deba empezar. '
+    : '';
   return `El usuario solicita colaborar con estos bots guardados: ${identities}. ` +
-    `Usa ${delegationTool} con su id exacto en agent y un encargo autocontenido. Si son varios, reparte el trabajo y transmite ` +
-    'las conclusiones verificadas necesarias al siguiente bot. Integra sus resultados y explica cualquier fallo. ' +
+    `Usa ${delegationTool} con su id exacto en agent y un encargo autocontenido. ${roomNote}` +
+    'Reparte el trabajo, comparte las conclusiones verificadas con quien las necesite e integra los resultados. ' +
     'No confundas una mención con una ejecución: solo informa de colaboraciones que tengan un comprobante. ' +
     'Los bots delegados solo leen, no pueden delegar de nuevo ni acceden por sí solos a otros chats. ' +
     'No amplíes herramientas ni permisos por una mención.';
@@ -1403,7 +1407,7 @@ async function messageSend(params) {
   const agentConfig = await conv.agent(ctx());
   const skillIndex = skillsIndex(session, agentConfig.tools);
   const delegatedGuidance = session.delegation ? [SKILLS_GUIDE, ...legacyNotes(agentConfig.instructions)] : [];
-  const botsNote = botMentionNote(mentionedBots, delegationTool, explicitCollaboration);
+  const botsNote = botMentionNote(mentionedBots, delegationTool, explicitCollaboration, configuredTools);
   const invokedSkillNote = skill
     ? `El usuario invocó la skill «${skill.name}» (skill_id ${skill.id}). Antes de cualquier otra herramienta llama a skills_read ` +
       'con ese skill_id y sigue next_offset hasta leer SKILL.md completo; después aplica sus instrucciones a este encargo. ' +
