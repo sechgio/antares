@@ -87,6 +87,10 @@ export function usePortalHost(
   return host;
 }
 
+function selectLabelClass(hasValue: boolean) {
+  return hasValue ? 'truncate text-[var(--text-primary)]' : 'truncate text-[var(--text-muted)]';
+}
+
 export default function ThemedSelect({
   value,
   onChange,
@@ -208,7 +212,7 @@ export default function ThemedSelect({
             : 'bg-[var(--bg-input)] border-[var(--border-control)] hover:border-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary-glow)]'
         } ${disabled ? '' : 'cursor-pointer'} ${triggerClassName ?? ''}`}
       >
-        <span className={`truncate ${selected ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}`}>
+        <span className={selectLabelClass(Boolean(selected))}>
           {selected?.label ?? placeholder ?? value}
         </span>
         <ChevronDown

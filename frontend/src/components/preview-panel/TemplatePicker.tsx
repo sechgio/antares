@@ -24,6 +24,10 @@ interface TemplatePickerProps {
 
 const MENU_GAP = 4;
 
+function templateLabelClass(hasValue: boolean) {
+  return hasValue ? 'min-w-0 flex-1 truncate' : 'min-w-0 flex-1 truncate text-[var(--text-muted)]';
+}
+
 export default function TemplatePicker({
   value,
   options,
@@ -87,7 +91,7 @@ export default function TemplatePicker({
         }}
         className={`pp-template-picker-trigger flex h-7 w-full items-center gap-1.5 rounded-md border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-2 text-left text-2xs text-[var(--text-primary)] outline-none transition-[border-color,transform] duration-100 ease-out focus-visible:border-[var(--accent-primary)] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50${triggerClassName ? ` ${triggerClassName}` : ''}`}
       >
-        <span className={`min-w-0 flex-1 truncate${selected ? '' : ' text-[var(--text-muted)]'}`}>{displayLabel}</span>
+        <span className={templateLabelClass(Boolean(selected))}>{displayLabel}</span>
         <ChevronDown
           size={12}
 

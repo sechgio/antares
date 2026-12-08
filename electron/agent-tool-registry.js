@@ -1,6 +1,7 @@
 'use strict';
 
 const { backendToolSpecs } = require('./agent-backend-catalog');
+const { MAX_LOADED_TOOLS, rankTools } = require('./agent-tool-search');
 const { channelFor } = require('./agent-channels');
 const { usageCounts } = require('./agent-cache-telemetry');
 const { shared, bridge, conversation, profiles, sessions, requireSession, ctx } = require('./agent-shared');
@@ -17,8 +18,6 @@ const TOOLS_LOAD = 'tools_load';
 const CORE_MODULES = new Set(['computer', 'documents', 'drafts', 'agent', 'plan']);
 const CORE_TOOLS = new Set([SUBAGENT_TOOL, TOOLS_LOAD, 'task_schedule', ...mcpProxy.META]);
 const MEMORY_TOOLS = ['memory_search', 'memory_explain', 'memory_remember', 'memory_forget', 'memory_tidy', 'procedure_learn'];
-
-const MAX_LOADED_TOOLS = 25;
 
 const MAX_DEFAULT_TOOLS = 102;
 
@@ -178,91 +177,6 @@ function defaultToolNames(specs) {
 function moduleToolNames(modules) {
   const wanted = new Set(modules);
   return [...shared.toolSpecs.values()].filter((spec) => wanted.has(spec.module)).map((spec) => spec.name);
-}
-
-const SEARCH_STOPWORDS = new Set([
-  'para',
-  'con',
-  'los',
-  'las',
-  'del',
-  'una',
-  'uno',
-  'unos',
-  'unas',
-  'que',
-  'por',
-  'como',
-  'mas',
-  'quiero',
-  'necesito',
-  'hacer',
-  'este',
-  'esta',
-  'esto',
-  'ese',
-  'esa',
-  'sus',
-  'mis',
-  'sobre',
-  'desde',
-  'hasta',
-  'entre',
-  'cuando',
-  'donde',
-  'todo',
-  'todos',
-  'toda',
-  'todas',
-  'muy',
-  'sin',
-  'hay',
-  'puedes',
-  'favor',
-  'usuario',
-  'requiere',
-  'aprobacion',
-  'solo',
-  'lectura',
-  'efecto',
-  'the',
-  'and',
-  'for',
-  'with',
-]);
-
-const SPREADSHEET_WORDS = /^(?:excel|xlsx|xlsm|xls|csv|hojas?|concilia\w*)$/;
-const SPREADSHEET_TOOLS = ['file_read', 'fs_read'];
-
-function rankTools(specs, args, enabled) {
-  const modules = Array.isArray(args.modules) ? args.modules.map(String) : [];
-  const query = normal(args.query);
-  const words = query.split(/[^a-z0-9_]+/).filter((word) => word.length > 2 && !SEARCH_STOPWORDS.has(word));
-  const catalog = require('../shared/agent-modules.json').modules;
-  const hints = (module) => normal([module, catalog[module]?.label, ...(catalog[module]?.aliases || [])].join(' '));
-  const score = (spec) => {
-    if (modules.includes(spec.module)) return 100;
-    if (words.includes(normal(spec.name))) return 50;
-    const name = normal(spec.name);
-    const hint = hints(spec.module);
-    const description = normal(`${spec.label || ''} ${spec.description || ''}`);
-    const spreadsheet = SPREADSHEET_TOOLS.indexOf(spec.name);
-    const intent = spreadsheet >= 0 && words.some((word) => SPREADSHEET_WORDS.test(word)) ? 5 - spreadsheet : 0;
-    return words.reduce(
-      (total, word) =>
-        total + (name.includes(word) ? 3 : 0) + (hint.includes(word) ? 2 : 0) + (description.includes(word) ? 1 : 0),
-      intent,
-    );
-  };
-  const scored = specs
-    .map((spec) => [spec, score(spec), Number(enabled.has(spec.name))])
-    .filter(([, value]) => value > 0)
-    .sort(([, aScore, aLoaded], [, bScore, bLoaded]) => bScore - aScore + (aLoaded - bLoaded) / 2);
-  const floor = scored.length ? Math.ceil(scored[0][1] / 2) : 0;
-  return scored
-    .filter(([, value]) => value >= floor)
-    .slice(0, MAX_LOADED_TOOLS)
-    .map(([spec]) => spec);
 }
 
 async function loadTools(args, sessionId, context) {

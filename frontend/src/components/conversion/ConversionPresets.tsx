@@ -204,7 +204,7 @@ export default function ConversionPresets({ currentConfig, onLoadConfig, classNa
         onClick={toggle}
         aria-expanded={open}
         aria-haspopup="menu"
-        className={`inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] ${open ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
+        className="inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] aria-expanded:bg-[var(--bg-elevated)] aria-expanded:text-[var(--text-primary)]"
       >
         <Settings2 className="h-4 w-4" />
         <span>Configuración</span>

@@ -319,9 +319,13 @@ def _parse_xls(path: Path, result: SpreadsheetResultBuilder) -> list[str]:
     return warnings
 
 
-def _parse_csv(path: Path, result: SpreadsheetResultBuilder, display_name: str = "") -> list[str]:
+def _csv_sheet_name(path: Path, display_name: str) -> str:
+    return Path(display_name).stem or path.stem
+
+
+def _parse_csv(path: Path, result: SpreadsheetResultBuilder, sheet_name: str) -> list[str]:
     warnings: list[str] = []
-    sheet_index = result.start_sheet(Path(display_name).stem or path.stem)
+    sheet_index = result.start_sheet(sheet_name)
     encoding, delimiter = sniff_csv(path)
     row_count = 0
     total_cells = 0
@@ -359,7 +363,7 @@ def spreadsheet_parse(params: dict[str, Any]) -> dict[str, Any]:
         elif fmt == "xls":
             warnings = _parse_xls(p, result)
         else:
-            warnings = _parse_csv(p, result, token_name)
+            warnings = _parse_csv(p, result, _csv_sheet_name(p, token_name))
         return result.finish(warnings)
     except Exception:
         if result is not None:

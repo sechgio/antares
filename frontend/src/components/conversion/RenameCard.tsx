@@ -102,6 +102,13 @@ const exampleFromColumns = (pattern: string, columns: string[], sampleRecord: DB
   );
 };
 
+function RenameExample({ renaming, example }: { renaming: boolean; example: string }) {
+  if (!renaming) {
+    return <span className="block truncate text-sm text-[var(--text-muted)]">Mantener nombres originales</span>;
+  }
+  return <span className="block truncate font-mono text-sm text-[var(--text-secondary)]" title={example}>{example}</span>;
+}
+
 export default function RenameCard(props: RenameCardProps) {
   const {
     files, usarRename, onNamingModeChange,
@@ -251,12 +258,7 @@ export default function RenameCard(props: RenameCardProps) {
           <Tags className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
           <div className="min-w-0">
             <h3 className="text-base font-semibold text-[var(--text-primary)]">Renombrado</h3>
-            <span
-              className={`block truncate text-sm ${usarRename ? 'font-mono text-[var(--text-secondary)]' : 'text-[var(--text-muted)]'}`}
-              title={usarRename ? displayExample : undefined}
-            >
-              {usarRename ? displayExample : 'Mantener nombres originales'}
-            </span>
+            <RenameExample renaming={usarRename} example={displayExample} />
           </div>
         </div>
         <Toggle
