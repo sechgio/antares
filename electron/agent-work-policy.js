@@ -18,7 +18,6 @@ const OPEN = new Set(['in_progress', 'needs_you', 'waiting']);
 const WORK_FIELDS = ['constraints', 'decisions', 'next_step', 'blockers', 'scheduled_task_id'];
 const STATUSES = new Set([...OPEN, 'done', 'cancelled']);
 const MAIL_TYPES = new Set(['question', 'handoff', 'status']);
-const RETIRE_REASONS = new Set(['stale', 'done', 'wrong', 'not-a-lesson']);
 
 const GUIDE = [
   `Protocolo de coordinación de Antares (versión ${PROTOCOL_VERSION}). Es una guía de esta compilación, no un permiso.`,
