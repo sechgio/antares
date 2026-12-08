@@ -177,7 +177,7 @@ export function StackedChart({
               const value = grid.get(item.key)?.[hover] ?? 0;
               return value > 0 ? (
                 <p key={item.key} className="flex items-center gap-1.5">
-                  <span className="size-2 rounded-[2px]" style={{ background: item.color }} />
+                  <span className="size-2 rounded-sm" style={{ background: item.color }} />
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
                   <span className="tabular-nums">{format(value)}</span>
                 </p>

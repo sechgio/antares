@@ -27,7 +27,7 @@ export function DialogSurface({ children, onClose, onBackdropClose = onClose, la
       style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 88%, transparent)', backdropFilter: 'blur(6px)' }}
       onClick={(e) => { if (e.target === overlayRef.current) onBackdropClose(); }}>
       <div ref={dialogRef} data-testid="app-dialog" className={`app-dialog-panel w-full rounded-xl animate-scale-in ${className}`}
-        tabIndex={-1} style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--text-primary)',
+        tabIndex={-1} style={{ backgroundColor: 'var(--bg-base)', color: 'var(--text-primary)',
           border: '1px solid var(--border-subtle)', boxShadow: shadow ? 'var(--shadow-lg)' : undefined }}
         role={role} aria-modal="true" aria-labelledby={labelledBy}>
         {children}
@@ -90,7 +90,7 @@ export default function Dialog() {
         <button
           type="button"
           onClick={handleConfirm}
-          className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-[opacity,transform] duration-150 ease-[var(--ease-out)] hover:opacity-90 active:scale-[0.98] motion-reduce:active:scale-100 ${isDestructive
+          className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-[opacity,transform] duration-150 ease-[var(--ease-out)] hover:opacity-90 active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)] ${isDestructive
             ? 'bg-[var(--danger-fill)] text-[var(--text-on-danger)]'
             : 'bg-[var(--primary-fill)] text-[var(--text-on-primary)]'}`}
         >

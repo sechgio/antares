@@ -209,7 +209,7 @@ button.agent-sidebar-delete > svg {
   vertical-align: -0.05em;
 }
 .agent-workspace .agent-link-favicon {
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   vertical-align: -0.15em;
 }
 .agent-workspace .agent-link-label {
@@ -297,7 +297,7 @@ button.agent-sidebar-delete > svg {
 }
 .agent-workspace .agent-transcript-turn,
 .agent-workspace #agent-turn--1 {
-  border-radius: 1rem;
+  border-radius: var(--radius-2xl);
 }
 .agent-workspace [role='region'][aria-label='Mensajes'],
 .agent-workspace .agent-transcript-turn,
@@ -631,7 +631,7 @@ button.agent-sidebar-delete > svg {
   }
 }
 .agent-working-row .agent-bot-avatar {
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 
 @keyframes agentBotBob {

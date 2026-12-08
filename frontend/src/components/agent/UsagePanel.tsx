@@ -340,7 +340,7 @@ function UsageDashboard({
       <div ref={body} className="flex flex-col gap-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0" data-swap="data">
-            <p className="text-[1.75rem] font-semibold leading-tight tabular-nums tracking-tight">
+            <p className="text-2xl font-semibold leading-tight tabular-nums tracking-tight">
               {activeMetric === "cost"
                 ? formatCost(total)
                 : `${integer.format(total)} tokens`}
@@ -424,7 +424,7 @@ function UsageDashboard({
               >
                 <span className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
                   <span
-                    className="size-2.5 shrink-0 rounded-[3px]"
+                    className="size-2.5 shrink-0 rounded-sm"
                     style={{ background: item.color }}
                   />
                   <span className="truncate" title={item.label}>

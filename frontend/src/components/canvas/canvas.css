@@ -3258,7 +3258,7 @@ body:not([data-canvas-gesture]) .canvas-dot-bg[data-canvas-tool='select']:not([d
 }
 
 .canvas-find-item mark {
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--cv-accent) 30%, transparent);
   color: inherit;
 }

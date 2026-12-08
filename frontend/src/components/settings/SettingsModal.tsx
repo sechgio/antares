@@ -233,7 +233,7 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
           </WithHoverTooltip>
 
           <header className="shrink-0 px-6 pb-4 pr-16 pt-6">
-            <h2 className="truncate text-lg font-semibold leading-7 text-[var(--text-primary)]">
+            <h2 className="truncate text-lg font-semibold leading-relaxed text-[var(--text-primary)]">
               {t(SECTION_LABEL_KEYS[section])}
             </h2>
           </header>
