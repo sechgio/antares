@@ -218,8 +218,6 @@ writeRoots._clearAllowedWriteRoots();
 
 module.exports = {
   handleDialogCall,
-  isUnderAllowedWriteRoot: writeRoots._isUnderRegisteredWriteRoot,
-  _clearAllowedWriteRoots: writeRoots._clearAllowedWriteRoots,
   _resetPdfRenderPool,
   registerFileInputPath,
 };

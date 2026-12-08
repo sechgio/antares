@@ -34,7 +34,8 @@ async function run() {
   }
 
   const router = loadRouter({ documentsDir: docsDir, downloadsDir: dlDir });
-  const { handleDialogCall, _clearAllowedWriteRoots } = require('../electron/dialog-handlers');
+  const { handleDialogCall } = require('../electron/dialog-handlers');
+  const { _clearAllowedWriteRoots } = require('../electron/write-roots');
   const {
     createFileCapability,
     createStagedSession,
@@ -601,7 +602,7 @@ async function run() {
     for (let i = 0; i < MAX_ROOTS + 5; i++) {
       await freshHandleDialogCall('dialog_save', {}, capDialog, { id: 1 });
     }
-    const { isUnderAllowedWriteRoot } = require(dialogHandlersPath);
+    const { _isUnderRegisteredWriteRoot: isUnderAllowedWriteRoot } = require('../electron/write-roots');
     assert(
       !isUnderAllowedWriteRoot(path.join(capBase, 'd0'))
         && !isUnderAllowedWriteRoot(path.join(tmpRoot, 'nueva-raiz')),
@@ -628,10 +629,10 @@ async function run() {
       JSON.stringify(overCapRoots),
     );
     evictModule('electron/dialog-handlers');
-    const reloadedHandlers = require(dialogHandlersPath);
+    require(dialogHandlersPath);
     assert(
-      !reloadedHandlers.isUnderAllowedWriteRoot(path.join(tmpRoot, 'bulk', 'r0'))
-        && !reloadedHandlers.isUnderAllowedWriteRoot(path.join(tmpRoot, 'bulk', `r${MAX_ROOTS + 99}`)),
+      !isUnderAllowedWriteRoot(path.join(tmpRoot, 'bulk', 'r0'))
+        && !isUnderAllowedWriteRoot(path.join(tmpRoot, 'bulk', `r${MAX_ROOTS + 99}`)),
       'un archivo legacy de raíces persistidas ya no concede escritura al arrancar',
     );
     const unchangedFile = JSON.parse(

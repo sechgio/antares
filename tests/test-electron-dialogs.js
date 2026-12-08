@@ -7,10 +7,10 @@ const { assert, finish } = require('./helpers/harness');
 
 const {
   handleDialogCall,
-  _clearAllowedWriteRoots,
   _resetPdfRenderPool,
   registerFileInputPath,
 } = require('../electron/dialog-handlers.js');
+const { _clearAllowedWriteRoots } = require('../electron/write-roots.js');
 const { clearAllowedReadPaths, isAllowedReadPath } = require('../electron/path-allowlist.js');
 
 async function run() {

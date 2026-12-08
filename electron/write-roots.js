@@ -119,7 +119,6 @@ function _assertSafePdfOutputPath(outputPath) {
 module.exports = {
   _registerWriteRootFromPath,
   _isUnderRegisteredWriteRoot,
-  _isUnderStandardUserDir,
   _sanitizeFilename,
   _sanitizePdfOutputPath,
   _assertSafePdfOutputPath,

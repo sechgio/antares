@@ -334,7 +334,7 @@ function _assertAllowedRawOutputPath(outRaw, { pdf = false, overwrite = true, to
   try {
     const resolved = path.resolve(outRaw);
     const parent = path.dirname(resolved);
-    const { isUnderAllowedWriteRoot } = require('./dialog-handlers');
+    const { _isUnderRegisteredWriteRoot: isUnderAllowedWriteRoot } = require('./write-roots');
     if (!token && !isUnderAllowedWriteRoot(resolved) && !isAllowedReadPath(resolved) && !isAllowedReadPath(parent)) {
       throw new Error('La ruta de salida no está permitida. Usa el diálogo de guardado.');
     }

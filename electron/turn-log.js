@@ -294,5 +294,4 @@ module.exports = {
   flushDbOps,
   redactText: redactString,
   DEFAULT_LOG_PATH,
-  DEFAULT_MAX_MB,
 };
