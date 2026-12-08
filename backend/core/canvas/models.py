@@ -6,11 +6,11 @@ import json
 import math
 import re
 import uuid
-from datetime import UTC, datetime
 from typing import Any, cast
 
 from backend.core.exceptions import UnsupportedFormatVersionError
 from backend.utils.paths import resource_path
+from backend.utils.timestamps import utc_now_iso
 
 
 def _load_canvas_schema() -> dict[str, Any]:  # allowlist: dict[str, Any]
@@ -33,10 +33,6 @@ def _load_canvas_schema() -> dict[str, Any]:  # allowlist: dict[str, Any]
 
 _SCHEMA = _load_canvas_schema()
 DOCUMENT_VERSION: int = int(_SCHEMA.get("documentVersion", 2))
-
-
-def utc_now_iso() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 ALLOWED_LAYER_TYPES = frozenset(str(x) for x in _SCHEMA.get("layerTypes", []))
 ALLOWED_GUIDE_AXES = frozenset(str(x) for x in _SCHEMA.get("guideAxes", ["x", "y"]))
 A4_WIDTH_MM = int(_SCHEMA.get("a4", {}).get("widthMm", 210))

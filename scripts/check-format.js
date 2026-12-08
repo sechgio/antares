@@ -1,20 +1,13 @@
 #!/usr/bin/env node
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
+const { resolveBun } = require('./lib/resolve-bun');
 
 const ROOT = path.resolve(__dirname, '..');
 const FORMAT_EXT = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.json', '.css']);
 const EXCLUDED =
   /^(bun\.lock|frontend\/bun\.lock|dist\/|dist-electron\/|frontend\/dist\/|node_modules\/|frontend\/node_modules\/|\.venv\/|scratch\/)/;
-
-function resolveBun() {
-  if (process.env.BUN_BIN) return process.env.BUN_BIN;
-  const homeBun = path.join(os.homedir(), '.bun', 'bin', process.platform === 'win32' ? 'bun.exe' : 'bun');
-  if (fs.existsSync(homeBun)) return homeBun;
-  return process.platform === 'win32' ? 'bun.exe' : 'bun';
-}
 
 function resolveChangedFiles(baseRef) {
   const candidates = baseRef

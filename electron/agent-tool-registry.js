@@ -4,6 +4,7 @@ const { channelFor } = require('./agent-channels');
 const { usageCounts } = require('./agent-cache-telemetry');
 const { shared, bridge, conversation, profiles, sessions, requireSession, ctx } = require('./agent-shared');
 const mcpProxy = require('./agent-mcp-proxy');
+const { normal } = mcpProxy;
 
 const SUBAGENT_TOOL = 'subagent_run';
 
@@ -176,13 +177,6 @@ function defaultToolNames(specs) {
 function moduleToolNames(modules) {
   const wanted = new Set(modules);
   return [...shared.toolSpecs.values()].filter((spec) => wanted.has(spec.module)).map((spec) => spec.name);
-}
-
-function normal(text) {
-  return String(text || '')
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase();
 }
 
 const SEARCH_STOPWORDS = new Set([

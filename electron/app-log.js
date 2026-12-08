@@ -403,13 +403,17 @@ function logInfo(...args) {
   appendLogLine('INFO', args.map(_fmtArg).join(' '));
 }
 
-function installConsoleLogTee() {
-  if (_consoleTeeInstalled) return;
-  _consoleTeeInstalled = true;
+function ipcTelemetryVerbose() {
   const raw = String(process.env.ANTARES_IPC_TELEMETRY || '')
     .trim()
     .toLowerCase();
-  const teeLog = raw === '1' || raw === 'true' || raw === 'yes';
+  return raw === '1' || raw === 'true' || raw === 'yes';
+}
+
+function installConsoleLogTee() {
+  if (_consoleTeeInstalled) return;
+  _consoleTeeInstalled = true;
+  const teeLog = ipcTelemetryVerbose();
   console.warn = (...args) => {
     _originalConsole.warn(...args);
     appendLogLine('WARN', args.map(_fmtArg).join(' '));
@@ -483,6 +487,7 @@ module.exports = {
   flushLogQueueSync,
   initAppLogs,
   installConsoleLogTee,
+  ipcTelemetryVerbose,
   logInfo,
   managedLogPattern: MANAGED_LOG_RE,
   redactText: _redactText,

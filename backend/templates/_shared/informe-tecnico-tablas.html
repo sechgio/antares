@@ -5,6 +5,11 @@
                     <td class="center">{{ report.inspeccion.{% endraw %}[[ observations ]] }}</td>
                     <td class="center">{{ report.inspeccion.[[ suggestions ]] }}</td>
 {% endmacro %}
-{% macro diameter_cells(row, diameters) %}{% for diameter in diameters %}                    <td class="center">{{ [[ row ]]['[[ diameter ]]'] if [[ row ]]['[[ diameter ]]'] else ''
-                        }}</td>
+{# Los saltos de linea forman parte de la revision del HTML compuesto. #}
+{% set diameter_cell_end = {
+    'expression': '\n                        }}',
+    'wrapped': ' }}\n                    ',
+    'inline': ' }}'
+} %}
+{% macro diameter_cells(row, diameters, layout='expression') %}{% for diameter in diameters %}                    <td class="center">{{ [[ row ]]['[[ diameter ]]'] if [[ row ]]['[[ diameter ]]'] else ''[[ diameter_cell_end[layout] ]]</td>
 {% endfor %}{% endmacro %}

@@ -1,7 +1,7 @@
 'use strict';
 
 const { EventEmitter } = require('node:events');
-const { allowed } = require('./agent-browser-cdp');
+const { allowed, createLoadWaiters } = require('./agent-browser-cdp');
 
 const CONSOLE_LEVELS = { error: 'error', warn: 'warning', debug: 'debug' };
 const SPECIAL_KEYS = {
@@ -122,18 +122,11 @@ async function createBidiContents(
     index: 0,
     traversing: 0,
   };
-  const loads = new Set();
+  const { waitForLoad, settleLoads } = createLoadWaiters();
   const nodes = new Map();
   let attached = false;
   let nodeSeq = 0;
   const call = (method, params) => transport.send(method, params);
-  const settleLoads = (error) => {
-    for (const load of [...loads]) {
-      loads.delete(load);
-      if (error) load.reject(error);
-      else load.resolve();
-    }
-  };
   const evaluate = async (code, { sandbox, gesture } = {}) =>
     unwrap(
       await call('script.evaluate', {
@@ -309,8 +302,7 @@ async function createBidiContents(
       return value;
     },
     async loadURL(url) {
-      const done = new Promise((resolve, reject) => loads.add({ resolve, reject }));
-      done.catch(() => {});
+      const done = waitForLoad();
       try {
         await call('browsingContext.navigate', { context, url: String(url), wait: 'none' });
       } catch (error) {

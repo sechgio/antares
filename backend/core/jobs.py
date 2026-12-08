@@ -10,10 +10,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from backend.core.canvas.models import utc_now_iso as _utc_now
 from backend.core.observability import get_context, log_event, request_context
 from backend.core.state import ProcessState
 from backend.utils.lazy import LazySingleton
+from backend.utils.timestamps import utc_now_iso as _utc_now
 
 logger = logging.getLogger(__name__)
 
