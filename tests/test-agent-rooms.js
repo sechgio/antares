@@ -34,6 +34,7 @@ async function main() {
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
   const tasks = require('../electron/agent-tasks');
   const rooms = require('../electron/agent-rooms');
+  const work = require('../electron/agent-work');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-rooms-'));
   const bridge = async (method) => {
     if (method === 'agent_internal_tools') return { tools: [
@@ -232,6 +233,59 @@ async function main() {
     const finishMentions = await post(mentionD.session_id, 'Sin otro relevo.', 'mentions-d');
     assert.equal(finishMentions.closed, true, 'la sala se cierra sin activar al miembro que no fue mencionado');
     assert.doesNotMatch((await readTurn()).transcript, /Sala B:/);
+
+    const group = await rooms.act({
+      action: 'create',
+      topic: 'Hilo de revisión',
+      turn_order: 'mentions',
+      rounds: 2,
+      turn_seconds: 10,
+      members: [mentionA.session_id, mentionB.session_id, mentionC.session_id, mentionD.session_id],
+      kickoff: `\`@everyone\` y "@Sala D" son ejemplos. @"Sala C", valida el informe con @bot:${saved['Sala B'].id}.`,
+    }, parent.id);
+    const readGroup = () => rooms.act({ action: 'read', room_id: group.room_id }, parent.id);
+    const groupPost = (id, message, extra = {}) => rooms.act({ action: 'post', room_id: group.room_id, message, ...extra }, id);
+    const turn = async () => (await readGroup()).turn.member;
+    assert.equal(group.turn.member, mentionC.session_id);
+    assert.match(group.transcript, /valida el informe/);
+    await until(async () => (await messages(mentionC.session_id)).messages.some(({ content }) =>
+      String(content).includes('valida el informe')));
+    const relay = { action: 'post', room_id: group.room_id, message: `Coincido, @session:${mentionB.session_id}.` };
+    const relayFromC = async () => JSON.parse((await work.dispatch('agent_room', relay, mentionC.session_id, {
+      taskId: 'turno-inicial-c', callId: 'relevo-a-b',
+    })).text);
+    assert.equal((await relayFromC()).posted, true);
+    assert.equal(await turn(), mentionB.session_id, 'dos menciones al mismo agente conservan un solo turno pendiente');
+    await groupPost(mentionB.session_id, 'Falta una fuente.', { reply_to: mentionC.session_id });
+    assert.equal(await turn(), mentionC.session_id, 'responder devuelve la palabra al destinatario');
+    assert.equal((await relayFromC()).duplicate, true, 'reintentar el turno anterior no consume la nueva réplica');
+    assert.equal(await turn(), mentionC.session_id);
+    await groupPost(mentionC.session_id, '@everyone, el informe ya tiene la fuente.');
+    for (const member of [mentionA, mentionB]) {
+      assert.equal(await turn(), member.session_id, '@everyone sigue el orden de la sala y excluye al remitente');
+      await rooms.act({ action: 'post', room_id: group.room_id, messages: ['Leído.', 'Verificado.', 'Listo.'] }, member.session_id);
+    }
+    assert.equal(await turn(), mentionD.session_id);
+    await until(async () => (await messages(mentionD.session_id)).messages.some(({ content }) =>
+      String(content).includes('@everyone, el informe ya tiene la fuente.')));
+    await groupPost(mentionD.session_id, '@Sala A, queda una revisión.');
+    await groupPost(mentionA.session_id, 'Lista.', { reply_to: mentionD.session_id });
+    const last = await groupPost(mentionD.session_id, 'Una réplica más.', { reply_to: mentionA.session_id });
+    assert.equal(last.closed, true, 'el intercambio termina al alcanzar el límite de turnos');
+    assert.equal((await readGroup()).status, 'closed');
+    assert.match((await readGroup()).transcript, /Falta una fuente\. \(responde a Sala C\)/);
+
+    const groupMembers = [mentionA, mentionB, mentionC, mentionD];
+    const broadcast = await rooms.act({
+      action: 'create', topic: 'Mensaje inicial al grupo', turn_order: 'mentions', turn_seconds: 10,
+      kickoff: '@everyone, usen el anexo vigente.', members: groupMembers.map(({ session_id }) => session_id),
+    }, parent.id);
+    for (const { session_id } of groupMembers.slice(0, -1)) {
+      await rooms.act({ action: 'post', room_id: broadcast.room_id, messages: ['Leído.', 'Verificado.', 'Listo.'] }, session_id);
+    }
+    await until(async () => (await messages(mentionD.session_id)).messages.some(({ content }) =>
+      String(content).includes('@everyone, usen el anexo vigente.')));
+    await rooms.act({ action: 'pass', room_id: broadcast.room_id }, mentionD.session_id);
 
     const cancelA = await delegate('Sala A', 'SALA_SILENCIO_A: espera el turno', 'room-cancel-a');
     const cancelB = await delegate('Sala B', 'SALA_SILENCIO_B: espera el turno', 'room-cancel-b');

@@ -86,7 +86,7 @@ const MAIL_TOOL = tool(
   {
     action: { type: 'string', enum: ['send', 'reply', 'read'] },
     type: { type: 'string', enum: ['question', 'handoff', 'status'] },
-    to: str,
+    to: { ...str, description: 'Destino por @Nombre, @bot:id, nombre exacto o ID del bot.' },
     chat: str,
     subject: str,
     body: str,
@@ -131,9 +131,14 @@ function pickProfile(saved, to) {
   const token = String(to || '').trim();
   if (!token) return { error: 'Indica el agente de destino en to, por identificador o nombre único.' };
   const list = Object.values(saved);
-  const byId = list.find((profile) => profile.id === token);
+  const taggedId = token.startsWith('@bot:') ? token.slice('@bot:'.length) : '';
+  const byId = list.find((profile) => profile.id === (taggedId || token));
   if (byId) return { profile: byId };
-  const named = list.filter((profile) => profile.name.localeCompare(token, 'es', { sensitivity: 'accent' }) === 0);
+  const byName = (name) => list.filter((profile) => profile.name.localeCompare(name, 'es', { sensitivity: 'accent' }) === 0);
+  const exact = byName(token);
+  const named = exact.length || taggedId || !token.startsWith('@')
+    ? exact
+    : byName(token.slice(1).replace(/^"([^"]+)"$/u, '$1'));
   if (named.length === 1) return { profile: named[0] };
   if (named.length > 1) return { error: `Hay varios agentes llamados «${token}». Usa su identificador.` };
   const names = list
@@ -401,7 +406,7 @@ function endsTurn(name, args) {
 
 async function dispatch(name, args, sessionId, api, context) {
   if (name === 'agent_room') {
-    return { text: JSON.stringify(await require('./agent-rooms').act(args || {}, sessionId)) };
+    return { text: JSON.stringify(await require('./agent-rooms').act(args || {}, sessionId, api)) };
   }
   const terminal = endsTurn(name, args || {});
   if (terminal) {

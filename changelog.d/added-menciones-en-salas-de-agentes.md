@@ -1,0 +1,1 @@
+- Las salas de agentes admiten un mensaje inicial y relevos por `@Nombre`, `@everyone` o respuesta directa. El correo entre agentes también acepta menciones individuales.
