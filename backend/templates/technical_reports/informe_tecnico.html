@@ -305,7 +305,10 @@
             }
         }
     {% endblock %}
-{% block body %}{% from "_shared/informe-tecnico-tablas.html" import inspection_cells, diameter_cells %}{% raw %}
+{% block body %}{% from "_shared/informe-tecnico-tablas.html" import inspection_cells, diameter_cells -%}
+{%- set valve_sizes = ['2', '3', '4', '6', '8', '10', '12'] -%}
+{%- set strainer_sizes = ['2', '3', '4', '6', '8', '10', '14'] -%}
+{%- raw %}
     {% for report in reports %}
     <div class="page-container">
 
@@ -477,86 +480,35 @@
             <tbody>
                 <tr>
                     <td class="row-label">CONDUCCIÓN</td>
-                    <td class="center">{{ report.valvulas.diametros['2'] if report.valvulas.diametros['2'] else '' }}
-                    </td>
-                    <td class="center">{{ report.valvulas.diametros['3'] if report.valvulas.diametros['3'] else '' }}
-                    </td>
-                    <td class="center">{{ report.valvulas.diametros['4'] if report.valvulas.diametros['4'] else '' }}
-                    </td>
-                    <td class="center">{{ report.valvulas.diametros['6'] if report.valvulas.diametros['6'] else '' }}
-                    </td>
-                    <td class="center">{{ report.valvulas.diametros['8'] if report.valvulas.diametros['8'] else '' }}
-                    </td>
-                    <td class="center">{{ report.valvulas.diametros['10'] if report.valvulas.diametros['10'] else '' }}
-                    </td>
-                    <td class="center">{{ report.valvulas.diametros['12'] if report.valvulas.diametros['12'] else '' }}
-                    </td>
-                    <td class="center">{{ sum_diameter_row(report.valvulas.diametros, valvulas_diameter_sizes) or '' }}</td>
+{% endraw %}[[ diameter_cells('report.valvulas.diametros', valve_sizes, 'wrapped') ]]{% raw %}                    <td class="center">{{ sum_diameter_row(report.valvulas.diametros, valvulas_diameter_sizes) or '' }}</td>
                     <td class="center"></td>
                     <td>{{ report.valvulas.observaciones_conduccion }}</td>
                     <td>{{ report.valvulas.sugerencias_conduccion }}</td>
                 </tr>
                 <tr>
                     <td class="row-label">IMPULSIÓN</td>
-                    <td class="center">{{ report.valvulas.impulsion['2'] if report.valvulas.impulsion['2'] else '' }}
-                    </td>
-                    <td class="center">{{ report.valvulas.impulsion['3'] if report.valvulas.impulsion['3'] else '' }}
-                    </td>
-                    <td class="center">{{ report.valvulas.impulsion['4'] if report.valvulas.impulsion['4'] else '' }}
-                    </td>
-                    <td class="center">{{ report.valvulas.impulsion['6'] if report.valvulas.impulsion['6'] else '' }}
-                    </td>
-                    <td class="center">{{ report.valvulas.impulsion['8'] if report.valvulas.impulsion['8'] else '' }}
-                    </td>
-                    <td class="center">{{ report.valvulas.impulsion['10'] if report.valvulas.impulsion['10'] else '' }}
-                    </td>
-                    <td class="center">{{ report.valvulas.impulsion['12'] if report.valvulas.impulsion['12'] else '' }}
-                    </td>
-                    <td class="center">{{ sum_diameter_row(report.valvulas.impulsion, valvulas_diameter_sizes) or '' }}</td>
+{% endraw %}[[ diameter_cells('report.valvulas.impulsion', valve_sizes, 'wrapped') ]]{% raw %}                    <td class="center">{{ sum_diameter_row(report.valvulas.impulsion, valvulas_diameter_sizes) or '' }}</td>
                     <td class="center"></td>
                     <td>{{ report.valvulas.observaciones_impulsion }}</td>
                     <td>{{ report.valvulas.sugerencias_impulsion }}</td>
                 </tr>
                 <tr>
                     <td class="row-label">ADUCCIÓN</td>
-                    <td class="center">{{ report.valvulas.aduccion['2'] if report.valvulas.aduccion['2'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.aduccion['3'] if report.valvulas.aduccion['3'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.aduccion['4'] if report.valvulas.aduccion['4'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.aduccion['6'] if report.valvulas.aduccion['6'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.aduccion['8'] if report.valvulas.aduccion['8'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.aduccion['10'] if report.valvulas.aduccion['10'] else '' }}
-                    </td>
-                    <td class="center">{{ report.valvulas.aduccion['12'] if report.valvulas.aduccion['12'] else '' }}
-                    </td>
-                    <td class="center">{{ sum_diameter_row(report.valvulas.aduccion, valvulas_diameter_sizes) or '' }}</td>
+{% endraw %}[[ diameter_cells('report.valvulas.aduccion', valve_sizes[:-2], 'inline') ]][[ diameter_cells('report.valvulas.aduccion', valve_sizes[-2:], 'wrapped') ]]{% raw %}                    <td class="center">{{ sum_diameter_row(report.valvulas.aduccion, valvulas_diameter_sizes) or '' }}</td>
                     <td class="center"></td>
                     <td>{{ report.valvulas.observaciones_aduccion }}</td>
                     <td>{{ report.valvulas.sugerencias_aduccion }}</td>
                 </tr>
                 <tr>
                     <td class="row-label">BY PASS</td>
-                    <td class="center">{{ report.valvulas.bypass['2'] if report.valvulas.bypass['2'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.bypass['3'] if report.valvulas.bypass['3'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.bypass['4'] if report.valvulas.bypass['4'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.bypass['6'] if report.valvulas.bypass['6'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.bypass['8'] if report.valvulas.bypass['8'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.bypass['10'] if report.valvulas.bypass['10'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.bypass['12'] if report.valvulas.bypass['12'] else '' }}</td>
-                    <td class="center">{{ sum_diameter_row(report.valvulas.bypass, valvulas_diameter_sizes) or '' }}</td>
+{% endraw %}[[ diameter_cells('report.valvulas.bypass', valve_sizes, 'inline') ]]{% raw %}                    <td class="center">{{ sum_diameter_row(report.valvulas.bypass, valvulas_diameter_sizes) or '' }}</td>
                     <td class="center"></td>
                     <td>{{ report.valvulas.observaciones_bypass }}</td>
                     <td>{{ report.valvulas.sugerencias_bypass }}</td>
                 </tr>
                 <tr>
                     <td class="row-label">DESAGÜE</td>
-                    <td class="center">{{ report.valvulas.desague['2'] if report.valvulas.desague['2'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.desague['3'] if report.valvulas.desague['3'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.desague['4'] if report.valvulas.desague['4'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.desague['6'] if report.valvulas.desague['6'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.desague['8'] if report.valvulas.desague['8'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.desague['10'] if report.valvulas.desague['10'] else '' }}</td>
-                    <td class="center">{{ report.valvulas.desague['12'] if report.valvulas.desague['12'] else '' }}</td>
-                    <td class="center">{{ sum_diameter_row(report.valvulas.desague, valvulas_diameter_sizes) or '' }}</td>
+{% endraw %}[[ diameter_cells('report.valvulas.desague', valve_sizes, 'inline') ]]{% raw %}                    <td class="center">{{ sum_diameter_row(report.valvulas.desague, valvulas_diameter_sizes) or '' }}</td>
                     <td class="center"></td>
                     <td>{{ report.valvulas.observaciones_desague }}</td>
                     <td>{{ report.valvulas.sugerencias_desague }}</td>
@@ -618,41 +570,21 @@
             <tbody>
                 <tr>
                     <td class="row-label">ADUCCION</td>
-{% endraw %}[[ diameter_cells('report.canastillas.aduccion', ['2', '3', '4', '6', '8', '10', '14']) ]]                    <td class="center">{{ sum_diameter_row(report.canastillas.aduccion, canastillas_diameter_sizes) or '' }}</td>
+{% endraw %}[[ diameter_cells('report.canastillas.aduccion', strainer_sizes) ]]                    <td class="center">{{ sum_diameter_row(report.canastillas.aduccion, canastillas_diameter_sizes) or '' }}</td>
                     <td class="center"></td>
                     <td class="center">{{ report.canastillas.observaciones_aduccion }}</td>
                     <td class="center">{{ report.canastillas.sugerencias_aduccion }}</td>
                 </tr>
                 <tr>
                     <td class="row-label">SUCCION</td>
-                    <td class="center">{{ report.canastillas.succion['2'] if report.canastillas.succion['2'] else '' }}
-                    </td>
-                    <td class="center">{{ report.canastillas.succion['3'] if report.canastillas.succion['3'] else '' }}
-                    </td>
-                    <td class="center">{{ report.canastillas.succion['4'] if report.canastillas.succion['4'] else '' }}
-                    </td>
-                    <td class="center">{{ report.canastillas.succion['6'] if report.canastillas.succion['6'] else '' }}
-                    </td>
-                    <td class="center">{{ report.canastillas.succion['8'] if report.canastillas.succion['8'] else '' }}
-                    </td>
-[[ diameter_cells('report.canastillas.succion', ['10', '14']) ]]                    <td class="center">{{ sum_diameter_row(report.canastillas.succion, canastillas_diameter_sizes) or '' }}</td>
+[[ diameter_cells('report.canastillas.succion', strainer_sizes[:-2], 'wrapped') ]][[ diameter_cells('report.canastillas.succion', strainer_sizes[-2:]) ]]                    <td class="center">{{ sum_diameter_row(report.canastillas.succion, canastillas_diameter_sizes) or '' }}</td>
                     <td class="center"></td>
                     <td class="center">{{ report.canastillas.observaciones_succion }}</td>
                     <td class="center">{{ report.canastillas.sugerencias_succion }}</td>
                 </tr>
                 <tr>
                     <td class="row-label">DESAGUE</td>
-                    <td class="center">{{ report.canastillas.desague['2'] if report.canastillas.desague['2'] else '' }}
-                    </td>
-                    <td class="center">{{ report.canastillas.desague['3'] if report.canastillas.desague['3'] else '' }}
-                    </td>
-                    <td class="center">{{ report.canastillas.desague['4'] if report.canastillas.desague['4'] else '' }}
-                    </td>
-                    <td class="center">{{ report.canastillas.desague['6'] if report.canastillas.desague['6'] else '' }}
-                    </td>
-                    <td class="center">{{ report.canastillas.desague['8'] if report.canastillas.desague['8'] else '' }}
-                    </td>
-[[ diameter_cells('report.canastillas.desague', ['10', '14']) ]]{% raw %}                    <td class="center">{{ sum_diameter_row(report.canastillas.desague, canastillas_diameter_sizes) or '' }}</td>
+[[ diameter_cells('report.canastillas.desague', strainer_sizes[:-2], 'wrapped') ]][[ diameter_cells('report.canastillas.desague', strainer_sizes[-2:]) ]]{% raw %}                    <td class="center">{{ sum_diameter_row(report.canastillas.desague, canastillas_diameter_sizes) or '' }}</td>
                     <td class="center"></td>
                     <td class="center">{{ report.canastillas.observaciones_desague }}</td>
                     <td class="center">{{ report.canastillas.sugerencias_desague }}</td>
