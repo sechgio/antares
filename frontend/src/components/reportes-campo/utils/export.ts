@@ -1,5 +1,5 @@
 import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderStaticHtml } from '../../../utils/staticMarkup';
 import { api } from '../../../api';
 import { mapWithConcurrencyLimit } from '../../../utils/mapWithConcurrencyLimit';
 import { fileToPdfImageSource } from '../../../utils/pdfAssets';
@@ -86,7 +86,7 @@ function buildPanelPagesHtml({
     const pages = chunkArray(photos, config.photosPerPage || CHUNK_SIZE);
     return pages
         .map((images, index) =>
-            renderToStaticMarkup(
+            renderStaticHtml(
                 React.createElement(
                     'div',
                     { className: 'report-page' },

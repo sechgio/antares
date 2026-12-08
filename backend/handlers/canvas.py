@@ -390,6 +390,15 @@ def canvas_save_history(params: dict[str, Any]) -> dict[str, Any]:
         result["digest"] = store.get_history_digest(doc_id)
     return result
 
+@with_locale
+@validate_params("job", "canvas_manifest_b64")
+def canvas_embed_pdf_manifest(params: dict[str, object]) -> dict[str, bool]:
+    from backend.core.canvas.pdf_manifest import embed_staged_canvas_pdf
+
+    embed_staged_canvas_pdf(params["job"], params["canvas_manifest_b64"])
+    return {"ok": True}
+
+
 HANDLERS = {
     "canvas_list": canvas_list,
     "canvas_bootstrap": canvas_bootstrap,
@@ -399,6 +408,7 @@ HANDLERS = {
     "canvas_delete": canvas_delete,
     "canvas_duplicate": canvas_duplicate,
     "canvas_export_cmyk_pdf": canvas_export_cmyk_pdf,
+    "canvas_embed_pdf_manifest": canvas_embed_pdf_manifest,
     "canvas_get_history": canvas_get_history,
     "canvas_save_history": canvas_save_history,
 }

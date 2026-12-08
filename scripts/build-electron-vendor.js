@@ -5,7 +5,7 @@ const { removeInsideProject } = require('./lib/fs-safe');
 
 const electronDir = path.join(projectRoot, 'electron');
 const outDir = path.join(projectRoot, 'dist', 'electron-vendor');
-const BUNDLED_PACKAGES = ['@earendil-works/chord', '@earendil-works/pi-ai', '@earendil-works/pi-durable', 'pdf-lib'];
+const BUNDLED_PACKAGES = ['@earendil-works/chord', '@earendil-works/pi-ai', '@earendil-works/pi-durable'];
 
 function packageOf(specifier) {
   return BUNDLED_PACKAGES.find((name) => specifier === name || specifier.startsWith(`${name}/`));
@@ -15,7 +15,7 @@ function bundledSpecifiers(directory = electronDir) {
   const specifiers = new Set();
   for (const file of fs.readdirSync(directory).filter((name) => name.endsWith('.js'))) {
     const source = fs.readFileSync(path.join(directory, file), 'utf8');
-    for (const [, specifier] of source.matchAll(/['"]((?:@earendil-works\/|pdf-lib)[^'"\s]*)['"]/g)) {
+    for (const [, specifier] of source.matchAll(/['"]((?:@earendil-works\/)[^'"\s]*)['"]/g)) {
       if (!packageOf(specifier)) throw new Error(`${file} importa ${specifier}, que no está en BUNDLED_PACKAGES`);
       specifiers.add(specifier);
     }

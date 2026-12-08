@@ -1,5 +1,7 @@
 'use strict';
 
+require('./helpers/agent-test-timing').useFastDispatchPolling();
+
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -9,6 +11,7 @@ const { assert, assertOrExit, finish, flushAsyncTurns, redirectUserData, stubMod
 const { deepStrictEqual, rejects } = require('node:assert/strict');
 const { getEventListeners } = require('node:events');
 const { mock } = require('node:test');
+const { startPythonProbe } = require('./helpers/python-probe');
 
 const realBrowserCatalog = require('../electron/agent-browser');
 stubModule('electron/agent-cua.js', {
@@ -911,51 +914,41 @@ async function main() {
 
   {
     const { bridge } = makeBridge();
-    const { spawnSync } = require('node:child_process');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-memory-regression-'));
     const previousTurnLog = process.env.TURN_LOG_PATH;
     process.env.TURN_LOG_PATH = path.join(dir, 'turns.jsonl');
-    const memoryBackend = (method, params) => {
-      const script = [
-        'import json, sys',
-        'from pathlib import Path',
-        'from backend.core.agent.memory import MemoryStore',
-        'from backend.handlers import agent_internal',
-        'with_store = MemoryStore(Path(sys.argv[1]))',
-        'agent_internal._memory = lambda: with_store',
-        'request = json.load(sys.stdin)',
-        'method, params = request["method"], request["params"]',
-        'try:',
-        '    if method == "test_remember":',
-        '        message_id = params.get("context", {}).get("memory_message_id")',
-        '        result = with_store.remember(params["session_id"], params["params"], message_id=message_id)',
-        '    else:',
-        '        result = agent_internal.HANDLERS[method](params)',
-        '    print(json.dumps(result))',
-        'finally:',
-        '    with_store.close()',
-      ].join('\n');
-      const child = spawnSync(
-        'uv',
-        ['run', '--project', '.', '--locked', '--extra', 'dev', 'python', '-c', script, dir],
-        {
-          cwd: path.resolve(__dirname, '..'),
-          env: { ...process.env, LOCALAPPDATA: dir, XDG_DATA_HOME: dir, PYTHONUTF8: '1' },
-          input: JSON.stringify({ method, params }),
-          encoding: 'utf8',
-          windowsHide: true,
-        },
-      );
-      if (child.error || child.status !== 0) throw child.error || new Error(child.stderr);
-      return JSON.parse(child.stdout);
-    };
+    const script = [
+      'import json, sys',
+      'from pathlib import Path',
+      'from backend.core.agent.memory import MemoryStore',
+      'from backend.handlers import agent_internal',
+      'with_store = MemoryStore(Path(sys.argv[1]))',
+      'agent_internal._memory = lambda: with_store',
+      'def send_response(result, request_id, error=None):',
+      '    payload = {"id": request_id, "result": result} if error is None else {"id": request_id, "error": error}',
+      '    sys.stdout.write(json.dumps(payload) + "\\n")',
+      '    sys.stdout.flush()',
+      'for line in sys.stdin:',
+      '    request = json.loads(line)',
+      '    try:',
+      '        method, params = request["method"], request["params"]',
+      '        if method == "test_remember":',
+      '            message_id = params.get("context", {}).get("memory_message_id")',
+      '            result = with_store.remember(params["session_id"], params["params"], message_id=message_id)',
+      '        else:',
+      '            result = agent_internal.HANDLERS[method](params)',
+      '        send_response(result, request["id"])',
+      '    except Exception as error:',
+      '        send_response(None, request["id"], error=str(error))',
+      'with_store.close()',
+    ].join('\n');
     const requests = [];
     const { fauxProvider } = await import('@earendil-works/pi-ai');
     const faux = fauxProvider();
     const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
     const dbPath = path.join(dir, 'agent.sqlite');
     let selections = 0;
-    const memoryBridge = (method, params) => {
+    const memoryBridge = async (method, params) => {
       if (method === 'agent_internal_tools') return bridge(method, params).then((result) => ({
         ...result, tools: [...result.tools, {
           name: 'memory_remember', kind: 'backend', module: 'agent', description: 'Guarda un recuerdo',
@@ -963,7 +956,7 @@ async function main() {
         }],
       }));
       if (method === 'agent_internal_dispatch' && params.name === 'memory_remember')
-        return { result: JSON.stringify({ remembered: memoryBackend('test_remember', params) }) };
+        return { result: JSON.stringify({ remembered: await memoryBackend('test_remember', params) }) };
       if (method === 'agent_internal_memory_context') selections++;
       return ['agent_internal_memory_revision', 'agent_internal_memory_context', 'agent_internal_memory_consulted'].includes(method)
         ? memoryBackend(method, params)
@@ -973,35 +966,40 @@ async function main() {
       await runtime.open({ dir, storage: await openNodeSqliteStorage(dbPath), bridge: memoryBridge, skipImport: true });
       runtime._internal._providerOverrides.set('faux', faux.provider);
     };
-    await open();
-    const { profile } = await runtime.handlers.agent_profile_save({
-      name: 'Bot de prueba',
-      instructions: 'Ayuda al usuario',
+    const python = startPythonProbe('El backend de memoria', script, {
+      args: [dir],
+      env: { LOCALAPPDATA: dir, XDG_DATA_HOME: dir, PYTHONUTF8: '1' },
     });
-    const create = () =>
-      runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
-    const send = async (session, content, respond = () => 'Recibido') => {
-      faux.setResponses([
-        (context) => {
-          requests.push(context);
-          return fauxAssistantMessage(respond(context));
-        },
-      ]);
-      await runtime.handlers.agent_message_send({ session_id: session.id, content });
-      assert(await waitIdle(session.id, 45000), 'termina el turno de la regresión de memoria');
-    };
+    const memoryBackend = (method, params = {}) => python.request({ method, params });
     try {
+      await open();
+      const { profile } = await runtime.handlers.agent_profile_save({
+        name: 'Bot de prueba',
+        instructions: 'Ayuda al usuario',
+      });
+      const create = () =>
+        runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+      const send = async (session, content, respond = () => 'Recibido') => {
+        faux.setResponses([
+          (context) => {
+            requests.push(context);
+            return fauxAssistantMessage(respond(context));
+          },
+        ]);
+        await runtime.handlers.agent_message_send({ session_id: session.id, content });
+        assert(await waitIdle(session.id, 45000), 'termina el turno de la regresión de memoria');
+      };
       const { session: source } = await create();
       const fact = 'El código de San Martín es SM-17';
       await send(source, fact);
       const origin = await require('../electron/agent-memory-jobs').rememberSource(source.id, fact);
       assert(origin?.memory_message_id, 'el contenido se verifica contra el mensaje original');
-      memoryBackend('agent_internal_memory_capture', {
+      await memoryBackend('agent_internal_memory_capture', {
         session_id: source.id,
         facts: [{ title: 'San Martín', content: fact, message_id: origin.memory_message_id }],
         up_to_ts: Date.now(),
       });
-      const { items: [item] } = memoryBackend('agent_memory_list', {});
+      const { items: [item] } = await memoryBackend('agent_memory_list', {});
       assert(item.profile_id === profile.id, 'el almacén guarda SM-17 para el Bot de origen');
       const { session: other } = await create();
       await send(other, 'Hablemos del clima');
@@ -1102,10 +1100,10 @@ async function main() {
       await consulted({ id: item.id, version: 2, action: 'disable' });
       await send(other, 'Verifica el código de San Martín');
       assert(!JSON.stringify(requests.at(-1)).includes('SM-21'), 'desactivar desde la respuesta surte efecto en el siguiente turno');
-      memoryBackend('agent_memory_update', { id: item.id, action: 'enable' });
+      await memoryBackend('agent_memory_update', { id: item.id, action: 'enable' });
       await send(other, 'Verifica el código de San Martín');
       assert(JSON.stringify(requests.at(-1)).includes('SM-21'), 'reactivar en Memoria devuelve el dato');
-      memoryBackend('agent_memory_delete', { id: item.id });
+      await memoryBackend('agent_memory_delete', { id: item.id });
       const deleted = (await consulted()).items[0];
       assert(deleted.version === 1 && !deleted.text && !deleted.title && !deleted.current && !deleted.message_origin,
         'la consulta histórica conserva la referencia y no reconstruye el recuerdo borrado');
@@ -1128,7 +1126,7 @@ async function main() {
       const state = runtime._internal.state();
       for (const [index, report] of reports.entries()) {
         await send(report.session, `Para ${report.title} usamos ${report.code}. ${report.decision}.`);
-        memoryBackend('agent_internal_memory_capture', {
+        await memoryBackend('agent_internal_memory_capture', {
           session_id: report.session.id,
           facts: [{ title: `Plantilla ${report.title}`, content: `Usamos la plantilla ${report.code}` }],
           up_to_ts: Date.now(),
@@ -1170,11 +1168,12 @@ async function main() {
       });
       assert(await waitIdle(resumed.id, 45000), 'termina el encargo puntual con intento de guardar la preferencia');
       assert((await lastAnswer()) === 'Usaré T-9 en este encargo.', 'la petición puntual gana en el turno actual');
-      const stored = memoryBackend('agent_memory_list', {});
+      const stored = await memoryBackend('agent_memory_list', {});
       assert(!stored.items.some((entry) => entry.content?.includes('T-9')), 'el encargo puntual no crea una memoria global');
       const permanent = stored.items.find((entry) => entry.content === 'La unidad de inspección es Central');
       assert(!!permanent?.source.message_id, 'el hecho duradero sí se guarda con su cita');
     } finally {
+      await python.close();
       await runtime.shutdown();
       if (previousTurnLog === undefined) delete process.env.TURN_LOG_PATH;
       else process.env.TURN_LOG_PATH = previousTurnLog;
@@ -7932,6 +7931,11 @@ async function main() {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const { dispatchApproved } = require('../electron/agent-execution');
     const checkDispatchBackoff = async (startDispatch) => {
+      // La cadencia que se verifica es la de producción (400ms): se anula la
+      // compresión del sondeo solo dentro de esta prueba, que corre con
+      // temporizadores falsos y no paga el coste en pared.
+      const compressedPoll = process.env.ANTARES_DISPATCH_POLL_MS;
+      delete process.env.ANTARES_DISPATCH_POLL_MS;
       mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
       try {
         const waiting = startDispatch();
@@ -7956,6 +7960,7 @@ async function main() {
         return await waiting;
       } finally {
         mock.timers.reset();
+        if (compressedPoll !== undefined) process.env.ANTARES_DISPATCH_POLL_MS = compressedPoll;
       }
     };
     for (const outcome of ['complete', 'error', 'abort', 'between']) {
@@ -8011,8 +8016,6 @@ async function main() {
   }
 
   {
-    const { spawn } = require('node:child_process');
-    const { createInterface } = require('node:readline');
     const script = String.raw`
 import json
 import sys
@@ -8074,62 +8077,10 @@ for line in sys.stdin:
     except Exception as error:
         send_response(None, request["id"], error=str(error))
 `;
-    const child = spawn(
-      'uv',
-      [
-        'run',
-        '--project',
-        path.resolve(__dirname, '..'),
-        '--locked',
-        '--extra',
-        'dev',
-        'python',
-        '-u',
-        '-c',
-        script,
-      ],
-      {
-        cwd: path.resolve(__dirname, '..'),
-        windowsHide: true,
-        env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
-      },
-    );
-    const pending = new Map();
-    let sequence = 0;
-    let stderr = '';
-    child.stderr.on('data', (chunk) => {
-      stderr = (stderr + chunk).slice(-2000);
+    const python = startPythonProbe('El bridge Python', script, {
+      env: { PYTHONDONTWRITEBYTECODE: '1' },
     });
-    const closed = new Promise((resolve) => child.once('close', resolve));
-    const failPending = (error) => {
-      for (const waiter of pending.values()) {
-        clearTimeout(waiter.timer);
-        waiter.reject(error);
-      }
-      pending.clear();
-    };
-    child.on('error', failPending);
-    child.on('close', () => failPending(new Error(`El bridge Python terminó: ${stderr}`)));
-    const lines = createInterface({ input: child.stdout });
-    lines.on('line', (line) => {
-      const response = JSON.parse(line);
-      const waiter = pending.get(response.id);
-      if (!waiter) return;
-      pending.delete(response.id);
-      clearTimeout(waiter.timer);
-      if (response.error) waiter.reject(new Error(response.error));
-      else waiter.resolve(response.result);
-    });
-    const rpc = (method, params = {}) =>
-      new Promise((resolve, reject) => {
-        const id = ++sequence;
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          reject(new Error(`Timeout del bridge de prueba: ${method}; ${stderr}`));
-        }, 30_000);
-        pending.set(id, { resolve, reject, timer });
-        child.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
-      });
+    const rpc = (method, params = {}) => python.request({ method, params });
     try {
       const { bridge } = makeBridge();
       const delegated = [];
@@ -8239,11 +8190,7 @@ for line in sys.stdin:
       assert(state.cancellations === 1, 'Detener envía una cancelación al subagente real');
     } finally {
       await runtime.shutdown();
-      child.stdin.end();
-      const timer = setTimeout(() => child.kill(), 3000);
-      await closed;
-      clearTimeout(timer);
-      lines.close();
+      await python.close();
     }
   }
 
