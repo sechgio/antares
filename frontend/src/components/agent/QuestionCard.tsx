@@ -62,7 +62,7 @@ function QuestionAnswerInput({ id, value, disabled, hasOptions, inline, onChange
   </div>;
 }
 
-export default function QuestionCard({ question, onAnswered }: { question: AgentQuestion; onAnswered: () => void }) {
+function useQuestionDraft(question: AgentQuestion, onAnswered: () => void) {
   const { addToast } = useToast();
   const [draft, setDraft] = useState<Record<string, DraftAnswer>>({});
   const [step, setStep] = useState(0);
@@ -111,11 +111,21 @@ export default function QuestionCard({ question, onAnswered }: { question: Agent
     setAnswer({ kind: 'option', selected: [option] });
     advance({ ...answers, [item.id]: option });
   };
+  return { busy, total, item, last, answers, answered, advance, answer, multi, submitOnChoice, rawOptions, hasOptions, inline, inputId, setAnswer, choose, step, setStep, sending };
+}
+
+export default function QuestionCard({ question, onAnswered }: { question: AgentQuestion; onAnswered: () => void }) {
+  const form = useQuestionDraft(question, onAnswered);
+  return form ? <QuestionForm questionId={question.id} form={form} /> : null;
+}
+
+function QuestionForm({ questionId, form }: { questionId: string; form: NonNullable<ReturnType<typeof useQuestionDraft>> }) {
+  const { busy, total, item, last, answers, answered, advance, answer, multi, submitOnChoice, rawOptions, hasOptions, inline, inputId, setAnswer, choose, step, setStep, sending } = form;
   const nextButton = <Button type="submit" size="sm" disabled={busy || !answered(answers, item.id)}
     className="shrink-0 disabled:text-[var(--text-secondary)] disabled:opacity-70" pending={busy} pendingLabel="Enviando…">
     {last ? 'Responder' : 'Siguiente'}
   </Button>;
-  return <form id={`agent-question-${question.id}`} aria-label="Pregunta del agente" aria-busy={busy}
+  return <form id={`agent-question-${questionId}`} aria-label="Pregunta del agente" aria-busy={busy}
     className="agent-question agent-question--open" onSubmit={(event) => { event.preventDefault(); advance(answers); }}>
       <div className="min-w-0 space-y-4">
         <fieldset key={item.id} className="min-w-0">

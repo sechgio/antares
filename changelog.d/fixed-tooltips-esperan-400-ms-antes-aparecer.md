@@ -1,1 +1,0 @@
-- Los tooltips esperan 400 ms antes de aparecer y, al recorrer una barra de iconos, el siguiente se muestra al instante y sin fundido: pasar el ratón por la barra lateral o una toolbar ya no los enciende y apaga uno tras otro. Un clic cierra el tooltip y no lo reabre.

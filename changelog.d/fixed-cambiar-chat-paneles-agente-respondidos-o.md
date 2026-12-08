@@ -1,1 +1,0 @@
-- Al cambiar de chat, los paneles del agente ya respondidos o descartados aparecen sin animación de entrada, como el resto del historial.

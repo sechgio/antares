@@ -64,6 +64,20 @@ const SHORTCUTS: Partial<Record<PluginId, Array<[string, string]>>> = {
   'sticky-notes': [['Ctrl+Shift+N', 'nueva nota'], ['Ctrl+Alt+S', 'recoger todas']],
 };
 
+function PluginShortcuts({ shortcuts }: { shortcuts?: Array<[string, string]> }) {
+  if (!shortcuts) return null;
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--text-muted)]">
+      {shortcuts.map(([keys, action]) => (
+        <span key={keys}>
+          <kbd className="rounded border border-[var(--border-subtle)] px-1 py-px font-mono text-2xs text-[var(--text-secondary)]">{keys}</kbd>{' '}
+          {action}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function PluginRow({ plugin }: { plugin: NativePluginDef }) {
   const enabled = usePluginEnabled(plugin.id);
   const Icon = plugin.icon;
@@ -74,16 +88,7 @@ function PluginRow({ plugin }: { plugin: NativePluginDef }) {
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium text-[var(--text-primary)]">{plugin.name}</div>
         <div className="truncate text-xs text-[var(--text-muted)]">{plugin.description}</div>
-        {shortcuts && (
-          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--text-muted)]">
-            {shortcuts.map(([keys, action]) => (
-              <span key={keys}>
-                <kbd className="rounded border border-[var(--border-subtle)] px-1 py-px font-mono text-2xs text-[var(--text-secondary)]">{keys}</kbd>{' '}
-                {action}
-              </span>
-            ))}
-          </div>
-        )}
+        <PluginShortcuts shortcuts={shortcuts} />
       </div>
       <Toggle
         checked={enabled}

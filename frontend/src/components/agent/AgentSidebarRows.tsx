@@ -22,6 +22,7 @@ export function SessionRow({
   menu: SidebarMenuProps;
 }) {
   const title = session.title.trim() || 'Conversación';
+  const prefetch = active ? undefined : () => prefetchTranscript(session.id);
   return (
     <SidebarItemMenu
       {...menu}
@@ -35,8 +36,8 @@ export function SessionRow({
         title={title}
         aria-current={active ? 'page' : undefined}
         onClick={onSelect}
-        onPointerEnter={active ? undefined : () => prefetchTranscript(session.id)}
-        onFocus={active ? undefined : () => prefetchTranscript(session.id)}
+        onPointerEnter={prefetch}
+        onFocus={prefetch}
       >
         {session.last_error && (
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-yellow)]" title={session.last_error} />

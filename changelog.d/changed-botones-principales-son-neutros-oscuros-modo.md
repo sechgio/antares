@@ -1,1 +1,0 @@
-- Los botones principales son neutros: oscuros en modo claro y claros en modo oscuro. El azul queda para enlaces, foco y selección. Los botones de borrar, el contador de avisos y el botón de cerrar la ventana usan un rojo con texto blanco legible.

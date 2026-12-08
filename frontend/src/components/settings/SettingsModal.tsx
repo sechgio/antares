@@ -88,6 +88,16 @@ function useSettingsModalPresence(isOpen: boolean, animate: boolean) {
   };
 }
 
+function useVisitedSections(section: ConfigSectionId) {
+  const [visited, setVisited] = useState<ReadonlySet<ConfigSectionId>>(() => new Set([section]));
+  if (!visited.has(section)) setVisited(new Set(visited).add(section));
+  return visited;
+}
+
+function sectionActivity(selected: boolean): 'visible' | 'hidden' {
+  return selected ? 'visible' : 'hidden';
+}
+
 export default function SettingsModal({ isOpen, animateEntry, section, onSectionChange, onClose }: SettingsModalProps) {
   const { t } = useTranslation();
   const { user } = useAuth();
@@ -99,8 +109,7 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
 
   useFocusTrap(overlayRef, isOpen);
 
-  const [visited, setVisited] = useState<ReadonlySet<ConfigSectionId>>(() => new Set([section]));
-  if (!visited.has(section)) setVisited(new Set(visited).add(section));
+  const visited = useVisitedSections(section);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -233,7 +242,7 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
             {sections.filter((def) => visited.has(def.id)).map((def) => {
               const SectionView = SECTION_VIEWS[def.id];
               return (
-                <Activity key={def.id} mode={def.id === section ? 'visible' : 'hidden'}>
+                <Activity key={def.id} mode={sectionActivity(def.id === section)}>
                   <div className={SECTION_OVERFLOW[def.id]}>
                     <Suspense fallback={null}>
                       <SectionView />

@@ -40,6 +40,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -100,7 +101,8 @@ it('vuelve a renderizar con más resolución al subir el zoom, sin perder la ima
   await waitFor(() => expect(scales).toHaveLength(3));
   expect(scales[2]).toBeCloseTo(scales[0] * 6);
 
+  vi.useFakeTimers();
   rerender(<PdfMultiViewer blob={blob} desde={1} total={1} padLen={3} zoom={60} />);
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  await act(() => vi.runOnlyPendingTimersAsync());
   expect(scales).toHaveLength(3);
 });

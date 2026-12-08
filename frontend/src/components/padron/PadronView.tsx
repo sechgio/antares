@@ -122,6 +122,10 @@ export {
 const ACCIONA_LOGO = accionaLogoSrc;
 const SEDAPAL_LOGO = sedapalLogoSrc;
 
+function sidebarToggleLabel(open: boolean): string {
+  return open ? "Ocultar panel" : "Mostrar panel";
+}
+
 export default function PadronView() {
   const [outputFormat, setOutputFormat] = useState<OutputFormat>(
     "service-interruption",
@@ -1010,13 +1014,15 @@ export default function PadronView() {
       <main className="vpad-preview-area">
         <header className="vpad-preview-toolbar">
           <WithHoverTooltip
-            label={sidebarVisible ? "Ocultar panel" : "Mostrar panel"}
+            label={sidebarToggleLabel(sidebarVisible)}
             placement="bottom"
           >
             <Button
               variant="none"
               size="none"
               className="vpad-btn vpad-btn-nav"
+              aria-label={sidebarToggleLabel(sidebarVisible)}
+              aria-expanded={sidebarVisible}
               onClick={() => setSidebarVisible((v) => !v)}
             >
               <PanelLeft size={20} />

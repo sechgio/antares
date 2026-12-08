@@ -128,6 +128,14 @@ const PRESET_PETS: Pet[] = [
   }
 ];
 
+function canObserveGrid(grid: HTMLDivElement | null): grid is HTMLDivElement {
+  return grid !== null && typeof ResizeObserver !== 'undefined';
+}
+
+function gridPageSize(layout: { cols: number; rows: number } | null) {
+  return layout ? layout.cols * layout.rows : DEFAULT_PAGE_SIZE;
+}
+
 export default function PetdexView() {
   const [enabled, setEnabled] = useState(() => localStorage.getItem('petdex_enabled') === 'true');
   const [activePet, setActivePet] = useState(() => localStorage.getItem('petdex_active_pet') || 'belayer-cat');
@@ -149,7 +157,7 @@ export default function PetdexView() {
   const [gridLayout, setGridLayout] = useState<{ cols: number; rows: number } | null>(null);
 
   useEffect(() => {
-    if (!gridEl || typeof ResizeObserver === 'undefined') return;
+    if (!canObserveGrid(gridEl)) return;
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       if (!width || !height) return;
@@ -161,7 +169,7 @@ export default function PetdexView() {
     return () => observer.disconnect();
   }, [gridEl]);
 
-  const itemsPerPage = gridLayout ? gridLayout.cols * gridLayout.rows : DEFAULT_PAGE_SIZE;
+  const itemsPerPage = gridPageSize(gridLayout);
 
   const [previewFrame, setPreviewFrame] = useState(0);
 

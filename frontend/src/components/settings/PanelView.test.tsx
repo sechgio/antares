@@ -122,11 +122,14 @@ describe('PanelView', () => {
 
   it('asks for themed confirmation before deleting a user', async () => {
     const { supabase } = await import('../../lib/supabase');
-    (supabase.rpc as any).mockResolvedValue({
+    vi.mocked(supabase.rpc).mockResolvedValue({
+      count: null,
       data: [{ user_id: 'u1', email: 'a@b.com', display_name: 'A', is_admin: false, is_disabled: false, created_at: '2026-01-01', last_sign_in_at: null }],
       error: null,
+      status: 200,
+      statusText: 'OK',
     });
-    (supabase.functions.invoke as any).mockResolvedValue({ data: {}, error: null });
+    vi.mocked(supabase.functions.invoke).mockResolvedValue({ data: {}, error: null });
     const nativeConfirm = vi.spyOn(window, 'confirm');
 
     render(<PanelView />);

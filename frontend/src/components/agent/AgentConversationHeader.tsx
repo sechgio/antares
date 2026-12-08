@@ -12,10 +12,14 @@ import type { Dispatch, SetStateAction } from 'react';
 
 type BotPanelControls = { open: boolean; toggle: () => void };
 
+function visibleSession(session: AgentSession | null, showActions: boolean): AgentSession | null {
+  return showActions ? session : null;
+}
+
 export function AgentConversationHeader({
   transcript,
   agentTools,
-  session,
+  session: selectedSession,
   sessionId,
   contextMenu,
   setTasksOpen,
@@ -47,11 +51,12 @@ export function AgentConversationHeader({
   botPanel?: BotPanelControls;
   showActions?: boolean;
 }) {
+  const session = visibleSession(selectedSession, showActions);
   const { context, messages, transcriptView, setTranscriptView, setHistorySearchOpen, setCredentialsOpen, hasArtifacts, setArtifactShelfOpen } = transcript;
   const { toolsMenu, setToolsQuery, setToolsFilter, toolCount } = agentTools;
   return (
     <>
-      {session && showActions && (
+      {session && (
         <header className="flex min-h-11 shrink-0 items-center gap-x-2 px-4 pb-2 pt-3 md:py-0">
           <div className="flex h-8 min-w-0 flex-1 items-center md:pl-8">
             <span title={session.title} className="truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">
@@ -136,7 +141,7 @@ export function AgentConversationHeader({
               onSaveSecret={() => setCredentialsOpen(true)}
               onOpenAttentionInbox={() => setAttentionInboxOpen(true)}
             />
-            {botPanel && <BotPanelToggle {...botPanel} />}
+            <BotPanelToggle controls={botPanel} />
           </div>
         </header>
       )}
@@ -144,7 +149,9 @@ export function AgentConversationHeader({
   );
 }
 
-function BotPanelToggle({ open, toggle }: BotPanelControls) {
+function BotPanelToggle({ controls }: { controls?: BotPanelControls }) {
+  if (!controls) return null;
+  const { open, toggle } = controls;
   return (
     <WithHoverTooltip label={open ? 'Ocultar el panel del agente' : 'Mostrar el panel del agente'}>
       <button

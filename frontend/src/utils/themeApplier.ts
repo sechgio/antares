@@ -457,9 +457,14 @@ export function restoreCachedTheme(): void {
         document.documentElement.style.setProperty('--app-density-scale', DENSITY_SCALE[normalizedDensity]);
       }
     }
-    const resolved = document.documentElement.dataset.theme;
-    if (resolved === 'light' || resolved === 'dark') document.documentElement.style.colorScheme = resolved;
+    syncColorScheme();
   } catch {}
+}
+
+function syncColorScheme() {
+  const root = document.documentElement;
+  const resolved = root.dataset.theme;
+  if (resolved === 'light' || resolved === 'dark') root.style.colorScheme = resolved;
 }
 
 function activeCacheSignature(): string | null {
@@ -471,9 +476,12 @@ function activeCacheSignature(): string | null {
 }
 
 export function bootThemeFromBackend(fetchTheme: () => Promise<ThemeConfig>): () => void {
-  let cancelled = false;
-  const cacheAtBoot = activeCacheSignature();
+  return loadBootTheme(fetchTheme, activeCacheSignature());
+}
+
+function loadBootTheme(fetchTheme: () => Promise<ThemeConfig>, cacheAtBoot: string | null): () => void {
   if (cacheAtBoot) return () => {};
+  let cancelled = false;
   fetchTheme()
     .then((theme) => {
       if (cancelled || !theme) return;

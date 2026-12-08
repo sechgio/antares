@@ -1,1 +1,0 @@
-- El avatar del Bot y su estado de actividad siguen visibles mientras el agente escribe entre dos pasos; antes desaparecían hasta que empezaba la siguiente herramienta. La mascota ya no da una vuelta completa que la dejaba de canto un instante.

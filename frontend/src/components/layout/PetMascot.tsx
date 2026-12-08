@@ -57,6 +57,18 @@ function randomIdleMs() {
   return (Math.floor(Math.random() * 20) + 15) * 130;
 }
 
+function isReacting(state: MascotState) {
+  return state === 'reacting' || state === 'clicked';
+}
+
+function pauseWalkingState(state: MascotState, setState: (state: MascotState) => void) {
+  if (state === 'walking') setState('idle');
+}
+
+function restartWalking(walking: boolean, restart: () => void) {
+  if (walking) restart();
+}
+
 export default function PetMascot() {
   const [config, setConfig] = useState({
     enabled: false,
@@ -214,7 +226,7 @@ export default function PetMascot() {
       stopWalkAnimation();
       const current = readPosition();
       writePosition(clampPosition(current.x, current.y, configRef.current.scale));
-      if (walking) startWalkAnimation(dirRef.current);
+      restartWalking(walking, () => startWalkAnimation(dirRef.current));
     };
 
     window.addEventListener('resize', handleResize);
@@ -245,7 +257,7 @@ export default function PetMascot() {
     if (e.button !== 0) return;
 
     pauseBehavior();
-    if (stateRef.current === 'walking') setState('idle');
+    pauseWalkingState(stateRef.current, setState);
     didDragRef.current = false;
     pointerSessionRef.current = true;
     pointerStartRef.current = { x: e.clientX, y: e.clientY };
@@ -289,7 +301,7 @@ export default function PetMascot() {
         savePosition(final.x, final.y);
       }
 
-      if (stateRef.current !== 'reacting' && stateRef.current !== 'clicked') resumeMovement();
+      if (!isReacting(stateRef.current)) resumeMovement();
     };
 
     window.addEventListener('pointermove', handlePointerMove);

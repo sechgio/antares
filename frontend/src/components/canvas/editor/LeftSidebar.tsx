@@ -69,6 +69,14 @@ interface LeftSidebarProps {
   onWidthChange?: (width: number) => void;
 }
 
+function setPreviewWidth(panel: HTMLElement | null, width: number) {
+  if (panel) panel.style.width = `${width}px`;
+}
+
+function commitPreviewWidth(original: number, current: number, commit: (width: number) => void) {
+  if (current !== original) commit(current);
+}
+
 export default memo(function LeftSidebar({
   documentName,
   docs,
@@ -234,7 +242,7 @@ export default memo(function LeftSidebar({
       let latest = originW;
       const raf = createGestureRaf((next: number) => {
         latest = next;
-        if (panel) panel.style.width = `${next}px`;
+        setPreviewWidth(panel, next);
         app?.style.setProperty('--cv-left-panel-width', `${next}px`);
       });
       const onMove = (ev: PointerEvent) => {
@@ -247,7 +255,7 @@ export default memo(function LeftSidebar({
       };
       const onUp = () => {
         raf.flush();
-        if (latest !== originW) onWidthChange(latest);
+        commitPreviewWidth(originW, latest, onWidthChange);
         setResizing(false);
         try {
           handle.releasePointerCapture(event.pointerId);

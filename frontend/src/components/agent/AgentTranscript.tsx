@@ -1,4 +1,4 @@
-import { memo, startTransition, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
+import { startTransition, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { ArrowDown } from 'lucide-react';
 import {
   agentApi,
@@ -8,8 +8,6 @@ import {
   type AgentPanel,
   type AgentPanelResponse,
   type AgentApproval,
-  type AgentArtifact,
-  type AgentQuestion,
   type AgentSession,
 } from '../../api/agentApi';
 import { type AiProviderSpec } from '../../api/aiProvidersApi';
@@ -20,25 +18,20 @@ import AgentAvatar from './AgentAvatar';
 import { AgentCredentials } from './AgentCredentialsCard';
 import { ArtifactList } from './ArtifactCard';
 import QuestionCard from './QuestionCard';
-import { STATUS_LABELS } from './ScheduledTaskHistory';
 import {
   ApprovalCard,
   AssistantTurn,
-  DaySeparator,
-  MessageRow,
   dayLabel,
-  sameItems,
   type TimelineTurn,
-  type TranscriptView,
 } from './AgentTimeline';
 import { PlanCard } from './AgentPlanCard';
 import AgentHandoffs from './AgentHandoffs';
 import ActivityLabel from './ActivityLabel';
-import { AgentProfileProposalCard, readProfileProposal, type AgentProfileProposal } from './AgentProfileProposalCard';
-import { AgentConnectionRequestCard, readConnectionRequest } from './AgentConnectionRequestCard';
+import type { AgentProfileProposal } from './AgentProfileProposalCard';
 import { AgentChatIdeas } from './AgentProactive';
 import AgentOnboarding, { AgentWelcome } from './AgentOnboarding';
 import { profileNeedsOnboarding } from './onboardingCatalog';
+import { TranscriptTurn, type TurnActions } from './TranscriptTurn';
 import type { useAgentTranscript } from './useAgentTranscript';
 
 const FIRST_PAINT_TURNS = 4;
@@ -119,157 +112,18 @@ function finishEntrances(list: HTMLElement | null) {
   }
 }
 
-type TurnActions = {
-  selectSession: (id: string) => void;
-  onReviewProfile: (proposal: AgentProfileProposal) => void;
-  onOpenProfile: (profile: AgentProfile) => Promise<void>;
-  onContinue?: (text: string) => void;
-  memoryOrigin: (sourceSession: string, message: number) => void;
-};
-
-type TranscriptTurnProps = {
-  turn: TimelineTurn;
-  day: string | null;
-  peerOpen: boolean;
-  current: boolean;
-  sessionId: string;
-  agentIdentity: ComponentProps<typeof AssistantTurn>['agent'];
-  undoEffect: (callId: string) => Promise<void>;
-  transcriptView: TranscriptView;
-  compactTranscript: boolean;
-  panels: AgentPanel[] | undefined;
-  questions: AgentQuestion[] | undefined;
-  results: AgentArtifact[] | undefined;
-  reloadVisibleMessages: () => void;
-  respondPanelStable: (panel: AgentPanel, response: AgentPanelResponse) => Promise<void>;
-  onOpenModule: ((module: string, id?: string) => void) | undefined;
-  profiles: AgentProfile[];
-  acceptedProposals: Record<string, string>;
-  canContinue: boolean;
-  memoryLinks: boolean;
-  actions: RefObject<TurnActions>;
-};
-
-function TranscriptTurnView({
-  turn, day, peerOpen, current, sessionId, agentIdentity, undoEffect, transcriptView, compactTranscript, panels,
-  questions, results, reloadVisibleMessages, respondPanelStable, onOpenModule, profiles, acceptedProposals,
-  canContinue, memoryLinks, actions,
-}: TranscriptTurnProps) {
-  const first = turn.role === 'user' ? turn.message : turn.messages[0];
-  const entryIds = (turn.role === 'user' ? [turn.message] : turn.messages).flatMap((message) =>
-    message.id === undefined ? [] : [message.id],
-  );
-  return (
-    <div
-      id={`agent-turn-${turn.key}`}
-      data-entry-ids={entryIds.join(' ')}
-      tabIndex={-1}
-      className="agent-transcript-turn space-y-4"
-    >
-      {day && <DaySeparator label={day} />}
-      {first.handoff ? (
-        <div className="space-y-1 text-base text-[var(--text-secondary)]">
-          <p className="break-words">{first.content}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            {first.handoff.status && (
-              <span className="text-sm">
-                {first.handoff.status === 'pending' ? 'En cola' : STATUS_LABELS[first.handoff.status]}
-              </span>
-            )}
-            {peerOpen && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  if (first.handoff) actions.current.selectSession(first.handoff.peer_session_id);
-                }}
-              >
-                Abrir conversación
-              </Button>
-            )}
-          </div>
-        </div>
-      ) : turn.role === 'user' ? (
-        <MessageRow msg={turn.message} />
-      ) : (
-        <AssistantTurn
-          messages={turn.messages}
-          startedAt={turn.startedAt}
-          agent={agentIdentity}
-          onUndo={current ? undoEffect : undefined}
-          view={transcriptView}
-          hideReasoning
-          compact={compactTranscript}
-          panels={panels}
-          pendingQuestions={questions && { items: questions, onAnswered: reloadVisibleMessages }}
-          sessionId={sessionId}
-          onPanelRespond={respondPanelStable}
-          onOpenModule={onOpenModule}
-          memoryOrigin={current && memoryLinks ? (source, message) => actions.current.memoryOrigin(source, message) : undefined}
-          results={
-            results && (
-              <ArtifactList
-                artifacts={results}
-                sessionId={sessionId}
-                onRefresh={reloadVisibleMessages}
-                onOpenModule={onOpenModule}
-              />
-            )
-          }
-        />
-      )}
-      {current && turn.role === 'assistant' && turn.messages.flatMap((message) =>
-        (message.tool_calls ?? []).map((call) => {
-          const proposal = readProfileProposal(call);
-          if (!proposal) return null;
-          const acceptedId = acceptedProposals[proposal.id];
-          return (
-            <AgentProfileProposalCard
-              key={proposal.id}
-              proposal={proposal}
-              acceptedId={acceptedId}
-              profile={profiles.find((profile) => profile.id === acceptedId)}
-              onReview={(item) => actions.current.onReviewProfile(item)}
-              onOpen={(profile) => actions.current.onOpenProfile(profile)}
-            />
-          );
-        }),
-      )}
-      {current && turn.role === 'assistant' && (() => {
-        const requests = new Map(
-          turn.messages
-            .flatMap((message) => message.tool_calls ?? [])
-            .map(readConnectionRequest)
-            .filter((request) => request !== null)
-            .map((request) => [request.provider, request]),
-        );
-        return [...requests.values()].map((request) => (
-          <AgentConnectionRequestCard
-            key={`connection:${request.provider}`}
-            request={request}
-            onOpen={onOpenModule ? (provider) => onOpenModule('complementos', provider) : undefined}
-            onContinue={canContinue ? (text) => actions.current.onContinue?.(text) : undefined}
-          />
-        ));
-      })()}
-    </div>
-  );
+function onboardingFor(providerCount: number, onDone: ((profile: AgentProfile) => void) | undefined, profile: AgentProfile | null) {
+  return providerCount > 0 && onDone && profileNeedsOnboarding(profile) ? { profile, onDone } : null;
 }
 
-function sameTurn(left: TimelineTurn, right: TimelineTurn): boolean {
-  if (left.key !== right.key) return false;
-  if (left.role === 'user') return right.role === 'user' && left.message === right.message;
-  return right.role === 'assistant' && left.startedAt === right.startedAt && sameItems(left.messages, right.messages);
+function transcriptReady(loading: boolean, changing: boolean, messageCount: number) {
+  return !loading || (!changing && messageCount > 0);
 }
 
-const LIST_PROPS = new Set<keyof TranscriptTurnProps>(['turn', 'panels', 'questions', 'results']);
-
-const TranscriptTurn = memo(TranscriptTurnView, (prev, next) =>
-  (Object.keys(next) as (keyof TranscriptTurnProps)[]).every((key) => LIST_PROPS.has(key) || prev[key] === next[key])
-  && sameTurn(prev.turn, next.turn)
-  && sameItems(prev.panels, next.panels)
-  && sameItems(prev.questions, next.questions)
-  && sameItems(prev.results, next.results));
+function firstEntryId(turn?: TimelineTurn) {
+  if (!turn) return undefined;
+  return turn.role === 'user' ? turn.message.id : turn.messages[0].id;
+}
 
 export function AgentTranscript({
   transcript,
@@ -362,7 +216,7 @@ export function AgentTranscript({
     showJump,
     announcement,
   } = transcript;
-  const showsContent = !(loadingMessages && (changingSession || !messages.length));
+  const showsContent = transcriptReady(loadingMessages, changingSession, messages.length);
   const firstShown = useFirstShownTurn(sessionId, transcript, showsContent);
 
   const memoryOrigin = (sourceSession: string, message: number) => {
@@ -380,8 +234,8 @@ export function AgentTranscript({
   });
   const loaded = messagesSessionId === sessionId;
   const [welcomed, setWelcomed] = useState('');
-  const firstTurn = turns[firstShown];
-  const firstEntry = firstTurn && (firstTurn.role === 'user' ? firstTurn.message.id : firstTurn.messages[0].id);
+  const onboarding = onboardingFor(readyProviders.length, onOnboarded, activeProfile);
+  const firstEntry = firstEntryId(turns[firstShown]);
   useLayoutEffect(() => {
     finishEntrances(listRef.current);
   }, [sessionId, loaded, earlier, firstEntry, listRef]);
@@ -457,13 +311,13 @@ export function AgentTranscript({
               size={64}
               isBot={agentIdentity?.isBot}
             />
-            {readyProviders.length > 0 && onOnboarded && profileNeedsOnboarding(activeProfile) ? (
+            {onboarding ? (
               <AgentOnboarding
-                profile={activeProfile}
+                profile={onboarding.profile}
                 onOpenConnection={onOpenModule ? (provider) => onOpenModule('complementos', provider) : undefined}
                 onDone={(saved) => {
                   setWelcomed(saved.id);
-                  onOnboarded(saved);
+                  onboarding.onDone(saved);
                 }}
               />
             ) : activeProfile && welcomed === activeProfile.id ? (

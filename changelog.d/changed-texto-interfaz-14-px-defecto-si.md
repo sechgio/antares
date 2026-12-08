@@ -1,1 +1,0 @@
-- El texto de la interfaz es de 14 px por defecto. Si ya elegiste otro tamaño en Apariencia, se mantiene.

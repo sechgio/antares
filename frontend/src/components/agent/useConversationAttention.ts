@@ -7,6 +7,10 @@ type ConversationAttention = { key: string; text: string } & (
   | { kind: 'item'; target: string; action: string }
 );
 
+function isStreaming(messages: AgentMessage[], compact: boolean) {
+  return !compact && messages.some((message) => message.partial);
+}
+
 export function useConversationAttention({
   sessionId,
   changingSession,
@@ -33,7 +37,7 @@ export function useConversationAttention({
   const turnStart = messages.map((message) => message.role).lastIndexOf('user') + 1;
   const turnCalls = messages.slice(turnStart).flatMap((message) => message.tool_calls ?? []);
   const activeCall = [...turnCalls].reverse().find((call) => call.status === 'running');
-  const streaming = !compactTranscript && messages.some((message) => message.partial);
+  const streaming = isStreaming(messages, compactTranscript);
   const attention: ConversationAttention | null = changingSession
     ? null
     : messagesStale

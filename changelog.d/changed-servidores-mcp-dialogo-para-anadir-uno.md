@@ -1,1 +1,0 @@
-- Servidores MCP: el diálogo para añadir uno es más compacto, y cada servidor de la lista muestra el logo de su marca (o su inicial), el host y las acciones solo al pasar el cursor.

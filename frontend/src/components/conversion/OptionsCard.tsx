@@ -117,6 +117,7 @@ export default function OptionsCard({
                 <Button variant="none" size="none"
                   onClick={() => onFormatoChange(f)}
                   aria-label={info?.desc || f}
+                  aria-pressed={active}
                   className={`relative flex flex-col items-center gap-1 px-2 py-2.5 rounded-xl border text-center transition duration-200 ${
                     active
                       ? 'bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] border-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] text-[var(--accent-text)]'
@@ -166,6 +167,7 @@ export default function OptionsCard({
               <Button variant="none" size="none"
                 key={preset.label}
                 onClick={() => onCalidadChange(preset.value)}
+                aria-pressed={active}
                 className={`flex flex-col items-center gap-1 px-2 py-2 rounded-xl border text-center transition duration-200 ${
                   active
                     ? 'border-[color:color-mix(in_srgb,var(--accent-primary)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)]'

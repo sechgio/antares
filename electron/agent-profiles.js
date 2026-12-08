@@ -362,6 +362,11 @@ async function saveSessionOnboarding(sessionId, params) {
   return { saved: true, onboarded_at: profile.onboarded_at };
 }
 
+function applyOnboardingDefaults(profile, { description, starter }) {
+  if (description && !profile.description) profile.description = description;
+  if (starter && !profile.starter) profile.starter = starter;
+}
+
 // La pantalla de bienvenida rellena descripción y mensaje inicial solo si el usuario los dejó vacíos.
 async function saveProfileOnboarding(profileId, data, extras = {}) {
   const { shared, ctx } = require('./agent-shared');
@@ -372,8 +377,7 @@ async function saveProfileOnboarding(profileId, data, extras = {}) {
     const now = Date.now();
     profile.identity = data.identityMarkdown;
     profile.user = data.userMarkdown;
-    if (extras.description && !profile.description) profile.description = extras.description;
-    if (extras.starter && !profile.starter) profile.starter = extras.starter;
+    applyOnboardingDefaults(profile, extras);
     profile.onboarded_at = now;
     profile.updated_at = now;
     return JSON.parse(JSON.stringify(profile));

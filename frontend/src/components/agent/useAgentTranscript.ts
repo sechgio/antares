@@ -21,6 +21,8 @@ import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 import { groupTurns, placeArtifacts, placePanels, type TranscriptView } from './AgentTimeline';
 import { useConversationAttention } from './useConversationAttention';
 import { reuseMessages, isPartialMessage, visiblePlan } from './agentMessageSnapshot';
+import { transcriptHasPendingHandoff, useTranscriptPolling } from './useTranscriptPolling';
+import { useOptimisticMessages } from './useOptimisticMessages';
 import { useAgentProgress } from './useAgentProgress';
 import { useFollowBottom } from './useFollowBottom';
 import {
@@ -28,22 +30,23 @@ import {
   fetchTranscript,
   storeTranscript,
   storeTranscriptRooms,
+  transcriptDetails,
   type TranscriptSnapshot,
 } from './transcriptCache';
 
-const POLL_MS = 1500;
 const EMPTY_TRANSCRIPT: TranscriptSnapshot = { messages: [], running: false, pending_approvals: [] };
 export const SESSION_KEY = 'antares-agent-session';
 const VIEW_KEY = 'antares-agent-transcript-view';
 const parseView = (raw: string): TranscriptView => (raw === 'verbose' ? raw : 'normal');
-const readHandoffs = (value: { handoffs?: AgentHandoff[] }) => value.handoffs ?? [];
 const hasActiveDelegations = (delegations: AgentDelegation[], handoffs: AgentHandoff[]) =>
   delegations.length > 0 || handoffs.some(({ status }) => status === 'pending' || status === 'working');
 
-type OptimisticMessage = { session: string; requestId: string; admitted: boolean; message: AgentMessage };
-
 function rememberSession(sessionId: string, remember: boolean | undefined) {
   if (sessionId && remember !== false) localStorage.setItem(SESSION_KEY, sessionId);
+}
+
+function shouldLoadMessages(optimisticCount: number, changing: boolean, missing: boolean, stale: boolean) {
+  return !optimisticCount && (changing || (missing && !stale));
 }
 
 export function useAgentTranscript({
@@ -56,15 +59,8 @@ export function useAgentTranscript({
   remember?: boolean;
 }) {
   const [storedMessages, setMessages] = useState<AgentMessage[]>([]);
-  const [optimistic, setOptimistic] = useState<OptimisticMessage[]>([]);
-  const optimisticHere = useMemo(
-    () => optimistic.filter((entry) => entry.session === sessionId).map((entry) => entry.message),
-    [optimistic, sessionId],
-  );
-  const messages = useMemo(
-    () => (optimisticHere.length ? [...storedMessages, ...optimisticHere] : storedMessages),
-    [storedMessages, optimisticHere],
-  );
+  const { messages, optimisticHere, showOptimistic, admitOptimistic, dropOptimistic, clearAdmitted } =
+    useOptimisticMessages(sessionId, storedMessages);
   const [earlier, setEarlier] = useState<{ messages: AgentMessage[]; before: number | null } | null>(null);
   const [before, setBefore] = useState<number | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -107,13 +103,11 @@ export function useAgentTranscript({
   const [tokenBudget, setTokenBudget] = useState<{ limit: number; used: number } | null>(null);
   const [messagesStale, setMessagesStale] = useState(false);
 
-  const timerRef = useRef<number | null>(null);
   const messageRequestsRef = useRef(new Map<string, { queuedSilent?: boolean }>());
   const messagesVersionRef = useRef(new Map<string, { version: number; pending: number }>());
   const sessionIdRef = useRef('');
   const changingSession = sessionId !== sessionIdRef.current;
-  const loadingMessages =
-    !!sessionId && !optimisticHere.length && (changingSession || (messagesSessionId !== sessionId && !messagesStale));
+  const loadingMessages = !!sessionId && shouldLoadMessages(optimisticHere.length, changingSession, messagesSessionId !== sessionId, messagesStale);
   const listRef = useRef<HTMLDivElement | null>(null);
   const atBottomRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
@@ -167,37 +161,21 @@ export function useAgentTranscript({
   // Todo lo que acompaña a los mensajes se aplica junto: restaurado desde caché, la conversación
   // aparece completa en un frame en vez de recibir artefactos, paneles y plan un instante después.
   const applyTranscript = useCallback((res: TranscriptSnapshot) => {
-    setArtifacts(res.artifacts ?? []);
-    setQuestions(res.questions ?? []);
-    setPanels(res.panels ?? []);
-    setDelegations(res.delegations ?? []);
-    setHandoffs(readHandoffs(res));
-    setContext(res.context ?? null);
-    setUsage(res.usage ?? null);
-    setContextWindow(res.context_window ?? null);
-    setCompactionThresholds(res.compaction_thresholds ?? null);
-    setCompacting(!!res.compacting);
-    setPlan(res.plan ?? null);
-    setCanResume(res.can_resume === true);
-    setCanResumeSummary(res.can_resume_summary === true);
-    setTokenBudget(res.token_budget ?? null);
-  }, []);
-
-  const showOptimistic = useCallback((session: string, requestId: string, content: string) => {
-    setOptimistic((entries) => [
-      ...entries.filter((entry) => entry.requestId !== requestId),
-      { session, requestId, admitted: false, message: { role: 'user', content, ts: Date.now() } },
-    ]);
-  }, []);
-  const admitOptimistic = useCallback((requestId: string) => {
-    setOptimistic((entries) =>
-      entries.map((entry) => (entry.requestId === requestId ? { ...entry, admitted: true } : entry)),
-    );
-  }, []);
-  const dropOptimistic = useCallback((requestId: string, session?: string) => {
-    setOptimistic((entries) =>
-      entries.filter((entry) => entry.requestId !== requestId || (session !== undefined && entry.session !== session)),
-    );
+    const details = transcriptDetails(res);
+    setArtifacts(details.artifacts);
+    setQuestions(details.questions);
+    setPanels(details.panels);
+    setDelegations(details.delegations);
+    setHandoffs(details.handoffs);
+    setContext(details.context);
+    setUsage(details.usage);
+    setContextWindow(details.contextWindow);
+    setCompactionThresholds(details.compactionThresholds);
+    setCompacting(details.compacting);
+    setPlan(details.plan);
+    setCanResume(details.canResume);
+    setCanResumeSummary(details.canResumeSummary);
+    setTokenBudget(details.tokenBudget);
   }, []);
 
   const loadMessages = useCallback(
@@ -237,11 +215,7 @@ export function useAgentTranscript({
             .catch(() => {});
           setPending(res.pending_approvals);
           setRunning(res.running);
-          setOptimistic((entries) =>
-            entries.some((entry) => entry.session === id && entry.admitted)
-              ? entries.filter((entry) => entry.session !== id || !entry.admitted)
-              : entries,
-          );
+          clearAdmitted(id);
         }
       } catch (err) {
         if (id === sessionIdRef.current) {
@@ -255,7 +229,7 @@ export function useAgentTranscript({
         }
       }
     },
-    [addToast, applyTranscript],
+    [addToast, applyTranscript, clearAdmitted],
   );
 
   const reloadVisibleMessages = useCallback(() => {
@@ -270,7 +244,7 @@ export function useAgentTranscript({
 
   // Layout effect: la conversación nueva (desde caché) y el anclaje al final llegan antes del primer
   // pintado, sin un frame en blanco ni uno con la vista arriba que luego salta.
-  useLayoutEffect(() => {
+  useLayoutEffect(function restoreConversation() {
     sessionIdRef.current = sessionId;
     atBottomRef.current = true;
     setShowJump(false);
@@ -331,32 +305,9 @@ export function useAgentTranscript({
     });
   }, [sessionId, loadMessages]);
 
-  const handoffPending = messages.some(
-    ({ handoff }) =>
-      handoff?.status === 'pending' ||
-      handoff?.status === 'delivering' ||
-      handoff?.status === 'needs_input' ||
-      handoff?.status === 'to_verify',
-  );
+  const handoffPending = transcriptHasPendingHandoff(messages);
   const trackingDelegations = hasActiveDelegations(delegations, handoffs);
-  useEffect(() => {
-    const active = Boolean(sessionId) && (running || pending.length > 0 || trackingDelegations || handoffPending);
-    if (active && timerRef.current == null) {
-      timerRef.current = window.setInterval(() => {
-        if (Date.now() - lastLiveUpdate.current >= POLL_MS) void loadMessages(sessionId);
-      }, POLL_MS);
-    }
-    if (!active && timerRef.current != null) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    return () => {
-      if (timerRef.current != null) {
-        window.clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-  }, [sessionId, running, pending.length, trackingDelegations, handoffPending, loadMessages]);
+  useTranscriptPolling(sessionId, running, pending.length, trackingDelegations, handoffPending, lastLiveUpdate, loadMessages);
 
   useLayoutEffect(() => {
     if (atBottomRef.current && !earlier) listRef.current?.scrollTo?.({ top: listRef.current.scrollHeight });
@@ -382,7 +333,7 @@ export function useAgentTranscript({
     });
   };
 
-  useLayoutEffect(() => {
+  useLayoutEffect(function positionHistory() {
     const list = listRef.current;
     if (historyTarget !== null) {
       const row = list?.querySelector<HTMLElement>(`[data-entry-ids~="${historyTarget}"]`);

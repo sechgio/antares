@@ -6,28 +6,11 @@ import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 import { useConversationDrafts } from './useConversationDrafts';
 import { QUEUE_KEY, readQueuedMessages } from './agentMessageQueueStorage';
 import type { useAgentTranscript } from './useAgentTranscript';
+import { chooseRequestId, clearOptimisticDraft, startOptimisticDraft, type SendIntent, type SendReceipt } from './agentSendIntent';
 
 export const ATTACHMENT_ONLY_LABEL = 'Mensaje con adjuntos';
 const PAUSED_QUEUES_KEY = 'antares-agent-paused-message-queues';
 
-type SendIntent = Readonly<{
-  session: string;
-  text: string;
-  requestId: string;
-  attachments: readonly string[];
-  correction: boolean;
-  delivery?: 'steer';
-  skillId?: string;
-}>;
-
-type SendReceipt = { intent: SendIntent } & (
-  | { phase: 'sending' | 'received' }
-  | { phase: 'unconfirmed'; reason: string }
-);
-
-function newRequestId(): string {
-  return crypto.randomUUID();
-}
 export function useAgentMessageQueue({
   sessionId,
   drafts,
@@ -162,6 +145,10 @@ export function useAgentMessageQueue({
     });
   };
 
+  const showOrdinaryMessage = ({ correction, session, requestId, text }: SendIntent) => {
+    if (!correction) showOptimistic(session, requestId, text);
+  };
+
   const sendToSession = async (input: SendIntent): Promise<boolean> => {
     const intent = { ...input, attachments: [...input.attachments] };
     const { session: id, requestId, attachments: attachmentIds, correction, delivery, skillId } = intent;
@@ -173,7 +160,7 @@ export function useAgentMessageQueue({
       setSendingCorrection(true);
     }
     recordReceipt({ intent, phase: 'sending' });
-    if (!correction) showOptimistic(id, requestId, intent.text);
+    showOrdinaryMessage(intent);
     setQueued((previous) =>
       previous.some((item) => item.session === id && item.requestId === requestId)
         ? previous
@@ -255,8 +242,7 @@ export function useAgentMessageQueue({
       return;
     }
     const version = drafts.version(sessionId);
-    const firstRequestId = sessionId || defer ? undefined : newRequestId();
-    if (firstRequestId) showOptimistic('', firstRequestId, content);
+    const firstRequestId = startOptimisticDraft(sessionId, defer, content, showOptimistic);
     if (!steer) {
       sendInFlightRef.current = true;
       setSending(true);
@@ -280,7 +266,7 @@ export function useAgentMessageQueue({
           JSON.stringify(receipt.intent.attachments) === JSON.stringify(attachmentIds) &&
           receipt.intent.skillId === skill?.id,
       );
-      const requestId = failed?.intent.requestId ?? firstRequestId ?? newRequestId();
+      const requestId = chooseRequestId(failed, firstRequestId);
       if (defer && !failed) {
         setQueued((q) => [...q, { session: id, text: content, requestId, attachments: attachmentIds }]);
         drafts.update(id, (current) => ({
@@ -305,7 +291,7 @@ export function useAgentMessageQueue({
         });
       }
     } finally {
-      if (firstRequestId) dropOptimistic(firstRequestId, '');
+      clearOptimisticDraft(firstRequestId, dropOptimistic);
       if (!steer) {
         sendInFlightRef.current = false;
         setSending(false);

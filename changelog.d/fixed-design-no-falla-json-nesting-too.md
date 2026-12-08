@@ -1,1 +1,0 @@
-- Design ya no falla con «JSON nesting too deep» cuando hay servidores MCP conectados: la generación envía al modelo solo su herramienta `create_design`.

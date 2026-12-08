@@ -408,8 +408,12 @@ async function captureDue(state, now, signal) {
   }
 }
 
+function captureReady(now) {
+  return !capturing && now >= captureCheckAt;
+}
+
 function captureTick(state, now = Date.now()) {
-  if (capturing || now < captureCheckAt) return capturing;
+  if (!captureReady(now)) return capturing;
   captureCheckAt = now + CAPTURE_CHECK_MS;
   captureAbort = new AbortController();
   capturing = captureDue(state, now, captureAbort.signal)

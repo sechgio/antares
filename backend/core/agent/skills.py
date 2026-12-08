@@ -161,11 +161,11 @@ def _read(path: Path, grants: dict[str, JsonObject], workspace: Path, library: P
     return _read_text(target)
 
 
-def _read_text(target: Path) -> str:
+def _read_text(target: Path, max_bytes: int = _MAX_READ_BYTES) -> str:
     with target.open("rb") as handle:
-        content = handle.read(_MAX_READ_BYTES + 1)
-    if len(content) > _MAX_READ_BYTES:
-        raise ValueError(f"El archivo de la skill excede {_MAX_READ_BYTES // 1024} KiB")
+        content = handle.read(max_bytes + 1)
+    if len(content) > max_bytes:
+        raise ValueError(f"El archivo de la skill excede {max_bytes // 1024} KiB")
     try:
         return content.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -438,14 +438,16 @@ def _scan(folder: Path, grants: dict[str, JsonObject], workspace: Path, library:
         own_file = folder / "SKILL.md"
         candidates = [own_file] if own_file.is_file() and own_file.parent != library else []
         children = list(itertools.islice(folder.iterdir(), _MAX_CANDIDATES + 1))
-        mirrored = {os.path.normcase(os.path.realpath(home)) for home in _external_homes() if home != folder}
-        candidates.extend(child / "SKILL.md"
-                          for child in sorted(children[:_MAX_CANDIDATES], key=lambda item: item.name.casefold())
-                          if child.is_dir() and (child / "SKILL.md").is_file()
-                          and not _mirrors_external(child, mirrored))
+        candidates.extend(_child_skills(folder, children[:_MAX_CANDIDATES]))
         return candidates, len(children) > _MAX_CANDIDATES
     except (OSError, ValueError):
         return [], False
+
+
+def _child_skills(folder: Path, children: list[Path]) -> list[Path]:
+    mirrored = {os.path.normcase(os.path.realpath(home)) for home in _external_homes() if home != folder}
+    return [child / "SKILL.md" for child in sorted(children, key=lambda item: item.name.casefold())
+            if child.is_dir() and (child / "SKILL.md").is_file() and not _mirrors_external(child, mirrored)]
 
 
 def _mirrors_external(child: Path, homes: set[str]) -> bool:
@@ -701,7 +703,7 @@ def run(name: str, params: JsonObject, grants: dict[str, JsonObject], workspace:
                 target = (skill.path.parent / relative.replace("\\", "/")).resolve(strict=True)
                 if not target.is_relative_to(root):
                     raise ValueError("La ruta sale de la carpeta de la skill")
-                text = _read_text(target)
+                text = _read_text(target, _MAX_BYTES)
         else:
             candidates, _, _ = _candidates(grants, workspace, library, levels)
             try:

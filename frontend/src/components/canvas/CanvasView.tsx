@@ -168,6 +168,10 @@ const DEFAULT_SIZES: Partial<Record<PlaceableTool, { w: number; h: number }>> = 
   signature: { w: 60, h: 20 },
 };
 
+function renderFindBar(open: boolean, bar: React.JSX.Element) {
+  return open ? bar : null;
+}
+
 export default function CanvasView({ active = true }: { active?: boolean }) {
   const history = useCanvasHistory(createEmptyDocument('Sin título'));
   const {
@@ -1644,14 +1648,14 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
                 onClose={() => setContextMenu(null)}
               />
             )}
-            {findOpen && (
+            {renderFindBar(findOpen, (
               <FindReplaceBar
                 layers={history.document.layers}
                 onReveal={(match) => onSelectLayerById(match.layerId)}
                 onReplaceLayers={setAllLayers}
                 onClose={() => setFindOpen(false)}
               />
-            )}
+            ))}
             {palette && (
               <CommandPalette
                 commands={palette.commands}

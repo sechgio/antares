@@ -22,7 +22,7 @@ export function DialogSurface({ children, onClose, onBackdropClose = onClose, la
 
   const surface = (
     <div ref={overlayRef} data-testid="app-dialog-overlay"
-      data-closing={closing ? 'true' : undefined} aria-hidden={closing ? true : undefined} inert={closing ? true : undefined}
+      data-closing={closing || undefined} aria-hidden={closing} inert={closing}
       className="app-dialog-overlay fixed inset-0 z-modal flex items-center justify-center p-4 animate-fade-in"
       style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 88%, transparent)', backdropFilter: 'blur(6px)' }}
       onClick={(e) => { if (e.target === overlayRef.current) onBackdropClose(); }}>

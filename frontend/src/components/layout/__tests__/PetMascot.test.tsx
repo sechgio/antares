@@ -10,6 +10,7 @@ describe('PetMascot', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -35,6 +36,7 @@ describe('PetMascot', () => {
   });
 
   it('walks with a compositor animation instead of per-frame React renders', async () => {
+    vi.useFakeTimers();
     localStorage.setItem('petdex_enabled', 'true');
     localStorage.setItem('petdex_pos_x', '500');
     localStorage.setItem('petdex_pos_y', '100');
@@ -49,8 +51,8 @@ describe('PetMascot', () => {
       </Profiler>,
     );
 
-    const mascot = await screen.findByTestId('pet-mascot-container');
-    await waitFor(() => expect(animate).toHaveBeenCalledTimes(1));
+    const mascot = screen.getByTestId('pet-mascot-container');
+    expect(animate).toHaveBeenCalledTimes(1);
     const [keyframes, options] = animate.mock.calls[0] as unknown as [Keyframe[], KeyframeAnimationOptions];
     expect(keyframes[0].transform).toBe('translate3d(500px, 100px, 0)');
     expect(keyframes[1].transform).toBe('translate3d(0px, 100px, 0)');
@@ -58,7 +60,7 @@ describe('PetMascot', () => {
     expect(screen.getByTestId('pet-mascot-sprite').className).toContain('pet-mascot-frames');
 
     const commitsWhileWalking = commitCount;
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await act(() => vi.advanceTimersByTimeAsync(200));
     expect(commitCount).toBe(commitsWhileWalking);
 
     fireEvent.mouseEnter(mascot);

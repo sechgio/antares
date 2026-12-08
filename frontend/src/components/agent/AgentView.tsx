@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentDecisionTarget, AgentFilePreviewTarget, AgentInboxItem } from '../../api/agentApi';
 import { ArtifactPreviewContext, FileForwardContext, FilePreviewContext, type ArtifactPreviewTarget } from './filePreviewContext';
@@ -98,6 +98,32 @@ function SidebarToggle({ open, onToggle }: { open: boolean; onToggle: () => void
   );
 }
 
+function SidebarRegion({ pinnedSessionId, children }: { pinnedSessionId?: string; children: ReactNode }) {
+  return pinnedSessionId ? null : children;
+}
+
+function ProviderSettingsShortcut({ onConfigure }: { onConfigure?: () => void }) {
+  if (!onConfigure) return null;
+  return (
+    <Button variant="none" size="none" aria-label="Configurar proveedor" onClick={onConfigure}
+      className="absolute left-11 top-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:hidden">
+      <Settings2 size={14} />
+    </Button>
+  );
+}
+
+function hasStarter(profile: AgentProfile, sessionId: string): profile is AgentProfile & { starter: string } {
+  return Boolean(profile.starter && sessionId);
+}
+
+function observeDock(dock: HTMLDivElement | null) {
+  if (!dock || typeof ResizeObserver === 'undefined') return;
+  const conversation = dock.parentElement;
+  const observer = new ResizeObserver(() => conversation?.style.setProperty('--agent-dock-h', `${dock.offsetHeight}px`));
+  observer.observe(dock);
+  return () => observer.disconnect();
+}
+
 export default function AgentView({
   getInitialSessions,
   onConfigureProvider,
@@ -116,13 +142,6 @@ export default function AgentView({
   const [sessions, setSessions] = useState<AgentSession[]>([]);
   const [sessionId, setSessionId] = useState(pinnedSessionId ?? '');
   const sessionSelectionRef = useRef(0);
-  const observeDock = useCallback((dock: HTMLDivElement | null) => {
-    if (!dock || typeof ResizeObserver === 'undefined') return;
-    const conversation = dock.parentElement;
-    const observer = new ResizeObserver(() => conversation?.style.setProperty('--agent-dock-h', `${dock.offsetHeight}px`));
-    observer.observe(dock);
-    return () => observer.disconnect();
-  }, []);
   const sessionsRequestRef = useRef(0);
   const profileCreationsRef = useRef(new Map<string, Promise<AgentSession | null>>());
   const refreshSessions = useCallback(async (
@@ -653,7 +672,8 @@ export default function AgentView({
           }
         }}
       >
-        {!pinnedSessionId && <AgentSidebar
+        <SidebarRegion pinnedSessionId={pinnedSessionId}>
+        <AgentSidebar
           sidebar={sidebar}
           provider={provider}
           readyProviders={readyProviders}
@@ -666,19 +686,17 @@ export default function AgentView({
           openDecision={focusDecision}
           renameSession={renameSession}
           removeSession={removeSession}
-        />}
+        />
+        </SidebarRegion>
 
         <main
           aria-label="Conversación del agente"
           className="agent-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-base)] max-md:pt-9"
         >
-          {!pinnedSessionId && <SidebarToggle open={sidebarOpen} onToggle={() => setSidebarOpen((open) => !open)} />}
-          {onConfigureProvider && (
-            <Button variant="none" size="none" aria-label="Configurar proveedor" onClick={onConfigureProvider}
-              className="absolute left-11 top-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:hidden">
-              <Settings2 size={14} />
-            </Button>
-          )}
+          <SidebarRegion pinnedSessionId={pinnedSessionId}>
+            <SidebarToggle open={sidebarOpen} onToggle={() => setSidebarOpen((open) => !open)} />
+          </SidebarRegion>
+          <ProviderSettingsShortcut onConfigure={onConfigureProvider} />
           <AgentConversationHeader
             transcript={transcript}
             agentTools={agentTools}
@@ -724,7 +742,7 @@ export default function AgentView({
             onOpenProfile={openProfileSession}
             onOnboarded={(saved) => {
               sidebar.saveProfile(saved);
-              if (saved.starter && sessionId) drafts.update(sessionId, () => ({ text: saved.starter }), true);
+              if (hasStarter(saved, sessionId)) drafts.update(sessionId, () => ({ text: saved.starter }), true);
             }}
             onContinue={(text) =>
               void queue.sendToSession({

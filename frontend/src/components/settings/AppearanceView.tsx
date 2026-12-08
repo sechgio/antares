@@ -135,26 +135,40 @@ function SettingRow({ label, hint, children }: { label: string; hint?: string; c
   );
 }
 
+function initialThemeState() {
+  const theme = readCachedActiveTheme();
+  return {
+    theme,
+    ...(theme ? themeStateFrom(theme, DEFAULT_THEME_FALLBACKS) : {
+      nextMode: DEFAULT_THEME_FALLBACKS.mode,
+      nextAccent: CUSTOM_ACCENT_KEY,
+      pointerCursors: false,
+      sidebarTranslucent: false,
+      contrast: DEFAULT_THEME_FALLBACKS.contrast,
+      density: DEFAULT_THEME_DENSITY,
+      interfaceFontSize: DEFAULT_INTERFACE_FONT_SIZE,
+      codeFontSize: DEFAULT_THEME_FALLBACKS.codeFontSize,
+    }),
+  };
+}
+
 export default function AppearanceView() {
   const { t } = useTranslation();
   const { addToast } = useToast();
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const presetListRef = useRef<HTMLDivElement | null>(null);
-  const [initial] = useState(() => {
-    const cached = readCachedActiveTheme();
-    return cached ? { theme: cached, ...themeStateFrom(cached, DEFAULT_THEME_FALLBACKS) } : null;
-  });
-  const [theme, setTheme] = useState<ThemeConfig | null>(initial?.theme ?? null);
+  const [initial] = useState(initialThemeState);
+  const [theme, setTheme] = useState<ThemeConfig | null>(initial.theme);
   const [presets, setPresets] = useState<string[]>([]);
-  const [mode, setMode] = useState<ThemeMode>(initial?.nextMode ?? 'light');
-  const [accent, setAccent] = useState(initial?.nextAccent ?? CUSTOM_ACCENT_KEY);
+  const [mode, setMode] = useState<ThemeMode>(initial.nextMode);
+  const [accent, setAccent] = useState(initial.nextAccent);
   const [presetOpen, setPresetOpen] = useState(false);
-  const [pointerCursors, setPointerCursors] = useState(initial?.pointerCursors ?? false);
-  const [sidebarTranslucent, setSidebarTranslucent] = useState(initial?.sidebarTranslucent ?? false);
-  const [contrast, setContrast] = useState(initial?.contrast ?? 60);
-  const [density, setDensity] = useState<ThemeDensity>(initial?.density ?? DEFAULT_THEME_DENSITY);
-  const [interfaceFontSize, setInterfaceFontSize] = useState(initial?.interfaceFontSize ?? DEFAULT_INTERFACE_FONT_SIZE);
-  const [codeFontSize, setCodeFontSize] = useState(initial?.codeFontSize ?? 12);
+  const [pointerCursors, setPointerCursors] = useState(initial.pointerCursors);
+  const [sidebarTranslucent, setSidebarTranslucent] = useState(initial.sidebarTranslucent);
+  const [contrast, setContrast] = useState(initial.contrast);
+  const [density, setDensity] = useState<ThemeDensity>(initial.density);
+  const [interfaceFontSize, setInterfaceFontSize] = useState(initial.interfaceFontSize);
+  const [codeFontSize, setCodeFontSize] = useState(initial.codeFontSize);
 
   const commitThemeState = useCallback((nextTheme: ThemeConfig, fallbacks: ThemeStateFallbacks) => {
     const state = themeStateFrom(nextTheme, fallbacks);

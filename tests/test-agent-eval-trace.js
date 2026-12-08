@@ -265,6 +265,28 @@ const cases = {
     assert.equal(result.outcome, 'incomplete');
     assert.equal(finalAssistant(result.messages, 0)?.content, resumeNotice);
   },
+  'la evaluación reconsulta durante la contrapresión del backend y propaga otros errores': async () => {
+    const busy = Object.assign(new Error('IPC pending request capacity exceeded'), {
+      details: { reason: 'ipc_stdin_backpressure' },
+    });
+    let sends = 0;
+    let reads = 0;
+    const handlers = {
+      agent_message_send: async () => { sends += 1; },
+      agent_turn_status: async () => {
+        if (reads++ === 0) throw busy;
+        return { running: false };
+      },
+      agent_messages_list: async () => ({ running: false, messages: [assistantMsg('Listo.', Date.now())] }),
+    };
+    const result = await sendAndWait(handlers, 'session', directTask.prompt, 2_000, directTask, []);
+    assert.equal(result.outcome, 'completed');
+    assert.equal(sends, 1);
+    assert.equal(reads, 2);
+
+    const failed = { ...handlers, agent_turn_status: async () => { throw new Error('backend cerrado'); } };
+    await assert.rejects(sendAndWait(failed, 'session', directTask.prompt, 2_000, directTask, []), /backend cerrado/);
+  },
   'la CLI simulada escribe el informe y sale con error si falla una aserción': () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-test-agent-eval-'));
     try {

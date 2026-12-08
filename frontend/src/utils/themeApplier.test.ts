@@ -127,13 +127,12 @@ describe('bootThemeFromBackend', () => {
     cancel();
   });
 
-  it('keeps the active cached theme over an older backend theme', async () => {
+  it('keeps the active cached theme over an older backend theme', () => {
     applyThemeToCSS(backendTheme, 'dark', 'custom');
     const cachedVars = localStorage.getItem(THEME_CSS_CACHE_KEY);
     const fetchTheme = vi.fn(async () => ({ ...backendTheme, bg: '#F6F7FB', mode: undefined }));
 
     const cancel = bootThemeFromBackend(fetchTheme);
-    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(fetchTheme).not.toHaveBeenCalled();
     expect(localStorage.getItem(THEME_CSS_CACHE_KEY)).toBe(cachedVars);

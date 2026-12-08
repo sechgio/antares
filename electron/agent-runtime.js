@@ -1103,7 +1103,7 @@ async function messagesList(params, paged = false) {
     const page = paged ? await projection.transcriptEntries(conv) : null;
     return { page, ...(await projection.projectMessages(conv, session, page?.entries)) };
   };
-  const [{ page, messages, pending, usage }, { artifacts, questions, panels, context }, delegations, handoffs, savedPlan, budget] =
+  const [initialTranscript, { artifacts, questions, panels, context }, delegations, handoffs, savedPlan, budget] =
     await Promise.all([
       transcript(),
       bridge('agent_internal_artifacts', { session_id: sessionId }),
@@ -1112,11 +1112,15 @@ async function messagesList(params, paged = false) {
       readPlan(sessionId),
       execution.sessionProfile(session).then((profile) => execution.profileBudget(profile)),
     ]);
+  const currentPartial = projection.projectPartial(session.conversationId);
+  const partialSettled = partial && currentPartial?.ts !== partial.ts;
+  // La respuesta puede guardarse después de la lectura paralela de las entradas.
+  const { page, messages, pending, usage } = partialSettled ? await transcript() : initialTranscript;
   if (paged) {
     const queuedSteers = await projection.projectQueuedSteers(session.conversationId, messages.at(-1)?.ts ?? Date.now());
     messages.push(...queuedSteers);
   }
-  if (partial && !messages.some((m) => m.role === 'assistant' && m.ts === partial.ts)) {
+  if (!partialSettled && partial && !messages.some((m) => m.role === 'assistant' && m.ts === partial.ts)) {
     messages.push({ ...partial, ts: Date.now() });
   }
   const running = projection.isRunning(session.conversationId);

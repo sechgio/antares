@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import MappingPreviewPanel from './MappingPreviewPanel';
 import type { VisualMapping } from '../../types';
@@ -6,6 +6,7 @@ import type { VisualMapping } from '../../types';
 vi.mock('./MappingOverlay', () => ({ default: () => null }));
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -28,8 +29,9 @@ it('pide una imagen más grande al backend solo cuando el zoom la necesita', asy
   await waitFor(() => expect(widths).toEqual([400, 1200]));
   expect(screen.getByAltText('Template página 1')).toBe(image);
 
+  vi.useFakeTimers();
   rerender(<MappingPreviewPanel {...props} zoom={50} />);
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  await act(() => vi.runOnlyPendingTimersAsync());
   expect(widths).toEqual([400, 1200]);
 });
 
@@ -53,7 +55,8 @@ it('no repite el pedido cuando el backend ya entregó su máxima resolución', a
   await screen.findByAltText('Template página 1');
   expect(widths).toEqual([1200]);
 
+  vi.useFakeTimers();
   rerender(<MappingPreviewPanel {...props} zoom={500} />);
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  await act(() => vi.runOnlyPendingTimersAsync());
   expect(widths).toEqual([1200]);
 });

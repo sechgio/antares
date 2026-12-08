@@ -104,3 +104,30 @@ export function wireCanvasView(ed: CanvasEditor): void {
     removeEventListener('blur', blur);
   });
 }
+
+export function fitCanvasView(editor: CanvasEditor, names: string[]): void {
+  const fs: Array<{ x: number; y: number; w: number; h: number }> = names
+    .map((n) => editor.index.boards[n])
+    .filter(Boolean);
+  if (names === editor.index.order) {
+    for (const n of Object.values(editor.index.notes)) {
+      fs.push({
+        x: n.x,
+        y: n.y,
+        w: (n.kind ? n.text.length * 40 : n.w || 220) * (n.s || 1),
+        h: (n.kind ? 72 : 120) * (n.s || 1),
+      });
+    }
+  }
+  if (!fs.length) return editor.layout();
+  const x0 = Math.min(...fs.map((f) => f.x));
+  const y0 = Math.min(...fs.map((f) => f.y)) - 30;
+  const x1 = Math.max(...fs.map((f) => f.x + f.w));
+  const y1 = Math.max(...fs.map((f) => f.y + f.h));
+  const width = editor.view.clientWidth || 800;
+  const height = editor.view.clientHeight || 600;
+  editor.zoom = Math.min(1, (width - 80) / (x1 - x0), (height - 80) / (y1 - y0));
+  editor.px = (width - (x1 - x0) * editor.zoom) / 2 - x0 * editor.zoom;
+  editor.py = (height - (y1 - y0) * editor.zoom) / 2 - y0 * editor.zoom;
+  editor.layout();
+}

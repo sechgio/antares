@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Check, Download, X } from "lucide-react";
 import {
   agentApi,
@@ -13,10 +13,11 @@ import { formatCost } from "./ContextUsage";
 import {
   dayMs,
   formatDay,
-  reducedMotion,
   StackedChart,
   type Series,
 } from "./UsageChart";
+
+import { useUsageMotion } from "./useUsageMotion";
 
 type Mode = "origin" | "bot";
 type Metric = "cost" | "tokens";
@@ -116,69 +117,7 @@ function Pills<T extends string>({
   );
 }
 
-export default function UsagePanel({
-  profiles,
-  onClose,
-  onConfigure,
-}: {
-  profiles: AgentProfile[];
-  onClose: () => void;
-  onConfigure: (profile: AgentProfile) => void;
-}) {
-  const titleId = useId();
-  const [result, setResult] = useState<
-    { rows: AgentDailyUsage[] } | { error: true } | null
-  >(null);
-  const [mode, setMode] = useState<Mode>("origin");
-  const [metric, setMetric] = useState<Metric | null>(null);
-  const [focus, setFocus] = useState<string | null>(null);
-  const [peek, setPeek] = useState<string | null>(null);
-  const [downloaded, setDownloaded] = useState(false);
-  useEffect(() => {
-    if (!downloaded) return;
-    const timer = window.setTimeout(() => setDownloaded(false), 1600);
-    return () => window.clearTimeout(timer);
-  }, [downloaded]);
-  useEffect(() => {
-    let active = true;
-    void agentApi.agentUsageList().then(
-      (usage) => active && setResult(usage),
-      () => active && setResult({ error: true }),
-    );
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const allRows = result && "rows" in result ? result.rows : [];
-  const activeMetric: Metric =
-    metric ??
-    (allRows.some((row) => (row.cost_usd ?? 0) > 0) ? "cost" : "tokens");
-  const body = useRef<HTMLDivElement>(null);
-  const lastView = useRef<{ view: string; data: string } | null>(null);
-  const view = `${mode}|${activeMetric}`;
-  const data = `${view}|${focus}`;
-  useEffect(() => {
-    const root = body.current;
-    const last = lastView.current;
-    lastView.current = root ? { view, data } : null;
-    if (!root || !last || last.data === data) return;
-    const reduce = reducedMotion();
-    const targets = root.querySelectorAll<HTMLElement>(
-      last.view === view ? '[data-swap="data"]' : "[data-swap]",
-    );
-    for (const target of targets) {
-      target.animate?.(
-        reduce
-          ? [{ opacity: 0.4 }, { opacity: 1 }]
-          : [
-              { opacity: 0.4, filter: "blur(2px)" },
-              { opacity: 1, filter: "blur(0)" },
-            ],
-        { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
-      );
-    }
-  }, [view, data]);
+function usageSummary(allRows: AgentDailyUsage[], mode: Mode, activeMetric: Metric, focus: string | null, profiles: AgentProfile[]) {
   const format =
     activeMetric === "cost"
       ? formatCost
@@ -250,25 +189,49 @@ export default function UsagePanel({
     const index = dayIndex.get(row.day);
     if (values && index !== undefined) values[index] += valueOf(row);
   }
-  const highlight = peek ?? focus;
-  const focusedProfile =
-    mode === "bot" && focus
-      ? profiles.find((profile) => profile.id === focus)
-      : undefined;
-  const error = result && "error" in result;
+  return { rows, series, shown, grandTotal, total, tokens, cost, unpriced, days, grid, format };
+}
 
-  const secondary = [
-    activeMetric === "cost"
-      ? `${integer.format(tokens)} tokens`
-      : tokens === unpriced
-        ? "Sin tarifa"
-        : formatCost(cost),
-    unpriced > 0 && activeMetric === "cost"
-      ? `${integer.format(unpriced)} sin tarifa`
-      : null,
-    `${formatDay(days[0])} – ${formatDay(days[days.length - 1] ?? days[0])}`,
-  ].filter(Boolean);
+export default function UsagePanel({
+  profiles,
+  onClose,
+  onConfigure,
+}: {
+  profiles: AgentProfile[];
+  onClose: () => void;
+  onConfigure: (profile: AgentProfile) => void;
+}) {
+  const titleId = useId();
+  const [result, setResult] = useState<
+    { rows: AgentDailyUsage[] } | { error: true } | null
+  >(null);
+  const [mode, setMode] = useState<Mode>("origin");
+  const [metric, setMetric] = useState<Metric | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [peek, setPeek] = useState<string | null>(null);
+  const [downloaded, setDownloaded] = useState(false);
+  useEffect(() => {
+    if (!downloaded) return;
+    const timer = window.setTimeout(() => setDownloaded(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [downloaded]);
+  useEffect(() => {
+    let active = true;
+    void agentApi.agentUsageList().then(
+      (usage) => active && setResult(usage),
+      () => active && setResult({ error: true }),
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
 
+  const allRows = result && "rows" in result ? result.rows : [];
+  const activeMetric: Metric =
+    metric ??
+    (allRows.some((row) => (row.cost_usd ?? 0) > 0) ? "cost" : "tokens");
+  const summary = usageSummary(allRows, mode, activeMetric, focus, profiles);
+  const { rows } = summary;
   return (
     <DialogSurface
       portal
@@ -323,149 +286,197 @@ export default function UsagePanel({
         </div>
       </div>
 
-      <section className="custom-scrollbar flex min-h-[24rem] flex-col overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-        {allRows.length ? (
-          <div ref={body} className="flex flex-col gap-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0" data-swap="data">
-                <p className="text-[1.75rem] font-semibold leading-tight tabular-nums tracking-tight">
-                  {activeMetric === "cost"
-                    ? formatCost(total)
-                    : `${integer.format(total)} tokens`}
-                </p>
-                <p className="mt-1 text-sm text-[var(--text-secondary)] tabular-nums">
-                  {focus && (
-                    <span className="text-[var(--text-primary)]">
-                      {shown[0]?.label} ·{" "}
-                    </span>
-                  )}
-                  {secondary.join(" · ")}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <Pills<Metric>
-                  label="Medida"
-                  value={activeMetric}
-                  onChange={setMetric}
-                  options={[
-                    ["cost", "USD"],
-                    ["tokens", "Tokens"],
-                  ]}
-                />
-                <Pills<Mode>
-                  label="Agrupar uso"
-                  value={mode}
-                  onChange={(next) => {
-                    setMode(next);
-                    setFocus(null);
-                  }}
-                  options={[
-                    ["origin", "Por origen"],
-                    ["bot", "Por Bot"],
-                  ]}
-                />
-              </div>
-            </div>
-
-            <div
-              className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-[var(--bg-input)]"
-              aria-hidden
-              data-swap="view"
-            >
-              {grandTotal > 0 &&
-                series.map((item) => (
-                  <span
-                    key={item.key}
-                    className="h-full rounded-full transition-opacity duration-150 ease-[var(--ease-out)]"
-                    style={{
-                      flexGrow: item.total,
-                      flexBasis: 0,
-                      minWidth: item.total > 0 ? 4 : 0,
-                      background: item.color,
-                      opacity: highlight && highlight !== item.key ? 0.25 : 1,
-                    }}
-                  />
-                ))}
-            </div>
-
-            <ul
-              className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4"
-              data-swap="view"
-              onPointerLeave={() => setPeek(null)}
-            >
-              {series.map((item) => (
-                <li key={item.key} className="min-w-0">
-                  <button
-                    type="button"
-                    aria-pressed={focus === item.key}
-                    onClick={() =>
-                      setFocus(focus === item.key ? null : item.key)
-                    }
-                    onPointerEnter={(event) =>
-                      event.pointerType === "mouse" && setPeek(item.key)
-                    }
-                    className={`w-full rounded-md text-left transition-[opacity,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
-                      focus && focus !== item.key
-                        ? "opacity-40 hover:opacity-70"
-                        : ""
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
-                      <span
-                        className="size-2.5 shrink-0 rounded-[3px]"
-                        style={{ background: item.color }}
-                      />
-                      <span className="truncate" title={item.label}>
-                        {item.label}
-                      </span>
-                    </span>
-                    <span className="mt-0.5 block pl-[18px] text-sm font-semibold tabular-nums">
-                      {format(item.total)}
-                      <span className="ml-1.5 font-normal text-[var(--text-muted)]">
-                        {percent.format(
-                          grandTotal ? item.total / grandTotal : 0,
-                        )}
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-
-            <div data-swap="data">
-              <StackedChart
-                days={days}
-                series={shown}
-                grid={grid}
-                format={format}
-                highlight={focus ? null : peek}
-              />
-            </div>
-
-            {focusedProfile && (
-              <Button
-                className="agent-trace-in self-start"
-                variant="secondary"
-                size="sm"
-                onClick={() => onConfigure(focusedProfile)}
-              >
-                Configurar presupuesto
-              </Button>
-            )}
-          </div>
-        ) : (
-          <p
-            className="m-auto py-8 text-center text-base text-[var(--text-secondary)]"
-            role={error ? "alert" : "status"}
-          >
-            {error
-              ? "No se pudo cargar el uso."
-              : !result
-                ? "Cargando uso…"
-                : "Aún no hay uso registrado."}
-          </p>
-        )}
-      </section>
+      <UsageDashboard
+        summary={summary} result={result} hasRows={allRows.length > 0}
+        mode={mode} setMode={setMode} activeMetric={activeMetric} setMetric={setMetric}
+        focus={focus} setFocus={setFocus} peek={peek} setPeek={setPeek}
+        profiles={profiles} onConfigure={onConfigure}
+      />
     </DialogSurface>
+  );
+}
+
+function UsageDashboard({
+  summary, result, hasRows, mode, setMode, activeMetric, setMetric, focus, setFocus, peek, setPeek, profiles, onConfigure,
+}: {
+  summary: ReturnType<typeof usageSummary>;
+  result: { rows: AgentDailyUsage[] } | { error: true } | null;
+  hasRows: boolean;
+  mode: Mode;
+  setMode: (mode: Mode) => void;
+  activeMetric: Metric;
+  setMetric: (metric: Metric) => void;
+  focus: string | null;
+  setFocus: (key: string | null) => void;
+  peek: string | null;
+  setPeek: (key: string | null) => void;
+  profiles: AgentProfile[];
+  onConfigure: (profile: AgentProfile) => void;
+}) {
+  const body = useUsageMotion(`${mode}|${activeMetric}`, focus);
+  const { series, shown, grandTotal, total, tokens, cost, unpriced, days, grid, format } = summary;
+  const highlight = peek ?? focus;
+  const focusedProfile =
+    mode === "bot" && focus
+      ? profiles.find((profile) => profile.id === focus)
+      : undefined;
+  const error = result && "error" in result;
+
+  const secondary = [
+    activeMetric === "cost"
+      ? `${integer.format(tokens)} tokens`
+      : tokens === unpriced
+        ? "Sin tarifa"
+        : formatCost(cost),
+    unpriced > 0 && activeMetric === "cost"
+      ? `${integer.format(unpriced)} sin tarifa`
+      : null,
+    `${formatDay(days[0])} – ${formatDay(days[days.length - 1] ?? days[0])}`,
+  ].filter(Boolean);
+
+  return (
+  <section className="custom-scrollbar flex min-h-[24rem] flex-col overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+    {hasRows ? (
+      <div ref={body} className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0" data-swap="data">
+            <p className="text-[1.75rem] font-semibold leading-tight tabular-nums tracking-tight">
+              {activeMetric === "cost"
+                ? formatCost(total)
+                : `${integer.format(total)} tokens`}
+            </p>
+            <p className="mt-1 text-sm text-[var(--text-secondary)] tabular-nums">
+              {focus && (
+                <span className="text-[var(--text-primary)]">
+                  {shown[0]?.label} ·{" "}
+                </span>
+              )}
+              {secondary.join(" · ")}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Pills<Metric>
+              label="Medida"
+              value={activeMetric}
+              onChange={setMetric}
+              options={[
+                ["cost", "USD"],
+                ["tokens", "Tokens"],
+              ]}
+            />
+            <Pills<Mode>
+              label="Agrupar uso"
+              value={mode}
+              onChange={(next) => {
+                setMode(next);
+                setFocus(null);
+              }}
+              options={[
+                ["origin", "Por origen"],
+                ["bot", "Por Bot"],
+              ]}
+            />
+          </div>
+        </div>
+
+        <div
+          className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-[var(--bg-input)]"
+          aria-hidden
+          data-swap="view"
+        >
+          {grandTotal > 0 &&
+            series.map((item) => (
+              <span
+                key={item.key}
+                className="h-full rounded-full transition-opacity duration-150 ease-[var(--ease-out)]"
+                style={{
+                  flexGrow: item.total,
+                  flexBasis: 0,
+                  minWidth: item.total > 0 ? 4 : 0,
+                  background: item.color,
+                  opacity: highlight && highlight !== item.key ? 0.25 : 1,
+                }}
+              />
+            ))}
+        </div>
+
+        <ul
+          className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4"
+          data-swap="view"
+          onPointerLeave={() => setPeek(null)}
+        >
+          {series.map((item) => (
+            <li key={item.key} className="min-w-0">
+              <button
+                type="button"
+                aria-pressed={focus === item.key}
+                onClick={() =>
+                  setFocus(focus === item.key ? null : item.key)
+                }
+                onPointerEnter={(event) =>
+                  event.pointerType === "mouse" && setPeek(item.key)
+                }
+                className={`w-full rounded-md text-left transition-[opacity,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                  focus && focus !== item.key
+                    ? "opacity-40 hover:opacity-70"
+                    : ""
+                }`}
+              >
+                <span className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
+                  <span
+                    className="size-2.5 shrink-0 rounded-[3px]"
+                    style={{ background: item.color }}
+                  />
+                  <span className="truncate" title={item.label}>
+                    {item.label}
+                  </span>
+                </span>
+                <span className="mt-0.5 block pl-[18px] text-sm font-semibold tabular-nums">
+                  {format(item.total)}
+                  <span className="ml-1.5 font-normal text-[var(--text-muted)]">
+                    {percent.format(
+                      grandTotal ? item.total / grandTotal : 0,
+                    )}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <div data-swap="data">
+          <StackedChart
+            days={days}
+            series={shown}
+            grid={grid}
+            format={format}
+            highlight={focus ? null : peek}
+          />
+        </div>
+
+        {focusedProfile && (
+          <Button
+            className="agent-trace-in self-start"
+            variant="secondary"
+            size="sm"
+            onClick={() => onConfigure(focusedProfile)}
+          >
+            Configurar presupuesto
+          </Button>
+        )}
+      </div>
+    ) : (
+      <p
+        className="m-auto py-8 text-center text-base text-[var(--text-secondary)]"
+        role={error ? "alert" : "status"}
+      >
+        {error
+          ? "No se pudo cargar el uso."
+          : !result
+            ? "Cargando uso…"
+            : "Aún no hay uso registrado."}
+      </p>
+    )}
+  </section>
   );
 }

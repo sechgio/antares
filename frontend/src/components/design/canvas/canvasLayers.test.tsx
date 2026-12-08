@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DesignCanvas } from '@/api/designApi';
 import CanvasEditorView from './CanvasEditorView';
 import type { CanvasEditor } from './canvasEditor';
@@ -141,7 +141,10 @@ describe('panel de capas del lienzo', () => {
 });
 
 describe('actividad del agente en el lienzo', () => {
+  afterEach(() => vi.useRealTimers());
+
   it('resalta las capas que tocó el agente cuando llega su revisión y encuadra el artboard', async () => {
+    vi.useFakeTimers();
     const { doc, frame, editor } = mount();
     const view = editor().view;
     Object.defineProperty(view, 'clientWidth', { value: 800, configurable: true });
@@ -151,7 +154,7 @@ describe('actividad del agente en el lienzo', () => {
       editor().applyView();
     });
     act(() => editor().activity.agent({ revision: 3, board: 'Home.html', layers: ['lead'] }));
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await act(() => vi.advanceTimersByTimeAsync(300));
     expect(doc.querySelector('[data-cv-flash]')).toBeNull();
 
     act(() =>
@@ -165,7 +168,8 @@ describe('actividad del agente en el lienzo', () => {
     fireEvent.load(frame);
     expect(doc.querySelector('[data-id="lead"]')).toHaveAttribute('data-cv-flash');
     expect(editor().px).toBeGreaterThan(-5000);
-    await waitFor(() => expect(doc.querySelector('[data-cv-flash]')).toBeNull(), { timeout: 2500 });
+    await act(() => vi.advanceTimersByTimeAsync(1600));
+    expect(doc.querySelector('[data-cv-flash]')).toBeNull();
   });
 
   it('sin capas conocidas resalta el artboard entero', async () => {

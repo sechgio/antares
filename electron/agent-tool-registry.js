@@ -1,5 +1,6 @@
 'use strict';
 
+const { backendToolSpecs } = require('./agent-backend-catalog');
 const { channelFor } = require('./agent-channels');
 const { usageCounts } = require('./agent-cache-telemetry');
 const { shared, bridge, conversation, profiles, sessions, requireSession, ctx } = require('./agent-shared');
@@ -20,21 +21,6 @@ const MEMORY_TOOLS = ['memory_search', 'memory_explain', 'memory_remember', 'mem
 const MAX_LOADED_TOOLS = 25;
 
 const MAX_DEFAULT_TOOLS = 102;
-
-let backendCatalog = null;
-
-async function backendToolSpecs() {
-  const reply = await bridge('agent_internal_tools', backendCatalog ? { revision: backendCatalog.revision } : {});
-  if (reply.unchanged && backendCatalog && reply.revision === backendCatalog.revision) {
-    return { ...reply, tools: backendCatalog.tools.map((tool) => ({ ...tool })) };
-  }
-  if (reply.unchanged) {
-    backendCatalog = null;
-    return backendToolSpecs();
-  }
-  backendCatalog = reply.revision ? { revision: reply.revision, tools: reply.tools.map((tool) => ({ ...tool })) } : null;
-  return reply;
-}
 
 async function allToolSpecs() {
   const { tools, credential_redaction } = await backendToolSpecs();

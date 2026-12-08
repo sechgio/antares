@@ -569,7 +569,22 @@ def test_success_resets_backoff_and_reports_healthy(mcp_root, monkeypatch):
     assert entry["backoff_seconds"] == 0
 
 
-def test_expired_agent_catalog_answers_at_once_and_refreshes_in_background(mcp_root, monkeypatch):
+@pytest.fixture
+def refresh_complete(monkeypatch):
+    complete = threading.Event()
+    refresh = mcp_servers._refresh_catalog
+
+    def notify(*args):
+        try:
+            refresh(*args)
+        finally:
+            complete.set()
+
+    monkeypatch.setattr(mcp_servers, "_refresh_catalog", notify)
+    return complete
+
+
+def test_expired_agent_catalog_answers_at_once_and_refreshes_in_background(mcp_root, monkeypatch, refresh_complete):
     monkeypatch.setattr(mcp_servers, "_tools_cache", {})
     monkeypatch.setattr(mcp_servers, "_tools_status", {})
     monkeypatch.setattr(mcp_servers, "_tools_refreshing", set())
@@ -590,13 +605,11 @@ def test_expired_agent_catalog_answers_at_once_and_refreshes_in_background(mcp_r
     assert [t["name"] for t in mcp_servers.catalog_tools(server["id"])] == ["viejo"]
     assert time.monotonic() - started < 1, "el envío no espera a la red con una caché caducada"
     release.set()
-    deadline = time.monotonic() + 5
-    while server["id"] in mcp_servers._tools_refreshing and time.monotonic() < deadline:
-        time.sleep(0.01)
+    assert refresh_complete.wait(5)
     assert [t["name"] for t in mcp_servers.catalog_tools(server["id"])] == ["nuevo"]
 
 
-def test_failed_background_refresh_stops_announcing_stale_tools(mcp_root, monkeypatch):
+def test_failed_background_refresh_stops_announcing_stale_tools(mcp_root, monkeypatch, refresh_complete):
     monkeypatch.setattr(mcp_servers, "_tools_cache", {})
     monkeypatch.setattr(mcp_servers, "_tools_status", {})
     monkeypatch.setattr(mcp_servers, "_tools_refreshing", set())
@@ -604,9 +617,7 @@ def test_failed_background_refresh_stops_announcing_stale_tools(mcp_root, monkey
     mcp_servers._tools_cache[server["id"]] = (time.time() - mcp_servers._TOOLS_TTL_S - 1, [{"name": "viejo"}])
     monkeypatch.setattr(mcp_client, "list_tools_http", lambda *args: (_ for _ in ()).throw(RuntimeError("caído")))
     assert [t["name"] for t in mcp_servers.catalog_tools(server["id"])] == ["viejo"]
-    deadline = time.monotonic() + 5
-    while server["id"] in mcp_servers._tools_refreshing and time.monotonic() < deadline:
-        time.sleep(0.01)
+    assert refresh_complete.wait(5)
     assert server["id"] not in mcp_servers._tools_cache
     with pytest.raises(ValueError, match="caído"):
         mcp_servers.catalog_tools(server["id"])

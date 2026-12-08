@@ -569,7 +569,7 @@ const STEP_KINDS: { match: (name: string) => boolean; label: (calls: AgentToolCa
 export function stepsSummary(calls: AgentToolCall[]): string {
   const groups = new Map<number, AgentToolCall[]>();
   for (const call of calls) {
-    if (call.name === 'task_plan' || call.name === 'status_set') continue;
+    if (NON_ACTIVITY_TOOLS.has(call.name)) continue;
     const kind = STEP_KINDS.findIndex((step) => step.match(call.name));
     groups.set(kind, [...(groups.get(kind) ?? []), call]);
   }
@@ -583,6 +583,12 @@ export function stepsSummary(calls: AgentToolCall[]): string {
   const rest = sorted.slice(shown.length).reduce((total, [, group]) => total + group.length, 0);
   if (rest > 0) return `${labels.join(', ')} y ${count(rest, 'paso más', 'pasos más')}`;
   return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} y ${labels[labels.length - 1]}` : labels[0];
+}
+
+const NON_ACTIVITY_TOOLS = new Set(['task_plan', 'status_set']);
+
+function finishedActivityLabel(steps: string, duration?: number): string {
+  return duration ? `${steps} · ${workDuration(duration)}` : steps;
 }
 
 function liveActivity(entries: ActivityEntry[], planStep: string | null, status: string | null): string {
@@ -665,7 +671,7 @@ function Activity({ entries, agent, working, answering, duration, startedAt, pla
   }
   const icons = [...new Set(calls.map((call) => (call.name === 'shell_run' ? Terminal : toolIcon(call.name))))].slice(0, 4);
   const steps = [stepsSummary(calls), notes.length > 0 ? count(notes.length, 'nota', 'notas') : ''].filter(Boolean).join(' · ');
-  const label = live ? liveActivity(entries, planStep, status) : duration ? `${steps} · ${workDuration(duration)}` : steps;
+  const label = live ? liveActivity(entries, planStep, status) : finishedActivityLabel(steps, duration);
   return (
     <div className="w-full space-y-1.5">
       {leadNote && <AssistantBubble text={leadNote.text} />}

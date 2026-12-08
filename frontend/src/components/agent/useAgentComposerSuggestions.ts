@@ -44,6 +44,10 @@ const normalizeBotName = (value: string) =>
     .trim()
     .replace(/[\s_]+/g, '-');
 
+function reportSkillCatalogError(open: boolean, report: () => void) {
+  if (open) report();
+}
+
 export function useAgentComposerSuggestions({
   draft,
   drafts,
@@ -160,9 +164,11 @@ export function useAgentComposerSuggestions({
         if (alive) setSkills(res.skills.filter((skill) => skill.review_status !== 'pending'));
       })
       .catch((err: unknown) => {
-        if (!alive || !skillsOpen) return;
-        setSkills((current) => current ?? []);
-        addToast({ message: errorMessage(err, 'No se pudo cargar el catálogo de skills'), type: 'error' });
+        if (!alive) return;
+        reportSkillCatalogError(skillsOpen, () => {
+          setSkills((current) => current ?? []);
+          addToast({ message: errorMessage(err, 'No se pudo cargar el catálogo de skills'), type: 'error' });
+        });
       });
     return () => {
       alive = false;

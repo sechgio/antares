@@ -193,6 +193,21 @@ async function renderCanvasPage(params: Data) {
   };
 }
 
+async function renderDocument(params: Data) {
+  const { mergeCanvasHtmlDocuments } = await import('../canvas/runtime/renderHtml');
+  if (Array.isArray(params.htmls)) return { html: mergeCanvasHtmlDocuments(params.htmls.map(text)) };
+  const doc = params.document as CanvasDocument;
+  const editor = getAgentCanvasEditor();
+  if (editor?.get().id === doc.id && editor.dirty()) throw new Error('La plantilla está abierta con cambios sin guardar; guárdala o conserva otra revisión antes de generar');
+  const { prepareDocumentImagesForExport } = await import('../canvas/utils/imageBlobStore');
+  const { renderMultiPageHtml } = await import('../canvas/runtime/planning');
+  const prepared = await prepareDocumentImagesForExport(doc, { mode: 'rgb' });
+  const contexts = rows(params.contexts);
+  return { html: mergeCanvasHtmlDocuments(contexts.map((ctx) => renderMultiPageHtml(prepared, {
+    data: object(ctx.data) as Record<string, string>, images: Array.isArray(ctx.images) ? ctx.images.map(text) : [], logoLeft: null, logoRight: null,
+  }))) };
+}
+
 export async function executeRendererTool(method: string, params: Data): Promise<unknown> {
   if (method.startsWith('espacios_')) return spaces(method, params);
   if (method === 'padron_describe') {
@@ -205,20 +220,7 @@ export async function executeRendererTool(method: string, params: Data): Promise
     optional: ['sector', 'zonasAfectadas'], layouts: ['2-up', '3-up'] };
   if (method === 'padron_export_pdf') return exportPadron(params);
   if (method === 'volantes_export_pdf') return exportVolantes(params);
-  if (method === 'document_render') {
-    const { mergeCanvasHtmlDocuments } = await import('../canvas/runtime/renderHtml');
-    if (Array.isArray(params.htmls)) return { html: mergeCanvasHtmlDocuments(params.htmls.map(text)) };
-    const doc = params.document as CanvasDocument;
-    const editor = getAgentCanvasEditor();
-    if (editor?.get().id === doc.id && editor.dirty()) throw new Error('La plantilla está abierta con cambios sin guardar; guárdala o conserva otra revisión antes de generar');
-    const { prepareDocumentImagesForExport } = await import('../canvas/utils/imageBlobStore');
-    const { renderMultiPageHtml } = await import('../canvas/runtime/planning');
-    const prepared = await prepareDocumentImagesForExport(doc, { mode: 'rgb' });
-    const contexts = rows(params.contexts);
-    return { html: mergeCanvasHtmlDocuments(contexts.map((ctx) => renderMultiPageHtml(prepared, {
-      data: object(ctx.data) as Record<string, string>, images: Array.isArray(ctx.images) ? ctx.images.map(text) : [], logoLeft: null, logoRight: null,
-    }))) };
-  }
+  if (method === 'document_render') return renderDocument(params);
   if (method === 'canvas_render_page') return renderCanvasPage(params);
   if (method === 'canvas_fill_fields' || method === 'canvas_apply_layers') {
     const editor = getAgentCanvasEditor();

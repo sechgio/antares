@@ -1,1 +1,0 @@
-- El modo de apariencia «Sistema» vuelve a seguir el tema claro u oscuro de Windows; antes siempre mostraba el modo claro.

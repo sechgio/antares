@@ -73,3 +73,22 @@ export function prefetchTranscript(id: string) {
       () => {},
     );
 }
+
+export function transcriptDetails(res: TranscriptSnapshot) {
+  return {
+    artifacts: res.artifacts ?? [],
+    questions: res.questions ?? [],
+    panels: res.panels ?? [],
+    delegations: res.delegations ?? [],
+    handoffs: res.handoffs ?? [],
+    context: res.context ?? null,
+    usage: res.usage ?? null,
+    contextWindow: res.context_window ?? null,
+    compactionThresholds: res.compaction_thresholds ?? null,
+    compacting: !!res.compacting,
+    plan: res.plan ?? null,
+    canResume: res.can_resume === true,
+    canResumeSummary: res.can_resume_summary === true,
+    tokenBudget: res.token_budget ?? null,
+  };
+}

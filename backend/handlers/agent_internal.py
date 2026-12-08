@@ -138,20 +138,18 @@ def _tools(params: JsonObject) -> JsonObject:
     revision = _mcp_servers.catalog_revision()
     if revision is not None and params.get("revision") == revision:
         return {"unchanged": True, "revision": revision, "credential_redaction": True}
+    return {"tools": _tool_catalog(), "credential_redaction": True, **({"revision": revision} if revision else {})}
+
+
+def _tool_catalog() -> list[JsonObject]:
     tools = []
     for spec in _agent_chat.tool_specs():
         name = str(spec.get("name") or "")
         replay_safe = _agent_chat.replay_safe(name)
-        tools.append(
-            {
-                **spec,
-                "kind": "mcp" if spec.get("mcp_server_id") or _mcp_servers.parse_agent_tool(name) is not None
-                else "backend",
-                "replay_safe": replay_safe,
-                "delegable": replay_safe,
-            }
-        )
-    return {"tools": tools, "credential_redaction": True, **({"revision": revision} if revision else {})}
+        is_mcp = spec.get("mcp_server_id") or _mcp_servers.parse_agent_tool(name) is not None
+        tools.append({**spec, "kind": "mcp" if is_mcp else "backend",
+                      "replay_safe": replay_safe, "delegable": replay_safe})
+    return tools
 
 
 @with_locale

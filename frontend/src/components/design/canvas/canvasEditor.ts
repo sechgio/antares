@@ -1,23 +1,15 @@
-import type { CanvasBoard, CanvasNote, DesignCanvas } from '@/api/designApi';
+import type { CanvasBoard, DesignCanvas } from '@/api/designApi';
 import { type CanvasIndex, freshName, indexFromCanvas, mergeCanvas, norm } from './canvasModel';
 import { stepHistory, type UndoEntry } from './canvasHistory';
 import { handleCanvasKey } from './canvasKeys';
-import { canvasWheel, trackPointer, wireCanvasView } from './canvasView';
+import { fitCanvasView, trackPointer, wireCanvasView } from './canvasView';
 import { elementLabel, elementPath } from '../studio/elementRef';
 
-import { BLANK_BOARD, EDITOR_STYLE, boardStem, el, fragmentFromFrame, frameDocument } from './canvasFrame';
+import { BLANK_BOARD, fragmentFromFrame } from './canvasFrame';
 import { renderPanel } from './canvasPanel';
 import { CanvasPlayer } from './canvasPlayer';
 import { CanvasActivity } from './canvasActivity';
-
-interface Board {
-  el: HTMLDivElement;
-  label: HTMLDivElement;
-  name: HTMLSpanElement;
-  frame: HTMLIFrameElement;
-  doc: Document | null;
-  html: string;
-}
+import { layoutBoardsAndNotes, mountBoard, type Board } from './canvasBoardDom';
 
 export interface CanvasEditorHost {
   save: (canvas: DesignCanvas, baseRevision?: number) => Promise<{ canvas: DesignCanvas; conflict?: boolean }>;
@@ -32,15 +24,6 @@ const VIEW_DELAY_MS = 500;
 function conflictNotice(copies: string[]): string {
   return `Guardado. El agente cambió los mismos artboards a la vez que tú; tu versión quedó debajo: ${copies.join(', ')}`;
 }
-const PLAY_ICON =
-  '<svg viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8z" fill="currentColor"/></svg>';
-const NOTE_FILL: Record<string, string> = {
-  yellow: '#fde68a',
-  gray: '#d6d3d1',
-  blue: '#bfdbfe',
-  green: '#bbf7d0',
-  pink: '#fbcfe8',
-};
 const SAVE_DELAY_MS = 700;
 
 export class CanvasEditor {
@@ -127,30 +110,7 @@ export class CanvasEditor {
   // ---- files <-> DOM
 
   mount(name: string, html: string): Board {
-    let b = this.boards.get(name);
-    if (!b) {
-      const nameSpan = el('span');
-      const go = el('button', {
-        className: 'cv-go',
-        title: 'Reproducir desde aquí',
-        ariaLabel: `Reproducir desde ${boardStem(name)}`,
-        innerHTML: PLAY_ICON,
-      });
-      go.addEventListener('pointerdown', (e) => e.stopPropagation());
-      go.addEventListener('click', () => this.player.playFrom(name));
-      const label = el('div', { className: 'cv-label' }, nameSpan, go);
-      const frame = el('iframe', { className: 'cv-surface', title: `Artboard ${boardStem(name)}` });
-      frame.setAttribute('sandbox', 'allow-same-origin');
-      const board = el('div', { className: 'cv-board' }, label, frame);
-      b = { el: board, label, name: nameSpan, frame, doc: null, html };
-      this.world.append(board);
-      this.boards.set(name, b);
-      this.wireBoard(name, b);
-    }
-    b.html = html;
-    b.doc = null;
-    b.frame.srcdoc = frameDocument(html, EDITOR_STYLE);
-    return b;
+    return mountBoard(this, name, html);
   }
 
   serialize(name: string): string {
@@ -160,20 +120,7 @@ export class CanvasEditor {
   }
 
   layout(): void {
-    for (const [name, b] of this.boards) {
-      const f = this.index.boards[name];
-      if (!f) {
-        b.el.remove();
-        this.boards.delete(name);
-        continue;
-      }
-      Object.assign(b.el.style, { left: `${f.x}px`, top: `${f.y}px`, zIndex: String(this.index.order.indexOf(name)) });
-      Object.assign(b.frame.style, { width: `${f.w}px`, height: `${f.h}px` });
-      b.name.textContent = f.title || boardStem(name);
-    }
-    this.world.querySelectorAll('.cv-note').forEach((n) => n.remove());
-    for (const [id, n] of Object.entries(this.index.notes)) this.world.append(this.noteElement(id, n));
-    this.applyView();
+    layoutBoardsAndNotes(this);
   }
 
   /** Pan/zoom only: cheap enough to run on every pointer or wheel event. */
@@ -181,35 +128,6 @@ export class CanvasEditor {
     this.world.style.transform = `translate(${this.px}px,${this.py}px) scale(${this.zoom})`;
     this.world.style.setProperty('--z', String(this.zoom));
     this.zoomLabel.textContent = `${Math.round(this.zoom * 100)}%`;
-  }
-
-  private noteElement(id: string, n: CanvasNote): HTMLDivElement {
-    const title = n.kind === 'title1';
-    const node = el('div', { className: `cv-note ${title ? 'cv-title1' : 'cv-sticky'}`, textContent: n.text });
-    Object.assign(
-      node.style,
-      title
-        ? { left: `${n.x}px`, top: `${n.y}px`, fontSize: '72px', fontWeight: '700', transform: `scale(${n.s || 1})` }
-        : {
-            left: `${n.x}px`,
-            top: `${n.y}px`,
-            width: `${n.w || 220}px`,
-            fontSize: '14px',
-            borderRadius: '2px',
-            background: NOTE_FILL[n.fill || 'yellow'],
-            transform: `scale(${n.s || 1})`,
-          },
-    );
-    node.dataset.id = id;
-    node.addEventListener('pointerdown', (e) => this.drag(e, n, () => this.select(null, null, id)));
-    node.addEventListener('dblclick', () =>
-      this.type(node, () =>
-        this.change(() => {
-          n.text = node.textContent ?? '';
-        }),
-      ),
-    );
-    return node;
   }
 
   // ---- saving
@@ -365,40 +283,6 @@ export class CanvasEditor {
     this.type(sel, () => this.touch());
   }
 
-  private wireBoard(name: string, b: Board): void {
-    b.label.addEventListener('pointerdown', (e) => {
-      const f = this.index.boards[name];
-      if (f) this.drag(e, f, () => this.select(null, name));
-    });
-    b.frame.addEventListener('load', () => {
-      const doc = b.frame.contentDocument;
-      if (!doc) return;
-      b.doc = doc;
-      doc.addEventListener('click', (e) => {
-        e.preventDefault();
-        const target = e.target as HTMLElement | null;
-        const inside = target && target !== doc.body && target !== doc.documentElement ? target : null;
-        if (this.editing !== target) this.select(inside, name);
-      });
-      doc.addEventListener('dblclick', (e) => {
-        const target = e.target as HTMLElement | null;
-        if (!target || target === doc.body || target === doc.documentElement || target.tagName === 'IMG') return;
-        this.record(this.historyEntry(name));
-        this.type(target, () => this.touch());
-      });
-      doc.addEventListener('mouseover', (e) => {
-        const target = e.target as Element | null;
-        this.activity.hover(target && target !== doc.body && target !== doc.documentElement ? target : null);
-      });
-      doc.documentElement.addEventListener('mouseleave', () => this.activity.hover(null));
-      doc.addEventListener('wheel', (e) => canvasWheel(this, e, b.frame), { passive: false });
-      doc.addEventListener('keydown', (e) => this.onKey(e));
-      doc.addEventListener('keyup', (e) => this.onKeyUp(e));
-      if (this.selBoard === name) this.props();
-      this.activity.apply(name);
-    });
-  }
-
   drag(e: PointerEvent, pos: { x: number; y: number }, onClick: () => void): void {
     if (e.button || this.editing || this.spacePan) return;
     e.stopPropagation();
@@ -525,31 +409,8 @@ export class CanvasEditor {
 
   // ---- view: pan, zoom, keys
 
-  fit(names: string[] = this.index.order): void {
-    const fs: Array<{ x: number; y: number; w: number; h: number }> = names
-      .map((n) => this.index.boards[n])
-      .filter(Boolean);
-    if (names === this.index.order) {
-      for (const n of Object.values(this.index.notes)) {
-        fs.push({
-          x: n.x,
-          y: n.y,
-          w: (n.kind ? n.text.length * 40 : n.w || 220) * (n.s || 1),
-          h: (n.kind ? 72 : 120) * (n.s || 1),
-        });
-      }
-    }
-    if (!fs.length) return this.layout();
-    const x0 = Math.min(...fs.map((f) => f.x));
-    const y0 = Math.min(...fs.map((f) => f.y)) - 30;
-    const x1 = Math.max(...fs.map((f) => f.x + f.w));
-    const y1 = Math.max(...fs.map((f) => f.y + f.h));
-    const width = this.view.clientWidth || 800;
-    const height = this.view.clientHeight || 600;
-    this.zoom = Math.min(1, (width - 80) / (x1 - x0), (height - 80) / (y1 - y0));
-    this.px = (width - (x1 - x0) * this.zoom) / 2 - x0 * this.zoom;
-    this.py = (height - (y1 - y0) * this.zoom) / 2 - y0 * this.zoom;
-    this.layout();
+  fit(names = this.index.order): void {
+    fitCanvasView(this, names);
   }
 
   zoomBy(k: number, cx = this.view.clientWidth / 2, cy = this.view.clientHeight / 2): void {

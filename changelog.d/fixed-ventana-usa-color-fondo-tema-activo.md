@@ -1,1 +1,0 @@
-- La ventana usa el color de fondo del tema activo: al redimensionarla o maximizarla ya no aparecen bordes oscuros con el tema claro.
