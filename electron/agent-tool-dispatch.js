@@ -354,6 +354,7 @@ async function dispatchNative(spec, request, context, runId) {
         ? {
             profileId: browserProfileId(session),
             browserMode: (await sessionProfile(session))?.browser_mode,
+            browserLabel: session.title,
             signal: context?.abortSignal,
           }
         : {}),

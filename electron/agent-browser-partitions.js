@@ -131,6 +131,15 @@ function disposeEphemeral(sessionId, tab, force = false) {
 
 const sessionCache = new Map();
 
+function matchesDownload(slot, partition, item, contents) {
+  return !contents && slot?.partition === partition && !slot.item && item.getURLChain()[0] === slot.url;
+}
+
+function tabForRequest(tabs, webContentsId) {
+  if (!Number.isInteger(webContentsId)) return undefined;
+  return [...tabs.values()].find((tab) => tab.view?.webContents.id === webContentsId);
+}
+
 function prepareSession(electron, partition, tabs) {
   let ses = sessionCache.get(partition);
   if (!ses) ses = electron.session.fromPartition(partition);
@@ -142,19 +151,20 @@ function prepareSession(electron, partition, tabs) {
   ses.webRequest.onBeforeRequest(
     { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*', 'file:///*'] },
     (details, callback) => {
-      const pageTab = [...tabs.values()].find((tab) => tab.view?.webContents.id === details.webContentsId);
+      const pageTab = tabForRequest(tabs, details.webContentsId);
       const decision = requestAllowed(
         details.url,
         pageTab ? pageTab.view.webContents.getURL() : '',
         details.resourceType === 'mainFrame',
+        pageTab?.sessionId,
       );
       if (typeof decision === 'boolean') return callback({ cancel: !decision });
       decision.then((allowed) => callback({ cancel: !allowed }));
     },
   );
-  ses.on('will-download', (event, item) => {
+  ses.on('will-download', (event, item, contents) => {
     const slot = downloadSlot;
-    if (!slot || slot.partition !== partition || slot.item || item.getURLChain()[0] !== slot.url) {
+    if (!matchesDownload(slot, partition, item, contents)) {
       event.preventDefault();
       item.cancel();
       return;
@@ -286,6 +296,12 @@ function cancelSessionDownload(sessionId) {
 function closePartitions(tab) {
   downloadSlot?.cancel();
   for (const sessionId of [...ephemeral.keys()]) disposeEphemeral(sessionId, tab, true);
+  sessionModes.clear();
+}
+
+function discardPartition(sessionId, tab) {
+  disposeEphemeral(sessionId, tab, true);
+  sessionModes.delete(sessionId);
 }
 
 module.exports = {
@@ -293,6 +309,7 @@ module.exports = {
   USER_PARTITION,
   dropAgentView,
   disposeEphemeral,
+  discardPartition,
   prepareSession,
   alive,
   agentPartition,

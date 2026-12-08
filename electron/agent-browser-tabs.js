@@ -15,6 +15,7 @@ const {
   USER_PARTITION,
   dropAgentView,
   disposeEphemeral,
+  discardPartition,
   prepareSession,
   alive,
   cancelSessionDownload,
@@ -30,7 +31,7 @@ const {
 const { domReadyAt, load, ensureDebugger } = require('./agent-browser-page');
 const { observeDiagnostics } = require('./agent-browser-diagnostics');
 
-const HOST_SIZE = { width: 1280, height: 860 };
+const { clampBounds, createViewport } = require('./agent-browser-viewport-host');
 const USER_CONTROL_ERROR =
   'El usuario tiene el control del navegador ahora mismo; espera a que te lo devuelva o pídeselo';
 const USER_BUSY_ERROR =
@@ -41,17 +42,15 @@ const USER_INPUT_GRACE_MS = 5_000;
 const AGENT_TAB = 'agent';
 const USER_TAB = 'user';
 const MAX_USER_TABS = 8;
+const MAX_AGENT_SURFACES = 8;
 const AGENT_LEASE_MS = 10 * 60_000;
 
-let host = null;
-let docked = null;
-// Hidden in place behind a renderer overlay: same bounds, so the page does not reflow.
-let dockHidden = false;
 let activeTab = AGENT_TAB;
 let order = [AGENT_TAB, USER_TAB];
 let tabSeq = 0;
 let agentOwner = null;
 const tabs = new Map();
+const viewport = createViewport(tabs);
 const pendingMouseInputs = new Set();
 const controlEpochs = new WeakMap();
 
@@ -83,6 +82,20 @@ function leaseExpired(tab, now) {
   return !tab?.handover && now - agentOwner.at >= AGENT_LEASE_MS;
 }
 
+function ownedSurface(sessionId) {
+  if (sessionId) return [...tabs.values()].find((tab) => tab.sessionId === sessionId);
+}
+
+function agentSurface(sessionId) {
+  const primary = tabs.get(AGENT_TAB);
+  if (!sessionId || engineChoice) return primary;
+  return ownedSurface(sessionId) ?? (primary?.sessionId ? undefined : primary);
+}
+
+function isAgentSurface(tab) {
+  return tab.id === AGENT_TAB || Boolean(tab.sessionId);
+}
+
 function acquireAgent(sessionId, usesCurrentTab) {
   if (!sessionId) return;
   const tab = tabs.get(AGENT_TAB);
@@ -104,45 +117,47 @@ function acquireAgent(sessionId, usesCurrentTab) {
 }
 
 function release(sessionId) {
-  const tab = tabs.get(AGENT_TAB);
-  if (handoverPending(sessionId)) {
-    tab.handover.lose();
-    setUserControl(false, AGENT_TAB);
-  }
+  const tab = ownedSurface(sessionId);
+  if (tab?.handover) cancelControl(tab);
   disposeEphemeral(sessionId, tab);
+  pruneEmptySurface(tab);
   cancelSessionDownload(sessionId);
   if (agentOwner?.sessionId === sessionId) agentOwner = null;
 }
 
-function switchAgentPartition(partition) {
-  const tab = tabEntry(AGENT_TAB);
+function switchAgentPartition(tab, partition) {
   if ((tab.partition || PARTITION) === partition) return;
   dropAgentView(tab);
   tab.partition = partition;
 }
 
-function hostWindow(electron) {
-  if (alive(host)) return host;
-  const created = new electron.BrowserWindow({
-    ...HOST_SIZE,
-    x: -32000,
-    y: -32000,
-    show: false,
-    opacity: 0,
-    frame: false,
-    skipTaskbar: true,
-    focusable: false,
-    title: 'Navegador del agente · Antares',
-    webPreferences: { backgroundThrottling: false },
-  });
-  host = created;
-  created.on('closed', () => {
-    for (const tab of tabs.values()) if (tab.parent === created) tab.parent = null;
-    if (host === created) host = null;
-  });
-  created.setIgnoreMouseEvents(true);
-  created.showInactive();
-  return created;
+function bindAgentSurface(sessionId, profileKey, label, partition) {
+  let tab = agentSurface(sessionId);
+  if (!tab && tabs.has(AGENT_TAB)) {
+    if (order.filter((id) => isAgentSurface(tabs.get(id) || { id })).length >= MAX_AGENT_SURFACES) {
+      throw browserError('Cierra una pestaña de agente antes de abrir otra', 'SURFACE_LIMIT', { recoverable: true });
+    }
+    const id = `tab-${++tabSeq}`;
+    order = [...order, id];
+    tab = tabEntry(id);
+  }
+  tab ??= tabEntry(AGENT_TAB);
+  configureSurface(tab, sessionId, profileKey, partition);
+  if (sessionId) tab.sessionId = sessionId;
+  if (label) tab.label = label;
+  tab.profileKey = profileKey;
+  return tab;
+}
+
+function configureSurface(tab, sessionId, profileKey, partition) {
+  if ((tab.sessionId && sessionId && tab.sessionId !== sessionId) ||
+      (hasExternalEngine() && !externalEngineIsSession() && (tab.profileKey || null) !== profileKey)) {
+    dropAgentView(tab);
+    if (alive(tab.external)) tab.external.close();
+    tab.external = null;
+    tab.opening = null;
+  }
+  if (partition) switchAgentPartition(tab, partition);
 }
 
 function tabContents(tab) {
@@ -154,9 +169,11 @@ function tabState(id) {
   const tab = tabs.get(id);
   const contents = tabContents(tab);
   const remaining = tab && !tab.userControl ? busyRemaining(tab) : 0;
+  const role = tabRole(id, tab);
   return {
     id,
-    label: id === AGENT_TAB ? 'Agente' : 'Nueva pestaña',
+    role,
+    label: tabLabel(role, tab),
     open: !!contents,
     url: contents ? contents.getURL() : '',
     title: contents ? contents.getTitle() : '',
@@ -165,9 +182,19 @@ function tabState(id) {
     can_go_forward: contents ? contents.navigationHistory.canGoForward() : false,
     user_control: !!(tab && tab.userControl),
     busy_until: remaining > 0 ? Date.now() + remaining : 0,
-    busy_reason: tab && tab.userControl ? 'control' : remaining > 0 ? 'user_input' : '',
+    busy_reason: controlIsHeld(tab) ? 'control' : remaining > 0 ? 'user_input' : '',
     active: id === activeTab,
   };
+}
+
+function tabRole(id, tab) {
+  if (tab?.sessionId && !engineChoice) return 'conversation';
+  return id === AGENT_TAB ? 'agent' : 'user';
+}
+
+function tabLabel(role, tab) {
+  if (role === 'conversation') return `Agente · ${tab.label || tab.sessionId}`;
+  return role === 'agent' ? 'Agente' : 'Nueva pestaña';
 }
 
 function state() {
@@ -179,7 +206,7 @@ function state() {
     loading: current.loading,
     can_go_back: current.can_go_back,
     can_go_forward: current.can_go_forward,
-    docked: !!docked,
+    docked: viewport.docked,
     user_control: current.user_control,
     busy_until: current.busy_until,
     busy_reason: current.busy_reason,
@@ -213,8 +240,13 @@ function tabEntry(id) {
   return tab;
 }
 
-function observe(id, contents) {
-  if (id === AGENT_TAB) observeDiagnostics(contents);
+function observe(tab, contents) {
+  if (isAgentSurface(tab)) {
+    const renewEpoch = () => controlEpochs.set(contents, { page_control_epoch: randomUUID() });
+    renewEpoch();
+    contents.on('did-navigate', renewEpoch);
+    observeDiagnostics(contents);
+  }
   contents.on('did-start-loading', () => domReadyAt.delete(contents));
   contents.on('dom-ready', () => domReadyAt.set(contents, Date.now()));
   for (const event of [
@@ -232,7 +264,7 @@ function ensureTab(id) {
   const tab = tabEntry(id);
   if (tab.view && alive(tab.view.webContents)) return tab;
   const electron = require('electron');
-  const ses = prepareSession(electron, id === AGENT_TAB ? tab.partition || PARTITION : USER_PARTITION, tabs);
+  const ses = prepareSession(electron, isAgentSurface(tab) ? tab.partition || PARTITION : USER_PARTITION, tabs);
   tab.view = new electron.WebContentsView({
     webPreferences: {
       session: ses,
@@ -248,14 +280,14 @@ function ensureTab(id) {
   tab.parent = null;
   const contents = tab.view.webContents;
   contents.setWindowOpenHandler(({ url }) => {
-    if (permitted(url)) setImmediate(() => contents.loadURL(url).catch(() => {}));
+    if (permitted(url, tab.sessionId)) setImmediate(() => contents.loadURL(url).catch(() => {}));
     return { action: 'deny' };
   });
   contents.on('will-navigate', (event, url) => {
-    if (!permitted(url)) event.preventDefault();
+    if (!permitted(url, tab.sessionId)) event.preventDefault();
   });
   contents.on('will-redirect', (event, url) => {
-    if (!permitted(url)) event.preventDefault();
+    if (!permitted(url, tab.sessionId)) event.preventDefault();
   });
   const userInput = (_event, input) => {
     if (input.type === 'mouseDown') {
@@ -279,7 +311,7 @@ function ensureTab(id) {
   contents.on('input-event', (event, input) => {
     if (input.type === 'mouseWheel') userInput(event, input);
   });
-  observe(id, contents);
+  observe(tab, contents);
   contents.once('destroyed', () => {
     for (const pending of [...pendingMouseInputs]) {
       if (pending.contents === contents) pendingMouseInputs.delete(pending);
@@ -294,54 +326,12 @@ function ensureTab(id) {
     }
     notify(order.some((tabId) => tabContents(tabs.get(tabId))) ? 'page' : 'closed');
   });
-  mount(electron);
+  viewport.mount(activeTab);
   return tab;
 }
 
-function clampBounds(bounds, zoom, size) {
-  const scale = Number(zoom) > 0 ? Number(zoom) : 1;
-  const x = Math.max(0, Math.round(Number(bounds.x) * scale));
-  const y = Math.max(0, Math.round(Number(bounds.y) * scale));
-  const width = Math.max(0, Math.min(Math.round(Number(bounds.width) * scale), size.width - x));
-  const height = Math.max(0, Math.min(Math.round(Number(bounds.height) * scale), size.height - y));
-  return { x, y, width, height };
-}
-
-function mount(electron) {
-  const main = require('./window-manager').getMainWindow();
-  for (const tab of tabs.values()) {
-    if (!tab.view || !alive(tab.view.webContents)) continue;
-    if (tab.parent && !alive(tab.parent)) tab.parent = null;
-    const target = docked && alive(main) && tab.id === activeTab ? main : hostWindow(electron);
-    if (tab.parent && tab.parent !== target && alive(tab.parent)) tab.parent.contentView.removeChildView(tab.view);
-    if (tab.parent !== target) {
-      target.contentView.addChildView(tab.view);
-      tab.parent = target;
-    }
-    if (target === main) {
-      const [width, height] = main.getContentSize();
-      tab.view.setBounds(clampBounds(docked, main.webContents.getZoomFactor(), { width, height }));
-      tab.view.setVisible(!dockHidden);
-    } else {
-      tab.view.setBounds({ x: 0, y: 0, ...HOST_SIZE });
-      tab.view.setVisible(true);
-    }
-  }
-}
-
-function validBounds(bounds) {
-  return (
-    !!bounds &&
-    ['x', 'y', 'width', 'height'].every((key) => Number.isFinite(Number(bounds[key]))) &&
-    Number(bounds.width) > 0 &&
-    Number(bounds.height) > 0
-  );
-}
-
 function dock(bounds, hidden = false) {
-  docked = validBounds(bounds) ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } : null;
-  dockHidden = !!docked && hidden === true;
-  mount(require('electron'));
+  viewport.dock(activeTab, bounds, hidden);
   return state();
 }
 
@@ -365,6 +355,12 @@ function updateControl(tab, value, resetActivity = false) {
   if (returning) tab.handover?.resume();
 }
 
+function cancelControl(tab) {
+  tab.handover?.lose();
+  delete tab.handover;
+  updateControl(tab, false, true);
+}
+
 function allowAgent(id = activeTab) {
   if (!order.includes(id)) throw new Error(`Pestaña no válida: ${id}`);
   const tab = tabs.get(id);
@@ -374,8 +370,7 @@ function allowAgent(id = activeTab) {
 }
 
 function handoverPending(sessionId) {
-  const tab = tabs.get(AGENT_TAB);
-  return !!(sessionId && tab?.sessionId === sessionId && tab.handover);
+  return Boolean(ownedSurface(sessionId)?.handover);
 }
 
 async function waitForHandover(tab, contents, signal, verify) {
@@ -396,7 +391,7 @@ async function waitForHandover(tab, contents, signal, verify) {
       tab.handover = handover;
       contents.once('destroyed', handover.lose);
       signal.addEventListener('abort', onAbort, { once: true });
-      activateTab(AGENT_TAB);
+      if (!controlIsHeld(tabs.get(activeTab))) activateTab(tab.id);
       notify('agent-open');
     });
     if (signal.aborted) throw cancelled();
@@ -407,14 +402,14 @@ async function waitForHandover(tab, contents, signal, verify) {
     signal.removeEventListener('abort', onAbort);
     if (tab.handover === handover) {
       delete tab.handover;
-      if (tab.userControl) setUserControl(false, AGENT_TAB);
+      updateControl(tab, false, true);
+      notify('control');
     }
   }
 }
 
-function resetUserActivity(id = AGENT_TAB) {
-  if (!order.includes(id)) throw new Error(`Pestaña no válida: ${id}`);
-  const tab = tabs.get(id);
+function resetUserActivity(sessionId) {
+  const tab = ownedSurface(sessionId);
   if (!tab) return;
   tab.lastUserInputAt = 0;
   tab.lastBusyNotifyAt = 0;
@@ -424,7 +419,7 @@ function resetUserActivity(id = AGENT_TAB) {
 function activateTab(id) {
   if (!order.includes(id)) throw new Error(`Pestaña no válida: ${id}`);
   activeTab = id;
-  mount(require('electron'));
+  viewport.mount(activeTab);
   notify('page');
   return state();
 }
@@ -481,15 +476,10 @@ function setEngine(id) {
 
 function applyEngine(next) {
   if (next === engineChoice) return state();
-  const tab = tabs.get(AGENT_TAB);
-  if (tab && alive(tab.external)) tab.external.close();
-  if (tab) {
-    tab.external = null;
-    tab.opening = null;
-  }
+  for (const tab of [...tabs.values()].filter(isAgentSurface)) discardSurface(tab);
   detachEngine();
+  agentOwner = null;
   engineChoice = next;
-  if (next && tab) dropAgentView(tab);
   notify('page');
   return state();
 }
@@ -511,17 +501,10 @@ async function clearProfileStorage(profileId) {
   const partition = persistentPartition(profileKey);
   const cleanup = Promise.resolve()
     .then(async () => {
-      const tab = tabs.get(AGENT_TAB);
-      if (tab?.partition === partition) switchAgentPartition(PARTITION);
-      if (tab?.profileKey === profileKey) tab.profileKey = null;
-      if (engineLink?.profileKey === profileKey) {
-        if (alive(tab?.external)) tab.external.close();
-        if (tab) {
-          tab.external = null;
-          tab.opening = null;
-        }
-        detachEngine();
+      for (const tab of tabs.values()) {
+        if (tab.profileKey === profileKey || tab.partition === partition) discardSurface(tab);
       }
+      if (engineLink?.profileKey === profileKey) detachEngine();
       cancelPartitionDownload(partition);
       const cleared = await Promise.allSettled([
         waitForClosingPartition(partition).then(() => {
@@ -554,8 +537,8 @@ function sessionOpenContext(params = {}) {
   return { page_url: url, domain, policy_blocked: policy.isBlocked(domain) };
 }
 
-async function agentTab() {
-  if (!engineChoice) return ensureTab(AGENT_TAB);
+async function agentTab(id) {
+  if (!engineChoice) return ensureTab(id);
   const tab = tabEntry(AGENT_TAB);
   if (alive(tab.external)) return tab;
   if (tab.opening) return tab.opening;
@@ -588,6 +571,7 @@ async function openExternal(tab) {
     );
   }
   const pending = engineLink;
+  const sessionId = tab.sessionId;
   const link = await pending.ready;
   let contents = null;
   const opened = await link.openTab({
@@ -596,7 +580,7 @@ async function openExternal(tab) {
       if (contents && permitted(url)) contents.loadURL(url).catch(() => {});
     },
   });
-  if (engineLink !== pending) {
+  if (!externalOpeningIsCurrent(tab, sessionId, pending)) {
     opened.close();
     throw browserError('El navegador del agente cambió mientras se abría; vuelve a intentarlo', 'ENGINE_CHANGED', {
       recoverable: true,
@@ -604,7 +588,7 @@ async function openExternal(tab) {
   }
   contents = opened;
   tab.external = contents;
-  observe(AGENT_TAB, contents);
+  observe(tab, contents);
   contents.once('destroyed', () => {
     if (tab.external === contents) tab.external = null;
     notify(order.some((tabId) => tabContents(tabs.get(tabId))) ? 'page' : 'closed');
@@ -612,8 +596,12 @@ async function openExternal(tab) {
   return tab;
 }
 
+function externalOpeningIsCurrent(tab, sessionId, link) {
+  return engineLink === link && tabs.get(tab.id) === tab && tab.sessionId === sessionId;
+}
+
 function newTab() {
-  if (order.length - 1 >= MAX_USER_TABS) {
+  if (order.filter((id) => !isAgentSurface(tabs.get(id) || { id })).length >= MAX_USER_TABS) {
     throw new Error(`Puedes tener hasta ${MAX_USER_TABS} pestañas abiertas; cierra una antes de abrir otra`);
   }
   const id = `tab-${++tabSeq}`;
@@ -621,26 +609,62 @@ function newTab() {
   return activateTab(id);
 }
 
-function closeTab(id) {
-  if (id === AGENT_TAB || !order.includes(id)) throw new Error(`Pestaña no válida: ${id}`);
+function removeTab(id) {
+  tabs.delete(id);
+  if (id === AGENT_TAB) return;
   const index = order.indexOf(id);
   order = order.filter((tabId) => tabId !== id);
   if (activeTab === id) activeTab = order[index] || order[index - 1];
+}
+
+function pruneEmptySurface(tab) {
+  if (!tab || tab.partition || tabContents(tab) || tab.opening) return;
+  preview.releaseLocalPreview(tab.sessionId);
+  removeTab(tab.id);
+  viewport.mount(activeTab);
+  notify('page');
+}
+
+function discardSurface(tab) {
+  cancelControl(tab);
+  discardPartition(tab.sessionId, tab);
+  cancelSessionDownload(tab.sessionId);
+  dropAgentView(tab);
+  if (alive(tab.external)) tab.external.close();
+  tab.external = null;
+  tab.opening = null;
+  tab.partition = null;
+  pruneEmptySurface(tab);
+}
+
+function closeConversationSurface(sessionId) {
+  const tab = ownedSurface(sessionId);
+  if (tab) discardSurface(tab);
+  else release(sessionId);
+  if (agentOwner?.sessionId === sessionId) agentOwner = null;
+}
+
+function closeTab(id) {
   const tab = tabs.get(id);
-  tabs.delete(id);
+  if (!order.includes(id) || (id === AGENT_TAB && (!tab?.sessionId || engineChoice))) throw new Error(`Pestaña no válida: ${id}`);
+  if (tab?.sessionId) {
+    discardSurface(tab);
+    return state();
+  }
+  removeTab(id);
   tab?.releasePreview?.();
   if (tab && tab.view) {
     if (alive(tab.parent)) tab.parent.contentView.removeChildView(tab.view);
     if (alive(tab.view.webContents)) tab.view.webContents.close();
   }
-  mount(require('electron'));
+  viewport.mount(activeTab);
   notify('page');
   return state();
 }
 
 async function navigate(action, url, id = activeTab) {
   if (action === 'open') {
-    const tab = id === AGENT_TAB ? await agentTab() : ensureTab(id);
+    const tab = id === AGENT_TAB ? await agentTab(id) : ensureTab(id);
     await load(tabContents(tab), normalizeUrl(url));
     return state();
   }
@@ -684,17 +708,17 @@ function openDocument(file, sha256) {
   return openPreviewTab(() => preview.openDocument(file, sha256), preview.releaseDocument);
 }
 
+function matchesProfile(tab, sessionId, profileKey) {
+  if (!profileKey) return true;
+  if (engineChoice) return externalEngineIsSession() || engineLink?.profileKey === profileKey;
+  const ephemeral = ephemeralPartition(sessionId);
+  return tab?.partition === persistentPartition(profileKey) || Boolean(ephemeral && tab?.partition === ephemeral);
+}
+
 function current(id = AGENT_TAB, sessionId, profileKey) {
-  const tab = tabs.get(id);
-  const ephemeralForSession = ephemeralPartition(sessionId);
+  const tab = sessionId ? agentSurface(sessionId) : tabs.get(id);
   const wrongConversation = sessionId && tab?.sessionId && tab.sessionId !== sessionId;
-  const wrongProfile =
-    profileKey &&
-    (engineChoice
-      ? !require('./agent-browser-engines').isSession(engineChoice) && engineLink?.profileKey !== profileKey
-      : tab?.partition !== persistentPartition(profileKey) &&
-        (!ephemeralForSession || tab?.partition !== ephemeralForSession));
-  const contents = wrongConversation || wrongProfile ? null : tabContents(tab);
+  const contents = wrongConversation || !matchesProfile(tab, sessionId, profileKey) ? null : tabContents(tab);
   if (!contents)
     throw new Error(
       id === AGENT_TAB
@@ -726,7 +750,7 @@ async function assertInteraction(input) {
   if (input.signal?.aborted) {
     throw browserError('La tarea se detuvo', 'ABORTED', { uncertain: input.sent });
   }
-  const agent = tabs.get(AGENT_TAB);
+  const agent = input.tab;
   let samePage = false;
   let sameControl = false;
   try {
@@ -819,18 +843,17 @@ async function inspect(x, y, id = activeTab) {
   return contents.executeJavaScriptInIsolatedWorld(1002, [{ code: INSPECT(...point) }], true);
 }
 
-function reloadPreview() {
-  for (const tab of tabs.values()) {
-    const contents = tabContents(tab);
-    if (contents && preview.owns(contents.getURL(), false)) contents.reload();
-  }
+function reloadPreview(scope) {
+  const contents = tabContents(agentSurface(scope));
+  if (contents && preview.owns(contents.getURL(), false, scope)) contents.reload();
 }
 
 function close() {
-  closePartitions(tabs.get(AGENT_TAB));
   for (const tab of tabs.values()) {
-    if (tab.view && alive(tab.view.webContents)) tab.view.webContents.close();
+    cancelControl(tab);
+    dropAgentView(tab);
   }
+  closePartitions();
   if (engineLink) {
     engineLink.ready.then(
       (link) => link.close(),
@@ -839,11 +862,8 @@ function close() {
   }
   engineLink = null;
   engineChoice = null;
-  if (alive(host)) host.destroy();
+  viewport.close();
   tabs.clear();
-  host = null;
-  docked = null;
-  dockHidden = false;
   activeTab = AGENT_TAB;
   order = [AGENT_TAB, USER_TAB];
   tabSeq = 0;
@@ -856,12 +876,17 @@ function hasExternalEngine() {
   return Boolean(engineChoice);
 }
 
+function agentEngine() {
+  return engineChoice;
+}
+
 function externalEngineIsSession() {
   return !!engineChoice && require('./agent-browser-engines').isSession(engineChoice);
 }
 
-function focusUndockedAgentTab() {
-  if (!docked) activeTab = AGENT_TAB;
+function showAgentSurface(tab) {
+  if (!viewport.docked && !controlIsHeld(tabs.get(activeTab))) activeTab = tab.id;
+  notify('agent-open');
 }
 
 module.exports = {
@@ -875,7 +900,8 @@ module.exports = {
   busyRemaining,
   controlIsHeld,
   acquireAgent,
-  switchAgentPartition,
+  agentSurface,
+  bindAgentSurface,
   tabContents,
   state,
   notify,
@@ -892,6 +918,7 @@ module.exports = {
   USER_BUSY_ERROR,
   USER_TAB,
   release,
+  closeConversationSurface,
   clampBounds,
   dock,
   allowAgent,
@@ -909,6 +936,7 @@ module.exports = {
   inspect,
   close,
   hasExternalEngine,
+  agentEngine,
   externalEngineIsSession,
-  focusUndockedAgentTab,
+  showAgentSurface,
 };

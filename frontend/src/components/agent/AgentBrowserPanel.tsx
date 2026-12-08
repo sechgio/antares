@@ -17,7 +17,7 @@ import {
   RotateCw,
   X,
 } from 'lucide-react';
-import { agentApi, type AgentBrowserEngine, type AgentBrowserState } from '../../api/agentApi';
+import { agentApi, type AgentBrowserEngine, type AgentBrowserState, type AgentBrowserTab } from '../../api/agentApi';
 import { onNotify } from '../../api/core';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
@@ -66,9 +66,18 @@ function useMenuVisibility(
   return position && !(pageOnTop && overPage) ? 'visible' : 'hidden';
 }
 
+function tabRole(tab: AgentBrowserTab): NonNullable<AgentBrowserTab['role']> {
+  if (tab.role) return tab.role;
+  if (tab.label.startsWith('Agente · ')) return 'conversation';
+  return tab.id === 'agent' ? 'agent' : 'user';
+}
+
+const isAgentTab = (tab: AgentBrowserTab) => tabRole(tab) !== 'user';
+
 function BrowserControlStatus({
   open,
   userControl,
+  waitingForControl,
   handoverCallId,
   busySeconds,
   onControl,
@@ -76,13 +85,15 @@ function BrowserControlStatus({
 }: {
   open: boolean;
   userControl: boolean;
+  waitingForControl: boolean;
   handoverCallId?: string;
   busySeconds: number;
-  onControl: (user: boolean, tab?: 'agent') => Promise<boolean>;
+  onControl: (user: boolean) => Promise<boolean>;
   onAllow: () => void;
 }) {
   const [continued, setContinued] = useState<string>();
-  const handover = !!handoverCallId && handoverCallId !== continued;
+  const [tookControl, setTookControl] = useState(false);
+  const handover = waitingForControl || (userControl && tookControl) || (!!handoverCallId && handoverCallId !== continued);
   if (!userControl && !(open && handover) && !busySeconds) return null;
   const take = open && handover && !userControl;
   const message = userControl
@@ -101,7 +112,10 @@ function BrowserControlStatus({
         type="button"
         onClick={async () => {
           if (!userControl && !take) return onAllow();
-          if (await onControl(take, handover ? 'agent' : undefined) && userControl) setContinued(handoverCallId);
+          if (await onControl(take)) {
+            setTookControl(take);
+            if (userControl) setContinued(handoverCallId);
+          }
         }}
         className={`shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium hover:bg-[var(--bg-input)] ${userControl ? '' : 'text-[var(--accent-primary-hover)]'}`}
       >
@@ -135,7 +149,8 @@ export default function AgentBrowserPanel({
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [shot, setShot] = useState<{ source: AnnotationSource; web: boolean } | null>(null);
   const [engines, setEngines] = useState<AgentBrowserEngine[]>([]);
-  const externalAgent = (state.active_tab ?? 'agent') === 'agent' && !!state.engine;
+  const activeTab = state.active_tab ?? 'agent';
+  const externalAgent = activeTab === 'agent' && !!state.engine;
   const menu = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
     align: 'end',
     estimatedWidth: 240,
@@ -148,9 +163,11 @@ export default function AgentBrowserPanel({
   const maxWidth = layout.available ? Math.max(minWidth, layout.available - 320) : 760;
   const clampWidth = (value: number) => Math.min(maxWidth, Math.max(minWidth, value));
   const expanded = width !== null && clampWidth(width) >= maxWidth;
-  const userTab = (state.active_tab ?? 'agent') !== 'agent';
   const tabs = state.tabs ?? [];
-  const atTabCap = tabs.filter((tab) => tab.id !== 'agent').length >= MAX_USER_TABS;
+  const selectedTab = { tab: activeTab };
+  const displayedTab = tabs.find((tab) => tab.id === activeTab);
+  const userTab = activeTab !== 'agent' && !(displayedTab && isAgentTab(displayedTab));
+  const atTabCap = tabs.filter((tab) => !isAgentTab(tab)).length >= MAX_USER_TABS;
   const busySeconds =
     !userTab && state.busy_until && !state.user_control ? Math.max(0, Math.ceil((state.busy_until - now) / 1000)) : 0;
 
@@ -234,6 +251,8 @@ export default function AgentBrowserPanel({
   const newTab = async () => {
     if (await run('new')) addressRef.current?.focus();
   };
+
+  const controlSelectedTab = (user: boolean) => run('control', { user, ...selectedTab });
 
   const annotate = async (open: boolean) => {
     if (!open) {
@@ -332,15 +351,17 @@ export default function AgentBrowserPanel({
           <div
             role="tablist"
             aria-label="Pestañas del navegador"
-            className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden"
+            className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
           >
             {tabs.map((tab) => {
-              const agent = tab.id === 'agent';
-              const name = tab.title || tab.label;
+              const agent = isAgentTab(tab);
+              const conversation = tabRole(tab) === 'conversation';
+              const canClose = tab.id !== 'agent' || conversation;
+              const name = conversation ? tab.label : tab.title || tab.label;
               return (
                 <div
                   key={tab.id}
-                  className={`group flex h-6 min-w-0 max-w-[180px] shrink items-center rounded-sm transition-colors ${
+                  className={`group flex h-6 min-w-[72px] max-w-[180px] shrink items-center rounded-sm transition-colors ${
                     tab.active
                       ? 'bg-[var(--bg-input)] text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-input)_60%,transparent)] hover:text-[var(--text-primary)]'
@@ -350,11 +371,11 @@ export default function AgentBrowserPanel({
                     type="button"
                     role="tab"
                     aria-selected={tab.active}
-                    aria-label={agent && tab.title ? `Agente: ${tab.title}` : name}
+                    aria-label={agent && tab.title ? `${tab.label}: ${tab.title}` : name}
                     title={tab.url || name}
                     onClick={() => void run('tab', { tab: tab.id })}
                     onAuxClick={(event) => {
-                      if (event.button === 1 && !agent) void run('close', { tab: tab.id });
+                      if (event.button === 1 && canClose) void run('close', { tab: tab.id });
                     }}
                     className={`flex h-6 min-w-0 flex-1 items-center gap-1.5 pl-2 pr-1 text-left text-sm ${tab.active ? 'font-semibold' : 'font-medium'}`}
                   >
@@ -373,7 +394,7 @@ export default function AgentBrowserPanel({
                       />
                     )}
                   </button>
-                  {agent ? (
+                  {!canClose ? (
                     <span className="w-1.5 shrink-0" />
                   ) : (
                     <button
@@ -389,17 +410,17 @@ export default function AgentBrowserPanel({
                 </div>
               );
             })}
-            <button
-              type="button"
-              className={iconButton}
-              aria-label="Nueva pestaña"
-              title={atTabCap ? `Puedes tener hasta ${MAX_USER_TABS} pestañas abiertas` : 'Nueva pestaña'}
-              disabled={atTabCap}
-              onClick={() => void newTab()}
-            >
-              <Plus size={16} />
-            </button>
           </div>
+          <button
+            type="button"
+            className={iconButton}
+            aria-label="Nueva pestaña"
+            title={atTabCap ? `Puedes tener hasta ${MAX_USER_TABS} pestañas abiertas` : 'Nueva pestaña'}
+            disabled={atTabCap}
+            onClick={() => void newTab()}
+          >
+            <Plus size={16} />
+          </button>
           <button
             ref={menu.triggerRef}
             type="button"
@@ -445,7 +466,7 @@ export default function AgentBrowserPanel({
                   disabled={!state.open && !state.user_control}
                   onClick={() => {
                     menu.close();
-                    void run('control', { user: !state.user_control });
+                    void run('control', { user: !state.user_control, ...selectedTab });
                   }}
                 >
                   <Hand size={14} className="text-[var(--text-secondary)]" />
@@ -532,7 +553,7 @@ export default function AgentBrowserPanel({
             className={navButton}
             aria-label="Atrás"
             disabled={!state.can_go_back}
-            onClick={() => void run('back')}
+            onClick={() => void run('back', selectedTab)}
           >
             <ArrowLeft size={14} />
           </button>
@@ -541,7 +562,7 @@ export default function AgentBrowserPanel({
             className={navButton}
             aria-label="Adelante"
             disabled={!state.can_go_forward}
-            onClick={() => void run('forward')}
+            onClick={() => void run('forward', selectedTab)}
           >
             <ArrowRight size={14} />
           </button>
@@ -550,7 +571,7 @@ export default function AgentBrowserPanel({
             className={navButton}
             aria-label="Recargar"
             disabled={!state.open}
-            onClick={() => void run('reload')}
+            onClick={() => void run('reload', selectedTab)}
           >
             {state.loading ? <Loader2 size={14} className="animate-spin" /> : <RotateCw size={14} />}
           </button>
@@ -561,7 +582,7 @@ export default function AgentBrowserPanel({
               if (!address.trim()) return;
               setEditing(false);
               addressRef.current?.blur();
-              void run('open', { url: address });
+              void run('open', { url: address, ...selectedTab });
             }}
           >
             <input
@@ -584,12 +605,14 @@ export default function AgentBrowserPanel({
         </div>
         {!userTab && (
           <BrowserControlStatus
+            key={activeTab}
             open={state.open}
             userControl={state.user_control}
-            handoverCallId={handoverCallId}
+            waitingForControl={state.busy_reason === 'control' && !state.user_control}
+            handoverCallId={state.busy_reason === undefined && activeTab === 'agent' ? handoverCallId : undefined}
             busySeconds={busySeconds}
-            onControl={(user, tab) => run('control', { user, tab })}
-            onAllow={() => void run('allow')}
+            onControl={controlSelectedTab}
+            onAllow={() => void run('allow', selectedTab)}
           />
         )}
         <div

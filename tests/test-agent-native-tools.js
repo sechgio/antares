@@ -337,7 +337,8 @@ async function exportTest() {
     try { await browser.run('web_key', { keys: 'enter' }); } catch (err) { blocked = err; }
     assert(blocked && blocked.code === 'USER_BUSY' && blocked.retryable === true && blocked.retryAfterMs > 0,
       'una acción no navegable devuelve un error retryable con la espera restante');
-    browser.resetUserActivity();
+    await browser.run('web_console', {}, { sessionId: 'chat-browser-native' });
+    browser.resetUserActivity('chat-browser-native');
     assert(browser.state().busy_until === 0, 'enviar una instrucción reinicia la espera humana');
     contents.emit('before-mouse-event', {}, { type: 'mouseDown' });
     const attempt = async () => { try { await browser.run('web_back', {}); return null; } catch (err) { return err.message; } };

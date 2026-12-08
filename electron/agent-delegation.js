@@ -1,5 +1,6 @@
 'use strict';
 
+const { submitDelivery } = require('./agent-collaboration-delivery');
 const crypto = require('node:crypto');
 const {
   shared,
@@ -428,9 +429,8 @@ async function startChild(child, prepared = prepareChild(child)) {
   if (child.delegation.status !== 'pending') return;
   const job = child.delegation;
   const { conv, brief } = await prepared;
-  await conv.submit(
-    {
-      type: 'input',
+  await submitDelivery(conv, child.id, {
+    input: {
       content: [
         { type: 'text', text: childInput(job) },
         { type: 'text', text: `${shared.CONTEXT_MARKER}\n${brief}` },
@@ -438,10 +438,8 @@ async function startChild(child, prepared = prepareChild(child)) {
       requestId: delegationInputId(child),
       whenBusy: 'followUp',
     },
-    ctx(),
-  );
-  await recordChildStart(child.id);
-  wakeWaiters();
+    confirm: () => recordChildStart(child.id),
+  });
 }
 
 function childInput(job) {
@@ -456,7 +454,13 @@ function launchChild(child) {
   return child.delegation.handoff ? require('./agent-handoff').start(child) : startChild(child);
 }
 
-const delegationCandidates = (map, childId) => childId ? [map[childId]].filter(Boolean) : Object.values(map);
+function delegationCandidates(map, childId) {
+  if (!childId) return Object.values(map);
+  const requested = map[childId]?.delegation;
+  if (!requested?.result_request) return [map[childId]].filter(Boolean);
+  return Object.values(map).filter(({ delegation }) => delegation?.result_request === requested.result_request &&
+    delegation.parent_session_id === requested.parent_session_id);
+}
 
 function delegationBrief(job, sharedPlan = '') {
   return [

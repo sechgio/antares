@@ -14,19 +14,6 @@ const USAGE_EVENTS = {
   memory_flush: 'agent.memory_flush_usage',
 };
 const sessions = new Map();
-const delegatedRequests = new WeakSet();
-
-function markDelegatedRequest(session, routed, messages) {
-  if (!session?.delegation || !messages.length) return routed;
-  const request = routed ?? [{ ...messages[0] }, ...messages.slice(1)];
-  delegatedRequests.add(request[0]);
-  return request;
-}
-
-function withDelegationRole(message, options) {
-  return delegatedRequests.has(message) ? { ...options, delegated: true } : options;
-}
-
 function cacheOptions(model, options) {
   if (options?.delegated && options.cacheRetention === 'long' && model?.api === 'anthropic-messages') {
     const target = URL.parse(model.baseUrl || '');
@@ -278,4 +265,4 @@ function withCacheTelemetry(api) {
   return { ...api, stream: wrap(api.stream), streamSimple: wrap(api.streamSimple) };
 }
 
-module.exports = { markDelegatedRequest, withDelegationRole, usageCounts, requestKind, withCacheTelemetry };
+module.exports = { usageCounts, requestKind, withCacheTelemetry };

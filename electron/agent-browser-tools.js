@@ -13,7 +13,6 @@ const {
 const {
   PARTITION,
   agentPartition,
-  dropAgentView,
   startDownload,
   alive,
   profileKeyFor,
@@ -45,11 +44,10 @@ const {
   busyRemaining,
   controlIsHeld,
   acquireAgent,
-  switchAgentPartition,
+  agentSurface,
+  bindAgentSurface,
   tabContents,
   state,
-  notify,
-  tabEntry,
   setUserControl,
   waitForHandover,
   agentTab,
@@ -58,8 +56,8 @@ const {
   assertInteraction,
   reloadPreview,
   hasExternalEngine,
-  externalEngineIsSession,
-  focusUndockedAgentTab,
+  agentEngine,
+  showAgentSurface,
 } = require('./agent-browser-tabs');
 const {
   SECRET_FIELD_ERROR,
@@ -108,7 +106,7 @@ async function waitForHumanIdle(name, tab, signal) {
   if (controlIsHeld(tab)) throw userControlError();
 }
 
-async function previewUrl(file, resolvePath) {
+async function previewFile(file, resolvePath) {
   if (!resolvePath) throw new Error('La vista previa de archivos locales requiere una conversación');
   const status = await resolvePath(file);
   if (!status || !status.exists || status.type !== 'file') {
@@ -117,7 +115,7 @@ async function previewUrl(file, resolvePath) {
   const folder = await resolvePath(path.dirname(status.path));
   if (!folder || folder.type !== 'folder')
     throw new Error('La carpeta del archivo no está autorizada; adjúntala en el mensaje');
-  return (await preview.open(status.path, { onReload: reloadPreview })).url;
+  return status.path;
 }
 
 function handoverDestination(contents) {
@@ -161,18 +159,52 @@ function handover(tab, sessionId, profileKey, signal) {
     if (tab?.sessionId !== sessionId) {
       throw browserError('Abre primero el sitio autorizado en la pestaña de esta conversación', 'HANDOVER_LOST');
     }
-    return resumeHandover(tab, current(AGENT_TAB, sessionId, profileKey), signal);
+    return resumeHandover(tab, current(tab.id, sessionId, profileKey), signal);
   }
   if (profileKey) current(AGENT_TAB, sessionId, profileKey);
   if (tab && sessionId) tab.sessionId ||= sessionId;
-  setUserControl(true, AGENT_TAB);
+  setUserControl(true, tab?.id || AGENT_TAB);
   return { handed_over: true, ...state() };
+}
+
+async function openWeb(params, { file, resolvePath, sessionId, profileKey, browserMode, browserLabel, signal }) {
+  const engine = agentEngine();
+  const target = file !== null ? await previewFile(file, resolvePath) : normalizeUrl(params.url);
+  if (file === null && !(await isPublicResolution(target))) {
+    throw new Error('El navegador de Agent no accede a direcciones locales ni de la red privada');
+  }
+  const cleanup = profileCleanup.get(profileKey);
+  if (cleanup) await cleanup;
+  await waitForHumanIdle('web_open', agentSurface(sessionId), signal);
+  signal?.throwIfAborted();
+  if (engine !== agentEngine()) {
+    throw browserError('El navegador del agente cambió mientras se abría; vuelve a intentarlo', 'ENGINE_CHANGED',
+      { recoverable: true });
+  }
+  if (engine) acquireAgent(sessionId, false);
+  const partition = !engine && sessionId ? agentPartition(sessionId, params.mode, browserMode, profileKey) : null;
+  const tab = bindAgentSurface(sessionId, profileKey, browserLabel, partition);
+  return loadSurface(tab, target, file !== null, signal);
+}
+
+async function loadSurface(tab, target, local, signal) {
+  await agentTab(tab.id);
+  const contents = tabContents(tab);
+  const scope = tab.sessionId ?? null;
+  const source = local ? (await preview.open(target, { scope, onReload: () => reloadPreview(scope) })).url : target;
+  signal?.throwIfAborted();
+  if (!alive(contents) || tabContents(tab) !== contents)
+    throw browserError('La página se cerró antes de abrir el sitio', 'PAGE_CHANGED');
+  if (controlIsHeld(tab)) throw userControlError();
+  showAgentSurface(tab);
+  await load(contents, source, signal);
+  return snapshot(contents);
 }
 
 async function run(
   name,
   params = {},
-  { dir, drafts, approvedContext, sessionId, resolvePath, profileId, browserMode, signal } = {},
+  { dir, drafts, approvedContext, sessionId, resolvePath, profileId, browserMode, browserLabel, signal } = {},
 ) {
   signal?.throwIfAborted();
   const file = name === 'web_open' ? localTarget(params.url) : null;
@@ -191,10 +223,10 @@ async function run(
     );
   }
   const profileKey = profileKeyFor(profileId);
-  let tab = tabs.get(AGENT_TAB);
-  acquireAgent(sessionId, name !== 'web_open' && name !== 'web_download');
+  if (name === 'web_open') return openWeb(params, { file, resolvePath, sessionId, profileKey, browserMode, browserLabel, signal });
+  if (hasExternalEngine()) acquireAgent(sessionId, name !== 'web_download');
+  const tab = agentSurface(sessionId);
   if (name === 'web_handover') return handover(tab, sessionId, profileKey, signal);
-  const mark = diagnosticMark();
   await waitForHumanIdle(name, tab, signal);
   signal?.throwIfAborted();
   if (name === 'web_download') {
@@ -210,36 +242,7 @@ async function run(
       tabs,
     );
   }
-  if (name === 'web_open') {
-    const partition =
-      !hasExternalEngine() && sessionId ? agentPartition(sessionId, params.mode, browserMode, profileKey) : null;
-    const target = file !== null ? await previewUrl(file, resolvePath) : normalizeUrl(params.url);
-    if (profileCleanup.has(profileKey)) await profileCleanup.get(profileKey);
-    signal?.throwIfAborted();
-    tab = tabEntry(AGENT_TAB);
-    if (
-      (tab.sessionId && sessionId && tab.sessionId !== sessionId) ||
-      (hasExternalEngine() && !externalEngineIsSession() && (tab.profileKey || null) !== profileKey)
-    ) {
-      dropAgentView(tab);
-      if (alive(tab.external)) tab.external.close();
-      tab.external = null;
-      tab.opening = null;
-    }
-    if (partition) switchAgentPartition(partition);
-    if (sessionId) tab.sessionId = sessionId;
-    tab.profileKey = profileKey;
-    focusUndockedAgentTab();
-    tab = await agentTab();
-    notify('agent-open');
-    const contents = tabContents(tab);
-    if (file === null && !(await isPublicResolution(target))) {
-      throw new Error('El navegador de Agent no accede a direcciones locales ni de la red privada');
-    }
-    await load(contents, target, signal);
-    return snapshot(contents);
-  }
-  const contents = current(AGENT_TAB, sessionId, profileKey);
+  const contents = current(tab?.id, sessionId, profileKey);
   if (tab && sessionId) tab.sessionId ||= sessionId;
   if (name === 'web_read') return snapshot(contents, params.offset);
   if (name === 'web_screenshot') return screenshot(contents, dir, params.full_page === true);
@@ -260,7 +263,9 @@ async function run(
   if (name === 'web_wait') return waitFor(contents, params, signal);
   if (name === 'web_scroll') return scrollPage(contents, params, signal);
   if (name === 'web_find') return findElements(contents, params);
-  const input = { contents, expected: approvedContext || (await approvalContext(contents)), sent: false, signal };
+  const mark = diagnosticMark(contents);
+  const input = { tab, contents, expected: approvedContext || (await approvalContext(contents)), sent: false, signal };
+  await assertInteraction(input);
   if (name === 'web_hover') {
     const point = await locate(contents, params.ref);
     await send(input, 'Input.dispatchMouseEvent', {

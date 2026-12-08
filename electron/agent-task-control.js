@@ -1,5 +1,6 @@
 'use strict';
 
+const { randomUUID } = require('node:crypto');
 const { shared, ctx, validation } = require('./agent-shared');
 const { MAX_RUNS, deliveryNotice, isActiveTask, recordRun, transition } = require('./agent-task-utils');
 const { isRecurring, nextOccurrence } = require('./agent-schedule');
@@ -13,6 +14,82 @@ function taskRequestId(task) {
 
 function activeRunId(task) {
   return task.active_run_id || taskRequestId(task);
+}
+
+function beginTaskRun(task, { claimToken, reason } = {}) {
+  transition(task, 'delivering', reason);
+  task.active_run_id = randomUUID();
+  delete task.admitting_request_id;
+  if (claimToken !== undefined) {
+    task.claim_id = claimToken;
+    task.claimed_at = Date.now();
+  }
+  return task.active_run_id;
+}
+
+function isCurrentTaskRun(current, task) {
+  return ownsTaskRun(current, activeRunId(task));
+}
+
+function ownsTaskRun(task, runId) {
+  return task?.status === 'delivering' && activeRunId(task) === runId && !isStopping(task);
+}
+
+function nextContinuationId(task) {
+  return `${taskRequestId(task)}:cont${(Number(task.continuation_rounds) || 0) + 1}`;
+}
+
+async function reconcileTaskSubmission(tx, conversationId, task) {
+  const pendingId = task.admitting_request_id;
+  if (pendingId === nextContinuationId(task)) {
+    const admitted = await tx.submissionByRequest(conversationId, pendingId);
+    if (admitted) {
+      task.active_run_id ||= activeRunId(task);
+      task.current_request_id = pendingId;
+      task.continuation_rounds = (Number(task.continuation_rounds) || 0) + 1;
+      task.updated_at = Date.now();
+      return admitted;
+    }
+  }
+  return tx.submissionByRequest(conversationId, taskRequestId(task));
+}
+
+async function taskRunDelivery(state, session, task) {
+  return state.harness.commit(async (tx) => {
+    const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
+    if (!isCurrentTaskRun(current, task)) return null;
+    current.active_run_id ||= activeRunId(current);
+    const submission = await reconcileTaskSubmission(tx, session.conversationId, current);
+    return {
+      submission,
+      requestId: taskRequestId(current),
+      rounds: Number(current.continuation_rounds) || 0,
+      nextRequestId: nextContinuationId(current),
+      runId: activeRunId(current),
+    };
+  }, ctx());
+}
+
+function hasDeletedProfile(session, profiles) {
+  const profile = session?.profile;
+  return profile && !profile.portable && !profiles[profile.id];
+}
+
+async function cancelOrphanedRoutines(state, tx) {
+  const { tasks } = await tx.doc(state.TasksDoc);
+  const { sessions } = await tx.doc(state.SessionsDoc);
+  const { profiles } = await tx.doc(state.ProfilesDoc);
+  for (const task of Object.values(tasks)) {
+    if (!isActiveTask(task) && !['uncertain', 'blocked'].includes(task.status)) continue;
+    const routine = task.kind === 'queue' ? tasks[task.origin_task_id] : task;
+    if (!routine || (!routine.trigger && (task.kind === 'queue' || !isRecurring(routine)))) continue;
+    if (
+      !hasDeletedProfile(sessions[routine.session_id], profiles) &&
+      !hasDeletedProfile(sessions[routine.target_session_id], profiles)
+    )
+      continue;
+    transition(task, 'cancelled', 'El agente de esta conversación ya no existe');
+  }
 }
 
 function summarizeTask({ sheet_rows, sheet_cursor, sheet_next_poll_at, sheet_connection_error, ...task }) {
@@ -34,15 +111,22 @@ function canClaimQueueTask(doc, task) {
   );
 }
 
-async function submitTaskInput(state, id, conv, draft) {
+async function submitTaskInput(state, id, conv, draft, runId) {
   const admission = (async () => {
     const allowed = await state.harness.commit(async (tx) => {
       const current = (await tx.doc(state.TasksDoc)).tasks[id];
-      if (current?.status !== 'delivering' || isStopping(current)) return false;
+      if (!ownsTaskRun(current, runId)) return false;
       current.admitting_request_id = draft.requestId;
       return true;
     }, ctx());
-    if (allowed) return conv.submit(draft, ctx());
+    if (!allowed) return;
+    try {
+      return await conv.submit(draft, ctx());
+    } catch (error) {
+      const receipt = await conv.commit((tx) => tx.submissionByRequest(conv.id, draft.requestId), ctx());
+      if (receipt?.type !== 'input') throw error;
+      return state.harness.submission(receipt.id, ctx());
+    }
   })();
   admitting.set(id, admission);
   try {
@@ -84,10 +168,7 @@ async function stopRun(id, runId) {
     const session = (await tx.doc(SessionsDoc)).sessions[task.target_session_id || task.session_id];
     if (!session || session.deleted) return { stopped: false };
     const conversationId = session.conversationId;
-    const requestId = taskRequestId(task);
-    const submission =
-      (task.admitting_request_id && (await tx.submissionByRequest(conversationId, task.admitting_request_id))) ||
-      (await tx.submissionByRequest(conversationId, requestId));
+    const submission = await reconcileTaskSubmission(tx, conversationId, task);
     if (submission?.status === 'done') return { stopped: false };
     const { effect, ownerId } = await stopSubmission(tx, conversationId, submission, task);
     const at = Date.now();
@@ -167,11 +248,18 @@ async function appliedEffects(tx, conversationId, entry, uncertain) {
 }
 
 module.exports = {
+  beginTaskRun,
   canClaimQueueTask,
+  cancelOrphanedRoutines,
+  hasDeletedProfile,
+  isCurrentTaskRun,
   isStopping,
+  ownsTaskRun,
+  reconcileTaskSubmission,
   setTaskPaused,
   stopTaskRun,
   submitTaskInput,
   summarizeTask,
   taskRequestId,
+  taskRunDelivery,
 };
