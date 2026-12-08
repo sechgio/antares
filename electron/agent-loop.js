@@ -24,7 +24,7 @@ const {
   noteTurnStart,
   closeTurnLog,
 } = require('./agent-turn-state');
-const { requiredSkills, beforeTool } = require('./agent-tool-gating');
+const { beforeTool } = require('./agent-tool-gating');
 const { executeTool } = require('./agent-tool-execution');
 const { completeObservation, needsWriteObservation, pendingOutput, startFileCheck } = require('./agent-output-evidence');
 
@@ -147,6 +147,7 @@ async function refreshTools() {
             const portableProfile = resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
             const rounds = await toolBudget(api, context);
             const session = (await sessions())[await sessionForConversation(api.conversationId, api, context)];
+            await require('./agent-handoff').authorizeGeneration(session);
             const profile = await sessionProfile(session);
             const budget = await profileBudget(profile);
             if (budget?.exhausted)
@@ -181,6 +182,7 @@ async function refreshTools() {
             try {
               const sessionId = await sessionForConversation(api.conversationId, api, context);
               const turn = turnState(api.conversationId);
+              if (turn.memoryConsulted?.length) message.antaresMemory = turn.memoryConsulted;
               trackSilentTurn(message, turn, !!messageText(message.content).trim());
               if (emptyAnswer(message) && turn.emptyAnswerRetried) {
                 message.stopReason = 'error';

@@ -293,7 +293,7 @@ async function nativeToolContext(name, sessionId, params = {}, profileId) {
       { session_id: sessionId, path: String(params.path || '') });
   }
   if (name === 'mail_draft' || name === 'mail_send') return Object.assign(await CLOUD[name].context(name, params), context);
-  if (CLOUD[name]) return Object.assign(context, await CLOUD[name].context(name));
+  if (CLOUD[name]) return Object.assign(context, await CLOUD[name].context(name, params));
   if (CUA.has(name)) {
     if (selected.gated) context.computer = require('./agent-cua').approvalContext(name, params, sessionId);
     return context;

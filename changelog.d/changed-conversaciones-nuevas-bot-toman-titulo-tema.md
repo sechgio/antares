@@ -1,0 +1,1 @@
+- Las conversaciones nuevas con un Bot toman su título del tema del primer mensaje en lugar del nombre del Bot. En la barra lateral, el botón del historial ya no se superpone con la hora ni con el menú.

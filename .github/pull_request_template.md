@@ -22,6 +22,7 @@
 
 - [ ] `bun run ci` pasa en local y probé la ruta negativa
 - [ ] Revisé mi diff completo; sin `any` / `# type: ignore` / `eslint-disable` sin justificar
-- [ ] `CHANGELOG.md` actualizado si hay cambios visibles para el usuario y docs/ADR actualizados si aplica
+- [ ] Agregué la nota de cambios que corresponde. Para un PR normal que toca algo más que documentación interna o pruebas aisladas, usé un archivo como `changelog.d/fixed-mi-cambio.md` con una línea `- Descripción del cambio`. Para un PR de versión, el bump reúne las notas en `CHANGELOG.md`.
+- [ ] Actualicé los docs o ADR si aplica
 
 > Revisión: `blocking:` · `suggestion:` · `nit:` · `question:` · `praise:`

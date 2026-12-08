@@ -1,5 +1,5 @@
 'use strict';
-
+require('./helpers/agent-test-timing').useFastAgentTiming();
 // Resiliencia de rutinas: noop semántico, circuit breaker de fallos consecutivos
 // y reanudación de entregas interrumpidas al cerrar la app.
 

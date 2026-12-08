@@ -1,9 +1,68 @@
-import { useMemo } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import { normalizeFichaForPreview, type FichaTecnica } from './types';
 
 interface Props {
   ficha: FichaTecnica | null;
   logoLeft: string | null;
+}
+
+const sectionStyle = {
+  border: '2px solid #333',
+  marginBottom: '8px',
+} satisfies CSSProperties;
+
+const sectionHeadingStyle = {
+  background: '#e0e0e0',
+  padding: '4px',
+  textAlign: 'center',
+  fontWeight: 'bold',
+  fontSize: '10px',
+  borderBottom: '2px solid #333',
+} satisfies CSSProperties;
+
+const productHeaderStyle = {
+  border: '1px solid #333',
+  padding: '4px',
+  fontSize: '8px',
+  background: '#f5f5f5',
+} satisfies CSSProperties;
+
+const productCellStyle = {
+  border: '1px solid #333',
+  padding: '4px',
+  fontSize: '8px',
+  textAlign: 'center',
+} satisfies CSSProperties;
+
+function TreatmentOption({ label, checked }: { label: string; checked: boolean }) {
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        fontSize: '9px',
+      }}
+    >
+      <span>{label}</span>
+      <span
+        style={{
+          width: '16px',
+          height: '11px',
+          border: '1px solid #333',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontSize: '8px',
+          marginLeft: 'auto',
+          flexShrink: 0,
+          background: checked ? '#00a0b0' : 'white',
+          color: checked ? 'white' : 'black',
+        }}
+      >
+        {checked ? 'X' : ''}
+      </span>
+    </div>
+  );
 }
 
 export default function PreviewPanel({ ficha, logoLeft }: Props) {
@@ -157,19 +216,10 @@ export default function PreviewPanel({ ficha, logoLeft }: Props) {
             </div>
           </div>
 
-          <div style={{ border: '2px solid #333', marginBottom: '8px' }}>
+          <div style={sectionStyle}>
             <div style={{ display: 'flex' }}>
               <div style={{ flex: 1, borderRight: '2px solid #333' }}>
-                <div
-                  style={{
-                    background: '#e0e0e0',
-                    padding: '4px',
-                    textAlign: 'center',
-                    fontWeight: 'bold',
-                    fontSize: '10px',
-                    borderBottom: '2px solid #333',
-                  }}
-                >
+                <div style={sectionHeadingStyle}>
                   SERVICIO A EFECTUAR
                 </div>
                 <div style={{ padding: '4px' }}>
@@ -215,16 +265,7 @@ export default function PreviewPanel({ ficha, logoLeft }: Props) {
                 </div>
               </div>
               <div style={{ flex: 1 }}>
-                <div
-                  style={{
-                    background: '#e0e0e0',
-                    padding: '4px',
-                    textAlign: 'center',
-                    fontWeight: 'bold',
-                    fontSize: '10px',
-                    borderBottom: '2px solid #333',
-                  }}
-                >
+                <div style={sectionHeadingStyle}>
                   DIAGNÓSTICO DEL ÁREA A TRATAR
                 </div>
                 <div style={{ padding: '8px', minHeight: '70px', fontSize: '9px' }}>{data.diagnostico_area}</div>
@@ -232,33 +273,15 @@ export default function PreviewPanel({ ficha, logoLeft }: Props) {
             </div>
           </div>
 
-          <div style={{ border: '2px solid #333', marginBottom: '8px' }}>
-            <div
-              style={{
-                background: '#e0e0e0',
-                padding: '4px',
-                textAlign: 'center',
-                fontWeight: 'bold',
-                fontSize: '10px',
-                borderBottom: '2px solid #333',
-              }}
-            >
+          <div style={sectionStyle}>
+            <div style={sectionHeadingStyle}>
               CONDICIÓN SANITARIA DE LA ZONA CIRCUNDANTE
             </div>
             <div style={{ padding: '4px', minHeight: '40px', fontSize: '9px' }}>{data.condicion_sanitaria}</div>
           </div>
 
-          <div style={{ border: '2px solid #333', marginBottom: '8px' }}>
-            <div
-              style={{
-                background: '#e0e0e0',
-                padding: '4px',
-                textAlign: 'center',
-                fontWeight: 'bold',
-                fontSize: '10px',
-                borderBottom: '2px solid #333',
-              }}
-            >
+          <div style={sectionStyle}>
+            <div style={sectionHeadingStyle}>
               TIPOS DE TRATAMIENTO
             </div>
             <div style={{ display: 'flex', padding: '4px 12px' }}>
@@ -269,33 +292,7 @@ export default function PreviewPanel({ ficha, logoLeft }: Props) {
                     { key: 'atomizado', label: 'Atomizado' },
                   ] as const
                 ).map(({ key, label }) => (
-                  <div
-                    key={key}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      fontSize: '9px',
-                    }}
-                  >
-                    <span>{label}</span>
-                    <span
-                      style={{
-                        width: '16px',
-                        height: '11px',
-                        border: '1px solid #333',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '8px',
-                        marginLeft: 'auto',
-                        flexShrink: 0,
-                        background: data.tratamiento[key] ? '#00a0b0' : 'white',
-                        color: data.tratamiento[key] ? 'white' : 'black',
-                      }}
-                    >
-                      {data.tratamiento[key] ? 'X' : ''}
-                    </span>
-                  </div>
+                  <TreatmentOption key={key} label={label} checked={data.tratamiento[key]} />
                 ))}
                 <div style={{ display: 'flex', alignItems: 'center', fontSize: '9px' }}>
                   <span>Otros: {data.tratamiento.otros}</span>
@@ -308,61 +305,26 @@ export default function PreviewPanel({ ficha, logoLeft }: Props) {
                     { key: 'nebulizado_ulv', label: 'Nebulizado ULV' },
                   ] as const
                 ).map(({ key, label }) => (
-                  <div
-                    key={key}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      fontSize: '9px',
-                    }}
-                  >
-                    <span>{label}</span>
-                    <span
-                      style={{
-                        width: '16px',
-                        height: '11px',
-                        border: '1px solid #333',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '8px',
-                        marginLeft: 'auto',
-                        flexShrink: 0,
-                        background: data.tratamiento[key] ? '#00a0b0' : 'white',
-                        color: data.tratamiento[key] ? 'white' : 'black',
-                      }}
-                    >
-                      {data.tratamiento[key] ? 'X' : ''}
-                    </span>
-                  </div>
+                  <TreatmentOption key={key} label={label} checked={data.tratamiento[key]} />
                 ))}
               </div>
             </div>
           </div>
 
-          <div style={{ border: '2px solid #333', marginBottom: '8px' }}>
-            <div
-              style={{
-                background: '#e0e0e0',
-                padding: '4px',
-                textAlign: 'center',
-                fontWeight: 'bold',
-                fontSize: '10px',
-                borderBottom: '2px solid #333',
-              }}
-            >
+          <div style={sectionStyle}>
+            <div style={sectionHeadingStyle}>
               PRODUCTOS QUÍMICOS Y/O BIOLÓGICOS UTILIZADOS
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr>
-                  <th style={{ border: '1px solid #333', padding: '4px', fontSize: '8px', background: '#f5f5f5' }}>
+                  <th style={productHeaderStyle}>
                     PRODUCTO
                   </th>
-                  <th style={{ border: '1px solid #333', padding: '4px', fontSize: '8px', background: '#f5f5f5' }}>
+                  <th style={productHeaderStyle}>
                     COMPOSICIÓN
                   </th>
-                  <th style={{ border: '1px solid #333', padding: '4px', fontSize: '8px', background: '#f5f5f5' }}>
+                  <th style={productHeaderStyle}>
                     LOTE
                   </th>
                   <th style={{ border: '1px solid #333', padding: '4px', fontSize: '7px', background: '#f5f5f5' }}>
@@ -370,13 +332,13 @@ export default function PreviewPanel({ ficha, logoLeft }: Props) {
                     <br />
                     VENCIMIENTO
                   </th>
-                  <th style={{ border: '1px solid #333', padding: '4px', fontSize: '8px', background: '#f5f5f5' }}>
+                  <th style={productHeaderStyle}>
                     UNIDAD
                   </th>
-                  <th style={{ border: '1px solid #333', padding: '4px', fontSize: '8px', background: '#f5f5f5' }}>
+                  <th style={productHeaderStyle}>
                     CONCENTRACIÓN
                   </th>
-                  <th style={{ border: '1px solid #333', padding: '4px', fontSize: '8px', background: '#f5f5f5' }}>
+                  <th style={productHeaderStyle}>
                     CANTIDAD
                   </th>
                 </tr>
@@ -384,76 +346,39 @@ export default function PreviewPanel({ ficha, logoLeft }: Props) {
               <tbody>
                 {data.productos.map((prod, idx) => (
                   <tr key={idx}>
-                    <td style={{ border: '1px solid #333', padding: '4px', fontSize: '8px', textAlign: 'center' }}>
-                      {prod.producto}
-                    </td>
-                    <td style={{ border: '1px solid #333', padding: '4px', fontSize: '8px', textAlign: 'center' }}>
-                      {prod.composicion}
-                    </td>
-                    <td style={{ border: '1px solid #333', padding: '4px', fontSize: '8px', textAlign: 'center' }}>
-                      {prod.lote}
-                    </td>
-                    <td style={{ border: '1px solid #333', padding: '4px', fontSize: '8px', textAlign: 'center' }}>
-                      {prod.fecha_vencimiento}
-                    </td>
-                    <td style={{ border: '1px solid #333', padding: '4px', fontSize: '8px', textAlign: 'center' }}>
-                      {prod.unidad}
-                    </td>
-                    <td style={{ border: '1px solid #333', padding: '4px', fontSize: '8px', textAlign: 'center' }}>
-                      {prod.concentracion}
-                    </td>
-                    <td style={{ border: '1px solid #333', padding: '4px', fontSize: '8px', textAlign: 'center' }}>
-                      {prod.cantidad ? parseFloat(prod.cantidad).toFixed(4) : ''}
-                    </td>
+                    {[
+                      prod.producto,
+                      prod.composicion,
+                      prod.lote,
+                      prod.fecha_vencimiento,
+                      prod.unidad,
+                      prod.concentracion,
+                      prod.cantidad ? parseFloat(prod.cantidad).toFixed(4) : '',
+                    ].map((value, column) => (
+                      <td key={column} style={productCellStyle}>{value}</td>
+                    ))}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
 
-          <div style={{ border: '2px solid #333', marginBottom: '8px' }}>
-            <div
-              style={{
-                background: '#e0e0e0',
-                padding: '4px',
-                textAlign: 'center',
-                fontWeight: 'bold',
-                fontSize: '10px',
-                borderBottom: '2px solid #333',
-              }}
-            >
+          <div style={sectionStyle}>
+            <div style={sectionHeadingStyle}>
               ACCIONES CORRECTIVAS
             </div>
             <div style={{ padding: '4px', minHeight: '50px', fontSize: '9px' }}>{data.acciones_correctivas}</div>
           </div>
 
-          <div style={{ border: '2px solid #333', marginBottom: '8px' }}>
-            <div
-              style={{
-                background: '#e0e0e0',
-                padding: '4px',
-                textAlign: 'center',
-                fontWeight: 'bold',
-                fontSize: '10px',
-                borderBottom: '2px solid #333',
-              }}
-            >
+          <div style={sectionStyle}>
+            <div style={sectionHeadingStyle}>
               ÁREAS TRATADAS
             </div>
             <div style={{ padding: '4px', minHeight: '50px', fontSize: '9px' }}>{data.areas_tratadas}</div>
           </div>
 
-          <div style={{ border: '2px solid #333', marginBottom: '8px' }}>
-            <div
-              style={{
-                background: '#e0e0e0',
-                padding: '4px',
-                textAlign: 'center',
-                fontWeight: 'bold',
-                fontSize: '10px',
-                borderBottom: '2px solid #333',
-              }}
-            >
+          <div style={sectionStyle}>
+            <div style={sectionHeadingStyle}>
               PERSONAL TÉCNICO
             </div>
             <div style={{ display: 'flex', borderBottom: '2px solid #333' }}>
@@ -524,7 +449,7 @@ export default function PreviewPanel({ ficha, logoLeft }: Props) {
             </div>
           </div>
 
-          <div style={{ border: '2px solid #333', marginBottom: '8px' }}>
+          <div style={sectionStyle}>
             <div style={{ display: 'flex' }}>
               <div style={{ flex: 1, padding: '4px', borderRight: '1px solid #333' }}>
                 <div style={{ fontWeight: 'bold', textAlign: 'center', marginBottom: '4px', fontSize: '9px' }}>
@@ -556,16 +481,7 @@ export default function PreviewPanel({ ficha, logoLeft }: Props) {
           </div>
 
           <div style={{ border: '2px solid #333', marginBottom: 0 }}>
-            <div
-              style={{
-                background: '#e0e0e0',
-                padding: '4px',
-                textAlign: 'center',
-                fontWeight: 'bold',
-                fontSize: '10px',
-                borderBottom: '2px solid #333',
-              }}
-            >
+            <div style={sectionHeadingStyle}>
               EVALUACIÓN DE SATISFACCIÓN DEL CLIENTE
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-around', padding: '8px' }}>

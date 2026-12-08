@@ -1,0 +1,1 @@
+- Los estados de carga (vistas, sesión, tareas, historial, catálogo, servidores MCP, apariencia y miniaturas) ya no parpadean cuando los datos llegan rápido: solo aparecen si la espera supera 300 ms.

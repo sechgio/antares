@@ -18,7 +18,7 @@ const {
   STATE,
 } = require('./backend-spawner');
 const { getMainWindow } = require('./window-manager');
-const { appendLogEvent } = require('./app-log');
+const { appendLogEvent, ipcTelemetryVerbose } = require('./app-log');
 const { isTrustedRendererFrame } = require('./renderer-trust');
 const { _maybeResolveFileTokens, _validateAndResolveWriteParams } = require('./ipc-file-policy');
 
@@ -317,13 +317,6 @@ function _reservePendingRequest(method, admission = _backendAdmission) {
   };
 }
 
-function _ipcTelemetryVerbose() {
-  const raw = String(process.env.ANTARES_IPC_TELEMETRY || '')
-    .trim()
-    .toLowerCase();
-  return raw === '1' || raw === 'true' || raw === 'yes';
-}
-
 function _estimateStringJsonBytes(value) {
   let bytes = Buffer.byteLength(value, 'utf8') + 2;
   const escapes = /["\\\x00-\x1f]/g;
@@ -435,7 +428,7 @@ function _logIpcTelemetry({
     ((elapsedMs ^ Math.imul(requestBytes + responseBytes, 2654435761)) >>> 0) % 100 === 0;
   if (
     normalizedOutcome === 'success' &&
-    !_ipcTelemetryVerbose() &&
+    !ipcTelemetryVerbose() &&
     !slow &&
     !large &&
     !waitedForDrain &&

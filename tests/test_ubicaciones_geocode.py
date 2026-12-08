@@ -19,7 +19,7 @@ def _write_excel(path: Path, columns: dict[str, list]) -> None:
 
 
 def _nominatim_payload(lat: float = -12.0464, lon: float = -77.0428) -> bytes:
-    return json.dumps([{"lat": str(lat), "lon": str(lon), "display_name": "X"}]).encode()
+    return json.dumps([{"lat": str(lat), "lon": str(lon), "display_name": "X", "place_rank": 30}]).encode()
 
 
 def _fake_map_png(width: int, height: int) -> bytes:

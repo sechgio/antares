@@ -1,0 +1,1 @@
+- La presentación de un agente ya puede guardar `IDENTITY.md` y `USER.md`; antes fallaba con «herramienta no disponible para el agente».

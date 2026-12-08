@@ -4,6 +4,7 @@ const { channelFor } = require('./agent-channels');
 const { usageCounts } = require('./agent-cache-telemetry');
 const { shared, bridge, conversation, profiles, sessions, requireSession, ctx } = require('./agent-shared');
 const mcpProxy = require('./agent-mcp-proxy');
+const { normal } = mcpProxy;
 
 const SUBAGENT_TOOL = 'subagent_run';
 
@@ -193,13 +194,6 @@ function moduleToolNames(modules) {
   return [...shared.toolSpecs.values()].filter((spec) => wanted.has(spec.module)).map((spec) => spec.name);
 }
 
-function normal(text) {
-  return String(text || '')
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase();
-}
-
 const SEARCH_STOPWORDS = new Set([
   'para',
   'con',
@@ -331,7 +325,7 @@ async function loadTools(args, sessionId, context) {
       gated: !!spec.gated,
       description: String(spec.description || '').slice(0, 160),
     })),
-    ...(found.length ? {} : { note: 'Sin coincidencias; llama a tools_load sin argumentos para ver los módulos' }),
+    ...require('./agent-connections').catalogAvailability({ names, specs, found, allows, limit: MAX_LOADED_TOOLS }),
   });
   return { text, control: { addTools: added } };
 }
@@ -369,7 +363,7 @@ function profileFilter(profile) {
 }
 
 async function profileToolFilter(session) {
-  return profileFilter(await sessionProfile(session));
+  return require('./agent-memory-trace').filterMemoryTools(session, profileFilter(await sessionProfile(session)), MEMORY_TOOLS);
 }
 
 function localDay(now = Date.now()) {
@@ -482,7 +476,7 @@ function profileInitialTools(profile, specs) {
 async function toolEnabled(sessionId, name, context) {
   const session = (await sessions())[sessionId];
   const profile = await sessionProfile(session);
-  const allows = profileFilter(profile);
+  const allows = require('./agent-memory-trace').filterMemoryTools(session, profileFilter(profile), MEMORY_TOOLS);
   if (allows?.(name) === false && !require('./agent-profiles').allowsPendingOnboardingSave(session, profile, name)) return false;
   const conv = await conversation(sessionId);
   return (await conv.agent(context)).tools.some((tool) => tool.name === name);

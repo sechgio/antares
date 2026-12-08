@@ -1,0 +1,1 @@
+- Los pasos de un plan se pueden asignar a un Bot desde el chat. La tarjeta muestra el avance, permite responder preguntas y conserva el resultado y la revisión en el encargo original.

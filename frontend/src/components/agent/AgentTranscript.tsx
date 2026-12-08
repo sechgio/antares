@@ -32,6 +32,7 @@ import {
   type TranscriptView,
 } from './AgentTimeline';
 import { PlanCard } from './AgentPlanCard';
+import AgentHandoffs from './AgentHandoffs';
 import ActivityLabel from './ActivityLabel';
 import { AgentProfileProposalCard, readProfileProposal, type AgentProfileProposal } from './AgentProfileProposalCard';
 import { AgentConnectionRequestCard, readConnectionRequest } from './AgentConnectionRequestCard';
@@ -39,6 +40,15 @@ import { AgentChatIdeas } from './AgentProactive';
 import AgentOnboarding, { AgentWelcome } from './AgentOnboarding';
 import { profileNeedsOnboarding } from './onboardingCatalog';
 import type { useAgentTranscript } from './useAgentTranscript';
+
+function showChatPlan(transcript: ReturnType<typeof useAgentTranscript>, profiles: AgentProfile[], showHero: boolean) {
+  if (showHero || transcript.changingSession) return false;
+  return transcript.handoffs.length > 0 || (transcript.plan && (!transcript.compactTranscript || profiles.length > 0));
+}
+
+function assignableProfiles(session: AgentSession | null, profiles: AgentProfile[]) {
+  return session?.incognito ? [] : profiles;
+}
 
 function TranscriptCredentials({
   session, earlier, context, messagesSessionId, open, onClose, onRefresh,
@@ -84,6 +94,7 @@ type TurnActions = {
   onReviewProfile: (proposal: AgentProfileProposal) => void;
   onOpenProfile: (profile: AgentProfile) => Promise<void>;
   onContinue?: (text: string) => void;
+  memoryOrigin: (sourceSession: string, message: number) => void;
 };
 
 type TranscriptTurnProps = {
@@ -105,13 +116,14 @@ type TranscriptTurnProps = {
   profiles: AgentProfile[];
   acceptedProposals: Record<string, string>;
   canContinue: boolean;
+  memoryLinks: boolean;
   actions: RefObject<TurnActions>;
 };
 
 function TranscriptTurnView({
   turn, day, peerOpen, current, sessionId, agentIdentity, undoEffect, transcriptView, compactTranscript, panels,
   questions, results, reloadVisibleMessages, respondPanelStable, onOpenModule, profiles, acceptedProposals,
-  canContinue, actions,
+  canContinue, memoryLinks, actions,
 }: TranscriptTurnProps) {
   const first = turn.role === 'user' ? turn.message : turn.messages[0];
   const entryIds = (turn.role === 'user' ? [turn.message] : turn.messages).flatMap((message) =>
@@ -163,6 +175,7 @@ function TranscriptTurnView({
           sessionId={sessionId}
           onPanelRespond={respondPanelStable}
           onOpenModule={onOpenModule}
+          memoryOrigin={current && memoryLinks ? (source, message) => actions.current.memoryOrigin(source, message) : undefined}
           results={
             results && (
               <ArtifactList
@@ -311,6 +324,7 @@ export function AgentTranscript({
     reloadVisibleMessages,
     attention,
     plan,
+    handoffs,
     running,
     messagesStale,
     pending,
@@ -318,9 +332,18 @@ export function AgentTranscript({
     showJump,
     announcement,
   } = transcript;
-  const actions = useRef<TurnActions>({ selectSession, onReviewProfile, onOpenProfile, onContinue });
+  const memoryOrigin = (sourceSession: string, message: number) => {
+    if (sourceSession === sessionId) {
+      void visitHistory(message);
+      return;
+    }
+    transcript.setPendingTaskOrigin({ session: sourceSession, id: message, kind: 'message' });
+    selectSession(sourceSession);
+  };
+  const recipients = assignableProfiles(session, profiles);
+  const actions = useRef<TurnActions>({ selectSession, onReviewProfile, onOpenProfile, onContinue, memoryOrigin });
   useLayoutEffect(() => {
-    actions.current = { selectSession, onReviewProfile, onOpenProfile, onContinue };
+    actions.current = { selectSession, onReviewProfile, onOpenProfile, onContinue, memoryOrigin };
   });
   const loaded = messagesSessionId === sessionId;
   const [welcomed, setWelcomed] = useState('');
@@ -485,6 +508,7 @@ export function AgentTranscript({
                 profiles={profiles}
                 acceptedProposals={acceptedProposals}
                 canContinue={!!onContinue}
+                memoryLinks={!session?.incognito && activeProfile?.memory_scope !== 'none'}
                 actions={actions}
               />
             );
@@ -505,8 +529,10 @@ export function AgentTranscript({
             <ActivityLabel text={admitting ? 'Enviando tu mensaje' : attention.text} />
           </div>
         )}
-        {!showHero && plan && !compactTranscript && (
-          <PlanCard plan={plan} running={running && !messagesStale} evidenceAction={planEvidenceAction} />
+        {showChatPlan(transcript, recipients, showHero) && (
+          <AgentHandoffs key={`handoffs:${sessionId}`} origin={sessionId} plan={plan} running={running && !messagesStale}
+            evidenceAction={planEvidenceAction} profiles={recipients} sessions={sessions}
+            files={context?.files} items={handoffs} refresh={() => void reloadVisibleMessages()} />
         )}
         {decisions}
         {pending.map((a) => (

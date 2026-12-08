@@ -1,0 +1,1 @@
+- Habilidades acepta archivos SKILL.md de hasta 256 KiB, y una skill de `~/.claude/skills` o `~/.codex/skills` que enlaza a `~/.agents/skills` aparece una sola vez, sin avisos de formato. Las skills nuevas creadas en Antares siguen limitadas a 64 KiB.

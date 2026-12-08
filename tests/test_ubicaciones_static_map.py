@@ -13,6 +13,7 @@ from PIL import Image
 from pypdf import PdfReader
 
 from backend.core.excel_table import ExcelTable
+from backend.core.exceptions import ValidationError
 from backend.core.ubicaciones import cache as u_cache
 from backend.core.ubicaciones import client as u_client
 from backend.core.ubicaciones import composer as u_composer
@@ -263,6 +264,8 @@ def test_handle_generar_ubicaciones_skips_non_numeric_coords(
     })
 
     assert result["generados"] == 1
+    assert result["omitidasSinCoordenadas"] == 1
+    assert result["fallidos"] == 0
     pdfs = list(out_dir.glob("*.pdf"))
     assert len(pdfs) == 1
 
@@ -281,10 +284,10 @@ def test_handle_generar_ubicaciones_continues_after_row_failure(
 
     real_gen = ub.generar_imagen_ubicacion
 
-    def flaky_gen(d, out_path, formato, map_opts=None, custom_styles=None):
+    def flaky_gen(d, out_path, formato, map_opts=None, custom_styles=None, *, overwrite=True):
         if d["cod_componente"] == "ID-2":
             raise OSError("simulated render failure")
-        return real_gen(d, out_path, formato, map_opts=map_opts, custom_styles=custom_styles)
+        return real_gen(d, out_path, formato, map_opts=map_opts, custom_styles=custom_styles, overwrite=overwrite)
 
     monkeypatch.setattr(ub, "generar_imagen_ubicacion", flaky_gen)
 
@@ -441,6 +444,87 @@ def test_handle_generar_ubicaciones_unique_pdf_for_duplicate_cod(
     assert result["generados"] == 2
     pdfs = sorted(p.name for p in out_dir.glob("*.pdf"))
     assert pdfs == ["SAME.pdf", "SAME_2.pdf"]
+
+
+def test_preview_prefers_location_columns_and_preserves_text_code(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _stub_fetch_static_map(monkeypatch)
+    xlsx = tmp_path / "columns.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Código postal", "Código Componente", "Plataforma", "Latitud", "Longitud"])
+    ws.append([15001, "000123", 9.1, -12.0464, -77.0428])
+    wb.save(xlsx)
+
+    preview = ub.handle_preview_ubicacion({"excelPath": str(xlsx)})
+
+    assert preview["cod_componente"] == "000123"
+    assert (preview["datos"]["lat"], preview["datos"]["lon"]) == (-12.0464, -77.0428)
+
+
+@pytest.mark.parametrize("lat,lon", [(95, -77), (-12, -200), (True, -77), ("Infinity", -77)])
+def test_preview_rejects_invalid_geographic_coordinates(lat: object, lon: object) -> None:
+    with pytest.raises(ValueError, match="coordenadas validas"):
+        ub.handle_preview_ubicacion({"manualData": {"lat": lat, "lon": lon}})
+
+
+def test_invalid_first_excel_row_reports_workbook_size(tmp_path: Path) -> None:
+    xlsx = tmp_path / "invalid-first-row.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["cod", "latitud", "longitud"])
+    ws.append(["NO-COORDS", None, None])
+    ws.append(["OK", -12, -77])
+    wb.save(xlsx)
+
+    with pytest.raises(ValidationError, match="coordenadas validas") as error:
+        ub.handle_preview_ubicacion({"excelPath": str(xlsx), "rowIndex": 0})
+
+    assert error.value.to_dict()["details"] == {"total_filas": 2}
+
+
+def test_legacy_xls_preview_and_export_read_the_same_first_sheet(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    _stub_fetch_static_map(monkeypatch)
+    xls = Path(__file__).parent / "fixtures" / "ubicaciones-legacy.xls"
+    payload = {"excelPath": str(xls)}
+
+    first = ub.handle_preview_ubicacion(payload)
+    last = ub.handle_preview_ubicacion({**payload, "rowIndex": 2})
+    result = ub.handle_generar_ubicaciones({**payload, "outputDir": str(tmp_path)})
+
+    assert first["total_filas"] == last["total_filas"] == 3
+    assert first["cod_componente"] == "0007"
+    assert last["cod_componente"] == "0008"
+    assert (first["datos"]["lat"], first["datos"]["lon"]) == (-12.0464, -77.0428)
+    assert (last["datos"]["lat"], last["datos"]["lon"]) == (-13.12, -76.95)
+    assert result["generados"] == 2
+    assert sorted(p.name for p in tmp_path.glob("*.pdf")) == ["0007.pdf", "0008.pdf"]
+
+
+def test_individual_pdfs_preserve_existing_files_and_distinguish_suffixes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    _stub_fetch_static_map(monkeypatch)
+    xlsx = tmp_path / "codes.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["cod", "latitud", "longitud"])
+    ws.append(["ABC", -12, -77])
+    ws.append(["abc", -13, -78])
+    ws.append(["ABC_2", -14, -79])
+    wb.save(xlsx)
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    existing = out_dir / "ABC.pdf"
+    existing.write_bytes(b"existing export")
+
+    result = ub.handle_generar_ubicaciones({"excelPath": str(xlsx), "outputDir": str(out_dir)})
+
+    assert result["generados"] == 3
+    assert result["fallidos"] == 0
+    assert existing.read_bytes() == b"existing export"
+    assert len({p.name.casefold() for p in out_dir.glob("*.pdf")}) == 4
 
 
 @pytest.mark.parametrize("zoom", [-1, 23, 100_000_000, 1.5, "18", True])

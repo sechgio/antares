@@ -1,5 +1,7 @@
 'use strict';
 
+require('./helpers/agent-test-timing').useFastDispatchPolling();
+
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -9,6 +11,7 @@ const { assert, assertOrExit, finish, flushAsyncTurns, redirectUserData, stubMod
 const { deepStrictEqual, rejects } = require('node:assert/strict');
 const { getEventListeners } = require('node:events');
 const { mock } = require('node:test');
+const { startPythonProbe } = require('./helpers/python-probe');
 
 const realBrowserCatalog = require('../electron/agent-browser');
 stubModule('electron/agent-cua.js', {
@@ -324,6 +327,55 @@ async function waitIdle(sessionId, timeoutMs = 15000) {
   return waitFor(async () => !(await runtime.handlers.agent_turn_status({ session_id: sessionId })).running, timeoutMs);
 }
 
+async function testSheetRoute() {
+  const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
+  const { bridge, state } = makeBridge();
+  const cloud = require('../electron/cloud-connector-common');
+  const tokens = { access_token: 'prueba', account: 'bot@example.com', scope: 'https://www.googleapis.com/auth/spreadsheets.readonly' };
+  let reads = 0;
+  cloud._setDeps({
+    session: {
+      loadTokens: (provider) => provider === 'google' ? tokens : null,
+      getValidTokens: async () => tokens,
+    },
+    fetch: async () => {
+      reads += 1;
+      return Response.json({ range: 'A1', values: [['HOJA-42']] });
+    },
+  });
+  const discover = fauxAssistantMessage([fauxToolCall('tools_load', { names: ['gsheets_read'] })], { stopReason: 'toolUse' });
+  const toolCalls = async (id) => (await runtime.handlers.agent_messages_list({ session_id: id })).messages.flatMap((m) => m.tool_calls || []);
+  try {
+    const faux = await openFaux([
+      discover,
+      fauxAssistantMessage([fauxToolCall('gsheets_read', { spreadsheet_id: 'hoja-prueba', range: 'A1', account: tokens.account })],
+        { stopReason: 'toolUse' }),
+      fauxAssistantMessage('HOJA-42'),
+    ], bridge);
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Lee la hoja de prueba con bot@example.com' });
+    assert(await waitIdle(session.id), 'termina el turno de lectura de Sheets');
+    const calls = await toolCalls(session.id);
+    assert(calls.map((tool) => tool.name).join() === 'tools_load,gsheets_read' && reads === 1 &&
+      calls[1].status === 'done' && JSON.parse(calls[1].result).values[0][0] === 'HOJA-42',
+    'el turno lee la hoja por el conector autorizado sin navegador ni escritorio');
+
+    const { profile } = await runtime.handlers.agent_profile_save({
+      name: 'Bot sin Sheets', instructions: 'Solo verifica el acceso.', tools: ['tools_load'], tools_deny: ['gsheets_read'],
+    });
+    const { session: blocked } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    faux.setResponses([discover, fauxAssistantMessage('Sheets está bloqueado para este Bot')]);
+    await runtime.handlers.agent_message_send({ session_id: blocked.id, content: 'Lee la hoja de prueba' });
+    assert(await waitIdle(blocked.id), 'termina el turno del Bot con Sheets bloqueado');
+    const denied = await toolCalls(blocked.id);
+    assert(denied.length === 1 && JSON.parse(denied[0].result).unavailable[0]?.code === 'connector_blocked' &&
+      reads === 1 && state.dispatches.length === 1, 'el Bot con el conector bloqueado no consulta ni cambia de vía');
+  } finally {
+    await runtime.shutdown();
+    cloud._setDeps(null);
+  }
+}
+
 async function testFileOutputEvidence() {
   const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
   const { createHash } = require('node:crypto');
@@ -424,6 +476,7 @@ async function testFileOutputEvidence() {
 }
 
 async function main() {
+  await testSheetRoute();
   await testFileOutputEvidence();
   {
     const { pendingOutput, recordOutputEvidence } = require('../electron/agent-output-evidence');
@@ -863,47 +916,51 @@ async function main() {
 
   {
     const { bridge } = makeBridge();
-    const { spawnSync } = require('node:child_process');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-memory-regression-'));
-    const memoryBackend = (method, params) => {
-      const script = [
-        'import json, sys',
-        'from pathlib import Path',
-        'from backend.core.agent.memory import MemoryStore',
-        'from backend.handlers import agent_internal',
-        'with_store = MemoryStore(Path(sys.argv[1]))',
-        'agent_internal._memory = lambda: with_store',
-        'request = json.load(sys.stdin)',
-        'method, params = request["method"], request["params"]',
-        'try:',
-        '    result = agent_internal.HANDLERS[method](params)',
-        '    print(json.dumps(result))',
-        'finally:',
-        '    with_store.close()',
-      ].join('\n');
-      const child = spawnSync(
-        'uv',
-        ['run', '--project', '.', '--locked', '--extra', 'dev', 'python', '-c', script, dir],
-        {
-          cwd: path.resolve(__dirname, '..'),
-          env: { ...process.env, LOCALAPPDATA: dir, XDG_DATA_HOME: dir },
-          input: JSON.stringify({ method, params }),
-          encoding: 'utf8',
-          windowsHide: true,
-        },
-      );
-      if (child.error || child.status !== 0) throw child.error || new Error(child.stderr);
-      return JSON.parse(child.stdout);
-    };
+    const previousTurnLog = process.env.TURN_LOG_PATH;
+    process.env.TURN_LOG_PATH = path.join(dir, 'turns.jsonl');
+    const script = [
+      'import json, sys',
+      'from pathlib import Path',
+      'from backend.core.agent.memory import MemoryStore',
+      'from backend.handlers import agent_internal',
+      'with_store = MemoryStore(Path(sys.argv[1]))',
+      'agent_internal._memory = lambda: with_store',
+      'def send_response(result, request_id, error=None):',
+      '    payload = {"id": request_id, "result": result} if error is None else {"id": request_id, "error": error}',
+      '    sys.stdout.write(json.dumps(payload) + "\\n")',
+      '    sys.stdout.flush()',
+      'for line in sys.stdin:',
+      '    request = json.loads(line)',
+      '    try:',
+      '        method, params = request["method"], request["params"]',
+      '        if method == "test_remember":',
+      '            message_id = params.get("context", {}).get("memory_message_id")',
+      '            result = with_store.remember(params["session_id"], params["params"], message_id=message_id)',
+      '        else:',
+      '            result = agent_internal.HANDLERS[method](params)',
+      '        send_response(result, request["id"])',
+      '    except Exception as error:',
+      '        send_response(None, request["id"], error=str(error))',
+      'with_store.close()',
+    ].join('\n');
     const requests = [];
     const { fauxProvider } = await import('@earendil-works/pi-ai');
     const faux = fauxProvider();
     const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
     const dbPath = path.join(dir, 'agent.sqlite');
     let selections = 0;
-    const memoryBridge = (method, params) => {
+    const memoryBridge = async (method, params) => {
+      if (method === 'agent_internal_tools') return bridge(method, params).then((result) => ({
+        ...result, tools: [...result.tools, {
+          name: 'memory_remember', kind: 'backend', module: 'agent', description: 'Guarda un recuerdo',
+          gated: false, inputSchema: { type: 'object', properties: {} },
+        }],
+      }));
+      if (method === 'agent_internal_dispatch' && params.name === 'memory_remember')
+        return { result: JSON.stringify({ remembered: await memoryBackend('test_remember', params) }) };
       if (method === 'agent_internal_memory_context') selections++;
-      return ['agent_internal_memory_revision', 'agent_internal_memory_context'].includes(method)
+      return ['agent_internal_memory_revision', 'agent_internal_memory_context', 'agent_internal_memory_consulted'].includes(method)
         ? memoryBackend(method, params)
         : bridge(method, params);
     };
@@ -911,35 +968,40 @@ async function main() {
       await runtime.open({ dir, storage: await openNodeSqliteStorage(dbPath), bridge: memoryBridge, skipImport: true });
       runtime._internal._providerOverrides.set('faux', faux.provider);
     };
-    await open();
-    const { profile } = await runtime.handlers.agent_profile_save({
-      name: 'Bot de prueba',
-      instructions: 'Ayuda al usuario',
+    const python = startPythonProbe('El backend de memoria', script, {
+      args: [dir],
+      env: { LOCALAPPDATA: dir, XDG_DATA_HOME: dir, PYTHONUTF8: '1' },
     });
-    const create = () =>
-      runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
-    const send = async (session, content) => {
-      faux.setResponses([
-        (context) => {
-          requests.push(context);
-          return fauxAssistantMessage('Recibido');
-        },
-      ]);
-      await runtime.handlers.agent_message_send({ session_id: session.id, content });
-      assert(await waitIdle(session.id, 45000), 'termina el turno de la regresión de memoria');
-    };
+    const memoryBackend = (method, params = {}) => python.request({ method, params });
     try {
+      await open();
+      const { profile } = await runtime.handlers.agent_profile_save({
+        name: 'Bot de prueba',
+        instructions: 'Ayuda al usuario',
+      });
+      const create = () =>
+        runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+      const send = async (session, content, respond = () => 'Recibido') => {
+        faux.setResponses([
+          (context) => {
+            requests.push(context);
+            return fauxAssistantMessage(respond(context));
+          },
+        ]);
+        await runtime.handlers.agent_message_send({ session_id: session.id, content });
+        assert(await waitIdle(session.id, 45000), 'termina el turno de la regresión de memoria');
+      };
       const { session: source } = await create();
       const fact = 'El código de San Martín es SM-17';
       await send(source, fact);
       const origin = await require('../electron/agent-memory-jobs').rememberSource(source.id, fact);
       assert(origin?.memory_message_id, 'el contenido se verifica contra el mensaje original');
-      memoryBackend('agent_internal_memory_capture', {
+      await memoryBackend('agent_internal_memory_capture', {
         session_id: source.id,
         facts: [{ title: 'San Martín', content: fact, message_id: origin.memory_message_id }],
         up_to_ts: Date.now(),
       });
-      const { items: [item] } = memoryBackend('agent_memory_list', {});
+      const { items: [item] } = await memoryBackend('agent_memory_list', {});
       assert(item.profile_id === profile.id, 'el almacén guarda SM-17 para el Bot de origen');
       const { session: other } = await create();
       await send(other, 'Hablemos del clima');
@@ -968,13 +1030,30 @@ async function main() {
       assert(requests.length === beforeRequests + 2, 'el proveedor recibe dos solicitudes del mismo turno');
       assert(requests.slice(-2).every((request) => JSON.stringify(request).includes('SM-17')), 'ambas solicitudes incluyen el recuerdo');
       assert(selections === beforeRounds + 1, 'las rondas de herramientas reutilizan una sola selección de memoria');
-      memoryBackend('agent_memory_update', {
-        id: item.id,
-        action: 'edit',
-        content: 'El código de San Martín es SM-21',
+      const page = await runtime.handlers.agent_messages_page({ session_id: other.id });
+      const answer = page.messages.findLast((message) => message.role === 'assistant');
+      const consulted = (edit) => runtime.handlers.agent_memory_consulted({
+        session_id: other.id, message_id: answer.id, ...(edit && { edit }),
       });
-      await send(source, '¿Cuál es el código de San Martín?');
+      const beforeCorrection = (await consulted()).items[0];
+      assert(beforeCorrection?.id === item.id && beforeCorrection.version === 1 && beforeCorrection.via === 'context',
+        'la respuesta conserva la versión enviada en el turno');
+      assert(beforeCorrection.message_origin.message_id === origin.memory_message_id, 'la vista resuelve el mensaje de origen');
+      assert(!requests.some((request) => JSON.stringify(request).includes('antaresMemory')), 'los metadatos locales no se envían al proveedor');
+      const afterCorrection = (await consulted({
+        id: item.id, version: 1, action: 'edit', content: 'El código de San Martín es SM-21',
+      })).items[0];
+      assert(afterCorrection.version === 1 && afterCorrection.text.includes('SM-17') && afterCorrection.current.version === 2,
+        'editar desde la respuesta conserva la referencia original y crea una versión vigente');
+      await send(source, '¿Cuál es el código de San Martín?', ({ messages }) =>
+        /SM-21/.test(JSON.stringify(messages)) ? 'El código vigente es SM-21.' : '¿Cuál es el código vigente?');
       assert(JSON.stringify(requests.at(-1)).includes('SM-21'), 'la corrección aparece en el siguiente turno');
+      const corrected = (await runtime.handlers.agent_messages_page({ session_id: source.id }))
+        .messages.findLast((message) => message.role === 'assistant');
+      assert(corrected.content === 'El código vigente es SM-21.', 'el proveedor sintético aplica la corrección sin preguntar');
+      const log = (await require('../electron/turn-log').listTurns({ session: source.id })).at(-1);
+      assert(log?.status === 'ok' && !/SM-17|SM-21/.test(JSON.stringify(log)),
+        'el registro del turno conserva el resultado sin incluir texto de memoria');
       assert(
         !JSON.stringify(requests.at(-1)).includes('SM-17'),
         'se oculta la versión anterior incluso en el chat original',
@@ -990,6 +1069,12 @@ async function main() {
       );
       await runtime.shutdown();
       await open();
+      assert((await consulted()).items[0].current.version === 2, 'la consulta y la corrección sobreviven al reinicio');
+      const { profile: withoutMemory } = await runtime.handlers.agent_profile_save({ ...profile, memory_scope: 'none' });
+      assert(!(await consulted()).items.length, 'un perfil sin memoria pierde acceso a los detalles previos');
+      await send(other, '¿Cuál es el código de San Martín?');
+      assert(!/SM-17|SM-21/.test(JSON.stringify(requests.at(-1))), 'un perfil sin memoria tampoco recibe el dato en el prompt');
+      await runtime.handlers.agent_profile_save({ ...withoutMemory, memory_scope: 'shared-read' });
       await send(source, '¿Cuál es el código de San Martín?');
       assert(/SM-21/.test(JSON.stringify(requests.at(-1))), 'SM-21 sobrevive a la compactación y al reinicio');
       assert(!/SM-17/.test(JSON.stringify(requests.at(-1))), 'la versión anterior se oculta también en el resumen');
@@ -1008,12 +1093,22 @@ async function main() {
         'otro Bot no recibe el dato por memoria ni por historial',
       );
       await runtime.handlers.agent_session_incognito_set({ id: other.id, incognito: true });
+      assert(!(await consulted()).items.length, 'incógnito no puede leer el detalle de los recuerdos');
       await send(other, '¿Cuál es el código de San Martín?');
       assert(!/SM-17|SM-21/.test(JSON.stringify(requests.at(-1))), 'incógnito no recupera el dato');
       await runtime.handlers.agent_session_incognito_set({ id: other.id, incognito: false });
       await send(other, '¿Cuál es el código de San Martín?');
       assert(JSON.stringify(requests.at(-1)).includes('SM-21'), 'al salir de incógnito se recupera la versión vigente');
-      memoryBackend('agent_memory_delete', { id: item.id });
+      await consulted({ id: item.id, version: 2, action: 'disable' });
+      await send(other, 'Verifica el código de San Martín');
+      assert(!JSON.stringify(requests.at(-1)).includes('SM-21'), 'desactivar desde la respuesta surte efecto en el siguiente turno');
+      await memoryBackend('agent_memory_update', { id: item.id, action: 'enable' });
+      await send(other, 'Verifica el código de San Martín');
+      assert(JSON.stringify(requests.at(-1)).includes('SM-21'), 'reactivar en Memoria devuelve el dato');
+      await memoryBackend('agent_memory_delete', { id: item.id });
+      const deleted = (await consulted()).items[0];
+      assert(deleted.version === 1 && !deleted.text && !deleted.title && !deleted.current && !deleted.message_origin,
+        'la consulta histórica conserva la referencia y no reconstruye el recuerdo borrado');
       await send(other, '¿Cuál es el código de San Martín?');
       assert(
         !/SM-17|SM-21/.test(JSON.stringify(requests.at(-1))),
@@ -1026,8 +1121,64 @@ async function main() {
       await send(source, 'La referencia del canal Roble es ROB-25');
       await send(other, '¿Cuál es la referencia del canal Roble?');
       assert(JSON.stringify(requests.at(-1)).includes('ROB-25'), 'el mismo Bot recupera una cita del historial aunque no sea un recuerdo');
+      const reports = [
+        { session: source, code: 'N-1', title: 'Informe norte', decision: 'Revisar anexos A' },
+        { session: other, code: 'S-2', title: 'Informe sur', decision: 'Omitir anexos B' },
+      ];
+      const state = runtime._internal.state();
+      for (const [index, report] of reports.entries()) {
+        await send(report.session, `Para ${report.title} usamos ${report.code}. ${report.decision}.`);
+        await memoryBackend('agent_internal_memory_capture', {
+          session_id: report.session.id,
+          facts: [{ title: `Plantilla ${report.title}`, content: `Usamos la plantilla ${report.code}` }],
+          up_to_ts: Date.now(),
+        });
+        await state.harness.commit(async (tx) => {
+          const doc = await tx.doc(state.WorkDoc);
+          const id = `work-${index + 1}`;
+          doc.items[id] = {
+            id, number: index + 1, version: 1, home: profile.id, status: 'in_progress',
+            title: report.title, decisions: report.decision, links: [report.session.id],
+          };
+        }, ctx());
+      }
+      const { session: resumed } = await create();
+      const reportAnswer = ({ messages }) => {
+        const prompt = JSON.stringify(messages);
+        const user = messages.findLast((message) => message.role === 'user');
+        if (/Hoy usa otra plantilla/.test(JSON.stringify(user.content))) return 'Usaré T-9 en este encargo.';
+        if (/N-1/.test(prompt) && /Revisar anexos A/.test(prompt) && !/S-2|Omitir anexos B/.test(prompt))
+          return 'Retomo con N-1 y reviso los anexos A.';
+        return '¿Qué plantilla o decisión corresponde?';
+      };
+      const lastAnswer = async () => (await runtime.handlers.agent_messages_page({ session_id: resumed.id }))
+        .messages.findLast((message) => message.role === 'assistant').content;
+      await send(resumed, 'Retoma el informe norte', reportAnswer);
+      assert((await lastAnswer()) === 'Retomo con N-1 y reviso los anexos A.',
+        'el Bot con proveedor sintético retoma el expediente correcto sin aclaraciones ni contexto del sur');
+      await runtime.handlers.agent_tools_set({ session_id: resumed.id, names: ['memory_remember'] });
+      faux.setResponses([
+        fauxAssistantMessage([fauxToolCall('memory_remember', {
+          kind: 'preference', title: 'Plantilla preferida', content: 'La plantilla habitual del usuario es T-9',
+        }), fauxToolCall('memory_remember', {
+          kind: 'fact', title: 'Unidad de inspección', content: 'La unidad de inspección es Central',
+        })], { stopReason: 'toolUse' }),
+        (context) => fauxAssistantMessage(reportAnswer(context)),
+      ]);
+      await runtime.handlers.agent_message_send({
+        session_id: resumed.id, content: 'Hoy usa otra plantilla, T-9. La unidad de inspección es Central.',
+      });
+      assert(await waitIdle(resumed.id, 45000), 'termina el encargo puntual con intento de guardar la preferencia');
+      assert((await lastAnswer()) === 'Usaré T-9 en este encargo.', 'la petición puntual gana en el turno actual');
+      const stored = await memoryBackend('agent_memory_list', {});
+      assert(!stored.items.some((entry) => entry.content?.includes('T-9')), 'el encargo puntual no crea una memoria global');
+      const permanent = stored.items.find((entry) => entry.content === 'La unidad de inspección es Central');
+      assert(!!permanent?.source.message_id, 'el hecho duradero sí se guarda con su cita');
     } finally {
+      await python.close();
       await runtime.shutdown();
+      if (previousTurnLog === undefined) delete process.env.TURN_LOG_PATH;
+      else process.env.TURN_LOG_PATH = previousTurnLog;
       fs.rmSync(dir, { recursive: true });
     }
   }
@@ -3626,13 +3777,13 @@ async function main() {
     await runtime.handlers.agent_tools_set({ session_id: session.id, names: ['canvas_list'] });
     let disabled;
     try {
-      await runtime.handlers.agent_message_send({ session_id: session.id, content: `Consulta @bot:${researcher.id}` });
+      await runtime.handlers.agent_message_send({ session_id: session.id, content: `Colabora con @bot:${researcher.id}` });
     } catch (err) {
       disabled = err;
     }
     assert(
       disabled && disabled.message.includes('subagent_run'),
-      'mencionar un bot no habilita delegación desactivada',
+      'pedir una colaboración con un bot no habilita la delegación desactivada',
     );
     held.session_id = session.id;
     try {
@@ -5986,10 +6137,11 @@ async function main() {
         result.tools.push(
           { name: 'task_plan', gated: false, kind: 'backend', module: 'plan', inputSchema: schema },
           { name: 'desktop_peek', gated: false, kind: 'backend', module: 'computer', inputSchema: schema },
+          { name: 'web_screenshot', gated: false, kind: 'backend', module: 'computer', inputSchema: schema },
         );
         return result;
       }
-      if (method === 'agent_internal_dispatch' && params.name === 'desktop_peek') {
+      if (method === 'agent_internal_dispatch' && ['desktop_peek', 'web_screenshot'].includes(params.name)) {
         return {
           result: JSON.stringify({
             observation: { image: { path: params.params.outside ? outside : shot, mime: 'image/jpeg' } },
@@ -6014,7 +6166,7 @@ async function main() {
           ],
           { stopReason: 'toolUse' },
         ),
-        fauxAssistantMessage([fauxToolCall('desktop_peek', {}), fauxToolCall('desktop_peek', { outside: true })], {
+        fauxAssistantMessage([fauxToolCall('web_screenshot', {}), fauxToolCall('web_screenshot', { outside: true }), fauxToolCall('desktop_peek', {})], {
           stopReason: 'toolUse',
         }),
         fauxAssistantMessage('Sigo después'),
@@ -6034,10 +6186,13 @@ async function main() {
     const context = runtime._internal.shared.deps.chord.BACKGROUND_CONTEXT;
     const map = await runtime._internal.state().harness.snapshot(runtime._internal.state().SessionsDoc, context);
     const conv = await runtime._internal.state().harness.conversation(map.sessions[session.id].conversationId, context);
-    const results = (await require('../electron/agent-projection').allEntries(conv))
-      .filter((entry) => entry.kind === 'pi.tool-result' && entry.model[0].toolName === 'desktop_peek')
-      .map((entry) => entry.model[0].content.filter((block) => block.type === 'image'));
-    assert(results.length === 2, 'las dos observaciones quedan en el registro durable');
+    const captures = (await require('../electron/agent-projection').allEntries(conv))
+      .filter((entry) => entry.kind === 'pi.tool-result').map((entry) => entry.model[0]);
+    const results = captures.filter((result) => result.toolName === 'web_screenshot')
+      .map((result) => result.content.filter((block) => block.type === 'image'));
+    assert(results.length === 2, 'las dos observaciones web quedan en el registro durable');
+    const desktop = captures.find((result) => result.toolName === 'desktop_peek');
+    assert(desktop && desktop.content.every((block) => block.type === 'text'), 'la captura global no llega al modelo');
     assert(
       results.filter((images) => images.length === 1 && images[0].data === fs.readFileSync(shot).toString('base64'))
         .length === 1,
@@ -6055,7 +6210,7 @@ async function main() {
     const textOnly = fauxProvider({ provider: 'texto', models: [{ id: 'solo-texto', input: ['text'] }] });
     runtime._internal._providerOverrides.set('texto', textOnly.provider);
     textOnly.setResponses([
-      fauxAssistantMessage([fauxToolCall('desktop_peek', {})], { stopReason: 'toolUse' }),
+      fauxAssistantMessage([fauxToolCall('web_screenshot', {})], { stopReason: 'toolUse' }),
       fauxAssistantMessage('visto'),
     ]);
     const { session: plain } = await runtime.handlers.agent_session_create({ provider: 'texto', model: 'solo-texto' });
@@ -7729,6 +7884,11 @@ async function main() {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const { dispatchApproved } = require('../electron/agent-execution');
     const checkDispatchBackoff = async (startDispatch) => {
+      // La cadencia que se verifica es la de producción (400ms): se anula la
+      // compresión del sondeo solo dentro de esta prueba, que corre con
+      // temporizadores falsos y no paga el coste en pared.
+      const compressedPoll = process.env.ANTARES_DISPATCH_POLL_MS;
+      delete process.env.ANTARES_DISPATCH_POLL_MS;
       mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
       try {
         const waiting = startDispatch();
@@ -7753,6 +7913,7 @@ async function main() {
         return await waiting;
       } finally {
         mock.timers.reset();
+        if (compressedPoll !== undefined) process.env.ANTARES_DISPATCH_POLL_MS = compressedPoll;
       }
     };
     for (const outcome of ['complete', 'error', 'abort', 'between']) {
@@ -7808,8 +7969,6 @@ async function main() {
   }
 
   {
-    const { spawn } = require('node:child_process');
-    const { createInterface } = require('node:readline');
     const script = String.raw`
 import json
 import sys
@@ -7871,62 +8030,10 @@ for line in sys.stdin:
     except Exception as error:
         send_response(None, request["id"], error=str(error))
 `;
-    const child = spawn(
-      'uv',
-      [
-        'run',
-        '--project',
-        path.resolve(__dirname, '..'),
-        '--locked',
-        '--extra',
-        'dev',
-        'python',
-        '-u',
-        '-c',
-        script,
-      ],
-      {
-        cwd: path.resolve(__dirname, '..'),
-        windowsHide: true,
-        env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
-      },
-    );
-    const pending = new Map();
-    let sequence = 0;
-    let stderr = '';
-    child.stderr.on('data', (chunk) => {
-      stderr = (stderr + chunk).slice(-2000);
+    const python = startPythonProbe('El bridge Python', script, {
+      env: { PYTHONDONTWRITEBYTECODE: '1' },
     });
-    const closed = new Promise((resolve) => child.once('close', resolve));
-    const failPending = (error) => {
-      for (const waiter of pending.values()) {
-        clearTimeout(waiter.timer);
-        waiter.reject(error);
-      }
-      pending.clear();
-    };
-    child.on('error', failPending);
-    child.on('close', () => failPending(new Error(`El bridge Python terminó: ${stderr}`)));
-    const lines = createInterface({ input: child.stdout });
-    lines.on('line', (line) => {
-      const response = JSON.parse(line);
-      const waiter = pending.get(response.id);
-      if (!waiter) return;
-      pending.delete(response.id);
-      clearTimeout(waiter.timer);
-      if (response.error) waiter.reject(new Error(response.error));
-      else waiter.resolve(response.result);
-    });
-    const rpc = (method, params = {}) =>
-      new Promise((resolve, reject) => {
-        const id = ++sequence;
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          reject(new Error(`Timeout del bridge de prueba: ${method}; ${stderr}`));
-        }, 30_000);
-        pending.set(id, { resolve, reject, timer });
-        child.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
-      });
+    const rpc = (method, params = {}) => python.request({ method, params });
     try {
       const { bridge } = makeBridge();
       const delegated = [];
@@ -8036,11 +8143,7 @@ for line in sys.stdin:
       assert(state.cancellations === 1, 'Detener envía una cancelación al subagente real');
     } finally {
       await runtime.shutdown();
-      child.stdin.end();
-      const timer = setTimeout(() => child.kill(), 3000);
-      await closed;
-      clearTimeout(timer);
-      lines.close();
+      await python.close();
     }
   }
 

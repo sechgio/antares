@@ -1,0 +1,1 @@
+- Al escribir `/` en el chat, la lista de skills aparece al instante: el catálogo se carga al abrir el chat y se actualiza en segundo plano. Abrir la lista o recorrerla con las flechas ya no desplaza la conversación.

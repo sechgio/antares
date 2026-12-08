@@ -76,7 +76,7 @@ async function main() {
             recorded: true,
             plan: {
               goal: params.params && params.params.goal,
-              steps: (params.params && params.params.steps) || [],
+              steps: (params.params?.steps || []).map((step) => ({ id: 'contrastar', ...step })),
             },
           }),
         };
@@ -103,7 +103,7 @@ async function main() {
           goal: 'Cerrar el trimestre',
           steps: [
             { id: 'revisar', title: 'Revisar el contrato', status: 'done', evidence: 'contrato revisado' },
-            { id: 'contrastar', title: 'Contrastar el anexo', status: 'in_progress', dependencies: ['revisar'] },
+            { title: 'Contrastar el anexo', status: 'in_progress', dependencies: ['revisar'] },
           ],
         }),
       ],
@@ -130,6 +130,7 @@ async function main() {
     await until(async () => !(await runtime.handlers.agent_turn_status({ session_id: parent.id })).running);
     const planned = await messages(parent.id);
     assert.equal(planned.plan?.goal, 'Cerrar el trimestre', 'el padre publicó el plan');
+    assert.equal(planned.plan?.steps[1].id, 'contrastar', 'el chat muestra el id asignado por el plan aunque la llamada no lo incluya');
     const state = runtime._internal.state();
     const stored = await state.harness.snapshot(state.PlanDoc, state.ctx);
     assert.equal(stored.plans[parent.id]?.goal, 'Cerrar el trimestre', 'el plan vigente queda en su documento');

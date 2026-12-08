@@ -85,3 +85,17 @@ it('abre Complementos para conectar y, ya conectada, pide continuar una sola vez
   expect(onContinue).toHaveBeenCalledWith('Ya conecté Notion. Continúa con la tarea.');
   expect(screen.getByRole('button', { name: /Enviado/ })).toBeDisabled();
 });
+
+it('pide renovar aunque el catálogo aún indique que la cuenta está conectada', async () => {
+  vi.spyOn(connectionsApi, 'connectionsProviders').mockResolvedValue({ providers: [notion(true)], categories: [] });
+  const onOpen = vi.fn();
+  const onContinue = vi.fn();
+  render(<AgentConnectionRequestCard request={{ provider: 'notion', reauthorize: true }} onOpen={onOpen} onContinue={onContinue} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reconectar' }));
+  expect(onOpen).toHaveBeenCalledWith('notion');
+  expect(screen.queryByRole('button', { name: 'Continuar' })).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: 'Ya renové' }));
+  expect(onContinue).toHaveBeenCalledOnce();
+  act(() => listeners.forEach((listener) => listener('connections.changed', { provider: 'notion', connected: true })));
+  expect(await screen.findByRole('button', { name: 'Enviado' })).toBeDisabled();
+});

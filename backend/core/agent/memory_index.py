@@ -100,6 +100,7 @@ class MemoryIndex:
     def __init__(self, path: Path) -> None:
         self._path = path
         self._conn: sqlite3.Connection | None = None
+        self._signatures: dict[str, str] = {}
         self._failed = False
 
     def close(self) -> None:
@@ -119,6 +120,7 @@ class MemoryIndex:
                     conn.executescript(SCHEMA)
                     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
                     conn.commit()
+                self._signatures = dict(conn.execute("SELECT id, sig FROM memory_fts").fetchall())
                 self._conn = conn
             except sqlite3.Error as err:
                 logger.warning("Índice FTS5 de memoria no disponible; se usa la búsqueda por palabras: %s", err)
@@ -135,7 +137,7 @@ class MemoryIndex:
             return False
         try:
             want = {item_id: _sig(doc) for item_id, doc in docs.items()}
-            have = dict(conn.execute("SELECT id, sig FROM memory_fts").fetchall())
+            have = self._signatures
             stale = [(item_id,) for item_id, sig in have.items() if want.get(item_id) != sig]
             fresh = [item_id for item_id, sig in want.items() if have.get(item_id) != sig]
             if stale or fresh:
@@ -144,6 +146,7 @@ class MemoryIndex:
                     conn.executemany("DELETE FROM memory_vec WHERE id = ?", stale)
                     conn.executemany("INSERT INTO memory_fts (id, sig, title, body) VALUES (?, ?, ?, ?)",
                                      [(i, want[i], docs[i].title, docs[i].body) for i in fresh])
+            self._signatures = want
             return True
         except sqlite3.Error as err:
             logger.warning("No se pudo sincronizar el índice de memoria: %s", err)

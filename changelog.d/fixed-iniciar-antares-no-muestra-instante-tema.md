@@ -1,0 +1,1 @@
+- Al iniciar, Antares ya no muestra un instante el tema elegido para luego cambiar a otro: los cambios de Apariencia se conservan aunque no pulses Guardar, y los controles nativos (selectores, barras de desplazamiento) siguen el modo claro u oscuro de la app en lugar del de Windows.

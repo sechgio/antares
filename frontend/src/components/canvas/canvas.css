@@ -1748,29 +1748,6 @@ body:not([data-canvas-gesture]) .canvas-dot-bg[data-canvas-tool='select']:not([d
   padding-top: 10px;
 }
 
-.canvas-field-control {
-  display: block;
-}
-
-.canvas-field-control .canvas-label {
-  margin-bottom: 5px;
-}
-
-.canvas-field-control .canvas-input {
-  height: 24px;
-  border-color: var(--cv-border);
-  background: color-mix(in srgb, var(--cv-hover) 70%, var(--cv-panel));
-  font-size: var(--font-size-xs);
-}
-
-.canvas-field-control .canvas-input:hover {
-  border-color: var(--cv-border-strong);
-}
-
-.canvas-field-control .canvas-input:focus {
-  background: var(--cv-panel-elevated);
-}
-
 .canvas-topbar-mode {
   z-index: 1;
 }

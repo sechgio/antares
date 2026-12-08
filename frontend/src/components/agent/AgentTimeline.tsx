@@ -10,6 +10,7 @@ import { DiffStats, FileChangeStep, FileDiff } from './FileDiff';
 import { fileChange, parseUnifiedDiff } from './diffLines';
 import type { FileChange } from './diffLines';
 import CopyButton from './CopyButton';
+import ResponseMemoryMenu from './ResponseMemoryMenu';
 import { FileCard } from './ContextChips';
 import { FilePreviewContext } from './filePreviewContext';
 import AgentFileCards from './AgentFileCards';
@@ -437,6 +438,17 @@ function MailDraftContent({ draft }: { draft: MailDraftPreview }) {
   );
 }
 
+function toolRoute(call: AgentToolCall) {
+  if (call.name === 'web_handover') return 'Navegador · Paso manual en la pestaña del encargo';
+  if (call.name.startsWith('web_')) return 'Navegador · Operación sobre una página web';
+  if (call.name.startsWith('cua_')) return 'Escritorio de Windows · Control de la aplicación';
+  if (call.channel === 'cloud' || call.name === 'mcp_call' || call.name.startsWith('mcp_')) {
+    return 'Conector · Operación del servicio';
+  }
+  if (call.name === 'fs_read') return 'Herramienta nativa · Lectura de un archivo local';
+  return null;
+}
+
 function ToolCallStep({ call, verbose }: { call: AgentToolCall; verbose?: boolean }) {
   if ((call.name === 'memory_remember' || call.name === 'procedure_learn') && memoryWriteItem(call)) {
     return <MemoryChangeStep call={call} />;
@@ -447,9 +459,11 @@ function ToolCallStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
     return <FileChangeStep call={call} status={CALL_STATUS_LABEL[call.status] ?? call.status} className={TASK_ROW} />;
   }
   const detail = call.result || null;
+  const route = toolRoute(call);
   const params = Object.keys(call.params).length > 0 ? JSON.stringify(call.params, null, 2) : null;
   const failed = call.status === 'failed';
   const denied = call.status === 'denied';
+  const expandable = !denied && (route || params || detail);
   const live = call.status === 'running';
   const Icon = live ? Loader2 : denied ? Ban : toolIcon(call.name);
   const arg = call.name === 'skills_read' ? skillName(call) : keyArgument(call.params);
@@ -465,14 +479,15 @@ function ToolCallStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
         {CALL_STATUS_LABEL[call.status] ?? call.status}
       </span>
       {live && <Elapsed since={call.started_at} />}
-      {!denied && (params || detail) && <ChevronRight size={14} className="shrink-0 text-[var(--text-muted)] transition-transform duration-200 group-open:rotate-90" aria-hidden="true" />}
+      {expandable && <ChevronRight size={14} className="shrink-0 text-[var(--text-muted)] transition-transform duration-200 group-open:rotate-90" aria-hidden="true" />}
     </>
   );
-  if (denied || (!params && !detail)) return <div className={`group ${TASK_ROW}`}>{row}</div>;
+  if (!expandable) return <div className={`group ${TASK_ROW}`}>{row}</div>;
   return (
     <details className="group" open={verbose || undefined}>
       <summary className={`agent-tool-row ${TASK_ROW} cursor-pointer list-none`}>{row}</summary>
       <div className={`${TASK_BODY} mb-1.5 mt-1 space-y-2`}>
+        {route && <p className="text-sm text-[var(--text-muted)]">{route}</p>}
         {params && <ToolCode label="Entrada">{params}</ToolCode>}
         {detail && (call.status === 'done' && (call.name === 'skills_list' || call.name === 'skills_read')
           ? <SkillOutput method={call.name} result={detail} />
@@ -580,7 +595,7 @@ function liveActivity(entries: ActivityEntry[], planStep: string | null, status:
   return liveStatus(workingPhrase('working'), planStep, status);
 }
 
-function AssistantBubble({ text, streaming = false }: { text: string; streaming?: boolean }) {
+function AssistantBubble({ text, streaming = false, options }: { text: string; streaming?: boolean; options?: ReactNode }) {
   return (
     <div className="agent-answer-row group/answer flex min-w-0 items-start gap-1">
       <div className="agent-message-answer w-fit min-w-0 max-w-full rounded-2xl rounded-bl-md px-3 py-2 text-base leading-relaxed text-[var(--text-primary)]">
@@ -588,7 +603,7 @@ function AssistantBubble({ text, streaming = false }: { text: string; streaming?
       </div>
       {streaming
         ? <span aria-hidden="true" className="agent-answer-copy mt-2 size-5 shrink-0" />
-        : <CopyButton text={text} className="agent-answer-copy mt-2 shrink-0 group-hover/answer:opacity-100" />}
+        : <><CopyButton text={text} className="agent-answer-copy mt-2 shrink-0 group-hover/answer:opacity-100" />{options}</>}
     </div>
   );
 }
@@ -839,6 +854,7 @@ type AssistantTurnProps = {
   sessionId?: string;
   onPanelRespond?: PanelRespond;
   onOpenModule?: (module: string, id?: string) => void;
+  memoryOrigin?: (session: string, message: number) => void;
   view?: TranscriptView;
   agent?: AgentIdentity;
   onUndo?: (callId: string) => Promise<void>;
@@ -925,7 +941,7 @@ function TurnActivity({ messages, compact, entries, view, hideReasoning, ...acti
     planStep={planStepText(turnCalls)} status={modelStatus(turnCalls)} />;
 }
 
-function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, onOpenModule, hideReasoning = false, compact = hideReasoning && view !== 'verbose' }: AssistantTurnProps) {
+function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, onOpenModule, memoryOrigin, hideReasoning = false, compact = hideReasoning && view !== 'verbose' }: AssistantTurnProps) {
   const last = messages[messages.length - 1];
   const answer = last?.content && (!last.tool_calls?.length || last.tool_calls.some((call) => call.name === 'ask_user')) ? last : null;
   const { entries, answered, drafts, connectionIssues } = collectAssistantActivity({
@@ -941,11 +957,14 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
     || entries.some((entry) => entry.kind === 'call' && ['running', 'queued'].includes(entry.call.status));
   const duration = !working && startedAt && last && last.ts > startedAt ? last.ts - startedAt : undefined;
   const activitySteps = hideReasoning ? steps.filter((entry) => entry.kind !== 'reasoning' || entry.streaming) : steps;
+  const options = answer?.id && sessionId && memoryOrigin
+    ? <ResponseMemoryMenu key={`${sessionId}:${answer.id}`} sessionId={sessionId} messageId={answer.id} onOrigin={memoryOrigin} />
+    : undefined;
   return (
     <div className={`agent-trace-in agent-turn group min-w-0 ${compact ? 'agent-turn--compact space-y-1' : 'space-y-2'}`} role="group" aria-label={agent?.name ?? 'Agente'}>
       {compact && messages.map((message, index) => (
         <Fragment key={index}>
-          {message.content?.trim() && <AssistantBubble text={message.content} streaming={!!message.partial} />}
+          {message.content?.trim() && <AssistantBubble text={message.content} streaming={!!message.partial} options={message === answer ? options : undefined} />}
           {sessionId && onPanelRespond && panelEntries.filter((panel) => message.tool_calls?.some((call) => call.id === panel.call_id))
             .map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
         </Fragment>
@@ -961,7 +980,7 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
           <MailDraftContent draft={draft} />
         </section>
       ))}
-      {!compact && answer && <AssistantBubble text={answer.content} streaming={!!answer.partial} />}
+      {!compact && answer && <AssistantBubble text={answer.content} streaming={!!answer.partial} options={options} />}
       {onOpenModule && [...connectionIssues.values()].map(({ provider, error, action }) => (
         <div key={provider} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2">
           <p className="min-w-0 break-words text-base text-[var(--text-secondary)]">{error}</p>
@@ -995,17 +1014,20 @@ function sameAgent(left: AgentIdentity | undefined, right: AgentIdentity | undef
   );
 }
 
+function sameAssistantActions(prev: AssistantTurnProps, next: AssistantTurnProps): boolean {
+  return prev.onUndo === next.onUndo && prev.onPanelRespond === next.onPanelRespond
+    && prev.onOpenModule === next.onOpenModule && prev.memoryOrigin === next.memoryOrigin;
+}
+
 function sameAssistantTurn(prev: AssistantTurnProps, next: AssistantTurnProps): boolean {
   return sameItems(prev.messages, next.messages)
     && sameItems(prev.panels, next.panels)
     && sameItems(prev.pendingQuestions?.items, next.pendingQuestions?.items)
     && prev.pendingQuestions?.onAnswered === next.pendingQuestions?.onAnswered
     && prev.sessionId === next.sessionId
-    && prev.onPanelRespond === next.onPanelRespond
-    && prev.onOpenModule === next.onOpenModule
+    && sameAssistantActions(prev, next)
     && prev.view === next.view
     && sameAgent(prev.agent, next.agent)
-    && prev.onUndo === next.onUndo
     && prev.startedAt === next.startedAt
     && prev.results === next.results
     && prev.compact === next.compact

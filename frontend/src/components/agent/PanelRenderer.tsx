@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useState, type ComponentType, type KeyboardEvent, type ReactNode, type RefCallback } from 'react';
 import { AppWindow, ArrowDown, ArrowRight, ArrowUp, Check, Copy, ExternalLink, Maximize2, Save, Search, Table2, X, type LucideIcon } from 'lucide-react';
-import * as z from 'zod/mini';
 import { agentApi, type AgentPanel, type AgentPanelResponse } from '../../api/agentApi';
 import { useToast } from '../../hooks/useToast';
 import { errorMessage } from '../../utils/errors';
@@ -9,28 +8,19 @@ import ErrorBoundary from '../ui/ErrorBoundary';
 import ThemedSelect from '../ui/ThemedSelect';
 import Toggle from '../ui/Toggle';
 import { PAGE_INLINE_MAX, useAgentPageFrame, type PageAdjustments } from './PageFrame';
+import {
+  parseChoicePanel,
+  parseFormPanel,
+  parsePagePanel,
+  parseTablePanel,
+  type ChoicePanelProps,
+  type FormPanelProps,
+  type PagePanelProps,
+  type TablePanelProps,
+} from './panelSchemas';
 
 export type PanelRespond = (panel: AgentPanel, response: AgentPanelResponse) => Promise<void>;
 type PanelViewProps<P> = { panel: AgentPanel; props: P; sessionId: string; onRespond: PanelRespond };
-
-const choiceSchema = z.object({ prompt: z.string().check(z.minLength(1)), options: z.array(z.string().check(z.minLength(1))).check(z.minLength(1), z.maxLength(12)) });
-const formSchema = z.object({
-  title: z.optional(z.string()),
-  submit_label: z.optional(z.string()),
-  fields: z.array(z.object({
-    name: z.string().check(z.minLength(1)),
-    label: z.string().check(z.minLength(1)),
-    type: z._default(z.enum(['text', 'number', 'textarea', 'select', 'checkbox']), 'text'),
-    options: z.optional(z.array(z.string())),
-    required: z.optional(z.boolean()),
-  })).check(z.minLength(1), z.maxLength(30)),
-});
-const tableSchema = z.object({
-  title: z.optional(z.string()),
-  columns: z.array(z.string()).check(z.minLength(1)),
-  rows: z.array(z.array(z.union([z.string(), z.number(), z.null()]))),
-});
-const pageSchema = z.object({ artifact_id: z.string().check(z.minLength(1)), sha256: z.string().check(z.minLength(1)), title: z.string().check(z.minLength(1)) });
 
 const TABLE_ROW_LIMIT = 500;
 const TABLE_PREVIEW_ROWS = 8;
@@ -74,7 +64,7 @@ function shownOptions(options: string[], answered: boolean, chosen: string | nul
   return answered ? options.filter((option) => option === chosen) : options;
 }
 
-function ChoicePanel({ panel, props, onRespond }: PanelViewProps<z.infer<typeof choiceSchema>>) {
+function ChoicePanel({ panel, props, onRespond }: PanelViewProps<ChoicePanelProps>) {
   const [pending, setPending] = useState<string | null>(null);
   const [other, setOther] = useState('');
   const answered = panel.status === 'answered';
@@ -119,7 +109,7 @@ function ChoicePanel({ panel, props, onRespond }: PanelViewProps<z.infer<typeof 
   </PanelFrame>;
 }
 
-function FormPanel({ panel, props, onRespond }: PanelViewProps<z.infer<typeof formSchema>>) {
+function FormPanel({ panel, props, onRespond }: PanelViewProps<FormPanelProps>) {
   const answered = panel.status === 'answered';
   const initial = panel.response && 'values' in panel.response ? panel.response.values : formDrafts.get(panel.id) ?? {};
   const [values, setValues] = useState<Record<string, string | number | boolean>>(initial);
@@ -228,7 +218,7 @@ function DataTable({ columns, rows, numeric, limit, sort, onSort }: {
   </table>;
 }
 
-export function TablePanel({ props, onCloseFull }: { props: z.infer<typeof tableSchema>; onCloseFull?: () => void }) {
+export function TablePanel({ props, onCloseFull }: { props: TablePanelProps; onCloseFull?: () => void }) {
   const [query, setQuery] = useState('');
   const [full, setFull] = useState(false);
   const [sort, setSort] = useState<TableSort>(null);
@@ -302,7 +292,7 @@ function pagePreview(
   </div>;
 }
 
-function PagePanel({ props, sessionId }: PanelViewProps<z.infer<typeof pageSchema>>) {
+function PagePanel({ props, sessionId }: PanelViewProps<PagePanelProps>) {
   const { addToast } = useToast();
   const [page, setPage] = useState<{ url: string; sha256?: string; design_current?: boolean }>();
   const [selectedRevision, setSelectedRevision] = useState<{ original: string; sha256?: string }>();
@@ -375,18 +365,18 @@ function PagePanel({ props, sessionId }: PanelViewProps<z.infer<typeof pageSchem
   </section>;
 }
 
-function entry<S extends z.ZodMiniType>(schema: S, View: ComponentType<PanelViewProps<z.infer<S>>>) {
+function entry<P>(parse: (input: unknown) => P | null, View: ComponentType<PanelViewProps<P>>) {
   return (panel: AgentPanel, context: Omit<PanelViewProps<unknown>, 'panel' | 'props'>) => {
-    const parsed = schema.safeParse(panel.props);
-    return parsed.success ? <View panel={panel} props={parsed.data} {...context} /> : null;
+    const props = parse(panel.props);
+    return props ? <View panel={panel} props={props} {...context} /> : null;
   };
 }
 
 const PANELS: Record<string, ReturnType<typeof entry>> = {
-  choice: entry(choiceSchema, ChoicePanel),
-  form: entry(formSchema, FormPanel),
-  table: entry(tableSchema, TablePanel),
-  page: entry(pageSchema, PagePanel),
+  choice: entry(parseChoicePanel, ChoicePanel),
+  form: entry(parseFormPanel, FormPanel),
+  table: entry(parseTablePanel, TablePanel),
+  page: entry(parsePagePanel, PagePanel),
 };
 
 export default function PanelRenderer({ panel, sessionId, onRespond }: { panel: AgentPanel; sessionId: string; onRespond: PanelRespond }) {

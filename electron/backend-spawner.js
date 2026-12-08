@@ -1,4 +1,5 @@
 const fs = require('fs');
+const os = require('node:os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
@@ -725,6 +726,7 @@ function _buildChildEnv(isDev = false) {
   }
   env.PYTHONIOENCODING = 'utf-8';
   env.PYTHONUTF8 = '1';
+  env.ANTARES_CANVAS_PDF_TEMP_DIR = os.tmpdir();
   const appContext = getAppContext();
   env.ANTARES_SESSION_ID = appContext.session_id;
   if (appContext.app_version) env.ANTARES_APP_VERSION = appContext.app_version;

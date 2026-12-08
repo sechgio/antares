@@ -1,0 +1,1 @@
+- El tema predeterminado es «Neutro»: grises neutros en claro y oscuro y un acento azul con texto blanco legible. El modo claro y el acento Azul cambian para todos. Un tema oscuro guardado se conserva, y «Slate Modern» sigue disponible como estilo.

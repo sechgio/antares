@@ -2,6 +2,7 @@ import { _invoke, AntaresAPIError } from './core';
 import { createConcurrencyLimiter } from '../utils/concurrency';
 import type { AgentDelegation, AgentRole, AgentRoom } from './agentDelegation';
 import type { AgentPlanStatus } from './agentPlan';
+import type { AgentHandoff, AgentHandoffAction } from './agentHandoff';
 import type { CanvasDocument } from '../components/canvas/types';
 
 export type { AgentPlanStatus } from './agentPlan';
@@ -209,6 +210,7 @@ interface AgentTranscript {
   messages: AgentMessage[];
   running: boolean;
   delegations?: AgentDelegation[];
+  handoffs?: AgentHandoff[];
   plan?: AgentPlan | null;
   resumable?: boolean;
   can_resume?: boolean;
@@ -586,6 +588,25 @@ type EntityMemory = Extract<AgentMemoryItem, { kind: 'entity' }>;
 type AgentMemoryEditFields = Partial<Pick<WorkstreamMemory, 'workstream_status' | 'next_step'>
   & Pick<EntityMemory, 'entity_type' | 'aliases'>>;
 
+export interface AgentMemoryConsultation {
+  id: string;
+  version: number;
+  confidence: 'inferred' | 'confirmed';
+  via: 'context' | 'search';
+  scope?: 'general' | 'bot' | 'shared';
+  title?: string;
+  text?: string;
+  current?: AgentMemoryItem;
+  message_origin?: { session_id: string; message_id: string };
+}
+
+type ConsultedMemoryEdit = { id: string; version: number } & (
+  | { action: 'edit'; content: string }
+  | { action: 'edit'; when: string }
+  | { action: 'edit'; next_step: string }
+  | { action: 'disable' }
+);
+
 export interface AgentSkill {
   id: string;
   name: string;
@@ -708,6 +729,8 @@ export const agentApi = {
     _invoke<{ id: number | null }>('agent_message_origin', { session_id, kind, ref }),
 
   agentRoomsList: (session_id: string) => _invoke<{ rooms: AgentRoom[] }>('agent_rooms_list', { session_id }),
+
+  agentHandoff: (params: AgentHandoffAction) => _invoke<{ accepted: boolean }>('agent_handoff', params),
 
   agentInboxList: () => _invoke<{ needs_you: AgentInboxItem[]; suggestions: AgentInboxSuggestion[] }>('agent_inbox_list'),
 
@@ -865,6 +888,8 @@ export const agentApi = {
   agentProfileDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_profile_delete', { id }),
 
   agentMemoryList: () => _invoke<{ items: AgentMemoryItem[] }>('agent_memory_list'),
+  agentMemoryConsulted: (session_id: string, message_id: number, edit?: ConsultedMemoryEdit) =>
+    _invoke<{ items: AgentMemoryConsultation[] }>('agent_memory_consulted', { session_id, message_id, ...(edit && { edit }) }),
   agentMemoryShare: (id: string, version: number, profile_ids: string[]) =>
     _invoke<{ item: AgentMemoryItem }>('agent_memory_share', { id, version, profile_ids }),
   agentSkillsList: (includeReviewable = false) =>

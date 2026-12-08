@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AntaresAPIError } from '../api/core';
 
 const previewPayloads: Record<string, unknown>[] = [];
 const generatePayloads: Record<string, unknown>[] = [];
@@ -107,6 +108,55 @@ describe('UbicacionesView config sync', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('reuses the Excel upload and hides the previous row image until the new row is ready', async () => {
+    renderView();
+    await uploadExcel();
+    await screen.findByAltText('Ubicacion COD-1');
+    const previousImage = screen.getByAltText('Ubicacion COD-1');
+    const previousResponse = await mockPreview.mock.results.at(-1)!.value;
+    let finishNext: (response: Awaited<ReturnType<typeof mockPreview>>) => void = () => {};
+    mockPreview.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishNext = resolve;
+        }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fila siguiente' }));
+    expect(previousImage).not.toBeInTheDocument();
+    await waitFor(() => expect(mockPreview).toHaveBeenLastCalledWith(expect.objectContaining({ rowIndex: 1 })));
+    finishNext({ ...previousResponse, cod_componente: 'COD-2', row_index: 1 });
+
+    expect(await screen.findByAltText('Ubicacion COD-2')).toBeInTheDocument();
+    expect(window.electronAPI!.fileStagedCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes the geocoded map when its only address is cleared', async () => {
+    localStorage.setItem('antares:ubicaciones:inputMode', 'manual');
+    localStorage.setItem('antares:ubicaciones:geocode', 'true');
+    localStorage.setItem('antares:ubicaciones:manualData', JSON.stringify({ direccion: 'Calle 1' }));
+    renderView();
+    await screen.findByAltText('Ubicacion COD-1');
+
+    fireEvent.change(screen.getByPlaceholderText('Ej. Av. Principal 123'), { target: { value: '' } });
+
+    expect(screen.queryByAltText('Ubicacion COD-1')).not.toBeInTheDocument();
+  });
+
+  it('navigates to a valid row when the first Excel row has no coordinates', async () => {
+    mockPreview.mockRejectedValueOnce(
+      new AntaresAPIError('La fila no tiene coordenadas validas.', -32602, 'VALIDATION_ERROR', { total_filas: 2 }),
+    );
+    renderView();
+    await uploadExcel();
+    await screen.findByText('La fila no tiene coordenadas validas.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fila siguiente' }));
+
+    expect(await screen.findByAltText('Ubicacion COD-1')).toBeInTheDocument();
+    expect(screen.getByText('2 / 2')).toBeInTheDocument();
   });
 
   it('persists design settings across remount', async () => {

@@ -212,23 +212,29 @@ def test_normalize_map_screenshot_trims_left_gutter() -> None:
     assert result.getpixel((0, 100)) == (100, 150, 200)
 
 
-def test_map_cache_key_differs_by_resolution() -> None:
-    preview_key = _map_cache_key(-12.0, -77.0, "vertical", preview=True)
-    export_key = _map_cache_key(-12.0, -77.0, "vertical", preview=False)
-    assert preview_key != export_key
-
-
 @pytest.mark.parametrize("formato", ["vertical", "horizontal"])
-def test_export_fetch_has_wider_geo_footprint_than_preview(formato: str) -> None:
-    preview_capture = _map_capture_size(formato, preview=True)
-    export_capture = _map_capture_size(formato, preview=False)
-    preview_fetch = u_client._cap_fetch_size(*preview_capture)
-    export_fetch = u_client._cap_fetch_size(*export_capture)
+def test_preview_and_export_reuse_the_same_map_extent(formato: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.core.ubicaciones import cache as u_cache
 
-    assert preview_fetch == preview_capture
-    assert max(export_fetch) == u_client._MAP_FETCH_MAX_DIM
-    assert export_fetch[0] > preview_fetch[0]
-    assert export_fetch[1] > preview_fetch[1]
+    latitude, longitude = SAMPLE_DATOS["lat"], SAMPLE_DATOS["lon"]
+    captured_sizes: list[tuple[int, int]] = []
+
+    def fetch(_lat, _lon, width, height, _zoom, **_options):
+        size = u_client._cap_fetch_size(width, height)
+        captured_sizes.append(size)
+        return _fake_map_png(*size, (100, 150, 200))
+
+    u_cache._clear_ubicaciones_caches()
+    monkeypatch.setattr(u_cache, "fetch_static_map", fetch)
+    with (
+        u_composer.render_ubicacion(SAMPLE_DATOS, formato, preview=True) as preview,
+        u_composer.render_ubicacion(SAMPLE_DATOS, formato) as export,
+    ):
+        assert preview.size == _dimensions_for(formato, preview=True)[:2]
+        assert export.size == _dimensions_for(formato)[:2]
+
+    assert _map_cache_key(latitude, longitude, formato, preview=True) == _map_cache_key(latitude, longitude, formato, preview=False)
+    assert captured_sizes == [u_client._cap_fetch_size(*_map_capture_size(formato))]
 
 
 def test_output_pdf_filename_sanitizes_windows_invalid_chars() -> None:

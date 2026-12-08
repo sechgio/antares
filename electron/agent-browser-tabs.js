@@ -1,6 +1,7 @@
 'use strict';
 
 const preview = require('./agent-preview');
+const { randomUUID } = require('node:crypto');
 const {
   redactUrlSecrets,
   browserError,
@@ -52,6 +53,7 @@ let tabSeq = 0;
 let agentOwner = null;
 const tabs = new Map();
 const pendingMouseInputs = new Set();
+const controlEpochs = new WeakMap();
 
 let engineChoice = null;
 let engineLink = null;
@@ -73,11 +75,19 @@ function busyRemaining(tab) {
   return tab ? Math.max(0, tab.lastUserInputAt + USER_INPUT_GRACE_MS - Date.now()) : 0;
 }
 
+function controlIsHeld(tab) {
+  return !!(tab?.userControl || tab?.handover);
+}
+
+function leaseExpired(tab, now) {
+  return !tab?.handover && now - agentOwner.at >= AGENT_LEASE_MS;
+}
+
 function acquireAgent(sessionId, usesCurrentTab) {
   if (!sessionId) return;
+  const tab = tabs.get(AGENT_TAB);
   const now = Date.now();
-  if (!agentOwner || agentOwner.sessionId === sessionId || now - agentOwner.at >= AGENT_LEASE_MS) {
-    const tab = tabs.get(AGENT_TAB);
+  if (!agentOwner || agentOwner.sessionId === sessionId || leaseExpired(tab, now)) {
     if (usesCurrentTab && tab?.sessionId && tab.sessionId !== sessionId) current(AGENT_TAB, sessionId);
     agentOwner = { sessionId, at: now };
     return;
@@ -94,10 +104,14 @@ function acquireAgent(sessionId, usesCurrentTab) {
 }
 
 function release(sessionId) {
-  disposeEphemeral(sessionId, tabs.get(AGENT_TAB));
+  const tab = tabs.get(AGENT_TAB);
+  if (handoverPending(sessionId)) {
+    tab.handover.lose();
+    setUserControl(false, AGENT_TAB);
+  }
+  disposeEphemeral(sessionId, tab);
   cancelSessionDownload(sessionId);
-  if (!agentOwner || !sessionId || agentOwner.sessionId !== sessionId) return;
-  agentOwner = null;
+  if (agentOwner?.sessionId === sessionId) agentOwner = null;
 }
 
 function switchAgentPartition(partition) {
@@ -333,34 +347,69 @@ function dock(bounds, hidden = false) {
 
 function setUserControl(value, id = activeTab) {
   if (!order.includes(id)) throw new Error(`Pestaña no válida: ${id}`);
-  let tab = tabs.get(id);
-  if (!tab) {
-    if (!value) return state();
-    tab = { id, view: null, parent: null, userControl: true, lastUserInputAt: 0, lastBusyNotifyAt: 0 };
-    tabs.set(id, tab);
-    notify('control');
-    return state();
-  }
+  if (!value && !tabs.has(id)) return state();
+  updateControl(tabEntry(id), value);
+  notify('control');
+  return state();
+}
+
+function updateControl(tab, value, resetActivity = false) {
   const returning = tab.userControl && !value;
+  const contents = tabContents(tab);
+  if (value && !tab.userControl && contents) controlEpochs.set(contents, { page_control_epoch: randomUUID() });
   tab.userControl = !!value;
-  if (returning) {
+  if (returning || resetActivity) {
     tab.lastUserInputAt = 0;
     tab.lastBusyNotifyAt = 0;
   }
-  notify('control');
-  return state();
+  if (returning) tab.handover?.resume();
 }
 
 function allowAgent(id = activeTab) {
   if (!order.includes(id)) throw new Error(`Pestaña no válida: ${id}`);
   const tab = tabs.get(id);
-  if (tab) {
-    tab.userControl = false;
-    tab.lastUserInputAt = 0;
-    tab.lastBusyNotifyAt = 0;
-  }
+  if (tab) updateControl(tab, false, true);
   notify('control');
   return state();
+}
+
+function handoverPending(sessionId) {
+  const tab = tabs.get(AGENT_TAB);
+  return !!(sessionId && tab?.sessionId === sessionId && tab.handover);
+}
+
+async function waitForHandover(tab, contents, signal, verify) {
+  const lost = () => browserError(
+    'Se perdió la pestaña. Conserva lo ya confirmado y deja pendiente el paso manual.',
+    'HANDOVER_LOST',
+  );
+  const cancelled = () => browserError(
+    'Se canceló la cesión. El paso manual quedó sin verificar.',
+    'HANDOVER_CANCELLED',
+  );
+  if (signal.aborted) throw cancelled();
+  let handover, onAbort;
+  try {
+    await new Promise((resolve, reject) => {
+      handover = { resume: resolve, lose: () => reject(lost()) };
+      onAbort = () => reject(cancelled());
+      tab.handover = handover;
+      contents.once('destroyed', handover.lose);
+      signal.addEventListener('abort', onAbort, { once: true });
+      activateTab(AGENT_TAB);
+      notify('agent-open');
+    });
+    if (signal.aborted) throw cancelled();
+    if (tabContents(tab) !== contents || !alive(contents)) throw lost();
+    return await verify();
+  } finally {
+    contents.removeListener('destroyed', handover.lose);
+    signal.removeEventListener('abort', onAbort);
+    if (tab.handover === handover) {
+      delete tab.handover;
+      if (tab.userControl) setUserControl(false, AGENT_TAB);
+    }
+  }
 }
 
 function resetUserActivity(id = AGENT_TAB) {
@@ -666,7 +715,11 @@ async function approvalContext(contents, sessionId, profileId) {
     ],
     true,
   );
-  return { page_url: page.url, page_time_origin: page.time_origin };
+  return {
+    page_url: page.url,
+    page_time_origin: page.time_origin,
+    ...controlEpochs.get(contents),
+  };
 }
 
 async function assertInteraction(input) {
@@ -675,17 +728,20 @@ async function assertInteraction(input) {
   }
   const agent = tabs.get(AGENT_TAB);
   let samePage = false;
+  let sameControl = false;
   try {
     const page = await approvalContext(input.contents);
     samePage =
       tabContents(agent) === input.contents &&
       page.page_url === input.expected.page_url &&
       page.page_time_origin === input.expected.page_time_origin;
+    sameControl = page.page_control_epoch === input.expected.page_control_epoch;
   } catch {}
-  const control = !!(agent && agent.userControl);
-  const remaining = control ? 0 : busyRemaining(agent);
-  if (samePage && !control && remaining === 0) return;
-  const error = !samePage
+  const control = controlIsHeld(agent);
+  const remaining = busyRemaining(agent);
+  const changed = !samePage || controlReturned(control, sameControl);
+  if (!changed && !control && remaining === 0) return;
+  const error = changed
     ? browserError(
         'La página cambió o ya no se puede comprobar; vuelve a leerla con web_read y solicita una nueva aprobación',
         'PAGE_CHANGED',
@@ -696,6 +752,10 @@ async function assertInteraction(input) {
       : userBusyError(remaining);
   if (input.sent) error.uncertain = true;
   throw error;
+}
+
+function controlReturned(control, sameControl) {
+  return !control && !sameControl;
 }
 
 async function capture(id = activeTab) {
@@ -813,6 +873,7 @@ module.exports = {
   userControlError,
   userBusyError,
   busyRemaining,
+  controlIsHeld,
   acquireAgent,
   switchAgentPartition,
   tabContents,
@@ -820,6 +881,8 @@ module.exports = {
   notify,
   tabEntry,
   setUserControl,
+  handoverPending,
+  waitForHandover,
   agentTab,
   current,
   approvalContext,

@@ -1,19 +1,13 @@
 #!/usr/bin/env node
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { resolveBun } = require('./lib/resolve-bun');
 
 const ROOT = path.resolve(__dirname, '..');
 const TESTS_DIR = path.join(ROOT, 'tests');
-function resolveBunCommand() {
-  if (process.env.BUN_BIN) return process.env.BUN_BIN;
-  const homeBun = path.join(os.homedir(), '.bun', 'bin', process.platform === 'win32' ? 'bun.exe' : 'bun');
-  if (fs.existsSync(homeBun)) return homeBun;
-  return process.platform === 'win32' ? 'bun.exe' : 'bun';
-}
-const bunCommand = resolveBunCommand();
+const bunCommand = resolveBun();
 
 const CONTRACT_TESTS = [
   'test-version-sync.js',

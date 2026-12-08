@@ -924,6 +924,15 @@ def _memory_revision(params: JsonObject) -> JsonObject:
     return {"revision": _memory().current_revision()}
 
 
+def _memory_templates(memory: _memory_store.MemoryStore, params: JsonObject) -> set[str] | None:
+    if not params.get("incognito") and params.get("memory_scope") != "none" and memory.uses_templates():
+        try:
+            return {str(t["template_id"]) for t in documents.catalog()["templates"]}
+        except Exception:
+            logger.warning("No se pudo leer el catálogo de plantillas; la suspensión por plantilla queda desactivada", exc_info=True)
+    return None
+
+
 @with_locale
 @validate_params("session_id", "text")
 def _memory_context(params: JsonObject) -> JsonObject:
@@ -931,13 +940,6 @@ def _memory_context(params: JsonObject) -> JsonObject:
     tools = raw if isinstance(raw, list) else []
     versions = {str(t["name"]): str(t.get("version") or "") for t in tools if isinstance(t, dict) and t.get("name")}
     memory = _memory()
-    templates: set[str] | None = None
-    if any(item.get("templates") for item in memory.items() if item["status"] == "active"):
-        try:
-            templates = {str(t["template_id"]) for t in documents.catalog()["templates"]}
-        except Exception:
-            logger.warning("No se pudo leer el catálogo de plantillas; la suspensión por plantilla queda desactivada", exc_info=True)
-            templates = None
     raw_accounts = params.get("accounts")
     accounts = {str(k): str(v) for k, v in raw_accounts.items() if v} if isinstance(raw_accounts, dict) else {}
     profile_id = params.get("profile_id")
@@ -952,8 +954,23 @@ def _memory_context(params: JsonObject) -> JsonObject:
     private_memory = params.get("private_memory", True)
     if not isinstance(private_memory, bool):
         raise ValidationError("private_memory debe ser verdadero o falso")
-    return memory.context(str(params["session_id"]), str(params["text"]), versions, templates, accounts, profile_id,
-                          memory_scope, incognito, private_memory)
+    return memory.context(str(params["session_id"]), str(params["text"]), versions, _memory_templates(memory, params), accounts, profile_id,
+                          memory_scope, incognito, private_memory, params.get("work_session_ids"))
+
+
+@with_locale
+@validate_params("session_id", "refs")
+def _memory_consulted(params: JsonObject) -> JsonObject:
+    edit = params.get("edit")
+    if edit and edit.get("action") not in ("edit", "disable"):
+        raise ValidationError("Acción de memoria no válida")
+    try:
+        return {"items": _memory().consulted(
+            params["refs"], session_id=params["session_id"], profile_id=params.get("profile_id"),
+            memory_scope=params.get("memory_scope"), edit=edit,
+        )}
+    except ValueError as err:
+        raise ValidationError(str(err)) from err
 
 
 @with_locale
@@ -1252,6 +1269,7 @@ HANDLERS = {
     "agent_question_answer": _question_answer,
     "agent_panel_respond": _panel_respond,
     "agent_internal_memory_context": _memory_context,
+    "agent_internal_memory_consulted": _memory_consulted,
     "agent_internal_memory_revision": _memory_revision,
     "agent_internal_memory_promote": _memory_promote,
     "agent_internal_memory_flush": _memory_flush,

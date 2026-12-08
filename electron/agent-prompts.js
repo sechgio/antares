@@ -131,15 +131,12 @@ const SYSTEM_PROMPT =
   'Ejecuta lecturas independientes en paralelo. ' +
   'En PowerShell usa -LiteralPath para rutas y comprueba $LASTEXITCODE ' +
   'tras ejecutables nativos antes de encadenar otro paso. Ante retryable o recoverable respeta retry_after_ms. ' +
-  'Internet: web_open abre páginas o búsquedas en un ' +
-  'navegador aislado sin las sesiones del usuario; web_read devuelve el texto y elementos con ref para web_click y web_type. ' +
-  'Escritorio de Windows: desktop_observe captura la pantalla con sus ventanas y controles y sus coordenadas; ' +
-  'desktop_launch, desktop_focus, desktop_click, desktop_type, desktop_key y desktop_scroll actúan y devuelven una captura ' +
-  'nueva que debes revisar antes del siguiente paso. ' +
-  'Para operar aplicaciones prefiere las herramientas cua_: localiza la ventana con cua_list_windows (por título y tamaño, ' +
-  'no la primera), léela con cua_window_state y actúa por element_token, que no mueve el cursor ni quita el foco al usuario. ' +
-  'Cada acción cua_ informa effect: si no confirma el cambio (suspected_noop, refused o unverifiable) no la des por hecha; ' +
-  'vuelve a leer la ventana y prueba otra vía. Inspecciona solo las ventanas necesarias.\n\n' +
+  'Prefiere la operación exacta del conector autorizado (gsheets_read para rangos remotos). Respeta la cuenta indicada. Si hay varias, pregunta. ' +
+  'Para conectar usa connection_request. Para renovar usa la tarjeta. Conserva el encargo. ' +
+  'Usa web_open si se pidió o si el flujo está autorizado y falta la operación. Bloqueo, denegación, cuenta incorrecta e incertidumbre impiden cambiar de vía. ' +
+  'Para pasos sensibles llama a web_handover por separado. Al volver, verifica antes de actuar. Un destino distinto requiere otra aprobación. ' +
+  'Para controles nativos sin otra vía, prefiere las herramientas cua_. Ubica la ventana con cua_list_windows, usa element_token y revisa effect. ' +
+  'Ante suspected_noop relee esa ventana. Evita capturas globales.\n\n' +
   RENDERING_GUIDE +
   '\n\n' +
   'Empieza a trabajar sin narrar la preparación ni la carga de contexto. ' +

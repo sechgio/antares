@@ -859,6 +859,10 @@ export default function AgentView({
           <Suspense fallback={null}>
             <AgentBrowserPanel
               onClose={() => setBrowserOpen(false)}
+              handoverCallId={running && messagesSessionId === sessionId
+                ? messages.flatMap((message) => message.tool_calls ?? [])
+                  .find((call) => call.name === 'web_handover' && call.status === 'running')?.id
+                : undefined}
               onAnnotate={
                 sessionId
                   ? (files, source, notes) => {

@@ -1,0 +1,1 @@
+- Volantes vuelve a mostrar los logos de fábrica (Sedapal, Acciona) en borradores guardados antes de que cambiara su ubicación; los logos que subiste se conservan.

@@ -62,10 +62,14 @@ function testChangelogCheck() {
 
   const cases = [
     ['A PR without a changelog entry fails even if its HEAD inherited one from the common base', 1],
-    ['A new note under Unreleased passes', 0, changelog.replace('- Nota heredada.', '- Nota nueva.\n- Nota heredada.')],
     [
-      'A substantive edit to an Unreleased note passes',
-      0,
+      'Editing the shared changelog for a normal PR fails',
+      1,
+      changelog.replace('- Nota heredada.', '- Nota nueva.\n- Nota heredada.'),
+    ],
+    [
+      'Editing a pending note in the shared changelog also fails',
+      1,
       changelog.replace('Con detalle.', 'Con información actualizada.'),
     ],
     ['A changelog edit outside Unreleased fails', 1, changelog.replace('Nota publicada.', 'Nota histórica editada.')],
@@ -130,6 +134,44 @@ function testChangelogCheck() {
     shallowResult.status === 1 && shallowResult.stderr.includes('fetch-depth: 0'),
     'Shallow history fails with a fetch-depth hint',
   );
+
+  git('switch', '--quiet', '--detach', forkPoint);
+  write('electron/existing.js', 'module.exports = 3;\n');
+  write('changelog.d/fixed-first-change.md', '- Corrige el primer cambio.\n');
+  const first = commit();
+  assert(runCheck([base, first]).status === 0, 'A new independent changelog note passes');
+  git('switch', '--quiet', '--detach', forkPoint);
+  write('electron/parallel.js', 'module.exports = 4;\n');
+  write('changelog.d/added-second-change.md', '- Describe el segundo cambio.\n');
+  const second = commit();
+  assert(runCheck([first, second]).status === 0, 'A parallel PR supplies its own independent note');
+  const mergedTree = spawnSync('git', ['merge-tree', '--write-tree', first, second], { cwd, encoding: 'utf8' });
+  assert(mergedTree.status === 0, 'The two PRs merge cleanly with their independent changelog notes');
+
+  write('CHANGELOG.md', changelog.replace('- Nota heredada.', '- Nota nueva.\n- Nota heredada.'));
+  assert(runCheck([base, commit()]).status === 1, 'A fragment cannot bypass the ban on editing the shared changelog');
+  git('switch', '--quiet', '--detach', second);
+  write('changelog.d/added-second-change.md', '<!--\n- Nota oculta.\n-->\n');
+  assert(runCheck([base, commit()]).status === 1, 'A hidden fragment cannot satisfy the check');
+  write('changelog.d/added-second-change.md', '- Nota heredada. Con detalle.\n');
+  assert(runCheck([base, commit()]).status === 1, 'A fragment duplicating existing CHANGELOG content fails');
+  git('switch', '--quiet', '--detach', second);
+  write('electron/parallel.js', 'module.exports = 5;\n');
+  assert(runCheck([second, commit()]).status === 1, 'An inherited fragment cannot satisfy the check');
+
+  git('switch', '--quiet', '--detach', first);
+  write('package.json', '{"version":"1.0.1"}\n');
+  assert(runCheck([base, commit()]).status === 1, 'A version bump cannot pass with only a fragment');
+  const release = changelog.replace('### Fixed', '## [1.0.1] — 2026-12-02\n\n### Fixed');
+  write('CHANGELOG.md', release.replace('- Nota heredada.', '- Corrige el primer cambio.\n- Nota heredada.'));
+  assert(runCheck([first, commit()]).status === 1, 'A release must remove each fragment it incorporates');
+  write('CHANGELOG.md', release);
+  git('rm', '--quiet', 'changelog.d/fixed-first-change.md');
+  assert(runCheck([first, commit()]).status === 1, 'A release cannot discard a pending note');
+  write('CHANGELOG.md', release.replace('### Fixed', '### Added\n\n- Corrige el primer cambio.\n\n### Fixed'));
+  assert(runCheck([first, commit()]).status === 1, 'A release must preserve the category of each fragment');
+  write('CHANGELOG.md', release.replace('- Nota heredada.', '- Corrige el primer cambio.\n- Nota heredada.'));
+  assert(runCheck([first, commit()]).status === 0, 'A release can consume a note by including it in the dated section');
 }
 
 function assertSingleWorker(config, label) {

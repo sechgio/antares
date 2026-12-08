@@ -1,0 +1,1 @@
+- Las conversaciones de Agentes se abren más rápido. La lista de conversaciones se solicita al mismo tiempo que se carga la vista. El chat muestra primero los mensajes recientes y el arranque reutiliza la configuración de proveedor y modelo entre conversaciones. El navegador, el editor de Bots y los encargos programados se cargan al abrir sus paneles.

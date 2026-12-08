@@ -11,6 +11,7 @@ function testMarkdownAllowlist() {
   const allowed = [
     'AGENTS.md',
     'CHANGELOG.md',
+    'changelog.d/fixed-mi-cambio.md',
     'docs/adr/0001-x.md',
     '.github/pull_request_template.md',
     'backend/x.py',
@@ -21,10 +22,11 @@ function testMarkdownAllowlist() {
     'CODING_STANDARDS.md',
     'docs/verification/README.md',
     'docs/adr/sub/x.md',
+    'changelog.d/draft-mi-cambio.md',
   ]);
   eq(
     rejected.map((v) => v.file).join(','),
-    'PLAN.md,CODING_STANDARDS.md,docs/verification/README.md,docs/adr/sub/x.md',
+    'PLAN.md,CODING_STANDARDS.md,docs/verification/README.md,docs/adr/sub/x.md,changelog.d/draft-mi-cambio.md',
     'planes, guías retiradas y subcarpetas se rechazan',
   );
 }

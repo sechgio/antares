@@ -1,6 +1,6 @@
 'use strict';
 
-const { shared, ctx, conversation, sessions, bridge } = require('./agent-shared');
+const { shared, ctx, conversation, sessions, bridge, validation } = require('./agent-shared');
 const { promotable, redactSecrets } = require('./agent-compaction');
 
 let dreamCheckAt = 0;
@@ -18,6 +18,7 @@ const CAPTURE_CHECK_MS = 60 * 1000;
 const CAPTURE_MAX_MESSAGES = 40;
 const CAPTURE_MAX_TOKENS = 1400;
 const SECRET_DISCLOSURE = /\b(?:password|contrase[ñn]a|secreto|api[-_ ]?key|token)\s*(?:es\b|[:=])/i;
+const TEMPORARY_REQUEST = /^(?:solo\s+)?(?:hoy|esta vez|por esta vez|para este (?:encargo|mensaje)|en este turno)[,\s]+(?:usa|utiliza|aplica|emplea|cambia|prefiero|quiero)\b/i;
 let capturing = null;
 let captureCheckAt = 0;
 const CAPTURE_PROMPT = [
@@ -244,12 +245,19 @@ async function recentMessages(session) {
   return messages;
 }
 
+function isTemporaryRequest(text, quote = '') {
+  return String(text || '').split(/\n|[.!?]\s+/).some((part) => {
+    const sentence = part.trim();
+    return TEMPORARY_REQUEST.test(sentence) && (sentence.includes(quote) || quote.includes(sentence));
+  });
+}
+
 function citeCandidate(title, quote, evidence) {
   if (!promotable(title, 120) || !promotable(quote, 240)) return undefined;
   const content = quote.trim();
   if (/[?¿]/.test(content)) return undefined;
   const source = evidence.findLast(({ text }) => text.includes(content));
-  return source && { title: title.trim(), content, message_id: source.id };
+  return source && !isTemporaryRequest(source.text, content) && { title: title.trim(), content, message_id: source.id };
 }
 
 async function citedCompactionItems(session, items) {
@@ -264,8 +272,10 @@ async function citedCompactionItems(session, items) {
 async function rememberSource(sessionId, content) {
   const session = (await sessions())[sessionId];
   if (!session || session.deleted || session.incognito || session.delegation) return undefined;
-  const evidence = captureEvidence(await recentMessages(session), session);
-  const citation = citeCandidate('Recuerdo', content, evidence);
+  const messages = await recentMessages(session);
+  const citation = citeCandidate('Recuerdo', content, captureEvidence(messages, session));
+  if (!citation && isTemporaryRequest(messages.findLast((message) => message.role === 'user')?.content))
+    throw validation('La indicación puntual se aplica al encargo. Para guardar otro dato, cita la afirmación duradera del usuario.');
   return citation && { memory_message_id: citation.message_id };
 }
 

@@ -440,6 +440,19 @@ async function tick() {
   }
 }
 
+function nudgeHandoff(id) {
+  const state = shared.state;
+  setImmediate(async () => {
+    try {
+      if (!timer || shared.state !== state) return;
+      await collectDelegations(state, id);
+      const child = (await sessions())[id];
+      if (child?.delegation.status === 'working') await (await conversation(id)).waitForIdle(ctx());
+      if (timer && shared.state === state) await collectDelegations(state, id);
+    } catch {}
+  });
+}
+const tickIntervalMs = () => Math.max(10, Number.parseInt(process.env.ANTARES_AGENT_TICK_MS || '', 10) || 1000);
 function start() {
   if (timer) return;
   claimToken = crypto.randomUUID();
@@ -448,7 +461,7 @@ function start() {
   timer = setInterval(() => {
     shared.state?.keepAwake?.refresh();
     tick().catch((err) => console.warn('[agent] scheduled task failed:', err?.message));
-  }, 1000);
+  }, tickIntervalMs());
   timer.unref?.();
   require('./agent-sheet-watcher').start();
   require('./agent-file-watcher').reset?.();
@@ -475,6 +488,7 @@ async function stop() {
 }
 
 module.exports = {
+  nudgeHandoff,
   listTasks,
   cancelDelegations,
   cancelOrphanedRoutines,

@@ -59,6 +59,7 @@ function transcriptFor(messages: AgentMessage[]): TranscriptState {
     reloadVisibleMessages: noop,
     attention: null,
     plan: null,
+    handoffs: [],
     running: true,
     messagesStale: false,
     pending: [],

@@ -14,6 +14,7 @@ import {
 } from '../../api/agentApi';
 import { onNotify } from '../../api/core';
 import { revealTurn } from './revealTurn';
+import type { AgentHandoff } from '../../api/agentHandoff';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
 import { useLocalStorageState } from '../../hooks/useLocalStorageState';
@@ -35,6 +36,9 @@ const EMPTY_TRANSCRIPT: TranscriptSnapshot = { messages: [], running: false, pen
 export const SESSION_KEY = 'antares-agent-session';
 const VIEW_KEY = 'antares-agent-transcript-view';
 const parseView = (raw: string): TranscriptView => (raw === 'verbose' ? raw : 'normal');
+const readHandoffs = (value: { handoffs?: AgentHandoff[] }) => value.handoffs ?? [];
+const hasActiveDelegations = (delegations: AgentDelegation[], handoffs: AgentHandoff[]) =>
+  delegations.length > 0 || handoffs.some(({ status }) => status === 'pending' || status === 'working');
 
 type OptimisticMessage = { session: string; requestId: string; admitted: boolean; message: AgentMessage };
 
@@ -68,7 +72,10 @@ export function useAgentTranscript({
   const [historySearchOpen, setHistorySearchOpen] = useState(false);
   const [credentialsOpen, setCredentialsOpen] = useState(false);
   const [artifactShelfOpen, setArtifactShelfOpen] = useState(false);
-  const [pendingTaskOrigin, setPendingTaskOrigin] = useState<{ session: string; id: string; kind: 'task' | 'decision' } | null>(null);
+  const [pendingTaskOrigin, setPendingTaskOrigin] = useState<(
+    { session: string; id: string; kind: 'task' | 'decision' } |
+    { session: string; id: number; kind: 'message' }
+  ) | null>(null);
   const historyRequest = useRef(0);
   const loadedEarlier = useRef(false);
   const prependAnchor = useRef<{ node: HTMLElement; top: number } | null>(null);
@@ -92,6 +99,7 @@ export function useAgentTranscript({
   const [pending, setPending] = useState<AgentApproval[]>([]);
   const [running, setRunning] = useState(false);
   const [delegations, setDelegations] = useState<AgentDelegation[]>([]);
+  const [handoffs, setHandoffs] = useState<AgentHandoff[]>([]);
   const [rooms, setRooms] = useState<AgentRoom[]>([]);
   const [plan, setPlan] = useState<AgentPlan | null>(null);
   const [canResume, setCanResume] = useState(false);
@@ -163,6 +171,7 @@ export function useAgentTranscript({
     setQuestions(res.questions ?? []);
     setPanels(res.panels ?? []);
     setDelegations(res.delegations ?? []);
+    setHandoffs(readHandoffs(res));
     setContext(res.context ?? null);
     setUsage(res.usage ?? null);
     setContextWindow(res.context_window ?? null);
@@ -329,8 +338,9 @@ export function useAgentTranscript({
       handoff?.status === 'needs_input' ||
       handoff?.status === 'to_verify',
   );
+  const trackingDelegations = hasActiveDelegations(delegations, handoffs);
   useEffect(() => {
-    const active = Boolean(sessionId) && (running || pending.length > 0 || delegations.length > 0 || handoffPending);
+    const active = Boolean(sessionId) && (running || pending.length > 0 || trackingDelegations || handoffPending);
     if (active && timerRef.current == null) {
       timerRef.current = window.setInterval(() => {
         if (Date.now() - lastLiveUpdate.current >= POLL_MS) void loadMessages(sessionId);
@@ -346,7 +356,7 @@ export function useAgentTranscript({
         timerRef.current = null;
       }
     };
-  }, [sessionId, running, pending.length, delegations.length, handoffPending, loadMessages]);
+  }, [sessionId, running, pending.length, trackingDelegations, handoffPending, loadMessages]);
 
   useLayoutEffect(() => {
     if (atBottomRef.current && !earlier) listRef.current?.scrollTo?.({ top: listRef.current.scrollHeight });
@@ -449,11 +459,12 @@ export function useAgentTranscript({
     }
   };
 
-  useEffect(() => {
+  useEffect(function visitPendingOrigin() {
     if (pendingTaskOrigin?.session !== sessionId || loadingMessages) return;
     setPendingTaskOrigin(null);
-    void jumpToOrigin(pendingTaskOrigin.kind, pendingTaskOrigin.id);
-  }, [pendingTaskOrigin, sessionId, loadingMessages, jumpToOrigin]);
+    if (pendingTaskOrigin.kind === 'message') void visitHistory(pendingTaskOrigin.id);
+    else void jumpToOrigin(pendingTaskOrigin.kind, pendingTaskOrigin.id);
+  }, [pendingTaskOrigin, sessionId, loadingMessages, jumpToOrigin, visitHistory]);
 
   const hasArtifacts = artifacts.some((artifact) => artifact.files.length > 0);
   return {
@@ -483,6 +494,7 @@ export function useAgentTranscript({
     running,
     setRunning,
     delegations,
+    handoffs,
     rooms,
     plan: visiblePlan(plan, messages),
     canResume,
