@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink, Eye, FileText, Globe, LayoutTemplate, Printer, Save, ShieldCheck } from 'lucide-react';
+import { useContext, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, ExternalLink, FileText, Globe, LayoutTemplate, Printer, Save, ShieldCheck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { agentApi, type AgentArtifact, type AgentDocumentArtifact } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
@@ -8,6 +8,7 @@ import Button from '../ui/Button';
 import Input from '../ui/Input';
 import ThemedSelect from '../ui/ThemedSelect';
 import { channelLabel } from './channels';
+import { ArtifactPreviewContext } from './filePreviewContext';
 import ImageGallery from './ImageGallery';
 import PageArtifactCard from './PageArtifactCard';
 
@@ -15,7 +16,7 @@ function ArtifactAction({ label, icon: Icon, title = label, ...props }: {
   label: string; icon: LucideIcon; title?: string; disabled?: boolean; onClick: () => void;
 }) {
   return (
-    <Button size="none" variant="ghost" aria-label={label} title={title} className="size-8 shrink-0" {...props}>
+    <Button size="none" variant="ghost" aria-label={label} title={title} className="size-8 shrink-0 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)]" {...props}>
       <Icon size={15} aria-hidden="true" />
     </Button>
   );
@@ -88,6 +89,7 @@ function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: 
   artifact: AgentDocumentArtifact; sessionId: string; onRefresh: () => void; onOpenModule?: (module: string, id?: string) => void;
 }) {
   const { addToast } = useToast();
+  const openPreview = useContext(ArtifactPreviewContext);
   const [fileIndex, setFileIndex] = useState(0);
   const [page, setPage] = useState(0);
   const [preview, setPreview] = useState('');
@@ -140,32 +142,40 @@ function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: 
   const module = artifact.module || (artifact.family === 'canvas' ? 'canvas' : artifact.family === 'formato' ? 'formatos' : 'previewPanel');
   const id = ['canvas', 'formato'].includes(artifact.family) || (!artifact.module && artifact.family === 'html')
     ? artifact.template_id : artifact.sources?.find((source) => source.ids?.length)?.ids?.[0];
+  const showPreview = () => {
+    if (openPreview) {
+      const sha256 = file.sha256;
+      openPreview({ kind: 'artifact', artifactId: artifact.id, fileIndex, sha256, name: file.name, size: file.size,
+        reviewed: isReviewed, onReviewed: () => { setReviewed(sha256); onRefresh(); } });
+    } else if (preview) setPreview('');
+    else void action('preview');
+  };
   const receiptDetail = receipt ? `${channelLabel(receipt.channel) ?? 'Documentos'} · ${receiptText} · No reversible` : '';
   return (
-    <section aria-label={`Documento ${file.name}`} className="agent-artifact w-full overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-      <div data-open={preview || showPrint ? '' : undefined} className="group flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
-        <span className="agent-artifact-icon flex size-9 shrink-0 flex-col items-center justify-center rounded-lg" aria-hidden="true">
-          <FileText size={15} />
-          <span className="text-2xs font-semibold leading-none tracking-wide">PDF</span>
-        </span>
-        <div className="min-w-0 flex-1 basis-40">
-          <p className="truncate text-sm font-medium leading-snug text-[var(--text-primary)]" title={file.name}>{displayName(file.name)}</p>
-          <p className="flex min-w-0 items-center gap-1 truncate text-xs leading-normal text-[var(--text-muted)]">
-            <span className="shrink-0">{file.pages} pág. · {Math.ceil(file.size / 1024)} KB ·</span>
-            <span className={`shrink-0 ${isReviewed ? 'text-[var(--accent-green)]' : ''}`}>{isReviewed ? 'PDF revisado' : 'Pendiente de revisión'}</span>
-            {receipt && <span role="group" aria-label="Recibo de la acción" title={receiptDetail} className="flex min-w-0 items-center gap-1">
-              <span aria-hidden="true">·</span>
-              <ShieldCheck size={12} className="shrink-0" aria-hidden="true" />
-              <span className="truncate">{receiptText}</span>
-              <span className="sr-only">{receiptDetail}</span>
-            </span>}
-          </p>
-        </div>
-        <Button size="sm" variant="secondary" className="ml-auto" disabled={busy} aria-expanded={!!preview}
-          onClick={() => { if (preview) setPreview(''); else void action('preview'); }}>
-          <Eye size={14} aria-hidden="true" />Vista previa
-        </Button>
-        <div data-reveal-on-hover="true" className="flex shrink-0 items-center gap-0.5">
+    <section aria-label={`Documento ${file.name}`} className="w-full max-w-[560px] overflow-hidden rounded-2xl bg-[var(--bg-elevated)]">
+      <div data-open={preview || showPrint ? '' : undefined} className="group flex min-w-0 items-center gap-1 p-1.5 pr-2">
+        <button type="button" disabled={busy} title={file.name} aria-label={`Previsualizar ${displayName(file.name)}`}
+          aria-expanded={openPreview ? undefined : !!preview} onClick={showPreview}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1.5 text-left transition-colors duration-150 ease-[var(--ease-out)] hover:bg-[var(--bg-input)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)] disabled:cursor-progress">
+          <span className="relative flex size-10 shrink-0 items-start justify-center overflow-hidden rounded-lg bg-[var(--bg-input)] pt-1.5 text-[var(--text-muted)]" aria-hidden="true">
+            <FileText size={18} strokeWidth={1.75} />
+            <span className="absolute inset-x-0 bottom-0 h-2.5 bg-[var(--accent-red)]" />
+          </span>
+          <span className="flex min-w-0 flex-col leading-tight">
+            <span className="truncate text-base font-medium text-[var(--text-primary)]">{displayName(file.name)}</span>
+            <span className="flex min-w-0 items-center gap-1 truncate text-sm text-[var(--text-muted)]">
+              <span className="shrink-0">{file.pages} pág. · {Math.ceil(file.size / 1024)} KB ·</span>
+              <span className={`shrink-0 ${isReviewed ? 'text-[var(--accent-green)]' : ''}`}>{isReviewed ? 'PDF revisado' : 'Pendiente de revisión'}</span>
+              {receipt && <span role="group" aria-label="Recibo de la acción" title={receiptDetail} className="flex min-w-0 items-center gap-1">
+                <span aria-hidden="true">·</span>
+                <ShieldCheck size={12} className="shrink-0" aria-hidden="true" />
+                <span className="truncate">{receiptText}</span>
+                <span className="sr-only">{receiptDetail}</span>
+              </span>}
+            </span>
+          </span>
+        </button>
+        <div data-reveal-on-hover="true" className="flex shrink-0 items-center">
           <ArtifactAction label="Ver PDF en el navegador" icon={Globe} disabled={busy} onClick={() => void action('open_in_browser')} />
           <ArtifactAction label="Abrir PDF" icon={ExternalLink} disabled={busy} onClick={() => void action('open')} />
           {onOpenModule && <ArtifactAction label="Abrir módulo" icon={LayoutTemplate} onClick={() => onOpenModule(module, id)} />}
@@ -174,12 +184,12 @@ function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: 
             title={isReviewed ? 'Imprimir' : 'Revisa la vista previa antes de imprimir'} />
         </div>
       </div>
-      {artifact.files.length > 1 && <div className="px-3 pb-2.5">
+      {artifact.files.length > 1 && <div className="px-3 pb-3">
         <ThemedSelect value={String(fileIndex)} aria-label="Archivo del resultado"
           options={artifact.files.map((item, index) => ({ value: String(index), label: displayName(item.name) }))}
           onChange={(value) => { setFileIndex(Number(value)); setPage(0); setPreview(''); setReviewed(''); }} />
       </div>}
-      {preview && <div className="space-y-2 border-t border-[var(--border-subtle)] bg-[var(--bg-base)] p-2.5">
+      {preview && <div className="space-y-2 border-t border-[var(--border-subtle)] p-3">
         <img src={`data:image/png;base64,${preview}`} alt={`Página ${page + 1} de ${file.name}`} className="max-h-[65vh] w-full object-contain" />
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="ghost" disabled={busy || page === 0} aria-label="Página anterior" onClick={() => void action('preview', page - 1)}><ChevronLeft size={14} /></Button>
@@ -188,7 +198,7 @@ function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: 
           <Button size="sm" disabled={busy || isReviewed} onClick={() => void action('review')}>He revisado este PDF</Button>
         </div>
       </div>}
-      {showPrint && <div className="space-y-2 border-t border-[var(--border-subtle)] p-2.5">
+      {showPrint && <div className="space-y-2 border-t border-[var(--border-subtle)] p-3">
         {!printers.length ? <p className="text-sm text-[var(--text-secondary)]">Añade una impresora en Windows para continuar.</p> : <>
           <ThemedSelect value={printer} onChange={setPrinter} aria-label="Impresora" options={printers.map((item) => ({ value: item.name, label: item.name }))} />
           <div className="grid grid-cols-2 gap-2">

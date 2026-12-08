@@ -52,3 +52,21 @@ def test_generation_repairs_with_the_original_and_keeps_it_if_repair_fails(
     assert len(requests) == 2
     assert requests[1][1]["images"] == images
     assert all(text in requests[1][1]["content"] for text in ("Original", "acorta el título"))
+
+
+def test_generation_sends_only_the_design_tool(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(generate.design_memory, "get_design_memory", lambda: DesignMemory(tmp_path / "m.json"))
+    monkeypatch.setattr(generate, "_review_turn", lambda *_: ("", []))
+    monkeypatch.setattr(generate.ai_providers, "get_provider", lambda _p: {"chat": {"style": "openai_chat", "path": "/chat"}, "base_url": "https://x"})
+    monkeypatch.setattr(generate.ai_providers, "get_config", lambda _p: {})
+    monkeypatch.setattr(generate.agent_chat, "tool_specs", lambda: [{"name": "mcp_deep", "description": "", "inputSchema": {}}])
+    payloads: list[dict[str, Any]] = []
+
+    def post(_url, _headers, payload, _on_delta):
+        payloads.append(payload)
+        call = {"id": "1", "type": "function", "function": {"name": "create_design", "arguments": '{"slides": [{"title": "A"}]}'}}
+        return {"choices": [{"message": {"tool_calls": [call]}}]}
+
+    monkeypatch.setattr(generate.agent_chat, "_post_json", post)
+    generate.generate_design("openai", "Informe", "modelo")
+    assert [tool["function"]["name"] for tool in payloads[0]["tools"]] == ["create_design"]

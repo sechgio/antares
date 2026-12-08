@@ -8,6 +8,7 @@ import type { CanvasLayer } from '../../../types';
 import { PropRow, SectionHeader } from '../shared';
 import type { SectionProps } from '../types';
 import Button from '@/components/ui/Button';
+import { countLabel } from '@/utils/format';
 
 const OP_OPTS: { value: BooleanOpKind; label: string; icon: ComponentType<{ className?: string }> }[] = [
   { value: 'union', label: 'Unión', icon: Combine },
@@ -122,7 +123,7 @@ export default function BooleanMaskSection({
           <>
             <PropRow label="Con">
               {selectedOthers.length > 0 ? (
-                <span className="canvas-boolean-count">{selectedOthers.length} capas</span>
+                <span className="canvas-boolean-count">{countLabel(selectedOthers.length, 'capa', 'capas')}</span>
               ) : (
                 <CanvasSelect
                   aria-label="Capa a combinar"

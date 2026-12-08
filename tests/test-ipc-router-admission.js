@@ -72,6 +72,8 @@ async function run() {
     const event = { sender, senderFrame: frame };
     const fileDialogs = [];
     const restartDialogs = [];
+    const backgrounds = [];
+    const mainWindow = { webContents: sender, destroyed: false, isDestroyed() { return this.destroyed; }, setBackgroundColor: (color) => backgrounds.push(color) };
     const router = loadIpcRouter({
       electron: {
         ipcMain: { handle: (name, listener) => handlers.set(name, listener) },
@@ -80,7 +82,7 @@ async function run() {
           showMessageBox: () => new Promise((resolve) => { restartDialogs.push(resolve); }),
         },
       },
-      windowManager: { getMainWindow: () => ({ webContents: sender }), getIsDev: () => false },
+      windowManager: { getMainWindow: () => mainWindow, getIsDev: () => false },
       backend: {
         getReadyDegraded: () => ({ degraded: false, failedHandlerModules: [] }),
         getHealthStatus: () => ({}),
@@ -119,6 +121,19 @@ async function run() {
     while (restartDialogs.length) restartDialogs.pop()({ response: 1 });
     assert((await competing).error === 'rate_limited', 'a second restart is rate limited');
     assert((await restart).cancelled, 'dismissing the prompt cancels the restart');
+
+    const setBackground = (color, from = event) => handlers.get('window-background')(from, color);
+    assert((await setBackground('#F6F7FB')).handled && backgrounds.at(-1) === '#F6F7FB', 'the window paints the theme base color');
+    for (const invalid of ['red', '#fff', '#12345678', 'rgb(0,0,0)', '#0F172A;x', 42, null]) {
+      assert(!(await setBackground(invalid)).handled, `invalid color ${String(invalid)} is ignored`);
+    }
+    assert(backgrounds.length === 1, 'invalid colors never reach the native window');
+    const foreignFrame = { url: 'https://example.com/' };
+    const untrusted = await setBackground('#000000', { sender: { id: 2, mainFrame: foreignFrame }, senderFrame: foreignFrame }).catch((error) => error);
+    assert(untrusted instanceof Error && backgrounds.length === 1, 'untrusted frames cannot recolor the window');
+    mainWindow.destroyed = true;
+    const afterClose = await setBackground('#000000').catch(() => ({ handled: false }));
+    assert(!afterClose.handled && backgrounds.length === 1, 'a destroyed window is left alone');
   }
 
   {

@@ -1,17 +1,10 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, Info, ShieldCheck, type LucideIcon } from 'lucide-react';
-import { useDialog, type DialogOptions } from '../../hooks/useDialog';
+import { useDialog } from '../../hooks/useDialog';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 
-const DIALOG_ICONS: Record<NonNullable<DialogOptions['type']>, LucideIcon> = {
-  confirm: Info,
-  alert: ShieldCheck,
-  destructive: AlertTriangle,
-};
-
-export function DialogSurface({ children, onClose, onBackdropClose = onClose, labelledBy, role = 'dialog', className = 'max-w-[28rem] p-5', portal = false, closing = false }: {
-  children: ReactNode; onClose: () => void; onBackdropClose?: () => void; labelledBy: string; role?: 'dialog' | 'alertdialog'; className?: string; portal?: boolean; closing?: boolean;
+export function DialogSurface({ children, onClose, onBackdropClose = onClose, labelledBy, role = 'dialog', className = 'max-w-[28rem] p-5', portal = false, closing = false, shadow = true }: {
+  children: ReactNode; onClose: () => void; onBackdropClose?: () => void; labelledBy: string; role?: 'dialog' | 'alertdialog'; className?: string; portal?: boolean; closing?: boolean; shadow?: boolean;
 }) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -29,13 +22,13 @@ export function DialogSurface({ children, onClose, onBackdropClose = onClose, la
 
   const surface = (
     <div ref={overlayRef} data-testid="app-dialog-overlay"
-      data-closing={closing ? 'true' : undefined} aria-hidden={closing ? true : undefined} inert={closing ? true : undefined}
+      data-closing={closing || undefined} aria-hidden={closing} inert={closing}
       className="app-dialog-overlay fixed inset-0 z-modal flex items-center justify-center p-4 animate-fade-in"
       style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 88%, transparent)', backdropFilter: 'blur(6px)' }}
       onClick={(e) => { if (e.target === overlayRef.current) onBackdropClose(); }}>
       <div ref={dialogRef} data-testid="app-dialog" className={`app-dialog-panel w-full rounded-xl animate-scale-in ${className}`}
         tabIndex={-1} style={{ backgroundColor: 'var(--bg-base)', color: 'var(--text-primary)',
-          border: '1px solid color-mix(in srgb, var(--accent-primary) 32%, var(--border-subtle))' }}
+          border: '1px solid var(--border-subtle)', boxShadow: shadow ? 'var(--shadow-lg)' : undefined }}
         role={role} aria-modal="true" aria-labelledby={labelledBy}>
         {children}
       </div>
@@ -71,76 +64,39 @@ export default function Dialog() {
   };
 
   const isDestructive = type === 'destructive';
-  const Icon = DIALOG_ICONS[type];
-  const signal = isDestructive ? 'var(--accent-red)' : 'var(--accent-primary)';
-  const signalHover = isDestructive ? 'var(--accent-red)' : 'var(--accent-primary-hover)';
-  const confirmFg = isDestructive ? 'var(--text-on-danger)' : 'var(--text-on-accent)';
 
   return (
-    <DialogSurface onClose={closeDialog} onBackdropClose={handleCancel} labelledBy="app-dialog-title" role="alertdialog" closing={closing}>
-        <div className="mb-5 flex items-start gap-4">
-          <div
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
-            style={{
-              color: signal,
-              border: `1px solid ${signal}`,
-              backgroundColor: `color-mix(in srgb, ${signal} 12%, var(--bg-surface))`,
-            }}
-          >
-            <Icon size={20} strokeWidth={1.9} />
-          </div>
-          <div className="min-w-0 pt-0.5">
-            <h3
-              id="app-dialog-title"
-              className="text-md font-semibold leading-relaxed"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              {title}
-            </h3>
-            {description && (
-              <p className="mt-1.5 text-base leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                {description}
-              </p>
-            )}
-          </div>
-        </div>
+    <DialogSurface onClose={closeDialog} onBackdropClose={handleCancel} labelledBy="app-dialog-title" role="alertdialog"
+      closing={closing} className="max-w-[26rem] p-5">
+      <h3 id="app-dialog-title" className="text-md font-semibold leading-snug" style={{ color: 'var(--text-primary)' }}>
+        {title}
+      </h3>
+      {description && (
+        <p className="mt-1.5 text-sm leading-relaxed break-words" style={{ color: 'var(--text-secondary)' }}>
+          {description}
+        </p>
+      )}
 
-        <div className="flex items-center justify-end gap-3">
-          {type !== 'alert' && (
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="rounded-md px-4 py-2 text-base font-medium transition-colors"
-              style={{
-                color: 'var(--text-secondary)',
-                backgroundColor: 'var(--bg-elevated)',
-                border: '1px solid var(--border-medium)',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = 'var(--accent-primary)';
-                e.currentTarget.style.color = 'var(--text-primary)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.borderColor = 'var(--border-medium)';
-                e.currentTarget.style.color = 'var(--text-secondary)';
-              }}
-            >
-              {cancelLabel}
-            </button>
-          )}
+      <div className="mt-5 flex items-center justify-end gap-2">
+        {type !== 'alert' && (
           <button
             type="button"
-            onClick={handleConfirm}
-            className="rounded-md px-4 py-2 text-base font-semibold transition-opacity hover:opacity-90"
-            style={{
-              color: confirmFg,
-              backgroundColor: signal,
-              border: `1px solid ${signalHover}`,
-            }}
+            onClick={handleCancel}
+            className="rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-3.5 py-1.5 text-sm font-medium text-[var(--text-primary)] transition-[color,background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-[var(--bg-input)] active:scale-[0.98] motion-reduce:active:scale-100"
           >
-            {confirmLabel}
+            {cancelLabel}
           </button>
-        </div>
+        )}
+        <button
+          type="button"
+          onClick={handleConfirm}
+          className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-[opacity,transform] duration-150 ease-[var(--ease-out)] hover:opacity-90 active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)] ${isDestructive
+            ? 'bg-[var(--danger-fill)] text-[var(--text-on-danger)]'
+            : 'bg-[var(--primary-fill)] text-[var(--text-on-primary)]'}`}
+        >
+          {confirmLabel}
+        </button>
+      </div>
     </DialogSurface>
   );
 }

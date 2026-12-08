@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AgentApproval, AgentMessage, AgentPanel, AgentQuestion } from '../../api/agentApi';
-import { activityText, liveStatus, planStepText } from './statusPhrase';
+import { activityText, liveStatus, modelStatus, planStepText } from './statusPhrase';
 
 type ConversationAttention = { key: string; text: string } & (
   | { kind: 'stale' | 'working' }
   | { kind: 'item'; target: string; action: string }
 );
+
+function isStreaming(messages: AgentMessage[], compact: boolean) {
+  return !compact && messages.some((message) => message.partial);
+}
 
 export function useConversationAttention({
   sessionId,
@@ -33,7 +37,7 @@ export function useConversationAttention({
   const turnStart = messages.map((message) => message.role).lastIndexOf('user') + 1;
   const turnCalls = messages.slice(turnStart).flatMap((message) => message.tool_calls ?? []);
   const activeCall = [...turnCalls].reverse().find((call) => call.status === 'running');
-  const streamingAnswer = messages.some((message) => message.partial && (!compactTranscript || message.content?.trim()));
+  const streaming = isStreaming(messages, compactTranscript);
   const attention: ConversationAttention | null = changingSession
     ? null
     : messagesStale
@@ -53,11 +57,11 @@ export function useConversationAttention({
               action: 'Responder',
             }
           : running
-            ? activeCall || !streamingAnswer
+            ? activeCall || !streaming
               ? {
                   kind: 'working',
                   key: `working:${activeCall?.id ?? 'turn'}`,
-                  text: liveStatus(activityText(activeCall, compactTranscript), planStepText(turnCalls)),
+                  text: liveStatus(activityText(activeCall, compactTranscript), planStepText(turnCalls), modelStatus(turnCalls)),
                 }
               : null
             : openPanel

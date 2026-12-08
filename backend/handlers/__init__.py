@@ -49,6 +49,8 @@ HEAVY_METHOD_DEPS: dict[str, tuple[str, ...]] = {
     "db_fields_update": (),
     "db_import": ("openpyxl",),
     "db_parse_mapping": ("openpyxl",),
+    "design_canvas_export_pdf": ("weasyprint",),
+    "design_canvas_export_png": ("weasyprint", "pymupdf"),
     "design_export_pdf": ("weasyprint",),
     "design_generate": ("weasyprint", "pymupdf"),
     "design_preflight": ("weasyprint", "pymupdf"),

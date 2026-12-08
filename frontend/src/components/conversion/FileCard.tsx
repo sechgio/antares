@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import Thumbnail from '../Thumbnail';
 import Badge from '../ui/Badge';
 import Button from '@/components/ui/Button';
+import MiddleTruncate from '@/components/ui/MiddleTruncate';
 
 interface FileCardProps {
   path: string;
@@ -64,7 +65,7 @@ export default React.memo(function FileCard({ path, selected, isPrimary, onClick
 
         <Button variant="none" size="none"
           onClick={onRemove}
-          className={`absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-primary)] backdrop-blur-sm transition duration-200 hover:bg-[var(--accent-red)] hover:text-[var(--text-on-accent)] shadow-sm ${
+          className={`absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-primary)] backdrop-blur-sm transition duration-200 hover:bg-[var(--danger-fill)] hover:text-[var(--text-on-danger)] shadow-sm ${
             showRemove || isPrimary ? 'opacity-100' : 'opacity-0'
           }`}
           style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 60%, transparent)' }}
@@ -74,8 +75,8 @@ export default React.memo(function FileCard({ path, selected, isPrimary, onClick
 
         <div className={`absolute inset-0 bg-[color:color-mix(in_srgb,var(--accent-primary)_5%,transparent)] transition-opacity duration-200 pointer-events-none ${isPrimary ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`} />
       </div>
-      <div className="px-2.5 py-2 bg-[var(--bg-surface)]">
-        <p className="text-xs font-medium text-[var(--text-primary)] truncate leading-tight">{filename}</p>
+      <div className="px-2 py-1.5 bg-[var(--bg-surface)]">
+        <MiddleTruncate text={filename} className="text-xs font-medium text-[var(--text-primary)] leading-tight" />
       </div>
     </div>
   );

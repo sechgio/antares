@@ -49,7 +49,7 @@ function LogoSlot({
             <div className="absolute inset-0 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity" style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 60%, transparent)' }}>
                <Button variant="none" size="none"
                   onClick={(e) => { e.stopPropagation(); onRemove(); }}
-                  className="p-1.5 rounded-full bg-[color:color-mix(in_srgb,var(--text-primary)_10%,transparent)] text-[var(--text-primary)] hover:bg-[var(--accent-red)] hover:text-[var(--text-on-accent)] transition-colors"
+                  className="p-1.5 rounded-full bg-[color:color-mix(in_srgb,var(--text-primary)_10%,transparent)] text-[var(--text-primary)] hover:bg-[var(--danger-fill)] hover:text-[var(--text-on-danger)] transition-colors"
                   aria-label={`Quitar ${label}`}
                >
                  <X size={14} />

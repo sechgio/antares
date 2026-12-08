@@ -4,7 +4,6 @@ import Sidebar from '../Sidebar';
 import { TAB_DEFINITIONS, type TabId } from '../../../navigation';
 import { ToastProvider } from '../../../hooks/useToast';
 
-const STORAGE_KEY = 'antares_sidebar_expanded';
 const mockSignOut = vi.fn(async () => {});
 const TEST_USER = { id: 'u1', email: 'user@test.com', displayName: 'Test User', isAdmin: false, createdAt: '' };
 let mockUser: typeof TEST_USER | null = TEST_USER;
@@ -22,20 +21,17 @@ vi.mock('../TaskNotificationsBell', () => ({
   ),
 }));
 
-const GROUP_IDS = ['general', 'produccion', 'reportes', 'herramientas', 'agent', 'complementos'];
+const GROUP_IDS = ['general', 'produccion', 'reportes', 'herramientas', 'agent', 'design', 'complementos'];
 
-function renderSidebar(props: {
-  activeTab?: TabId;
-  onTabChange?: (tab: TabId) => void;
-  onPrefetchTab?: (tab: TabId) => void;
-  onOpenSettings?: () => void;
-} = {}) {
-  return render(
+function renderSidebar(props: { activeTab?: TabId; onTabChange?: (tab: TabId) => void; onPrefetchTab?: (tab: TabId) => void; onOpenSettings?: () => void; expanded?: boolean } = {}) {
+  const view = render(
     <ToastProvider>
       <Sidebar activeTab={props.activeTab ?? 'convert'} onTabChange={props.onTabChange ?? vi.fn()}
         onPrefetchTab={props.onPrefetchTab} onOpenSettings={props.onOpenSettings} />
     </ToastProvider>,
   );
+  if (props.expanded ?? true) fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+  return view;
 }
 
 function panel() {
@@ -256,6 +252,18 @@ describe('Sidebar', () => {
     expect(peek).toHaveAttribute('aria-hidden', 'true');
   });
 
+  it('opens Design directly from its own rail entry below Agent', () => {
+    const onTabChange = vi.fn();
+    renderSidebar({ onTabChange });
+
+    const groups = screen.getAllByTestId(/^sidebar-group-/).map((node) => node.dataset.testid);
+    expect(groups.indexOf('sidebar-group-design')).toBe(groups.indexOf('sidebar-group-agent') + 1);
+    fireEvent.click(screen.getByTestId('sidebar-group-reportes'));
+    expect(within(panel()).queryByRole('button', { name: 'Design' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('sidebar-group-design'));
+    expect(onTabChange).toHaveBeenCalledWith('design');
+  });
+
   it('pins the peeked panel from its header button', () => {
     vi.useFakeTimers();
     try {
@@ -303,11 +311,10 @@ describe('Sidebar', () => {
     expect(sidebar).toHaveAttribute('data-expanded', 'true');
   });
 
-  it('persists the collapsed state in localStorage', () => {
-    renderSidebar();
+  it('starts with the panel hidden', () => {
+    renderSidebar({ expanded: false });
 
-    fireEvent.click(screen.getByTestId('sidebar-toggle'));
-    expect(localStorage.getItem(STORAGE_KEY)).toBe('false');
+    expect(screen.getByTestId('app-sidebar')).toHaveAttribute('data-expanded', 'false');
   });
 
   it('calls onTabChange when a navigation item is clicked', () => {

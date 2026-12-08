@@ -248,7 +248,7 @@ async function guardWorkAdmission(session, call, spec, context) {
     return gateBlock({ block: 'La mención identifica un Bot. Para asignarle un paso usa el selector del plan.' });
   const trialRead =
     (spec.kind === 'backend' && spec.delegable === true && !spec.gated) ||
-    ['task_plan', 'task_report'].includes(call.name);
+    ['task_plan', 'status_set', 'task_report'].includes(call.name);
   if (!trialRead) {
     const { harness, TasksDoc } = shared.state;
     const tasks = (await harness.snapshot(TasksDoc, context))?.tasks || {};

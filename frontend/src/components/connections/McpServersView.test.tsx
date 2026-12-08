@@ -20,7 +20,7 @@ beforeEach(() => {
 it('revierte la selección si falla su persistencia y muestra sólo las claves públicas', async () => {
   const toggle = vi.spyOn(mcpApi, 'mcpServerToolSet').mockRejectedValue(new Error('Disco no disponible'));
   render(<McpServersView />);
-  fireEvent.click(await screen.findByRole('button', { name: /1 herramientas/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /1 herramienta(?!s)/ }));
   const group = await screen.findByRole('group', { name: 'Permiso de search' });
   fireEvent.click(within(group).getByRole('button', { name: 'Bloquear' }));
   await waitFor(() => expect(toggle).toHaveBeenCalledWith('s1', 'search', false));
@@ -90,7 +90,7 @@ it('«Permitir» guarda una regla con alcance mcp y la marca de escritura se ve'
   const set = vi.spyOn(agentApi, 'agentPolicyScopedRulesSet').mockImplementation(async (scoped_rules) => ({ rules: {}, scoped_rules, audit: [] }));
   const toggle = vi.spyOn(mcpApi, 'mcpServerToolSet');
   render(<McpServersView />);
-  fireEvent.click(await screen.findByRole('button', { name: /1 herramientas/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /1 herramienta(?!s)/ }));
   const group = await screen.findByRole('group', { name: 'Permiso de create' });
   expect(screen.getByText('Lectura')).toBeInTheDocument();
   expect(screen.getByText('Escritura')).toBeInTheDocument();
@@ -98,4 +98,26 @@ it('«Permitir» guarda una regla con alcance mcp y la marca de escritura se ve'
   await waitFor(() => expect(set).toHaveBeenCalledWith([{ scope: 'mcp', value: 's1/create', decision: 'allow' }]));
   expect(toggle).not.toHaveBeenCalled();
   await waitFor(() => expect(within(group).getByRole('button', { name: 'Permitir' })).toHaveAttribute('aria-pressed', 'true'));
+});
+
+it('filtra la lista por nombre o descripción cuando el servidor publica muchas herramientas', async () => {
+  const tools = Array.from({ length: 9 }, (_, i) => ({ name: `tool_${i}`, description: i === 4 ? 'Borra una tabla' : 'Lee datos', enabled: true }));
+  vi.spyOn(mcpApi, 'mcpServerTools').mockResolvedValue({ tools });
+  render(<McpServersView />);
+  fireEvent.click(await screen.findByRole('button', { name: /1 herramienta(?!s)/ }));
+  const filter = await screen.findByRole('searchbox', { name: 'Filtrar herramientas' });
+  fireEvent.change(filter, { target: { value: 'borra' } });
+  expect(within(screen.getByRole('list', { name: 'Permisos de herramientas' })).getAllByRole('listitem')).toHaveLength(1);
+  expect(screen.getByRole('group', { name: 'Permiso de tool_4' })).toBeInTheDocument();
+  fireEvent.change(filter, { target: { value: 'nada' } });
+  expect(screen.getByText('Ninguna herramienta coincide con «nada»')).toBeInTheDocument();
+  fireEvent.change(filter, { target: { value: '' } });
+  expect(within(screen.getByRole('list', { name: 'Permisos de herramientas' })).getAllByRole('listitem')).toHaveLength(9);
+});
+
+it('la inicial de un servidor que empieza con emoji no parte el carácter', async () => {
+  vi.spyOn(mcpApi, 'mcpServersList').mockResolvedValue({ servers: [{ id: 's2', name: ' 🚀 Despliegues', transport: 'http',
+    url: 'https://mcp.example.com', command: '', args: [], secret_keys: [], tools_count: 1 }] });
+  render(<McpServersView />);
+  expect(await screen.findByText('🚀')).toBeInTheDocument();
 });

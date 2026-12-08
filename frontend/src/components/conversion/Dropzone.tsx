@@ -70,11 +70,11 @@ export default function Dropzone({
   }, [handlePaste, onPasteFiles]);
 
   if (totalCount > 0) {
-    const toolbarSeparator = 'mx-1 w-px shrink-0 self-center h-7 bg-[var(--border-subtle)]';
+    const toolbarSeparator = 'mx-1 w-px shrink-0 self-center h-5 bg-[var(--border-subtle)]';
 
     return (
       <div
-        className={`rounded-2xl border transition-colors duration-300 ${
+        className={`rounded-xl border transition-colors duration-300 ${
           dragOver
             ? 'border-[var(--accent-primary)] bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] shadow-[0_0_24px_var(--accent-primary-glow)]'
             : pasting
@@ -84,7 +84,7 @@ export default function Dropzone({
       >
         <div
           data-testid="dropzone-loaded-row"
-          className="flex w-full items-center gap-2 px-5 py-2.5"
+          className="flex w-full flex-wrap items-center gap-x-1 gap-y-1.5 px-2 py-1.5"
         >
           <div
             data-testid="dropzone-secondary-actions"
@@ -111,7 +111,7 @@ export default function Dropzone({
           <div className={`${toolbarSeparator} hidden sm:block`} />
 
           <div className="flex shrink-0 items-center">
-            <Button variant="ghost" size="sm" onClick={onClear} className="text-[var(--accent-red)] hover:text-[var(--accent-red)]">
+            <Button variant="ghost" size="sm" onClick={onClear} className="hover:!text-[var(--accent-red)]">
               <RotateCcw className="h-3.5 w-3.5" />
               Limpiar
             </Button>

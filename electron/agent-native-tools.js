@@ -162,6 +162,7 @@ for (const service of [require('./google-workspace-service'), require('./microso
 
 const WEB = require('./agent-browser').TOOLS;
 const CUA = require('./agent-cua').TOOLS;
+const DESIGN = require('./agent-design-tools').TOOLS;
 const SCRIPT_SPEC = {
   name: SCRIPT_TOOL,
   description: 'Agente · script_run (solo lectura): ejecuta JavaScript en un sandbox sin require, process ni red '
@@ -198,7 +199,7 @@ function spec(name, [label, schema], gated) {
 
 const PROFILE_ONBOARDING_SPEC = {
   name: 'profile_onboarding_save',
-  description: 'Agente · profile_onboarding_save (efecto: requiere aprobación del usuario): guarda la identidad acordada del agente y las preferencias estables del usuario en el perfil de esta conversación. Solo úsala durante la presentación inicial o cuando el usuario pida rehacerla, después de confirmar el contenido exacto. No guarda secretos.',
+  description: 'Agente · profile_onboarding_save (efecto: requiere aprobación del usuario): guarda la identidad acordada del agente y las preferencias estables del usuario en el perfil de esta conversación. Solo úsala durante la presentación inicial o cuando el usuario pida rehacerla, tras mostrar el resumen en el chat; la aprobación del usuario confirma el guardado. No guarda secretos.',
   gated: true,
   kind: 'native',
   module: 'agent',
@@ -206,7 +207,7 @@ const PROFILE_ONBOARDING_SPEC = {
   inputSchema: {
     type: 'object', additionalProperties: false,
     properties: {
-      confirmed: { type: 'boolean', description: 'Debe ser true solo tras confirmación explícita del usuario' },
+      confirmed: { type: 'boolean', description: 'true; la tarjeta de aprobación de esta herramienta es la confirmación explícita del usuario' },
       identity: {
         type: 'object', additionalProperties: false,
         properties: {
@@ -243,6 +244,10 @@ const SPECS = [
   ...Object.entries(WEB).map(([name, [label, schema, gated]]) => ({
     name, module: 'computer', label, gated, kind: 'native', inputSchema: schema,
     description: `Navegador · ${name} (${gated ? 'efecto: requiere aprobación del usuario' : 'solo lectura en el navegador aislado del agente'}): ${label}`,
+  })),
+  ...Object.entries(DESIGN).map(([name, [label, schema]]) => ({
+    name, module: 'design', label, gated: false, kind: 'native', inputSchema: schema,
+    description: `Design · ${name} (solo lectura): ${label}`,
   })),
   ...[...CUA.values()].map(({ name, label, gated, inputSchema }) => ({
     name, module: 'computer', label, gated, kind: 'native', inputSchema,
@@ -391,7 +396,10 @@ async function generateDocument(params, sessionId) {
   return { generated: true, saved_paths: saved, artifact_metadata: plan.metadata };
 }
 
+const designTool = (name, params, { sessionId }) =>
+  require('./agent-design-tools').run(name, params, { sessionId, dir: `${draftsDir(sessionId)}.screens` });
 const LOCAL_TOOLS = {
+  ...Object.fromEntries(Object.keys(DESIGN).map((name) => [name, designTool])),
   profile_onboarding_save: (_name, params, { sessionId }) => require('./agent-profiles').saveSessionOnboarding(sessionId, params),
   lease_issue: leaseHttp.runTool,
   http_request: leaseHttp.runTool,

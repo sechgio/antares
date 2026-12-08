@@ -134,20 +134,18 @@ export default function TechnicalReportsApp() {
               <Download size={16} />
               PDF
             </Button>
-            {reports.length > 0 && (
-              <Button
-                variant="none"
-                size="none"
-                className="tr-split-toggle"
-                onClick={toggleExportMenu}
-                disabled={busy}
-                aria-expanded={exportMenuOpen}
-                aria-haspopup="menu"
-                aria-label="Opciones de exportación"
-              >
-                <ChevronDown size={14} />
-              </Button>
-            )}
+            <Button
+              variant="none"
+              size="none"
+              className="tr-split-toggle"
+              onClick={toggleExportMenu}
+              disabled={busy || reports.length === 0}
+              aria-expanded={exportMenuOpen}
+              aria-haspopup="menu"
+              aria-label="Opciones de exportación"
+            >
+              <ChevronDown size={14} />
+            </Button>
           </div>
           {exportMenuOpen &&
             exportMenuPosition &&

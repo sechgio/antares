@@ -42,6 +42,40 @@ describe('PetdexView', () => {
     vi.useRealTimers();
   });
 
+  it('pages the catalog to the cards that fit the available space', async () => {
+    const pets = Array.from({ length: 20 }, (_, i) => ({
+      slug: `pet-${i}`,
+      displayName: `Pet ${i}`,
+      kind: 'creature',
+      submittedBy: 'tester',
+      spritesheetUrl: `https://assets.petdex.dev/pets/pet-${i}/sprite.webp`,
+    }));
+    vi.spyOn(global, 'fetch').mockImplementation(() =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve({ pets }) } as Response),
+    );
+    let resize: ((entries: Array<{ contentRect: { width: number; height: number } }>) => void) | null = null;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: typeof resize) { resize = cb; }
+      observe() {}
+      disconnect() {}
+    });
+
+    render(<PetdexView />);
+    expect(await screen.findByText('Pet 0')).toBeInTheDocument();
+    expect(screen.getByText('Pet 19')).toBeInTheDocument();
+
+    // 448px wide fits 4 cards of 104px + 8px gap; 224px tall fits 2 rows of 108px.
+    act(() => resize?.([{ contentRect: { width: 448, height: 224 } }]));
+
+    expect(screen.getByText('1–8 de 20')).toBeInTheDocument();
+    expect(screen.getByText('1/3')).toBeInTheDocument();
+    expect(screen.queryByText('Pet 8')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+    expect(screen.getByText('Pet 8')).toBeInTheDocument();
+    expect(screen.getByText('9–16 de 20')).toBeInTheDocument();
+  });
+
   it('renders Petdex settings view and loads pets', async () => {
     const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(() =>
       Promise.resolve({

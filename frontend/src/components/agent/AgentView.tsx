@@ -1,7 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentDecisionTarget, AgentFilePreviewTarget, AgentInboxItem } from '../../api/agentApi';
-import { FileForwardContext, FilePreviewContext } from './filePreviewContext';
+import { ArtifactPreviewContext, FileForwardContext, FilePreviewContext, type ArtifactPreviewTarget } from './filePreviewContext';
+import { revealTurn } from './revealTurn';
 import { PanelLeftClose, PanelLeftOpen, Settings2, X } from 'lucide-react';
 import {
   agentApi,
@@ -43,6 +44,7 @@ import { AgentComposer } from './AgentComposer';
 import { AgentMessageQueue, AgentSendReceipts } from './AgentMessageQueue';
 import { AgentTranscript } from './AgentTranscript';
 import { AgentConversationHeader } from './AgentConversationHeader';
+import { forgetTranscript } from './transcriptCache';
 
 export { reuseMessages } from './agentMessageSnapshot';
 
@@ -50,10 +52,10 @@ const AgentFilePreview = lazy(() => import('./AgentFilePreview'));
 const AgentBrowserPanel = lazy(() => import('./AgentBrowserPanel'));
 const ScheduledTasksPanel = lazy(() => import('./ScheduledTasksPanel'));
 const BOT_PANEL_KEY = 'antares.agent.botPanel';
-type ConversationFilePreview = { sessionId: string; target: AgentFilePreviewTarget; page?: number };
+type ConversationFilePreview = { sessionId: string; target: AgentFilePreviewTarget | ArtifactPreviewTarget; page?: number };
 
 function showConversationHero(sessionId: string, messagesSessionId: string, empty: boolean, decisions: AgentInboxItem[]) {
-  return !sessionId || (messagesSessionId === sessionId && empty && decisions.length === 0);
+  return (!sessionId && empty) || (messagesSessionId === sessionId && empty && decisions.length === 0);
 }
 
 function useAgentSidePanels(browserOpen: boolean, filePreview: ConversationFilePreview | null, sessionId: string) {
@@ -96,12 +98,40 @@ function SidebarToggle({ open, onToggle }: { open: boolean; onToggle: () => void
   );
 }
 
+function SidebarRegion({ pinnedSessionId, children }: { pinnedSessionId?: string; children: ReactNode }) {
+  return pinnedSessionId ? null : children;
+}
+
+function ProviderSettingsShortcut({ onConfigure }: { onConfigure?: () => void }) {
+  if (!onConfigure) return null;
+  return (
+    <Button variant="none" size="none" aria-label="Configurar proveedor" onClick={onConfigure}
+      className="absolute left-11 top-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:hidden">
+      <Settings2 size={14} />
+    </Button>
+  );
+}
+
+function hasStarter(profile: AgentProfile, sessionId: string): profile is AgentProfile & { starter: string } {
+  return Boolean(profile.starter && sessionId);
+}
+
+function observeDock(dock: HTMLDivElement | null) {
+  if (!dock || typeof ResizeObserver === 'undefined') return;
+  const conversation = dock.parentElement;
+  const observer = new ResizeObserver(() => conversation?.style.setProperty('--agent-dock-h', `${dock.offsetHeight}px`));
+  observer.observe(dock);
+  return () => observer.disconnect();
+}
+
 export default function AgentView({
   getInitialSessions,
   onConfigureProvider,
   onOpenModule,
+  pinnedSessionId,
 }: {
   active?: boolean;
+  pinnedSessionId?: string;
   getInitialSessions?: () => ReturnType<typeof agentApi.agentSessionsList> | undefined;
   onConfigureProvider?: () => void;
   onOpenModule?: (module: string, id?: string) => void;
@@ -110,7 +140,7 @@ export default function AgentView({
   const { confirm } = useDialog();
   const [providers, setProviders] = useState<AiProviderSpec[]>([]);
   const [sessions, setSessions] = useState<AgentSession[]>([]);
-  const [sessionId, setSessionId] = useState('');
+  const [sessionId, setSessionId] = useState(pinnedSessionId ?? '');
   const sessionSelectionRef = useRef(0);
   const sessionsRequestRef = useRef(0);
   const profileCreationsRef = useRef(new Map<string, Promise<AgentSession | null>>());
@@ -142,7 +172,7 @@ export default function AgentView({
     markRead,
   } = sidebar;
   const agentTools = useAgentTools({ sessionId, addToast });
-  const transcript = useAgentTranscript({ sessionId, addToast });
+  const transcript = useAgentTranscript({ sessionId, addToast, remember: !pinnedSessionId });
   const { needs_you, suggestions: inboxSuggestions, dismiss } = useAgentInbox();
   const [decisionFocus, setDecisionFocus] = useState<{ id: string } | null>(null);
   const chatDecisions = needs_you.filter((decision) => decision.session_id === sessionId);
@@ -158,7 +188,6 @@ export default function AgentView({
     rooms,
     tokenBudget,
     messagesStale,
-    messageCacheRef,
     messagesVersionRef,
     sessionIdRef,
     turns,
@@ -234,11 +263,11 @@ export default function AgentView({
     let active = true;
     void (async () => {
       const restored = await refreshSessions(undefined, getInitialSessions?.());
-      const saved = localStorage.getItem(SESSION_KEY);
+      const saved = pinnedSessionId || localStorage.getItem(SESSION_KEY);
       if (active && sessionSelectionRef.current === 0 && saved && restored?.some((s) => s.id === saved)) setSessionId(saved);
     })();
     return () => { active = false; };
-  }, [getInitialSessions, refreshSessions]);
+  }, [getInitialSessions, refreshSessions, pinnedSessionId]);
 
   useEffect(
     () =>
@@ -352,7 +381,7 @@ export default function AgentView({
       drafts.discard(id);
       restoredDrafts.current.delete(id);
       setPausedQueues((current) => toggleId(current, id, false));
-      messageCacheRef.current.delete(id);
+      forgetTranscript(id);
       const version = messagesVersionRef.current.get(id);
       if (version) version.version += 1;
       else messagesVersionRef.current.set(id, { version: 1, pending: 0 });
@@ -577,6 +606,15 @@ export default function AgentView({
     },
     [sessionId],
   );
+  const previewArtifact = useCallback(
+    (target: ArtifactPreviewTarget) => {
+      if (sessionId) {
+        setBrowserOpen(false);
+        setFilePreview({ sessionId, target });
+      }
+    },
+    [sessionId],
+  );
   const forwardResource = (resource: string) => {
     if (!sessionId) return;
     void queue.attachToDraft(async () =>
@@ -592,7 +630,7 @@ export default function AgentView({
     const turn = document.getElementById(`agent-turn-${turnKey}`);
     const artifact = evidence.kind === 'artifact' && document.getElementById(`agent-artifact-${evidence.ref}`);
     (artifact || turn)?.scrollIntoView({ block: 'nearest' });
-    turn?.focus({ preventScroll: true });
+    revealTurn(turn);
   }, []);
   useEffect(() => {
     if (!pendingEvidence || pendingEvidence.session_id !== sessionId || messagesStale) return;
@@ -621,6 +659,7 @@ export default function AgentView({
 
   return (
     <FilePreviewContext.Provider value={previewResource}>
+    <ArtifactPreviewContext.Provider value={previewArtifact}>
     <FileForwardContext.Provider value={forwardResource}>
       <div
         className="agent-workspace relative flex h-full min-h-0 bg-[var(--bg-surface)]"
@@ -633,6 +672,7 @@ export default function AgentView({
           }
         }}
       >
+        <SidebarRegion pinnedSessionId={pinnedSessionId}>
         <AgentSidebar
           sidebar={sidebar}
           provider={provider}
@@ -647,18 +687,16 @@ export default function AgentView({
           renameSession={renameSession}
           removeSession={removeSession}
         />
+        </SidebarRegion>
 
         <main
           aria-label="Conversación del agente"
           className="agent-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-base)] max-md:pt-9"
         >
-          <SidebarToggle open={sidebarOpen} onToggle={() => setSidebarOpen((open) => !open)} />
-          {onConfigureProvider && (
-            <Button variant="none" size="none" aria-label="Configurar proveedor" onClick={onConfigureProvider}
-              className="absolute left-11 top-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] md:hidden">
-              <Settings2 size={14} />
-            </Button>
-          )}
+          <SidebarRegion pinnedSessionId={pinnedSessionId}>
+            <SidebarToggle open={sidebarOpen} onToggle={() => setSidebarOpen((open) => !open)} />
+          </SidebarRegion>
+          <ProviderSettingsShortcut onConfigure={onConfigureProvider} />
           <AgentConversationHeader
             transcript={transcript}
             agentTools={agentTools}
@@ -675,6 +713,7 @@ export default function AgentView({
             setIncognito={setIncognito}
             setAttentionInboxOpen={setAttentionInboxOpen}
             botPanel={activeProfile ? botPanel : undefined}
+            showActions={!pinnedSessionId}
           />
 
           <AgentTranscript
@@ -701,6 +740,10 @@ export default function AgentView({
             acceptedProposals={sidebar.acceptedProposals}
             onReviewProfile={(proposal) => sidebar.setEditing({ proposal })}
             onOpenProfile={openProfileSession}
+            onOnboarded={(saved) => {
+              sidebar.saveProfile(saved);
+              if (hasStarter(saved, sessionId)) drafts.update(sessionId, () => ({ text: saved.starter }), true);
+            }}
             onContinue={(text) =>
               void queue.sendToSession({
                 session: sessionId,
@@ -711,7 +754,7 @@ export default function AgentView({
               })
             }
           />
-          <div className="mx-auto w-full max-w-[912px] shrink-0 px-4 pb-3">
+          <div ref={observeDock} className="agent-composer-dock absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-[912px] px-4 pb-3">
             {rooms.length > 0 && <RoomRoster rooms={rooms} />}
             {!compactTranscript && (
               <AgentProgress
@@ -725,7 +768,7 @@ export default function AgentView({
               <div
                 role="region"
                 aria-label="Atención del agente"
-                className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-2"
+                className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--agent-panel)] px-3 py-2 shadow-sm"
               >
                 <p className="min-w-0 flex-1 text-base text-[var(--text-secondary)]">{attention.text}</p>
                 <Button
@@ -913,6 +956,7 @@ export default function AgentView({
         <AgentToolsPopover agentTools={agentTools} sessionId={sessionId} />
       </div>
     </FileForwardContext.Provider>
+    </ArtifactPreviewContext.Provider>
     </FilePreviewContext.Provider>
   );
 }

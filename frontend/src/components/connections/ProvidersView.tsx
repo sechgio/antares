@@ -11,8 +11,6 @@ import { ProviderIcon } from './connectionIcons';
 import CustomModelsSection from './CustomModelsSection';
 import { StatusBadge, providerStatusText, providerStatusTone } from './providerStatus';
 
-const STEPS = ['Elige un servicio', 'Obtén su clave y guárdala aquí', 'Pulsa «Probar» para comprobar la conexión'];
-
 interface FormState {
   apiKey: string;
   baseUrl: string;
@@ -138,7 +136,7 @@ export default function ProvidersView() {
 
   if (loading) {
     return (
-      <div className="flex h-full items-center justify-center text-base text-[var(--text-secondary)]">
+      <div className="loading-reveal flex h-full items-center justify-center text-base text-[var(--text-secondary)]">
         Cargando proveedores…
       </div>
     );
@@ -163,27 +161,11 @@ export default function ProvidersView() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-4xl px-4 py-5 sm:px-6">
-        <h2 className="text-md font-semibold text-[var(--text-primary)]">Proveedores</h2>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">
-          Conecta un servicio para usar sus modelos en el Agente y los pasos de IA.
-        </p>
-        <div className="mt-3 flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+      <div className="mx-auto max-w-[880px] px-6 pb-6">
+        <div className="mb-3 flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
           <ShieldCheck size={12} className="shrink-0 text-[var(--accent-green)]" />
           Las claves se guardan cifradas en este equipo.
         </div>
-        <details className="mb-4 mt-2 text-sm text-[var(--text-secondary)]">
-          <summary className="w-fit cursor-pointer rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]">Ayuda de configuración</summary>
-          <div className="mt-2 space-y-2 leading-relaxed">
-            <ol className="list-inside list-decimal space-y-1">
-              {STEPS.map((step) => <li key={step}>{step}</li>)}
-            </ol>
-            <p>Usa una clave de tu cuenta en el servicio. El uso puede tener un coste según tu plan. Para Ollama, instala el servicio y descarga un modelo en tu equipo.</p>
-            <p>El modelo predeterminado se usará en conversaciones nuevas y pasos de IA sin modelo propio. «Probar» consulta el listado de modelos; no genera texto.</p>
-            <p>Para otro proveedor compatible, elige su protocolo y cambia la dirección y el modelo según su documentación.</p>
-          </div>
-        </details>
-
         <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           {builtins.map((p) => {
             const form = forms[p.id];
@@ -257,7 +239,7 @@ export default function ProvidersView() {
                         maxLength={120}
                         spellCheck={false}
                         aria-label={`Modelo ${p.label}`}
-                        placeholder="Nombre exacto del modelo según el servicio"
+                        placeholder="Nombre del modelo"
                       />
                     </label>
                     {p.editable_base_url && (
@@ -276,7 +258,7 @@ export default function ProvidersView() {
                             spellCheck={false}
                             aria-label={`Base URL ${p.label}`}
                           />
-                          <p className="mt-1 text-xs text-[var(--text-muted)]">Dirección base de la API, sin /chat/completions ni /messages. Conserva /v1 si el servicio lo indica. Vacío restaura la dirección original.</p>
+                          <p className="mt-1 text-xs text-[var(--text-muted)]">Vacío restaura la dirección original.</p>
                         </div>
                       </details>
                     )}

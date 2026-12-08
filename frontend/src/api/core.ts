@@ -13,6 +13,7 @@ declare global {
       minimizeWindow: () => Promise<unknown>;
       maximizeWindow: () => Promise<unknown>;
       closeWindow: () => Promise<unknown>;
+      setWindowBackground?: (color: string) => Promise<unknown>;
       autoUpdateCheck: () => Promise<{ success: boolean; reason?: string }>;
       autoUpdateInstall: () => Promise<{ success: boolean; reason?: string }>;
       onAutoUpdateStatus: (callback: (data: { status: string; version: string | null; progress: number; message?: string }) => void) => () => void;

@@ -883,6 +883,9 @@ export const agentApi = {
   agentProfileSave: (p: { routine_template?: AgentProfile['routine_template']; id?: string; proposal_id?: string; name: string; color?: string; mascot?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; house_rules?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; daily_usd?: number | null; proactive?: AgentProactiveSettings; max_routines?: number | null; routine_min_minutes?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: AgentModelRef | null; fallback_models?: AgentModelRef[]; internal_model?: AgentModelRef | null }) =>
     _invoke<{ profile: AgentProfile }>('agent_profile_save', p),
 
+  agentProfileOnboard: (p: { id: string; identity: { name: string; role: string; tone: string }; user: string; description?: string; starter?: string }) =>
+    _invoke<{ profile: AgentProfile }>('agent_profile_onboard', p),
+
   agentProfileDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_profile_delete', { id }),
 
   agentMemoryList: () => _invoke<{ items: AgentMemoryItem[] }>('agent_memory_list'),

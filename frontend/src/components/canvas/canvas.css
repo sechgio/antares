@@ -1343,14 +1343,6 @@ body:not([data-canvas-gesture]) .canvas-dot-bg[data-canvas-tool='select']:not([d
   border-color: var(--cv-border);
 }
 
-.canvas-panel-chrome {
-  transition: width 0.15s ease;
-}
-
-.canvas-panel-chrome[data-resizing='true'] {
-  transition: none;
-}
-
 .canvas-panel-chrome--left,
 .canvas-panel-chrome--right {
   position: relative;
@@ -3145,7 +3137,6 @@ body:not([data-canvas-gesture]) .canvas-dot-bg[data-canvas-tool='select']:not([d
   .canvas-list-row,
   .canvas-page-row,
   .canvas-zoom-trigger,
-  .canvas-panel-chrome,
   .canvas-panel-resizer::after {
     transition: none;
   }
@@ -3160,4 +3151,121 @@ body:not([data-canvas-gesture]) .canvas-dot-bg[data-canvas-tool='select']:not([d
   .canvas-loading-dot {
     animation: none;
   }
+}
+.canvas-find-bar {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: var(--z-float);
+  width: min(380px, calc(100% - 24px));
+  border: 1px solid var(--cv-border-strong);
+  border-radius: var(--radius-xl);
+  background: var(--cv-panel-elevated);
+  box-shadow: var(--cv-shadow-float);
+  color: var(--cv-text);
+  overflow: hidden;
+  animation: canvas-context-menu-in 0.12s ease-out;
+}
+
+.canvas-find-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--cv-border);
+  color: var(--cv-text-muted);
+}
+
+.canvas-find-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: var(--font-size-sm);
+  color: var(--cv-text);
+  outline: none;
+}
+
+.canvas-find-count {
+  flex-shrink: 0;
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--cv-text-muted);
+}
+
+.canvas-find-icon,
+.canvas-find-action {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--cv-text-muted);
+  font-size: var(--font-size-2xs);
+  cursor: pointer;
+}
+
+.canvas-find-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.canvas-find-action {
+  height: 24px;
+  padding: 0 8px;
+  color: var(--cv-text);
+}
+
+.canvas-find-icon:hover:not(:disabled),
+.canvas-find-action:hover:not(:disabled),
+.canvas-find-icon[data-active='true'] {
+  background: var(--cv-hover);
+  color: var(--cv-text);
+}
+
+.canvas-find-icon:disabled,
+.canvas-find-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.canvas-find-list {
+  max-height: min(260px, 40vh);
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.canvas-find-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  padding: 5px 8px;
+  font-size: var(--font-size-sm);
+  color: var(--cv-text);
+  cursor: pointer;
+}
+
+.canvas-find-item:hover,
+.canvas-find-item[data-active='true'] {
+  background: var(--cv-hover);
+}
+
+.canvas-find-item mark {
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--cv-accent) 30%, transparent);
+  color: inherit;
+}
+
+.canvas-find-page {
+  flex-shrink: 0;
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--cv-text-muted);
 }

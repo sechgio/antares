@@ -55,6 +55,16 @@ async function providerInfo(provider) {
   return bridge('agent_internal_provider', { provider });
 }
 
+// A saturated IPC queue is transient: reuse the credentials already loaded instead of failing the turn as an auth error.
+async function freshProviderInfo(record, provider) {
+  try {
+    return await providerInfo(provider);
+  } catch (err) {
+    if (err?.details?.retryable === true && record.info?.provider === provider) return record.info;
+    throw err;
+  }
+}
+
 function sanitizeProviderError(message) {
   let safe = String(message || '');
   for (const record of shared.providers.values()) {
@@ -212,7 +222,7 @@ async function buildProvider(record) {
       apiKey: {
         name: `${providerId} API key`,
         resolve: async () => {
-          const fresh = await providerInfo(providerId);
+          const fresh = await freshProviderInfo(record, providerId);
           for (const secret of [fresh.api_key, ...Object.values(fresh.extra_headers || {})]) record.secrets.add(secret);
           record.info = fresh;
           return {
@@ -425,6 +435,7 @@ module.exports = {
   reasoningLevels,
   thinkingLevelFor,
   providerInfo,
+  freshProviderInfo,
   ensureProvider,
   loadModelRoute,
   beginModelAttempt,

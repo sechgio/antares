@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from html import escape
 
 from backend.core.design.models import LAYOUTS
@@ -76,10 +77,18 @@ def _px_ratio(width_mm: float) -> float:
     return max(0.72, min(1.45, ratio))
 
 
-def _bullets_html(items: list[str]) -> str:
-    if not items:
-        return ""
-    parts = [f"<li>{escape(str(item))}</li>" for item in items if str(item).strip()]
+def _field(name: str, index: int | None = None) -> str:
+    position = "" if index is None else f' data-index="{index}"'
+    return f' data-field="{name}"{position}'
+
+
+def _bullets_html(items: list[str], field: str) -> str:
+    position: Callable[[int], int | None] = (lambda _index: None) if field == "body" else (lambda index: index)
+    parts = [
+        f"<li{_field(field, position(index))}>{escape(str(item))}</li>"
+        for index, item in enumerate(items)
+        if str(item).strip()
+    ]
     return f"<ul>{''.join(parts)}</ul>" if parts else ""
 
 
@@ -92,41 +101,41 @@ def _slide_html(slide: JsonObject, *, notes: bool = False) -> str:
     body = escape(str(slide.get("body") or ""))
     notes_html = ""
     if notes and str(slide.get("notes") or "").strip():
-        notes_html = f'<div class="notes">{escape(str(slide.get("notes") or "").strip())}</div>'
+        notes_html = f'<div class="notes"{_field("notes")}>{escape(str(slide.get("notes") or "").strip())}</div>'
 
     if layout == "title":
-        parts = [f'<div class="title hero-title">{title}</div>'] if title else []
+        parts = [f'<div class="title hero-title"{_field("title")}>{title}</div>'] if title else []
         if subtitle:
-            parts.append(f'<div class="subtitle" style="margin-top:6mm">{subtitle}</div>')
+            parts.append(f'<div class="subtitle"{_field("subtitle")} style="margin-top:6mm">{subtitle}</div>')
         return f'<section class="slide hero">{"".join(parts)}{notes_html}</section>'
 
     if layout == "section":
-        parts = [f'<div class="title">{title}</div>'] if title else []
+        parts = [f'<div class="title"{_field("title")}>{title}</div>'] if title else []
         if subtitle:
-            parts.append(f'<div class="subtitle" style="margin-top:4mm">{subtitle}</div>')
+            parts.append(f'<div class="subtitle"{_field("subtitle")} style="margin-top:4mm">{subtitle}</div>')
         return f'<section class="slide center">{"".join(parts)}{notes_html}</section>'
 
     if layout == "stat":
         value = escape(str(slide.get("statValue") or title))
         label = escape(str(slide.get("statLabel") or subtitle))
-        parts = [f'<div class="stat-value">{value}</div>'] if value else []
+        parts = [f'<div class="stat-value"{_field("statValue")}>{value}</div>'] if value else []
         if label:
-            parts.append(f'<div class="stat-label">{label}</div>')
+            parts.append(f'<div class="stat-label"{_field("statLabel")}>{label}</div>')
         if body:
-            parts.append(f'<div class="body muted" style="margin-top:10mm">{body}</div>')
+            parts.append(f'<div class="body muted"{_field("body")} style="margin-top:10mm">{body}</div>')
         return f'<section class="slide hero">{"".join(parts)}{notes_html}</section>'
 
     if layout == "quote":
         text = escape(str(slide.get("quoteText") or body))
         author = escape(str(slide.get("quoteAuthor") or subtitle))
-        parts = [f'<div class="quote-text">{text}</div>'] if text else []
+        parts = [f'<div class="quote-text"{_field("quoteText")}>{text}</div>'] if text else []
         if author:
-            parts.append(f'<div class="quote-author">{author}</div>')
+            parts.append(f'<div class="quote-author"{_field("quoteAuthor")}>{author}</div>')
         return f'<section class="slide center">{"".join(parts)}{notes_html}</section>'
 
     if layout == "twoColumn":
-        left = _bullets_html(list(slide.get("left") or []))
-        right = _bullets_html(list(slide.get("right") or []))
+        left = _bullets_html(list(slide.get("left") or []), "left")
+        right = _bullets_html(list(slide.get("right") or []), "right")
         columns = ""
         if left or right:
             columns = (
@@ -135,20 +144,22 @@ def _slide_html(slide: JsonObject, *, notes: bool = False) -> str:
                 f"<div>{right}</div>"
                 "</div>"
             )
-        head = f'<div class="title">{title}</div><div style="height:5mm"></div>' if title else ""
-        tail = f'<div class="body" style="margin-top:5mm">{body}</div>' if body else ""
+        head = f'<div class="title"{_field("title")}>{title}</div><div style="height:5mm"></div>' if title else ""
+        tail = f'<div class="body"{_field("body")} style="margin-top:5mm">{body}</div>' if body else ""
         return f'<section class="slide">{head}{columns}{tail}{notes_html}</section>'
 
     if layout == "blank":
-        inner = f'<div class="body">{body}</div>' if body else ""
+        inner = f'<div class="body"{_field("body")}>{body}</div>' if body else ""
         return f'<section class="slide">{inner}{notes_html}</section>'
 
-    head = f'<div class="title">{title}</div><div style="height:5mm"></div>' if title else ""
+    head = f'<div class="title"{_field("title")}>{title}</div><div style="height:5mm"></div>' if title else ""
     items = list(slide.get("bullets") or [])
+    items_field = "bullets"
     if not items and body:
         items = [body]
-    bullets = _bullets_html(items)
-    tail = f'<div class="body" style="margin-top:5mm">{body}</div>' if body and not bullets else ""
+        items_field = "body"
+    bullets = _bullets_html(items, items_field)
+    tail = f'<div class="body"{_field("body")} style="margin-top:5mm">{body}</div>' if body and not bullets else ""
     return f'<section class="slide">{head}{bullets}{tail}{notes_html}</section>'
 
 

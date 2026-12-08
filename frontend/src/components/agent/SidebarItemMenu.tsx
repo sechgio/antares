@@ -217,7 +217,7 @@ export default function SidebarItemMenu({
           menu.toggle();
         }}
         data-reveal-on-hover={revealOnHover}
-        className="absolute right-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)]"
+        className="absolute right-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] data-[reveal-on-hover=true]:right-1 data-[reveal-on-hover=true]:top-1 data-[reveal-on-hover=true]:size-5 data-[reveal-on-hover=true]:rounded-full data-[reveal-on-hover=true]:bg-[var(--bg-base)] data-[reveal-on-hover=true]:shadow-[0_0_0_1px_color-mix(in_srgb,var(--text-primary)_10%,transparent)] data-[reveal-on-hover=true]:hover:bg-[var(--bg-input)] [&[data-reveal-on-hover=true]>svg]:size-3.5"
       >
         <MoreHorizontal size={16} />
       </Button>

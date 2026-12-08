@@ -6,12 +6,13 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { currentTurn, finalAssistant, stepsOf, usageOf, traceUsage, traceMetrics, grantInputs, inputsUnchanged, isolateElectron, launchElectron, exitElectron, observeRequests, mockResponses } = require('./lib/agent-eval-support');
+const { currentTurn, finalAssistant, stepsOf, usageOf, traceUsage, traceMetrics, grantInputs, inputsUnchanged, isolateElectron, launchElectron, exitElectron, observeRequests, mockResponses, summarizeRuns, summaryLines, traceLine, withTaskTools } = require('./lib/agent-eval-support');
 
 const ROOT = path.resolve(__dirname, '..');
+const { sendAndWait } = require('./lib/agent-eval-polling');
+
 const DEFAULT_OUT_DIR = path.join(ROOT, 'benchmarks', 'agent-eval');
 const ANSWER_MAX_CHARS = 4_000;
-const POLL_INTERVAL_MS = 100;
 
 const FIXTURES = path.join(ROOT, 'tests', 'fixtures', 'agent-eval');
 const TASKS = require('../tests/fixtures/agent-eval/scenarios');
@@ -187,18 +188,20 @@ function traceOf(task, {
   const visible = currentTurn(messages, startedAt - 2_000).map((message) => message.content?.trim()).filter(Boolean);
   const wordCount = (text) => (text.match(/[\p{L}\p{N}]+/gu) || []).length;
   const assertionsPassed = assertions.filter((item) => item.pass).length;
+  const success =
+    (task.questionMatches ? status === 'needs_input' : status === 'completed' && visibleAnswer.length > 0) &&
+    !lastError &&
+    assertions.every((item) => item.pass);
   return {
     id: task.id,
     prompt: task.prompt,
     status,
-    success:
-      (task.questionMatches ? status === 'needs_input' : status === 'completed' && visibleAnswer.length > 0) &&
-      !lastError &&
-      assertions.every((item) => item.pass),
+    success,
     assertions,
     assertion_score: assertions.length ? assertionsPassed / assertions.length : null,
     error: lastError || null,
     ...traceMetrics(elapsedMs, approvalWaitMs, rounds, uncachedTokens, costUsd),
+    correct_delivery_ms: success ? elapsedMs - approvalWaitMs : null,
     steps,
     step_count: steps.length,
     ...traceUsage(usage, requestUsage),
@@ -209,83 +212,6 @@ function traceOf(task, {
     answer: visibleAnswer.slice(0, ANSWER_MAX_CHARS),
     started_at: new Date(startedAt).toISOString(),
   };
-}
-
-async function sendAndWait(handlers, sessionId, prompt, timeoutMs, task, attachments) {
-  const sentAt = Date.now();
-  let routineId;
-  if (task.routine) {
-    routineId = await startRoutine(handlers, sessionId, prompt, sentAt);
-  } else {
-    await handlers.agent_message_send({ session_id: sessionId, content: prompt, attachments });
-  }
-  const deadline = sentAt + timeoutMs;
-  let status = { running: true, pending_approvals: [], last_error: null };
-  let outcome = 'timeout';
-  let routine;
-  let finalListing;
-  const approvals = new Set();
-  let approvalWaitMs = 0;
-  while (Date.now() < deadline) {
-    status = await handlers.agent_turn_status({ session_id: sessionId });
-    for (const approval of status.pending_approvals || []) {
-      const submitted = Date.now();
-      approvals.add(approval.id);
-      await handlers.agent_deny({ approval_id: approval.id });
-      approvalWaitMs += Date.now() - Math.max(sentAt, Number(approval.created_at) || submitted);
-    }
-    if (!status.compacting) {
-      if (routineId) routine = await routineStatus(handlers, sessionId, routineId, routine);
-      if (status.last_error) {
-        outcome = 'error';
-        break;
-      }
-      if (!routineId || routine) {
-        const listing = await handlers.agent_messages_list({ session_id: sessionId });
-        const result = listingOutcome(listing, sentAt - 2_000, status.running);
-        if (result) {
-          outcome = result;
-          finalListing = listing;
-          break;
-        }
-      }
-    }
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-  }
-  if (['timeout', 'needs_input'].includes(outcome)) {
-    if (!finalListing && approvals.size && !status.running) outcome = 'approval_denied';
-    await handlers.agent_turn_cancel({ session_id: sessionId });
-  }
-  if (routineId) await handlers.agent_tasks_cancel({ id: routineId });
-  const { messages, usage, questions } = finalListing || await handlers.agent_messages_list({ session_id: sessionId });
-  return { messages, usage, questions, status, outcome, approvals: approvals.size, approvalWaitMs, routine };
-}
-
-async function startRoutine(handlers, sessionId, prompt, sentAt) {
-  const { scheduled } = await handlers.agent_tasks_save({
-    session_id: sessionId,
-    content: prompt,
-    due_at: new Date(sentAt + 3_600_000).toISOString(),
-    every_minutes: 60,
-  });
-  await handlers.agent_tasks_run({ id: scheduled.id });
-  return scheduled.id;
-}
-
-async function routineStatus(handlers, sessionId, routineId, previous) {
-  const { tasks } = await handlers.agent_tasks_list({ session_id: sessionId });
-  const run = tasks.find((task) => task.id === routineId)?.runs.at(-1);
-  if (!run) return previous;
-  if (run.noop) return 'noop';
-  return run.status === 'delivered' ? 'done' : run.status;
-}
-
-function listingOutcome(listing, since, wasRunning) {
-  if (listing.compacting) return null;
-  if (listing.questions?.length) return 'needs_input';
-  if (listing.running) return null;
-  if (listing.resumable || listing.can_resume_summary) return wasRunning ? null : 'incomplete';
-  return finalAssistant(listing.messages, since) ? 'completed' : null;
 }
 
 async function runTask(handlers, task, { provider, model, workspace, timeoutMs, bridge, apiKey, metrics }) {
@@ -360,6 +286,7 @@ async function main() {
     ? args.tasks.map((id) => [...TASKS, ...LEGACY_TASKS].find((task) => task.id === id && (!args.mock || task.mock)))
     : TASKS;
   if (!tasks.length || tasks.some((task) => !task)) throw new Error(`Tarea no disponible: ${args.tasks?.join(',')}\n${usage()}`);
+  let current;
   const apiKey = !args.mock && provider === 'openai' ? process.env.AGENT_EVAL_OPENAI_API_KEY : '';
   delete process.env.AGENT_EVAL_OPENAI_API_KEY;
   const git = gitInfo();
@@ -389,15 +316,15 @@ async function main() {
         throw new Error('El backend local no pudo iniciarse; revisa sus logs.');
       }
     }
-    const { _callBackend } = require('../electron/ipc-router');
+    const backend = withTaskTools(require('../electron/ipc-router')._callBackend, () => current);
     const bridge = async (method, params) => {
-      if (method !== 'agent_internal_provider' || params.provider !== provider) return _callBackend(method, params);
+      if (method !== 'agent_internal_provider' || params.provider !== provider) return backend(method, params);
       if (args.mock) return { style: 'openai_chat', default_model: 'faux-1' };
       if (apiKey) {
         const { providers: { openai } } = require('../shared/ai-providers-catalog.json');
         return { provider, style: openai.chat.style, default_model: openai.chat.default_model, base_url: openai.base_url, api_key: apiKey };
       }
-      return _callBackend(method, params);
+      return backend(method, params);
     };
     meta.model ||= (await bridge('agent_internal_provider', { provider })).default_model;
     if (args.dryRun) {
@@ -416,16 +343,14 @@ async function main() {
     const faux = mock?.fauxProvider({ tokenSize: { min: 5, max: 5 } });
     if (faux) runtime._internal._providerOverrides.set(provider, faux.provider);
     for (const task of tasks) {
+      current = task;
       console.log(`[agent-eval] tarea ${task.id}…`);
       const workspace = fs.mkdtempSync(path.join(dataDir, 'workspace-'));
       faux?.setResponses(mockResponses(task, mock, workspace));
       Object.assign(metrics, { rounds: 0, uncachedTokens: null, costUsd: null, requestUsage: {} });
       const trace = await runTask(runtime.handlers, task, { provider, model: meta.model, workspace, timeoutMs: args.timeout, bridge, apiKey, metrics });
       results.push(trace);
-      console.log(
-        `[agent-eval]   ${trace.success ? 'ok' : 'falló'} (${trace.status}) en ${trace.duration_ms}ms, ` +
-          `${trace.step_count} pasos, ${trace.tokens ?? 'sin uso'} tokens, ${trace.approvals_requested} aprobaciones`,
-      );
+      console.log(traceLine(trace));
       for (const item of trace.assertions) {
         if (!item.pass) console.log(`[agent-eval]   aserción conductual fallida: ${item.id}`);
       }
@@ -456,7 +381,9 @@ async function main() {
     steps: results.reduce((sum, result) => sum + result.step_count, 0),
     tokens: results.reduce((sum, result) => sum + (result.tokens ?? 0), 0),
     approvals_requested: results.reduce((sum, result) => sum + result.approvals_requested, 0),
+    by_task: summarizeRuns(results),
   };
+  console.log(summaryLines(summary.by_task).join('\n'));
   meta.finished_at = new Date().toISOString();
   if (failure) meta.error = failure;
   const stamp = meta.started_at.replace(/[:.]/g, '-');

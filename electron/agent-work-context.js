@@ -23,7 +23,13 @@ function resolveItem(doc, session, text = '') {
   const resume = RESUME.exec(text);
   if (resume) {
     const title = titleWords(resume[1]);
-    const matches = title ? open.filter((item) => ` ${titleWords(item.title)} `.includes(` ${title} `)) : open;
+    const words = title.split(' ');
+    const matches = title
+      ? open.filter((item) => {
+          const itemWords = new Set(titleWords(item.title).split(' '));
+          return words.every((word) => itemWords.has(word));
+        })
+      : open;
     if (matches.length === 1) return { item: matches[0] };
     if (title || matches.length > 1) return { candidates: matches };
   }
@@ -39,9 +45,10 @@ function activeItem(doc, session, text) {
 
 function userCondition(text, correction) {
   const original = /\b(?:original|originales)\b/i.test(text);
-  const edit = /\b(?:modific\w*|edit\w*|sobrescrib\w*|cambi\w*|alter\w*)\b/i.test(text);
+  const edit = /\b(?:modific\w*|edit\w*|sobrescrib\w*|cambi\w*|alter\w*|toc\w*|toqu\w*)\b/i.test(text);
   if (original && edit) {
-    if (/\b(?:no|sin|nunca)\s+(?:se\s+)?(?:modific|edit|sobrescrib|cambi|alter)/i.test(text)) return 'original';
+    if (/\b(?:no|sin|nunca)\s+(?:se\s+|lo\s+)?(?:modific|edit|sobrescrib|cambi|alter|toc|toqu)/i.test(text))
+      return 'original';
     if (/\b(?:ahora|s[ií]|puedes|permito|autor\w*)\b/i.test(text) && !/\b(?:no|sin|nunca)\b/i.test(text))
       return 'original';
   }
@@ -243,7 +250,7 @@ async function turnWork(session, input) {
   if (candidates) return { memorySessions: [], note: 'No se encontró un expediente abierto autorizado con ese título. Pide el título exacto o el número antes de continuar.' };
   if (!item) return {};
   return {
-    query: item.title,
+    query: [item.title, item.description, item.next_step].filter(Boolean).join(' '),
     memorySessions,
     note: [
       `Expediente #${item.number}, versión ${item.version} (${item.status}). Usa esta ficha para continuar y actualizar el trabajo con work_item.`,

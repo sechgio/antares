@@ -92,6 +92,7 @@ try {
     minimizeWindow: () => ipcRenderer.invoke('window-control', 'minimize'),
     maximizeWindow: () => ipcRenderer.invoke('window-control', 'maximize'),
     closeWindow: () => ipcRenderer.invoke('window-control', 'close'),
+    setWindowBackground: (color) => ipcRenderer.invoke('window-background', color),
     autoUpdateCheck: () => ipcRenderer.invoke('auto-update-check'),
     autoUpdateInstall: () => ipcRenderer.invoke('auto-update-install'),
     onAutoUpdateStatus: (callback) => {

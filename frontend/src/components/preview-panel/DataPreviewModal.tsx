@@ -356,8 +356,8 @@ export default function DataPreviewModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 animate-fade-in"
       style={{
-        backgroundColor: "color-mix(in srgb, var(--bg-base) 85%, transparent)",
-        backdropFilter: "blur(8px)",
+        backgroundColor: "color-mix(in srgb, var(--bg-base) 88%, transparent)",
+        backdropFilter: "blur(6px)",
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -368,7 +368,7 @@ export default function DataPreviewModal({
     >
       <div
         ref={modalRef}
-        className={`w-full flex flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-base)] transition-[height,max-width,max-height] duration-200 animate-scale-in ${
+        className={`w-full flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)] shadow-lg transition-[height,max-width,max-height] duration-200 animate-scale-in ${
           isFullScreen
             ? "h-[96vh] max-w-[98vw]"
             : "h-[90vh] max-h-[940px] max-w-[1500px]"

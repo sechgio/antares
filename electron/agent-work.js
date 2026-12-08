@@ -14,7 +14,7 @@ const {
 } = require('./agent-shared');
 
 const NAMES = new Set(['work_item', 'agent_mail', 'look_around', 'skills_guide', 'agent_report']);
-const ON_DEMAND = new Set([...NAMES, 'memory_forget', 'memory_tidy', 'lease_issue', 'http_request']);
+const ON_DEMAND = new Set([...NAMES, ...require('./agent-design-tools').PROJECT_TOOLS, 'memory_forget', 'memory_tidy', 'lease_issue', 'http_request']);
 
 function isInitialTool(name) {
   return !ON_DEMAND.has(name);
@@ -53,7 +53,7 @@ function tool(name, description, properties, required = ['action']) {
 const WORK_ITEM_TOOL = tool(
   'work_item',
   'Expediente del agente. add exige title y done_means. set usa expected_version. ' +
-    'needs_you exige ask. waiting solo con espera externa. done y cancel escriben el diario. ' +
+    'needs_you exige ask y en note su evidencia. waiting solo con espera externa. done y cancel escriben el diario. ' +
     'Guarda condiciones en constraints, decisiones en decisions, pendientes en next_step y obstáculos en blockers. ' +
     'scheduled_task_id enlaza un seguimiento existente. Actualiza la ficha con set si el usuario corrige el encargo. ' +
     'list, show, comment, link, journal.',
@@ -267,7 +267,8 @@ async function deliver(wake, fromName, target) {
       : `Correo ${mail.type} de «${fromName}»`;
   const replyHint =
     wake.kind === 'question'
-      ? `Si te toca responder, usa agent_mail action=reply mail_id=${mail.id}. Después termina el turno.`
+      ? `Si te toca responder, usa agent_mail action=reply mail_id=${mail.id} con el resultado primero; ` +
+        'respondes a ese agente, no al usuario, así que no acuses recibo. Después termina el turno.'
       : 'No hace falta responder.';
   const handoffHint = wake.kind === 'handoff' && mail.item_id
     ? `Consulta el expediente cedido con work_item action=show id=${mail.item_id}.\n`

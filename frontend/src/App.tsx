@@ -12,6 +12,7 @@ import { AuthProvider, useAuth } from './auth/AuthContext';
 import EspaciosAuthSkeleton from './components/espacios/components/EspaciosAuthSkeleton';
 import { subscribeHistoryReexecute } from './components/history/historyEvents';
 import { agentApi } from './api/agentApi';
+import { useTranscriptCacheOwner } from './components/agent/transcriptCache';
 import { api, onNotify } from './api';
 import { acknowledgeCanvasFlush, hasCanvasFlushOwner } from './utils/ackCanvasFlush';
 import { reportFrontendError } from './utils/observability';
@@ -206,6 +207,7 @@ function isRendererToolNotification(method: string, params: unknown): params is 
 function AppContent() {
   const { addToast } = useToast();
   const { user, loading: authLoading } = useAuth();
+  useTranscriptCacheOwner(user);
   const { activeTab, canvasMounted, setCanvasMounted, getInitialAgentSessions, handleTabChange, returnToConversion } =
     useAppNavigation();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -397,7 +399,7 @@ function AppContent() {
               ) : (
                 <Suspense
                   fallback={
-                    <div className="flex h-full items-center justify-center text-base text-[var(--text-muted)]">
+                    <div className="loading-reveal flex h-full items-center justify-center text-base text-[var(--text-muted)]">
                       Cargando...
                     </div>
                   }

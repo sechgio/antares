@@ -3,6 +3,7 @@ export const METHOD_LABELS: Record<string, string> = {
   mail_draft: 'Guardar borrador de correo',
   mail_send: 'Enviar correo',
   task_plan: 'Actualizar el plan del encargo',
+  status_set: 'Mostrar qué está haciendo',
   mcp_status: 'Consultar estado y diagnóstico de MCP',
   shell_output: 'Leer la salida completa de un comando',
   task_schedule: 'Gestionar encargos y cola',

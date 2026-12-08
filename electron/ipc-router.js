@@ -1107,6 +1107,16 @@ function registerIpcHandlers() {
     }
     return { handled: false };
   });
+
+  // Windows pinta este color al redimensionar antes de que el renderer repinte.
+  ipcMain.handle('window-background', async (event, color) => {
+    _requireTrustedSender(event, 'window-background');
+    if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) return { handled: false };
+    const win = getMainWindow();
+    if (!win || win.isDestroyed()) return { handled: false };
+    win.setBackgroundColor(color);
+    return { handled: true };
+  });
 }
 
 module.exports = {

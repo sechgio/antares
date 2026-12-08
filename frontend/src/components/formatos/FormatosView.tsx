@@ -22,8 +22,8 @@ import { saveFeatureHistory } from "../../utils/history";
 import { useToast } from "../../hooks/useToast";
 import { useDialog } from "../../hooks/useDialog";
 import type { FormatInfo, VisualMapping } from "../../types";
-import type { PDFDocumentProxy } from "pdfjs-dist";
 import MappingPreviewPanel from "./MappingPreviewPanel";
+import PdfMultiViewer from "./PdfMultiViewer";
 import MappingColorField from "./MappingColorField";
 import {
   mappingColorCss,
@@ -49,6 +49,7 @@ import { errorMessage } from "@/utils/errors";
 
 const PREVIEW_DEBOUNCE_MS = 400;
 const BUILTIN_FORMAT_COUNT = 3;
+let lastFormatCount = BUILTIN_FORMAT_COUNT;
 const SIMPLE_OVERLAY_DEFAULT_MAPPING: VisualMapping = {
   page: 0,
   x: 500,
@@ -70,258 +71,17 @@ const SIMPLE_OVERLAY_DEFAULT_MAPPING: VisualMapping = {
   blank_mcids: null,
 };
 
-interface PageImg {
-  url: string;
-  pageNum: number;
-}
-
-async function renderPageToUrl(
-  pdf: PDFDocumentProxy,
-  pageNum: number,
-  containerW: number,
-  dpr: number,
-): Promise<string> {
-  const page = await pdf.getPage(pageNum);
-  const unscaled = page.getViewport({ scale: 1 });
-  const scale = Math.min((containerW / unscaled.width) * dpr, 2.5);
-  const viewport = page.getViewport({ scale });
-
-  const canvas = document.createElement("canvas");
-  canvas.width = viewport.width;
-  canvas.height = viewport.height;
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, viewport.width, viewport.height);
-  const renderTask = page.render({ canvasContext: ctx, viewport });
-  await renderTask.promise;
-  return canvas.toDataURL("image/jpeg", 0.88);
-}
-
-function PdfMultiViewer({
-  blob,
-  desde,
-  total,
-  padLen,
-  zoom,
-}: {
-  blob: Blob | null;
-  desde: number;
-  total: number;
-  padLen: number;
-  zoom: number;
-}) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [pageImgs, setPageImgs] = useState<PageImg[]>([]);
-  const [renderingPage, setRenderingPage] = useState(0);
-  const [renderError, setRenderError] = useState<string | null>(null);
-  const [renderKey, setRenderKey] = useState(0);
-  const rafId = useRef(0);
-
-  useEffect(() => {
-    if (!blob) {
-      setPageImgs([]);
-      setRenderingPage(0);
-      setRenderError(null);
-      return;
-    }
-    let cancelled = false;
-    let resolveFrame: (() => void) | null = null;
-    setPageImgs([]);
-    setRenderError(null);
-
-    async function renderAll() {
-      const pdfjs = await ensurePdfJs();
-      const ab = await blob!.arrayBuffer();
-      if (cancelled) return;
-
-      const pdf = await pdfjs.getDocument({ data: new Uint8Array(ab) }).promise;
-      try {
-        if (cancelled) return;
-        const numPages = pdf.numPages;
-        const rawContainerW = (containerRef.current?.clientWidth ?? 1100) - 32;
-        const containerW = Math.max(rawContainerW, 200);
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-
-        for (let i = 1; i <= numPages; i++) {
-          if (cancelled) break;
-          setRenderingPage(i);
-
-          await new Promise<void>((resolve) => {
-            resolveFrame = resolve;
-            rafId.current = requestAnimationFrame(() => {
-              resolveFrame = null;
-              resolve();
-            });
-          });
-
-          if (cancelled) break;
-          const url = await renderPageToUrl(pdf, i, containerW, dpr);
-          if (cancelled) break;
-          setPageImgs((prev) => [...prev, { url, pageNum: i }]);
-        }
-
-        if (!cancelled) setRenderingPage(0);
-      } finally {
-        await pdf.destroy();
-      }
-    }
-
-    renderAll().catch((e) => {
-      if (e?.name !== "RenderingCancelledException") {
-        console.warn("render error", e);
-        if (!cancelled)
-          setRenderError(
-            "No se pudo renderizar. Intenta reintentar o descargar el PDF.",
-          );
-      }
-      if (!cancelled) setRenderingPage(0);
-    });
-
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(rafId.current);
-      resolveFrame?.();
-      setPageImgs([]);
-    };
-  }, [blob, renderKey]);
-
-  const isCapped = total > MAX_PREVIEW_PAGES;
-  const previewCount = Math.min(total, MAX_PREVIEW_PAGES);
-
-  if (renderError && blob) {
-    return (
-      <div
-        ref={containerRef}
-        className="w-full h-full flex flex-col items-center justify-center gap-5 px-8"
-      >
-        <div className="w-16 h-16 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] flex items-center justify-center">
-          <AlertCircle
-            size={32}
-            className="text-[var(--accent-text)] opacity-60"
-          />
-        </div>
-        <div className="text-center space-y-1.5">
-          <p className="text-sm font-medium text-[var(--text-primary)]">
-            No se pudo renderizar la vista previa
-          </p>
-          <p
-            className="text-2xs text-[var(--text-muted)] max-w-[280px] leading-relaxed"
-            style={{ fontFamily: 'var(--app-code-font)' }}
-          >
-            {renderError}
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <Button
-            variant="none"
-            size="none"
-            onClick={() => setRenderKey((value) => value + 1)}
-            className="flex items-center gap-1.5 bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] hover:bg-[color:color-mix(in_srgb,var(--accent-primary)_20%,transparent)] border border-[color:color-mix(in_srgb,var(--accent-primary)_30%,transparent)] text-[var(--accent-text)] rounded-md px-4 py-2 text-2xs tracking-eyebrow transition-colors"
-            style={{ fontFamily: 'var(--app-code-font)' }}
-          >
-            <RefreshCw size={12} />
-            Reintentar
-          </Button>
-          <Button
-            variant="none"
-            size="none"
-            onClick={() => {
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = "preview.pdf";
-              a.click();
-              setTimeout(() => URL.revokeObjectURL(url), 5000);
-            }}
-            className="flex items-center gap-1.5 bg-[var(--bg-elevated)] hover:bg-[var(--bg-input)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-md px-4 py-2 text-2xs tracking-eyebrow transition-colors"
-            style={{ fontFamily: 'var(--app-code-font)' }}
-          >
-            <FileDown size={12} />
-            Descargar PDF
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      ref={containerRef}
-      className="w-full h-full overflow-y-auto flex flex-col"
-      style={{
-        scrollbarWidth: "thin",
-        scrollbarColor: "var(--scrollbar-thumb) transparent",
-      }}
-    >
-      <div className="px-4 pt-2 pb-6 space-y-6 flex flex-col items-center flex-1">
-        {pageImgs.map((p) => (
-          <div
-            key={p.pageNum}
-            className="relative mx-auto bg-paper rounded-xl shadow-lg"
-            style={{ width: `${(zoom / 100) * 100}%`, maxWidth: "100%" }}
-          >
-            <img
-              src={p.url}
-              alt={`Página ${p.pageNum}`}
-              className="w-full object-contain rounded-lg block"
-              draggable={false}
-              style={{ imageRendering: "auto" }}
-              loading="lazy"
-            />
-            <div
-              className="absolute bottom-3 right-3 flex items-center gap-1.5 border border-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)] rounded-sm px-2 py-1"
-              style={{
-                fontFamily: 'var(--app-code-font)',
-                backgroundColor:
-                  "color-mix(in srgb, var(--bg-base) 80%, transparent)",
-              }}
-            >
-              <span className="text-2xs text-[var(--text-muted)]">N°</span>
-              <span className="text-2xs font-medium text-[var(--accent-text)] tracking-eyebrow">
-                {pad(desde + p.pageNum - 1, padLen)}
-              </span>
-            </div>
-          </div>
-        ))}
-        {renderingPage > 0 && (
-          <div className="flex items-center gap-2.5 py-4 text-[var(--text-muted)]">
-            <RefreshCw
-              size={12}
-              className="animate-spin text-[var(--accent-text)] flex-shrink-0"
-            />
-            <span
-              className="text-2xs tracking-eyebrow"
-              style={{ fontFamily: 'var(--app-code-font)' }}
-            >
-              renderizando {renderingPage} / {previewCount}…
-            </span>
-          </div>
-        )}
-        {isCapped && renderingPage === 0 && pageImgs.length > 0 && (
-          <div className="w-full border border-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] bg-[var(--accent-primary)]/[0.03] rounded-md px-4 py-3 text-center">
-            <p
-              className="text-2xs text-[var(--accent-text)] tracking-eyebrow"
-              style={{ fontFamily: 'var(--app-code-font)' }}
-            >
-              vista previa: {MAX_PREVIEW_PAGES} de {total} páginas
-            </p>
-          </div>
-        )}
-        <div className="h-2" />
-      </div>
-    </div>
-  );
-}
-
 function EmptyPreview({ loading }: { loading: boolean }) {
   return (
     <div className="w-full h-full flex flex-col items-center justify-center gap-4 text-[var(--text-muted)]">
       {loading ? (
         <>
-          <Loader2
-            size={24}
-            className="animate-spin text-[var(--accent-text)]"
-          />
+          <div className="w-20 h-20 flex items-center justify-center">
+            <Loader2
+              size={24}
+              className="animate-spin text-[var(--accent-text)]"
+            />
+          </div>
           <span
             className="text-xs tracking-eyebrow"
             style={{ fontFamily: 'var(--app-code-font)' }}
@@ -535,14 +295,15 @@ function UploadModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center animate-fade-in"
       style={{
-        backgroundColor: "color-mix(in srgb, var(--bg-base) 85%, transparent)",
+        backgroundColor: "color-mix(in srgb, var(--bg-base) 88%, transparent)",
+        backdropFilter: "blur(6px)",
       }}
       onClick={onClose}
     >
       <div
-        className="w-[min(380px,calc(100vw-2rem))] space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)] p-6"
+        className="w-[min(380px,calc(100vw-2rem))] space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-lg animate-scale-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -776,6 +537,7 @@ export default function FormatosView() {
     setLoadingFormats(true);
     try {
       const res = await api.formatosList();
+      lastFormatCount = res.formats?.length || BUILTIN_FORMAT_COUNT;
       setFormats(res.formats ?? []);
       if (res.formats.length > 0) {
         setSelectedId((prev) => prev || res.formats[0].id);
@@ -812,6 +574,7 @@ export default function FormatosView() {
     const t = setTimeout(async () => {
       if (token !== previewToken.current) return;
       if (capturedDesde < numMin || capturedHasta < capturedDesde) return;
+      void ensurePdfJs().catch(() => {});
       setPreviewLoading(true);
       setError(null);
       try {
@@ -960,6 +723,9 @@ export default function FormatosView() {
 
   const previewPagesShown = Math.min(previewTotal, MAX_PREVIEW_PAGES);
   const isCapped = previewTotal > MAX_PREVIEW_PAGES;
+  const previewPillsShown = !!previewBlob && previewPagesShown > 0;
+  const previewPending = !previewBlob && !mappingMode && canGenerate && !error;
+  const previewPillsClass = previewPillsShown ? "" : " invisible";
 
   return (
     <div
@@ -981,7 +747,7 @@ export default function FormatosView() {
 
         <div className="relative z-10 flex h-11 items-center justify-between px-6 border-b border-[var(--border-subtle)]">
           <div className="flex min-w-0 items-center gap-2.5">
-            <ScanLine size={14} className="shrink-0 text-[var(--accent-text)]" />
+            <ScanLine size={14} className="shrink-0 text-[var(--text-muted)]" />
             <span
               className="truncate whitespace-nowrap text-2xs tracking-eyebrow uppercase text-[var(--text-muted)] font-semibold"
               style={{ fontFamily: 'var(--app-code-font)' }}
@@ -997,7 +763,7 @@ export default function FormatosView() {
               className="order-last flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-2.5 py-1 bg-[var(--bg-elevated)]"
               style={{ fontFamily: 'var(--app-code-font)' }}
             >
-              <FileText size={12} className="text-[var(--accent-text)]" />
+              <FileText size={12} className="text-[var(--text-muted)]" />
               <span className="text-2xs font-semibold tracking-eyebrow uppercase text-[var(--text-secondary)]">
                 FORMATOS PDF
               </span>
@@ -1009,7 +775,7 @@ export default function FormatosView() {
                     variant="none"
                     size="none"
                     onClick={() => setZoom((z) => clampZoom(z - zoomStep))}
-                    className="w-4 h-4 rounded-sm bg-[var(--bg-base)] hover:bg-[var(--bg-input)] text-[var(--accent-text)] text-2xs font-semibold flex items-center justify-center transition-colors leading-none"
+                    className="w-4 h-4 rounded-sm bg-[var(--bg-base)] hover:bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-2xs font-semibold flex items-center justify-center transition-colors leading-none"
                   >
                     −
                   </Button>
@@ -1044,14 +810,14 @@ export default function FormatosView() {
                         setZoom((z) => clampZoom(z - zoomStep));
                       }
                     }}
-                    className="w-[38px] text-center text-2xs text-[var(--accent-text)] font-medium bg-transparent outline-none border-b border-transparent hover:border-[var(--border-medium)] focus:border-[var(--accent-primary)] transition-colors"
+                    className="w-[38px] text-center text-2xs text-[var(--text-primary)] tabular-nums font-medium bg-transparent outline-none border-b border-transparent hover:border-[var(--border-medium)] focus:border-[var(--accent-primary)] transition-colors"
                     title={`Zoom (${ZOOM_MIN}–${ZOOM_MAX}%)`}
                   />
                   <Button
                     variant="none"
                     size="none"
                     onClick={() => setZoom((z) => clampZoom(z + zoomStep))}
-                    className="w-4 h-4 rounded-sm bg-[var(--bg-base)] hover:bg-[var(--bg-input)] text-[var(--accent-text)] text-2xs font-semibold flex items-center justify-center transition-colors leading-none"
+                    className="w-4 h-4 rounded-sm bg-[var(--bg-base)] hover:bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-2xs font-semibold flex items-center justify-center transition-colors leading-none"
                   >
                     +
                   </Button>
@@ -1066,50 +832,49 @@ export default function FormatosView() {
               </div>
             </div>
 
-            {previewBlob && previewPagesShown > 0 && (
-              <div
-                className="flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-2.5 py-1 bg-[var(--bg-elevated)]"
+            <div
+              className={`flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-2.5 py-1 bg-[var(--bg-elevated)]${previewPillsClass}`}
+              aria-hidden={!previewPillsShown}
+              style={{ fontFamily: 'var(--app-code-font)' }}
+            >
+              <span className="text-2xs tracking-eyebrow text-[var(--text-muted)]">
+                N°
+              </span>
+              <span className="text-2xs font-medium text-[var(--text-primary)] tracking-eyebrow">
+                {pad(previewPillsShown ? previewDesde : desde, padLen)}
+                {(previewPillsShown ? previewTotal > 1 : hasta > desde)
+                  ? ` → ${pad(previewPillsShown ? previewDesde + previewTotal - 1 : hasta, padLen)}`
+                  : ""}
+              </span>
+            </div>
+            <div
+              className={`flex items-center gap-1.5 ${previewLoading ? "" : "invisible"}`}
+              aria-hidden={!previewLoading}
+            >
+              <RefreshCw
+                size={12}
+                className={`text-[var(--accent-text)] ${previewLoading ? "animate-spin" : ""}`}
+              />
+              <span
+                className="text-2xs tracking-eyebrow text-[var(--text-muted)]"
                 style={{ fontFamily: 'var(--app-code-font)' }}
               >
-                <span className="text-2xs tracking-eyebrow text-[var(--text-muted)]">
-                  N°
-                </span>
-                <span className="text-2xs font-medium text-[var(--text-primary)] tracking-eyebrow">
-                  {pad(previewDesde, padLen)}
-                  {previewTotal > 1
-                    ? ` → ${pad(previewDesde + previewTotal - 1, padLen)}`
-                    : ""}
-                </span>
-              </div>
-            )}
-            {previewLoading && (
-              <div className="flex items-center gap-1.5">
-                <RefreshCw
-                  size={12}
-                  className="animate-spin text-[var(--accent-text)]"
-                />
-                <span
-                  className="text-2xs tracking-eyebrow text-[var(--text-muted)]"
-                  style={{ fontFamily: 'var(--app-code-font)' }}
-                >
-                  actualizando…
-                </span>
-              </div>
-            )}
-            {previewBlob && previewPagesShown > 0 && (
-              <div
-                className="flex items-center gap-1.5 border border-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)] rounded-sm px-2.5 py-1 bg-[var(--accent-primary)]/[0.04]"
-                style={{ fontFamily: 'var(--app-code-font)' }}
-              >
-                <Layers size={12} className="text-[var(--accent-text)]" />
-                <span className="text-2xs font-medium text-[var(--accent-text)] tracking-eyebrow">
-                  {isCapped
-                    ? `${MAX_PREVIEW_PAGES} / ${previewTotal}`
-                    : previewPagesShown}{" "}
-                  {previewPagesShown === 1 ? "pág." : "págs."}
-                </span>
-              </div>
-            )}
+                actualizando…
+              </span>
+            </div>
+            <div
+              className={`flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-2.5 py-1 bg-[var(--bg-elevated)]${previewPillsClass}`}
+              aria-hidden={!previewPillsShown}
+              style={{ fontFamily: 'var(--app-code-font)' }}
+            >
+              <Layers size={12} className="text-[var(--text-muted)]" />
+              <span className="text-2xs font-medium text-[var(--text-primary)] tracking-eyebrow">
+                {isCapped
+                  ? `${MAX_PREVIEW_PAGES} / ${previewTotal}`
+                  : previewPagesShown}{" "}
+                {previewPagesShown === 1 ? "pág." : "págs."}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -1142,7 +907,7 @@ export default function FormatosView() {
               sampleNumber={desde}
             />
           ) : !previewBlob ? (
-            <EmptyPreview loading={previewLoading || loadingFormats} />
+            <EmptyPreview loading={previewLoading || loadingFormats || previewPending} />
           ) : null}
         </div>
       </div>
@@ -1242,7 +1007,7 @@ export default function FormatosView() {
                 </div>
               ))}
               {formats.length === 0 && loadingFormats &&
-                Array.from({ length: BUILTIN_FORMAT_COUNT }, (_, i) => (
+                Array.from({ length: lastFormatCount }, (_, i) => (
                   <div
                     key={i}
                     aria-hidden="true"
@@ -1392,7 +1157,7 @@ export default function FormatosView() {
                       style={{ fontFamily: 'var(--app-code-font)' }}
                     />
                     <span
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-[var(--accent-text)] tracking-eyebrow pointer-events-none"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-[var(--text-muted)] tracking-eyebrow pointer-events-none"
                       style={{ fontFamily: 'var(--app-code-font)' }}
                     >
                       {pad(desde, padLen)}
@@ -1429,7 +1194,7 @@ export default function FormatosView() {
                       style={{ fontFamily: 'var(--app-code-font)' }}
                     />
                     <span
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-[var(--accent-text)] tracking-eyebrow pointer-events-none"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-[var(--text-muted)] tracking-eyebrow pointer-events-none"
                       style={{ fontFamily: 'var(--app-code-font)' }}
                     >
                       {pad(hasta, padLen)}
@@ -1462,7 +1227,7 @@ export default function FormatosView() {
                     valueClass={
                       total > maxPages
                         ? "text-[var(--accent-red)]"
-                        : "text-[var(--accent-text)]"
+                        : undefined
                     }
                   />
                   <Row

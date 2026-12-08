@@ -11,6 +11,7 @@ from backend.core.agent import (
     computer_jobs,
     computer_shell,
     design_canvas,
+    design_project,
     documents,
     drafts,
     memory,
@@ -33,7 +34,7 @@ SPECS: dict[str, JsonObject] = {
                  *computer_files.TOOL_SPECS, *computer_shell.TOOL_SPECS, *computer_jobs.TOOL_SPECS,
                  *computer_desktop.TOOL_SPECS,
                  *task_plan.TOOL_SPECS, *skills.TOOL_SPECS, *pages.TOOL_SPECS, *panels.TOOL_SPECS,
-                 *design_canvas.TOOL_SPECS)
+                 *design_canvas.TOOL_SPECS, *design_project.TOOL_SPECS)
 }
 SPECS["mcp_status"] = {
     "name": "mcp_status", "module": "connections", "gated": False,
@@ -97,8 +98,8 @@ def run(name: str, args: JsonObject, store: AgentStore, session_id: str, token: 
         return computer_jobs.cancel(args, root, session_id)
     if name.startswith("desktop_"):
         return computer_desktop.run(name, args, root, token)
-    if name == "task_plan":
-        return task_plan.update(args)
+    if name in {"task_plan", "status_set"}:
+        return _run_task_plan(name, args)
     if name == "drafts_list":
         return drafts.list_drafts(root)
     if name == "drafts_save":
@@ -127,10 +128,8 @@ def run(name: str, args: JsonObject, store: AgentStore, session_id: str, token: 
         return artifacts.show_images(store, session_id, args)
     if name == "page_create":
         return pages.create(args, store, session_id)
-    if name == "design_canvas_write":
-        return design_canvas.write(args, store, session_id)
-    if name == "design_canvas_read":
-        return design_canvas.read(args, store, session_id)
+    if name in _DESIGN_TOOLS:
+        return _run_design(name, args, store, session_id)
     if name == "panel_show":
         if args.get("type") not in {"choice", "form", "table"}:
             raise ValueError("panel_show admite choice, form o table; para páginas usa page_create")
@@ -139,3 +138,21 @@ def run(name: str, args: JsonObject, store: AgentStore, session_id: str, token: 
         return memory.run(name, args, store, session_id, profile_id=profile_id, memory_scope=memory_scope,
                           memory_message_id=memory_message_id)
     raise ValueError(f"Herramienta no disponible para el agente: {name}")
+
+
+def _run_task_plan(name: str, args: JsonObject) -> JsonObject:
+    return task_plan.update(args) if name == "task_plan" else task_plan.set_status(args)
+
+
+_DESIGN_CANVAS_TOOLS = {
+    "design_canvas_write": design_canvas.write,
+    "design_canvas_read": design_canvas.read,
+}
+_DESIGN_TOOLS = {*_DESIGN_CANVAS_TOOLS, *design_project.NAMES}
+
+
+def _run_design(name: str, args: JsonObject, store: AgentStore, session_id: str) -> JsonObject:
+    canvas_tool = _DESIGN_CANVAS_TOOLS.get(name)
+    if canvas_tool is not None:
+        return canvas_tool(args, store, session_id)
+    return design_project.run(name, args, store, session_id)

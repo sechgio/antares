@@ -84,7 +84,10 @@ describe('theme contrast floors (WCAG AA)', () => {
     expect(contrast(vars['--border-control'], vars['--bg-surface'])).toBeGreaterThanOrEqual(3);
     expect(contrast(vars['--accent-primary'], vars['--bg-base'])).toBeGreaterThanOrEqual(3);
     expect(contrast(vars['--text-on-accent'], vars['--accent-primary'])).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(vars['--text-on-danger'], vars['--accent-red'])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(vars['--text-on-danger'], vars['--danger-fill'])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(vars['--danger-fill'], vars['--bg-base'])).toBeGreaterThanOrEqual(3);
+    expect(contrast(vars['--text-on-primary'], vars['--primary-fill'])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(vars['--text-on-primary'], vars['--primary-fill-hover'])).toBeGreaterThanOrEqual(4.5);
   });
 
   it('keeps muted text readable at the lowest contrast setting', () => {
@@ -106,6 +109,13 @@ describe('theme contrast floors (WCAG AA)', () => {
     expect(contrast(vars['--bg-elevated'], vars['--bg-surface'])).toBeGreaterThan(1.1);
     expect(contrast(vars['--bg-elevated'], vars['--bg-base'])).toBeGreaterThan(1.05);
     expect(contrast(vars['--bg-input'], vars['--bg-elevated'])).toBeGreaterThan(1.05);
+  });
+});
+
+describe('default typography', () => {
+  it('uses a 14px interface size unless the theme stores its own', () => {
+    expect(computeThemeVars(DEFAULT_THEME, 'dark', 'azure').vars['--app-font-size']).toBe('14px');
+    expect(computeThemeVars({ ...DEFAULT_THEME, interface_font_size: '13' }, 'dark', 'azure').vars['--app-font-size']).toBe('13px');
   });
 });
 

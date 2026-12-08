@@ -16,6 +16,9 @@ _MAX_TOKENS = 16_000
 _MAX_PROMPT_CHARS = 4_000
 _MAX_REVIEW_IMAGES = 8
 _REVIEW_DPI = 110
+MAX_REFERENCE_IMAGES = 4
+_MAX_REFERENCE_B64_CHARS = 4 * 1024 * 1024
+_REFERENCE_TYPES = frozenset({"image/png", "image/jpeg", "image/webp", "image/gif"})
 
 
 def _slide_images(pdf: bytes, limit: int) -> list[JsonObject]:
@@ -48,6 +51,38 @@ def resolve_model(provider: str, model: str | None) -> str:
             f"El proveedor {provider} no tiene modelo configurado. Elige uno en Ajustes."
         )
     return model
+
+
+def reference_images(raw: object) -> list[JsonObject]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or len(raw) > MAX_REFERENCE_IMAGES:
+        raise DesignGenerationError(f"Adjunta como máximo {MAX_REFERENCE_IMAGES} imágenes de referencia.")
+    images: list[JsonObject] = []
+    for item in raw:
+        media_type = item.get("media_type") if isinstance(item, dict) else None
+        data = item.get("data_b64") if isinstance(item, dict) else None
+        if media_type not in _REFERENCE_TYPES or not isinstance(data, str) or not data:
+            raise DesignGenerationError("Las referencias deben ser imágenes PNG, JPEG, WebP o GIF.")
+        if len(data) > _MAX_REFERENCE_B64_CHARS:
+            raise DesignGenerationError("Una imagen de referencia supera los 3 MB.")
+        images.append({"media_type": media_type, "data_b64": data})
+    return images
+
+
+def build_instruction(prompt: str, page_preset: str | None, has_images: bool) -> str:
+    text = " ".join(str(prompt or "").split())
+    if not text:
+        raise DesignGenerationError("Escribe qué quieres que presente el diseño.")
+    parts = [text[:_MAX_PROMPT_CHARS]]
+    if page_preset:
+        parts.append(f"Usa el formato de página `{page_preset}`.")
+    if has_images:
+        parts.append(
+            "Las imágenes adjuntas son referencias del usuario: toma de ellas el contenido, "
+            "la paleta o el estilo que indique el brief."
+        )
+    return "\n\n".join(parts)
 
 
 def _user_message(prompt: str, attempt: int, last_error: str | None) -> str:
@@ -114,16 +149,14 @@ def generate_design(
     model: str | None = None,
     *,
     page_preset: str | None = None,
+    images: list[JsonObject] | None = None,
 ) -> JsonObject:
-    text = " ".join(str(prompt or "").split())
-    if not text:
-        raise DesignGenerationError("Escribe qué quieres que presente el diseño.")
-    text = text[:_MAX_PROMPT_CHARS]
+    instruction = build_instruction(prompt, page_preset, bool(images))
+    text = " ".join(str(prompt).split())[:_MAX_PROMPT_CHARS]
 
     resolved_model = resolve_model(provider, model)
     ai_providers.get_provider(provider)
 
-    instruction = f"{text}\n\nUsa el formato de página `{page_preset}`." if page_preset else text
     spec = tool_spec()
     system = SYSTEM_PROMPT + design_memory.render_block(design_memory.get_design_memory().load())
     last_error: str | None = None
@@ -131,9 +164,13 @@ def generate_design(
     correction: JsonObject | None = None
 
     for attempt in range(_REPAIR_TURNS):
-        messages: list[JsonObject] = [
-            {"role": "user", "content": instruction if correction else _user_message(instruction, attempt, last_error)}
-        ]
+        first: JsonObject = {
+            "role": "user",
+            "content": instruction if correction else _user_message(instruction, attempt, last_error),
+        }
+        if images:
+            first["images"] = images
+        messages: list[JsonObject] = [first]
         if correction:
             messages.append(correction)
         try:
@@ -143,6 +180,7 @@ def generate_design(
                 messages,
                 with_tools=True,
                 system=system,
+                tools=[],
                 extra_tools=[spec],
                 max_tokens=_MAX_TOKENS,
             )

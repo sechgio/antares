@@ -32,7 +32,8 @@ async function applyAdmission(tx, state, current, intent, submission) {
   for (const entry of intent.modules) modules.set(entry.id, { ...entry });
   current.modules = [...modules.values()].slice(-12);
   current.updated_at = Math.max(current.updated_at || 0, intent.at);
-  if (current.title === 'Conversación' && intent.title) current.title = intent.title;
+  if ((current.title === 'Conversación' || current.title === current.profile?.name) && intent.title)
+    current.title = intent.title;
 }
 
 async function finalizeRequest(state, session, requestId) {
@@ -90,7 +91,13 @@ async function sendOrReplay(session, requestId, send) {
   }
 }
 
-async function prepareAdmission(state, session, requestId, { content, modules, attachments, approvals }, change) {
+async function prepareAdmission(
+  state,
+  session,
+  requestId,
+  { content, title, modules, attachments, approvals },
+  change,
+) {
   return state.harness.commit(async (tx) => {
     const current = (await tx.doc(state.SessionsDoc)).sessions[session.id];
     if (!current || current.deleted || current.conversationId !== session.conversationId)
@@ -98,7 +105,7 @@ async function prepareAdmission(state, session, requestId, { content, modules, a
     const intent = {
       sessionId: session.id,
       conversationId: session.conversationId,
-      title: content.slice(0, 60),
+      title: title ?? content.slice(0, 60),
       modules,
       attachments,
       at: Date.now(),

@@ -6,8 +6,8 @@ import { TAB_DEFINITIONS } from '../navigation';
 import { connectionsApi } from '../api/connectionsApi';
 import { aiProvidersApi } from '../api/aiProvidersApi';
 import { mcpApi } from '../api/mcpApi';
-
 import { agentApi } from '../api/agentApi';
+import { cachedTranscript, storeTranscript, type TranscriptSnapshot } from '../components/agent/transcriptCache';
 
 const { agentViewReady, releaseAgentView } = vi.hoisted(() => {
   let releaseAgentView = () => {};
@@ -67,10 +67,12 @@ const { mockSupabase } = vi.hoisted(() => {
 
 vi.mock('../lib/supabase', () => ({ supabase: mockSupabase }));
 
+const authUser = vi.hoisted(() => ({ id: 'test' }));
+
 vi.mock('../auth/AuthContext', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => children,
   useAuth: () => ({
-    user: { id: 'test', email: 'test@test.com', displayName: 'Test', isAdmin: true, createdAt: '' },
+    user: { id: authUser.id, email: 'test@test.com', displayName: 'Test', isAdmin: true, createdAt: '' },
     loading: false,
     error: null,
     signIn: async () => ({ error: null }),
@@ -90,6 +92,21 @@ describe('App', () => {
     expect(screen.queryByText('Arrastra imágenes o videos aquí')).not.toBeInTheDocument();
 
     window.electronAPI = electronAPI;
+  });
+
+  it('olvida las conversaciones en caché al cambiar de usuario', () => {
+    const snapshot = { messages: [{ role: 'user', content: 'hola', ts: 1 }], running: false, pending_approvals: [] } as unknown as TranscriptSnapshot;
+    const { rerender } = render(<App />);
+    storeTranscript('c1', snapshot);
+    rerender(<App />);
+    expect(cachedTranscript('c1')).toBeDefined();
+    authUser.id = 'otro';
+    try {
+      rerender(<App />);
+      expect(cachedTranscript('c1')).toBeUndefined();
+    } finally {
+      authUser.id = 'test';
+    }
   });
 
   it('renders without crashing', async () => {
@@ -146,9 +163,10 @@ describe('App', () => {
     const titlebar = screen.getByTestId('app-titlebar');
 
     expect(titlebar.closest('[data-slot="sidebar-shell"]')).toBeNull();
+    expect(screen.getByTestId('app-sidebar')).toHaveAttribute('data-expanded', 'false');
     fireEvent.click(toggle);
 
-    expect(screen.getByTestId('app-sidebar')).toHaveAttribute('data-expanded', 'false');
+    expect(screen.getByTestId('app-sidebar')).toHaveAttribute('data-expanded', 'true');
     expect(within(titlebar).getByRole('button', { name: 'Cerrar' })).toBeVisible();
   });
 
@@ -269,7 +287,7 @@ describe('App', () => {
     expect(screen.queryByTestId('settings-section-connections')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('settings-section-providers'));
-    expect(await screen.findByText('Elige un servicio')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Modelos personalizados' })).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('settings-modal-close'));
 
     fireEvent.click(screen.getByTestId('sidebar-group-complementos'));

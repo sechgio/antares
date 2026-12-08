@@ -14,11 +14,13 @@ const DREAM_CHECK_MS = 60 * 1000;
 const DREAM_MAX_TOKENS = 2048;
 const DREAM_MAX_ITEMS = 20;
 const CAPTURE_QUIET_MS = 4 * 60 * 1000;
+const CAPTURE_CHECK_MS = 60 * 1000;
 const CAPTURE_MAX_MESSAGES = 40;
 const CAPTURE_MAX_TOKENS = 1400;
 const SECRET_DISCLOSURE = /\b(?:password|contrase[ñn]a|secreto|api[-_ ]?key|token)\s*(?:es\b|[:=])/i;
 const TEMPORARY_REQUEST = /^(?:solo\s+)?(?:hoy|esta vez|por esta vez|para este (?:encargo|mensaje)|en este turno)[,\s]+(?:usa|utiliza|aplica|emplea|cambia|prefiero|quiero)\b/i;
 let capturing = null;
+let captureCheckAt = 0;
 const CAPTURE_PROMPT = [
   'Eres la fase de captura de la memoria local de un agente de Antares. Lees una conversación recién cerrada',
   'y extraes SOLO lo durable. No conversas con nadie: responde ÚNICAMENTE con un objeto JSON válido, sin texto',
@@ -35,6 +37,8 @@ const CAPTURE_PROMPT = [
   '- Una pregunta sobre un tema no dice nada del usuario: no inferir gustos, rasgos ni situaciones no afirmados.',
   '- Omite lo pasajero (pendientes, la tarea del momento, estados temporales), el contenido de archivos o salidas',
   '  de herramientas, y lo que ya figura en los recuerdos vigentes listados. Ante solape, fusiona en una sola entrada.',
+  '- Omite las condiciones y correcciones de un encargo concreto, como «no toques el original»: se guardan en su',
+  '  expediente. Una preferencia general, como «prefiero reportes breves», sí es memoria.',
   '- Omite reglas de comportamiento, procedimientos, contraseñas, claves, tokens y credenciales.',
   '- title tiene como máximo 120 caracteres y content como máximo 2000. Si no hay nada durable, devuelve',
   '  las dos listas vacías.',
@@ -406,8 +410,13 @@ async function captureDue(state, now, signal) {
   }
 }
 
+function captureReady(now) {
+  return !capturing && now >= captureCheckAt;
+}
+
 function captureTick(state, now = Date.now()) {
-  if (capturing) return capturing;
+  if (!captureReady(now)) return capturing;
+  captureCheckAt = now + CAPTURE_CHECK_MS;
   captureAbort = new AbortController();
   capturing = captureDue(state, now, captureAbort.signal)
     .catch((err) => console.warn('[agent] la captura de memoria falló:', err?.message))

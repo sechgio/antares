@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Search } from 'lucide-react';
 import { agentApi, type AgentScopedRule } from '../../api/agentApi';
 import { mcpApi, type McpTool } from '../../api/mcpApi';
 import { useToast } from '../../hooks/useToast';
@@ -37,11 +38,19 @@ export function withPermission(rules: AgentScopedRule[], serverId: string, tool:
 
 const ruleable = (name: string) => /^[^\s/]+$/.test(name);
 
+const FILTER_FROM = 8;
+
+export function matchesTool(tool: McpTool, query: string) {
+  const q = query.trim().toLowerCase();
+  return !q || tool.name.toLowerCase().includes(q) || (tool.description ?? '').toLowerCase().includes(q);
+}
+
 export default function McpToolPermissions({ serverId, onLoadError }: { serverId: string; onLoadError?: () => void }) {
   const { addToast } = useToast();
   const [tools, setTools] = useState<McpTool[] | null>(null);
   const [rules, setRules] = useState<AgentScopedRule[]>([]);
   const [saving, setSaving] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -92,22 +101,42 @@ export default function McpToolPermissions({ serverId, onLoadError }: { serverId
   if (!tools.length) return <p className="py-2 text-xs text-[var(--text-muted)]">Sin herramientas publicadas</p>;
 
   const active = tools.filter((tool) => tool.enabled !== false).length;
+  const visible = tools.filter((tool) => matchesTool(tool, query));
   return (
     <div>
-      <p className="mb-1.5 text-xs tabular-nums text-[var(--text-muted)]">
-        {active} de {tools.length} activas
-      </p>
-      <ul
-        aria-label="Permisos de herramientas"
-        className="custom-scrollbar max-h-72 divide-y divide-[var(--border-subtle)] overflow-y-auto"
-      >
-        {tools.map((tool) => {
+      <div className="mb-1 flex items-center gap-3">
+        <p className="shrink-0 text-xs tabular-nums text-[var(--text-muted)]">
+          {active} de {tools.length} activas
+        </p>
+        {tools.length > FILTER_FROM && (
+          <label className="ml-auto flex h-7 min-w-0 max-w-[220px] flex-1 items-center gap-1.5 rounded-md bg-[var(--bg-input)] px-2 text-[var(--text-muted)] focus-within:ring-1 focus-within:ring-[var(--accent-primary)]">
+            <Search size={12} aria-hidden="true" className="shrink-0" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Filtrar herramientas"
+              aria-label="Filtrar herramientas"
+              className="min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+            />
+          </label>
+        )}
+      </div>
+      {!visible.length && <p className="py-3 text-xs text-[var(--text-muted)]">Ninguna herramienta coincide con «{query.trim()}»</p>}
+      <ul aria-label="Permisos de herramientas" className="divide-y divide-[var(--border-subtle)]">
+        {visible.map((tool) => {
           const permission = permissionOf(tool, rules, serverId);
+          const blocked = permission === 'block';
           return (
-            <li key={tool.name} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2">
+            <li key={tool.name} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
               <div className="min-w-[160px] flex-1">
-                <div className="flex items-center gap-1.5">
-                  <code className="truncate text-xs text-[var(--text-primary)]" title={tool.name}>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <code
+                    className={`truncate text-xs font-medium transition-colors duration-150 ${
+                      blocked ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text-primary)]'
+                    }`}
+                    title={tool.name}
+                  >
                     {tool.name}
                   </code>
                   <span
@@ -121,7 +150,7 @@ export default function McpToolPermissions({ serverId, onLoadError }: { serverId
                   </span>
                 </div>
                 {tool.description && (
-                  <p className="mt-0.5 line-clamp-2 text-xs text-[var(--text-muted)]" title={tool.description}>
+                  <p className="mt-0.5 line-clamp-1 text-xs text-[var(--text-muted)]" title={tool.description}>
                     {tool.description}
                   </p>
                 )}

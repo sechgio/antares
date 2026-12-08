@@ -105,13 +105,13 @@ export default function PreviewPage({
         <>
           <header className="vpad-sheet-head">
             <div className="vpad-logo-l">
-              <img src={accionaLogo} alt="Acciona" />
+              <img src={accionaLogo} alt="Acciona" width={1200} height={539} />
             </div>
             <div className="vpad-sheet-title">
               <h1>NOTIFICACIÓN A TRAVÉS DE VOLANTES POR INTERRUPCIÓN DEL SERVICIO DE AGUA POTABLE</h1>
             </div>
             <div className="vpad-logo-r">
-              <img src={sedapalLogo} alt="Sedapal" />
+              <img src={sedapalLogo} alt="Sedapal" width={1000} height={386} />
             </div>
           </header>
 

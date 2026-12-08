@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useState } from 'react';
+import { Fragment, lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, ChartNoAxesColumn, ChevronDown, ChevronRight, EyeOff, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { type AgentInboxItem, type AgentProfile, type AgentSession } from '../../api/agentApi';
@@ -11,7 +11,9 @@ import type { useAgentSidebar } from './useAgentSidebar';
 import { DEFAULT_BOT, profileEditorProps } from './useAgentSidebar';
 import { BotHoverCard, SessionRow, SidebarGroupLabel, SidebarSearch, botActivityAge } from './AgentSidebarRows';
 
-const AGENT_LIMIT = 6;
+const AGENT_ROW_HEIGHT = 48;
+const AGENT_TOGGLE_HEIGHT = 32;
+const AGENT_MIN_SHOWN = 3;
 
 const BOT_HEADER_BUTTON =
   'flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--agent-sidebar-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--agent-sidebar-title)]';
@@ -38,6 +40,59 @@ function DecisionBell({ name, decisions, onOpen, className = '' }: {
         {count}
       </Button>
     </WithHoverTooltip>
+  );
+}
+
+/** Lista que avisa cuántos agentes caben en el alto disponible antes de necesitar «Ver más». */
+function FittedAgentList({ total, shown, resetKey, onFit, children, ...props }: {
+  id: string;
+  hidden: boolean;
+  className: string;
+  total: number;
+  shown: number;
+  resetKey: string;
+  onFit: (limit: number) => void;
+  children: ReactNode;
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [available, setAvailable] = useState(0);
+  const overflowAt = useRef(Infinity);
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    setAvailable(list.clientHeight);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setAvailable(list.clientHeight));
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    overflowAt.current = Infinity;
+  }, [available, total, resetKey]);
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!available || !content) return;
+    const base = content.offsetHeight - (content.querySelector('[data-agent-toggle]') ? AGENT_TOGGLE_HEIGHT : 0);
+    if (overflowAt.current > total && base + (total - shown) * AGENT_ROW_HEIGHT <= available) {
+      onFit(total);
+      return;
+    }
+    const room = available - AGENT_TOGGLE_HEIGHT - base;
+    if (room < 0) overflowAt.current = Math.min(overflowAt.current, shown);
+    const fit = shown + Math.floor(room / AGENT_ROW_HEIGHT);
+    onFit(Math.max(AGENT_MIN_SHOWN, Math.min(fit, total - 1, overflowAt.current - 1)));
+  });
+
+  return (
+    <div ref={listRef} {...props}>
+      <div ref={contentRef} data-agent-list-content>
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -108,6 +163,7 @@ export function AgentSidebar({
     hiddenItemsId,
   } = sidebar;
   const [usageOpen, setUsageOpen] = useState(false);
+  const [agentLimit, setAgentLimit] = useState(Infinity);
   const editor = profileEditorProps(editing, provider);
   const bell = (id: string, name: string, className?: string) => {
     const chats = new Set(botChats.get(id)?.map((chat) => chat.id));
@@ -175,8 +231,9 @@ export function AgentSidebar({
               { label: '', items: arrangedProfiles.rest },
             ];
             const agentTotal = agentGroups.reduce((total, group) => total + group.items.length, 0);
-            const agentsCollapsible = agentTotal > AGENT_LIMIT + 1 && !query;
-            let agentBudget = agentsExpanded || !agentsCollapsible ? agentTotal : AGENT_LIMIT;
+            const agentsCollapsible = agentLimit < agentTotal && !query;
+            let agentBudget = agentsExpanded || !agentsCollapsible ? agentTotal : agentLimit;
+            const agentsShown = agentBudget;
             const shownAgentGroups = agentGroups
               .map((group) => {
                 const items = group.items.slice(0, agentBudget);
@@ -206,6 +263,14 @@ export function AgentSidebar({
                 markRead(profile.id);
                 void newSession(profile);
               };
+              const history = historyExpanded(profile.id) ? historyFor(profile.id) : null;
+              const sessionShownBelow =
+                !!history &&
+                [...history.pinned, ...history.sections.flatMap((g) => g.items), ...history.rest].some((s) => s.id === sessionId);
+              const rowFill =
+                activeProfile?.id === profile.id && !sessionShownBelow
+                  ? 'bg-[var(--agent-sidebar-hover)]'
+                  : 'hover:bg-[var(--agent-sidebar-hover)]';
               return (
                 <Fragment key={profile.id}>
                   <SidebarItemMenu
@@ -214,7 +279,7 @@ export function AgentSidebar({
                     onNewConversation={startConversation}
                     onRename={(name) => renameProfile(profile, name)}
                     onDelete={() => void removeProfile(profile)}
-                    className={`group relative flex h-12 shrink-0 items-center gap-0.5 rounded-lg pl-1 pr-8 transition-colors ${activeProfile?.id === profile.id ? 'bg-[var(--agent-sidebar-hover)]' : 'hover:bg-[var(--agent-sidebar-hover)]'} ${menu.hidden ? 'opacity-60' : ''}`}
+                    className={`group relative flex h-12 shrink-0 items-center gap-0.5 rounded-lg pl-1 pr-8 transition-colors ${rowFill} ${menu.hidden ? 'opacity-60' : ''}`}
                   >
                     <BotHoverCard profile={profile} reply={reply} now={botClock}>
                       {function renderProfileRowButton(hover) {
@@ -250,7 +315,7 @@ export function AgentSidebar({
                       }}
                     </BotHoverCard>
                     {bell(profile.id, profile.name)}
-                    {historyToggle(profile.id, profile.name, BOT_HEADER_BUTTON)}
+                    {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} mr-1 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent-primary)]`)}
                     {menu.unread && (
                       <span aria-hidden="true" className="mx-1 h-2 w-2 shrink-0 rounded-full bg-[var(--accent-primary)]" />
                     )}
@@ -280,7 +345,7 @@ export function AgentSidebar({
                     {function renderProfileTileButton(hover) {
                       return <button
                         type="button"
-                        className="flex w-full min-w-0 flex-col items-center gap-1.5"
+                        className="flex w-full min-w-0 flex-col items-center gap-1.5 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]"
                         aria-label={`Abrir conversación con ${profile.name}`}
                         {...hover}
                         onClick={() => void openProfileSession(profile)}
@@ -303,7 +368,6 @@ export function AgentSidebar({
                     }}
                   </BotHoverCard>
                   {bell(profile.id, profile.name, 'mt-1')}
-                  {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} absolute left-1 top-1.5 !size-5`)}
                 </SidebarItemMenu>
               );
             };
@@ -325,9 +389,9 @@ export function AgentSidebar({
               const { pinned, sections, rest } = historyFor(id);
               if (!pinned.length && !sections.length && !rest.length) return null;
               return (
-                <div className="ml-6 flex flex-col" key={id} role="group" aria-label={`Historial de ${name}`}>
+                <div className="ml-6 mt-0.5 flex flex-col gap-0.5" key={id} role="group" aria-label={`Historial de ${name}`}>
                   {[...(pinned.length ? [{ label: 'Fijados', items: pinned }] : []), ...sections].map((group) => (
-                    <section key={group.label} aria-label={group.label} className="flex flex-col">
+                    <section key={group.label} aria-label={group.label} className="flex flex-col gap-0.5">
                       <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
                       {group.items.map(sessionRow)}
                     </section>
@@ -438,10 +502,14 @@ export function AgentSidebar({
                     </div>,
                     document.body,
                   )}
-                <div
+                <FittedAgentList
                   id={botListId}
                   hidden={agentsCollapsed && !searchOpen}
-                  className="custom-scrollbar min-h-0 overflow-y-auto"
+                  className="custom-scrollbar min-h-0 flex-1 overflow-y-auto"
+                  total={agentTotal}
+                  shown={agentsShown}
+                  resetKey={`${query}|${expandedBotChats.join()}|${showHidden}|${hiddenCount}`}
+                  onFit={setAgentLimit}
                 >
                   {query && !hasDefaultChatMatches && visibleProfiles.length === 0 && (
                     <p className="px-2.5 py-2 text-sm text-[var(--text-muted)]">Sin resultados para «{query}».</p>
@@ -459,7 +527,7 @@ export function AgentSidebar({
                         <div role="group" aria-label="Agentes fijados" className="mb-1 grid grid-cols-3 gap-1">
                           {group.items.map(profileTile)}
                         </div>
-                        {group.items.map((profile) => renderHistory(profile.id, profile.name))}
+                        {query && group.items.map((profile) => renderHistory(profile.id, profile.name))}
                       </Fragment>
                     ) : (
                       <div key={`agents-${index}`} className="flex flex-col">
@@ -470,12 +538,13 @@ export function AgentSidebar({
                   {agentsCollapsible && (
                     <button
                       type="button"
+                      data-agent-toggle
                       aria-expanded={agentsExpanded}
                       onClick={() => setAgentsExpanded((v) => !v)}
                       className="flex h-8 w-full shrink-0 items-center gap-2 rounded-lg px-2.5 text-left text-sm text-[var(--agent-sidebar-secondary)] transition-colors hover:bg-[var(--agent-sidebar-hover)] hover:text-[var(--agent-sidebar-title)]"
                     >
                       <ChevronDown size={14} aria-hidden="true" className={agentsExpanded ? 'rotate-180' : ''} />
-                      {agentsExpanded ? 'Ver menos' : `Ver ${agentTotal - AGENT_LIMIT} más`}
+                      {agentsExpanded ? 'Ver menos' : `Ver ${agentTotal - agentLimit} más`}
                     </button>
                   )}
                   {hiddenCount > 0 && !query && (
@@ -507,7 +576,7 @@ export function AgentSidebar({
                       </div>
                     </div>
                   )}
-                </div>
+                </FittedAgentList>
               </section>
             );
           })()}

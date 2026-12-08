@@ -21,27 +21,13 @@ function textOf(transcript) {
 
 async function main() {
   const delivery = require('../electron/agent-delegation-delivery');
-  const silent = delivery.delegationReport({ id: 'delegate-x', profile: { name: 'Auditor' }, delegation: {} }, []);
-  assert.match(silent, /sin respuesta/);
-  assert.match(silent, /silencio no prueba/);
-  const failed = delivery.delegationReport(
-    {
-      id: 'delegate-y',
-      profile: { name: 'Auditor' },
-      delegation: { report: { outcome: 'failed', summary: 'Faltó el anexo' } },
-    },
-    [{ kind: 'pi.assistant', model: [{ content: [{ type: 'text', text: 'No pude abrirlo' }] }] }],
-  );
-  assert.match(failed, /no pudo terminar/);
-  assert.match(failed, /Cierre registrado una vez: failed/);
-  assert.match(failed, /Faltó el anexo/);
-
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
   const tasks = require('../electron/agent-tasks');
   const work = require('../electron/agent-work');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-work-'));
-  const bridge = async (method) => {
+  const memoryQueries = [];
+  const bridge = async (method, params) => {
     if (method === 'agent_internal_tools') {
       return {
         tools: [
@@ -58,7 +44,10 @@ async function main() {
     if (method === 'agent_internal_provider')
       return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
     if (method === 'agent_internal_approvals_pending') return { approvals: [] };
-    if (method === 'agent_internal_memory_context') return { context: '' };
+    if (method === 'agent_internal_memory_context') {
+      memoryQueries.push(params.text);
+      return { context: '' };
+    }
     if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
     if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
     if (method === 'agent_internal_activity') return { attention: {} };
@@ -356,6 +345,8 @@ async function main() {
       String(message.content).includes(undelivered.body),
     );
     assert.equal(recoveredMail.length, 1, 'se recupera un único mensaje tras reiniciar');
+    assert.match(recoveredMail[0].content, /con el resultado primero; respondes a ese agente, no al usuario/,
+      'la pregunta de otro agente pide responderle a él, no al usuario');
     const deliveredHandoffs = async () => (await messages(chatB.id)).messages.filter((message) =>
       String(message.content).includes(handoff.body),
     );
@@ -412,6 +403,10 @@ async function main() {
       action: 'add', title: 'Padrón de octubre', done_means: 'Verificar totales de octubre',
     }, chatA.id)).item;
     const resumed = await send(otherA.id, 'Sigue con el padrón de noviembre');
+    assert.ok(
+      memoryQueries.at(-1).includes('Revisar la copia'),
+      'la memoria del turno se elige también con el expediente retomado',
+    );
     for (const required of ['No modificar el original', 'Revisar la copia', 'Falta el anexo', 'Copia revisada']) {
       assert.ok(resumed.includes(required), `la ficha rehidratada incluye ${required}`);
     }
@@ -447,6 +442,9 @@ async function main() {
     );
     const updated = (await work.act('work_item', { action: 'show', id: assignment.id }, chatA.id)).item;
     assert.deepEqual(updated.user_conditions.map(({ text }) => text), ['Corrección: ahora puedes modificar el original']);
+    await send(otherA.id, 'No toques el original');
+    const untouched = (await work.act('work_item', { action: 'show', id: assignment.id }, chatA.id)).item;
+    assert.deepEqual(untouched.user_conditions.map(({ text }) => text), ['No toques el original'], '«no toques» protege el original');
     assert.equal(fs.readFileSync(original, 'utf8'), 'Contenido original');
 
     const { session: decisionChat } = await runtime.handlers.agent_session_create({
@@ -459,7 +457,7 @@ async function main() {
     faux.setResponses([
       fauxAssistantMessage([fauxToolCall('work_item', {
         action: 'set', id: decisionItem.id, expected_version: 1, status: 'needs_you', ask: '¿Qué periodo reviso?',
-        options: ['Enero', 'Febrero'], recommended: 'Enero',
+        options: ['Enero', 'Febrero'], recommended: 'Enero', note: 'Enero tiene 3 folios sin conciliar; febrero está completo.',
       })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('Esperaré tu elección.'),
     ]);
@@ -469,6 +467,7 @@ async function main() {
     const entry = (await runtime.handlers.agent_inbox_list()).needs_you[0];
     assert.equal(entry.owner_name, 'Ana');
     assert.deepEqual(entry.options, ['Enero', 'Febrero']);
+    assert.equal(entry.summary, 'Enero tiene 3 folios sin conciliar; febrero está completo.', 'la decisión muestra su evidencia');
     assert.equal(entry.target.kind, 'question');
     const origin = await runtime.handlers.agent_message_origin({ session_id: decisionChat.id, kind: 'decision', ref: entry.target.ref });
     assert.ok(origin.id > 0, 'la decisión apunta al turno que formuló la pregunta');

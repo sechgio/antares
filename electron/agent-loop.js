@@ -32,8 +32,7 @@ const { completeObservation, needsWriteObservation, pendingOutput, startFileChec
 
 const BUDGET_WARNING_STEPS = 32;
 const FINAL_ROUND_NOTE =
-  'Alcanzaste el límite de herramientas del turno. Si el último resultado completa el encargo, presenta la entrega ' +
-  'con su evidencia. Si queda trabajo por hacer, indica qué falta para poder retomarlo.';
+  'Alcanzaste el límite de herramientas del turno. Si el último resultado completa el encargo, presenta la entrega con su evidencia. Si queda trabajo por hacer, indica qué falta para poder retomarlo.';
 
 const PLAN_REMINDER_STEPS = 5;
 const PLAN_NUDGE_STEPS = 10;
@@ -54,6 +53,7 @@ const VERIFY_CHECK_TEXT =
   'lo que vas a reportar: lee el archivo, observa la pantalla o consulta el estado modificado. Si ya lo verificaste ' +
   'o no hay forma de comprobarlo, cierra explicando la evidencia concreta. Si queda trabajo por hacer, publícalo ' +
   'en task_plan en lugar de darlo por terminado.';
+const UNVERIFIED_NOTE = 'No volví a comprobar el resultado después del último cambio.';
 
 function budgetWarningText(rounds) {
   return (
@@ -390,12 +390,14 @@ function emptyAnswer(answer) {
 async function finishAnswer(answer, api, context) {
   const turn = turnState(api.conversationId);
   const pending = outputCheck(answer, turn, api);
-  const check = pending.check || (!pending.message && planCheck(answer, api));
+  const plan = pending.check || pending.message ? undefined : planCheck(answer, api);
+  const check = pending.check || (plan?.continue ? plan : undefined);
   if (check) {
     answer.content = [];
     return check;
   }
   if (pending.message) answer.content = [{ type: 'text', text: pending.message }];
+  if (plan?.message) answer.content.push({ type: 'text', text: `\n\n${plan.message}` });
   const unfinished = turn.remaining?.length || turn.failed?.length;
   if (unfinished) {
     answer.content.push({ type: 'text', text: '\n\nQuedan pasos pendientes en el plan. Puedes usar Reanudar para continuar.' });
@@ -473,10 +475,11 @@ function planCheck(answer, api) {
     const notice = PLAN_CHECK_TEXT.replace('{steps}', () => steps).replace('{next}', () => next);
     return { continue: `${shared.CHECK_MARKER} ${notice}` };
   }
-  if (!needsVerification(turn)) return undefined;
-  const verifySignature = `verify:${turn.lastEffectSeq}`;
-  if (turn.lastVerifyCheck === verifySignature) return undefined;
-  turn.lastVerifyCheck = verifySignature;
+  // Una sola comprobación por turno, y nunca sobre una respuesta ya visible: el usuario la vio en vivo
+  // y descartarla para que el modelo la reescriba hace que desaparezca y vuelva a escribirse.
+  if (!needsVerification(turn) || turn.lastVerifyCheck) return undefined;
+  if (messageText(answer.content).trim()) return { message: UNVERIFIED_NOTE };
+  turn.lastVerifyCheck = `verify:${turn.lastEffectSeq}`;
   return { continue: `${shared.CHECK_MARKER} ${VERIFY_CHECK_TEXT}` };
 }
 

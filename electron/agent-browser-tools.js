@@ -222,6 +222,10 @@ async function run(
       { recoverable: true },
     );
   }
+  const design = require('./agent-design-tools');
+  if (name === 'web_open' && file !== null && sessionId && (await design.projectOf(sessionId))) {
+    throw browserError(design.WEB_OPEN_REFUSAL, 'DESIGN_CANVAS', { recoverable: true });
+  }
   const profileKey = profileKeyFor(profileId);
   if (name === 'web_open') return openWeb(params, { file, resolvePath, sessionId, profileKey, browserMode, browserLabel, signal });
   if (hasExternalEngine()) acquireAgent(sessionId, name !== 'web_download');

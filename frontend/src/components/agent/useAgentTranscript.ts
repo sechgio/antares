@@ -13,6 +13,7 @@ import {
   type AgentUsage,
 } from '../../api/agentApi';
 import { onNotify } from '../../api/core';
+import { revealTurn } from './revealTurn';
 import type { AgentHandoff } from '../../api/agentHandoff';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
@@ -20,26 +21,46 @@ import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 import { groupTurns, placeArtifacts, placePanels, type TranscriptView } from './AgentTimeline';
 import { useConversationAttention } from './useConversationAttention';
 import { reuseMessages, isPartialMessage, visiblePlan } from './agentMessageSnapshot';
+import { transcriptHasPendingHandoff, useTranscriptPolling } from './useTranscriptPolling';
+import { useOptimisticMessages } from './useOptimisticMessages';
 import { useAgentProgress } from './useAgentProgress';
 import { useFollowBottom } from './useFollowBottom';
+import {
+  cachedTranscript,
+  fetchTranscript,
+  storeTranscript,
+  storeTranscriptRooms,
+  transcriptDetails,
+  type TranscriptSnapshot,
+} from './transcriptCache';
 
-const POLL_MS = 1500;
-const CHAT_CACHE_LIMIT = 6;
+const EMPTY_TRANSCRIPT: TranscriptSnapshot = { messages: [], running: false, pending_approvals: [] };
 export const SESSION_KEY = 'antares-agent-session';
 const VIEW_KEY = 'antares-agent-transcript-view';
 const parseView = (raw: string): TranscriptView => (raw === 'verbose' ? raw : 'normal');
-const readHandoffs = (value: { handoffs?: AgentHandoff[] }) => value.handoffs ?? [];
 const hasActiveDelegations = (delegations: AgentDelegation[], handoffs: AgentHandoff[]) =>
   delegations.length > 0 || handoffs.some(({ status }) => status === 'pending' || status === 'working');
+
+function rememberSession(sessionId: string, remember: boolean | undefined) {
+  if (sessionId && remember !== false) localStorage.setItem(SESSION_KEY, sessionId);
+}
+
+function shouldLoadMessages(optimisticCount: number, changing: boolean, missing: boolean, stale: boolean) {
+  return !optimisticCount && (changing || (missing && !stale));
+}
 
 export function useAgentTranscript({
   sessionId,
   addToast,
+  remember,
 }: {
   sessionId: string;
   addToast: ReturnType<typeof useToast>['addToast'];
+  remember?: boolean;
 }) {
-  const [messages, setMessages] = useState<AgentMessage[]>([]);
+  const [storedMessages, setMessages] = useState<AgentMessage[]>([]);
+  const { messages, optimisticHere, showOptimistic, admitOptimistic, dropOptimistic, clearAdmitted } =
+    useOptimisticMessages(sessionId, storedMessages);
   const [earlier, setEarlier] = useState<{ messages: AgentMessage[]; before: number | null } | null>(null);
   const [before, setBefore] = useState<number | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -82,13 +103,11 @@ export function useAgentTranscript({
   const [tokenBudget, setTokenBudget] = useState<{ limit: number; used: number } | null>(null);
   const [messagesStale, setMessagesStale] = useState(false);
 
-  const timerRef = useRef<number | null>(null);
   const messageRequestsRef = useRef(new Map<string, { queuedSilent?: boolean }>());
-  const messageCacheRef = useRef(new Map<string, AgentMessage[]>());
   const messagesVersionRef = useRef(new Map<string, { version: number; pending: number }>());
   const sessionIdRef = useRef('');
   const changingSession = sessionId !== sessionIdRef.current;
-  const loadingMessages = !!sessionId && (changingSession || (messagesSessionId !== sessionId && !messagesStale));
+  const loadingMessages = !!sessionId && shouldLoadMessages(optimisticHere.length, changingSession, messagesSessionId !== sessionId, messagesStale);
   const listRef = useRef<HTMLDivElement | null>(null);
   const atBottomRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
@@ -139,6 +158,26 @@ export function useAgentTranscript({
     openPanel,
   });
 
+  // Todo lo que acompaña a los mensajes se aplica junto: restaurado desde caché, la conversación
+  // aparece completa en un frame en vez de recibir artefactos, paneles y plan un instante después.
+  const applyTranscript = useCallback((res: TranscriptSnapshot) => {
+    const details = transcriptDetails(res);
+    setArtifacts(details.artifacts);
+    setQuestions(details.questions);
+    setPanels(details.panels);
+    setDelegations(details.delegations);
+    setHandoffs(details.handoffs);
+    setContext(details.context);
+    setUsage(details.usage);
+    setContextWindow(details.contextWindow);
+    setCompactionThresholds(details.compactionThresholds);
+    setCompacting(details.compacting);
+    setPlan(details.plan);
+    setCanResume(details.canResume);
+    setCanResumeSummary(details.canResumeSummary);
+    setTokenBudget(details.tokenBudget);
+  }, []);
+
   const loadMessages = useCallback(
     async (id: string, silent = true) => {
       const inFlight = messageRequestsRef.current.get(id);
@@ -150,16 +189,10 @@ export function useAgentTranscript({
       messageRequestsRef.current.set(id, request);
       const version = messagesVersionRef.current.get(id)?.version ?? 0;
       try {
-        const res = await agentApi.agentMessagesList(id);
+        const res = await fetchTranscript(id);
         const current = messagesVersionRef.current.get(id);
         if (id === sessionIdRef.current && version === (current?.version ?? 0) && !current?.pending) {
-          const cache = messageCacheRef.current;
-          cache.delete(id);
-          if (res.messages.length && !res.running && !res.pending_approvals.length && !res.questions?.length) {
-            cache.set(id, res.messages);
-            const oldest = cache.keys().next().value;
-            if (cache.size > CHAT_CACHE_LIMIT && oldest !== undefined) cache.delete(oldest);
-          }
+          storeTranscript(id, res);
           setMessagesSessionId(id);
           setMessagesStale(false);
           const first = res.messages.find((message) => message.id !== undefined)?.id;
@@ -172,28 +205,17 @@ export function useAgentTranscript({
           });
           if (!loadedEarlier.current) setBefore(res.before ?? null);
           transcriptRevision.current = res.revision ?? null;
-          setArtifacts(res.artifacts ?? []);
-          setQuestions(res.questions ?? []);
-          setPanels(res.panels ?? []);
-          setDelegations(res.delegations ?? []);
-          setHandoffs(readHandoffs(res));
+          applyTranscript(res);
           void agentApi
             .agentRoomsList(id)
             .then((list) => {
+              storeTranscriptRooms(id, list.rooms ?? []);
               if (id === sessionIdRef.current) setRooms(list.rooms ?? []);
             })
             .catch(() => {});
-          setContext(res.context ?? null);
-          setUsage(res.usage ?? null);
-          setContextWindow(res.context_window ?? null);
-          setCompactionThresholds(res.compaction_thresholds ?? null);
-          setCompacting(!!res.compacting);
           setPending(res.pending_approvals);
           setRunning(res.running);
-          setPlan(res.plan ?? null);
-          setCanResume(res.can_resume === true);
-          setCanResumeSummary(res.can_resume_summary === true);
-          setTokenBudget(res.token_budget ?? null);
+          clearAdmitted(id);
         }
       } catch (err) {
         if (id === sessionIdRef.current) {
@@ -207,7 +229,7 @@ export function useAgentTranscript({
         }
       }
     },
-    [addToast],
+    [addToast, applyTranscript, clearAdmitted],
   );
 
   const reloadVisibleMessages = useCallback(() => {
@@ -220,40 +242,33 @@ export function useAgentTranscript({
     cancel: cancelProgress,
   } = useAgentProgress(sessionId, loadMessages, (message) => addToast({ message, type: 'error' }));
 
-  useEffect(() => {
+  // Layout effect: la conversación nueva (desde caché) y el anclaje al final llegan antes del primer
+  // pintado, sin un frame en blanco ni uno con la vista arriba que luego salta.
+  useLayoutEffect(function restoreConversation() {
     sessionIdRef.current = sessionId;
+    atBottomRef.current = true;
+    setShowJump(false);
     historyRequest.current += 1;
     loadedEarlier.current = false;
     transcriptRevision.current = null;
     lastLiveUpdate.current = 0;
+    const cached = cachedTranscript(sessionId) ?? EMPTY_TRANSCRIPT;
     setEarlier(null);
-    setBefore(null);
+    setBefore(cached.before ?? null);
     setHistoryBusy(false);
     setHistoryTarget(null);
     setArtifactShelfOpen(false);
     setCredentialsOpen(false);
-    if (sessionId) localStorage.setItem(SESSION_KEY, sessionId);
-    setMessages(messageCacheRef.current.get(sessionId) ?? []);
+    rememberSession(sessionId, remember);
+    setMessages(cached.messages);
     setMessagesSessionId('');
-    setArtifacts([]);
-    setQuestions([]);
-    setPanels([]);
-    setContext(null);
-    setUsage(null);
-    setContextWindow(null);
-    setCompactionThresholds(null);
-    setCompacting(false);
+    applyTranscript(cached);
     setPending([]);
-    setDelegations([]);
-    setHandoffs([]);
-    setRooms([]);
-    setPlan(null);
-    setCanResume(false);
-    setCanResumeSummary(false);
+    setRooms(cached.rooms ?? []);
     setMessagesStale(false);
     if (sessionId) void loadMessages(sessionId, false);
     else setRunning(false);
-  }, [sessionId, loadMessages]);
+  }, [sessionId, loadMessages, applyTranscript]);
 
   useEffect(() => {
     if (!sessionId) return undefined;
@@ -290,41 +305,13 @@ export function useAgentTranscript({
     });
   }, [sessionId, loadMessages]);
 
-  const handoffPending = messages.some(
-    ({ handoff }) =>
-      handoff?.status === 'pending' ||
-      handoff?.status === 'delivering' ||
-      handoff?.status === 'needs_input' ||
-      handoff?.status === 'to_verify',
-  );
+  const handoffPending = transcriptHasPendingHandoff(messages);
   const trackingDelegations = hasActiveDelegations(delegations, handoffs);
-  useEffect(() => {
-    const active = Boolean(sessionId) && (running || pending.length > 0 || trackingDelegations || handoffPending);
-    if (active && timerRef.current == null) {
-      timerRef.current = window.setInterval(() => {
-        if (Date.now() - lastLiveUpdate.current >= POLL_MS) void loadMessages(sessionId);
-      }, POLL_MS);
-    }
-    if (!active && timerRef.current != null) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    return () => {
-      if (timerRef.current != null) {
-        window.clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-  }, [sessionId, running, pending.length, trackingDelegations, handoffPending, loadMessages]);
+  useTranscriptPolling(sessionId, running, pending.length, trackingDelegations, handoffPending, lastLiveUpdate, loadMessages);
 
   useLayoutEffect(() => {
     if (atBottomRef.current && !earlier) listRef.current?.scrollTo?.({ top: listRef.current.scrollHeight });
-  }, [messages.length, messages[messages.length - 1]?.content, pending.length, attentionKey, artifactKey, earlier]);
-
-  useEffect(() => {
-    atBottomRef.current = true;
-    setShowJump(false);
-  }, [sessionId]);
+  }, [sessionId, messages.length, messages[messages.length - 1]?.content, pending.length, attentionKey, artifactKey, earlier]);
 
   useFollowBottom(listRef, atBottomRef);
 
@@ -346,12 +333,12 @@ export function useAgentTranscript({
     });
   };
 
-  useLayoutEffect(() => {
+  useLayoutEffect(function positionHistory() {
     const list = listRef.current;
     if (historyTarget !== null) {
       const row = list?.querySelector<HTMLElement>(`[data-entry-ids~="${historyTarget}"]`);
       row?.scrollIntoView?.({ block: 'center' });
-      row?.focus({ preventScroll: true });
+      revealTurn(row);
       setHistoryTarget(null);
     }
     const anchor = prependAnchor.current;
@@ -465,7 +452,6 @@ export function useAgentTranscript({
     canResumeSummary,
     tokenBudget,
     messagesStale,
-    messageCacheRef,
     messagesVersionRef,
     sessionIdRef,
     changingSession,
@@ -491,5 +477,8 @@ export function useAgentTranscript({
     visitHistory,
     jumpToOrigin,
     hasArtifacts,
+    showOptimistic,
+    admitOptimistic,
+    dropOptimistic,
   };
 }

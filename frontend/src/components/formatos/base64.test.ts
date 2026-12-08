@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { safeBase64ToBytes } from './base64';
 
@@ -34,5 +34,19 @@ describe('safeBase64ToBytes', () => {
     const encoded = btoa(binary);
     const decoded = safeBase64ToBytes(encoded);
     expect(Array.from(decoded)).toEqual(Array.from(original));
+  });
+
+  it('uses the native decoder when available and maps its errors', () => {
+    const fromBase64 = vi.fn((s: string) => {
+      if (s === 'A') throw new SyntaxError('bad');
+      return new Uint8Array([1, 2]);
+    });
+    vi.stubGlobal('Uint8Array', Object.assign(class extends Uint8Array {}, { fromBase64 }));
+    try {
+      expect(Array.from(safeBase64ToBytes('AQI='))).toEqual([1, 2]);
+      expect(() => safeBase64ToBytes('A')).toThrow('Datos base64 corruptos');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

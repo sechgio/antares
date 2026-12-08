@@ -1,234 +1,342 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
+import type { DesignCanvas } from '@/api/designApi';
 import DesignApp from './DesignApp';
-import type { DesignDocument } from '@/api';
+import { DESIGN_PROJECT_TOOLS } from './studio/designProject';
 
-const designList = vi.fn();
-const designGet = vi.fn();
-const designGenerate = vi.fn();
-const designRenderHtml = vi.fn();
-const designPreflight = vi.fn();
-const designMemoryGet = vi.fn();
-const designMemoryAdd = vi.fn();
-const designMemoryDelete = vi.fn();
-const designExportPdf = vi.fn();
-const designDelete = vi.fn();
-const aiProvidersList = vi.fn();
-const askPdfSavePath = vi.fn();
-const addToast = vi.fn();
-
-vi.mock('@/api', () => ({
-  api: {
-    designList: () => designList(),
-    designGet: (id: string) => designGet(id),
-    designGenerate: (body: unknown) => designGenerate(body),
-        designRenderHtml: (body: unknown) => designRenderHtml(body),
-    designPreflight: (body: unknown) => designPreflight(body),
-    designMemoryGet: () => designMemoryGet(),
-    designMemoryAdd: (text: string) => designMemoryAdd(text),
-    designMemoryDelete: (id: string) => designMemoryDelete(id),
-    designExportPdf: (body: unknown) => designExportPdf(body),
-    designDelete: (id: string) => designDelete(id),
-  },
-}));
-
-vi.mock('@/api/aiProvidersApi', () => ({
-  aiProvidersApi: { aiProvidersList: () => aiProvidersList() },
-}));
-
-vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
-vi.mock('@/utils/deliverRenderedDocument', () => ({ askPdfSavePath: (...a: unknown[]) => askPdfSavePath(...a) }));
-vi.mock('@/utils/history', () => ({ saveFeatureHistory: vi.fn(async () => undefined) }));
-
-const document_: DesignDocument = {
-  version: 1,
-  id: 'd1',
-  name: 'Plan Q3',
-  prompt: 'resultados del Q3',
-  updatedAt: '2026-01-01T00:00:00.000Z',
-  page: { preset: '16x9', widthMm: 338.667, heightMm: 190.5 },
-  theme: {
-    background: '#FFFFFF', surface: '#F3F4F6', text: '#111827',
-    muted: '#6B7280', accent: '#2563EB', accentAlt: '#0F172A',
-    headFont: 'Cambria', bodyFont: 'Calibri',
-  },
-  slides: [
-    { id: 's1', layout: 'title', title: 'Portada', subtitle: '', body: '', bullets: [], left: [], right: [], statValue: '', statLabel: '', quoteText: '', quoteAuthor: '', notes: '' },
-    { id: 's2', layout: 'section', title: 'Cierre', subtitle: '', body: '', bullets: [], left: [], right: [], statValue: '', statLabel: '', quoteText: '', quoteAuthor: '', notes: '' },
-  ],
+const designApi = {
+  designCanvasList: vi.fn(),
+  designCanvasGet: vi.fn(),
+  designCanvasCreateEmpty: vi.fn(),
+  designCanvasSave: vi.fn(),
+  designCanvasBind: vi.fn(),
+  designCanvasView: vi.fn(async () => ({ ok: true })),
+  designCanvasDelete: vi.fn(),
+  designCanvasTrash: vi.fn(),
+  designCanvasTrashRestore: vi.fn(),
+  designCanvasTrashPurge: vi.fn(),
+  designCanvasHistory: vi.fn(),
+  designCanvasRestore: vi.fn(),
+  designCanvasExportPdf: vi.fn(),
+  designCanvasExportPng: vi.fn(),
 };
+const agent = {
+  agentSessionsList: vi.fn(),
+  agentSessionCreate: vi.fn(),
+  agentToolsList: vi.fn(),
+  agentToolsSet: vi.fn(),
+  agentMessageSend: vi.fn(),
+  agentMessagesList: vi.fn(),
+  agentSessionDelete: vi.fn(),
+};
+const confirm = vi.fn();
+let notify: ((method: string, params: unknown) => void) | null = null;
+
+vi.mock('@/api', () => ({ api: new Proxy({}, { get: (_t, key: string) => designApi[key as keyof typeof designApi] }) }));
+vi.mock('@/api/agentApi', () => ({ agentApi: new Proxy({}, { get: (_t, key: string) => agent[key as keyof typeof agent] }) }));
+vi.mock('@/api/aiProvidersApi', () => ({
+  aiProvidersApi: {
+    aiProvidersList: async () => ({
+      providers: [{ id: 'openai', provider: 'openai', label: 'OpenAI', configured: true, needs_key: true, has_key: true, default_model: 'gpt-5' }],
+    }),
+  },
+}));
+vi.mock('@/api/core', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  onNotify: (cb: (method: string, params: unknown) => void) => {
+    notify = cb;
+    return () => { notify = null; };
+  },
+}));
+vi.mock('@/hooks/useDialog', () => ({ useDialog: () => ({ confirm }) }));
+vi.mock('@/components/agent/AgentView', () => ({
+  default: ({ pinnedSessionId }: { pinnedSessionId?: string }) => <div data-testid="agent-chat" data-session={pinnedSessionId} />,
+}));
+
+const project = (over: Partial<DesignCanvas> = {}): DesignCanvas => ({
+  version: 1,
+  kind: 'canvas',
+  id: 'c1',
+  title: 'App de recetas',
+  prompt: '',
+  updatedAt: '2026-12-01T10:00:00Z',
+  boards: {
+    'Home.html': { x: 0, y: 0, w: 390, h: 844, title: 'Inicio', html: '<a href="Detail.html">Ver receta</a>' },
+    'Detail.html': { x: 470, y: 0, w: 390, h: 844, title: 'Detalle', html: '<p>Receta</p>' },
+  },
+  order: ['Home.html', 'Detail.html'],
+  notes: {},
+  revision: 3,
+  ...over,
+});
 
 describe('DesignApp', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    designList.mockResolvedValue({ designs: [] });
-    designRenderHtml.mockResolvedValue({ html: '<p>ok</p>', slideCount: 2, page: document_.page });
-        designPreflight.mockResolvedValue({ ok: true, slideCount: 2, findings: [], errorCount: 0, warningCount: 0 });
-    designMemoryGet.mockResolvedValue({ memory: { version: 1, notes: [] } });
-    designMemoryAdd.mockResolvedValue({ memory: { version: 1, notes: [] }, noteCount: 1 });
-    designMemoryDelete.mockResolvedValue({ memory: { version: 1, notes: [] } });
-    aiProvidersList.mockResolvedValue({
-      providers: [
-        { provider: 'openai', label: 'OpenAI', configured: true, default_model: 'gpt-4o-mini', has_key: true, key_masked: '••••1234', base_url: '', needs_key: true, description: '', docs: '', editable_base_url: true },
-        { provider: 'ollama', label: 'Ollama', configured: false, default_model: 'llama3.1', has_key: false, key_masked: null, base_url: '', needs_key: false, description: '', docs: '', editable_base_url: true },
+    localStorage.clear();
+    notify = null;
+    designApi.designCanvasList.mockResolvedValue({ canvases: [] });
+    designApi.designCanvasTrash.mockResolvedValue({ canvases: [] });
+    designApi.designCanvasSave.mockImplementation(async (canvas: DesignCanvas) => ({ canvas: { ...canvas, revision: (canvas.revision ?? 0) + 1 } }));
+    designApi.designCanvasBind.mockImplementation(async (id: string, session: string) => ({ canvas: project({ id, agentSessionId: session, revision: 9 }) }));
+    agent.agentSessionsList.mockResolvedValue({ sessions: [] });
+    agent.agentSessionCreate.mockResolvedValue({ session: { id: 's1' } });
+    agent.agentToolsList.mockResolvedValue({
+      tools: [
+        { name: 'fs_read', enabled: true },
+        { name: 'design_canvas_write', enabled: true },
+        { name: 'web_open', enabled: false },
       ],
     });
+    agent.agentToolsSet.mockResolvedValue({ tools: [] });
+    agent.agentMessageSend.mockResolvedValue({});
   });
 
-  it('exige un proveedor con clave y avisa cuando no hay ninguno', async () => {
-    aiProvidersList.mockResolvedValue({ providers: [] });
+  it('empieza un proyecto desde el compositor con una conversación del agente', async () => {
+    designApi.designCanvasCreateEmpty.mockResolvedValue({ canvas: project({ boards: {}, order: [], title: 'Lienzo sin título', revision: 1 }) });
+    designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 's1', boards: {}, order: [] }) });
+    agent.agentSessionsList.mockResolvedValue({ sessions: [{ id: 's1' }] });
     render(<DesignApp />);
-    await waitFor(() => expect(screen.getByText(/No hay ningún proveedor/i)).toBeInTheDocument());
+    const box = screen.getByLabelText('Describe lo que quieres generar');
+    fireEvent.change(box, { target: { value: 'app de recetas con cuatro pantallas' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Enviar' })).toBeEnabled());
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(agent.agentMessageSend).toHaveBeenCalledWith('s1', 'app de recetas con cuatro pantallas', expect.any(String)));
+    expect(agent.agentSessionCreate).toHaveBeenCalledWith(expect.objectContaining({ provider: 'openai', title: 'Design · app de recetas con cuatro pantallas' }));
+    const tools = agent.agentToolsSet.mock.calls[0][1] as string[];
+    expect(tools).toContain('fs_read');
+    expect(tools).toContain('design_board_write');
+    expect(tools).not.toContain('design_canvas_write');
+    expect(tools).not.toContain('web_open');
+    expect(designApi.designCanvasBind).toHaveBeenCalledWith('c1', 's1');
+    expect(await screen.findByTestId('agent-chat')).toHaveAttribute('data-session', 's1');
+    expect(screen.getByRole('tab', { name: /Archivos de diseño/ })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('no avisa de falta de proveedor mientras la lista carga', () => {
-    aiProvidersList.mockReturnValue(new Promise(() => {}));
+  it('no reescribe las herramientas de un proyecto que ya las tiene', async () => {
+    designApi.designCanvasList.mockResolvedValue({ canvases: [{ id: 'c1', name: 'App de recetas', updatedAt: '', boardCount: 2, cover: { html: '<p>x</p>', w: 390, h: 844 } }] });
+    designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 's9' }) });
+    agent.agentSessionsList.mockResolvedValue({ sessions: [{ id: 's9' }] });
+    agent.agentToolsList.mockResolvedValue({ tools: DESIGN_PROJECT_TOOLS.map((name) => ({ name, enabled: true })) });
     render(<DesignApp />);
-    expect(screen.queryByText(/No hay ningún proveedor/i)).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir App de recetas' }));
+    expect(await screen.findByTestId('agent-chat')).toHaveAttribute('data-session', 's9');
+    await waitFor(() => expect(agent.agentToolsList).toHaveBeenCalledWith('s9'));
+    expect(agent.agentToolsSet).not.toHaveBeenCalled();
   });
 
-  it('solo ofrece proveedores configurados', async () => {
+  it('abre un proyecto reciente, enseña sus archivos y se actualiza cuando el agente lo cambia', async () => {
+    designApi.designCanvasList.mockResolvedValue({ canvases: [{ id: 'c1', name: 'App de recetas', updatedAt: '', boardCount: 2, cover: { html: '<p>x</p>', w: 390, h: 844 } }] });
+    designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 's9' }) });
+    agent.agentSessionsList.mockResolvedValue({ sessions: [{ id: 's9' }] });
     render(<DesignApp />);
-    await waitFor(() => expect(aiProvidersList).toHaveBeenCalled());
-    const combo = screen.getByRole('button', { name: 'Proveedor' });
-    fireEvent.click(combo);
-    await waitFor(() => expect(screen.getByRole('option', { name: 'OpenAI' })).toBeInTheDocument());
-    expect(screen.queryByRole('option', { name: 'Ollama' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir App de recetas' }));
+    expect(await screen.findByTestId('agent-chat')).toHaveAttribute('data-session', 's9');
+    expect(agent.agentSessionCreate).not.toHaveBeenCalled();
+    await waitFor(() => expect(agent.agentToolsSet).toHaveBeenCalledWith('s9', expect.arrayContaining(['fs_read', 'design_layers_edit', 'design_board_screenshot'])));
+
+    fireEvent.click(screen.getByRole('tab', { name: /Archivos de diseño/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir Home.html' }));
+    expect(screen.getByTitle('Vista previa de Home.html').getAttribute('sandbox')).toBe('allow-same-origin');
+    fireEvent.click(screen.getByRole('tab', { name: 'Código fuente' }));
+    expect(screen.getByLabelText('Código fuente de Home.html')).toHaveTextContent('Ver receta');
+
+    designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 's9', revision: 4, boards: { ...project().boards, 'Home.html': { x: 0, y: 0, w: 390, h: 844, html: '<p>Nueva portada</p>' } } }) });
+    act(() => notify?.('design.canvas_changed', { id: 'c1', revision: 4 }));
+    await waitFor(() => expect(screen.getByLabelText('Código fuente de Home.html')).toHaveTextContent('Nueva portada'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a proyectos' }));
+    expect(await screen.findByText('¿Qué diseñamos hoy?')).toBeInTheDocument();
   });
 
-  it('no genera sin prompt', async () => {
+  it('crea una conversación nueva si la del proyecto ya no existe', async () => {
+    designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 'borrada' }) });
+    localStorage.setItem('design.route', JSON.stringify({ view: 'project', id: 'c1' }));
     render(<DesignApp />);
-    await waitFor(() => expect(aiProvidersList).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: /Generar diseño/i }));
-    await waitFor(() => expect(screen.getByText(/Describe qué quieres presentar/i)).toBeInTheDocument());
-    expect(designGenerate).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('agent-chat')).toHaveAttribute('data-session', 's1');
+    expect(designApi.designCanvasBind).toHaveBeenCalledWith('c1', 's1');
   });
 
-  it('genera, previsualiza el HTML sanitizado y exporta a PDF', async () => {
-    designGenerate.mockResolvedValue({ document: document_ });
-    designExportPdf.mockResolvedValue({ filename: 'Plan Q3.pdf', saved_path: 'C:/tmp/Plan Q3.pdf' });
-    askPdfSavePath.mockResolvedValue('C:/tmp/Plan Q3.pdf');
-
+  it('restaura una versión anterior del lienzo', async () => {
+    designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 's9' }) });
+    agent.agentSessionsList.mockResolvedValue({ sessions: [{ id: 's9' }] });
+    designApi.designCanvasHistory.mockResolvedValue({ versions: [{ versionId: '000000000000001-000002', updatedAt: '2026-12-01T10:00:00Z', revision: 2, boardCount: 1, reason: 'Agente: artboard Home.html' }] });
+    designApi.designCanvasRestore.mockResolvedValue({ canvas: project({ agentSessionId: 's9', revision: 5 }) });
+    localStorage.setItem('design.route', JSON.stringify({ view: 'project', id: 'c1' }));
     render(<DesignApp />);
-    await waitFor(() => expect(aiProvidersList).toHaveBeenCalled());
-
-    fireEvent.change(screen.getByPlaceholderText(/Ej\.: resultados/i), { target: { value: 'resultados del Q3' } });
-    fireEvent.click(screen.getByRole('button', { name: /Generar diseño/i }));
-
-    await waitFor(() => expect(designGenerate).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'resultados del Q3', provider: 'openai', page_preset: '16x9' })));
-
-    const frame = await screen.findByTitle('Vista previa del diseño: Plan Q3') as HTMLIFrameElement;
-    expect(frame.getAttribute('sandbox')).toBe('allow-same-origin');
-    await waitFor(() => expect(designRenderHtml).toHaveBeenCalled());
-    expect(screen.getByText(/1 \/ 2/)).toBeInTheDocument();
-
-    const notes = screen.getByRole('checkbox', { name: 'Notas' });
-    const exportPdf = screen.getByRole('button', { name: /Exportar PDF/i });
-    fireEvent.click(notes);
-    fireEvent.click(exportPdf);
-    await waitFor(() => expect(designExportPdf).toHaveBeenLastCalledWith(expect.objectContaining({ notes: true })));
-    await waitFor(() => expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
-    fireEvent.click(notes);
-    fireEvent.click(exportPdf);
-    await waitFor(() => expect(designExportPdf).toHaveBeenLastCalledWith(expect.objectContaining({ notes: false })));
+    fireEvent.click(await screen.findByRole('button', { name: /Versiones/ }));
+    const menu = await screen.findByRole('menu', { name: 'Versiones' });
+    fireEvent.click(await within(menu).findByRole('menuitem', { name: /Antes de: Agente: artboard Home.html/ }));
+    await waitFor(() => expect(designApi.designCanvasRestore).toHaveBeenCalledWith('c1', '000000000000001-000002'));
   });
 
-  it('no exporta si el usuario cancela el diálogo', async () => {
-    designGenerate.mockResolvedValue({ document: document_ });
-    askPdfSavePath.mockResolvedValue(null);
+  it('envía al chat un comentario sobre un elemento del artboard', async () => {
+    designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 's9' }) });
+    agent.agentSessionsList.mockResolvedValue({ sessions: [{ id: 's9' }] });
+    localStorage.setItem('design.route', JSON.stringify({ view: 'project', id: 'c1' }));
     render(<DesignApp />);
-    await waitFor(() => expect(aiProvidersList).toHaveBeenCalled());
-    fireEvent.change(screen.getByPlaceholderText(/Ej\.: resultados/i), { target: { value: 'x' } });
-    fireEvent.click(screen.getByRole('button', { name: /Generar diseño/i }));
-    await screen.findByTitle('Vista previa del diseño: Plan Q3');
-    fireEvent.click(screen.getByRole('button', { name: /Exportar PDF/i }));
-    await waitFor(() => expect(askPdfSavePath).toHaveBeenCalled());
-    expect(designExportPdf).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('agent-chat')).toHaveAttribute('data-session', 's9');
+    fireEvent.click(screen.getByRole('tab', { name: /Archivos de diseño/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir Detail.html' }));
+    const frame = screen.getByTitle('Vista previa de Detail.html') as HTMLIFrameElement;
+    const doc = frame.contentDocument!;
+    doc.body.innerHTML = '<main><h1>Receta</h1></main>';
+    fireEvent.load(frame);
+    fireEvent.click(screen.getByRole('button', { name: 'Comentar' }));
+    fireEvent.click(doc.querySelector('h1')!);
+    const popover = await screen.findByRole('dialog', { name: 'Comentario para el agente' });
+    fireEvent.change(within(popover).getByLabelText('Comentario'), { target: { value: 'Más grande' } });
+    fireEvent.click(within(popover).getByRole('button', { name: /Enviar al chat/ }));
+    await waitFor(() => expect(agent.agentMessageSend).toHaveBeenCalledWith('s9', expect.stringContaining('Más grande'), expect.any(String)));
+    const message = agent.agentMessageSend.mock.calls[0][1] as string;
+    expect(message).toContain('Detail.html');
+    expect(message).toContain('`main > h1`');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Comentario para el agente' })).not.toBeInTheDocument());
   });
 
-  it('muestra el error del backend sin perder el prompt', async () => {
-    designGenerate.mockRejectedValue(new Error('El proveedor no tiene API key guardada'));
+  it('añade el tipo de proyecto y la fidelidad al primer mensaje', async () => {
+    designApi.designCanvasCreateEmpty.mockResolvedValue({ canvas: project({ boards: {}, order: [], revision: 1 }) });
+    designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 's1', boards: {}, order: [] }) });
+    agent.agentSessionsList.mockResolvedValue({ sessions: [{ id: 's1' }] });
     render(<DesignApp />);
-    await waitFor(() => expect(aiProvidersList).toHaveBeenCalled());
-    fireEvent.change(screen.getByPlaceholderText(/Ej\.: resultados/i), { target: { value: 'x' } });
-    fireEvent.click(screen.getByRole('button', { name: /Generar diseño/i }));
-    await waitFor(() => expect(screen.getByText(/no tiene API key/i)).toBeInTheDocument());
-    expect((screen.getByPlaceholderText(/Ej\.: resultados/i) as HTMLTextAreaElement).value).toBe('x');
+    fireEvent.click(screen.getByRole('radio', { name: 'App móvil' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Boceto' }));
+    const box = screen.getByLabelText('Describe lo que quieres generar');
+    fireEvent.change(box, { target: { value: 'app de recetas' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Enviar' })).toBeEnabled());
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(agent.agentMessageSend).toHaveBeenCalled());
+    const message = agent.agentMessageSend.mock.calls[0][1] as string;
+    expect(message.startsWith('app de recetas\n\nFormato: app móvil, un artboard de 390 × 844')).toBe(true);
+    expect(message).toContain('Fidelidad: boceto');
+    expect(designApi.designCanvasSave).toHaveBeenCalledWith(expect.objectContaining({ title: 'app de recetas', prompt: 'app de recetas' }));
+    expect(localStorage.getItem('design.projectKind')).toBe('movil');
   });
 
-  it('pasa el control de calidad al previsualizar y lista los hallazgos', async () => {
-    designGenerate.mockResolvedValue({ document: document_ });
-    designPreflight.mockResolvedValue({
-      ok: false,
-      slideCount: 2,
-      errorCount: 1,
-      warningCount: 0,
-      findings: [
-        { kind: 'overflow', severity: 'error', slide: 2, message: 'El texto se sale del área segura.', detail: {} },
-      ],
-    });
+  it('edita el texto del artboard en la vista previa y lo guarda en el lienzo', async () => {
+    designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 's9' }) });
+    agent.agentSessionsList.mockResolvedValue({ sessions: [{ id: 's9' }] });
+    localStorage.setItem('design.route', JSON.stringify({ view: 'project', id: 'c1' }));
     render(<DesignApp />);
-    await waitFor(() => expect(aiProvidersList).toHaveBeenCalled());
-    fireEvent.change(screen.getByPlaceholderText(/Ej\.: resultados/i), { target: { value: 'x' } });
-    fireEvent.click(screen.getByRole('button', { name: /Generar diseño/i }));
-
-    await waitFor(() => expect(designPreflight).toHaveBeenCalled());
-    expect(await screen.findByText(/se sale del área segura/i)).toBeInTheDocument();
-    expect(screen.getByText('Dia. 2')).toBeInTheDocument();
+    expect(await screen.findByTestId('agent-chat')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Archivos de diseño/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir Detail.html' }));
+    const frame = screen.getByTitle('Vista previa de Detail.html') as HTMLIFrameElement;
+    const doc = frame.contentDocument!;
+    doc.body.innerHTML = '<p>Receta</p>';
+    fireEvent.load(frame);
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    expect(screen.getByRole('button', { name: 'Editar' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Pulsa un texto para reescribirlo/)).toBeInTheDocument();
+    const paragraph = doc.querySelector('p')!;
+    fireEvent.click(paragraph);
+    expect(paragraph).toHaveAttribute('contenteditable', 'true');
+    paragraph.textContent = 'Receta de lentejas';
+    paragraph.dispatchEvent(new FocusEvent('blur'));
+    await waitFor(() => expect(designApi.designCanvasSave).toHaveBeenCalled());
+    const saved = designApi.designCanvasSave.mock.calls.at(-1)?.[0] as DesignCanvas;
+    expect(saved.boards['Detail.html'].html).toBe('<p>Receta de lentejas</p>');
+    expect(saved.boards['Home.html'].html).toContain('Ver receta');
   });
 
-  it('navega con la tira de diapositivas y recarga bajo demanda', async () => {
-    designGenerate.mockResolvedValue({ document: document_ });
-    designRenderHtml.mockResolvedValue({
-      html: '<section class="slide">Portada</section><section class="slide">Cierre</section>',
-      slideCount: 2,
-      page: document_.page,
-    });
+  it('pide variantes al agente y duplica artboards desde los archivos', async () => {
+    designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 's9' }) });
+    agent.agentSessionsList.mockResolvedValue({ sessions: [{ id: 's9' }] });
+    localStorage.setItem('design.route', JSON.stringify({ view: 'project', id: 'c1' }));
     render(<DesignApp />);
-    await waitFor(() => expect(aiProvidersList).toHaveBeenCalled());
-    fireEvent.change(screen.getByPlaceholderText(/Ej\.: resultados/i), { target: { value: 'x' } });
-    fireEvent.click(screen.getByRole('button', { name: /Generar diseño/i }));
-    const frame = await screen.findByTitle('Vista previa del diseño: Plan Q3');
-    await waitFor(() => expect(designRenderHtml).toHaveBeenCalledTimes(1));
+    expect(await screen.findByTestId('agent-chat')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Archivos de diseño/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicar Home.html' }));
+    await waitFor(() => expect(designApi.designCanvasSave).toHaveBeenCalled());
+    const saved = designApi.designCanvasSave.mock.calls.at(-1)?.[0] as DesignCanvas;
+    expect(saved.order).toEqual(['Home.html', 'Home-copia.html', 'Detail.html']);
+    expect(saved.boards['Home-copia.html']).toMatchObject({ title: 'Inicio (copia)', w: 390, h: 844, html: saved.boards['Home.html'].html });
 
-    expect(frame.getAttribute('srcdoc')).toContain('Portada');
-    expect(frame.getAttribute('srcdoc')).not.toContain('Cierre');
-    fireEvent.click(screen.getByRole('button', { name: /Diapositiva 2/i }));
-    expect(screen.getByText(/2 \/ 2/)).toBeInTheDocument();
-    expect(frame.getAttribute('srcdoc')).toContain('Cierre');
-    expect(frame.getAttribute('srcdoc')).not.toContain('Portada');
-
-    fireEvent.click(screen.getByRole('button', { name: /Recargar vista previa/i }));
-    await waitFor(() => expect(designRenderHtml).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(frame.getAttribute('srcdoc')).toContain('Portada'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir Detail.html' }));
+    fireEvent.click(screen.getByRole('button', { name: /Variantes/ }));
+    await waitFor(() => expect(agent.agentMessageSend).toHaveBeenCalledWith('s9', expect.stringContaining('Crea 3 variantes del artboard Detail.html'), expect.any(String)));
   });
 
-  it('aplica la memoria en cada generacion y permite borrarla', async () => {
-    designGenerate.mockResolvedValue({ document: document_ });
-    designMemoryGet.mockResolvedValue({
-      memory: { version: 1, notes: [{ id: 'n1', text: 'nada de degradados', createdAt: '' }] },
-    });
+  it('exporta el lienzo como PDF', async () => {
+    designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 's9' }) });
+    designApi.designCanvasExportPdf.mockResolvedValue({ pdf_base64: 'QUJD', filename: 'App de recetas.pdf' });
+    agent.agentSessionsList.mockResolvedValue({ sessions: [{ id: 's9' }] });
+    const createUrl = vi.fn(() => 'blob:pdf');
+    Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    localStorage.setItem('design.route', JSON.stringify({ view: 'project', id: 'c1' }));
     render(<DesignApp />);
-    await waitFor(() => expect(designMemoryGet).toHaveBeenCalled());
-
-    fireEvent.click(screen.getByRole('button', { name: /Preferencias de diseño/i }));
-    expect(screen.getByText('nada de degradados')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Borrar preferencia/i }));
-    await waitFor(() => expect(designMemoryDelete).toHaveBeenCalledWith('n1'));
+    fireEvent.click(await screen.findByRole('button', { name: /Compartir/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Exportar como PDF' }));
+    await waitFor(() => expect(click).toHaveBeenCalled());
+    expect(designApi.designCanvasExportPdf).toHaveBeenCalledWith('c1');
+    click.mockRestore();
   });
 
-  it('guarda una preferencia nueva con Enter', async () => {
-    designGenerate.mockResolvedValue({ document: document_ });
+  it('exporta un artboard como PNG', async () => {
+    designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 's9' }) });
+    designApi.designCanvasExportPng.mockResolvedValue({ png_base64: 'QUJD', filename: 'Inicio.png' });
+    agent.agentSessionsList.mockResolvedValue({ sessions: [{ id: 's9' }] });
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:png'), revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    localStorage.setItem('design.route', JSON.stringify({ view: 'project', id: 'c1' }));
     render(<DesignApp />);
-    await waitFor(() => expect(designMemoryGet).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: /Preferencias de diseño/i }));
+    expect(await screen.findByTestId('agent-chat')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Archivos de diseño/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir Home.html' }));
+    const share = await screen.findAllByRole('button', { name: /Compartir/ });
+    fireEvent.click(share[share.length - 1]);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Exportar como PNG' }));
+    await waitFor(() => expect(click).toHaveBeenCalled());
+    expect(designApi.designCanvasExportPng).toHaveBeenCalledWith('c1', 'Home.html');
+    click.mockRestore();
+  });
 
-    const field = screen.getByPlaceholderText(/nada de degradados/i);
-    fireEvent.change(field, { target: { value: 'español formal' } });
-    fireEvent.keyDown(field, { key: 'Enter' });
+  it('elimina un proyecto tras confirmarlo', async () => {
+    designApi.designCanvasList.mockResolvedValue({ canvases: [{ id: 'c1', name: 'App de recetas', updatedAt: '', boardCount: 2 }] });
+    designApi.designCanvasDelete.mockResolvedValue({ deleted: true, id: 'c1' });
+    confirm.mockResolvedValue(true);
+    render(<DesignApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Eliminar App de recetas' }));
+    await waitFor(() => expect(designApi.designCanvasDelete).toHaveBeenCalledWith('c1'));
+    expect(screen.queryByRole('button', { name: /Nueva presentación/ })).not.toBeInTheDocument();
+  });
 
-    await waitFor(() => expect(designMemoryAdd).toHaveBeenCalledWith('español formal'));
+  it('al eliminar un proyecto borra su conversación solo si nunca se usó', async () => {
+    designApi.designCanvasList.mockResolvedValue({ canvases: [
+      { id: 'c1', name: 'Vacío', updatedAt: '', boardCount: 0, agentSessionId: 's-c1' },
+      { id: 'c2', name: 'Usado', updatedAt: '', boardCount: 1, agentSessionId: 's-c2' },
+    ] });
+    designApi.designCanvasDelete.mockResolvedValue({ deleted: true });
+    agent.agentMessagesList.mockImplementation(async (id: string) => ({ messages: id === 's-c2' ? [{ role: 'user' }] : [] }));
+    agent.agentSessionDelete.mockResolvedValue({ deleted: true });
+    confirm.mockResolvedValue(true);
+    render(<DesignApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Eliminar Vacío' }));
+    await waitFor(() => expect(agent.agentSessionDelete).toHaveBeenCalledWith('s-c1'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Eliminar Usado' }));
+    await waitFor(() => expect(designApi.designCanvasDelete).toHaveBeenCalledWith('c2'));
+    await waitFor(() => expect(agent.agentMessagesList).toHaveBeenCalledWith('s-c2'));
+    expect(agent.agentSessionDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it('recupera un proyecto de la papelera o lo elimina definitivamente', async () => {
+    const deletedAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    designApi.designCanvasTrash.mockResolvedValue({ canvases: [{ id: 'c1', name: 'App de recetas', deletedAt, boardCount: 2 }] });
+    designApi.designCanvasTrashRestore.mockResolvedValue({ canvas: project() });
+    designApi.designCanvasTrashPurge.mockResolvedValue({ deleted: true, id: 'c1' });
+    render(<DesignApp />);
+    const trash = await screen.findByRole('region', { name: 'Papelera' });
+    expect(trash).toHaveTextContent('se borra en 28 días');
+    fireEvent.click(within(trash).getByRole('button', { name: 'Restaurar App de recetas' }));
+    await waitFor(() => expect(designApi.designCanvasTrashRestore).toHaveBeenCalledWith('c1'));
+
+    confirm.mockResolvedValue(false);
+    fireEvent.click(within(trash).getByRole('button', { name: 'Eliminar definitivamente App de recetas' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(designApi.designCanvasTrashPurge).not.toHaveBeenCalled();
+    confirm.mockResolvedValue(true);
+    fireEvent.click(within(trash).getByRole('button', { name: 'Eliminar definitivamente App de recetas' }));
+    await waitFor(() => expect(designApi.designCanvasTrashPurge).toHaveBeenCalledWith('c1'));
   });
 });

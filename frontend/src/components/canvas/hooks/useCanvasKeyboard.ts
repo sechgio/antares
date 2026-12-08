@@ -28,6 +28,7 @@ export interface CanvasKeyboardInput {
   setTool: Dispatch<SetStateAction<CanvasTool>>;
   setRenameRequest: Dispatch<SetStateAction<{ layerId: string; nonce: number } | null>>;
   setPaletteOpen: Dispatch<SetStateAction<boolean>>;
+  openFind: () => void;
   setShowShortcuts: Dispatch<SetStateAction<boolean>>;
   setEyedropperActive: Dispatch<SetStateAction<boolean>>;
   setContextMenu: Dispatch<SetStateAction<CanvasContextMenuState | null>>;

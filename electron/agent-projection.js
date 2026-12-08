@@ -455,17 +455,19 @@ async function conversationSpend(convId) {
 async function projectMessages(conv, session, entriesOverride, historical = false) {
   const convId = session.conversationId;
   const live = historical ? {} : liveFor(convId);
-  const pending = (await pendingUserApprovals(session.id)).map(
+  const [approvals, effects, entries, spend] = await Promise.all([
+    pendingUserApprovals(session.id),
+    bridge('agent_internal_effects', { session_id: session.id }).then((res) => res.dispatches || []).catch(() => []),
+    entriesOverride ?? allEntries(conv),
+    conversationSpend(convId),
+  ]);
+  const pending = approvals.map(
     (approval) => {
       const review = shared.approvalReviews.get(approval.id);
       return review ? { ...approval, security_review: { verdict: review.verdict, reason: review.reason } } : approval;
     },
   );
   const pendingByCall = new Map(pending.map((a) => [providerCallId(a.call_id), a]));
-  let effects = [];
-  try {
-    effects = (await bridge('agent_internal_effects', { session_id: session.id })).dispatches || [];
-  } catch {}
   const effectByCall = new Map();
   const ambiguousEffects = new Set();
   for (const effect of effects) {
@@ -475,12 +477,10 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
     else effectByCall.set(id, effect);
   }
   for (const id of ambiguousEffects) effectByCall.delete(id);
-  const entries = entriesOverride ?? await allEntries(conv);
   const entryId = (entry) => entriesOverride ? { id: entry.id } : {};
   const handoffTasks = entries.some((entry) => entry.kind === NOTICE_KIND && entry.data?.handoff)
     ? (await shared.state.harness.snapshot(shared.state.TasksDoc, ctx()))?.tasks
     : undefined;
-  const spend = await conversationSpend(convId);
 
   const resultByCall = new Map();
   let assistantId = '';

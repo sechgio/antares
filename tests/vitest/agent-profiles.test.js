@@ -630,6 +630,26 @@ describe('integración con el arranque del agente', () => {
     expect(await send('Vuelve a consultar la memoria')).toContain(memory);
   });
 
+  it('titula la conversación de un agente por el tema del primer mensaje y respeta el nombre manual', async () => {
+    const f = await fixture();
+    const handlers = runtime.handlers;
+    const { profile } = await handlers.agent_profile_save({ name: 'SAIKO-PDF', instructions: 'Arma PDFs.', tools: [] });
+    const { session } = await handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    expect(session.title).toBe('SAIKO-PDF');
+    const titleOf = async () => (await handlers.agent_sessions_list()).sessions.find(({ id }) => id === session.id).title;
+    const send = async (content) => {
+      f.faux.setResponses([f.fauxAssistantMessage('Listo.')]);
+      await handlers.agent_message_send({ session_id: session.id, content });
+      await (await conversation(session.id)).waitForIdle(ctx());
+    };
+
+    await send('  Logo de Sedapal   ausente en el informe\nRevisa la portada.');
+    expect(await titleOf()).toBe('Logo de Sedapal ausente en el informe');
+    await handlers.agent_session_rename({ id: session.id, title: 'Portada' });
+    await send('Otro tema distinto');
+    expect(await titleOf()).toBe('Portada');
+  });
+
   it.each(['actual', 'anterior'])('detiene las rutinas si el agente se borró en la versión %s', async (version) => {
     const f = await fixture();
     const handlers = runtime.handlers;

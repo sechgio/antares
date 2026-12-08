@@ -1,4 +1,23 @@
 {
+  "Neutro": {
+    "name": "Neutro",
+    "bg": "#121212",
+    "bg_secondary": "#161616",
+    "fg": "#F5F5F5",
+    "fg_muted": "#8E8E8E",
+    "fg_secondary": "#A9A9A9",
+    "fg_tertiary": "#6B6B6B",
+    "accent": "#116DD2",
+    "accent_light": "#1784FB",
+    "accent_hover": "#0C58AA",
+    "accent_dark": "#085AB2",
+    "border": "#2C2C2C",
+    "blue_hover": "#06B6D4",
+    "error": "#E72E3B",
+    "warning": "#F59312",
+    "success": "#14C16F",
+    "orange": "#1784FB"
+  },
   "Copper Night": {
     "name": "Copper Night",
     "bg": "#17110D",

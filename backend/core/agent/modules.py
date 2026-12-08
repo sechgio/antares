@@ -23,6 +23,7 @@ def catalog() -> dict[str, JsonObject]:
     return dict(data["modules"])
 
 
+@lru_cache(maxsize=1024)
 def module_for(method: str) -> str | None:
     handler = handler_module_for(method)
     short = handler.rsplit(".", 1)[-1] if handler else None

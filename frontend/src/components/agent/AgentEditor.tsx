@@ -385,7 +385,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
 
   return (
     <div className="fixed inset-0 z-float flex animate-fade-in items-center justify-center p-4"
-      style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 72%, transparent)', backdropFilter: 'blur(4px)' }}>
+      style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 88%, transparent)', backdropFilter: 'blur(6px)' }}>
     <form
       role="dialog"
       aria-modal="true"
@@ -406,7 +406,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
           if (pickingLook) setPickingLook(false); else onClose();
         }
       }}
-      className={`flex max-h-full w-full animate-scale-in flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
+      className={`flex max-h-full w-full animate-scale-in flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg ${
         profile ? 'h-[640px] max-w-[600px]' : 'max-w-[520px]'}`}
     >
       <header className="relative shrink-0 px-6 pb-3 pt-5">

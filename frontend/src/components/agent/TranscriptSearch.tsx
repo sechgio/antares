@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { agentApi, type AgentTranscriptMatch } from '../../api/agentApi';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
+import { countLabel } from '@/utils/format';
 
 export default function TranscriptSearch({
   sessionId,
@@ -67,7 +68,7 @@ export default function TranscriptSearch({
             ? 'No se pudo buscar.'
             : !result
               ? 'Buscando…'
-              : `${result.matches.length} resultados${result.truncated ? ' · búsqueda acotada' : ''}`}
+              : `${countLabel(result.matches.length, 'resultado', 'resultados')}${result.truncated ? ' · búsqueda acotada' : ''}`}
         </p>
       )}
       {result && result.matches.length > 0 && (

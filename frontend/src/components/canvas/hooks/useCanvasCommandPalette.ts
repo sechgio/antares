@@ -66,6 +66,7 @@ export interface CanvasPaletteInput {
   onRemovePage: (index: number) => void;
   onRenamePage: (index: number, name: string) => void;
   zoomToFit: () => void;
+  openFind: () => void;
   zoomToSelection: () => void;
   toggleBothPanels: () => void;
   togglePreview: () => void;
@@ -111,6 +112,7 @@ export function useCanvasCommandPalette(
     onRemovePage,
     onRenamePage,
     zoomToFit,
+    openFind,
     zoomToSelection,
     toggleBothPanels,
     togglePreview,
@@ -182,6 +184,7 @@ export function useCanvasCommandPalette(
       { id: 'undo', label: 'Deshacer', hint: 'Ctrl+Z', group: 'Editar', disabled: !canUndo, run: runUndo },
       { id: 'redo', label: 'Rehacer', hint: 'Ctrl+Shift+Z', group: 'Editar', disabled: !canRedo, run: runRedo },
       { id: 'copy', label: 'Copiar', hint: 'Ctrl+C', group: 'Editar', disabled: !editableSel, run: copySelection },
+      { id: 'find', label: 'Buscar y reemplazar texto', hint: 'Ctrl+F', keywords: 'encontrar sustituir', group: 'Editar', run: openFind },
       {
         id: 'cut',
         label: 'Cortar',
@@ -586,6 +589,7 @@ export function useCanvasCommandPalette(
     onRemovePage,
     onRenamePage,
     zoomToFit,
+    openFind,
     zoomToSelection,
     toggleBothPanels,
     togglePreview,

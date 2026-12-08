@@ -68,10 +68,8 @@ const MemoizedRunListItem = React.memo(function RunListItem({
 
   return (
     <div
-      className={`w-full text-left px-4 py-3.5 text-base transition border-l-[3px] flex gap-2.5 ${
-        isSelected
-          ? 'bg-[var(--bg-elevated)] border-[var(--accent-primary)]'
-          : 'bg-transparent border-transparent hover:bg-[var(--bg-elevated)]'
+      className={`flex w-full gap-2.5 rounded-lg px-3 py-2.5 text-left text-base transition-colors ${
+        isSelected ? 'bg-[var(--bg-elevated)]' : 'hover:bg-[var(--bg-elevated)]'
       }`}
     >
       {showCheckboxes && (
@@ -88,9 +86,9 @@ const MemoizedRunListItem = React.memo(function RunListItem({
         onClick={() => onSelect(run)}
         className="flex-1 min-w-0 text-left"
       >
-        <div className="flex items-center justify-between gap-2 mb-1.5">
+        <div className="mb-1 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)] shrink-0">
+            <span className="shrink-0 text-xs tabular-nums text-[var(--text-muted)]">
               #{run.id}
             </span>
             <span className="truncate text-sm font-medium text-[var(--text-primary)]">
@@ -137,23 +135,13 @@ export default function RunList({ runs, selected, onSelect, selectedIds, onToggl
   if (runs.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full text-center p-8">
-        <div className="relative mb-3">
-          <div className="absolute inset-0 rounded-2xl bg-[var(--accent-primary-glow)] blur-lg opacity-40" aria-hidden="true" />
-          <div className="relative w-14 h-14 rounded-2xl bg-[var(--bg-elevated)] flex items-center justify-center border border-[var(--border-subtle)]">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-[var(--text-muted)]">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-            </svg>
-          </div>
-        </div>
-        <p className="text-base font-medium text-[var(--text-secondary)]">{t('history.noRuns')}</p>
-        <p className="mt-1 text-xs text-[var(--text-muted)]">Las ejecuciones aparecerán aquí</p>
+        <p className="text-sm text-[var(--text-secondary)]">{t('history.noRuns')}</p>
       </div>
     );
   }
 
   return (
-    <div className="divide-y divide-[var(--border-subtle)]">
+    <div className="flex flex-col gap-0.5 p-1.5">
       {runs.map((run) => (
         <MemoizedRunListItem
           key={run.id}

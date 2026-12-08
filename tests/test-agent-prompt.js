@@ -123,11 +123,23 @@ const cases = {
       assert.match(instructions, /Evita repetir avisos o lo que ya muestra el plan, la actividad o una tarjeta/);
       assert.match(instructions, /si el usuario debe actuar, di qué falta y cómo seguir/i);
       assert.match(instructions, /Cierra con el resultado, la evidencia y los pendientes relevantes/);
-      assert.match(instructions, /Aclara qué falta verificar. Omite la crónica de pasos salvo que la pidan o sirva para reproducir el resultado/);
+      assert.match(instructions, /Di qué falta verificar solo si cambia lo que hará el usuario. Omite la crónica de pasos salvo que la pidan o sirva para reproducir el resultado/);
       assert.match(instructions, /Por defecto, guarda los nuevos solo en el perfil actual/);
       assert.match(instructions, /Si falta un dato duradero, busca con memory_search/);
       assert.match(instructions, /comprueba su origen con memory_explain/);
       assert.match(instructions, /El usuario activa las reglas al confirmarlas en Memoria/);
+    }
+  },
+  'chats nuevos y guardados no reinician pedidos en curso ni anuncian acciones sin llamarlas': () => {
+    for (const instructions of [SYSTEM_PROMPT, migrateInstructions(OLD_PROMPT)]) {
+      assert.match(instructions, /Tampoco la charla, las opiniones ni los repasos del chat/);
+      assert.match(instructions, /Interpreta erratas/);
+      assert.match(instructions, /Si repiten un pedido en curso, di cómo va sin reiniciarlo/);
+      assert.match(instructions, /Si anuncias una acción, llama a su herramienta en ese turno/);
+      assert.match(instructions, /No inventes datos ni resultados no vistos/);
+      assert.match(instructions, /sitúalo como asunto anterior y retoma lo pendiente/);
+      assert.match(instructions, /Al delegar, traslada cada límite explícito del usuario/);
+      assert.match(instructions, /Si no encuentras una conversación previa, dilo sin suponer su contenido/);
     }
   },
   'el prompt base incluye cada guía una sola vez': () => {

@@ -71,7 +71,7 @@
       "label": "Design",
       "aliases": ["design", "diseño", "presentaciones", "diapositivas"],
       "handlers": ["design"],
-      "methods": ["design_canvas_write", "design_canvas_read"]
+      "methods": ["design_canvas_write", "design_canvas_read", "design_project_read", "design_board_write", "design_board_edit", "design_board_delete", "design_notes_write"]
     },
     "imageOptimizer": {
       "label": "Optimizador",
