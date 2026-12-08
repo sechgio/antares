@@ -116,8 +116,9 @@ async function main() {
     await tasks.stop();
     const c = await delegate('Reinicio A', 'Espera el cierre manual A');
     const d = await delegate('Reinicio B', 'Espera el cierre manual B');
-    const pending = await rooms.act({ action: 'create', topic: 'Cierre pendiente',
-      members: [c.session_id, d.session_id], rounds: 1, turn_seconds: 60 }, parent.id);
+    const pending = await rooms.act({ action: 'create', topic: 'Cierre pendiente', turn_order: 'mentions',
+      kickoff: '@Reinicio B, comprueba la fuente.', members: [c.session_id, d.session_id], rounds: 2, turn_seconds: 60 }, parent.id);
+    assert.equal(pending.turn.member, d.session_id);
     try {
       projection.ensureWatcher = async (session) => {
         if (session.id === parent.id) throw new Error('Entrega interrumpida al cerrar');
@@ -139,6 +140,7 @@ async function main() {
     await until(async () => (await summaries()).length > 0);
     assert.equal((await summaries()).length, 1);
     assert.match((await summaries())[0].content, /CANCELLED/);
+    assert.match((await summaries())[0].content, /@Reinicio B, comprueba la fuente\./);
 
     console.log('[PASS] salas tras reiniciar: un turno asignado en un arranque anterior recibe una ventana nueva, '
       + 'se reentrega y la sala completa sus turnos sin TIMEOUT ni SKIPPED.');

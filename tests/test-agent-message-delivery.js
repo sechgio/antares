@@ -54,8 +54,10 @@ async function main() {
   };
   const faux = fauxProvider({ models: [{ id: 'faux-1' }] });
   runtime._internal._providerOverrides.set('faux', faux.provider);
+  let input = '';
   const respond = async (context) => {
-    if (lastUser(context).includes('FASE6: prepara el informe')) {
+    input = lastUser(context);
+    if (input.includes('FASE6: prepara el informe')) {
       await new Promise((resolve) => setTimeout(resolve, 800));
       return fauxAssistantMessage('Informe listo');
     }
@@ -93,6 +95,21 @@ async function main() {
       promptReads = null;
     }
     console.log('[PASS] El chat general y el de un agente consultan menciones solo con @ y en paralelo con el contexto.');
+    const { profile: writer } = await runtime.handlers.agent_profile_save({ name: 'Redactor', instructions: 'Escribe' });
+    await runtime.handlers.agent_tools_set({ session_id: parent.id, names: ['agent_delegate', 'agent_room'] });
+    await runtime.handlers.agent_message_send({
+      session_id: parent.id, content: `Coordina una sala con @bot:${profile.id} y @bot:${writer.id}.`,
+    });
+    await until(() => input.includes('Coordina una sala'));
+    assert.match(input, /agent_room con turn_order=mentions y kickoff/);
+    await until(async () => !(await runtime.handlers.agent_turn_status({ session_id: parent.id })).running);
+    await runtime.handlers.agent_message_send({
+      session_id: parent.id, content: `¿Quiénes son @bot:${profile.id} y @bot:${writer.id}?`,
+    });
+    await until(() => input.includes('¿Quiénes son'));
+    assert.doesNotMatch(input, /turn_order=mentions/);
+    await until(async () => !(await runtime.handlers.agent_turn_status({ session_id: parent.id })).running);
+
     const delegated = await tasks.delegate(profile, { agent: profile.id, task: 'FASE6: prepara el informe' },
       parent.id, apiFor('fase6-turno-1', 'call-1'), {});
     await tasks.start();
