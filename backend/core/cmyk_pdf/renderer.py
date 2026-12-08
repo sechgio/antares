@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import base64
 import io
-import json
 import logging
 import math
 import os
@@ -16,6 +15,7 @@ from typing import Any, cast
 import pymupdf as fitz
 from PIL import Image, ImageOps
 
+from backend.core.canvas.pdf_manifest import attach_canvas_manifest
 from backend.core.cmyk_pdf.color import convert_pil_to_cmyk_bytes, css_color_to_cmyk
 from backend.core.image_limits import apply_default_pixels_limit
 from backend.utils.paths import user_data_path
@@ -27,9 +27,6 @@ logger = logging.getLogger(__name__)
 MM_TO_PT = 72.0 / 25.4
 _CANVAS_ASSET_RE = re.compile(r"^canvas-asset:([a-fA-F0-9]{32,128})$")
 _DATA_URL_RE = re.compile(r"^data:([^;,]+)?(;base64)?,(.*)$", re.DOTALL)
-_CANVAS_MANIFEST_FILENAME = "antares-canvas-manifest.json"
-_MAX_CANVAS_MANIFEST_BYTES = 2 * 1024 * 1024
-_MAX_CANVAS_MANIFEST_B64_CHARS = ((_MAX_CANVAS_MANIFEST_BYTES + 2) // 3) * 4
 _MAX_PREPARED_IMAGE_PIXELS = 40_000_000
 _IMAGE_CACHE_MAX_BYTES = 64 * 1024 * 1024
 
@@ -54,36 +51,6 @@ _TEXT_ALIGN: dict[str, int] = {
     "right": fitz.TEXT_ALIGN_RIGHT,
     "justify": fitz.TEXT_ALIGN_JUSTIFY,
 }
-
-
-def _decode_canvas_manifest(value: Any) -> bytes | None:
-    if value is None or value == "":
-        return None
-    if not isinstance(value, str):
-        raise ValueError("canvas_manifest_b64 must be a base64 string")
-    if len(value) > _MAX_CANVAS_MANIFEST_B64_CHARS:
-        raise ValueError("Canvas manifest exceeds the 2 MiB limit")
-    try:
-        raw = base64.b64decode(value, validate=True)
-    except Exception as exc:
-        raise ValueError("canvas_manifest_b64 is not valid base64") from exc
-    if not raw or len(raw) > _MAX_CANVAS_MANIFEST_BYTES:
-        raise ValueError("Canvas manifest exceeds the 2 MiB limit")
-    try:
-        payload = json.loads(raw.decode("utf-8"))
-    except Exception as exc:
-        raise ValueError("Canvas manifest is not valid UTF-8 JSON") from exc
-    if (
-        not isinstance(payload, dict)
-        or payload.get("schema") != "antares.canvas.pdf"
-        or payload.get("version") != 1
-        or not isinstance(payload.get("document"), dict)
-    ):
-        raise ValueError("Canvas manifest schema is invalid")
-    return raw
-
-
-decode_canvas_manifest = _decode_canvas_manifest
 
 
 def _parse_rotate_deg(css_vars: dict[str, Any]) -> float:
@@ -444,15 +411,8 @@ class CanvasCmykRenderer:
 
                 shape.commit()
 
-            manifest = _decode_canvas_manifest(self.canvas_manifest_b64)
-            if manifest is not None:
-                pdf.embfile_add(
-                    _CANVAS_MANIFEST_FILENAME,
-                    manifest,
-                    filename=_CANVAS_MANIFEST_FILENAME,
-                    ufilename=_CANVAS_MANIFEST_FILENAME,
-                    desc="Antares Canvas document manifest",
-                )
+            if self.canvas_manifest_b64 not in (None, ""):
+                attach_canvas_manifest(pdf, self.canvas_manifest_b64)
             return cast(bytes, pdf.tobytes(clean=True, deflate=True))
         finally:
             pdf.close()

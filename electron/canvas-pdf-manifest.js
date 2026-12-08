@@ -1,7 +1,10 @@
+const fs = require('node:fs/promises');
+const path = require('node:path');
+
 const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
 const MAX_MANIFEST_B64_CHARS = Math.ceil(MAX_MANIFEST_BYTES / 3) * 4;
 
-function decodeManifest(manifestB64) {
+function validateManifest(manifestB64) {
   if (typeof manifestB64 !== 'string' || !manifestB64 || /[^A-Za-z0-9+/=]/.test(manifestB64)) {
     throw new Error('El manifiesto PDF debe ser base64 válido');
   }
@@ -20,32 +23,17 @@ function decodeManifest(manifestB64) {
   if (bytes.length > MAX_MANIFEST_BYTES) {
     throw new Error('El manifiesto PDF supera el límite de 2 MiB');
   }
-  return bytes;
 }
 
-function normalizePdfInput(pdfBytes) {
-  if (!pdfBytes || (typeof pdfBytes !== 'string' && !(pdfBytes instanceof Uint8Array))) {
-    throw new Error('PDF requerido para adjuntar el manifiesto');
-  }
-  return Buffer.from(pdfBytes).toString('base64');
-}
-
-function extractEmbeddedPdf(result) {
-  if (!result || typeof result.pdf_base64 !== 'string') {
-    throw new Error('El backend no devolvió el PDF con el manifiesto');
-  }
-  return Buffer.from(result.pdf_base64, 'base64');
-}
-
-async function embedCanvasManifest(pdfBytes, manifestB64) {
-  const pdfBase64 = normalizePdfInput(pdfBytes);
-  decodeManifest(manifestB64);
+async function embedCanvasManifest(tempDir, pdfBytes, manifestB64) {
+  validateManifest(manifestB64);
+  await fs.writeFile(path.join(tempDir, 'source.pdf'), pdfBytes, { flag: 'wx', mode: 0o600 });
   const { _callBackend } = require('./ipc-router');
-  const result = await _callBackend('canvas_embed_pdf_manifest', {
-    pdf_base64: pdfBase64,
+  await _callBackend('canvas_embed_pdf_manifest', {
+    job: path.basename(tempDir),
     canvas_manifest_b64: manifestB64,
   });
-  return extractEmbeddedPdf(result);
+  return fs.readFile(path.join(tempDir, 'embedded.pdf'));
 }
 
 module.exports = {
