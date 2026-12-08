@@ -64,12 +64,15 @@ function transition(task, to, reason) {
   task.updated_at = Date.now();
 }
 
-function runId(entry) {
-  return entry.id || randomUUID();
+function closeRunIdentity(task, id) {
+  const active = task.active_run_id;
+  delete task.active_run_id;
+  delete task.admitting_request_id;
+  return id || active || randomUUID();
 }
 
 function recordRun(task, entry) {
-  const run = { ...entry, id: runId(entry), ...(task.late_due_at === entry.due_at ? { late: true } : {}) };
+  const run = { ...entry, id: closeRunIdentity(task, entry.id), ...(task.late_due_at === entry.due_at ? { late: true } : {}) };
   task.runs = Array.isArray(task.runs) ? task.runs.slice(-(MAX_RUNS - 1)) : [];
   task.runs.push(run);
   task.last_run_at = entry.at;
@@ -233,7 +236,7 @@ async function submissionOutcome(session, submission) {
   return taskOutcome(lastAnswerText(turn), turn);
 }
 
-async function submitContinuation(state, session, task, requestId) {
+async function submitContinuation(state, session, task, requestId, runId) {
   const { shared, conversation, continuationContext } = require('./agent-shared');
   try {
     const conv = await conversation(session.id);
@@ -249,6 +252,7 @@ async function submitContinuation(state, session, task, requestId) {
         requestId,
         whenBusy: 'followUp',
       },
+      runId,
     );
     return !!placed;
   } catch (err) {

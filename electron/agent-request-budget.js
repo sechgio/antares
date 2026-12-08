@@ -1,6 +1,7 @@
 'use strict';
 
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
+const { catalogForWindow } = require('./agent-openai-tools');
 
 const KEEP_RECENT_MESSAGES = 8;
 const KEEP_RECENT_TOOL_RESULTS = 3;
@@ -34,6 +35,61 @@ function estimateRequestMessage(message, estimator) {
 function estimateRequest({ messages = [], tools = [] }, estimator) {
   const transcript = messages.reduce((total, message) => total + estimateRequestMessage(message, estimator), 0);
   return transcript + (tools.length ? estimator.estimateTextTokens(JSON.stringify(tools)) : 0);
+}
+
+function foldsSystemMessages(model) {
+  return (
+    (model.api === 'openai-completions' || model.api === 'anthropic-messages') &&
+    model.compat?.supportsMidConvoSystemMessages !== true
+  );
+}
+
+function effectiveContext(model, context, collapseSystemMessages) {
+  if (foldsSystemMessages(model) && context.messages?.findLastIndex((message) => message.role === 'system') > 0) {
+    return { ...context, ...collapseSystemMessages(context) };
+  }
+  return context;
+}
+
+function withPayloadTools(model, context, payload) {
+  if (!foldsSystemMessages(model) || !Array.isArray(payload?.messages)) return context;
+  const head = context.messages?.[0];
+  const messages = head?.role === 'system'
+    ? [{ ...head, toolsAdded: undefined, toolsRemoved: undefined }, ...context.messages.slice(1)]
+    : context.messages;
+  return { messages, tools: payload.tools || [] };
+}
+
+function budgetContext(model, input, collapseSystemMessages) {
+  const context = effectiveContext(model, input, collapseSystemMessages);
+  if (model.api !== 'openai-completions' || !foldsSystemMessages(model)) return context;
+  const tools = catalogForWindow(context.messages, model.compat);
+  return tools ? withPayloadTools(model, context, { messages: context.messages, tools }) : context;
+}
+
+async function withWorkingWindow(api) {
+  const { collapseSystemMessages } = await import('@earendil-works/pi-ai/utils/transcript');
+  const estimator = await import('@earendil-works/pi-ai/utils/estimate');
+  const wrap = (stream) => (model, context, options) => {
+    if (!model?.workingWindow) return stream(model, context, options);
+    const effective = effectiveContext(model, context, collapseSystemMessages);
+    return stream({ ...model, contextWindow: model.workingWindow }, effective, {
+      ...options,
+      onPayload: async (payload, target) => {
+        const replacement = await options?.onPayload?.(payload, target);
+        const next = replacement === undefined ? payload : replacement;
+        const input = estimateRequest(withPayloadTools(model, effective, next), estimator);
+        const output = next?.max_completion_tokens ?? next?.max_tokens ?? 0;
+        if (input >= model.workingWindow || input + output > model.workingWindow) {
+          throw new Error(
+            'context_length_exceeded: el encargo y su contexto superan la ventana del modelo. Reduce los adjuntos o divide el encargo.',
+          );
+        }
+        return next;
+      },
+    });
+  };
+  return { ...api, stream: wrap(api.stream), streamSimple: wrap(api.streamSimple) };
 }
 
 function clipMiddle(text, max, marker) {
@@ -372,16 +428,21 @@ function foldForBudget(messages, fits) {
   return current;
 }
 
-function compactMessages(messages, { budget, estimate, messageTokens = (message) => estimate([message]), cuts }) {
-  if (!Array.isArray(messages) || !budget || typeof estimate !== 'function') return undefined;
+function estimateWithCuts(messages, estimate, messageTokens) {
   const measured = estimate(messages);
   const visible = (list) => list.reduce((sum, message) => sum + messageTokens(message), 0);
   let original;
-  const fits = (list) => {
-    if (list === messages) return measured <= budget;
+  return (list) => {
+    if (list === messages) return measured;
     original ??= visible(messages);
-    return measured - original + visible(list) <= budget;
+    return measured - original + visible(list);
   };
+}
+
+function compactMessages(messages, { budget, estimate, messageTokens, cuts }) {
+  if (!Array.isArray(messages) || !budget || typeof estimate !== 'function') return undefined;
+  const size = messageTokens ? estimateWithCuts(messages, estimate, messageTokens) : estimate;
+  const fits = (list) => size(list) <= budget;
   let current = foldForBudget(applyStableCuts(deduplicateFileReads(messages), cuts, fits), fits);
   for (const stage of [hardTrim, trimRecentToolResults]) {
     if (fits(current)) break;
@@ -391,13 +452,48 @@ function compactMessages(messages, { budget, estimate, messageTokens = (message)
   return current === messages ? undefined : current;
 }
 
+const requestCuts = new Map();
+const MAX_REQUEST_CUTS = 256;
+
+async function createRequestFitter(conversationId, messages, present) {
+  const estimator = await import('@earendil-works/pi-ai/utils/estimate');
+  const { collapseSystemMessages } = await import('@earendil-works/pi-ai/utils/transcript');
+  const anchor = messages.find((message) => message.role === 'user')?.timestamp;
+  return (model, input, options) => {
+    const budget = requestBudget(model.workingWindow || model.contextWindow, options?.maxTokens ?? model.maxTokens);
+    if (!budget) return input;
+    const key = JSON.stringify([conversationId, model.provider, model.id, anchor]);
+    const cuts = requestCuts.get(key) || {};
+    requestCuts.delete(key);
+    requestCuts.set(key, cuts);
+    if (requestCuts.size > MAX_REQUEST_CUTS) requestCuts.delete(requestCuts.keys().next().value);
+
+    const effective = budgetContext(model, input, collapseSystemMessages);
+    const initial = estimateRequest(effective, estimator);
+    const { tokens, lastUsageIndex } = estimator.estimateContextTokens(effective);
+    const sampled = effective.messages[lastUsageIndex];
+    // Usage belongs to the model that produced it and may describe an earlier pruned request.
+    const margin = sampled?.provider === model.provider && sampled?.model === model.id ? Math.max(0, tokens - initial) : 0;
+    const estimate = (candidate) => {
+      if (candidate === messages) return initial + margin;
+      const rendered = budgetContext(model, { ...input, messages: present(candidate) }, collapseSystemMessages);
+      return estimateRequest(rendered, estimator) + margin;
+    };
+    const compacted = compactMessages(messages, { budget, cuts, estimate });
+    return compacted ? { ...input, messages: present(compacted) } : input;
+  };
+}
+
 module.exports = {
   clipMiddle,
   compactMessages,
+  createRequestFitter,
   deduplicateFileReads,
+  effectiveContext,
   estimateRequest,
   estimateRequestMessage,
   fitSummaryTranscript,
   requestBudget,
   unwrapCompactionSummary,
+  withWorkingWindow,
 };

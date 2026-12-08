@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const { readDelivery, admitted } = require('./agent-collaboration-delivery');
 const {
   shared,
   ctx,
@@ -42,10 +43,7 @@ async function serialize(id, run) {
 
 const lockId = (origin, step) => JSON.stringify([origin, step]);
 const admission = (child) =>
-  shared.state.harness.commit(
-    (tx) => tx.submissionByRequest(child.conversationId, require('./agent-delegation').delegationInputId(child)),
-    ctx(),
-  );
+  readDelivery(child, require('./agent-delegation').delegationInputId(child));
 const childrenOf = (map, id) =>
   Object.values(map).filter(
     (child) => !child.deleted && child.delegation?.handoff && child.delegation.parent_session_id === id,
@@ -295,11 +293,11 @@ async function start(child) {
     const current = (await sessions())[child.id];
     if (current?.delegation.status !== 'pending' || current.delegation.round !== job.round) return;
     if (current.delegation.handoff.admitting) {
-      const admitted = await admission(current);
+      const hasInput = admitted(await admission(current));
       await edit(current, (latest) => {
         if (latest.status !== 'pending') return;
-        latest.status = admitted ? 'working' : 'delivered';
-        if (!admitted) latest.completion = { kind: 'uncertain', outcome: 'failed', reason: UNCERTAIN };
+        latest.status = hasInput ? 'working' : 'delivered';
+        if (!hasInput) latest.completion = { kind: 'uncertain', outcome: 'failed', reason: UNCERTAIN };
         delete latest.handoff.admitting;
       });
     } else if (reason) {
@@ -373,7 +371,7 @@ async function deliver(child, snapshotFor, evidenceFor) {
   const entries = await require('./agent-projection').allEntries(await conversation(child.id));
   const receipt = await admission(child);
   const snapshot =
-    receipt?.status === 'done'
+    receipt.state === 'done'
       ? await snapshotFor(child)
       : {
           completion: {

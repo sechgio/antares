@@ -15,7 +15,7 @@ const {
   ensureDebugger,
   observeAfter,
 } = require('./agent-browser-page');
-const { AGENT_TAB, tabs, pendingMouseInputs, noteUserInput, assertInteraction } = require('./agent-browser-tabs');
+const { pendingMouseInputs, noteUserInput, assertInteraction } = require('./agent-browser-tabs');
 const { MAX_FILL_FIELDS, WAIT_MAX_MS, WAIT_STEP_MS } = require('./agent-browser-tool-specs');
 
 const DRAG_STEPS = 12;
@@ -146,7 +146,7 @@ async function send(input, method, event) {
     input.sent = true;
     await target.debugger.sendCommand(method, event);
   } catch (error) {
-    if (mouseInput && !pendingMouseInputs.has(mouseInput)) noteUserInput(tabs.get(AGENT_TAB));
+    if (mouseInput && !pendingMouseInputs.has(mouseInput)) noteUserInput(input.tab);
     if (input.sent) error.uncertain = true;
     throw error;
   } finally {

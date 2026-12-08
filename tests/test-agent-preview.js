@@ -180,8 +180,13 @@ async function browserTest() {
     assert(browser.state().tabs[0].url === target, 'la vista previa se abre en la pestaña del agente');
 
     let allowed = null;
-    beforeRequest({ url: target }, (result) => { allowed = result; });
+    pages[0].webContents.id = 10;
+    beforeRequest({ url: target, webContentsId: 10 }, (result) => { allowed = result; });
     assert(allowed && allowed.cancel === false, 'la sesión del navegador deja pasar la vista previa');
+    let foreign = null;
+    beforeRequest({ url: target }, (result) => { foreign = result; });
+    await new Promise(setImmediate);
+    assert(foreign?.cancel, 'una vista sin la identidad de la conversación no puede cargar su URL local');
     let local = null;
     beforeRequest({ url: 'http://127.0.0.1:1/otro' }, (result) => { local = result; });
     await new Promise((resolve) => setImmediate(resolve));
@@ -275,11 +280,30 @@ async function fallbackTest() {
   }
 }
 
+async function scopedPreviews() {
+  const { requestAllowed } = require('../electron/agent-browser-url');
+  const other = path.join(root, 'otro');
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, 'index.html'), '<h1>Otro chat</h1>');
+  const first = await preview.open(path.join(site, 'index.html'), { scope: 'chat-a' });
+  const second = await preview.open(path.join(other, 'index.html'), { scope: 'chat-b' });
+  assert((await get(first.url)).body === '<h1>Adiós</h1>' && (await get(second.url)).body === '<h1>Otro chat</h1>',
+    'abrir otra vista local conserva el archivo y los recursos de la primera');
+  assert(await requestAllowed(first.url, '', true, 'chat-a') &&
+    !(await requestAllowed(first.url, '', true, 'chat-b')) && !(await requestAllowed(second.url, '', true)),
+  'una pestaña solo puede cargar la URL local de su propia conversación');
+  preview.releaseLocalPreview('chat-a');
+  assert((await get(first.url)).status === 404 && (await get(second.url)).status === 200,
+    'cerrar una superficie revoca solo su vista local');
+}
+
 (async () => {
   try {
     const url = await serverTest();
     preview.close();
     assert(!preview.owns(url), 'cerrar detiene la vista previa');
+    await scopedPreviews();
+    preview.close();
     await documentTest();
     await browserTest();
     await fallbackTest();

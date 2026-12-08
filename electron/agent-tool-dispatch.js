@@ -334,10 +334,7 @@ async function dispatchNative(spec, request, context, runId) {
     first = await bridge('agent_internal_dispatch', { ...request, native: true, gated: !!spec.gated });
   }
   if (first.execute !== 'native') {
-    let result = first.result;
-    if (result === null || result === undefined) {
-      result = await pollDispatch(request.session_id, request.call_id, context);
-    }
+    const result = first.result ?? (await pollDispatch(request.session_id, request.call_id, context));
     return String(result);
   }
   let text;
@@ -355,6 +352,7 @@ async function dispatchNative(spec, request, context, runId) {
         ? {
             profileId: browserProfileId(session),
             browserMode: (await sessionProfile(session))?.browser_mode,
+            browserLabel: session.title,
             signal: context?.abortSignal,
           }
         : {}),

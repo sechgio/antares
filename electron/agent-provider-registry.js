@@ -1,13 +1,11 @@
 'use strict';
 
-const { withDelegationRole, withCacheTelemetry } = require('./agent-cache-telemetry');
+const { withCacheTelemetry } = require('./agent-cache-telemetry');
 const { shared, bridge } = require('./agent-shared');
-const { compactMessages, estimateRequest, estimateRequestMessage, requestBudget } = require('./agent-request-budget');
-const mcpProxy = require('./agent-mcp-proxy');
+const { requestBudget, withWorkingWindow } = require('./agent-request-budget');
+const { MAX_OPENAI_TOOLS, limitOpenAITools } = require('./agent-openai-tools');
 const compaction = require('./agent-compaction');
 const { turnState } = require('./agent-turn-state');
-
-const MAX_OPENAI_TOOLS = 128;
 
 const REASONING_OPENAI_MODEL = /deepseek-(r1|reasoner)|qwq|qwen3|gpt-oss|thinking/i;
 const REASONING_ANTHROPIC_MODEL = /claude-(3-7|(opus|sonnet|haiku|fable)-[4-9])/i;
@@ -193,6 +191,12 @@ async function catalogModels(provider) {
   return module[entry[1]] || {};
 }
 
+async function providerApi(anthropic) {
+  if (anthropic) return withWorkingWindow(withCacheTelemetry(shared.deps.aiAnthropic.anthropicMessagesApi()));
+  const api = await withWorkingWindow(withCacheTelemetry(shared.deps.aiOpenai.openAICompletionsApi()));
+  return cappedOpenAIApi(api);
+}
+
 async function buildProvider(record) {
   const { createProvider } = await import('@earendil-works/pi-ai');
   const { info, modelIds } = record;
@@ -222,32 +226,8 @@ async function buildProvider(record) {
       },
     },
     models: [...modelIds].map((id) => modelDefinition(info, id, api, anthropic ? catalog[id] : undefined, catalog[id])),
-    api: withWorkingWindow(
-      anthropic
-        ? withCacheTelemetry(shared.deps.aiAnthropic.anthropicMessagesApi())
-        : cappedOpenAIApi(withCacheTelemetry(shared.deps.aiOpenai.openAICompletionsApi())),
-    ),
+    api: await providerApi(anthropic),
   });
-}
-
-function withWorkingWindow(api) {
-  const wrap = (stream) => (model, context, options) => {
-    if (!model?.workingWindow) return stream(model, context, options);
-    return stream({ ...model, contextWindow: model.workingWindow }, context, {
-      ...options,
-      onPayload: async (payload, target) => {
-        tokenEstimator ||= await import('@earendil-works/pi-ai/utils/estimate');
-        const input = estimateRequest(context, tokenEstimator);
-        if (input >= model.workingWindow) {
-          throw new Error(
-            'context_length_exceeded: el encargo y su contexto superan la ventana del modelo. Reduce los adjuntos o divide el encargo.',
-          );
-        }
-        return options?.onPayload?.(payload, target);
-      },
-    });
-  };
-  return { ...api, stream: wrap(api.stream), streamSimple: wrap(api.streamSimple) };
 }
 
 function preserveToolBreakpoint(tools, retained) {
@@ -264,23 +244,9 @@ function capOpenAITools(payload) {
   if (!Array.isArray(tools) || tools.length <= MAX_OPENAI_TOOLS) return payload;
   const nameOf = (tool) => ((tool && (tool.function || tool.custom)) || {}).name;
   const called = new Set((payload.messages || []).flatMap((message) => (message.tool_calls || []).map(nameOf)));
-  // Prioridad: llamadas del turno y proxy MCP, nativas sin efecto, nativas con efecto y, al final,
-  // las MCP de la cargada más recientemente a la más antigua.
-  const rank = (tool, index) => {
-    const name = nameOf(tool);
-    const spec = shared.toolSpecs.get(name);
-    if (called.has(name) || mcpProxy.META.has(name)) return [0, index];
-    if (!mcpProxy.isMcp(spec)) return [spec?.gated ? 2 : 1, index];
-    return [3, -index];
-  };
-  const kept = new Set(
-    tools
-      .map((tool, index) => [...rank(tool, index), index])
-      .sort((a, b) => a[0] - b[0] || a[1] - b[1])
-      .slice(0, MAX_OPENAI_TOOLS)
-      .map(([, , index]) => index),
-  );
-  const dropped = tools.filter((_, index) => !kept.has(index)).map(nameOf);
+  const retained = limitOpenAITools(tools, called, nameOf);
+  const kept = new Set(retained);
+  const dropped = tools.filter((tool) => !kept.has(tool)).map(nameOf);
   try {
     require('./app-log').appendLogEvent('WARN', 'agent_tools_capped', {
       limit: MAX_OPENAI_TOOLS,
@@ -289,7 +255,7 @@ function capOpenAITools(payload) {
       dropped_tools: dropped.slice(0, 40).join(','),
     });
   } catch {}
-  return { ...payload, tools: preserveToolBreakpoint(tools, tools.filter((_, index) => kept.has(index))) };
+  return { ...payload, tools: preserveToolBreakpoint(tools, retained) };
 }
 
 function cappedOpenAIApi(api) {
@@ -336,54 +302,25 @@ function compactionWindowFor(session) {
   );
 }
 
-let tokenEstimator;
-const requestCuts = new Map();
-const MAX_REQUEST_CUTS = 256;
+const modelKey = (ref) => `${ref.provider}/${ref.model}`;
 
-async function compactRequest(messages, prepared, api, context) {
-  const { model: ref } = await api.agent(context);
-  const model = ref && api.models.getModel(ref.provider, ref.modelId);
-  const window = model && (model.workingWindow || model.contextWindow);
-  const budget = requestBudget(window, model && (api.settings.stream?.maxTokens ?? model.maxTokens));
-  if (!budget) return undefined;
-  tokenEstimator ||= await import('@earendil-works/pi-ai/utils/estimate');
-  const anchor = messages.find((message) => message.role === 'user')?.timestamp;
-  const previous = requestCuts.get(api.conversationId);
-  const current =
-    previous?.anchor === anchor && previous?.provider === ref.provider && previous?.modelId === ref.modelId
-      ? previous
-      : { anchor, provider: ref.provider, modelId: ref.modelId, cuts: {} };
-  requestCuts.delete(api.conversationId);
-  requestCuts.set(api.conversationId, current);
-  if (requestCuts.size > MAX_REQUEST_CUTS) requestCuts.delete(requestCuts.keys().next().value);
-  return compactMessages(messages, {
-    cuts: current.cuts,
-    budget,
-    // Usage can describe an earlier pruned request, while prepared still contains the full tool results.
-    estimate: () =>
-      Math.max(
-        tokenEstimator.estimateContextTokens(prepared).tokens,
-        estimateRequest({ messages: prepared }, tokenEstimator),
-      ),
-    messageTokens: (message) => estimateRequestMessage(message, tokenEstimator),
-  });
+function modelCandidates(primary, { backups, selected }) {
+  const refs = [
+    ...new Map([{ provider: primary.provider, model: primary.id }, ...backups].map((ref) => [modelKey(ref), ref])).values(),
+  ];
+  const first = selected ? refs.findIndex((ref) => modelKey(ref) === selected) : 0;
+  return { refs, first };
 }
 
-const modelRoutes = new WeakMap();
-
-function routeModelRequests(models, retry) {
+function routeModelRequests(models, retry, modelRequests) {
   const stream = models.streamSimple.bind(models);
   models.streamSimple = (primary, input, options) => {
-    options = withDelegationRole(input.messages[0], options);
-    const route = modelRoutes.get(input.messages[0]);
-    if (!route) return stream(primary, input, options);
-    const key = (ref) => `${ref.provider}/${ref.model}`;
-    const refs = [
-      ...new Map(
-        [{ provider: primary.provider, model: primary.id }, ...route.backups].map((ref) => [key(ref), ref]),
-      ).values(),
-    ];
-    const first = route.selected ? refs.findIndex((ref) => key(ref) === route.selected) : 0;
+    const request = modelRequests.get(options?.sessionId);
+    modelRequests.delete(options?.sessionId);
+    options = { ...options, delegated: request?.delegated };
+    if (!request?.route) return stream(primary, request?.prepare(primary, input, options) ?? input, options);
+    const { route, prepare } = request;
+    const { refs, first } = modelCandidates(primary, route);
     const hasImages = input.messages.some(
       (message) => Array.isArray(message.content) && message.content.some((part) => part.type === 'image'),
     );
@@ -414,7 +351,7 @@ function routeModelRequests(models, retry) {
             const reasoning = options.reasoning && thinkingLevelFor(levels, options.reasoning);
             requestOptions = { ...options, reasoning: reasoning === 'off' ? undefined : reasoning };
           }
-          const events = stream(model, input, requestOptions);
+          const events = stream(model, prepare(model, input, requestOptions), requestOptions);
           let emitted = false;
           for await (const event of events) {
             if (event.type === 'error' || event.type === 'done' || !event.partial?.content.length) continue;
@@ -431,7 +368,7 @@ function routeModelRequests(models, retry) {
             (index === first && retry.enabled && route.attempt <= retry.maxRetries && isRetryableAssistantError(result))
           ) {
             if (index > 0 && (emitted || !['error', 'aborted'].includes(result.stopReason))) {
-              await route.select(key(ref));
+              await route.select(modelKey(ref));
             }
             return;
           }
@@ -441,8 +378,7 @@ function routeModelRequests(models, retry) {
   };
 }
 
-async function routeRequest(messages, profile, rounds, api, context) {
-  if (!messages.length) return;
+async function loadModelRoute(profile, rounds, api, context) {
   const { harness, BudgetDoc } = shared.state;
   const { LiveDoc } = shared.deps.pi;
   const budget = await api.snapshot(BudgetDoc, api.conversationId, context);
@@ -455,8 +391,7 @@ async function routeRequest(messages, profile, rounds, api, context) {
   }
   if (!route) return;
   const live = await api.snapshot(LiveDoc, api.conversationId, context);
-  const first = { ...messages[0] };
-  modelRoutes.set(first, {
+  return {
     ...route,
     attempt: live.generation.attempt,
     select: async (selected) => {
@@ -468,21 +403,32 @@ async function routeRequest(messages, profile, rounds, api, context) {
         if (current.run === budget.run) current.modelRoute.selected = selected;
       }, context);
     },
-  });
-  return [first, ...messages.slice(1)];
+  };
+}
+
+async function beginModelAttempt(api, context) {
+  const { requestAttempts, harness } = shared.state;
+  const { ProviderDoc } = shared.deps.pi;
+  const { sessionId } = (await api.snapshot(ProviderDoc, api.conversationId, context)) ??
+    (await harness.commit((tx) => tx.doc(ProviderDoc, api.conversationId), context));
+  requestAttempts.delete(sessionId);
+  return (request) => {
+    requestAttempts.set(sessionId, request);
+    if (requestAttempts.size > 256) requestAttempts.delete(requestAttempts.keys().next().value);
+  };
 }
 
 module.exports = {
   sanitizeProviderError,
-  compactRequest,
   supportsReasoning,
   REASONING_EFFORTS,
   reasoningLevels,
   thinkingLevelFor,
   providerInfo,
   ensureProvider,
+  loadModelRoute,
+  beginModelAttempt,
   routeModelRequests,
-  routeRequest,
   modelDefinition,
   catalogFor,
   withWorkingWindow,

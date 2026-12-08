@@ -100,6 +100,9 @@ async function main() {
     const resumed = await rooms.act({ action: 'read', room_id: created.room_id }, parent.id);
     assert.equal(resumed.status, 'open', 'la sala sigue abierta tras el arranque');
     assert.equal(resumed.turn.member, a.session_id, 'el turno heredado conserva a su miembro');
+    assert.equal(resumed.receipt.recipient_session_id, a.session_id);
+    assert.equal(resumed.receipt.request_id, `room-turn:${created.room_id}:0:0`);
+    assert.notEqual(resumed.receipt.state, 'pending');
     assert.ok(resumed.turn.deadline > Date.now() + 50000, 'el turno recibe una ventana completa al reabrir');
     assert.ok(!resumed.transcript.includes('(TIMEOUT)'), 'la app cerrada no se registra como timeout del miembro');
 
@@ -133,8 +136,30 @@ async function main() {
     await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
     await tasks.stop();
     const reopened = runtime._internal.state();
+    const conv = await require('../electron/agent-shared').conversation(parent.id);
+    const conversationPrototype = Object.getPrototypeOf(conv);
+    const { submit } = conversationPrototype;
+    let lostAcknowledgement = false;
+    try {
+      conversationPrototype.submit = async function submitInterrupted(draft, context) {
+        const handle = await submit.call(this, draft, context);
+        if (draft.requestId === `room-close-summary:${pending.room_id}` && !lostAcknowledgement) {
+          lostAcknowledgement = true;
+          throw new Error('Se perdió la respuesta tras admitir el cierre');
+        }
+        return handle;
+      };
+      await rooms.tickRooms(reopened);
+    } finally {
+      conversationPrototype.submit = submit;
+    }
+    assert.equal(lostAcknowledgement, true);
+    assert.equal((await reopened.harness.snapshot(reopened.RoomsDoc, reopened.ctx)).rooms[pending.room_id].close_summary_pending,
+      undefined, 'recuperar el recibo permite confirmar el cierre en el mismo intento');
     await rooms.tickRooms(reopened);
-    await rooms.tickRooms(reopened);
+    const restored = await rooms.act({ action: 'read', room_id: pending.room_id }, parent.id);
+    assert.equal(restored.receipt.recipient_session_id, parent.id);
+    assert.equal(restored.receipt.request_id, `room-close-summary:${pending.room_id}`);
     const summaries = async () => (await runtime.handlers.agent_messages_list({ session_id: parent.id })).messages
       .filter((message) => String(message.content).startsWith('[Contexto de Antares]\nSala «Cierre pendiente» cerrada'));
     await until(async () => (await summaries()).length > 0);

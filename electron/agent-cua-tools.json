@@ -53,28 +53,28 @@
         "additionalProperties": false,
         "properties": {
           "pid": {
-            "description": "Process ID from `list_apps`.",
+            "description": "PID from list_apps.",
             "type": "integer"
           },
           "window_id": {
-            "description": "HWND of the target window. Must belong to `pid`. Enumerate via `list_windows` or read from `launch_app`'s `windows` array.",
+            "description": "HWND belonging to pid, from list_windows or launch_app.windows.",
             "type": "integer"
           },
           "query": {
-            "description": "Optional case-insensitive substring. Projects both tree_markdown and structured elements to matches plus ancestors while preserving original indices. Compare total_element_count with returned_element_count.",
+            "description": "Case-insensitive substring. Both tree and elements keep matches, ancestors and original indices. Compare total_element_count and returned_element_count.",
             "type": "string"
           },
           "include_screenshot": {
-            "description": "Default true — returns a grounding screenshot alongside the tree. Set false to skip the grab and return tree only (the cheap path for re-indexing before an element ax action).",
+            "description": "Default true. Use false for a tree-only refresh before an accessibility action.",
             "type": "boolean"
           },
           "max_elements": {
-            "description": "Cap on the total number of UIA nodes walked. Truncates depth-first; markdown and structured elements truncate together. Omit for the default (5 000). Lower for Electron / large web apps that produce 10k+ element trees.",
+            "description": "Depth-first UIA node cap for tree and elements. Default 5,000. Lower for large trees.",
             "minimum": 1,
             "type": "integer"
           },
           "max_depth": {
-            "description": "Cap on the UIA-tree walk depth. Nodes whose rendered indent would exceed this are omitted. Omit for the default (25). Lower for deep menu / Electron trees.",
+            "description": "UIA depth cap. Default 25. Lower for deep trees.",
             "minimum": 1,
             "type": "integer"
           }
@@ -138,28 +138,28 @@
         "additionalProperties": false,
         "properties": {
           "pid": {
-            "description": "Target process ID for window scope. Omit with scope=desktop for screen-absolute coordinates from get_desktop_state.",
+            "description": "Target PID. Omit with scope=desktop for absolute pixels from get_desktop_state.",
             "type": "integer"
           },
           "window_id": {
-            "description": "HWND of the target window. Omit when element_token is supplied (the token carries it).",
+            "description": "Target HWND. Omit with element_token.",
             "type": "integer"
           },
           "element_token": {
-            "description": "Opaque per-snapshot element handle from `structuredContent.elements[].element_token`. Returns an explicit stale error naming the current snapshots once a newer read supersedes it.",
+            "description": "Handle from structuredContent.elements[].element_token. A newer snapshot makes it stale; the error lists current snapshots.",
             "pattern": "^s[0-9a-f]{8}:[0-9]+$",
             "type": "string"
           },
           "x": {
-            "description": "X in window-local screenshot pixels — same space as the PNG get_window_state returns. Must be provided together with y.",
+            "description": "Window-local get_window_state screenshot X. Pair with y.",
             "type": "number"
           },
           "y": {
-            "description": "Y in window-local screenshot pixels. Must be provided together with x.",
+            "description": "Window-local screenshot Y. Pair with x.",
             "type": "number"
           },
           "button": {
-            "description": "Mouse button. Default \"left\".",
+            "description": "Default left.",
             "enum": [
               "left",
               "right",
@@ -168,28 +168,28 @@
             "type": "string"
           },
           "count": {
-            "description": "Click count — 1 (single), 2 (double), 3 (triple). Default 1.",
+            "description": "Clicks: 1, 2 or 3. Default 1.",
             "maximum": 3,
             "minimum": 1,
             "type": "integer"
           },
           "action": {
-            "description": "Accessibility action for an element_token target. \"expand\" opens the element through UIA ExpandCollapsePattern, or clicks the dropdown half of an MSAA split button. Omit for the default invoke.",
+            "description": "With element_token, expand via UIA ExpandCollapsePattern or the MSAA split button dropdown. Default invoke.",
             "type": "string"
           },
           "modifier": {
-            "description": "Modifier keys held during the action: cmd, shift, option/alt, ctrl.",
+            "description": "Hold cmd, shift, option/alt or ctrl.",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "from_zoom": {
-            "description": "When true, x and y are pixel coordinates in the last `zoom` image for this pid. The driver maps them back to window coords.",
+            "description": "Interpret x/y in the last zoom image for this pid and map to window pixels.",
             "type": "boolean"
           },
           "delivery_mode": {
-            "description": "Input delivery mode. 'background' (default) never swaps foreground: it routes through UIA Invoke / PostMessage and the window is never raised. For targets whose input stack silently drops posted events…",
+            "description": "background (default): UIA Invoke/PostMessage without raising the window.",
             "enum": [
               "background",
               "foreground"
@@ -209,27 +209,27 @@
         "additionalProperties": false,
         "properties": {
           "pid": {
-            "description": "Target process ID.",
+            "description": "Target PID.",
             "type": "integer"
           },
           "from_x": {
-            "description": "Drag-start X in window-local screenshot pixels.",
+            "description": "Start X in window-local screenshot pixels.",
             "type": "number"
           },
           "from_y": {
-            "description": "Drag-start Y in window-local screenshot pixels.",
+            "description": "Start Y in window-local screenshot pixels.",
             "type": "number"
           },
           "to_x": {
-            "description": "Drag-end X in window-local screenshot pixels.",
+            "description": "End X in window-local screenshot pixels.",
             "type": "number"
           },
           "to_y": {
-            "description": "Drag-end Y in window-local screenshot pixels.",
+            "description": "End Y in window-local screenshot pixels.",
             "type": "number"
           },
           "button": {
-            "description": "Mouse button. Default \"left\".",
+            "description": "Default left.",
             "enum": [
               "left",
               "right",
@@ -238,30 +238,30 @@
             "type": "string"
           },
           "modifier": {
-            "description": "Modifier keys held during the action: cmd, shift, option/alt, ctrl.",
+            "description": "Hold cmd, shift, option/alt or ctrl.",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "from_zoom": {
-            "description": "When true, coordinates are in the last zoom image for this pid.",
+            "description": "Coordinates use the last zoom image for this pid.",
             "type": "boolean"
           },
           "duration_ms": {
-            "description": "Wall-clock duration of drag path. Default: 500.",
+            "description": "Drag duration in milliseconds. Default 500.",
             "maximum": 10000,
             "minimum": 0,
             "type": "integer"
           },
           "steps": {
-            "description": "Number of intermediate WM_MOUSEMOVE events. Default: 20.",
+            "description": "Intermediate WM_MOUSEMOVE events. Default 20.",
             "maximum": 200,
             "minimum": 1,
             "type": "integer"
           },
           "delivery_mode": {
-            "description": "Input delivery mode. 'background' (default) never swaps foreground: it routes through UIA Invoke / PostMessage and the window is never raised. For targets whose input stack silently drops posted events…",
+            "description": "background (default): UIA Invoke/PostMessage without raising the window.",
             "enum": [
               "background",
               "foreground"
@@ -287,24 +287,24 @@
         "additionalProperties": false,
         "properties": {
           "pid": {
-            "description": "Target process ID for window scope. Omit with scope=desktop for screen-absolute coordinates from get_desktop_state.",
+            "description": "Target PID. Omit with scope=desktop for absolute pixels from get_desktop_state.",
             "type": "integer"
           },
           "window_id": {
-            "description": "HWND of the target window. Omit when element_token is supplied; otherwise auto-resolves the pid's first visible window.",
+            "description": "Target HWND. Omit with element_token or to use the first visible window for pid.",
             "type": "integer"
           },
           "element_token": {
-            "description": "Opaque per-snapshot element handle from `structuredContent.elements[].element_token`. Returns an explicit stale error naming the current snapshots once a newer read supersedes it.",
+            "description": "Handle from structuredContent.elements[].element_token. A newer snapshot makes it stale; the error lists current snapshots.",
             "pattern": "^s[0-9a-f]{8}:[0-9]+$",
             "type": "string"
           },
           "x": {
-            "description": "With pid/window_id: window-local screenshot X used to target a nested scroll surface in foreground mode. Without pid/window_id: screen-absolute X for desktop scope. Must be paired with y.",
+            "description": "For foreground nested scrolling, use window-local X with pid/window_id. Desktop: absolute X. Pair with y.",
             "type": "number"
           },
           "y": {
-            "description": "With pid/window_id: window-local screenshot Y used to target a nested scroll surface in foreground mode. Without pid/window_id: screen-absolute Y for desktop scope. Must be paired with x.",
+            "description": "For foreground nested scrolling, use window-local Y with pid/window_id. Desktop: absolute Y. Pair with x.",
             "type": "number"
           },
           "direction": {
@@ -318,13 +318,13 @@
             "type": "string"
           },
           "amount": {
-            "description": "Number of scroll ticks. Default 3.",
+            "description": "Scroll ticks. Default 3.",
             "maximum": 50,
             "minimum": 1,
             "type": "integer"
           },
           "by": {
-            "description": "Scroll granularity. Default: line.",
+            "description": "Granularity. Default line.",
             "enum": [
               "line",
               "page"
@@ -332,7 +332,7 @@
             "type": "string"
           },
           "delivery_mode": {
-            "description": "Input delivery mode. 'background' (default) never swaps foreground: it routes through UIA Invoke / PostMessage and the window is never raised. For targets whose input stack silently drops posted events…",
+            "description": "background (default): UIA Invoke/PostMessage without raising the window.",
             "enum": [
               "background",
               "foreground"
@@ -355,30 +355,30 @@
         "additionalProperties": false,
         "properties": {
           "pid": {
-            "description": "Target process ID.",
+            "description": "Target PID.",
             "type": "integer"
           },
           "window_id": {
-            "description": "HWND of the target window. Omit when element_token is supplied (the token carries it).",
+            "description": "Target HWND. Omit with element_token.",
             "type": "integer"
           },
           "element_token": {
-            "description": "Opaque element handle from get_window_state. When supplied, type_text writes through UIA ValuePattern and reads that exact element back by handle. The shared ActionResult is confirmed only when the complete expected…",
+            "description": "Handle from get_window_state. Uses UIA ValuePattern and verifies the full expected value on the same element.",
             "pattern": "^s[0-9a-f]{8}:[0-9]+$",
             "type": "string"
           },
           "text": {
-            "description": "Text to insert at the focused element's cursor.",
+            "description": "Insert at the focused cursor.",
             "type": "string"
           },
           "delay_ms": {
-            "description": "Milliseconds between characters. Default 30.",
+            "description": "Milliseconds per character. Default 30.",
             "maximum": 200,
             "minimum": 0,
             "type": "integer"
           },
           "delivery_mode": {
-            "description": "Input delivery mode. 'background' (default) never swaps foreground: it routes through UIA Invoke / PostMessage and the window is never raised. For targets whose input stack silently drops posted events…",
+            "description": "background (default): UIA Invoke/PostMessage without raising the window.",
             "enum": [
               "background",
               "foreground"
@@ -401,31 +401,31 @@
         "additionalProperties": false,
         "properties": {
           "pid": {
-            "description": "Target process ID.",
+            "description": "Target PID.",
             "type": "integer"
           },
           "window_id": {
-            "description": "HWND for the target window. Omit when element_token is supplied; otherwise auto-resolves the pid's first visible window.",
+            "description": "Target HWND. Omit with element_token or to use the first visible window for pid.",
             "type": "integer"
           },
           "element_token": {
-            "description": "Opaque per-snapshot element handle from `structuredContent.elements[].element_token`. Returns an explicit stale error naming the current snapshots once a newer read supersedes it.",
+            "description": "Handle from structuredContent.elements[].element_token. A newer snapshot makes it stale; the error lists current snapshots.",
             "pattern": "^s[0-9a-f]{8}:[0-9]+$",
             "type": "string"
           },
           "key": {
-            "description": "Key name (return, tab, escape, up, down, left, right, space, delete, home, end, pageup, pagedown, f1-f12, letter, digit).",
+            "description": "return, tab, escape, up, down, left, right, space, delete, home, end, pageup, pagedown, f1–f12, letter or digit.",
             "type": "string"
           },
           "modifiers": {
-            "description": "Optional modifier names held while the key is pressed (ctrl/shift/alt/win).",
+            "description": "Hold ctrl/shift/alt/win.",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "delivery_mode": {
-            "description": "Input delivery mode. 'background' (default) never swaps foreground: it routes through UIA Invoke / PostMessage and the window is never raised. For targets whose input stack silently drops posted events…",
+            "description": "background (default): UIA Invoke/PostMessage without raising the window.",
             "enum": [
               "background",
               "foreground"
@@ -448,20 +448,20 @@
         "additionalProperties": false,
         "properties": {
           "pid": {
-            "description": "Target process ID.",
+            "description": "Target PID.",
             "type": "integer"
           },
           "window_id": {
-            "description": "Explicit HWND when the pid owns multiple windows.",
+            "description": "Explicit HWND for a multi-window pid.",
             "type": "integer"
           },
           "element_token": {
-            "description": "Opaque per-snapshot element handle from `structuredContent.elements[].element_token`. Returns an explicit stale error naming the current snapshots once a newer read supersedes it.",
+            "description": "Handle from structuredContent.elements[].element_token. A newer snapshot makes it stale; the error lists current snapshots.",
             "pattern": "^s[0-9a-f]{8}:[0-9]+$",
             "type": "string"
           },
           "keys": {
-            "description": "Modifier(s) and one non-modifier key, e.g. [\"ctrl\", \"c\"].",
+            "description": "Modifiers plus one key, e.g. [\"ctrl\", \"c\"].",
             "items": {
               "type": "string"
             },
@@ -469,7 +469,7 @@
             "type": "array"
           },
           "delivery_mode": {
-            "description": "Input delivery mode. 'background' (default) never swaps foreground: it routes through UIA Invoke / PostMessage and the window is never raised. For targets whose input stack silently drops posted events…",
+            "description": "background (default): UIA Invoke/PostMessage without raising the window.",
             "enum": [
               "background",
               "foreground"
@@ -492,24 +492,24 @@
         "additionalProperties": false,
         "properties": {
           "pid": {
-            "description": "Target process ID.",
+            "description": "Target PID.",
             "type": "integer"
           },
           "window_id": {
-            "description": "HWND of the window. Omit when element_token is supplied (the token carries it).",
+            "description": "Target HWND. Omit with element_token.",
             "type": "integer"
           },
           "element_token": {
-            "description": "Opaque per-snapshot element handle from `structuredContent.elements[].element_token`. Returns an explicit stale error naming the current snapshots once a newer read supersedes it.",
+            "description": "Handle from structuredContent.elements[].element_token. A newer snapshot makes it stale; the error lists current snapshots.",
             "pattern": "^s[0-9a-f]{8}:[0-9]+$",
             "type": "string"
           },
           "value": {
-            "description": "New value. UIA will coerce to the element's native type.",
+            "description": "UIA coerces the value to the element type.",
             "type": "string"
           },
           "delivery_mode": {
-            "description": "Input delivery mode. 'background' (default) never swaps foreground: it routes through UIA Invoke / PostMessage and the window is never raised. For targets whose input stack silently drops posted events…",
+            "description": "background (default): UIA Invoke/PostMessage without raising the window.",
             "enum": [
               "background",
               "foreground"

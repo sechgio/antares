@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { currentTurn, finalAssistant, stepsOf, usageOf, traceMetrics, grantInputs, inputsUnchanged, isolateElectron, launchElectron, exitElectron, observeRequests, mockResponses } = require('./lib/agent-eval-support');
+const { currentTurn, finalAssistant, stepsOf, usageOf, traceUsage, traceMetrics, grantInputs, inputsUnchanged, isolateElectron, launchElectron, exitElectron, observeRequests, mockResponses } = require('./lib/agent-eval-support');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUT_DIR = path.join(ROOT, 'benchmarks', 'agent-eval');
@@ -172,7 +172,7 @@ function checkScenario(task, assertions, steps, messages, visibleAnswer, approva
 
 function traceOf(task, {
   startedAt, elapsedMs, messages, usage, lastError, status, approvals = 0, files, routine,
-  rounds, approvalWaitMs = 0, uncachedTokens, costUsd, simulated, questions = [],
+  rounds, approvalWaitMs = 0, uncachedTokens, costUsd, simulated, requestUsage, questions = [],
 }) {
   const answer = finalAssistant(messages, startedAt - 2_000);
   const steps = stepsOf(messages);
@@ -187,7 +187,6 @@ function traceOf(task, {
   const visible = currentTurn(messages, startedAt - 2_000).map((message) => message.content?.trim()).filter(Boolean);
   const wordCount = (text) => (text.match(/[\p{L}\p{N}]+/gu) || []).length;
   const assertionsPassed = assertions.filter((item) => item.pass).length;
-  const normalizedUsage = usageOf(usage);
   return {
     id: task.id,
     prompt: task.prompt,
@@ -202,8 +201,7 @@ function traceOf(task, {
     ...traceMetrics(elapsedMs, approvalWaitMs, rounds, uncachedTokens, costUsd),
     steps,
     step_count: steps.length,
-    usage: normalizedUsage,
-    tokens: normalizedUsage ? normalizedUsage.input + normalizedUsage.output + normalizedUsage.cached : null,
+    ...traceUsage(usage, requestUsage),
     approvals_requested: approvals,
     assistant_words: visible.reduce((words, text) => words + wordCount(text), 0),
     assistant_messages: visible.length,
@@ -421,7 +419,7 @@ async function main() {
       console.log(`[agent-eval] tarea ${task.id}…`);
       const workspace = fs.mkdtempSync(path.join(dataDir, 'workspace-'));
       faux?.setResponses(mockResponses(task, mock, workspace));
-      Object.assign(metrics, { rounds: 0, uncachedTokens: null, costUsd: null });
+      Object.assign(metrics, { rounds: 0, uncachedTokens: null, costUsd: null, requestUsage: {} });
       const trace = await runTask(runtime.handlers, task, { provider, model: meta.model, workspace, timeoutMs: args.timeout, bridge, apiKey, metrics });
       results.push(trace);
       console.log(
