@@ -30,12 +30,12 @@ it('renombra desde el menú y elimina sin pasos extra', async () => {
 
 it('cambia la vista del chat desde el menú y marca la activa', () => {
   const onView = vi.fn();
-  render(<ConversationMenu session={session} messages={messages} view="thinking" onView={onView} onRename={vi.fn()} onDelete={vi.fn()} onCopied={vi.fn()} />);
+  render(<ConversationMenu session={session} messages={messages} view="verbose" onView={onView} onRename={vi.fn()} onDelete={vi.fn()} onCopied={vi.fn()} />);
   fireEvent.click(screen.getByLabelText('Opciones de la conversación'));
-  expect(screen.getByRole('menuitemradio', { name: /Pensamiento/ })).toHaveAttribute('aria-checked', 'true');
+  expect(screen.getByRole('menuitemradio', { name: /Detallado/ })).toHaveAttribute('aria-checked', 'true');
   expect(screen.getByRole('menuitemradio', { name: /Normal/ })).toHaveAttribute('aria-checked', 'false');
-  fireEvent.click(screen.getByRole('menuitemradio', { name: /Detallado/ }));
-  expect(onView).toHaveBeenCalledWith('verbose');
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /Normal/ }));
+  expect(onView).toHaveBeenCalledWith('normal');
   expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 });
 

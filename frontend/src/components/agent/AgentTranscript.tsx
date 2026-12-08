@@ -292,7 +292,6 @@ export function AgentTranscript({
                     agent={agentIdentity}
                     onUndo={messagesSessionId === sessionId ? undoEffect : undefined}
                     view={transcriptView}
-                    hideReasoning
                     compact={compactTranscript}
                     panels={panels}
                     pendingQuestions={

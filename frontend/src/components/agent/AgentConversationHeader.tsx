@@ -124,7 +124,6 @@ export function AgentConversationHeader({
               session={session}
               messages={messages}
               view={transcriptView}
-              hideReasoning
               onView={setTranscriptView}
               onRename={(title) => renameSession(session.id, title)}
               onDelete={() => void removeSession(session.id)}

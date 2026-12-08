@@ -1588,10 +1588,6 @@ textarea.agent-panel__input {
   display: inline-block;
   animation: agentDiffStatsPop 420ms var(--ease-out);
 }
-.agent-reasoning-body[data-streaming] {
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px);
-  mask-image: linear-gradient(to bottom, transparent, #000 24px);
-}
 .agent-attachment {
   animation: agentAttachmentIn 180ms var(--ease-out) both;
 }
