@@ -1356,17 +1356,28 @@ async function main() {
 
   {
     const { fauxProvider } = await import('@earendil-works/pi-ai');
+    const estimator = await import('@earendil-works/pi-ai/utils/estimate');
+    const { estimateRequest, requestBudget } = require('../electron/agent-request-budget');
     const { bridge, state } = makeBridge();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-routing-'));
     const primary = fauxProvider();
-    const backup = fauxProvider({ provider: 'secondary' });
+    const backup = fauxProvider({ provider: 'secondary', models: [{ id: 'faux-1', contextWindow: 20000, maxTokens: 512 }] });
     const backups = [{ provider: 'secondary', model: backup.getModel().id }];
     const fields = { name: 'Ruta', instructions: 'Responde al usuario', tools: null };
+    const current = 'Continúa el informe con mi plantilla';
+    const withdrawnTitle = 'expediente reservado';
+    const fingerprint = require('node:crypto').createHash('sha256').update(withdrawnTitle).digest('hex');
+    const routingBridge = async (method, params) => {
+      const result = await bridge(method, params);
+      return method === 'agent_internal_memory_context' && params.text === current
+        ? { ...result, withdrawn: [`2:${fingerprint}`] }
+        : result;
+    };
     const fail = (status) => fauxAssistantMessage([], { stopReason: 'error', errorMessage: `${status} Servicio agotado` });
     const open = async () => {
       runtime._internal._providerOverrides.set('faux', primary.provider);
       runtime._internal._providerOverrides.set('secondary', backup.provider);
-      await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true,
+      await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge: routingBridge, skipImport: true,
         retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 } });
     };
     try {
@@ -1397,6 +1408,47 @@ async function main() {
       await sending;
       assert(state.dispatches.filter((item) => item.method === 'db_clear').length === 1 && backup.state.callCount === 1,
         '429 después de un efecto no cambia de modelo ni repite la herramienta');
+
+      const oldReply = 'Detalle del informe anterior. '.repeat(620);
+      primary.setResponses(Array.from({ length: 3 }, () => fauxAssistantMessage(oldReply)));
+      for (let index = 0; index < 3; index++) await send(`Guarda el informe ${index}`);
+      const requests = [];
+      const capture = (reply) => (context, options, _state, model) => {
+        const input = estimateRequest(context, estimator);
+        const budget = requestBudget(model.contextWindow, options.maxTokens ?? model.maxTokens);
+        requests.push({ input, budget, messages: context.messages });
+        return input <= budget ? reply : fail(400);
+      };
+      const { shared, sessions } = require('../electron/agent-shared');
+      const { conversationId } = (await sessions())[session.id];
+      primary.setResponses([capture(fail(503)), capture(fail(503))]);
+      backup.setResponses([
+        (...args) => {
+          const turn = shared.turns.get(conversationId);
+          turn.sincePlan = 5;
+          turn.remaining = [withdrawnTitle];
+          turn.planNext = withdrawnTitle;
+          return capture(fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' }))(...args);
+        },
+        (...args) => {
+          shared.turns.get(conversationId).remaining = null;
+          return capture(fauxAssistantMessage('Informe continuado'))(...args);
+        },
+      ]);
+      assert((await send(current)).content === 'Informe continuado', 'el respaldo de ventana menor completa el mismo turno');
+      const [initial, retried, fallback, nextRound] = requests;
+      assert(initial && retried && fallback && nextRound && requests.length === 4 && initial.input === retried.input &&
+        initial.input > fallback.budget && fallback.input <= fallback.budget && nextRound.input <= nextRound.budget,
+        'el principal conserva el contexto y el respaldo lo ajusta en cada ronda');
+      assert([fallback, nextRound].every((request) => request && request.messages.some((message) =>
+        message.role === 'user' && Array.isArray(message.content) &&
+        message.content[0].text === current && message.content.some((part) => part.text.includes('Plantilla — usa la B')))),
+        'el respaldo conserva el encargo y la memoria vigente incluso después de usar una herramienta');
+      const nextPayload = JSON.stringify(nextRound?.messages || []);
+      assert(nextPayload.includes('sin actualizar task_plan') && nextPayload.includes('[recuerdo no disponible]') &&
+        !nextPayload.includes(withdrawnTitle), 'el aviso del plan omite el recuerdo retirado también en el respaldo');
+      assert((await runtime.handlers.agent_messages_list({ session_id: session.id })).messages.filter((message) =>
+        message.content === oldReply).length === 3, 'ajustar el envío al respaldo conserva el historial íntegro');
 
       await runtime.shutdown();
       await open();
@@ -4912,7 +4964,7 @@ async function main() {
         fauxAssistantMessage('segundo encargo'),
       ],
       async (method, params) => {
-        if (method === 'agent_internal_approvals_deny_session' && failDenial) {
+        if (method === 'agent_internal_approval_decide' && params.source === 'cancel' && failDenial) {
           failDenial = false;
           throw new Error('No se pudo rechazar la aprobación');
         }
@@ -4935,7 +4987,7 @@ async function main() {
       failed = err;
     }
     assert(!!failed, 'se informa de un fallo al desbloquear la corrección admitida');
-    const retried = await runtime.handlers.agent_message_send(correction);
+    const retried = await runtime.handlers.agent_message_send({ ...correction, correction: false });
     assert(
       retried.duplicate && (await waitIdle(session.id)) && sawCorrection,
       'el reintento desbloquea la corrección ya admitida sin duplicarla',

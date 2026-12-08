@@ -16,6 +16,7 @@ const {
 const { isRecurring, nextOccurrence, normalizeCalendar, windowDelay } = require('./agent-schedule');
 const queue = require('./agent-queue');
 const { listTasks, hasDeletedProfile, tick } = require('./agent-schedule-runner');
+const { beginTaskRun, ownsTaskRun, submitTaskInput } = require('./agent-task-control');
 const { DEFAULT_MAX_ROUTINES, DEFAULT_ROUTINE_MIN_MINUTES } = require('./agent-profiles');
 const { procedureFor, verifiedTrial, verifyTask } = require('./agent-task-review');
 
@@ -434,17 +435,14 @@ async function respondToTask(params = {}) {
   const reply = (Number(task.reply_count) || 0) + 1;
   const baseRequestId = task.kind === 'queue' ? `queue:${task.id}` : `schedule:${task.id}:${task.due_at}`;
   const requestId = `${baseRequestId}:reply${reply}`;
-  const claimed = await state.harness.commit(async (tx) => {
+  const runId = await state.harness.commit(async (tx) => {
     const current = (await tx.doc(state.TasksDoc)).tasks[id];
     if (!current || current.status !== 'needs_input') return false;
-    transition(current, 'delivering', 'El usuario respondió a tu pregunta');
-    current.active_run_id = crypto.randomUUID();
-    delete current.admitting_request_id;
     current.current_request_id = requestId;
     current.reply_count = reply;
-    return true;
+    return beginTaskRun(current, { reason: 'El usuario respondió a tu pregunta' });
   }, ctx());
-  if (!claimed) throw validation('El encargo no está esperando una respuesta');
+  if (!runId) throw validation('El encargo no está esperando una respuesta');
   try {
     const conv = await conversation(session.id);
     if (!task.silent) {
@@ -457,7 +455,10 @@ async function respondToTask(params = {}) {
         ctx(),
       );
     }
-    const placed = await require('./agent-task-control').submitTaskInput(state, id, conv,
+    const placed = await submitTaskInput(
+      state,
+      id,
+      conv,
       {
         type: 'input',
         content:
@@ -469,6 +470,7 @@ async function respondToTask(params = {}) {
         requestId,
         whenBusy: 'followUp',
       },
+      runId,
     );
     return { answered: !!placed, id };
   } catch (err) {
@@ -477,7 +479,7 @@ async function respondToTask(params = {}) {
       .slice(0, 300);
     await state.harness.commit(async (tx) => {
       const current = (await tx.doc(state.TasksDoc)).tasks[id];
-      if (current?.status !== 'delivering' || current.current_request_id !== requestId) return;
+      if (!ownsTaskRun(current, runId)) return;
       transition(current, 'needs_input', message);
       delete current.current_request_id;
       current.last_error = message;

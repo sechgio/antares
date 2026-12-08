@@ -8,7 +8,6 @@ const { searchSessions } = require('./agent-tool-dispatch');
 const { sessionProfile } = require('./agent-tool-registry');
 const { messageText, turnState } = require('./agent-turn-state');
 const { turnWork } = require('./agent-work-context');
-const { markDelegatedRequest } = require('./agent-cache-telemetry');
 const { allowsMemory, traceRequest } = require('./agent-memory-trace');
 
 const RECALL =
@@ -89,8 +88,8 @@ function turnInput(message) {
   return scheduled?.[1] || '';
 }
 
-async function withTurnMemory(messages, session, profile, context) {
-  if (!session) return messages;
+async function prepareTurnRequest(messages, session, profile, context) {
+  if (!session) return { messages, redact: memoryRedactor() };
   const current = messages.findLastIndex(turnInput);
   const input = current < 0 ? '' : turnInput(messages[current]);
   const work = await turnWork(session, input);
@@ -168,8 +167,7 @@ async function withTurnMemory(messages, session, profile, context) {
   ]
     .filter(Boolean)
     .join('\n\n');
-  if (!note) return cleaned;
-  if (target < 0) return cleaned;
+  if (!note || target < 0) return { messages: cleaned, redact };
   const message = cleaned[target];
   const content = Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }];
   const prepared = cleaned.slice();
@@ -177,13 +175,7 @@ async function withTurnMemory(messages, session, profile, context) {
     ...message,
     content: [...content, { type: 'text', text: `${shared.CONTEXT_MARKER}\n${note}` }],
   };
-  return prepared;
-}
-
-async function prepareTurnRequest(messages, routed, input, session, profile, context) {
-  const enriched = await withTurnMemory(routed || input, session, profile, context);
-  const request = markDelegatedRequest(session, routed ? enriched : undefined, enriched) || enriched;
-  return request !== messages ? { messages: request } : undefined;
+  return { messages: prepared, redact };
 }
 
 module.exports = { prepareTurnRequest, withoutMemorySnapshots, memoryRedactor, redactMemoryMessages };

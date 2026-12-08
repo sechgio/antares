@@ -1,0 +1,1 @@
+- Las corridas conservan su identidad y los mensajes admitidos se recuperan al reintentar. Cada conversación tiene su pestaña, las salas guardan los recibos de cada turno y el contexto se ajusta a las herramientas que recibe el modelo.

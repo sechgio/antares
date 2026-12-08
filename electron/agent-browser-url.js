@@ -121,8 +121,8 @@ function localTarget(raw) {
     : null;
 }
 
-function permitted(url) {
-  return isAllowedWebUrl(url) || preview.owns(url);
+function permitted(url, scope) {
+  return isAllowedWebUrl(url) || preview.owns(url, true, scope);
 }
 
 function normalizeUrl(raw) {
@@ -139,9 +139,9 @@ function siteUserAgent(agent) {
   return String(agent).replace(/\s(?!(?:Mozilla|AppleWebKit|Chrome|Safari)\/)[^\s/()]+\/[^\s()]+/g, '');
 }
 
-function requestAllowed(url, pageUrl, mainFrame) {
+function requestAllowed(url, pageUrl, mainFrame, scope) {
   if (preview.isPage(pageUrl) && !mainFrame) return preview.isPage(url);
-  if (preview.owns(url)) return true;
+  if (preview.owns(url, true, scope)) return true;
   if (url.startsWith('file:')) return false;
   return isPublicResolution(url).catch(() => false);
 }

@@ -204,9 +204,11 @@ async function interruptedHumanSteps(browser, views) {
     await new Promise(setImmediate);
     await browser.browserAction({ action: 'control', user: true, tab: 'agent' });
     if (outcome === 'PAGE_CHANGED') {
-      const foreign = await rejects(browser.run('web_open', { url: 'https://otro.example' },
-        { sessionId: 'otro-chat', profileId: 'otro-bot' }));
-      assert(foreign?.code === 'BROWSER_BUSY' && views.at(-1) === view, 'otro Bot no desplaza una cesión activa');
+      const foreign = await browser.run('web_open', { url: 'https://otro.example' },
+        { sessionId: 'otro-chat', profileId: 'otro-bot' });
+      assert(foreign.url === 'https://otro.example' && !view.webContents.isDestroyed() && browser.state().active_tab === 'agent',
+        'otro Bot puede navegar y mantiene visible la cesión activa');
+      browser.release('otro-chat');
       await browser.navigate('open', 'https://publico.example/otro?code=PRUEBA-SECRETA', 'agent');
       await browser.browserAction({ action: 'control', user: false, tab: 'agent' });
     } else if (outcome === 'HANDOVER_CANCELLED') {
@@ -222,12 +224,61 @@ async function interruptedHumanSteps(browser, views) {
   }
 }
 
+async function parallelSurfaces(browser, views) {
+  const a = { sessionId: 'parallel-a', profileId: 'bot-a', signal: new AbortController().signal };
+  const b = { sessionId: 'parallel-b', profileId: 'bot-b', signal: new AbortController().signal };
+  await browser.run('web_open', { url: 'https://uno.example/paso' }, a);
+  const first = views.at(-1);
+  await browser.run('web_open', { url: 'https://dos.example/paso' }, b);
+  const second = views.at(-1);
+  assert(first !== second && !first.webContents.isDestroyed(), 'abrir otra conversación conserva las dos páginas');
+  const viewA = browser.state().tabs.find(({ url }) => url === 'https://uno.example/paso');
+  const viewB = browser.state().tabs.find(({ url }) => url === 'https://dos.example/paso');
+  assert(viewA && viewB && viewA.id !== viewB.id, 'cada página aparece con su propia pestaña en el panel');
+  assert(viewA.role === 'conversation' && viewB.role === 'conversation', 'el estado identifica las superficies de conversación');
+  first.webContents.emit('before-input-event', {}, { type: 'keyDown' });
+  second.webContents.emit('before-input-event', {}, { type: 'keyDown' });
+  browser.resetUserActivity(b.sessionId);
+  const usage = new Map(browser.state().tabs.map((tab) => [tab.id, tab.busy_reason]));
+  assert(usage.get(viewA.id) === 'user_input' && usage.get(viewB.id) === '', 'enviar a B solo libera su propia espera');
+  browser.allowAgent(viewA.id);
+  browser.allowAgent(viewB.id);
+  const approved = await browser.approvalContext(undefined, a.sessionId, a.profileId);
+  const handover = browser.run('web_handover', {}, a);
+  await new Promise(setImmediate);
+  await browser.browserAction({ action: 'control', user: true, tab: viewA.id });
+  assert((await browser.run('web_read', {}, b)).url === 'https://dos.example/paso', 'la cesión de A deja navegar a B');
+  assert((await rejects(browser.run('web_read', {}, a)))?.code === 'USER_CONTROL', 'solo A queda bajo control humano');
+  const handoverB = browser.run('web_handover', {}, b);
+  await new Promise(setImmediate);
+  assert(browser.handoverPending(b.sessionId) && browser.state().active_tab === viewA.id,
+    'la cesión de B no desplaza la pestaña que está usando el usuario');
+  await browser.browserAction({ action: 'control', user: false, tab: viewA.id });
+  await handover;
+  assert(browser.handoverPending(b.sessionId), 'devolver A conserva la cesión de B');
+  await browser.browserAction({ action: 'control', user: true, tab: viewB.id });
+  await browser.browserAction({ action: 'control', user: false, tab: viewB.id });
+  await handoverB;
+  const stale = await rejects(browser.run('web_click', { ref: '1' }, { ...a, approvedContext: approved }));
+  assert(stale?.code === 'PAGE_CHANGED', 'devolver A invalida la aprobación anterior de esa página');
+  first.webContents.emit('console-message', { level: 'warn', message: 'solo conversación A' });
+  second.webContents.emit('console-message', { level: 'warn', message: 'solo conversación B' });
+  const results = await Promise.all([browser.run('web_console', {}, a), browser.run('web_console', {}, b)]);
+  assert(results[0].messages.join().includes('solo conversación A') &&
+    !results[1].messages.join().includes('solo conversación A'), 'la consola no cruza información entre páginas');
+  browser.release(a.sessionId);
+  assert(first.webContents.isDestroyed() && !second.webContents.isDestroyed(), 'liberar A solo cierra su superficie');
+  browser.release(b.sessionId);
+}
+
 async function main() {
   const { instances, views } = makeElectronStub();
   const browser = require('../electron/agent-browser');
   const timers = installInertTimers();
   const realNow = Date.now;
   try {
+    await parallelSurfaces(browser, views);
+    views.length = 0;
     await humanStep(browser, views);
     await interruptedHumanSteps(browser, views);
     views.length = 0;
@@ -319,7 +370,7 @@ async function main() {
       { sessionId: 'tarea-5', browserMode: 'persistent' },
     );
     assert(
-      views[views.length - 1].partition === browser.PARTITION && persistent.webContents.isDestroyed()
+      views[views.length - 1] !== persistent && views[views.length - 1].partition === browser.PARTITION && !persistent.webContents.isDestroyed()
         && persistentSession.cleared === 0 && persistentSession.cookies.size === 1,
       'otra conversación abre una vista nueva y conserva la partición persistente',
     );
@@ -342,13 +393,10 @@ async function main() {
       !instances.has('persist:antares-agent-bot-6'), 'un perfil ephemeral navega en memoria');
     browser.release('tarea-6');
 
-    let now = realNow();
-    Date.now = () => now;
     const opened = [];
     for (let index = 0; index < browser.MAX_EPHEMERAL_SESSIONS; index += 1) {
       await browser.run('web_open', { url: `https://sitio${index}.example` }, { sessionId: `simultanea-${index}` });
       opened.push(views[views.length - 1]);
-      now += 11 * 60_000;
     }
     assert(
       new Set(opened.map((view) => view.partition)).size === browser.MAX_EPHEMERAL_SESSIONS,
@@ -363,10 +411,11 @@ async function main() {
       browser.run('web_open', { url: 'https://extra.example' }, { sessionId: 'simultanea-extra' }),
     );
     assert(limited && limited.code === 'EPHEMERAL_LIMIT', 'hay un límite de sesiones efímeras simultáneas');
-    const foreign = await rejects(browser.run('web_read', {}, { sessionId: 'simultanea-0' }));
+    const own = await browser.run('web_read', {}, { sessionId: 'simultanea-0' });
+    const foreign = await rejects(browser.run('web_read', {}, { sessionId: 'sin-superficie' }));
     assert(
-      foreign && opened[1].webContents.isDestroyed(),
-      'otra sesión no lee la página efímera ajena',
+      own.url === 'https://sitio0.example' && foreign && !opened[1].webContents.isDestroyed(),
+      'cada sesión lee su página efímera y una sesión nueva no puede leer páginas ajenas',
     );
     for (let index = 0; index < browser.MAX_EPHEMERAL_SESSIONS; index += 1) browser.release(`simultanea-${index}`);
     assert(

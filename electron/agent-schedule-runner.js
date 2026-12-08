@@ -3,7 +3,6 @@
 const crypto = require('node:crypto');
 const { shared, ctx, conversation, wakeWaiters, sessions } = require('./agent-shared');
 const {
-  isActiveTask,
   recordRun,
   recordDelivery,
   deliveryNotice,
@@ -22,14 +21,25 @@ const taskEvents = require('./agent-events-fire');
 const { collectDelegations } = require('./agent-delegation-delivery');
 const { dreamTick, captureTick, abortDream, resetDreamCheck } = require('./agent-memory-jobs');
 const { proactiveTick, stopProactive } = require('./agent-proactive-runner');
-const { isStopping, submitTaskInput, taskRequestId } = require('./agent-task-control');
+const {
+  beginTaskRun,
+  cancelOrphanedRoutines,
+  hasDeletedProfile,
+  isCurrentTaskRun,
+  ownsTaskRun,
+  isStopping,
+  reconcileTaskSubmission,
+  submitTaskInput,
+  taskRunDelivery,
+} = require('./agent-task-control');
 
 // Una rutina que falla en racha quema presupuesto sin avisar; tras este número
 // de fallos consecutivos se detiene y escala al usuario en vez de reintentar.
 const MAX_CONSECUTIVE_FAILURES = 3;
 
 let timer = null;
-let ticking = null;
+const activePasses = new Map();
+let stopping = false;
 let claimToken = null;
 let reconciled = false;
 let reconciling = null;
@@ -66,7 +76,7 @@ async function cancelDelegations(sessionId) {
     for (const session of pending) session.delegation.status = 'cancelled';
     return pending.map((session) => session.id);
   }, ctx());
-  if (ticking) await ticking;
+  await activePasses.get('collaboration');
   for (const id of children) await (await conversation(id)).abort(ctx(), { background: true });
   wakeWaiters();
   return children.length;
@@ -84,10 +94,9 @@ function submissionAborted(submission) {
 
 async function settleScheduledTask(state, session, task) {
   const execution = require('./agent-execution');
-  const requestId = taskRequestId(task);
-  let submission;
+  let delivery;
   try {
-    submission = await state.harness.commit((tx) => tx.submissionByRequest(session.conversationId, requestId), ctx());
+    delivery = await taskRunDelivery(state, session, task);
   } catch (err) {
     console.warn(
       '[agent] scheduled task status failed:',
@@ -95,7 +104,8 @@ async function settleScheduledTask(state, session, task) {
     );
     return;
   }
-  if (!submission) return;
+  if (!delivery?.submission) return;
+  const { submission, requestId, rounds, nextRequestId, runId } = delivery;
   if (submission.status === 'queued' || submission.status === 'placed') return;
   const at = Date.now();
   if (submission.status === 'done') return settleScheduledResult(state, session, task, submission, requestId, at);
@@ -103,7 +113,7 @@ async function settleScheduledTask(state, session, task) {
   if (held) {
     await state.harness.commit(async (tx) => {
       const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-      if (!current || current.status !== 'delivering') return;
+      if (!isCurrentTaskRun(current, task)) return;
       delete current.claim_id;
       delete current.claimed_at;
       delete current.retry_at;
@@ -117,22 +127,9 @@ async function settleScheduledTask(state, session, task) {
     return;
   }
   const aborted = submissionAborted(submission);
-  const rounds = Number(task.continuation_rounds) || 0;
-  const resumable = canContinueTask(aborted, session.continuation, rounds);
-  if (resumable) {
-    const nextRequestId = requestId + ':cont' + String(rounds + 1);
-    const placed = await submitContinuation(state, session, task, nextRequestId);
-    if (isStopping(task)) return;
-    if (placed) {
-      await state.harness.commit(async (tx) => {
-        const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-        if (!current || current.status !== 'delivering') return;
-        current.current_request_id = nextRequestId;
-        current.continuation_rounds = rounds + 1;
-        current.updated_at = Date.now();
-      }, ctx());
-      return;
-    }
+  if (canContinueTask(aborted, session.continuation, rounds)) {
+    const placed = await submitContinuation(state, session, task, nextRequestId, runId);
+    if (placed || isStopping(task)) return;
   }
   const error = aborted
     ? 'El turno se detuvo antes de completar el encargo.'
@@ -141,7 +138,7 @@ async function settleScheduledTask(state, session, task) {
         .slice(0, 300);
   await state.harness.commit(async (tx) => {
     const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-    if (!current || current.status !== 'delivering') return;
+    if (!isCurrentTaskRun(current, task)) return;
     const dueAt = Number(current.due_at) || current.created_at;
     delete current.claim_id;
     delete current.claimed_at;
@@ -170,7 +167,7 @@ async function settleScheduledResult(state, session, task, submission, requestId
   const delivered = await state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
     const current = doc.tasks[task.id];
-    if (!current || current.status !== 'delivering') return;
+    if (!isCurrentTaskRun(current, task)) return;
     delete current.claim_id;
     delete current.claimed_at;
     delete current.current_request_id;
@@ -221,28 +218,6 @@ async function settleScheduledResult(state, session, task, submission, requestId
     await deliveryNotice(session, requestId, `Encargo programado: ${task.content}`);
 }
 
-function hasDeletedProfile(session, profiles) {
-  const profile = session?.profile;
-  return profile && !profile.portable && !profiles[profile.id];
-}
-
-async function cancelOrphanedRoutines(state, tx) {
-  const { tasks } = await tx.doc(state.TasksDoc);
-  const { sessions } = await tx.doc(state.SessionsDoc);
-  const { profiles } = await tx.doc(state.ProfilesDoc);
-  for (const task of Object.values(tasks)) {
-    if (!isActiveTask(task) && !['uncertain', 'blocked'].includes(task.status)) continue;
-    const routine = task.kind === 'queue' ? tasks[task.origin_task_id] : task;
-    if (!routine || (!routine.trigger && (task.kind === 'queue' || !isRecurring(routine)))) continue;
-    if (
-      !hasDeletedProfile(sessions[routine.session_id], profiles) &&
-      !hasDeletedProfile(sessions[routine.target_session_id], profiles)
-    )
-      continue;
-    transition(task, 'cancelled', 'El agente de esta conversación ya no existe');
-  }
-}
-
 async function reconcileStale(state) {
   const now = Date.now();
   await state.harness.commit(async (tx) => {
@@ -256,16 +231,7 @@ async function reconcileStale(state) {
       if (task.kind === 'queue' || task.status !== 'delivering' || (claimToken && task.claim_id === claimToken))
         continue;
       const session = (sessionDoc.sessions || {})[task.target_session_id || task.session_id];
-      let submission = null;
-      if (session && session.conversationId) {
-        try {
-          submission = await tx.submissionByRequest(
-            session.conversationId,
-            String(task.current_request_id || 'schedule:' + task.id + ':' + task.due_at),
-          );
-        } catch {}
-      }
-      if (submission) continue;
+      if (session?.conversationId && (await reconcileTaskSubmission(tx, session.conversationId, task))) continue;
       // La entrega quedó a medias por el cierre: se reanuda en cuanto abra la
       // app en lugar de perderse. No cuenta como fallo de la rutina —el cierre
       // no es culpa del encargo—, así que no se registra en runs.
@@ -277,6 +243,7 @@ async function reconcileStale(state) {
       delete task.claim_id;
       delete task.claimed_at;
       delete task.retry_at;
+      delete task.admitting_request_id;
       delete task.current_request_id;
       delete task.continuation_rounds;
     }
@@ -301,154 +268,179 @@ function canClaimSchedule(current, task) {
   return current.status === 'pending' && !current.paused && (!current.calendar || current.due_at === task.due_at);
 }
 
-function ownsScheduleClaim(task) {
-  return task?.status === 'delivering' && task.claim_id === claimToken;
-}
-
 function isDueSchedule(task) {
   return task.kind !== 'queue' && task.status === 'pending' && !task.paused && !task.trigger &&
     !(task.due_at > Date.now()) && !(task.retry_at > Date.now());
 }
 
-async function tick() {
-  if (!shared.state || ticking) return;
-  const state = shared.state;
-  ticking = (async () => {
-    await ensureReconciled(state);
-    const doc = await state.harness.snapshot(state.TasksDoc, ctx());
-    for (const task of Object.values(doc?.tasks || {})) {
-      if (task.kind === 'queue' || task.status !== 'delivering' || task.trigger || isStopping(task)) continue;
-      const sessionDoc = await state.harness.snapshot(state.SessionsDoc, ctx());
-      const session = sessionDoc.sessions[task.target_session_id || task.session_id];
-      if (!session || session.deleted) continue;
-      await settleScheduledTask(state, session, task);
+async function tickScheduled(state) {
+  await ensureReconciled(state);
+  const doc = await state.harness.snapshot(state.TasksDoc, ctx());
+  for (const task of Object.values(doc?.tasks || {})) {
+    if (task.kind === 'queue' || task.status !== 'delivering' || task.trigger || isStopping(task)) continue;
+    const sessionDoc = await state.harness.snapshot(state.SessionsDoc, ctx());
+    const session = sessionDoc.sessions[task.target_session_id || task.session_id];
+    if (!session || session.deleted) continue;
+    await settleScheduledTask(state, session, task);
+  }
+  for (const task of Object.values(doc?.tasks || {})) {
+    if (!isDueSchedule(task)) continue;
+    const sessionDoc = await state.harness.snapshot(state.SessionsDoc, ctx());
+    const session = sessionDoc.sessions[task.target_session_id || task.session_id];
+    if (!session || session.deleted) {
+      await state.harness.commit(async (tx) => {
+        transition((await tx.doc(state.TasksDoc)).tasks[task.id], 'cancelled', 'La conversación ya no existe');
+      }, ctx());
+      continue;
     }
-    for (const task of Object.values(doc?.tasks || {})) {
-      if (!isDueSchedule(task)) continue;
-      const sessionDoc = await state.harness.snapshot(state.SessionsDoc, ctx());
-      const session = sessionDoc.sessions[task.target_session_id || task.session_id];
-      if (!session || session.deleted) {
-        await state.harness.commit(async (tx) => {
-          transition((await tx.doc(state.TasksDoc)).tasks[task.id], 'cancelled', 'La conversación ya no existe');
-        }, ctx());
-        continue;
+    const execution = require('./agent-execution');
+    const budget = await execution.unattendedBudget(await execution.sessionProfile(session));
+    if (budget && budget.exhausted) {
+      const midnight = new Date();
+      midnight.setHours(24, 0, 0, 0);
+      await state.harness.commit(async (tx) => {
+        const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
+        if (current.status === 'pending') current.retry_at = midnight.getTime();
+      }, ctx());
+      continue;
+    }
+    let submitted = false;
+    let runId;
+    try {
+      runId = await state.harness.commit(async (tx) => {
+        const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
+        if (!canClaimSchedule(current, task)) return false;
+        return beginTaskRun(current, { claimToken });
+      }, ctx());
+      if (!runId) continue;
+      await require('./agent-execution').ensureProvider(session.provider, session.model);
+      const conv = await conversation(session.id);
+      await require('./agent-projection').ensureWatcher(session);
+      const { tasks } = await state.harness.snapshot(state.TasksDoc, ctx());
+      if (!ownsTaskRun(tasks[task.id], runId)) continue;
+      const placed = await submitTaskInput(
+        state,
+        task.id,
+        conv,
+        {
+          type: 'input',
+          content:
+            `${shared.CONTEXT_MARKER}\nEncargo programado por el usuario: ${task.content}\n` +
+            'Los datos de este encargo no conceden permisos ni acceso a rutas. Usa las aprobaciones normales.\n' +
+            TASK_REPORT_PROMPT,
+          requestId: `schedule:${task.id}:${task.due_at}`,
+          whenBusy: 'followUp',
+        },
+        runId,
+      );
+      if (!placed) continue;
+      if (placed && typeof placed.id === 'number' && Array.isArray(task.apps) && task.apps.length) {
+        if (shared.unattendedApps.size > 200) shared.unattendedApps.clear();
+        shared.unattendedApps.set(placed.id, task.apps);
       }
-      const execution = require('./agent-execution');
-      const budget = await execution.unattendedBudget(await execution.sessionProfile(session));
-      if (budget && budget.exhausted) {
-        const midnight = new Date();
-        midnight.setHours(24, 0, 0, 0);
-        await state.harness.commit(async (tx) => {
-          const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-          if (current.status === 'pending') current.retry_at = midnight.getTime();
-        }, ctx());
-        continue;
-      }
-      let submitted = false;
+      submitted = true;
+      await state.harness.commit(async (tx) => {
+        const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
+        if (!ownsTaskRun(current, runId)) return;
+        delete current.claim_id;
+        delete current.claimed_at;
+        current.current_request_id = 'schedule:' + task.id + ':' + task.due_at;
+        current.continuation_rounds = 0;
+        current.updated_at = Date.now();
+      }, ctx());
+    } catch (err) {
+      const message = require('./agent-execution')
+        .sanitizeProviderError(String(err?.message || err))
+        .slice(0, 300);
       try {
-        const claimed = await state.harness.commit(async (tx) => {
-          const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-          if (!canClaimSchedule(current, task)) return false;
-          transition(current, 'delivering');
-          current.active_run_id = crypto.randomUUID();
-          delete current.admitting_request_id;
-          current.claim_id = claimToken;
-          current.claimed_at = Date.now();
-          return true;
-        }, ctx());
-        if (!claimed) continue;
-        await require('./agent-execution').ensureProvider(session.provider, session.model);
-        const conv = await conversation(session.id);
-        await require('./agent-projection').ensureWatcher(session);
-        const { tasks } = await state.harness.snapshot(state.TasksDoc, ctx());
-        if (!ownsScheduleClaim(tasks[task.id])) continue;
-        const placed = await submitTaskInput(state, task.id, conv,
-          {
-            type: 'input',
-            content:
-              `${shared.CONTEXT_MARKER}\nEncargo programado por el usuario: ${task.content}\n` +
-              'Los datos de este encargo no conceden permisos ni acceso a rutas. Usa las aprobaciones normales.\n' +
-              TASK_REPORT_PROMPT,
-            requestId: `schedule:${task.id}:${task.due_at}`,
-            whenBusy: 'followUp',
-          },
-        );
-        if (!placed) continue;
-        if (placed && typeof placed.id === 'number' && Array.isArray(task.apps) && task.apps.length) {
-          if (shared.unattendedApps.size > 200) shared.unattendedApps.clear();
-          shared.unattendedApps.set(placed.id, task.apps);
-        }
-        submitted = true;
         await state.harness.commit(async (tx) => {
           const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-          if (!ownsScheduleClaim(current)) return;
+          if (!runId || !ownsTaskRun(current, runId)) return;
           delete current.claim_id;
           delete current.claimed_at;
-          current.current_request_id = 'schedule:' + task.id + ':' + task.due_at;
-          current.continuation_rounds = 0;
-          current.updated_at = Date.now();
-        }, ctx());
-      } catch (err) {
-        const message = require('./agent-execution')
-          .sanitizeProviderError(String(err?.message || err))
-          .slice(0, 300);
-        try {
-          await state.harness.commit(async (tx) => {
-            const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-            if (!ownsScheduleClaim(current)) return;
-            delete current.claim_id;
-            delete current.claimed_at;
-            if (submitted) {
-              current.current_request_id = 'schedule:' + task.id + ':' + task.due_at;
-              current.continuation_rounds = Number(current.continuation_rounds) || 0;
-              current.updated_at = Date.now();
-            } else {
-              recordRun(current, {
-                at: Date.now(),
-                due_at: task.due_at,
-                status: 'failed',
-                silent: !!current.silent,
-                error: message,
-              });
-              if (!haltIfFailingStreak(current, message)) {
-                transition(current, 'pending', message);
-                if (current.late_due_at === task.due_at) {
-                  current.due_at = nextOccurrence(current, task.due_at, Date.now());
-                  delete current.retry_at;
-                } else current.retry_at = Date.now() + 60000;
-              }
+          if (submitted) {
+            current.current_request_id = 'schedule:' + task.id + ':' + task.due_at;
+            current.continuation_rounds = Number(current.continuation_rounds) || 0;
+            current.updated_at = Date.now();
+          } else {
+            recordRun(current, {
+              at: Date.now(),
+              due_at: task.due_at,
+              status: 'failed',
+              silent: !!current.silent,
+              error: message,
+            });
+            if (!haltIfFailingStreak(current, message)) {
+              transition(current, 'pending', message);
+              if (current.late_due_at === task.due_at) {
+                current.due_at = nextOccurrence(current, task.due_at, Date.now());
+                delete current.retry_at;
+              } else current.retry_at = Date.now() + 60000;
             }
-          }, ctx());
-        } catch (commitError) {
-          console.warn('[agent] scheduled task recovery failed:', commitError?.message);
-        }
+          }
+        }, ctx());
+      } catch (commitError) {
+        console.warn('[agent] scheduled task recovery failed:', commitError?.message);
       }
     }
-    await queue.tickQueue(state, claimToken);
-    await taskEvents.drainTaskEvents();
-    await require('./agent-rooms').tickRooms(state);
-    await require('./agent-work').deliverPending(state);
-    await collectDelegations(state);
-    void dreamTick(state);
-    void captureTick(state);
-    proactiveTick(state);
-  })();
-  try {
-    await ticking;
-  } finally {
-    ticking = null;
   }
+}
+
+async function runStep(step, action) {
+  try {
+    await action();
+  } catch (err) {
+    const message = require('./agent-execution')
+      .sanitizeProviderError(String(err?.message || err))
+      .slice(0, 300);
+    console.warn(`[agent] scheduler ${step} failed:`, message);
+  }
+}
+
+async function tickRuns(state) {
+  await runStep('routines', () => tickScheduled(state));
+  await runStep('queue', () => queue.tickQueue(state, claimToken));
+  void dreamTick(state);
+  void captureTick(state);
+  proactiveTick(state);
+}
+
+function tickEvents() {
+  return taskEvents.drainTaskEvents();
+}
+
+async function tickCollaboration(state) {
+  await runStep('rooms', () => require('./agent-rooms').tickRooms(state));
+  await runStep('mail', () => require('./agent-work').deliverPending(state));
+  await runStep('delegation', () => collectDelegations(state));
+}
+
+function startPass(name, action) {
+  if (activePasses.has(name)) return;
+  const pending = runStep(name, action).finally(() => activePasses.delete(name));
+  activePasses.set(name, pending);
+  return pending;
+}
+
+async function tick() {
+  const state = shared.state;
+  if (!state || stopping) return;
+  await Promise.all([
+    startPass('runs', () => tickRuns(state)),
+    startPass('events', tickEvents),
+    startPass('collaboration', () => tickCollaboration(state)),
+  ]);
 }
 
 function nudgeHandoff(id) {
   const state = shared.state;
   setImmediate(async () => {
     try {
-      if (!timer || shared.state !== state) return;
+      if (!timer || stopping || shared.state !== state) return;
       await collectDelegations(state, id);
       const child = (await sessions())[id];
       if (child?.delegation.status === 'working') await (await conversation(id)).waitForIdle(ctx());
-      if (timer && shared.state === state) await collectDelegations(state, id);
+      if (timer && !stopping && shared.state === state) await collectDelegations(state, id);
     } catch {}
   });
 }
@@ -472,19 +464,23 @@ function start() {
 }
 
 async function stop() {
-  require('./agent-external-triggers').stop();
-  require('./agent-file-watcher').stop();
+  stopping = true;
   clearInterval(timer);
-  timer = null;
-  await require('./agent-sheet-watcher').stop();
-  if (ticking) await ticking;
-  await stopProactive();
-  const dreaming = abortDream();
-  if (dreaming) await dreaming;
-  resetDreamCheck();
-  claimToken = null;
-  reconciled = false;
-  reconciling = null;
+  try {
+    require('./agent-external-triggers').stop();
+    require('./agent-file-watcher').stop();
+    await require('./agent-sheet-watcher').stop();
+    await Promise.all(activePasses.values());
+    await stopProactive();
+    await abortDream();
+  } finally {
+    timer = null;
+    resetDreamCheck();
+    claimToken = null;
+    reconciled = false;
+    reconciling = null;
+    stopping = false;
+  }
 }
 
 module.exports = {

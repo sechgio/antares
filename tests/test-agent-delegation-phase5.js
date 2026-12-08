@@ -178,6 +178,10 @@ async function main() {
     assert.equal(finished.completion.output, 'Resultado estructurado verificado');
     assert.equal(finished.completion.request_id, `delegate:${done.session_id}:0:result`);
     assert.equal(typeof finished.completion.reported_at, 'number');
+    assert.equal(finished.receipt.recipient_session_id, done.session_id);
+    assert.equal(finished.receipt.state, 'done');
+    assert.equal(finished.result_receipt.recipient_session_id, parent.id);
+    assert.equal(finished.result_receipt.request_id, finished.completion.request_id);
 
     const failed = await tasks.checkDelegations({ session_id: blocked.session_id }, parent.id);
     assert.equal(failed.completion.kind, 'blocked');
@@ -226,6 +230,7 @@ async function main() {
     assert.equal(restored.completion.kind, 'done');
     assert.equal(restored.completion.output, 'Resultado estructurado verificado');
     assert.equal(restored.completion.request_id, `delegate:${done.session_id}:0:result`);
+    assert.equal(restored.result_receipt.request_id, finished.result_receipt.request_id);
 
     await tasks.delegate(
       profile,
@@ -260,6 +265,62 @@ async function main() {
     await until(() =>
       requestRoles.some(({ input }) => input.includes('Resultado del agente') && input.includes('Anexo verificado')),
     );
+
+    await tasks.stop();
+    const batch = await Promise.all(['A', 'B'].map((name) => tasks.delegate(
+      profile, { task: `FASE5: lote ${name}` }, parent.id, apiFor(`fase5-lote-${name}`, `call-${name}`), {},
+    )));
+    const { collectDelegations } = require('../electron/agent-delegation-delivery');
+    const { requireSession } = require('../electron/agent-shared');
+    const originState = runtime._internal.state();
+    await originState.harness.commit(async (tx) => {
+      const { sessions } = await tx.doc(originState.SessionsDoc);
+      for (const { session_id } of batch) sessions[session_id].delegation.batch = 'lote-prueba';
+    }, originState.ctx);
+    await Promise.all(batch.map(async ({ session_id }) => {
+      await tasks.startChild(await requireSession(session_id));
+      await (await conversation(session_id)).waitForIdle(originState.ctx);
+    }));
+    const { commit } = originState.harness;
+    let confirmationInterruptions = 0;
+    try {
+      originState.harness.commit = (change, context) => commit(async (tx) => {
+        const result = await change(tx);
+        const { sessions } = await tx.doc(originState.SessionsDoc);
+        if (batch.every(({ session_id }) => sessions[session_id].delegation.status === 'delivered')) {
+          confirmationInterruptions++;
+          throw new Error('Confirmación del informe interrumpida');
+        }
+        return result;
+      }, context);
+      for (let attempt = 0; attempt < 6; attempt++) {
+        await collectDelegations(originState);
+        await originState.harness.commit(async (tx) => {
+          const { sessions } = await tx.doc(originState.SessionsDoc);
+          for (const { session_id } of batch) delete sessions[session_id].delegation.delivery?.retry_at;
+        }, originState.ctx);
+      }
+    } finally {
+      originState.harness.commit = commit;
+    }
+    assert.equal(confirmationInterruptions, 6, 'perder la confirmación nunca agota los intentos del envío ya admitido');
+    await runtime.shutdown();
+    await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
+    await tasks.stop();
+    const recoveredState = runtime._internal.state();
+    await recoveredState.harness.commit(async (tx) => {
+      const { sessions } = await tx.doc(recoveredState.SessionsDoc);
+      for (const { session_id } of batch) delete sessions[session_id].delegation.delivery.retry_at;
+    }, recoveredState.ctx);
+    await collectDelegations(recoveredState, batch[0].session_id);
+    const reports = await Promise.all(batch.map(({ session_id }) => tasks.checkDelegations({ session_id }, parent.id)));
+    assert(reports.every(({ status }) => status === 'delivered'), 'recuperar un miembro confirma el lote admitido entero');
+    assert.match(reports[0].result_receipt.request_id, /^delegate-batch:/);
+    assert.equal(reports[1].result_receipt.request_id, reports[0].result_receipt.request_id);
+    const receivedBatch = (await projection.allEntries(await conversation(parent.id))).filter((entry) =>
+      entry.kind === 'pi.user' && batch.some(({ session_id }) => textOf(entry.model?.[0]?.content).includes(session_id)),
+    );
+    assert.equal(receivedBatch.length, 1, 'el chat de origen solo recibe una copia del informe agrupado');
 
     console.log(
       '[PASS] completion durable de delegaciones: entrega única, recuperación tras reinicio e informe propio al retomar.',
