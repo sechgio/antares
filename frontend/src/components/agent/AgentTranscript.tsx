@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode } from 'react';
+import { startTransition, useEffect, useLayoutEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { ArrowDown } from 'lucide-react';
 import {
   agentApi,
@@ -27,6 +27,38 @@ import { AgentProfileProposalCard, readProfileProposal, type AgentProfileProposa
 import { AgentConnectionRequestCard, readConnectionRequest } from './AgentConnectionRequestCard';
 import { AgentChatIdeas } from './AgentProactive';
 import type { useAgentTranscript } from './useAgentTranscript';
+
+const FIRST_PAINT_TURNS = 4;
+
+function useFirstShownTurn(sessionId: string, transcript: ReturnType<typeof useAgentTranscript>, showsContent: boolean) {
+  const { earlier, historyTarget, listRef, turns } = transcript;
+  const [completeSession, setCompleteSession] = useState('');
+  const [firstPaint, setFirstPaint] = useState({ sessionId, turns: FIRST_PAINT_TURNS });
+  const hasTurns = turns.length > 0;
+  const paintTurns = firstPaint.sessionId === sessionId ? firstPaint.turns : FIRST_PAINT_TURNS;
+  const showAll = earlier || historyTarget !== null || completeSession === sessionId;
+  const firstShown = showAll ? 0 : Math.max(0, turns.length - paintTurns);
+  useEffect(() => {
+    if (!hasTurns || !showsContent) return;
+    // El navegador pinta los turnos recientes entre estos dos callbacks.
+    let finalFrame: number | undefined;
+    const firstFrame = requestAnimationFrame(() => {
+      finalFrame = requestAnimationFrame(() => startTransition(() => setCompleteSession(sessionId)));
+    });
+    return () => {
+      cancelAnimationFrame(firstFrame);
+      if (finalFrame !== undefined) cancelAnimationFrame(finalFrame);
+    };
+  }, [sessionId, hasTurns, showsContent]);
+  useLayoutEffect(() => {
+    if (historyTarget !== null) setCompleteSession(sessionId);
+    const list = listRef.current;
+    if (showsContent && firstShown > 0 && list && list.clientHeight > 0 && list.scrollHeight <= list.clientHeight) {
+      setFirstPaint({ sessionId, turns: paintTurns + FIRST_PAINT_TURNS });
+    }
+  }, [firstShown, historyTarget, listRef, paintTurns, sessionId, showsContent]);
+  return firstShown;
+}
 
 function showChatPlan(transcript: ReturnType<typeof useAgentTranscript>, profiles: AgentProfile[], showHero: boolean) {
   if (showHero || transcript.changingSession) return false;
@@ -152,6 +184,9 @@ export function AgentTranscript({
     showJump,
     announcement,
   } = transcript;
+  const showsContent = !(loadingMessages && (changingSession || !messages.length));
+  const firstShown = useFirstShownTurn(sessionId, transcript, showsContent);
+
   const memoryOrigin = (sourceSession: string, message: number) => {
     if (sourceSession === sessionId) {
       void visitHistory(message);
@@ -197,14 +232,14 @@ export function AgentTranscript({
         tabIndex={-1}
         className="custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-4 pb-3 pt-3 [&>*]:mx-auto [&>*]:max-w-[880px]"
       >
-        {(earlier ? earlier.before : before) !== null && (
+        {firstShown === 0 && (earlier ? earlier.before : before) !== null && (
           <div className="flex justify-center">
             <Button size="sm" variant="ghost" disabled={historyBusy} onClick={() => void visitHistory()} pending={historyBusy} pendingLabel="Cargando…">
               Cargar mensajes anteriores
             </Button>
           </div>
         )}
-        {loadingMessages && (changingSession || !messages.length) ? (
+        {!showsContent ? (
           <p role="status" className="py-8 text-center text-base text-[var(--text-secondary)]">
             Cargando conversación…
           </p>
@@ -236,7 +271,8 @@ export function AgentTranscript({
             )}
           </div>
         ) : (
-          turns.map((turn, i) => {
+          turns.slice(firstShown).map((turn, index) => {
+            const i = firstShown + index;
             const first = turn.role === 'user' ? turn.message : turn.messages[0];
             const label = first.ts ? dayLabel(first.ts) : '';
             const before = turns[i - 1];

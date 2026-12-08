@@ -6,7 +6,6 @@ import { type AiProviderSpec } from '../../api/aiProvidersApi';
 import Button from '../ui/Button';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
 import { BotAvatar } from './AgentAvatar';
-import AgentEditor from './AgentEditor';
 import SidebarItemMenu, { arrangeSidebar, toggleId } from './SidebarItemMenu';
 import type { useAgentSidebar } from './useAgentSidebar';
 import { DEFAULT_BOT, profileEditorProps } from './useAgentSidebar';
@@ -18,6 +17,7 @@ const BOT_HEADER_BUTTON =
   'flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--agent-sidebar-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--agent-sidebar-title)]';
 
 const UsagePanel = lazy(() => import('./UsagePanel'));
+const AgentEditor = lazy(() => import('./AgentEditor'));
 
 function DecisionBell({ name, decisions, onOpen, className = '' }: {
   name: string;
@@ -121,20 +121,22 @@ export function AgentSidebar({
           onConfigure={(profile) => { setUsageOpen(false); setEditing(profile); }} />}
       </Suspense>
       {editor && (
-        <AgentEditor
-          {...editor.props}
-          key={editor.key}
-          providers={readyProviders}
-          onClose={() => setEditing(null)}
-          onSaved={(saved) => {
-            saveProfile(saved, editor.props.proposal?.id);
-            if (editing === 'new' && provider) void newSession(saved);
-          }}
-          onDeleted={(id) => {
-            setProfiles((prev) => prev.filter((p) => p.id !== id));
-            setEditing(null);
-          }}
-        />
+        <Suspense fallback={null}>
+          <AgentEditor
+            {...editor.props}
+            key={editor.key}
+            providers={readyProviders}
+            onClose={() => setEditing(null)}
+            onSaved={(saved) => {
+              saveProfile(saved, editor.props.proposal?.id);
+              if (editing === 'new' && provider) void newSession(saved);
+            }}
+            onDeleted={(id) => {
+              setProfiles((prev) => prev.filter((p) => p.id !== id));
+              setEditing(null);
+            }}
+          />
+        </Suspense>
       )}
       <aside
         aria-label="Bots"

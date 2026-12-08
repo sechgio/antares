@@ -28,9 +28,7 @@ import Button from '../ui/Button';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
 import ContextChips from './ContextChips';
 import { toggleId } from './SidebarItemMenu';
-import AgentBrowserPanel from './AgentBrowserPanel';
 import AgentBotPanel from './AgentBotPanel';
-import ScheduledTasksPanel from './ScheduledTasksPanel';
 import SubagentRoster from './SubagentRoster';
 import RoomRoster from './RoomRoster';
 import AgentProgress from './AgentProgress';
@@ -49,6 +47,8 @@ import { AgentConversationHeader } from './AgentConversationHeader';
 export { reuseMessages } from './agentMessageSnapshot';
 
 const AgentFilePreview = lazy(() => import('./AgentFilePreview'));
+const AgentBrowserPanel = lazy(() => import('./AgentBrowserPanel'));
+const ScheduledTasksPanel = lazy(() => import('./ScheduledTasksPanel'));
 const BOT_PANEL_KEY = 'antares.agent.botPanel';
 type ConversationFilePreview = { sessionId: string; target: AgentFilePreviewTarget; page?: number };
 
@@ -97,10 +97,12 @@ function SidebarToggle({ open, onToggle }: { open: boolean; onToggle: () => void
 }
 
 export default function AgentView({
+  getInitialSessions,
   onConfigureProvider,
   onOpenModule,
 }: {
   active?: boolean;
+  getInitialSessions?: () => ReturnType<typeof agentApi.agentSessionsList> | undefined;
   onConfigureProvider?: () => void;
   onOpenModule?: (module: string, id?: string) => void;
 }) {
@@ -112,10 +114,14 @@ export default function AgentView({
   const sessionSelectionRef = useRef(0);
   const sessionsRequestRef = useRef(0);
   const profileCreationsRef = useRef(new Map<string, Promise<AgentSession | null>>());
-  const refreshSessions = useCallback(async (created?: AgentSession) => {
+  const refreshSessions = useCallback(async (
+    created?: AgentSession,
+    initialRequest?: ReturnType<typeof agentApi.agentSessionsList>,
+  ) => {
     const request = ++sessionsRequestRef.current;
     try {
-      const res = await agentApi.agentSessionsList(true);
+      const readSessions = () => agentApi.agentSessionsList(true);
+      const res = await (initialRequest ? initialRequest.catch(readSessions) : readSessions());
       const listed = created && !res.sessions.some((item) => item.id === created.id)
         ? [created, ...res.sessions]
         : res.sessions;
@@ -222,12 +228,17 @@ export default function AgentView({
         addToast({ message: errorMessage(err, 'No se pudieron cargar los proveedores'), type: 'error' });
       }
     })();
+  }, [addToast]);
+
+  useEffect(() => {
+    let active = true;
     void (async () => {
-      const restored = await refreshSessions();
+      const restored = await refreshSessions(undefined, getInitialSessions?.());
       const saved = localStorage.getItem(SESSION_KEY);
-      if (sessionSelectionRef.current === 0 && saved && restored?.some((s) => s.id === saved)) setSessionId(saved);
+      if (active && sessionSelectionRef.current === 0 && saved && restored?.some((s) => s.id === saved)) setSessionId(saved);
     })();
-  }, [addToast, refreshSessions]);
+    return () => { active = false; };
+  }, [getInitialSessions, refreshSessions]);
 
   useEffect(
     () =>
@@ -820,29 +831,33 @@ export default function AgentView({
           </Suspense>
         )}
         {browserOpen && (
-          <AgentBrowserPanel
-            onClose={() => setBrowserOpen(false)}
-            handoverCallId={running && messagesSessionId === sessionId
-              ? messages.flatMap((message) => message.tool_calls ?? [])
-                .find((call) => call.name === 'web_handover' && call.status === 'running')?.id
-              : undefined}
-            onAnnotate={
-              sessionId
-                ? (files, source, notes) => {
-                    void attachFiles(files);
-                    const context = notes.length ? `\n${notes.join('\n')}\n` : '';
-                    if (!draft.trim()) {
-                      drafts.update(sessionId, () => ({ text: `Mira mi anotación sobre ${source}: ${context}` }), true);
-                    } else if (context) {
-                      drafts.update(sessionId, () => ({ text: `${draft.trimEnd()}\n${context}` }), true);
+          <Suspense fallback={null}>
+            <AgentBrowserPanel
+              onClose={() => setBrowserOpen(false)}
+              handoverCallId={running && messagesSessionId === sessionId
+                ? messages.flatMap((message) => message.tool_calls ?? [])
+                  .find((call) => call.name === 'web_handover' && call.status === 'running')?.id
+                : undefined}
+              onAnnotate={
+                sessionId
+                  ? (files, source, notes) => {
+                      void attachFiles(files);
+                      const context = notes.length ? `\n${notes.join('\n')}\n` : '';
+                      if (!draft.trim()) {
+                        drafts.update(sessionId, () => ({ text: `Mira mi anotación sobre ${source}: ${context}` }), true);
+                      } else if (context) {
+                        drafts.update(sessionId, () => ({ text: `${draft.trimEnd()}\n${context}` }), true);
+                      }
                     }
-                  }
-                : undefined
-            }
-          />
+                  : undefined
+              }
+            />
+          </Suspense>
         )}
         {tasksOpen && session && (
-          <ScheduledTasksPanel sessions={sessions} sessionId={session.id} onClose={() => setTasksOpen(false)} />
+          <Suspense fallback={null}>
+            <ScheduledTasksPanel sessions={sessions} sessionId={session.id} onClose={() => setTasksOpen(false)} />
+          </Suspense>
         )}
         {attentionInboxOpen && (
           <AgentAttentionInbox sessions={sessions} onClose={() => setAttentionInboxOpen(false)}
