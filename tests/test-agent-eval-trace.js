@@ -10,7 +10,7 @@ const { observeRequests } = require('../scripts/lib/agent-eval-support');
 
 const NOW = 1_000_000;
 const assistantMsg = (text, ts, extra = {}) => ({ ...extra, role: 'assistant', content: text, ts });
-const { summarizeRuns } = require('../scripts/lib/agent-eval-support');
+const { summarizeRuns, withTaskTools } = require('../scripts/lib/agent-eval-support');
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'agent-eval.js');
 const FIXTURES = path.join(__dirname, 'fixtures', 'agent-eval');
 const directTask = { id: 'directa', prompt: 'Consulta directa', expect: ['no_tools'] };
@@ -316,6 +316,20 @@ const cases = {
     assert.deepEqual(Object.keys(read.inputSchema.properties), ['path', 'max_rows']);
     assert.doesNotMatch(read.description, /reconcile/);
     assert.deepEqual(Object.keys(other.inputSchema.properties), ['reconcile']);
+  },
+  'la ruta siguiente recibe su esquema aunque la revisión del catálogo coincida': async () => {
+    const { sequential } = require('./fixtures/agent-eval/excel-pilot');
+    const catalog = {
+      revision: 'same',
+      tools: [{ name: 'file_read', description: 'Usa reconcile.', inputSchema: { properties: { path: {}, reconcile: {} } } }],
+    };
+    let current = sequential;
+    const call = withTaskTools(async (_method, { revision }) => revision ? { revision, unchanged: true } : catalog, () => current);
+    const filtered = await call('agent_internal_tools', { revision: catalog.revision });
+    assert.deepEqual(Object.keys(filtered.tools[0].inputSchema.properties), ['path']);
+    current = undefined;
+    const full = await call('agent_internal_tools', { revision: catalog.revision });
+    assert.deepEqual(Object.keys(full.tools[0].inputSchema.properties), ['path', 'reconcile']);
   },
   'la CLI simulada escribe el informe y sale con error si falla una aserción': () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-test-agent-eval-'));

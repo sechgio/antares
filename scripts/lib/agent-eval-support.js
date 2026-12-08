@@ -217,9 +217,13 @@ function traceLine(trace) {
 // Una tarea puede alterar el catálogo de herramientas que ve el proveedor, p. ej. para forzar una ruta de referencia.
 function withTaskTools(call, currentTask) {
   return async (method, params) => {
-    const result = await call(method, params);
+    if (method !== 'agent_internal_tools') return call(method, params);
+    // A cached catalog may carry the previous route's schema even at the same backend revision.
+    const request = { ...params };
+    delete request.revision;
     const task = currentTask();
-    return method === 'agent_internal_tools' && task?.tools ? { ...result, tools: task.tools(result.tools) } : result;
+    const result = await call(method, request);
+    return task?.tools ? { ...result, tools: task.tools(result.tools) } : result;
   };
 }
 
