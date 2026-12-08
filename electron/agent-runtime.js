@@ -233,6 +233,12 @@ async function _open(options = {}) {
   }
 }
 
+function loadStartupProvider(providers, { provider, model }) {
+  const key = JSON.stringify([provider, model]);
+  if (!providers.has(key)) providers.set(key, execution.ensureProvider(provider, model));
+  return providers.get(key);
+}
+
 async function _restoreExecutionContext() {
   await execution.refreshTools();
   const { harness } = shared.state;
@@ -246,10 +252,9 @@ async function _restoreExecutionContext() {
     const live = await harness.snapshot(pi.LiveDoc, session.conversationId, ctx());
     const inbox = await harness.snapshot(pi.InboxDoc, session.conversationId, ctx());
     const pending = !!live?.run || !!inbox?.items.length;
-    const key = JSON.stringify([session.provider, session.model]);
-    if (!providers.has(key)) providers.set(key, execution.ensureProvider(session.provider, session.model));
+    const providerReady = loadStartupProvider(providers, session);
     try {
-      await providers.get(key);
+      await providerReady;
     } catch (error) {
       if (pending) throw error;
     }

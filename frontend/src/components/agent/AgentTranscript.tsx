@@ -30,6 +30,36 @@ import type { useAgentTranscript } from './useAgentTranscript';
 
 const FIRST_PAINT_TURNS = 4;
 
+function useFirstShownTurn(sessionId: string, transcript: ReturnType<typeof useAgentTranscript>, showsContent: boolean) {
+  const { earlier, historyTarget, listRef, turns } = transcript;
+  const [completeSession, setCompleteSession] = useState('');
+  const [firstPaint, setFirstPaint] = useState({ sessionId, turns: FIRST_PAINT_TURNS });
+  const hasTurns = turns.length > 0;
+  const paintTurns = firstPaint.sessionId === sessionId ? firstPaint.turns : FIRST_PAINT_TURNS;
+  const showAll = earlier || historyTarget !== null || completeSession === sessionId;
+  const firstShown = showAll ? 0 : Math.max(0, turns.length - paintTurns);
+  useEffect(() => {
+    if (!hasTurns || !showsContent) return;
+    // El navegador pinta los turnos recientes entre estos dos callbacks.
+    let finalFrame: number | undefined;
+    const firstFrame = requestAnimationFrame(() => {
+      finalFrame = requestAnimationFrame(() => startTransition(() => setCompleteSession(sessionId)));
+    });
+    return () => {
+      cancelAnimationFrame(firstFrame);
+      if (finalFrame !== undefined) cancelAnimationFrame(finalFrame);
+    };
+  }, [sessionId, hasTurns, showsContent]);
+  useLayoutEffect(() => {
+    if (historyTarget !== null) setCompleteSession(sessionId);
+    const list = listRef.current;
+    if (showsContent && firstShown > 0 && list && list.clientHeight > 0 && list.scrollHeight <= list.clientHeight) {
+      setFirstPaint({ sessionId, turns: paintTurns + FIRST_PAINT_TURNS });
+    }
+  }, [firstShown, historyTarget, listRef, paintTurns, sessionId, showsContent]);
+  return firstShown;
+}
+
 function showChatPlan(transcript: ReturnType<typeof useAgentTranscript>, profiles: AgentProfile[], showHero: boolean) {
   if (showHero || transcript.changingSession) return false;
   return transcript.handoffs.length > 0 || (transcript.plan && (!transcript.compactTranscript || profiles.length > 0));
@@ -132,7 +162,6 @@ export function AgentTranscript({
     onListScroll,
     before,
     historyBusy,
-    historyTarget,
     loadingMessages,
     changingSession,
     messages,
@@ -155,32 +184,8 @@ export function AgentTranscript({
     showJump,
     announcement,
   } = transcript;
-  const [completeSession, setCompleteSession] = useState('');
-  const [firstPaint, setFirstPaint] = useState({ sessionId, turns: FIRST_PAINT_TURNS });
-  const hasTurns = turns.length > 0;
   const showsContent = !(loadingMessages && (changingSession || !messages.length));
-  const paintTurns = firstPaint.sessionId === sessionId ? firstPaint.turns : FIRST_PAINT_TURNS;
-  const showAll = earlier || historyTarget !== null || completeSession === sessionId;
-  const firstShown = showAll ? 0 : Math.max(0, turns.length - paintTurns);
-  useEffect(() => {
-    if (!hasTurns || !showsContent) return;
-    // El navegador pinta los turnos recientes entre estos dos callbacks.
-    let finalFrame: number | undefined;
-    const firstFrame = requestAnimationFrame(() => {
-      finalFrame = requestAnimationFrame(() => startTransition(() => setCompleteSession(sessionId)));
-    });
-    return () => {
-      cancelAnimationFrame(firstFrame);
-      if (finalFrame !== undefined) cancelAnimationFrame(finalFrame);
-    };
-  }, [sessionId, hasTurns, showsContent]);
-  useLayoutEffect(() => {
-    if (historyTarget !== null) setCompleteSession(sessionId);
-    const list = listRef.current;
-    if (showsContent && firstShown > 0 && list && list.clientHeight > 0 && list.scrollHeight <= list.clientHeight) {
-      setFirstPaint({ sessionId, turns: paintTurns + FIRST_PAINT_TURNS });
-    }
-  }, [firstShown, historyTarget, listRef, paintTurns, sessionId, showsContent]);
+  const firstShown = useFirstShownTurn(sessionId, transcript, showsContent);
 
   const memoryOrigin = (sourceSession: string, message: number) => {
     if (sourceSession === sessionId) {

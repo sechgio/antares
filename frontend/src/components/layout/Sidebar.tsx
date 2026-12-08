@@ -321,8 +321,8 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
                     aria-label={group.label}
                     aria-pressed={isShown}
                     onClick={() => (directTab ? openTab(directTab) : showGroup(group.id))}
-                    onMouseEnter={() => (directTab ? onPrefetchTab?.(directTab) : peekGroup(group.id))}
-                    onFocus={() => (directTab ? onPrefetchTab?.(directTab) : peekGroup(group.id, true))}
+                    onMouseEnter={directTab ? () => onPrefetchTab?.(directTab) : () => peekGroup(group.id)}
+                    onFocus={directTab ? () => onPrefetchTab?.(directTab) : () => peekGroup(group.id, true)}
                     className={cn(RAIL_ICON, isShown || (!panelVisible && hasActive) ? RAIL_ICON_ON : RAIL_ICON_IDLE)}
                   >
                     <Icon className="size-[18px]" strokeWidth={1.6} />
