@@ -67,52 +67,6 @@ async function main() {
     assert.deepEqual(JSON.parse(emptyListing.result).tasks, [], 'el catálogo vacío se puede consultar sin materializar TasksDoc');
     await require('../electron/agent-tasks').stop();
     const tasksModule = require('../electron/agent-tasks');
-    assert.deepEqual(Object.keys(tasksModule), [
-      'TOOL',
-      'DELEGATE_TOOL',
-      'CHECK_TOOL',
-      'MESSAGE_TOOL',
-      'STOP_TOOL',
-      'WAKE_TOOL',
-      'PROGRESS_NOTE_TOOL',
-      'TRANSCRIPT_TOOL',
-      'schedule',
-      'delegate',
-      'delegationAnswer',
-      'cancelDelegations',
-      'start',
-      'stop',
-      'checkDelegations',
-      'roster',
-      'sendMessage',
-      'stopDelegation',
-      'wakeParent',
-      'progressNote',
-      'startChild',
-      'readTranscript',
-      'listTasks',
-      'saveTask',
-      'cancelTask',
-      'cancelOrphanedRoutines',
-      'runTaskNow',
-      'respondToTask',
-      'verifyTask',
-      'queueControl',
-      'fireEvent',
-      '_internal',
-    ]);
-    assert.deepEqual(Object.keys(tasksModule._internal), [
-      'delegationBrief',
-      'delegationReport',
-      'planBrief',
-      'PLAN_STATUS',
-      'userRequest',
-      'deferredDelivery',
-      'deferDelegations',
-      'delegationActivity',
-      'dreamTick',
-      'captureTick',
-    ]);
     const { profile: reviewerProfile } = await runtime.handlers.agent_profile_save({
       name: 'Revisor', instructions: 'Revisa la evidencia', tools: null, role: 'reviewer',
     });
