@@ -1,1 +1,0 @@
-- Agent reduce el tamaño del catálogo de herramientas de escritorio y calcula el espacio para la respuesta con las herramientas vigentes, evitando falsos desbordes de contexto.
