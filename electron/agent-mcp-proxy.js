@@ -234,6 +234,7 @@ module.exports = {
   SPECS,
   thresholds,
   isMcp,
+  normal,
   proxiedServers,
   search,
   validate,

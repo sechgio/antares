@@ -234,7 +234,7 @@ async function submissionOutcome(session, submission) {
 }
 
 async function submitContinuation(state, session, task, requestId) {
-  const { shared, ctx, conversation, continuationContext } = require('./agent-shared');
+  const { shared, conversation, continuationContext } = require('./agent-shared');
   try {
     const conv = await conversation(session.id);
     const checkpoint = (await continuationContext(session)) ||

@@ -3,12 +3,12 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from datetime import UTC, datetime
 from typing import Any, cast
 
 from backend.core.design.types import JsonObject
 from backend.core.exceptions import UnsupportedFormatVersionError
 from backend.utils.paths import resource_path
+from backend.utils.timestamps import utc_now_iso
 
 
 def _load_design_schema() -> JsonObject:
@@ -48,10 +48,6 @@ MAX_NAME_CHARS = _LIMITS.get("maxNameChars", 120)
 _HEX_COLOR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 _MIN_PAGE_MM = 20.0
 _MAX_PAGE_MM = 2000.0
-
-
-def utc_now_iso() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
 def _new_id() -> str:
