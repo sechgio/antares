@@ -1,8 +1,9 @@
 import { reportFrontendError } from '../../../utils/observability';
 import { isIndexedDbAvailable, runIdbWrite } from '../../../utils/persistence';
 import { DEFAULT_CUADRANTE_LABEL } from '../constants';
-import type { EvidenciaSession, LocalImage, LogoAsset, StoredImage, StoredLogo, StoredSession } from '../types';
+import type { EvidenciaSession, StoredLogo, StoredSession } from '../types';
 import { migrateLegacyCuadrante } from './cuadranteRanges';
+import type { ImageAsset } from '@/types/imageAssets';
 import { errorMessage } from '@/utils/errors';
 
 const DB_NAME = 'antares_evidencia_volanteo';
@@ -24,29 +25,13 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-function logoToStored(logo: LogoAsset): StoredLogo {
-  return { name: logo.file.name, type: logo.file.type, blob: logo.file };
+function assetToStored(asset: ImageAsset): StoredLogo {
+  return { name: asset.file.name, type: asset.file.type, blob: asset.file };
 }
 
-function storedToLogo(stored: StoredLogo): LogoAsset {
+function storedToAsset(stored: StoredLogo): ImageAsset {
   const file = new File([stored.blob], stored.name, { type: stored.type || 'application/octet-stream' });
   return { file, objectUrl: URL.createObjectURL(file) };
-}
-
-function imageToStored(image: LocalImage): StoredImage {
-  return {
-    name: image.file.name,
-    type: image.file.type,
-    blob: image.file,
-  };
-}
-
-function storedToImage(stored: StoredImage): LocalImage {
-  const file = new File([stored.blob], stored.name, { type: stored.type || 'application/octet-stream' });
-  return {
-    file,
-    objectUrl: URL.createObjectURL(file),
-  };
 }
 
 export function sessionToStored(session: EvidenciaSession): StoredSession {
@@ -55,9 +40,9 @@ export function sessionToStored(session: EvidenciaSession): StoredSession {
     cuadranteLabel: session.cuadranteLabel,
     showCuadranteLabel: session.showCuadranteLabel,
     cuadranteRanges: session.cuadranteRanges,
-    logoLeft: session.logoLeft ? logoToStored(session.logoLeft) : null,
-    logoRight: session.logoRight ? logoToStored(session.logoRight) : null,
-    images: session.images.map(imageToStored),
+    logoLeft: session.logoLeft ? assetToStored(session.logoLeft) : null,
+    logoRight: session.logoRight ? assetToStored(session.logoRight) : null,
+    images: session.images.map(assetToStored),
     updatedAt: session.updatedAt,
   };
 }
@@ -68,9 +53,9 @@ export function storedToSession(stored: StoredSession): EvidenciaSession {
     cuadranteLabel: stored.cuadranteLabel?.trim() ? stored.cuadranteLabel : DEFAULT_CUADRANTE_LABEL,
     showCuadranteLabel: stored.showCuadranteLabel !== false,
     cuadranteRanges: migrateLegacyCuadrante(stored.cuadrante, stored.cuadranteRanges),
-    logoLeft: stored.logoLeft ? storedToLogo(stored.logoLeft) : null,
-    logoRight: stored.logoRight ? storedToLogo(stored.logoRight) : null,
-    images: stored.images.map(storedToImage),
+    logoLeft: stored.logoLeft ? storedToAsset(stored.logoLeft) : null,
+    logoRight: stored.logoRight ? storedToAsset(stored.logoRight) : null,
+    images: stored.images.map(storedToAsset),
     updatedAt: stored.updatedAt,
   };
 }

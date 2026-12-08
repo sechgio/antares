@@ -52,7 +52,6 @@ _MOUSE_DOWN, _MOUSE_UP = _wxi.MOUSE_DOWN, _wxi.MOUSE_UP
 _MOUSE_FLAGS = _wxi.MOUSE_FLAGS
 _WHEEL = _wxi.WHEEL
 _VK = _wxi.VK
-_EXTENDED = _wxi.EXTENDED
 _mouse = _wxi.mouse
 _key = _wxi.key
 

@@ -3,14 +3,10 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
-from datetime import UTC, datetime
 from typing import Any
 
 from backend.core.scheduler import get_scheduler
-
-
-def _utc_now() -> str:
-    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+from backend.utils.timestamps import utc_now_iso
 
 
 def _process_snapshot() -> dict[str, Any]:
@@ -53,7 +49,7 @@ def diagnostics_snapshot(params: dict[str, Any]) -> dict[str, Any]:
     del params
     return {
         "component": "backend",
-        "timestamp": _utc_now(),
+        "timestamp": utc_now_iso(),
         "scheduler": get_scheduler().metrics(),
         "process": _process_snapshot(),
         "temporary_storage": _temporary_storage_snapshot(),

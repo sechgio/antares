@@ -6,21 +6,17 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from datetime import UTC, datetime
 from typing import Any
 
 from backend.core.observability import bind_context, log_event
 from backend.utils.lazy import LazySingleton
+from backend.utils.timestamps import utc_now_iso
 
 logger = logging.getLogger(__name__)
 
 MEMORY_PRESSURE_THRESHOLD_BYTES: int = 1 * 1024 * 1024 * 1024
 MEMORY_PRESSURE_THRESHOLD_MB: int = MEMORY_PRESSURE_THRESHOLD_BYTES // (1024 * 1024)
 MEMORY_PRESSURE_RETRY_AFTER_MS: int = 2000
-
-
-def _utc_now() -> str:
-    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def _milliseconds(seconds: float) -> float:
@@ -407,7 +403,7 @@ class WorkScheduler:
                 max((now - queued_at for queued_at in self._heavy_waiting.values()), default=0.0)
             )
             m: dict[str, Any] = {
-                "snapshot_at": _utc_now(),
+                "snapshot_at": utc_now_iso(),
                 "light_workers": self.light_workers,
                 "light_queue_limit": self.light_queue_limit,
                 "light_capacity": self.light_capacity,

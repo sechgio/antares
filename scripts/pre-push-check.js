@@ -2,19 +2,13 @@
 
 const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
+const { resolveBun } = require('./lib/resolve-bun');
 
 const ROOT = path.resolve(__dirname, '..');
 const BUDGET_SECONDS = 9;
 const JS_EXT = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx']);
 const LINT_DIRS = /^(?:frontend\/src|electron|shared|scripts|tests)\//;
-
-function bun() {
-  if (process.env.BUN_BIN) return process.env.BUN_BIN;
-  const homeBun = path.join(os.homedir(), '.bun', 'bin', process.platform === 'win32' ? 'bun.exe' : 'bun');
-  return fs.existsSync(homeBun) ? homeBun : process.platform === 'win32' ? 'bun.exe' : 'bun';
-}
 
 function git(args) {
   return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' })
@@ -63,8 +57,8 @@ console.log(`[pre-push] checking ${files.length} changed file(s)`);
 // líneas que ya estaban en main. Sin argumentos, check-format.js solo revisa
 // archivos nuevos, igual que CI.
 run('format', process.execPath, ['scripts/check-format.js']);
-if (jsFiles.length > 0) run('oxlint', bun(), ['x', 'oxlint', '-c', '.oxlintrc.json', ...jsFiles]);
-run('typecheck (bun check)', bun(), ['check'], path.join(ROOT, 'frontend'));
+if (jsFiles.length > 0) run('oxlint', resolveBun(), ['x', 'oxlint', '-c', '.oxlintrc.json', ...jsFiles]);
+run('typecheck (bun check)', resolveBun(), ['check'], path.join(ROOT, 'frontend'));
 
 const elapsed = (Date.now() - started) / 1000;
 console.log(`[pre-push] done in ${elapsed.toFixed(1)}s (budget ${BUDGET_SECONDS}s)`);
