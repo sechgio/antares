@@ -444,7 +444,7 @@ function nudgeHandoff(id) {
     } catch {}
   });
 }
-
+const tickIntervalMs = () => Math.max(10, Number.parseInt(process.env.ANTARES_AGENT_TICK_MS || '', 10) || 1000);
 function start() {
   if (timer) return;
   claimToken = crypto.randomUUID();
@@ -453,7 +453,7 @@ function start() {
   timer = setInterval(() => {
     shared.state?.keepAwake?.refresh();
     tick().catch((err) => console.warn('[agent] scheduled task failed:', err?.message));
-  }, 1000);
+  }, tickIntervalMs());
   timer.unref?.();
   require('./agent-sheet-watcher').start();
   require('./agent-file-watcher').reset?.();

@@ -1,5 +1,5 @@
 'use strict';
-
+require('./helpers/agent-test-timing').useFastAgentTiming();
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
