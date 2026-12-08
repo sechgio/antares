@@ -9,7 +9,11 @@ import {
   storeTranscript,
 } from './transcriptCache';
 
-const settled = { messages: [{ role: 'user' as const, content: 'hola', ts: 1 }], running: false, pending_approvals: [] };
+const settled = {
+  messages: [{ role: 'user' as const, content: 'hola', ts: 1 }],
+  running: false,
+  pending_approvals: [],
+};
 
 afterEach(() => {
   clearTranscriptCache();

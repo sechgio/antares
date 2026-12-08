@@ -12,20 +12,28 @@ const observed: Element[] = [];
 beforeEach(() => {
   observed.length = 0;
   vi.spyOn(Blob.prototype, 'arrayBuffer').mockResolvedValue(new Uint8Array([1]).buffer);
-  vi.stubGlobal('IntersectionObserver', class {
-    constructor(cb: ObserverCallback) { observerCallback = cb; }
-    observe(node: Element) { observed.push(node); }
-    unobserve() {}
-    disconnect() {}
-  });
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(cb: ObserverCallback) {
+        observerCallback = cb;
+      }
+      observe(node: Element) {
+        observed.push(node);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0));
   vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
   let n = 0;
   vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:page-${++n}`);
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
-    { fillRect: vi.fn(), fillStyle: '' } as unknown as CanvasRenderingContext2D,
-  );
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    fillRect: vi.fn(),
+    fillStyle: '',
+  } as unknown as CanvasRenderingContext2D);
   vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb) {
     cb(new Blob(['jpg']));
   });
@@ -46,9 +54,7 @@ it('renderiza solo las páginas visibles y deja las demás como hojas en blanco'
     promise: Promise.resolve({ numPages: 3, destroy: vi.fn(async () => {}), getPage }),
   });
 
-  render(
-    <PdfMultiViewer blob={new Blob(['%PDF'])} desde={10} total={3} padLen={3} zoom={100} />,
-  );
+  render(<PdfMultiViewer blob={new Blob(['%PDF'])} desde={10} total={3} padLen={3} zoom={100} />);
 
   await waitFor(() => expect(observed).toHaveLength(3));
   expect(screen.getByText('010')).toBeInTheDocument();
@@ -78,9 +84,7 @@ it('vuelve a renderizar con más resolución al subir el zoom, sin perder la ima
   });
   const blob = new Blob(['%PDF']);
 
-  const { rerender } = render(
-    <PdfMultiViewer blob={blob} desde={1} total={1} padLen={3} zoom={50} />,
-  );
+  const { rerender } = render(<PdfMultiViewer blob={blob} desde={1} total={1} padLen={3} zoom={50} />);
   await waitFor(() => expect(observed).toHaveLength(1));
   act(() => observerCallback!([{ target: observed[0], isIntersecting: true }]));
   const firstImage = await screen.findByAltText('Página 1');

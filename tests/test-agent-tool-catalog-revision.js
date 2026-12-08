@@ -19,30 +19,53 @@ async function main() {
   const bridge = async (method, params) => {
     if (method === 'agent_internal_tools') {
       requests.push(params);
-      if (params.revision === catalog.revision) return { unchanged: true, revision: catalog.revision, credential_redaction: true };
-      return { tools: catalog.tools.map((tool) => ({ ...tool })), revision: catalog.revision, credential_redaction: true };
+      if (params.revision === catalog.revision)
+        return { unchanged: true, revision: catalog.revision, credential_redaction: true };
+      return {
+        tools: catalog.tools.map((tool) => ({ ...tool })),
+        revision: catalog.revision,
+        credential_redaction: true,
+      };
     }
     if (method === 'agent_internal_approvals_pending') return { approvals: [] };
     if (method === 'agent_internal_activity') return { attention: {} };
     return {};
   };
-  await runtime.open({ dir, storage: await openNodeSqliteStorage(path.join(dir, 'agent.sqlite')), bridge, skipImport: true });
+  await runtime.open({
+    dir,
+    storage: await openNodeSqliteStorage(path.join(dir, 'agent.sqlite')),
+    bridge,
+    skipImport: true,
+  });
   try {
     await tasks.stop();
     requests.length = 0;
     await execution.refreshTools();
     await execution.refreshTools();
-    assert.deepEqual(requests.map((params) => params.revision), ['rev-1', 'rev-1'], 'Electron envía la revisión que ya tiene');
+    assert.deepEqual(
+      requests.map((params) => params.revision),
+      ['rev-1', 'rev-1'],
+      'Electron envía la revisión que ya tiene',
+    );
     assert.ok(shared.toolSpecs.has('flows_list'), 'una respuesta sin cambios conserva el catálogo anterior');
     shared.toolSpecs.get('flows_list').description = 'mutada';
     await execution.refreshTools();
-    assert.notEqual(shared.toolSpecs.get('flows_list').description, 'mutada', 'la caché no comparte objetos con el registro');
+    assert.notEqual(
+      shared.toolSpecs.get('flows_list').description,
+      'mutada',
+      'la caché no comparte objetos con el registro',
+    );
 
     catalog = { revision: 'rev-2', tools: [{ name: 'db_export', kind: 'backend', gated: true }] };
     await execution.refreshTools();
-    assert.ok(shared.toolSpecs.has('db_export') && !shared.toolSpecs.has('flows_list'), 'una revisión nueva reemplaza el catálogo');
+    assert.ok(
+      shared.toolSpecs.has('db_export') && !shared.toolSpecs.has('flows_list'),
+      'una revisión nueva reemplaza el catálogo',
+    );
 
-    console.log('[PASS] catálogo de herramientas: reutiliza la lista sin cambios y la reemplaza al cambiar de revisión.');
+    console.log(
+      '[PASS] catálogo de herramientas: reutiliza la lista sin cambios y la reemplaza al cambiar de revisión.',
+    );
   } finally {
     await tasks.stop();
     await runtime.shutdown();
@@ -52,4 +75,7 @@ async function main() {
   }
 }
 
-main().catch((err) => { console.error(err); process.exitCode = 1; });
+main().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

@@ -13,7 +13,17 @@ async function nameOf(b64: string, ext: string): Promise<string> {
 }
 
 function canvas(html: string): DesignCanvas {
-  return { version: 1, kind: 'canvas', id: 'c1', title: 'App', prompt: '', updatedAt: '', boards: { 'Home.html': { x: 0, y: 0, w: 10, h: 10, html } }, order: ['Home.html'], notes: {} };
+  return {
+    version: 1,
+    kind: 'canvas',
+    id: 'c1',
+    title: 'App',
+    prompt: '',
+    updatedAt: '',
+    boards: { 'Home.html': { x: 0, y: 0, w: 10, h: 10, html } },
+    order: ['Home.html'],
+    notes: {},
+  };
 }
 
 describe('createAssetBridge', () => {
@@ -38,7 +48,9 @@ describe('createAssetBridge', () => {
     const back = await bridge.fromRefs(canvas(`<img src="img/${name}"><img src="${other}">`));
     expect(back.boards['Home.html'].html).toBe(html);
     expect(fetchAssets).not.toHaveBeenCalled();
-    expect((await bridge.toRefs(canvas(html))).boards['Home.html'].html).toBe(`<img src="img/${name}"><img src="${other}">`);
+    expect((await bridge.toRefs(canvas(html))).boards['Home.html'].html).toBe(
+      `<img src="img/${name}"><img src="${other}">`,
+    );
   });
 
   it('deja la referencia si el backend ya no tiene la imagen', async () => {

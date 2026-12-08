@@ -32,8 +32,15 @@ const VIEW_DELAY_MS = 500;
 function conflictNotice(copies: string[]): string {
   return `Guardado. El agente cambió los mismos artboards a la vez que tú; tu versión quedó debajo: ${copies.join(', ')}`;
 }
-const PLAY_ICON = '<svg viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8z" fill="currentColor"/></svg>';
-const NOTE_FILL: Record<string, string> = { yellow: '#fde68a', gray: '#d6d3d1', blue: '#bfdbfe', green: '#bbf7d0', pink: '#fbcfe8' };
+const PLAY_ICON =
+  '<svg viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8z" fill="currentColor"/></svg>';
+const NOTE_FILL: Record<string, string> = {
+  yellow: '#fde68a',
+  gray: '#d6d3d1',
+  blue: '#bfdbfe',
+  green: '#bbf7d0',
+  pink: '#fbcfe8',
+};
 const SAVE_DELAY_MS = 700;
 
 export class CanvasEditor {
@@ -70,7 +77,11 @@ export class CanvasEditor {
   layersPanelOpen = true;
   readonly cleanups: Array<() => void> = [];
 
-  constructor(root: HTMLElement, canvas: DesignCanvas, private readonly host: CanvasEditorHost) {
+  constructor(
+    root: HTMLElement,
+    canvas: DesignCanvas,
+    private readonly host: CanvasEditorHost,
+  ) {
     this.root = root;
     this.meta = canvas;
     this.base = structuredClone(canvas);
@@ -107,7 +118,9 @@ export class CanvasEditor {
     this.host.view?.(null);
     this.cleanups.forEach((fn) => fn());
     const nodes = [...this.boards.values()].map((b) => b.el);
-    nodes.forEach((node) => { node.style.display = 'none'; });
+    nodes.forEach((node) => {
+      node.style.display = 'none';
+    });
     void (this.timer ? this.flush() : Promise.resolve()).finally(() => nodes.forEach((node) => node.remove()));
   }
 
@@ -117,7 +130,12 @@ export class CanvasEditor {
     let b = this.boards.get(name);
     if (!b) {
       const nameSpan = el('span');
-      const go = el('button', { className: 'cv-go', title: 'Reproducir desde aquí', ariaLabel: `Reproducir desde ${boardStem(name)}`, innerHTML: PLAY_ICON });
+      const go = el('button', {
+        className: 'cv-go',
+        title: 'Reproducir desde aquí',
+        ariaLabel: `Reproducir desde ${boardStem(name)}`,
+        innerHTML: PLAY_ICON,
+      });
       go.addEventListener('pointerdown', (e) => e.stopPropagation());
       go.addEventListener('click', () => this.player.playFrom(name));
       const label = el('div', { className: 'cv-label' }, nameSpan, go);
@@ -168,12 +186,29 @@ export class CanvasEditor {
   private noteElement(id: string, n: CanvasNote): HTMLDivElement {
     const title = n.kind === 'title1';
     const node = el('div', { className: `cv-note ${title ? 'cv-title1' : 'cv-sticky'}`, textContent: n.text });
-    Object.assign(node.style, title
-      ? { left: `${n.x}px`, top: `${n.y}px`, fontSize: '72px', fontWeight: '700', transform: `scale(${n.s || 1})` }
-      : { left: `${n.x}px`, top: `${n.y}px`, width: `${n.w || 220}px`, fontSize: '14px', borderRadius: '2px', background: NOTE_FILL[n.fill || 'yellow'], transform: `scale(${n.s || 1})` });
+    Object.assign(
+      node.style,
+      title
+        ? { left: `${n.x}px`, top: `${n.y}px`, fontSize: '72px', fontWeight: '700', transform: `scale(${n.s || 1})` }
+        : {
+            left: `${n.x}px`,
+            top: `${n.y}px`,
+            width: `${n.w || 220}px`,
+            fontSize: '14px',
+            borderRadius: '2px',
+            background: NOTE_FILL[n.fill || 'yellow'],
+            transform: `scale(${n.s || 1})`,
+          },
+    );
     node.dataset.id = id;
     node.addEventListener('pointerdown', (e) => this.drag(e, n, () => this.select(null, null, id)));
-    node.addEventListener('dblclick', () => this.type(node, () => this.change(() => { n.text = node.textContent ?? ''; })));
+    node.addEventListener('dblclick', () =>
+      this.type(node, () =>
+        this.change(() => {
+          n.text = node.textContent ?? '';
+        }),
+      ),
+    );
     return node;
   }
 
@@ -204,7 +239,13 @@ export class CanvasEditor {
       const geometry = this.index.boards[name];
       if (geometry) boards[name] = { ...geometry, html: this.serialize(name) };
     }
-    return { ...this.meta, title: this.index.title, boards, order: [...this.index.order], notes: structuredClone(this.index.notes) };
+    return {
+      ...this.meta,
+      title: this.index.title,
+      boards,
+      order: [...this.index.order],
+      notes: structuredClone(this.index.notes),
+    };
   }
 
   async flush(): Promise<void> {
@@ -225,7 +266,11 @@ export class CanvasEditor {
           return;
         }
         const merged = mergeCanvas(this.base, local, res.canvas);
-        copies.push(...Object.keys(merged.boards).filter((name) => !local.boards[name] && !res.canvas.boards[name]).map((name) => merged.boards[name].title || name));
+        copies.push(
+          ...Object.keys(merged.boards)
+            .filter((name) => !local.boards[name] && !res.canvas.boards[name])
+            .map((name) => merged.boards[name].title || name),
+        );
         this.base = res.canvas;
         this.meta = { ...this.meta, revision: res.canvas.revision };
         if (!this.disposed) this.applyCanvas(merged);
@@ -294,7 +339,9 @@ export class CanvasEditor {
     if (this.viewTimer) clearTimeout(this.viewTimer);
     this.viewTimer = setTimeout(() => {
       const { sel, selBoard } = this;
-      host.view?.(selBoard ? { board: selBoard, path: sel ? elementPath(sel) : '', label: sel ? elementLabel(sel) : '' } : null);
+      host.view?.(
+        selBoard ? { board: selBoard, path: sel ? elementPath(sel) : '', label: sel ? elementLabel(sel) : '' } : null,
+      );
     }, VIEW_DELAY_MS);
   }
 
@@ -361,23 +408,31 @@ export class CanvasEditor {
     const ox = pos.x;
     const oy = pos.y;
     let moved = false;
-    trackPointer(this, e, (m) => {
-      if (!moved && Math.hypot(m.clientX - x0, m.clientY - y0) < 4) return;
-      if (!moved) this.record(this.historyEntry());
-      moved = true;
-      pos.x = Math.round(ox + (m.clientX - x0) / this.zoom);
-      pos.y = Math.round(oy + (m.clientY - y0) / this.zoom);
-      this.layout();
-    }, () => {
-      if (moved) this.touch();
-      else onClick();
-    });
+    trackPointer(
+      this,
+      e,
+      (m) => {
+        if (!moved && Math.hypot(m.clientX - x0, m.clientY - y0) < 4) return;
+        if (!moved) this.record(this.historyEntry());
+        moved = true;
+        pos.x = Math.round(ox + (m.clientX - x0) / this.zoom);
+        pos.y = Math.round(oy + (m.clientY - y0) / this.zoom);
+        this.layout();
+      },
+      () => {
+        if (moved) this.touch();
+        else onClick();
+      },
+    );
   }
 
   addBoard(): void {
     const right = Math.max(0, ...Object.values(this.index.boards).map((f) => f.x + f.w + 80));
     const name = freshName(this.index, 'Board');
-    const like = this.index.boards[this.selBoard || this.index.order[this.index.order.length - 1] || ''] || { w: 640, h: 400 };
+    const like = this.index.boards[this.selBoard || this.index.order[this.index.order.length - 1] || ''] || {
+      w: 640,
+      h: 400,
+    };
     this.change(() => {
       this.index.boards[name] = { x: right, y: 0, w: like.w, h: like.h };
       this.index.order.push(name);
@@ -471,10 +526,17 @@ export class CanvasEditor {
   // ---- view: pan, zoom, keys
 
   fit(names: string[] = this.index.order): void {
-    const fs: Array<{ x: number; y: number; w: number; h: number }> = names.map((n) => this.index.boards[n]).filter(Boolean);
+    const fs: Array<{ x: number; y: number; w: number; h: number }> = names
+      .map((n) => this.index.boards[n])
+      .filter(Boolean);
     if (names === this.index.order) {
       for (const n of Object.values(this.index.notes)) {
-        fs.push({ x: n.x, y: n.y, w: (n.kind ? n.text.length * 40 : n.w || 220) * (n.s || 1), h: (n.kind ? 72 : 120) * (n.s || 1) });
+        fs.push({
+          x: n.x,
+          y: n.y,
+          w: (n.kind ? n.text.length * 40 : n.w || 220) * (n.s || 1),
+          h: (n.kind ? 72 : 120) * (n.s || 1),
+        });
       }
     }
     if (!fs.length) return this.layout();
@@ -535,13 +597,24 @@ export class CanvasEditor {
     if (this.sel?.isConnected && b) {
       const f = b.frame.getBoundingClientRect();
       const r = this.sel.getBoundingClientRect();
-      box = { left: f.left + r.left * this.zoom, top: f.top + r.top * this.zoom, width: r.width * this.zoom, height: r.height * this.zoom };
+      box = {
+        left: f.left + r.left * this.zoom,
+        top: f.top + r.top * this.zoom,
+        width: r.width * this.zoom,
+        height: r.height * this.zoom,
+      };
     } else {
       const target = b?.frame ?? noteEl;
       if (target) box = target.getBoundingClientRect();
     }
     this.pick.hidden = !box;
-    if (box) Object.assign(this.pick.style, { left: `${box.left - v.left}px`, top: `${box.top - v.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+    if (box)
+      Object.assign(this.pick.style, {
+        left: `${box.left - v.left}px`,
+        top: `${box.top - v.top}px`,
+        width: `${box.width}px`,
+        height: `${box.height}px`,
+      });
     this.frameId = requestAnimationFrame(this.outline);
   };
 }

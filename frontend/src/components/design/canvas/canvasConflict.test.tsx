@@ -6,7 +6,12 @@ import { replaceBoardHtml } from './canvasActions';
 import type { CanvasEditor } from './canvasEditor';
 
 const designCanvasSave = vi.fn();
-vi.mock('@/api', () => ({ api: { designCanvasSave: (canvas: DesignCanvas) => designCanvasSave(canvas), designCanvasView: async () => ({ ok: true }) } }));
+vi.mock('@/api', () => ({
+  api: {
+    designCanvasSave: (canvas: DesignCanvas) => designCanvasSave(canvas),
+    designCanvasView: async () => ({ ok: true }),
+  },
+}));
 vi.mock('@/hooks/useDialog', () => ({ useDialog: () => ({ confirm: vi.fn(async () => true) }) }));
 
 const canvas: DesignCanvas = {
@@ -24,12 +29,23 @@ const canvas: DesignCanvas = {
 
 describe('CanvasEditor ante un cambio simultáneo del agente', () => {
   it('guarda tu versión como copia y te avisa', async () => {
-    const server = { ...canvas, revision: 2, boards: { 'Home.html': { ...canvas.boards['Home.html'], html: '<p>agente</p>' } } };
+    const server = {
+      ...canvas,
+      revision: 2,
+      boards: { 'Home.html': { ...canvas.boards['Home.html'], html: '<p>agente</p>' } },
+    };
     designCanvasSave.mockReset();
     designCanvasSave.mockResolvedValueOnce({ conflict: true, canvas: server });
     designCanvasSave.mockImplementation(async (next: DesignCanvas) => ({ canvas: { ...next, revision: 3 } }));
     let editor: CanvasEditor | null = null;
-    render(<CanvasEditorView canvas={canvas} onEditor={(e) => { editor = e; }} />);
+    render(
+      <CanvasEditorView
+        canvas={canvas}
+        onEditor={(e) => {
+          editor = e;
+        }}
+      />,
+    );
     act(() => replaceBoardHtml(editor!, 'Home.html', '<p>mío</p>'));
 
     await waitFor(() => expect(designCanvasSave).toHaveBeenCalledTimes(2), { timeout: 2000 });

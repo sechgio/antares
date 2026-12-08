@@ -11,12 +11,7 @@ interface FindReplaceBarProps {
   onClose: () => void;
 }
 
-export default memo(function FindReplaceBar({
-  layers,
-  onReveal,
-  onReplaceLayers,
-  onClose,
-}: FindReplaceBarProps) {
+export default memo(function FindReplaceBar({ layers, onReveal, onReplaceLayers, onClose }: FindReplaceBarProps) {
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
   const [matchCase, setMatchCase] = useState(false);
@@ -77,7 +72,11 @@ export default memo(function FindReplaceBar({
     else go(revealedRef.current ? active + 1 : active);
   };
 
-  const counter = !query ? '' : matches.length ? `${Math.min(active, matches.length - 1) + 1} de ${matches.length}` : 'Sin resultados';
+  const counter = !query
+    ? ''
+    : matches.length
+      ? `${Math.min(active, matches.length - 1) + 1} de ${matches.length}`
+      : 'Sin resultados';
 
   return (
     <div className="canvas-find-bar" data-testid="canvas-find-bar" role="dialog" aria-label="Buscar y reemplazar">
@@ -92,7 +91,9 @@ export default memo(function FindReplaceBar({
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => onKeyDown(e, false)}
         />
-        <span className="canvas-find-count" aria-live="polite">{counter}</span>
+        <span className="canvas-find-count" aria-live="polite">
+          {counter}
+        </span>
         <Button
           variant="none"
           size="none"
@@ -105,32 +106,61 @@ export default memo(function FindReplaceBar({
         >
           Aa
         </Button>
-        <Button variant="none" size="none" className="canvas-find-icon" title="Anterior (Shift+Enter)" aria-label="Anterior" disabled={!matches.length} onClick={() => go(active - 1)}>
+        <Button
+          variant="none"
+          size="none"
+          className="canvas-find-icon"
+          title="Anterior (Shift+Enter)"
+          aria-label="Anterior"
+          disabled={!matches.length}
+          onClick={() => go(active - 1)}
+        >
           <ChevronUp className="h-3.5 w-3.5" aria-hidden />
         </Button>
-        <Button variant="none" size="none" className="canvas-find-icon" title="Siguiente (Enter)" aria-label="Siguiente" disabled={!matches.length} onClick={() => go(active + 1)}>
+        <Button
+          variant="none"
+          size="none"
+          className="canvas-find-icon"
+          title="Siguiente (Enter)"
+          aria-label="Siguiente"
+          disabled={!matches.length}
+          onClick={() => go(active + 1)}
+        >
           <ChevronDown className="h-3.5 w-3.5" aria-hidden />
         </Button>
-        <Button variant="none" size="none" className="canvas-find-icon" title="Cerrar (Esc)" aria-label="Cerrar" onClick={onClose}>
+        <Button
+          variant="none"
+          size="none"
+          className="canvas-find-icon"
+          title="Cerrar (Esc)"
+          aria-label="Cerrar"
+          onClick={onClose}
+        >
           <X className="h-3.5 w-3.5" aria-hidden />
         </Button>
       </div>
       <div className="canvas-find-row">
-          <input
-            className="canvas-find-input"
-            placeholder="Reemplazar por…"
-            aria-label="Reemplazar por"
-            value={replacement}
-            onChange={(e) => setReplacement(e.target.value)}
-            onKeyDown={(e) => onKeyDown(e, true)}
-          />
-          <Button variant="none" size="none" className="canvas-find-action" disabled={!current || current.locked} onClick={replaceCurrent}>
-            Reemplazar
-          </Button>
-          <Button variant="none" size="none" className="canvas-find-action" disabled={!replaceable} onClick={replaceAll}>
-            Todo
-          </Button>
-        </div>
+        <input
+          className="canvas-find-input"
+          placeholder="Reemplazar por…"
+          aria-label="Reemplazar por"
+          value={replacement}
+          onChange={(e) => setReplacement(e.target.value)}
+          onKeyDown={(e) => onKeyDown(e, true)}
+        />
+        <Button
+          variant="none"
+          size="none"
+          className="canvas-find-action"
+          disabled={!current || current.locked}
+          onClick={replaceCurrent}
+        >
+          Reemplazar
+        </Button>
+        <Button variant="none" size="none" className="canvas-find-action" disabled={!replaceable} onClick={replaceAll}>
+          Todo
+        </Button>
+      </div>
       {matches.length > 0 && (
         <div ref={listRef} className="canvas-find-list" role="listbox" aria-label="Resultados">
           {matches.map((m, i) => (

@@ -342,7 +342,9 @@ function projectNote(title) {
 
 async function projectOf(sessionId) {
   try {
-    const { context } = await require('./ipc-router')._callBackend('agent_internal_artifacts', { session_id: sessionId });
+    const { context } = await require('./ipc-router')._callBackend('agent_internal_artifacts', {
+      session_id: sessionId,
+    });
     return context?.design_project || null;
   } catch {
     return null;

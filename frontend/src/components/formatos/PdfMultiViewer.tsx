@@ -1,16 +1,16 @@
-import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlertCircle, FileDown, RefreshCw } from "lucide-react";
-import type { PDFDocumentProxy } from "pdfjs-dist";
-import { CONTENT_GUTTER, MAX_PREVIEW_PAGES, pad, pageWidthCss } from "./formatHelpers";
-import { ensurePdfJs } from "../../lib/pdfjs";
-import Button from "@/components/ui/Button";
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AlertCircle, FileDown, RefreshCw } from 'lucide-react';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { CONTENT_GUTTER, MAX_PREVIEW_PAGES, pad, pageWidthCss } from './formatHelpers';
+import { ensurePdfJs } from '../../lib/pdfjs';
+import Button from '@/components/ui/Button';
 
 // Upper bound on pixels per rendered page (≈ A4 at 4.9x) so high zoom stays
 // sharp without allocating huge canvases.
 const MAX_RENDER_PIXELS = 12_000_000;
 const DPR_CAP = 1.5;
 // Pages within one viewport above or below the visible area render ahead of time.
-const PREFETCH_MARGIN = "100% 0px";
+const PREFETCH_MARGIN = '100% 0px';
 // Re-render only once zoom or panel width has settled, and only when the page
 // would otherwise be drawn noticeably blurrier than the screen can show.
 const RETARGET_DELAY_MS = 250;
@@ -35,22 +35,20 @@ async function renderPageToBlobUrl(
   const page = await pdf.getPage(pageNum);
   const viewport = page.getViewport({ scale });
 
-  const canvas = document.createElement("canvas");
+  const canvas = document.createElement('canvas');
   canvas.width = viewport.width;
   canvas.height = viewport.height;
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#ffffff";
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, viewport.width, viewport.height);
   const renderTask = page.render({ canvasContext: ctx, viewport });
   onTask(renderTask);
   await renderTask.promise;
 
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.88),
-  );
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88));
   canvas.width = 0;
   canvas.height = 0;
-  if (!blob) throw new Error("No se pudo codificar la página");
+  if (!blob) throw new Error('No se pudo codificar la página');
 
   const url = URL.createObjectURL(blob);
   const img = new Image();
@@ -62,14 +60,8 @@ async function renderPageToBlobUrl(
 function RenderProgress({ label }: { label: string }) {
   return (
     <div className="flex items-center gap-2.5 text-[var(--text-muted)]">
-      <RefreshCw
-        size={12}
-        className="animate-spin text-[var(--accent-text)] flex-shrink-0"
-      />
-      <span
-        className="text-2xs tracking-eyebrow tabular-nums"
-        style={{ fontFamily: 'var(--app-code-font)' }}
-      >
+      <RefreshCw size={12} className="animate-spin text-[var(--accent-text)] flex-shrink-0" />
+      <span className="text-2xs tracking-eyebrow tabular-nums" style={{ fontFamily: 'var(--app-code-font)' }}>
         {label}
       </span>
     </div>
@@ -88,10 +80,7 @@ const PdfPage = memo(function PdfPage({
   registerNode: (pageNum: number, node: HTMLElement | null) => void;
 }) {
   const { pageNum } = slot;
-  const ref = useCallback(
-    (node: HTMLDivElement | null) => registerNode(pageNum, node),
-    [registerNode, pageNum],
-  );
+  const ref = useCallback((node: HTMLDivElement | null) => registerNode(pageNum, node), [registerNode, pageNum]);
   return (
     <div
       ref={ref}
@@ -111,17 +100,13 @@ const PdfPage = memo(function PdfPage({
           style={{ aspectRatio: `${slot.width} / ${slot.height}` }}
         />
       ) : (
-        <div
-          className="w-full"
-          style={{ aspectRatio: `${slot.width} / ${slot.height}` }}
-        />
+        <div className="w-full" style={{ aspectRatio: `${slot.width} / ${slot.height}` }} />
       )}
       <div
         className="absolute bottom-3 right-3 flex items-center gap-1.5 border border-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)] rounded-sm px-2 py-1"
         style={{
           fontFamily: 'var(--app-code-font)',
-          backgroundColor:
-            "color-mix(in srgb, var(--bg-base) 80%, transparent)",
+          backgroundColor: 'color-mix(in srgb, var(--bg-base) 80%, transparent)',
         }}
       >
         <span className="text-2xs text-[var(--text-muted)]">N°</span>
@@ -218,7 +203,7 @@ export default function PdfMultiViewer({
   const showingError = renderError !== null && blob !== null;
   useEffect(() => {
     const root = containerRef.current;
-    if (showingError || !root || typeof IntersectionObserver === "undefined") {
+    if (showingError || !root || typeof IntersectionObserver === 'undefined') {
       return undefined;
     }
     const observer = new IntersectionObserver(
@@ -250,7 +235,7 @@ export default function PdfMultiViewer({
       scheduleRetarget();
     };
     measure();
-    if (typeof ResizeObserver === "undefined") return undefined;
+    if (typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(measure);
     observer.observe(root);
     return () => observer.disconnect();
@@ -275,14 +260,14 @@ export default function PdfMultiViewer({
     const renderedScale = new Map<number, number>();
     let pageSizes: Array<{ width: number; height: number }> = [];
     const firstNumber = desdeRef.current;
-    const tracksVisibility = typeof IntersectionObserver !== "undefined";
+    const tracksVisibility = typeof IntersectionObserver !== 'undefined';
     const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
     setRenderError(null);
 
     const fail = (e: unknown) => {
-      if (cancelled || (e as { name?: string })?.name === "RenderingCancelledException") return;
-      console.warn("render error", e);
-      setRenderError("No se pudo renderizar. Intenta reintentar o descargar el PDF.");
+      if (cancelled || (e as { name?: string })?.name === 'RenderingCancelledException') return;
+      console.warn('render error', e);
+      setRenderError('No se pudo renderizar. Intenta reintentar o descargar el PDF.');
     };
 
     const nextFrame = () =>
@@ -329,9 +314,7 @@ export default function PdfMultiViewer({
             break;
           }
           renderedScale.set(pageNum, scale);
-          setSlots((prev) =>
-            prev.map((slot) => (slot.pageNum === pageNum ? { ...slot, url } : slot)),
-          );
+          setSlots((prev) => prev.map((slot) => (slot.pageNum === pageNum ? { ...slot, url } : slot)));
         }
       } catch (e) {
         fail(e);
@@ -362,10 +345,7 @@ export default function PdfMultiViewer({
       if (cancelled) return;
       pageSizes = sizes;
       if (contentWidthRef.current === 0) {
-        contentWidthRef.current = Math.max(
-          (containerRef.current?.clientWidth ?? 1100) - CONTENT_GUTTER,
-          200,
-        );
+        contentWidthRef.current = Math.max((containerRef.current?.clientWidth ?? 1100) - CONTENT_GUTTER, 200);
       }
       // Visible pages keep the previous image until their replacement is ready;
       // off-screen ones drop to a blank page so stale numbers never scroll into view.
@@ -396,20 +376,12 @@ export default function PdfMultiViewer({
 
   if (showingError && blob) {
     return (
-      <div
-        ref={containerRef}
-        className="w-full h-full flex flex-col items-center justify-center gap-5 px-8"
-      >
+      <div ref={containerRef} className="w-full h-full flex flex-col items-center justify-center gap-5 px-8">
         <div className="w-16 h-16 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] flex items-center justify-center">
-          <AlertCircle
-            size={32}
-            className="text-[var(--accent-text)] opacity-60"
-          />
+          <AlertCircle size={32} className="text-[var(--accent-text)] opacity-60" />
         </div>
         <div className="text-center space-y-1.5">
-          <p className="text-sm font-medium text-[var(--text-primary)]">
-            No se pudo renderizar la vista previa
-          </p>
+          <p className="text-sm font-medium text-[var(--text-primary)]">No se pudo renderizar la vista previa</p>
           <p
             className="text-2xs text-[var(--text-muted)] max-w-[280px] leading-relaxed"
             style={{ fontFamily: 'var(--app-code-font)' }}
@@ -433,9 +405,9 @@ export default function PdfMultiViewer({
             size="none"
             onClick={() => {
               const url = URL.createObjectURL(blob);
-              const a = document.createElement("a");
+              const a = document.createElement('a');
               a.href = url;
-              a.download = "preview.pdf";
+              a.download = 'preview.pdf';
               a.click();
               setTimeout(() => URL.revokeObjectURL(url), 5000);
             }}
@@ -456,20 +428,14 @@ export default function PdfMultiViewer({
         ref={containerRef}
         className="w-full h-full overflow-auto"
         style={{
-          containerType: "inline-size",
-          scrollbarWidth: "thin",
-          scrollbarColor: "var(--scrollbar-thumb) transparent",
+          containerType: 'inline-size',
+          scrollbarWidth: 'thin',
+          scrollbarColor: 'var(--scrollbar-thumb) transparent',
         }}
       >
         <div className="min-w-full w-max min-h-full px-4 pt-2 pb-6 space-y-6 flex flex-col items-center">
           {slots.map((slot) => (
-            <PdfPage
-              key={slot.pageNum}
-              slot={slot}
-              zoom={deferredZoom}
-              padLen={padLen}
-              registerNode={registerNode}
-            />
+            <PdfPage key={slot.pageNum} slot={slot} zoom={deferredZoom} padLen={padLen} registerNode={registerNode} />
           ))}
           {slots.length === 0 && blob && (
             <div className="py-4">
@@ -493,8 +459,7 @@ export default function PdfMultiViewer({
         <div
           className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-sm border border-[var(--border-subtle)] px-3 py-1.5 shadow-sm"
           style={{
-            backgroundColor:
-              "color-mix(in srgb, var(--bg-base) 90%, transparent)",
+            backgroundColor: 'color-mix(in srgb, var(--bg-base) 90%, transparent)',
           }}
         >
           <RenderProgress label={`renderizando pág. ${renderingPage}…`} />

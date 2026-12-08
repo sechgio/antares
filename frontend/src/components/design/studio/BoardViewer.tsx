@@ -1,5 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { LayoutGrid, MessageSquarePlus, Minus, Monitor, Pencil, Play, Plus, RotateCw, Smartphone, Sparkles, Tablet } from 'lucide-react';
+import {
+  LayoutGrid,
+  MessageSquarePlus,
+  Minus,
+  Monitor,
+  Pencil,
+  Play,
+  Plus,
+  RotateCw,
+  Smartphone,
+  Sparkles,
+  Tablet,
+} from 'lucide-react';
 import type { CanvasBoard } from '@/api/designApi';
 import { HINT_STYLE, fragmentFromFrame, frameDocument } from '../canvas/canvasFrame';
 import { linkTarget } from '../canvas/canvasPlayer';
@@ -45,7 +57,20 @@ function clearHover(doc: Document) {
 }
 
 export default function BoardViewer(props: BoardViewerProps) {
-  const { name, board, boards, onOpenBoard, onOpenCanvas, onPresent, onExport, onExportPng, onCopy, onComment, onSaveHtml, onVariants } = props;
+  const {
+    name,
+    board,
+    boards,
+    onOpenBoard,
+    onOpenCanvas,
+    onPresent,
+    onExport,
+    onExportPng,
+    onCopy,
+    onComment,
+    onSaveHtml,
+    onVariants,
+  } = props;
   const [tool, setTool] = useState<Tool>('none');
   const [target, setTarget] = useState<{ path: string; label: string; x: number; y: number } | null>(null);
   const [asking, setAsking] = useState(false);
@@ -103,12 +128,16 @@ export default function BoardViewer(props: BoardViewerProps) {
     const before = el.innerHTML;
     el.setAttribute('contenteditable', 'true');
     el.focus();
-    el.addEventListener('blur', () => {
-      el.removeAttribute('contenteditable');
-      if (el.innerHTML === before) return;
-      clearHover(doc);
-      live.current.onSaveHtml?.(live.current.name, fragmentFromFrame(doc));
-    }, { once: true });
+    el.addEventListener(
+      'blur',
+      () => {
+        el.removeAttribute('contenteditable');
+        if (el.innerHTML === before) return;
+        clearHover(doc);
+        live.current.onSaveHtml?.(live.current.name, fragmentFromFrame(doc));
+      },
+      { once: true },
+    );
   };
 
   const wire = (frame: HTMLIFrameElement | null) => {
@@ -141,7 +170,12 @@ export default function BoardViewer(props: BoardViewerProps) {
         el.removeAttribute('data-ds-hover');
         const box = el.getBoundingClientRect();
         const scaleNow = frame.getBoundingClientRect().width / (frame.offsetWidth || 1);
-        setTarget({ path: elementPath(el), label: elementLabel(el), x: box.left * scaleNow, y: box.bottom * scaleNow + 6 });
+        setTarget({
+          path: elementPath(el),
+          label: elementLabel(el),
+          x: box.left * scaleNow,
+          y: box.bottom * scaleNow + 6,
+        });
         return;
       }
       const to = linkTarget(el?.closest?.('a')?.getAttribute('href'));
@@ -153,19 +187,33 @@ export default function BoardViewer(props: BoardViewerProps) {
     <div className="ds-viewer">
       <div className="ds-viewer-toolbar" role="toolbar" aria-label={`Herramientas de ${name}`}>
         <div className="ds-seg" role="tablist" aria-label="Modo">
-          <button type="button" role="tab" aria-selected={mode === 'preview'} onClick={() => setMode('preview')}>Vista previa</button>
-          <button type="button" role="tab" aria-selected={mode === 'source'} onClick={() => setMode('source')}>Código fuente</button>
+          <button type="button" role="tab" aria-selected={mode === 'preview'} onClick={() => setMode('preview')}>
+            Vista previa
+          </button>
+          <button type="button" role="tab" aria-selected={mode === 'source'} onClick={() => setMode('source')}>
+            Código fuente
+          </button>
         </div>
         {(onComment || onSaveHtml) && (
           <div className="ds-seg" role="group" aria-label="Interacción">
             {onComment && (
-              <button type="button" aria-pressed={tool === 'comment'} onClick={() => toggle('comment')} title="Pulsa un elemento y cuéntale al agente qué cambiar">
+              <button
+                type="button"
+                aria-pressed={tool === 'comment'}
+                onClick={() => toggle('comment')}
+                title="Pulsa un elemento y cuéntale al agente qué cambiar"
+              >
                 <MessageSquarePlus className="h-3.5 w-3.5" />
                 Comentar
               </button>
             )}
             {onSaveHtml && (
-              <button type="button" aria-pressed={tool === 'edit'} onClick={() => toggle('edit')} title="Pulsa un texto para reescribirlo aquí mismo">
+              <button
+                type="button"
+                aria-pressed={tool === 'edit'}
+                onClick={() => toggle('edit')}
+                title="Pulsa un texto para reescribirlo aquí mismo"
+              >
                 <Pencil className="h-3.5 w-3.5" />
                 Editar
               </button>
@@ -189,19 +237,59 @@ export default function BoardViewer(props: BoardViewerProps) {
         )}
         <span className="ds-grow" />
         <div className="ds-zoombox" role="group" aria-label="Zoom">
-          <button type="button" className="ds-icon" aria-label="Reducir zoom" onClick={() => step(-1)} disabled={mode !== 'preview'}><Minus className="h-3.5 w-3.5" /></button>
-          <button type="button" className="ds-zoom" onClick={() => setZoom(null)} title="Ajustar a la ventana">{Math.round(scale * 100)}%</button>
-          <button type="button" className="ds-icon" aria-label="Aumentar zoom" onClick={() => step(1)} disabled={mode !== 'preview'}><Plus className="h-3.5 w-3.5" /></button>
+          <button
+            type="button"
+            className="ds-icon"
+            aria-label="Reducir zoom"
+            onClick={() => step(-1)}
+            disabled={mode !== 'preview'}
+          >
+            <Minus className="h-3.5 w-3.5" />
+          </button>
+          <button type="button" className="ds-zoom" onClick={() => setZoom(null)} title="Ajustar a la ventana">
+            {Math.round(scale * 100)}%
+          </button>
+          <button
+            type="button"
+            className="ds-icon"
+            aria-label="Aumentar zoom"
+            onClick={() => step(1)}
+            disabled={mode !== 'preview'}
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
         </div>
         <div className="ds-seg" role="radiogroup" aria-label="Vista previa del viewport">
           {VIEWPORTS.map(([id, label, hint, Icon]) => (
-            <button key={id} type="button" role="radio" aria-checked={viewport === id} aria-label={label} title={hint} onClick={() => setViewport(id)}>
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={viewport === id}
+              aria-label={label}
+              title={hint}
+              onClick={() => setViewport(id)}
+            >
               <Icon className="h-3.5 w-3.5" />
             </button>
           ))}
         </div>
-        <button type="button" className="ds-icon" aria-label="Recargar" title="Recargar" onClick={() => setReload((n) => n + 1)}><RotateCw className="h-3.5 w-3.5" /></button>
-        <button type="button" className="ds-icon" aria-label="Abrir en el lienzo" title="Abrir en el lienzo" onClick={onOpenCanvas}>
+        <button
+          type="button"
+          className="ds-icon"
+          aria-label="Recargar"
+          title="Recargar"
+          onClick={() => setReload((n) => n + 1)}
+        >
+          <RotateCw className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          className="ds-icon"
+          aria-label="Abrir en el lienzo"
+          title="Abrir en el lienzo"
+          onClick={onOpenCanvas}
+        >
           <LayoutGrid className="h-3.5 w-3.5" />
         </button>
         <span className="ds-divider" />
@@ -220,8 +308,12 @@ export default function BoardViewer(props: BoardViewerProps) {
       <div ref={bodyRef} className="ds-viewer-body">
         {tool !== 'none' && mode === 'preview' && (
           <p className="ds-modehint" role="status">
-            {tool === 'comment' ? 'Pulsa un elemento para comentarlo' : 'Pulsa un texto para reescribirlo; se guarda al salir del texto'}
-            <button type="button" onClick={() => setTool('none')}>Salir · Esc</button>
+            {tool === 'comment'
+              ? 'Pulsa un elemento para comentarlo'
+              : 'Pulsa un texto para reescribirlo; se guarda al salir del texto'}
+            <button type="button" onClick={() => setTool('none')}>
+              Salir · Esc
+            </button>
           </p>
         )}
         {mode === 'preview' ? (
@@ -249,7 +341,9 @@ export default function BoardViewer(props: BoardViewerProps) {
             )}
           </div>
         ) : (
-          <pre className="ds-source" aria-label={`Código fuente de ${name}`}><code>{board.html}</code></pre>
+          <pre className="ds-source" aria-label={`Código fuente de ${name}`}>
+            <code>{board.html}</code>
+          </pre>
         )}
       </div>
     </div>

@@ -43,7 +43,12 @@ export default function CanvasEditorView({ canvas, remote, leading, onSaved, onE
       status: setStatus,
       confirmRemoveBoard: (name) => confirmRemoveBoard(confirmRef.current, name),
       view: (selection) => void api.designCanvasView(canvas.id, selection).catch(() => undefined),
-      ...(canAsk ? { ask: (board: string, path: string, label: string, text: string) => onAskRef.current?.(board, path, label, text) ?? Promise.resolve() } : {}),
+      ...(canAsk
+        ? {
+            ask: (board: string, path: string, label: string, text: string) =>
+              onAskRef.current?.(board, path, label, text) ?? Promise.resolve(),
+          }
+        : {}),
     });
     editorRef.current = editor;
     onEditorRef.current?.(editor);
@@ -62,40 +67,104 @@ export default function CanvasEditorView({ canvas, remote, leading, onSaved, onE
     if (editorRef.current) fn(editorRef.current);
   };
   const editor = editorRef.current;
-  const saveState = status.startsWith('No guardado') ? 'error' : status === 'Guardando…' ? 'saving' : status === 'Cambios sin guardar' ? 'dirty' : 'saved';
+  const saveState = status.startsWith('No guardado')
+    ? 'error'
+    : status === 'Guardando…'
+      ? 'saving'
+      : status === 'Cambios sin guardar'
+        ? 'dirty'
+        : 'saved';
 
   return (
     <div ref={rootRef} className="cv-root" data-surface="design-canvas">
       <div className="cv-bar">
         {leading}
         <div className="cv-tools" role="group" aria-label="Insertar">
-          <button type="button" className="cv-tool" onClick={run((e) => e.addBoard())} aria-label="Añadir artboard" title="Añadir artboard">
+          <button
+            type="button"
+            className="cv-tool"
+            onClick={run((e) => e.addBoard())}
+            aria-label="Añadir artboard"
+            title="Añadir artboard"
+          >
             <Frame className="h-4 w-4" />
             <span>Artboard</span>
           </button>
-          <button type="button" className="cv-tool" onClick={run((e) => e.addNote())} aria-label="Añadir nota" title="Añadir nota">
+          <button
+            type="button"
+            className="cv-tool"
+            onClick={run((e) => e.addNote())}
+            aria-label="Añadir nota"
+            title="Añadir nota"
+          >
             <StickyNote className="h-4 w-4" />
             <span>Nota</span>
           </button>
         </div>
         <span className="cv-sep" />
         <div className="cv-tools" role="group" aria-label="Historial">
-          <button type="button" className="cv-tool" onClick={run((e) => e.undoLast())} disabled={!editor?.undo.length} aria-label="Deshacer" title="Deshacer (Ctrl + Z)">
+          <button
+            type="button"
+            className="cv-tool"
+            onClick={run((e) => e.undoLast())}
+            disabled={!editor?.undo.length}
+            aria-label="Deshacer"
+            title="Deshacer (Ctrl + Z)"
+          >
             <Undo2 className="h-4 w-4" />
           </button>
-          <button type="button" className="cv-tool" onClick={run((e) => e.redoLast())} disabled={!editor?.redo.length} aria-label="Rehacer" title="Rehacer (Ctrl + Shift + Z)">
+          <button
+            type="button"
+            className="cv-tool"
+            onClick={run((e) => e.redoLast())}
+            disabled={!editor?.redo.length}
+            aria-label="Rehacer"
+            title="Rehacer (Ctrl + Shift + Z)"
+          >
             <Redo2 className="h-4 w-4" />
           </button>
         </div>
         <span className="cv-grow" />
-        <span className="cv-status" role="status" data-state={saveState} title={status}>{status}</span>
+        <span className="cv-status" role="status" data-state={saveState} title={status}>
+          {status}
+        </span>
         <div className="cv-tools cv-zoombox" role="group" aria-label="Zoom">
-          <button type="button" className="cv-tool" aria-label="Alejar" title="Alejar" onClick={run((e) => e.zoomBy(0.8))}><Minus className="h-3.5 w-3.5" /></button>
+          <button
+            type="button"
+            className="cv-tool"
+            aria-label="Alejar"
+            title="Alejar"
+            onClick={run((e) => e.zoomBy(0.8))}
+          >
+            <Minus className="h-3.5 w-3.5" />
+          </button>
           <span className="cv-zoom">100%</span>
-          <button type="button" className="cv-tool" aria-label="Acercar" title="Acercar" onClick={run((e) => e.zoomBy(1.25))}><Plus className="h-3.5 w-3.5" /></button>
-          <button type="button" className="cv-tool" aria-label="Ajustar" title="Ver todo (Shift + 1)" onClick={run((e) => e.fit())}><Maximize className="h-3.5 w-3.5" /></button>
+          <button
+            type="button"
+            className="cv-tool"
+            aria-label="Acercar"
+            title="Acercar"
+            onClick={run((e) => e.zoomBy(1.25))}
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            className="cv-tool"
+            aria-label="Ajustar"
+            title="Ver todo (Shift + 1)"
+            onClick={run((e) => e.fit())}
+          >
+            <Maximize className="h-3.5 w-3.5" />
+          </button>
         </div>
-        <button type="button" className="cv-tool cv-play" onClick={run((e) => e.player.playFrom(e.selBoard || e.index.order[0] || ''))} aria-label="Reproducir" title="Reproducir como prototipo">
+        <button
+          type="button"
+          className="cv-tool cv-play"
+          onClick={run((e) => e.player.playFrom(e.selBoard || e.index.order[0] || ''))}
+          aria-label="Reproducir"
+          title="Reproducir como prototipo"
+        >
           <Play className="h-4 w-4" />
           <span>Reproducir</span>
         </button>
@@ -107,12 +176,20 @@ export default function CanvasEditorView({ canvas, remote, leading, onSaved, onE
       <aside className="cv-panel" aria-label="Propiedades del lienzo" />
       <div className="cv-player" hidden role="dialog" aria-label="Reproducción">
         <div className="cv-hud">
-          <button type="button" data-p="close" title="Cerrar (Esc)" aria-label="Cerrar">✕</button>
-          <button type="button" data-p="back" title="Volver (Retroceso)" aria-label="Volver">↩</button>
+          <button type="button" data-p="close" title="Cerrar (Esc)" aria-label="Cerrar">
+            ✕
+          </button>
+          <button type="button" data-p="back" title="Volver (Retroceso)" aria-label="Volver">
+            ↩
+          </button>
           <span className="cv-ptitle" />
-          <button type="button" data-p="prev" title="Anterior (←)" aria-label="Anterior">‹</button>
+          <button type="button" data-p="prev" title="Anterior (←)" aria-label="Anterior">
+            ‹
+          </button>
           <span className="cv-pcount" />
-          <button type="button" data-p="next" title="Siguiente (→)" aria-label="Siguiente">›</button>
+          <button type="button" data-p="next" title="Siguiente (→)" aria-label="Siguiente">
+            ›
+          </button>
         </div>
         <div className="cv-stage" />
       </div>

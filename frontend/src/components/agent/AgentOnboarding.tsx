@@ -157,7 +157,8 @@ export default function AgentOnboarding({
     else void save(selected);
   };
 
-  const choices = step === 'purpose' ? ONBOARDING_PURPOSES.length : step === 'job' && !isOther ? (purpose?.jobs.length ?? 0) : 0;
+  const choices =
+    step === 'purpose' ? ONBOARDING_PURPOSES.length : step === 'job' && !isOther ? (purpose?.jobs.length ?? 0) : 0;
   const choose = (index: number) => {
     if (step === 'purpose') {
       const item = ONBOARDING_PURPOSES[index];
@@ -172,11 +173,17 @@ export default function AgentOnboarding({
     selected ? (
       <Check size={16} aria-hidden className="mt-1 shrink-0 text-[var(--accent-primary)]" />
     ) : (
-      <kbd aria-hidden="true" className="agent-panel__key mt-0.5 shrink-0">{SHORTCUTS[index]}</kbd>
+      <kbd aria-hidden="true" className="agent-panel__key mt-0.5 shrink-0">
+        {SHORTCUTS[index]}
+      </kbd>
     );
 
   const heading = (text: string) => (
-    <h2 ref={headingRef} tabIndex={-1} className="text-center text-xl font-medium tracking-tight text-[var(--text-primary)] outline-none">
+    <h2
+      ref={headingRef}
+      tabIndex={-1}
+      className="text-center text-xl font-medium tracking-tight text-[var(--text-primary)] outline-none"
+    >
       {text}
     </h2>
   );
@@ -186,7 +193,8 @@ export default function AgentOnboarding({
       aria-label={`Presentación de ${profile.name}`}
       className="mx-auto w-full max-w-[560px] text-left"
       onKeyDown={(event) => {
-        if (saving || event.repeat || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (saving || event.repeat || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey)
+          return;
         if (event.target instanceof HTMLElement && event.target.closest('input, textarea, [contenteditable]')) return;
         const index = SHORTCUTS.indexOf(event.key.toUpperCase());
         if (index < 0 || index >= choices) return;
@@ -242,8 +250,14 @@ export default function AgentOnboarding({
             })}
           </div>
           <p className="mt-4 text-center">
-            <Button size="sm" variant="ghost" disabled={saving} pending={saving} pendingLabel="Guardando…"
-              onClick={() => void save(GENERAL_JOB, GENERAL_PURPOSE)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={saving}
+              pending={saving}
+              pendingLabel="Guardando…"
+              onClick={() => void save(GENERAL_JOB, GENERAL_PURPOSE)}
+            >
               Saltar y empezar a conversar
             </Button>
           </p>
@@ -328,8 +342,14 @@ export default function AgentOnboarding({
                     <Check size={14} aria-hidden /> Conectada
                   </span>
                 ) : (
-                  <Button size="sm" variant="secondary" disabled={!onOpenConnection} onClick={() => onOpenConnection?.(app.id)}
-                    pending={app.state === 'connecting'} pendingLabel="Conectando…">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={!onOpenConnection}
+                    onClick={() => onOpenConnection?.(app.id)}
+                    pending={app.state === 'connecting'}
+                    pendingLabel="Conectando…"
+                  >
                     Conectar
                   </Button>
                 )}
@@ -347,16 +367,30 @@ export default function AgentOnboarding({
 
       {step !== 'purpose' && (
         <footer className="mt-5 flex items-center justify-between gap-2">
-          <Button size="sm" variant="ghost" disabled={saving} onClick={() => update({ step: step === 'apps' ? 'job' : 'purpose' })}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={saving}
+            onClick={() => update({ step: step === 'apps' ? 'job' : 'purpose' })}
+          >
             Atrás
           </Button>
           {step === 'apps' || isOther ? (
-            <Button size="sm" disabled={!chosen || saving} pending={saving} pendingLabel="Guardando…"
-              onClick={() => (step === 'apps' ? void save(chosen) : proceed(customJob))}>
+            <Button
+              size="sm"
+              disabled={!chosen || saving}
+              pending={saving}
+              pendingLabel="Guardando…"
+              onClick={() => (step === 'apps' ? void save(chosen) : proceed(customJob))}
+            >
               {step === 'apps' ? (missingApps.length === 0 ? 'Continuar' : 'Omitir por ahora') : 'Siguiente'}
             </Button>
           ) : (
-            saving && <span role="status" className="text-sm text-[var(--text-muted)]">Guardando…</span>
+            saving && (
+              <span role="status" className="text-sm text-[var(--text-muted)]">
+                Guardando…
+              </span>
+            )
           )}
         </footer>
       )}
@@ -383,7 +417,11 @@ export function AgentWelcome({ profile }: { profile: AgentProfile }) {
   useEffect(() => headingRef.current?.focus({ preventScroll: true }), []);
   return (
     <section aria-label={`${profile.name} está listo`} className="mx-auto w-full max-w-[480px]">
-      <h2 ref={headingRef} tabIndex={-1} className="text-xl font-medium tracking-tight text-[var(--text-primary)] outline-none">
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-xl font-medium tracking-tight text-[var(--text-primary)] outline-none"
+      >
         {profile.name} está listo
       </h2>
       <p className="mt-2 text-base leading-relaxed text-[var(--text-secondary)]">

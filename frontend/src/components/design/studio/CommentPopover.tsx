@@ -55,9 +55,15 @@ export default function CommentPopover({ label, x, y, onCancel, onSend }: Commen
           }
         }}
       />
-      {failure && <p className="ds-comment-error" role="alert">{failure}</p>}
+      {failure && (
+        <p className="ds-comment-error" role="alert">
+          {failure}
+        </p>
+      )}
       <div className="ds-comment-actions">
-        <button type="button" className="ds-tool" onClick={onCancel}>Cancelar</button>
+        <button type="button" className="ds-tool" onClick={onCancel}>
+          Cancelar
+        </button>
         <button type="submit" className="ds-tool ds-primary" disabled={!text.trim() || busy}>
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
           Enviar al chat

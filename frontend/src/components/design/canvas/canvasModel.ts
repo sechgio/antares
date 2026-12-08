@@ -17,7 +17,11 @@ export function indexFromCanvas(canvas: DesignCanvas): CanvasIndex {
   return { title: canvas.title, boards, order: [...canvas.order], notes: structuredClone(canvas.notes) };
 }
 
-function mergeRecord<T>(base: Record<string, T>, local: Record<string, T>, server: Record<string, T>): Record<string, T> {
+function mergeRecord<T>(
+  base: Record<string, T>,
+  local: Record<string, T>,
+  server: Record<string, T>,
+): Record<string, T> {
   const out: Record<string, T> = {};
   for (const key of new Set([...Object.keys(server), ...Object.keys(local)])) {
     const mine = norm(local[key]) !== norm(base[key]);
@@ -42,7 +46,11 @@ function copyName(taken: Record<string, unknown>, name: string): string {
 // board's html, the server's stays in place and the local edit is kept as a
 // copy below it, and a deletion never discards html the other side rewrote,
 // so neither side's work is dropped.
-function mergeBoards(base: Record<string, CanvasBoard>, local: Record<string, CanvasBoard>, server: Record<string, CanvasBoard>) {
+function mergeBoards(
+  base: Record<string, CanvasBoard>,
+  local: Record<string, CanvasBoard>,
+  server: Record<string, CanvasBoard>,
+) {
   const out: Record<string, CanvasBoard> = {};
   const copies: Array<[string, string]> = [];
   for (const key of new Set([...Object.keys(server), ...Object.keys(local)])) {
@@ -62,7 +70,12 @@ function mergeBoards(base: Record<string, CanvasBoard>, local: Record<string, Ca
     out[key] = merged;
     if (localHtml && serverHtml && l.html !== s.html) {
       const copy = copyName({ ...server, ...local, ...out }, key);
-      out[copy] = { ...merged, y: merged.y + merged.h + CONFLICT_GAP_Y, title: `${merged.title || key.replace(/\.html$/, '')} (mi edición)`, html: l.html };
+      out[copy] = {
+        ...merged,
+        y: merged.y + merged.h + CONFLICT_GAP_Y,
+        title: `${merged.title || key.replace(/\.html$/, '')} (mi edición)`,
+        html: l.html,
+      };
       copies.push([key, copy]);
     }
   }

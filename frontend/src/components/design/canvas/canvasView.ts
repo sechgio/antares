@@ -30,11 +30,22 @@ export function canvasWheel(ed: CanvasEditor, e: WheelEvent, frame?: HTMLIFrameE
 }
 
 /** Follows one pointer until release, even across iframes: captures it and turns off iframe hit-testing meanwhile. */
-export function trackPointer(ed: CanvasEditor, e: PointerEvent, move: (m: PointerEvent) => void, end: (cancelled: boolean) => void): void {
+export function trackPointer(
+  ed: CanvasEditor,
+  e: PointerEvent,
+  move: (m: PointerEvent) => void,
+  end: (cancelled: boolean) => void,
+): void {
   const target = ed.view;
-  try { target.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+  try {
+    target.setPointerCapture(e.pointerId);
+  } catch {
+    /* pointer already gone */
+  }
   ed.view.classList.add('cv-tracking');
-  const onMove = (m: PointerEvent) => { if (m.pointerId === e.pointerId) move(m); };
+  const onMove = (m: PointerEvent) => {
+    if (m.pointerId === e.pointerId) move(m);
+  };
   const finish = (m: PointerEvent) => {
     if (m.pointerId !== e.pointerId) return;
     target.removeEventListener('pointermove', onMove);
@@ -65,14 +76,19 @@ export function wireCanvasView(ed: CanvasEditor): void {
     const x0 = e.clientX - ed.px;
     const y0 = e.clientY - ed.py;
     let moved = false;
-    trackPointer(ed, e, (m) => {
-      moved ||= Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) >= 4;
-      ed.px = m.clientX - x0;
-      ed.py = m.clientY - y0;
-      ed.applyView();
-    }, () => {
-      if (!moved && background && e.button === 0 && !ed.spacePan) ed.select(null);
-    });
+    trackPointer(
+      ed,
+      e,
+      (m) => {
+        moved ||= Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) >= 4;
+        ed.px = m.clientX - x0;
+        ed.py = m.clientY - y0;
+        ed.applyView();
+      },
+      () => {
+        if (!moved && background && e.button === 0 && !ed.spacePan) ed.select(null);
+      },
+    );
   });
   const key = (e: KeyboardEvent) => {
     if (ed.player.active || visible(ed.root)) ed.onKey(e);

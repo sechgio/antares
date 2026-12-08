@@ -185,10 +185,16 @@ const { nativeToolSpecs, runNativeTool } = require('../electron/agent-native-too
     'runNativeTool guarda la captura junto a los borradores de la conversación, donde el agente puede adjuntarla',
   );
   assert(tools.fitWarning({ content_height: 800, h: 820 }) === '', 'un hueco pequeño no avisa');
-  assert(tools.fitWarning({ content_height: 3100, h: 2820 }).includes('se recortan 280 px'), 'avisa del contenido recortado');
+  assert(
+    tools.fitWarning({ content_height: 3100, h: 2820 }).includes('se recortan 280 px'),
+    'avisa del contenido recortado',
+  );
   assert(tools.fitWarning({ content_height: 2400, h: 2820 }).includes('sobran 420 px'), 'avisa del hueco vacío');
   measured = { content_height: 3000, layers: [] };
   const fitted = await tools.fit('s1', 'Home.html');
-  assert(fitted.content_height === 3000 && fitted.h === 4000 && fitted.warning?.includes('sobran 1000 px'), 'fit mide el artboard escrito');
+  assert(
+    fitted.content_height === 3000 && fitted.h === 4000 && fitted.warning?.includes('sobran 1000 px'),
+    'fit mide el artboard escrito',
+  );
   finish();
 })();

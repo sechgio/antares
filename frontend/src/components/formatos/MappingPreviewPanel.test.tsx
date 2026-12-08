@@ -40,7 +40,10 @@ it('no repite el pedido cuando el backend ya entregó su máxima resolución', a
     const maxWidth = (params as { max_width: number }).max_width;
     widths.push(maxWidth);
     return {
-      image_base64: 'aW1n', mime_type: 'image/jpeg', page_width: 595, page_height: 842,
+      image_base64: 'aW1n',
+      mime_type: 'image/jpeg',
+      page_width: 595,
+      page_height: 842,
       rendered_width: Math.min(maxWidth, 800),
     };
   });

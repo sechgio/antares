@@ -7,7 +7,14 @@ import type { DesignCanvas } from './designApi';
 
 const DATA_IMAGE = /data:image\/(png|jpeg|gif|webp|avif|svg\+xml);base64,([A-Za-z0-9+/]+={0,2})/g;
 const ASSET_REF = /\bimg\/([0-9a-f]{64}\.(?:png|jpg|gif|webp|avif|svg))\b/g;
-const EXT: Record<string, string> = { png: 'png', jpeg: 'jpg', gif: 'gif', webp: 'webp', avif: 'avif', 'svg+xml': 'svg' };
+const EXT: Record<string, string> = {
+  png: 'png',
+  jpeg: 'jpg',
+  gif: 'gif',
+  webp: 'webp',
+  avif: 'avif',
+  'svg+xml': 'svg',
+};
 const MIME: Record<string, string> = Object.fromEntries(Object.entries(EXT).map(([mime, ext]) => [ext, mime]));
 const MAX_NAMES_PER_CALL = 50;
 
@@ -32,7 +39,13 @@ export function createAssetBridge(fetchAssets: FetchAssets) {
   }
 
   async function mapBoards(canvas: DesignCanvas, fn: (html: string) => Promise<string>): Promise<DesignCanvas> {
-    const boards = Object.fromEntries(await Promise.all(Object.entries(canvas.boards).map(async ([name, board]) => [name, { ...board, html: await fn(board.html) }] as const)));
+    const boards = Object.fromEntries(
+      await Promise.all(
+        Object.entries(canvas.boards).map(
+          async ([name, board]) => [name, { ...board, html: await fn(board.html) }] as const,
+        ),
+      ),
+    );
     return { ...canvas, boards };
   }
 
@@ -43,13 +56,16 @@ export function createAssetBridge(fetchAssets: FetchAssets) {
         const name = names.has(dataUrl) ? null : await nameOf(dataUrl, mime, base64);
         if (name && onServer.has(name)) names.set(dataUrl, name);
       }
-      return names.size ? html.replace(DATA_IMAGE, (dataUrl) => (names.has(dataUrl) ? `img/${names.get(dataUrl)}` : dataUrl)) : html;
+      return names.size
+        ? html.replace(DATA_IMAGE, (dataUrl) => (names.has(dataUrl) ? `img/${names.get(dataUrl)}` : dataUrl))
+        : html;
     });
   }
 
   async function fromRefs(canvas: DesignCanvas): Promise<DesignCanvas> {
     const wanted = new Set<string>();
-    for (const board of Object.values(canvas.boards)) for (const [, name] of board.html.matchAll(ASSET_REF)) wanted.add(name);
+    for (const board of Object.values(canvas.boards))
+      for (const [, name] of board.html.matchAll(ASSET_REF)) wanted.add(name);
     wanted.forEach((name) => onServer.add(name));
     const missing = [...wanted].filter((name) => !dataByName.has(name));
     for (let i = 0; i < missing.length; i += MAX_NAMES_PER_CALL) {
@@ -60,7 +76,9 @@ export function createAssetBridge(fetchAssets: FetchAssets) {
         nameByData.set(dataUrl, name);
       }
     }
-    return mapBoards(canvas, async (html) => html.replace(ASSET_REF, (ref, name: string) => dataByName.get(name) ?? ref));
+    return mapBoards(canvas, async (html) =>
+      html.replace(ASSET_REF, (ref, name: string) => dataByName.get(name) ?? ref),
+    );
   }
 
   return { toRefs, fromRefs };

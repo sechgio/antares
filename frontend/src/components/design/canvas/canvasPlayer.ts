@@ -22,7 +22,10 @@ export class CanvasPlayer {
   private readonly prev: HTMLButtonElement;
   private readonly next: HTMLButtonElement;
 
-  constructor(private readonly root: HTMLElement, private readonly editor: CanvasEditor) {
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly editor: CanvasEditor,
+  ) {
     this.stage = root.querySelector('.cv-stage') as HTMLElement;
     this.title = root.querySelector('.cv-ptitle') as HTMLElement;
     this.count = root.querySelector('.cv-pcount') as HTMLElement;
@@ -34,7 +37,9 @@ export class CanvasPlayer {
     this.prev.onclick = () => this.step(-1);
     this.next.onclick = () => this.step(1);
     let x0: number | null = null;
-    this.stage.addEventListener('pointerdown', (e) => { x0 = e.clientX; });
+    this.stage.addEventListener('pointerdown', (e) => {
+      x0 = e.clientX;
+    });
     this.stage.addEventListener('pointerup', (e) => {
       const dx = x0 == null ? 0 : e.clientX - x0;
       x0 = null;
@@ -125,7 +130,11 @@ export class CanvasPlayer {
     if (!f) return;
     const pad = innerWidth <= 720 ? 0 : 32;
     const k = Math.min((this.stage.clientWidth - pad * 2) / f.w, (this.stage.clientHeight - pad * 2) / f.h) || 1;
-    Object.assign(this.shown.style, { width: `${f.w}px`, height: `${f.h}px`, transform: `translate(-50%,-50%) scale(${k})` });
+    Object.assign(this.shown.style, {
+      width: `${f.w}px`,
+      height: `${f.h}px`,
+      transform: `translate(-50%,-50%) scale(${k})`,
+    });
   };
 
   goBack(): void {

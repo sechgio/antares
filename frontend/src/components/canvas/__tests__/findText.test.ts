@@ -23,7 +23,9 @@ describe('findTextMatches', () => {
 
   it('respects matchCase and ignores non-text layers and empty queries', () => {
     const layers = [layer('a', 'Norte norte'), layer('f', 'norte', { type: 'field' })];
-    expect(findTextMatches(layers, 'norte', { matchCase: true }).map((m) => [m.layerId, m.before])).toEqual([['a', 'Norte ']]);
+    expect(findTextMatches(layers, 'norte', { matchCase: true }).map((m) => [m.layerId, m.before])).toEqual([
+      ['a', 'Norte '],
+    ]);
     expect(findTextMatches(layers, '')).toEqual([]);
   });
 

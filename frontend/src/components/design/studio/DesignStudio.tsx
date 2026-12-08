@@ -64,7 +64,14 @@ function useChatWidth() {
   return { width, startDrag, onKey };
 }
 
-export default function DesignStudio({ canvasId, model, modelReady = true, onBack, onConfigureProvider, onOpenModule }: DesignStudioProps) {
+export default function DesignStudio({
+  canvasId,
+  model,
+  modelReady = true,
+  onBack,
+  onConfigureProvider,
+  onOpenModule,
+}: DesignStudioProps) {
   const { confirm } = useDialog();
   const [canvas, setCanvas] = useState<DesignCanvas | null>(null);
   const [remote, setRemote] = useState<DesignCanvas | null>(null);
@@ -72,7 +79,10 @@ export default function DesignStudio({ canvasId, model, modelReady = true, onBac
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>({ kind: 'canvas' });
   const [tabs, setTabs] = useState<string[]>([]);
-  const [chatOpen, setChatOpen] = useLocalStorageState('design.chatOpen', { parse: (raw) => raw !== 'false', fallback: true });
+  const [chatOpen, setChatOpen] = useLocalStorageState('design.chatOpen', {
+    parse: (raw) => raw !== 'false',
+    fallback: true,
+  });
   const chat = useChatWidth();
   const editorRef = useRef<CanvasEditor | null>(null);
   const canvasRef = useRef(canvas);
@@ -82,12 +92,15 @@ export default function DesignStudio({ canvasId, model, modelReady = true, onBac
     let alive = true;
     setCanvas(null);
     setSessionId('');
-    void api.designCanvasGet(canvasId).then(({ canvas: loaded }) => {
-      if (!alive) return;
-      setCanvas(loaded);
-      if (loaded.agentSessionId) prefetchTranscript(loaded.agentSessionId);
-      if (loaded.order.length === 0) setTab({ kind: 'files' });
-    }, (err) => alive && setError(errorMessage(err, 'No se pudo abrir el proyecto')));
+    void api.designCanvasGet(canvasId).then(
+      ({ canvas: loaded }) => {
+        if (!alive) return;
+        setCanvas(loaded);
+        if (loaded.agentSessionId) prefetchTranscript(loaded.agentSessionId);
+        if (loaded.order.length === 0) setTab({ kind: 'files' });
+      },
+      (err) => alive && setError(errorMessage(err, 'No se pudo abrir el proyecto')),
+    );
     return () => {
       alive = false;
     };
@@ -104,31 +117,43 @@ export default function DesignStudio({ canvasId, model, modelReady = true, onBac
       return;
     }
     linking.current = canvasId;
-    void ensureProjectSession(current, model).then((linked) => {
-      if (!linked) {
+    void ensureProjectSession(current, model).then(
+      (linked) => {
+        if (!linked) {
+          linking.current = '';
+          setError('Configura un proveedor IA en Ajustes para conversar con el agente de Design.');
+          return;
+        }
+        setError(null);
+        setSessionId(linked.sessionId);
+        setCanvas((prev) =>
+          prev ? { ...prev, agentSessionId: linked.sessionId, revision: linked.canvas.revision } : linked.canvas,
+        );
+        setRemote(linked.canvas);
+      },
+      (err) => {
         linking.current = '';
-        setError('Configura un proveedor IA en Ajustes para conversar con el agente de Design.');
-        return;
-      }
-      setError(null);
-      setSessionId(linked.sessionId);
-      setCanvas((prev) => (prev ? { ...prev, agentSessionId: linked.sessionId, revision: linked.canvas.revision } : linked.canvas));
-      setRemote(linked.canvas);
-    }, (err) => {
-      linking.current = '';
-      setError(errorMessage(err, 'No se pudo preparar la conversación del agente'));
-    });
+        setError(errorMessage(err, 'No se pudo preparar la conversación del agente'));
+      },
+    );
   }, [loaded, sessionId, canvasId, model, modelReady]);
 
-  useEffect(() => onNotify((method, params) => {
-    const change = params as (AgentActivity & { id?: string }) | null;
-    if (method !== CHANGED || change?.id !== canvasId) return;
-    editorRef.current?.activity.agent(change);
-    void api.designCanvasGet(canvasId).then(({ canvas: fresh }) => {
-      setCanvas(fresh);
-      setRemote(fresh);
-    }, () => {});
-  }), [canvasId]);
+  useEffect(
+    () =>
+      onNotify((method, params) => {
+        const change = params as (AgentActivity & { id?: string }) | null;
+        if (method !== CHANGED || change?.id !== canvasId) return;
+        editorRef.current?.activity.agent(change);
+        void api.designCanvasGet(canvasId).then(
+          ({ canvas: fresh }) => {
+            setCanvas(fresh);
+            setRemote(fresh);
+          },
+          () => {},
+        );
+      }),
+    [canvasId],
+  );
 
   useEffect(() => {
     if (!canvas) return;
@@ -157,7 +182,10 @@ export default function DesignStudio({ canvasId, model, modelReady = true, onBac
       const board = canvas.boards[name];
       return `<section style="margin:0 auto 48px;width:${board.w}px"><h2 style="font:600 14px system-ui;color:#666">${(board.title || name).replace(/[<>&]/g, '')}</h2><iframe title="${name}" style="border:0;width:${board.w}px;height:${board.h}px;background:#fff" srcdoc="${boardDocument(name, board.html, board.w, board.h).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></iframe></section>`;
     });
-    downloadText(`${canvas.title || 'lienzo'}.html`, `<!doctype html><html><head><meta charset="utf-8"><title>${canvas.title.replace(/[<>&]/g, '')}</title></head><body style="margin:0;padding:48px;background:#f4f4f3">${sections.join('')}</body></html>`);
+    downloadText(
+      `${canvas.title || 'lienzo'}.html`,
+      `<!doctype html><html><head><meta charset="utf-8"><title>${canvas.title.replace(/[<>&]/g, '')}</title></head><body style="margin:0;padding:48px;background:#f4f4f3">${sections.join('')}</body></html>`,
+    );
   };
 
   const exportPng = async (name: string) => {
@@ -184,7 +212,8 @@ export default function DesignStudio({ canvasId, model, modelReady = true, onBac
     setChatOpen(true);
   };
 
-  const askAgent = (board: string, path: string, label: string, text: string) => sendToAgent(commentMessage(board, path, label, text));
+  const askAgent = (board: string, path: string, label: string, text: string) =>
+    sendToAgent(commentMessage(board, path, label, text));
 
   const requestVariants = async (name: string) => {
     try {
@@ -220,7 +249,9 @@ export default function DesignStudio({ canvasId, model, modelReady = true, onBac
     return (
       <div className="ds-studio" data-surface="design">
         <header className="ds-chrome">
-          <button type="button" className="ds-icon" onClick={onBack} aria-label="Volver a proyectos"><ArrowLeft className="h-4 w-4" /></button>
+          <button type="button" className="ds-icon" onClick={onBack} aria-label="Volver a proyectos">
+            <ArrowLeft className="h-4 w-4" />
+          </button>
           <span className="ds-chrome-title">{error ?? 'Abriendo proyecto…'}</span>
         </header>
       </div>
@@ -231,19 +262,51 @@ export default function DesignStudio({ canvasId, model, modelReady = true, onBac
   return (
     <div className="ds-studio" data-surface="design">
       <header className="ds-chrome">
-        <button type="button" className="ds-icon" onClick={onBack} aria-label="Volver a proyectos" title="Proyectos"><ArrowLeft className="h-4 w-4" /></button>
-        <span className="ds-chrome-title" title={canvas.title}>{canvas.title}</span>
+        <button type="button" className="ds-icon" onClick={onBack} aria-label="Volver a proyectos" title="Proyectos">
+          <ArrowLeft className="h-4 w-4" />
+        </button>
+        <span className="ds-chrome-title" title={canvas.title}>
+          {canvas.title}
+        </span>
         <span className="ds-grow" />
-        <VersionsMenu load={async () => (await api.designCanvasHistory(canvasId)).versions} onRestore={(v) => void restore(v.versionId)} />
-        <ShareMenu items={[['Exportar lienzo como HTML', exportAll], ['Exportar como PDF', () => void exportPdf()]]} />
+        <VersionsMenu
+          load={async () => (await api.designCanvasHistory(canvasId)).versions}
+          onRestore={(v) => void restore(v.versionId)}
+        />
+        <ShareMenu
+          items={[
+            ['Exportar lienzo como HTML', exportAll],
+            ['Exportar como PDF', () => void exportPdf()],
+          ]}
+        />
       </header>
-      {error && <p className="ds-banner" role="alert">{error}</p>}
-      <div className={`ds-split${chatOpen ? '' : ' is-focus'}`} style={{ '--ds-chat-w': `${chat.width}px` } as CSSProperties}>
+      {error && (
+        <p className="ds-banner" role="alert">
+          {error}
+        </p>
+      )}
+      <div
+        className={`ds-split${chatOpen ? '' : ' is-focus'}`}
+        style={{ '--ds-chat-w': `${chat.width}px` } as CSSProperties}
+      >
         <aside className="ds-chat" aria-label="Chat del proyecto">
           {sessionId ? (
-            <AgentView key={sessionId} pinnedSessionId={sessionId} onConfigureProvider={onConfigureProvider} onOpenModule={onOpenModule} />
+            <AgentView
+              key={sessionId}
+              pinnedSessionId={sessionId}
+              onConfigureProvider={onConfigureProvider}
+              onOpenModule={onOpenModule}
+            />
           ) : (
-            <p className="ds-empty">{error ? 'Sin conversación' : <><Loader2 className="h-4 w-4 animate-spin" /> Preparando la conversación…</>}</p>
+            <p className="ds-empty">
+              {error ? (
+                'Sin conversación'
+              ) : (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" /> Preparando la conversación…
+                </>
+              )}
+            </p>
           )}
         </aside>
         <div
@@ -269,20 +332,42 @@ export default function DesignStudio({ canvasId, model, modelReady = true, onBac
             >
               {chatOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
             </button>
-            <button type="button" role="tab" className="ds-tab" aria-selected={tab.kind === 'files'} onClick={() => setTab({ kind: 'files' })}>
+            <button
+              type="button"
+              role="tab"
+              className="ds-tab"
+              aria-selected={tab.kind === 'files'}
+              onClick={() => setTab({ kind: 'files' })}
+            >
               <FolderOpen className="h-3.5 w-3.5" />
               Archivos de diseño
             </button>
-            <button type="button" role="tab" className="ds-tab" aria-selected={tab.kind === 'canvas'} onClick={() => setTab({ kind: 'canvas' })}>
+            <button
+              type="button"
+              role="tab"
+              className="ds-tab"
+              aria-selected={tab.kind === 'canvas'}
+              onClick={() => setTab({ kind: 'canvas' })}
+            >
               <LayoutGrid className="h-3.5 w-3.5" />
               Lienzo
             </button>
             {tabs.map((name) => (
               <span key={name} className="ds-tab ds-tab-file" aria-selected={tab.kind === 'board' && tab.name === name}>
-                <button type="button" role="tab" aria-selected={tab.kind === 'board' && tab.name === name} onClick={() => setTab({ kind: 'board', name })}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab.kind === 'board' && tab.name === name}
+                  onClick={() => setTab({ kind: 'board', name })}
+                >
                   {name}
                 </button>
-                <button type="button" className="ds-tab-close" aria-label={`Cerrar pestaña ${name}`} onClick={() => closeBoard(name)}>
+                <button
+                  type="button"
+                  className="ds-tab-close"
+                  aria-label={`Cerrar pestaña ${name}`}
+                  onClick={() => closeBoard(name)}
+                >
                   <X className="h-3 w-3" />
                 </button>
               </span>
@@ -294,8 +379,14 @@ export default function DesignStudio({ canvasId, model, modelReady = true, onBac
                 canvas={canvas}
                 remote={remote}
                 onAsk={askAgent}
-                onEditor={(editor) => { editorRef.current = editor; }}
-                onSaved={(saved) => setCanvas((current) => (current ? { ...current, ...saved, agentSessionId: current.agentSessionId } : saved))}
+                onEditor={(editor) => {
+                  editorRef.current = editor;
+                }}
+                onSaved={(saved) =>
+                  setCanvas((current) =>
+                    current ? { ...current, ...saved, agentSessionId: current.agentSessionId } : saved,
+                  )
+                }
               />
             </div>
             {tab.kind === 'files' && (

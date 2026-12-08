@@ -2,7 +2,12 @@ import { duplicateBoard } from './canvasActions';
 import type { CanvasEditor } from './canvasEditor';
 import { layerChildren } from './canvasLayers';
 
-const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
 
 function nudge(ed: CanvasEditor, dx: number, dy: number): void {
   const pos = ed.selBoard ? ed.index.boards[ed.selBoard] : ed.selNote ? ed.index.notes[ed.selNote] : null;

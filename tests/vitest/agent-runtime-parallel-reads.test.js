@@ -29,7 +29,12 @@ function rendezvous(first, second) {
 
 async function openWith(bridge, sessions) {
   dir = mkdtempSync(join(tmpdir(), 'agent-runtime-parallel-'));
-  const { harness, SessionsDoc } = await runtime.open({ dir, dbPath: join(dir, 'agent.sqlite'), skipImport: true, bridge });
+  const { harness, SessionsDoc } = await runtime.open({
+    dir,
+    dbPath: join(dir, 'agent.sqlite'),
+    skipImport: true,
+    bridge,
+  });
   const stored = {};
   for (const [id, provider] of sessions) {
     const conv = await harness.createConversation(
@@ -49,11 +54,17 @@ async function openWith(bridge, sessions) {
 
 it('la lista de conversaciones consulta los proveedores a la vez', async () => {
   let providers = null;
-  await openWith(async (method, params) => {
-    if (method !== 'agent_internal_provider') return { tools: [] };
-    await providers?.(`${method}:${params.provider}`);
-    throw new Error('Proveedor sin configurar');
-  }, [['a', 'uno'], ['b', 'dos']]);
+  await openWith(
+    async (method, params) => {
+      if (method !== 'agent_internal_provider') return { tools: [] };
+      await providers?.(`${method}:${params.provider}`);
+      throw new Error('Proveedor sin configurar');
+    },
+    [
+      ['a', 'uno'],
+      ['b', 'dos'],
+    ],
+  );
   providers = rendezvous('agent_internal_provider:uno', 'agent_internal_provider:dos');
   const { sessions } = await runtime.handlers.agent_sessions_list({});
   expect(sessions.map(({ id }) => id).sort()).toEqual(['a', 'b']);
@@ -61,11 +72,14 @@ it('la lista de conversaciones consulta los proveedores a la vez', async () => {
 
 it('abrir una conversación pide aprobaciones y efectos a la vez', async () => {
   let reads = null;
-  await openWith(async (method) => {
-    await reads?.(method);
-    if (method === 'agent_internal_provider') throw new Error('Proveedor sin configurar');
-    return { tools: [], approvals: [], dispatches: [] };
-  }, [['a', 'uno']]);
+  await openWith(
+    async (method) => {
+      await reads?.(method);
+      if (method === 'agent_internal_provider') throw new Error('Proveedor sin configurar');
+      return { tools: [], approvals: [], dispatches: [] };
+    },
+    [['a', 'uno']],
+  );
   reads = rendezvous('agent_internal_approvals_pending', 'agent_internal_effects');
   const { messages } = await runtime.handlers.agent_messages_page({ session_id: 'a' });
   expect(messages.map(({ content }) => content)).toEqual(['Hola a']);

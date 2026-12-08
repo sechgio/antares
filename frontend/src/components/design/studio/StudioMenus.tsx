@@ -20,7 +20,17 @@ function useDropdown() {
   return { open, setOpen, ref };
 }
 
-function Dropdown({ label, icon, children, onOpen }: { label: string; icon: ReactNode; children: (close: () => void) => ReactNode; onOpen?: () => void }) {
+function Dropdown({
+  label,
+  icon,
+  children,
+  onOpen,
+}: {
+  label: string;
+  icon: ReactNode;
+  children: (close: () => void) => ReactNode;
+  onOpen?: () => void;
+}) {
   const { open, setOpen, ref } = useDropdown();
   return (
     <div ref={ref} className="ds-dropdown">
@@ -38,7 +48,11 @@ function Dropdown({ label, icon, children, onOpen }: { label: string; icon: Reac
         {label}
         <ChevronDown className="h-3 w-3" />
       </button>
-      {open && <div className="ds-menu" role="menu" aria-label={label}>{children(() => setOpen(false))}</div>}
+      {open && (
+        <div className="ds-menu" role="menu" aria-label={label}>
+          {children(() => setOpen(false))}
+        </div>
+      )}
     </div>
   );
 }
@@ -50,7 +64,17 @@ export function ShareMenu({ items }: { items: ReadonlyArray<[string, () => void]
         <>
           <span className="ds-menu-label">DESCARGAR</span>
           {items.map(([text, run]) => (
-            <button key={text} type="button" role="menuitem" onClick={() => { close(); run(); }}>{text}</button>
+            <button
+              key={text}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                close();
+                run();
+              }}
+            >
+              {text}
+            </button>
           ))}
         </>
       )}
@@ -80,11 +104,25 @@ export function VersionsMenu({ load, onRestore }: VersionsMenuProps) {
           {versions === null && <p className="ds-menu-note">Cargando…</p>}
           {versions?.length === 0 && <p className="ds-menu-note">Todavía no hay versiones guardadas.</p>}
           {versions?.map((version) => (
-            <button key={version.versionId} type="button" role="menuitem" onClick={() => { close(); onRestore(version); }}>
+            <button
+              key={version.versionId}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                close();
+                onRestore(version);
+              }}
+            >
               <span>{version.reason ? `Antes de: ${version.reason}` : 'Versión'}</span>
               <span className="ds-menu-meta">
-                {new Date(version.updatedAt).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                {' · '}{version.boardCount} artboards
+                {new Date(version.updatedAt).toLocaleString('es', {
+                  day: 'numeric',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+                {' · '}
+                {version.boardCount} artboards
               </span>
             </button>
           ))}

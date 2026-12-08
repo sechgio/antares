@@ -26,7 +26,9 @@ function parse(html: string): Document {
 
 describe('canvasFrame', () => {
   it('pinta el fragmento sin scripts ni redirecciones y con CSP', () => {
-    const html = frameDocument('<script>alert(1)</script><meta http-equiv="refresh" content="0;url=https://x"><base href="https://x/"><p>ok</p>');
+    const html = frameDocument(
+      '<script>alert(1)</script><meta http-equiv="refresh" content="0;url=https://x"><base href="https://x/"><p>ok</p>',
+    );
     expect(html).not.toMatch(/alert\(1\)/);
     expect(html).not.toMatch(/refresh/);
     expect(html).not.toMatch(/<base/);
@@ -70,11 +72,18 @@ describe('linkTarget', () => {
 describe('mergeCanvas', () => {
   it('conserva lo que cambiaste tú y lo que cambió el agente en artboards distintos', () => {
     const base = canvas;
-    const local = { ...canvas, boards: { ...canvas.boards, 'Home.html': { ...canvas.boards['Home.html'], html: '<p>mío</p>' } } };
+    const local = {
+      ...canvas,
+      boards: { ...canvas.boards, 'Home.html': { ...canvas.boards['Home.html'], html: '<p>mío</p>' } },
+    };
     const server = {
       ...canvas,
       revision: 7,
-      boards: { ...canvas.boards, 'Board.html': { ...canvas.boards['Board.html'], html: '<p>agente</p>' }, 'New.html': { x: 0, y: 900, w: 100, h: 100, html: '<p>nuevo</p>' } },
+      boards: {
+        ...canvas.boards,
+        'Board.html': { ...canvas.boards['Board.html'], html: '<p>agente</p>' },
+        'New.html': { x: 0, y: 900, w: 100, h: 100, html: '<p>nuevo</p>' },
+      },
       order: [...canvas.order, 'New.html'],
     };
     const merged = mergeCanvas(base, local, server);

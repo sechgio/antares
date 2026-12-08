@@ -7,7 +7,12 @@ import type { CanvasEditor } from './canvasEditor';
 
 const designCanvasSave = vi.fn();
 const designCanvasView = vi.fn(async () => ({ ok: true }));
-vi.mock('@/api', () => ({ api: { designCanvasSave: (canvas: DesignCanvas) => designCanvasSave(canvas), designCanvasView: (...args: unknown[]) => designCanvasView(...(args as [])) } }));
+vi.mock('@/api', () => ({
+  api: {
+    designCanvasSave: (canvas: DesignCanvas) => designCanvasSave(canvas),
+    designCanvasView: (...args: unknown[]) => designCanvasView(...(args as [])),
+  },
+}));
 vi.mock('@/hooks/useDialog', () => ({ useDialog: () => ({ confirm: vi.fn(async () => true) }) }));
 
 const canvas: DesignCanvas = {
@@ -39,7 +44,14 @@ describe('CanvasEditorView', () => {
   it('solo sigue el recuadro de selección mientras hay algo seleccionado', async () => {
     const frame = vi.spyOn(window, 'requestAnimationFrame');
     let editor: CanvasEditor | null = null;
-    const { container } = render(<CanvasEditorView canvas={canvas} onEditor={(e) => { editor = e; }} />);
+    const { container } = render(
+      <CanvasEditorView
+        canvas={canvas}
+        onEditor={(e) => {
+          editor = e;
+        }}
+      />,
+    );
     await act(async () => {});
     const pick = container.querySelector('.cv-pick') as HTMLElement;
     expect(pick.hidden).toBe(true);
@@ -55,9 +67,22 @@ describe('CanvasEditorView', () => {
   });
 
   it('al quitar un artboard no deja copias de un montaje anterior', async () => {
-    const two: DesignCanvas = { ...canvas, boards: { ...canvas.boards, 'B.html': { x: 500, y: 0, w: 390, h: 844, title: 'B', html: '<p>b</p>' } }, order: ['Home.html', 'B.html'] };
+    const two: DesignCanvas = {
+      ...canvas,
+      boards: { ...canvas.boards, 'B.html': { x: 500, y: 0, w: 390, h: 844, title: 'B', html: '<p>b</p>' } },
+      order: ['Home.html', 'B.html'],
+    };
     let editor: CanvasEditor | null = null;
-    const { container } = render(<StrictMode><CanvasEditorView canvas={two} onEditor={(e) => { editor = e; }} /></StrictMode>);
+    const { container } = render(
+      <StrictMode>
+        <CanvasEditorView
+          canvas={two}
+          onEditor={(e) => {
+            editor = e;
+          }}
+        />
+      </StrictMode>,
+    );
     await act(async () => {});
     act(() => editor!.removeBoard('B.html'));
     expect(container.querySelectorAll('.cv-world iframe')).toHaveLength(1);
@@ -91,7 +116,9 @@ describe('CanvasEditorView', () => {
     doc.body.innerHTML = '<p>hola</p>';
     fireEvent.load(frame);
     fireEvent.click(doc.querySelector('p')!);
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Pedir al agente' }), { target: { value: 'En negrita' } });
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Pedir al agente' }), {
+      target: { value: 'En negrita' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Pedir al agente' }));
     await waitFor(() => expect(onAsk).toHaveBeenCalledWith('Home.html', 'p', '<p> «hola»', 'En negrita'));
     expect(await screen.findByText('Enviado al chat del agente')).toBeInTheDocument();
@@ -105,7 +132,9 @@ describe('CanvasEditorView', () => {
     doc.body.innerHTML = '<div><p>hola</p></div>';
     fireEvent.load(frame);
     fireEvent.click(doc.querySelector('p')!);
-    await waitFor(() => expect(designCanvasView).toHaveBeenCalledWith('c1', { board: 'Home.html', path: 'div > p', label: '<p> «hola»' }));
+    await waitFor(() =>
+      expect(designCanvasView).toHaveBeenCalledWith('c1', { board: 'Home.html', path: 'div > p', label: '<p> «hola»' }),
+    );
     expect(designCanvasView).toHaveBeenCalledTimes(1);
     unmount();
     expect(designCanvasView).toHaveBeenLastCalledWith('c1', null);
@@ -128,7 +157,8 @@ describe('CanvasEditorView', () => {
     fireEvent.load(frame);
     fireEvent.click(doc.querySelector('a')!);
     expect(screen.getByText('Únete al equipo', { selector: 'strong' })).toBeInTheDocument();
-    for (const title of ['Contenido', 'Tipografía', 'Apariencia', 'Tamaño y espaciado']) expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+    for (const title of ['Contenido', 'Tipografía', 'Apariencia', 'Tamaño y espaciado'])
+      expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Fondo' })).toHaveValue('#14161a');
     expect(screen.getByRole('textbox', { name: 'Color' })).toHaveValue('#ffffff');
     fireEvent.change(screen.getByRole('textbox', { name: 'Tamaño' }), { target: { value: '20' } });
@@ -160,7 +190,14 @@ describe('CanvasEditorView', () => {
 
   it('deshace, rehace y mueve el artboard seleccionado con el teclado', async () => {
     let editor: import('./canvasEditor').CanvasEditor | null = null;
-    render(<CanvasEditorView canvas={canvas} onEditor={(e) => { editor = e; }} />);
+    render(
+      <CanvasEditorView
+        canvas={canvas}
+        onEditor={(e) => {
+          editor = e;
+        }}
+      />,
+    );
     const press = (init: KeyboardEventInit) => act(() => editor!.onKey(new KeyboardEvent('keydown', init)));
     expect(screen.getByRole('button', { name: 'Deshacer' })).toBeDisabled();
     act(() => editor!.select(null, 'Home.html'));

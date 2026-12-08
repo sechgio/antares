@@ -5,7 +5,18 @@ import { mergeCanvas } from './canvasModel';
 const home: CanvasBoard = { x: 0, y: 0, w: 390, h: 844, title: 'Inicio', html: '<p>A</p>' };
 
 function canvas(boards: Record<string, CanvasBoard>, revision = 5): DesignCanvas {
-  return { version: 1, kind: 'canvas', id: 'c1', title: 'App', prompt: '', updatedAt: '', boards, order: Object.keys(boards), notes: {}, revision };
+  return {
+    version: 1,
+    kind: 'canvas',
+    id: 'c1',
+    title: 'App',
+    prompt: '',
+    updatedAt: '',
+    boards,
+    order: Object.keys(boards),
+    notes: {},
+    revision,
+  };
 }
 
 describe('mergeCanvas por artboard', () => {
@@ -24,7 +35,12 @@ describe('mergeCanvas por artboard', () => {
     const server = canvas({ 'Home.html': { ...home, html: '<p>agente</p>' }, 'Next.html': { ...home, x: 470 } }, 6);
     const merged = mergeCanvas(base, local, server);
     expect(merged.boards['Home.html'].html).toBe('<p>agente</p>');
-    expect(merged.boards['Home-mio.html']).toEqual({ ...home, y: 964, title: 'Inicio (mi edición)', html: '<p>mío</p>' });
+    expect(merged.boards['Home-mio.html']).toEqual({
+      ...home,
+      y: 964,
+      title: 'Inicio (mi edición)',
+      html: '<p>mío</p>',
+    });
     expect(merged.order).toEqual(['Home.html', 'Home-mio.html', 'Next.html']);
   });
 

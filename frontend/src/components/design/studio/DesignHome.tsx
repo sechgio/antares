@@ -39,7 +39,10 @@ export default function DesignHome(props: DesignHomeProps) {
     fallback: 'libre',
     serialize: (value) => value,
   });
-  const [sketch, setSketch] = useLocalStorageState('design.sketch', { parse: (raw) => raw === 'true', fallback: false });
+  const [sketch, setSketch] = useLocalStorageState('design.sketch', {
+    parse: (raw) => raw === 'true',
+    fallback: false,
+  });
   const options = useMemo(() => providers.map((p) => ({ value: p.id, label: p.label })), [providers]);
   const current = providers.find((p) => p.id === model?.provider);
   const submit = () => {
@@ -76,7 +79,9 @@ export default function DesignHome(props: DesignHomeProps) {
               <ThemedSelect
                 aria-label="Proveedor"
                 value={model?.provider ?? ''}
-                onChange={(provider) => onModelChange({ provider, model: providers.find((p) => p.id === provider)?.default_model })}
+                onChange={(provider) =>
+                  onModelChange({ provider, model: providers.find((p) => p.id === provider)?.default_model })
+                }
                 options={options}
                 placeholder="Sin proveedor"
               />
@@ -87,25 +92,46 @@ export default function DesignHome(props: DesignHomeProps) {
                 onChange={(e) => model && onModelChange({ ...model, model: e.target.value })}
               />
             </div>
-            <button type="submit" className="ds-send" disabled={busy || !prompt.trim() || !model?.provider} aria-label="Enviar">
+            <button
+              type="submit"
+              className="ds-send"
+              disabled={busy || !prompt.trim() || !model?.provider}
+              aria-label="Enviar"
+            >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
             </button>
           </div>
         </form>
         <p className="ds-hint">Ctrl + Enter para enviar · incluye objetivo, contenido, estilo y formato</p>
-        {providers.length === 0 && <p className="ds-hint">No hay ningún proveedor con clave guardada. Añade una en Ajustes → IA.</p>}
-        {error && <p className="ds-error" role="alert">{error}</p>}
+        {providers.length === 0 && (
+          <p className="ds-hint">No hay ningún proveedor con clave guardada. Añade una en Ajustes → IA.</p>
+        )}
+        {error && (
+          <p className="ds-error" role="alert">
+            {error}
+          </p>
+        )}
         <div className="ds-brief">
           <div className="ds-seg" role="radiogroup" aria-label="Tipo de proyecto">
             {PROJECT_KINDS.map((item) => (
-              <button key={item.id} type="button" role="radio" aria-checked={kind === item.id} onClick={() => setKind(item.id)}>
+              <button
+                key={item.id}
+                type="button"
+                role="radio"
+                aria-checked={kind === item.id}
+                onClick={() => setKind(item.id)}
+              >
                 {item.label}
               </button>
             ))}
           </div>
           <div className="ds-seg" role="radiogroup" aria-label="Fidelidad">
-            <button type="button" role="radio" aria-checked={!sketch} onClick={() => setSketch(false)}>Alta fidelidad</button>
-            <button type="button" role="radio" aria-checked={sketch} onClick={() => setSketch(true)}>Boceto</button>
+            <button type="button" role="radio" aria-checked={!sketch} onClick={() => setSketch(false)}>
+              Alta fidelidad
+            </button>
+            <button type="button" role="radio" aria-checked={sketch} onClick={() => setSketch(true)}>
+              Boceto
+            </button>
           </div>
         </div>
       </section>
@@ -124,16 +150,33 @@ export default function DesignHome(props: DesignHomeProps) {
           <div className="ds-grid">
             {canvases.map((item) => (
               <article key={item.id} className="ds-card">
-                <button type="button" className="ds-card-open" onClick={() => props.onOpen(item.id)} aria-label={`Abrir ${item.name}`}>
+                <button
+                  type="button"
+                  className="ds-card-open"
+                  onClick={() => props.onOpen(item.id)}
+                  aria-label={`Abrir ${item.name}`}
+                >
                   {item.cover ? (
-                    <BoardThumb html={item.cover.html} w={item.cover.w} h={item.cover.h} title={`Portada de ${item.name}`} />
+                    <BoardThumb
+                      html={item.cover.html}
+                      w={item.cover.w}
+                      h={item.cover.h}
+                      title={`Portada de ${item.name}`}
+                    />
                   ) : (
                     <span className="ds-thumb ds-thumb-empty" aria-hidden="true" />
                   )}
                   <span className="ds-card-name">{item.name}</span>
-                  <span className="ds-card-meta">{item.boardCount} artboards · {when(item.updatedAt)}</span>
+                  <span className="ds-card-meta">
+                    {item.boardCount} artboards · {when(item.updatedAt)}
+                  </span>
                 </button>
-                <button type="button" className="ds-card-delete" onClick={() => props.onDelete(item)} aria-label={`Eliminar ${item.name}`}>
+                <button
+                  type="button"
+                  className="ds-card-delete"
+                  onClick={() => props.onDelete(item)}
+                  aria-label={`Eliminar ${item.name}`}
+                >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </article>
@@ -157,11 +200,21 @@ export default function DesignHome(props: DesignHomeProps) {
                     {item.boardCount} artboards · eliminado el {when(item.deletedAt)}
                     {left !== null && ` · se borra en ${left === 1 ? '1 día' : `${left} días`}`}
                   </span>
-                  <button type="button" className="ds-ghost" onClick={() => props.onRestoreDeleted?.(item)} aria-label={`Restaurar ${item.name}`}>
+                  <button
+                    type="button"
+                    className="ds-ghost"
+                    onClick={() => props.onRestoreDeleted?.(item)}
+                    aria-label={`Restaurar ${item.name}`}
+                  >
                     <RotateCcw className="h-3.5 w-3.5" />
                     Restaurar
                   </button>
-                  <button type="button" className="ds-ghost" onClick={() => props.onPurgeDeleted?.(item)} aria-label={`Eliminar definitivamente ${item.name}`}>
+                  <button
+                    type="button"
+                    className="ds-ghost"
+                    onClick={() => props.onPurgeDeleted?.(item)}
+                    aria-label={`Eliminar definitivamente ${item.name}`}
+                  >
                     <Trash2 className="h-3.5 w-3.5" />
                     Eliminar definitivamente
                   </button>

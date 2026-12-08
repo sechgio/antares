@@ -5,7 +5,14 @@ import type { CanvasLayer } from '../types';
 import { boxCss } from './fixtures';
 
 const layers = [
-  { id: 'a', type: 'text', name: 'a', value: 'Cliente Norte', pageIndex: 0, cssVars: boxCss('0mm', '0mm', '1mm', '1mm') },
+  {
+    id: 'a',
+    type: 'text',
+    name: 'a',
+    value: 'Cliente Norte',
+    pageIndex: 0,
+    cssVars: boxCss('0mm', '0mm', '1mm', '1mm'),
+  },
   { id: 'b', type: 'text', name: 'b', value: 'Norte', pageIndex: 1, cssVars: boxCss('0mm', '0mm', '1mm', '1mm') },
 ] as CanvasLayer[];
 
