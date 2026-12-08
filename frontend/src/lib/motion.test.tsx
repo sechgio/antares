@@ -1,7 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import { AnimatePresence } from 'framer-motion';
 import { useState } from 'react';
 import { expect, it } from 'vitest';
-import { AnimatePresence, motion } from './motion';
+import { motion } from './motion';
 
 function Panel({ open }: { open: boolean }) {
   return (

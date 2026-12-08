@@ -5,9 +5,11 @@ import PanelImageUploader from '../panel-aviso-corte/components/ImageUploader';
 import EvidenceImageUploader from '../evidencia-volanteo/components/ImageUploader';
 import PhotoManager from '../reportes-campo/components/PhotoManager';
 
-vi.mock('../../lib/motion', () => ({
+vi.mock('framer-motion', () => ({
   AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
   useReducedMotion: () => false,
+}));
+vi.mock('../../lib/motion', () => ({
   motion: {
     div: ({ children, ...props }: { children: ReactNode; [key: string]: unknown }) => <div {...props}>{children}</div>,
   },

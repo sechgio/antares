@@ -48,6 +48,10 @@ function strArray(value: unknown, minLength = 0, itemMinLength = 0): value is st
   return Array.isArray(value) && value.length >= minLength && value.every((item) => str(item, itemMinLength));
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
 export function parsePageAdjustments(input: unknown): PageAdjustments | null {
   if (!isRecord(input)) return null;
   const out: PageAdjustments = {};
@@ -55,7 +59,7 @@ export function parsePageAdjustments(input: unknown): PageAdjustments | null {
     if (!isRecord(inner)) return null;
     const cleanInner: Record<string, string | number> = {};
     for (const [innerKey, value] of Object.entries(inner)) {
-      if (typeof value === 'number') cleanInner[innerKey] = value;
+      if (isFiniteNumber(value)) cleanInner[innerKey] = value;
       else if (str(value, 0, 2000)) cleanInner[innerKey] = value;
       else return null;
     }
@@ -110,7 +114,7 @@ export function parseTablePanel(input: unknown): TablePanelProps | null {
   const rows: Array<Array<string | number | null>> = [];
   for (const row of input.rows) {
     if (!Array.isArray(row)) return null;
-    if (!row.every((cell) => typeof cell === 'string' || typeof cell === 'number' || cell === null)) return null;
+    if (!row.every((cell) => typeof cell === 'string' || isFiniteNumber(cell) || cell === null)) return null;
     rows.push([...row]);
   }
   const out: TablePanelProps = {

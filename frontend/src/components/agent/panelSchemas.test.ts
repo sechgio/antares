@@ -97,6 +97,11 @@ describe('panelSchemas', () => {
     expect(parseQuestionItems([{ id: 'a' }])).toBeNull();
   });
 
+  it.each([NaN, Infinity, -Infinity])('rechaza el número no finito %s en celdas y ajustes', (value) => {
+    expect(parseTablePanel({ columns: ['A'], rows: [[value]] })).toBeNull();
+    expect(parsePageAdjustments({ bloque: { size: value } })).toBeNull();
+  });
+
   it('valida el resultado de preguntas como record de strings', () => {
     expect(parseQuestionResult({ answers: { a: 'sí' } })).toEqual({
       answers: { a: 'sí' },

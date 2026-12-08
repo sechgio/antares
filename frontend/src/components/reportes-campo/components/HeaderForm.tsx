@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from '../../../lib/motion';
-import type { Variants } from '../../../lib/motion';
+import { AnimatePresence, useReducedMotion } from 'framer-motion';
+import { motion } from '../../../lib/motion';
+import type { Variants } from 'framer-motion';
 import { ChevronDown, Upload, X, FileText, MapPin, Briefcase, Image as ImageIcon, Minus, Plus, RotateCcw } from 'lucide-react';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import DatePicker from '../../ui/DatePicker';
