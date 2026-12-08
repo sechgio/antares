@@ -21,7 +21,6 @@ import { usePluginEnabled } from './plugins';
 import { KEEP_ALIVE_VIEWS, useKeepAliveViews } from './hooks/useKeepAliveViews';
 import { useAppNavigation } from './hooks/useAppNavigation';
 import { runStaggeredIdle } from './utils/staggeredIdle';
-import PreviewPanelView from './components/preview-panel/PreviewPanelView';
 
 const LoginScreen = React.lazy(() => import('./auth/LoginScreen'));
 const SettingsModal = React.lazy(() => import('./components/settings/SettingsModal'));
@@ -56,6 +55,7 @@ const PadronView = React.lazy(loadPadronView);
 const VolantesView = React.lazy(loadVolantesView);
 const ReportesCampoView = React.lazy(loadReportesCampoView);
 const ImageOptimizerView = React.lazy(loadImageOptimizerView);
+const PreviewPanelView = React.lazy(loadPreviewPanelView);
 const TechnicalReportsView = React.lazy(loadTechnicalReportsView);
 const InformesV2View = React.lazy(loadInformesV2View);
 const PanelAvisoCorteView = React.lazy(loadPanelAvisoCorteView);

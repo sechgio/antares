@@ -1,5 +1,5 @@
 import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderStaticHtml } from '../../../utils/staticMarkup';
 import { DEFAULT_CUADRANTE_LABEL, IMAGES_PER_PAGE } from '../constants';
 import SheetPreview from '../components/SheetPreview';
 import { PAGE_MARGIN_MM, TABLE_WIDTH_CM } from '../layout';
@@ -40,7 +40,7 @@ export function buildExportHtml(
       };
     });
 
-    return renderToStaticMarkup(
+    return renderStaticHtml(
       React.createElement(SheetPreview, {
         title,
         cuadrante: resolveCuadranteForPage(pageNum, cuadranteRanges),
