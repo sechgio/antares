@@ -910,7 +910,7 @@ export default function PreviewPanelView() {
                     onChange={(e) => setRequiresImages(e.target.checked)}
                     className="sr-only peer"
                   />
-                  <div className="w-7 h-3.5 bg-[var(--bg-base)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-[var(--text-on-accent)] after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--text-primary)] after:rounded-full after:h-2.5 after:w-2.5 after:transition-transform peer-checked:bg-[var(--accent-green)] border border-[var(--border-medium)]"></div>
+                  <div className="w-7 h-3.5 bg-[var(--bg-base)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-[var(--text-on-accent)] after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--text-primary)] after:rounded-full after:h-2.5 after:w-2.5 after:transition-transform peer-checked:bg-[var(--accent-primary)] border border-[var(--border-medium)]"></div>
                 </label>
               </div>
             </div>
@@ -922,7 +922,7 @@ export default function PreviewPanelView() {
             icon={<FileSpreadsheet size={12} />}
             badge={
               data.length > 0 ? (
-                <span className="text-2xs text-[var(--accent-green)] font-medium">
+                <span className="text-2xs text-[var(--text-muted)] font-medium tabular-nums">
                   {data.length}
                 </span>
               ) : null
@@ -1128,7 +1128,7 @@ export default function PreviewPanelView() {
             disabled={!idColumn || !requiresImages}
             badge={
               images.length > 0 ? (
-                <span className="text-2xs text-[var(--accent-green)] font-medium">
+                <span className="text-2xs text-[var(--text-muted)] font-medium tabular-nums">
                   {images.length}
                 </span>
               ) : null

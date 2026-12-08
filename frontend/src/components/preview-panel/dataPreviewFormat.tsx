@@ -62,31 +62,31 @@ export function renderStatusBadge(value: string, query = '') {
   const normalized = value.trim().toUpperCase();
   if (['ATENDIDO', 'COMPLETO', 'COMPLETADO', 'EJECUTADO', 'FINALIZADO', 'OK', 'APROBADO', 'ACTIVO'].includes(normalized)) {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-2xs font-semibold bg-[color:color-mix(in_srgb,var(--accent-green)_15%,transparent)] text-[var(--accent-green)] whitespace-nowrap">
-        <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-green)]" />
-        <HighlightMatch text={value} query={query} />
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 max-w-full rounded-md text-2xs font-semibold bg-[color:color-mix(in_srgb,var(--accent-green)_15%,transparent)] text-[var(--accent-green)] whitespace-nowrap">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-green)]" />
+        <span className="min-w-0 truncate"><HighlightMatch text={value} query={query} /></span>
       </span>
     );
   }
   if (['PENDIENTE', 'EN PROCESO', 'EN CURSO', 'INICIADO', 'ASIGNADO', 'REVISION', 'EN ESPERA'].includes(normalized)) {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-2xs font-semibold bg-[color:color-mix(in_srgb,var(--accent-yellow)_15%,transparent)] text-[var(--accent-yellow)] whitespace-nowrap">
-        <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-yellow)]" />
-        <HighlightMatch text={value} query={query} />
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 max-w-full rounded-md text-2xs font-semibold bg-[color:color-mix(in_srgb,var(--accent-yellow)_15%,transparent)] text-[var(--accent-yellow)] whitespace-nowrap">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-yellow)]" />
+        <span className="min-w-0 truncate"><HighlightMatch text={value} query={query} /></span>
       </span>
     );
   }
   if (['CANCELADO', 'ANULADO', 'RECHAZADO', 'NO ATENDIDO', 'URGENTE', 'ERROR', 'BAJA'].includes(normalized)) {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-2xs font-semibold bg-[color:color-mix(in_srgb,var(--accent-red)_15%,transparent)] text-[var(--accent-red)] whitespace-nowrap">
-        <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-red)]" />
-        <HighlightMatch text={value} query={query} />
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 max-w-full rounded-md text-2xs font-semibold bg-[color:color-mix(in_srgb,var(--accent-red)_15%,transparent)] text-[var(--accent-red)] whitespace-nowrap">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-red)]" />
+        <span className="min-w-0 truncate"><HighlightMatch text={value} query={query} /></span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-2xs font-medium bg-[var(--bg-elevated)] text-[var(--text-secondary)] whitespace-nowrap">
-      <HighlightMatch text={value} query={query} />
+    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 max-w-full rounded-md text-2xs font-medium bg-[var(--bg-elevated)] text-[var(--text-secondary)] whitespace-nowrap">
+      <span className="min-w-0 truncate"><HighlightMatch text={value} query={query} /></span>
     </span>
   );
 }

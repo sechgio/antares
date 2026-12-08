@@ -770,7 +770,7 @@ export default function ImageOptimizer() {
             <Button variant="none" size="none"
               onClick={() => handleProcessScope(activeScope)}
               disabled={isProcessing || stats.includedCount === 0}
-              className={`${toolbarBtn} bg-[var(--text-primary)] font-semibold text-[var(--bg-base)] hover:opacity-90 disabled:opacity-30`}
+              className={`${toolbarBtn} bg-[var(--accent-primary)] font-semibold text-[var(--text-on-accent)] hover:bg-[var(--accent-primary-hover)] disabled:bg-[var(--bg-input)] disabled:text-[var(--text-muted)] disabled:opacity-100`}
             >
               {isProcessing ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
               {primaryActionLabel}

@@ -4,9 +4,10 @@ import Input from '../ui/Input';
 import ThemedSelect from '../ui/ThemedSelect';
 import Toggle from '../ui/Toggle';
 import type { DBRecord, MappingResult, PreviewItem } from '../../types';
-import { PencilLine, Tags, Database, ArrowRight, AlertTriangle } from 'lucide-react';
+import { PencilLine, Tags, Database, ArrowRight, AlertTriangle, Film } from 'lucide-react';
 import { fileNameFromPath } from './helpers';
 import Button from '@/components/ui/Button';
+import { choiceClass } from './choiceStyles';
 
 interface RenameCardProps {
   files: string[];
@@ -39,6 +40,8 @@ interface RenameCardProps {
   wordSeparator?: string;
   onWordSeparatorChange?: (sep: string) => void;
 }
+
+const STEP_NUMBER = 'w-4 shrink-0 text-center text-sm font-medium tabular-nums text-[var(--text-muted)]';
 
 const RESERVED_PATTERN_KEYS = new Set(['seq', 'ext', 'sep']);
 
@@ -222,7 +225,7 @@ export default function RenameCard(props: RenameCardProps) {
   const variableFields = hasCatalog ? dbColumns : fields;
 
   const separatorButtons = (
-    <div className="flex gap-2">
+    <div className="grid grid-cols-2 gap-1.5">
       {[
         { id: '_', label: 'Guion bajo (_)' },
         { id: '-', label: 'Guion medio (-)' },
@@ -232,11 +235,8 @@ export default function RenameCard(props: RenameCardProps) {
         <Button variant="none" size="none"
           key={sep.id || 'none'}
           onClick={() => changeSeparator(sep.id)}
-          className={`flex-1 py-2 rounded-lg border text-sm font-medium transition ${
-            wordSeparator === sep.id
-              ? 'bg-[color:color-mix(in_srgb,var(--accent-secondary)_20%,transparent)] text-[var(--accent-secondary)] border-[color:color-mix(in_srgb,var(--accent-secondary)_40%,transparent)]'
-              : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-medium)]'
-          }`}
+          aria-pressed={wordSeparator === sep.id}
+          className={`min-w-0 truncate rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors duration-150 ${choiceClass(wordSeparator === sep.id)}`}
         >
           {sep.label}
         </Button>
@@ -245,15 +245,16 @@ export default function RenameCard(props: RenameCardProps) {
   );
 
   return (
-    <Card className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[color:color-mix(in_srgb,var(--accent-secondary)_10%,transparent)] text-[var(--accent-secondary)]">
-            <Tags className="h-5 w-5" />
-          </div>
+    <Card padding="none" className="space-y-4 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Tags className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
           <div className="min-w-0">
-            <span className="block text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">Renombrado</span>
-            <span className="text-base font-medium text-[var(--text-primary)] truncate block">
+            <h3 className="text-base font-semibold text-[var(--text-primary)]">Renombrado</h3>
+            <span
+              className={`block truncate text-sm ${usarRename ? 'font-mono text-[var(--text-secondary)]' : 'text-[var(--text-muted)]'}`}
+              title={usarRename ? displayExample : undefined}
+            >
               {usarRename ? displayExample : 'Mantener nombres originales'}
             </span>
           </div>
@@ -266,7 +267,7 @@ export default function RenameCard(props: RenameCardProps) {
       </div>
 
       {usarRename && (
-        <div className="space-y-6">
+        <div className="space-y-5">
           {previewTruncated && (
             <div className="flex items-center gap-2 rounded-lg border border-[color:color-mix(in_srgb,var(--accent-yellow)_30%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-yellow)_10%,transparent)] px-3 py-2 text-xs text-[var(--accent-yellow)]">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
@@ -392,7 +393,7 @@ export default function RenameCard(props: RenameCardProps) {
             <>
               <div className="space-y-2.5">
                 <div className="flex items-center gap-2">
-                  <div className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-primary)] text-[var(--text-on-accent)] text-2xs font-semibold">1</div>
+                  <span className={STEP_NUMBER}>1</span>
                   <label className="text-sm font-semibold text-[var(--text-primary)]">¿Qué columna identifica a tus archivos?</label>
                 </div>
                 <div className="grid grid-cols-1 gap-2">
@@ -414,10 +415,10 @@ export default function RenameCard(props: RenameCardProps) {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-5">
                 <div className="space-y-3">
                   <div className="flex items-center gap-2">
-                    <div className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-primary)] text-[var(--text-on-accent)] text-2xs font-semibold">2</div>
+                    <span className={STEP_NUMBER}>2</span>
                     <label className="text-sm font-semibold text-[var(--text-primary)]">Columna renombre</label>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -427,11 +428,8 @@ export default function RenameCard(props: RenameCardProps) {
                         <Button variant="none" size="none"
                           key={col}
                           onClick={() => toggleCol(col)}
-                          className={`px-3 py-2 rounded-lg border text-sm font-medium transition ${
-                            active
-                              ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)] border-[var(--accent-primary)] shadow-sm'
-                              : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-medium)]'
-                          }`}
+                          aria-pressed={active}
+                          className={`max-w-full truncate rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors duration-150 ${choiceClass(active)}`}
                         >
                           {col}
                         </Button>
@@ -442,10 +440,10 @@ export default function RenameCard(props: RenameCardProps) {
 
                 <div className="space-y-3">
                   <div className="flex items-center gap-2">
-                    <div className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-primary)] text-[var(--text-on-accent)] text-2xs font-semibold">3</div>
+                    <span className={STEP_NUMBER}>3</span>
                     <label className="text-sm font-semibold text-[var(--text-primary)]">Secuencia</label>
                   </div>
-                  <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--bg-elevated)_40%,transparent)] p-3">
+                  <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs text-[var(--text-secondary)]">Incluir número</span>
                       <Toggle checked={usesSeq} onChange={toggleSeq} aria-label="Incluir número en el nombre" />
@@ -486,7 +484,7 @@ export default function RenameCard(props: RenameCardProps) {
 
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
-                  <div className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-primary)] text-[var(--text-on-accent)] text-2xs font-semibold">4</div>
+                  <span className={STEP_NUMBER}>4</span>
                   <label className="text-sm font-semibold text-[var(--text-primary)]">Separador</label>
                 </div>
                 {separatorButtons}
@@ -494,10 +492,10 @@ export default function RenameCard(props: RenameCardProps) {
             </>
           )}
 
-          <div className="pt-2">
+          <div>
             <Button variant="none" size="none"
               onClick={() => setShowAdvanced(!showAdvanced)}
-              className="flex items-center gap-1.5 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--accent-text)] transition-colors"
+              className="flex items-center gap-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
             >
               <PencilLine className="h-3.5 w-3.5" />
               {showAdvanced ? 'Ocultar editor avanzado' : 'Editor avanzado (expertos)'}
@@ -505,14 +503,14 @@ export default function RenameCard(props: RenameCardProps) {
           </div>
 
           {showAdvanced && (
-            <div className="space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--bg-elevated)_30%,transparent)] p-4 animate-fade-in">
+            <div className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 animate-fade-in">
               <div className="space-y-2">
                 <label className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">Patrón personalizado</label>
                 <Input
                   value={patron}
                   onChange={(e) => onPatronChange(e.target.value)}
                   placeholder="{codigo}{sep}{nombre}{ext}"
-                  className="font-mono text-base"
+                  className="w-full font-mono text-base"
                 />
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -520,7 +518,7 @@ export default function RenameCard(props: RenameCardProps) {
                   <Button variant="none" size="none"
                     key={f}
                     onClick={() => onInsertVar(`{${f}}`)}
-                    className="px-2 py-1 rounded-sm bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-2xs font-mono"
+                    className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-2xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-medium)] hover:text-[var(--text-primary)]"
                   >
                     {`{${f}}`}
                   </Button>
@@ -539,9 +537,10 @@ export default function RenameCard(props: RenameCardProps) {
       )}
 
       {hasVideos && (
-        <div className="rounded-lg border border-[color:color-mix(in_srgb,var(--accent-blue)_25%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-blue)_10%,transparent)] px-3 py-2">
-          <p className="text-xs font-medium text-[var(--accent-blue)] text-center">💡 Los videos conservan su extensión original</p>
-        </div>
+        <p className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+          <Film className="h-3.5 w-3.5 shrink-0 text-[var(--accent-yellow)]" />
+          Los videos conservan su extensión original
+        </p>
       )}
     </Card>
   );

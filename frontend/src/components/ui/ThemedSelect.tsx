@@ -208,7 +208,9 @@ export default function ThemedSelect({
             : 'bg-[var(--bg-input)] border-[var(--border-control)] hover:border-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary-glow)]'
         } ${disabled ? '' : 'cursor-pointer'} ${triggerClassName ?? ''}`}
       >
-        <span className="truncate text-[var(--text-primary)]">{selected?.label ?? placeholder ?? value}</span>
+        <span className={`truncate ${selected ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}`}>
+          {selected?.label ?? placeholder ?? value}
+        </span>
         <ChevronDown
           className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
             isOpen ? 'rotate-180 text-[var(--accent-text)]' : 'text-[var(--text-muted)]'

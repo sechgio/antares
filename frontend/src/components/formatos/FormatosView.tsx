@@ -747,7 +747,7 @@ export default function FormatosView() {
 
         <div className="relative z-10 flex h-11 items-center justify-between px-6 border-b border-[var(--border-subtle)]">
           <div className="flex min-w-0 items-center gap-2.5">
-            <ScanLine size={14} className="shrink-0 text-[var(--accent-text)]" />
+            <ScanLine size={14} className="shrink-0 text-[var(--text-muted)]" />
             <span
               className="truncate whitespace-nowrap text-2xs tracking-eyebrow uppercase text-[var(--text-muted)] font-semibold"
               style={{ fontFamily: 'var(--app-code-font)' }}
@@ -763,7 +763,7 @@ export default function FormatosView() {
               className="order-last flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-2.5 py-1 bg-[var(--bg-elevated)]"
               style={{ fontFamily: 'var(--app-code-font)' }}
             >
-              <FileText size={12} className="text-[var(--accent-text)]" />
+              <FileText size={12} className="text-[var(--text-muted)]" />
               <span className="text-2xs font-semibold tracking-eyebrow uppercase text-[var(--text-secondary)]">
                 FORMATOS PDF
               </span>
@@ -775,7 +775,7 @@ export default function FormatosView() {
                     variant="none"
                     size="none"
                     onClick={() => setZoom((z) => clampZoom(z - zoomStep))}
-                    className="w-4 h-4 rounded-sm bg-[var(--bg-base)] hover:bg-[var(--bg-input)] text-[var(--accent-text)] text-2xs font-semibold flex items-center justify-center transition-colors leading-none"
+                    className="w-4 h-4 rounded-sm bg-[var(--bg-base)] hover:bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-2xs font-semibold flex items-center justify-center transition-colors leading-none"
                   >
                     −
                   </Button>
@@ -810,14 +810,14 @@ export default function FormatosView() {
                         setZoom((z) => clampZoom(z - zoomStep));
                       }
                     }}
-                    className="w-[38px] text-center text-2xs text-[var(--accent-text)] font-medium bg-transparent outline-none border-b border-transparent hover:border-[var(--border-medium)] focus:border-[var(--accent-primary)] transition-colors"
+                    className="w-[38px] text-center text-2xs text-[var(--text-primary)] tabular-nums font-medium bg-transparent outline-none border-b border-transparent hover:border-[var(--border-medium)] focus:border-[var(--accent-primary)] transition-colors"
                     title={`Zoom (${ZOOM_MIN}–${ZOOM_MAX}%)`}
                   />
                   <Button
                     variant="none"
                     size="none"
                     onClick={() => setZoom((z) => clampZoom(z + zoomStep))}
-                    className="w-4 h-4 rounded-sm bg-[var(--bg-base)] hover:bg-[var(--bg-input)] text-[var(--accent-text)] text-2xs font-semibold flex items-center justify-center transition-colors leading-none"
+                    className="w-4 h-4 rounded-sm bg-[var(--bg-base)] hover:bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-2xs font-semibold flex items-center justify-center transition-colors leading-none"
                   >
                     +
                   </Button>
@@ -863,12 +863,12 @@ export default function FormatosView() {
               </span>
             </div>
             <div
-              className={`flex items-center gap-1.5 border border-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)] rounded-sm px-2.5 py-1 bg-[var(--accent-primary)]/[0.04]${previewPillsClass}`}
+              className={`flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-2.5 py-1 bg-[var(--bg-elevated)]${previewPillsClass}`}
               aria-hidden={!previewPillsShown}
               style={{ fontFamily: 'var(--app-code-font)' }}
             >
-              <Layers size={12} className="text-[var(--accent-text)]" />
-              <span className="text-2xs font-medium text-[var(--accent-text)] tracking-eyebrow">
+              <Layers size={12} className="text-[var(--text-muted)]" />
+              <span className="text-2xs font-medium text-[var(--text-primary)] tracking-eyebrow">
                 {isCapped
                   ? `${MAX_PREVIEW_PAGES} / ${previewTotal}`
                   : previewPagesShown}{" "}
@@ -1157,7 +1157,7 @@ export default function FormatosView() {
                       style={{ fontFamily: 'var(--app-code-font)' }}
                     />
                     <span
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-[var(--accent-text)] tracking-eyebrow pointer-events-none"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-[var(--text-muted)] tracking-eyebrow pointer-events-none"
                       style={{ fontFamily: 'var(--app-code-font)' }}
                     >
                       {pad(desde, padLen)}
@@ -1194,7 +1194,7 @@ export default function FormatosView() {
                       style={{ fontFamily: 'var(--app-code-font)' }}
                     />
                     <span
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-[var(--accent-text)] tracking-eyebrow pointer-events-none"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-[var(--text-muted)] tracking-eyebrow pointer-events-none"
                       style={{ fontFamily: 'var(--app-code-font)' }}
                     >
                       {pad(hasta, padLen)}
@@ -1227,7 +1227,7 @@ export default function FormatosView() {
                     valueClass={
                       total > maxPages
                         ? "text-[var(--accent-red)]"
-                        : "text-[var(--accent-text)]"
+                        : undefined
                     }
                   />
                   <Row
