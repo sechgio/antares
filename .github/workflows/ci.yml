@@ -12,6 +12,11 @@ on:
         description: Run the agent evaluation with the OpenAI provider
         type: boolean
         default: false
+      ci_profile:
+        description: Run a CI performance experiment without changing the required checks
+        type: choice
+        options: [none, backend-workers, electron-cache]
+        default: none
 
 permissions:
   contents: read
@@ -76,10 +81,28 @@ jobs:
         with:
           persist-credentials: false
           filter: blob:none
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '1' }}
+
+      - name: Verify the PR merge commit parents
+        if: github.event_name == 'pull_request'
+        id: merge-parents
+        env:
+          CI_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci-affected.js --probe-pr-merge
+
+      - name: Checkout full history when the PR merge base cannot be verified
+        if: github.event_name == 'pull_request' && steps.merge-parents.outputs.base == ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          filter: blob:none
+          fetch-depth: 0
 
       - name: Select affected jobs
         id: affected
+        env:
+          CI_VERIFIED_PR_BASE: ${{ steps.merge-parents.outputs.base }}
         run: node scripts/ci-affected.js
 
       - name: Set Node dev audit rollout phase
@@ -220,6 +243,11 @@ jobs:
         timeout-minutes: 3
 
       - name: Build frontend and check budgets
+        if: needs.changes.outputs.typecheck == 'true'
+        run: node scripts/with-budget.js 120 -- bun run --cwd frontend build:assets
+
+      - name: Build frontend with typecheck when it is not selected separately
+        if: needs.changes.outputs.typecheck != 'true'
         run: node scripts/with-budget.js 120 -- bun run build:frontend
 
   contracts:
@@ -266,6 +294,7 @@ jobs:
         uses: ./.github/actions/setup-ci
         with:
           frontend: 'true'
+          report-cache: ${{ github.event_name == 'workflow_dispatch' && inputs.ci_profile == 'electron-cache' && 'true' || 'false' }}
         timeout-minutes: 3
 
       - name: Run Electron and turns suites
@@ -485,9 +514,88 @@ jobs:
         run: ./scripts/install-ci-pango.ps1
 
       - name: Run backend, stress, and scalability tests
+        id: backend-tests
         env:
-          PYTEST_ADDOPTS: "-m 'not slow or ci_stress' --dist=worksteal"
+          PYTEST_ADDOPTS: "-m 'not slow or ci_stress' --dist=worksteal --durations=25 --junitxml=.pytest_cache/ci-backend.xml"
         run: node scripts/with-budget.js 300 -- node scripts/run-test-suites.js backend
+
+      - name: Upload backend test diagnostics
+        continue-on-error: true
+        if: ${{ !cancelled() && (steps.backend-tests.outcome == 'success' || steps.backend-tests.outcome == 'failure') }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: backend-pytest-junit
+          path: backend/.pytest_cache/ci-backend.xml
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: warn
+
+  profile-backend-workers:
+    name: Compare backend pytest workers (Windows)
+    if: github.event_name == 'workflow_dispatch' && inputs.ci_profile == 'backend-workers'
+    runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-8vcpu-windows-2025' || 'windows-latest' }}
+    timeout-minutes: 27
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          filter: blob:none
+
+      - name: Setup backend toolchain
+        uses: ./.github/actions/setup-ci
+        with:
+          root: 'false'
+          frontend: 'false'
+
+      - name: Install and validate Pango
+        shell: pwsh
+        run: ./scripts/install-ci-pango.ps1
+
+      - name: Compare four and six workers on the same runner
+        run: python scripts/benchmark-ci-backend.py
+
+      - name: Upload comparable backend results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ci-workers-comparison
+          path: |
+            backend/.pytest_cache/ci-workers-*.xml
+            backend/.pytest_cache/ci-workers-summary.json
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: warn
+
+  profile-electron-cache:
+    name: Try package-store caching for Electron (Windows)
+    if: github.event_name == 'workflow_dispatch' && inputs.ci_profile == 'electron-cache'
+    runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-8vcpu-windows-2025' || 'windows-latest' }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          filter: blob:none
+        timeout-minutes: 2
+
+      - name: Setup Electron test toolchain using locked installs
+        uses: ./.github/actions/setup-ci
+        with:
+          frontend: 'true'
+          cache-strategy: stores
+          report-cache: 'true'
+
+      - name: Run Electron and turns suites
+        shell: bash
+        run: >-
+          node scripts/with-budget.js 200 -- node scripts/run-test-suites.js electron &&
+          node scripts/with-budget.js 60 -- node scripts/run-test-suites.js turns
+
+      - name: Require the agent evaluation to meet its threshold
+        if: ${{ !cancelled() }}
+        run: node scripts/agent-eval.js --mock --timeout 30
 
   verify:
     name: Lint, audit, and test (Windows)
@@ -520,12 +628,6 @@ jobs:
           GATE_FRONTEND: ${{ needs.changes.outputs.frontend }}
           GATE_BACKEND: ${{ needs.changes.outputs.backend }}
         run: |
-          if ($env:CHANGES_RESULT -ne 'success') { throw "changes job ended with: $env:CHANGES_RESULT" }
-          if ($env:GITLEAKS_RESULT -ne 'success') { throw "gitleaks job ended with: $env:GITLEAKS_RESULT" }
-          if ($env:LINT_RESULT -ne 'success') { throw "lint job ended with: $env:LINT_RESULT" }
-          if ($env:NODE_DEV_AUDIT_ADVISORY -ne 'true' -and $env:NODE_DEV_AUDIT_RESULT -ne 'success') {
-            throw "node-dev-audit job ended with: $env:NODE_DEV_AUDIT_RESULT"
-          }
           $selected = [ordered]@{
             typecheck = @($env:GATE_TYPECHECK, $env:TYPECHECK_RESULT)
             build = @($env:GATE_BUILD, $env:BUILD_RESULT)
@@ -537,12 +639,41 @@ jobs:
             'frontend shard 4' = @($env:GATE_FRONTEND, $env:FRONTEND_SHARD_4_RESULT)
             backend = @($env:GATE_BACKEND, $env:BACKEND_RESULT)
           }
+          if ($env:GITHUB_STEP_SUMMARY) {
+            $rows = [ordered]@{
+              changes = @('required', $env:CHANGES_RESULT)
+              gitleaks = @('required', $env:GITLEAKS_RESULT)
+              lint = @('required', $env:LINT_RESULT)
+              'node-dev-audit' = @("advisory=$env:NODE_DEV_AUDIT_ADVISORY", $env:NODE_DEV_AUDIT_RESULT)
+            }
+            foreach ($name in $selected.Keys) { $rows.Add($name, $selected[$name]) }
+            $report = @('### CI job results', '', '| Job | Selection | Result |', '| --- | --- | --- |')
+            foreach ($name in $rows.Keys) {
+              $gate, $result = $rows[$name]
+              if ($gate -cnotin @('required', 'advisory=true', 'advisory=false', 'true', 'false')) { $gate = 'invalid' }
+              if ($result -cnotin @('success', 'failure', 'cancelled', 'skipped')) { $result = 'missing or invalid' }
+              $report += "| $name | $gate | $result |"
+            }
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $report -ErrorAction Continue
+          }
+          if ($env:CHANGES_RESULT -ne 'success') { throw "changes job ended with: $env:CHANGES_RESULT" }
+          if ($env:GITLEAKS_RESULT -ne 'success') { throw "gitleaks job ended with: $env:GITLEAKS_RESULT" }
+          if ($env:LINT_RESULT -ne 'success') { throw "lint job ended with: $env:LINT_RESULT" }
+          if ($env:NODE_DEV_AUDIT_ADVISORY -cnotin @('true', 'false')) {
+            throw 'Missing or invalid Node dev audit phase (expected true or false).'
+          }
+          if ($env:NODE_DEV_AUDIT_ADVISORY -ceq 'false' -and $env:NODE_DEV_AUDIT_RESULT -ne 'success') {
+            throw "node-dev-audit job ended with: $env:NODE_DEV_AUDIT_RESULT"
+          }
           foreach ($name in $selected.Keys) {
             $gate, $result = $selected[$name]
-            if ($gate -eq 'true' -and $result -ne 'success') {
+            if ($gate -cnotin @('true', 'false')) {
+              throw "Missing or invalid selection for '$name' (expected true or false)."
+            }
+            if ($gate -ceq 'true' -and $result -ne 'success') {
               throw "Selected job '$name' ended with: $result"
             }
-            if ($gate -ne 'true' -and $result -ne 'success' -and $result -ne 'skipped') {
+            if ($gate -ceq 'false' -and $result -ne 'success' -and $result -ne 'skipped') {
               throw "Unselected job '$name' ended with: $result"
             }
           }
