@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useState, type ComponentType, type KeyboardEvent, type ReactNode, type RefCallback } from 'react';
-import { AppWindow, ArrowDown, ArrowRight, ArrowUp, Check, Copy, ExternalLink, Maximize2, Save, Search, Table2, X, type LucideIcon } from 'lucide-react';
+import { AppWindow, ArrowDown, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Maximize2, Save, Search, Table2, X, type LucideIcon } from 'lucide-react';
 import { agentApi, type AgentPanel, type AgentPanelResponse } from '../../api/agentApi';
 import { useToast } from '../../hooks/useToast';
 import { errorMessage } from '../../utils/errors';
@@ -22,7 +22,7 @@ import {
 export type PanelRespond = (panel: AgentPanel, response: AgentPanelResponse) => Promise<void>;
 type PanelViewProps<P> = { panel: AgentPanel; props: P; sessionId: string; onRespond: PanelRespond };
 
-const TABLE_ROW_LIMIT = 500;
+const TABLE_PAGE_ROWS = 50;
 const TABLE_PREVIEW_ROWS = 8;
 const NUMBER = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
 const COLLATOR = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
@@ -200,7 +200,7 @@ function DataTable({ columns, rows, numeric, limit, sort, onSort }: {
     <thead><tr>{columns.map((column, cell) => {
       const dir = sort?.column === cell ? sort.dir : null;
       const Arrow = dir === 'desc' ? ArrowDown : ArrowUp;
-      return <th key={column} className={numeric[cell] ? 'is-numeric' : undefined}
+      return <th key={cell} className={numeric[cell] ? 'is-numeric' : undefined}
         aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : undefined}>
         <button type="button" className="agent-panel__sort" onClick={() => onSort(cell)}>
           {column}<Arrow size={11} aria-hidden="true" className={dir ? undefined : 'is-idle'} />
@@ -208,9 +208,9 @@ function DataTable({ columns, rows, numeric, limit, sort, onSort }: {
       </th>;
     })}</tr></thead>
     <tbody>{rows.slice(0, limit).map((row, index) => <tr key={index}>
-      {columns.map((column, cell) => {
+      {columns.map((_, cell) => {
         const value = row[cell];
-        return <td key={column} className={[numeric[cell] && 'is-numeric', value === null && 'is-empty'].filter(Boolean).join(' ') || undefined}>
+        return <td key={cell} className={[numeric[cell] && 'is-numeric', value === null && 'is-empty'].filter(Boolean).join(' ') || undefined}>
           {value === null ? '—' : typeof value === 'number' ? NUMBER.format(value) : value}
         </td>;
       })}
@@ -221,6 +221,7 @@ function DataTable({ columns, rows, numeric, limit, sort, onSort }: {
 export function TablePanel({ props, onCloseFull }: { props: TablePanelProps; onCloseFull?: () => void }) {
   const [query, setQuery] = useState('');
   const [full, setFull] = useState(false);
+  const [page, setPage] = useState(0);
   const [sort, setSort] = useState<TableSort>(null);
   const [copied, setCopied] = useState(false);
   const rows = useMemo(() => {
@@ -228,8 +229,11 @@ export function TablePanel({ props, onCloseFull }: { props: TablePanelProps; onC
     const filtered = needle ? props.rows.filter((row) => row.some((cell) => String(cell ?? '').toLocaleLowerCase('es').includes(needle))) : props.rows;
     return sort ? [...filtered].sort((a, b) => compareCells(a[sort.column] ?? null, b[sort.column] ?? null, sort.dir)) : filtered;
   }, [props.rows, query, sort]);
-  const onSort = (column: number) => setSort((current) => current?.column !== column ? { column, dir: 'asc' }
-    : current.dir === 'asc' ? { column, dir: 'desc' } : null);
+  const onSort = (column: number) => {
+    setPage(0);
+    setSort((current) => current?.column !== column ? { column, dir: 'asc' }
+      : current.dir === 'asc' ? { column, dir: 'desc' } : null);
+  };
   const copyRows = () => {
     void navigator.clipboard?.writeText(tableTsv(props.columns, rows)).then(() => {
       setCopied(true);
@@ -241,20 +245,29 @@ export function TablePanel({ props, onCloseFull }: { props: TablePanelProps; onC
     {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
   </button>;
   const title = props.title || 'Tabla';
-  const numeric = props.columns.map((_, cell) => props.rows.some((row) => typeof row[cell] === 'number')
-    && props.rows.every((row) => row[cell] === null || typeof row[cell] === 'number'));
+  const numeric = useMemo(() => props.columns.map((_, cell) => props.rows.some((row) => typeof row[cell] === 'number')
+    && props.rows.every((row) => row[cell] === null || typeof row[cell] === 'number')), [props.columns, props.rows]);
+  const lastPage = Math.max(0, Math.ceil(rows.length / TABLE_PAGE_ROWS) - 1);
+  const shownPage = Math.min(page, lastPage);
+  const start = shownPage * TABLE_PAGE_ROWS;
   const search = <label className="agent-panel__search">
     <Search size={12} aria-hidden="true" />
-    <input aria-label="Filtrar filas" value={query} placeholder="Filtrar…" onChange={(event) => setQuery(event.target.value)} />
+    <input aria-label="Filtrar filas" value={query} placeholder="Filtrar…" onChange={(event) => { setPage(0); setQuery(event.target.value); }} />
   </label>;
   const empty = rows.length === 0 && <p className="agent-panel__note">Ninguna fila coincide con «{query.trim()}».</p>;
   const count = <span className="agent-panel__meta">{rows.length} de {props.rows.length}</span>;
   const viewer = (full || onCloseFull) && <PanelViewer title={title} icon={Table2} onClose={onCloseFull ?? (() => setFull(false))}>
     <div className="agent-panel-viewer__content">
       <div className="agent-panel__head"><p className="agent-panel__title">{title}{count}</p>{search}{copy}</div>
-      <div className="agent-panel__table is-full"><DataTable columns={props.columns} rows={rows} numeric={numeric} limit={TABLE_ROW_LIMIT} sort={sort} onSort={onSort} /></div>
+      <div className="agent-panel__table is-full"><DataTable columns={props.columns} rows={rows.slice(start, start + TABLE_PAGE_ROWS)} numeric={numeric} limit={TABLE_PAGE_ROWS} sort={sort} onSort={onSort} /></div>
       {empty}
-      {rows.length > TABLE_ROW_LIMIT && <p className="agent-panel__note">Mostrando {TABLE_ROW_LIMIT} de {rows.length} filas; filtra para acotar.</p>}
+      {lastPage > 0 && <nav aria-label="Paginación de filas" className="mt-2 flex flex-wrap items-center gap-2">
+        <button type="button" className="agent-panel__tool" disabled={shownPage === 0}
+          aria-label="Filas anteriores" onClick={() => setPage(shownPage - 1)}><ChevronLeft size={14} aria-hidden="true" /></button>
+        <span role="status" className="agent-panel__meta">{start + 1}–{Math.min(start + TABLE_PAGE_ROWS, rows.length)} de {rows.length}</span>
+        <button type="button" className="agent-panel__tool" disabled={shownPage === lastPage}
+          aria-label="Filas siguientes" onClick={() => setPage(shownPage + 1)}><ChevronRight size={14} aria-hidden="true" /></button>
+      </nav>}
     </div>
   </PanelViewer>;
   if (onCloseFull) return viewer;

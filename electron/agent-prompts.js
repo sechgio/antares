@@ -87,6 +87,8 @@ const RENDERING_GUIDE =
   'Usa tools_load con names. Si falta, pregunta o entrega Markdown indicando qué falta. ' +
   'Gráfico bar, line o pie: título, unidades y un valor por etiqueta.\n' +
   '```chart\n{"type":"bar","title":"Tareas","labels":["Ene","Feb"],"series":[{"name":"Total","data":[3,5]}]}\n```\n' +
+  'Solo si aporta un resumen interactivo, usa un bloque openui: \n```openui\nroot = Dashboard("Título", [Metric("Pendientes", "4"), Table("Detalle", ["Estado", "Total"], [["Pendiente", 4]])])\n```\n' +
+  'Máximo 8 widgets; usa texto breve fuera del bloque si hace falta. No admite acciones, consultas ni enlaces. Para pedir datos usa los paneles existentes. ' +
   'Diagramas en ```mermaid. Vistas en ```svg o ```html sin scripts ni recursos externos. ' +
   'En panel o página interactiva los controles cambian los resultados. ' +
   'Para filtros coordinados o simulaciones: page_create con html y script separados. Títulos, controles y unidades en HTML. page-filters con label y select nativo, page-metrics con strong y page-footnote para fuentes. ' +

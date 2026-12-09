@@ -169,6 +169,8 @@ const cases = {
     assert.match(guide, /ancho estrecho.*leyendas y tablas.*debajo del gráfico/);
     assert.match(guide, /Verifica menú abierto, contraste claro y oscuro, estado vacío y restablecimiento/);
     assert.match(guide, /```mermaid.*```svg.*```html/);
+    assert.match(guide, /```openui\nroot = Dashboard\("[^"]+", \[Metric\([^\n]+\n```/);
+    assert.match(guide, /No admite acciones, consultas ni enlaces/);
     const chart = guide.match(/```chart\n([^\n]+)\n```/)?.[1];
     assert(chart, 'el ejemplo usa un bloque completo que el chat puede renderizar');
     assert.deepEqual(parseChartSpec(chart)?.series[0].data, [3, 5]);

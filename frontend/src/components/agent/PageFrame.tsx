@@ -35,6 +35,7 @@ export function useAgentPageFrame(
   onAdjustments?: (values: PageAdjustments) => void,
 ): { clipSeat: RefCallback<HTMLDivElement>; viewerSeat: RefCallback<HTMLDivElement> } {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const measuredHeight = useRef<number | null>(null);
   const clipRef = useRef<HTMLDivElement | null>(null);
   const viewerRef = useRef<HTMLDivElement | null>(null);
   const urlRef = useRef(url);
@@ -75,6 +76,7 @@ export function useAgentPageFrame(
   const drop = () => {
     frameRef.current?.remove();
     frameRef.current = null;
+    measuredHeight.current = null;
   };
   // A new callback identity makes React pass null, and drop() reloads the page.
   // React 19 detaches the ref before removeChild, so viewerSeat(null) is the
@@ -98,6 +100,7 @@ export function useAgentPageFrame(
   useEffect(() => {
     const frame = frameRef.current;
     if (!frame || !url || frame.getAttribute('src') === url) return;
+    measuredHeight.current = null;
     frame.classList.add('is-loading');
     frame.setAttribute('aria-busy', 'true');
     frame.style.height = `${PAGE_HEIGHT.initial}px`;
@@ -129,6 +132,8 @@ export function useAgentPageFrame(
       const next = Number(event.data.height);
       if (!Number.isFinite(next)) return;
       const clamped = Math.min(PAGE_HEIGHT.max, Math.max(PAGE_HEIGHT.min, Math.ceil(next)));
+      if (measuredHeight.current === clamped) return;
+      measuredHeight.current = clamped;
       frame.style.height = `${clamped}px`;
       reveal(frame);
       onHeightRef.current?.(clamped);

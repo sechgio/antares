@@ -605,7 +605,7 @@ function AssistantBubble({ text, streaming = false, options }: { text: string; s
   return (
     <div className="agent-answer-row group/answer flex min-w-0 items-start gap-1">
       <div className="agent-message-answer w-fit min-w-0 max-w-full rounded-2xl rounded-bl-md px-3 py-2 text-base leading-relaxed text-[var(--text-primary)]">
-        <MessageMarkdown text={text} streaming={streaming} />
+        <MessageMarkdown text={text} streaming={streaming} dashboards />
       </div>
       {streaming
         ? <span aria-hidden="true" className="agent-answer-copy mt-2 size-5 shrink-0" />
