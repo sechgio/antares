@@ -220,6 +220,11 @@ jobs:
         timeout-minutes: 3
 
       - name: Build frontend and check budgets
+        if: needs.changes.outputs.typecheck == 'true'
+        run: node scripts/with-budget.js 120 -- bun run --cwd frontend build:assets
+
+      - name: Build frontend with typecheck when it is not selected separately
+        if: needs.changes.outputs.typecheck != 'true'
         run: node scripts/with-budget.js 120 -- bun run build:frontend
 
   contracts:

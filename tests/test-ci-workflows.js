@@ -473,8 +473,8 @@ function run() {
   );
   assert(
     frontendPackageJson.scripts.build.startsWith('bun check && ') &&
-      frontendPackageJson.scripts.build.includes('node scripts/canvas-appear-budget.mjs') &&
-      frontendPackageJson.scripts.build.includes('node scripts/shell-preload-budget.mjs'),
+      frontendPackageJson.scripts['build:assets'].includes('node scripts/canvas-appear-budget.mjs') &&
+      frontendPackageJson.scripts['build:assets'].includes('node scripts/shell-preload-budget.mjs'),
     'The frontend build checks types with bun check and verifies both bundle budgets',
   );
   assert(
@@ -498,9 +498,18 @@ function run() {
     job('typecheck').includes('bun run typecheck:frontend') && job('typecheck').includes('bun run typecheck:backend'),
     'Typecheck job runs bun check and mypy independently of tests and build',
   );
+  const assetBuild = workflow.jobs.build.steps.find((step) => step.name === 'Build frontend and check budgets');
+  const fullBuild = workflow.jobs.build.steps.find((step) => step.run?.endsWith('-- bun run build:frontend'));
   assert(
-    job('build').includes('with-budget.js 120 -- bun run build:frontend'),
-    'Build job runs frontend build and bundle budgets in parallel under a hard budget',
+    assetBuild?.if === "needs.changes.outputs.typecheck == 'true'" &&
+      assetBuild.run.includes('with-budget.js 120 -- bun run --cwd frontend build:assets') &&
+      fullBuild?.if === "needs.changes.outputs.typecheck != 'true'" &&
+      fullBuild.run.includes('with-budget.js 120') &&
+      frontendPackageJson.scripts.build === 'bun check && bun run build:assets' &&
+      ['vite.js build', 'canvas-appear-budget.mjs', 'shell-preload-budget.mjs'].every((check) =>
+        frontendPackageJson.scripts['build:assets'].includes(check),
+      ),
+    'CI omits only the duplicate typecheck, preserving the full build fallback and both bundle checks',
   );
   assert(
     job('contracts').includes('node scripts/run-test-suites.js contracts') &&
