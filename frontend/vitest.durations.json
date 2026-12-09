@@ -25,7 +25,7 @@
   "src/components/agent/AgentTimeline.test.tsx": 2.78,
   "src/components/agent/AgentTimeline.uiPermissions.test.tsx": 0.01,
   "src/components/agent/AgentTimelineBroker.test.tsx": 0.07,
-  "src/components/agent/AgentView.test.tsx": 23.57,
+  "src/components/agent/AgentView.test.tsx": 33.41,
   "src/components/agent/ArtifactCard.test.tsx": 0.37,
   "src/components/agent/BrowserAnnotator.test.tsx": 0.24,
   "src/components/agent/ContextChips.test.tsx": 0.05,

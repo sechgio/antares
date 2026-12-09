@@ -666,9 +666,10 @@ function run() {
     'The test runner forwards the shard to Vitest via bun',
   );
   assert(
-    runner.includes("shard.split('/')[0] === '1'") &&
+    runner.includes("return index === (count === '4' ? '2' : '1');") &&
+      runner.includes('if (isStaticFrontendShard(shard))') &&
       runner.includes("run(bunCommand, ['run', 'test:static'], frontend)"),
-    'The single-worker static suite runs exactly once, in the first shard',
+    'The single-worker static suite runs once, in shard 2 of 4 (or shard 1 for other counts)',
   );
   assert(
     runner.includes("run(bunCommand, ['run', 'test:all'], frontend)"),
