@@ -40,10 +40,6 @@ function _loadIpcMethods() {
 
 function reloadIpcMethods() {
   const modules = [
-    './autoimg-ipc-methods',
-    './ubicaciones-ipc-methods',
-    './spotify-ipc-methods',
-    './connections-ipc-methods',
     '../shared/ipc-method-catalog',
     '../shared/ipc-method-catalog.json',
   ];
@@ -952,17 +948,14 @@ function registerIpcHandlers() {
             nativeImage,
             confirmPdfOutputPath: (outputPath) => _validateAndResolveWriteParams({ outputPath }, win, method),
           });
-          if (result && result.handled) {
-            const responseBytes = _estimatePayloadBytes(result.result);
-            _logIpcTelemetry({
-              method,
-              elapsedMs: Date.now() - startedAt,
-              requestBytes,
-              responseBytes,
-              outcome: 'success',
-            });
-            return result.result;
-          }
+          _logIpcTelemetry({
+            method,
+            elapsedMs: Date.now() - startedAt,
+            requestBytes,
+            responseBytes: _estimatePayloadBytes(result),
+            outcome: 'success',
+          });
+          return result;
         } catch (err) {
           _logIpcTelemetry({
             method,

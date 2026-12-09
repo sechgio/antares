@@ -439,11 +439,12 @@ async function runNativeTool(name, params, { sessionId, approvedContext, profile
       { gated: !!RENDERER_TOOLS[name][3] });
     return name === 'padron_export_pdf' || name === 'volantes_export_pdf' ? saveNativePdf(params, sessionId, result) : result;
   }
-  const { handleAutoimgCall } = require('./autoimg-handlers');
-  const out = await handleAutoimgCall(name, params || {});
-  if (!out || !out.handled) throw new Error(`Herramienta nativa no disponible: ${name}`);
-  require('./autoimg-security').assertNoSecretInObject(out.result);
-  return out.result;
+  if (require('../shared/ipc-method-catalog').nativeDispatchFor(name) !== 'autoimg') {
+    throw new Error(`Herramienta nativa no disponible: ${name}`);
+  }
+  const result = await require('./autoimg-handlers').handleAutoimgCall(name, params || {});
+  require('./autoimg-security').assertNoSecretInObject(result);
+  return result;
 }
 
 module.exports = { nativeToolSpecs, nativeToolContext, runNativeTool, draftName, draftsDir };

@@ -81,12 +81,12 @@ async function tabsTest() {
     const response = await handleAgentCall('agent_browser', {
       action: 'bounds', bounds: { x: 10, y: 20, width: 400, height: 500 },
     });
-    assert(response.handled && response.result.docked, 'IPC acopla el navegador nativo');
+    assert(response.docked, 'IPC acopla el navegador nativo');
     await browser.run('web_open', { url: 'https://agent.example' });
   } finally { timers.restore(); }
   const agentPage = pages[0];
   const hidden = await handleAgentCall('agent_browser', { action: 'bounds', bounds: null });
-  assert(hidden.handled && hidden.result.open && !hidden.result.docked && hostChildren.has(agentPage),
+  assert(hidden.open && !hidden.docked && hostChildren.has(agentPage),
     'IPC retira la vista nativa sin cerrar su página');
   assert(!require.cache[require.resolve('../electron/agent-runtime')],
     'abrir y retirar el panel no carga el runtime de conversaciones');
@@ -99,7 +99,7 @@ async function tabsTest() {
   const parked = await handleAgentCall('agent_browser', {
     action: 'bounds', bounds: { x: 10, y: 20, width: 400, height: 500 }, hidden: true,
   });
-  assert(parked.result.docked && mainChildren.has(agentPage) && !agentPage.visible
+  assert(parked.docked && mainChildren.has(agentPage) && !agentPage.visible
     && JSON.stringify(agentPage.bounds) === JSON.stringify(dockedBounds),
   'un menú encima oculta la vista en su sitio, sin redimensionar la página');
   browser.dock({ x: 10, y: 20, width: 400, height: 500 });
