@@ -148,7 +148,7 @@ async function commitSessions(change) {
 function planErrorDetail(err) {
   const raw = String((err && (err.message || err.name || err.code)) || err || 'unknown');
   try {
-    return require('./agent-execution').sanitizeProviderError(raw).slice(0, 300);
+    return require('./agent-provider-registry').sanitizeProviderError(raw).slice(0, 300);
   } catch {
     return raw.slice(0, 120);
   }

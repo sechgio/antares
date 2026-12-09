@@ -181,7 +181,7 @@ async function settleQueueTask(state, session, task, claimToken) {
   } catch (err) {
     console.warn(
       '[agent] queue status failed:',
-      require('./agent-execution').sanitizeProviderError(String(err?.message || err)),
+      require('./agent-provider-registry').sanitizeProviderError(String(err?.message || err)),
     );
     return;
   }
@@ -219,7 +219,7 @@ async function settleQueueTask(state, session, task, claimToken) {
         ? 'El turno necesita reanudarse; la cola se pausó.'
         : aborted
           ? 'El turno se detuvo antes de completar el encargo.'
-          : require('./agent-execution')
+          : require('./agent-provider-registry')
               .sanitizeProviderError(String(submission.detail || submission.reason || 'El turno no produjo respuesta'))
               .slice(0, 300)
       : undefined;
@@ -317,7 +317,7 @@ async function startQueueTask(state, session, task, claimToken) {
 async function submitQueueTask(state, session, task, runId) {
   let submitted = false;
   try {
-    await require('./agent-execution').ensureProvider(session.provider, session.model);
+    await require('./agent-provider-registry').ensureProvider(session.provider, session.model);
     const conv = await conversation(session.id);
     const projection = require('./agent-projection');
     if (!projection.isRunning(session.conversationId)) {
@@ -337,7 +337,7 @@ async function submitQueueTask(state, session, task, runId) {
             : '') +
           TASK_REPORT_PROMPT +
           (task.sheet_rows
-            ? '\n' + require('./agent-execution').toolOutputBlock('sheets', JSON.stringify(task.sheet_rows))
+            ? '\n' + require('./agent-loop').toolOutputBlock('sheets', JSON.stringify(task.sheet_rows))
             : ''),
         requestId: queueRequestId(task),
         whenBusy: 'reject',
@@ -354,7 +354,7 @@ async function submitQueueTask(state, session, task, runId) {
     }, ctx());
   } catch (err) {
     if (submitted) return;
-    const message = require('./agent-execution')
+    const message = require('./agent-provider-registry')
       .sanitizeProviderError(String(err?.message || err))
       .slice(0, 300);
     if (err?.name === 'ConversationBusy' || /busy/i.test(String(err?.message || ''))) {
@@ -399,8 +399,8 @@ async function submitQueueTask(state, session, task, runId) {
 
 async function canStartQueueTask(task, session) {
   if (isFieldReport(task)) return true;
-  const execution = require('./agent-execution');
-  const budget = await execution.unattendedBudget(await execution.sessionProfile(session));
+  const toolRegistry = require('./agent-tool-registry');
+  const budget = await toolRegistry.unattendedBudget(await toolRegistry.sessionProfile(session));
   return !budget.exhausted;
 }
 
@@ -473,7 +473,7 @@ async function tickQueue(state, claimToken) {
     } catch (err) {
       console.warn(
         '[agent] queue tick failed:',
-        require('./agent-execution').sanitizeProviderError(String(err?.message || err)),
+        require('./agent-provider-registry').sanitizeProviderError(String(err?.message || err)),
       );
     }
   }

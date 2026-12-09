@@ -4,7 +4,7 @@ const { createHash } = require('node:crypto');
 const path = require('node:path');
 const { assert, finish } = require('./helpers/harness');
 const runtime = require('../electron/agent-runtime');
-const execution = require('../electron/agent-execution');
+const toolDispatch = require('../electron/agent-tool-dispatch');
 const { ctx } = require('../electron/agent-shared');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -398,7 +398,7 @@ async function main() {
       status: 'approved', source: 'manual', channel: 'agenda',
     };
     state.approvals.set(recovered.id, recovered);
-    const recoveredResult = JSON.parse(await execution.dispatchApproved(recovered, ctx()));
+    const recoveredResult = JSON.parse(await toolDispatch.dispatchApproved(recovered, ctx()));
     assert(recoveredResult.scheduled && recoveredResult.scheduled.content === 'Reintento',
       'una aprobación recuperada de agenda ejecuta el encargo');
     const recoveredDispatch = state.dispatches.find((item) => item.call_id === recovered.call_id);

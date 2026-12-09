@@ -3,11 +3,12 @@
 const assert = require('node:assert/strict');
 
 const { shared } = require('../electron/agent-shared');
-const execution = require('../electron/agent-execution');
+const toolRegistry = require('../electron/agent-tool-registry');
+const agentLoop = require('../electron/agent-loop');
 const { basePromptEstimate } = require('../electron/agent-prompt-budget');
 const BUDGETS = require('../shared/budgets.json');
 
-const DEPS = { defaultToolNames: execution.defaultToolNames, reminderTexts: execution.reminderTexts };
+const DEPS = { defaultToolNames: toolRegistry.defaultToolNames, reminderTexts: agentLoop.reminderTexts };
 
 const TOOL = (name, module, description, gated = false) => ({
   name,
@@ -42,7 +43,7 @@ const cases = {
   },
   'defaultToolNames selecciona solo el núcleo con catálogo grande': () => {
     const specs = fixtureSpecs();
-    const names = execution.defaultToolNames(specs);
+    const names = toolRegistry.defaultToolNames(specs);
     assert(names && names.length < specs.length, 'con más de MAX_DEFAULT_TOOLS herramientas debe filtrar');
     const allowed = new Set(['subagent_run', 'tools_load', 'task_schedule']);
     for (const spec of specs) {
@@ -60,7 +61,7 @@ const cases = {
     assert(first.system > 1_000, 'el prompt de sistema es parte del total');
     assert(first.reminders > 100, 'los avisos fijos son parte del total');
     assert.equal(first.toolSelection, 'default');
-    assert.equal(first.toolCount, execution.defaultToolNames(specs).length, 'usa la selección de conversación nueva');
+    assert.equal(first.toolCount, toolRegistry.defaultToolNames(specs).length, 'usa la selección de conversación nueva');
     const grown = await basePromptEstimate(
       fixtureSpecs({
         extraCore: [TOOL('otro_nucleo', 'computer', 'x'.repeat(4_000))],
@@ -71,17 +72,17 @@ const cases = {
   },
   'los avisos medidos son los que publican budgetWarning y planReminder': () => {
     const rounds = 33;
-    const warned = execution.budgetWarning(
+    const warned = agentLoop.budgetWarning(
       [
         { role: 'user', content: [] },
         { role: 'toolResult', toolName: 'fs_list', content: [{ type: 'text', text: 'listado' }] },
       ],
       rounds,
     );
-    assert.equal(warned[1].content.at(-1).text, execution.budgetWarningText(rounds));
+    assert.equal(warned[1].content.at(-1).text, agentLoop.budgetWarningText(rounds));
 
     const turn = { remaining: ['paso'], sincePlan: 10, planReminderAt: 0, planNext: 'revisar planta' };
-    const reminded = execution.planReminder(
+    const reminded = agentLoop.planReminder(
       [
         { role: 'user', content: [] },
         { role: 'toolResult', toolName: 'fs_list', content: [{ type: 'text', text: 'listado' }] },
@@ -89,8 +90,8 @@ const cases = {
       turn,
       0,
     );
-    assert.equal(reminded[1].content.at(-1).text, execution.planReminderText(10, 'revisar planta'));
-    for (const text of execution.reminderTexts()) {
+    assert.equal(reminded[1].content.at(-1).text, agentLoop.planReminderText(10, 'revisar planta'));
+    for (const text of agentLoop.reminderTexts()) {
       assert(!text.includes('{steps}') && !text.includes('{next}'), 'los avisos medidos no deben conservar plantillas');
     }
   },
@@ -101,7 +102,7 @@ const cases = {
     };
     shared.state = { harness: { snapshot: async () => ({}) } };
     try {
-      const specs = await execution.allToolSpecs();
+      const specs = await toolRegistry.allToolSpecs();
       const names = new Set(specs.map((spec) => spec.name));
       for (const expected of ['backend_lectura', 'tools_load', 'sessions_search', 'task_schedule']) {
         assert(names.has(expected), `falta ${expected} en el catálogo compuesto`);
@@ -134,7 +135,7 @@ const cases = {
     };
     shared.state = { harness: { snapshot: async () => ({}) }, registry: { install: (extension) => installed.push(extension) } };
     try {
-      await execution.refreshTools();
+      await agentLoop.refreshTools();
       assert.equal(installed.length, 1);
       const [{ tools, hooks }] = installed;
       assert.deepEqual(tools.map(({ name }) => name), [...shared.toolSpecs.keys()]);

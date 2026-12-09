@@ -24,7 +24,7 @@ let controller;
 let nextPoll = 0;
 
 function checkinOutcome(message) {
-  const { sanitizeProviderError } = require('./agent-execution');
+  const { sanitizeProviderError } = require('./agent-provider-registry');
   const { promotable } = require('./agent-compaction');
   const text = (message.content || [])
     .filter((block) => block.type === 'text')
@@ -42,17 +42,19 @@ function fingerprint(signals) {
 }
 
 async function runCheckin(state, { profile, session, signals, seen }, { now, signal, claimTurn, remember }) {
-  const execution = require('./agent-execution');
+  const providerRegistry = require('./agent-provider-registry');
+  const agentLoop = require('./agent-loop');
+  const toolRegistry = require('./agent-tool-registry');
   const { promotable } = require('./agent-compaction');
-  const safeSignals = signals.filter((text) => promotable(text, 500) && execution.sanitizeProviderError(text) === text);
+  const safeSignals = signals.filter((text) => promotable(text, 500) && providerRegistry.sanitizeProviderError(text) === text);
   const print = fingerprint(safeSignals);
   if (!safeSignals.length || print === seen) return { kind: 'nothing' };
   const ref = profile.internal_model || profile.model || { provider: session.provider, model: session.model };
-  const data = execution.toolOutputBlock('estado_local', JSON.stringify(safeSignals));
-  const budget = await execution.unattendedBudget(profile);
+  const data = agentLoop.toolOutputBlock('estado_local', JSON.stringify(safeSignals));
+  const budget = await toolRegistry.unattendedBudget(profile);
   const estimate = Math.ceil((CHECKIN_PROMPT.length + data.length) / 4) + CHECKIN_MAX_TOKENS;
   if (budget.exhausted || budget.used + estimate > budget.limit) return null;
-  await execution.ensureProvider(ref.provider, ref.model);
+  await providerRegistry.ensureProvider(ref.provider, ref.model);
   const model = state.models.getModel(ref.provider, ref.model);
   if (!model || signal?.aborted || !(await claimTurn())) return null;
   const message = await state.models.completeSimple(
@@ -65,7 +67,7 @@ async function runCheckin(state, { profile, session, signals, seen }, { now, sig
     },
     { cacheRetention: 'none', maxTokens: CHECKIN_MAX_TOKENS, signal },
   );
-  await execution.recordProfileUsage({ profile: { id: profile.id }, ...ref }, message);
+  await toolRegistry.recordProfileUsage({ profile: { id: profile.id }, ...ref }, message);
   if (message.stopReason !== 'stop' || signal?.aborted) return null;
   await remember?.(print);
   return checkinOutcome(message);
@@ -160,7 +162,7 @@ function routeEntries(doc, target, now, outcome) {
 function summarize(tasks, now, timezone, includeToday) {
   const { quoted } = require('./agent-task-utils');
   const { promotable } = require('./agent-compaction');
-  const { sanitizeProviderError } = require('./agent-execution');
+  const { sanitizeProviderError } = require('./agent-provider-registry');
   return tasks
     .filter(
       (task) =>
@@ -252,7 +254,7 @@ function sendBrief(doc, target, now) {
 async function collectFailures(state, targets, now) {
   const { quoted } = require('./agent-task-utils');
   const { promotable } = require('./agent-compaction');
-  const { sanitizeProviderError } = require('./agent-execution');
+  const { sanitizeProviderError } = require('./agent-provider-registry');
   for (const target of targets) {
     const routines = target.tasks.filter((task) => task.calendar || task.interval_ms > 0 || task.trigger);
     if (!routines.length) continue;

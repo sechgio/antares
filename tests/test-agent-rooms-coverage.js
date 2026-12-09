@@ -36,7 +36,7 @@ async function main() {
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
   const tasks = require('../electron/agent-tasks');
   const rooms = require('../electron/agent-rooms');
-  const execution = require('../electron/agent-execution');
+  const providerRegistry = require('../electron/agent-provider-registry');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-rooms-coverage-'));
   let reads = 0;
   let holdDispatch = null;
@@ -181,8 +181,8 @@ async function main() {
     const third = await delegate('Imposible C', 'IMPOSIBLE_C: abre la sala', 'coverage-c');
     const fourth = await delegate('Imposible D', 'IMPOSIBLE_D: nunca arranca', 'coverage-d');
     await commitSessions((map) => { map[fourth.session_id].model = 'unavailable'; });
-    const ensureProvider = execution.ensureProvider;
-    execution.ensureProvider = async (provider, model) => {
+    const ensureProvider = providerRegistry.ensureProvider;
+    providerRegistry.ensureProvider = async (provider, model) => {
       if (model === 'unavailable') throw new Error('Proveedor temporalmente no disponible');
       return ensureProvider(provider, model);
     };
@@ -206,7 +206,7 @@ async function main() {
       assert.match(await roomText(opening.room_id, parent.id), /\(UNDELIVERED\) no se pudo entregar el turno/);
       await until(async () => /Habló C/.test(await roomText(opening.room_id, parent.id)));
     } finally {
-      execution.ensureProvider = ensureProvider;
+      providerRegistry.ensureProvider = ensureProvider;
     }
 
     const failedA = await delegate('Ocupada A', 'ERROR_A: abre la sala', 'coverage-error-a');

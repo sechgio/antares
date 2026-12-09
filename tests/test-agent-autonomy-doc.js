@@ -5,7 +5,7 @@ const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const test = require('node:test');
 const { shared } = require('../electron/agent-shared');
-const execution = require('../electron/agent-execution');
+const toolRegistry = require('../electron/agent-tool-registry');
 const { policyPreview, autonomyDocument } = require('../electron/agent-autonomy');
 const { basePromptEstimate } = require('../electron/agent-prompt-budget');
 const { withAutonomyDocument } = require('../electron/agent-prompts');
@@ -23,7 +23,7 @@ test('AUTONOMY.md coincide con los permisos base del catálogo y cabe en agentPr
   );
   shared.deps = { bridge: async () => catalog, chord: { BACKGROUND_CONTEXT: {} } };
   shared.state = { harness: { snapshot: async () => ({}) } };
-  const specs = await execution.allToolSpecs();
+  const specs = await toolRegistry.allToolSpecs();
   const byName = new Map(specs.map((spec) => [spec.name, spec]));
   const expected = {
     ask: ['allow', 'allow', 'ask', 'ask', 'ask', 'ask', 'ask', 'deny', 'deny'],
@@ -48,7 +48,10 @@ test('AUTONOMY.md coincide con los permisos base del catálogo y cabe en agentPr
   const printing = byName.get('artifact_print');
   const denied = policyPreview('full', byName, { [printing.channel || 'printing']: 'deny' });
   assert.ok(denied.filter((row) => row.name === 'artifact_print').every((row) => row.decision === 'deny'));
-  const estimate = await basePromptEstimate(specs, execution);
+  const estimate = await basePromptEstimate(specs, {
+    defaultToolNames: toolRegistry.defaultToolNames,
+    reminderTexts: require('../electron/agent-loop').reminderTexts,
+  });
   assert.ok(estimate.tokens <= agentPrompt.maxTokens, `${estimate.tokens} > ${agentPrompt.maxTokens}`);
 });
 

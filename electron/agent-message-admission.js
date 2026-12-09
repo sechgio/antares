@@ -68,7 +68,7 @@ async function denyOriginalApprovals(state, session, requestId, ids) {
       const { approval } = await bridge('agent_internal_approval_status', { approval_id: id });
       if (approval?.status === 'pending') throw error;
     }
-    require('./agent-execution').notifyDecision(id);
+    require('./agent-tool-gating').notifyDecision(id);
   }
 }
 

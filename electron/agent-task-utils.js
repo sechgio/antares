@@ -132,7 +132,7 @@ function lastAnswerText(entries) {
       !entry.model[0].content.some((block) => block.type === 'toolCall'),
   )?.model[0];
   return unmarked(
-    require('./agent-execution').sanitizeProviderError(
+    require('./agent-provider-registry').sanitizeProviderError(
       (answer?.content || [])
         .filter((block) => block.type === 'text')
         .map((block) => block.text)
@@ -256,7 +256,7 @@ async function submitContinuation(state, session, task, requestId, runId) {
     );
     return !!placed;
   } catch (err) {
-    console.warn('[agent] continuación automática falló:', require('./agent-execution').sanitizeProviderError(String((err && err.message) || err)));
+    console.warn('[agent] continuación automática falló:', require('./agent-provider-registry').sanitizeProviderError(String((err && err.message) || err)));
     return false;
   }
 }
