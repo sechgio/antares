@@ -34,9 +34,16 @@ function classify(changedPaths) {
   return Object.fromEntries(AREAS.map((area) => [area, selected.has(area)]));
 }
 
-function changedFiles(baseRef) {
-  const mergeBase = execFileSync('git', ['merge-base', baseRef, 'HEAD'], { encoding: 'utf8' }).trim();
-  return execFileSync('git', ['diff', '--name-only', '--no-renames', `${mergeBase}...HEAD`], {
+function verifiedMergeParent(base, head) {
+  const sha = /^[a-f0-9]{40}$/;
+  if (!sha.test(base ?? '') || !sha.test(head ?? '') || base === head) return '';
+  const parents = execFileSync('git', ['show', '-s', '--format=%P', 'HEAD'], { encoding: 'utf8' }).trim();
+  return parents === `${base} ${head}` ? base : '';
+}
+
+function changedFiles(baseRef, pinnedBase = '') {
+  const mergeBase = pinnedBase || execFileSync('git', ['merge-base', baseRef, 'HEAD'], { encoding: 'utf8' }).trim();
+  return execFileSync('git', ['diff', '--name-only', '--no-renames', mergeBase, 'HEAD'], {
     encoding: 'utf8',
   })
     .split(/\r?\n/)
@@ -45,14 +52,20 @@ function changedFiles(baseRef) {
 }
 
 function main() {
+  if (process.argv[2] === '--probe-pr-merge') {
+    const base = verifiedMergeParent(process.env.CI_PR_BASE_SHA, process.env.CI_PR_HEAD_SHA);
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `base=${base}\n`);
+    return;
+  }
   const baseRef = process.argv[2] || process.env.GITHUB_BASE_REF;
   const selectionEvent = process.argv[3] || process.env.GITHUB_EVENT_NAME || 'pull_request';
   const select = selectionEvent === 'pull_request' && baseRef;
-  const files = select ? changedFiles(baseRef.startsWith('origin/') ? baseRef : `origin/${baseRef}`) : [];
+  const pinnedBase = process.env.CI_VERIFIED_PR_BASE;
+  const files = select ? changedFiles(baseRef.startsWith('origin/') ? baseRef : `origin/${baseRef}`, pinnedBase) : [];
   const outputs = select ? classify(files) : Object.fromEntries(AREAS.map((area) => [area, true]));
 
   const lines = Object.entries(outputs).map(([area, on]) => `${area}=${on}`);
-  console.log(`selection=${select ? 'affected' : 'full'} files=${files.length}`);
+  console.log(`selection=${select ? 'affected' : 'full'} pinnedBase=${Boolean(select && pinnedBase)} files=${files.length}`);
   if (files.length > 0) console.log(files.map((file) => `  ${file}`).join('\n'));
   console.log(lines.join('\n'));
 

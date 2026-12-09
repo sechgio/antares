@@ -23,6 +23,71 @@ const PANGO_SETUP_PATH = path.join(ROOT, 'scripts', 'install-ci-pango.ps1');
 const PREPUSH_HOOK_PATH = path.join(ROOT, '.githooks', 'pre-push');
 const PREPUSH_CHECK_PATH = path.join(ROOT, 'scripts', 'pre-push-check.js');
 
+function testShallowPullRequestSelection() {
+  const cwd = makeTempDir('antares-ci-selection-');
+  const run = (directory, ...args) =>
+    execFileSync('git', args, { cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (...args) => run(cwd, ...args);
+  git('init', '--quiet', '--initial-branch=main');
+  git('config', 'user.name', 'CI fixture');
+  git('config', 'user.email', 'ci@example.invalid');
+  git('config', 'commit.gpgSign', 'false');
+  const write = (file, body) => {
+    fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+    fs.writeFileSync(path.join(cwd, file), body);
+  };
+  const commit = (subject) => {
+    git('add', '-A');
+    git('commit', '-m', subject);
+    return git('rev-parse', 'HEAD');
+  };
+  write('backend/remove.py', 'pass');
+  write('frontend/rename.ts', 'export {};');
+  commit('Fork');
+  git('switch', '-c', 'feature');
+  fs.unlinkSync(path.join(cwd, 'backend/remove.py'));
+  git('mv', 'frontend/rename.ts', 'safe.md');
+  const head = commit('Delete and rename');
+  git('switch', 'main');
+  write('shared/base-only.js', 'module.exports = {};');
+  const base = commit('Advance base');
+  git('switch', '-c', 'merge-fixture');
+  git('merge', '--no-ff', 'feature', '-m', 'Synthetic PR merge');
+  git('update-ref', 'refs/remotes/origin/main', base);
+
+  const shallow = path.join(cwd, 'shallow');
+  const sourceUrl = require('node:url').pathToFileURL(cwd).href;
+  git('clone', '--depth=2', '--branch', 'merge-fixture', sourceUrl, shallow);
+  const output = path.join(cwd, 'output');
+  const script = path.join(ROOT, 'scripts', 'ci-affected.js');
+  const runSelector = (directory, args, extra = {}) => {
+    fs.writeFileSync(output, '');
+    execFileSync(process.execPath, [script, ...args], {
+      cwd: directory,
+      env: { ...process.env, GITHUB_OUTPUT: output, CI_VERIFIED_PR_BASE: '', ...extra },
+    });
+    return fs.readFileSync(output, 'utf8').trim();
+  };
+  const probe = (prHead) =>
+    runSelector(shallow, ['--probe-pr-merge'], { CI_PR_BASE_SHA: base, CI_PR_HEAD_SHA: prHead });
+  assert(probe(head) === `base=${base}` && probe(base) === 'base=', 'The shallow probe rejects mismatched event parents');
+  const legacy = runSelector(cwd, ['main', 'pull_request']);
+  const fast = runSelector(shallow, ['main', 'pull_request'], { CI_VERIFIED_PR_BASE: base });
+  const expected = affected.classify(['backend/remove.py', 'frontend/rename.ts', 'safe.md']);
+  assert(
+    fast === legacy && fast === Object.entries(expected).map(([key, value]) => `${key}=${value}`).join('\n'),
+    'Shallow selection matches full history for deleted and renamed-away files, excluding base-only changes',
+  );
+  assert(
+    ['push', 'merge_group', 'workflow_dispatch'].every((event) =>
+      runSelector(shallow, ['main', event], { CI_VERIFIED_PR_BASE: base })
+        .split('\n')
+        .every((outputLine) => outputLine.endsWith('=true')),
+    ),
+    'Pushes, merge queues and manual runs retain the full suite',
+  );
+}
+
 function testChangelogCheck() {
   const cwd = makeTempDir('antares-pr-changelog-');
   const write = (file, contents) => {
@@ -349,6 +414,7 @@ function run() {
     'The final gate requires changelog lint using full commit and blob history without retaining credentials',
   );
   testChangelogCheck();
+  testShallowPullRequestSelection();
   const devAudit = workflow.jobs['node-dev-audit'];
   const rollout = workflow.jobs.changes.steps.find((step) => step.id === 'audit-rollout');
   const verify = workflow.jobs.verify.steps[0];
@@ -390,9 +456,11 @@ function run() {
     'The changes job delegates affected selection to the versioned classifier',
   );
   assert(
-    job('changes').includes("fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}") &&
+    job('changes').includes("fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '1' }}") &&
+      job('changes').includes("steps.merge-parents.outputs.base == ''") &&
+      job('changes').includes('fetch-depth: 0') &&
       !job('changes').includes('setup-ci'),
-    'The classifier uses the runner Node and keeps full Git history for pull requests',
+    'The classifier uses shallow Git only with verified merge parents and falls back to full Git history',
   );
   assert(
     affected.AREAS.every((area) => Object.values(gateByJob).includes(area)),
