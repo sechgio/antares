@@ -485,9 +485,21 @@ jobs:
         run: ./scripts/install-ci-pango.ps1
 
       - name: Run backend, stress, and scalability tests
+        id: backend-tests
         env:
-          PYTEST_ADDOPTS: "-m 'not slow or ci_stress' --dist=worksteal"
+          PYTEST_ADDOPTS: "-m 'not slow or ci_stress' --dist=worksteal --durations=25 --junitxml=.pytest_cache/ci-backend.xml"
         run: node scripts/with-budget.js 300 -- node scripts/run-test-suites.js backend
+
+      - name: Upload backend test diagnostics
+        continue-on-error: true
+        if: ${{ !cancelled() && (steps.backend-tests.outcome == 'success' || steps.backend-tests.outcome == 'failure') }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: backend-pytest-junit
+          path: backend/.pytest_cache/ci-backend.xml
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: warn
 
   verify:
     name: Lint, audit, and test (Windows)
@@ -520,12 +532,6 @@ jobs:
           GATE_FRONTEND: ${{ needs.changes.outputs.frontend }}
           GATE_BACKEND: ${{ needs.changes.outputs.backend }}
         run: |
-          if ($env:CHANGES_RESULT -ne 'success') { throw "changes job ended with: $env:CHANGES_RESULT" }
-          if ($env:GITLEAKS_RESULT -ne 'success') { throw "gitleaks job ended with: $env:GITLEAKS_RESULT" }
-          if ($env:LINT_RESULT -ne 'success') { throw "lint job ended with: $env:LINT_RESULT" }
-          if ($env:NODE_DEV_AUDIT_ADVISORY -ne 'true' -and $env:NODE_DEV_AUDIT_RESULT -ne 'success') {
-            throw "node-dev-audit job ended with: $env:NODE_DEV_AUDIT_RESULT"
-          }
           $selected = [ordered]@{
             typecheck = @($env:GATE_TYPECHECK, $env:TYPECHECK_RESULT)
             build = @($env:GATE_BUILD, $env:BUILD_RESULT)
@@ -537,12 +543,41 @@ jobs:
             'frontend shard 4' = @($env:GATE_FRONTEND, $env:FRONTEND_SHARD_4_RESULT)
             backend = @($env:GATE_BACKEND, $env:BACKEND_RESULT)
           }
+          if ($env:GITHUB_STEP_SUMMARY) {
+            $rows = [ordered]@{
+              changes = @('required', $env:CHANGES_RESULT)
+              gitleaks = @('required', $env:GITLEAKS_RESULT)
+              lint = @('required', $env:LINT_RESULT)
+              'node-dev-audit' = @("advisory=$env:NODE_DEV_AUDIT_ADVISORY", $env:NODE_DEV_AUDIT_RESULT)
+            }
+            foreach ($name in $selected.Keys) { $rows.Add($name, $selected[$name]) }
+            $report = @('### CI job results', '', '| Job | Selection | Result |', '| --- | --- | --- |')
+            foreach ($name in $rows.Keys) {
+              $gate, $result = $rows[$name]
+              if ($gate -cnotin @('required', 'advisory=true', 'advisory=false', 'true', 'false')) { $gate = 'invalid' }
+              if ($result -cnotin @('success', 'failure', 'cancelled', 'skipped')) { $result = 'missing or invalid' }
+              $report += "| $name | $gate | $result |"
+            }
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $report -ErrorAction Continue
+          }
+          if ($env:CHANGES_RESULT -ne 'success') { throw "changes job ended with: $env:CHANGES_RESULT" }
+          if ($env:GITLEAKS_RESULT -ne 'success') { throw "gitleaks job ended with: $env:GITLEAKS_RESULT" }
+          if ($env:LINT_RESULT -ne 'success') { throw "lint job ended with: $env:LINT_RESULT" }
+          if ($env:NODE_DEV_AUDIT_ADVISORY -cnotin @('true', 'false')) {
+            throw 'Missing or invalid Node dev audit phase (expected true or false).'
+          }
+          if ($env:NODE_DEV_AUDIT_ADVISORY -ceq 'false' -and $env:NODE_DEV_AUDIT_RESULT -ne 'success') {
+            throw "node-dev-audit job ended with: $env:NODE_DEV_AUDIT_RESULT"
+          }
           foreach ($name in $selected.Keys) {
             $gate, $result = $selected[$name]
-            if ($gate -eq 'true' -and $result -ne 'success') {
+            if ($gate -cnotin @('true', 'false')) {
+              throw "Missing or invalid selection for '$name' (expected true or false)."
+            }
+            if ($gate -ceq 'true' -and $result -ne 'success') {
               throw "Selected job '$name' ended with: $result"
             }
-            if ($gate -ne 'true' -and $result -ne 'success' -and $result -ne 'skipped') {
+            if ($gate -ceq 'false' -and $result -ne 'success' -and $result -ne 'skipped') {
               throw "Unselected job '$name' ended with: $result"
             }
           }

@@ -585,8 +585,9 @@ function run() {
   );
   assert(
     ['changes', ...workerJobs].every((name) => job('verify').includes(`needs.${name}.result`)) &&
-      job('verify').includes("$gate -eq 'true' -and $result -ne 'success'") &&
-      job('verify').includes("$gate -ne 'true' -and $result -ne 'success' -and $result -ne 'skipped'"),
+      job('verify').includes("$gate -cnotin @('true', 'false')") &&
+      job('verify').includes("$gate -ceq 'true' -and $result -ne 'success'") &&
+      job('verify').includes("$gate -ceq 'false' -and $result -ne 'success' -and $result -ne 'skipped'"),
     'The required check fails selected jobs unless they succeed and rejects failures in unselected jobs',
   );
   for (const output of new Set(Object.values(gateByJob))) {
@@ -596,13 +597,24 @@ function run() {
     );
   }
   assert(
-    job('backend').includes('PYTEST_ADDOPTS: "-m \'not slow or ci_stress\' --dist=worksteal"') &&
+    job('backend').includes(
+      'PYTEST_ADDOPTS: "-m \'not slow or ci_stress\' --dist=worksteal --durations=25 --junitxml=.pytest_cache/ci-backend.xml"',
+    ) &&
       job('backend').includes('with-budget.js 300 -- node scripts/run-test-suites.js backend') &&
       pyproject.includes("-m 'not slow'") &&
       pyproject.includes('"ci_stress:'),
     'Windows CI runs the default backend selection and the CI stress tests in one session',
   );
-  if (process.platform === 'win32') {
+  const backendReport = workflow.jobs.backend.steps.find((step) => step.name === 'Upload backend test diagnostics');
+  assert(
+    backendReport?.['continue-on-error'] === true &&
+      backendReport.if.includes("steps.backend-tests.outcome == 'success'") &&
+      backendReport.if.includes("steps.backend-tests.outcome == 'failure'") &&
+      backendReport.with.path === 'backend/.pytest_cache/ci-backend.xml' &&
+      backendReport.with['retention-days'] === 7,
+    'Backend CI uploads only the JUnit report after pytest runs, including on test failure',
+  );
+  if (process.platform === 'win32' || process.env.ANTARES_TEST_PWSH === '1') {
     const gate = job('verify').split('        run: |')[1].trim();
     const result = spawnSync(
       'pwsh',
@@ -610,6 +622,7 @@ function run() {
         '-NoProfile',
         '-Command',
         `
+      Remove-Item Env:GITHUB_STEP_SUMMARY -ErrorAction SilentlyContinue
       function Invoke-Gate { ${gate} }
       function Get-AuditPhase($date) {
         function Get-Date { return $date }
@@ -656,6 +669,34 @@ function run() {
       foreach ($name in $gateNames) { [Environment]::SetEnvironmentVariable($name, 'false') }
       foreach ($name in $resultNames) { [Environment]::SetEnvironmentVariable($name, 'skipped') }
       Invoke-Gate
+      foreach ($name in $gateNames) {
+        foreach ($invalid in @('', 'maybe', 'TRUE', 'false ')) {
+          [Environment]::SetEnvironmentVariable($name, $invalid)
+          if (-not (Test-Rejected)) { throw "Gate accepted invalid $name='$invalid'" }
+        }
+        [Environment]::SetEnvironmentVariable($name, 'false')
+      }
+      foreach ($invalid in @('', 'maybe', 'TRUE')) {
+        $env:NODE_DEV_AUDIT_ADVISORY = $invalid
+        if (-not (Test-Rejected)) { throw "Gate accepted invalid audit phase '$invalid'" }
+      }
+      $env:NODE_DEV_AUDIT_ADVISORY = 'false'
+      $env:GITHUB_STEP_SUMMARY = [IO.Path]::GetTempFileName()
+      try {
+        $env:GATE_BACKEND = 'bad|value'
+        $env:BUILD_RESULT = 'failure'
+        if (-not (Test-Rejected)) { throw 'Gate accepted a failed build' }
+        $summary = Get-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Raw
+        foreach ($row in @('| backend | invalid | skipped |', '| build | false | failure |', '| frontend shard 4 | false | skipped |')) {
+          if (-not $summary.Contains($row)) { throw "Missing summary row: $row" }
+        }
+        if ($summary.Contains('bad|value')) { throw 'Summary rendered a malformed gate value' }
+      } finally {
+        Remove-Item -LiteralPath $env:GITHUB_STEP_SUMMARY
+        Remove-Item Env:GITHUB_STEP_SUMMARY
+        $env:GATE_BACKEND = 'false'
+        $env:BUILD_RESULT = 'skipped'
+      }
       [Environment]::SetEnvironmentVariable('TYPECHECK_RESULT', 'failure')
       if (-not (Test-Rejected)) { throw 'Gate accepted failure in an unselected job' }
       Reset-Env
