@@ -1,1 +1,1 @@
-- Si un archivo de datos del agente está dañado o no se puede leer, Antares avisa y conserva el original en vez de sobrescribirlo como si estuviera vacío.
+- Antares conserva los archivos del agente que no puede leer e incluye el esquema de diapositivas de Design en el backend empaquetado.
