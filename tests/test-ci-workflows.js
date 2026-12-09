@@ -62,26 +62,33 @@ function testShallowPullRequestSelection() {
   const script = path.join(ROOT, 'scripts', 'ci-affected.js');
   const runSelector = (directory, args, extra = {}) => {
     fs.writeFileSync(output, '');
-    execFileSync(process.execPath, [script, ...args], {
+    const stdout = execFileSync(process.execPath, [script, ...args], {
+      encoding: 'utf8',
       cwd: directory,
       env: { ...process.env, GITHUB_OUTPUT: output, CI_VERIFIED_PR_BASE: '', ...extra },
     });
-    return fs.readFileSync(output, 'utf8').trim();
+    return {
+      outputs: fs.readFileSync(output, 'utf8').trim(),
+      files: stdout.split(/\r?\n/).filter((line) => line.startsWith('  ')).map((line) => line.trim()),
+    };
   };
   const probe = (prHead) =>
-    runSelector(shallow, ['--probe-pr-merge'], { CI_PR_BASE_SHA: base, CI_PR_HEAD_SHA: prHead });
+    runSelector(shallow, ['--probe-pr-merge'], { CI_PR_BASE_SHA: base, CI_PR_HEAD_SHA: prHead }).outputs;
   assert(probe(head) === `base=${base}` && probe(base) === 'base=', 'The shallow probe rejects mismatched event parents');
   const legacy = runSelector(cwd, ['main', 'pull_request']);
   const fast = runSelector(shallow, ['main', 'pull_request'], { CI_VERIFIED_PR_BASE: base });
-  const expected = affected.classify(['backend/remove.py', 'frontend/rename.ts', 'safe.md']);
+  const expectedPaths = ['backend/remove.py', 'frontend/rename.ts', 'safe.md'];
+  const expected = affected.classify(expectedPaths);
   assert(
-    fast === legacy && fast === Object.entries(expected).map(([key, value]) => `${key}=${value}`).join('\n'),
+    fast.outputs === legacy.outputs &&
+      fast.outputs === Object.entries(expected).map(([key, value]) => `${key}=${value}`).join('\n') &&
+      [fast, legacy].every(({ files }) => JSON.stringify(files) === JSON.stringify(expectedPaths)),
     'Shallow selection matches full history for deleted and renamed-away files, excluding base-only changes',
   );
   assert(
     ['push', 'merge_group', 'workflow_dispatch'].every((event) =>
       runSelector(shallow, ['main', event], { CI_VERIFIED_PR_BASE: base })
-        .split('\n')
+        .outputs.split('\n')
         .every((outputLine) => outputLine.endsWith('=true')),
     ),
     'Pushes, merge queues and manual runs retain the full suite',
