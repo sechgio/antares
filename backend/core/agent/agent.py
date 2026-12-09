@@ -13,6 +13,7 @@ from collections.abc import Callable
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from datetime import date
 from pathlib import Path
+from typing import cast
 
 from backend.core.agent import agent_tools, artifact_versions, drafts, leases, resource_grants, subagent
 from backend.core.agent import progress as agent_progress
@@ -20,6 +21,7 @@ from backend.core.agent import undo as undo_journal
 from backend.core.agent.agent_chat import replay_safe, result_failed, scrub_secrets, tool_specs
 from backend.core.agent.cancel import RunCancelled, _CancelEvent, await_or_cancel
 from backend.core.agent.profile_usage import ProfileUsage
+from backend.core.exceptions import DatabaseError
 from backend.core.integrations import mcp_servers
 from backend.core.integrations.types import JsonObject
 from backend.core.ipc_catalog import (
@@ -29,6 +31,7 @@ from backend.core.ipc_catalog import (
     timeout_ms_for,
     write_path_keys_for,
 )
+from backend.core.json_store import backup_corrupt_file
 from backend.core.scheduler import get_scheduler
 from backend.utils.atomic_write import atomic_write_json
 from backend.utils.paths import user_data_path
@@ -118,6 +121,28 @@ def summarize_result(full: str) -> str:
                        **({"isError": True} if result_failed(full) else {})}, ensure_ascii=False)
 
 
+def _corrupt_store_error(path: Path, reason: str) -> DatabaseError:
+    try:
+        backup = backup_corrupt_file(path)
+    except OSError:
+        return DatabaseError(f"{reason} en {path.name}; el original no se modificó y no se pudo crear una copia")
+    return DatabaseError(f"{reason} en {path.name}; copia de recuperación: {backup.name}")
+
+
+def _read_store_payload(path: Path, expected: type[object], missing: object) -> object:
+    try:
+        value: object = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return missing
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise _corrupt_store_error(path, "JSON corrupto") from exc
+    except OSError as exc:
+        raise DatabaseError(f"No se pudo leer el archivo {path.name}; no se modificó") from exc
+    if not isinstance(value, expected):
+        raise _corrupt_store_error(path, "Formato JSON incompatible")
+    return value
+
+
 class AgentStore:
     def __init__(self, base_dir: Path | None = None) -> None:
         base = base_dir or user_data_path("ai-agent")
@@ -140,13 +165,13 @@ class AgentStore:
         self._artifacts: dict[str, JsonObject] = self._read(self._artifacts_path)
         self._questions_path = base / "questions.json"
         self._questions: dict[str, JsonObject] = self._read(self._questions_path)
+        self._panels_path = base / "panels.json"
+        self._panels: dict[str, JsonObject] = self._read(self._panels_path)
+        loaded = self._read(self._dispatches_path)
         for question in self._questions.values():
             if question.get("status") == "pending":
                 question["status"] = "interrupted"
         atomic_write_json(self._questions_path, self._questions)
-        self._panels_path = base / "panels.json"
-        self._panels: dict[str, JsonObject] = self._read(self._panels_path)
-        loaded = self._read(self._dispatches_path)
         self._dispatches: dict[str, JsonObject] = {
             (key if ":" in key or not isinstance(rec, dict) or not rec.get("session_id")
              else dispatch_key(str(rec["session_id"]), str(rec.get("call_id") or key))): rec
@@ -166,11 +191,7 @@ class AgentStore:
 
     @staticmethod
     def _read(path: Path) -> dict[str, JsonObject]:
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return {}
-        return dict(data) if isinstance(data, dict) else {}
+        return cast("dict[str, JsonObject]", _read_store_payload(path, dict, {}))
 
     def _write_sessions(self) -> None:
         atomic_write_json(self._sessions_path, self._sessions)
@@ -189,11 +210,7 @@ class AgentStore:
         return self._messages_dir / f"{safe}.json"
 
     def _read_messages(self, session_id: str) -> list[JsonObject]:
-        try:
-            data = json.loads(self._messages_path(session_id).read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return []
-        return list(data) if isinstance(data, list) else []
+        return cast("list[JsonObject]", _read_store_payload(self._messages_path(session_id), list, []))
 
     def _write_messages(self, session_id: str, messages: list[JsonObject]) -> None:
         atomic_write_json(self._messages_path(session_id), messages)
