@@ -120,20 +120,20 @@ const page = { version: 1, title: 'Trabajos', html: '<h1>Trabajos</h1><input id=
     const miniature = await handleAgentCall('agent_artifact_action', {
       session_id: 's1', artifact_id: 'p1', action: 'preview', color_scheme: 'light',
     });
-    assert.match(miniature.result.html, /color-scheme:light/);
-    assert.doesNotMatch(miniature.result.html, /<script|AntaresPage/);
+    assert.match(miniature.html, /color-scheme:light/);
+    assert.doesNotMatch(miniature.html, /<script|AntaresPage/);
     assert.equal(opened, 0);
     const result = await handleAgentCall('agent_artifact_action', {
       session_id: 's1', artifact_id: 'p1', action: 'open', color_scheme: 'dark',
     });
-    assert.deepEqual(result, { handled: true, result: { opened: true } });
+    assert.deepEqual(result, { opened: true });
     assert.equal(opened, 1);
     assert.equal(shellOpens, 0);
     const saved = await handleAgentCall('agent_artifact_action', {
       session_id: 's1', artifact_id: 'p1', action: 'save_design_adjustments', sha256: 'h1',
       adjustments: { board: { accent: '#123456' } },
     });
-    assert.deepEqual(saved, { handled: true, result: { sha256: 'h2' } });
+    assert.deepEqual(saved, { sha256: 'h2' });
     await assert.rejects(handleAgentCall('agent_artifact_action', { session_id: 's1', artifact_id: 'p1', action: 'save' }), /dentro de Agent/);
     assert.equal(opened, 1);
     const pdfActions = [];
@@ -142,13 +142,13 @@ const page = { version: 1, title: 'Trabajos', html: '<h1>Trabajos</h1><input id=
       return params.action === 'file' ? { path: 'Informe.pdf', sha256: 'revision' } : { png_base64: 'png' };
     } });
     const pdf = await handleAgentCall('agent_artifact_action', { session_id: 's1', artifact_id: 'pdf', action: 'preview' });
-    assert.equal(pdf.result.png_base64, 'png');
+    assert.equal(pdf.png_base64, 'png');
     assert.deepEqual(pdfActions, ['file', 'preview']);
     const request = { session_id: 's1', artifact_id: 'pdf', action: 'open_in_browser' };
     await assert.rejects(handleAgentCall('agent_artifact_action', { ...request, sha256: 'anterior' }), /PDF cambió/);
     assert.equal(openedPdf, 0);
     const openedDocument = await handleAgentCall('agent_artifact_action', { ...request, sha256: 'revision' });
-    assert.deepEqual(openedDocument.result, { opened: true });
+    assert.deepEqual(openedDocument, { opened: true });
     assert.equal(openedPdf, 1);
     assert.equal(shellOpens, 0);
     console.log('Páginas: esquema privilegiado, aislamiento, reapertura y acción IPC aprobados.');

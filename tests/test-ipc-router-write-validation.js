@@ -222,7 +222,7 @@ async function run() {
     };
     const filesResult = await freshHandleDialogCall('dialog_files', {}, filesDialog, { id: 1 });
     assert(
-      filesResult.result.paths[0] === readOnlyInput && filesResult.result.file_tokens.length === 1,
+      filesResult.paths[0] === readOnlyInput && filesResult.file_tokens.length === 1,
       'dialog_files sigue devolviendo rutas y tokens de lectura',
     );
     assert(isAllowedReadPath(readOnlyInput), 'dialog_files sigue registrando la ruta para lectura');

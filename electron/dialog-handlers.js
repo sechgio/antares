@@ -32,8 +32,6 @@ const {
   runOpenDialog,
 } = require('./file-dialogs');
 
-const NATIVE_METHODS = new Set(require('../shared/ipc-method-catalog').NATIVE_METHODS);
-
 function _imagePathOrToken(params) {
   const token = params?.file_token;
   if (token && (typeof token !== 'string' || !token.startsWith('antares-read_'))) throw new Error('invalid token');
@@ -56,9 +54,6 @@ function registerFileInputPath(rawPath) {
 }
 
 async function handleDialogCall(method, params = {}, dialog, window, electronModules = {}) {
-  if (!NATIVE_METHODS.has(method)) {
-    return { handled: false };
-  }
   const webContentsId = _webContentsIdFromWindow(window);
 
   if (method === 'file_token_read_json') {
@@ -82,19 +77,19 @@ async function handleDialogCall(method, params = {}, dialog, window, electronMod
       if (stagedSessionToken) await abortStagedSession(stagedSessionToken, webContentsId);
     }
     void sweepIpcTempDirs();
-    return { handled: true, result: parsed };
+    return parsed;
   }
 
   if (method === 'file_token_cleanup') {
     const token = params && params.token;
     if (!token || typeof token !== 'string') {
-      return { handled: true, result: { cleaned: false } };
+      return { cleaned: false };
     }
     let cap;
     try {
       cap = resolveCapability(token, 'read', webContentsId);
     } catch {
-      return { handled: true, result: { cleaned: false } };
+      return { cleaned: false };
     }
     if (cap.staged) {
       await cleanupStagedCapability(token, webContentsId);
@@ -102,28 +97,28 @@ async function handleDialogCall(method, params = {}, dialog, window, electronMod
       revokeCapability(token);
       if (cap.spreadsheetSpill) await cleanupSpreadsheetSpillFile(cap.path);
     }
-    return { handled: true, result: { cleaned: true } };
+    return { cleaned: true };
   }
 
   if (method === 'file_staged_create') {
     const session = createStagedSession({ name: params.name, size: params.size, webContentsId: webContentsId });
-    return { handled: true, result: { token: session.token } };
+    return { token: session.token };
   }
 
   if (method === 'file_staged_append') {
     const chunk = params.chunk !== undefined ? params.chunk : params.chunk_b64;
     const res = await appendStagedChunk(params.token, chunk, webContentsId);
-    return { handled: true, result: res };
+    return res;
   }
 
   if (method === 'file_staged_complete') {
     const cap = await completeStagedSession(params.token, webContentsId);
-    return { handled: true, result: { file_token: cap.token, name: cap.name, size: cap.size } };
+    return { file_token: cap.token, name: cap.name, size: cap.size };
   }
 
   if (method === 'file_staged_abort') {
     await abortStagedSession(params.token, webContentsId);
-    return { handled: true, result: { aborted: true } };
+    return { aborted: true };
   }
 
   if (method === 'canvas_asset_put') {
@@ -132,7 +127,7 @@ async function handleDialogCall(method, params = {}, dialog, window, electronMod
       ? Buffer.from(chunk, 'base64')
       : chunk;
     const res = await putCanvasAsset(buf);
-    return { handled: true, result: res };
+    return res;
   }
 
   if (method === 'canvas_asset_get') {
@@ -147,12 +142,9 @@ async function handleDialogCall(method, params = {}, dialog, window, electronMod
         ? buf.buffer
         : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
     return {
-      handled: true,
-      result: {
-        ref: typeof ref === 'string' && ref.startsWith('canvas-asset:') ? ref : `canvas-asset:${ref}`,
-        chunk,
-        bytes: buf.length,
-      },
+      ref: typeof ref === 'string' && ref.startsWith('canvas-asset:') ? ref : `canvas-asset:${ref}`,
+      chunk,
+      bytes: buf.length,
     };
   }
 
@@ -163,7 +155,7 @@ async function handleDialogCall(method, params = {}, dialog, window, electronMod
       throw new Error('canvas asset ref required');
     }
     const res = await getCanvasAssetInfo(ref);
-    return { handled: true, result: res };
+    return res;
   }
 
   if (method === 'local_thumbnail') {
@@ -174,19 +166,16 @@ async function handleDialogCall(method, params = {}, dialog, window, electronMod
       nativeImage,
       webContentsId,
     );
-    return { handled: true, result };
+    return result;
   }
 
   if (method === 'local_image_data_url') {
     const result = await createLocalImageDataUrl(_imagePathOrToken(params), webContentsId);
-    return { handled: true, result };
+    return result;
   }
 
   if (method === 'html_to_pdf') {
-    return {
-      handled: true,
-      result: await renderHtmlToPdf(params, electronModules, webContentsId),
-    };
+    return await renderHtmlToPdf(params, electronModules, webContentsId);
   }
 
   if (method === 'logs_open_folder') {
@@ -206,29 +195,29 @@ async function handleDialogCall(method, params = {}, dialog, window, electronMod
         throw new Error(`No se pudo abrir la carpeta de registros: ${err}`);
       }
     }
-    return { handled: true, result: { opened: true, path: dir } };
+    return { opened: true, path: dir };
   }
 
   if (method === 'diagnostics_export') {
-    return { handled: true, result: await exportDiagnostics(params, dialog, window) };
+    return await exportDiagnostics(params, dialog, window);
   }
 
   if (method === 'dialog_save') {
-    return { handled: true, result: await runSaveDialog(params, dialog, window) };
+    return await runSaveDialog(params, dialog, window);
   }
 
   if (method === 'dialog_folder') {
-    return { handled: true, result: await runFolderDialog(params, dialog, window) };
+    return await runFolderDialog(params, dialog, window);
   }
 
-  return { handled: true, result: await runOpenDialog(method, params, dialog, window) };
+  if (['dialog_files', 'dialog_dest'].includes(method)) return await runOpenDialog(method, params, dialog, window);
+  throw new Error(`Método nativo no soportado: ${method}`);
 }
 
 writeRoots._clearAllowedWriteRoots();
 
 module.exports = {
   handleDialogCall,
-  NATIVE_METHODS,
   isUnderAllowedWriteRoot: writeRoots._isUnderRegisteredWriteRoot,
   _clearAllowedWriteRoots: writeRoots._clearAllowedWriteRoots,
   _resetPdfRenderPool,

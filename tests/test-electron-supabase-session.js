@@ -21,17 +21,17 @@ Module._load = function patchedLoad(request, parent, isMain) {
   return originalLoad.call(this, request, parent, isMain);
 };
 
-const { SESSION_METHODS, handleSupabaseSessionCall } = require('../electron/supabase-session-handlers');
+const { handleSupabaseSessionCall } = require('../electron/supabase-session-handlers');
 
 function expectResult(actual, expected, label) {
   assert(
-    actual && actual.handled === true && JSON.stringify(actual.result) === JSON.stringify(expected),
+    JSON.stringify(actual) === JSON.stringify(expected),
     label,
   );
 }
 
 function expectSuccess(actual, label) {
-  assert(actual && actual.handled === true && actual.result && actual.result.success === true, label);
+  assert(actual && actual.success === true, label);
 }
 
 function throwsWith(fn, match, label) {
@@ -45,14 +45,7 @@ function throwsWith(fn, match, label) {
   assert(threw, `${label}: lanza error`);
 }
 
-assert(
-  JSON.stringify([...SESSION_METHODS].sort())
-    === JSON.stringify(['supabase_session_get', 'supabase_session_put']),
-  'SESSION_METHODS cubre los métodos del catálogo',
-);
-
-const unknown = handleSupabaseSessionCall('supabase_session_unknown', {});
-assert(unknown && unknown.handled === false, 'método desconocido no se atiende aquí');
+throwsWith(() => handleSupabaseSessionCall('supabase_session_unknown', {}), 'no soportado', 'método desconocido se rechaza');
 
 expectResult(handleSupabaseSessionCall('supabase_session_get', {}), { blob: null }, 'get inicial devuelve blob null');
 
@@ -76,7 +69,6 @@ throwsWith(
   'blob sobredimensionado rechazado',
 );
 
-const cleared = handleSupabaseSessionCall('supabase_session_clear', {});
-assert(cleared && cleared.handled === false, 'supabase_session_clear retirado no se atiende');
+throwsWith(() => handleSupabaseSessionCall('supabase_session_clear', {}), 'no soportado', 'supabase_session_clear retirado se rechaza');
 
 console.log('[PASS] sesión de Supabase cifrada en main (get/put + validación de blob)');

@@ -1,9 +1,7 @@
 'use strict';
 
-const { nativeMethods } = require('../shared/ipc-method-catalog');
 const { FORBIDDEN_FALLBACK_EXTENSIONS } = require('./ipc-file-policy');
 
-const AGENT_METHODS = nativeMethods('agent');
 let _agentApprovalInFlight = false;
 
 function credentialApprovalDialog(approval, { remember, grant_app, rule, channel }) {
@@ -106,26 +104,26 @@ const windowActions = {
 async function handleAgentCall(method, params) {
   const input = params || {};
   if (method === 'agent_policy_preview') {
-    return { handled: true, result: require('./agent-policy-preview').policyPreview(input) };
+    return require('./agent-policy-preview').policyPreview(input);
   }
   if (method === 'agent_tasks_save' && input.apps !== undefined) {
     throw new Error('La lista de aplicaciones desatendidas requiere la aprobación del encargo');
   }
   if (method === 'agent_artifact_action') {
-    return { handled: true, result: await artifactAction(input) };
+    return await artifactAction(input);
   }
   if (method === 'agent_renderer_result') {
-    return { handled: true, result: require('./agent-renderer-tools').acceptRendererResult(input) };
+    return require('./agent-renderer-tools').acceptRendererResult(input);
   }
   if (Object.hasOwn(windowActions, method)) {
-    return { handled: true, result: await windowActions[method](input) };
+    return await windowActions[method](input);
   }
   const runtime = require('./agent-runtime');
   await runtime.open();
   const handler = runtime.handlers[method];
   if (!handler) throw new Error(`Método de agente no soportado: ${method}`);
-  if (method === 'agent_approve') return { handled: true, result: await _approveAgentAction(input, handler) };
-  return { handled: true, result: await handler(input) };
+  if (method === 'agent_approve') return await _approveAgentAction(input, handler);
+  return await handler(input);
 }
 
 async function artifactAction(params) {
@@ -184,4 +182,4 @@ async function openArtifact(params, file) {
   return { opened: true };
 }
 
-module.exports = { AGENT_METHODS, handleAgentCall };
+module.exports = { handleAgentCall };

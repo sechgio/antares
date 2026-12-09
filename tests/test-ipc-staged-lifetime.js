@@ -142,7 +142,7 @@ async function main() {
       fakeWin,
       {},
     );
-    assert(cleaned.result.cleaned === true, 'file_token_cleanup libera la capability explícitamente');
+    assert(cleaned.cleaned === true, 'file_token_cleanup libera la capability explícitamente');
     assert(!fs.existsSync(cap.path), 'la liberación explícita elimina el archivo temporal');
 
     await cleanupAllStaged();

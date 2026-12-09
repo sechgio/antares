@@ -28,7 +28,7 @@ async function main() {
   for (const [type, extension] of [['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/webp', 'webp'], [undefined, 'pdf']]) {
     mime = type;
     const result = await handleAgentCall('agent_artifact_action', { ...params, action: 'save' });
-    assert(result.result.cancelled && options.filters[0].extensions[0] === extension
+    assert(result.cancelled && options.filters[0].extensions[0] === extension
       && options.title === (type ? 'Guardar imagen' : 'Guardar PDF revisado'),
     `guardar usa el formato ${extension} y conserva el guardado PDF existente`);
   }

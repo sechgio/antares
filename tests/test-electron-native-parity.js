@@ -1,103 +1,92 @@
-
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const { assert, finish } = require('./helpers/harness');
+const catalog = require('../shared/ipc-method-catalog');
+const runtime = require('../electron/agent-runtime');
 
-function setsEqual(a, b) {
-  if (!(a instanceof Set) || !(b instanceof Set)) return false;
-  if (a.size !== b.size) return false;
-  return diffSets(a, b).length === 0;
+const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'electron', file), 'utf8');
+const SWITCHES = {
+  autoimg: ['autoimg-handlers.js', 'handleAutoimgCall'],
+  ubicaciones: ['ubicaciones-handlers.js', 'handleUbicacionesCall'],
+  spotify: ['spotify-handlers.js', 'handleSpotifyCall'],
+  connections: ['connections-handlers.js', 'handleConnectionsCall'],
+  session: ['supabase-session-handlers.js', 'handleSupabaseSessionCall'],
+  dialog: ['dialog-handlers.js', 'handleDialogCall'],
+};
+
+function body(file, start, end = '\n}') {
+  const source = read(file);
+  const index = source.indexOf(start);
+  const finish = index === -1 ? -1 : source.indexOf(end, index);
+  if (finish === -1) throw new Error(`No se encontró ${start} en ${file}`);
+  return source.slice(index, finish);
 }
 
-function diffSets(a, b) {
-  return [...a].filter((x) => !b.has(x));
+function matched(source, pattern) {
+  return [...source.matchAll(pattern)].map((match) => match[1]);
+}
+
+function findRoutes() {
+  const routes = new Map();
+  for (const [bucket, [file, fn]] of Object.entries(SWITCHES)) {
+    const handler = body(file, `function ${fn}(`);
+    const branches = matched(handler, /\b(?:case |method === )'([^']+)'/g);
+    const extra = handler.match(/if \(\[([^\]]+)\]\.includes\(method\)\)/)?.[1] ?? '';
+    routes.set(bucket, new Set([...branches, ...matched(extra, /'([^']+)'/g)]));
+  }
+  const agent = 'agent-handlers.js';
+  const agentSpecialCases = matched(body(agent, 'function handleAgentCall('), /if \(method === '([^']+)'\) \{/g);
+  const windowActions = matched(body(agent, 'const windowActions = {'), /^  (agent_\w+):/gm);
+  routes.set('agent', new Set([...Object.keys(runtime.handlers), ...agentSpecialCases, ...windowActions]));
+  routes.set(
+    'supabase_admin',
+    new Set(
+      matched(body('supabase-admin-handlers.js', 'function handleSupabaseAdminCall('), /if \(method !== '([^']+)'\)/g),
+    ),
+  );
+  return routes;
+}
+
+function findDifferences(expected, actual) {
+  return {
+    missing: [...expected].filter((method) => !actual.has(method)),
+    extra: [...actual].filter((method) => !expected.has(method)),
+  };
 }
 
 function main() {
-  console.log('Testing native-method allowlist parity...\n');
-
-  const catalog = require('../shared/ipc-method-catalog.json').methods;
-  const byHandler = (bucket) =>
-    new Set(Object.keys(catalog).filter((m) => catalog[m].handler === bucket));
-
-  const { NATIVE_METHODS: sourceNative, METHOD_NAMES: ALLOWED_RENDERER_METHODS, PUBLIC_METHOD_NAMES, BACKEND_METHODS } =
-    require('../shared/ipc-method-catalog');
-  const { NATIVE_METHODS: dialogNative } = require('../electron/dialog-handlers');
-  const { AUTOIMG_METHODS } = require('../electron/autoimg-ipc-methods');
-  const { UBICACIONES_METHODS } = require('../electron/ubicaciones-ipc-methods');
-  const { SPOTIFY_METHODS } = require('../electron/spotify-ipc-methods');
-  const { CONNECTIONS_METHODS } = require('../electron/connections-ipc-methods');
-  const { AGENT_METHODS } = require('../electron/agent-handlers');
-  const { SESSION_METHODS } = require('../electron/supabase-session-handlers');
-  const { SUPABASE_ADMIN_METHODS } = require('../electron/supabase-admin-handlers');
-
+  const routes = findRoutes();
+  const byBucket = new Map();
+  for (const method of Object.keys(catalog.METHODS)) {
+    const bucket = catalog.nativeDispatchFor(method);
+    if (!bucket) continue;
+    if (!byBucket.has(bucket)) byBucket.set(bucket, new Set());
+    byBucket.get(bucket).add(method);
+  }
+  const registered = new Set(matched(body('ipc-router.js', 'const _NATIVE_CALLS = {'), /^  (\w+):/gm));
+  const buckets = findDifferences(new Set(byBucket.keys()), registered);
+  assert(!buckets.missing.length && !buckets.extra.length, 'El router registra exactamente los buckets nativos');
   assert(
-    Array.isArray(sourceNative) && new Set(sourceNative).size === sourceNative.length,
-    'catalog.NATIVE_METHODS es una lista sin duplicados'
-  );
-  const source = new Set(sourceNative);
-
-  const catalogNatives = byHandler('native:dialog');
-  assert(
-    setsEqual(new Set(dialogNative), catalogNatives),
-    'dialog-handlers.NATIVE_METHODS == los native:dialog del catálogo'
-  );
-  assert(setsEqual(ALLOWED_RENDERER_METHODS, new Set(Object.keys(catalog))),
-    'ALLOWED_RENDERER_METHODS == todos los métodos del catálogo');
-
-  assert(PUBLIC_METHOD_NAMES.has('connections_mail_enable') && CONNECTIONS_METHODS.has('connections_mail_enable'),
-    'preload y router exponen el método público para activar correo');
-
-  const dialogSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'dialog-handlers.js'), 'utf8');
-  const branches = new Set([...dialogSrc.matchAll(/method === '([^']+)'/g)].map((m) => m[1]));
-  const openDialogFallthrough = new Set(['dialog_files', 'dialog_dest']);
-  const serviced = new Set([...branches, ...openDialogFallthrough]);
-  const sinRama = diffSets(catalogNatives, serviced);
-  assert(
-    sinRama.length === 0,
-    `cada native:dialog tiene rama en handleDialogCall${sinRama.length ? ` (faltan: ${sinRama.join(', ')})` : ''}`
-  );
-  const ramaHuérfana = diffSets(branches, catalogNatives);
-  assert(
-    ramaHuérfana.length === 0,
-    `handleDialogCall no atiende métodos fuera de native:dialog${ramaHuérfana.length ? ` (sobran: ${ramaHuérfana.join(', ')})` : ''}`
+    catalog.PUBLIC_METHOD_NAMES.has('connections_mail_enable'),
+    'El método público de activación de correo se conserva',
   );
 
-  const backendFromCatalog = new Set(
-    Object.keys(catalog).filter((m) => catalog[m].handler.startsWith('backend:'))
-  );
-  const buckets = [
-    ['BACKEND_METHODS', new Set(BACKEND_METHODS), backendFromCatalog],
-    ['NATIVE_METHODS', source, catalogNatives],
-    ['AUTOIMG_METHODS', AUTOIMG_METHODS, byHandler('native:autoimg')],
-    ['UBICACIONES_METHODS', UBICACIONES_METHODS, byHandler('native:ubicaciones')],
-    ['SPOTIFY_METHODS', SPOTIFY_METHODS, byHandler('native:spotify')],
-    ['CONNECTIONS_METHODS', CONNECTIONS_METHODS, byHandler('native:connections')],
-    ['AGENT_METHODS', AGENT_METHODS, byHandler('native:agent')],
-    ['SESSION_METHODS', SESSION_METHODS, byHandler('native:session')],
-    ['SUPABASE_ADMIN_METHODS', SUPABASE_ADMIN_METHODS, byHandler('native:supabase_admin')],
-  ];
-  for (const [name, exported, expected] of buckets) {
-    assert(setsEqual(exported, expected), `${name} coincide con su bucket del catálogo`);
+  for (const bucket of new Set([...byBucket.keys(), ...routes.keys()])) {
+    assert(routes.has(bucket), `El grupo ${bucket} tiene una comprobación de implementación`);
+    const expected = byBucket.get(bucket) ?? new Set();
+    const actual = routes.get(bucket) ?? new Set();
+    const { missing, extra } = findDifferences(expected, actual);
+    assert(!missing.length && !extra.length, `${bucket}: faltan [${missing}], sobran [${extra}]`);
   }
 
-  const solapados = [];
-  const sinBucket = [];
-  for (const method of Object.keys(catalog)) {
-    const en = buckets.filter(([, exported]) => exported.has(method));
-    if (en.length === 0) sinBucket.push(method);
-    if (en.length > 1) solapados.push(`${method} (${en.map(([n]) => n).join(', ')})`);
+  for (const bucket of ['agent', 'supabase_admin']) {
+    const fixture = new Set([...byBucket.get(bucket), 'fixture_missing_native_method']);
+    const { missing } = findDifferences(fixture, routes.get(bucket));
+    assert(missing.join() === 'fixture_missing_native_method', `La prueba detecta un método sin handler en ${bucket}`);
   }
-  assert(
-    sinBucket.length === 0,
-    `ningún método del catálogo queda fuera de todo bucket${sinBucket.length ? ` (huérfanos: ${sinBucket.join(', ')})` : ''}`
-  );
-  assert(
-    solapados.length === 0,
-    `los buckets son disjuntos entre sí${solapados.length ? ` (solapados: ${solapados.join('; ')})` : ''}`
-  );
-
+  const obsolete = findDifferences(new Set(['present']), new Set(['present', 'obsolete']));
+  assert(obsolete.extra.join() === 'obsolete', 'La prueba detecta branches no registradas');
   finish();
 }
 
