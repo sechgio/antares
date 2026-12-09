@@ -534,7 +534,7 @@ function recordCommittedCompaction(session, entry, summary) {
 }
 
 function sanitizeError(err) {
-  const detail = require('./agent-execution').sanitizeProviderError((err && err.message) || err);
+  const detail = require('./agent-provider-registry').sanitizeProviderError((err && err.message) || err);
   return clip(redactSecrets(detail), 200);
 }
 
@@ -644,18 +644,18 @@ function compactionCycle(parts) {
 }
 
 async function flushMemory(runtime, model, parts, sessionId) {
-  const execution = require('./agent-execution');
+  const toolRegistry = require('./agent-tool-registry');
   const session = (await sessions())[sessionId];
   if (!session) return { skipped: 'sin sesión' };
   if (session.incognito === true) return { skipped: 'incógnito' };
   if (session.delegation) return { skipped: 'delegación' };
-  const profile = await execution.sessionProfile(session);
+  const profile = await toolRegistry.sessionProfile(session);
   if (profile && profile.memory_scope === 'none') return { skipped: 'memoria desactivada' };
   const cycle = [sessionId, runtime.taskId || '', compactionCycle(parts)].join(':');
   if (flushCycles.has(cycle)) return { skipped: 'ya volcado' };
   flushCycles.add(cycle);
   if (flushCycles.size > 500) flushCycles.delete(flushCycles.values().next().value);
-  const budget = await execution.unattendedBudget(profile);
+  const budget = await toolRegistry.unattendedBudget(profile);
   if (budget && budget.exhausted) return { skipped: 'sin presupuesto' };
   const { estimateTextTokens } = await import('@earendil-works/pi-ai/utils/estimate');
   const transcript = fitSummaryTranscript(parts, [parts.length - 1], FLUSH_TRANSCRIPT_TOKENS, estimateTextTokens);
@@ -676,7 +676,7 @@ async function flushMemory(runtime, model, parts, sessionId) {
       antaresRequest: { kind: 'memory_flush', sessionId },
     },
   );
-  try { await execution.recordProfileUsage(session, message); } catch {}
+  try { await toolRegistry.recordProfileUsage(session, message); } catch {}
   const entries = journalEntries(message);
   if (!entries.length) return { saved: 0, rejected: 0 };
   runtime.signal.throwIfAborted();
@@ -689,8 +689,8 @@ function summaryFocusPrefix(instructions) {
 }
 
 async function summarize(runtime, model, parts, session, instructions) {
-  const execution = require('./agent-execution');
-  const profile = await execution.sessionProfile(session);
+  const toolRegistry = require('./agent-tool-registry');
+  const profile = await toolRegistry.sessionProfile(session);
   const { isRetryableAssistantError, retryDelayMs } = await import('@earendil-works/pi-ai/utils/retry');
   const { estimateTextTokens } = await import('@earendil-works/pi-ai/utils/estimate');
   const policy = runtime.settings.compaction;
@@ -713,7 +713,7 @@ async function summarize(runtime, model, parts, session, instructions) {
   const transcript = fitSummaryTranscript(parts, priorities, budget, estimateTextTokens);
   for (let attempt = 1; ; attempt += 1) {
     runtime.signal.throwIfAborted();
-    if (profile?.daily_usd && (await execution.profileBudget(profile)).usdExhausted) {
+    if (profile?.daily_usd && (await toolRegistry.profileBudget(profile)).usdExhausted) {
       throw new Error('se agotó el presupuesto diario en USD');
     }
     const message = await runtime.models.completeSimple(
@@ -736,7 +736,7 @@ async function summarize(runtime, model, parts, session, instructions) {
       },
     );
     await recordSummaryUsage(runtime, message);
-    await execution.recordDailyUsage(session, message);
+    await toolRegistry.recordDailyUsage(session, message);
     runtime.signal.throwIfAborted();
     if (
       message.stopReason !== 'error' ||
@@ -760,10 +760,11 @@ async function preservesAssignment(summary, session, compaction) {
 }
 
 async function requestSummary(runtime, context, sessionId, parts, compaction) {
-  const execution = require('./agent-execution');
+  const toolRegistry = require('./agent-tool-registry');
+  const providerRegistry = require('./agent-provider-registry');
   const agent = await runtime.agent(context);
-  const internal = (await execution.sessionProfile((await sessions())[sessionId]))?.internal_model;
-  if (internal) await execution.ensureProvider(internal.provider, internal.model);
+  const internal = (await toolRegistry.sessionProfile((await sessions())[sessionId]))?.internal_model;
+  if (internal) await providerRegistry.ensureProvider(internal.provider, internal.model);
   const ref = internal ? { provider: internal.provider, modelId: internal.model } : agent.model;
   const model = ref && runtime.models.getModel(ref.provider, ref.modelId);
   if (!model) throw new Error('sin modelo');
@@ -866,7 +867,7 @@ async function beforeCompact(compaction, runtime, context) {
     if (session && !session.delegation) {
       const { memoryContext } = require('./agent-runtime');
       const { memoryRedactor, redactMemoryMessages } = require('./agent-memory-context');
-      const profile = await require('./agent-execution').sessionProfile(session);
+      const profile = await require('./agent-tool-registry').sessionProfile(session);
       const { withdrawn } = await memoryContext(session, '', profile);
       if (withdrawn?.length) {
         messages = redactMemoryMessages(messages, memoryRedactor(withdrawn));
@@ -950,9 +951,10 @@ async function resumeSummary(sessionId) {
   const id = String(sessionId || '');
   const session = await requireSession(id);
   if (!session.summary_hold) throw validation('No hay un resumen pendiente');
-  const execution = require('./agent-execution');
-  const ref = summarizerRef(session, await execution.sessionProfile(session));
-  await execution.ensureProvider(ref.provider, ref.model);
+  const toolRegistry = require('./agent-tool-registry');
+  const providerRegistry = require('./agent-provider-registry');
+  const ref = summarizerRef(session, await toolRegistry.sessionProfile(session));
+  await providerRegistry.ensureProvider(ref.provider, ref.model);
   const conv = await conversation(id);
   await conv.waitForIdle(ctx());
   const taskId = await beginResume(session);

@@ -128,7 +128,9 @@ function parseDream(text) {
 }
 
 async function dreamProfile(state, profile, signal) {
-  const execution = require('./agent-execution');
+  const agentLoop = require('./agent-loop');
+  const toolRegistry = require('./agent-tool-registry');
+  const providerRegistry = require('./agent-provider-registry');
   const halfLife = Number.isInteger(profile.recency_half_life_days) ? profile.recency_half_life_days : 14;
   const dreamInput = await bridge('agent_internal_memory_dream_input', {
     profile_id: profile.id,
@@ -156,15 +158,15 @@ async function dreamProfile(state, profile, signal) {
     .sort((a, b) => (Number(b.updated_at) || 0) - (Number(a.updated_at) || 0))[0];
   const ref = profile.internal_model || profile.model || (recent && { provider: recent.provider, model: recent.model });
   if (!ref) return 'sin modelo: elige uno en el agente o abre una conversación con él';
-  const data = execution.toolOutputBlock('memory', JSON.stringify({ candidates: deep.candidates, memories, budgets }));
-  const budget = await execution.unattendedBudget(profile);
+  const data = agentLoop.toolOutputBlock('memory', JSON.stringify({ candidates: deep.candidates, memories, budgets }));
+  const budget = await toolRegistry.unattendedBudget(profile);
   const estimate = Math.ceil((DREAM_PROMPT.length + data.length) / 4) + DREAM_MAX_TOKENS;
   if (budget.exhausted || budget.used + estimate > budget.limit) {
     return budget.usdExhausted
       ? 'sin presupuesto en USD'
       : `sin presupuesto (${budget.used} de ${budget.limit} tokens hoy)`;
   }
-  await execution.ensureProvider(ref.provider, ref.model);
+  await providerRegistry.ensureProvider(ref.provider, ref.model);
   const model = state.models.getModel(ref.provider, ref.model);
   if (!model) return 'sin modelo disponible';
   const intro =
@@ -180,7 +182,7 @@ async function dreamProfile(state, profile, signal) {
     },
     { cacheRetention: 'none', maxTokens: DREAM_MAX_TOKENS, signal },
   );
-  await execution.recordProfileUsage({ profile: { id: profile.id }, ...ref }, message);
+  await toolRegistry.recordProfileUsage({ profile: { id: profile.id }, ...ref }, message);
   if (message.stopReason !== 'stop') throw new Error(`el modelo no terminó (${message.stopReason})`);
   const text = (message.content || [])
     .filter((block) => block.type === 'text')
@@ -205,8 +207,9 @@ async function dreamProfile(state, profile, signal) {
 
 async function dreamDue(state, now, signal) {
   if (new Date(now).getHours() < DREAM_HOUR) return;
-  const execution = require('./agent-execution');
-  const day = execution.localDay(now);
+  const toolRegistry = require('./agent-tool-registry');
+  const providerRegistry = require('./agent-provider-registry');
+  const day = toolRegistry.localDay(now);
   const doc = await state.harness.snapshot(state.ProfilesDoc, ctx());
   for (const profile of Object.values(doc?.profiles || {})) {
     if (signal.aborted) return;
@@ -223,7 +226,7 @@ async function dreamDue(state, now, signal) {
     try {
       outcome = await dreamProfile(state, profile, signal);
     } catch (err) {
-      outcome = `falló (${execution.sanitizeProviderError(String(err?.message || err)).slice(0, 200)})`;
+      outcome = `falló (${providerRegistry.sanitizeProviderError(String(err?.message || err)).slice(0, 200)})`;
     }
     require('./app-log').logInfo(`[agent] consolidación nocturna de memoria del agente ${profile.id}: ${outcome}`);
   }
@@ -311,7 +314,7 @@ function parseCapture(text, evidence) {
 
 async function commitCapture(session, profile, lastTs, facts, preferences) {
   const current = (await sessions())[session.id];
-  const currentProfile = await require('./agent-execution').sessionProfile(current);
+  const currentProfile = await require('./agent-tool-registry').sessionProfile(current);
   if (!current || current.deleted || current.incognito || currentProfile?.memory_scope !== profile?.memory_scope ||
     JSON.stringify(current.incognito_periods) !== JSON.stringify(session.incognito_periods)) return null;
   return bridge('agent_internal_memory_capture', {
@@ -328,7 +331,9 @@ function captureOutcome(counts) {
 }
 
 async function captureSession(state, session, profile, now, signal) {
-  const execution = require('./agent-execution');
+  const agentLoop = require('./agent-loop');
+  const toolRegistry = require('./agent-tool-registry');
+  const providerRegistry = require('./agent-provider-registry');
   const messages = await recentMessages(session);
   const input = await bridge('agent_internal_memory_capture_input', {
     session_id: session.id,
@@ -342,7 +347,7 @@ async function captureSession(state, session, profile, now, signal) {
   if (now - lastTs < CAPTURE_QUIET_MS || lastTs <= since) return null;
   const evidence = captureEvidence(window, session);
   if (!evidence.length) return null;
-  const transcript = execution.toolOutputBlock('memory', JSON.stringify(evidence));
+  const transcript = agentLoop.toolOutputBlock('memory', JSON.stringify(evidence));
   const finish = (facts, preferences) => commitCapture(session, profile, lastTs, facts, preferences);
   const modelRef =
     profile?.internal_model ||
@@ -352,13 +357,13 @@ async function captureSession(state, session, profile, now, signal) {
     await finish([], []);
     return 'sin modelo: marca avanzada';
   }
-  const budget = await execution.unattendedBudget(profile || { id: session.profile?.id });
-  const data = execution.toolOutputBlock('memory', JSON.stringify({ memories: input.memories }));
+  const budget = await toolRegistry.unattendedBudget(profile || { id: session.profile?.id });
+  const data = agentLoop.toolOutputBlock('memory', JSON.stringify({ memories: input.memories }));
   const estimate = Math.ceil((CAPTURE_PROMPT.length + transcript.length + data.length) / 4) + CAPTURE_MAX_TOKENS;
   if (budget.exhausted || budget.used + estimate > budget.limit)
     return 'sin presupuesto: se reintenta en la próxima pasada';
   try {
-    await execution.ensureProvider(modelRef.provider, modelRef.model);
+    await providerRegistry.ensureProvider(modelRef.provider, modelRef.model);
     const model = state.models.getModel(modelRef.provider, modelRef.model);
     if (!model) throw new Error('sin modelo disponible');
     const message = await state.models.completeSimple(
@@ -377,7 +382,7 @@ async function captureSession(state, session, profile, now, signal) {
       },
       { cacheRetention: 'none', maxTokens: CAPTURE_MAX_TOKENS, signal },
     );
-    await execution.recordProfileUsage({ profile: { id: session.profile?.id }, ...modelRef }, message);
+    await toolRegistry.recordProfileUsage({ profile: { id: session.profile?.id }, ...modelRef }, message);
     if (message.stopReason !== 'stop') throw new Error(`el modelo no terminó (${message.stopReason})`);
     const textOut = (message.content || [])
       .filter((block) => block.type === 'text')
@@ -387,7 +392,7 @@ async function captureSession(state, session, profile, now, signal) {
     return captureOutcome(await finish(payload.facts, payload.preferences));
   } catch (err) {
     if (signal.aborted) throw err;
-    const error = execution.sanitizeProviderError(err?.message);
+    const error = providerRegistry.sanitizeProviderError(err?.message);
     console.warn(`[agent] captura de memoria falló en ${session.id}:`, error);
     await finish([], []);
     return `falló la captura (${error}): marca avanzada`;
@@ -400,7 +405,7 @@ async function captureDue(state, now, signal) {
     if (signal.aborted) return;
     if (!session || session.deleted || session.incognito || session.delegation) continue;
     try {
-      const profile = await require('./agent-execution').sessionProfile(session);
+      const profile = await require('./agent-tool-registry').sessionProfile(session);
       if (profile?.memory_scope === 'none') continue;
       const outcome = await captureSession(state, session, profile, now, signal);
       if (outcome) console.log(`[agent] captura de memoria en ${session.id}: ${outcome}`);

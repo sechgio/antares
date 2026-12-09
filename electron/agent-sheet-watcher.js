@@ -43,11 +43,12 @@ function changes(values, keyIndex, cursor) {
 
 async function canRead(session, trigger) {
   if (!session || session.deleted) return false;
-  const execution = require('./agent-execution');
-  const allows = await execution.profileToolFilter(session);
+  const toolRegistry = require('./agent-tool-registry');
+  const toolGating = require('./agent-tool-gating');
+  const allows = await toolRegistry.profileToolFilter(session);
   const { evaluateScoped, extractTargets } = require('./agent-policy-engine');
   const rule = evaluateScoped(
-    execution.scopedRulesFor(session),
+    toolGating.scopedRulesFor(session),
     extractTargets('gsheets_read', trigger),
   );
   return (

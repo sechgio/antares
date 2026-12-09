@@ -9,7 +9,7 @@ const runtime = require('../electron/agent-runtime');
 async function main() {
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
   const { shared } = require('../electron/agent-shared');
-  const execution = require('../electron/agent-execution');
+  const agentLoop = require('../electron/agent-loop');
   const tasks = require('../electron/agent-tasks');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-tool-revision-'));
   const previousHome = process.env.AGENTS_HOME;
@@ -40,8 +40,8 @@ async function main() {
   try {
     await tasks.stop();
     requests.length = 0;
-    await execution.refreshTools();
-    await execution.refreshTools();
+    await agentLoop.refreshTools();
+    await agentLoop.refreshTools();
     assert.deepEqual(
       requests.map((params) => params.revision),
       ['rev-1', 'rev-1'],
@@ -49,7 +49,7 @@ async function main() {
     );
     assert.ok(shared.toolSpecs.has('flows_list'), 'una respuesta sin cambios conserva el catálogo anterior');
     shared.toolSpecs.get('flows_list').description = 'mutada';
-    await execution.refreshTools();
+    await agentLoop.refreshTools();
     assert.notEqual(
       shared.toolSpecs.get('flows_list').description,
       'mutada',
@@ -57,7 +57,7 @@ async function main() {
     );
 
     catalog = { revision: 'rev-2', tools: [{ name: 'db_export', kind: 'backend', gated: true }] };
-    await execution.refreshTools();
+    await agentLoop.refreshTools();
     assert.ok(
       shared.toolSpecs.has('db_export') && !shared.toolSpecs.has('flows_list'),
       'una revisión nueva reemplaza el catálogo',

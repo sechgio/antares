@@ -474,7 +474,7 @@ async function respondToTask(params = {}) {
     );
     return { answered: !!placed, id };
   } catch (err) {
-    const message = require('./agent-execution')
+    const message = require('./agent-provider-registry')
       .sanitizeProviderError(String((err && err.message) || err))
       .slice(0, 300);
     await state.harness.commit(async (tx) => {

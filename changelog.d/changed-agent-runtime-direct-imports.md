@@ -1,0 +1,1 @@
+- Los módulos de ejecución de agentes consultan a sus componentes propietarios directamente, sin cambiar los permisos, las rutinas ni los contratos IPC.

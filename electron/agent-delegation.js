@@ -293,14 +293,15 @@ async function delegate(profile, args, sessionId, api, context, visible) {
   const lineage = lineageOf(api, parent, null);
   const id = `delegate-${crypto.createHash('sha256').update(`${sessionId}:${api.taskId}`).digest('hex').slice(0, 24)}`;
   const state = shared.state;
-  const execution = require('./agent-execution');
+  const toolRegistry = require('./agent-tool-registry');
+  const providerRegistry = require('./agent-provider-registry');
   let child = (await sessions())[id];
   if (!child) {
     const assignment = suppliedAssignment || await delegationAssignment(parent, args.fork);
     const privateUsage = parent.incognito === true || parent.delegation?.usage_private === true;
-    const routineId = privateUsage ? '' : await execution.usageRoutine(parent);
+    const routineId = privateUsage ? '' : await toolRegistry.usageRoutine(parent);
     const enabled = new Set((await api.agent(context)).tools.map((tool) => tool.name));
-    const allows = execution.profileFilter(profile);
+    const allows = toolRegistry.profileFilter(profile);
     const tools = selectChildTools(enabled, allows, excluded, visible);
     const now = Date.now();
     const live = await state.harness.snapshot(shared.deps.pi.LiveDoc, parent.conversationId, ctx());
@@ -308,24 +309,22 @@ async function delegate(profile, args, sessionId, api, context, visible) {
     let agentModel = { provider: parent.provider, modelId: parent.model };
     let style = parent.style;
     const hooks = require('./agent-hooks');
-    const hookProfile = require('./agent-profiles').resolvePortableProfile(
-      shared.state.portableProfiles,
-      parent.conversationId,
-    );
+    const { resolvePortableProfile } = require('./agent-profiles');
+    const hookProfile = resolvePortableProfile(shared.state.portableProfiles, parent.conversationId);
     const hookContext = !visible && hooks.contextFor(hookProfile, 'subagentStart');
     if (profile.model && profile.model.provider && profile.model.model) {
-      await execution.ensureProvider(profile.model.provider, profile.model.model);
-      const info = await execution.providerInfo(profile.model.provider);
+      await providerRegistry.ensureProvider(profile.model.provider, profile.model.model);
+      const info = await providerRegistry.providerInfo(profile.model.provider);
       agentModel = { provider: profile.model.provider, modelId: profile.model.model };
       style = info.style || 'openai_chat';
     }
-    const levels = await execution.reasoningLevels(agentModel.provider, agentModel.modelId);
+    const levels = await providerRegistry.reasoningLevels(agentModel.provider, agentModel.modelId);
     const grouping = visible ? { handoff } : { ...(batch ? { batch } : {}) };
     const options = {
       ownership: { kind: 'ownerless' },
       agent: {
         model: agentModel,
-        thinkingLevel: execution.thinkingLevelFor(levels, parent.reasoning_effort),
+        thinkingLevel: providerRegistry.thinkingLevelFor(levels, parent.reasoning_effort),
         tools: tools.map((tool) => ({ name: tool.name })),
         instructions:
           roleInstructions(profile, role, visible) +
@@ -413,7 +412,7 @@ async function delegate(profile, args, sessionId, api, context, visible) {
 
 async function prepareChild(child) {
   if (child.delegation.status !== 'pending') return;
-  await require('./agent-execution').ensureProvider(child.provider, child.model);
+  await require('./agent-provider-registry').ensureProvider(child.provider, child.model);
   const conv = await conversation(child.id);
   const job = child.delegation;
   const plan = job.handoff ? '' : await delegationPlan(job, parentPlanText);

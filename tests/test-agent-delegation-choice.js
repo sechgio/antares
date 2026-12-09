@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const runtime = require('../electron/agent-runtime');
 const tasks = require('../electron/agent-tasks');
-const execution = require('../electron/agent-execution');
+const toolRegistry = require('../electron/agent-tool-registry');
 const { shared } = require('../electron/agent-shared');
 
 async function until(check, timeout = 10000) {
@@ -48,7 +48,7 @@ async function main() {
     assert.ok(tasks.DELEGATE_TOOL.description.includes(shared.DELEGATION_GUIDE),
       'agent_delegate comparte la guía de elección');
     await runtime.handlers.agent_profile_save({ name: 'Asesor', instructions: 'Revisa el contrato', tools: null });
-    const subagent = (await execution.allToolSpecs()).find((tool) => tool.name === 'subagent_run');
+    const subagent = (await toolRegistry.allToolSpecs()).find((tool) => tool.name === 'subagent_run');
     assert.ok(subagent, 'subagent_run aparece en el catálogo con un perfil guardado');
     assert.ok(subagent.description.includes(shared.DELEGATION_GUIDE),
       'subagent_run comparte la guía de elección');

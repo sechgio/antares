@@ -51,11 +51,11 @@ async function resumeHeldQueueTask(state, session, task, claimToken) {
   }, ctx());
   if (!runId) return;
   try {
-    await require('./agent-execution').ensureProvider(session.provider, session.model);
+    await require('./agent-provider-registry').ensureProvider(session.provider, session.model);
     await require('./agent-projection').ensureWatcher(session);
     await submitHeldContinuation(state, session, task, requestId, runId);
   } catch (err) {
-    const message = require('./agent-execution')
+    const message = require('./agent-provider-registry')
       .sanitizeProviderError(String(err?.message || err))
       .slice(0, 300);
     await state.harness.commit(async (tx) => {

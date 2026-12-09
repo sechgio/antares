@@ -18,7 +18,7 @@ stubModule('electron/agent-browser.js', { ...realBrowserCatalog, TOOLS: {} });
 process.env.ANTARES_MCP_PROXY_TOTAL = '100000';
 const proxy = require('../electron/agent-mcp-proxy');
 const runtime = require('../electron/agent-runtime');
-const execution = require('../electron/agent-execution');
+const agentLoop = require('../electron/agent-loop');
 const { shared } = require('../electron/agent-shared');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -218,7 +218,7 @@ function unitCases() {
     'mcp_call resuelve la herramienta real con args válidos',
   );
 
-  const enveloped = execution.envelopeToolResults([
+  const enveloped = agentLoop.envelopeToolResults([
     {
       role: 'assistant',
       content: [
@@ -237,7 +237,7 @@ function unitCases() {
 }
 
 async function capCases() {
-  const { cappedOpenAIApi } = execution;
+  const { cappedOpenAIApi } = require('../electron/agent-provider-registry');
   const appLog = require('../electron/app-log');
   const tool = (name) => ({ type: 'function', function: { name } });
   for (const spec of BIG) shared.toolSpecs.set(spec.name, spec);

@@ -315,9 +315,9 @@ async function main() {
         { at, due_at: at, status: 'uncertain', error: 'caída previa' },
       ];
     }, internal.ctx);
-    const execution = require('../electron/agent-execution');
-    const ensureProvider = execution.ensureProvider;
-    execution.ensureProvider = async (provider, model) => {
+    const providerRegistry = require('../electron/agent-provider-registry');
+    const ensureProvider = providerRegistry.ensureProvider;
+    providerRegistry.ensureProvider = async (provider, model) => {
       if (model === 'faux-1') throw new Error('Proveedor temporalmente no disponible');
       return ensureProvider(provider, model);
     };
@@ -326,7 +326,7 @@ async function main() {
       await until(async () => (await taskOf(fragile.id))?.status === 'blocked');
       await tasks.stop();
     } finally {
-      execution.ensureProvider = ensureProvider;
+      providerRegistry.ensureProvider = ensureProvider;
     }
     const halted = await taskOf(fragile.id);
     assert.equal(halted.status, 'blocked', 'tres fallos consecutivos detienen la rutina');

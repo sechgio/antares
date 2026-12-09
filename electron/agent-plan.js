@@ -13,7 +13,7 @@ async function parentPlanText(parentId) {
   } catch (err) {
     console.warn(
       '[agent] shared plan unavailable:',
-      require('./agent-execution').sanitizeProviderError(String(err?.message || err)),
+      require('./agent-provider-registry').sanitizeProviderError(String(err?.message || err)),
     );
     return '';
   }
