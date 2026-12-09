@@ -7,7 +7,6 @@ import logging
 import math
 import os
 import re
-import shutil
 import sys
 import threading
 import uuid
@@ -16,6 +15,7 @@ from typing import Any
 
 from pypdf import PdfReader
 
+from backend.core.formatos_migration import copy_missing_legacy_file
 from backend.utils.atomic_write import atomic_write_json
 from backend.utils.paths import resource_path, user_data_path
 from backend.utils.validators import is_safe_user_path, sanitizar_nombre
@@ -35,23 +35,37 @@ _UPLOADS_DIR = _DATA_DIR / "uploads"
 _CATALOG_PATH = _DATA_DIR / "catalog.json"
 
 
-def _migrate_legacy_data_dir() -> None:
+def _pending_legacy_catalog() -> Path | None:
     legacy_catalog = _LEGACY_DATA_DIR / "catalog.json"
-    if _CATALOG_PATH.exists() or not legacy_catalog.is_file():
+    return legacy_catalog if not _CATALOG_PATH.exists() and legacy_catalog.is_file() else None
+
+
+def _migrate_legacy_data_dir() -> None:
+    legacy_catalog = _pending_legacy_catalog()
+    if legacy_catalog is None:
         return
-    shutil.copy2(legacy_catalog, _CATALOG_PATH)
     legacy_uploads = _LEGACY_DATA_DIR / "uploads"
     if legacy_uploads.is_dir():
         for src in legacy_uploads.iterdir():
             if src.is_file():
-                shutil.copy2(src, _UPLOADS_DIR / src.name)
+                copy_missing_legacy_file(src, _UPLOADS_DIR / src.name)
+    # The catalog is the completion marker; an interrupted copy must leave it unpublished.
+    copy_missing_legacy_file(legacy_catalog, _CATALOG_PATH)
     logger.info("Catálogo de formatos migrado de %s a %s", _LEGACY_DATA_DIR, _DATA_DIR)
 
 
+def _assert_catalog_ready() -> None:
+    if _legacy_migration_failed and _pending_legacy_catalog() is not None:
+        msg = "Migración pendiente del catálogo de formatos. Reinicia Antares para reintentar."
+        raise RuntimeError(msg)
+
+
+_legacy_migration_failed = False
 try:
     _UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     _migrate_legacy_data_dir()
 except Exception:
+    _legacy_migration_failed = True
     logger.exception("No se pudo inicializar el directorio de formatos en datos de usuario")
 
 
@@ -228,6 +242,7 @@ def delete_format(fmt_id: str) -> bool:
         entry = _formats.get(fmt_id)
         if entry is None:
             return False
+        _assert_catalog_ready()
         if entry["origen"] == "builtin":
             entry["enabled"] = False
         else:
@@ -307,6 +322,7 @@ def update_mapping(fmt_id: str, mapping: dict[str, Any]) -> dict[str, Any] | Non
         entry = _formats.get(fmt_id)
         if entry is None:
             return None
+        _assert_catalog_ready()
         entry["mapping"] = _sanitize_mapping(mapping)
         if entry["strategy"] == SIMPLE_OVERLAY:
             entry["strategy"] = VISUAL_OVERLAY
@@ -323,6 +339,7 @@ def add_uploaded_format(
     persisted: bool = True,
     filename_pattern: str | None = None,
 ) -> dict[str, Any]:
+    _assert_catalog_ready()
     fmt_id = f"upload-{uuid.uuid4().hex[:8]}"
     safe_filename = sanitizar_nombre(filename) or "archivo.pdf"
     if not is_safe_user_path(safe_filename):
