@@ -76,16 +76,16 @@ export default function PageArtifactCard({ artifact, sessionId }: { artifact: Ag
   const availability = pageAvailability(busy, sha256);
   return (
     <section ref={card} aria-label={`Página ${artifact.title}`} className="agent-page-card">
-      <div className="agent-page-card__preview" aria-hidden="true">
-        <PageThumbnail preview={preview} available={!!sha256} title={artifact.title} />
-      </div>
-      <div className="agent-page-card__footer">
+      <div className="agent-page-card__heading">
         <span className="agent-page-card__icon" aria-hidden="true"><AppWindow size={20} /></span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">{artifact.title}</span>
           <span className="block text-sm leading-relaxed text-[var(--text-secondary)]">{availability.caption}</span>
         </span>
-        <ArrowUpRight className="agent-page-card__arrow" size={20} aria-hidden="true" />
+        <span className="agent-page-card__open" aria-hidden="true">Abrir <ArrowUpRight size={16} /></span>
+      </div>
+      <div className="agent-page-card__preview" aria-hidden="true">
+        <PageThumbnail preview={preview} available={!!sha256} title={artifact.title} />
       </div>
       <Button variant="none" size="none" className="agent-page-card__button" disabled={availability.disabled} aria-busy={busy}
         aria-label={`Abrir página ${artifact.title}`} onClick={() => void open()} />

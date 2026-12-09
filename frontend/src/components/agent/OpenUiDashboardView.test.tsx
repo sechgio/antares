@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import MessageMarkdown from './MessageMarkdown';
 import { parseOpenUiDashboard } from './openUiDashboard';
@@ -62,4 +62,23 @@ it('muestra texto con etiquetas como texto, sin interpretarlo como HTML', async 
   );
   expect(await screen.findByText('<b>literal</b>')).toBeInTheDocument();
   expect(container.querySelector('b')).toBeNull();
+});
+
+it('usa el renderer Pele y conserva una tabla accesible de los valores reales', async () => {
+  const source = 'root = Dashboard("Obra", [BarChart("Cerradas por día", "Órdenes", ["Lun", "Mar"], [8, 12])])';
+  const { container } = render(<MessageMarkdown dashboards text={fenced(source)} />);
+  const chart = await screen.findByRole('region', { name: 'Cerradas por día' });
+  const data = await within(chart).findByRole('table', { name: 'Cerradas por día' });
+  expect(data).toHaveTextContent('Lun8');
+  expect(data).toHaveTextContent('Mar12');
+  await waitFor(() => expect(container.querySelectorAll('.pele-xychart .pele-series rect')).toHaveLength(2));
+  expect(container.querySelector('.pele-legend-item')).toBeNull();
+});
+
+it.each([
+  'BarChart("Zona", "OT", ["Norte", "Sur"], [7])',
+  'BarChart("Zona", "OT", ["Norte"], ["7"])',
+  'BarChart("Zona", "OT", ["Norte"], [1e99])',
+])('no dibuja gráficos con valores incompletos o fuera de rango', (widget) => {
+  expect(parseOpenUiDashboard('root = Dashboard("X", [' + widget + '])')).toBeNull();
 });

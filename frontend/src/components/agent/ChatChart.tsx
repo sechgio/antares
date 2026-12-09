@@ -25,6 +25,8 @@ export const PELE_THEME = {
   ...Object.fromEntries(PALETTE.map((color, i) => [`--pele-series-${i + 1}`, color])),
 } as CSSProperties;
 
+type PeleConfig = NonNullable<Parameters<typeof import('pele/lazy').mountAsync>[2]>['config'];
+
 const compact = new Intl.NumberFormat('es', { notation: 'compact', maximumFractionDigits: 1 });
 const full = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
 const format = (n: number) => (Math.abs(n) >= 10000 ? compact.format(n) : full.format(n));
@@ -32,7 +34,12 @@ const format = (n: number) => (Math.abs(n) >= 10000 ? compact.format(n) : full.f
 // Monta un diagrama con Pele en el elemento referenciado y devuelve el error si no
 // se pudo dibujar. onRendered se invoca tras cada render (incluidos los re-render
 // por cambio de ancho), cuando el SVG ya está en el DOM.
-export function usePeleMount(ref: RefObject<HTMLDivElement | null>, source: string, onRendered?: () => void): string | null {
+export function usePeleMount(
+  ref: RefObject<HTMLDivElement | null>,
+  source: string,
+  onRendered?: () => void,
+  config?: PeleConfig,
+): string | null {
   const [error, setError] = useState<string | null>(null);
   const rendered = useRef(onRendered);
   rendered.current = onRendered;
@@ -54,6 +61,7 @@ export function usePeleMount(ref: RefObject<HTMLDivElement | null>, source: stri
           zoom: { labels: { zoomIn: 'Acercar', zoomOut: 'Alejar', reset: 'Restablecer' } },
           autoDirection: false,
           fontSize: 13,
+          config,
           sanitize: (svg) =>
             purifier.sanitize(svg, {
               FORBID_ATTR: ['href', 'xlink:href', 'src', 'srcset'],
@@ -76,7 +84,7 @@ export function usePeleMount(ref: RefObject<HTMLDivElement | null>, source: stri
       cancelled = true;
       mounted?.destroy();
     };
-  }, [ref, source]);
+  }, [ref, source, config]);
   return error;
 }
 
@@ -102,7 +110,7 @@ function dim(nodes: Element[], keep: Element | Set<Element> | null) {
   }
 }
 
-export function PeleChart({ spec }: { spec: ChartSpec }) {
+export function PeleChart({ spec, config }: { spec: ChartSpec; config?: PeleConfig }) {
   const ref = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<Hover | null>(null);
@@ -156,7 +164,7 @@ export function PeleChart({ spec }: { spec: ChartSpec }) {
       item.addEventListener('mouseleave', () => dim(points, null));
     });
   };
-  const error = usePeleMount(ref, source, attach);
+  const error = usePeleMount(ref, source, attach, config);
   const total = pie ? pie.data.reduce((sum, v) => sum + v, 0) : 0;
   return (
     <div

@@ -366,7 +366,7 @@ function embedded(page, colorScheme) {
 }
 
 function preview(page, colorScheme) {
-  const html = documents(page, colorScheme, { charts: false }).content.replace('</head>', '<style>html{overflow:hidden}</style></head>');
+  const html = documents(page, colorScheme, { charts: false }).content.replace('</head>', '<style>html{overflow:hidden}body{padding:clamp(14px,3vw,28px)}.page-header{margin-bottom:20px}.page-section{margin-top:22px;padding-top:18px}</style></head>');
   return sanitizeHtmlForPreview(html);
 }
 

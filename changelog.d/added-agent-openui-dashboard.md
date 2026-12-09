@@ -1,1 +1,1 @@
-- Los Bots pueden presentar resúmenes OpenUI con métricas y tablas interactivas en el chat. Los visores de tablas muestran todas las filas por páginas y las miniaturas se cargan al acercarse a la vista.
+- Los Bots pueden presentar resúmenes OpenUI con indicadores, gráficos de Pele y tablas interactivas en el chat. Los visores de tablas muestran todas las filas por páginas y las tarjetas de página tienen una apertura visible y sus miniaturas se cargan al acercarse a la vista.
