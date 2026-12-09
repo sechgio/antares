@@ -1,0 +1,1 @@
+- Si un archivo de datos del agente está dañado o no se puede leer, Antares avisa y conserva el original en vez de sobrescribirlo como si estuviera vacío.
