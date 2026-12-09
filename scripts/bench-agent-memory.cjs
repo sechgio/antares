@@ -3,6 +3,7 @@
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { createInterface } = require('node:readline');
+const { existsSync } = require('node:fs');
 const path = require('node:path');
 
 const root = path.resolve(process.argv[2] || path.join(__dirname, '..'));
@@ -12,20 +13,25 @@ const profile = { id: 'bot-0', memory_scope: 'own' };
 load('agent-tool-registry').sessionProfile = async () => profile;
 const runtime = load('agent-runtime');
 const { prepareTurnRequest } = load('agent-memory-context');
+const venv = process.env.VIRTUAL_ENV || path.join(root, '.venv');
+const localPython =
+  process.platform === 'win32' ? path.join(venv, 'Scripts', 'python.exe') : path.join(venv, 'bin', 'python');
+const python = process.env.ANTARES_BENCH_PYTHON || (existsSync(localPython) ? localPython : 'python');
 const backend = spawn(
-  process.env.ANTARES_BENCH_PYTHON || path.join(__dirname, '..', '.venv', 'Scripts', 'python.exe'),
+  python,
   [
     '-u',
     '-c',
     String.raw`
-import json, sys, tempfile
+import json, os, sys, tempfile
 from pathlib import Path
 from time import perf_counter
-from backend.core.agent.memory import MemoryStore
-from backend.handlers import agent_internal
 
 with tempfile.TemporaryDirectory() as directory:
     folder = Path(directory)
+    os.environ.update(LOCALAPPDATA=directory, XDG_DATA_HOME=directory, HOME=directory)
+    from backend.core.agent.memory import MemoryStore
+    from backend.handlers import agent_internal
     store = MemoryStore(folder)
     for project in range(24):
         session = f"project-{project}"
@@ -65,12 +71,14 @@ with tempfile.TemporaryDirectory() as directory:
   ],
   { cwd: root, env: { ...process.env, ANTARES_MEMORY_EMBEDDINGS: '0' }, stdio: ['pipe', 'pipe', 'inherit'] },
 );
+const backendExit = new Promise((resolve) => backend.once('close', resolve));
 const replies = createInterface({ input: backend.stdout })[Symbol.asyncIterator]();
 let samples;
 
 async function call(method, params) {
   backend.stdin.write(`${JSON.stringify([method, params])}\n`);
-  const { value } = await replies.next();
+  const { value, done } = await replies.next();
+  if (done) throw new Error('El backend de Python terminó sin responder al benchmark');
   const [result, ms, reads] = JSON.parse(value);
   if (samples) {
     samples.recovery += ms;
@@ -95,6 +103,7 @@ function percentile(values, quantile) {
 }
 
 async function main() {
+  await once(backend, 'spawn');
   const { estimateTextTokens } = await import('@earendil-works/pi-ai/utils/estimate');
   const session = { id: 'bench', conversationId: 'bench', profile };
   for (const mode of ['cold', 'warm', 'round', 'empty', 'no-candidates', 'none']) {
@@ -137,6 +146,6 @@ main()
   })
   .finally(async () => {
     backend.stdin.end();
-    const [code] = await once(backend, 'exit');
-    if (code) process.exitCode = code;
+    const code = await backendExit;
+    if (code !== 0) process.exitCode = 1;
   });

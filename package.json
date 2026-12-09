@@ -33,6 +33,8 @@
     "test:stress": "cd backend && uv run --project .. --locked --extra dev python -m pytest ../tests/test_stress_conversion.py -v -m slow",
     "bench:ipc": "uv run --project . --locked --extra dev python scripts/benchmark_ipc_latency.py",
     "bench:scalability": "uv run --project . --locked --extra dev python scripts/scalability_baseline.py --scale 1x --output benchmarks/scalability-1x.json",
+    "bench:agent:memory": "uv run --project . --locked --extra dev node scripts/bench-agent-memory.cjs",
+    "bench:agent:db": "node scripts/bench-agent-db.mjs",
     "bench:desktop": "node scripts/benchmark-desktop-performance.js",
     "read:logs": "node scripts/read-logs.js",
     "orbs": "node scripts/orbs.js",

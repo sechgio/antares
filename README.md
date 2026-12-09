@@ -29,6 +29,13 @@ bun run ci         # comprobación completa antes de un PR
 bun run build:win  # instalador (requiere: uv sync --locked --extra dev --extra build)
 ```
 
+### Benchmarks locales de agentes
+
+- `bun run bench:agent:memory`: compara memoria en frío, en caliente y reutilizada en la misma ronda. Reporta p50/p95 de preparación, recuperación, lecturas SQL, llamadas al backend y tokens estimados.
+- `bun run bench:agent:db`: verifica el orden de la búsqueda persistente y mide búsqueda y escritura con 10 000 mensajes sintéticos. Falla si supera los presupuestos del script.
+
+Ambos usan datos temporales, sin credenciales ni llamadas a proveedores. Para comparar ramas, usa el mismo equipo y las mismas versiones de Node y Python. No forman parte del CI obligatorio.
+
 ## Estructura
 
 ```text

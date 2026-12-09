@@ -1,0 +1,1 @@
+- Formatos vuelve a intentar la migración tras una copia interrumpida sin reemplazar los archivos existentes. Los benchmarks locales de memoria y base de datos de agentes se pueden ejecutar desde Bun.
