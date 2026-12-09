@@ -38,7 +38,7 @@ runs:
           curl -fsSL --retry 3 --retry-all-errors -o "$archive" \
             "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-windows-x64.zip"
           echo "${BUN_WIN_SHA256}  ${archive}" | sha256sum -c -
-          unzip -qo "$archive" -d "$RUNNER_TEMP/bun-extract"
+          bash "$GITHUB_ACTION_PATH/expand-windows-zip.sh" "$archive" "$RUNNER_TEMP/bun-extract"
           mv -f "$RUNNER_TEMP/bun-extract/bun-windows-x64/bun.exe" "$HOME/.bun/bin/bun.exe"
           cygpath -w "$HOME/.bun/bin" >> "$GITHUB_PATH"
         else
@@ -72,7 +72,7 @@ runs:
           curl -fsSL --retry 3 --retry-all-errors -o "$archive" \
             "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-pc-windows-msvc.zip"
           echo "${UV_WIN_SHA256}  ${archive}" | sha256sum -c -
-          unzip -qo "$archive" -d "$HOME/.local/bin"
+          bash "$GITHUB_ACTION_PATH/expand-windows-zip.sh" "$archive" "$HOME/.local/bin"
           cygpath -w "$HOME/.local/bin" >> "$GITHUB_PATH"
         else
           archive="$RUNNER_TEMP/uv-x86_64-unknown-linux-gnu.tar.gz"

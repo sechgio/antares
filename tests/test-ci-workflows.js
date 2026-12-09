@@ -782,6 +782,23 @@ function run() {
     setupCi.includes('BUN_VERSION: 1.4.4') && setupCi.includes('bun-windows-x64.zip'),
     'setup-ci installs the pinned Bun release verified by SHA-256',
   );
+  const windowsZipHelper = fs.readFileSync(path.join(path.dirname(SETUP_CI_PATH), 'expand-windows-zip.sh'), 'utf8');
+  for (const name of ['Install Bun', 'Install uv']) {
+    const step = parseYaml(setupCi).runs.steps.find((candidate) => candidate.name === name);
+    const expectedHash = name === 'Install Bun' ? 'BUN_WIN_SHA256' : 'UV_WIN_SHA256';
+    const checksum = step.run.indexOf(expectedHash);
+    const extraction = step.run.indexOf('expand-windows-zip.sh');
+    assert(
+      checksum >= 0 && extraction > checksum && step.run.slice(checksum, extraction).includes('sha256sum -c'),
+      `${name} verifies the Windows ZIP before extracting it through the shared helper`,
+    );
+  }
+  assert(
+    windowsZipHelper.includes('command -v unzip') &&
+      windowsZipHelper.includes('Expand-Archive -LiteralPath') &&
+      windowsZipHelper.includes('$ErrorActionPreference = "Stop"'),
+    'Windows ZIP extraction works when unzip is unavailable and fails on an invalid archive',
+  );
   assertActionsPinned(setupCi, 'setup-ci');
 
   assert(packageJson.scripts.ci.includes('bun run audit:node'), 'shared CI gate includes Node dependency audits');
