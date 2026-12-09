@@ -1,5 +1,5 @@
 'use strict';
-
+require('./helpers/agent-test-timing').useFastAgentTiming();
 // Resiliencia de rutinas: noop semántico, circuit breaker de fallos consecutivos
 // y reanudación de entregas interrumpidas al cerrar la app.
 
@@ -8,6 +8,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const runtime = require('../electron/agent-runtime');
+const runner = require('../electron/agent-schedule-runner');
+const events = require('../electron/agent-events-fire');
+const rooms = require('../electron/agent-rooms');
+const work = require('../electron/agent-work');
+const { conversation, ctx } = require('../electron/agent-shared');
 
 async function until(check, diagnose) {
   const deadline = Date.now() + 40000;
@@ -17,6 +22,67 @@ async function until(check, diagnose) {
   }
   if (diagnose) console.error('DIAGNÓSTICO:', await diagnose());
   throw new Error('El encargo no terminó a tiempo');
+}
+
+async function verifyIndependentPasses() {
+  const original = [events.drainTaskEvents, rooms.tickRooms, work.deliverPending];
+  const advances = [];
+  const blocked = Promise.withResolvers();
+  let calls = 0;
+  events.drainTaskEvents = async () => {
+    calls++;
+    if (calls === 1) throw new Error('Fallo de eventos simulado');
+    await blocked.promise;
+  };
+  rooms.tickRooms = async () => advances.push('sala');
+  work.deliverPending = async () => advances.push('correo');
+  let pending;
+  let next;
+  try {
+    await Promise.allSettled([runner.tick()]);
+    assert.deepEqual(advances, ['sala', 'correo'], 'un fallo de eventos deja avanzar salas y correo');
+    pending = runner.tick();
+    await until(() => calls === 2 && advances.length === 4);
+    let advanced = false;
+    next = runner.tick().then(() => {
+      advanced = true;
+    });
+    await until(() => advanced);
+    assert.equal(calls, 2, 'el siguiente ciclo no repite el drenaje en curso');
+    assert.deepEqual(advances, ['sala', 'correo', 'sala', 'correo', 'sala', 'correo']);
+  } finally {
+    blocked.resolve();
+    await Promise.allSettled([pending, next]);
+    [events.drainTaskEvents, rooms.tickRooms, work.deliverPending] = original;
+  }
+}
+
+async function leaveAdmittedContinuation(session, task, requestId, faux, fauxAssistantMessage, fauxToolCall) {
+  const { harness, TasksDoc } = runtime._internal.state();
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage('Continuación entregada antes de cerrar'),
+  ]);
+  const conv = await conversation(session.id);
+  const nextRequestId = `${requestId}:cont1`;
+  await harness.commit(async (tx) => {
+    const current = (await tx.doc(TasksDoc)).tasks[task.id];
+    current.status = 'delivering';
+    current.current_request_id = requestId;
+    current.admitting_request_id = nextRequestId;
+    await tx.createSubmission({
+      conversationId: conv.id,
+      type: 'input',
+      requestId,
+      status: 'unanswered',
+      reason: 'aborted',
+    });
+  }, ctx());
+  const placed = await conv.submit(
+    { type: 'input', content: `Continuación de inventario ${task.id}`, requestId: nextRequestId },
+    ctx(),
+  );
+  await placed.wait(ctx());
 }
 
 async function main() {
@@ -69,6 +135,104 @@ async function main() {
     });
     await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
     const taskOf = async (id) => (await runtime.handlers.agent_tasks_list({})).tasks.find((item) => item.id === id);
+
+    const { session: queuedSession } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const { scheduled: ackAuditTask } = await tasks.schedule(
+      { action: 'enqueue', content: 'Prueba de confirmación de cola' },
+      queuedSession.id,
+      { taskId: 'queue-audit-ack' },
+    );
+    const before = runtime._internal.state();
+    const getConversation = before.harness.conversation;
+    const requestId = 'queue:' + ackAuditTask.id;
+    let lostAck = false;
+    let activeRun;
+    before.harness.conversation = async function (...args) {
+      const conv = await getConversation.apply(this, args);
+      if (!conv) return conv;
+      return new Proxy(conv, {
+        get(target, key) {
+          const method = Reflect.get(target, key, target);
+          if (key === 'submit') return async (draft, context) => {
+            if (draft.requestId === requestId) activeRun = (await taskOf(ackAuditTask.id)).active_run_id;
+            const placed = await method.call(target, draft, context);
+            if (draft.requestId === requestId && !lostAck) {
+              lostAck = true;
+              throw new Error('Respuesta de admisión de cola interrumpida');
+            }
+            return placed;
+          };
+          return typeof method === 'function' ? method.bind(target) : method;
+        },
+      });
+    };
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Resultado de la corrida admitida'),
+    ]);
+    try {
+      await runner.tick();
+      assert(lostAck, 'la falla se inyectó después de la admisión');
+      const conv = await conversation(queuedSession.id);
+      await conv.waitForIdle(before.ctx);
+      await runner.tick();
+      const stored = await before.harness.commit((tx) => tx.submissionByRequest(conv.id, requestId), before.ctx);
+      const current = await taskOf(ackAuditTask.id);
+      assert.equal(stored.status, 'done');
+      assert.equal(current.status, 'to_verify', 'una corrida admitida conserva su resultado si falta la confirmación');
+      assert.equal(current.runs.length, 1);
+      assert.equal(current.runs[0].id, activeRun, 'el resultado conserva la identidad pública de la corrida activa');
+    } finally {
+      before.harness.conversation = getConversation;
+    }
+
+
+    const { scheduled: resuming } = await runtime.handlers.agent_tasks_save({
+      session_id: session.id,
+      content: 'Conciliar inventario',
+      due_at: new Date(Date.now() + 60000).toISOString(),
+    });
+    const { scheduled: queuedResume } = await tasks.schedule(
+      { action: 'enqueue', content: 'Conciliar inventario en cola' },
+      session.id,
+      { taskId: 'queue-reconcile' },
+    );
+    await leaveAdmittedContinuation(
+      session,
+      resuming,
+      `schedule:${resuming.id}:${resuming.due_at}`,
+      faux,
+      fauxAssistantMessage,
+      fauxToolCall,
+    );
+    await leaveAdmittedContinuation(
+      session,
+      queuedResume,
+      `queue:${queuedResume.id}`,
+      faux,
+      fauxAssistantMessage,
+      fauxToolCall,
+    );
+    await runtime.shutdown();
+    faux = await open();
+    await tasks.stop();
+    await runner.tick();
+    await runner.tick();
+    const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    for (const task of [resuming, queuedResume]) {
+      const settled = await taskOf(task.id);
+      assert.equal(settled.status, 'to_verify', 'reabrir recupera la continuación ya admitida');
+      assert.equal(settled.output, 'Continuación entregada antes de cerrar');
+      assert.equal(settled.runs.length, 1, 'la continuación produce un solo resultado');
+      assert.equal(
+        messages.filter((message) => message.content === `Continuación de inventario ${task.id}`).length,
+        1,
+        'la conversación conserva una sola continuación',
+      );
+    }
+    console.log('[PASS] Rutinas y cola recuperan una continuación ya admitida con un solo resultado.');
+    await verifyIndependentPasses();
+    console.log('[PASS] Salas y correo avanzan con el drenaje de eventos fallido u ocupado.');
 
     // 1. noop en encargo único: se entrega sin pasar por verificación ni ruido.
     const soon = new Date(Date.now() + 1200).toISOString();
@@ -230,10 +394,10 @@ async function main() {
       });
       dependents[type] = scheduled.id;
     }
-    const children = async (type) => (await runtime.handlers.agent_tasks_list({ session_id: destination.id })).tasks
-      .filter((task) => task.origin_task_id === dependents[type]);
-    const runner = require('../electron/agent-schedule-runner');
-    const events = require('../electron/agent-events-fire');
+    const children = async (type) =>
+      (await runtime.handlers.agent_tasks_list({ session_id: destination.id })).tasks.filter(
+        (task) => task.origin_task_id === dependents[type],
+      );
     const run = async (status) => {
       const previous = (await taskOf(source.id)).runs.at(-1)?.id;
       faux.setResponses([
@@ -263,7 +427,6 @@ async function main() {
     await Promise.all([events.drainTaskEvents(), events.drainTaskEvents()]);
     assert.equal((await children('task_result_new')).length, 1, 'la entrega pendiente sobrevive al reinicio y es idempotente');
     const firstRun = (await taskOf(source.id)).runs.at(-1);
-    const { ctx } = require('../electron/agent-shared');
     const { harness, TasksDoc } = runtime._internal.state();
     await harness.commit(async (tx) => {
       const doc = await tx.doc(TasksDoc);

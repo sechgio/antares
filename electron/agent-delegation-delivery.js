@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { DeliveryConfirmationPendingError, submitDelivery } = require('./agent-collaboration-delivery');
 const { shared, ctx, conversation, sessions, wakeWaiters, readPlan, continuationContext } = require('./agent-shared');
 const {
   quoted,
@@ -283,16 +284,22 @@ async function deferDelegations(state, children, err) {
     .sanitizeProviderError(String(err?.message || err))
     .slice(0, 300);
   const now = Date.now();
+  const confirming = err instanceof DeliveryConfirmationPendingError;
   const exhausted = await state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.SessionsDoc);
     const notify = [];
     for (const child of children) {
       const current = doc.sessions[child.id];
       if (!current?.delegation || !['pending', 'working'].includes(current.delegation.status)) continue;
-      const attempts = Math.min((Number(current.delegation.delivery?.attempts) || 0) + 1, MAX_DELIVERY_ATTEMPTS);
-      current.delegation.delivery = { ...deferredDelivery(current.delegation.delivery, attempts, now), error: message };
+      if (current.delegation.round !== child.delegation.round) continue;
+      if (confirming && current.delegation.result_request !== err.delivery.request_id) continue;
+      const previous = current.delegation.delivery;
+      const attempts = Math.min((Number(previous?.attempts) || 0) + (confirming ? 0 : 1), MAX_DELIVERY_ATTEMPTS);
+      const delivery = confirming ? { ...previous, state: 'deferred', retry_at: now + deliveryRetryDelay(1) }
+        : deferredDelivery(previous, attempts, now);
+      current.delegation.delivery = { ...delivery, error: message };
       delete current.delegation.retry_at;
-      if (attempts === MAX_DELIVERY_ATTEMPTS) {
+      if (delivery.state === 'unreachable') {
         notify.push({
           id: child.id,
           attempts,
@@ -336,17 +343,43 @@ async function deferDelegations(state, children, err) {
 function stillDeliverable(map, children) {
   return children.every((child) => {
     const current = map[child.id]?.delegation;
-    return current?.status === 'working' && !hasInlineWaiter(current);
+    return current?.status === 'working' && current.round === child.delegation.round && !hasInlineWaiter(current);
   });
+}
+
+async function reserveDelivery(state, children, requestId) {
+  return state.harness.commit(async (tx) => {
+    const { sessions: current } = await tx.doc(state.SessionsDoc);
+    if (!stillDeliverable(current, children)) return false;
+    const jobs = children.map(({ id }) => current[id].delegation);
+    if (jobs.some((job) => job.result_request && job.result_request !== requestId)) return false;
+    for (const job of jobs) job.result_request = requestId;
+    return true;
+  }, ctx());
+}
+
+async function confirmDelivery(state, reports, receipt) {
+  await state.harness.commit(async (tx) => {
+    const doc = await tx.doc(state.SessionsDoc);
+    for (const { child, completion, awaiting_user, question } of reports) {
+      const job = doc.sessions[child.id]?.delegation;
+      if (job?.status !== 'working' || job.round !== child.delegation.round) continue;
+      job.status = 'delivered';
+      job.awaiting_user = awaiting_user === true;
+      if (question) job.awaiting_question = String(question).slice(0, 200);
+      else delete job.awaiting_question;
+      job.result_request = receipt.request_id;
+      job.completion ??= { ...completion, round: Number(job.round) || 0, request_id: receipt.request_id };
+      job.delivery = { state: 'delivered', attempts: Number(job.delivery?.attempts) || 0, delivered_at: Date.now() };
+      delete job.retry_at;
+    }
+  }, ctx());
 }
 
 async function deliverDelegations(state, parent, children, open) {
   if (children[0].delegation.handoff) return require('./agent-handoff').deliver(children[0], delegationSnapshot, delegationEvidence);
   const ids = children.map((child) => child.id).sort();
-  const rounds = children
-    .map((child) => Number(child.delegation.round) || 0)
-    .sort()
-    .join('-');
+  const rounds = children.map((child) => Number(child.delegation.round) || 0).sort().join('-');
   const key = children.length === 1
     ? `delegate:${ids[0]}:${rounds}`
     : `delegate-batch:${crypto
@@ -354,25 +387,11 @@ async function deliverDelegations(state, parent, children, open) {
         .update(`${ids.join(':')}:${rounds}`)
         .digest('hex')
         .slice(0, 24)}`;
+  const requestId = children[0].delegation.result_request || `${key}:result`;
   const conv = await conversation(parent.id);
   await require('./agent-projection').ensureWatcher(parent);
-  if (!stillDeliverable(await sessions(), children)) return;
-  await conv.submit(
-    {
-      type: 'write',
-      requestId: `${key}:notice`,
-      entry: {
-        kind: shared.NOTICE_KIND,
-        data: {
-          text: children.length === 1
-            ? `El agente ${children[0].profile.name} devolvió su encargo. Conversación: ${children[0].id}`
-            : `Los agentes ${children.map((child) => child.profile.name).join(', ')} devolvieron sus encargos. Conversaciones: ${ids.join(', ')}`,
-        },
-      },
-    },
-    ctx(),
-  );
-  if (!stillDeliverable(await sessions(), children)) return;
+  const canDeliver = async () => stillDeliverable(await sessions(), children);
+  if (!(await reserveDelivery(state, children, requestId))) return;
   const hooks = require('./agent-hooks');
   const hookContext = hooks.contextFor(
     require('./agent-profiles').resolvePortableProfile(shared.state.portableProfiles, parent.conversationId),
@@ -391,10 +410,15 @@ async function deliverDelegations(state, parent, children, open) {
   const pending = open.length
     ? `\nSiguen abiertas las delegaciones de ${open.map((child) => `${child.profile.name} (${child.id})`).join(', ')}; su informe llegará aparte.`
     : '';
-  await conv.submit(
-    {
-      type: 'input',
-      requestId: `${key}:result`,
+  const text = children.length === 1
+    ? `El agente ${children[0].profile.name} devolvió su encargo. Conversación: ${children[0].id}`
+    : `Los agentes ${children.map((child) => child.profile.name).join(', ')} devolvieron sus encargos. Conversaciones: ${ids.join(', ')}`;
+  await submitDelivery(conv, parent.id, {
+    resume: Boolean(children[0].delegation.result_request),
+    notice: { requestId: requestId.replace(/:result$/, ':notice'), entry: { kind: shared.NOTICE_KIND, data: { text } } },
+    beforeInput: canDeliver,
+    input: {
+      requestId,
       whenBusy: 'followUp',
       content: children.length === 1
         ? `${shared.CONTEXT_MARKER}\n${sections[0]}${pending}${hookNote}`
@@ -403,37 +427,11 @@ async function deliverDelegations(state, parent, children, open) {
           'resuelve tú los conflictos y da una sola respuesta final; para corregir algo concreto, delega de nuevo.' +
           `${pending}\n\n${sections.join('\n\n')}${hookNote}`,
     },
-    ctx(),
-  );
-  if (hookContext) hooks.record(parent, 'subagentStop');
-  await state.harness.commit(async (tx) => {
-    const doc = await tx.doc(state.SessionsDoc);
-    for (const child of children) {
-      const current = doc.sessions[child.id];
-      const snapshot = reports.find((item) => item.child.id === child.id);
-      if (current && current.delegation.status === 'working') {
-        current.delegation.status = 'delivered';
-        current.delegation.awaiting_user = snapshot?.awaiting_user === true;
-        if (snapshot?.question) current.delegation.awaiting_question = String(snapshot.question).slice(0, 200);
-        else delete current.delegation.awaiting_question;
-        current.delegation.result_request = `${key}:result`;
-        if (snapshot?.completion && !current.delegation.completion) {
-          current.delegation.completion = {
-            ...snapshot.completion,
-            round: Number(current.delegation.round) || 0,
-            request_id: `${key}:result`,
-          };
-        }
-        current.delegation.delivery = {
-          state: 'delivered',
-          attempts: Number(current.delegation.delivery?.attempts) || 0,
-          delivered_at: Date.now(),
-        };
-        delete current.delegation.retry_at;
-      }
-    }
-  }, ctx());
-  wakeWaiters();
+    confirm: async (receipt) => {
+      if (hookContext) hooks.record(parent, 'subagentStop');
+      await confirmDelivery(state, reports, receipt);
+    },
+  });
 }
 
 async function collectDelegations(state, childId) {
@@ -466,7 +464,7 @@ async function collectDelegations(state, childId) {
         if (current?.delegation) delete current.delegation.room_id;
       }, ctx());
     }
-    const key = `${parent.id}:${job.batch || child.id}`;
+    const key = `${parent.id}:${job.result_request || job.batch || child.id}`;
     if (!batches.has(key)) batches.set(key, { parent, children: [] });
     batches.get(key).children.push(child);
   }

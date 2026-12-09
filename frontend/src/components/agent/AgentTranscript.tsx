@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode } from 'react';
+import { startTransition, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { ArrowDown } from 'lucide-react';
 import {
   agentApi,
@@ -18,15 +18,53 @@ import AgentAvatar from './AgentAvatar';
 import { AgentCredentials } from './AgentCredentialsCard';
 import { ArtifactList } from './ArtifactCard';
 import QuestionCard from './QuestionCard';
-import { STATUS_LABELS } from './ScheduledTaskHistory';
-import { ApprovalCard, AssistantTurn, DaySeparator, MessageRow, dayLabel } from './AgentTimeline';
+import {
+  ApprovalCard,
+  AssistantTurn,
+  dayLabel,
+  type TimelineTurn,
+} from './AgentTimeline';
 import { PlanCard } from './AgentPlanCard';
 import AgentHandoffs from './AgentHandoffs';
-import ActivityLabel, { ElapsedTime } from './ActivityLabel';
-import { AgentProfileProposalCard, readProfileProposal, type AgentProfileProposal } from './AgentProfileProposalCard';
-import { AgentConnectionRequestCard, readConnectionRequest } from './AgentConnectionRequestCard';
+import ActivityLabel from './ActivityLabel';
+import type { AgentProfileProposal } from './AgentProfileProposalCard';
 import { AgentChatIdeas } from './AgentProactive';
+import AgentOnboarding, { AgentWelcome } from './AgentOnboarding';
+import { profileNeedsOnboarding } from './onboardingCatalog';
+import { TranscriptTurn, type TurnActions } from './TranscriptTurn';
 import type { useAgentTranscript } from './useAgentTranscript';
+
+const FIRST_PAINT_TURNS = 4;
+
+function useFirstShownTurn(sessionId: string, transcript: ReturnType<typeof useAgentTranscript>, showsContent: boolean) {
+  const { earlier, historyTarget, listRef, turns } = transcript;
+  const [completeSession, setCompleteSession] = useState('');
+  const [firstPaint, setFirstPaint] = useState({ sessionId, turns: FIRST_PAINT_TURNS });
+  const hasTurns = turns.length > 0;
+  const paintTurns = firstPaint.sessionId === sessionId ? firstPaint.turns : FIRST_PAINT_TURNS;
+  const showAll = earlier || historyTarget !== null || completeSession === sessionId;
+  const firstShown = showAll ? 0 : Math.max(0, turns.length - paintTurns);
+  useEffect(() => {
+    if (!hasTurns || !showsContent) return;
+    // El navegador pinta los turnos recientes entre estos dos callbacks.
+    let finalFrame: number | undefined;
+    const firstFrame = requestAnimationFrame(() => {
+      finalFrame = requestAnimationFrame(() => startTransition(() => setCompleteSession(sessionId)));
+    });
+    return () => {
+      cancelAnimationFrame(firstFrame);
+      if (finalFrame !== undefined) cancelAnimationFrame(finalFrame);
+    };
+  }, [sessionId, hasTurns, showsContent]);
+  useLayoutEffect(() => {
+    if (historyTarget !== null) setCompleteSession(sessionId);
+    const list = listRef.current;
+    if (showsContent && firstShown > 0 && list && list.clientHeight > 0 && list.scrollHeight <= list.clientHeight) {
+      setFirstPaint({ sessionId, turns: paintTurns + FIRST_PAINT_TURNS });
+    }
+  }, [firstShown, historyTarget, listRef, paintTurns, sessionId, showsContent]);
+  return firstShown;
+}
 
 function showChatPlan(transcript: ReturnType<typeof useAgentTranscript>, profiles: AgentProfile[], showHero: boolean) {
   if (showHero || transcript.changingSession) return false;
@@ -50,7 +88,7 @@ function TranscriptCredentials({
 }) {
   if (!session || earlier) return null;
   return (
-    <div className="custom-scrollbar mx-auto mb-2 max-h-[45%] w-full max-w-[800px] shrink-0 overflow-y-auto px-4">
+    <div className="custom-scrollbar mx-auto mb-[calc(var(--agent-dock-h,0px)+0.5rem)] max-h-[45%] w-full max-w-[800px] shrink-0 overflow-y-auto px-4 empty:hidden">
       <AgentCredentials
         key={session.id}
         sessionId={session.id}
@@ -61,6 +99,30 @@ function TranscriptCredentials({
       />
     </div>
   );
+}
+
+// Al abrir otra conversación o cargar historial, los turnos ya existentes aparecen asentados:
+// solo lo que llega después anima su entrada.
+function finishEntrances(list: HTMLElement | null) {
+  if (typeof list?.getAnimations !== 'function') return;
+  for (const animation of list.getAnimations({ subtree: true })) {
+    const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null;
+    if (target === list || target?.closest('.agent-transcript-loading')) continue;
+    if (animation.effect?.getComputedTiming().iterations !== Infinity) animation.finish();
+  }
+}
+
+function onboardingFor(providerCount: number, onDone: ((profile: AgentProfile) => void) | undefined, profile: AgentProfile | null) {
+  return providerCount > 0 && onDone && profileNeedsOnboarding(profile) ? { profile, onDone } : null;
+}
+
+function transcriptReady(loading: boolean, changing: boolean, messageCount: number) {
+  return !loading || (!changing && messageCount > 0);
+}
+
+function firstEntryId(turn?: TimelineTurn) {
+  if (!turn) return undefined;
+  return turn.role === 'user' ? turn.message.id : turn.messages[0].id;
 }
 
 export function AgentTranscript({
@@ -88,6 +150,7 @@ export function AgentTranscript({
   onOpenProfile,
   decisions,
   onContinue,
+  onOnboarded,
 }: {
   transcript: ReturnType<typeof useAgentTranscript>;
   admitting: boolean;
@@ -113,6 +176,7 @@ export function AgentTranscript({
   onOpenProfile: (profile: AgentProfile) => Promise<void>;
   decisions: ReactNode;
   onContinue?: (text: string) => void;
+  onOnboarded?: (profile: AgentProfile) => void;
 }) {
   const {
     earlier,
@@ -152,6 +216,9 @@ export function AgentTranscript({
     showJump,
     announcement,
   } = transcript;
+  const showsContent = transcriptReady(loadingMessages, changingSession, messages.length);
+  const firstShown = useFirstShownTurn(sessionId, transcript, showsContent);
+
   const memoryOrigin = (sourceSession: string, message: number) => {
     if (sourceSession === sessionId) {
       void visitHistory(message);
@@ -160,8 +227,34 @@ export function AgentTranscript({
     transcript.setPendingTaskOrigin({ session: sourceSession, id: message, kind: 'message' });
     selectSession(sourceSession);
   };
-  const liveSince = [...messages].reverse().find((message) => message.role === 'user')?.ts;
   const recipients = assignableProfiles(session, profiles);
+  const actions = useRef<TurnActions>({ selectSession, onReviewProfile, onOpenProfile, onContinue, memoryOrigin });
+  useLayoutEffect(() => {
+    actions.current = { selectSession, onReviewProfile, onOpenProfile, onContinue, memoryOrigin };
+  });
+  const loaded = messagesSessionId === sessionId;
+  const [welcomed, setWelcomed] = useState('');
+  const onboarding = onboardingFor(readyProviders.length, onOnboarded, activeProfile);
+  const firstEntry = firstEntryId(turns[firstShown]);
+  useLayoutEffect(() => {
+    finishEntrances(listRef.current);
+  }, [sessionId, loaded, earlier, firstEntry, listRef]);
+  // La conversación nueva entra con un fundido corto en vez de sustituir a la anterior de golpe.
+  // WAAPI con opacity/transform: corre en el compositor aunque el hilo principal siga montando turnos.
+  const fadedSession = useRef(sessionId);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!showsContent || fadedSession.current === sessionId || typeof list?.animate !== 'function') return;
+    fadedSession.current = sessionId;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    list.animate(
+      [
+        { opacity: 0, transform: 'translateY(6px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+    );
+  }, [showsContent, sessionId, listRef]);
   return (
     <>
       {session && earlier && (
@@ -195,17 +288,17 @@ export function AgentTranscript({
         role="region"
         aria-label="Mensajes"
         tabIndex={-1}
-        className="custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-4 pb-3 pt-3 [&>*]:mx-auto [&>*]:max-w-[880px]"
+        className="custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-4 pb-[calc(var(--agent-dock-h,0px)+0.75rem)] pt-3 [&>*]:mx-auto [&>*]:max-w-[880px]"
       >
-        {(earlier ? earlier.before : before) !== null && (
+        {firstShown === 0 && (earlier ? earlier.before : before) !== null && (
           <div className="flex justify-center">
             <Button size="sm" variant="ghost" disabled={historyBusy} onClick={() => void visitHistory()} pending={historyBusy} pendingLabel="Cargando…">
               Cargar mensajes anteriores
             </Button>
           </div>
         )}
-        {loadingMessages && (changingSession || !messages.length) ? (
-          <p role="status" className="py-8 text-center text-base text-[var(--text-secondary)]">
+        {!showsContent ? (
+          <p role="status" className="agent-transcript-loading py-8 text-center text-base text-[var(--text-secondary)]">
             Cargando conversación…
           </p>
         ) : showHero ? (
@@ -218,17 +311,30 @@ export function AgentTranscript({
               size={64}
               isBot={agentIdentity?.isBot}
             />
-            <div>
-              <h2 className="text-xl font-medium leading-normal tracking-tight text-[var(--text-primary)]">
-                {activeProfile ? activeProfile.name : '¿En qué trabajamos hoy?'}
-              </h2>
-              <p className="mx-auto mt-2 max-w-sm text-base leading-relaxed text-[var(--text-secondary)]">
-                {readyProviders.length === 0
-                  ? 'Configura un proveedor en «Proveedores» para empezar.'
-                  : activeProfile?.description ||
-                    'Puedo ayudarte a preparar informes, revisar documentos y organizar tu trabajo.'}
-              </p>
-            </div>
+            {onboarding ? (
+              <AgentOnboarding
+                profile={onboarding.profile}
+                onOpenConnection={onOpenModule ? (provider) => onOpenModule('complementos', provider) : undefined}
+                onDone={(saved) => {
+                  setWelcomed(saved.id);
+                  onboarding.onDone(saved);
+                }}
+              />
+            ) : activeProfile && welcomed === activeProfile.id ? (
+              <AgentWelcome profile={activeProfile} />
+            ) : (
+              <div>
+                <h2 className="text-xl font-medium leading-normal tracking-tight text-[var(--text-primary)]">
+                  {activeProfile ? activeProfile.name : '¿En qué trabajamos hoy?'}
+                </h2>
+                <p className="mx-auto mt-2 max-w-sm text-base leading-relaxed text-[var(--text-secondary)]">
+                  {readyProviders.length === 0
+                    ? 'Configura un proveedor en «Proveedores» para empezar.'
+                    : activeProfile?.description ||
+                      'Puedo ayudarte a preparar informes, revisar documentos y organizar tu trabajo.'}
+                </p>
+              </div>
+            )}
             {readyProviders.length === 0 && onConfigureProvider && (
               <Button size="sm" onClick={onConfigureProvider}>
                 Configurar IA
@@ -236,136 +342,58 @@ export function AgentTranscript({
             )}
           </div>
         ) : (
-          turns.map((turn, i) => {
+          turns.slice(firstShown).map((turn, shown) => {
+            const i = firstShown + shown;
             const first = turn.role === 'user' ? turn.message : turn.messages[0];
             const label = first.ts ? dayLabel(first.ts) : '';
             const before = turns[i - 1];
             const previous =
               before && (before.role === 'user' ? before.message : before.messages[before.messages.length - 1]);
             const newDay = !!label && (!previous?.ts || dayLabel(previous.ts) !== label);
-            const results = turnArtifacts.get(turn.key);
-            const panels = turnPanels.get(turn.key);
-            const entryIds = (turn.role === 'user' ? [turn.message] : turn.messages).flatMap((message) =>
-              message.id === undefined ? [] : [message.id],
-            );
             const stableKey =
               turn.role === 'assistant' && before?.role === 'user' && before.message.id !== undefined
                 ? `after-${before.message.id}`
                 : (first.id ?? turn.key);
             return (
-              <div
+              <TranscriptTurn
                 key={`${sessionId}-${turn.role}-${stableKey}`}
-                id={`agent-turn-${turn.key}`}
-                data-entry-ids={entryIds.join(' ')}
-                tabIndex={-1}
-                className="agent-transcript-turn space-y-4"
-              >
-                {newDay && <DaySeparator label={label} />}
-                {first.handoff ? (
-                  <div className="space-y-1 text-base text-[var(--text-secondary)]">
-                    <p className="break-words">{first.content}</p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {first.handoff.status && (
-                        <span className="text-sm">
-                          {first.handoff.status === 'pending' ? 'En cola' : STATUS_LABELS[first.handoff.status]}
-                        </span>
-                      )}
-                      {sessions.some((item) => item.id === first.handoff?.peer_session_id) && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            if (first.handoff) selectSession(first.handoff.peer_session_id);
-                          }}
-                        >
-                          Abrir conversación
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ) : turn.role === 'user' ? (
-                  <MessageRow msg={turn.message} />
-                ) : (
-                  <AssistantTurn
-                    messages={turn.messages}
-                    startedAt={turn.startedAt}
-                    agent={agentIdentity}
-                    onUndo={messagesSessionId === sessionId ? undoEffect : undefined}
-                    view={transcriptView}
-                    compact={compactTranscript}
-                    panels={panels}
-                    pendingQuestions={
-                      turn.key === questionTurn ? { items: questions, onAnswered: reloadVisibleMessages } : undefined
-                    }
-                    sessionId={sessionId}
-                    onPanelRespond={respondPanelStable}
-                    onOpenModule={onOpenModule}
-                    memoryOrigin={messagesSessionId === sessionId && !session?.incognito &&
-                      activeProfile?.memory_scope !== 'none' ? memoryOrigin : undefined}
-                    results={
-                      results && (
-                        <ArtifactList
-                          artifacts={results}
-                          sessionId={sessionId}
-                          onRefresh={reloadVisibleMessages}
-                          onOpenModule={onOpenModule}
-                        />
-                      )
-                    }
-                  />
-                )}
-                {messagesSessionId === sessionId && turn.role === 'assistant' && turn.messages.flatMap((message) =>
-                  (message.tool_calls ?? []).map((call) => {
-                    const proposal = readProfileProposal(call);
-                    if (!proposal) return null;
-                    const acceptedId = acceptedProposals[proposal.id];
-                    return (
-                      <AgentProfileProposalCard
-                        key={proposal.id}
-                        proposal={proposal}
-                        acceptedId={acceptedId}
-                        profile={profiles.find((profile) => profile.id === acceptedId)}
-                        onReview={onReviewProfile}
-                        onOpen={onOpenProfile}
-                      />
-                    );
-                  }),
-                )}
-                {messagesSessionId === sessionId && turn.role === 'assistant' && (() => {
-                  const requests = new Map(
-                    turn.messages
-                      .flatMap((message) => message.tool_calls ?? [])
-                      .map(readConnectionRequest)
-                      .filter((request) => request !== null)
-                      .map((request) => [request.provider, request]),
-                  );
-                  return [...requests.values()].map((request) => (
-                    <AgentConnectionRequestCard
-                      key={`connection:${request.provider}`}
-                      request={request}
-                      onOpen={onOpenModule ? (provider) => onOpenModule('complementos', provider) : undefined}
-                      onContinue={onContinue}
-                    />
-                  ));
-                })()}
-              </div>
+                turn={turn}
+                day={newDay ? label : null}
+                peerOpen={!!first.handoff && sessions.some((item) => item.id === first.handoff?.peer_session_id)}
+                current={messagesSessionId === sessionId}
+                sessionId={sessionId}
+                agentIdentity={agentIdentity}
+                undoEffect={undoEffect}
+                transcriptView={transcriptView}
+                compactTranscript={compactTranscript}
+                panels={turnPanels.get(turn.key)}
+                questions={turn.key === questionTurn ? questions : undefined}
+                results={turnArtifacts.get(turn.key)}
+                reloadVisibleMessages={reloadVisibleMessages}
+                respondPanelStable={respondPanelStable}
+                onOpenModule={onOpenModule}
+                profiles={profiles}
+                acceptedProposals={acceptedProposals}
+                canContinue={!!onContinue}
+                memoryLinks={!session?.incognito && activeProfile?.memory_scope !== 'none'}
+                actions={actions}
+              />
             );
           })
         )}
         {compactTranscript && !earlier && attention?.kind === 'working' && (
-          <div aria-hidden="true" className="flex items-center gap-2 text-base leading-relaxed text-[var(--text-secondary)]">
+          <div aria-hidden="true" className="agent-working-row flex min-w-0 items-center gap-2.5 text-sm">
             <AgentAvatar
               seed={agentIdentity?.seed ?? 'antares-agent'}
               mascot={agentIdentity?.mascot}
               color={agentIdentity?.color}
               name={agentIdentity?.name}
-              size={26}
+              size={20}
               className="shrink-0"
               isBot={agentIdentity?.isBot}
               working
             />
             <ActivityLabel text={admitting ? 'Enviando tu mensaje' : attention.text} />
-            {!admitting && <ElapsedTime since={liveSince} />}
           </div>
         )}
         {showChatPlan(transcript, recipients, showHero) && (
@@ -408,10 +436,12 @@ export function AgentTranscript({
         <div className="relative h-0 shrink-0">
           <button
             type="button"
-            className="absolute bottom-2 left-1/2 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-secondary)] shadow-md transition-colors hover:text-[var(--text-primary)]"
+            aria-label="Ir al final"
+            title="Ir al final"
+            className="absolute bottom-[calc(var(--agent-dock-h,0px)+0.5rem)] left-1/2 z-20 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-[var(--border-medium)] bg-[var(--agent-panel)] text-[var(--text-secondary)] shadow-md transition-colors hover:text-[var(--text-primary)]"
             onClick={jumpToEnd}
           >
-            <ArrowDown size={14} /> Ir al final
+            <ArrowDown size={16} aria-hidden="true" />
           </button>
         </div>
       )}

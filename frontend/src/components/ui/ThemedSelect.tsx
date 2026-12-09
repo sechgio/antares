@@ -87,6 +87,10 @@ export function usePortalHost(
   return host;
 }
 
+function selectLabelClass(hasValue: boolean) {
+  return hasValue ? 'truncate text-[var(--text-primary)]' : 'truncate text-[var(--text-muted)]';
+}
+
 export default function ThemedSelect({
   value,
   onChange,
@@ -208,7 +212,9 @@ export default function ThemedSelect({
             : 'bg-[var(--bg-input)] border-[var(--border-control)] hover:border-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary-glow)]'
         } ${disabled ? '' : 'cursor-pointer'} ${triggerClassName ?? ''}`}
       >
-        <span className="truncate text-[var(--text-primary)]">{selected?.label ?? placeholder ?? value}</span>
+        <span className={selectLabelClass(Boolean(selected))}>
+          {selected?.label ?? placeholder ?? value}
+        </span>
         <ChevronDown
           className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
             isOpen ? 'rotate-180 text-[var(--accent-text)]' : 'text-[var(--text-muted)]'
@@ -222,7 +228,7 @@ export default function ThemedSelect({
           panelRef={menuRef}
           ariaLabel={ariaLabel}
           position={menuBox}
-          className="fixed z-menu-raised overflow-y-auto rounded-lg border p-1 shadow-lg custom-scrollbar"
+          className="agent-popover-in fixed z-menu-raised overflow-y-auto rounded-lg border p-1 shadow-lg custom-scrollbar"
           positionStyle={(position) => ({
             top: position.top,
             left: position.left,

@@ -2,10 +2,24 @@ const { EventEmitter } = require('events');
 const { setImmediate: flushIpc } = require('node:timers/promises');
 const { mock } = require('node:test');
 
-const { assert, assertOrExit, finish, evictModule, makeFakeProc: fakeProc } = require('./helpers/harness');
-
-const makeFakeProc = (pid) => fakeProc({ pid, closeOnKill: false, ready: false });
+const { assert, assertOrExit, finish, evictModule } = require('./helpers/harness');
 const { loadIpcRouter: loadRouterFixture } = require('./helpers/ipc-router');
+
+function makeFakeProc(pid) {
+  const proc = new EventEmitter();
+  proc.stdout = new EventEmitter();
+  proc.stderr = new EventEmitter();
+  proc.stdin = {
+    write: () => true,
+    end: () => {},
+  };
+  proc.killed = false;
+  proc.pid = pid;
+  proc.kill = () => {
+    proc.killed = true;
+  };
+  return proc;
+}
 
 function loadIpcRouter({
   currentProc,

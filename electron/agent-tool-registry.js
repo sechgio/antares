@@ -1,11 +1,11 @@
 'use strict';
 
+const { backendToolSpecs } = require('./agent-backend-catalog');
+const { MAX_LOADED_TOOLS, rankTools } = require('./agent-tool-search');
 const { channelFor } = require('./agent-channels');
 const { usageCounts } = require('./agent-cache-telemetry');
 const { shared, bridge, conversation, profiles, sessions, requireSession, ctx } = require('./agent-shared');
 const mcpProxy = require('./agent-mcp-proxy');
-const { localDay } = require('./agent-work-policy');
-
 const { normal } = mcpProxy;
 
 const SUBAGENT_TOOL = 'subagent_run';
@@ -19,12 +19,10 @@ const CORE_MODULES = new Set(['computer', 'documents', 'drafts', 'agent', 'plan'
 const CORE_TOOLS = new Set([SUBAGENT_TOOL, TOOLS_LOAD, 'task_schedule', ...mcpProxy.META]);
 const MEMORY_TOOLS = ['memory_search', 'memory_explain', 'memory_remember', 'memory_forget', 'memory_tidy', 'procedure_learn'];
 
-const MAX_LOADED_TOOLS = 25;
-
 const MAX_DEFAULT_TOOLS = 102;
 
 async function allToolSpecs() {
-  const { tools, credential_redaction } = await bridge('agent_internal_tools', {});
+  const { tools, credential_redaction } = await backendToolSpecs();
   shared.credentialRedaction = credential_redaction === true;
   for (const tool of tools) {
     if (tool.delegable === undefined) tool.delegable = tool.kind === 'backend' && tool.replay_safe === true;
@@ -181,86 +179,6 @@ function moduleToolNames(modules) {
   return [...shared.toolSpecs.values()].filter((spec) => wanted.has(spec.module)).map((spec) => spec.name);
 }
 
-const SEARCH_STOPWORDS = new Set([
-  'para',
-  'con',
-  'los',
-  'las',
-  'del',
-  'una',
-  'uno',
-  'unos',
-  'unas',
-  'que',
-  'por',
-  'como',
-  'mas',
-  'quiero',
-  'necesito',
-  'hacer',
-  'este',
-  'esta',
-  'esto',
-  'ese',
-  'esa',
-  'sus',
-  'mis',
-  'sobre',
-  'desde',
-  'hasta',
-  'entre',
-  'cuando',
-  'donde',
-  'todo',
-  'todos',
-  'toda',
-  'todas',
-  'muy',
-  'sin',
-  'hay',
-  'puedes',
-  'favor',
-  'usuario',
-  'requiere',
-  'aprobacion',
-  'solo',
-  'lectura',
-  'efecto',
-  'the',
-  'and',
-  'for',
-  'with',
-]);
-
-function rankTools(specs, args, enabled) {
-  const modules = Array.isArray(args.modules) ? args.modules.map(String) : [];
-  const query = normal(args.query);
-  const words = query.split(/[^a-z0-9_]+/).filter((word) => word.length > 2 && !SEARCH_STOPWORDS.has(word));
-  const catalog = require('../shared/agent-modules.json').modules;
-  const hints = (module) => normal([module, catalog[module]?.label, ...(catalog[module]?.aliases || [])].join(' '));
-  const score = (spec) => {
-    if (modules.includes(spec.module)) return 100;
-    if (words.includes(normal(spec.name))) return 50;
-    const name = normal(spec.name);
-    const hint = hints(spec.module);
-    const description = normal(`${spec.label || ''} ${spec.description || ''}`);
-    return words.reduce(
-      (total, word) =>
-        total + (name.includes(word) ? 3 : 0) + (hint.includes(word) ? 2 : 0) + (description.includes(word) ? 1 : 0),
-      0,
-    );
-  };
-  const scored = specs
-    .map((spec) => [spec, score(spec), Number(enabled.has(spec.name))])
-    .filter(([, value]) => value > 0)
-    .sort(([, aScore, aLoaded], [, bScore, bLoaded]) => bScore - aScore + (aLoaded - bLoaded) / 2);
-  const floor = scored.length ? Math.ceil(scored[0][1] / 2) : 0;
-  return scored
-    .filter(([, value]) => value >= floor)
-    .slice(0, MAX_LOADED_TOOLS)
-    .map(([spec]) => spec);
-}
-
 async function loadTools(args, sessionId, context) {
   const conv = await conversation(sessionId);
   const enabled = new Set((await conv.agent(context)).tools.map((tool) => tool.name));
@@ -351,6 +269,11 @@ function profileFilter(profile) {
 
 async function profileToolFilter(session) {
   return require('./agent-memory-trace').filterMemoryTools(session, profileFilter(await sessionProfile(session)), MEMORY_TOOLS);
+}
+
+function localDay(now = Date.now()) {
+  const date = new Date(now);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 const DEFAULT_UNATTENDED_DAILY_TOKENS = 2_000_000;

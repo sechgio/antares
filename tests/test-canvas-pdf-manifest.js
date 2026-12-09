@@ -1,36 +1,53 @@
 const assert = require('node:assert/strict');
-let PDFDocument;
-try {
-  ({ PDFDocument } = require('pdf-lib'));
-} catch {
-  console.log('Skipping canvas PDF manifest helper test: pdf-lib not installed in current environment');
-  process.exit(0);
-}
+const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { embedCanvasManifest, MAX_MANIFEST_B64_CHARS } = require('../electron/canvas-pdf-manifest');
+const { INTERNAL_METHODS, PUBLIC_METHOD_NAMES } = require('../shared/ipc-method-catalog');
+const { loadIpcRouter } = require('./helpers/ipc-router');
 
 async function run() {
-  const source = await PDFDocument.create();
-  source.addPage([200, 200]);
-  const sourceBytes = Buffer.from(await source.save());
-  const manifest = Buffer.from(JSON.stringify({ schema: 'antares.canvas.pdf', version: 1 }));
-  const output = await embedCanvasManifest(sourceBytes, manifest.toString('base64'));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-pdf-'));
+  const manifest = Buffer.from(JSON.stringify({ schema: 'antares.canvas.pdf', version: 1, document: {} })).toString(
+    'base64',
+  );
+  const sourceBytes = Buffer.alloc(49 * 1024 * 1024);
+  const embedded = Buffer.from('resultado simulado');
+  const writes = [];
+  const proc = new EventEmitter();
+  proc.stdout = new EventEmitter();
+  proc.stdin = new EventEmitter();
+  proc.stdin.write = (line) => {
+    writes.push(line);
+    const { id } = JSON.parse(line);
+    fs.writeFileSync(path.join(tempDir, 'embedded.pdf'), embedded);
+    setImmediate(() =>
+      proc.stdout.emit('data', Buffer.from(JSON.stringify({ jsonrpc: '2.0', id, result: { ok: true } }) + '\n')),
+    );
+    return true;
+  };
+  loadIpcRouter({ backend: { getProcess: () => proc } });
+  try {
+    await assert.rejects(() => embedCanvasManifest(tempDir, sourceBytes, 'not base64!'), /base64|manifiesto/i);
+    await assert.rejects(
+      () => embedCanvasManifest(tempDir, sourceBytes, 'A'.repeat(MAX_MANIFEST_B64_CHARS + 1)),
+      /supera el límite/,
+    );
+    assert.equal(writes.length, 0);
+    assert.deepEqual(fs.readdirSync(tempDir), []);
 
-  assert.ok(output.subarray(0, 5).toString() === '%PDF-', 'embedded result must remain a PDF');
-  const loaded = await PDFDocument.load(output);
-  const objects = loaded.context.enumerateIndirectObjects();
-  assert.ok(
-    objects.some(([, value]) => String(value).includes('antares-canvas-manifest.json')),
-    'PDF must contain the manifest filename',
-  );
-
-  await assert.rejects(
-    () => embedCanvasManifest(sourceBytes, 'not base64!'),
-    /base64|manifiesto/i,
-  );
-  await assert.rejects(
-    () => embedCanvasManifest(sourceBytes, 'A'.repeat(MAX_MANIFEST_B64_CHARS + 1)),
-    /supera el límite/,
-  );
+    assert.deepEqual(await embedCanvasManifest(tempDir, sourceBytes, manifest), embedded);
+    assert.equal(writes.length, 1);
+    const request = JSON.parse(writes[0]);
+    assert.equal(request.method, 'canvas_embed_pdf_manifest');
+    assert.deepEqual(request.params, { job: path.basename(tempDir), canvas_manifest_b64: manifest });
+    assert.equal(fs.statSync(path.join(tempDir, 'source.pdf')).size, sourceBytes.length);
+    assert.ok(INTERNAL_METHODS.has(request.method));
+    assert.ok(!PUBLIC_METHOD_NAMES.has(request.method));
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
   console.log('canvas PDF manifest helper passed');
 }
 

@@ -13,6 +13,7 @@ from backend.handlers.common import (
     require_update_payload,
     resolve_payload_or_store,
     update_item_or_raise,
+    with_locale,
 )
 
 
@@ -28,6 +29,8 @@ def _summary(report: dict[str, Any]) -> dict[str, Any]:
         "header": {"cs": report["header"].get("cs", ""), "codigo_infraestructura": report["header"].get("codigo_infraestructura", "")},
         "status": report.get("status", "draft"),
     }
+
+@with_locale
 def technical_reports_list(params: dict[str, Any]) -> dict[str, Any]:
     cs = str(params.get("cs") or "").strip()
     contratista = str(params.get("contratista") or "").strip()
@@ -47,21 +50,33 @@ def technical_reports_list(params: dict[str, Any]) -> dict[str, Any]:
         reports = [report for report in store.get_all() if matches(report)]
     reports.sort(key=lambda r: int(r["metadata"].get("informe_id", 0)))
     return {"items": reports, "total": len(reports)}
+
+@with_locale
 def technical_reports_get(params: dict[str, Any]) -> dict[str, Any]:
     report_id = get_item_id(params)
     return {"item": get_item_or_raise(_db(), report_id, "Informe no encontrado")}
+
+@with_locale
 def technical_reports_create(params: dict[str, Any]) -> dict[str, Any]:
     created = create_report_from_params(_db(), params, "report")
     return {"success": True, "item": created}
+
+@with_locale
 def technical_reports_update(params: dict[str, Any]) -> dict[str, Any]:
     report_id, report = require_update_payload(params, "report")
     return {"success": True, "item": update_item_or_raise(_db(), report_id, report)}
+
+@with_locale
 def technical_reports_delete(params: dict[str, Any]) -> dict[str, Any]:
     report_id = get_item_id(params)
     delete_item_or_raise(_db(), report_id, "Informe no encontrado")
     return {"success": True, "deleted_id": report_id}
+
+@with_locale
 def technical_reports_clear(params: dict[str, Any]) -> dict[str, Any]:
     return clear_store(_db(), "informes")
+
+@with_locale
 def technical_reports_import_file(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.technical_reports.importer import import_reports_from_bytes
 
@@ -70,9 +85,13 @@ def technical_reports_import_file(params: dict[str, Any]) -> dict[str, Any]:
 
 def technical_reports_autocomplete_cs(params: dict[str, Any]) -> dict[str, Any]:
     return {"options": _db().get_unique_cs()}
+
+@with_locale
 def technical_reports_autocomplete_contratista(params: dict[str, Any]) -> dict[str, Any]:
     cs = str(params.get("cs") or "").strip()
     return {"options": _db().get_unique_contratista(cs if cs else None)}
+
+@with_locale
 def technical_reports_render_html(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.technical_reports.rendering import render_report_html
 
@@ -81,6 +100,8 @@ def technical_reports_render_html(params: dict[str, Any]) -> dict[str, Any]:
     )
     html = render_report_html(report, params.get("logo_left"), params.get("logo_right"))
     return {"html": html, "filename": f"informe_{report.get('id') or 'inline'}.pdf"}
+
+@with_locale
 def technical_reports_render_consolidated_html(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.technical_reports.rendering import render_consolidated_html
     reports = get_items_by_optional_ids(

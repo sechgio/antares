@@ -30,7 +30,8 @@ const {
 } = require('./agent-tool-registry');
 const { callKey, waitResource, waitForDecision } = require('./agent-tool-gating');
 
-const DISPATCH_POLL_INTERVAL_MS = 400;
+// Las pruebas comprimen el sondeo con ANTARES_DISPATCH_POLL_MS; producción sigue en 400ms.
+const dispatchPollIntervalMs = () => Math.max(5, Number.parseInt(process.env.ANTARES_DISPATCH_POLL_MS || '', 10) || 400);
 const DISPATCH_POLL_MAX_FAILURES = 8;
 const DISPATCH_POLL_ERROR_BACKOFF_MAX_MS = 4000;
 const DISPATCH_POLL_DEADLINE_MS = require('../shared/ipc-method-catalog').TIMEOUTS.heavy;
@@ -333,10 +334,7 @@ async function dispatchNative(spec, request, context, runId) {
     first = await bridge('agent_internal_dispatch', { ...request, native: true, gated: !!spec.gated });
   }
   if (first.execute !== 'native') {
-    let result = first.result;
-    if (result === null || result === undefined) {
-      result = await pollDispatch(request.session_id, request.call_id, context);
-    }
+    const result = first.result ?? (await pollDispatch(request.session_id, request.call_id, context));
     return String(result);
   }
   let text;
@@ -354,6 +352,7 @@ async function dispatchNative(spec, request, context, runId) {
         ? {
             profileId: browserProfileId(session),
             browserMode: (await sessionProfile(session))?.browser_mode,
+            browserLabel: session.title,
             signal: context?.abortSignal,
           }
         : {}),
@@ -464,13 +463,13 @@ function pollDispatch(sessionId, callId, context, onOutput, completion = {}) {
         if (next.result != null) return void done(null, next.result);
         if (Date.now() >= deadline) return void done(null, INTERRUPTED_RESULT);
         if (completion.ready) return void poll();
-        timer = setTimeout(poll, DISPATCH_POLL_INTERVAL_MS);
+        timer = setTimeout(poll, dispatchPollIntervalMs());
       } catch (err) {
         failures += 1;
         if (dispatchLost(err) || failures >= DISPATCH_POLL_MAX_FAILURES || Date.now() >= deadline) {
           done(null, INTERRUPTED_RESULT);
         } else {
-          const backoff = Math.min(DISPATCH_POLL_INTERVAL_MS * 2 ** failures, DISPATCH_POLL_ERROR_BACKOFF_MAX_MS);
+          const backoff = Math.min(dispatchPollIntervalMs() * 2 ** failures, DISPATCH_POLL_ERROR_BACKOFF_MAX_MS);
           timer = setTimeout(poll, backoff);
         }
       }
@@ -482,7 +481,7 @@ function pollDispatch(sessionId, callId, context, onOutput, completion = {}) {
       void poll();
     };
     if (completion.ready) void poll();
-    else timer = setTimeout(poll, DISPATCH_POLL_INTERVAL_MS);
+    else timer = setTimeout(poll, dispatchPollIntervalMs());
   });
 }
 

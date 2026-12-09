@@ -41,6 +41,11 @@ vi.mock('../../hooks/useToast', () => ({
   }),
 }));
 
+const confirmMock = vi.fn();
+vi.mock('../../hooks/useDialog', () => ({
+  useDialog: () => ({ confirm: confirmMock }),
+}));
+
 describe('PanelView', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -113,5 +118,34 @@ describe('PanelView', () => {
         body: { email: 'new@test.com', password: 'secret123', email_confirm: true, role: 'user' },
       });
     });
+  });
+
+  it('asks for themed confirmation before deleting a user', async () => {
+    const { supabase } = await import('../../lib/supabase');
+    vi.mocked(supabase.rpc).mockResolvedValue({
+      count: null,
+      data: [{ user_id: 'u1', email: 'a@b.com', display_name: 'A', is_admin: false, is_disabled: false, created_at: '2026-01-01', last_sign_in_at: null }],
+      error: null,
+      status: 200,
+      statusText: 'OK',
+    });
+    vi.mocked(supabase.functions.invoke).mockResolvedValue({ data: {}, error: null });
+    const nativeConfirm = vi.spyOn(window, 'confirm');
+
+    render(<PanelView />);
+    const deleteButton = await screen.findByRole('button', { name: 'Eliminar' });
+
+    confirmMock.mockResolvedValueOnce(false);
+    fireEvent.click(deleteButton);
+    await waitFor(() => expect(confirmMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'destructive' })));
+    expect(supabase.functions.invoke).not.toHaveBeenCalled();
+
+    confirmMock.mockResolvedValueOnce(true);
+    fireEvent.click(deleteButton);
+    await waitFor(() => {
+      expect(supabase.functions.invoke).toHaveBeenCalledWith('admin-delete-user', { body: { user_id: 'u1' } });
+    });
+    expect(nativeConfirm).not.toHaveBeenCalled();
+    nativeConfirm.mockRestore();
   });
 });

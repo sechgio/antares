@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_BRAND, DEFAULT_FOOTER } from "../constants";
 import type { VolantesDraft } from "../types";
 import {
   VOLANTES_DRAFT_STORAGE_KEY,
@@ -93,5 +94,28 @@ describe("volantes draft storage", () => {
     });
 
     expect(normalized?.records).toEqual(draft.records);
+  });
+
+  it("replaces stale bundled asset URLs with the current defaults but keeps uploads", () => {
+    const normalized = normalizeStoredDraft({
+      ...draftToStored(draft, 10),
+      brand: {
+        logoIzquierdo: "data:image/png;base64,left",
+        logoDerecho: "/src/assets/volanteo-assets/logo_sedapal.webp",
+      },
+      footer: {
+        logoOperativo: "./assets/images/logo_acciona-old.webp",
+        servicioAgua: null,
+      },
+    });
+
+    expect(normalized?.brand).toEqual({
+      logoIzquierdo: "data:image/png;base64,left",
+      logoDerecho: DEFAULT_BRAND.logoDerecho,
+    });
+    expect(normalized?.footer).toEqual({
+      logoOperativo: DEFAULT_FOOTER.logoOperativo,
+      servicioAgua: null,
+    });
   });
 });

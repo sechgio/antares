@@ -166,9 +166,11 @@ module.exports = {
   dedupeKey,
   inboxEntry,
   inboxAccept,
+  TRIGGER_TYPES,
   TASK_TYPES,
   EXTERNAL_TYPES,
   validWebhookPath,
   normalizePath,
+  matchesPattern,
   sheetKeyIndex,
 };

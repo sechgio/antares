@@ -336,6 +336,7 @@ module.exports = {
   activePasses,
   probe,
   validate,
+  _private,
   MAX_RETRY_AFTER_MS,
   clampRetryAfterMs,
 };

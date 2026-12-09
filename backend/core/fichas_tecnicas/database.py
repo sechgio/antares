@@ -9,22 +9,30 @@ from backend.core.fichas_tecnicas.models import (
     create_empty_ficha,
     next_ficha_number,
 )
-from backend.core.report_store import ReportStore, store_path
+from backend.core.report_store import ReportStore, resolve_report_store_paths
 from backend.utils.lazy import LazySingleton
-from backend.utils.paths import user_data_path
+from backend.utils.paths import resource_path, user_data_path
 
 DEFAULT_DB_PATH = user_data_path("fichas_tecnicas.json")
+_LEGACY_DB_PATH = resource_path("data/fichas_tecnicas.json")
 
 
 class FichasTecnicasDB(ReportStore):
     not_found_template = "Ficha no encontrada: {id}"
 
     def __init__(self, db_path: str | Path | None = None) -> None:
+        path, legacy_path = resolve_report_store_paths(
+            db_path,
+            DEFAULT_DB_PATH,
+            DEFAULT_DB_PATH,
+            _LEGACY_DB_PATH,
+        )
         super().__init__(
-            store_path(db_path, DEFAULT_DB_PATH),
+            path,
             FichaTecnica.normalize,
             create_empty_ficha,
             next_ficha_number,
+            legacy_path=legacy_path,
         )
 
     def create(self, ficha: dict[str, Any] | None = None) -> dict[str, Any]:

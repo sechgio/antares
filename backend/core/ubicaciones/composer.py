@@ -436,3 +436,33 @@ def generar_imagen_ubicacion(
             rgb.close()
     finally:
         final_img.close()
+
+
+__all__ = [
+    "_BG_RGB",
+    "_FOOTER_LAYOUT_VERSION",
+    "_MAP_CAPTURE_VERSION",
+    "_MAP_OVERLAY_ALPHA",
+    "_PIN_TIP_RATIO",
+    "_PIN_TIP_X_RATIO",
+    "_REF_LAYOUT",
+    "_center_crop_to_aspect",
+    "_colorize_pin",
+    "_column_is_gutter",
+    "_compose_ubicacion_image",
+    "_crop_footer_bar",
+    "_dimensions_for",
+    "_extract_row_data",
+    "_hex_to_rgb",
+    "_is_gutter_pixel",
+    "_map_capture_size",
+    "_normalize_map_screenshot",
+    "_output_pdf_filename",
+    "_parse_excel_columns",
+    "_row_is_gutter",
+    "_trim_map_gutters",
+    "_unique_pdf_filename",
+    "generar_imagen_ubicacion",
+    "render_imagen_ubicacion",
+    "render_ubicacion",
+]

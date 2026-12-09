@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, Plus, Terminal, Trash2, Wrench } from 'lucide-react';
+import { ChevronRight, Globe, Plus, Terminal, Trash2, Wrench } from 'lucide-react';
 import { mcpApi, type McpServer } from '../../api/mcpApi';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
 import { useDialog } from '../../hooks/useDialog';
 import Button from '../ui/Button';
+import { hasProviderGlyph, ProviderIcon } from './connectionIcons';
 import McpServerDialog from './McpServerDialog';
 import McpToolPermissions from './McpToolPermissions';
+import { countLabel } from '../../utils/format';
 
 function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () => void }) {
   const { addToast } = useToast();
@@ -42,58 +44,98 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
     }
   };
 
+  const tools = server.tools_count != null ? countLabel(server.tools_count, 'herramienta', 'herramientas') : 'Ver herramientas';
+  const TransportIcon = server.transport === 'http' ? Globe : Terminal;
+
   return (
-    <section className="rounded-xl border border-[var(--border-subtle)] p-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-input)] text-[var(--text-secondary)]">
-            <Terminal size={14} />
-          </span>
-          <div className="min-w-0">
-            <div className="truncate text-base font-medium text-[var(--text-primary)]">{server.name}</div>
-            <div className="truncate font-mono text-xs text-[var(--text-muted)]" title={endpoint}>
-              {endpoint}
-            </div>
+    <section className="group rounded-xl p-2.5 transition-colors duration-150 hover:bg-[var(--bg-elevated)] focus-within:bg-[var(--bg-elevated)]">
+      <div className="flex items-center gap-3">
+        <ServerIcon server={server} />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-base font-medium text-[var(--text-primary)]">{server.name}</span>
+            <TransportIcon size={12} className="shrink-0 text-[var(--text-muted)]" aria-label={server.transport === 'http' ? 'HTTP' : 'stdio'} />
+            {server.oauth && (
+              <span className="shrink-0 rounded-sm bg-[var(--bg-input)] px-1 py-px text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-secondary)]" title={`OAuth client_credentials · ${server.oauth.client_id}`}>
+                OAuth
+              </span>
+            )}
+          </div>
+          <div className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--text-muted)]">
+            <span className="truncate font-mono" title={endpoint}>{hostOf(server) || endpoint}</span>
+            {server.secret_keys.length > 0 && (
+              <>
+                <span aria-hidden>·</span>
+                <span className="truncate">Claves: {server.secret_keys.join(', ')}</span>
+              </>
+            )}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span className="rounded bg-[var(--bg-input)] px-1.5 py-0.5 text-2xs uppercase text-[var(--text-secondary)]">
-            {server.transport}
-          </span>
-          {server.oauth && (
-            <span className="rounded-sm bg-[var(--bg-input)] px-1.5 py-0.5 text-2xs uppercase text-[var(--text-secondary)] font-semibold tracking-eyebrow" title={`OAuth client_credentials · ${server.oauth.client_id}`}>
-              OAuth
-            </span>
-          )}
-          <Button size="sm" variant="ghost" onClick={() => void remove()} aria-label={`Eliminar ${server.name}`}>
-            <Trash2 size={14} />
-          </Button>
-        </div>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => void remove()}
+          aria-label={`Eliminar ${server.name}`}
+          className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100"
+        >
+          <Trash2 size={14} />
+        </Button>
       </div>
 
-      <div className="mt-2 flex items-center gap-3 pl-11 text-xs text-[var(--text-secondary)]">
+      <div className="mt-1.5 pl-[52px]">
         <button
           type="button"
           onClick={toggleTools}
-          className="flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          aria-expanded={expanded}
+          className="-ml-1 flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
         >
-          {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          <ChevronRight size={12} className={`transition-transform duration-150 ease-[var(--ease-out)] ${expanded ? 'rotate-90' : ''}`} />
           <Wrench size={12} />
-          {server.tools_count != null ? `${server.tools_count} herramientas` : 'Ver herramientas'}
+          {tools}
         </button>
-        {server.secret_keys.length > 0 && <span>Claves: {server.secret_keys.join(', ')}</span>}
       </div>
-      {connectionError && <p className="mt-1.5 pl-11 text-xs text-[var(--accent-yellow)]" role="status">No se pudo conectar; vuelve a verificar</p>}
+      {connectionError && <p className="mt-1.5 pl-[52px] text-xs text-[var(--accent-yellow)]" role="status">No se pudo conectar; vuelve a verificar</p>}
 
       {expanded && (
-        <div className="mt-2 pl-11">
+        <div className="animate-fade-in mt-2 pl-[52px]">
           <McpToolPermissions serverId={server.id} onLoadError={onLoadError} />
         </div>
       )}
-      {server.transport === 'stdio' && <p className="mt-1.5 pl-11 text-xs text-[var(--text-muted)]">
+      {server.transport === 'stdio' && <p className="mt-1.5 pl-[52px] text-xs text-[var(--text-muted)]">
         Este proceso se ejecuta con tu usuario de Windows. Puede acceder al sistema; los permisos de archivos de Antares no lo aíslan.
       </p>}
     </section>
+  );
+}
+
+function hostOf(server: McpServer): string {
+  if (server.transport !== 'http') return '';
+  try {
+    return new URL(server.url).host;
+  } catch {
+    return '';
+  }
+}
+
+// Logo de marca si el host o el nombre la delatan (mcp.github.com, «Vercel»); si no, monograma.
+function brandOf(server: McpServer): string | null {
+  const words = [...hostOf(server).toLowerCase().split('.'), ...server.name.toLowerCase().split(/[^a-z0-9]+/)];
+  return words.find((word) => !(word in Object.prototype) && hasProviderGlyph(word)) ?? null;
+}
+
+const GRAPHEMES = new Intl.Segmenter('es', { granularity: 'grapheme' });
+
+function firstGrapheme(text: string) {
+  return GRAPHEMES.segment(text.trim())[Symbol.iterator]().next().value?.segment ?? '';
+}
+
+function ServerIcon({ server }: { server: McpServer }) {
+  const brand = brandOf(server);
+  if (brand) return <ProviderIcon providerId={brand} label={server.name} size={40} />;
+  return (
+    <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-secondary)]">
+      {server.transport === 'stdio' ? <Terminal size={16} /> : <span className="text-base font-semibold uppercase">{firstGrapheme(server.name) || '?'}</span>}
+    </span>
   );
 }
 
@@ -101,7 +143,9 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
 function ServerList({ servers, showEmpty, onDeleted }: { servers: McpServer[] | null; showEmpty: boolean; onDeleted: () => void }) {
   if (servers === null) {
     return (
-      <div aria-label="Cargando servidores MCP" className="h-20 animate-pulse rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] opacity-50" />
+      <div className="loading-reveal">
+        <div aria-label="Cargando servidores MCP" className="h-20 animate-pulse rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] opacity-50" />
+      </div>
     );
   }
   if (!servers.length) {
@@ -110,7 +154,7 @@ function ServerList({ servers, showEmpty, onDeleted }: { servers: McpServer[] | 
     ) : null;
   }
   return (
-    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+    <div className="-mx-2.5 grid grid-cols-1 gap-x-3 gap-y-1 lg:grid-cols-2">
       {servers.map((s) => (
         <ServerCard key={s.id} server={s} onDeleted={onDeleted} />
       ))}

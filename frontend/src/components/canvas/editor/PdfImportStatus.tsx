@@ -1,5 +1,6 @@
 import type { PdfImportProgress, PdfImportReport } from '../import/pdfImportTypes';
 import Button from '@/components/ui/Button';
+import { countLabel } from '@/utils/format';
 
 interface PdfImportStatusProps {
   progress: PdfImportProgress | null;
@@ -42,7 +43,7 @@ export default function PdfImportStatus({
       {error ? <p className="text-accent-red">{error}</p> : null}
       {report && !importing ? (
         <p className="mt-1 text-[var(--cv-text-muted)]">
-          {report.importedCount} importados · {report.skippedCount} aproximados u omitidos
+          {countLabel(report.importedCount, 'importado', 'importados')} · {countLabel(report.skippedCount, 'aproximado u omitido', 'aproximados u omitidos')}
         </p>
       ) : null}
       {report?.issues.length ? (

@@ -4,17 +4,23 @@ import base64
 import uuid
 from typing import Any
 
-from backend.handlers.common import parse_positive_int
+from backend.handlers.common import parse_positive_int, with_locale
 from backend.utils.atomic_write import atomic_output_file
 from backend.utils.validators import sanitizar_nombre
 
 _PDF_MAGIC = b"%PDF"
-_MAX_PREVIEW_WIDTH = 2400
+_MAX_PREVIEW_WIDTH = 4000
+
+
+@with_locale
 def formatos_list(params: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     from backend.core.formatos import list_formats
     return {"formats": list_formats()}
 
 _MAX_INLINE_PDF_BYTES = 40 * 1024 * 1024
+
+
+@with_locale
 def formatos_generate(params: dict[str, Any]) -> dict[str, str]:
     from backend.core.formatos import generate_pdf
     from backend.utils.paths import user_data_path
@@ -44,6 +50,8 @@ def formatos_generate(params: dict[str, Any]) -> dict[str, str]:
         return {"saved_path": str(tmp_out), "filename": filename}
 
     return {"pdf_base64": base64.b64encode(pdf_bytes).decode("ascii"), "filename": filename}
+
+@with_locale
 def formatos_upload(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.formatos import add_uploaded_format
     content = base64.b64decode(params.get("content_b64", ""))
@@ -57,21 +65,29 @@ def formatos_upload(params: dict[str, Any]) -> dict[str, Any]:
     result = dict(entry)
     result["has_mapping"] = result.get("mapping") is not None
     return {"format": result}
+
+@with_locale
 def formatos_delete(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.formatos import delete_format
     format_id = params.get("format_id", "")
     return {"deleted_id": format_id if delete_format(format_id) else None}
+
+@with_locale
 def formatos_get_template(params: dict[str, Any]) -> dict[str, str]:
     from backend.core.formatos import get_template_pdf
     fmt_id = params.get("format_id", "")
     pdf_bytes, filename = get_template_pdf(fmt_id)
     return {"pdf_base64": base64.b64encode(pdf_bytes).decode("ascii"), "filename": filename}
+
+@with_locale
 def formatos_render_template_page(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.formatos import render_template_page
     fmt_id = params.get("format_id", "")
     page_num = parse_positive_int(params.get("page_num", 1), "page_num")
     max_width = parse_positive_int(params.get("max_width", 1200), "max_width", maximum=_MAX_PREVIEW_WIDTH)
     return render_template_page(fmt_id, page_num, max_width=max_width)
+
+@with_locale
 def formatos_update_mapping(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.formatos import update_mapping
     entry = update_mapping(params.get("format_id", ""), params.get("mapping", {}))

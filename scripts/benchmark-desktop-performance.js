@@ -803,7 +803,7 @@ async function main(args = process.argv.slice(2)) {
   if (options.help) return printHelp();
   if (process.platform !== 'win32') throw new Error('Este benchmark requiere Windows.');
   if (!fs.existsSync(options.exe)) {
-    throw new Error(`No se encontró ${options.exe}; ejecuta primero bun run dist:dir.`);
+    throw new Error(`No se encontró ${options.exe}; ejecuta primero npm run dist:dir.`);
   }
 
   const canvasAssetNames = options.startupPairs ? null : await resolveCanvasAssetNames();

@@ -9,9 +9,7 @@ import pytest
 from PIL import Image, ImageFont
 
 from backend.core.excel_table import write_table
-from backend.core.ubicaciones import cache as ubic_cache
 from backend.core.ubicaciones import composer
-from backend.core.ubicaciones import composer as ubic_composer
 from backend.core.ubicaciones import geocode as geo
 from backend.handlers import ubicaciones as ubi
 
@@ -36,7 +34,7 @@ def _clean_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     geo._clear_geocode_state()
     monkeypatch.setattr(geo, "_GEOCODE_MIN_INTERVAL_S", 0)
     monkeypatch.setattr(geo, "user_data_path", lambda rel: tmp_path / rel)
-    ubic_cache._clear_ubicaciones_caches()
+    ubi._clear_ubicaciones_caches()
 
 
 def test_build_geocode_query_joins_non_empty_fields() -> None:
@@ -151,7 +149,7 @@ def test_concurrent_identical_queries_share_cached_request() -> None:
 
 
 def test_geocoded_pdf_includes_openstreetmap_attribution() -> None:
-    cap_w, cap_h = ubic_composer._map_capture_size("horizontal", preview=True)
+    cap_w, cap_h = ubi._map_capture_size("horizontal", preview=True)
     fake_map = _fake_map_png(cap_w, cap_h)
     attribution = "Geocodificación: © OpenStreetMap contributors"
 
@@ -399,7 +397,7 @@ def test_generar_ubicaciones_returns_geocoding_failure_when_all_rows_fail(tmp_pa
 
 
 def test_preview_ubicacion_manual_geocodes_when_enabled() -> None:
-    cap_w, cap_h = ubic_composer._map_capture_size("horizontal", preview=True)
+    cap_w, cap_h = ubi._map_capture_size("horizontal", preview=True)
     fake_map = _fake_map_png(cap_w, cap_h)
 
     with (
@@ -430,7 +428,7 @@ def test_excel_preview_cache_changes_when_geocoded_coordinates_change(tmp_path: 
     _write_excel(excel_path, {"direccion": ["Av X 123"], "distrito": ["Lima"]})
     preview_path = tmp_path / "preview.jpg"
     preview_path.write_bytes(b"preview")
-    cap_w, cap_h = ubic_composer._map_capture_size("horizontal", preview=True)
+    cap_w, cap_h = ubi._map_capture_size("horizontal", preview=True)
     fake_map = _fake_map_png(cap_w, cap_h)
     compose_calls: list[float] = []
 

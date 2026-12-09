@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, type RefCallback } from 'react';
-import * as z from 'zod/mini';
+import { parsePageAdjustments, type PageAdjustments } from './panelSchemas';
 
-const adjustmentsSchema = z.record(z.string(), z.record(z.string(), z.union([z.string().check(z.maxLength(2000)), z.number()])));
-export type PageAdjustments = z.infer<typeof adjustmentsSchema>;
+export type { PageAdjustments };
 
 const PAGE_HEIGHT = { initial: 360, min: 120, max: 20000 };
 const PAGE_REVEAL_MS = 1500;
@@ -123,8 +122,8 @@ export function useAgentPageFrame(
       const frame = frameRef.current;
       if (!frame?.contentWindow || event.source !== frame.contentWindow) return;
       if (event.data?.type === 'antares-design-adjustments' && onAdjustmentsRef.current) {
-        const parsed = adjustmentsSchema.safeParse(event.data.adjustments);
-        if (parsed.success) onAdjustmentsRef.current(parsed.data);
+        const parsed = parsePageAdjustments(event.data.adjustments);
+        if (parsed) onAdjustmentsRef.current(parsed);
       }
       if (event.data?.type !== 'antares-page-height') return;
       const next = Number(event.data.height);

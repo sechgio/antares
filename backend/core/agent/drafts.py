@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 from backend.core.integrations.types import JsonObject
-from backend.utils.atomic_write import replace_via_temp
 
 OUTPUT_DIR_KEYS = frozenset({"output_dir", "outputDir", "output_folder", "destino"})
 _MAX_LISTED = 200
@@ -122,5 +122,12 @@ def save_draft(root: Path, params: JsonObject) -> JsonObject:
     existed = target.exists()
     if existed and (not overwrite or not target.is_file() or target.is_symlink()):
         raise ValueError(f"{target.name} ya existe en el destino; pide reemplazarlo de forma explícita")
-    replace_via_temp(target, lambda temp: shutil.copyfile(source, temp), suffix=".tmp")
+    descriptor, temp = tempfile.mkstemp(prefix=".antares-", suffix=".tmp", dir=folder)
+    os.close(descriptor)
+    try:
+        shutil.copyfile(source, temp)
+        os.replace(temp, target)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
     return {"saved_path": str(target), "replaced": existed, "size": target.stat().st_size}

@@ -7,7 +7,7 @@ import json
 from typing import Any
 
 from backend.core.import_guard import serialized_import
-from backend.handlers.common import parse_positive_int
+from backend.handlers.common import parse_positive_int, with_locale
 
 _CSV_COLUMNS = [
     "id",
@@ -38,6 +38,9 @@ def _safe_int(value: Any) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+@with_locale
 def history_list(params: dict[str, Any]) -> dict[str, Any]:
     core = _core_history()
     limit = parse_positive_int(params.get("limit", 50), "limit", maximum=500)
@@ -63,6 +66,9 @@ def _parse_history_offset(value: Any) -> int:
         msg = "offset no puede ser negativo"
         raise ValueError(msg)
     return parsed
+
+
+@with_locale
 def history_get(params: dict[str, Any]) -> dict[str, Any]:
     core = _core_history()
     run_id = parse_positive_int(params.get("id"), "id")
@@ -73,10 +79,16 @@ def history_get(params: dict[str, Any]) -> dict[str, Any]:
     run["files"] = json.loads(run["files_json"])
     run["options"] = json.loads(run["options_json"])
     return {"run": run}
+
+
+@with_locale
 def history_delete(params: dict[str, Any]) -> dict[str, Any]:
     core = _core_history()
     run_id = params.get("id", 0)
     return {"deleted_id": run_id if core.delete_run(run_id) else None}
+
+
+@with_locale
 def history_delete_many(params: dict[str, Any]) -> dict[str, int]:
     core = _core_history()
     ids = params.get("ids") or []
@@ -86,6 +98,9 @@ def history_delete_many(params: dict[str, Any]) -> dict[str, int]:
         if rid is not None and core.delete_run(rid):
             deleted += 1
     return {"deleted_count": deleted, "requested": len(ids)}
+
+
+@with_locale
 def history_save(params: dict[str, Any]) -> dict[str, Any]:
     core = _core_history()
     run_id = core.save_run(
@@ -98,6 +113,9 @@ def history_save(params: dict[str, Any]) -> dict[str, Any]:
         operation_id=params.get("operation_id"),
     )
     return {"id": run_id}
+
+
+@with_locale
 def history_save_status(params: dict[str, Any]) -> dict[str, int | None]:
     return {"id": _core_history().get_save_receipt(params["operation_id"])}
 

@@ -6,9 +6,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { TASKS, parseArgs, finalAssistant, stepsOf, traceOf, usageOf, evaluateAssertions, ASSERTIONS, sendAndWait } = require('../scripts/agent-eval');
+const { observeRequests } = require('../scripts/lib/agent-eval-support');
 
 const NOW = 1_000_000;
 const assistantMsg = (text, ts, extra = {}) => ({ ...extra, role: 'assistant', content: text, ts });
+const { summarizeRuns, withTaskTools } = require('../scripts/lib/agent-eval-support');
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'agent-eval.js');
 const FIXTURES = path.join(__dirname, 'fixtures', 'agent-eval');
 const directTask = { id: 'directa', prompt: 'Consulta directa', expect: ['no_tools'] };
@@ -83,6 +85,30 @@ const cases = {
     const errored = traceOf(task, { ...base, status: 'error', messages: [assistantMsg('x', NOW + 1_000)] });
     assert.equal(errored.success, false);
     assert.equal(traceOf(task, { ...base, status: 'timeout', messages: [] }).success, false);
+  },
+  'traceOf suma escrituras de caché y cuenta el uso interno aunque no figure en la conversación visible': () => {
+    const base = { startedAt: NOW, elapsedMs: 1, status: 'completed', messages: [] };
+    const requestUsage = {
+      generation: { requests: 1, responses: 1, input: 12, output: 5, cache_read: 20, cache_write: 7 },
+      compaction: { requests: 1, responses: 1, input: 10, output: 2, cache_read: 0, cache_write: 0 },
+      memory_flush: { requests: 1, responses: 1, input: 4, output: 3, cache_read: 0, cache_write: 0 },
+    };
+    assert.equal(traceOf(directTask, { ...base, requestUsage }).tokens, 63);
+    assert.deepEqual(traceOf(directTask, { ...base, requestUsage }).request_usage, requestUsage);
+    assert.equal(traceOf(directTask, { ...base, usage: { input: 12, output: 5, cached: 20, prompt: 39 } }).tokens, 44);
+  },
+  'el observador cuenta una sola vez las escrituras incluidas en la entrada simulada': async () => {
+    for (const simulated of [true, false]) {
+      const models = { setProvider(provider) { this.provider = provider; } };
+      const metrics = observeRequests({ _internal: { shared: { state: { models } } } }, simulated);
+      const stream = () => ({ result: async () => ({ usage: { input: 10, output: 2, cacheRead: 20, cacheWrite: 10 } }) });
+      models.setProvider({ stream, streamSimple: stream });
+      await models.provider.streamSimple(null, null, { antaresRequest: { kind: 'compaction' } }).result();
+      assert.deepEqual(metrics.requestUsage.compaction, {
+        requests: 1, responses: 1, input: simulated ? 0 : 10, output: 2, cache_read: 20, cache_write: 10,
+      });
+      assert.equal(metrics.uncachedTokens, simulated ? 12 : 22);
+    }
   },
   'traceOf recorta la respuesta a un máximo razonable': () => {
     const trace = traceOf(directTask, {
@@ -240,6 +266,71 @@ const cases = {
     assert.equal(result.outcome, 'incomplete');
     assert.equal(finalAssistant(result.messages, 0)?.content, resumeNotice);
   },
+  'la evaluación reconsulta durante la contrapresión del backend y propaga otros errores': async () => {
+    const busy = Object.assign(new Error('IPC pending request capacity exceeded'), {
+      details: { reason: 'ipc_stdin_backpressure' },
+    });
+    let sends = 0;
+    let reads = 0;
+    const handlers = {
+      agent_message_send: async () => { sends += 1; },
+      agent_turn_status: async () => {
+        if (reads++ === 0) throw busy;
+        return { running: false };
+      },
+      agent_messages_list: async () => ({ running: false, messages: [assistantMsg('Listo.', Date.now())] }),
+    };
+    const result = await sendAndWait(handlers, 'session', directTask.prompt, 2_000, directTask, []);
+    assert.equal(result.outcome, 'completed');
+    assert.equal(sends, 1);
+    assert.equal(reads, 2);
+
+    const failed = { ...handlers, agent_turn_status: async () => { throw new Error('backend cerrado'); } };
+    await assert.rejects(sendAndWait(failed, 'session', directTask.prompt, 2_000, directTask, []), /backend cerrado/);
+  },
+  'el resumen por ruta reparte el gasto de todas las corridas entre las entregas correctas': () => {
+    const run = (id, success, ms, tokens, cost) => ({
+      id, success, correct_delivery_ms: success ? ms : null, model_rounds: 2, uncached_tokens: tokens, cost_usd: cost,
+    });
+    assert.deepEqual(summarizeRuns([
+      run('a', true, 300, 100, 0.1), run('b', false, 0, 50, null), run('a', false, 900, 60, 0.2),
+      run('a', true, 100, 40, 0.3), run('a', true, 200, 100, 0.2),
+    ]), {
+      a: {
+        runs: 4, succeeded: 3, median_correct_delivery_ms: 200, median_model_rounds: 2,
+        uncached_tokens_per_correct_delivery: 100, cost_per_correct_delivery_usd: (0.1 + 0.2 + 0.3 + 0.2) / 3,
+      },
+      b: {
+        runs: 1, succeeded: 0, median_correct_delivery_ms: null, median_model_rounds: null,
+        uncached_tokens_per_correct_delivery: null, cost_per_correct_delivery_usd: null,
+      },
+    });
+  },
+  'la ruta secuencial retira reconcile del esquema que ve el proveedor': () => {
+    const { sequential } = require('./fixtures/agent-eval/excel-pilot');
+    const properties = { path: {}, max_rows: {}, reconcile: {}, detail_offset: {} };
+    const [read, other] = sequential.tools([
+      { name: 'file_read', description: 'Para conciliar usa reconcile.', inputSchema: { type: 'object', properties } },
+      { name: 'fs_list', inputSchema: { properties: { reconcile: {} } } },
+    ]);
+    assert.deepEqual(Object.keys(read.inputSchema.properties), ['path', 'max_rows']);
+    assert.doesNotMatch(read.description, /reconcile/);
+    assert.deepEqual(Object.keys(other.inputSchema.properties), ['reconcile']);
+  },
+  'la ruta siguiente recibe su esquema aunque la revisión del catálogo coincida': async () => {
+    const { sequential } = require('./fixtures/agent-eval/excel-pilot');
+    const catalog = {
+      revision: 'same',
+      tools: [{ name: 'file_read', description: 'Usa reconcile.', inputSchema: { properties: { path: {}, reconcile: {} } } }],
+    };
+    let current = sequential;
+    const call = withTaskTools(async (_method, { revision }) => revision ? { revision, unchanged: true } : catalog, () => current);
+    const filtered = await call('agent_internal_tools', { revision: catalog.revision });
+    assert.deepEqual(Object.keys(filtered.tools[0].inputSchema.properties), ['path']);
+    current = undefined;
+    const full = await call('agent_internal_tools', { revision: catalog.revision });
+    assert.deepEqual(Object.keys(full.tools[0].inputSchema.properties), ['path', 'reconcile']);
+  },
   'la CLI simulada escribe el informe y sale con error si falla una aserción': () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-test-agent-eval-'));
     try {
@@ -265,6 +356,7 @@ const cases = {
       assert.deepEqual(report.summary, {
         total: 1, succeeded: 1, success_rate: 1, min_success_rate: 1,
         steps: 1, tokens: report.results[0].tokens, approvals_requested: 1,
+        by_task: summarizeRuns(report.results),
       });
       assert(report.summary.tokens > 0);
       assert.deepEqual(report.results[0].steps.map(({ name, status }) => ({ name, status })), [

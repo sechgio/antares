@@ -5,9 +5,15 @@ import { MAX_PADRON_ITEMS, createInitialItems } from './data';
 import { clearImageBase64Cache } from './pdfHelpers';
 import { JpegPdf } from '../../utils/jpegPdf';
 
+function renderPadronWithPanel() {
+  render(<PadronView />);
+  fireEvent.click(screen.getByRole('button', { name: 'Mostrar panel', expanded: false }));
+  expect(screen.getByRole('button', { name: 'Ocultar panel', expanded: true })).toBeInTheDocument();
+}
+
 describe('PadronView output formats', () => {
   it('switches to the volante lurigancho layout while keeping padron controls', async () => {
-    render(<PadronView />);
+    renderPadronWithPanel();
 
     fireEvent.click(screen.getByLabelText('Formato de salida'));
     fireEvent.click(screen.getByRole('option', { name: /volante lurigancho/i }));
@@ -20,7 +26,7 @@ describe('PadronView output formats', () => {
   });
 
   it('switches to a separate water cut notice configuration', async () => {
-    render(<PadronView />);
+    renderPadronWithPanel();
 
     expect(screen.getByLabelText('Formato de salida')).toHaveTextContent(/Plantilla actual/i);
     expect(screen.getByText('Interrupción')).toBeInTheDocument();
@@ -55,7 +61,7 @@ describe('volante lurigancho pagination', () => {
 
 describe('padron folio controls', () => {
   function renderTwoPagePadron() {
-    render(<PadronView />);
+    renderPadronWithPanel();
     fireEvent.change(screen.getByDisplayValue('18'), { target: { value: '36' } });
   }
 
@@ -95,7 +101,7 @@ describe('padron folio controls', () => {
   });
 
   it('renders every sequential folio while printing a document longer than the preview window', () => {
-    render(<PadronView />);
+    renderPadronWithPanel();
     fireEvent.change(screen.getByLabelText('Total ítems'), { target: { value: '108' } });
     fireEvent.change(screen.getByLabelText('Item final'), { target: { value: '108' } });
 
@@ -162,7 +168,7 @@ describe('padron folio controls', () => {
 
 describe('padron count safeguards', () => {
   it('caps manual total rows before rendering the preview', () => {
-    render(<PadronView />);
+    renderPadronWithPanel();
 
     const input = screen.getByLabelText('Total ítems') as HTMLInputElement;
     fireEvent.change(input, { target: { value: String(MAX_PADRON_ITEMS + 1) } });
@@ -193,7 +199,7 @@ describe('padron PDF export guards', () => {
     clearImageBase64Cache();
 
     try {
-      render(<PadronView />);
+      renderPadronWithPanel();
       fireEvent.change(screen.getByLabelText('Total ítems'), { target: { value: '198' } });
       fireEvent.change(screen.getByLabelText('Item final'), { target: { value: '198' } });
       const download = screen.getByRole('button', { name: 'Descargar PDF' });

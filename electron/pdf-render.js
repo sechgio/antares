@@ -299,7 +299,7 @@ async function _renderHtmlToPdf(params = {}, electronModules = {}, slot, webCont
     if (timedOut) throw new Error('Tiempo agotado generando el PDF');
 
     if (params.canvas_manifest_b64) {
-      pdfBuffer = await embedCanvasManifest(pdfBuffer, params.canvas_manifest_b64);
+      pdfBuffer = await embedCanvasManifest(tempDir, pdfBuffer, params.canvas_manifest_b64);
     }
 
     if (typeof pdfWindow.loadURL === 'function') {

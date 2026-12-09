@@ -235,6 +235,37 @@ def test_tools_list_projects_backend_and_mcp_kinds(monkeypatch):
     assert by_name[mcp_servers.agent_tool_name("srv", "search")]["kind"] == "mcp"
 
 
+def test_tools_list_skips_the_catalog_when_electron_already_has_its_revision(monkeypatch):
+    monkeypatch.setattr(mcp_servers, "catalog_revision", lambda: "rev-a")
+    monkeypatch.setattr(agent_internal._agent_chat, "tool_specs", lambda: [{"name": "flows_list", "gated": False}])
+    tools = agent_internal.HANDLERS["agent_internal_tools"]
+    full = tools({})
+    assert full["revision"] == "rev-a" and [t["name"] for t in full["tools"]] == ["flows_list"]
+    assert tools({"revision": "rev-a"}) == {"unchanged": True, "revision": "rev-a", "credential_redaction": True}
+    assert "tools" in tools({"revision": "rev-b"})
+    monkeypatch.setattr(mcp_servers, "catalog_revision", lambda: None)
+    assert "tools" in tools({"revision": "rev-a"}), "sin huella fiable siempre se envía la lista"
+    assert "revision" not in tools({})
+
+
+def test_tools_list_classifies_announced_mcp_tools_without_rereading_servers(monkeypatch):
+    names = [mcp_servers.agent_tool_name("srv", f"tool{i}") for i in range(30)]
+    monkeypatch.setattr(
+        agent_internal._agent_chat,
+        "tool_specs",
+        lambda: [{"name": "flows_list", "gated": False}]
+        + [{"name": name, "gated": True, "mcp_server_id": "srv"} for name in names],
+    )
+
+    def reread():
+        raise AssertionError("cada envío no debe releer la configuración MCP por herramienta")
+
+    monkeypatch.setattr(mcp_servers, "list_servers", reread)
+    tools = {t["name"]: t["kind"] for t in agent_internal.HANDLERS["agent_internal_tools"]({})["tools"]}
+    assert tools["flows_list"] == "backend"
+    assert all(tools[name] == "mcp" for name in names)
+
+
 def test_provider_wire_base_url_per_style(monkeypatch):
     monkeypatch.setattr(ai_providers, "get_config", lambda provider: None)
     ollama = _provider_info("ollama")
@@ -651,7 +682,7 @@ def test_native_tools_are_claimed_in_python_and_finished_by_electron(store):
 
 @pytest.mark.parametrize("method", [
     "gmail_search", "gmail_get", "outlook_search", "outlook_get", "github_workflow_runs", "github_run_get",
-    "slack_channels",
+    "slack_channels", "profile_onboarding_save",
 ])
 def test_cloud_native_tools_pass_the_dispatch_prefix_gate(store, method):
     out = _dispatch(session_id="s1", call_id=f"cloud-{method}", name=method, params={}, native=True, gated=False)
@@ -887,7 +918,7 @@ def test_context_lists_granted_files_and_accounts_and_removes_one_file(store, tm
     assert removed == {"removed": 1}
     left = agent_internal.HANDLERS["agent_internal_artifacts"]({"session_id": "s1"})["context"]["files"]
     assert [f["path"] for f in left] == [listed["files"][1]["path"]]
-    assert agent_internal.HANDLERS["agent_internal_artifacts"]({"session_id": "s2"})["context"] == {"files": [], "accounts": [], "workspace": None}
+    assert agent_internal.HANDLERS["agent_internal_artifacts"]({"session_id": "s2"})["context"] == {"files": [], "accounts": [], "workspace": None, "design_project": None}
 
 
 def test_grants_check_accepts_granted_files_and_rejects_the_rest(store, tmp_path):

@@ -10,6 +10,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+from backend.handlers.common import with_locale
 from backend.utils.validators import sanitizar_nombre
 
 MAX_DEDUP_ATTEMPTS = 1000
@@ -47,6 +48,9 @@ def _dedupe_archive_name(filename: str, seen: dict[str, int]) -> str:
         return filename
     suffix = f"-{count + 1}"
     return f"{stem}{suffix}{dot}{extension}" if dot else f"{stem}{suffix}"
+
+
+@with_locale
 def image_optimizer_save_files(params: dict[str, Any]) -> dict[str, Any]:
     files = params.get("files", [])
     output_folder = str(params.get("output_folder") or "").strip()

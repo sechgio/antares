@@ -15,6 +15,9 @@ from backend.utils.atomic_write import atomic_write_text
 
 logger = logging.getLogger(__name__)
 
+_legacy_migration_lock = threading.Lock()
+
+
 def _items_from_raw(
     raw: Any,
     normalizer: Callable[[dict[str, Any]], dict[str, Any]],
@@ -41,30 +44,63 @@ def _copy_item(item: dict[str, Any]) -> dict[str, Any]:
     return deepcopy(item)
 
 
+def _migration_marker_path(target_path: Path) -> Path:
+    return target_path.with_name(f".{target_path.name}.legacy-v1.done")
+
+
+def migrate_legacy_json_store(
+    target_path: str | Path,
+    legacy_path: str | Path | None,
+    normalizer: Callable[[dict[str, Any]], dict[str, Any]],
+) -> None:
+    if legacy_path is None:
+        return
+
+    target = Path(target_path)
+    legacy = Path(legacy_path)
+    if target.resolve() == legacy.resolve() or not legacy.exists():
+        return
+
+    marker = _migration_marker_path(target)
+    with _legacy_migration_lock:
+        if marker.exists():
+            return
+
+        try:
+            legacy_items = _read_items(legacy, normalizer)
+        except json.JSONDecodeError:
+            logger.warning("JSON legacy corrupto en %s; se omite la migración", legacy)
+            return
+        except (KeyError, TypeError, ValueError, DatabaseError):
+            logger.warning("Formato JSON legacy incompatible en %s; se omite la migración", legacy)
+            return
+
+        target_exists = target.exists()
+        target_items: dict[str, dict[str, Any]] = {}
+        if target_exists:
+            try:
+                target_items = _read_items(target, normalizer)
+            except json.JSONDecodeError:
+                return
+            except (KeyError, TypeError, ValueError, DatabaseError):
+                return
+
+        merged = dict(legacy_items)
+        merged.update(target_items)
+        if merged != target_items:
+            atomic_write_text(
+                target,
+                json.dumps(merged, ensure_ascii=False, separators=(",", ":")),
+            )
+
+        atomic_write_text(marker, "version=1\n")
+
+
 def backup_corrupt_file(path: Path) -> Path:
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     backup_path = path.with_name(f"{path.name}.corrupt.{timestamp}.bak")
     shutil.copy2(path, backup_path)
     return backup_path
-
-
-def unreadable_store(path: Path, problem: str) -> DatabaseError:
-    try:
-        backup = backup_corrupt_file(path)
-    except OSError:
-        return DatabaseError(f"{problem} en {path}; no se pudo crear el backup")
-    return DatabaseError(f"{problem} en {path}; se guardó una copia en {backup.name}")
-
-
-def read_json_or(path: Path, missing: object) -> object:
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return missing
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise unreadable_store(path, "JSON corrupto") from exc
 
 
 class JsonDocumentStore:
@@ -74,12 +110,14 @@ class JsonDocumentStore:
         self,
         db_path: str | Path,
         normalizer: Callable[[dict[str, Any]], dict[str, Any]],
+        legacy_path: str | Path | None = None,
     ) -> None:
         self.db_path = Path(db_path)
         self._normalizer = normalizer
         self._lock = threading.RLock()
         self._items: dict[str, dict[str, Any]] = {}
         self._encoded_items: dict[str, str] = {}
+        migrate_legacy_json_store(self.db_path, legacy_path, normalizer)
         self._load()
 
     def _load(self) -> None:

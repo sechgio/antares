@@ -240,7 +240,7 @@ function projectPartial(convId) {
   const content = partialText(convId);
   const reasoning = partialReasoning(convId);
   if (!content && !reasoning) return null;
-  const reasoningMs = timing.reasoningTime(convId, reasoning);
+  const reasoningMs = timing.partialReasoningMs(convId, reasoning);
   return {
     role: 'assistant', content, partial: true,
     ts: liveFor(convId).generation?.message?.timestamp ?? Date.now(),
@@ -455,17 +455,19 @@ async function conversationSpend(convId) {
 async function projectMessages(conv, session, entriesOverride, historical = false) {
   const convId = session.conversationId;
   const live = historical ? {} : liveFor(convId);
-  const pending = (await pendingUserApprovals(session.id)).map(
+  const [approvals, effects, entries, spend] = await Promise.all([
+    pendingUserApprovals(session.id),
+    bridge('agent_internal_effects', { session_id: session.id }).then((res) => res.dispatches || []).catch(() => []),
+    entriesOverride ?? allEntries(conv),
+    conversationSpend(convId),
+  ]);
+  const pending = approvals.map(
     (approval) => {
       const review = shared.approvalReviews.get(approval.id);
       return review ? { ...approval, security_review: { verdict: review.verdict, reason: review.reason } } : approval;
     },
   );
   const pendingByCall = new Map(pending.map((a) => [providerCallId(a.call_id), a]));
-  let effects = [];
-  try {
-    effects = (await bridge('agent_internal_effects', { session_id: session.id })).dispatches || [];
-  } catch {}
   const effectByCall = new Map();
   const ambiguousEffects = new Set();
   for (const effect of effects) {
@@ -475,12 +477,10 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
     else effectByCall.set(id, effect);
   }
   for (const id of ambiguousEffects) effectByCall.delete(id);
-  const entries = entriesOverride ?? await allEntries(conv);
   const entryId = (entry) => entriesOverride ? { id: entry.id } : {};
   const handoffTasks = entries.some((entry) => entry.kind === NOTICE_KIND && entry.data?.handoff)
     ? (await shared.state.harness.snapshot(shared.state.TasksDoc, ctx()))?.tasks
     : undefined;
-  const spend = await conversationSpend(convId);
 
   const resultByCall = new Map();
   let assistantId = '';
@@ -580,7 +580,7 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
       );
       const legacy = Array.isArray(entry.data && entry.data.tool_calls) ? entry.data.tool_calls : null;
       const reasoning = timing.reasoningOf(msg);
-      const reasoningMs = timing.reasoningTime(convId, reasoning);
+      const reasoningMs = timing.partialReasoningMs(convId, reasoning);
       messages.push({
         role: 'assistant',
         ...entryId(entry),
@@ -714,6 +714,9 @@ module.exports = {
   notifyChanged,
   liveFor,
   isRunning,
+  partialText,
+  partialReasoning,
+  partialReasoningMs: timing.partialReasoningMs,
   projectPartial,
   profileReply,
   transcriptEntries,

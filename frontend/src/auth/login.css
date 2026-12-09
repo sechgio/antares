@@ -22,7 +22,7 @@
   flex-direction: column;
   justify-content: space-between;
   width: 100%;
-  min-height: 100dvh;
+  min-height: 100%;
   overflow-x: hidden;
   background: var(--at-bg);
   color: var(--at-text);
@@ -59,7 +59,7 @@ html[data-theme-mode="dark"] .at-login {
 }
 
 .at-login__video {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 0;
   width: 80%;
@@ -79,7 +79,7 @@ html[data-theme-mode="dark"] .at-login {
 }
 
 .at-nav {
-  position: fixed;
+  position: absolute;
   top: 0;
   left: 0;
   right: 0;
@@ -442,7 +442,7 @@ html[data-theme-mode="dark"] .at-login {
   .at-login *,
   .at-login *::before,
   .at-login *::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
   }
 }

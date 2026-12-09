@@ -13,25 +13,23 @@ const KEEP_SCREENS = 12;
 const CONSOLE_KEEP = 200;
 const NET_KEEP = 300;
 
-let consoleLog = [];
-const netLog = new Map();
-let consoleSeq = 0;
-let netSeq = 0;
+const diagnostics = new WeakMap();
 
-function recordNet(id, entry) {
+function recordNet(netLog, id, entry) {
   netLog.set(id, entry);
   if (netLog.size > NET_KEEP) netLog.delete(netLog.keys().next().value);
 }
 
-function noteNetwork(method, params = {}) {
+function noteNetwork(log, method, params = {}) {
+  const { netLog } = log;
   if (method === 'Network.requestWillBeSent') {
     const request = params.request || {};
-    recordNet(params.requestId, {
+    recordNet(netLog, params.requestId, {
       method: request.method || '',
       url: String(request.url || ''),
       type: params.type || '',
       status: null,
-      seq: ++netSeq,
+      seq: ++log.netSeq,
     });
   } else if (method === 'Network.responseReceived') {
     const existing = netLog.get(params.requestId);
@@ -41,10 +39,10 @@ function noteNetwork(method, params = {}) {
       url: String(response.url || ''),
       type: params.type || '',
       status: null,
-      seq: ++netSeq,
+      seq: ++log.netSeq,
     };
     entry.status = response.status ?? entry.status;
-    if (!existing) recordNet(params.requestId, entry);
+    if (!existing) recordNet(netLog, params.requestId, entry);
   } else if (method === 'Network.loadingFailed') {
     const entry = netLog.get(params.requestId);
     if (entry) entry.error = params.errorText || 'cancelada';
@@ -52,11 +50,11 @@ function noteNetwork(method, params = {}) {
 }
 
 function pageReported(mark) {
-  const errors = consoleLog
+  const errors = mark.log.consoleLog
     .filter((entry) => entry.seq > mark.console && entry.level === 'error')
     .slice(-HEALTH_KEEP)
     .map((entry) => redactText(entry.text.slice(0, 200)));
-  const failed = [...netLog.values()]
+  const failed = [...mark.log.netLog.values()]
     .filter(
       (entry) =>
         entry.seq > mark.net && ((entry.status ?? 0) >= 400 || (entry.error && !/ERR_ABORTED/.test(entry.error))),
@@ -110,24 +108,26 @@ async function screenshot(contents, dir, fullPage = false) {
 }
 
 function observeDiagnostics(contents) {
-  consoleLog = [];
-  netLog.clear();
+  const log = { consoleLog: [], netLog: new Map(), consoleSeq: 0, netSeq: 0 };
+  diagnostics.set(contents, log);
+  const { consoleLog } = log;
   contents.on('console-message', ({ level, message }) => {
-    consoleLog.push({ level: String(level || 'info'), text: String(message || ''), seq: ++consoleSeq });
+    consoleLog.push({ level: String(level || 'info'), text: String(message || ''), seq: ++log.consoleSeq });
     if (consoleLog.length > CONSOLE_KEEP) consoleLog.shift();
   });
-  contents.debugger.on('message', (_event, method, params) => noteNetwork(method, params));
+  contents.debugger.on('message', (_event, method, params) => noteNetwork(log, method, params));
   ensureDebugger(contents).catch(() => {});
 }
 
-function diagnosticMark() {
-  return { console: consoleSeq, net: netSeq };
+function diagnosticMark(contents) {
+  const log = diagnostics.get(contents);
+  return { console: log.consoleSeq, net: log.netSeq, log };
 }
 
 function consoleResult(contents) {
   return fit({
     url: redactUrlSecrets(contents.getURL()),
-    messages: consoleLog.map((item) => `[${item.level}] ${redactText(item.text)}`),
+    messages: diagnostics.get(contents).consoleLog.map((item) => `[${item.level}] ${redactText(item.text)}`),
   });
 }
 
@@ -135,7 +135,7 @@ async function networkResult(contents) {
   await ensureDebugger(contents);
   return fit({
     url: redactUrlSecrets(contents.getURL()),
-    requests: [...netLog.values()].map(
+    requests: [...diagnostics.get(contents).netLog.values()].map(
       (item) =>
         `${item.status ?? '·'} ${item.method || '·'}${item.type ? ` ${item.type}` : ''} ${redactUrlSecrets(item.url)}${item.error ? ` (falló: ${item.error})` : ''}`,
     ),

@@ -1,5 +1,9 @@
-/data/
+data/*.db
+data/technical_reports.json
+data/informes_v2.json
 
+data/canvas/documents/*.json
+!data/canvas/documents/.gitkeep
 
 ~$*.xlsx
 
@@ -127,6 +131,7 @@ autoimg-local-prefs.json
 autoimg-*.json
 /autoimg/
 
+data/formatos/uploads/
 
 agent-tools/
 outputs/

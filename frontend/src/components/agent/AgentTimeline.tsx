@@ -17,14 +17,14 @@ import AgentFileCards from './AgentFileCards';
 import MessageMarkdown from './MessageMarkdown';
 import PanelRenderer, { type PanelRespond } from './PanelRenderer';
 import QuestionCard, { AnsweredQuestion, answeredQuestion } from './QuestionCard';
-import { ThinkingStatus } from './Reasoning';
+import Reasoning, { ThinkingStatus } from './Reasoning';
 import SubagentTrace from './SubagentTrace';
 import { channelLabel } from './channels';
 import { METHOD_LABELS, mcpServer, methodLabel } from './methodLabels';
-import { activityText, liveStatus, planStepText, thinkingPhrase, workingPhrase } from './statusPhrase';
+import { activityText, liveStatus, modelStatus, planStepText, thinkingPhrase, workingPhrase } from './statusPhrase';
 import ActivityLabel, { ElapsedTime } from './ActivityLabel';
 
-export type TranscriptView = 'normal' | 'verbose';
+export type TranscriptView = 'normal' | 'thinking' | 'verbose';
 
 interface AgentIdentity {
   seed: string;
@@ -569,7 +569,7 @@ const STEP_KINDS: { match: (name: string) => boolean; label: (calls: AgentToolCa
 export function stepsSummary(calls: AgentToolCall[]): string {
   const groups = new Map<number, AgentToolCall[]>();
   for (const call of calls) {
-    if (call.name === 'task_plan') continue;
+    if (NON_ACTIVITY_TOOLS.has(call.name)) continue;
     const kind = STEP_KINDS.findIndex((step) => step.match(call.name));
     groups.set(kind, [...(groups.get(kind) ?? []), call]);
   }
@@ -585,14 +585,20 @@ export function stepsSummary(calls: AgentToolCall[]): string {
   return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} y ${labels[labels.length - 1]}` : labels[0];
 }
 
-function liveActivity(entries: ActivityEntry[], planStep: string | null): string {
+const NON_ACTIVITY_TOOLS = new Set(['task_plan', 'status_set']);
+
+function finishedActivityLabel(steps: string, duration?: number): string {
+  return duration ? `${steps} · ${workDuration(duration)}` : steps;
+}
+
+function liveActivity(entries: ActivityEntry[], planStep: string | null, status: string | null): string {
   const calls = entries.flatMap((entry) => (entry.kind === 'call' ? [entry.call] : []));
   const running = [...calls].reverse().find((call) => call.status === 'running');
-  if (running) return liveStatus(activityText(running), planStep);
+  if (running) return liveStatus(activityText(running), planStep, status);
   if (calls.some((call) => call.status === 'pending')) return 'Esperando tu aprobación';
   const thought = [...entries].reverse().find((entry) => entry.kind === 'reasoning' && entry.streaming);
   if (thought?.kind === 'reasoning') return thinkingPhrase(thought.key);
-  return liveStatus(workingPhrase('working'), planStep);
+  return liveStatus(workingPhrase('working'), planStep, status);
 }
 
 function AssistantBubble({ text, streaming = false, options }: { text: string; streaming?: boolean; options?: ReactNode }) {
@@ -608,12 +614,17 @@ function AssistantBubble({ text, streaming = false, options }: { text: string; s
   );
 }
 
-function ActivityItem({ entry, onUndo, view }: {
+function ActivityItem({ entry, onUndo, view, hideReasoning = false }: {
   entry: StepEntry;
   onUndo?: (callId: string) => Promise<void>;
   view: TranscriptView;
+  hideReasoning?: boolean;
 }) {
-  if (entry.kind === 'reasoning') return entry.streaming ? <ThinkingStatus seed={entry.key} /> : null;
+  if (entry.kind === 'reasoning') {
+    if (hideReasoning) return entry.streaming ? <ThinkingStatus seed={entry.key} /> : null;
+    if (view === 'normal') return null;
+    return <Reasoning text={entry.text} streaming={entry.streaming} ms={entry.ms} defaultOpen />;
+  }
   if (entry.kind === 'note') return <AssistantBubble text={entry.text} />;
   return (
     <div>
@@ -623,7 +634,7 @@ function ActivityItem({ entry, onUndo, view }: {
   );
 }
 
-function Activity({ entries, agent, working, answering, duration, startedAt, planStep = null, onUndo, view }: {
+function Activity({ entries, agent, working, answering, duration, startedAt, planStep = null, status = null, onUndo, view, hideReasoning = false }: {
   entries: StepEntry[];
   agent?: AgentIdentity;
   working: boolean;
@@ -631,8 +642,10 @@ function Activity({ entries, agent, working, answering, duration, startedAt, pla
   duration?: number;
   startedAt?: number;
   planStep?: string | null;
+  status?: string | null;
   onUndo?: (callId: string) => Promise<void>;
   view: TranscriptView;
+  hideReasoning?: boolean;
 }) {
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const [showEarlier, setShowEarlier] = useState(false);
@@ -652,13 +665,13 @@ function Activity({ entries, agent, working, answering, duration, startedAt, pla
   if (entries.length <= 2 && !leadNote) {
     return (
       <div className="w-full space-y-0.5">
-        {entries.map((entry) => <ActivityItem key={entry.key} entry={entry} onUndo={onUndo} view={view} />)}
+        {entries.map((entry) => <ActivityItem key={entry.key} entry={entry} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />)}
       </div>
     );
   }
   const icons = [...new Set(calls.map((call) => (call.name === 'shell_run' ? Terminal : toolIcon(call.name))))].slice(0, 4);
   const steps = [stepsSummary(calls), notes.length > 0 ? count(notes.length, 'nota', 'notas') : ''].filter(Boolean).join(' · ');
-  const label = live ? liveActivity(entries, planStep) : duration ? `${steps} · ${workDuration(duration)}` : steps;
+  const label = live ? liveActivity(entries, planStep, status) : finishedActivityLabel(steps, duration);
   return (
     <div className="w-full space-y-1.5">
       {leadNote && <AssistantBubble text={leadNote.text} />}
@@ -695,14 +708,14 @@ function Activity({ entries, agent, working, answering, duration, startedAt, pla
               {showEarlier ? 'Ocultar pasos anteriores' : count(earlier, 'paso anterior', 'pasos anteriores')}
             </button>
           )}
-          {(showEarlier ? detailEntries : detailEntries.slice(earlier)).map((entry) => <ActivityItem key={entry.key} entry={entry} onUndo={onUndo} view={view} />)}
+          {(showEarlier ? detailEntries : detailEntries.slice(earlier)).map((entry) => <ActivityItem key={entry.key} entry={entry} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />)}
         </div>
       )}
     </div>
   );
 }
 
-type TimelineTurn =
+export type TimelineTurn =
   | { key: number; role: 'user'; message: AgentMessage }
   | { key: number; role: 'assistant'; messages: AgentMessage[]; startedAt?: number };
 
@@ -724,7 +737,7 @@ export function groupTurns(messages: AgentMessage[]): TimelineTurn[] {
   return turns;
 }
 
-function resultArtifactId(result?: string | null): string | null {
+function parseArtifactId(result?: string | null): string | null {
   if (!result) return null;
   try {
     const data: unknown = JSON.parse(result);
@@ -734,6 +747,17 @@ function resultArtifactId(result?: string | null): string | null {
     return null;
   }
   return null;
+}
+
+const artifactIds = new WeakMap<AgentToolCall, string | null>();
+
+function resultArtifactId(call: AgentToolCall): string | null {
+  let id = artifactIds.get(call);
+  if (id === undefined) {
+    id = parseArtifactId(call.result);
+    artifactIds.set(call, id);
+  }
+  return id;
 }
 
 export function placeArtifacts(turns: TimelineTurn[], artifacts: AgentArtifact[], showUnlinked = true): Map<number, AgentArtifact[]> {
@@ -748,7 +772,7 @@ export function placeArtifacts(turns: TimelineTurn[], artifacts: AgentArtifact[]
   for (const turn of turns) {
     if (turn.role !== 'assistant') continue;
     for (const call of turn.messages.flatMap((message) => message.tool_calls ?? [])) {
-      const id = resultArtifactId(call.result);
+      const id = resultArtifactId(call);
       if (id) owner.set(id, turn.key);
     }
   }
@@ -842,6 +866,7 @@ type AssistantTurnProps = {
   onUndo?: (callId: string) => Promise<void>;
   startedAt?: number;
   results?: ReactNode;
+  hideReasoning?: boolean;
   compact?: boolean;
 };
 
@@ -888,7 +913,7 @@ function collectAssistantActivity({
     }
     if (!compact && message.content?.trim() && message !== answer) entries.push({ kind: 'note', key: `note-${index}`, text: message.content });
     for (const call of message.tool_calls ?? []) {
-      if (call.name === 'task_plan' && call.status === 'done') continue;
+      if ((call.name === 'task_plan' && call.status === 'done') || call.name === 'status_set') continue;
       if (call.name === 'mail_draft' && call.status === 'done') {
         const draft = mailDraft(call.result);
         if (draft) { drafts.set(call.id, draft); continue; }
@@ -907,18 +932,22 @@ function collectAssistantActivity({
   return { entries, answered, drafts, connectionIssues };
 }
 
-function TurnActivity({ messages, compact, entries, view, ...activity }: Omit<Parameters<typeof Activity>[0], 'planStep'> & {
+function TurnActivity({ messages, compact, entries, view, hideReasoning, ...activity }: Omit<Parameters<typeof Activity>[0], 'planStep' | 'status'> & {
   messages: AgentMessage[];
   compact: boolean;
 }) {
   const thought = entries.length === 1 && entries[0].kind === 'reasoning' ? entries[0] : null;
-  if (thought) return thought.streaming ? <ThinkingStatus seed={thought.key} /> : null;
+  if (thought) {
+    if (hideReasoning || view === 'normal') return thought.streaming ? <ThinkingStatus seed={thought.key} /> : null;
+    return <Reasoning text={thought.text} streaming={thought.streaming} ms={thought.ms} defaultOpen />;
+  }
   if (compact || entries.length === 0) return null;
-  return <Activity {...activity} entries={entries} view={view}
-    planStep={planStepText(messages.flatMap((message) => message.tool_calls ?? []))} />;
+  const turnCalls = messages.flatMap((message) => message.tool_calls ?? []);
+  return <Activity {...activity} entries={entries} view={view} hideReasoning={hideReasoning}
+    planStep={planStepText(turnCalls)} status={modelStatus(turnCalls)} />;
 }
 
-function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, onOpenModule, memoryOrigin, compact = false }: AssistantTurnProps) {
+function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, onOpenModule, memoryOrigin, hideReasoning = false, compact = hideReasoning && view !== 'verbose' }: AssistantTurnProps) {
   const last = messages[messages.length - 1];
   const answer = last?.content && (!last.tool_calls?.length || last.tool_calls.some((call) => call.name === 'ask_user')) ? last : null;
   const { entries, answered, drafts, connectionIssues } = collectAssistantActivity({
@@ -933,7 +962,7 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
   const working = messages.some((message) => message.partial)
     || entries.some((entry) => entry.kind === 'call' && ['running', 'queued'].includes(entry.call.status));
   const duration = !working && startedAt && last && last.ts > startedAt ? last.ts - startedAt : undefined;
-  const activitySteps = steps.filter((entry) => entry.kind !== 'reasoning' || entry.streaming);
+  const activitySteps = hideReasoning ? steps.filter((entry) => entry.kind !== 'reasoning' || entry.streaming) : steps;
   const options = answer?.id && sessionId && memoryOrigin
     ? <ResponseMemoryMenu key={`${sessionId}:${answer.id}`} sessionId={sessionId} messageId={answer.id} onOrigin={memoryOrigin} />
     : undefined;
@@ -947,7 +976,7 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
         </Fragment>
       ))}
       <TurnActivity entries={activitySteps} messages={messages} compact={compact} agent={agent} working={working} answering={!!answer}
-        duration={duration} startedAt={startedAt} onUndo={onUndo} view={view} />
+        duration={duration} startedAt={startedAt} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />
       {sessionId && onPanelRespond && panelEntries
         .filter((panel) => !compact || !messages.some((message) => message.tool_calls?.some((call) => call.id === panel.call_id)))
         .map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
@@ -979,7 +1008,7 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
   );
 }
 
-function sameItems<T>(left: readonly T[] | undefined, right: readonly T[] | undefined): boolean {
+export function sameItems<T>(left: readonly T[] | undefined, right: readonly T[] | undefined): boolean {
   if (left === right) return true;
   if (!left || !right || left.length !== right.length) return false;
   return left.every((item, index) => item === right[index]);
@@ -1007,7 +1036,8 @@ function sameAssistantTurn(prev: AssistantTurnProps, next: AssistantTurnProps): 
     && sameAgent(prev.agent, next.agent)
     && prev.startedAt === next.startedAt
     && prev.results === next.results
-    && prev.compact === next.compact;
+    && prev.compact === next.compact
+    && prev.hideReasoning === next.hideReasoning;
 }
 
 export const AssistantTurn = memo(AssistantTurnView, sameAssistantTurn);

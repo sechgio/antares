@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { agentApi, type AgentArtifact } from '../../api/agentApi';
 import ArtifactCard, { ArtifactList } from './ArtifactCard';
 import QuestionCard from './QuestionCard';
+import { ArtifactPreviewContext, type ArtifactPreviewTarget } from './filePreviewContext';
 
 const { addToast } = vi.hoisted(() => ({ addToast: vi.fn() }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
@@ -45,7 +46,7 @@ it('revisa el hash mostrado antes de habilitar impresión y conserva la selecci�
     .mockResolvedValueOnce({ reviewed: true, sha256: 'hash' });
   render(<ArtifactCard artifact={artifact} sessionId="s1" onRefresh={vi.fn()} onOpenModule={onOpen} />);
   expect(screen.getByRole('button', { name: 'Imprimir' })).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Vista previa' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Previsualizar Informe.pdf' }));
   await screen.findByRole('img', { name: 'Página 1 de Informe.pdf' });
   fireEvent.click(screen.getByRole('button', { name: 'He revisado este PDF' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Imprimir' })).toBeEnabled());
@@ -114,7 +115,7 @@ it('abre una página con su conversación y revisión sin acciones de PDF', asyn
   render(<ArtifactCard artifact={page} sessionId="s1" onRefresh={vi.fn()} />);
   expect(screen.getByRole('region', { name: 'Página Trabajos de octubre' })).toHaveTextContent('Página interactiva');
   expect(screen.queryByRole('button', { name: 'Imprimir' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Vista previa' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Previsualizar/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Abrir página Trabajos de octubre' }));
   await waitFor(() => expect(action).toHaveBeenCalledWith({ session_id: 's1', artifact_id: 'a1',
     file_index: 0, action: 'open', sha256: 'revision', color_scheme: 'dark' }));
@@ -149,4 +150,21 @@ it('permite reintentar la apertura de una página fallida', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Abrir página Informe' }));
   await waitFor(() => expect(addToast).toHaveBeenCalledWith({ message: 'La página cambió', type: 'error' }));
   expect(screen.getByRole('button', { name: 'Abrir página Informe' })).toBeEnabled();
+});
+
+it('abre la vista previa del PDF en el panel lateral en lugar del chat', async () => {
+  const action = vi.spyOn(agentApi, 'agentArtifactAction');
+  const refresh = vi.fn();
+  const open = vi.fn<(target: ArtifactPreviewTarget) => void>();
+  render(<ArtifactPreviewContext.Provider value={open}>
+    <ArtifactCard artifact={artifact} sessionId="s1" onRefresh={refresh} />
+  </ArtifactPreviewContext.Provider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Previsualizar Informe.pdf' }));
+  expect(open).toHaveBeenCalledWith(expect.objectContaining({ kind: 'artifact', artifactId: 'a1', fileIndex: 0, sha256: 'hash', name: 'Informe.pdf', reviewed: false }));
+  expect(action).not.toHaveBeenCalled();
+  expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Imprimir' })).toBeDisabled();
+  act(() => open.mock.calls[0][0].onReviewed());
+  expect(screen.getByRole('button', { name: 'Imprimir' })).toBeEnabled();
+  expect(refresh).toHaveBeenCalledOnce();
 });

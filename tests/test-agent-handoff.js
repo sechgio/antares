@@ -11,7 +11,6 @@ const tasks = require('../electron/agent-tasks');
 const { collectDelegations } = require('../electron/agent-delegation-delivery');
 const { assertNativeInput } = require('../electron/ipc-native-input');
 const { methods } = require('../shared/ipc-method-catalog.json');
-const { contextAnswer } = require('./helpers/agent-faux');
 
 const source = 'C:\\synthetic\\muestra.pdf';
 const finding = 'Faltan la fecha (pág. 1) y la firma (pág. 2).';
@@ -151,8 +150,13 @@ async function main() {
     }
     if (method === 'agent_internal_provider')
       return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
+    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
+    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
+    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
+    if (method === 'agent_internal_activity') return { attention: {} };
     if (method === 'agent_internal_memory_capture_input') return {};
-    return contextAnswer(method);
+    if (method === 'agent_internal_memory_context') return { context: '' };
+    throw new Error(`Puente inesperado: ${method}`);
   };
   const open = async () => {
     await runtime.open({

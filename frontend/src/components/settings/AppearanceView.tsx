@@ -23,12 +23,14 @@ import { useToast } from '../../hooks/useToast';
 import {
   ACCENTS,
   CUSTOM_ACCENT_KEY,
+  DEFAULT_INTERFACE_FONT_SIZE,
   DEFAULT_THEME,
   DEFAULT_THEME_DENSITY,
   accentKeyForTheme,
   codeFontFor,
   interfaceFontFor,
   applyThemeToCSS,
+  applyThemeWithCrossfade,
   composeTheme,
   composeThemePreferences,
   hasCachedThemeCSS,
@@ -92,6 +94,13 @@ type ThemeStateFallbacks = {
   codeFontSize: number;
 };
 
+const DEFAULT_THEME_FALLBACKS: ThemeStateFallbacks = {
+  mode: 'light',
+  contrast: 60,
+  interfaceFontSize: DEFAULT_INTERFACE_FONT_SIZE,
+  codeFontSize: 12,
+};
+
 function themeStateFrom(nextTheme: ThemeConfig, fallbacks: ThemeStateFallbacks) {
   return {
     nextMode: (nextTheme.mode as ThemeMode) || fallbacks.mode,
@@ -105,9 +114,18 @@ function themeStateFrom(nextTheme: ThemeConfig, fallbacks: ThemeStateFallbacks) 
   };
 }
 
+function SettingsGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section aria-label={title} className="mt-5">
+      <h3 className="mb-2 text-sm font-medium text-[var(--text-secondary)]">{title}</h3>
+      <div className="overflow-visible rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">{children}</div>
+    </section>
+  );
+}
+
 function SettingRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="grid min-h-[40px] grid-cols-[minmax(0,1fr)_minmax(120px,190px)] items-center gap-4 border-t border-[var(--border-subtle)] px-4 py-2.5 first:border-t-0 sm:grid-cols-[minmax(0,1fr)_160px]">
+    <div className="grid min-h-[40px] grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-t border-[var(--border-subtle)] px-4 py-2.5 first:border-t-0">
       <div className="min-w-0">
         <div className="text-sm font-semibold leading-snug text-[var(--text-primary)]">{label}</div>
         {hint && <div className="mt-0.5 text-xs leading-normal text-[var(--text-secondary)]">{hint}</div>}
@@ -117,22 +135,40 @@ function SettingRow({ label, hint, children }: { label: string; hint?: string; c
   );
 }
 
+function initialThemeState() {
+  const theme = readCachedActiveTheme();
+  return {
+    theme,
+    ...(theme ? themeStateFrom(theme, DEFAULT_THEME_FALLBACKS) : {
+      nextMode: DEFAULT_THEME_FALLBACKS.mode,
+      nextAccent: CUSTOM_ACCENT_KEY,
+      pointerCursors: false,
+      sidebarTranslucent: false,
+      contrast: DEFAULT_THEME_FALLBACKS.contrast,
+      density: DEFAULT_THEME_DENSITY,
+      interfaceFontSize: DEFAULT_INTERFACE_FONT_SIZE,
+      codeFontSize: DEFAULT_THEME_FALLBACKS.codeFontSize,
+    }),
+  };
+}
+
 export default function AppearanceView() {
   const { t } = useTranslation();
   const { addToast } = useToast();
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const presetListRef = useRef<HTMLDivElement | null>(null);
-  const [theme, setTheme] = useState<ThemeConfig | null>(null);
+  const [initial] = useState(initialThemeState);
+  const [theme, setTheme] = useState<ThemeConfig | null>(initial.theme);
   const [presets, setPresets] = useState<string[]>([]);
-  const [mode, setMode] = useState<ThemeMode>('light');
-  const [accent, setAccent] = useState(CUSTOM_ACCENT_KEY);
+  const [mode, setMode] = useState<ThemeMode>(initial.nextMode);
+  const [accent, setAccent] = useState(initial.nextAccent);
   const [presetOpen, setPresetOpen] = useState(false);
-  const [pointerCursors, setPointerCursors] = useState(false);
-  const [sidebarTranslucent, setSidebarTranslucent] = useState(false);
-  const [contrast, setContrast] = useState(60);
-  const [density, setDensity] = useState<ThemeDensity>(DEFAULT_THEME_DENSITY);
-  const [interfaceFontSize, setInterfaceFontSize] = useState(13);
-  const [codeFontSize, setCodeFontSize] = useState(12);
+  const [pointerCursors, setPointerCursors] = useState(initial.pointerCursors);
+  const [sidebarTranslucent, setSidebarTranslucent] = useState(initial.sidebarTranslucent);
+  const [contrast, setContrast] = useState(initial.contrast);
+  const [density, setDensity] = useState<ThemeDensity>(initial.density);
+  const [interfaceFontSize, setInterfaceFontSize] = useState(initial.interfaceFontSize);
+  const [codeFontSize, setCodeFontSize] = useState(initial.codeFontSize);
 
   const commitThemeState = useCallback((nextTheme: ThemeConfig, fallbacks: ThemeStateFallbacks) => {
     const state = themeStateFrom(nextTheme, fallbacks);
@@ -157,12 +193,7 @@ export default function AppearanceView() {
     }
 
     const initialTheme = cachedTheme || backendTheme || DEFAULT_THEME;
-    const { nextMode, nextAccent } = commitThemeState(initialTheme, {
-      mode: 'light',
-      contrast: 60,
-      interfaceFontSize: 13,
-      codeFontSize: 12,
-    });
+    const { nextMode, nextAccent } = commitThemeState(initialTheme, DEFAULT_THEME_FALLBACKS);
 
     if (cachedTheme || !hasCachedThemeCSS()) {
       applyThemeToCSS(initialTheme, nextMode, nextAccent);
@@ -201,7 +232,7 @@ export default function AppearanceView() {
 
   const updateMode = (value: ThemeMode) => {
     setMode(value);
-    if (theme) applyThemeToCSS(theme, value, accent);
+    if (theme) applyThemeWithCrossfade(() => applyThemeToCSS(theme, value, accent));
   };
 
   const updateThemeColor = (key: keyof ThemeConfig, value: string) => {
@@ -278,7 +309,7 @@ export default function AppearanceView() {
       const { nextMode, nextAccent } = commitThemeState(resetTheme, {
         mode: 'light',
         contrast: 60,
-        interfaceFontSize: 13,
+        interfaceFontSize: DEFAULT_INTERFACE_FONT_SIZE,
         codeFontSize: 12,
       });
       applyThemeToCSS(resetTheme, nextMode, nextAccent);
@@ -386,16 +417,16 @@ export default function AppearanceView() {
 
   if (!theme || !visibleTheme) {
     return (
-      <div className="flex h-full items-center justify-center text-[var(--text-muted)] animate-fade-in">
+      <div className="flex h-full items-center justify-center text-[var(--text-muted)] loading-reveal">
         {t('appearance.loading', { defaultValue: 'Cargando...' })}
       </div>
     );
   }
 
   return (
-    <div data-testid="appearance-view" className="h-full min-h-0 w-full overflow-auto bg-[var(--bg-base)] px-6 py-5 text-[var(--text-primary)]">
+    <div data-testid="appearance-view" className="h-full min-h-0 w-full overflow-auto bg-[var(--bg-base)] px-6 pb-6 text-[var(--text-primary)]">
       <div data-testid="appearance-workspace" className="mx-auto min-h-0 w-full max-w-[880px]">
-        <section className="overflow-visible rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)]">
+        <section className="overflow-visible rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <div className="text-sm font-semibold text-[var(--text-primary)]">Tema</div>
@@ -449,67 +480,69 @@ export default function AppearanceView() {
             </div>
           </div>
 
-          <div className="m-1 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)]">
-            <div className="flex min-h-[43px] flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] px-4 py-2">
-              <div className="mr-auto text-sm font-semibold text-[var(--text-secondary)]">Tema oscuro</div>
-              <input
-                ref={importInputRef}
-                aria-label="Importar tema"
-                type="file"
-                accept="application/json,.json"
-                onChange={(event) => importTheme(event.target.files?.[0])}
-                className="sr-only"
-              />
-              <Button variant="none" size="none" onClick={() => importInputRef.current?.click()} className="inline-flex items-center gap-1.5 px-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-                <Upload size={14} />
-                Importar
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+            <div className="mr-auto text-sm font-medium text-[var(--text-primary)]">Preset</div>
+            <input
+              ref={importInputRef}
+              aria-label="Importar tema"
+              type="file"
+              accept="application/json,.json"
+              onChange={(event) => importTheme(event.target.files?.[0])}
+              className="sr-only"
+            />
+            <Button variant="none" size="none" onClick={() => importInputRef.current?.click()} className="inline-flex items-center gap-1.5 px-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+              <Upload size={14} />
+              Importar
+            </Button>
+            <Button variant="none" size="none" onClick={copyTheme} className="inline-flex items-center gap-1.5 px-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+              <Copy size={14} />
+              Copiar tema
+            </Button>
+            <div className="relative min-w-[240px] flex-1 sm:flex-none">
+              <Button variant="none" size="none"
+                onClick={() => setPresetOpen((value) => !value)}
+                className="flex h-8 w-full items-center gap-2 rounded-lg bg-[var(--bg-input)] px-3 text-left text-sm font-medium text-[var(--text-primary)]"
+              >
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[var(--text-primary)] text-2xs font-semibold text-[var(--bg-base)]">
+                  <Type size={12} />
+                </span>
+                <span className="min-w-0 flex-1 truncate">{displayPresetName(theme.name)}</span>
+                <ChevronDown size={16} className={`text-[var(--text-secondary)] transition-transform ${presetOpen ? 'rotate-180' : ''}`} />
               </Button>
-              <Button variant="none" size="none" onClick={copyTheme} className="inline-flex items-center gap-1.5 px-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-                <Copy size={14} />
-                Copiar tema
-              </Button>
-              <div className="relative min-w-[240px] flex-1 sm:flex-none">
-                <Button variant="none" size="none"
-                  onClick={() => setPresetOpen((value) => !value)}
-                  className="flex h-8 w-full items-center gap-2 rounded-lg bg-[var(--bg-input)] px-3 text-left text-sm font-medium text-[var(--text-primary)]"
-                >
-                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[var(--text-primary)] text-2xs font-semibold text-[var(--bg-base)]">
-                    <Type size={12} />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">{displayPresetName(theme.name)}</span>
-                  <ChevronDown size={16} className={`text-[var(--text-secondary)] transition-transform ${presetOpen ? 'rotate-180' : ''}`} />
-                </Button>
-                {presetOpen && (
-                  <div ref={presetListRef} className="dropdown-in absolute right-0 z-20 mt-1 max-h-[320px] w-full overflow-auto rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-1 shadow-lg">
-                    {presets.map((name) => {
-                      const active = theme.name === name;
-                      return (
-                        <Button variant="none" size="none"
-                          key={name}
-                          data-selected={active ? 'true' : 'false'}
-                          onClick={() => applyPreset(name)}
-                          className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm transition-colors ${
-                            active ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]'
-                          }`}
-                        >
-                          <span className="inline-flex h-5 w-5 items-center justify-center rounded-md border border-[var(--border-medium)] text-2xs font-semibold" style={{ color: active ? visibleTheme.accent : undefined }}>
-                            Aa
-                          </span>
-                          <span className="min-w-0 flex-1 truncate">{displayPresetName(name)}</span>
-                          {active && <Check size={14} />}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+              {presetOpen && (
+                <div ref={presetListRef} className="dropdown-in absolute right-0 z-20 mt-1 max-h-[320px] w-full overflow-auto rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-1 shadow-lg">
+                  {presets.map((name) => {
+                    const active = theme.name === name;
+                    return (
+                      <Button variant="none" size="none"
+                        key={name}
+                        data-selected={active ? 'true' : 'false'}
+                        onClick={() => applyPreset(name)}
+                        className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm transition-colors ${
+                          active ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-md border border-[var(--border-medium)] text-2xs font-semibold" style={{ color: active ? visibleTheme.accent : undefined }}>
+                          Aa
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">{displayPresetName(name)}</span>
+                        {active && <Check size={14} />}
+                      </Button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
+          </div>
+        </section>
 
+        <div className="grid gap-x-4 xl:grid-cols-2 xl:items-start">
+          <SettingsGroup title="Colores">
             {EDITABLE_COLORS.map((item) => {
               const value = visibleTheme[item.key] || '#000000';
               return (
                 <SettingRow key={item.key} label={item.label}>
-                  <label className="flex h-7 w-full max-w-[160px] items-center gap-2 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] px-2">
+                  <label className="flex h-7 w-40 items-center gap-2 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] px-2">
                     <input
                       aria-label={item.label}
                       type="color"
@@ -528,8 +561,8 @@ export default function AppearanceView() {
               );
             })}
 
-            <div className="flex min-h-[36px] items-center justify-between gap-3 border-t border-[var(--border-subtle)] px-4 py-2">
-              <div className="text-sm font-semibold leading-snug text-[var(--text-primary)]">Acentos rapidos</div>
+            <div className="flex min-h-[40px] items-center justify-between gap-3 border-t border-[var(--border-subtle)] px-4 py-2.5">
+              <div className="text-sm font-semibold leading-snug text-[var(--text-primary)]">Acentos rápidos</div>
               <div className="flex flex-nowrap items-center justify-end gap-1">
                 {ACCENTS.map((item) => {
                   const isActive = accent === item.key;
@@ -563,29 +596,8 @@ export default function AppearanceView() {
               </div>
             </div>
 
-            <SettingRow label="Fuente de la interfaz">
-              <input
-                value={interfaceFontFor(theme.interface_font)}
-                onChange={(event) => patchTheme({ interface_font: event.target.value } as Partial<ThemeConfig>)}
-                className="h-7 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] px-2 text-xs text-[var(--text-secondary)] outline-none focus:border-[var(--accent-primary)]"
-              />
-            </SettingRow>
-            <SettingRow label="Fuente de codigo">
-              <input
-                value={codeFontFor(theme.code_font)}
-                onChange={(event) => patchTheme({ code_font: event.target.value } as Partial<ThemeConfig>)}
-                className="h-7 w-full rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] px-2 font-mono text-xs text-[var(--text-secondary)] outline-none focus:border-[var(--accent-primary)]"
-              />
-            </SettingRow>
-            <SettingRow label="Barra lateral translucida">
-              <Toggle
-                checked={sidebarTranslucent}
-                onChange={(value) => updateBool('sidebar_translucent', value)}
-                aria-label="Barra lateral translúcida"
-              />
-            </SettingRow>
             <SettingRow label="Contraste">
-              <div className="flex w-full items-center gap-3">
+              <div className="flex w-48 items-center gap-3">
                 <input
                   aria-label="Contraste"
                   type="range"
@@ -598,8 +610,56 @@ export default function AppearanceView() {
                 <span className="w-7 text-right text-sm font-medium text-[var(--text-primary)]">{contrast}</span>
               </div>
             </SettingRow>
-            <SettingRow label="Densidad de la interfaz" hint="Ajusta el espacio de controles y tarjetas">
-              <div className="inline-flex w-full rounded-lg bg-[var(--bg-base)] p-0.5" role="group" aria-label="Densidad de la interfaz">
+          </SettingsGroup>
+
+          <SettingsGroup title="Tipografía">
+            <SettingRow label="Fuente de la interfaz">
+              <input
+                value={interfaceFontFor(theme.interface_font)}
+                onChange={(event) => patchTheme({ interface_font: event.target.value } as Partial<ThemeConfig>)}
+                className="h-7 w-48 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] px-2 text-xs text-[var(--text-secondary)] outline-none focus:border-[var(--accent-primary)]"
+              />
+            </SettingRow>
+            <SettingRow label="Fuente de código">
+              <input
+                value={codeFontFor(theme.code_font)}
+                onChange={(event) => patchTheme({ code_font: event.target.value } as Partial<ThemeConfig>)}
+                className="h-7 w-48 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-base)] px-2 font-mono text-xs text-[var(--text-secondary)] outline-none focus:border-[var(--accent-primary)]"
+              />
+            </SettingRow>
+            <SettingRow label="Tamaño de fuente de la interfaz">
+              <div className="flex items-center gap-2">
+                <input
+                  aria-label="Tamaño de fuente de la interfaz"
+                  type="number"
+                  min={10}
+                  max={18}
+                  value={interfaceFontSize}
+                  onChange={(event) => updateNumber('interface_font_size', Number(event.target.value))}
+                  className="h-7 w-16 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-2 text-center text-sm font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+                />
+                <span className="text-xs text-[var(--text-secondary)]">px</span>
+              </div>
+            </SettingRow>
+            <SettingRow label="Tamaño de fuente del código">
+              <div className="flex items-center gap-2">
+                <input
+                  aria-label="Tamaño de fuente del código"
+                  type="number"
+                  min={10}
+                  max={18}
+                  value={codeFontSize}
+                  onChange={(event) => updateNumber('code_font_size', Number(event.target.value))}
+                  className="h-7 w-16 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-2 text-center text-sm font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+                />
+                <span className="text-xs text-[var(--text-secondary)]">px</span>
+              </div>
+            </SettingRow>
+          </SettingsGroup>
+
+          <SettingsGroup title="Interfaz">
+            <SettingRow label="Densidad de la interfaz">
+              <div className="inline-flex rounded-full bg-[var(--bg-elevated)] p-0.5" role="group" aria-label="Densidad de la interfaz">
                 {DENSITY_OPTIONS.map((option) => {
                   const active = density === option.key;
                   return (
@@ -608,9 +668,9 @@ export default function AppearanceView() {
                       aria-label={`Densidad ${option.label.toLowerCase()}`}
                       aria-pressed={active}
                       onClick={() => updateDensity(option.key)}
-                      className={`min-w-0 flex-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+                      className={`h-7 whitespace-nowrap rounded-full px-3 text-sm font-medium transition-colors ${
                         active
-                          ? 'bg-[var(--bg-input)] text-[var(--text-primary)] shadow-sm'
+                          ? 'bg-[var(--bg-input)] text-[var(--text-primary)]'
                           : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
@@ -620,87 +680,54 @@ export default function AppearanceView() {
                 })}
               </div>
             </SettingRow>
-          </div>
-
-          <SettingRow label="Usar cursores de puntero" hint="Cambia el cursor a un puntero al pasar sobre elementos interactivos">
-            <Toggle
-              checked={pointerCursors}
-              onChange={(value) => updateBool('pointer_cursors', value)}
-              aria-label="Usar cursores de puntero"
-            />
-          </SettingRow>
-          <SettingRow label="Tamano de fuente de la interfaz" hint="Ajusta el tamano base usado para la interfaz de HidroConvert">
-            <div className="flex items-center gap-2">
-              <input
-                aria-label="Tamano de fuente de la interfaz"
-                type="number"
-                min={10}
-                max={18}
-                value={interfaceFontSize}
-                onChange={(event) => updateNumber('interface_font_size', Number(event.target.value))}
-                className="h-7 w-16 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-2 text-center text-sm font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+            <SettingRow label="Barra lateral translúcida">
+              <Toggle
+                checked={sidebarTranslucent}
+                onChange={(value) => updateBool('sidebar_translucent', value)}
+                aria-label="Barra lateral translúcida"
               />
-              <span className="text-xs text-[var(--text-secondary)]">px</span>
-            </div>
-          </SettingRow>
-          <SettingRow label="Tamano de fuente del codigo" hint="Ajusta el tamano base usado para el codigo en chats y diffs">
-            <div className="flex items-center gap-2">
-              <input
-                aria-label="Tamano de fuente del codigo"
-                type="number"
-                min={10}
-                max={18}
-                value={codeFontSize}
-                onChange={(event) => updateNumber('code_font_size', Number(event.target.value))}
-                className="h-7 w-16 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-2 text-center text-sm font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+            </SettingRow>
+            <SettingRow label="Usar cursores de puntero">
+              <Toggle
+                checked={pointerCursors}
+                onChange={(value) => updateBool('pointer_cursors', value)}
+                aria-label="Usar cursores de puntero"
               />
-              <span className="text-xs text-[var(--text-secondary)]">px</span>
-            </div>
-          </SettingRow>
-        </section>
+            </SettingRow>
+          </SettingsGroup>
 
-        <section className="mt-3 overflow-visible rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)]">
-          <div className="border-b border-[var(--border-subtle)] px-3 py-3">
-            <div className="text-sm font-semibold text-[var(--text-primary)]">Soporte y Diagnóstico</div>
-            <div className="mt-1 text-sm text-[var(--text-secondary)]">
-              Accede a los archivos de registro o genera un informe técnico para resolución de incidencias
-            </div>
-          </div>
-          <SettingRow
-            label="Registros de la aplicación"
-            hint="Abre la carpeta local que contiene los registros de eventos e incidentes"
-          >
-            <Button variant="none" size="none"
-              onClick={handleOpenLogsFolder}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-3 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)]"
-            >
-              <FolderOpen size={14} className="text-[var(--text-secondary)]" />
-              Abrir carpeta
-            </Button>
-          </SettingRow>
-          <SettingRow
-            label="Exportar diagnóstico"
-            hint="Genera un archivo JSON con métricas del sistema, estado del backend y registros recientes"
-          >
-            <Button variant="none" size="none"
-              onClick={handleExportDiagnostics}
-              disabled={isExportingDiagnostics}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] px-3 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)] disabled:opacity-50"
-              pending={isExportingDiagnostics}
-              pendingLabel={<><FileDown size={14} className="text-[var(--text-secondary)]" />Exportando...</>}
-            >
-              <FileDown size={14} className="text-[var(--text-secondary)]" />
-              Exportar diagnóstico
-            </Button>
-          </SettingRow>
-        </section>
+          <SettingsGroup title="Soporte y Diagnóstico">
+            <SettingRow label="Registros de la aplicación">
+              <Button variant="none" size="none"
+                onClick={handleOpenLogsFolder}
+                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--bg-elevated)] px-3.5 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)]"
+              >
+                <FolderOpen size={14} />
+                Abrir carpeta
+              </Button>
+            </SettingRow>
+            <SettingRow label="Exportar diagnóstico" hint="Informe técnico para resolver incidencias">
+              <Button variant="none" size="none"
+                onClick={handleExportDiagnostics}
+                disabled={isExportingDiagnostics}
+                aria-label="Exportar diagnóstico"
+                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--bg-elevated)] px-3.5 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)] disabled:opacity-50"
+                pending={isExportingDiagnostics}
+                pendingLabel={<><FileDown size={14} />Exportando...</>}
+              >
+                <FileDown size={14} />
+                Exportar
+              </Button>
+            </SettingRow>
+          </SettingsGroup>
+        </div>
 
-        <div className="mt-3 flex justify-end gap-2">
-          <Button variant="none" size="none" onClick={reset} className="inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]">
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="none" size="none" onClick={reset} className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]">
             <RotateCcw size={14} />
             Restaurar
           </Button>
-          <Button variant="none" size="none" onClick={save} className="inline-flex h-8 items-center gap-2 rounded-lg bg-[var(--accent-primary)] px-3 text-sm font-semibold text-[var(--text-on-accent)] hover:bg-[var(--accent-primary-hover)]">
+          <Button variant="none" size="none" onClick={save} className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent-primary)] px-4 text-sm font-medium text-[var(--text-on-accent)] transition-colors hover:bg-[var(--accent-primary-hover)]">
             <Save size={14} />
             Guardar
           </Button>

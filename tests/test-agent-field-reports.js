@@ -8,7 +8,6 @@ const test = require('node:test');
 const { setTimeout: delay } = require('node:timers/promises');
 const runtime = require('../electron/agent-runtime');
 const template = require('../shared/agent-field-report.json');
-const { contextAnswer } = require('./helpers/agent-faux');
 
 async function waitFor(predicate) {
   const deadline = Date.now() + 10000;
@@ -32,6 +31,7 @@ test('el ensayo confirmado habilita el vigilante existente y solo los hallazgos 
   const bridge = async (method, params) => {
     if (method === 'agent_internal_tools') return { tools: [] };
     if (method === 'agent_internal_provider') return { style: 'openai_chat', default_model: 'faux-1' };
+    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
     if (method === 'agent_internal_field_report') {
       if (params.action === 'prepare') return { folder, binding, path: sample };
       assert.equal(params.folder, folder);
@@ -45,17 +45,20 @@ test('el ensayo confirmado habilita el vigilante existente y solo los hallazgos 
         ? { status: 'clean', checked, findings: [] }
         : { status: 'findings', checked, findings: [{ field: 'Responsable', page: 1, reason: 'Falta Responsable.' }] };
     }
+    if (method === 'agent_internal_activity') return { attention: {} };
     if (method === 'agent_internal_memory_capture_input') return { skip: true };
-    return contextAnswer(method);
+    throw new Error(`Puente inesperado: ${method}`);
   };
   runtime._internal._providerOverrides.set('faux', fauxProvider().provider);
-  try {
-    await runtime.open({
+  const open = async () =>
+    runtime.open({
       dir,
       storage: await openNodeSqliteStorage(path.join(dir, 'agent.sqlite')),
       bridge,
       skipImport: true,
     });
+  try {
+    await open();
     runtime._internal.shared.dialog = { showOpenDialog: async () => ({ canceled: false, filePaths: [sample] }) };
     const { handlers } = runtime;
     const { profile } = await handlers.agent_template_import({
@@ -104,6 +107,19 @@ test('el ensayo confirmado habilita el vigilante existente y solo los hallazgos 
         .output.includes('Página 1. Falta Responsable.'),
       true,
     );
+    const runsOf = async (name) =>
+      (await tasks()).filter((task) => task.origin_task_id === routine.id && task.field_report?.path.endsWith(name));
+    await waitFor(async () => (await runsOf('nuevo.pdf')).every((task) => task.status === 'to_verify'));
+    await runtime.shutdown();
+    const closed = path.join(folder, 'cerrado.pdf');
+    fs.writeFileSync(closed, 'fixture');
+    await open();
+    await waitFor(async () => (await inbox()).length === 2);
+    assert.match((await inbox()).map((item) => item.ask).join(' '), /cerrado\.pdf/);
+    await delay(4000);
+    assert.equal((await runsOf('cerrado.pdf')).length, 1, 'el PDF que llegó con la app cerrada se revisa una vez');
+    assert.equal((await runsOf('nuevo.pdf')).length, 1, 'reabrir no repite la versión ya procesada');
+    assert.equal((await runsOf('muestra.pdf')).length, 0, 'el inventario inicial no revisa la muestra');
     await handlers.agent_tasks_cancel({ id: routine.id });
     assert.equal((await tasks()).find((task) => task.id === routine.id).status, 'cancelled');
   } finally {

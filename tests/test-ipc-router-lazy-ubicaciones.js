@@ -7,8 +7,7 @@ const { stubIpcDependencies } = require('./helpers/ipc-router');
 function stubElectronAndDeps() {
   stubIpcDependencies();
 
-  stubModule('electron/dialog-handlers', { handleDialogCall: async () => { throw new Error('dialog no esperado'); } });
-  stubModule('electron/write-roots', { ...require('../electron/write-roots'), _isUnderRegisteredWriteRoot: (dir) => allowedWriteRoots.has(dir) });
+  stubModule('electron/dialog-handlers', { handleDialogCall: async () => ({ handled: false }), isUnderAllowedWriteRoot: (dir) => allowedWriteRoots.has(dir) });
 }
 
 const allowedWriteRoots = new Set();

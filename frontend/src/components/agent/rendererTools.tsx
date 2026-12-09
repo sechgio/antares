@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { agentApi } from '../../api/agentApi';
+import { canvasApi } from '../../api/canvasApi';
 import { getAgentCanvasEditor } from './canvasEditor';
 import type { CanvasDocument } from '../canvas/types';
 import type { BoardColumnInput, TareaInput } from '../espacios/types';
@@ -166,6 +167,47 @@ async function spaces(method: string, params: Data): Promise<unknown> {
   throw new Error('Función de Espacios no disponible');
 }
 
+async function renderCanvasPage(params: Data) {
+  const id = text(params.id).trim();
+  if (!id) throw new Error('Indica el documento de Canvas');
+  const editor = getAgentCanvasEditor();
+  const open = editor?.get().id === id ? editor : null;
+  const doc = open ? open.get() : (await canvasApi.canvasGet(id)).document;
+  const { getActivePageLayers, getPageCount } = await import('../canvas/ops/pages');
+  const pageCount = getPageCount(doc);
+  const page = Number(params.page ?? 1);
+  if (!Number.isInteger(page) || page < 1 || page > pageCount) throw new Error(`Página inválida: el documento tiene ${pageCount}`);
+  const { prepareDocumentImagesForExport } = await import('../canvas/utils/imageBlobStore');
+  const { renderCanvasHtml } = await import('../canvas/runtime/renderHtml');
+  const { MM_TO_PX } = await import('../canvas/ops/drawHelpers');
+  const pageDoc = await prepareDocumentImagesForExport({ ...doc, layers: getActivePageLayers(doc, page - 1) }, { mode: 'rgb' });
+  return {
+    html: renderCanvasHtml(pageDoc, { data: {}, images: [], logoLeft: null, logoRight: null }, { forScreen: true }),
+    w: Math.round(doc.page.widthMm * MM_TO_PX),
+    h: Math.round(doc.page.heightMm * MM_TO_PX),
+    name: doc.name,
+    updatedAt: doc.updatedAt ?? null,
+    page,
+    page_count: pageCount,
+    unsaved: !!open?.dirty(),
+  };
+}
+
+async function renderDocument(params: Data) {
+  const { mergeCanvasHtmlDocuments } = await import('../canvas/runtime/renderHtml');
+  if (Array.isArray(params.htmls)) return { html: mergeCanvasHtmlDocuments(params.htmls.map(text)) };
+  const doc = params.document as CanvasDocument;
+  const editor = getAgentCanvasEditor();
+  if (editor?.get().id === doc.id && editor.dirty()) throw new Error('La plantilla está abierta con cambios sin guardar; guárdala o conserva otra revisión antes de generar');
+  const { prepareDocumentImagesForExport } = await import('../canvas/utils/imageBlobStore');
+  const { renderMultiPageHtml } = await import('../canvas/runtime/planning');
+  const prepared = await prepareDocumentImagesForExport(doc, { mode: 'rgb' });
+  const contexts = rows(params.contexts);
+  return { html: mergeCanvasHtmlDocuments(contexts.map((ctx) => renderMultiPageHtml(prepared, {
+    data: object(ctx.data) as Record<string, string>, images: Array.isArray(ctx.images) ? ctx.images.map(text) : [], logoLeft: null, logoRight: null,
+  }))) };
+}
+
 export async function executeRendererTool(method: string, params: Data): Promise<unknown> {
   if (method.startsWith('espacios_')) return spaces(method, params);
   if (method === 'padron_describe') {
@@ -178,20 +220,8 @@ export async function executeRendererTool(method: string, params: Data): Promise
     optional: ['sector', 'zonasAfectadas'], layouts: ['2-up', '3-up'] };
   if (method === 'padron_export_pdf') return exportPadron(params);
   if (method === 'volantes_export_pdf') return exportVolantes(params);
-  if (method === 'document_render') {
-    const { mergeCanvasHtmlDocuments } = await import('../canvas/runtime/renderHtml');
-    if (Array.isArray(params.htmls)) return { html: mergeCanvasHtmlDocuments(params.htmls.map(text)) };
-    const doc = params.document as CanvasDocument;
-    const editor = getAgentCanvasEditor();
-    if (editor?.get().id === doc.id && editor.dirty()) throw new Error('La plantilla está abierta con cambios sin guardar; guárdala o conserva otra revisión antes de generar');
-    const { prepareDocumentImagesForExport } = await import('../canvas/utils/imageBlobStore');
-    const { renderMultiPageHtml } = await import('../canvas/runtime/planning');
-    const prepared = await prepareDocumentImagesForExport(doc, { mode: 'rgb' });
-    const contexts = rows(params.contexts);
-    return { html: mergeCanvasHtmlDocuments(contexts.map((ctx) => renderMultiPageHtml(prepared, {
-      data: object(ctx.data) as Record<string, string>, images: Array.isArray(ctx.images) ? ctx.images.map(text) : [], logoLeft: null, logoRight: null,
-    }))) };
-  }
+  if (method === 'document_render') return renderDocument(params);
+  if (method === 'canvas_render_page') return renderCanvasPage(params);
   if (method === 'canvas_fill_fields' || method === 'canvas_apply_layers') {
     const editor = getAgentCanvasEditor();
     if (editor?.get().id === text(params.id)) {

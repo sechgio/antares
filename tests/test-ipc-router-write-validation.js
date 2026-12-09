@@ -34,8 +34,7 @@ async function run() {
   }
 
   const router = loadRouter({ documentsDir: docsDir, downloadsDir: dlDir });
-  const { handleDialogCall } = require('../electron/dialog-handlers');
-  const { _clearAllowedWriteRoots } = require('../electron/write-roots');
+  const { handleDialogCall, _clearAllowedWriteRoots } = require('../electron/dialog-handlers');
   const {
     createFileCapability,
     createStagedSession,
@@ -223,7 +222,7 @@ async function run() {
     };
     const filesResult = await freshHandleDialogCall('dialog_files', {}, filesDialog, { id: 1 });
     assert(
-      filesResult.paths[0] === readOnlyInput && filesResult.file_tokens.length === 1,
+      filesResult.result.paths[0] === readOnlyInput && filesResult.result.file_tokens.length === 1,
       'dialog_files sigue devolviendo rutas y tokens de lectura',
     );
     assert(isAllowedReadPath(readOnlyInput), 'dialog_files sigue registrando la ruta para lectura');
@@ -602,7 +601,7 @@ async function run() {
     for (let i = 0; i < MAX_ROOTS + 5; i++) {
       await freshHandleDialogCall('dialog_save', {}, capDialog, { id: 1 });
     }
-    const { _isUnderRegisteredWriteRoot: isUnderAllowedWriteRoot } = require('../electron/write-roots');
+    const { isUnderAllowedWriteRoot } = require(dialogHandlersPath);
     assert(
       !isUnderAllowedWriteRoot(path.join(capBase, 'd0'))
         && !isUnderAllowedWriteRoot(path.join(tmpRoot, 'nueva-raiz')),
@@ -629,10 +628,10 @@ async function run() {
       JSON.stringify(overCapRoots),
     );
     evictModule('electron/dialog-handlers');
-    require(dialogHandlersPath);
+    const reloadedHandlers = require(dialogHandlersPath);
     assert(
-      !isUnderAllowedWriteRoot(path.join(tmpRoot, 'bulk', 'r0'))
-        && !isUnderAllowedWriteRoot(path.join(tmpRoot, 'bulk', `r${MAX_ROOTS + 99}`)),
+      !reloadedHandlers.isUnderAllowedWriteRoot(path.join(tmpRoot, 'bulk', 'r0'))
+        && !reloadedHandlers.isUnderAllowedWriteRoot(path.join(tmpRoot, 'bulk', `r${MAX_ROOTS + 99}`)),
       'un archivo legacy de raíces persistidas ya no concede escritura al arrancar',
     );
     const unchangedFile = JSON.parse(

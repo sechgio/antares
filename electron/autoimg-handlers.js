@@ -1,4 +1,5 @@
 const { getMainWindow } = require('./window-manager');
+const { AUTOIMG_METHODS } = require('./autoimg-ipc-methods');
 
 const sheets = require('./google-sheets-service');
 const drive = require('./google-drive-service');
@@ -9,13 +10,15 @@ const { emit } = require('./autoimg-notify');
 const { runLocked } = require('./autoimg-operations');
 
 async function handleAutoimgCall(method, params = {}) {
+  if (!AUTOIMG_METHODS.has(method)) return { handled: false };
+
   try {
     switch (method) {
       case 'autoimg_oauth_config_status': {
         const { isConfidentialStorage } = require('./autoimg-secure-storage');
         const result = { ...sheets.getOAuthConfigStatus(), storage_confidential: isConfidentialStorage() };
         assertNoSecretInObject(result);
-        return result;
+        return { handled: true, result };
       }
 
       case 'autoimg_oauth_config_save': {
@@ -32,10 +35,10 @@ async function handleAutoimgCall(method, params = {}) {
           detail: 'Solo continúa si obtuviste este Client ID desde tu propio proyecto de Google Cloud (aplicación de escritorio). El flujo autoriza con PKCE y no necesita Client Secret.',
         });
         if (confirm.response !== 1) {
-          return { success: false, cancelled: true };
+          return { handled: true, result: { success: false, cancelled: true } };
         }
         const result = sheets.saveOAuthConfig(clientId);
-        return result;
+        return { handled: true, result };
       }
 
       case 'autoimg_sheets_auth_url': {
@@ -47,21 +50,21 @@ async function handleAutoimgCall(method, params = {}) {
           }),
         );
         await shell.openExternal(result.url);
-        return { ...result, opened: true };
+        return { handled: true, result: { ...result, opened: true } };
       }
 
       case 'autoimg_sheets_auth_cancel':
         sheets.cancelBrowserOAuthFlow();
-        return { success: true };
+        return { handled: true, result: { success: true } };
 
       case 'autoimg_sheets_auth_status': {
         const result = await sheets.getAuthStatus();
         assertNoSecretInObject(result);
-        return result;
+        return { handled: true, result };
       }
 
       case 'autoimg_sheets_auth_revoke':
-        return await sheets.revokeAuth();
+        return { handled: true, result: await sheets.revokeAuth() };
 
       case 'autoimg_sheets_open':
         return await runLocked('sheet_open', async () => {
@@ -71,112 +74,121 @@ async function handleAutoimgCall(method, params = {}) {
             persistence = await engine.persistSheetIdConfig(result.sheet_id);
           }
           return {
+            handled: true,
+            result: {
               ...result,
               config_persisted: persistence.persisted,
               ...(persistence.error ? { config_error: sanitizeErrorMessage(persistence.error) } : {}),
-            };
+            },
+          };
         });
 
       case 'autoimg_sheets_get_config':
-        return await sheets.restorePersistedSheet();
+        return { handled: true, result: await sheets.restorePersistedSheet() };
 
       case 'autoimg_sheets_read_range': {
         const range = assertAllowedSheetRange(params.range);
-        return await sheets.readRange(range);
+        return { handled: true, result: await sheets.readRange(range) };
       }
 
       case 'autoimg_sheets_write_range': {
         const range = assertAllowedSheetRange(params.range);
-        return await sheets.writeRange(range, params.values);
+        return { handled: true, result: await sheets.writeRange(range, params.values) };
       }
 
       case 'autoimg_sheets_append_row': {
         const range = assertAllowedSheetRange(params.range);
-        return await sheets.appendRow(range, params.values);
+        return { handled: true, result: await sheets.appendRow(range, params.values) };
       }
 
       case 'autoimg_drive_list_folder': {
         const folderId = drive.assertValidFolderId(params.folder_id);
         const files = await drive.listFolder(folderId);
-        return { files };
+        return { handled: true, result: { files } };
       }
 
       case 'autoimg_drive_scan_nis': {
         const folderId = drive.assertValidFolderId(params.folder_id);
-        return await drive.scanNis(folderId, params.folder_name || '');
+        return { handled: true, result: await drive.scanNis(folderId, params.folder_name || '') };
       }
 
       case 'autoimg_drive_verify_folder':
-        return await drive.verifyFolder(params.folder_id || params.url || '');
+        return { handled: true, result: await drive.verifyFolder(params.folder_id || params.url || '') };
 
       case 'autoimg_drive_folder_preview': {
         const folderId = drive.assertValidFolderId(params.folder_id || params.url || '');
-        return await drive.previewFolder(folderId, { force: Boolean(params.force) });
+        return {
+          handled: true,
+          result: await drive.previewFolder(folderId, { force: Boolean(params.force) }),
+        };
       }
 
       case 'autoimg_drive_status':
-        return await drive.getDriveStatus();
+        return { handled: true, result: await drive.getDriveStatus() };
 
       case 'autoimg_folders_list':
-        return await engine.listFolders({ force: Boolean(params.force) });
+        return { handled: true, result: await engine.listFolders({ force: Boolean(params.force) }) };
 
       case 'autoimg_folders_add':
-        return await engine.addFolder(params);
+        return { handled: true, result: await engine.addFolder(params) };
 
       case 'autoimg_folders_remove': {
         const folderId = typeof params.folder_id === 'string' ? params.folder_id : '';
         const result = await engine.removeFolder(params);
         if (folderId) drive.invalidateFolderPreview(folderId);
-        return result;
+        return { handled: true, result };
       }
 
       case 'autoimg_folders_toggle':
-        return await engine.toggleFolder(params);
+        return { handled: true, result: await engine.toggleFolder(params) };
 
       case 'autoimg_scan_all':
-        return await engine.scanAll();
+        return { handled: true, result: await engine.scanAll() };
 
       case 'autoimg_scan_and_sync':
-        return await engine.scanAndSync();
+        return { handled: true, result: await engine.scanAndSync() };
 
       case 'autoimg_sync_to_sheet':
-        return await engine.syncToSheet();
+        return { handled: true, result: await engine.syncToSheet() };
 
       case 'autoimg_sync_from_sheet':
-        return await engine.syncFromSheet();
+        return { handled: true, result: await engine.syncFromSheet() };
 
       case 'autoimg_rename_export':
-        return await engine.renameExport({
+        return {
+          handled: true,
+          result: await engine.renameExport({
             dest_folder_id: params.dest_folder_id || params.folder_id || params.url || '',
             only_completos: params.only_completos !== false,
-          });
+          }),
+        };
 
       case 'autoimg_rename_dest_config':
-        return await engine.getRenameDestConfig();
+        return { handled: true, result: await engine.getRenameDestConfig() };
 
       case 'autoimg_arrastre_list':
-        return await engine.listArrastre({ force: Boolean(params.force) });
+        return { handled: true, result: await engine.listArrastre({ force: Boolean(params.force) }) };
 
       case 'autoimg_logs_list':
-        return await engine.listLogs({ force: Boolean(params.force) });
+        return { handled: true, result: await engine.listLogs({ force: Boolean(params.force) }) };
 
       case 'autoimg_bootstrap':
-        return await engine.bootstrap({ refresh: params.refresh !== false });
+        return { handled: true, result: await engine.bootstrap({ refresh: params.refresh !== false }) };
 
       case 'autoimg_auto_sync_toggle':
-        return await engine.setAutoSync(params.enabled);
+        return { handled: true, result: await engine.setAutoSync(params.enabled) };
 
       case 'autoimg_cancel_operation':
-        return engine.cancelOperation();
+        return { handled: true, result: engine.cancelOperation() };
 
       case 'autoimg_operation_status':
-        return engine.getOperationStatus();
+        return { handled: true, result: engine.getOperationStatus() };
 
       case 'autoimg_status':
-        return await engine.getStatus();
+        return { handled: true, result: await engine.getStatus() };
 
       default:
-        throw new Error(`Método nativo no soportado: ${method}`);
+        return { handled: false };
     }
   } catch (err) {
     throw sanitizeError(err);

@@ -5,7 +5,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const runtime = require('../electron/agent-runtime');
-const { contextAnswer, until } = require('./helpers/agent-faux');
+
+async function until(check, timeout = 25000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('La espera no terminó a tiempo');
+}
 
 function allText(context) {
   return JSON.stringify((context.messages || []).map((message) => message.content));
@@ -33,7 +41,13 @@ async function main() {
     if (method === 'agent_internal_tools') return { tools: [
       { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: { type: 'object', properties: {} } },
     ] };
-    return contextAnswer(method);
+    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
+    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
+    if (method === 'agent_internal_memory_context') return { context: '' };
+    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
+    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
+    if (method === 'agent_internal_activity') return { attention: {} };
+    throw new Error(`Puente inesperado: ${method}`);
   };
   const faux = fauxProvider({ models: [{ id: 'faux-1' }] });
   runtime._internal._providerOverrides.set('faux', faux.provider);
@@ -86,6 +100,9 @@ async function main() {
     const resumed = await rooms.act({ action: 'read', room_id: created.room_id }, parent.id);
     assert.equal(resumed.status, 'open', 'la sala sigue abierta tras el arranque');
     assert.equal(resumed.turn.member, a.session_id, 'el turno heredado conserva a su miembro');
+    assert.equal(resumed.receipt.recipient_session_id, a.session_id);
+    assert.equal(resumed.receipt.request_id, `room-turn:${created.room_id}:0:0`);
+    assert.notEqual(resumed.receipt.state, 'pending');
     assert.ok(resumed.turn.deadline > Date.now() + 50000, 'el turno recibe una ventana completa al reabrir');
     assert.ok(!resumed.transcript.includes('(TIMEOUT)'), 'la app cerrada no se registra como timeout del miembro');
 
@@ -102,8 +119,9 @@ async function main() {
     await tasks.stop();
     const c = await delegate('Reinicio A', 'Espera el cierre manual A');
     const d = await delegate('Reinicio B', 'Espera el cierre manual B');
-    const pending = await rooms.act({ action: 'create', topic: 'Cierre pendiente',
-      members: [c.session_id, d.session_id], rounds: 1, turn_seconds: 60 }, parent.id);
+    const pending = await rooms.act({ action: 'create', topic: 'Cierre pendiente', turn_order: 'mentions',
+      kickoff: '@Reinicio B, comprueba la fuente.', members: [c.session_id, d.session_id], rounds: 2, turn_seconds: 60 }, parent.id);
+    assert.equal(pending.turn.member, d.session_id);
     try {
       projection.ensureWatcher = async (session) => {
         if (session.id === parent.id) throw new Error('Entrega interrumpida al cerrar');
@@ -118,13 +136,36 @@ async function main() {
     await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
     await tasks.stop();
     const reopened = runtime._internal.state();
+    const conv = await require('../electron/agent-shared').conversation(parent.id);
+    const conversationPrototype = Object.getPrototypeOf(conv);
+    const { submit } = conversationPrototype;
+    let lostAcknowledgement = false;
+    try {
+      conversationPrototype.submit = async function submitInterrupted(draft, context) {
+        const handle = await submit.call(this, draft, context);
+        if (draft.requestId === `room-close-summary:${pending.room_id}` && !lostAcknowledgement) {
+          lostAcknowledgement = true;
+          throw new Error('Se perdió la respuesta tras admitir el cierre');
+        }
+        return handle;
+      };
+      await rooms.tickRooms(reopened);
+    } finally {
+      conversationPrototype.submit = submit;
+    }
+    assert.equal(lostAcknowledgement, true);
+    assert.equal((await reopened.harness.snapshot(reopened.RoomsDoc, reopened.ctx)).rooms[pending.room_id].close_summary_pending,
+      undefined, 'recuperar el recibo permite confirmar el cierre en el mismo intento');
     await rooms.tickRooms(reopened);
-    await rooms.tickRooms(reopened);
+    const restored = await rooms.act({ action: 'read', room_id: pending.room_id }, parent.id);
+    assert.equal(restored.receipt.recipient_session_id, parent.id);
+    assert.equal(restored.receipt.request_id, `room-close-summary:${pending.room_id}`);
     const summaries = async () => (await runtime.handlers.agent_messages_list({ session_id: parent.id })).messages
       .filter((message) => String(message.content).startsWith('[Contexto de Antares]\nSala «Cierre pendiente» cerrada'));
     await until(async () => (await summaries()).length > 0);
     assert.equal((await summaries()).length, 1);
     assert.match((await summaries())[0].content, /CANCELLED/);
+    assert.match((await summaries())[0].content, /@Reinicio B, comprueba la fuente\./);
 
     console.log('[PASS] salas tras reiniciar: un turno asignado en un arranque anterior recibe una ventana nueva, '
       + 'se reentrega y la sala completa sus turnos sin TIMEOUT ni SKIPPED.');

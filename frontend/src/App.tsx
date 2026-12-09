@@ -1,4 +1,4 @@
-import React, { useState, Suspense, useCallback, useEffect, startTransition } from 'react';
+import React, { useState, Suspense, useCallback, useEffect } from 'react';
 import Sidebar from './components/layout/Sidebar';
 import TitleBar from './components/layout/TitleBar';
 import { ToastProvider, useToast } from './hooks/useToast';
@@ -7,11 +7,12 @@ import { useKeyboardShortcut } from './hooks/useKeyboardShortcut';
 import ToastContainer from './components/ui/Toast';
 import Dialog from './components/ui/Dialog';
 import ErrorBoundary from './components/ui/ErrorBoundary';
-import { DEFAULT_TAB, FULL_BLEED_TABS, TAB_DEFINITIONS, type TabId, type ConfigSectionId } from './navigation';
+import { FULL_BLEED_TABS, TAB_DEFINITIONS, type TabId, type ConfigSectionId } from './navigation';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import EspaciosAuthSkeleton from './components/espacios/components/EspaciosAuthSkeleton';
 import { subscribeHistoryReexecute } from './components/history/historyEvents';
 import { agentApi } from './api/agentApi';
+import { useTranscriptCacheOwner } from './components/agent/transcriptCache';
 import { api, onNotify } from './api';
 import { acknowledgeCanvasFlush, hasCanvasFlushOwner } from './utils/ackCanvasFlush';
 import { reportFrontendError } from './utils/observability';
@@ -19,38 +20,81 @@ import { errorMessage } from '@/utils/errors';
 import { bootThemeFromBackend } from './utils/themeApplier';
 import { usePluginEnabled } from './plugins';
 import { KEEP_ALIVE_VIEWS, useKeepAliveViews } from './hooks/useKeepAliveViews';
+import { useAppNavigation } from './hooks/useAppNavigation';
 import { runStaggeredIdle } from './utils/staggeredIdle';
-import PreviewPanelView from './components/preview-panel/PreviewPanelView';
 
 const LoginScreen = React.lazy(() => import('./auth/LoginScreen'));
 const SettingsModal = React.lazy(() => import('./components/settings/SettingsModal'));
 const PetMascot = React.lazy(() => import('./components/layout/PetMascot'));
 const StickyNotesLayer = React.lazy(() => import('./components/sticky-notes/StickyNotesLayer'));
 
-const VIEW_LOADERS = {
-  espacios: () => import('./components/espacios'),
-  convert: () => import('./components/conversion/ConversionView'),
-  formatos: () => import('./components/formatos/FormatosView'),
-  sellador: () => import('./components/sellador'),
-  padron: () => import('./components/padron/PadronView'),
-  volantes: () => import('./components/volantes/VolantesView'),
-  reportesCampo: () => import('./components/reportes-campo'),
-  technicalReports: () => import('./components/technical-reports'),
-  informesV2: () => import('./components/informes-v2'),
-  imageOptimizer: () => import('./components/image-optimizer'),
-  previewPanel: () => import('./components/preview-panel/PreviewPanelView'),
-  canvas: () => import('./components/canvas'),
-  agent: () => import('./components/agent'),
-  complementos: () => import('./components/complementos/ComplementosView'),
-  panelAvisoCorte: () => import('./components/panel-aviso-corte'),
-  ubicaciones: () => import('./components/UbicacionesView').then((m) => ({ default: m.UbicacionesView })),
-  evidenciaVolanteo: () => import('./components/evidencia-volanteo'),
-  autoimg: () => import('./components/autoimg'),
-  fichasTecnicas: () => import('./components/fichas-tecnicas'),
-  design: () => import('./components/design'),
-} satisfies Record<TabId, () => Promise<unknown>>;
+const loadConversionView = () => import('./components/conversion/ConversionView');
+const loadFormatosView = () => import('./components/formatos/FormatosView');
+const loadSelladorView = () => import('./components/sellador');
+const loadPadronView = () => import('./components/padron/PadronView');
+const loadVolantesView = () => import('./components/volantes/VolantesView');
+const loadReportesCampoView = () => import('./components/reportes-campo');
+const loadImageOptimizerView = () => import('./components/image-optimizer');
+const loadPreviewPanelView = () => import('./components/preview-panel/PreviewPanelView');
+const loadTechnicalReportsView = () => import('./components/technical-reports');
+const loadInformesV2View = () => import('./components/informes-v2');
+const loadPanelAvisoCorteView = () => import('./components/panel-aviso-corte');
+const loadUbicacionesView = () => import('./components/UbicacionesView');
+const loadEvidenciaVolanteoView = () => import('./components/evidencia-volanteo');
+const loadAutoIMGView = () => import('./components/autoimg');
+const loadFichasTecnicasView = () => import('./components/fichas-tecnicas');
+const loadEspaciosView = () => import('./components/espacios');
+const loadCanvasView = () => import('./components/canvas');
+const loadAgentView = () => import('./components/agent');
+const loadComplementosView = () => import('./components/complementos/ComplementosView');
+const loadDesignView = () => import('./components/design');
 
-const AgentView = React.lazy(VIEW_LOADERS.agent);
+const ConversionView = React.lazy(loadConversionView);
+const FormatosView = React.lazy(loadFormatosView);
+const SelladorView = React.lazy(loadSelladorView);
+const PadronView = React.lazy(loadPadronView);
+const VolantesView = React.lazy(loadVolantesView);
+const ReportesCampoView = React.lazy(loadReportesCampoView);
+const ImageOptimizerView = React.lazy(loadImageOptimizerView);
+const PreviewPanelView = React.lazy(loadPreviewPanelView);
+const TechnicalReportsView = React.lazy(loadTechnicalReportsView);
+const InformesV2View = React.lazy(loadInformesV2View);
+const PanelAvisoCorteView = React.lazy(loadPanelAvisoCorteView);
+const UbicacionesView = React.lazy(() =>
+  loadUbicacionesView().then((m) => ({ default: m.UbicacionesView })),
+);
+const EvidenciaVolanteoView = React.lazy(loadEvidenciaVolanteoView);
+const AutoIMGView = React.lazy(loadAutoIMGView);
+const FichasTecnicasView = React.lazy(loadFichasTecnicasView);
+const EspaciosView = React.lazy(loadEspaciosView);
+const CanvasView = React.lazy(loadCanvasView);
+const AgentView = React.lazy(loadAgentView);
+const ComplementosView = React.lazy(loadComplementosView);
+const DesignView = React.lazy(loadDesignView);
+
+type ViewLoader = () => Promise<unknown>;
+const VIEW_LOADERS: Record<TabId, ViewLoader> = {
+  espacios: loadEspaciosView,
+  convert: loadConversionView,
+  formatos: loadFormatosView,
+  sellador: loadSelladorView,
+  padron: loadPadronView,
+  volantes: loadVolantesView,
+  reportesCampo: loadReportesCampoView,
+  technicalReports: loadTechnicalReportsView,
+  informesV2: loadInformesV2View,
+  imageOptimizer: loadImageOptimizerView,
+  previewPanel: loadPreviewPanelView,
+  canvas: loadCanvasView,
+  agent: loadAgentView,
+  complementos: loadComplementosView,
+  panelAvisoCorte: loadPanelAvisoCorteView,
+  ubicaciones: loadUbicacionesView,
+  evidenciaVolanteo: loadEvidenciaVolanteoView,
+  autoimg: loadAutoIMGView,
+  fichasTecnicas: loadFichasTecnicasView,
+  design: loadDesignView,
+};
 
 function prefetchView(tab: TabId) {
   void VIEW_LOADERS[tab]?.();
@@ -62,7 +106,7 @@ function prefetchSettingsModal() {
 }
 
 function prefetchCanvasView() {
-  void VIEW_LOADERS.canvas();
+  void loadCanvasView();
 }
 
 function isPetMascotEnabled(): boolean {
@@ -74,13 +118,27 @@ function isPetMascotEnabled(): boolean {
 }
 
 type ViewComponent = React.ComponentType<{ active?: boolean }>;
-const LAZY_VIEWS = Object.fromEntries(
-  Object.entries(VIEW_LOADERS).map(([tab, load]) => [tab, React.lazy(load as () => Promise<{ default: ViewComponent }>)]),
-) as Record<TabId, React.LazyExoticComponent<ViewComponent>>;
 const VIEWS: Record<TabId, ViewComponent | React.LazyExoticComponent<ViewComponent>> = {
-  ...LAZY_VIEWS,
+  espacios: EspaciosView,
+  convert: ConversionView,
+  formatos: FormatosView,
+  sellador: SelladorView,
+  padron: PadronView,
+  volantes: VolantesView,
+  reportesCampo: ReportesCampoView,
+  technicalReports: TechnicalReportsView,
+  informesV2: InformesV2View,
+  imageOptimizer: ImageOptimizerView,
   previewPanel: PreviewPanelView,
+  canvas: CanvasView,
   agent: AgentView,
+  complementos: ComplementosView,
+  panelAvisoCorte: PanelAvisoCorteView,
+  ubicaciones: UbicacionesView,
+  evidenciaVolanteo: EvidenciaVolanteoView,
+  autoimg: AutoIMGView,
+  fichasTecnicas: FichasTecnicasView,
+  design: DesignView,
 };
 
 function isElectronRenderer(): boolean {
@@ -149,8 +207,9 @@ function isRendererToolNotification(method: string, params: unknown): params is 
 function AppContent() {
   const { addToast } = useToast();
   const { user, loading: authLoading } = useAuth();
-  const [activeTab, setActiveTab] = useState<TabId>(DEFAULT_TAB);
-  const [canvasMounted, setCanvasMounted] = useState(false);
+  useTranscriptCacheOwner(user);
+  const { activeTab, canvasMounted, setCanvasMounted, getInitialAgentSessions, handleTabChange, returnToConversion } =
+    useAppNavigation();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsMounted, setSettingsMounted] = useState(false);
   const [settingsAnimateEntry, setSettingsAnimateEntry] = useState(true);
@@ -158,12 +217,6 @@ function AppContent() {
   const [petEnabled, setPetEnabled] = useState(isPetMascotEnabled);
   const stickyNotesEnabled = usePluginEnabled('sticky-notes');
 
-  const handleTabChange = useCallback((tab: TabId) => {
-    startTransition(() => {
-      if (tab === 'canvas') setCanvasMounted(true);
-      setActiveTab(tab);
-    });
-  }, []);
   const openSettings = useCallback((section: ConfigSectionId, animateEntry?: boolean) => {
     prefetchSettingsModal();
     setSettingsSection(section);
@@ -310,10 +363,10 @@ function AppContent() {
 
   useEffect(() => {
     return subscribeHistoryReexecute(() => {
-      setActiveTab('convert');
+      returnToConversion();
       setSettingsOpen(false);
     });
-  }, []);
+  }, [returnToConversion]);
 
   const keepAliveOrder = useKeepAliveViews(activeTab);
   const needsCloudAuth = CLOUD_AUTH_TABS.has(activeTab);
@@ -346,7 +399,7 @@ function AppContent() {
               ) : (
                 <Suspense
                   fallback={
-                    <div className="flex h-full items-center justify-center text-base text-[var(--text-muted)]">
+                    <div className="loading-reveal flex h-full items-center justify-center text-base text-[var(--text-muted)]">
                       Cargando...
                     </div>
                   }
@@ -385,7 +438,11 @@ function AppContent() {
                     <div className={`h-full min-h-0 ${isFullBleed ? 'overflow-hidden' : 'overflow-y-auto px-6 py-4 [scrollbar-gutter:stable]'}`}>
                       <ErrorBoundary key={activeTab} view={activeTab}>
                         {activeTab === 'agent' ? (
-                          <AgentView onConfigureProvider={openProvidersSection} onOpenModule={openAgentModule} />
+                          <AgentView
+                            getInitialSessions={getInitialAgentSessions}
+                            onConfigureProvider={openProvidersSection}
+                            onOpenModule={openAgentModule}
+                          />
                         ) : (
                           <ActiveView />
                         )}

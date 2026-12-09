@@ -207,8 +207,8 @@ export default function TutorialOverlay({ isOpen, onClose, steps }: TutorialOver
             <div className="tutorial-progress-bar">
               <motion.div
                 className="tutorial-progress-fill"
-                initial={{ width: `${(currentStep / steps.length) * 100}%` }}
-                animate={{ width: `${((currentStep + 1) / steps.length) * 100}%` }}
+                initial={{ scaleX: currentStep / steps.length }}
+                animate={{ scaleX: (currentStep + 1) / steps.length }}
                 transition={{ duration: 0.3 }}
               />
             </div>

@@ -287,15 +287,15 @@ try {
       ...[...NEVER_AUTO_APPROVE].map((action) => [action, ['ask', 'ask', 'ask']]),
     ]);
     for (const [index, mode] of ['ask', 'auto', 'full'].entries()) {
-      const rows = await handleAgentCall('agent_policy_preview', { mode });
-      assert(rows.length === cases.size, `${mode}: devuelve todas las acciones canónicas`);
+      const { handled, result: rows } = await handleAgentCall('agent_policy_preview', { mode });
+      assert(handled && rows.length === cases.size, `${mode}: devuelve todas las acciones canónicas`);
       assert(new Set(rows.map(({ action }) => action)).size === cases.size, `${mode}: cada acción aparece una vez`);
       for (const { action, label, decision, alwaysAsk } of rows) {
         assert(label && decision === cases.get(action)?.[index], `${mode}: ${action} coincide con la puerta de aprobación`);
         assert(alwaysAsk === NEVER_AUTO_APPROVE.has(action), `${mode}: ${action} indica si siempre pregunta`);
       }
     }
-    const selected = await handleAgentCall('agent_policy_preview', {
+    const { result: selected } = await handleAgentCall('agent_policy_preview', {
       mode: 'full', sampleActions: ['slack_post', 'web_open'],
     });
     assert(selected.map(({ action }) => action).join() === 'slack_post,web_open', 'evalúa solo la selección en orden');

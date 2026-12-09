@@ -109,6 +109,8 @@ function catalogAvailability({ names, specs, found, allows, limit }) {
 }
 
 module.exports = {
+  CONNECTION_REQUEST,
+  connectedForAgent,
   connectedProviderIds,
   withoutDisconnected,
   requestSpec,

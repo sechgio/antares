@@ -1,5 +1,5 @@
 'use strict';
-
+require('./helpers/agent-test-timing').useFastAgentTiming();
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -10,7 +10,15 @@ const { ctx } = require('../electron/agent-shared');
 const verifyControls = require('./helpers/agent-scheduler-controls');
 const verifyHandoff = require('./helpers/agent-scheduler-handoff');
 const verifyContinuationLimit = require('./helpers/agent-scheduler-continuation');
-const { contextAnswer, until } = require('./helpers/agent-faux');
+
+async function until(check, timeout = 12000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('La comprobación del planificador no terminó a tiempo');
+}
 
 function waitForAbort(signal, onStart) {
   signal.throwIfAborted();
@@ -38,6 +46,7 @@ async function main() {
         steps: [{ tool: 'canvas_list', purpose: 'Consultar los planos' }],
       } };
     }
+    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
     if (method === 'agent_internal_approvals_pending') return { approvals: pendingApprovals };
     if (method === 'agent_internal_approval_ensure') {
       let found = [...approvals.values()].find((item) => item.call_id === params.call_id);
@@ -77,8 +86,12 @@ async function main() {
       return { result: '{}' };
     }
     if (method === 'agent_internal_dispatch_finish') return { result: params.result };
+    if (method === 'agent_internal_memory_context') return { context: '' };
+    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
+    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
+    if (method === 'agent_internal_activity') return { attention: {} };
     if (method === 'agent_internal_grants_add') { grants += 1; return { granted: [], rejected: [] }; }
-    return contextAnswer(method);
+    throw new Error(`Puente inesperado: ${method}`);
   };
   const faux = fauxProvider();
   let grants = 0;

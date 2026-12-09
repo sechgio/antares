@@ -2,15 +2,14 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { EventEmitter, once } = require('node:events');
-const nodeAssert = require('node:assert');
 const { assert, finish } = require('./helpers/harness');
 
 const {
   handleDialogCall,
+  _clearAllowedWriteRoots,
   _resetPdfRenderPool,
   registerFileInputPath,
 } = require('../electron/dialog-handlers.js');
-const { _clearAllowedWriteRoots } = require('../electron/write-roots.js');
 const { clearAllowedReadPaths, isAllowedReadPath } = require('../electron/path-allowlist.js');
 
 async function run() {
@@ -40,16 +39,17 @@ async function run() {
   const win = { id: 1 };
 
   const files = await handleDialogCall('dialog_files', {}, dialog, win);
-  assert(files.paths[0] === selectedInputPath, 'dialog_files should return selected file path');
-  assert(Array.isArray(files.file_tokens), 'dialog_files should return read capability tokens');
-  assert(files.file_tokens.length === files.paths.length, 'dialog_files should return one token per selected path');
-  assert(/^antares-read_/.test(files.file_tokens[0]), 'dialog_files token should be a read capability');
+  assert(files.handled === true, 'dialog_files should be handled by Electron');
+  assert(files.result.paths[0] === selectedInputPath, 'dialog_files should return selected file path');
+  assert(Array.isArray(files.result.file_tokens), 'dialog_files should return read capability tokens');
+  assert(files.result.file_tokens.length === files.result.paths.length, 'dialog_files should return one token per selected path');
+  assert(/^antares-read_/.test(files.result.file_tokens[0]), 'dialog_files token should be a read capability');
   assert(calls[0].options.properties.includes('openFile'), 'dialog_files should use openFile');
   assert(calls[0].options.filters[0].extensions.includes('mp4'), 'dialog_files should accept MP4 videos');
   assert(calls[0].options.filters[0].extensions.includes('mkv'), 'dialog_files should accept MKV videos');
 
   const save = await handleDialogCall('dialog_save', {}, dialog, win);
-  assert(save.paths[0] === 'C:/tmp/export.xlsx', 'dialog_save should return saved file path');
+  assert(save.result.paths[0] === 'C:/tmp/export.xlsx', 'dialog_save should return saved file path');
   assert(calls[1].options.title === 'Guardar archivo', 'dialog_save should set a save title');
 
   const tempFolderDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'antares-folder-test-'));
@@ -70,20 +70,22 @@ async function run() {
     };
 
     const folderResult = await handleDialogCall('dialog_folder', {}, folderDialog, win);
-    assert(folderResult.paths.length === 3, 'dialog_folder should return 3 supported files (jpg, mp4, png) and skip txt');
-    assert(folderResult.paths.some((p) => p.endsWith('photo.jpg')), 'dialog_folder should include top-level jpg');
-    assert(folderResult.paths.some((p) => p.endsWith('clip.mp4')), 'dialog_folder should include top-level mp4');
-    assert(folderResult.paths.some((p) => path.basename(p) === 'deep.png'), 'dialog_folder should include nested png from subfolder');
-    assert(!folderResult.paths.some((p) => p.endsWith('notes.txt')), 'dialog_folder should exclude unsupported txt');
-    assert(folderResult.file_tokens.length === folderResult.paths.length, 'dialog_folder should return one token per scanned file');
-    assert(folderResult.file_tokens.every((token) => /^antares-read_/.test(token)), 'dialog_folder tokens should be read capabilities');
+    assert(folderResult.handled === true, 'dialog_folder should be handled by Electron');
+    assert(folderResult.result.paths.length === 3, 'dialog_folder should return 3 supported files (jpg, mp4, png) and skip txt');
+    assert(folderResult.result.paths.some((p) => p.endsWith('photo.jpg')), 'dialog_folder should include top-level jpg');
+    assert(folderResult.result.paths.some((p) => p.endsWith('clip.mp4')), 'dialog_folder should include top-level mp4');
+    assert(folderResult.result.paths.some((p) => path.basename(p) === 'deep.png'), 'dialog_folder should include nested png from subfolder');
+    assert(!folderResult.result.paths.some((p) => p.endsWith('notes.txt')), 'dialog_folder should exclude unsupported txt');
+    assert(folderResult.result.file_tokens.length === folderResult.result.paths.length, 'dialog_folder should return one token per scanned file');
+    assert(folderResult.result.file_tokens.every((token) => /^antares-read_/.test(token)), 'dialog_folder tokens should be read capabilities');
 
     const canceledFolder = await handleDialogCall('dialog_folder', {}, {
       async showOpenDialog() { return { canceled: true, filePaths: [] }; },
       async showSaveDialog() { return { canceled: true }; },
     }, win);
-    assert(canceledFolder.paths.length === 0, 'dialog_folder should return empty paths on cancel');
-    assert(canceledFolder.file_tokens.length === 0, 'dialog_folder should return no tokens on cancel');
+    assert(canceledFolder.handled === true, 'dialog_folder should handle cancellation');
+    assert(canceledFolder.result.paths.length === 0, 'dialog_folder should return empty paths on cancel');
+    assert(canceledFolder.result.file_tokens.length === 0, 'dialog_folder should return no tokens on cancel');
 
     const pickOnlyDialog = {
       async showOpenDialog(win, options) {
@@ -93,14 +95,16 @@ async function run() {
       async showSaveDialog() { return { canceled: true }; },
     };
     const pickOnlyResult = await handleDialogCall('dialog_folder', { pickOnly: true }, pickOnlyDialog, win);
-    assert(pickOnlyResult.paths.length === 0, 'dialog_folder with pickOnly should not scan files');
-    assert(pickOnlyResult.folder === 'C:/tmp/out', 'dialog_folder with pickOnly should return the raw folder path');
-    assert(pickOnlyResult.file_tokens.length === 0, 'dialog_folder with pickOnly should return no file tokens');
+    assert(pickOnlyResult.handled === true, 'dialog_folder with pickOnly should be handled');
+    assert(pickOnlyResult.result.paths.length === 0, 'dialog_folder with pickOnly should not scan files');
+    assert(pickOnlyResult.result.folder === 'C:/tmp/out', 'dialog_folder with pickOnly should return the raw folder path');
+    assert(pickOnlyResult.result.file_tokens.length === 0, 'dialog_folder with pickOnly should return no file tokens');
   } finally {
     await fs.promises.rm(tempFolderDir, { recursive: true, force: true });
   }
 
-  await nodeAssert.rejects(() => handleDialogCall('db_columns', {}, dialog, win), /no soportado/, 'non-dialog methods are rejected');
+  const ignored = await handleDialogCall('db_columns', {}, dialog, win);
+  assert(ignored.handled === false, 'non-dialog methods should not be handled');
 
   class FakeBrowserWindow {
     static instances = [];
@@ -169,10 +173,11 @@ async function run() {
     { BrowserWindow: FakeBrowserWindow },
   );
   const pdfWindow = FakeBrowserWindow.instances[0];
-  assert(pdf.filename === 'reporte.pdf', 'html_to_pdf should return requested filename');
-  assert(pdf.pdf_base64 === Buffer.from('%PDF-test').toString('base64'), 'html_to_pdf should return PDF bytes as base64 when return_base64 is set');
-  assert(typeof pdf.saved_path === 'string' && pdf.saved_path.length > 0, 'html_to_pdf should always persist PDF to disk');
-  assert(typeof pdf.file_token === 'string' && pdf.file_token.startsWith('antares-read'), 'html_to_pdf should return a read file_token');
+  assert(pdf.handled === true, 'html_to_pdf should be handled by Electron');
+  assert(pdf.result.filename === 'reporte.pdf', 'html_to_pdf should return requested filename');
+  assert(pdf.result.pdf_base64 === Buffer.from('%PDF-test').toString('base64'), 'html_to_pdf should return PDF bytes as base64 when return_base64 is set');
+  assert(typeof pdf.result.saved_path === 'string' && pdf.result.saved_path.length > 0, 'html_to_pdf should always persist PDF to disk');
+  assert(typeof pdf.result.file_token === 'string' && pdf.result.file_token.startsWith('antares-read'), 'html_to_pdf should return a read file_token');
   assert(pdfWindow.options.show === false, 'html_to_pdf should render in a hidden window');
   assert(pdfWindow.loadedFile.endsWith('render.html'), 'html_to_pdf should render from a temporary HTML file');
   assert(pdfWindow.printOptions.printBackground === true, 'html_to_pdf should print backgrounds');
@@ -195,9 +200,10 @@ async function run() {
       win,
       { BrowserWindow: FakeBrowserWindow },
     );
-    assert(typeof pdfDiskOnly.saved_path === 'string', 'html_to_pdf auto-disk should return saved_path');
-    assert(typeof pdfDiskOnly.file_token === 'string', 'html_to_pdf auto-disk should return file_token');
-    assert(pdfDiskOnly.pdf_base64 === undefined, 'html_to_pdf without return_base64 must omit pdf_base64');
+    assert(pdfDiskOnly.handled === true, 'html_to_pdf auto-disk should be handled');
+    assert(typeof pdfDiskOnly.result.saved_path === 'string', 'html_to_pdf auto-disk should return saved_path');
+    assert(typeof pdfDiskOnly.result.file_token === 'string', 'html_to_pdf auto-disk should return file_token');
+    assert(pdfDiskOnly.result.pdf_base64 === undefined, 'html_to_pdf without return_base64 must omit pdf_base64');
     assert(FakeBrowserWindow.instances.length === 1, 'html_to_pdf with a reset pool creates exactly one window');
   }
 
@@ -220,9 +226,9 @@ async function run() {
   assert(registerFileInputPath(imageTempDir) === false, 'registerFileInputPath rejects directories');
   assert(registerFileInputPath('') === false, 'registerFileInputPath rejects empty paths');
 
-  await nodeAssert.rejects(
-    () => handleDialogCall('register_local_path', { path: realImagePath }, dialog, win),
-    /no soportado/,
+  const registerLocalRes = await handleDialogCall('register_local_path', { path: realImagePath }, dialog, win);
+  assert(
+    registerLocalRes && registerLocalRes.handled === false,
     'register_local_path is retired and must not be dispatched',
   );
 
@@ -249,6 +255,7 @@ async function run() {
   const { pathToFileURL } = require('url');
   const expectedFileUrl = pathToFileURL(realImagePath).toString();
   const expectedDataUrl = `data:image/jpeg;base64,${fs.readFileSync(realImagePath).toString('base64')}`;
+  assert(pdfWithLocalImage.handled === true, 'html_to_pdf should accept disk-backed image references');
   assert(!localImageWindow.loadedHtml.includes('antares-local-image:row-1-img-0'), 'html_to_pdf should remove local image tokens before rendering');
   assert(
     localImageWindow.loadedHtml.includes(expectedDataUrl),
@@ -447,7 +454,7 @@ async function run() {
       { BrowserWindow: FakeBrowserWindow },
     );
     assert(
-      typeof afterHung.saved_path === 'string',
+      afterHung.handled === true && typeof afterHung.result.saved_path === 'string',
       'el render posterior a un timeout debe completar',
     );
 
@@ -459,7 +466,7 @@ async function run() {
       { BrowserWindow: FakeBrowserWindow },
     );
     assert(
-      typeof recreated.saved_path === 'string',
+      recreated.handled === true && typeof recreated.result.saved_path === 'string',
       'el slot destruido debe recrear su ventana en el siguiente render',
     );
     assert(
@@ -514,8 +521,10 @@ async function run() {
       win,
       { BrowserWindow: FakeBrowserWindow },
     );
-    assert(pdfToDisk.saved_path === outputPath, 'html_to_pdf should return the saved PDF path');
-    assert(pdfToDisk.pdf_base64 === undefined, 'html_to_pdf should skip base64 when saving to disk');
+
+    assert(pdfToDisk.handled === true, 'html_to_pdf should handle direct-to-disk export');
+    assert(pdfToDisk.result.saved_path === outputPath, 'html_to_pdf should return the saved PDF path');
+    assert(pdfToDisk.result.pdf_base64 === undefined, 'html_to_pdf should skip base64 when saving to disk');
     assert((await fs.promises.readFile(outputPath, 'utf8')) === '%PDF-test', 'html_to_pdf should write PDF bytes to disk');
 
     const outsidePdfDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'antares-pdf-outside-'));
@@ -616,7 +625,7 @@ async function run() {
     const tokenWindow = { webContents: { id: 1 } };
     const read = createFileCapability({ filePath: imgPath, mode: 'read', webContentsId: tokenWindow.webContents.id });
     const image = await handleDialogCall('local_image_data_url', { file_token: read.token }, dialog, tokenWindow);
-    assert(image.dataUrl.startsWith('data:image/jpeg;') && !isAllowedReadPath(imgPath),
+    assert(image.result.dataUrl.startsWith('data:image/jpeg;') && !isAllowedReadPath(imgPath),
       'a thumbnail read capability does not grant persistent access to its path');
 
     const thumbCap = createFileCapability({
@@ -654,8 +663,9 @@ async function run() {
       win,
       { nativeImage: fakeNativeImage },
     );
+    assert(thumb.handled === true, 'local_thumbnail should be handled by Electron');
     assert(
-      thumb.dataUrl === `data:image/jpeg;base64,${Buffer.from('fake-jpeg').toString('base64')}`,
+      thumb.result.dataUrl === `data:image/jpeg;base64,${Buffer.from('fake-jpeg').toString('base64')}`,
       'local_thumbnail should return a JPEG data URL',
     );
 
@@ -692,8 +702,9 @@ async function run() {
       dialog,
       win,
     );
+    assert(full.handled === true, 'local_image_data_url should be handled by Electron');
     assert(
-      full.dataUrl === `data:image/jpeg;base64,${fullJpeg.toString('base64')}`,
+      full.result.dataUrl === `data:image/jpeg;base64,${fullJpeg.toString('base64')}`,
       'local_image_data_url should return unmodified JPEG bytes as data URL',
     );
 
@@ -715,7 +726,8 @@ async function run() {
       await fs.promises.writeFile(smallPath, JSON.stringify({ ok: true }), 'utf8');
       const smallCap = createFileCapability({ filePath: smallPath, mode: 'read' });
       const smallRes = await handleDialogCall('file_token_read_json', { token: smallCap.token }, dialog, win);
-      assert(smallRes.ok === true, 'file_token_read_json parsea el JSON pequeño');
+      assert(smallRes.handled === true, 'file_token_read_json maneja tokens válidos');
+      assert(smallRes.result.ok === true, 'file_token_read_json parsea el JSON pequeño');
 
       const bigPath = path.join(tmpDir, 'big.json');
       const fh = await fs.promises.open(bigPath, 'w');
@@ -762,9 +774,10 @@ async function run() {
       },
     };
     const res = await handleDialogCall('logs_open_folder', {}, dialog, win, { shell: fakeShell });
-    assert(res.opened === true, 'logs_open_folder debe retornar opened: true');
-    assert(typeof res.path === 'string' && res.path.length > 0, 'logs_open_folder retorna path');
-    assert(openedPath === res.path, 'shell.openPath debe ser llamado con el path de logs');
+    assert(res.handled === true, 'logs_open_folder debe ser manejado');
+    assert(res.result.opened === true, 'logs_open_folder debe retornar opened: true');
+    assert(typeof res.result.path === 'string' && res.result.path.length > 0, 'logs_open_folder retorna path');
+    assert(openedPath === res.result.path, 'shell.openPath debe ser llamado con el path de logs');
   }
 
   {
@@ -774,8 +787,9 @@ async function run() {
       },
     };
     const cancelRes = await handleDialogCall('diagnostics_export', {}, cancelDialog, win);
-    assert(cancelRes.canceled === true, 'diagnostics_export cancelado debe retornar canceled: true');
-    assert(cancelRes.exported === false, 'diagnostics_export cancelado debe retornar exported: false');
+    assert(cancelRes.handled === true, 'diagnostics_export con cancel debe ser manejado');
+    assert(cancelRes.result.canceled === true, 'diagnostics_export cancelado debe retornar canceled: true');
+    assert(cancelRes.result.exported === false, 'diagnostics_export cancelado debe retornar exported: false');
 
     const diagOutDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'antares-diag-test-'));
     const diagOutFile = path.join(diagOutDir, 'diag.json');
@@ -786,8 +800,9 @@ async function run() {
         },
       };
       const exportRes = await handleDialogCall('diagnostics_export', {}, saveDiagDialog, win);
-      assert(exportRes.exported === true, 'diagnostics_export debe retornar exported: true');
-      assert(exportRes.path === diagOutFile, 'diagnostics_export debe retornar la ruta guardada');
+      assert(exportRes.handled === true, 'diagnostics_export exitoso debe ser manejado');
+      assert(exportRes.result.exported === true, 'diagnostics_export debe retornar exported: true');
+      assert(exportRes.result.path === diagOutFile, 'diagnostics_export debe retornar la ruta guardada');
 
       const fileContent = JSON.parse(await fs.promises.readFile(diagOutFile, 'utf8'));
       assert(fileContent.app !== undefined, 'diagnostics_export debe incluir objeto app');

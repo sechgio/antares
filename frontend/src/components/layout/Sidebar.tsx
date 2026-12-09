@@ -21,8 +21,8 @@ import {
   Megaphone,
   Paintbrush,
   PanelLeft,
+  PenTool,
   Pin,
-  Presentation,
   RefreshCw,
   ScrollText,
   Settings,
@@ -37,14 +37,12 @@ import { TAB_DEFINITIONS, type TabId } from '../../navigation';
 import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../hooks/useToast';
 import { useKeyboardShortcut } from '../../hooks/useKeyboardShortcut';
-import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 import { useAnchoredPopover, type PopoverPosition } from '../../hooks/useAnchoredPopover';
 import Button from '@/components/ui/Button';
 import { useSidebarPeek } from './useSidebarPeek';
 
 const TaskNotificationsBell = lazy(() => import('./TaskNotificationsBell'));
 
-const SIDEBAR_STORAGE_KEY = 'antares_sidebar_expanded';
 const RAIL_WIDTH = 52;
 const PANEL_WIDTH = 232;
 const ACCOUNT_MENU_WIDTH = 264;
@@ -81,7 +79,7 @@ const ICONS: Record<TabId, IconComponent> = {
   evidenciaVolanteo: Grid2X2,
   autoimg: RefreshCw,
   fichasTecnicas: FileText,
-  design: Presentation,
+  design: PenTool,
 };
 
 const NAV_GROUPS: { id: string; label: string; icon: IconComponent; tabs: TabId[] }[] = [
@@ -105,7 +103,6 @@ const NAV_GROUPS: { id: string; label: string; icon: IconComponent; tabs: TabId[
       'panelAvisoCorte',
       'evidenciaVolanteo',
       'fichasTecnicas',
-      'design',
     ],
   },
   {
@@ -121,6 +118,12 @@ const NAV_GROUPS: { id: string; label: string; icon: IconComponent; tabs: TabId[
     tabs: ['agent'],
   },
   {
+    id: 'design',
+    label: 'Design',
+    icon: PenTool,
+    tabs: ['design'],
+  },
+  {
     id: 'complementos',
     label: 'Complementos',
     icon: Blocks,
@@ -128,7 +131,7 @@ const NAV_GROUPS: { id: string; label: string; icon: IconComponent; tabs: TabId[
   },
 ];
 
-const RAIL_DIRECT_TABS: Partial<Record<string, TabId>> = { agent: 'agent', complementos: 'complementos' };
+const RAIL_DIRECT_TABS: Partial<Record<string, TabId>> = { agent: 'agent', design: 'design', complementos: 'complementos' };
 
 const TAB_BY_ID = Object.fromEntries(TAB_DEFINITIONS.map((tab) => [tab.id, tab])) as Record<
   TabId,
@@ -179,11 +182,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
   const { t } = useTranslation();
   const { user, signOut } = useAuth();
   const { addToast } = useToast();
-  const [expanded, setExpanded] = useLocalStorageState<boolean>(SIDEBAR_STORAGE_KEY, {
-    parse: (raw) => raw === 'true',
-    fallback: true,
-    serialize: (value) => String(value),
-  });
+  const [expanded, setExpanded] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [browsed, setBrowsed] = useState<{ tab: TabId; group: string } | null>(null);
   const [pendingTab, setPendingTab] = useState<TabId | null>(null);
@@ -321,8 +320,8 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
                     aria-label={group.label}
                     aria-pressed={isShown}
                     onClick={() => (directTab ? openTab(directTab) : showGroup(group.id))}
-                    onMouseEnter={directTab ? undefined : () => peekGroup(group.id)}
-                    onFocus={directTab ? undefined : () => peekGroup(group.id, true)}
+                    onMouseEnter={directTab ? () => onPrefetchTab?.(directTab) : () => peekGroup(group.id)}
+                    onFocus={directTab ? () => onPrefetchTab?.(directTab) : () => peekGroup(group.id, true)}
                     className={cn(RAIL_ICON, isShown || (!panelVisible && hasActive) ? RAIL_ICON_ON : RAIL_ICON_IDLE)}
                   >
                     <Icon className="size-[18px]" strokeWidth={1.6} />

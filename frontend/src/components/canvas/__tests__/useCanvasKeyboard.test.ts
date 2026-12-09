@@ -78,6 +78,7 @@ function makeInput(doc: CanvasDocument, overrides: Partial<CanvasKeyboardInput> 
     setTool: vi.fn(),
     setRenameRequest: vi.fn(),
     setPaletteOpen: vi.fn(),
+    openFind: vi.fn(),
     setShowShortcuts: vi.fn(),
     setEyedropperActive: vi.fn(),
     setContextMenu: vi.fn(),
@@ -315,6 +316,17 @@ describe('useCanvasKeyboard', () => {
     const updater = vi.mocked(input.setPaletteOpen).mock.calls[0][0] as (v: boolean) => boolean;
     expect(updater(false)).toBe(true);
     expect(updater(true)).toBe(false);
+  });
+
+  it('Ctrl+F abre buscar y reemplazar; Ctrl+Shift+F y F no', () => {
+    const doc = makeDoc([]);
+    const input = makeInput(doc);
+    renderHook(() => useCanvasKeyboard(input));
+    press(input, { key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true });
+    press(input, { key: 'f', code: 'KeyF' });
+    expect(input.openFind).not.toHaveBeenCalled();
+    press(input, { key: 'f', code: 'KeyF', ctrlKey: true });
+    expect(input.openFind).toHaveBeenCalledTimes(1);
   });
 
   it('Delete elimina capas editables y limpia la selección', () => {

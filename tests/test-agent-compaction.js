@@ -1,5 +1,5 @@
 'use strict';
-
+require('./helpers/agent-test-timing').useFastAgentTiming();
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -617,14 +617,12 @@ async function main() {
   }
 
   {
-    const { compactRequest } = require('../electron/agent-provider-registry');
+    const { createRequestFitter } = require('../electron/agent-request-budget');
     const { estimateContextTokens, estimateMessageTokens } = await import('@earendil-works/pi-ai/utils/estimate');
-    const ref = { provider: 'faux', modelId: 'faux-1' };
-    const api = {
-      conversationId: 'request-only-compaction',
-      settings: {},
-      agent: async () => ({ model: ref }),
-      models: { getModel: () => ({ workingWindow: 5048, maxTokens: 100 }) },
+    const model = { provider: 'faux', id: 'faux-1', workingWindow: 5048, maxTokens: 100 };
+    const fit = async (messages) => {
+      const prepare = await createRequestFitter('request-only-compaction', messages, (list) => list);
+      return prepare(model, { messages }).messages;
     };
     const history = [user('Analiza el informe')];
     for (let index = 0; index < 7; index += 1) {
@@ -634,20 +632,37 @@ async function main() {
         toolResult(id, 'fs_read', 'a'.repeat(2400), 3 + index * 2),
       );
     }
-    const first = await compactRequest(history, history, api);
+    const first = await fit(history);
     const firstTokens = first.reduce((total, message) => total + estimateMessageTokens(message), 0);
     const continued = [...history, { ...assistant('Listo', 16), usage: { totalTokens: firstTokens + 1 } }, user('Sigue', 17)];
     assert(estimateContextTokens(continued).tokens < 3000 && estimate(continued) > 3000,
       'el uso del primer envío podado subestima el historial íntegro');
-    const second = await compactRequest(continued, continued, api);
+    const second = await fit(continued);
     assert(second && JSON.stringify(second.slice(0, first.length)) === JSON.stringify(first) && estimate(second) <= 3000,
       'el uso real de Pi no reintroduce los resultados omitidos ni cambia el prefijo');
     const smaller = continued.map((message, index) => index >= first.length - 6 && message.role === 'toolResult'
       ? { ...message, content: [{ type: 'text', text: 'breve' }] }
       : message);
-    const fits = await compactRequest(smaller, smaller, api);
+    const fits = await fit(smaller);
     assert(estimate(smaller) < 3000 && fits?.[2].content[0].text === first[2].content[0].text,
       'la poda estable se conserva cuando el resto del contexto se reduce');
+  }
+
+  {
+    const { createRequestFitter } = require('../electron/agent-request-budget');
+    const model = { provider: 'openai', id: 'acotado', api: 'openai-completions', workingWindow: 8192, maxTokens: 512 };
+    const tools = Array.from({ length: 129 }, (_, index) => ({
+      name: `tool_${index}`,
+      description: index === 128 ? 'herramienta extensa '.repeat(1_100) : '',
+      parameters: { type: 'object' },
+    }));
+    const messages = [{ ...system('Directrices'), toolsAdded: tools }];
+    for (let index = 0; index < 6; index++) {
+      messages.push(user('Consulta', index * 2 + 1), assistant('evidencia anterior '.repeat(70), index * 2 + 2));
+    }
+    messages.push(user('Encargo vigente', 30));
+    const fit = await createRequestFitter('openai-tool-limit', messages, (list) => list);
+    assert(fit(model, { messages }).messages === messages, 'la herramienta descartada por el proveedor no provoca poda');
   }
 
   {

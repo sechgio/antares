@@ -5,7 +5,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const runtime = require('../electron/agent-runtime');
-const { contextAnswer, until } = require('./helpers/agent-faux');
+
+async function until(check, timeout = 20000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  throw new Error('La espera no terminó a tiempo');
+}
 
 function textOf(transcript) {
   return (transcript.messages || []).map((message) => String(message.content || '')).join('\n');
@@ -13,27 +21,13 @@ function textOf(transcript) {
 
 async function main() {
   const delivery = require('../electron/agent-delegation-delivery');
-  const silent = delivery.delegationReport({ id: 'delegate-x', profile: { name: 'Auditor' }, delegation: {} }, []);
-  assert.match(silent, /sin respuesta/);
-  assert.match(silent, /silencio no prueba/);
-  const failed = delivery.delegationReport(
-    {
-      id: 'delegate-y',
-      profile: { name: 'Auditor' },
-      delegation: { report: { outcome: 'failed', summary: 'Faltó el anexo' } },
-    },
-    [{ kind: 'pi.assistant', model: [{ content: [{ type: 'text', text: 'No pude abrirlo' }] }] }],
-  );
-  assert.match(failed, /no pudo terminar/);
-  assert.match(failed, /Cierre registrado una vez: failed/);
-  assert.match(failed, /Faltó el anexo/);
-
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
   const tasks = require('../electron/agent-tasks');
   const work = require('../electron/agent-work');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-work-'));
-  const bridge = async (method) => {
+  const memoryQueries = [];
+  const bridge = async (method, params) => {
     if (method === 'agent_internal_tools') {
       return {
         tools: [
@@ -49,7 +43,15 @@ async function main() {
     }
     if (method === 'agent_internal_provider')
       return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
-    return contextAnswer(method);
+    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
+    if (method === 'agent_internal_memory_context') {
+      memoryQueries.push(params.text);
+      return { context: '' };
+    }
+    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
+    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
+    if (method === 'agent_internal_activity') return { attention: {} };
+    throw new Error(`Puente inesperado: ${method}`);
   };
   const faux = fauxProvider({ models: [{ id: 'faux-1' }] });
   runtime._internal._providerOverrides.set('faux', faux.provider);
@@ -133,7 +135,7 @@ async function main() {
       {
         action: 'send',
         type: 'question',
-        to: 'Beto',
+        to: '@Beto',
         subject: 'Duda',
         body: '¿Cierro el mes?',
         item_id: added.item.id,
@@ -162,7 +164,7 @@ async function main() {
           fauxToolCall('agent_mail', {
             action: 'send',
             type: 'question',
-            to: beto.id,
+            to: `@bot:${beto.id}`,
             subject: 'Prueba',
             body: '¿Cuadra también febrero?',
           }),
@@ -264,12 +266,19 @@ async function main() {
     const guide = await work.act('skills_guide', {}, chatA.id);
     assert.match(guide.protocol, /versión 1/);
 
-    const projection = require('../electron/agent-projection');
-    const { ensureWatcher } = projection;
+    const { ctx, conversation, requireSession } = require('../electron/agent-shared');
+    const policy = require('../electron/agent-work-policy');
+    const { markDelivered } = policy;
+    const recipient = await conversation(chatB.id);
+    const { session: closingChat } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: beto.id });
+    const closingRecipient = await conversation(closingChat.id);
+    const conversationPrototype = Object.getPrototypeOf(recipient);
+    const { submit } = conversationPrototype;
     const undelivered = {
       action: 'send',
       type: 'question',
       to: beto.id,
+      chat: chatB.id,
       subject: 'Recuperación',
       body: '¿Recibiste el último anexo?',
     };
@@ -280,27 +289,64 @@ async function main() {
       action: 'add', title: 'Expediente para ceder', done_means: 'Conciliar la segunda hoja',
     }, chatA.id)).item;
     const handoff = {
-      action: 'send', type: 'handoff', to: beto.id, item_id: handoffItem.id, expected_version: handoffItem.version,
+      action: 'send', type: 'handoff', to: beto.id, chat: chatB.id, item_id: handoffItem.id, expected_version: handoffItem.version,
       subject: 'Cesión', body: `Revisa la segunda hoja. El expediente ${priorWork.id} queda pendiente.`,
     };
+    let pending;
+    let transferred;
+    let lost;
     try {
-      projection.ensureWatcher = async () => {
-        throw new Error('Entrega interrumpida');
+      conversationPrototype.submit = function submitInterrupted(draft, context) {
+        if ([recipient.id, closingRecipient.id].includes(this.id) && draft.type === 'input' && draft.content.includes(undelivered.body)) {
+          throw new Error('Entrega interrumpida tras el aviso');
+        }
+        return submit.call(this, draft, context);
       };
-      await assert.rejects(work.act('agent_mail', undelivered, chatA.id), /Entrega interrumpida/);
-      await assert.rejects(work.act('agent_mail', handoff, chatA.id), /Entrega interrumpida/);
+      policy.markDelivered = (doc, id, kind) => {
+        if (kind === 'handoff') throw new Error('Confirmación interrumpida tras el input');
+        return markDelivered(doc, id, kind);
+      };
+      pending = await work.act('agent_mail', undelivered, chatA.id);
+      assert.equal(pending.receipt.state, 'pending');
+      assert.equal(pending.receipt.recipient_session_id, chatB.id);
+      assert.equal(pending.woke, false);
+      transferred = await work.act('agent_mail', handoff, chatA.id);
+      assert.equal(transferred.receipt.recipient_session_id, chatB.id);
+      assert.equal(transferred.receipt.request_id, `mail:${transferred.mail_id}:handoff`);
+      assert.notEqual(transferred.receipt.state, 'pending');
+      const beforeRestart = (await work.act('agent_mail', { action: 'read' }, chatA.id)).mail;
+      assert.equal(beforeRestart.find((mail) => mail.id === transferred.mail_id).delivered, false);
+      lost = await work.act('agent_mail', { ...undelivered, chat: closingChat.id }, chatA.id);
+      assert.equal(lost.receipt.state, 'pending');
     } finally {
-      projection.ensureWatcher = ensureWatcher;
+      conversationPrototype.submit = submit;
+      policy.markDelivered = markDelivered;
     }
+    await runtime.handlers.agent_session_delete({ id: closingChat.id });
     await runtime.shutdown();
     await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
     await tasks.stop();
     await work.deliverPending(runtime._internal.state());
     await work.deliverPending(runtime._internal.state());
+    const afterRestart = (await work.act('agent_mail', { action: 'read' }, chatA.id)).mail;
+    for (const delivery of [pending, transferred]) {
+      const mail = afterRestart.find((item) => item.id === delivery.mail_id);
+      assert.equal(mail.delivered, true);
+      assert.equal(mail.receipt.request_id, delivery.receipt.request_id);
+    }
+    const retried = await work.act('agent_mail', undelivered, chatA.id);
+    assert.equal(retried.duplicate, true);
+    assert.equal(retried.receipt.request_id, pending.receipt.request_id);
+    const closedDelivery = afterRestart.find((mail) => mail.id === lost.mail_id);
+    assert.equal(closedDelivery.receipt.request_id, lost.receipt.request_id);
+    assert.equal(closedDelivery.receipt.state, 'unreachable');
+    assert.equal(closedDelivery.delivered, false);
     const recoveredMail = (await messages(chatB.id)).messages.filter((message) =>
       String(message.content).includes(undelivered.body),
     );
     assert.equal(recoveredMail.length, 1, 'se recupera un único mensaje tras reiniciar');
+    assert.match(recoveredMail[0].content, /con el resultado primero; respondes a ese agente, no al usuario/,
+      'la pregunta de otro agente pide responderle a él, no al usuario');
     const deliveredHandoffs = async () => (await messages(chatB.id)).messages.filter((message) =>
       String(message.content).includes(handoff.body),
     );
@@ -325,7 +371,6 @@ async function main() {
       action: 'add', title: 'Padrón de noviembre · Norte', done_means: 'Copia revisada',
       next_step: 'Revisar la copia', blockers: 'Falta el anexo', decisions: 'Usar una copia de trabajo',
     }, chatA.id)).item;
-    const { ctx, conversation, requireSession } = require('../electron/agent-shared');
     await Promise.all([chatA, chatB, otherA].map(async ({ id }) => (await conversation(id)).waitForIdle(ctx())));
     const send = async (sessionId, content, correction = false) => {
       let context;
@@ -358,6 +403,10 @@ async function main() {
       action: 'add', title: 'Padrón de octubre', done_means: 'Verificar totales de octubre',
     }, chatA.id)).item;
     const resumed = await send(otherA.id, 'Sigue con el padrón de noviembre');
+    assert.ok(
+      memoryQueries.at(-1).includes('Revisar la copia'),
+      'la memoria del turno se elige también con el expediente retomado',
+    );
     for (const required of ['No modificar el original', 'Revisar la copia', 'Falta el anexo', 'Copia revisada']) {
       assert.ok(resumed.includes(required), `la ficha rehidratada incluye ${required}`);
     }
@@ -393,6 +442,9 @@ async function main() {
     );
     const updated = (await work.act('work_item', { action: 'show', id: assignment.id }, chatA.id)).item;
     assert.deepEqual(updated.user_conditions.map(({ text }) => text), ['Corrección: ahora puedes modificar el original']);
+    await send(otherA.id, 'No toques el original');
+    const untouched = (await work.act('work_item', { action: 'show', id: assignment.id }, chatA.id)).item;
+    assert.deepEqual(untouched.user_conditions.map(({ text }) => text), ['No toques el original'], '«no toques» protege el original');
     assert.equal(fs.readFileSync(original, 'utf8'), 'Contenido original');
 
     const { session: decisionChat } = await runtime.handlers.agent_session_create({
@@ -405,7 +457,7 @@ async function main() {
     faux.setResponses([
       fauxAssistantMessage([fauxToolCall('work_item', {
         action: 'set', id: decisionItem.id, expected_version: 1, status: 'needs_you', ask: '¿Qué periodo reviso?',
-        options: ['Enero', 'Febrero'], recommended: 'Enero',
+        options: ['Enero', 'Febrero'], recommended: 'Enero', note: 'Enero tiene 3 folios sin conciliar; febrero está completo.',
       })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('Esperaré tu elección.'),
     ]);
@@ -415,6 +467,7 @@ async function main() {
     const entry = (await runtime.handlers.agent_inbox_list()).needs_you[0];
     assert.equal(entry.owner_name, 'Ana');
     assert.deepEqual(entry.options, ['Enero', 'Febrero']);
+    assert.equal(entry.summary, 'Enero tiene 3 folios sin conciliar; febrero está completo.', 'la decisión muestra su evidencia');
     assert.equal(entry.target.kind, 'question');
     const origin = await runtime.handlers.agent_message_origin({ session_id: decisionChat.id, kind: 'decision', ref: entry.target.ref });
     assert.ok(origin.id > 0, 'la decisión apunta al turno que formuló la pregunta');

@@ -122,6 +122,10 @@ export {
 const ACCIONA_LOGO = accionaLogoSrc;
 const SEDAPAL_LOGO = sedapalLogoSrc;
 
+function sidebarToggleLabel(open: boolean): string {
+  return open ? "Ocultar panel" : "Mostrar panel";
+}
+
 export default function PadronView() {
   const [outputFormat, setOutputFormat] = useState<OutputFormat>(
     "service-interruption",
@@ -158,7 +162,7 @@ export default function PadronView() {
   const [logosLoaded, setLogosLoaded] = useState(false);
   const [pdfProgress, setPdfProgress] = useState("");
   const [previewPageOffset, setPreviewPageOffset] = useState(0);
-  const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [sidebarVisible, setSidebarVisible] = useState(false);
   const [isTutorialOpen, setIsTutorialOpen] = useState(false);
   const [isExcelModalOpen, setIsExcelModalOpen] = useState(false);
   const [folioConfig, setFolioConfig] = useState<FolioConfig>(
@@ -180,13 +184,28 @@ export default function PadronView() {
   }, [orientation, outputFormat]);
 
   useEffect(() => {
-    Promise.all([
-      loadImageAsBase64(ACCIONA_LOGO),
-      loadImageAsBase64(SEDAPAL_LOGO),
-    ]).then(([acciona, sedapal]) => {
-      setLogosBase64({ acciona, sedapal });
-      setLogosLoaded(true);
-    });
+    let cancelled = false;
+    const load = () => {
+      Promise.all([
+        loadImageAsBase64(ACCIONA_LOGO),
+        loadImageAsBase64(SEDAPAL_LOGO),
+      ]).then(([acciona, sedapal]) => {
+        if (cancelled) return;
+        setLogosBase64({ acciona, sedapal });
+        setLogosLoaded(true);
+      });
+    };
+    if (typeof window.requestIdleCallback !== "function") {
+      load();
+      return () => {
+        cancelled = true;
+      };
+    }
+    const idleId = window.requestIdleCallback(load, { timeout: 1500 });
+    return () => {
+      cancelled = true;
+      window.cancelIdleCallback(idleId);
+    };
   }, []);
 
   const isWaterCutNotice = isWaterCutFormat(outputFormat);
@@ -804,7 +823,6 @@ export default function PadronView() {
         {sidebarVisible && (
           <div className="vpad-config-panel">
             <section className="vpad-section vpad-section-format">
-              <h3 className="vpad-section-title">Formato de salida</h3>
               <div className="vpad-inset-group">
                 <div className="vpad-inset-row vpad-inset-row-triple">
                   {isWaterCutNotice ? (
@@ -996,33 +1014,34 @@ export default function PadronView() {
       <main className="vpad-preview-area">
         <header className="vpad-preview-toolbar">
           <WithHoverTooltip
-            label={sidebarVisible ? "Ocultar panel" : "Mostrar panel"}
+            label={sidebarToggleLabel(sidebarVisible)}
             placement="bottom"
           >
             <Button
               variant="none"
               size="none"
               className="vpad-btn vpad-btn-nav"
+              aria-label={sidebarToggleLabel(sidebarVisible)}
+              aria-expanded={sidebarVisible}
               onClick={() => setSidebarVisible((v) => !v)}
             >
               <PanelLeft size={20} />
             </Button>
           </WithHoverTooltip>
           <div className="vpad-badges">
-            <span className="vpad-badge">
-              {isWaterCutNotice
+            {[
+              isWaterCutNotice
                 ? "Aviso corte de agua"
                 : orientation === "landscape"
                   ? "Horizontal"
-                  : "Vertical"}
-            </span>
-            <span className="vpad-badge">
-              {isWaterCutNotice
-                ? waterCutVisibleItems.length
-                : visibleItems.length}{" "}
-              ítems
-            </span>
-            <span className="vpad-badge">{activePagesCount} página(s)</span>
+                  : "Vertical",
+              `${isWaterCutNotice ? waterCutVisibleItems.length : visibleItems.length} ítems`,
+              `${activePagesCount} página(s)`,
+            ].map((label) => (
+              <span key={label} className="vpad-badge" title={label}>
+                {label}
+              </span>
+            ))}
           </div>
           {activePagesCount > MAX_PREVIEW_PAGES && (
             <div className="vpad-preview-nav">
@@ -1079,8 +1098,8 @@ export default function PadronView() {
                   className="vpad-tool-chip vpad-btn-excel"
                   onClick={() => setIsExcelModalOpen(true)}
                 >
-                  <FileSpreadsheet size={16} aria-hidden />
-                  Excel
+                  <FileSpreadsheet size={14} aria-hidden />
+                  <span className="vpad-tool-chip-label">Excel</span>
                 </Button>
               </WithHoverTooltip>
             </div>
@@ -1131,8 +1150,8 @@ export default function PadronView() {
                 className="vpad-tool-chip vpad-tool-chip-quiet tutorial-trigger-btn"
                 onClick={openTutorial}
               >
-                <HelpCircle size={16} aria-hidden />
-                Cómo usar
+                <HelpCircle size={14} aria-hidden />
+                <span className="vpad-tool-chip-label">Cómo usar</span>
               </Button>
             </WithHoverTooltip>
           </div>
@@ -1151,7 +1170,7 @@ export default function PadronView() {
                     <WaterCutNoticePage
                       headerData={waterCutData}
                       items={pageItems as WaterCutItem[]}
-                      sedapalLogo={logosBase64.sedapal || SEDAPAL_LOGO}
+                      sedapalLogo={SEDAPAL_LOGO}
                       pageNumber={getPageFolio(globalIndex, physicalFolios)}
                       totalPages={folioLabelTotal}
                       pageNumberStyle={folioConfig.pageNumberStyle}
@@ -1163,8 +1182,8 @@ export default function PadronView() {
                       headerData={headerData}
                       items={pageItems as PadronItem[]}
                       orientation={orientation}
-                      accionaLogo={logosBase64.acciona || ACCIONA_LOGO}
-                      sedapalLogo={logosBase64.sedapal || SEDAPAL_LOGO}
+                      accionaLogo={ACCIONA_LOGO}
+                      sedapalLogo={SEDAPAL_LOGO}
                       pageNumber={getPageFolio(globalIndex, physicalFolios)}
                       totalPages={folioLabelTotal}
                       isFirstPage={globalIndex === 0}

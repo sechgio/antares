@@ -161,6 +161,9 @@ async function main() {
       };
     },
   });
+  stubModule('electron/ipc-router.js', {
+    _callBackend: async (_method, params) => ({ context: { design_project: params.session_id === 'design' ? 'Landing' : null } }),
+  });
   const browser = require('../electron/agent-browser');
   const timers = installInertTimers();
   try {
@@ -176,6 +179,17 @@ async function main() {
     await browser.run('web_open', { url: 'https://antes.example' });
     const builtIn = views[0];
     assert(builtIn && mainChildren.has(builtIn), 'sin navegador externo el agente usa la vista integrada');
+
+    let designError = null;
+    try {
+      await browser.run('web_open', { url: 'C:\proyecto\index.html' }, { sessionId: 'design' });
+    } catch (error) {
+      designError = error;
+    }
+    assert(
+      designError?.code === 'DESIGN_CANVAS' && designError.message.includes('design_board_write'),
+      'en un proyecto de Design la vista previa de archivos locales se rechaza y remite al lienzo',
+    );
 
     let missing = null;
     try {

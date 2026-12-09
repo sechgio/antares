@@ -1,51 +1,103 @@
+
 const fs = require('fs');
 const path = require('path');
 
 const { assert, finish } = require('./helpers/harness');
 
-const ROOT = path.join(__dirname, '..');
-const catalog = require('../shared/ipc-method-catalog.json').methods;
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const SWITCH_HANDLERS = {
-  autoimg: 'electron/autoimg-handlers.js',
-  ubicaciones: 'electron/ubicaciones-handlers.js',
-  spotify: 'electron/spotify-handlers.js',
-  connections: 'electron/connections-handlers.js',
-  session: 'electron/supabase-session-handlers.js',
-};
+function setsEqual(a, b) {
+  if (!(a instanceof Set) || !(b instanceof Set)) return false;
+  if (a.size !== b.size) return false;
+  return diffSets(a, b).length === 0;
+}
 
-function unserviced(methods, source, extra = []) {
-  const branches = new Set([
-    ...[...source.matchAll(/case '([^']+)':/g)].map((m) => m[1]),
-    ...[...source.matchAll(/method === '([^']+)'/g)].map((m) => m[1]),
-    ...extra,
-  ]);
-  return methods.filter((method) => !branches.has(method));
+function diffSets(a, b) {
+  return [...a].filter((x) => !b.has(x));
 }
 
 function main() {
-  console.log('Testing native-method dispatch coverage...\n');
-  const byBucket = new Map();
-  for (const [method, entry] of Object.entries(catalog)) {
-    if (!entry.handler.startsWith('native:')) continue;
-    const bucket = entry.handler.slice('native:'.length);
-    byBucket.set(bucket, [...(byBucket.get(bucket) || []), method]);
+  console.log('Testing native-method allowlist parity...\n');
+
+  const catalog = require('../shared/ipc-method-catalog.json').methods;
+  const byHandler = (bucket) =>
+    new Set(Object.keys(catalog).filter((m) => catalog[m].handler === bucket));
+
+  const { NATIVE_METHODS: sourceNative, METHOD_NAMES: ALLOWED_RENDERER_METHODS, PUBLIC_METHOD_NAMES, BACKEND_METHODS } =
+    require('../shared/ipc-method-catalog');
+  const { NATIVE_METHODS: dialogNative } = require('../electron/dialog-handlers');
+  const { AUTOIMG_METHODS } = require('../electron/autoimg-ipc-methods');
+  const { UBICACIONES_METHODS } = require('../electron/ubicaciones-ipc-methods');
+  const { SPOTIFY_METHODS } = require('../electron/spotify-ipc-methods');
+  const { CONNECTIONS_METHODS } = require('../electron/connections-ipc-methods');
+  const { AGENT_METHODS } = require('../electron/agent-handlers');
+  const { SESSION_METHODS } = require('../electron/supabase-session-handlers');
+  const { SUPABASE_ADMIN_METHODS } = require('../electron/supabase-admin-handlers');
+
+  assert(
+    Array.isArray(sourceNative) && new Set(sourceNative).size === sourceNative.length,
+    'catalog.NATIVE_METHODS es una lista sin duplicados'
+  );
+  const source = new Set(sourceNative);
+
+  const catalogNatives = byHandler('native:dialog');
+  assert(
+    setsEqual(new Set(dialogNative), catalogNatives),
+    'dialog-handlers.NATIVE_METHODS == los native:dialog del catálogo'
+  );
+  assert(setsEqual(ALLOWED_RENDERER_METHODS, new Set(Object.keys(catalog))),
+    'ALLOWED_RENDERER_METHODS == todos los métodos del catálogo');
+
+  assert(PUBLIC_METHOD_NAMES.has('connections_mail_enable') && CONNECTIONS_METHODS.has('connections_mail_enable'),
+    'preload y router exponen el método público para activar correo');
+
+  const dialogSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'dialog-handlers.js'), 'utf8');
+  const branches = new Set([...dialogSrc.matchAll(/method === '([^']+)'/g)].map((m) => m[1]));
+  const openDialogFallthrough = new Set(['dialog_files', 'dialog_dest']);
+  const serviced = new Set([...branches, ...openDialogFallthrough]);
+  const sinRama = diffSets(catalogNatives, serviced);
+  assert(
+    sinRama.length === 0,
+    `cada native:dialog tiene rama en handleDialogCall${sinRama.length ? ` (faltan: ${sinRama.join(', ')})` : ''}`
+  );
+  const ramaHuérfana = diffSets(branches, catalogNatives);
+  assert(
+    ramaHuérfana.length === 0,
+    `handleDialogCall no atiende métodos fuera de native:dialog${ramaHuérfana.length ? ` (sobran: ${ramaHuérfana.join(', ')})` : ''}`
+  );
+
+  const backendFromCatalog = new Set(
+    Object.keys(catalog).filter((m) => catalog[m].handler.startsWith('backend:'))
+  );
+  const buckets = [
+    ['BACKEND_METHODS', new Set(BACKEND_METHODS), backendFromCatalog],
+    ['NATIVE_METHODS', source, catalogNatives],
+    ['AUTOIMG_METHODS', AUTOIMG_METHODS, byHandler('native:autoimg')],
+    ['UBICACIONES_METHODS', UBICACIONES_METHODS, byHandler('native:ubicaciones')],
+    ['SPOTIFY_METHODS', SPOTIFY_METHODS, byHandler('native:spotify')],
+    ['CONNECTIONS_METHODS', CONNECTIONS_METHODS, byHandler('native:connections')],
+    ['AGENT_METHODS', AGENT_METHODS, byHandler('native:agent')],
+    ['SESSION_METHODS', SESSION_METHODS, byHandler('native:session')],
+    ['SUPABASE_ADMIN_METHODS', SUPABASE_ADMIN_METHODS, byHandler('native:supabase_admin')],
+  ];
+  for (const [name, exported, expected] of buckets) {
+    assert(setsEqual(exported, expected), `${name} coincide con su bucket del catálogo`);
   }
 
-  const router = read('electron/ipc-router.js');
-  const routerBlock = router.slice(router.indexOf('const _NATIVE_CALLS = {'), router.indexOf('\n};', router.indexOf('const _NATIVE_CALLS = {')));
-  for (const bucket of byBucket.keys()) {
-    assert(new RegExp(`^  ${bucket}: `, 'm').test(routerBlock), `ipc-router despacha el bucket native:${bucket}`);
+  const solapados = [];
+  const sinBucket = [];
+  for (const method of Object.keys(catalog)) {
+    const en = buckets.filter(([, exported]) => exported.has(method));
+    if (en.length === 0) sinBucket.push(method);
+    if (en.length > 1) solapados.push(`${method} (${en.map(([n]) => n).join(', ')})`);
   }
+  assert(
+    sinBucket.length === 0,
+    `ningún método del catálogo queda fuera de todo bucket${sinBucket.length ? ` (huérfanos: ${sinBucket.join(', ')})` : ''}`
+  );
+  assert(
+    solapados.length === 0,
+    `los buckets son disjuntos entre sí${solapados.length ? ` (solapados: ${solapados.join('; ')})` : ''}`
+  );
 
-  for (const [bucket, file] of Object.entries(SWITCH_HANDLERS)) {
-    const missing = unserviced(byBucket.get(bucket) || [], read(file));
-    assert(missing.length === 0, `${file} atiende cada native:${bucket}${missing.length ? ` (faltan: ${missing.join(', ')})` : ''}`);
-  }
-  const dialogMissing = unserviced(byBucket.get('dialog'), read('electron/dialog-handlers.js'));
-  assert(dialogMissing.length === 0, `dialog-handlers atiende cada native:dialog${dialogMissing.length ? ` (faltan: ${dialogMissing.join(', ')})` : ''}`);
-
-  assert(unserviced(['autoimg_sheets_open'], 'case \'otro\':').length === 1, 'la comprobación detecta un método sin rama');
   finish();
 }
 

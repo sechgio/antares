@@ -8,20 +8,12 @@ const { unwrapCompactionSummary } = require('./agent-compaction');
 const MAX_SCOPES = 256;
 const CACHE_CONTROL = new Set(['cache_control']);
 const REQUEST_OUTCOMES = { error: 'failed', aborted: 'cancelled' };
+const USAGE_EVENTS = {
+  generation: 'agent.cache_usage',
+  compaction: 'agent.compaction_usage',
+  memory_flush: 'agent.memory_flush_usage',
+};
 const sessions = new Map();
-const delegatedRequests = new WeakSet();
-
-function markDelegatedRequest(session, routed, messages) {
-  if (!session?.delegation || !messages.length) return routed;
-  const request = routed ?? [{ ...messages[0] }, ...messages.slice(1)];
-  delegatedRequests.add(request[0]);
-  return request;
-}
-
-function withDelegationRole(message, options) {
-  return delegatedRequests.has(message) ? { ...options, delegated: true } : options;
-}
-
 function cacheOptions(model, options) {
   if (options?.delegated && options.cacheRetention === 'long' && model?.api === 'anthropic-messages') {
     const target = URL.parse(model.baseUrl || '');
@@ -160,7 +152,10 @@ function recordRequest(sessionId, model, context, payload, retention) {
     tools_hash: current.toolsHash.slice(0, 16),
     history_hash: current.historyHash.slice(0, 16),
   });
-  return { session: sessionHash, scope, requestHash, requestId, retention, startedAt: performance.now(), firstTokenMs: null };
+  return {
+    session: sessionHash, scope, requestHash, requestId, retention, kind: 'generation',
+    startedAt: performance.now(), firstTokenMs: null,
+  };
 }
 
 function usageCounts(usage) {
@@ -173,13 +168,18 @@ function usageCounts(usage) {
   };
 }
 
+function requestKind(options) {
+  const kind = options?.antaresRequest?.kind;
+  return kind === 'compaction' || kind === 'memory_flush' ? kind : 'generation';
+}
+
 function recordUsage(request, message) {
   const usage = message && message.usage;
   if (!request || !usage) return;
   const counts = usageCounts(usage);
   const { input, cache_read, cache_write } = counts;
   const prompt = input + cache_read + cache_write;
-  emit('agent.cache_usage', {
+  emit(USAGE_EVENTS[request.kind], {
     session: request.session,
     scope: request.scope,
     request_hash: request.requestHash,
@@ -207,25 +207,43 @@ function observeFirstToken(streamed, getRequest) {
   };
 }
 
+function internalRequest(kind, sessionId, retention) {
+  if (kind === 'generation') return null;
+  return {
+    session: textDigest(sessionId).slice(0, 16),
+    requestId: crypto.randomUUID(),
+    retention,
+    kind,
+    startedAt: performance.now(),
+    firstTokenMs: null,
+  };
+}
+
 function withCacheTelemetry(api) {
   const wrap = (stream) => (model, context, options) => {
     options = cacheOptions(model, options);
-    const sessionId = options && typeof options.sessionId === 'string' ? options.sessionId : '';
+    const kind = requestKind(options);
+    const sessionId = kind === 'generation' ? options?.sessionId : options.antaresRequest.sessionId;
+    if (typeof sessionId !== 'string') return stream(model, context, options);
     if (!sessionId) return stream(model, context, options);
-    let request = null;
-    const streamed = stream(model, context, {
+    let request = internalRequest(kind, sessionId, options.cacheRetention);
+    const providerOptions = {
       ...options,
       onPayload: async (payload, target) => {
-        const next = options && options.onPayload ? await options.onPayload(payload, target) : undefined;
+        const next = await options.onPayload?.(payload, target);
         const observed = next === undefined ? payload : next;
-        try {
-          request = recordRequest(sessionId, { ...model, ...target }, context, observed, options?.cacheRetention);
-        } catch {
-          request = null;
+        if (kind === 'generation') {
+          try {
+            request = recordRequest(sessionId, { ...model, ...target }, context, observed, options?.cacheRetention);
+          } catch {
+            request = null;
+          }
         }
         return observed;
       },
-    });
+    };
+    delete providerOptions.antaresRequest;
+    const streamed = stream(model, context, providerOptions);
     if (!streamed || typeof streamed.result !== 'function') return streamed;
     let reported = false;
     try {
@@ -247,4 +265,4 @@ function withCacheTelemetry(api) {
   return { ...api, stream: wrap(api.stream), streamSimple: wrap(api.streamSimple) };
 }
 
-module.exports = { markDelegatedRequest, withDelegationRole, usageCounts, withCacheTelemetry };
+module.exports = { usageCounts, requestKind, withCacheTelemetry };

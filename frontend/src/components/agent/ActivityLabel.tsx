@@ -54,7 +54,15 @@ export default function ActivityLabel({ text, className = '' }: { text: string; 
     setRoll({ current: shown, previous: roll.current, since: Date.now() });
   }
   useLayoutEffect(() => {
-    if (labelRef.current) setWidth(labelRef.current.scrollWidth);
+    const measure = () => {
+      if (labelRef.current) setWidth(labelRef.current.scrollWidth + 1);
+    };
+    measure();
+    let live = true;
+    void document.fonts?.ready.then(() => live && measure());
+    return () => {
+      live = false;
+    };
   }, [roll.current]);
   useEffect(() => {
     const left = roll.current === shown ? 0 : holdLeft();

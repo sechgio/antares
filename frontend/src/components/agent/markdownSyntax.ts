@@ -1,6 +1,6 @@
 export const REFERENCE = /^ {0,3}\[([^\]\n]+)\]:[ \t]+(<[^>\n]+>|[^\s]+)(?:[ \t]+["'][^"'\n]+["'])?[ \t]*$/;
 export const FENCE = /^ {0,3}(\x60{3,}|~{3,})(.*)$/;
-const NO_REFERENCES = new Map<string, string>();
+export const NO_REFERENCES: ReadonlyMap<string, string> = new Map();
 
 export function closesFence(line: string, fence: string): boolean {
   const match = FENCE.exec(line);

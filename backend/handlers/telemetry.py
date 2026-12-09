@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from backend.core.observability import log_event
+from backend.handlers.common import with_locale
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,9 @@ def _finite_non_negative(value: Any) -> float | None:
     if not math.isfinite(parsed) or parsed < 0:
         return None
     return parsed
+
+
+@with_locale
 def telemetry(params: dict[str, Any]) -> dict[str, bool]:
     name = _safe_text(params.get("name"), 20).upper()
     value = _finite_non_negative(params.get("value"))

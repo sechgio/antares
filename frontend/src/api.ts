@@ -1,6 +1,7 @@
 import { agentApi, type AgentPermissionMode } from './api/agentApi';
 import { aiProvidersApi } from './api/aiProvidersApi';
 import { createAutoimgApi } from './api/autoimgApi';
+import { resetCanvasHistoryTransportForTests } from './api/canvasHistoryTransport';
 import { canvasApi } from './api/canvasApi';
 import { catalogApi } from './api/catalogApi';
 import { connectionsApi } from './api/connectionsApi';
@@ -46,6 +47,10 @@ export interface AgentPolicyPreviewRow {
   label: string;
   decision: 'allow' | 'ask' | 'block';
   alwaysAsk: boolean;
+}
+
+export function _resetCanvasHistoryTransportForTests(): void {
+  resetCanvasHistoryTransportForTests();
 }
 
 export const api = {

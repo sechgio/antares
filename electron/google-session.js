@@ -56,11 +56,15 @@ function requireOAuthConfig() {
 }
 
 function captureAuthSession() {
-  return getActiveUserSnapshot();
+  if (typeof getActiveUserSnapshot === 'function') return getActiveUserSnapshot();
+  return { userKey: null, generation: 0 };
 }
 
 function isAuthSessionCurrent(session) {
-  return isActiveUserSnapshotCurrent(session);
+  if (typeof isActiveUserSnapshotCurrent === 'function') {
+    return isActiveUserSnapshotCurrent(session);
+  }
+  return true;
 }
 
 function sessionStoreKey(session) {

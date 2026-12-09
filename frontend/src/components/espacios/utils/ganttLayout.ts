@@ -1,6 +1,5 @@
 import type { BoardColumn, Tarea } from '../types';
-import { toIsoDateLocal } from '../../../utils/dates';
-import { localTodayString } from './dates';
+import { localTodayString, toLocalDateString } from './dates';
 import { isOverdue } from './filters';
 
 export interface GanttBar {
@@ -27,7 +26,7 @@ export function parseLocalDate(iso: string): Date {
 export function addDaysIso(iso: string, days: number): string {
   const date = parseLocalDate(iso);
   date.setDate(date.getDate() + days);
-  return toIsoDateLocal(date);
+  return toLocalDateString(date);
 }
 
 export function diffDaysIso(from: string, to: string): number {
@@ -37,7 +36,7 @@ export function diffDaysIso(from: string, to: string): number {
 }
 
 export function resolveTaskRange(tarea: Tarea): { start: string; end: string } {
-  const created = toIsoDateLocal(new Date(tarea.created_at));
+  const created = toLocalDateString(new Date(tarea.created_at));
   const start = tarea.start_date ?? tarea.due_date ?? created;
   let end = tarea.due_date ?? tarea.start_date ?? created;
   if (end < start) end = start;

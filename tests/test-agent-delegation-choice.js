@@ -8,7 +8,15 @@ const runtime = require('../electron/agent-runtime');
 const tasks = require('../electron/agent-tasks');
 const toolRegistry = require('../electron/agent-tool-registry');
 const { shared } = require('../electron/agent-shared');
-const { contextAnswer, until } = require('./helpers/agent-faux');
+
+async function until(check, timeout = 10000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('La espera no terminó a tiempo');
+}
 
 async function main() {
   const { fauxProvider, fauxAssistantMessage } = await import('@earendil-works/pi-ai');
@@ -23,7 +31,13 @@ async function main() {
   }]);
   const bridge = async (method) => {
     if (method === 'agent_internal_tools') return { tools: [] };
-    return contextAnswer(method);
+    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
+    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
+    if (method === 'agent_internal_memory_context') return { context: '' };
+    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
+    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
+    if (method === 'agent_internal_activity') return { attention: {} };
+    throw new Error(`Puente inesperado: ${method}`);
   };
   await runtime.open({ dir, storage: await openNodeSqliteStorage(path.join(dir, 'agent.sqlite')), bridge, skipImport: true });
   try {

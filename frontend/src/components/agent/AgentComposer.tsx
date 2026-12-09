@@ -153,7 +153,7 @@ export function AgentComposer({
       <div
         role="group"
         aria-label="Redactar mensaje"
-        className="agent-composer relative rounded-2xl border bg-[var(--bg-elevated)]"
+        className="agent-composer relative rounded-2xl border"
         data-dragging={dragging}
         onDragOver={(event) => {
           if (!canAttach || !event.dataTransfer.types.includes('Files')) return;

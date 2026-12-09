@@ -53,10 +53,14 @@ function clearThinkingSpans(convId) {
   thinkingSpans.delete(convId);
 }
 
+function partialReasoningMs(convId, text) {
+  return reasoningTime(convId, text);
+}
+
 module.exports = {
   reasoningOf,
   trackThinking,
   closeThinkingSpan,
   clearThinkingSpans,
-  reasoningTime,
+  partialReasoningMs,
 };

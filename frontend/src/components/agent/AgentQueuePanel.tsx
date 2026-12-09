@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Check, Pause, Play, X } from 'lucide-react';
 import type {
-  AgentQueuePauseReason, AgentQueueState, AgentSession, AgentTask,
+  AgentQueuePauseReason, AgentQueueState, AgentSession, AgentTask, AgentTaskStatus,
 } from '../../api/agentApi';
 import Button from '../ui/Button';
-import { STOP_EFFECT_LABELS, TASK_STATUS_CLASSES } from './ScheduledTaskHistory';
+import { STOP_EFFECT_LABELS } from './ScheduledTaskHistory';
 import Textarea from '../ui/Textarea';
 
 export interface AgentQueueGroup {
@@ -12,6 +12,17 @@ export interface AgentQueueGroup {
   state?: AgentQueueState;
   tasks: AgentTask[];
 }
+
+const QUEUE_STATUS_CLASSES: Record<AgentTaskStatus, string> = {
+  pending: 'bg-[color-mix(in_srgb,var(--accent-primary)_10%,transparent)] text-[var(--accent-text)]',
+  delivering: 'bg-[color-mix(in_srgb,var(--accent-yellow)_14%,transparent)] text-[var(--accent-yellow)]',
+  delivered: 'bg-[color-mix(in_srgb,var(--accent-green)_12%,transparent)] text-[var(--accent-green)]',
+  cancelled: 'bg-[var(--bg-input)] text-[var(--text-muted)]',
+  uncertain: 'bg-[color-mix(in_srgb,var(--accent-red)_10%,transparent)] text-[var(--accent-red)]',
+  needs_input: 'bg-[color-mix(in_srgb,var(--accent-yellow)_14%,transparent)] text-[var(--accent-yellow)]',
+  blocked: 'bg-[color-mix(in_srgb,var(--accent-red)_10%,transparent)] text-[var(--accent-red)]',
+  to_verify: 'bg-[color-mix(in_srgb,var(--accent-green)_12%,transparent)] text-[var(--accent-green)]',
+};
 
 function queueReasonText(reason: AgentQueuePauseReason | undefined): string {
   if (reason === 'continuation') return 'En pausa porque el turno anterior necesita reanudarse.';
@@ -130,7 +141,7 @@ export default function AgentQueuePanel({ groups, sessions, busy, onToggle, onCa
               <ul className="divide-y divide-[var(--border-subtle)]">
                 {group.tasks.map((task) => (
                   <li key={task.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                    <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold uppercase tracking-eyebrow ${TASK_STATUS_CLASSES[task.status]}`}>
+                    <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold uppercase tracking-eyebrow ${QUEUE_STATUS_CLASSES[task.status]}`}>
                       {taskStatusLabel(task, group.state)}
                     </span>
                     <span className="min-w-0 flex-1 break-words text-base text-[var(--text-primary)]">{task.content}</span>

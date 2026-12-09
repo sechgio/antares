@@ -18,7 +18,7 @@ const {
   STATE,
 } = require('./backend-spawner');
 const { getMainWindow } = require('./window-manager');
-const { appendLogEvent } = require('./app-log');
+const { appendLogEvent, ipcTelemetryVerbose } = require('./app-log');
 const { isTrustedRendererFrame } = require('./renderer-trust');
 const { _maybeResolveFileTokens, _validateAndResolveWriteParams } = require('./ipc-file-policy');
 
@@ -40,6 +40,10 @@ function _loadIpcMethods() {
 
 function reloadIpcMethods() {
   const modules = [
+    './autoimg-ipc-methods',
+    './ubicaciones-ipc-methods',
+    './spotify-ipc-methods',
+    './connections-ipc-methods',
     '../shared/ipc-method-catalog',
     '../shared/ipc-method-catalog.json',
   ];
@@ -313,13 +317,6 @@ function _reservePendingRequest(method, admission = _backendAdmission) {
   };
 }
 
-function _ipcTelemetryVerbose() {
-  const raw = String(process.env.ANTARES_IPC_TELEMETRY || '')
-    .trim()
-    .toLowerCase();
-  return raw === '1' || raw === 'true' || raw === 'yes';
-}
-
 function _estimateStringJsonBytes(value) {
   let bytes = Buffer.byteLength(value, 'utf8') + 2;
   const escapes = /["\\\x00-\x1f]/g;
@@ -431,7 +428,7 @@ function _logIpcTelemetry({
     ((elapsedMs ^ Math.imul(requestBytes + responseBytes, 2654435761)) >>> 0) % 100 === 0;
   if (
     normalizedOutcome === 'success' &&
-    !_ipcTelemetryVerbose() &&
+    !ipcTelemetryVerbose() &&
     !slow &&
     !large &&
     !waitedForDrain &&
@@ -955,14 +952,17 @@ function registerIpcHandlers() {
             nativeImage,
             confirmPdfOutputPath: (outputPath) => _validateAndResolveWriteParams({ outputPath }, win, method),
           });
-          _logIpcTelemetry({
-            method,
-            elapsedMs: Date.now() - startedAt,
-            requestBytes,
-            responseBytes: _estimatePayloadBytes(result),
-            outcome: 'success',
-          });
-          return result;
+          if (result && result.handled) {
+            const responseBytes = _estimatePayloadBytes(result.result);
+            _logIpcTelemetry({
+              method,
+              elapsedMs: Date.now() - startedAt,
+              requestBytes,
+              responseBytes,
+              outcome: 'success',
+            });
+            return result.result;
+          }
         } catch (err) {
           _logIpcTelemetry({
             method,
@@ -1106,6 +1106,16 @@ function registerIpcHandlers() {
       return { handled: true };
     }
     return { handled: false };
+  });
+
+  // Windows pinta este color al redimensionar antes de que el renderer repinte.
+  ipcMain.handle('window-background', async (event, color) => {
+    _requireTrustedSender(event, 'window-background');
+    if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) return { handled: false };
+    const win = getMainWindow();
+    if (!win || win.isDestroyed()) return { handled: false };
+    win.setBackgroundColor(color);
+    return { handled: true };
   });
 }
 

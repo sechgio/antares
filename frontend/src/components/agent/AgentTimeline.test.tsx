@@ -316,7 +316,8 @@ it('pliega los pasos anteriores en vivo salvo los que necesitan atención', () =
 
 it.each([
   ['normal', false, false, true],
-  ['verbose', false, true, false],
+  ['thinking', true, false, true],
+  ['verbose', true, true, false],
 ] as const)('la vista %s muestra la cadena (%s), los pasos (%s) y pliega los anteriores (%s)', (view, thinking, steps, folds) => {
   const call = (id: string, status: 'done' | 'running') => ({ id, name: 'fs_read', params: { path: `${id}.txt` }, status, gated: false, result: `{"text":"contenido ${id}"}` });
   const { rerender } = render(<AssistantTurn view={view} messages={[{ role: 'assistant', content: 'Listo', reasoning: 'Comparo', ts: 1 }]} />);
@@ -418,16 +419,24 @@ it('deja el chat en la respuesta y no adelanta la cadena', () => {
   expect(screen.queryByRole('button', { name: /Pensó/ })).toBeNull();
 });
 
+it('en la vista de pensamiento la fila cerrada no copia la cadena', () => {
+  render(<AssistantTurn view="thinking" messages={[{ role: 'assistant', content: 'Listo', reasoning: 'Comparo las plantillas\nY luego elijo', reasoning_ms: 2_000, ts: 1 }]} />);
+  const toggle = screen.getByRole('button', { name: 'Pensó durante 2 s' });
+  fireEvent.click(toggle);
+  expect(toggle).not.toHaveTextContent('Comparo');
+  expect(screen.getByText(/Comparo/).closest('[aria-hidden="true"]')).not.toBeNull();
+});
+
 it('oculta la cadena de un agente y conserva solo el estado genérico mientras piensa', () => {
   const reasoning = 'Comparo las plantillas\nY luego elijo';
-  const { rerender } = render(<AssistantTurn view="verbose" messages={[{
+  const { rerender } = render(<AssistantTurn view="verbose" hideReasoning messages={[{
     role: 'assistant', content: 'Listo', reasoning, reasoning_ms: 2_000, ts: 1,
   }]} />);
   expect(screen.getByText('Listo')).toBeVisible();
   expect(screen.queryByText(/Comparo/)).toBeNull();
   expect(screen.queryByRole('button', { name: /Pensó/ })).toBeNull();
 
-  rerender(<AssistantTurn view="verbose" messages={[{
+  rerender(<AssistantTurn view="verbose" hideReasoning messages={[{
     role: 'assistant', content: '', reasoning, partial: true, ts: 2,
   }]} />);
   expect(screen.queryByText(/Comparo/)).toBeNull();
@@ -438,14 +447,14 @@ it('omite las trazas ocultas al agrupar la actividad del agente', () => {
   const history = ['Primera traza', 'Segunda traza', 'Tercera traza'].map((reasoning, index) => ({
     role: 'assistant' as const, content: '', reasoning, ts: index + 1,
   }));
-  const { rerender } = render(<AssistantTurn view="verbose" messages={[
+  const { rerender } = render(<AssistantTurn hideReasoning view="verbose" messages={[
     ...history, { role: 'assistant', content: '', reasoning: 'Traza en curso', partial: true, ts: 4 },
   ]} />);
   expect(screen.queryByRole('button', { expanded: true })).not.toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent(thinkingPhrase('reasoning-3'));
   expect(screen.queryByText('Traza en curso')).not.toBeInTheDocument();
 
-  rerender(<AssistantTurn view="verbose" startedAt={1} messages={[
+  rerender(<AssistantTurn hideReasoning view="verbose" startedAt={1} messages={[
     ...history, { role: 'assistant', content: 'Listo', ts: 2_001 },
   ]} />);
   expect(screen.queryByText('2 s')).not.toBeInTheDocument();
@@ -738,6 +747,18 @@ it('mientras piensa solo muestra el estado y, al responder, deja la cadena fuera
   expect(screen.getByText('Usa la B')).toBeVisible();
 });
 
+it('en la vista de pensamiento mantiene abierta la cadena que el usuario no cerró', () => {
+  const reasoning = 'Comparo las dos plantillas';
+  const { rerender } = render(<AssistantTurn view="thinking" messages={[{ role: 'assistant', content: '', reasoning, partial: true, ts: 1 }]} />);
+  expect(screen.getByRole('button', { name: /Pensando/ })).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByText(reasoning)).toBeVisible();
+
+  fireEvent.click(screen.getByRole('button', { name: /Pensando/ }));
+  rerender(<AssistantTurn view="thinking" messages={[{ role: 'assistant', content: 'Usa la B', reasoning, ts: 1 }]} />);
+  expect(screen.getByRole('button', { name: /Pensó/ })).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByText(reasoning).closest('[aria-hidden="true"]')).not.toBeNull();
+});
+
 it('da por terminado el pensamiento cuando la ronda pasa a una acción, como pi-durable', () => {
   render(<MessageRow msg={{ role: 'assistant', content: '', reasoning: 'Leo el **Excel** primero', reasoning_ms: 3_000, partial: true, ts: 1,
     tool_calls: [{ id: 'r', name: 'fs_read', params: { path: 'a.xlsx' }, status: 'running', gated: false }] }} />);
@@ -749,6 +770,16 @@ it('da por terminado el pensamiento cuando la ronda pasa a una acción, como pi-
 it('no dibuja bloque de razonamiento cuando el modelo no lo expone', () => {
   render(<MessageRow msg={{ role: 'assistant', content: 'Listo', ts: 1 }} />);
   expect(screen.queryByRole('button', { name: /Pens/ })).toBeNull();
+});
+
+it('indica cuánto tardó en pensar en la vista de pensamiento', () => {
+  const message = (reasoning_ms?: number) => ({ role: 'assistant' as const, content: 'Listo', reasoning: 'Analizo', reasoning_ms, ts: 1 });
+  const { rerender } = render(<AssistantTurn view="thinking" messages={[message(12_400)]} />);
+  expect(screen.getByRole('button', { name: 'Pensó durante 12 s' })).toBeInTheDocument();
+  rerender(<AssistantTurn view="thinking" messages={[message(75_000)]} />);
+  expect(screen.getByRole('button', { name: 'Pensó durante 1 min 15 s' })).toBeInTheDocument();
+  rerender(<AssistantTurn view="thinking" messages={[message()]} />);
+  expect(screen.getByRole('button', { name: 'Pensó' })).toBeInTheDocument();
 });
 
 it('explica el archivo, destino y alcance de permitir o rechazar una acción', () => {

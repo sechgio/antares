@@ -6,7 +6,7 @@ function Pulse({ className }: { className?: string }) {
 
 function ListSkeleton() {
   return (
-    <div className="flex flex-col gap-2 px-2 py-1" aria-busy="true" aria-label="Cargando tareas">
+    <div className="loading-reveal flex flex-col gap-2 px-2 py-1" aria-busy="true" aria-label="Cargando tareas">
       {Array.from({ length: 6 }, (_, i) => (
         <div
           key={i}
@@ -24,7 +24,7 @@ function ListSkeleton() {
 
 function BoardSkeleton() {
   return (
-    <div className="flex h-full min-h-0 gap-3 overflow-hidden px-4 pb-4 pt-2" aria-busy="true" aria-label="Cargando tareas">
+    <div className="loading-reveal flex h-full min-h-0 gap-3 overflow-hidden px-4 pb-4 pt-2" aria-busy="true" aria-label="Cargando tareas">
       {Array.from({ length: 3 }, (_, i) => (
         <div
           key={i}
@@ -42,7 +42,7 @@ function BoardSkeleton() {
 
 function TableSkeleton() {
   return (
-    <div className="px-2" aria-busy="true" aria-label="Cargando tareas">
+    <div className="loading-reveal px-2" aria-busy="true" aria-label="Cargando tareas">
       <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)]">
         <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2.5">
           <Pulse className="h-3 w-full max-w-md" />
@@ -66,7 +66,7 @@ function TableSkeleton() {
 function TimelineSkeleton() {
   return (
     <div
-      className="flex h-full min-h-0 flex-1 flex-col gap-3 bg-[var(--bg-elevated)] p-4"
+      className="loading-reveal flex h-full min-h-0 flex-1 flex-col gap-3 bg-[var(--bg-elevated)] p-4"
       aria-busy="true"
       aria-label="Cargando tareas"
     >

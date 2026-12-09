@@ -1,7 +1,11 @@
 const path = require('node:path');
 const { app, net } = require('electron');
 
+const SUPABASE_ADMIN_METHODS = new Set(['supabase_admin_invoke']);
+
 async function handleSupabaseAdminCall(method, params) {
+  if (!SUPABASE_ADMIN_METHODS.has(method)) return { handled: false };
+
   const { url } = require(path.join(app.getAppPath(), 'frontend', 'dist', 'supabase-admin.json'));
   const base = new URL(url);
   if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash) {
@@ -24,11 +28,14 @@ async function handleSupabaseAdminCall(method, params) {
     signal: AbortSignal.timeout(30_000),
   });
   return {
+    handled: true,
+    result: {
       status: response.status,
       body: await response.text(),
       content_type: response.headers.get('content-type'),
       relay_error: response.headers.get('x-relay-error'),
-    };
+    },
+  };
 }
 
-module.exports = { handleSupabaseAdminCall };
+module.exports = { SUPABASE_ADMIN_METHODS, handleSupabaseAdminCall };

@@ -82,7 +82,7 @@ export default function TaskNotificationsBell({ onOpenEspacios, triggerClassName
           <Bell size={20} />
           {count > 0 && (
             <span
-              className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--accent-red)] px-0.5 text-2xs font-semibold leading-none text-[var(--text-on-accent)]"
+              className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--danger-fill)] px-0.5 text-2xs font-semibold leading-none text-[var(--text-on-danger)]"
               aria-hidden
             >
               {badgeLabel}

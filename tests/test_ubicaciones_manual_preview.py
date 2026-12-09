@@ -6,9 +6,6 @@ import pytest
 from PIL import Image
 
 from backend.core.ubicaciones import cache as u_cache
-from backend.core.ubicaciones import cache as ubic_cache
-from backend.core.ubicaciones import client as ubic_client
-from backend.core.ubicaciones import composer as ubic_composer
 from backend.handlers import ubicaciones as ubi
 
 
@@ -21,11 +18,11 @@ def _fake_map_png(width: int, height: int) -> bytes:
 
 @pytest.fixture(autouse=True)
 def _clear_preview_caches() -> None:
-    ubic_cache._clear_ubicaciones_caches()
+    ubi._clear_ubicaciones_caches()
 
 
 def test_manual_preview_cache_differs_by_text_fields() -> None:
-    cap_w, cap_h = ubic_composer._map_capture_size("horizontal", preview=True)
+    cap_w, cap_h = ubi._map_capture_size("horizontal", preview=True)
     fake_map = _fake_map_png(cap_w, cap_h)
     base_payload = {
         "formato": "horizontal",
@@ -53,7 +50,7 @@ def test_manual_preview_cache_differs_by_text_fields() -> None:
 
 
 def test_manual_preview_cache_differs_by_coordinates() -> None:
-    cap_w, cap_h = ubic_composer._map_capture_size("horizontal", preview=True)
+    cap_w, cap_h = ubi._map_capture_size("horizontal", preview=True)
     fake_map = _fake_map_png(cap_w, cap_h)
     shared_text = {
         "cod_componente": "SAME-COD",
@@ -82,7 +79,7 @@ def test_manual_preview_cache_differs_by_coordinates() -> None:
 
 
 def test_manual_preview_preserves_nearby_distinct_coordinates() -> None:
-    width, height = ubic_composer._map_capture_size("vertical", preview=True)
+    width, height = ubi._map_capture_size("vertical", preview=True)
     with patch.object(u_cache, "fetch_static_map", return_value=_fake_map_png(width, height)) as fetch:
         first = ubi.handle_preview_ubicacion({"manualData": {"lat": -12.000001, "lon": -77}, "zoom": 22})
         second = ubi.handle_preview_ubicacion({"manualData": {"lat": -12.000002, "lon": -77}, "zoom": 22})
@@ -93,8 +90,8 @@ def test_manual_preview_preserves_nearby_distinct_coordinates() -> None:
 
 
 def test_recompose_only_reuses_working_map_cache_without_refetch() -> None:
-    cap_w, cap_h = ubic_composer._map_capture_size("horizontal", preview=True)
-    gray_map = ubic_client._fallback_map_bytes(cap_w, cap_h)
+    cap_w, cap_h = ubi._map_capture_size("horizontal", preview=True)
+    gray_map = ubi._fallback_map_bytes(cap_w, cap_h)
     lat, lon = -11.968674, -76.978299
     map_key = ubi._map_cache_key(lat, lon, "horizontal", preview=True, map_opts={"zoom": 18, "provider": "osm"})
     ubi._map_screenshot_working_cache[map_key] = gray_map
@@ -129,7 +126,7 @@ def test_recompose_only_reuses_working_map_cache_without_refetch() -> None:
 
 
 def test_preview_composed_cache_differs_by_map_provider() -> None:
-    cap_w, cap_h = ubic_composer._map_capture_size("horizontal", preview=True)
+    cap_w, cap_h = ubi._map_capture_size("horizontal", preview=True)
     fake_map = _fake_map_png(cap_w, cap_h)
     manual = {
         "lat": "-11.968674",
@@ -156,7 +153,7 @@ def test_preview_composed_cache_differs_by_map_provider() -> None:
 
 
 def test_preview_composed_cache_differs_by_custom_styles() -> None:
-    cap_w, cap_h = ubic_composer._map_capture_size("horizontal", preview=True)
+    cap_w, cap_h = ubi._map_capture_size("horizontal", preview=True)
     fake_map = _fake_map_png(cap_w, cap_h)
     lat, lon = -11.968674, -76.978299
     map_key = ubi._map_cache_key(lat, lon, "horizontal", preview=True, map_opts={"zoom": 18, "provider": "osm"})
@@ -186,7 +183,7 @@ def test_preview_composed_cache_differs_by_custom_styles() -> None:
 
 
 def test_preview_composed_cache_is_bounded() -> None:
-    cap_w, cap_h = ubic_composer._map_capture_size("horizontal", preview=True)
+    cap_w, cap_h = ubi._map_capture_size("horizontal", preview=True)
     fake_map = _fake_map_png(cap_w, cap_h)
 
     with patch.object(ubi, "_get_cached_map_screenshot", return_value=fake_map):
@@ -205,13 +202,13 @@ def test_preview_composed_cache_is_bounded() -> None:
                 "zoom": 15,
             })
 
-    assert len(ubi._preview_composed_cache) <= ubic_cache._MAX_COMPOSED_CACHE
-    assert ubic_cache._MAX_COMPOSED_CACHE <= 20
+    assert len(ubi._preview_composed_cache) <= ubi._MAX_COMPOSED_CACHE
+    assert ubi._MAX_COMPOSED_CACHE <= 20
 
 
 def test_preview_refresh_recovers_after_map_failure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    width, height = ubic_composer._map_capture_size("vertical", preview=True)
-    fallback = ubic_client._fallback_map_bytes(width, height)
+    width, height = ubi._map_capture_size("vertical", preview=True)
+    fallback = ubi._fallback_map_bytes(width, height)
     valid_map = _fake_map_png(width, height)
     payload = {"manualData": {"lat": -12, "lon": -77, "cod_componente": "TEMP"}}
     monkeypatch.setattr(u_cache, "user_data_path", lambda _name: tmp_path)

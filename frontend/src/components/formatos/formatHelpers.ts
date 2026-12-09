@@ -6,6 +6,16 @@ export const MAX_PREVIEW_PAGES = 30;
 export const ZOOM_MIN = 25;
 export const ZOOM_MAX = 300;
 
+// Horizontal padding (px-4 on both sides) inside the preview scroll containers.
+export const CONTENT_GUTTER = 32;
+
+// Page width relative to the scroll container, which is a size container
+// (container-type: inline-size). CSS tracks panel and scrollbar changes without
+// a measure-and-rerender loop; zoom above 100% overflows into horizontal scroll.
+export function pageWidthCss(zoom: number): string {
+  return `calc((100cqw - ${CONTENT_GUTTER}px) * ${zoom / 100})`;
+}
+
 export function pad(n: number, len = 7): string {
   return String(n).padStart(len, "0");
 }

@@ -23,11 +23,12 @@ const {
   providerCallId,
 } = require('./agent-shared');
 const providerRegistry = require('./agent-provider-registry');
-const agentLoop = require('./agent-loop');
 const toolRegistry = require('./agent-tool-registry');
 const agentWork = require('./agent-work');
 const toolGating = require('./agent-tool-gating');
 const toolDispatch = require('./agent-tool-dispatch');
+const agentLoop = require('./agent-loop');
+const messageAdmission = require('./agent-message-admission');
 const projection = require('./agent-projection');
 const { validateRules } = require('./agent-channels');
 const compactionPolicy = require('./agent-compaction');
@@ -35,7 +36,8 @@ const { noteDbOp } = require('./turn-log');
 const {
   loadAgentProfile,
   resolvePortableProfile,
-  savedProfileNeedsOnboarding,
+  saveProfileOnboarding,
+  validateOnboardingContent,
   validateRoutineLimits,
   validateHouseRules,
 } = require('./agent-profiles');
@@ -49,25 +51,48 @@ const MAX_ATTACHMENTS = 20;
 const MAX_PASTED_BYTES = 20 * 1024 * 1024;
 const MAX_INLINE_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_INDEXED_SKILLS = 40;
-const PROFILE_ONBOARDING_PROMPT =
-  'El usuario creó este agente sin completar su presentación persistente. ' +
-  'Antares envía este contexto para iniciarla; no es un mensaje visible del usuario. ' +
-  'En tu primera respuesta saluda con naturalidad, preséntate con el nombre de este agente y explica en una frase ' +
-  'que quieres saber para qué le gustaría usarte. ' +
-  'Haz una sola pregunta por ronda, incluida la confirmación final. Espera la respuesta antes de decidir la siguiente pregunta. ' +
-  'Si ask_user está disponible, usa una sola llamada con un solo elemento en questions. Usa opciones breves y omite el encabezado. ' +
-  'Para la pregunta inicial usa id «proposito», ' +
-  'prompt «¿Para qué te gustaría usar este agente principalmente?» y options ' +
-  '«Programar y desplegar proyectos», «Organizar archivos y documentos», «Investigar y resumir información», ' +
-  '«Automatizar tareas repetitivas» y «Otra cosa». Si ask_user no está disponible, haz la pregunta en el chat y espera la respuesta. ' +
-  'No uses ninguna herramienta durante esta presentación salvo ask_user y profile_onboarding_save. ' +
-  'Cuando el usuario responda, haz como mucho dos preguntas breves para acordar nombre, rol, tono y avatar opcional del agente, ' +
-  'y sus preferencias estables (idioma, forma de trabajo y zona horaria). No pidas ni guardes secretos. ' +
-  'Define el rol a partir de la tarea concreta que el usuario eligió como propósito. ' +
-  'Antes de guardar, muestra el contenido exacto y breve que escribirás en IDENTITY.md y USER.md y pide confirmación explícita. ' +
-  'Solo después de esa confirmación llama profile_onboarding_save con confirmed=true, identity con name/role/tone/avatar opcional ' +
-  'y user con las preferencias estables (máximo 4000 caracteres). Esa herramienta valida y persiste ambos archivos; no uses fs_write ni memoria para esto. ' +
-  'Si el usuario no confirma, no guardes nada. Cuando termine, continúa ayudándole y no repitas esta presentación salvo que pida «rehacer presentación».';
+function systemTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {
+    return '';
+  }
+}
+
+// La zona horaria y el idioma se deducen; solo se pregunta el propósito y la tarjeta de aprobación confirma el guardado.
+function profileOnboardingPrompt(timeZone = systemTimeZone()) {
+  return (
+    'El usuario creó este agente sin completar su presentación persistente. ' +
+    'Antares envía este contexto para iniciarla; no es un mensaje visible del usuario. ' +
+    'La presentación debe ser corta: una pregunta y un guardado. ' +
+    'En tu primera respuesta saluda en una frase, preséntate con el nombre de este agente y haz la pregunta del propósito. ' +
+    'Si ask_user está disponible, usa una sola llamada con un solo elemento en questions y sin encabezado: ' +
+    'id «proposito», prompt «¿Para qué te gustaría usar este agente principalmente?» y options con label y description: ' +
+    '«Programar y desplegar proyectos» (Escribe y revisa código, ejecuta las pruebas y publica los cambios), ' +
+    '«Organizar archivos y documentos» (Ordena carpetas y genera documentos a partir de tus datos), ' +
+    '«Investigar y resumir información» (Busca en la web y en tus archivos y entrega un resumen con fuentes), ' +
+    '«Automatizar tareas repetitivas» (Convierte una tarea que repites en una rutina programada) y ' +
+    '«Otra cosa» (Cuéntame la tarea en una frase). Si ask_user no está disponible, haz la pregunta en el chat y espera la respuesta. ' +
+    'Si elige «Otra cosa», pide en una sola pregunta abierta qué tarea concreta quiere delegarte; no hagas más preguntas. ' +
+    'No uses ninguna herramienta durante esta presentación salvo ask_user, profile_onboarding_save y connection_request. ' +
+    'No preguntes datos que ya conoces o puedes deducir: el nombre es el de este agente; ' +
+    'el rol sale de la tarea elegida; el tono por defecto es «directo y cercano»; el idioma es el del usuario' +
+    (timeZone ? `; la zona horaria del sistema es ${timeZone}` : '') +
+    '; la forma de trabajo por defecto es «actúa dentro del encargo y avisa al terminar; pregunta antes de lo irreversible». ' +
+    'No pidas ni guardes secretos ni avatar. ' +
+    'En cuanto conozcas la tarea, muestra en el chat un resumen de máximo cinco líneas (nombre, rol, tono, idioma, zona horaria y forma de trabajo) ' +
+    'y llama de inmediato a profile_onboarding_save con confirmed=true, identity con name/role/tone ' +
+    'y user con las preferencias estables en líneas «Clave: valor» (máximo 4000 caracteres). ' +
+    'No hagas una pregunta de confirmación aparte: la tarjeta de aprobación de esa herramienta es la confirmación explícita del usuario. ' +
+    'Esa herramienta valida y persiste IDENTITY.md y USER.md; no uses fs_write ni memoria para esto. ' +
+    'Si el usuario rechaza la tarjeta, pregúntale en una frase qué quiere cambiar, ajusta el resumen y vuelve a llamarla. ' +
+    'Si el guardado falla, di el error en una frase y no ofrezcas alternativas como la memoria. ' +
+    'Tras guardar, si la tarea elegida depende de una app de Complementos que falta (correo, calendario, Drive, GitHub, Slack…) ' +
+    'y connection_request está disponible, llámala una sola vez con esa app; el usuario puede omitirla. ' +
+    'Termina proponiendo un primer encargo concreto para esa tarea, en una frase que el usuario pueda enviar tal cual, ' +
+    'y no repitas esta presentación salvo que pida «rehacer presentación».'
+  );
+}
 const IMAGE_MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -188,12 +213,14 @@ async function _open(options = {}) {
         options.compaction || (options.settings && options.settings.compaction) || compactionPolicy.loadPolicy(dir),
       ...(options.retry ? { retry: options.retry } : {}),
     };
-    providerRegistry.routeModelRequests(models, { ...pi.DEFAULT_RETRY_POLICY, ...settings.retry });
+    const requestAttempts = new Map();
+    providerRegistry.routeModelRequests(models, { ...pi.DEFAULT_RETRY_POLICY, ...settings.retry }, requestAttempts);
     const harness = instrumentHarness(await pi.Harness.open(storage, { models, registry, settings }, ctx()));
     shared.boot = crypto.randomUUID();
     shared.state = {
       harness,
       models,
+      requestAttempts,
       registry,
       SessionsDoc,
       ProfilesDoc,
@@ -204,6 +231,7 @@ async function _open(options = {}) {
       BudgetDoc,
       RoomsDoc,
       WorkDoc,
+      MessageAdmissionsDoc: messageAdmission.defineMessageAdmissions(pi),
       PlanDoc,
       compaction: settings.compaction,
       dir,
@@ -220,6 +248,7 @@ async function _open(options = {}) {
     shared.globalRules = { ...(policy && policy.rules ? policy.rules : {}) };
     shared.globalScopedRules = Array.isArray(policy && policy.scoped_rules) ? policy.scoped_rules.map((rule) => ({ ...rule })) : [];
     await _indexConversations();
+    await messageAdmission.recoverAdmissions(shared.state);
     await _restoreExecutionContext();
     if (!options.skipImport) {
       await require('./agent-import').importLegacySessions(shared.state, options.importSourceDir);
@@ -238,10 +267,17 @@ async function _open(options = {}) {
   }
 }
 
+function loadStartupProvider(providers, { provider, model }) {
+  const key = JSON.stringify([provider, model]);
+  if (!providers.has(key)) providers.set(key, providerRegistry.ensureProvider(provider, model));
+  return providers.get(key);
+}
+
 async function _restoreExecutionContext() {
   await agentLoop.refreshTools();
   const { harness } = shared.state;
   const { pi } = shared.deps;
+  const providers = new Map();
   for (const session of Object.values(await sessions())) {
     if (session.deleted) continue;
     if (session.profile?.portable) {
@@ -250,8 +286,9 @@ async function _restoreExecutionContext() {
     const live = await harness.snapshot(pi.LiveDoc, session.conversationId, ctx());
     const inbox = await harness.snapshot(pi.InboxDoc, session.conversationId, ctx());
     const pending = !!live?.run || !!inbox?.items.length;
+    const providerReady = loadStartupProvider(providers, session);
     try {
-      await providerRegistry.ensureProvider(session.provider, session.model);
+      await providerReady;
     } catch (error) {
       if (pending) throw error;
     }
@@ -282,21 +319,20 @@ function toPublicSession(current) {
 }
 
 async function _syncListedReasoning() {
-  const ready = new Map();
+  const byProvider = new Map();
   for (const session of Object.values(await sessions())) {
     if (session.deleted) continue;
-    const key = JSON.stringify([session.provider, session.model]);
-    if (!ready.has(key)) {
-      ready.set(
-        key,
-        await providerRegistry.ensureProvider(session.provider, session.model).then(
-          () => true,
-          () => false,
-        ),
-      );
-    }
-    if (ready.get(key)) await _syncReasoning(session).catch(() => {});
+    const models = byProvider.get(session.provider) ?? new Map();
+    byProvider.set(session.provider, models);
+    models.set(session.model, [...(models.get(session.model) ?? []), session]);
   }
+  // ensureProvider reescribe el registro compartido del proveedor: sus modelos van en serie.
+  await Promise.all([...byProvider].map(async ([provider, models]) => {
+    for (const [model, listed] of models) {
+      const ready = await providerRegistry.ensureProvider(provider, model).then(() => true, () => false);
+      if (ready) await Promise.all(listed.map((session) => _syncReasoning(session).catch(() => {})));
+    }
+  }));
 }
 
 async function sessionsList(params) {
@@ -553,6 +589,22 @@ async function profileSave(params = {}) {
   return { profile: saved };
 }
 
+async function profileOnboard(params = {}) {
+  const id = String(params.id || '');
+  if (!(await _profiles())[id]) throw notFound('El agente ya no existe');
+  let data;
+  try {
+    data = validateOnboardingContent({ identity: params.identity, user: params.user });
+  } catch (error) {
+    throw validation(error.message);
+  }
+  const extras = {
+    description: typeof params.description === 'string' ? params.description.trim().slice(0, 300) : '',
+    starter: typeof params.starter === 'string' ? params.starter.trim().slice(0, 2000) : '',
+  };
+  return { profile: await saveProfileOnboarding(id, data, extras) };
+}
+
 async function profileConversations(id) {
   return Object.values(await sessions()).filter((session) => session.profile?.id === id && !session.profile.portable);
 }
@@ -571,7 +623,7 @@ async function profileDelete(params = {}) {
   if (!removed) throw notFound('El agente ya no existe');
   (await profileConversations(id)).forEach(clearAutonomy);
   require('./agent-file-watcher').syncWatchers().catch(() => {});
-  await require('./agent-browser').clearProfileStorage(id);
+  await (shared.browser || require('./agent-browser')).clearProfileStorage(id);
   return { deleted: true, id };
 }
 
@@ -607,9 +659,8 @@ async function sessionCreate(params) {
   const title = String(params.title || (profile && profile.name) || '').slice(0, 120);
   await Promise.all([agentLoop.refreshTools(), providerRegistry.ensureProvider(provider, model)]);
   const levels = await providerRegistry.reasoningLevels(provider, model);
-  const needsOnboarding = savedProfile
-    ? savedProfileNeedsOnboarding(savedProfile)
-    : Boolean(portableProfile && !portableProfile.onboarded_at);
+  // Los agentes guardados se presentan con la pantalla de bienvenida; solo los portables lo hacen conversando.
+  const needsOnboarding = Boolean(!savedProfile && portableProfile && !portableProfile.onboarded_at);
   const instructions = agentInstructions(profile);
   const conv = await shared.state.harness.createConversation(
     {
@@ -651,7 +702,7 @@ async function sessionCreate(params) {
       await conv.submit(
         {
           type: 'input',
-          content: [{ type: 'text', text: `${shared.CONTEXT_MARKER}\n${PROFILE_ONBOARDING_PROMPT}` }],
+          content: [{ type: 'text', text: `${shared.CONTEXT_MARKER}\n${profileOnboardingPrompt()}` }],
           requestId: `profile-onboarding:${session.id}`,
           whenBusy: 'followUp',
         },
@@ -1011,6 +1062,7 @@ async function sessionDelete(params) {
     .cancelSession(sessionId)
     .catch(() => {});
   await deleteSessionAndPlan(sessionId);
+  require('./agent-browser').closeConversationSurface(sessionId);
   clearAutonomy(session);
   const watcher = shared.watchers.get(session.conversationId);
   if (watcher) {
@@ -1052,27 +1104,37 @@ async function messagesList(params, paged = false) {
   await projection.ensureWatcher(session);
   const revision = projection.liveFor(session.conversationId).transcriptRevision ?? 0;
   const partial = projection.projectPartial(session.conversationId);
-  const page = paged ? await projection.transcriptEntries(conv) : null;
-  const { messages, pending, usage } = await projection.projectMessages(conv, session, page?.entries);
+  const transcript = async () => {
+    const page = paged ? await projection.transcriptEntries(conv) : null;
+    return { page, ...(await projection.projectMessages(conv, session, page?.entries)) };
+  };
+  const [initialTranscript, { artifacts, questions, panels, context }, delegations, handoffs, savedPlan, budget] =
+    await Promise.all([
+      transcript(),
+      bridge('agent_internal_artifacts', { session_id: sessionId }),
+      require('./agent-tasks').roster(sessionId),
+      require('./agent-handoff').cards(sessionId),
+      readPlan(sessionId),
+      toolRegistry.sessionProfile(session).then((profile) => toolRegistry.profileBudget(profile)),
+    ]);
+  const currentPartial = projection.projectPartial(session.conversationId);
+  const partialSettled = partial && currentPartial?.ts !== partial.ts;
+  // La respuesta puede guardarse después de la lectura paralela de las entradas.
+  const { page, messages, pending, usage } = partialSettled ? await transcript() : initialTranscript;
   if (paged) {
     const queuedSteers = await projection.projectQueuedSteers(session.conversationId, messages.at(-1)?.ts ?? Date.now());
     messages.push(...queuedSteers);
   }
-  const { artifacts, questions, panels, context } = await bridge('agent_internal_artifacts', { session_id: sessionId });
-  if (partial && !messages.some((m) => m.role === 'assistant' && m.ts === partial.ts)) {
+  if (!partialSettled && partial && !messages.some((m) => m.role === 'assistant' && m.ts === partial.ts)) {
     messages.push({ ...partial, ts: Date.now() });
   }
   const running = projection.isRunning(session.conversationId);
-  const delegations = await require('./agent-tasks').roster(sessionId);
-  const handoffs = await require('./agent-handoff').cards(sessionId);
-  const plan = _latestPlan(messages, await readPlan(sessionId));
+  const plan = _latestPlan(messages, savedPlan);
   const stopped = messages.at(-1)?.content.startsWith(CANCELLED_NOTE) === true;
   const planOpen = !!(plan && plan.steps.some((step) => step.status !== 'done'));
   const hold = activeSummaryHold(session);
   noteSummaryHold(messages, hold);
   const contextWindow = providerRegistry.contextWindowFor(session);
-  const profile = await toolRegistry.sessionProfile(session);
-  const budget = await toolRegistry.profileBudget(profile);
   const credentialPasses = running ? await require('./agent-http').activePasses(sessionId).catch(() => undefined) : undefined;
   return {
     messages,
@@ -1148,6 +1210,15 @@ async function memoryShare(params) {
     throw validation('Elige perfiles con acceso a memoria compartida');
   }
   return bridge('agent_internal_memory_share', params);
+}
+
+function sessionTitleFrom(content, mentionedBots) {
+  return content
+    .replace(/@bot:([a-zA-Z0-9_-]+)/g, (token, id) => (mentionedBots.has(id) ? `@${mentionedBots.get(id).name}` : token))
+    .trim()
+    .split('\n')[0]
+    .replace(/\s+/g, ' ')
+    .slice(0, 60);
 }
 
 function planFromCall(call) {
@@ -1229,12 +1300,14 @@ function chatDelivery(params) {
 function excelReconciliationHint(text, granted, tools) {
   if (!/\b(?:concili|reconcil)\p{L}*/iu.test(text) ||
       !granted?.some((file) => path.extname(file).toLowerCase() === '.xlsx') ||
-      !tools.some((tool) => tool.name === 'file_read')) return '';
+      !tools.some((tool) => tool.name === 'file_read') ||
+      !shared.toolSpecs.get('file_read')?.inputSchema?.properties?.reconcile) return '';
   return 'Para conciliar los Excel adjuntos, usa primero file_read con reconcile si el pedido identifica las hojas y las columnas. ' +
     'Envía dos fuentes .xlsx en orden izquierda/derecha, por ejemplo {"path":"ruta absoluta","sheet":"Registro","key":"ID","value":"Importe"}. ' +
     'Usa encabezados exactos de la fila 1. Omite value en ambas fuentes si solo importa la clave. ' +
     'La herramienta usa los valores de fórmulas guardados en el archivo. complete=true acredita los conteos sobre ambas hojas. ' +
-    'Pasa next_offset como detail_offset si faltan referencias solicitadas. Usa la lectura habitual para descubrir columnas.';
+    'Si aparece next_offset, pásalo como detail_offset hasta leer todos los detalles: el resultado queda pendiente mientras falte una página. ' +
+    'Usa la lectura habitual para descubrir columnas.';
 }
 
 async function requireChatInput(sessionId) {
@@ -1245,18 +1318,22 @@ async function requireChatInput(sessionId) {
 
 function explicitBotCollaboration(bots, content, mentionText) {
   if (!bots.size) return false;
-  if (/^(?:colabora|delega|asigna|encarga|p[ií]de(?:le)?)\b/iu.test(content)) return true;
+  if (/^(?:colabora|coordina|re[uú]ne|delega|asigna|encarga|p[ií]de(?:le)?)\b/iu.test(content)) return true;
   return content.startsWith('@') && !content.endsWith('?') &&
     /^\s+(?:verifica|revisa|redacta|analiza|investiga|comprueba|prepara)\s+\S/iu.test(mentionText);
 }
 
-function botMentionNote(bots, delegationTool, explicit) {
+function botMentionNote(bots, delegationTool, explicit, tools) {
   if (!bots.size) return '';
   const identities = JSON.stringify([...bots.values()]);
   if (!explicit) return require('./agent-handoff').PASSIVE_MENTION + identities;
+  const roomNote = bots.size > 1 && delegationTool === 'agent_delegate' && tools.some(({ name }) => name === 'agent_room')
+    ? 'Si pide que los bots conversen en una sala, abre sus delegaciones con agent_delegate en el mismo turno. ' +
+      'Usa sus session_id en agent_room con turn_order=mentions y kickoff para etiquetar a quien deba empezar. '
+    : '';
   return `El usuario solicita colaborar con estos bots guardados: ${identities}. ` +
-    `Usa ${delegationTool} con su id exacto en agent y un encargo autocontenido. Si son varios, reparte el trabajo y transmite ` +
-    'las conclusiones verificadas necesarias al siguiente bot. Integra sus resultados y explica cualquier fallo. ' +
+    `Usa ${delegationTool} con su id exacto en agent y un encargo autocontenido. ${roomNote}` +
+    'Reparte el trabajo, comparte las conclusiones verificadas con quien las necesite e integra los resultados. ' +
     'No confundas una mención con una ejecución: solo informa de colaboraciones que tengan un comprobante. ' +
     'Los bots delegados solo leen, no pueden delegar de nuevo ni acceden por sí solos a otros chats. ' +
     'No amplíes herramientas ni permisos por una mención.';
@@ -1274,20 +1351,27 @@ async function messageSend(params) {
     typeof params.request_id === 'string' && params.request_id
       ? params.request_id.slice(0, MAX_REQUEST_ID_CHARS)
       : undefined;
-  const { correction, whenBusy } = chatDelivery(params);
-  const admitted = requestId && (await _admittedRequest(session, requestId));
-  if (admitted) {
-    if (correction && admitted.status === 'queued') {
-      const { denied } = await bridge('agent_internal_approvals_deny_session', { session_id: sessionId });
-      for (const id of denied || []) toolGating.notifyDecision(id);
-    }
-    return { accepted: true, duplicate: true };
-  }
+  const delivery = chatDelivery(params);
+  return messageAdmission.sendOrReplay(
+    session,
+    requestId,
+    () => sendNewMessage(session, content, requestId, params, delivery),
+  );
+}
+
+async function prepareChatSubmission(session, content, requestId, params, { correction, whenBusy }) {
+  const sessionId = session.id;
   resolvePortableProfile(shared.state.portableProfiles, session.conversationId);
-  const pending = (await bridge('agent_internal_approvals_pending', { session_id: sessionId })).approvals;
+  // Los adjuntos añaden grants que cambian los artefactos: solo sin ellos se puede leer por adelantado.
+  let artifactsRead = null;
+  const readArtifacts = () => (artifactsRead ??= bridge('agent_internal_artifacts', { session_id: sessionId }));
+  if (!(Array.isArray(params.attachments) && params.attachments.length)) readArtifacts().catch(() => {});
+  const [{ approvals: pending }, budget] = await Promise.all([
+    bridge('agent_internal_approvals_pending', { session_id: sessionId }),
+    toolRegistry.sessionProfile(session).then((profile) => toolRegistry.profileBudget(profile)),
+  ]);
   if (pending.length && whenBusy !== 'steer')
     throw validation('Resuelve primero las aprobaciones pendientes de esta conversación');
-  const budget = await toolRegistry.profileBudget(await toolRegistry.sessionProfile(session));
   if (budget && budget.exhausted) {
     throw validation(
       budget.usdExhausted
@@ -1378,7 +1462,7 @@ async function messageSend(params) {
           native_tools: [...shared.toolSpecs.values()].filter((t) => t.kind === 'native').map((t) => t.name),
         })
       : { modules: [], unknown: [], ambiguous: [] },
-    bridge('agent_internal_artifacts', { session_id: sessionId }),
+    readArtifacts(),
   ]);
   const mentionedTools = [
     ...toolRegistry.moduleToolNames(mentions.modules || []),
@@ -1393,6 +1477,7 @@ async function messageSend(params) {
     }
   }
   const workspace = fileContext?.workspace || files.workspace;
+  const designNote = require('./agent-design-tools').projectNote(fileContext?.design_project);
   const attachedNote = [
     attached.length
       ? `Archivos adjuntos por el usuario:\n${attached.map((a) => `- ${a.path} (${a.kind === 'folder' ? 'carpeta' : 'archivo'})`).join('\n')}`
@@ -1408,7 +1493,7 @@ async function messageSend(params) {
   const agentConfig = await conv.agent(ctx());
   const skillIndex = skillsIndex(session, agentConfig.tools);
   const delegatedGuidance = session.delegation ? [SKILLS_GUIDE, ...legacyNotes(agentConfig.instructions)] : [];
-  const botsNote = botMentionNote(mentionedBots, delegationTool, explicitCollaboration);
+  const botsNote = botMentionNote(mentionedBots, delegationTool, explicitCollaboration, configuredTools);
   const invokedSkillNote = skill
     ? `El usuario invocó la skill «${skill.name}» (skill_id ${skill.id}). Antes de cualquier otra herramienta llama a skills_read ` +
       'con ese skill_id y sigue next_offset hasta leer SKILL.md completo; después aplica sus instrucciones a este encargo. ' +
@@ -1418,6 +1503,7 @@ async function messageSend(params) {
   const context = [
     continuationNote,
     mentions.context,
+    designNote,
     attachedNote,
     excelReconciliationHint(mentionText, files.granted, agentConfig.tools),
     skillIndex?.note,
@@ -1443,6 +1529,17 @@ async function messageSend(params) {
           ...(context ? [{ type: 'text', text: `${shared.CONTEXT_MARKER}\n${context}` }] : []),
         ]
       : content;
+  return {
+    conv, input, skill, skillIndex, files, mentions,
+    title: sessionTitleFrom(content, mentionedBots),
+    approvals: correction ? pending.map(({ id }) => id) : [],
+  };
+}
+
+async function sendNewMessage(session, content, requestId, params, delivery) {
+  const { correction, whenBusy } = delivery;
+  const { conv, input, skill, skillIndex, files, mentions, title, approvals } =
+    await prepareChatSubmission(session, content, requestId, params, delivery);
   if (!projection.isRunning(session.conversationId)) {
     shared.rounds.delete(session.conversationId);
     shared.turns.delete(session.conversationId);
@@ -1458,50 +1555,44 @@ async function messageSend(params) {
       ctx(),
     );
   }
-  const settleWork = require('./agent-work-context').beginUserChange(session, content, correction);
-  let submission;
-  try {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        if (skill) toolGating.requireSkill(session.conversationId, skill.id);
-        submission = await conv.submit({ type: 'input', content: input, whenBusy, requestId }, ctx());
-        if (skillIndex) shared.skillIndexes.set(session.conversationId, skillIndex.index);
-        break;
-      } catch (err) {
-        if (skill) toolGating.requireSkill(session.conversationId, null);
-        if (!(err && (err.name === 'ConversationBusy' || /busy/i.test(err.message || '')))) throw err;
-        if (attempt === 1) throw validation('Ya hay un turno en curso en esta conversación');
-        await Promise.race([conv.waitForIdle(ctx()), new Promise((r) => setTimeout(r, 5000))]);
-      }
-    }
-  } finally {
-    await settleWork?.(submission);
-  }
+  await messageAdmission.admitPreparedMessage(
+    session,
+    requestId,
+    {
+      content,
+      title,
+      correction,
+      approvals,
+      modules: (mentions.modules || []).map((id) => ({ id, label: mentions.labels?.[id] || id })),
+      attachments: Array.isArray(params.attachments) ? params.attachments.slice(0, MAX_ATTACHMENTS).map(String) : [],
+    },
+    (admissionId) => submitChatInput(session, conv, { type: 'input', content: input, whenBusy, requestId: admissionId }, skill, skillIndex),
+  );
   if (correction) shared.turns.get(session.conversationId)?.calls.clear();
   try {
-    require('./agent-browser').resetUserActivity();
+    require('./agent-browser').resetUserActivity(session.id);
   } catch {}
-  if (correction && pending.length) {
-    const { denied } = await bridge('agent_internal_approvals_deny_session', { session_id: sessionId });
-    for (const id of denied || []) toolGating.notifyDecision(id);
-  }
-  await commitSessions((map) => {
-    const s = map[sessionId];
-    if (s) {
-      const known = new Map((s.modules || []).map((m) => [m.id, m]));
-      for (const id of mentions.modules || [])
-        known.set(id, { id, label: (mentions.labels && mentions.labels[id]) || id });
-      s.modules = [...known.values()].slice(-12);
-      s.updated_at = Date.now();
-      if (s.title === 'Conversación') s.title = content.trim().slice(0, 60) || 'Conversación';
-    }
-  });
-  for (const id of Array.isArray(params.attachments) ? params.attachments : []) shared.attachments.delete(String(id));
   return {
     accepted: true,
     files,
     mentions: { modules: mentions.modules, unknown: mentions.unknown, ambiguous: mentions.ambiguous },
   };
+}
+
+async function submitChatInput(session, conv, draft, skill, skillIndex) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      if (skill) toolGating.requireSkill(session.conversationId, skill.id);
+      const submission = await conv.submit(draft, ctx());
+      if (skillIndex) shared.skillIndexes.set(session.conversationId, skillIndex.index);
+      return submission;
+    } catch (err) {
+      if (skill) toolGating.requireSkill(session.conversationId, null);
+      if (!(err && (err.name === 'ConversationBusy' || /busy/i.test(err.message || '')))) throw err;
+      if (attempt === 1) throw validation('Ya hay un turno en curso en esta conversación');
+      await Promise.race([conv.waitForIdle(ctx()), new Promise((r) => setTimeout(r, 5000))]);
+    }
+  }
 }
 
 async function fileInfo(params) {
@@ -1806,14 +1897,6 @@ async function _markMemoryCheckpoint(session, head, summary) {
     current.memory_checkpoint = head.id;
     return true;
   }, ctx());
-}
-
-async function _admittedRequest(session, requestId) {
-  const found = await shared.state.harness.commit(
-    (tx) => tx.submissionByRequest(session.conversationId, requestId),
-    ctx(),
-  );
-  return found;
 }
 
 async function toolsList(params = {}) {
@@ -2219,6 +2302,7 @@ async function shutdown() {
 
 module.exports = {
   memoryContext,
+  sessionTitleFrom,
   regenerateMemorySnapshot,
   latestPlan,
   activitySnapshot: async () => {
@@ -2296,9 +2380,11 @@ module.exports = {
     agent_file_save: fileSave,
     agent_context_remove_file: contextRemoveFile,
     agent_workspace_set: workspaceSet,
+    agent_browser: (params) => require('./agent-browser').browserAction(params, shared.browser),
     agent_profiles_list: profilesList,
     agent_profile_save: profileSave,
     agent_profile_delete: profileDelete,
+    agent_profile_onboard: profileOnboard,
     agent_template_export: templateExport,
     agent_template_import: templateImport,
     agent_approve: (p) => approve(p, true),

@@ -28,7 +28,7 @@ async function main() {
     stubModule('electron/agent-handlers', {
       handleAgentCall(method, params) {
         calls.push(method);
-        return params;
+        return { handled: true, result: params };
       },
     });
     try {

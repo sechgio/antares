@@ -1,5 +1,6 @@
 'use strict';
 
+const { CONNECTIONS_METHODS } = require('./connections-ipc-methods');
 const session = require('./connections-session');
 const { listProviders, listCategories, getProvider } = require('./connections-providers');
 const { emit } = require('./autoimg-notify');
@@ -14,6 +15,8 @@ function _sanitizeError(err) {
 }
 
 async function handleConnectionsCall(method, params = {}) {
+  if (!CONNECTIONS_METHODS.has(method)) return { handled: false };
+
   try {
     switch (method) {
       case 'connections_providers': {
@@ -33,7 +36,7 @@ async function handleConnectionsCall(method, params = {}) {
             ...(await session.getStatus(spec.id)),
           })),
         );
-        return { providers, categories: listCategories() };
+        return { handled: true, result: { providers, categories: listCategories() } };
       }
 
       case 'connections_oauth_config_save': {
@@ -44,7 +47,7 @@ async function handleConnectionsCall(method, params = {}) {
           params.client_secret || '',
         );
         emit('connections.changed', { provider });
-        return result;
+        return { handled: true, result };
       }
 
       case 'connections_mail_enable':
@@ -57,7 +60,7 @@ async function handleConnectionsCall(method, params = {}) {
           if (params.enabled === false) {
             session.disableMail(provider);
             emit('connections.changed', { provider });
-            return { success: true };
+            return { handled: true, result: { success: true } };
           }
         }
         const result = await session.beginConnect(
@@ -71,25 +74,25 @@ async function handleConnectionsCall(method, params = {}) {
           mail,
         );
         await shell.openExternal(result.url);
-        return { ...result, opened: true };
+        return { handled: true, result: { ...result, opened: true } };
       }
 
       case 'connections_cancel': {
         const provider = String(params.provider || '');
         session.cancelConnect(provider);
         emit('connections.changed', { provider, cancelled: true });
-        return { success: true };
+        return { handled: true, result: { success: true } };
       }
 
       case 'connections_disconnect': {
         const provider = String(params.provider || '');
         const result = await session.disconnect(provider);
         emit('connections.changed', { provider, connected: false });
-        return result;
+        return { handled: true, result };
       }
 
       default:
-        throw new Error(`Método nativo no soportado: ${method}`);
+        return { handled: false };
     }
   } catch (err) {
     throw _sanitizeError(err);

@@ -5,8 +5,7 @@ const path = require('path');
 const { assert, finish, counters } = require('./helpers/harness');
 const { loadIpcRouter } = require('./helpers/ipc-router');
 const { clearAllowedReadPaths, registerAllowedReadPath } = require('../electron/path-allowlist');
-const { handleDialogCall } = require('../electron/dialog-handlers');
-const { _clearAllowedWriteRoots } = require('../electron/write-roots');
+const { handleDialogCall, _clearAllowedWriteRoots } = require('../electron/dialog-handlers');
 
 function makeRouter(tmpRoot, docsDir) {
   return loadIpcRouter({

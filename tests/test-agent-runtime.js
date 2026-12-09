@@ -1,5 +1,7 @@
 'use strict';
 
+require('./helpers/agent-test-timing').useFastDispatchPolling();
+
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -9,6 +11,7 @@ const { assert, assertOrExit, finish, flushAsyncTurns, redirectUserData, stubMod
 const { deepStrictEqual, rejects } = require('node:assert/strict');
 const { getEventListeners } = require('node:events');
 const { mock } = require('node:test');
+const { startPythonProbe } = require('./helpers/python-probe');
 
 const realBrowserCatalog = require('../electron/agent-browser');
 stubModule('electron/agent-cua.js', {
@@ -93,6 +96,7 @@ function makeBridge() {
     revoked: [],
     attention: {},
     workspaceBySession: new Map(),
+    designBySession: new Map(),
   };
   const bridge = async (method, params) => {
     switch (method) {
@@ -120,6 +124,7 @@ function makeBridge() {
             files: state.grants.flatMap((g) => g.paths.map((p) => ({ path: p, folder: false }))),
             accounts: ['ana@example.com'],
             workspace: state.workspaceBySession.get(params.session_id) || null,
+            design_project: state.designBySession.get(params.session_id) || null,
           },
         };
       case 'agent_internal_grant_remove':
@@ -484,6 +489,35 @@ async function main() {
     assert(pendingOutput(turn).sheets.length === 1, 'una conciliación de otra hoja deja pendiente el resultado pedido');
     record(result);
     assert(pendingOutput(turn).sheets.length === 0, 'el comprobante de las hojas exactas basta para cerrar');
+    const paged = { toolCallIds: new Map() };
+    const page = (offset, next, mtime = '123') =>
+      recordOutputEvidence(
+        paged, 'file_read', { reconcile, ...(offset ? { detail_offset: offset } : {}) },
+        { ...result, sources: sources.map((source) => ({ ...source, mtime_ns: mtime })), ...(next ? { next_offset: next } : {}) },
+        false, `page-${offset}`,
+      );
+    page(0, 20);
+    assert(/detail_offset 20/.test(pendingOutput(paged).sheets[0]), 'la primera página deja pendientes las discrepancias restantes');
+    page(40);
+    assert(pendingOutput(paged).sheets.length === 1, 'saltar una página no acredita la conciliación');
+    page(20, 40, '456');
+    assert(/detail_offset 0/.test(pendingOutput(paged).sheets[0]), 'si el archivo cambió, la lectura vuelve a empezar');
+    page(0, 20, '456');
+    page(20, 40, '456');
+    page(40, undefined, '456');
+    assert(pendingOutput(paged).sheets.length === 0, 'leer todas las páginas en orden cierra la conciliación');
+    const { effectTarget, observesOtherFile } = require('../electron/agent-output-evidence');
+    const output = effectTarget({ saved_path: path.resolve('informe.xlsx') });
+    assert(
+      observesOtherFile(output, { path: path.resolve('Origen.xlsx') }, { source: { path: path.resolve('Origen.xlsx') } }),
+      'leer otro archivo no comprueba el entregable recién escrito',
+    );
+    assert(
+      !observesOtherFile(output, { path: 'informe.xlsx' }, { source: { path: path.resolve('informe.xlsx') } }),
+      'leer el archivo entregado sí lo comprueba',
+    );
+    assert(!observesOtherFile(output, {}, { image: {} }), 'una observación sin archivo conserva el criterio anterior');
+    assert(!observesOtherFile(undefined, { path: path.resolve('Origen.xlsx') }, {}), 'sin archivo de salida cualquier lectura vale');
   }
   {
     const { modelDefinition } = require('../electron/agent-provider-registry');
@@ -769,7 +803,7 @@ async function main() {
     );
     const { withWorkingWindow } = require('../electron/agent-provider-registry');
     const seen = [];
-    const wrappedApi = withWorkingWindow({
+    const wrappedApi = await withWorkingWindow({
       stream: (model) => seen.push(model.contextWindow),
       streamSimple: (model) => seen.push(model.contextWindow),
     });
@@ -784,7 +818,7 @@ async function main() {
       await options.onPayload({});
       requests += 1;
     };
-    const guarded = withWorkingWindow({ stream: send, streamSimple: send });
+    const guarded = await withWorkingWindow({ stream: send, streamSimple: send });
     const small = { contextWindow: 40, workingWindow: 40 };
     await guarded.streamSimple(small, { messages: [{ role: 'user', content: 'hola' }] }, {});
     const overflow = await guarded.streamSimple(small, {
@@ -796,6 +830,43 @@ async function main() {
     }, {}).catch((error) => error.message);
     assert(requests === 1 && overflow?.includes('context_length_exceeded') && toolOverflow?.includes('context_length_exceeded'),
       'una petición que ni siquiera cabe tras recortar falla antes de enviarse y activa la ruta de desborde');
+
+    const { stream, streamSimple } = await import('@earendil-works/pi-ai/api/openai-completions');
+    const adapter = await withWorkingWindow({ stream, streamSimple });
+    const fixture = {
+      ...modelDefinition(openai, 'gpt-5.5', 'openai-completions'),
+      baseUrl: 'http://127.0.0.1:1/v1',
+      workingWindow: 8192,
+      maxTokens: 512,
+    };
+    const removed = { name: 'retirada', description: 'catálogo sintético '.repeat(2100), parameters: {} };
+    const active = { name: 'vigente', description: 'herramienta sintética', parameters: {} };
+    const messages = [
+      { role: 'system', content: 'instrucciones', toolsAdded: [removed], timestamp: 0 },
+      { role: 'user', content: 'primer mensaje', timestamp: 1 },
+      { role: 'system', content: '', toolsRemoved: [{ name: removed.name }], toolsAdded: [active], timestamp: 2 },
+      { role: 'user', content: 'segundo mensaje', timestamp: 3 },
+    ];
+    let payload;
+    const options = {
+      apiKey: 'test-only',
+      cacheRetention: 'none',
+      maxRetries: 0,
+      fetch: async () => { throw new Error('transporte de prueba'); },
+      onPayload: (body) => { payload = body; },
+    };
+    await adapter.streamSimple(fixture, { messages }, options).result();
+    assert(
+      payload?.tools.map((tool) => tool.function.name).join() === active.name && payload.max_completion_tokens === 512,
+      'el adaptador ignora el esquema retirado al calcular el contexto y la salida de una petición que sí cabe',
+    );
+    const oversized = await adapter.streamSimple(fixture, { messages: messages.slice(0, 2) }, options).result();
+    assert(oversized.errorMessage?.includes('context_length_exceeded'), 'la guarda sigue bloqueando un esquema activo demasiado grande');
+    const noOutputRoom = await adapter.streamSimple(fixture, { messages }, {
+      ...options,
+      onPayload: (body) => ({ ...body, max_completion_tokens: fixture.workingWindow }),
+    }).result();
+    assert(noOutputRoom.errorMessage?.includes('context_length_exceeded'), 'la ventana conserva espacio para la salida pedida al proveedor');
     assert(
       modelDefinition(
         anthropicCatalog,
@@ -879,6 +950,18 @@ async function main() {
       rankTools(searchable, { modules: ['printing'] }, enabled).length === 2,
       'pedir un módulo sigue cargando todas sus herramientas',
     );
+    const sheets = [
+      { name: 'panel_aviso_corte_parse_excel', module: 'panelAvisoCorte', description: 'Aviso de Corte' },
+      { name: 'fs_read', module: 'computer', description: 'Lee texto y Word, PDF, Excel/CSV o imágenes autorizados.' },
+      { name: 'file_read', module: 'documents', description: 'Lee PDF, Excel/CSV o imágenes. Para conciliar usa reconcile.' },
+    ];
+    for (const query of ['excel', 'comparar hojas de excel', 'leer xlsx']) {
+      assert(
+        JSON.stringify(rankTools(sheets, { query }, enabled).slice(0, 2).map((spec) => spec.name)) ===
+          '["file_read","fs_read"]',
+        `«${query}» muestra primero las herramientas que leen y concilian Excel`,
+      );
+    }
     enabled.add('canvas_apply_layers');
     assert(
       ranked('canvas_apply_layers')[0] === 'canvas_apply_layers',
@@ -911,51 +994,41 @@ async function main() {
 
   {
     const { bridge } = makeBridge();
-    const { spawnSync } = require('node:child_process');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-memory-regression-'));
     const previousTurnLog = process.env.TURN_LOG_PATH;
     process.env.TURN_LOG_PATH = path.join(dir, 'turns.jsonl');
-    const memoryBackend = (method, params) => {
-      const script = [
-        'import json, sys',
-        'from pathlib import Path',
-        'from backend.core.agent.memory import MemoryStore',
-        'from backend.handlers import agent_internal',
-        'with_store = MemoryStore(Path(sys.argv[1]))',
-        'agent_internal._memory = lambda: with_store',
-        'request = json.load(sys.stdin)',
-        'method, params = request["method"], request["params"]',
-        'try:',
-        '    if method == "test_remember":',
-        '        message_id = params.get("context", {}).get("memory_message_id")',
-        '        result = with_store.remember(params["session_id"], params["params"], message_id=message_id)',
-        '    else:',
-        '        result = agent_internal.HANDLERS[method](params)',
-        '    print(json.dumps(result))',
-        'finally:',
-        '    with_store.close()',
-      ].join('\n');
-      const child = spawnSync(
-        'uv',
-        ['run', '--project', '.', '--locked', '--extra', 'dev', 'python', '-c', script, dir],
-        {
-          cwd: path.resolve(__dirname, '..'),
-          env: { ...process.env, LOCALAPPDATA: dir, XDG_DATA_HOME: dir, PYTHONUTF8: '1' },
-          input: JSON.stringify({ method, params }),
-          encoding: 'utf8',
-          windowsHide: true,
-        },
-      );
-      if (child.error || child.status !== 0) throw child.error || new Error(child.stderr);
-      return JSON.parse(child.stdout);
-    };
+    const script = [
+      'import json, sys',
+      'from pathlib import Path',
+      'from backend.core.agent.memory import MemoryStore',
+      'from backend.handlers import agent_internal',
+      'with_store = MemoryStore(Path(sys.argv[1]))',
+      'agent_internal._memory = lambda: with_store',
+      'def send_response(result, request_id, error=None):',
+      '    payload = {"id": request_id, "result": result} if error is None else {"id": request_id, "error": error}',
+      '    sys.stdout.write(json.dumps(payload) + "\\n")',
+      '    sys.stdout.flush()',
+      'for line in sys.stdin:',
+      '    request = json.loads(line)',
+      '    try:',
+      '        method, params = request["method"], request["params"]',
+      '        if method == "test_remember":',
+      '            message_id = params.get("context", {}).get("memory_message_id")',
+      '            result = with_store.remember(params["session_id"], params["params"], message_id=message_id)',
+      '        else:',
+      '            result = agent_internal.HANDLERS[method](params)',
+      '        send_response(result, request["id"])',
+      '    except Exception as error:',
+      '        send_response(None, request["id"], error=str(error))',
+      'with_store.close()',
+    ].join('\n');
     const requests = [];
     const { fauxProvider } = await import('@earendil-works/pi-ai');
     const faux = fauxProvider();
     const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
     const dbPath = path.join(dir, 'agent.sqlite');
     let selections = 0;
-    const memoryBridge = (method, params) => {
+    const memoryBridge = async (method, params) => {
       if (method === 'agent_internal_tools') return bridge(method, params).then((result) => ({
         ...result, tools: [...result.tools, {
           name: 'memory_remember', kind: 'backend', module: 'agent', description: 'Guarda un recuerdo',
@@ -963,7 +1036,7 @@ async function main() {
         }],
       }));
       if (method === 'agent_internal_dispatch' && params.name === 'memory_remember')
-        return { result: JSON.stringify({ remembered: memoryBackend('test_remember', params) }) };
+        return { result: JSON.stringify({ remembered: await memoryBackend('test_remember', params) }) };
       if (method === 'agent_internal_memory_context') selections++;
       return ['agent_internal_memory_revision', 'agent_internal_memory_context', 'agent_internal_memory_consulted'].includes(method)
         ? memoryBackend(method, params)
@@ -973,35 +1046,40 @@ async function main() {
       await runtime.open({ dir, storage: await openNodeSqliteStorage(dbPath), bridge: memoryBridge, skipImport: true });
       runtime._internal._providerOverrides.set('faux', faux.provider);
     };
-    await open();
-    const { profile } = await runtime.handlers.agent_profile_save({
-      name: 'Bot de prueba',
-      instructions: 'Ayuda al usuario',
+    const python = startPythonProbe('El backend de memoria', script, {
+      args: [dir],
+      env: { LOCALAPPDATA: dir, XDG_DATA_HOME: dir, PYTHONUTF8: '1' },
     });
-    const create = () =>
-      runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
-    const send = async (session, content, respond = () => 'Recibido') => {
-      faux.setResponses([
-        (context) => {
-          requests.push(context);
-          return fauxAssistantMessage(respond(context));
-        },
-      ]);
-      await runtime.handlers.agent_message_send({ session_id: session.id, content });
-      assert(await waitIdle(session.id, 45000), 'termina el turno de la regresión de memoria');
-    };
+    const memoryBackend = (method, params = {}) => python.request({ method, params });
     try {
+      await open();
+      const { profile } = await runtime.handlers.agent_profile_save({
+        name: 'Bot de prueba',
+        instructions: 'Ayuda al usuario',
+      });
+      const create = () =>
+        runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+      const send = async (session, content, respond = () => 'Recibido') => {
+        faux.setResponses([
+          (context) => {
+            requests.push(context);
+            return fauxAssistantMessage(respond(context));
+          },
+        ]);
+        await runtime.handlers.agent_message_send({ session_id: session.id, content });
+        assert(await waitIdle(session.id, 45000), 'termina el turno de la regresión de memoria');
+      };
       const { session: source } = await create();
       const fact = 'El código de San Martín es SM-17';
       await send(source, fact);
       const origin = await require('../electron/agent-memory-jobs').rememberSource(source.id, fact);
       assert(origin?.memory_message_id, 'el contenido se verifica contra el mensaje original');
-      memoryBackend('agent_internal_memory_capture', {
+      await memoryBackend('agent_internal_memory_capture', {
         session_id: source.id,
         facts: [{ title: 'San Martín', content: fact, message_id: origin.memory_message_id }],
         up_to_ts: Date.now(),
       });
-      const { items: [item] } = memoryBackend('agent_memory_list', {});
+      const { items: [item] } = await memoryBackend('agent_memory_list', {});
       assert(item.profile_id === profile.id, 'el almacén guarda SM-17 para el Bot de origen');
       const { session: other } = await create();
       await send(other, 'Hablemos del clima');
@@ -1102,10 +1180,10 @@ async function main() {
       await consulted({ id: item.id, version: 2, action: 'disable' });
       await send(other, 'Verifica el código de San Martín');
       assert(!JSON.stringify(requests.at(-1)).includes('SM-21'), 'desactivar desde la respuesta surte efecto en el siguiente turno');
-      memoryBackend('agent_memory_update', { id: item.id, action: 'enable' });
+      await memoryBackend('agent_memory_update', { id: item.id, action: 'enable' });
       await send(other, 'Verifica el código de San Martín');
       assert(JSON.stringify(requests.at(-1)).includes('SM-21'), 'reactivar en Memoria devuelve el dato');
-      memoryBackend('agent_memory_delete', { id: item.id });
+      await memoryBackend('agent_memory_delete', { id: item.id });
       const deleted = (await consulted()).items[0];
       assert(deleted.version === 1 && !deleted.text && !deleted.title && !deleted.current && !deleted.message_origin,
         'la consulta histórica conserva la referencia y no reconstruye el recuerdo borrado');
@@ -1128,7 +1206,7 @@ async function main() {
       const state = runtime._internal.state();
       for (const [index, report] of reports.entries()) {
         await send(report.session, `Para ${report.title} usamos ${report.code}. ${report.decision}.`);
-        memoryBackend('agent_internal_memory_capture', {
+        await memoryBackend('agent_internal_memory_capture', {
           session_id: report.session.id,
           facts: [{ title: `Plantilla ${report.title}`, content: `Usamos la plantilla ${report.code}` }],
           up_to_ts: Date.now(),
@@ -1170,11 +1248,12 @@ async function main() {
       });
       assert(await waitIdle(resumed.id, 45000), 'termina el encargo puntual con intento de guardar la preferencia');
       assert((await lastAnswer()) === 'Usaré T-9 en este encargo.', 'la petición puntual gana en el turno actual');
-      const stored = memoryBackend('agent_memory_list', {});
+      const stored = await memoryBackend('agent_memory_list', {});
       assert(!stored.items.some((entry) => entry.content?.includes('T-9')), 'el encargo puntual no crea una memoria global');
       const permanent = stored.items.find((entry) => entry.content === 'La unidad de inspección es Central');
       assert(!!permanent?.source.message_id, 'el hecho duradero sí se guarda con su cita');
     } finally {
+      await python.close();
       await runtime.shutdown();
       if (previousTurnLog === undefined) delete process.env.TURN_LOG_PATH;
       else process.env.TURN_LOG_PATH = previousTurnLog;
@@ -1319,17 +1398,28 @@ async function main() {
 
   {
     const { fauxProvider } = await import('@earendil-works/pi-ai');
+    const estimator = await import('@earendil-works/pi-ai/utils/estimate');
+    const { estimateRequest, requestBudget } = require('../electron/agent-request-budget');
     const { bridge, state } = makeBridge();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-routing-'));
     const primary = fauxProvider();
-    const backup = fauxProvider({ provider: 'secondary' });
+    const backup = fauxProvider({ provider: 'secondary', models: [{ id: 'faux-1', contextWindow: 20000, maxTokens: 512 }] });
     const backups = [{ provider: 'secondary', model: backup.getModel().id }];
     const fields = { name: 'Ruta', instructions: 'Responde al usuario', tools: null };
+    const current = 'Continúa el informe con mi plantilla';
+    const withdrawnTitle = 'expediente reservado';
+    const fingerprint = require('node:crypto').createHash('sha256').update(withdrawnTitle).digest('hex');
+    const routingBridge = async (method, params) => {
+      const result = await bridge(method, params);
+      return method === 'agent_internal_memory_context' && params.text === current
+        ? { ...result, withdrawn: [`2:${fingerprint}`] }
+        : result;
+    };
     const fail = (status) => fauxAssistantMessage([], { stopReason: 'error', errorMessage: `${status} Servicio agotado` });
     const open = async () => {
       runtime._internal._providerOverrides.set('faux', primary.provider);
       runtime._internal._providerOverrides.set('secondary', backup.provider);
-      await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true,
+      await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge: routingBridge, skipImport: true,
         retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 } });
     };
     try {
@@ -1360,6 +1450,47 @@ async function main() {
       await sending;
       assert(state.dispatches.filter((item) => item.method === 'db_clear').length === 1 && backup.state.callCount === 1,
         '429 después de un efecto no cambia de modelo ni repite la herramienta');
+
+      const oldReply = 'Detalle del informe anterior. '.repeat(620);
+      primary.setResponses(Array.from({ length: 3 }, () => fauxAssistantMessage(oldReply)));
+      for (let index = 0; index < 3; index++) await send(`Guarda el informe ${index}`);
+      const requests = [];
+      const capture = (reply) => (context, options, _state, model) => {
+        const input = estimateRequest(context, estimator);
+        const budget = requestBudget(model.contextWindow, options.maxTokens ?? model.maxTokens);
+        requests.push({ input, budget, messages: context.messages });
+        return input <= budget ? reply : fail(400);
+      };
+      const { shared, sessions } = require('../electron/agent-shared');
+      const { conversationId } = (await sessions())[session.id];
+      primary.setResponses([capture(fail(503)), capture(fail(503))]);
+      backup.setResponses([
+        (...args) => {
+          const turn = shared.turns.get(conversationId);
+          turn.sincePlan = 5;
+          turn.remaining = [withdrawnTitle];
+          turn.planNext = withdrawnTitle;
+          return capture(fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' }))(...args);
+        },
+        (...args) => {
+          shared.turns.get(conversationId).remaining = null;
+          return capture(fauxAssistantMessage('Informe continuado'))(...args);
+        },
+      ]);
+      assert((await send(current)).content === 'Informe continuado', 'el respaldo de ventana menor completa el mismo turno');
+      const [initial, retried, fallback, nextRound] = requests;
+      assert(initial && retried && fallback && nextRound && requests.length === 4 && initial.input === retried.input &&
+        initial.input > fallback.budget && fallback.input <= fallback.budget && nextRound.input <= nextRound.budget,
+        'el principal conserva el contexto y el respaldo lo ajusta en cada ronda');
+      assert([fallback, nextRound].every((request) => request && request.messages.some((message) =>
+        message.role === 'user' && Array.isArray(message.content) &&
+        message.content[0].text === current && message.content.some((part) => part.text.includes('Plantilla — usa la B')))),
+        'el respaldo conserva el encargo y la memoria vigente incluso después de usar una herramienta');
+      const nextPayload = JSON.stringify(nextRound?.messages || []);
+      assert(nextPayload.includes('sin actualizar task_plan') && nextPayload.includes('[recuerdo no disponible]') &&
+        !nextPayload.includes(withdrawnTitle), 'el aviso del plan omite el recuerdo retirado también en el respaldo');
+      assert((await runtime.handlers.agent_messages_list({ session_id: session.id })).messages.filter((message) =>
+        message.content === oldReply).length === 3, 'ajustar el envío al respaldo conserva el historial íntegro');
 
       await runtime.shutdown();
       await open();
@@ -2648,122 +2779,47 @@ async function main() {
 
   {
     const { bridge } = makeBridge();
-    let seen = '';
     let requests = 0;
-    const dispatchedQuestions = [];
-    const onboardingBridge = async (method, params) => {
-      const result = await bridge(method, params);
-      if (method === 'agent_internal_dispatch' && params.name === 'ask_user') {
-        dispatchedQuestions.push(params.params.questions.map(({ id }) => id));
-      }
-      if (method === 'agent_internal_tools') {
-        result.tools.push({
-          name: 'ask_user',
-          kind: 'backend',
-          module: 'documents',
-          gated: false,
-          inputSchema: { type: 'object', properties: {} },
-        });
-      }
-      return result;
-    };
-    const purpose = { id: 'proposito', prompt: '¿Para qué te gustaría usar este agente principalmente?' };
-    const preferences = { id: 'preferencias', prompt: '¿Cómo prefieres que trabaje contigo?' };
-    const ask = (...questions) => fauxToolCall('ask_user', { questions });
-    const introduction = '¡Hola! Soy Revisor interactivo.';
-    const introduce = (context) => {
-      requests += 1;
-      seen = JSON.stringify(context.messages);
-      return requests === 1
-        ? fauxAssistantMessage([{ type: 'text', text: introduction }, ask(purpose, preferences)], { stopReason: 'toolUse' })
-        : fauxAssistantMessage(introduction);
-    };
-    const faux = await openFaux([
-      introduce,
-      fauxAssistantMessage([ask(purpose), ask(preferences)], { stopReason: 'toolUse' }),
-      fauxAssistantMessage([ask(preferences)], { stopReason: 'toolUse' }),
-      fauxAssistantMessage('Gracias por tus respuestas.'),
-      introduce,
-    ], onboardingBridge);
-    const { profile } = await runtime.handlers.agent_profile_save({
-      name: 'Revisor interactivo',
-      instructions: '',
-      tools: ['ask_user'],
-    });
-    assert(profile.instructions === '', 'el agente se guarda sin instrucciones permanentes');
-    const { session } = await runtime.handlers.agent_session_create({
-      provider: 'faux',
-      model: 'faux-1',
-      profile_id: profile.id,
-    });
-    assert(await waitFor(() => seen), 'el agente sin instrucciones arranca solo');
-    assert(await waitIdle(session.id), 'la presentación inicial termina');
-    deepStrictEqual(dispatchedQuestions, [['proposito'], ['preferencias']],
-      'la presentación solo despacha una pregunta por ronda aunque el modelo las agrupe');
+    await openFaux([
+      () => {
+        requests += 1;
+        return fauxAssistantMessage('Hola.');
+      },
+    ], bridge);
+    const { profile } = await runtime.handlers.agent_profile_save({ name: 'Revisor interactivo', instructions: '', tools: null });
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    assert(await waitIdle(session.id), 'el chat del agente nuevo queda listo');
+    assert(requests === 0, 'un agente guardado no arranca una presentación conversada: la hace la pantalla de bienvenida');
     assert(
-      seen.includes('¿Para qué te gustaría usar este agente principalmente?') &&
-        seen.includes('Programar y desplegar proyectos') &&
-        seen.includes('Organizar archivos y documentos') &&
-        seen.includes('Investigar y resumir información') &&
-        seen.includes('Automatizar tareas repetitivas') &&
-        seen.includes('Otra cosa'),
-      'el onboarding pregunta el propósito con opciones interactivas',
+      (await runtime.handlers.agent_messages_list({ session_id: session.id })).messages.length === 0,
+      'la conversación nueva abre vacía para mostrar la bienvenida',
     );
-    assert(
-      seen.includes('ask_user') &&
-        seen.includes('profile_onboarding_save') &&
-        seen.includes('confirmación explícita') &&
-        seen.includes('USER.md'),
-      'el onboarding usa la tarjeta de preguntas y prepara el guardado confirmado',
-    );
-    const transcript = await runtime.handlers.agent_messages_list({ session_id: session.id });
-    assert(
-      !transcript.messages.some((message) => message.role === 'user'),
-      'el arranque automático no aparece como un mensaje escrito por el usuario',
-    );
-    assert(
-      transcript.messages.some(
-        (message) => message.role === 'assistant' && message.content.includes('Revisor interactivo'),
-      ),
-      'el agente se presenta en la conversación nueva',
-    );
-    assert(requests === 1, 'la primera conversación lanza una sola presentación');
-    assert(!(await runtime.handlers.agent_profiles_list({})).profiles[0].onboarded_at,
-      'presentar al agente no completa su configuración');
-    const { session: retry } = await runtime.handlers.agent_session_create({
-      provider: 'faux',
-      model: 'faux-1',
-      profile_id: profile.id,
+    let rejected = '';
+    try {
+      await runtime.handlers.agent_profile_onboard({
+        id: profile.id,
+        identity: { name: profile.name, role: 'Revisor', tone: 'Directo' },
+        user: `token=${'x'.repeat(20)}`,
+      });
+    } catch (error) {
+      rejected = error.message;
+    }
+    assert(/secreto/.test(rejected), 'la bienvenida rechaza preferencias con secretos');
+    const { profile: onboarded } = await runtime.handlers.agent_profile_onboard({
+      id: profile.id,
+      identity: { name: profile.name, role: 'Revisor de código', tone: 'Directo y cercano' },
+      user: ['- Idioma: Español', '- Zona horaria: America/Lima'].join('\n'),
+      description: 'Revisa los cambios y propone correcciones.',
+      starter: 'Revisa los cambios de mi rama actual.',
     });
-    assert(await waitFor(() => requests === 2), 'el segundo chat retoma una presentación sin confirmar');
-    assert(await waitIdle(retry.id), 'la presentación retomada termina');
-    const { toolEnabled } = require('../electron/agent-tool-registry');
-    const { ctx } = require('../electron/agent-shared');
-    assert(await toolEnabled(retry.id, 'profile_onboarding_save', ctx()), 'la lista limitada permite guardar la presentación pendiente');
-    const { saveSessionOnboarding } = require('../electron/agent-profiles');
-    await saveSessionOnboarding(retry.id, {
-      confirmed: true,
-      identity: { name: profile.name, role: 'Revisor', tone: 'Claro' },
-      user: 'Prefiere informes breves',
-    });
-    assert(!(await toolEnabled(retry.id, 'profile_onboarding_save', ctx())), 'el guardado excepcional se cierra tras completar la presentación');
-    const { session: confirmed } = await runtime.handlers.agent_session_create({
-      provider: 'faux',
-      model: 'faux-1',
-      profile_id: profile.id,
-    });
-    assert(await waitIdle(confirmed.id), 'el chat del perfil confirmado está listo');
+    assert(onboarded.onboarded_at && /Rol: Revisor de código/.test(onboarded.identity), 'la bienvenida guarda IDENTITY');
+    assert(/America\/Lima/.test(onboarded.user), 'la bienvenida guarda USER');
     assert(
-      (await runtime.handlers.agent_messages_list({ session_id: confirmed.id })).messages.length === 0,
-      'el perfil confirmado abre sin repetir la presentación',
+      onboarded.description === 'Revisa los cambios y propone correcciones.' && onboarded.starter === 'Revisa los cambios de mi rama actual.',
+      'la bienvenida rellena la descripción y el mensaje inicial vacíos',
     );
-    faux.setResponses([
-      fauxAssistantMessage([ask(purpose, preferences)], { stopReason: 'toolUse' }),
-      fauxAssistantMessage('Gracias.'),
-    ]);
-    await runtime.handlers.agent_message_send({ session_id: confirmed.id, content: 'Pide los datos juntos' });
-    assert(await waitIdle(confirmed.id), 'la conversación normal permite responder un grupo');
-    deepStrictEqual(dispatchedQuestions.at(-1), ['proposito', 'preferencias']);
+    const listed = (await runtime.handlers.agent_profiles_list({})).profiles.find((item) => item.id === profile.id);
+    assert(listed.onboarded_at === onboarded.onboarded_at, 'la lista de agentes refleja la presentación guardada');
     await runtime.shutdown();
   }
 
@@ -3281,7 +3337,7 @@ async function main() {
   }
   {
     const calls = [];
-    const fakeBrowser = {
+    runtime._internal.shared.browser = {
       state: () => ({ open: false, user_control: false }),
       dock: (bounds) => {
         calls.push(['dock', bounds]);
@@ -3310,7 +3366,7 @@ async function main() {
         return { engine: { id: engine, label: 'Google Chrome' } };
       },
     };
-    const handle = (params) => require('../electron/agent-browser').browserAction(params, fakeBrowser);
+    const handle = runtime.handlers.agent_browser;
     assert((await handle({ action: 'state' })).open === false, 'agent_browser devuelve el estado del navegador');
     assert(
       (await handle({ action: 'bounds', bounds: { x: 1, y: 2, width: 300, height: 200 } })).docked === true,
@@ -3354,7 +3410,7 @@ async function main() {
           action: 'bounds',
           bounds: null,
         });
-        hidden = response.docked === false;
+        hidden = response.handled && response.result.docked === false;
       } catch {}
       assert(hidden, 'salir de Agent retira el navegador sin inicializar el motor de conversaciones');
       let needsRuntime = false;
@@ -3367,6 +3423,7 @@ async function main() {
     } finally {
       runtime.open = open;
     }
+    runtime._internal.shared.browser = undefined;
   }
   for (const name of INTERNAL_RPCS) {
     assert(INTERNAL_SET.has(name), `${name} es internal:true`);
@@ -3766,9 +3823,14 @@ async function main() {
       tools: [],
     });
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
-    const content = 'Colabora @Investigador con @"Revisor de PDFs" y consulta @sellador';
+    const content = `Colabora @bot:${researcher.id} con @"Revisor de PDFs" y consulta @sellador`;
     const response = await runtime.handlers.agent_message_send({ session_id: session.id, content });
     assert(await waitIdle(session.id), 'la colaboración mencionada termina');
+    assert(
+      (await runtime.handlers.agent_sessions_list()).sessions.find((item) => item.id === session.id).title ===
+        'Colabora @Investigador con @"Revisor de PDFs" y consulta @se',
+      'el título muestra el nombre del bot mencionado, no su identificador',
+    );
     assert(
       response.mentions.modules.join() === 'sellador' && response.mentions.unknown.length === 0,
       'los bots se resuelven aparte y se conservan las menciones de módulos',
@@ -4188,6 +4250,29 @@ async function main() {
     assert(await waitIdle(session.id), 'termina el turno sin raíz');
     assert(seen[3].includes('Sin carpeta de trabajo activa'), 'el siguiente turno deja de usar una raíz desactivada');
     runtime._internal.shared.dialog = null;
+    await runtime.shutdown();
+  }
+
+  {
+    const { bridge, state } = makeBridge();
+    const seen = [];
+    const reply = (context) => {
+      seen.push(JSON.stringify(context.messages));
+      return fauxAssistantMessage('ok');
+    };
+    await openFaux([reply, reply], bridge);
+    const design = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    state.designBySession.set(design.session.id, 'Landing X');
+    await runtime.handlers.agent_message_send({ session_id: design.session.id, content: 'crea una landing' });
+    assert(await waitIdle(design.session.id), 'termina el turno de Design');
+    assert(
+      seen[0].includes('proyecto de Design «Landing X»') && seen[0].includes('design_board_write'),
+      'una conversación de Design dibuja en su lienzo',
+    );
+    const plain = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_message_send({ session_id: plain.session.id, content: 'crea una landing' });
+    assert(await waitIdle(plain.session.id), 'termina el turno normal');
+    assert(!seen[1].includes('proyecto de Design'), 'el resto de conversaciones no recibe la nota de Design');
     await runtime.shutdown();
   }
 
@@ -4874,7 +4959,7 @@ async function main() {
         fauxAssistantMessage('segundo encargo'),
       ],
       async (method, params) => {
-        if (method === 'agent_internal_approvals_deny_session' && failDenial) {
+        if (method === 'agent_internal_approval_decide' && params.source === 'cancel' && failDenial) {
           failDenial = false;
           throw new Error('No se pudo rechazar la aprobación');
         }
@@ -4897,7 +4982,7 @@ async function main() {
       failed = err;
     }
     assert(!!failed, 'se informa de un fallo al desbloquear la corrección admitida');
-    const retried = await runtime.handlers.agent_message_send(correction);
+    const retried = await runtime.handlers.agent_message_send({ ...correction, correction: false });
     assert(
       retried.duplicate && (await waitIdle(session.id)) && sawCorrection,
       'el reintento desbloquea la corrección ya admitida sin duplicarla',
@@ -6573,33 +6658,31 @@ async function main() {
         fauxAssistantMessage([fauxToolCall('write_effect', { path: 'informe.txt' })], { stopReason: 'toolUse' }),
         fauxAssistantMessage([fauxToolCall('write_effect', { path: 'anexo.txt' })], { stopReason: 'toolUse' }),
         fauxAssistantMessage('Listo, informe escrito.'),
-        fauxAssistantMessage([fauxToolCall('read_check', { path: 'informe.txt' })], { stopReason: 'toolUse' }),
-        fauxAssistantMessage('Verificado: el informe contiene los datos.'),
+        fauxAssistantMessage('Esta respuesta no debe pedirse.'),
       ],
       verifyBridge,
     );
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'escribe el informe' });
-    assert(await waitIdle(session.id), 'el turno con verificación de cierre termina');
+    assert(await waitIdle(session.id), 'el turno con cierre sin observar termina');
     const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
     const texts = listed.messages.filter((m) => m.role === 'assistant').map((m) => m.content);
     assert(
-      !texts.includes('Listo, informe escrito.') && texts.at(-1).startsWith('Verificado:'),
-      'el chat muestra solo el cierre verificado',
+      texts.at(-1).startsWith('Listo, informe escrito.') && texts.at(-1).includes('No volví a comprobar el resultado'),
+      'la respuesta ya mostrada se conserva y avisa de que no se volvió a comprobar',
     );
     assert(
       listed.messages.filter((m) => m.role === 'user').length === 1,
-      'la verificación de cierre no aparece como mensaje del usuario',
+      'no se inyecta una comprobación como mensaje del usuario',
     );
-    assert(faux.getPendingResponseCount() === 0, 'la verificación de cierre se pide una sola vez');
+    assert(faux.getPendingResponseCount() === 1, 'el modelo no reescribe la respuesta que el usuario ya vio');
     assert(await waitFor(() => released.length === 1), 'el navegador se libera al terminar el turno');
     assert(released[0] === session.id, 'se libera el navegador de esta conversación');
 
     faux.setResponses([
       fauxAssistantMessage([fauxToolCall('write_effect', { path: 'informe.txt' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage([fauxToolCall('write_effect', { path: 'anexo.txt' })], { stopReason: 'toolUse' }),
-      fauxAssistantMessage('Informe escrito.'),
       fauxAssistantMessage('Informe entregado.'),
     ]);
     const { session: resumed } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
@@ -6613,7 +6696,7 @@ async function main() {
     assert(await waitIdle(resumed.id), 'el turno reanudado termina sin volver a observar');
     const delivered = await runtime.handlers.agent_messages_list({ session_id: resumed.id });
     assert(
-      delivered.messages.at(-1).content === 'Informe entregado.' && !delivered.can_resume && !delivered.resumable,
+      delivered.messages.at(-1).content.startsWith('Informe entregado.') && !delivered.can_resume && !delivered.resumable,
       'una entrega final borra la continuación aunque las últimas acciones no se observaran',
     );
     browserRelease.mock.restore();
@@ -7931,6 +8014,11 @@ async function main() {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const { dispatchApproved } = require('../electron/agent-tool-dispatch');
     const checkDispatchBackoff = async (startDispatch) => {
+      // La cadencia que se verifica es la de producción (400ms): se anula la
+      // compresión del sondeo solo dentro de esta prueba, que corre con
+      // temporizadores falsos y no paga el coste en pared.
+      const compressedPoll = process.env.ANTARES_DISPATCH_POLL_MS;
+      delete process.env.ANTARES_DISPATCH_POLL_MS;
       mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
       try {
         const waiting = startDispatch();
@@ -7955,6 +8043,7 @@ async function main() {
         return await waiting;
       } finally {
         mock.timers.reset();
+        if (compressedPoll !== undefined) process.env.ANTARES_DISPATCH_POLL_MS = compressedPoll;
       }
     };
     for (const outcome of ['complete', 'error', 'abort', 'between']) {
@@ -8010,8 +8099,6 @@ async function main() {
   }
 
   {
-    const { spawn } = require('node:child_process');
-    const { createInterface } = require('node:readline');
     const script = String.raw`
 import json
 import sys
@@ -8073,62 +8160,10 @@ for line in sys.stdin:
     except Exception as error:
         send_response(None, request["id"], error=str(error))
 `;
-    const child = spawn(
-      'uv',
-      [
-        'run',
-        '--project',
-        path.resolve(__dirname, '..'),
-        '--locked',
-        '--extra',
-        'dev',
-        'python',
-        '-u',
-        '-c',
-        script,
-      ],
-      {
-        cwd: path.resolve(__dirname, '..'),
-        windowsHide: true,
-        env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
-      },
-    );
-    const pending = new Map();
-    let sequence = 0;
-    let stderr = '';
-    child.stderr.on('data', (chunk) => {
-      stderr = (stderr + chunk).slice(-2000);
+    const python = startPythonProbe('El bridge Python', script, {
+      env: { PYTHONDONTWRITEBYTECODE: '1' },
     });
-    const closed = new Promise((resolve) => child.once('close', resolve));
-    const failPending = (error) => {
-      for (const waiter of pending.values()) {
-        clearTimeout(waiter.timer);
-        waiter.reject(error);
-      }
-      pending.clear();
-    };
-    child.on('error', failPending);
-    child.on('close', () => failPending(new Error(`El bridge Python terminó: ${stderr}`)));
-    const lines = createInterface({ input: child.stdout });
-    lines.on('line', (line) => {
-      const response = JSON.parse(line);
-      const waiter = pending.get(response.id);
-      if (!waiter) return;
-      pending.delete(response.id);
-      clearTimeout(waiter.timer);
-      if (response.error) waiter.reject(new Error(response.error));
-      else waiter.resolve(response.result);
-    });
-    const rpc = (method, params = {}) =>
-      new Promise((resolve, reject) => {
-        const id = ++sequence;
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          reject(new Error(`Timeout del bridge de prueba: ${method}; ${stderr}`));
-        }, 30_000);
-        pending.set(id, { resolve, reject, timer });
-        child.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
-      });
+    const rpc = (method, params = {}) => python.request({ method, params });
     try {
       const { bridge } = makeBridge();
       const delegated = [];
@@ -8238,11 +8273,7 @@ for line in sys.stdin:
       assert(state.cancellations === 1, 'Detener envía una cancelación al subagente real');
     } finally {
       await runtime.shutdown();
-      child.stdin.end();
-      const timer = setTimeout(() => child.kill(), 3000);
-      await closed;
-      clearTimeout(timer);
-      lines.close();
+      await python.close();
     }
   }
 

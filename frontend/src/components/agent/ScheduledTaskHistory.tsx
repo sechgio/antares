@@ -21,17 +21,6 @@ const RUN_LABELS: Record<AgentTaskRun['status'], string> = {
   blocked: 'Bloqueado',
 };
 
-export const TASK_STATUS_CLASSES: Record<AgentTaskStatus, string> = {
-  pending: 'bg-[color-mix(in_srgb,var(--accent-primary)_10%,transparent)] text-[var(--accent-text)]',
-  delivering: 'bg-[color-mix(in_srgb,var(--accent-yellow)_14%,transparent)] text-[var(--accent-yellow)]',
-  delivered: 'bg-[color-mix(in_srgb,var(--accent-green)_12%,transparent)] text-[var(--accent-green)]',
-  cancelled: 'bg-[var(--bg-input)] text-[var(--text-muted)]',
-  uncertain: 'bg-[color-mix(in_srgb,var(--accent-red)_10%,transparent)] text-[var(--accent-red)]',
-  needs_input: 'bg-[color-mix(in_srgb,var(--accent-yellow)_14%,transparent)] text-[var(--accent-yellow)]',
-  blocked: 'bg-[color-mix(in_srgb,var(--accent-red)_10%,transparent)] text-[var(--accent-red)]',
-  to_verify: 'bg-[color-mix(in_srgb,var(--accent-green)_12%,transparent)] text-[var(--accent-green)]',
-};
-
 export const STOP_EFFECT_LABELS: Record<AgentRunEffect, string> = {
   applied: 'Una herramienta ya informó que aplicó cambios. Revisa el resultado antes de repetir la corrida.',
   none: 'La corrida se detuvo sin aplicar cambios.',

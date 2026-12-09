@@ -14,6 +14,7 @@ from backend.handlers.common import (
     require_update_payload,
     resolve_payload_or_store,
     update_item_or_raise,
+    with_locale,
 )
 
 
@@ -35,6 +36,9 @@ def _summary(report: dict[str, Any]) -> dict[str, Any]:
         },
         "status": report.get("status", "draft"),
     }
+
+
+@with_locale
 def informes_v2_list(params: dict[str, Any]) -> dict[str, Any]:
     status = str(params.get("status") or "").strip()
     query = str(params.get("q") or "").strip().lower()
@@ -55,21 +59,39 @@ def informes_v2_list(params: dict[str, Any]) -> dict[str, Any]:
         reports = [report for report in store.get_all() if matches(report)]
     reports.sort(key=lambda r: int(r["metadata"].get("informe_id", 0)))
     return {"items": reports, "total": len(reports)}
+
+
+@with_locale
 def informes_v2_get(params: dict[str, Any]) -> dict[str, Any]:
     report_id = get_item_id(params)
     return {"item": get_item_or_raise(_db(), report_id, "Informe no encontrado")}
+
+
+@with_locale
 def informes_v2_create(params: dict[str, Any]) -> dict[str, Any]:
     created = create_report_from_params(_db(), params, "report")
     return {"success": True, "item": created}
+
+
+@with_locale
 def informes_v2_update(params: dict[str, Any]) -> dict[str, Any]:
     report_id, report = require_update_payload(params, "report")
     return {"success": True, "item": update_item_or_raise(_db(), report_id, report)}
+
+
+@with_locale
 def informes_v2_delete(params: dict[str, Any]) -> dict[str, Any]:
     report_id = get_item_id(params)
     delete_item_or_raise(_db(), report_id, "Informe no encontrado")
     return {"success": True, "deleted_id": report_id}
+
+
+@with_locale
 def informes_v2_clear(params: dict[str, Any]) -> dict[str, Any]:
     return clear_store(_db(), "informes")
+
+
+@with_locale
 def informes_v2_import_file(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.informes_v2.importer import import_reports_from_bytes
 
@@ -79,6 +101,9 @@ def informes_v2_import_file(params: dict[str, Any]) -> dict[str, Any]:
         return import_reports_from_bytes(filename, content, plantilla)
 
     return import_into_store(_db(), params, importer, "informes importados")
+
+
+@with_locale
 def informes_v2_download_template(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.informes_v2.template_xlsx import build_template_xlsx_bytes
 
@@ -111,6 +136,9 @@ def _parse_images(params: dict[str, Any]) -> list[dict[str, str]] | None:
     if not isinstance(images, list):
         return None
     return _parse_image_items(images, allow_strings=True)
+
+
+@with_locale
 def informes_v2_render_html(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.informes_v2.rendering import render_report_html
 
@@ -124,6 +152,9 @@ def informes_v2_render_html(params: dict[str, Any]) -> dict[str, Any]:
         _parse_images(params),
     )
     return {"html": html, "filename": f"informe_v2_{report.get('id') or 'inline'}.pdf"}
+
+
+@with_locale
 def informes_v2_render_consolidated_html(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.informes_v2.rendering import render_consolidated_html
 

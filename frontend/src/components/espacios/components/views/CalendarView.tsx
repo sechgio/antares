@@ -17,8 +17,7 @@ import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import { Check, Plus } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import type { BoardColumn, Tarea, TareaStatus } from '../../types';
-import { toIsoDateLocal } from '../../../../utils/dates';
-import { localTodayString } from '../../utils/dates';
+import { localTodayString, toLocalDateString } from '../../utils/dates';
 import { computeTaskStats } from '../../utils/filters';
 import { columnIsDone, softSurface, statusAccent } from '../../utils/statusConfig';
 import { isOverdue } from '../../utils/filters';
@@ -42,7 +41,7 @@ function exclusiveEndIso(inclusiveEnd: string): string {
   const [y, m, d] = inclusiveEnd.split('-').map(Number);
   const date = new Date(y, (m ?? 1) - 1, d ?? 1);
   date.setDate(date.getDate() + 1);
-  return toIsoDateLocal(date);
+  return toLocalDateString(date);
 }
 
 function toEvent(tarea: Tarea, columns: BoardColumn[]): EventInput | null {
@@ -101,7 +100,7 @@ function renderEventContent(arg: EventContentArg) {
 
 function renderDayHeader(arg: DayHeaderContentArg) {
   const isWeek = arg.view.type === 'timeGridWeek';
-  const isToday = toIsoDateLocal(arg.date) === localTodayString();
+  const isToday = toLocalDateString(arg.date) === localTodayString();
 
   if (isWeek) {
     const weekday = WEEKDAY_LONG.format(arg.date);
@@ -148,12 +147,12 @@ export default function CalendarView({
       return;
     }
 
-    const start = toIsoDateLocal(event.start);
+    const start = toLocalDateString(event.start);
     let due = start;
     if (event.end) {
       const end = new Date(event.end);
       end.setDate(end.getDate() - 1);
-      due = toIsoDateLocal(end);
+      due = toLocalDateString(end);
     }
 
     if (onDatesChange) {
@@ -190,7 +189,7 @@ export default function CalendarView({
         return <span className="fc-day-num-hidden" aria-hidden />;
       }
 
-      const dateStr = toIsoDateLocal(arg.date);
+      const dateStr = toLocalDateString(arg.date);
       return (
         <div className="fc-day-cell-head">
           {(onAddTaskOnDate || onAddTask) && (

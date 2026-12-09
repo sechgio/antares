@@ -44,6 +44,7 @@
     "format:check": "node scripts/check-format.js",
     "typecheck:backend": "uv run --project . --locked --extra dev mypy --platform win32 backend",
     "typecheck:frontend": "cd frontend && bun check && bun check -p tsconfig.node.json",
+    "typecheck:frontend:tsc": "cd frontend && bun x tsc --noEmit",
     "audit:python": "uv run --project . --locked --extra dev python scripts/audit_python.py",
     "audit:node": "bun audit --omit=dev --audit-level=high && bun audit --cwd frontend --omit=dev --audit-level=high",
     "audit:node:dev": "bun audit --audit-level=high && bun audit --cwd frontend --audit-level=high",
@@ -90,17 +91,14 @@
     "ajv": "8.20.0",
     "electron-updater": "^6.8.9",
     "js-yaml": "^4.3.2",
-    "pdf-lib": "^1.17.1",
     "postal-mime": "4.2.1"
   },
   "overrides": {
     "vite": "^7.3.8",
     "tar": "8.0.5",
-    "dompurify": "^3.4.17",
     "js-yaml": "^4.3.2",
     "builder-util-runtime": "^9.7.0",
     "nanoid": "^3.3.18",
-    "shell-quote": "^1.12.0",
     "@electron/get": "^5.1.0"
   },
   "trustedDependencies": [

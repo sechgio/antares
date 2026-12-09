@@ -1,5 +1,5 @@
 'use strict';
-
+require('./helpers/agent-test-timing').useFastAgentTiming();
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -10,7 +10,14 @@ stubModule('electron/agent-cua.js', { TOOLS: new Map(), run: async () => ({}), a
 stubModule('electron/agent-browser.js', { ...require('../electron/agent-browser'), TOOLS: {} });
 const runtime = require('../electron/agent-runtime');
 const { conversation, ctx } = require('../electron/agent-shared');
-const { contextAnswer, until } = require('./helpers/agent-faux');
+
+async function until(check) {
+  const deadline = Date.now() + 10000;
+  while (!await check()) {
+    if (Date.now() > deadline) throw new Error('La condición no se cumplió a tiempo');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
 
 async function main() {
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
@@ -57,9 +64,13 @@ async function main() {
       if (method === 'agent_internal_dispatch_cancel') { state.cancelCalls = (state.cancelCalls || 0) + 1; return { cancelled: true }; }
       if (method === 'agent_internal_approval_ensure') return { approval: { id: 'save-approval', status: 'pending' } };
       if (method === 'agent_internal_approval_decide') return { approval: { id: 'save-approval', status: 'approved' } };
+      if (method === 'agent_internal_approvals_pending') return { approvals: [] };
       if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [] };
+      if (method === 'agent_internal_memory_context') return { context: '' };
       if (method === 'agent_internal_skill_resolve' && withSkill) return { skill: { id: 'skill-1', name: 'Auditar', notice: '' } };
-      return contextAnswer(method);
+      if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
+      if (method === 'agent_internal_activity') return { attention: {} };
+      throw new Error(`Puente inesperado: ${method}`);
     };
     runtime._internal._providerOverrides.set('faux', faux.provider);
     const open = async () => {

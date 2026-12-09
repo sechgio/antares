@@ -25,9 +25,20 @@ function parse(result: string | null | undefined): Record<string, unknown> | nul
   }
 }
 
+const connectionRequests = new WeakMap<AgentToolCall, ConnectionRequest | null>();
+
+export function readConnectionRequest(call: AgentToolCall): ConnectionRequest | null {
+  let request = connectionRequests.get(call);
+  if (request === undefined) {
+    request = parseConnectionRequest(call);
+    connectionRequests.set(call, request);
+  }
+  return request;
+}
+
 // La tarjeta aparece cuando el agente la pide con connection_request o cuando una herramienta
 // falla porque su app no está conectada o perdió la autorización.
-export function readConnectionRequest(call: AgentToolCall): ConnectionRequest | null {
+function parseConnectionRequest(call: AgentToolCall): ConnectionRequest | null {
   const result = parse(call.result);
   if (!result) return null;
   if (call.name === 'connection_request' && call.status === 'done') {
@@ -146,7 +157,12 @@ export function AgentConnectionRequestCard({
             onClick={() => onOpen?.(request.provider)}
             className={`${CATALOG_PILL} ${PILL_SOLID}`}
           >
-            {waiting ? 'Conectando…' : request.reauthorize ? 'Reconectar' : 'Conectar'}
+            <span className="inline-grid">
+              <span className={`col-start-1 row-start-1 ${waiting ? 'invisible' : ''}`} aria-hidden={waiting || undefined}>
+                {request.reauthorize ? 'Reconectar' : 'Conectar'}
+              </span>
+              <span className={`col-start-1 row-start-1 ${waiting ? '' : 'invisible'}`} aria-hidden={!waiting || undefined}>Conectando…</span>
+            </span>
           </button>
         </div>
       )}

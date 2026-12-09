@@ -6,6 +6,7 @@ import { computeTooltipPosition } from '../ui/HoverTooltip';
 import { BotAvatar } from './AgentAvatar';
 import SidebarItemMenu from './SidebarItemMenu';
 import type { useAgentSidebar } from './useAgentSidebar';
+import { prefetchTranscript } from './transcriptCache';
 
 type SidebarMenuProps = Omit<ComponentProps<typeof SidebarItemMenu>, 'className' | 'children'>;
 
@@ -20,6 +21,8 @@ export function SessionRow({
   onSelect: () => void;
   menu: SidebarMenuProps;
 }) {
+  const title = session.title.trim() || 'Conversación';
+  const prefetch = active ? undefined : () => prefetchTranscript(session.id);
   return (
     <SidebarItemMenu
       {...menu}
@@ -30,14 +33,16 @@ export function SessionRow({
       <button
         type="button"
         className={`flex h-full min-w-0 flex-1 items-center gap-1.5 text-left text-base leading-normal pr-6 ${active || menu.unread ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'} ${menu.unread ? 'font-medium' : ''}`}
-        title={session.title || 'Conversación'}
+        title={title}
         aria-current={active ? 'page' : undefined}
         onClick={onSelect}
+        onPointerEnter={prefetch}
+        onFocus={prefetch}
       >
         {session.last_error && (
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-yellow)]" title={session.last_error} />
         )}
-        <span className="truncate">{session.title || 'Conversación'}</span>
+        <span className="truncate">{title}</span>
         {menu.unread && (
           <span aria-hidden="true" className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[var(--accent-primary)]" />
         )}
@@ -77,7 +82,7 @@ export function SidebarSearch({
         />
         <button
           type="button"
-          className="flex size-5 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+          className="agent-search-clear flex size-5 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           aria-label="Cerrar búsqueda"
           onClick={() => {
             setSearch('');

@@ -79,14 +79,14 @@ it('abre direcciones desde la barra y permite tomar y devolver el control', asyn
   const input = screen.getByLabelText('Dirección del navegador del agente');
   fireEvent.change(input, { target: { value: 'example.com' } });
   await act(async () => { fireEvent.submit(input.closest('form')!); });
-  expect(call).toHaveBeenCalledWith('open', { url: 'example.com' });
+  expect(call).toHaveBeenCalledWith('open', { url: 'example.com', tab: 'agent' });
 
   fireEvent.click(screen.getByRole('button', { name: 'Más opciones del navegador' }));
   await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /Tomar el control/ })); });
-  expect(call).toHaveBeenCalledWith('control', { user: true });
+  expect(call).toHaveBeenCalledWith('control', { user: true, tab: 'agent' });
   expect(screen.getByRole('status')).toHaveTextContent('Tienes el control');
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Devolver' })); });
-  expect(call).toHaveBeenCalledWith('control', { user: false });
+  expect(call).toHaveBeenCalledWith('control', { user: false, tab: 'agent' });
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 
@@ -97,7 +97,7 @@ it('avisa de la espera humana y permite liberarla', async () => {
   const { unmount } = render(<AgentBrowserPanel onClose={vi.fn()} />);
   expect(await screen.findByText(/El agente espera porque usaste la página/)).toBeInTheDocument();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Permitir al agente' })); });
-  expect(call).toHaveBeenCalledWith('allow', {});
+  expect(call).toHaveBeenCalledWith('allow', { tab: 'agent' });
   unmount();
 });
 
@@ -117,6 +117,26 @@ it('toma el control y continúa en la pestaña del encargo', async () => {
 const tab = (id: string, extra: Partial<NonNullable<AgentBrowserState['tabs']>[number]> = {}) => ({
   id, label: id === 'agent' ? 'Agente' : 'Nueva pestaña', open: false, url: '', title: '', loading: false,
   can_go_back: false, can_go_forward: false, user_control: false, busy_until: 0, busy_reason: '' as const, active: false, ...extra,
+});
+
+it('devuelve el control a la conversación seleccionada', async () => {
+  const state: AgentBrowserState = {
+    ...base,
+    open: true,
+    active_tab: 'tab-2',
+    busy_reason: 'control',
+    tabs: [tab('agent', { label: 'Agente · Revisión', open: true }),
+      tab('tab-2', { label: 'Conciliación', role: 'conversation', open: true, active: true, busy_reason: 'control' })],
+  };
+  const call = vi.spyOn(agentApi, 'agentBrowser').mockImplementation(async (action, extra) => ({
+    ...state, user_control: extra?.user === true, busy_reason: action === 'control' && !extra?.user ? '' : 'control',
+  }));
+  render(<AgentBrowserPanel onClose={vi.fn()} />);
+  const take = await screen.findByRole('button', { name: 'Tomar el control' });
+  await act(async () => { fireEvent.click(take); });
+  expect(call).toHaveBeenCalledWith('control', { user: true, tab: 'tab-2' });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Continuar' })); });
+  expect(call).toHaveBeenCalledWith('control', { user: false, tab: 'tab-2' });
 });
 
 it('separa la pestaña fija del agente de las pestañas del usuario', async () => {

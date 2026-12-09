@@ -1,13 +1,13 @@
 import { lazy, memo, Suspense, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Maximize2 } from 'lucide-react';
-import CopyButton from './CopyButton';
+import { Check, Copy, Maximize2 } from 'lucide-react';
+import { writeClipboard } from './CopyButton';
 import Button from '../ui/Button';
 import MarkdownCodeBlock from './MarkdownCodeBlock';
 import MarkdownList from './MarkdownList';
 import MarkdownLink, { bareUrlLabel } from './MarkdownLink';
 import { TablePanel } from './PanelRenderer';
 import ErrorBoundary from '../ui/ErrorBoundary';
-import { httpsSource, referencesIn } from './markdownSyntax';
+import { httpsSource, NO_REFERENCES, referencesIn } from './markdownSyntax';
 import { parseBlocks, splitMarkdownBlocks, visibleBlocks } from './markdownBlocks';
 import { FilePreviewContext, localPreviewResource } from './filePreviewContext';
 
@@ -37,7 +37,7 @@ function VisualPlaceholder({ lang }: { lang: string }) {
 }
 
 const INLINE =
-  /(`[^`\n]+`|~~[^~\n]+~~|\*\*(?:\*[^*\n]+\*|[^*\n])+\*\*|(?<![\p{L}\p{N}_])__[^_\n]+__(?![\p{L}\p{N}_])|\*[^*\n]+\*|(?<![\p{L}\p{N}_])_[^_\n]+_(?![\p{L}\p{N}_])|\[[^\]\n]+\](?:\((?:<[^>\n]+>|[^)\s]+)\)|\[[^\]\n]*\])|https:\/\/[^\s<>`]*[^\s<>`.,;:!?'")\]*_~])/gu;
+  /(`[^`\n]+`|~~[^~\n]+~~|\*\*(?:\*[^*\n]+\*|[^*\n])+\*\*|(?<![\p{L}\p{N}_])__[^_\n]+__(?![\p{L}\p{N}_])|\*[^*\n]+\*|(?<![\p{L}\p{N}_])_[^_\n]+_(?![\p{L}\p{N}_])|\[[^\]\n]+\](?:\((?:<[^>\n]+>|[^)\s]+)\)|\[[^\]\n]*\])|https:\/\/[^\s<>`]*[^\s<>`.,;:!?'")\]*_~]|(?<![\p{L}\p{N}_@./:-])(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+(?:com|net|org|tv|io|app|dev|ai|gg|vip|info|edu|gov|es|mx|ar|cl|pe|co|uk|de|fr)(?![\p{L}\p{N}_@-])(?:\/[^\s<>`]*[^\s<>`.,;:!?'")\]*_~])?)/gu;
 
 const LINK_REFERENCE = /\[([^\]\n]+)\]\[([^\]\n]*)\]/;
 
@@ -123,6 +123,9 @@ function inline(text: string, keyPrefix: string, onPreview: ((resource: string) 
     } else if (token.startsWith('https://')) {
       const external = httpsSource(token);
       out.push(external ? <MarkdownLink key={key} href={external} label={bareUrlLabel(external)} /> : token);
+    } else if (/^[a-zA-Z0-9]/.test(token)) {
+      const external = httpsSource(`https://${token}`);
+      out.push(external ? <MarkdownLink key={key} href={external} label={token} /> : token);
     } else {
       out.push(<em key={key}>{inline(token.slice(1, -1), key, onPreview, references)}</em>);
     }
@@ -139,7 +142,12 @@ function plainCell(text: string): string {
     .replace(/[\t\r\n]+/g, ' ');
 }
 
-const LINK_CELL = /^\[[^\]\n]+\](\([^)\s]+\)|\[[^\]\n]+\])$/;
+const LINK_CELL = /^(?:\[[^\]\n]+\](\([^)\s]+\)|\[[^\]\n]+\])|(https:\/\/\S+))$/;
+
+function linkDestination(cell: string): string | undefined {
+  const match = LINK_CELL.exec(cell.trim());
+  return match?.[1] ?? (match?.[2] && `(${match[2]})`);
+}
 const TITLE_HEADER = /t[íi]tulo|nombre|title|name/i;
 const LINK_HEADER = /^(enlaces?|links?|urls?|ver|v[íi]deos?)$/i;
 const META_MAX_AVERAGE = 36;
@@ -191,9 +199,11 @@ export function tableColumnKinds(headers: string[], rows: string[][]): ('numeric
   });
 }
 
+const NO_COLUMNS: ReadonlyMap<string, string[]> = new Map();
+
 export function tableColumnsIn(text: string): ReadonlyMap<string, string[]> {
   const weights = new Map<string, number[]>();
-  if (!text.includes('|')) return new Map();
+  if (!text.includes('|')) return NO_COLUMNS;
   for (const block of parseBlocks(text)) {
     if (block.kind !== 'table') continue;
     const key = tableKey(block.headers);
@@ -208,6 +218,29 @@ export function tableColumnsIn(text: string): ReadonlyMap<string, string[]> {
     const total = values.reduce((sum, value) => sum + value, 0);
     return [key, values.map((value) => `${((value / total) * 100).toFixed(2)}%`)];
   }));
+}
+
+function CopyTableButton({ text, html }: { text: string; html: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      aria-label={copied ? 'Copiado' : 'Copiar tabla'}
+      title="Se pega en Excel con sus columnas"
+      onClick={() => {
+        void writeClipboard(text, html).then(() => {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+        }).catch(() => {});
+      }}
+      pending={copied}
+      pendingLabel={<><Check size={14} className="text-[var(--accent-green)]" />Copiado</>}
+    >
+      <Copy size={14} />
+      Copiar tabla
+    </Button>
+  );
 }
 
 function FittedTable({ table, stacked, cursor }: { table: ReactNode; stacked: () => ReactNode; cursor: ReactNode }) {
@@ -279,7 +312,7 @@ function MarkdownPart({ text, streaming, references, columns }: { text: string; 
               return (
                 <ul key={key} className="agent-link-list">
                   {completeRows.map((row, r) => {
-                    const destination = LINK_CELL.exec((row[layout.link] ?? '').trim())?.[1];
+                    const destination = linkDestination(row[layout.link] ?? '');
                     const title = plainCell(row[layout.title] ?? '').replace(/[[\]]/g, '') || plainCell(row[layout.link] ?? '');
                     const meta = layout.meta.map((n) => row[n]?.trim()).filter(Boolean);
                     return (
@@ -299,15 +332,7 @@ function MarkdownPart({ text, streaming, references, columns }: { text: string; 
               );
             }
             return (
-              <div key={key} className="group/table relative">
-                {clipboard && (
-                  <CopyButton
-                    text={clipboard.text}
-                    html={clipboard.html}
-                    label="Copiar tabla"
-                    className="absolute -right-1 -top-3 z-10 border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-sm group-hover/table:opacity-100"
-                  />
-                )}
+              <div key={key} className="agent-markdown-table-block">
                 <FittedTable
                   table={
                     <table className="w-full border-collapse text-left">
@@ -360,10 +385,15 @@ function MarkdownPart({ text, streaming, references, columns }: { text: string; 
                   }}
                   cursor={cursor}
                 />
-                {clipboard && block.rows.length > 8 && (
-                  <Button size="sm" variant="ghost" onClick={() => setExpandedTable(index)}>
-                    <Maximize2 size={14} /> Ampliar tabla
-                  </Button>
+                {clipboard && (
+                  <div className="agent-markdown-table-actions -ml-3 mt-1 flex items-center gap-1">
+                    <CopyTableButton text={clipboard.text} html={clipboard.html} />
+                    {block.rows.length > 8 && (
+                      <Button size="sm" variant="ghost" onClick={() => setExpandedTable(index)}>
+                        <Maximize2 size={14} /> Ampliar tabla
+                      </Button>
+                    )}
+                  </div>
                 )}
                 {expandedTable === index && (
                   <TablePanel props={{ title: 'Tabla de la respuesta', columns: block.headers.map(plainCell), rows: block.rows.map((row) => row.map(plainCell)) }}
@@ -438,7 +468,13 @@ function MessageMarkdown({ text, streaming = false }: { text: string; streaming?
     <div className="agent-markdown min-w-0">
       {parts
         ? parts.map((part, index) => (
-          <MemoMarkdownPart key={index} text={part} references={references} columns={columns} streaming={streaming && index === parts.length - 1} />
+          <MemoMarkdownPart
+            key={index}
+            text={part}
+            references={part.includes('][') ? references : NO_REFERENCES}
+            columns={part.includes('|') ? columns : NO_COLUMNS}
+            streaming={streaming && index === parts.length - 1}
+          />
         ))
         : <MemoMarkdownPart text={text} references={references} columns={columns} streaming={streaming} />}
     </div>

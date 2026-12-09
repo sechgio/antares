@@ -3,14 +3,25 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from datetime import UTC, datetime
 from typing import Any, cast
 
 from backend.core.design.types import JsonObject
 from backend.core.exceptions import UnsupportedFormatVersionError
 from backend.utils.paths import resource_path
+from backend.utils.timestamps import utc_now_iso
 
-_SCHEMA = cast("JsonObject", json.loads(resource_path("shared/design-schema.json").read_text(encoding="utf-8")))
+
+def _load_design_schema() -> JsonObject:
+    try:
+        p = resource_path("shared/design-schema.json")
+        if p.exists():
+            return cast("JsonObject", json.loads(p.read_text(encoding="utf-8")))
+    except Exception:
+        pass
+    return {}
+
+
+_SCHEMA = _load_design_schema()
 
 DOCUMENT_VERSION: int = int(_SCHEMA.get("documentVersion", 1))
 LAYOUTS: frozenset[str] = frozenset(str(x) for x in _SCHEMA.get("layouts", []))
@@ -37,10 +48,6 @@ MAX_NAME_CHARS = _LIMITS.get("maxNameChars", 120)
 _HEX_COLOR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 _MIN_PAGE_MM = 20.0
 _MAX_PAGE_MM = 2000.0
-
-
-def utc_now_iso() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
 def _new_id() -> str:
@@ -166,7 +173,11 @@ def normalize_document(raw: Any) -> JsonObject:
     if not isinstance(raw, dict):
         return create_empty_document()
     version_raw = raw.get("version")
-    if isinstance(version_raw, (int, float)) and not isinstance(version_raw, bool) and version_raw > DOCUMENT_VERSION:
+    if (
+        isinstance(version_raw, (int, float))
+        and not isinstance(version_raw, bool)
+        and version_raw > DOCUMENT_VERSION
+    ):
         raise UnsupportedFormatVersionError(
             f"El diseño usa el formato v{int(version_raw)}, más reciente que v{DOCUMENT_VERSION}; actualiza Antares para abrirlo"
         )

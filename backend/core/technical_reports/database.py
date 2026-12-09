@@ -2,22 +2,30 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from backend.core.report_store import ReportStore, next_report_number, store_path
+from backend.core.report_store import ReportStore, next_report_number, resolve_report_store_paths
 from backend.core.technical_reports.models import TechnicalReport, create_empty_report
 from backend.utils.lazy import LazySingleton
-from backend.utils.paths import user_data_path
+from backend.utils.paths import resource_path, user_data_path
 
 DEFAULT_DB_PATH = user_data_path("technical_reports.json")
+_LEGACY_DB_PATH = resource_path("data/technical_reports.json")
 
 class TechnicalReportsDB(ReportStore):
     not_found_template = "Informe no encontrado: {id}"
 
     def __init__(self, db_path: str | Path | None = None) -> None:
+        path, legacy_path = resolve_report_store_paths(
+            db_path,
+            DEFAULT_DB_PATH,
+            DEFAULT_DB_PATH,
+            _LEGACY_DB_PATH,
+        )
         super().__init__(
-            store_path(db_path, DEFAULT_DB_PATH),
+            path,
             TechnicalReport.normalize,
             create_empty_report,
             next_report_number,
+            legacy_path=legacy_path,
         )
 
     def get_unique_cs(self) -> list[str]:

@@ -12,7 +12,6 @@ from backend.core.design.prompt import SYSTEM_PROMPT, tool_spec
 from backend.core.design.qa import check_layout_monotony, contrast_ratio, run_preflight
 from backend.core.design.render import render_html
 from backend.core.design.store import DesignStore
-from backend.core.exceptions import DatabaseError
 from backend.handlers import design as design_handlers
 
 
@@ -314,17 +313,10 @@ def test_memory_rejects_missing_ids(tmp_path):
             call()
 
 
-def test_memory_keeps_a_corrupt_file_and_fails(tmp_path):
+def test_memory_survives_corrupt_file(tmp_path):
     path = tmp_path / "memory.json"
     path.write_text("{roto", encoding="utf-8")
-    with pytest.raises(DatabaseError, match="JSON corrupto"):
-        DesignMemory(path).load()
-    assert path.read_text(encoding="utf-8") == "{roto"
-    assert list(tmp_path.glob("memory.json.corrupt.*.bak"))
-
-
-def test_memory_starts_from_defaults_without_a_file(tmp_path):
-    assert DesignMemory(tmp_path / "memory.json").load() == default_memory()
+    assert DesignMemory(path).load() == default_memory()
 
 
 def test_memory_caps_notes(tmp_path):

@@ -3,13 +3,15 @@
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { withAutonomyDocument, withCurrentInstructions } = require('./agent-prompts');
 const { prepareTurnRequest, withoutMemorySnapshots } = require('./agent-memory-context');
+const { waitForTurnAdmission } = require('./agent-message-admission');
 const { shared, sessions, sessionForConversation, commitSessions } = require('./agent-shared');
 const mcpProxy = require('./agent-mcp-proxy');
 const { resolvePortableProfile } = require('./agent-profiles');
 const { refreshAutonomy } = require('./agent-autonomy');
 const compaction = require('./agent-compaction');
 const { trackSilentTurn, trackSilentToolRound } = require('./agent-turn-policy');
-const { sanitizeProviderError, compactRequest, routeRequest } = require('./agent-provider-registry');
+const { sanitizeProviderError, loadModelRoute, beginModelAttempt } = require('./agent-provider-registry');
+const { createRequestFitter } = require('./agent-request-budget');
 const { allToolSpecs, sessionProfile, profileBudget, recordProfileUsage } = require('./agent-tool-registry');
 const {
   MAX_TOOL_STEPS,
@@ -24,14 +26,13 @@ const {
   noteTurnStart,
   closeTurnLog,
 } = require('./agent-turn-state');
-const { requiredSkills, beforeTool } = require('./agent-tool-gating');
+const { beforeTool } = require('./agent-tool-gating');
 const { executeTool } = require('./agent-tool-execution');
 const { completeObservation, needsWriteObservation, pendingOutput, startFileCheck } = require('./agent-output-evidence');
 
 const BUDGET_WARNING_STEPS = 32;
 const FINAL_ROUND_NOTE =
-  'Alcanzaste el límite de herramientas del turno. Si el último resultado completa el encargo, presenta la entrega ' +
-  'con su evidencia. Si queda trabajo por hacer, indica qué falta para poder retomarlo.';
+  'Alcanzaste el límite de herramientas del turno. Si el último resultado completa el encargo, presenta la entrega con su evidencia. Si queda trabajo por hacer, indica qué falta para poder retomarlo.';
 
 const PLAN_REMINDER_STEPS = 5;
 const PLAN_NUDGE_STEPS = 10;
@@ -52,6 +53,7 @@ const VERIFY_CHECK_TEXT =
   'lo que vas a reportar: lee el archivo, observa la pantalla o consulta el estado modificado. Si ya lo verificaste ' +
   'o no hay forma de comprobarlo, cierra explicando la evidencia concreta. Si queda trabajo por hacer, publícalo ' +
   'en task_plan en lugar de darlo por terminado.';
+const UNVERIFIED_NOTE = 'No volví a comprobar el resultado después del último cambio.';
 
 function budgetWarningText(rounds) {
   return (
@@ -142,10 +144,12 @@ async function refreshTools() {
         pi.hook(pi.CompactionTask, { beforeCompact: (c, r, context) => compaction.beforeCompact(c, r, context) }),
         pi.hook(pi.GenerationTask, {
           beforeRequest: async ({ messages }, api, context) => {
+            const register = await beginModelAttempt(api, context);
             await compaction.releaseHeldTurn(api, context);
             const portableProfile = resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
             const rounds = await toolBudget(api, context);
             const session = (await sessions())[await sessionForConversation(api.conversationId, api, context)];
+            await waitForTurnAdmission(session, api.conversationId, context);
             await require('./agent-handoff').authorizeGeneration(session);
             const profile = await sessionProfile(session);
             const budget = await profileBudget(profile);
@@ -155,9 +159,15 @@ async function refreshTools() {
             const markdown = refreshAutonomy(session, profile || portableProfile);
             const cleaned = withoutMemorySnapshots(messages);
             const instructed = session?.delegation ? cleaned : withCurrentInstructions(cleaned, profile || portableProfile);
-            const currentMemory = withAutonomyDocument(instructed, markdown);
+            const route = session?.profile ? await loadModelRoute(profile, rounds, api, context) : undefined;
+            const { messages: enriched, redact } = await prepareTurnRequest(
+              withAutonomyDocument(instructed, markdown),
+              session,
+              profile,
+              context,
+            );
             const turn = shared.turns.get(api.conversationId);
-            const prepared = withSentNotices(api.conversationId, envelopeToolResults(currentMemory), function turnNotices(list) {
+            withSentNotices(api.conversationId, enriched, function turnNotices(list) {
               if (rounds >= MAX_TOOL_STEPS) return appendToolNotice(list, FINAL_ROUND_NOTE);
               if (turn?.segmentRenewed) {
                 delete turn.segmentRenewed;
@@ -168,12 +178,14 @@ async function refreshTools() {
               const warned = (!renews && budgetWarning(planned || list, rounds)) || planned;
               return discoveryReminder(warned || list, turn) || warned;
             });
-            const compacted = await compactRequest(currentMemory, prepared, api, context);
-            const next = compacted ? withSentNotices(api.conversationId, envelopeToolResults(compacted)) : prepared;
-            const arranged = leadingSystem(next);
-            const input = arranged?.messages || next;
-            const routed = session?.profile && (await routeRequest(input, profile, rounds, api, context));
-            return prepareTurnRequest(messages, routed, input, session, profile, context);
+            const notices = requestNotices(api.conversationId, redact);
+            const present = (candidate) => {
+              const list = applySentNotices(envelopeToolResults(candidate), notices);
+              return leadingSystem(list)?.messages || list;
+            };
+            const prepare = await createRequestFitter(api.conversationId, enriched, present);
+            register({ route, prepare, delegated: Boolean(session?.delegation) });
+            return { messages: present(enriched) };
           },
           afterTools: settleToolRound,
           onYield: finishAnswer,
@@ -302,23 +314,37 @@ function discoveryReminder(messages, turn) {
 }
 
 const sentNotices = new Map();
+const noticeBlocks = (content) => (Array.isArray(content) ? content : [{ type: 'text', text: String(content || '') }]);
 
-function withSentNotices(conversationId, messages, notify) {
-  const sent = sentNotices.get(conversationId) || new Map();
-  const blocksOf = (content) => (Array.isArray(content) ? content : [{ type: 'text', text: String(content || '') }]);
-  const present = new Set();
-  let next = messages.map((message) => {
+function requestNotices(conversationId, redact) {
+  return new Map(
+    Array.from(sentNotices.get(conversationId) || [], ([id, blocks]) => [
+      id,
+      blocks.map((block) => ({ ...block, text: redact(block.text) })),
+    ]),
+  );
+}
+
+function applySentNotices(messages, sent, present = new Set()) {
+  if (!sent?.size) return messages;
+  return messages.map((message) => {
     const blocks = message && message.role === 'toolResult' ? sent.get(message.toolCallId) : undefined;
     if (!blocks) return message;
     present.add(message.toolCallId);
-    return { ...message, content: [...blocksOf(message.content), ...blocks] };
+    return { ...message, content: [...noticeBlocks(message.content), ...blocks] };
   });
+}
+
+function withSentNotices(conversationId, messages, notify) {
+  const sent = sentNotices.get(conversationId) || new Map();
+  const present = new Set();
+  let next = applySentNotices(messages, sent, present);
   for (const id of sent.keys()) if (!present.has(id)) sent.delete(id);
   const last = messages[messages.length - 1];
   const notified =
     last && last.role === 'toolResult' && last.toolCallId && !present.has(last.toolCallId) ? notify?.(next) : undefined;
   if (notified) {
-    sent.set(last.toolCallId, notified[notified.length - 1].content.slice(blocksOf(last.content).length));
+    sent.set(last.toolCallId, notified[notified.length - 1].content.slice(noticeBlocks(last.content).length));
     next = notified;
   }
   if (sent.size) sentNotices.set(conversationId, sent);
@@ -364,12 +390,14 @@ function emptyAnswer(answer) {
 async function finishAnswer(answer, api, context) {
   const turn = turnState(api.conversationId);
   const pending = outputCheck(answer, turn, api);
-  const check = pending.check || (!pending.message && planCheck(answer, api));
+  const plan = pending.check || pending.message ? undefined : planCheck(answer, api);
+  const check = pending.check || (plan?.continue ? plan : undefined);
   if (check) {
     answer.content = [];
     return check;
   }
   if (pending.message) answer.content = [{ type: 'text', text: pending.message }];
+  if (plan?.message) answer.content.push({ type: 'text', text: `\n\n${plan.message}` });
   const unfinished = turn.remaining?.length || turn.failed?.length;
   if (unfinished) {
     answer.content.push({ type: 'text', text: '\n\nQuedan pasos pendientes en el plan. Puedes usar Reanudar para continuar.' });
@@ -447,16 +475,18 @@ function planCheck(answer, api) {
     const notice = PLAN_CHECK_TEXT.replace('{steps}', () => steps).replace('{next}', () => next);
     return { continue: `${shared.CHECK_MARKER} ${notice}` };
   }
-  if (!needsVerification(turn)) return undefined;
-  const verifySignature = `verify:${turn.lastEffectSeq}`;
-  if (turn.lastVerifyCheck === verifySignature) return undefined;
-  turn.lastVerifyCheck = verifySignature;
+  // Una sola comprobación por turno, y nunca sobre una respuesta ya visible: el usuario la vio en vivo
+  // y descartarla para que el modelo la reescriba hace que desaparezca y vuelva a escribirse.
+  if (!needsVerification(turn) || turn.lastVerifyCheck) return undefined;
+  if (messageText(answer.content).trim()) return { message: UNVERIFIED_NOTE };
+  turn.lastVerifyCheck = `verify:${turn.lastEffectSeq}`;
   return { continue: `${shared.CHECK_MARKER} ${VERIFY_CHECK_TEXT}` };
 }
 
 module.exports = {
   budgetWarningText,
   planReminderText,
+  discoveryReminderText,
   reminderTexts,
   refreshTools,
   leadingSystem,

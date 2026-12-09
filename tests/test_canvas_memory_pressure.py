@@ -193,7 +193,7 @@ def test_new_store_recovers_pending_document_spill(tmp_path: Path, monkeypatch: 
     spill_path = Path(canvas_handlers._spill_payload(str(document["id"]), document) or "")
     assert spill_path.is_file()
 
-    recovered = CanvasStore(tmp_path)
+    recovered = CanvasStore(tmp_path, migrate_legacy=False)
 
     assert recovered.get(str(document["id"])) == document
     assert not spill_path.exists()
@@ -210,7 +210,7 @@ def test_new_store_recovers_pending_history_spill(tmp_path: Path, monkeypatch: p
     )
     assert spill_path.is_file()
 
-    recovered = CanvasStore(tmp_path)
+    recovered = CanvasStore(tmp_path, migrate_legacy=False)
 
     history = recovered.get_history(str(document["id"]))
     assert history["past"][0]["name"] == "Past"
@@ -238,7 +238,7 @@ def test_new_store_recovers_complete_spill_temp_before_cleanup(
 
     tmp_spill = spill_path.with_name(f"{spill_path.name}.0123456789abcdef0123456789abcdef.tmp")
     spill_path.replace(tmp_spill)
-    recovered = CanvasStore(tmp_path)
+    recovered = CanvasStore(tmp_path, migrate_legacy=False)
 
     if spill_kind == "document":
         assert recovered.get(document_id) == document
@@ -266,7 +266,7 @@ def test_document_and_history_spills_do_not_collide_for_suffix_ids(
     assert document_spill.is_file()
     assert history_spill.is_file()
 
-    recovered = CanvasStore(tmp_path)
+    recovered = CanvasStore(tmp_path, migrate_legacy=False)
 
     assert recovered.get(document_id)["name"] == "Document survives"
     assert recovered.get_history(history_id)["past"][0]["name"] == "History survives"
@@ -304,7 +304,7 @@ def test_pending_assets_marker_is_not_treated_as_document_spill(
     marker.write_text('[{"id": "abc123", "at": 1}]', encoding="utf-8")
 
     with caplog.at_level(logging.WARNING, logger="backend.core.canvas.store"):
-        recovered = CanvasStore(tmp_path)
+        recovered = CanvasStore(tmp_path, migrate_legacy=False)
 
     assert marker.is_file()
     assert all(entry["id"] != "pending-assets" for entry in recovered.list_documents())

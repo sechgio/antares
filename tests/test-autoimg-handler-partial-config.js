@@ -28,9 +28,11 @@ async function main() {
     await assert.rejects(() => handleAutoimgCall('autoimg_sheets_open', { sheet_id: 'sheet-2' }), /operación en curso/);
   });
   const response = await handleAutoimgCall('autoimg_sheets_open', { sheet_id: 'sheet-1' });
-  assert.equal(response.success, true, 'abrir el Sheet sí tuvo éxito');
-  assert.equal(response.config_persisted, false, 'la persistencia parcial debe ser visible');
-  assert.match(response.config_error, /solo lectura/);
+
+  assert.equal(response.handled, true);
+  assert.equal(response.result.success, true, 'abrir el Sheet sí tuvo éxito');
+  assert.equal(response.result.config_persisted, false, 'la persistencia parcial debe ser visible');
+  assert.match(response.result.config_error, /solo lectura/);
 }
 
 main().catch((error) => {

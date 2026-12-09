@@ -29,7 +29,6 @@ from backend.core.ipc_catalog import (
     timeout_ms_for,
     write_path_keys_for,
 )
-from backend.core.json_store import read_json_or, unreadable_store
 from backend.core.scheduler import get_scheduler
 from backend.utils.atomic_write import atomic_write_json
 from backend.utils.paths import user_data_path
@@ -167,10 +166,11 @@ class AgentStore:
 
     @staticmethod
     def _read(path: Path) -> dict[str, JsonObject]:
-        data = read_json_or(path, {})
-        if not isinstance(data, dict):
-            raise unreadable_store(path, "Formato JSON incompatible")
-        return dict(data)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        return dict(data) if isinstance(data, dict) else {}
 
     def _write_sessions(self) -> None:
         atomic_write_json(self._sessions_path, self._sessions)
@@ -189,11 +189,11 @@ class AgentStore:
         return self._messages_dir / f"{safe}.json"
 
     def _read_messages(self, session_id: str) -> list[JsonObject]:
-        path = self._messages_path(session_id)
-        data = read_json_or(path, [])
-        if not isinstance(data, list):
-            raise unreadable_store(path, "Formato JSON incompatible")
-        return list(data)
+        try:
+            data = json.loads(self._messages_path(session_id).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return []
+        return list(data) if isinstance(data, list) else []
 
     def _write_messages(self, session_id: str, messages: list[JsonObject]) -> None:
         atomic_write_json(self._messages_path(session_id), messages)

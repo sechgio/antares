@@ -59,8 +59,15 @@ _datas = [
     (str(backend_dir / 'templates'), 'backend/templates'),
     (str(backend_dir / 'core' / 'presets.json'), 'backend/core'),
     (str(project_dir / 'assets' / 'ubicaciones'), 'assets/ubicaciones'),
+    (str(project_dir / 'shared' / 'default-theme.json'), 'shared'),
+    (str(project_dir / 'shared' / 'ipc-method-catalog.json'), 'shared'),
+    (str(project_dir / 'shared' / 'agent-modules.json'), 'shared'),
+    (str(project_dir / 'shared' / 'agent-tool-output.json'), 'shared'),
+    (str(project_dir / 'shared' / 'agent-plan.json'), 'shared'),
+    (str(project_dir / 'shared' / 'canvas-schema.json'), 'shared'),
+    (str(project_dir / 'shared' / 'connections-catalog.json'), 'shared'),
+    (str(project_dir / 'shared' / 'ai-providers-catalog.json'), 'shared'),
 ]
-_datas += [(str(path), 'shared') for path in sorted((project_dir / 'shared').glob('*.json'))]
 _datas += collect_data_files('weasyprint')
 
 a = Analysis(

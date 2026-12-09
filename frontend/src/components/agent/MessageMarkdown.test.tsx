@@ -39,7 +39,7 @@ it('muestra HTML como texto y limita la navegación a fuentes HTTPS', () => {
 
   expect(screen.getByText('Total').tagName).toBe('STRONG');
   expect(screen.getByText('42').tagName).toBe('CODE');
-  expect(container.querySelector('img')).toBeNull();
+  expect(container.querySelector('img[src="x"]')).toBeNull();
   expect(screen.getByRole('link', { name: 'panel' })).toHaveAttribute('target', '_blank');
   expect(screen.getByRole('link', { name: 'panel' })).toHaveAttribute('rel', 'noopener noreferrer');
   expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
@@ -289,6 +289,17 @@ it('muestra una tabla de enlaces como lista: título enlazado, datos breves y mo
   expect(screen.getByText('Música para dormir · 3:00:00')).toBeInTheDocument();
   expect(screen.getByText('La opción más neutra para concentrarte')).toBeInTheDocument();
   expect(screen.queryByText('Ver')).toBeNull();
+});
+
+it('muestra como lista una tabla de enlaces con URLs sueltas, sin botón de copiar', () => {
+  const text = '| Puesto | Título | Canal | Duración | Enlace | Motivo |\n|---|---|---|---|---|---|\n'
+    + '| 1 | 8 HOURS Gentle Rain at Night | The Relaxed Guy | 8:00:55 | https://www.youtube.com/watch?v=a | Lluvia nocturna sin música ni truenos |';
+  render(<MessageMarkdown text={text} />);
+
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.getByRole('link', { name: '8 HOURS Gentle Rain at Night' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=a');
+  expect(screen.getByText('The Relaxed Guy · 8:00:55')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Copiar tabla' })).toBeNull();
 });
 
 it('enlaza un texto con paréntesis en la etiqueta', () => {

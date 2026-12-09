@@ -3,21 +3,29 @@ from __future__ import annotations
 from pathlib import Path
 
 from backend.core.informes_v2.models import InformeV2, create_empty_report
-from backend.core.report_store import ReportStore, next_report_number, store_path
+from backend.core.report_store import ReportStore, next_report_number, resolve_report_store_paths
 from backend.utils.lazy import LazySingleton
-from backend.utils.paths import user_data_path
+from backend.utils.paths import resource_path, user_data_path
 
 DEFAULT_DB_PATH = user_data_path("informes_v2.json")
+_LEGACY_DB_PATH = resource_path("data/informes_v2.json")
 
 class InformesV2DB(ReportStore):
     not_found_template = "Informe no encontrado: {id}"
 
     def __init__(self, db_path: str | Path | None = None) -> None:
+        path, legacy_path = resolve_report_store_paths(
+            db_path,
+            DEFAULT_DB_PATH,
+            DEFAULT_DB_PATH,
+            _LEGACY_DB_PATH,
+        )
         super().__init__(
-            store_path(db_path, DEFAULT_DB_PATH),
+            path,
             InformeV2.normalize,
             create_empty_report,
             next_report_number,
+            legacy_path=legacy_path,
         )
 
 

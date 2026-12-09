@@ -23,7 +23,13 @@ function resolveItem(doc, session, text = '') {
   const resume = RESUME.exec(text);
   if (resume) {
     const title = titleWords(resume[1]);
-    const matches = title ? open.filter((item) => ` ${titleWords(item.title)} `.includes(` ${title} `)) : open;
+    const words = title.split(' ');
+    const matches = title
+      ? open.filter((item) => {
+          const itemWords = new Set(titleWords(item.title).split(' '));
+          return words.every((word) => itemWords.has(word));
+        })
+      : open;
     if (matches.length === 1) return { item: matches[0] };
     if (title || matches.length > 1) return { candidates: matches };
   }
@@ -39,9 +45,10 @@ function activeItem(doc, session, text) {
 
 function userCondition(text, correction) {
   const original = /\b(?:original|originales)\b/i.test(text);
-  const edit = /\b(?:modific\w*|edit\w*|sobrescrib\w*|cambi\w*|alter\w*)\b/i.test(text);
+  const edit = /\b(?:modific\w*|edit\w*|sobrescrib\w*|cambi\w*|alter\w*|toc\w*|toqu\w*)\b/i.test(text);
   if (original && edit) {
-    if (/\b(?:no|sin|nunca)\s+(?:se\s+)?(?:modific|edit|sobrescrib|cambi|alter)/i.test(text)) return 'original';
+    if (/\b(?:no|sin|nunca)\s+(?:se\s+|lo\s+)?(?:modific|edit|sobrescrib|cambi|alter|toc|toqu)/i.test(text))
+      return 'original';
     if (/\b(?:ahora|s[ií]|puedes|permito|autor\w*)\b/i.test(text) && !/\b(?:no|sin|nunca)\b/i.test(text))
       return 'original';
   }
@@ -50,11 +57,20 @@ function userCondition(text, correction) {
 
 function recordCondition(item, key, text, source, at = Date.now()) {
   const list = item.user_conditions || [];
-  if (list.some((entry) => entry.source.submission_id === source.submission_id)) return;
-  item.user_conditions = [
-    ...list.filter((entry) => key === 'correction' || entry.key !== key).slice(-11),
-    { key, text, source },
-  ];
+  if (
+    list.some(
+      (entry) =>
+        entry.source.submission_id === source.submission_id ||
+        (key !== 'correction' && entry.key === key && entry.source.submission_id > source.submission_id),
+    )
+  )
+    return;
+  const condition = { key, text, source };
+  const next = [...list.filter((entry) => key === 'correction' || entry.key !== key), condition]
+    .sort((a, b) => a.source.submission_id - b.source.submission_id)
+    .slice(-12);
+  if (!next.includes(condition)) return;
+  item.user_conditions = next;
   policy.bump(item, at);
 }
 
@@ -62,49 +78,47 @@ const admittedChanges = new Map();
 
 function beginUserChange(session, text, correction) {
   const key = userCondition(text, correction);
-  if (
-    session.incognito ||
-    session.delegation ||
-    (!key && !RESUME.test(text) && !/\bexpediente\b/i.test(text))
-  )
+  if (session.incognito || session.delegation || (!key && !RESUME.test(text) && !/\bexpediente\b/i.test(text)))
     return undefined;
   const { promise, resolve } = Promise.withResolvers();
   const home = policy.homeOf(session);
   const pending = admittedChanges.get(home) || new Set();
   pending.add(promise);
   admittedChanges.set(home, pending);
-  return async (submission) => {
-    try {
-      if (!submission) return;
-      const state = shared.state;
-      const source = await submission.status(ctx());
-      await state.harness.commit(async (tx) => {
-        const current = (await tx.doc(state.SessionsDoc)).sessions[session.id];
-        if (!current || current.deleted) return;
-        const item = activeItem(await tx.doc(state.WorkDoc), current, text);
-        if (!item) return;
-        current.active_work_id = item.id;
-        if (key)
-          recordCondition(item, key, sanitizeProviderError(text).slice(0, 1200), {
-            session_id: current.id,
-            submission_id: submission.id,
-            ...(source.entry ? { message_id: source.entry } : {}),
-          });
-      }, ctx());
-    } finally {
+  return {
+    key,
+    release() {
       pending.delete(promise);
       if (!pending.size) admittedChanges.delete(home);
       resolve();
-    }
+    },
   };
 }
 
+async function prepareUserChange(tx, state, session, text, key) {
+  const item = activeItem(await tx.doc(state.WorkDoc), session, text);
+  return item ? { itemId: item.id, key, text: key ? sanitizeProviderError(text).slice(0, 1200) : '' } : null;
+}
+
+async function applyUserChange(tx, state, session, change, submission, at) {
+  if (!change || session.incognito || session.delegation) return;
+  const item = (await tx.doc(state.WorkDoc)).items[change.itemId];
+  if (!item || item.home !== policy.homeOf(session) || !policy.OPEN.has(item.status)) return;
+  if (session.updated_at <= at) session.active_work_id = item.id;
+  if (change.key)
+    recordCondition(item, change.key, change.text, {
+      session_id: session.id,
+      submission_id: submission.id,
+      ...(submission.entry ? { message_id: submission.entry } : {}),
+    });
+}
+
 async function waitForUserChanges(sessionId) {
-  if (!admittedChanges.size) return;
   const session = (await sessions())[sessionId];
   if (!session) return;
   const home = policy.homeOf(session);
   while (admittedChanges.get(home)?.size) await Promise.all(admittedChanges.get(home));
+  await require('./agent-message-admission').reconcileWorkAdmissions(home);
 }
 
 async function resolveWork(session, text) {
@@ -236,7 +250,7 @@ async function turnWork(session, input) {
   if (candidates) return { memorySessions: [], note: 'No se encontró un expediente abierto autorizado con ese título. Pide el título exacto o el número antes de continuar.' };
   if (!item) return {};
   return {
-    query: item.title,
+    query: [item.title, item.description, item.next_step].filter(Boolean).join(' '),
     memorySessions,
     note: [
       `Expediente #${item.number}, versión ${item.version} (${item.status}). Usa esta ficha para continuar y actualizar el trabajo con work_item.`,
@@ -262,10 +276,14 @@ module.exports = {
   delegationAssignment,
   withDelegationAssignment,
   delegationPlan,
+  activeItem,
   beginUserChange,
+  prepareUserChange,
+  applyUserChange,
   workSnapshot,
   waitForUserChanges,
   workChanged,
+  delegationIsStale,
   delegationWork,
   delegationInvalidity,
   delegationReportFor,

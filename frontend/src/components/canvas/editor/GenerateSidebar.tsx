@@ -18,6 +18,7 @@ import { CanvasToggle } from './CanvasControls';
 import { GenerateSegmented, GenerateStep } from './GenerateWizardChrome';
 import CanvasSelect from './CanvasSelect';
 import Button from '@/components/ui/Button';
+import { countLabel } from '@/utils/format';
 
 function dashedStyle(active: boolean) {
   return {
@@ -192,7 +193,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
             >
               <span style={{ color: 'var(--cv-text-muted)' }}>Activa:</span>
               <span className="font-medium" style={{ color: templateValid ? 'var(--cv-accent)' : 'var(--cv-text-muted)' }}>
-                {templateName || 'Sin título'} · {layerCount} capas
+                {templateName || 'Sin título'} · {countLabel(layerCount, 'capa', 'capas')}
               </span>
             </div>
 
@@ -245,7 +246,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
               style={dashedStyle(dragData || rows.length > 0)}
             >
               <span className="text-2xs">
-                {dragData ? 'Soltar aquí' : rows.length > 0 ? `${rows.length} registros cargados` : 'Seleccionar Excel / CSV'}
+                {dragData ? 'Soltar aquí' : rows.length > 0 ? countLabel(rows.length, 'registro cargado', 'registros cargados') : 'Seleccionar Excel / CSV'}
               </span>
             </div>
             <input
@@ -337,7 +338,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
                 style={dashedStyle(dragImages || images.length > 0)}
               >
                 <span className="text-2xs">
-                  {dragImages ? 'Soltar aquí' : images.length > 0 ? `${images.length} imágenes` : 'Subir Carpeta de Fotos'}
+                  {dragImages ? 'Soltar aquí' : images.length > 0 ? countLabel(images.length, 'imagen', 'imágenes') : 'Subir Carpeta de Fotos'}
                 </span>
               </div>
               <input

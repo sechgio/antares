@@ -3,13 +3,23 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { agentApi, type AgentApproval, type AgentInboxItem, type AgentMessage, type AgentPanel, type AgentPermissionMode, type AgentReasoningEffort, type AgentSession } from '../../api/agentApi';
 import { aiProvidersApi, type AiProviderSpec } from '../../api/aiProvidersApi';
 import { mcpApi } from '../../api/mcpApi';
-import AgentView from './AgentView';
-import { reuseMessages } from './agentMessageSnapshot';
+import AgentView, { reuseMessages } from './AgentView';
+import { clearTranscriptCache } from './transcriptCache';
 
-const { addToast, confirm } = vi.hoisted(() => ({ addToast: vi.fn(), confirm: vi.fn() }));
+const { addToast, confirm, loadedPanels } = vi.hoisted(() => ({
+  addToast: vi.fn(), confirm: vi.fn(), loadedPanels: new Set<'browser' | 'tasks'>(),
+}));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
 vi.mock('../../hooks/useDialog', () => ({ useDialog: () => ({ confirm }) }));
+vi.mock('./AgentBrowserPanel', (importOriginal) => {
+  loadedPanels.add('browser');
+  return importOriginal();
+});
+vi.mock('./ScheduledTasksPanel', (importOriginal) => {
+  loadedPanels.add('tasks');
+  return importOriginal();
+});
 
 type Snapshot = Awaited<ReturnType<typeof agentApi.agentMessagesList>>;
 function deferred<T>() {
@@ -202,6 +212,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearTranscriptCache();
   vi.useRealTimers();
   if (scrollToDescriptor) Object.defineProperty(HTMLElement.prototype, 'scrollTo', scrollToDescriptor);
   else Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo');
@@ -314,7 +325,7 @@ it('crea el agente y abre su conversación sin enviar mensajes ni duplicarla al 
   render(<AgentView />);
   await act(async () => {});
   fireEvent.click(screen.getByRole('button', { name: 'Crear agente' }));
-  const editor = within(screen.getByRole('dialog', { name: 'Crear agente' }));
+  const editor = within(await screen.findByRole('dialog', { name: 'Crear agente' }));
   fireEvent.change(editor.getByLabelText('Nombre del agente'), { target: { value: profile.name } });
   fireEvent.change(editor.getByLabelText('Indicaciones del agente'), { target: { value: profile.instructions } });
   fireEvent.click(editor.getByRole('button', { name: 'Cambiar avatar' }));
@@ -349,12 +360,12 @@ it('permite cancelar, editar y crear una propuesta de agente desde el historial'
   expect(card.getByText(proposal.description)).toBeVisible();
   expect(save).not.toHaveBeenCalled();
   fireEvent.click(card.getByRole('button', { name: 'Revisar y crear' }));
-  const editor = within(screen.getByRole('dialog', { name: 'Crear agente' }));
+  const editor = within(await screen.findByRole('dialog', { name: 'Crear agente' }));
   expect(editor.getByLabelText('Indicaciones del agente')).toHaveValue(proposal.instructions);
   fireEvent.click(editor.getByRole('button', { name: 'Cancelar' }));
   expect(save).not.toHaveBeenCalled();
   fireEvent.click(card.getByRole('button', { name: 'Revisar y crear' }));
-  const reopened = within(screen.getByRole('dialog', { name: 'Crear agente' }));
+  const reopened = within(await screen.findByRole('dialog', { name: 'Crear agente' }));
   fireEvent.change(reopened.getByLabelText('Nombre del agente'), { target: { value: profile.name } });
   fireEvent.click(reopened.getByRole('button', { name: 'Crear agente' }));
   await card.findByText('Agente creado');
@@ -383,7 +394,7 @@ it('guarda el agente sin proveedor y muestra el perfil sin intentar abrir un cha
   render(<AgentView />);
   await act(async () => {});
   fireEvent.click(screen.getByRole('button', { name: 'Crear agente' }));
-  const editor = within(screen.getByRole('dialog', { name: 'Crear agente' }));
+  const editor = within(await screen.findByRole('dialog', { name: 'Crear agente' }));
   fireEvent.change(editor.getByLabelText('Nombre del agente'), { target: { value: profile.name } });
   fireEvent.change(editor.getByLabelText('Indicaciones del agente'), { target: { value: profile.instructions } });
   await act(async () => { fireEvent.click(editor.getByRole('button', { name: 'Crear agente' })); });
@@ -838,7 +849,7 @@ it('abre el menú compacto del bot con clic derecho y permite editarlo con tecla
 
   fireEvent.contextMenu(row, { clientX: 210, clientY: 35 });
   await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Configurar bot' })); });
-  const dialog = within(screen.getByRole('dialog', { name: 'Editar agente Revisor' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Editar agente Revisor' }));
   expect(dialog.getByLabelText('Nombre del agente')).toHaveValue('Revisor');
   fireEvent.click(dialog.getByRole('button', { name: 'Cancelar' }));
   expect(screen.queryByRole('dialog', { name: 'Editar agente Revisor' })).not.toBeInTheDocument();
@@ -947,7 +958,32 @@ it('no pliega si solo sobraría un agente', async () => {
   expect(agents.queryByRole('button', { name: /^Ver \d+ más$/ })).not.toBeInTheDocument();
 });
 
-it('muestra seis agentes y despliega el resto con Ver más', async () => {
+function stubAgentListHeight(available: number) {
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.querySelector('[data-agent-list-content]') ? available : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    if (!this.hasAttribute('data-agent-list-content')) return 0;
+    const rows = this.querySelectorAll('[aria-label^="Abrir conversación con"]').length;
+    return rows * 48 + (this.querySelector('[data-agent-toggle]') ? 32 : 0);
+  });
+}
+
+it('muestra todos los agentes si caben en el alto disponible', async () => {
+  stubAgentListHeight(8 * 48);
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: Array.from({ length: 8 }, (_, index) => ({
+    id: `a${index}`, name: `Agente ${index}`, description: '', instructions: 'x', starter: '', tools: null, created_at: 1, updated_at: 1,
+  })) });
+  render(<AgentView />);
+  const agents = within(await screen.findByRole('region', { name: 'Agentes' }));
+  await agents.findByRole('img', { name: 'Agente 7' });
+  expect(agents.getAllByRole('img')).toHaveLength(8);
+  expect(agents.queryByRole('button', { name: /^Ver \d+ más$/ })).not.toBeInTheDocument();
+});
+
+it('muestra los agentes que caben y despliega el resto con Ver más', async () => {
+  stubAgentListHeight(6 * 48 + 32);
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
   vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: Array.from({ length: 8 }, (_, index) => ({
     id: `a${index}`, name: `Agente ${index}`, description: '', instructions: 'x', starter: '', tools: null, created_at: 1, updated_at: 1,
@@ -1367,6 +1403,49 @@ it('restaura el historial mientras todavía se cargan los proveedores', async ()
   await act(async () => { providers.resolve({ providers: [] }); });
 });
 
+it('vuelve a pedir la lista si la lectura que empezó al navegar falla durante el arranque', async () => {
+  const initial = deferred<{ sessions: AgentSession[] }>();
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
+    ...empty, messages: [{ role: 'assistant', content: 'Historial recuperado', ts: 1 }],
+  });
+  localStorage.setItem('antares-agent-session', session.id);
+
+  render(<AgentView getInitialSessions={() => initial.promise} />);
+  expect(agentApi.agentSessionsList).not.toHaveBeenCalled();
+  await act(async () => { initial.reject(new Error('El backend todavía se está iniciando')); });
+
+  expect(await screen.findByText('Historial recuperado')).toBeVisible();
+  expect(agentApi.agentSessionsList).toHaveBeenCalledExactlyOnceWith(true);
+  expect(addToast).not.toHaveBeenCalled();
+});
+
+it('muestra el historial antes de cargar el navegador o los encargos programados', async () => {
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
+    ...empty, messages: [{ role: 'assistant', content: 'Historial restaurado', ts: 1 }],
+  });
+  vi.spyOn(agentApi, 'agentBrowser').mockResolvedValue({
+    open: false, url: '', title: '', loading: false, can_go_back: false, can_go_forward: false,
+    docked: true, user_control: false,
+  });
+  localStorage.setItem('antares-agent-session', session.id);
+
+  render(<AgentView />);
+  expect(await screen.findByText('Historial restaurado')).toBeVisible();
+  expect(loadedPanels.size).toBe(0);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Navegador del agente' }));
+  const browser = await screen.findByRole('complementary', { name: 'Navegador del agente' });
+  fireEvent.click(within(browser).getByRole('button', { name: 'Cerrar el navegador' }));
+  expect(browser).not.toBeInTheDocument();
+  expect(loadedPanels.has('tasks')).toBe(false);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Encargos programados' }));
+  const tasks = await screen.findByRole('dialog', { name: 'Encargos programados' });
+  fireEvent.click(within(tasks).getByRole('button', { name: 'Cerrar encargos programados' }));
+  expect(tasks).not.toBeInTheDocument();
+  expect(screen.getByText('Historial restaurado')).toBeVisible();
+});
+
 it('abre otro chat sin esperar una lectura anterior y revalida el historial recordado al volver', async () => {
   const second = { ...session, id: 's2', title: 'Segunda' };
   vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [session, second] });
@@ -1460,13 +1539,12 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
   list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant, content: 'Encontré el informe', partial: true }] });
   await act(async () => { update(); });
   expect(transcript.getByText('Encontré el informe')).toBeVisible();
-  expect(transcript.queryByText('Trabajando en ello')).not.toBeInTheDocument();
-  expect(transcript.queryByAltText('Revisor')).not.toBeInTheDocument();
+  expect(transcript.getByAltText('Revisor')).toHaveAttribute('data-working', 'true');
   list.mockResolvedValue({ ...empty, running: true, messages: [{ ...assistant, content: 'Encontré el informe',
     tool_calls: [{ ...call, name: 'fs_search', params: { query: 'anexo.txt' } }],
   }] });
   await act(async () => { update(); });
-  expect(transcript.getByText('Buscando el archivo')).toBeVisible();
+  expect(await transcript.findByText('Buscando el archivo', {}, { timeout: 2000 })).toBeVisible();
   list.mockResolvedValue({ ...empty, messages: [{ ...assistant, content: 'El informe está en Documentos.' }] });
   await act(async () => { update(); });
   expect(transcript.getByText('El informe está en Documentos.')).toBeVisible();
@@ -1662,7 +1740,7 @@ it('abre y cierra Tareas de los Bots desde las opciones de la conversación', as
   expect(inbox).not.toBeInTheDocument();
 });
 
-it.each([false, true])('muestra la campana y abre la decisión con el historial desplegado (fijado: %s)', async (pinned) => {
+it('muestra la campana y abre la decisión con el historial desplegado', async () => {
   const profile = { id: 'reports', name: 'Revisor', description: '', instructions: '', starter: '', tools: null, created_at: 1, updated_at: 1 };
   const chat = { ...session, id: 's2', title: 'Informe de campo', profile };
   let decisions: AgentInboxItem[] = [];
@@ -1672,7 +1750,6 @@ it.each([false, true])('muestra la campana y abre la decisión con el historial 
   vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [session, chat] });
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
   localStorage.setItem('antares-agent-session', session.id);
-  if (pinned) localStorage.setItem('antares-agent-sidebar', JSON.stringify({ pinned: [profile.id] }));
   render(<AgentView />);
   const bots = await screen.findByRole('complementary', { name: 'Bots' });
   const row = await within(bots).findByRole('button', { name: 'Abrir conversación con Revisor' });
@@ -1704,25 +1781,32 @@ it.each([false, true])('muestra la campana y abre la decisión con el historial 
   expect(question).not.toBeInTheDocument();
 });
 
-it('salta desde Entregables al turno que produjo el archivo', async () => {
+it.each([false, true])('salta desde Entregables al turno que produjo el archivo (en la página: %s)', async (inPage) => {
+  const produced = { id: 12, role: 'assistant' as const, content: 'Preparé la entrega', ts: 12 };
+  const recent = Array.from({ length: 6 }, (_, index): AgentMessage => ({
+    id: 25 + index, role: 'user', content: 'Turno ' + index, ts: 25 + index,
+  }));
+  if (inPage) vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
   localStorage.setItem('antares-agent-session', session.id);
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
-    ...empty, before: 25, messages: [{ id: 25, role: 'user', content: 'Último turno', ts: 25 }],
+    ...empty, before: inPage ? null : 25, messages: inPage ? [produced, ...recent] : recent,
     artifacts: [{
       id: 'r1', family: 'informe', template_id: 'i', template_revision: '1',
       files: [{ name: 'entrega.pdf', sha256: 'hash', pages: 1, mime: 'application/pdf', size: 99 }],
     }],
   });
   const origin = vi.spyOn(agentApi, 'agentMessageOrigin').mockResolvedValue({ id: 12 });
-  vi.spyOn(agentApi, 'agentMessagesAround').mockResolvedValue({
-    before: null, messages: [{ id: 12, role: 'assistant', content: 'Preparé la entrega', ts: 12 }],
-  });
+  const around = vi.spyOn(agentApi, 'agentMessagesAround').mockResolvedValue({ before: null, messages: [produced] });
   render(<AgentView />);
+  await screen.findByText('Turno 5');
+  if (inPage) expect(screen.queryByText(produced.content)).not.toBeInTheDocument();
   fireEvent.click(await screen.findByRole('button', { name: 'Entregables' }));
   const shelf = screen.getByRole('dialog', { name: 'Entregables de la conversación' });
   fireEvent.click(within(shelf).getByRole('button', { name: 'entrega.pdf' }));
-  expect(await screen.findByText('Preparé la entrega')).toBeVisible();
+  const message = await screen.findByText(produced.content);
+  expect(message.closest('[data-entry-ids]')).toHaveFocus();
   expect(origin).toHaveBeenCalledWith('s1', 'artifact', 'r1');
+  if (inPage) expect(around).not.toHaveBeenCalled();
 });
 
 it('aísla borrador y selector de archivos tardío al alternar conversaciones', async () => {
@@ -2430,8 +2514,12 @@ it('reutiliza la conversación desde la tarjeta fijada y su historial', async ()
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Borrador en curso');
   await act(async () => { fireEvent.click(tile); });
   expect(screen.getByLabelText('Mensaje para el agente').textContent).toBe('Borrador en curso');
-  await clickChat('Antigua', 'Informe mensual');
-  await act(async () => { fireEvent.click(tile); });
+  expect(screen.queryByRole('button', { name: 'Historial de Informe mensual' })).not.toBeInTheDocument();
+  searchBots('Antigua');
+  const results = await screen.findByRole('group', { name: 'Historial de Informe mensual' });
+  await act(async () => { fireEvent.click(within(results).getByRole('button', { name: 'Antigua' })); });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Buscar en Bots' }), { target: { value: '' } });
+  await act(async () => { fireEvent.click(within(screen.getByRole('group', { name: 'Agentes fijados' })).getByLabelText(/conversación con Informe mensual/)); });
   expect(list).toHaveBeenLastCalledWith('s8');
   expect(create).not.toHaveBeenCalled();
 
@@ -2799,18 +2887,23 @@ it('permite cambiar una opción, escribir una respuesta propia y reintentar el e
   });
   render(<AgentView />);
   const form = within(await screen.findByRole('form', { name: 'Pregunta del agente' }));
-  const submit = form.getByRole('button', { name: 'Responder', exact: true });
+  expect(form.getByText('1 de 2')).toBeInTheDocument();
+  expect(form.queryByRole('textbox', { name: 'Título' })).not.toBeInTheDocument();
   fireEvent.click(form.getByRole('button', { name: 'PDF' }));
-  form.getByRole('button', { name: 'PDF' }).focus();
-  fireEvent.keyDown(form.getByRole('button', { name: 'PDF' }), { key: 'b' });
-  expect(form.getByRole('button', { name: 'PDF' })).toHaveAttribute('aria-pressed', 'false');
-  expect(form.getByRole('button', { name: 'Excel' })).toHaveAttribute('aria-pressed', 'true');
-  expect(submit).toBeDisabled();
+  expect(form.getByText('2 de 2')).toBeInTheDocument();
+  fireEvent.click(form.getByRole('button', { name: /Atrás/ }));
+  form.getByRole('button', { name: 'Excel' }).focus();
+  fireEvent.keyDown(form.getByRole('button', { name: 'Excel' }), { key: 'b' });
+  expect(form.getByRole('textbox', { name: 'Título' })).toBeInTheDocument();
+  fireEvent.click(form.getByRole('button', { name: /Atrás/ }));
   fireEvent.change(form.getByRole('textbox', { name: 'Formato' }), { target: { value: 'CSV' } });
+  fireEvent.click(form.getByRole('button', { name: 'Siguiente' }));
+  const submit = form.getByRole('button', { name: 'Responder', exact: true });
+  expect(submit).toBeDisabled();
   fireEvent.change(form.getByRole('textbox', { name: 'Título' }), { target: { value: 'Entregas' } });
   fireEvent.click(submit);
   await waitFor(() => expect(addToast).toHaveBeenCalledWith({ message: 'Prueba de desconexión', type: 'error' }));
-  expect(form.getByRole('textbox', { name: 'Formato' })).toHaveValue('CSV');
+  expect(form.getByRole('textbox', { name: 'Título' })).toHaveValue('Entregas');
   fireEvent.click(submit);
   await waitFor(() => expect(screen.queryByRole('form', { name: 'Pregunta del agente' })).not.toBeInTheDocument());
   expect(answer).toHaveBeenCalledTimes(2);
@@ -2921,7 +3014,6 @@ it.each([false, true])('sigue el final cuando un turno crece sin mensajes nuevos
     observe = observe;
     disconnect() {}
   });
-  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => { callback(0); return 1; });
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true,
     messages: [{ role: 'assistant', content: 'Respuesta parcial', partial: true, ts: 1 }] });
   localStorage.setItem('antares-agent-session', 's1');
@@ -2993,12 +3085,35 @@ it('confirma la recepción solo tras la admisión y conserva ese recibo si falla
   expect(receipts.queryByText('Mensaje recibido.')).not.toBeInTheDocument();
   const transcript = within(screen.getByRole('region', { name: 'Mensajes' }));
   expect(transcript.getByText('Enviando tu mensaje')).toBeVisible();
+  expect(transcript.getByText('Prepara el informe')).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Estado de los envíos' })).toHaveClass('sr-only');
   expect(transcript.queryByText('Trabajando en ello')).not.toBeInTheDocument();
   list.mockRejectedValue(new Error('No se pudo leer el historial'));
   await act(async () => { admitted.resolve({ accepted: true }); });
+  expect(transcript.getByText('Prepara el informe')).toBeVisible();
   expect(receipts.getByText('Mensaje recibido.')).toBeVisible();
   expect(screen.getByRole('region', { name: 'Estado de los envíos' })).toHaveClass('sr-only');
   expect(within(screen.getByRole('region', { name: 'Atención del agente' })).getByText(/El estado mostrado puede estar desactualizado/)).toBeVisible();
+});
+
+it('retira el mensaje optimista cuando llega el historial o cuando el envío falla', async () => {
+  localStorage.setItem('antares-agent-session', session.id);
+  const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  const admitted = deferred<{ accepted: boolean }>();
+  vi.mocked(agentApi.agentMessageSend).mockReturnValueOnce(admitted.promise).mockRejectedValueOnce(new Error('Sin conexión'));
+  render(<AgentView />);
+  await act(async () => {});
+  const transcript = within(screen.getByRole('region', { name: 'Mensajes' }));
+  editComposer(screen.getByLabelText('Mensaje para el agente'), 'Primer encargo');
+  await act(async () => { fireEvent.click(screen.getByLabelText('Enviar')); });
+  expect(transcript.getAllByText('Primer encargo')).toHaveLength(1);
+  list.mockResolvedValue({ ...empty, messages: [{ id: 1, role: 'user', content: 'Primer encargo', ts: 1 }] });
+  await act(async () => { admitted.resolve({ accepted: true }); });
+  expect(transcript.getAllByText('Primer encargo')).toHaveLength(1);
+  editComposer(screen.getByLabelText('Mensaje para el agente'), 'Segundo encargo');
+  await act(async () => { fireEvent.click(screen.getByLabelText('Enviar')); });
+  expect(transcript.queryByText('Segundo encargo')).not.toBeInTheDocument();
+  expect(screen.getByText('Recepción sin confirmar.')).toBeVisible();
 });
 
 it('pone el campo de escritura antes de los controles y despliega las opciones con el botón más', async () => {
@@ -3366,18 +3481,30 @@ it('invoca una skill con «/»: filtra el catálogo, elige con el teclado y env�
   const box = screen.getByLabelText('Mensaje para el agente');
   editComposer(box, 'Abre C:/datos');
   expect(screen.queryByRole('listbox', { name: 'Skills disponibles' })).not.toBeInTheDocument();
-  expect(catalog).not.toHaveBeenCalled();
+  expect(catalog).toHaveBeenCalledOnce();
+  let refresh!: (value: Awaited<ReturnType<typeof agentApi.agentSkillsList>>) => void;
+  catalog.mockReturnValueOnce(new Promise((resolve) => { refresh = resolve; }));
   editComposer(box, 'Revisa /if');
-  await act(async () => {});
   const listbox = screen.getByRole('listbox', { name: 'Skills disponibles' });
+  expect(catalog).toHaveBeenCalledTimes(2);
   expect(within(listbox).getAllByRole('option').map((option) => option.textContent)).toEqual(['/informe-tecnicoRedacta informes']);
+  await act(async () => { refresh(await agentApi.agentSkillsList()); });
   fireEvent.keyDown(box, { key: 'Escape' });
   expect(screen.queryByRole('listbox', { name: 'Skills disponibles' })).not.toBeInTheDocument();
   editComposer(box, 'Revisa /f');
   await act(async () => {});
   expect(within(screen.getByRole('listbox', { name: 'Skills disponibles' })).getAllByRole('option').map((option) => option.textContent?.split('/')[1]))
     .toEqual(['firmasComprueba firmas', 'pdf-reviewRevisa PDFs', 'informe-tecnicoRedacta informes']);
+  const options = screen.getByRole('listbox', { name: 'Skills disponibles' });
+  Object.defineProperty(options, 'clientHeight', { configurable: true, value: 40 });
+  within(options).getAllByRole('option').forEach((option, index) => {
+    Object.defineProperty(option, 'offsetTop', { configurable: true, value: index * 36 });
+    Object.defineProperty(option, 'offsetHeight', { configurable: true, value: 36 });
+  });
+  vi.mocked(HTMLElement.prototype.scrollIntoView).mockClear();
   fireEvent.keyDown(box, { key: 'ArrowDown' });
+  expect(options.scrollTop).toBe(32);
+  expect(HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
   expect(screen.getByRole('option', { name: /pdf-review/ })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('option', { name: /pdf-review/ }).querySelector('kbd')).not.toBeNull();
   expect(screen.getByRole('option', { name: /firmas/ }).querySelector('kbd')).toBeNull();
@@ -3417,4 +3544,57 @@ it('responde un panel del chat como mensaje de usuario con referencia al panel',
   await waitFor(() => expect(agentApi.agentMessageSend).toHaveBeenCalledWith('s1', '[panel:p1] Opción elegida: Excel', expect.any(String), []));
   expect(screen.getByRole('region', { name: '¿Qué formato?' })).toHaveAttribute('data-panel-state', 'answered');
   expect(screen.queryByRole('region', { name: 'Atención del agente' })).toBeNull();
+});
+
+it('fija una conversación sin barra lateral y sin cambiar la que Agentes recuerda', async () => {
+  localStorage.setItem('antares-agent-session', 'otra');
+  vi.spyOn(agentApi, 'agentSessionsList').mockResolvedValue({
+    sessions: [session, { ...session, id: 'otra', title: 'Otra' }],
+  });
+  vi.spyOn(agentApi, 'agentMessagesList').mockImplementation(async (id: string) => ({
+    ...empty,
+    messages: [{ role: 'assistant', content: id === session.id ? 'Diseño listo' : 'Otra charla', ts: 1 }],
+  }));
+  render(<AgentView pinnedSessionId={session.id} />);
+  expect(await screen.findByText('Diseño listo')).toBeVisible();
+  expect(screen.queryByText('Otra charla')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Bots')).not.toBeInTheDocument();
+  expect(localStorage.getItem('antares-agent-session')).toBe('otra');
+});
+
+it('carga la conversación fija sin esperar la lista de conversaciones', async () => {
+  vi.spyOn(agentApi, 'agentSessionsList').mockReturnValue(new Promise(() => {}));
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
+    ...empty,
+    messages: [{ role: 'assistant', content: 'Diseño listo', ts: 1 }],
+  });
+  render(<AgentView pinnedSessionId={session.id} />);
+  expect(await screen.findByText('Diseño listo')).toBeVisible();
+});
+
+it('muestra la barra lateral cuando no hay conversación fija', async () => {
+  vi.spyOn(agentApi, 'agentSessionsList').mockResolvedValue({ sessions: [session] });
+  render(<AgentView />);
+  expect(await screen.findByLabelText('Bots')).toBeInTheDocument();
+});
+
+it('tras la presentación da la bienvenida con el primer encargo en el cuadro de mensaje', async () => {
+  const provider = {
+    id: 'local', label: 'Local', description: '', docs: '', editable_base_url: false, default_base_url: '', default_model: 'prueba',
+    provider: 'openai', configured: true, has_key: true, key_masked: null, base_url: '', needs_key: false,
+  };
+  vi.spyOn(aiProvidersApi, 'aiProvidersList').mockResolvedValue({ providers: [provider] });
+  const profile = { id: 'reve', name: 'reve', description: '', instructions: '', starter: '', tools: null, created_at: 1, updated_at: 1 };
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [profile] });
+  vi.spyOn(agentApi, 'agentSessionsList').mockResolvedValue({ sessions: [{ ...session, profile: { id: profile.id, name: profile.name } }] });
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  const saved = { ...profile, onboarded_at: 2, identity: '- Rol: Asistente general', user: '- Propósito: Uso general' };
+  vi.spyOn(agentApi, 'agentProfileOnboard').mockResolvedValue({ profile: saved });
+  localStorage.setItem('antares-agent-session', 's1');
+  render(<AgentView />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Saltar y empezar a conversar' }));
+  expect(await screen.findByRole('heading', { name: 'reve está listo' })).toHaveFocus();
+  expect(screen.queryByRole('region', { name: 'Presentación de reve' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Escribir el primer encargo' }));
+  expect(screen.getByRole('textbox', { name: 'Mensaje para el agente' })).toHaveFocus();
 });

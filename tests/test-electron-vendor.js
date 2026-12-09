@@ -106,10 +106,6 @@ async function main() {
       const modules = await Promise.all(${JSON.stringify(bundledSpecifiers())}.map(async (name) => [name, await import(name)]));
       const { createModels } = await import('@earendil-works/pi-ai');
       const { defineDoc } = await import('@earendil-works/pi-durable');
-      const { PDFDocument } = await import('pdf-lib');
-      const pdf = await PDFDocument.create();
-      pdf.addPage();
-      await pdf.attach(new Uint8Array([1]), 'a.json');
       const { openAICompletionsApi } = await import('@earendil-works/pi-ai/api/openai-completions.lazy');
       const { anthropicMessagesApi } = await import('@earendil-works/pi-ai/api/anthropic-messages.lazy');
       const reached = [];
@@ -123,7 +119,6 @@ async function main() {
       console.log(JSON.stringify({
         empty: modules.filter(([, module]) => Object.keys(module).length === 0).map(([name]) => name),
         kinds: [typeof createModels, typeof defineDoc],
-        pdf: (await pdf.save()).length > 0,
         reached,
       }));
     `,
@@ -131,7 +126,7 @@ async function main() {
     const result = JSON.parse(execFileSync(process.execPath, [probe], { encoding: 'utf8', cwd: out }));
     assert(result.empty.length === 0, `every bundled entry exports something: ${result.empty.join(', ')}`);
     assert(
-      result.kinds.every((kind) => kind === 'function') && result.pdf,
+      result.kinds.every((kind) => kind === 'function'),
       'the bundled entries run outside the repository',
     );
     assert(

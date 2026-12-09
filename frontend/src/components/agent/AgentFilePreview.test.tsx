@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { agentApi, type AgentFilePreview as FilePreviewData } from '../../api/agentApi';
 import AgentFilePreview from './AgentFilePreview';
 
+vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast: vi.fn() }) }));
+
 afterEach(() => vi.restoreAllMocks());
 const target = { kind: 'resource', resource: 'informe.pdf' } as const;
 
@@ -80,4 +82,18 @@ it('permite reintentar y descarta respuestas después de desmontar', async () =>
   unmount();
   await act(async () => { finish({ kind: 'text', name: 't.txt', size: 1, text: 'Respuesta tardía', truncated: false }); });
   expect(screen.queryByText('Respuesta tardía')).toBeNull();
+});
+
+it('previsualiza un PDF del agente por su hash y registra la revisión desde el panel', async () => {
+  const action = vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) =>
+    params.action === 'review' ? { reviewed: true, sha256: 'hash' } : { png_base64: 'cG5n', pages: 2, sha256: 'hash' });
+  const onReviewed = vi.fn();
+  render(<AgentFilePreview sessionId="s1" onClose={vi.fn()} target={{ kind: 'artifact', artifactId: 'a1', fileIndex: 0,
+    sha256: 'hash', name: 'Informe.pdf', size: 2048, reviewed: false, onReviewed }} />);
+  expect(await screen.findByAltText('Página 1 de Informe.pdf')).toBeInTheDocument();
+  expect(action).toHaveBeenCalledWith(expect.objectContaining({ session_id: 's1', artifact_id: 'a1', file_index: 0, action: 'preview', sha256: 'hash', page: 0 }));
+  fireEvent.click(screen.getByRole('button', { name: 'He revisado este PDF' }));
+  await waitFor(() => expect(onReviewed).toHaveBeenCalledOnce());
+  expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'review', sha256: 'hash', file_index: 0 }));
+  expect(screen.getByRole('button', { name: 'PDF revisado' })).toBeDisabled();
 });

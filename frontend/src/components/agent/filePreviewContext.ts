@@ -3,6 +3,11 @@ import { createContext } from 'react';
 export const FilePreviewContext = createContext<((resource: string) => void) | null>(null);
 export const FileForwardContext = createContext<((resource: string) => void) | null>(null);
 
+export type ArtifactPreviewTarget = {
+  kind: 'artifact'; artifactId: string; fileIndex: number; sha256: string; name: string; size: number; reviewed: boolean; onReviewed: () => void;
+};
+export const ArtifactPreviewContext = createContext<((target: ArtifactPreviewTarget) => void) | null>(null);
+
 export function localPreviewResource(href: string): string | null {
   let resource = href.replace(/^<|>$/g, '');
   try {

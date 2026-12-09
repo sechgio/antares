@@ -18,13 +18,12 @@ const OPEN = new Set(['in_progress', 'needs_you', 'waiting']);
 const WORK_FIELDS = ['constraints', 'decisions', 'next_step', 'blockers', 'scheduled_task_id'];
 const STATUSES = new Set([...OPEN, 'done', 'cancelled']);
 const MAIL_TYPES = new Set(['question', 'handoff', 'status']);
-const RETIRE_REASONS = new Set(['stale', 'done', 'wrong', 'not-a-lesson']);
 
 const GUIDE = [
   `Protocolo de coordinación de Antares (versión ${PROTOCOL_VERSION}). Es una guía de esta compilación, no un permiso.`,
   'Hogar: el perfil del agente. Sus chats comparten expediente y correo. Un chat sin perfil usa solo su sesión.',
   'work_item registra un entregable. add exige title y done_means. Estados: in_progress, needs_you, waiting, done, cancelled.',
-  'needs_you exige ask y puede llevar options y recommended. waiting solo si algo externo va a despertarte; indícalo en note.',
+  'needs_you exige ask y puede llevar options, recommended y en note la evidencia que verá el usuario. waiting solo si algo externo va a despertarte; indícalo en note.',
   'done y cancel escriben el diario de ejecución. Ese diario no se borra. Cada cambio lleva expected_version.',
   'agent_mail type=question despierta al otro agente y espera respuesta: termina el turno y no sondees.',
   'type=status anota el expediente y no despierta. Sin un expediente abierto, status se rechaza.',
@@ -268,6 +267,8 @@ function setItem(doc, item, args, who, at) {
   item.options = options.options;
   item.recommended = recommended.value || (item.options.includes(item.recommended) ? item.recommended : '');
   if (status === 'needs_you') item.asked_in = who.sessionId;
+  if (status === 'needs_you' && note.value) item.ask_evidence = note.value;
+  else if (status !== 'needs_you') delete item.ask_evidence;
   if (note.value) comment(item, who.name, note.value, at);
   Object.assign(item, context.fields);
   bump(item, at);
@@ -435,8 +436,10 @@ function inbox(snapshot) {
 
 function decisionTarget(item) {
   if (item.evidence) return { target: { kind: 'file', ...item.evidence }, summary: item.description };
-  if (item.question_call_id) return { target: { kind: 'question', ref: item.question_call_id } };
-  return {};
+  return {
+    ...(item.question_call_id ? { target: { kind: 'question', ref: item.question_call_id } } : {}),
+    ...(item.ask_evidence ? { summary: item.ask_evidence } : {}),
+  };
 }
 
 function dismissSuggestion(doc, id) {
@@ -452,6 +455,8 @@ function guide() {
 }
 
 module.exports = {
+  PROTOCOL_VERSION,
+  GUIDE,
   MAX_TEXT,
   MAX_SUBJECT,
   MAX_MAIL,

@@ -75,7 +75,7 @@ def test_all_presets_define_required_theme_keys() -> None:
 
 def test_preset_list_includes_varied_appearance_styles() -> None:
     names = set(config_theme.PRESETS)
-    assert {"Slate Modern", "Copper Night", "Bosque Operativo", "Twilight Lavender", "Stealth Black"}.issubset(names)
+    assert {"Neutro", "Slate Modern", "Copper Night", "Bosque Operativo", "Twilight Lavender", "Stealth Black"}.issubset(names)
     assert not {"Vanta Black", "Porcelain Light", "Graphite Focus", "Royal Purple", "Arctic Frost"} & names
 
 
@@ -104,7 +104,7 @@ def test_default_theme_strictly_matches_shared_default_theme_json() -> None:
     shared_theme = json.loads(shared_path.read_text(encoding="utf-8"))
 
     assert shared_theme == DEFAULT_THEME
-    assert shared_theme == load_preset("Slate Modern")
+    assert shared_theme == load_preset("Neutro")
 
 
 def test_packaged_fallback_theme_matches_shared_default_theme_json() -> None:

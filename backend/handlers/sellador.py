@@ -6,7 +6,7 @@ from typing import Any
 from backend.core.sellador import apply_sellador
 from backend.core.sellador_io import MAX_PDF_BYTES, MAX_STAMP_BYTES, resolve_pdf_bytes, resolve_stamp_bytes
 from backend.core.sellador_preview import inspect_pdf_path, render_pdf_page_preview
-from backend.handlers.common import parse_positive_int, validate_params
+from backend.handlers.common import parse_positive_int, validate_params, with_locale
 from backend.utils.atomic_write import atomic_output_file
 
 _MAX_INLINE_PDF_BYTES = 8 * 1024 * 1024
@@ -84,6 +84,9 @@ def _parse_seed(value: Any) -> int | None:
     except (TypeError, ValueError) as exc:
         msg = "Semilla inválida"
         raise ValueError(msg) from exc
+
+
+@with_locale
 @validate_params()
 def sellador_inspect_pdf(params: dict[str, Any]) -> dict[str, Any]:
     pdf_path = str(params.get("pdf_path") or "").strip()
@@ -91,6 +94,9 @@ def sellador_inspect_pdf(params: dict[str, Any]) -> dict[str, Any]:
         msg = "Ruta del PDF requerida"
         raise ValueError(msg)
     return inspect_pdf_path(pdf_path)
+
+
+@with_locale
 @validate_params()
 def sellador_render_page(params: dict[str, Any]) -> dict[str, Any]:
     pdf_path = str(params.get("pdf_path") or "").strip()
@@ -100,6 +106,9 @@ def sellador_render_page(params: dict[str, Any]) -> dict[str, Any]:
     page_num = parse_positive_int(params.get("page_num", 1), "Página")
     max_width = parse_positive_int(params.get("max_width", 2800), "Ancho de vista previa")
     return render_pdf_page_preview(pdf_path, page_num, max_width=max_width)
+
+
+@with_locale
 @validate_params()
 def sellador_apply(params: dict[str, Any]) -> dict[str, Any]:
     _reject_oversized_b64(str(params.get("pdf_b64") or ""), max_bytes=MAX_PDF_BYTES, label="PDF")

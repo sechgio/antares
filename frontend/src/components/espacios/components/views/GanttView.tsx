@@ -576,7 +576,7 @@ export default function GanttView({
                       <span
                         className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs leading-none ${
                           day.isToday
-                            ? 'bg-[var(--accent-red)] font-semibold text-[var(--text-on-accent)]'
+                            ? 'bg-[var(--danger-fill)] font-semibold text-[var(--text-on-danger)]'
                             : 'font-medium text-[var(--text-secondary)]'
                         }`}
                       >

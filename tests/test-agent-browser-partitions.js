@@ -166,10 +166,9 @@ async function main() {
     assert(!first.webContents.session.cookies.has(url), 'el perfil empieza sin el login histórico');
     first.webContents.session.cookies.set(url, 'revisor');
     first.webContents.session.storage.set(url, 'datos del revisor');
-    browser.release(a.sessionId);
     await browser.run('web_open', { url }, b);
     const second = views.at(-1).webContents.session;
-    assert(first.webContents.isDestroyed() && !second.cookies.has(url) && !second.storage.has(url),
+    assert(!first.webContents.isDestroyed() && !second.cookies.has(url) && !second.storage.has(url),
       'dos perfiles que visitan el mismo origen no comparten cookies ni almacenamiento');
     second.cookies.set(url, 'editor');
     browser.release(b.sessionId);
@@ -177,10 +176,15 @@ async function main() {
     const reopen = { ...a, sessionId: 'a-2' };
     await browser.run('web_open', { url }, reopen);
     const reopened = views.at(-1).webContents;
-    assert(reopened.session.cookies.get(url) === 'revisor', 'otra conversación del mismo perfil conserva su login');
+    assert(reopened !== first.webContents && reopened.session === first.webContents.session &&
+      reopened.session.cookies.get(url) === 'revisor', 'otra conversación del mismo perfil tiene su página y conserva su login');
+    const oldApproval = await browser.approvalContext(undefined, a.sessionId, a.profileId);
+    const pageMismatch = await browser.run('web_click', { ref: '1' }, { ...reopen, approvedContext: oldApproval }).catch((error) => error);
+    assert(pageMismatch.code === 'PAGE_CHANGED', 'una aprobación pertenece a una sola página aunque el perfil y la URL coincidan');
     await browser.clearProfileStorage(a.profileId);
-    assert(reopened.isDestroyed() && !reopened.session.cookies.has(url) && !reopened.session.storage.has(url),
-      'borrar un perfil cierra su vista y limpia cookies y almacenamiento');
+    assert(first.webContents.isDestroyed() && reopened.isDestroyed() &&
+      !reopened.session.cookies.has(url) && !reopened.session.storage.has(url),
+      'borrar un perfil cierra todas sus vistas y limpia cookies y almacenamiento');
     assert(second.cookies.get(url) === 'editor' && agentPartition.cookies.get(url) === 'histórica' &&
       userPartition.cookies.get(url) === 'usuario', 'el borrado conserva las sesiones de los demás');
     browser.release(reopen.sessionId);

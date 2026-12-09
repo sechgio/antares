@@ -1,7 +1,7 @@
 export default function EspaciosAuthSkeleton() {
   return (
     <div
-      className="flex h-full min-h-0 overflow-hidden"
+      className="loading-reveal flex h-full min-h-0 overflow-hidden"
       aria-busy="true"
       aria-label="Cargando sesión"
     >

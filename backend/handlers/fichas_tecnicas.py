@@ -12,6 +12,7 @@ from backend.handlers.common import (
     require_update_payload,
     resolve_payload_or_store,
     update_item_or_raise,
+    with_locale,
 )
 
 
@@ -19,6 +20,9 @@ def _db():
     from backend.core.fichas_tecnicas.database import get_fichas_db
 
     return get_fichas_db()
+
+
+@with_locale
 def fichas_tecnicas_list(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.fichas_tecnicas.models import FichaTecnica
 
@@ -40,26 +44,47 @@ def fichas_tecnicas_list(params: dict[str, Any]) -> dict[str, Any]:
         fichas = [ficha for ficha in store.get_all() if matches(ficha)]
     fichas.sort(key=lambda f: str(f.get("id", "")))
     return {"items": fichas, "total": len(fichas)}
+
+
+@with_locale
 def fichas_tecnicas_get(params: dict[str, Any]) -> dict[str, Any]:
     ficha_id = get_item_id(params)
     return {"item": get_item_or_raise(_db(), ficha_id, "Ficha no encontrada")}
+
+
+@with_locale
 def fichas_tecnicas_create(params: dict[str, Any]) -> dict[str, Any]:
     ficha = params.get("ficha")
     created = _db().create(ficha if isinstance(ficha, dict) else None)
     return {"success": True, "item": created}
+
+
+@with_locale
 def fichas_tecnicas_update(params: dict[str, Any]) -> dict[str, Any]:
     ficha_id, ficha = require_update_payload(params, "ficha")
     return {"success": True, "item": update_item_or_raise(_db(), ficha_id, ficha)}
+
+
+@with_locale
 def fichas_tecnicas_delete(params: dict[str, Any]) -> dict[str, Any]:
     ficha_id = get_item_id(params)
     delete_item_or_raise(_db(), ficha_id, "Ficha no encontrada")
     return {"success": True, "deleted_id": ficha_id}
+
+
+@with_locale
 def fichas_tecnicas_clear(params: dict[str, Any]) -> dict[str, Any]:
     return clear_store(_db(), "fichas")
+
+
+@with_locale
 def fichas_tecnicas_import_file(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.fichas_tecnicas.importer import import_fichas_from_bytes
 
     return import_into_store(_db(), params, import_fichas_from_bytes, "fichas importadas")
+
+
+@with_locale
 def fichas_tecnicas_render_html(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.fichas_tecnicas.rendering import render_ficha_html, render_template_html
 
@@ -72,6 +97,9 @@ def fichas_tecnicas_render_html(params: dict[str, Any]) -> dict[str, Any]:
     )
     html = render_ficha_html(ficha, params.get("logo_left"), params.get("logo_right"))
     return {"html": html, "filename": f"ficha_tecnica_{ficha.get('id') or 'inline'}.pdf"}
+
+
+@with_locale
 def fichas_tecnicas_render_consolidated_html(params: dict[str, Any]) -> dict[str, Any]:
     from backend.core.fichas_tecnicas.rendering import render_consolidated_html
 

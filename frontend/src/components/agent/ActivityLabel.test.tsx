@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ActivityLabel, { ElapsedTime } from './ActivityLabel';
-import { liveStatus, planStepText } from './statusPhrase';
+import { liveStatus, modelStatus, planStepText } from './statusPhrase';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -77,4 +77,19 @@ it('usa el paso en curso del plan en vez de una frase genérica', () => {
   expect(liveStatus('Trabajando en ello', step)).toBe('Revisar los totales');
   expect(liveStatus('Leyendo informe.xlsx', step)).toBe('Leyendo informe.xlsx');
   expect(liveStatus('Trabajando en ello', null)).toBe('Trabajando en ello');
+});
+
+it('muestra la frase que el agente escribe con status_set por encima de las genéricas', () => {
+  const status = (text: string, state = 'done') => ({ name: 'status_set', status: state, params: { status: text } });
+  const calls = [status('moviendo las fotos.'), { name: 'shell_run', status: 'running' }];
+  expect(modelStatus(calls)).toBe('Moviendo las fotos');
+  expect(modelStatus([status('Está quitando subcarpetas')])).toBe('Quitando subcarpetas');
+  expect(modelStatus([status('Moviendo las fotos'), status('Otra cosa', 'denied')])).toBe('Moviendo las fotos');
+  expect(modelStatus([{ name: 'fs_read', status: 'running' }])).toBeNull();
+  const plan = { name: 'task_plan', status: 'done', params: { steps: [{ title: 'Revisar los totales', status: 'in_progress' }] } };
+  expect(modelStatus([status('Moviendo las fotos'), plan])).toBeNull();
+  expect(modelStatus([plan, status('Moviendo las fotos')])).toBe('Moviendo las fotos');
+  expect(liveStatus('Ejecutando algunos comandos', 'Revisar los totales', 'Moviendo las fotos')).toBe('Moviendo las fotos');
+  expect(liveStatus('Necesita tu respuesta', null, 'Moviendo las fotos')).toBe('Necesita tu respuesta');
+  expect(liveStatus('Esperando un correo', null, 'Moviendo las fotos')).toBe('Esperando un correo');
 });

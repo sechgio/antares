@@ -199,6 +199,7 @@ async function clientFor(provider, spec, discovered, redirectUri, manualConfig) 
 module.exports = {
   discover,
   register,
+  registeredClient,
   registeredConfig,
   clientFor,
   savedTokenFields,

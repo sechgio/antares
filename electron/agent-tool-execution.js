@@ -6,7 +6,10 @@ const { stableJson } = require('./stable-json');
 const { clampRetryAfterMs, redactToolResult } = require('./agent-http');
 const { connectionErrorResult } = require('./cloud-connector-common');
 const script = require('./agent-script');
-const { completeObservation, countsAsObservation, incompleteOutputPlan, recordOutputEvidence, tracksGenericEffect } = require('./agent-output-evidence');
+const {
+  completeObservation, countsAsObservation, effectTarget, incompleteOutputPlan, observesOtherFile, recordOutputEvidence,
+  tracksGenericEffect,
+} = require('./agent-output-evidence');
 const {
   shared,
   bridge,
@@ -119,10 +122,12 @@ async function executeTool(spec, args, api, context) {
   const blocked = await rejectBlockedExecution(spec, args, api, context, sessionId, session);
   if (blocked) return blocked;
   const dispatched = await dispatchWithOverlay(spec, args, sessionId, api, context);
-  const settled = await settleTaskPlanResult(spec, args, api, sessionId, dispatched.text);
+  const design = require('./agent-design-tools');
+  const settled = await design.withFit(spec, args, sessionId, await settleTaskPlanResult(spec, args, api, sessionId, dispatched.text));
   const image = await rememberToolOutcome(spec, args, api, context, settled);
   const recorded = recordToolHooks(session, spec, api, settled.isError);
-  return assembleToolContent(recorded.pre, settled.text, settled.planWarning, image, recorded.post, settled.isError, dispatched.control);
+  const warning = [settled.planWarning, design.missingImageNote(spec, settled.isError, image)].filter(Boolean).join('\n\n');
+  return assembleToolContent(recorded.pre, settled.text, warning, image, recorded.post, settled.isError, dispatched.control);
 }
 async function rejectBlockedExecution(spec, args, api, context, sessionId, session) {
   const childControl = !!session.delegation && CHILD_CONTROL_TOOLS.has(spec.name);
@@ -200,9 +205,10 @@ async function trackToolProgress(spec, args, api, context, parsed, isError) {
     if (tracksGenericEffect(spec, turn, args)) {
       turn.lastEffectSeq = turn.toolSeq;
       turn.effects = (turn.effects || 0) + 1;
+      turn.effectTarget = effectTarget(parsed);
     }
     const selfObserves = parsed && typeof parsed === 'object' && (parsed.page || parsed.observation || parsed.image || parsed.screenshot);
-    if (countsAsObservation(spec) || selfObserves) {
+    if ((countsAsObservation(spec) || selfObserves) && !observesOtherFile(turn.effectTarget, args, parsed)) {
       turn.lastObserveSeq = turn.toolSeq;
     }
   }

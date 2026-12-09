@@ -13,6 +13,7 @@ import {
   formatCanPreview,
   isPdfFile,
   pad,
+  pageWidthCss,
 } from "./formatHelpers";
 import type { FormatInfo } from "../../types";
 
@@ -109,5 +110,13 @@ describe("fetchPreviewPdf", () => {
   it("falla si no llega pdf_base64", async () => {
     formatosGenerate.mockResolvedValue({ pdf_base64: "" });
     await expect(fetchPreviewPdf("f1", 1, 2)).rejects.toThrow("vista previa");
+  });
+});
+
+describe('pageWidthCss', () => {
+  it('scales the container content width by the zoom, past 100%', () => {
+    expect(pageWidthCss(100)).toBe('calc((100cqw - 32px) * 1)');
+    expect(pageWidthCss(300)).toBe('calc((100cqw - 32px) * 3)');
+    expect(pageWidthCss(25)).toBe('calc((100cqw - 32px) * 0.25)');
   });
 });

@@ -189,6 +189,9 @@ async function main() {
       });
       assert(unrequestedCancelled && item.saved === null,
         'una descarga ajena no escribe ni consume la descarga autorizada pendiente');
+      let pageDownloadCancelled = false;
+      downloadHandler({ preventDefault: () => {} }, { ...item, cancel: () => { pageDownloadCancelled = true; } }, {});
+      assert(pageDownloadCancelled && item.saved === null, 'una pestaña en la misma partición no puede consumir la descarga aprobada');
       let requestedCancelled = false;
       downloadHandler({ preventDefault: () => { requestedCancelled = true; } }, item);
       assert(!requestedCancelled, 'la descarga autorizada conserva el comportamiento nativo de Electron');

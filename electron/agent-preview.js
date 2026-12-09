@@ -45,12 +45,7 @@ const TYPES = {
 let server = null;
 let starting = null;
 let origin = '';
-let token = '';
-let root = '';
-let fileRoot = '';
-let watcher = null;
-let reloadTimer = null;
-let onChange = null;
+const localPreviews = new Map();
 const pages = new Map();
 const documents = new Map();
 
@@ -125,16 +120,16 @@ async function servePath(req, res, filename, identity, type, isCurrent) {
 }
 
 async function serveLocal(req, res, pathname, deny) {
-  const prefix = `/${token}/`;
-  if (!root || !pathname.startsWith(prefix)) return deny(404);
+  const preview = localAt(pathname);
+  if (!preview) return deny(404);
   let rel;
   try {
-    rel = decodeURIComponent(pathname.slice(prefix.length));
+    rel = decodeURIComponent(pathname.slice(preview.prefix.length));
   } catch {
     return deny(400);
   }
   if (rel.includes('\0')) return deny(400);
-  const dir = root;
+  const dir = preview.root;
   const target = path.resolve(dir, rel || '.');
   if (!inside(target, dir)) return deny(404);
   const realRoot = await fs.promises.realpath(dir);
@@ -148,7 +143,7 @@ async function serveLocal(req, res, pathname, deny) {
   }
   if (!stat.isFile()) return deny(404);
   await servePath(req, res, real, fileIdentity(stat), TYPES[path.extname(real).toLowerCase()] || 'application/octet-stream',
-    () => pathname.startsWith(`/${token}/`));
+    () => localPreviews.get(preview.scope) === preview);
 }
 
 async function handle(req, res) {
@@ -191,66 +186,75 @@ function listen() {
   return starting;
 }
 
-function stopWatching() {
-  clearTimeout(reloadTimer);
-  reloadTimer = null;
-  if (watcher) {
+function stopWatching(preview) {
+  clearTimeout(preview.reloadTimer);
+  preview.reloadTimer = null;
+  if (preview.watcher) {
     try {
-      watcher.close();
+      preview.watcher.close();
     } catch {}
   }
-  watcher = null;
+  preview.watcher = null;
 }
 
-function watch(dir) {
-  stopWatching();
+function watch(preview) {
   try {
-    watcher = fs.watch(dir, { recursive: true }, () => {
-      clearTimeout(reloadTimer);
-      reloadTimer = setTimeout(() => {
-        reloadTimer = null;
-        if (onChange) onChange();
+    preview.watcher = fs.watch(preview.root, { recursive: true }, () => {
+      clearTimeout(preview.reloadTimer);
+      preview.reloadTimer = setTimeout(() => {
+        preview.reloadTimer = null;
+        preview.onChange?.();
       }, RELOAD_DEBOUNCE_MS);
     });
-    watcher.on('error', stopWatching);
+    preview.watcher.on('error', () => stopWatching(preview));
   } catch {
-    watcher = null;
+    preview.watcher = null;
   }
 }
 
-function setRoot(dir) {
-  if (root && key(root) === key(dir)) return;
-  token = crypto.randomBytes(16).toString('hex');
-  root = dir;
-  fileRoot = '';
-  watch(dir);
+function releaseLocalPreview(scope = null) {
+  const preview = localPreviews.get(scope);
+  if (preview) stopWatching(preview);
+  localPreviews.delete(scope);
 }
 
-async function open(file, { onReload } = {}) {
+function localPreview(scope, root) {
+  const previous = localPreviews.get(scope);
+  if (previous && key(previous.root) === key(root)) return previous;
+  releaseLocalPreview(scope);
+  const preview = { scope, root, prefix: `/${crypto.randomBytes(16).toString('hex')}/` };
+  localPreviews.set(scope, preview);
+  watch(preview);
+  return preview;
+}
+
+async function open(file, { onReload, scope = null } = {}) {
   const dir = path.dirname(file);
-  onChange = onReload || null;
-  try {
-    await listen();
-  } catch {
-    if (!fileRoot || key(fileRoot) !== key(dir)) {
-      root = '';
-      fileRoot = dir;
-      watch(dir);
-    }
-    return { url: pathToFileURL(file).href, root: dir, server: false };
-  }
-  setRoot(dir);
+  const preview = localPreview(scope, dir);
+  preview.onChange = onReload;
+  const ready = await listen().then(() => true, () => false);
+  if (localPreviews.get(scope) !== preview) throw new Error('La vista previa se cerró antes de abrir el archivo');
+  preview.file = !ready;
+  if (!ready) return { url: pathToFileURL(file).href, root: dir, server: false };
   const rel = path.relative(dir, file).split(path.sep).map(encodeURIComponent).join('/');
-  return { url: `${origin}/${token}/${rel}`, root: dir, server: true };
+  return { url: `${origin}${preview.prefix}${rel}`, root: dir, server: true };
 }
 
-function ownsHttp(parsed, includeDocuments) {
+function scopedLocals(scope) {
+  return scope === undefined ? [...localPreviews.values()] : [localPreviews.get(scope)].filter(Boolean);
+}
+
+function localAt(pathname, scope) {
+  return scopedLocals(scope).find((preview) => !preview.file && pathname.startsWith(preview.prefix));
+}
+
+function ownsHttp(parsed, includeDocuments, scope) {
   return !!server && parsed.origin === origin &&
     ((includeDocuments && documents.has(parsed.pathname)) ||
-      (!!root && parsed.pathname.startsWith(`/${token}/`)));
+      Boolean(localAt(parsed.pathname, scope)));
 }
 
-function owns(url, includeDocuments = true) {
+function owns(url, includeDocuments = true, scope = null) {
   let parsed;
   try {
     parsed = new URL(url);
@@ -258,14 +262,14 @@ function owns(url, includeDocuments = true) {
     return false;
   }
   if (parsed.protocol === 'file:') {
-    if (!fileRoot) return false;
     try {
-      return inside(fileURLToPath(parsed), fileRoot);
+      const target = fileURLToPath(parsed);
+      return scopedLocals(scope).some((preview) => preview.file && inside(target, preview.root));
     } catch {
       return false;
     }
   }
-  return isPage(url) || ownsHttp(parsed, includeDocuments);
+  return isPage(url) || ownsHttp(parsed, includeDocuments, scope);
 }
 
 async function openDocument(filename, sha256) {
@@ -405,14 +409,10 @@ function installPageProtocol(ses) {
 }
 
 function close() {
-  stopWatching();
+  localPreviews.forEach((_preview, scope) => releaseLocalPreview(scope));
   if (server) server.close();
   server = null;
   origin = '';
-  token = '';
-  root = '';
-  fileRoot = '';
-  onChange = null;
   pages.clear();
   documents.clear();
 }
@@ -422,6 +422,6 @@ function originUrl() {
 }
 
 module.exports = {
-  open, owns, openPage, embedPage, isPage, releasePage, openDocument, releaseDocument,
+  open, owns, releaseLocalPreview, openPage, embedPage, isPage, releasePage, openDocument, releaseDocument,
   close, originUrl, pageResponse, registerPageScheme, installPageProtocol,
 };

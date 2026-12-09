@@ -43,14 +43,29 @@ async function fireEvent(event) {
         if (enqueueTaskEvent(doc, current, event, now)) fired += 1;
         continue;
       }
-      const outcome = inboxAccept(doc.trigger_inbox, inboxEntry(current.trigger, event, current.id));
-      doc.trigger_inbox = outcome.items;
-      if (!outcome.accepted) continue;
+      if (event.version) {
+        if (!acceptFileVersion(doc, current.id, event)) continue;
+      } else {
+        const outcome = inboxAccept(doc.trigger_inbox, inboxEntry(current.trigger, event, current.id));
+        doc.trigger_inbox = outcome.items;
+        if (!outcome.accepted) continue;
+      }
       enqueueTrigger(doc, current, now, undefined, sheet ? event.rows : undefined, event.path);
       fired += 1;
     }
     return { fired };
   }, ctx());
+}
+
+// Registro durable de la versión procesada de cada archivo por rutina. Antes
+// del inventario inicial no hay registro y el evento vivo se acepta tal cual.
+function acceptFileVersion(doc, taskId, event) {
+  const seen = doc.file_versions?.[taskId];
+  if (!seen) return true;
+  const key = require('./agent-triggers').normalizePath(event.path);
+  if (seen[key] === event.version) return false;
+  seen[key] = event.version;
+  return true;
 }
 
 function enqueueTrigger(doc, task, now, trigger_output, sheet_rows, filePath) {

@@ -13,11 +13,15 @@ from backend.core.jobs import (
 from backend.core.naming import resolve_rename_plan
 from backend.core.renamer import RenamerEngine
 from backend.core.state import log_message
-from backend.handlers.common import validate_params
+from backend.handlers.common import validate_params, with_locale
 from backend.handlers.conversion_job import _run_conversion_job
+from backend.utils.i18n import t
 from backend.utils.validators import parse_filename_parts
 
 MAX_PREVIEW_FILES = 200
+
+
+@with_locale
 @validate_params("files")
 def preview(params: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     files = params.get("files", [])
@@ -119,15 +123,18 @@ def preview(params: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     if collisions:
         payload["collisions"] = collisions
     return payload
+
+
+@with_locale
 @validate_params("files", "destino")
 def process_start(params: dict[str, Any]) -> dict[str, Any]:
     files = params.get("files", [])
     if not files or not isinstance(files, list) or len(files) == 0:
-        log_message("No hay archivos para procesar", "error")
+        log_message(t("error.no_files_to_process"), "error")
         return {"started": False, "reason": "no_files"}
     destino = params.get("destino", "")
     if not destino:
-        log_message("No se especificó carpeta de destino", "error")
+        log_message(t("error.no_destination"), "error")
         return {"started": False, "reason": "no_destination"}
 
     job_id = resolve_job_id(params)
@@ -135,7 +142,7 @@ def process_start(params: dict[str, Any]) -> dict[str, Any]:
 
     existing = mgr.get_job(job_id)
     if existing and existing.state.running:
-        log_message("Ya hay un proceso en ejecución", "warn")
+        log_message(t("error.process_already_running"), "warn")
         return {"started": False, "reason": "already_running", "job_id": job_id}
 
     result = mgr.create_job(
@@ -176,6 +183,9 @@ def _slim_process_status(job: Job) -> dict[str, Any]:
             "formato": raw_params.get("formato"),
         },
     }
+
+
+@with_locale
 def process_status(params: dict[str, Any]) -> dict[str, Any]:
     job_id = resolve_job_id(params)
     mgr = get_job_manager()
@@ -190,14 +200,20 @@ def process_status(params: dict[str, Any]) -> dict[str, Any]:
         "err_count": 0,
         "logs": [],
     }
+
+
+@with_locale
 def process_cancel(params: dict[str, Any]) -> dict[str, Any]:
     job_id = resolve_job_id(params)
     mgr = get_job_manager()
     result = mgr.cancel_job(job_id)
     if result.get("cancelled"):
         job = mgr.get_job(job_id)
-        log_message("Proceso cancelado por el usuario", "warn", state=job.state if job else None)
+        log_message(t("info.process_cancelled"), "warn", state=job.state if job else None)
     return result
+
+
+@with_locale
 def is_video(params: dict[str, Any]) -> dict[str, bool]:
     return {"is_video": es_video(params.get("path", ""))}
 

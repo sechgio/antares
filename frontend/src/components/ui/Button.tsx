@@ -37,7 +37,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({
   };
 
   const variants = {
-    primary: 'inline-flex items-center justify-center gap-2 rounded-lg text-[var(--text-on-accent)] font-medium bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:bg-[var(--bg-input)]',
+    primary: 'inline-flex items-center justify-center gap-2 rounded-lg text-[var(--text-on-primary)] font-medium bg-[var(--primary-fill)] hover:bg-[var(--primary-fill-hover)] disabled:bg-[var(--bg-input)]',
     secondary: 'inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:border-[var(--border-medium)]',
     ghost: 'inline-flex items-center justify-center gap-2 rounded-lg bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]',
     danger: 'inline-flex items-center justify-center gap-2 rounded-lg bg-transparent text-[var(--accent-red)] border border-[var(--accent-red)] hover:bg-[var(--bg-elevated)]',

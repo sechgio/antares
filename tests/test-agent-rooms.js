@@ -1,11 +1,19 @@
 'use strict';
-
+require('./helpers/agent-test-timing').useFastAgentTiming();
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const runtime = require('../electron/agent-runtime');
-const { contextAnswer, until } = require('./helpers/agent-faux');
+
+async function until(check, timeout = 25000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('La espera no terminó a tiempo');
+}
 
 function allText(context) {
   return JSON.stringify((context.messages || []).map((message) => message.content));
@@ -26,12 +34,19 @@ async function main() {
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
   const tasks = require('../electron/agent-tasks');
   const rooms = require('../electron/agent-rooms');
+  const work = require('../electron/agent-work');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-rooms-'));
   const bridge = async (method) => {
     if (method === 'agent_internal_tools') return { tools: [
       { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: { type: 'object', properties: {} } },
     ] };
-    return contextAnswer(method);
+    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
+    if (method === 'agent_internal_approvals_pending') return { approvals: [] };
+    if (method === 'agent_internal_memory_context') return { context: '' };
+    if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
+    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
+    if (method === 'agent_internal_activity') return { attention: {} };
+    throw new Error(`Puente inesperado: ${method}`);
   };
   const faux = fauxProvider({ models: [{ id: 'faux-1' }] });
   runtime._internal._providerOverrides.set('faux', faux.provider);
@@ -113,6 +128,17 @@ async function main() {
       .some((message) => String(message.content).includes('Informe de «Sala B»')));
     const closed = await rooms.act({ action: 'read', room_id: created.room_id }, parent.id);
     assert.equal(closed.status, 'closed');
+    assert.equal(closed.turn_receipts.length, 4, 'los cuatro turnos conservan su recibo cuando la sala cierra');
+    assert.equal(closed.turn_receipts[0].request_id, `room-turn:${created.room_id}:0:0`);
+    assert.equal(closed.turn_receipts[0].recipient_session_id, a.session_id);
+    assert.match(closed.receipt.request_id, /^room-close-summary:/);
+    const { harness, RoomsDoc, ctx } = runtime._internal.state();
+    await harness.commit(async (tx) => {
+      const { rooms: stored } = await tx.doc(RoomsDoc);
+      for (const entry of stored[created.room_id].log) delete entry.turn_index;
+    }, ctx);
+    const older = await rooms.act({ action: 'read', room_id: created.room_id }, parent.id);
+    assert.deepEqual(older.turn_receipts, closed.turn_receipts, 'las salas guardadas antes del cambio conservan los recibos');
     assert.match(closed.transcript, /Ronda 1, Sala A: Dato A/);
     assert.match(closed.transcript, /Ronda 2, Sala B: Dato B/);
     assert.equal((closed.transcript.match(/Dato [AB]/g) || []).length, 4, 'cada miembro habló en las dos rondas');
@@ -218,6 +244,59 @@ async function main() {
     const finishMentions = await post(mentionD.session_id, 'Sin otro relevo.', 'mentions-d');
     assert.equal(finishMentions.closed, true, 'la sala se cierra sin activar al miembro que no fue mencionado');
     assert.doesNotMatch((await readTurn()).transcript, /Sala B:/);
+
+    const group = await rooms.act({
+      action: 'create',
+      topic: 'Hilo de revisión',
+      turn_order: 'mentions',
+      rounds: 2,
+      turn_seconds: 10,
+      members: [mentionA.session_id, mentionB.session_id, mentionC.session_id, mentionD.session_id],
+      kickoff: `\`@everyone\` y "@Sala D" son ejemplos. @"Sala C", valida el informe con @bot:${saved['Sala B'].id}.`,
+    }, parent.id);
+    const readGroup = () => rooms.act({ action: 'read', room_id: group.room_id }, parent.id);
+    const groupPost = (id, message, extra = {}) => rooms.act({ action: 'post', room_id: group.room_id, message, ...extra }, id);
+    const turn = async () => (await readGroup()).turn.member;
+    assert.equal(group.turn.member, mentionC.session_id);
+    assert.match(group.transcript, /valida el informe/);
+    await until(async () => (await messages(mentionC.session_id)).messages.some(({ content }) =>
+      String(content).includes('valida el informe')));
+    const relay = { action: 'post', room_id: group.room_id, message: `Coincido, @session:${mentionB.session_id}.` };
+    const relayFromC = async () => JSON.parse((await work.dispatch('agent_room', relay, mentionC.session_id, {
+      taskId: 'turno-inicial-c', callId: 'relevo-a-b',
+    })).text);
+    assert.equal((await relayFromC()).posted, true);
+    assert.equal(await turn(), mentionB.session_id, 'dos menciones al mismo agente conservan un solo turno pendiente');
+    await groupPost(mentionB.session_id, 'Falta una fuente.', { reply_to: mentionC.session_id });
+    assert.equal(await turn(), mentionC.session_id, 'responder devuelve la palabra al destinatario');
+    assert.equal((await relayFromC()).duplicate, true, 'reintentar el turno anterior no consume la nueva réplica');
+    assert.equal(await turn(), mentionC.session_id);
+    await groupPost(mentionC.session_id, '@everyone, el informe ya tiene la fuente.');
+    for (const member of [mentionA, mentionB]) {
+      assert.equal(await turn(), member.session_id, '@everyone sigue el orden de la sala y excluye al remitente');
+      await rooms.act({ action: 'post', room_id: group.room_id, messages: ['Leído.', 'Verificado.', 'Listo.'] }, member.session_id);
+    }
+    assert.equal(await turn(), mentionD.session_id);
+    await until(async () => (await messages(mentionD.session_id)).messages.some(({ content }) =>
+      String(content).includes('@everyone, el informe ya tiene la fuente.')));
+    await groupPost(mentionD.session_id, '@Sala A, queda una revisión.');
+    await groupPost(mentionA.session_id, 'Lista.', { reply_to: mentionD.session_id });
+    const last = await groupPost(mentionD.session_id, 'Una réplica más.', { reply_to: mentionA.session_id });
+    assert.equal(last.closed, true, 'el intercambio termina al alcanzar el límite de turnos');
+    assert.equal((await readGroup()).status, 'closed');
+    assert.match((await readGroup()).transcript, /Falta una fuente\. \(responde a Sala C\)/);
+
+    const groupMembers = [mentionA, mentionB, mentionC, mentionD];
+    const broadcast = await rooms.act({
+      action: 'create', topic: 'Mensaje inicial al grupo', turn_order: 'mentions', turn_seconds: 10,
+      kickoff: '@everyone, usen el anexo vigente.', members: groupMembers.map(({ session_id }) => session_id),
+    }, parent.id);
+    for (const { session_id } of groupMembers.slice(0, -1)) {
+      await rooms.act({ action: 'post', room_id: broadcast.room_id, messages: ['Leído.', 'Verificado.', 'Listo.'] }, session_id);
+    }
+    await until(async () => (await messages(mentionD.session_id)).messages.some(({ content }) =>
+      String(content).includes('@everyone, usen el anexo vigente.')));
+    await rooms.act({ action: 'pass', room_id: broadcast.room_id }, mentionD.session_id);
 
     const cancelA = await delegate('Sala A', 'SALA_SILENCIO_A: espera el turno', 'room-cancel-a');
     const cancelB = await delegate('Sala B', 'SALA_SILENCIO_B: espera el turno', 'room-cancel-b');

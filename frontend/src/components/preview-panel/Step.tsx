@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { CheckCircle, ChevronDown } from "lucide-react";
 import Button from "@/components/ui/Button";
 
@@ -24,7 +24,6 @@ export default function Step({
   status = "pending",
 }: StepProps) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
-  const contentRef = useRef<HTMLDivElement>(null);
   const done = status === "done";
 
   return (
@@ -43,27 +42,24 @@ export default function Step({
         >
           {done ? <CheckCircle size={12} /> : number}
         </span>
-        <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+        <span className="min-w-0 text-xs font-semibold text-[var(--text-primary)] truncate">
           {title}
         </span>
         <span className="text-[var(--text-muted)] shrink-0">{icon}</span>
         {badge && <span className="ml-auto mr-1">{badge}</span>}
         <ChevronDown
           size={12}
-          className={`ml-auto text-[var(--text-muted)] transition-transform duration-200 shrink-0 ${isOpen ? "rotate-0" : "-rotate-90"}`}
+          className={`${badge ? "" : "ml-auto "}text-[var(--text-muted)] transition-transform duration-200 shrink-0 ${isOpen ? "rotate-0" : "-rotate-90"}`}
         />
       </Button>
       <div
-        ref={contentRef}
-        className="overflow-hidden transition-[max-height,opacity] duration-200 ease-in-out"
-        style={{
-          maxHeight: isOpen
-            ? `${contentRef.current?.scrollHeight ?? 800}px`
-            : "0px",
-          opacity: isOpen ? 1 : 0,
-        }}
+        className="grid transition-[grid-template-rows,opacity] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none"
+        style={{ gridTemplateRows: isOpen ? "1fr" : "0fr", opacity: isOpen ? 1 : 0 }}
+        inert={!isOpen}
       >
-        <div className="px-2 pb-2 pt-0.5">{children}</div>
+        <div className="min-h-0 overflow-hidden">
+          <div className="px-2 pb-2 pt-0.5">{children}</div>
+        </div>
       </div>
     </div>
   );

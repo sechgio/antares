@@ -6,22 +6,33 @@ import json
 import math
 import re
 import uuid
-from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from backend.core.exceptions import UnsupportedFormatVersionError
 from backend.utils.paths import resource_path
+from backend.utils.timestamps import utc_now_iso
 
-_SCHEMA: dict[str, Any] = json.loads(  # allowlist: dict[str, Any]
-    resource_path("shared/canvas-schema.json").read_text(encoding="utf-8")
-)
+
+def _load_canvas_schema() -> dict[str, Any]:  # allowlist: dict[str, Any]
+    try:
+        p = resource_path("shared/canvas-schema.json")
+        if p.exists():
+            return cast("dict[str, Any]", json.loads(p.read_text(encoding="utf-8")))  # allowlist: dict[str, Any]
+    except Exception:
+        pass
+    from typing import get_args
+
+    from backend.core.canvas.types import CanvasLayerType
+    return {
+        "documentVersion": 2,
+        "layerTypes": [str(t) for t in get_args(CanvasLayerType)],
+        "a4": {"widthMm": 210, "heightMm": 297},
+        "guideAxes": ["x", "y"],
+    }
+
+
+_SCHEMA = _load_canvas_schema()
 DOCUMENT_VERSION: int = int(_SCHEMA.get("documentVersion", 2))
-
-
-def utc_now_iso() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
-
-
 ALLOWED_LAYER_TYPES = frozenset(str(x) for x in _SCHEMA.get("layerTypes", []))
 ALLOWED_GUIDE_AXES = frozenset(str(x) for x in _SCHEMA.get("guideAxes", ["x", "y"]))
 A4_WIDTH_MM = int(_SCHEMA.get("a4", {}).get("widthMm", 210))
@@ -135,7 +146,11 @@ def _normalize_grid_rules(raw: Any) -> list[dict[str, int]]:
 def _normalize_str_mapping(raw: Any) -> dict[str, str]:
     if not isinstance(raw, dict):
         return {}
-    return {str(k): str(v) for k, v in raw.items() if isinstance(k, str) and isinstance(v, (str, int, float))}
+    return {
+        str(k): str(v)
+        for k, v in raw.items()
+        if isinstance(k, str) and isinstance(v, (str, int, float))
+    }
 
 
 def _normalize_meta(raw: Any) -> dict[str, Any] | None:  # allowlist: dict[str, Any]
@@ -548,7 +563,11 @@ def normalize_document(raw: Any) -> dict[str, Any]:  # allowlist: dict[str, Any]
         return create_empty_document()
 
     version_raw = raw.get("version")
-    if isinstance(version_raw, (int, float)) and not isinstance(version_raw, bool) and version_raw > DOCUMENT_VERSION:
+    if (
+        isinstance(version_raw, (int, float))
+        and not isinstance(version_raw, bool)
+        and version_raw > DOCUMENT_VERSION
+    ):
         raise UnsupportedFormatVersionError(
             f"El documento Canvas usa el formato v{int(version_raw)}, más reciente que v{DOCUMENT_VERSION}; actualiza Antares para abrirlo"
         )
@@ -591,7 +610,9 @@ def normalize_document(raw: Any) -> dict[str, Any]:  # allowlist: dict[str, Any]
             for i in range(len(pages), max_idx + 1):
                 pages.append({"id": _new_id(), "name": f"Página {i + 1}"})
     last_page = len(pages) - 1
-    layers = [{**layer, "pageIndex": min(max(0, layer["pageIndex"]), last_page)} for layer in layers]
+    layers = [
+        {**layer, "pageIndex": min(max(0, layer["pageIndex"]), last_page)} for layer in layers
+    ]
 
     valid_ids = {layer["id"] for layer in layers}
     for layer in layers:
@@ -636,7 +657,9 @@ def normalize_document(raw: Any) -> dict[str, Any]:  # allowlist: dict[str, Any]
         kept = [
             entry
             for entry in ops
-            if isinstance(entry, dict) and entry.get("layerId") != layer["id"] and entry.get("layerId") in valid_ids
+            if isinstance(entry, dict)
+            and entry.get("layerId") != layer["id"]
+            and entry.get("layerId") in valid_ids
         ]
         if len(kept) != len(ops):
             if kept:

@@ -168,7 +168,7 @@ def tool_specs() -> list[JsonObject]:
     specs = local_tool_specs()
     for server in mcp_servers.list_servers():
         try:
-            tools = mcp_servers.list_tools(str(server["id"]))
+            tools = mcp_servers.catalog_tools(str(server["id"]))
         except Exception:
             continue
         for tool in tools:

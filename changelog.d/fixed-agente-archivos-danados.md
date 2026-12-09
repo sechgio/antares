@@ -1,1 +1,0 @@
-- Agent, su memoria, la memoria de Design, los servidores MCP y el índice de versiones de artefactos conservan su archivo cuando está dañado: guardan una copia y avisan del error en vez de empezar vacíos.

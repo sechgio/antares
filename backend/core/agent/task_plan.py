@@ -16,6 +16,7 @@ _MAX_STEP_DEPENDENCIES = int(_CONTRACT["max_step_dependencies"])
 _MAX_EVIDENCE_REF_CHARS = int(_CONTRACT["max_evidence_ref_chars"])
 _EVIDENCE_REF_KINDS = tuple(_CONTRACT["evidence_ref_kinds"])
 _DELEGATED_REF_KINDS = tuple(_CONTRACT["delegated_evidence_ref_kinds"])
+_MAX_STATUS_CHARS = 60
 
 TOOL_SPECS: list[JsonObject] = [
     {
@@ -66,6 +67,24 @@ TOOL_SPECS: list[JsonObject] = [
                 },
             },
             "required": ["goal", "steps"],
+        },
+    },
+    {
+        "name": "status_set",
+        "gated": False,
+        "module": "plan",
+        "description": (
+            "Estado · status_set (sin efectos): muestra al usuario, junto a tu avatar, qué haces ahora mismo. "
+            "Escribe una frase corta en gerundio y en lenguaje cotidiano, sin nombres de herramientas, rutas ni "
+            "comillas (p. ej. «Moviendo las fotos», «Quitando subcarpetas», «Revisando los totales»). Llámala en "
+            "paralelo con la siguiente herramienta solo cuando cambie lo que estás haciendo; no narres cada paso"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "status": {"type": "string", "maxLength": _MAX_STATUS_CHARS, "description": "Frase en gerundio"},
+            },
+            "required": ["status"],
         },
     },
 ]
@@ -267,3 +286,11 @@ def update(params: JsonObject) -> JsonObject:
     resolved = _resolve_dependencies(steps, by_id, by_title)
     _reject_cycles(steps, resolved)
     return _result(goal, steps, resolved)
+
+
+def set_status(params: JsonObject) -> JsonObject:
+    status = " ".join(str(params.get("status") or "").split()).strip(" .\"'«»")
+    if not status:
+        raise ValueError("Indica qué estás haciendo")
+    status = status[:_MAX_STATUS_CHARS].rstrip()
+    return {"status": status[0].upper() + status[1:]}

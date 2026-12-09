@@ -117,7 +117,6 @@ _KEYUP, _UNICODE = _wxi.KEYUP, _wxi.UNICODE
 _MOUSE_FLAGS = _wxi.MOUSE_FLAGS
 _WHEEL = _wxi.WHEEL
 _VK = _wxi.VK
-_EXTENDED = _wxi.EXTENDED
 _mouse = _wxi.mouse
 _key = _wxi.key
 _dpi_lock = threading.Lock()

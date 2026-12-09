@@ -18,23 +18,23 @@ _THEME_KEYS = frozenset([
 ])
 
 _FALLBACK_DEFAULT_THEME: dict[str, str] = {
-    "name": "Slate Modern",
-    "bg": "#0F172A",
-    "bg_secondary": "#1E293B",
-    "fg": "#F8FAFC",
-    "fg_muted": "#94A3B8",
-    "fg_secondary": "#CBD5E1",
-    "fg_tertiary": "#64748B",
-    "accent": "#3B82F6",
-    "accent_light": "#93C5FD",
-    "accent_hover": "#2563EB",
-    "accent_dark": "#1E40AF",
-    "border": "#334155",
+    "name": "Neutro",
+    "bg": "#121212",
+    "bg_secondary": "#161616",
+    "fg": "#F5F5F5",
+    "fg_muted": "#8E8E8E",
+    "fg_secondary": "#A9A9A9",
+    "fg_tertiary": "#6B6B6B",
+    "accent": "#116DD2",
+    "accent_light": "#1784FB",
+    "accent_hover": "#0C58AA",
+    "accent_dark": "#085AB2",
+    "border": "#2C2C2C",
     "blue_hover": "#06B6D4",
-    "error": "#EF4444",
-    "warning": "#F59E0B",
-    "success": "#10B981",
-    "orange": "#38BDF8",
+    "error": "#E72E3B",
+    "warning": "#F59312",
+    "success": "#14C16F",
+    "orange": "#1784FB",
 }
 
 
@@ -61,17 +61,17 @@ def _load_presets() -> dict[str, dict[str, str]]:
             data = json.load(f)
         if not isinstance(data, dict):
             logger.warning("presets.json is not a dict, using default only")
-            return {"Slate Modern": dict(DEFAULT_THEME)}
+            return {DEFAULT_THEME["name"]: dict(DEFAULT_THEME)}
         valid: dict[str, dict[str, str]] = {}
         for name, preset in data.items():
             if isinstance(preset, dict) and _THEME_KEYS.issubset(preset.keys()):
                 valid[name] = preset
             else:
                 logger.warning("Preset '%s' missing keys, skipping", name)
-        return valid or {"Slate Modern": dict(DEFAULT_THEME)}
+        return valid or {DEFAULT_THEME["name"]: dict(DEFAULT_THEME)}
     except (json.JSONDecodeError, OSError) as exc:
         logger.warning("Error loading presets.json: %s", exc)
-        return {"Slate Modern": dict(DEFAULT_THEME)}
+        return {DEFAULT_THEME["name"]: dict(DEFAULT_THEME)}
 
 
 PRESETS: dict[str, dict[str, str]] = _load_presets()

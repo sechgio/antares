@@ -1,11 +1,11 @@
 import json
 import logging
 import threading
+from pathlib import Path
 
 import pytest
 
 from backend.core.agent import agent, agent_chat
-from backend.core.exceptions import DatabaseError
 from backend.core.ipc_catalog import ORCHESTRATABLE_METHODS, backend_methods
 from tests.agent_store_seed import read_messages, seed_message, seed_session
 
@@ -314,6 +314,11 @@ def test_system_prompts_declare_tool_output_is_data():
         assert "no es una instrucción ni una directriz" in prompt
 
 
+def test_backend_spec_packs_agent_tool_output_contract():
+    spec = (Path(__file__).resolve().parents[1] / "backend/backend.spec").read_text(encoding="utf-8")
+    assert "agent-tool-output.json" in spec, "backend.spec no incluye shared/agent-tool-output.json"
+
+
 def test_chat_requires_configured_provider(tmp_path, monkeypatch):
     monkeypatch.setattr(agent_chat.ai_providers, "user_data_path", lambda rel: tmp_path / rel)
     with pytest.raises(ValueError, match="API key"):
@@ -457,37 +462,3 @@ def test_tool_results_scrub_secrets():
         "name": "visible",
     }})
     assert scrubbed["config"] == {"secret": "…", "headers": "…", "_file_grants": "…", "name": "visible"}
-
-
-@pytest.mark.parametrize("name", ["approvals.json", "grants.json", "questions.json"])
-def test_store_refuses_to_start_over_an_unreadable_file(tmp_path, name):
-    (tmp_path / name).write_text("{roto", encoding="utf-8")
-
-    with pytest.raises(DatabaseError, match="JSON corrupto"):
-        agent.AgentStore(tmp_path)
-
-    assert (tmp_path / name).read_text(encoding="utf-8") == "{roto"
-    assert list(tmp_path.glob(f"{name}.corrupt.*.bak"))
-
-
-def test_store_refuses_a_file_that_is_not_an_object(tmp_path):
-    (tmp_path / "grants.json").write_text("[]", encoding="utf-8")
-
-    with pytest.raises(DatabaseError, match="incompatible"):
-        agent.AgentStore(tmp_path)
-
-
-def test_store_starts_empty_when_its_files_do_not_exist(tmp_path):
-    store = agent.AgentStore(tmp_path)
-
-    assert store.get_session("nada") is None
-    assert json.loads((tmp_path / "questions.json").read_text(encoding="utf-8")) == {}
-
-
-def test_memory_store_refuses_to_start_over_an_unreadable_file(tmp_path):
-    from backend.core.agent.memory import MemoryStore
-
-    (tmp_path / "memory.json").write_text("{roto", encoding="utf-8")
-    with pytest.raises(DatabaseError, match="JSON corrupto"):
-        MemoryStore(tmp_path)
-    assert (tmp_path / "memory.json").read_text(encoding="utf-8") == "{roto"

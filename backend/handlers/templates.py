@@ -4,13 +4,24 @@ from pathlib import Path
 from typing import Any
 
 from backend.core.jinja_environment import SHARED_TEMPLATE_DIR, compose_bundled_template
-from backend.handlers.common import validate_params
+from backend.handlers.common import validate_params, with_locale
 from backend.utils.paths import resource_path, user_data_path
 
 
 def _bundled_template_dirs() -> list[Path]:
-    directory = resource_path("backend/templates")
-    return [directory.resolve()] if directory.is_dir() else []
+    candidates = [
+        resource_path("backend/templates"),
+        resource_path("templates"),
+        Path(__file__).resolve().parent.parent / "templates",
+    ]
+    bundled: list[Path] = []
+    for directory in candidates:
+        try:
+            if directory.is_dir():
+                bundled.append(directory.resolve())
+        except (OSError, RuntimeError):
+            continue
+    return bundled
 
 
 def _preview_template_dirs() -> list[Path]:
@@ -38,6 +49,9 @@ def _preview_template_dirs() -> list[Path]:
 
 def _is_nested_template_file(path: Path, root: Path) -> bool:
     return not path.is_symlink() and root in path.resolve().parents and not any(p.is_symlink() for p in path.parents)
+
+
+@with_locale
 def templates_list(params: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
     dirs = _preview_template_dirs()
     recursive = params.get("recursive") is True
@@ -76,6 +90,9 @@ def _resolve_template_file(root: Path, name: str, *, bundled: bool) -> Path | No
     if bundled and relative.parts[0] == SHARED_TEMPLATE_DIR:
         return None
     return target
+
+
+@with_locale
 @validate_params("name")
 def template_get(params: dict[str, Any]) -> dict[str, Any]:
     name = params.get("name", "")

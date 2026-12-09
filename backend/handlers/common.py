@@ -5,11 +5,20 @@ from functools import wraps
 from typing import TYPE_CHECKING, Any, cast
 
 from backend.utils.atomic_write import atomic_output_file
+from backend.utils.i18n import set_locale
 from backend.utils.image_data import decode_b64_payload
 from backend.utils.validators import is_safe_user_path, path_param_violations
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+
+def with_locale(fn: Callable[..., Any]) -> Callable[..., Any]:
+    @wraps(fn)
+    def wrapper(params: dict[str, Any]) -> Any:
+        set_locale(params.get("locale", "es"))
+        return fn(params)
+    return wrapper
+
 
 def get_item_id(params: dict[str, Any]) -> str:
     return str(params.get("id") or "")

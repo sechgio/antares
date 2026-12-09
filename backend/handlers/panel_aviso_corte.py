@@ -9,7 +9,7 @@ from backend.core.excel_table import write_table
 from backend.core.panel_aviso_corte import build_panels, parse_excel_bytes, render_docx, render_pdf
 from backend.core.panel_aviso_corte.models import MAX_EXCEL_ROWS, ExcelSource, ExportMode, MatchRule, MatchStrategy
 from backend.core.panel_aviso_corte.serialization import deserialize_panel
-from backend.handlers.common import finalize_render_export, validate_params
+from backend.handlers.common import finalize_render_export, validate_params, with_locale
 from backend.utils.atomic_write import atomic_output_file
 from backend.utils.image_data import decode_b64_payload
 
@@ -33,6 +33,9 @@ def _cached_source(source_id: str) -> ExcelSource | None:
         if source is not None:
             _source_cache.move_to_end(source_id)
         return source
+
+
+@with_locale
 @validate_params()
 def panel_aviso_corte_parse_excel(params: dict[str, Any]) -> dict[str, Any]:
     xlsx_b64 = params.get("xlsx_b64", "")
@@ -52,6 +55,8 @@ def panel_aviso_corte_parse_excel(params: dict[str, Any]) -> dict[str, Any]:
         "warnings": list(source.warnings),
         "sourceId": _remember_source(source),
     }
+
+@with_locale
 @validate_params()
 def panel_aviso_corte_compute_match(params: dict[str, Any]) -> dict[str, Any]:
     rows = params.get("rows", [])
@@ -101,6 +106,8 @@ def panel_aviso_corte_compute_match(params: dict[str, Any]) -> dict[str, Any]:
         },
         "warnings": list(result.warnings),
     }
+
+@with_locale
 @validate_params()
 def panel_aviso_corte_render_pdf(params: dict[str, Any]) -> dict[str, Any]:
     panels_raw = params.get("panels") or []
@@ -139,6 +146,8 @@ def panel_aviso_corte_render_pdf(params: dict[str, Any]) -> dict[str, Any]:
         )
         mime_type = "application/pdf"
     return finalize_render_export(params, content, filename, fmt, mime_type)
+
+@with_locale
 @validate_params()
 def panel_aviso_corte_template(params: dict[str, Any]) -> dict[str, Any]:
     raw_path = str(params.get("output_path") or params.get("path") or "").strip()

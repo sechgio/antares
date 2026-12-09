@@ -3,7 +3,8 @@ const { mkdirSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const { pathToFileURL } = require('node:url');
-const { evictModule, makeTempDir, stubModule } = require('./helpers/harness');
+const appLog = require('../electron/app-log');
+const { makeTempDir } = require('./helpers/harness');
 const { loadIpcRouter } = require('./helpers/ipc-router');
 
 test('the packaged router forwards only the two admin operations to the configured project', async (t) => {
@@ -17,9 +18,7 @@ test('the packaged router forwards only the two admin operations to the configur
   const sender = { id: 1, mainFrame: frame };
   const event = { sender, senderFrame: frame };
   const calls = [];
-  const appendLogEvent = t.mock.fn();
-  stubModule('electron/app-log', { appendLogEvent });
-  t.after(() => evictModule('electron/app-log'));
+  const appendLogEvent = t.mock.method(appLog, 'appendLogEvent', () => {});
   const router = loadIpcRouter({
     electron: {
       app: { isPackaged: true, getAppPath: () => appPath },

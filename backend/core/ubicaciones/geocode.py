@@ -212,3 +212,16 @@ def _clear_geocode_state() -> None:
         with _geocode_state_lock:
             _cache = None
         _last_request_at = 0.0
+
+
+__all__ = [
+    "_GEOCODE_CACHE_MAX",
+    "_GEOCODE_MIN_INTERVAL_S",
+    "_GEOCODE_NEGATIVE_TTL_S",
+    "_NOMINATIM_URL",
+    "_clear_geocode_state",
+    "_normalize_query",
+    "build_geocode_query",
+    "geocode_address",
+    "normalize_country",
+]

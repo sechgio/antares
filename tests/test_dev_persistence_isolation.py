@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -49,3 +50,31 @@ def test_formatos_storage_uses_user_data_path() -> None:
     assert not formatos._CATALOG_PATH.resolve().is_relative_to(data_dir)
 
 
+def test_formatos_legacy_catalog_migrates_once(tmp_path: Path, monkeypatch) -> None:
+    from backend.core import formatos
+
+    legacy_dir = tmp_path / "legacy" / "formatos"
+    legacy_uploads = legacy_dir / "uploads"
+    legacy_uploads.mkdir(parents=True)
+    (legacy_dir / "catalog.json").write_text("[]", encoding="utf-8")
+    (legacy_uploads / "upload-abc_template.pdf").write_bytes(b"%PDF-legacy")
+
+    data_dir = tmp_path / "user" / "formatos"
+    uploads_dir = data_dir / "uploads"
+    uploads_dir.mkdir(parents=True)
+
+    monkeypatch.setattr(formatos, "_LEGACY_DATA_DIR", legacy_dir)
+    monkeypatch.setattr(formatos, "_DATA_DIR", data_dir)
+    monkeypatch.setattr(formatos, "_UPLOADS_DIR", uploads_dir)
+    monkeypatch.setattr(formatos, "_CATALOG_PATH", data_dir / "catalog.json")
+
+    formatos._migrate_legacy_data_dir()
+
+    assert (data_dir / "catalog.json").is_file()
+    assert (uploads_dir / "upload-abc_template.pdf").read_bytes() == b"%PDF-legacy"
+    assert (legacy_dir / "catalog.json").is_file(), "la migración no debe destruir el origen"
+
+    (data_dir / "catalog.json").write_text('[{"id": "nuevo"}]', encoding="utf-8")
+    (legacy_dir / "catalog.json").write_text('[{"id": "viejo"}]', encoding="utf-8")
+    formatos._migrate_legacy_data_dir()
+    assert json.loads((data_dir / "catalog.json").read_text(encoding="utf-8")) == [{"id": "nuevo"}]

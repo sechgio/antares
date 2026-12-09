@@ -611,6 +611,7 @@ async function launch(
 }
 
 module.exports = {
+  ENGINES,
   FIREFOX_PREFS,
   label,
   isSession,
@@ -620,5 +621,6 @@ module.exports = {
   launchArgs,
   firefoxArgs,
   pipeTransport,
+  socketTransport,
   attachment,
 };

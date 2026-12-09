@@ -25,14 +25,14 @@ if (process.platform !== 'win32') {
 if (!fs.existsSync(exePath)) {
   fail(
     `No se encontró ${exePath}.\n` +
-      'Ejecuta primero: bun run dist:dir  (o bun run preview:unpacked)',
+      'Ejecuta primero: npm run dist:dir  (o npm run preview:unpacked)',
   );
 }
 
 if (!fs.existsSync(backendExePath)) {
   fail(
     `No se encontró el backend empaquetado:\n  ${backendExePath}\n` +
-      'El build quedó incompleto (extraResources). Vuelve a ejecutar: bun run dist:dir',
+      'El build quedó incompleto (extraResources). Vuelve a ejecutar: npm run dist:dir',
   );
 }
 
