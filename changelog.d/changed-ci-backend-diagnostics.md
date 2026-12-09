@@ -1,1 +1,1 @@
-- El CI de Windows muestra qué trabajos ejecutó y guarda los tiempos de las pruebas del backend, sin omitir pruebas.
+- El CI de Windows muestra los trabajos ejecutados y los tiempos del backend, evita repetir la comprobación de tipos del frontend y ofrece comparaciones manuales de workers y caché sin omitir pruebas.

@@ -305,9 +305,31 @@ function run() {
   ];
   const workflow = parseYaml(ci);
   const devAuditJobs = ['node-dev-audit', 'audit-python-dev'].filter((name) => name in workflow.jobs);
+  const experiments = ['profile-backend-workers', 'profile-electron-cache'];
   assert(
-    (ciJobs.match(/^  [\w-]+:\s*$/gm) || []).length === workerJobs.length + devAuditJobs.length + 3,
-    'CI keeps dev audits and manual agent eval separate from the required workers, selector and aggregate',
+    Object.keys(workflow.jobs).length === workerJobs.length + devAuditJobs.length + experiments.length + 3 &&
+      experiments.every(
+        (id) => workflow.jobs[id]?.if.startsWith("github.event_name == 'workflow_dispatch' && inputs.ci_profile ==")
+          && !workflow.jobs.verify.needs.includes(id),
+      ),
+    'Performance experiments are manual and cannot change the required jobs',
+  );
+  const cacheTrial = workflow.jobs['profile-electron-cache'];
+  const publishedElectronSteps = workflow.jobs.electron.steps.filter((step) => step.run);
+  assert(
+    cacheTrial['runs-on'] === workflow.jobs.electron['runs-on'] &&
+      cacheTrial.steps.some((step) => step.with?.['cache-strategy'] === 'stores') &&
+      cacheTrial.steps.filter((step) => step.run).every((step, i) => step.run === publishedElectronSteps[i].run) &&
+      cacheTrial.steps.filter((step) => step.run).length === publishedElectronSteps.length &&
+      parseYaml(setupCi).inputs['cache-strategy'].default === 'directories',
+    'The cache trial uses the same Electron checks and runner as the directory-cache baseline',
+  );
+  const workerTrial = workflow.jobs['profile-backend-workers'];
+  assert(
+    workerTrial['runs-on'] === workflow.jobs.backend['runs-on'] &&
+      workerTrial.steps.some((step) => step.run === './scripts/install-ci-pango.ps1') &&
+      workerTrial.steps.some((step) => step.run === 'python scripts/benchmark-ci-backend.py'),
+    'The worker trial mirrors the backend runner and Pango validation',
   );
   const secretScan = workflow.jobs.gitleaks;
   assert(
@@ -620,9 +642,13 @@ function run() {
       !job('backend').includes('restore-keys:'),
     'Pango cache cannot cross runner images or installer versions',
   );
+  const regularCiJobs = Object.keys(workflow.jobs)
+    .filter((name) => !experiments.includes(name))
+    .map(job)
+    .join('\n');
   for (const suite of ['contracts', 'backend', 'electron', 'turns']) {
-    const calls = ciJobs.match(new RegExp(`node scripts/run-test-suites\\.js ${suite}\\b`, 'g')) || [];
-    assert(calls.length === 1, `Windows CI runs the ${suite} suite exactly once`);
+    const calls = regularCiJobs.match(new RegExp(`node scripts/run-test-suites\\.js ${suite}\\b`, 'g')) || [];
+    assert(calls.length === 1, `Required Windows CI runs the ${suite} suite exactly once`);
   }
   assert(
     (ciJobs.match(/node scripts\/run-test-suites\.js frontend\b/g) || []).length === 4,

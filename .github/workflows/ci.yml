@@ -12,6 +12,11 @@ on:
         description: Run the agent evaluation with the OpenAI provider
         type: boolean
         default: false
+      ci_profile:
+        description: Run a CI performance experiment without changing the required checks
+        type: choice
+        options: [none, backend-workers, electron-cache]
+        default: none
 
 permissions:
   contents: read
@@ -289,6 +294,7 @@ jobs:
         uses: ./.github/actions/setup-ci
         with:
           frontend: 'true'
+          report-cache: ${{ github.event_name == 'workflow_dispatch' && inputs.ci_profile == 'electron-cache' && 'true' || 'false' }}
         timeout-minutes: 3
 
       - name: Run Electron and turns suites
@@ -523,6 +529,73 @@ jobs:
           include-hidden-files: true
           retention-days: 7
           if-no-files-found: warn
+
+  profile-backend-workers:
+    name: Compare backend pytest workers (Windows)
+    if: github.event_name == 'workflow_dispatch' && inputs.ci_profile == 'backend-workers'
+    runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-8vcpu-windows-2025' || 'windows-latest' }}
+    timeout-minutes: 27
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          filter: blob:none
+
+      - name: Setup backend toolchain
+        uses: ./.github/actions/setup-ci
+        with:
+          root: 'false'
+          frontend: 'false'
+
+      - name: Install and validate Pango
+        shell: pwsh
+        run: ./scripts/install-ci-pango.ps1
+
+      - name: Compare four and six workers on the same runner
+        run: python scripts/benchmark-ci-backend.py
+
+      - name: Upload comparable backend results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ci-workers-comparison
+          path: |
+            backend/.pytest_cache/ci-workers-*.xml
+            backend/.pytest_cache/ci-workers-summary.json
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: warn
+
+  profile-electron-cache:
+    name: Try package-store caching for Electron (Windows)
+    if: github.event_name == 'workflow_dispatch' && inputs.ci_profile == 'electron-cache'
+    runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-8vcpu-windows-2025' || 'windows-latest' }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          filter: blob:none
+        timeout-minutes: 2
+
+      - name: Setup Electron test toolchain using locked installs
+        uses: ./.github/actions/setup-ci
+        with:
+          frontend: 'true'
+          cache-strategy: stores
+          report-cache: 'true'
+
+      - name: Run Electron and turns suites
+        shell: bash
+        run: >-
+          node scripts/with-budget.js 200 -- node scripts/run-test-suites.js electron &&
+          node scripts/with-budget.js 60 -- node scripts/run-test-suites.js turns
+
+      - name: Require the agent evaluation to meet its threshold
+        if: ${{ !cancelled() }}
+        run: node scripts/agent-eval.js --mock --timeout 30
 
   verify:
     name: Lint, audit, and test (Windows)
