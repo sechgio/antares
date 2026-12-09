@@ -129,11 +129,16 @@ async function runNodeTestsParallel(testNames) {
   }
 }
 
+function isStaticFrontendShard(shard) {
+  const [index, count] = shard.split('/');
+  return index === (count === '4' ? '2' : '1');
+}
+
 function runFrontendSuite(shard) {
   const frontend = path.join(ROOT, 'frontend');
   if (shard) {
     run(bunCommand, ['run', 'test', '--', `--shard=${shard}`], frontend);
-    if (shard.split('/')[0] === '1') run(bunCommand, ['run', 'test:static'], frontend);
+    if (isStaticFrontendShard(shard)) run(bunCommand, ['run', 'test:static'], frontend);
     return;
   }
   run(bunCommand, ['run', 'test:all'], frontend);

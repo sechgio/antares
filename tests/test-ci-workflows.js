@@ -23,6 +23,78 @@ const PANGO_SETUP_PATH = path.join(ROOT, 'scripts', 'install-ci-pango.ps1');
 const PREPUSH_HOOK_PATH = path.join(ROOT, '.githooks', 'pre-push');
 const PREPUSH_CHECK_PATH = path.join(ROOT, 'scripts', 'pre-push-check.js');
 
+function testShallowPullRequestSelection() {
+  const cwd = makeTempDir('antares-ci-selection-');
+  const run = (directory, ...args) =>
+    execFileSync('git', args, { cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (...args) => run(cwd, ...args);
+  git('init', '--quiet', '--initial-branch=main');
+  git('config', 'user.name', 'CI fixture');
+  git('config', 'user.email', 'ci@example.invalid');
+  git('config', 'commit.gpgSign', 'false');
+  const write = (file, body) => {
+    fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+    fs.writeFileSync(path.join(cwd, file), body);
+  };
+  const commit = (subject) => {
+    git('add', '-A');
+    git('commit', '-m', subject);
+    return git('rev-parse', 'HEAD');
+  };
+  write('backend/remove.py', 'pass');
+  write('frontend/rename.ts', 'export {};');
+  commit('Fork');
+  git('switch', '-c', 'feature');
+  fs.unlinkSync(path.join(cwd, 'backend/remove.py'));
+  git('mv', 'frontend/rename.ts', 'safe.md');
+  const head = commit('Delete and rename');
+  git('switch', 'main');
+  write('shared/base-only.js', 'module.exports = {};');
+  const base = commit('Advance base');
+  git('switch', '-c', 'merge-fixture');
+  git('merge', '--no-ff', 'feature', '-m', 'Synthetic PR merge');
+  git('update-ref', 'refs/remotes/origin/main', base);
+
+  const shallow = path.join(cwd, 'shallow');
+  const sourceUrl = require('node:url').pathToFileURL(cwd).href;
+  git('clone', '--depth=2', '--branch', 'merge-fixture', sourceUrl, shallow);
+  const output = path.join(cwd, 'output');
+  const script = path.join(ROOT, 'scripts', 'ci-affected.js');
+  const runSelector = (directory, args, extra = {}) => {
+    fs.writeFileSync(output, '');
+    const stdout = execFileSync(process.execPath, [script, ...args], {
+      encoding: 'utf8',
+      cwd: directory,
+      env: { ...process.env, GITHUB_OUTPUT: output, CI_VERIFIED_PR_BASE: '', ...extra },
+    });
+    return {
+      outputs: fs.readFileSync(output, 'utf8').trim(),
+      files: stdout.split(/\r?\n/).filter((line) => line.startsWith('  ')).map((line) => line.trim()),
+    };
+  };
+  const probe = (prHead) =>
+    runSelector(shallow, ['--probe-pr-merge'], { CI_PR_BASE_SHA: base, CI_PR_HEAD_SHA: prHead }).outputs;
+  assert(probe(head) === `base=${base}` && probe(base) === 'base=', 'The shallow probe rejects mismatched event parents');
+  const legacy = runSelector(cwd, ['main', 'pull_request']);
+  const fast = runSelector(shallow, ['main', 'pull_request'], { CI_VERIFIED_PR_BASE: base });
+  const expectedPaths = ['backend/remove.py', 'frontend/rename.ts', 'safe.md'];
+  const expected = affected.classify(expectedPaths);
+  assert(
+    fast.outputs === legacy.outputs &&
+      fast.outputs === Object.entries(expected).map(([key, value]) => `${key}=${value}`).join('\n') &&
+      [fast, legacy].every(({ files }) => JSON.stringify(files) === JSON.stringify(expectedPaths)),
+    'Shallow selection matches full history for deleted and renamed-away files, excluding base-only changes',
+  );
+  assert(
+    ['push', 'merge_group', 'workflow_dispatch'].every((event) =>
+      runSelector(shallow, ['main', event], { CI_VERIFIED_PR_BASE: base })
+        .outputs.split('\n')
+        .every((outputLine) => outputLine.endsWith('=true')),
+    ),
+    'Pushes, merge queues and manual runs retain the full suite',
+  );
+}
+
 function testChangelogCheck() {
   const cwd = makeTempDir('antares-pr-changelog-');
   const write = (file, contents) => {
@@ -240,9 +312,31 @@ function run() {
   ];
   const workflow = parseYaml(ci);
   const devAuditJobs = ['node-dev-audit', 'audit-python-dev'].filter((name) => name in workflow.jobs);
+  const experiments = ['profile-backend-workers', 'profile-electron-cache'];
   assert(
-    (ciJobs.match(/^  [\w-]+:\s*$/gm) || []).length === workerJobs.length + devAuditJobs.length + 3,
-    'CI keeps dev audits and manual agent eval separate from the required workers, selector and aggregate',
+    Object.keys(workflow.jobs).length === workerJobs.length + devAuditJobs.length + experiments.length + 3 &&
+      experiments.every(
+        (id) => workflow.jobs[id]?.if.startsWith("github.event_name == 'workflow_dispatch' && inputs.ci_profile ==")
+          && !workflow.jobs.verify.needs.includes(id),
+      ),
+    'Performance experiments are manual and cannot change the required jobs',
+  );
+  const cacheTrial = workflow.jobs['profile-electron-cache'];
+  const publishedElectronSteps = workflow.jobs.electron.steps.filter((step) => step.run);
+  assert(
+    cacheTrial['runs-on'] === workflow.jobs.electron['runs-on'] &&
+      cacheTrial.steps.some((step) => step.with?.['cache-strategy'] === 'stores') &&
+      cacheTrial.steps.filter((step) => step.run).every((step, i) => step.run === publishedElectronSteps[i].run) &&
+      cacheTrial.steps.filter((step) => step.run).length === publishedElectronSteps.length &&
+      parseYaml(setupCi).inputs['cache-strategy'].default === 'directories',
+    'The cache trial uses the same Electron checks and runner as the directory-cache baseline',
+  );
+  const workerTrial = workflow.jobs['profile-backend-workers'];
+  assert(
+    workerTrial['runs-on'] === workflow.jobs.backend['runs-on'] &&
+      workerTrial.steps.some((step) => step.run === './scripts/install-ci-pango.ps1') &&
+      workerTrial.steps.some((step) => step.run === 'python scripts/benchmark-ci-backend.py'),
+    'The worker trial mirrors the backend runner and Pango validation',
   );
   const secretScan = workflow.jobs.gitleaks;
   assert(
@@ -349,6 +443,7 @@ function run() {
     'The final gate requires changelog lint using full commit and blob history without retaining credentials',
   );
   testChangelogCheck();
+  testShallowPullRequestSelection();
   const devAudit = workflow.jobs['node-dev-audit'];
   const rollout = workflow.jobs.changes.steps.find((step) => step.id === 'audit-rollout');
   const verify = workflow.jobs.verify.steps[0];
@@ -390,9 +485,11 @@ function run() {
     'The changes job delegates affected selection to the versioned classifier',
   );
   assert(
-    job('changes').includes("fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}") &&
+    job('changes').includes("fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '1' }}") &&
+      job('changes').includes("steps.merge-parents.outputs.base == ''") &&
+      job('changes').includes('fetch-depth: 0') &&
       !job('changes').includes('setup-ci'),
-    'The classifier uses the runner Node and keeps full Git history for pull requests',
+    'The classifier uses shallow Git only with verified merge parents and falls back to full Git history',
   );
   assert(
     affected.AREAS.every((area) => Object.values(gateByJob).includes(area)),
@@ -473,8 +570,8 @@ function run() {
   );
   assert(
     frontendPackageJson.scripts.build.startsWith('bun check && ') &&
-      frontendPackageJson.scripts.build.includes('node scripts/canvas-appear-budget.mjs') &&
-      frontendPackageJson.scripts.build.includes('node scripts/shell-preload-budget.mjs'),
+      frontendPackageJson.scripts['build:assets'].includes('node scripts/canvas-appear-budget.mjs') &&
+      frontendPackageJson.scripts['build:assets'].includes('node scripts/shell-preload-budget.mjs'),
     'The frontend build checks types with bun check and verifies both bundle budgets',
   );
   assert(
@@ -498,9 +595,18 @@ function run() {
     job('typecheck').includes('bun run typecheck:frontend') && job('typecheck').includes('bun run typecheck:backend'),
     'Typecheck job runs bun check and mypy independently of tests and build',
   );
+  const assetBuild = workflow.jobs.build.steps.find((step) => step.name === 'Build frontend and check budgets');
+  const fullBuild = workflow.jobs.build.steps.find((step) => step.run?.endsWith('-- bun run build:frontend'));
   assert(
-    job('build').includes('with-budget.js 120 -- bun run build:frontend'),
-    'Build job runs frontend build and bundle budgets in parallel under a hard budget',
+    assetBuild?.if === "needs.changes.outputs.typecheck == 'true'" &&
+      assetBuild.run.includes('with-budget.js 120 -- bun run --cwd frontend build:assets') &&
+      fullBuild?.if === "needs.changes.outputs.typecheck != 'true'" &&
+      fullBuild.run.includes('with-budget.js 120') &&
+      frontendPackageJson.scripts.build === 'bun check && bun run build:assets' &&
+      ['vite.js build', 'canvas-appear-budget.mjs', 'shell-preload-budget.mjs'].every((check) =>
+        frontendPackageJson.scripts['build:assets'].includes(check),
+      ),
+    'CI omits only the duplicate typecheck, preserving the full build fallback and both bundle checks',
   );
   assert(
     job('contracts').includes('node scripts/run-test-suites.js contracts') &&
@@ -543,9 +649,13 @@ function run() {
       !job('backend').includes('restore-keys:'),
     'Pango cache cannot cross runner images or installer versions',
   );
+  const regularCiJobs = Object.keys(workflow.jobs)
+    .filter((name) => !experiments.includes(name))
+    .map(job)
+    .join('\n');
   for (const suite of ['contracts', 'backend', 'electron', 'turns']) {
-    const calls = ciJobs.match(new RegExp(`node scripts/run-test-suites\\.js ${suite}\\b`, 'g')) || [];
-    assert(calls.length === 1, `Windows CI runs the ${suite} suite exactly once`);
+    const calls = regularCiJobs.match(new RegExp(`node scripts/run-test-suites\\.js ${suite}\\b`, 'g')) || [];
+    assert(calls.length === 1, `Required Windows CI runs the ${suite} suite exactly once`);
   }
   assert(
     (ciJobs.match(/node scripts\/run-test-suites\.js frontend\b/g) || []).length === 4,
@@ -556,9 +666,10 @@ function run() {
     'The test runner forwards the shard to Vitest via bun',
   );
   assert(
-    runner.includes("shard.split('/')[0] === '1'") &&
+    runner.includes("return index === (count === '4' ? '2' : '1');") &&
+      runner.includes('if (isStaticFrontendShard(shard))') &&
       runner.includes("run(bunCommand, ['run', 'test:static'], frontend)"),
-    'The single-worker static suite runs exactly once, in the first shard',
+    'The single-worker static suite runs once, in shard 2 of 4 (or shard 1 for other counts)',
   );
   assert(
     runner.includes("run(bunCommand, ['run', 'test:all'], frontend)"),
@@ -585,8 +696,9 @@ function run() {
   );
   assert(
     ['changes', ...workerJobs].every((name) => job('verify').includes(`needs.${name}.result`)) &&
-      job('verify').includes("$gate -eq 'true' -and $result -ne 'success'") &&
-      job('verify').includes("$gate -ne 'true' -and $result -ne 'success' -and $result -ne 'skipped'"),
+      job('verify').includes("$gate -cnotin @('true', 'false')") &&
+      job('verify').includes("$gate -ceq 'true' -and $result -ne 'success'") &&
+      job('verify').includes("$gate -ceq 'false' -and $result -ne 'success' -and $result -ne 'skipped'"),
     'The required check fails selected jobs unless they succeed and rejects failures in unselected jobs',
   );
   for (const output of new Set(Object.values(gateByJob))) {
@@ -596,13 +708,24 @@ function run() {
     );
   }
   assert(
-    job('backend').includes('PYTEST_ADDOPTS: "-m \'not slow or ci_stress\' --dist=worksteal"') &&
+    job('backend').includes(
+      'PYTEST_ADDOPTS: "-m \'not slow or ci_stress\' --dist=worksteal --durations=25 --junitxml=.pytest_cache/ci-backend.xml"',
+    ) &&
       job('backend').includes('with-budget.js 300 -- node scripts/run-test-suites.js backend') &&
       pyproject.includes("-m 'not slow'") &&
       pyproject.includes('"ci_stress:'),
     'Windows CI runs the default backend selection and the CI stress tests in one session',
   );
-  if (process.platform === 'win32') {
+  const backendReport = workflow.jobs.backend.steps.find((step) => step.name === 'Upload backend test diagnostics');
+  assert(
+    backendReport?.['continue-on-error'] === true &&
+      backendReport.if.includes("steps.backend-tests.outcome == 'success'") &&
+      backendReport.if.includes("steps.backend-tests.outcome == 'failure'") &&
+      backendReport.with.path === 'backend/.pytest_cache/ci-backend.xml' &&
+      backendReport.with['retention-days'] === 7,
+    'Backend CI uploads only the JUnit report after pytest runs, including on test failure',
+  );
+  if (process.platform === 'win32' || process.env.ANTARES_TEST_PWSH === '1') {
     const gate = job('verify').split('        run: |')[1].trim();
     const result = spawnSync(
       'pwsh',
@@ -610,6 +733,7 @@ function run() {
         '-NoProfile',
         '-Command',
         `
+      Remove-Item Env:GITHUB_STEP_SUMMARY -ErrorAction SilentlyContinue
       function Invoke-Gate { ${gate} }
       function Get-AuditPhase($date) {
         function Get-Date { return $date }
@@ -656,6 +780,34 @@ function run() {
       foreach ($name in $gateNames) { [Environment]::SetEnvironmentVariable($name, 'false') }
       foreach ($name in $resultNames) { [Environment]::SetEnvironmentVariable($name, 'skipped') }
       Invoke-Gate
+      foreach ($name in $gateNames) {
+        foreach ($invalid in @('', 'maybe', 'TRUE', 'false ')) {
+          [Environment]::SetEnvironmentVariable($name, $invalid)
+          if (-not (Test-Rejected)) { throw "Gate accepted invalid $name='$invalid'" }
+        }
+        [Environment]::SetEnvironmentVariable($name, 'false')
+      }
+      foreach ($invalid in @('', 'maybe', 'TRUE')) {
+        $env:NODE_DEV_AUDIT_ADVISORY = $invalid
+        if (-not (Test-Rejected)) { throw "Gate accepted invalid audit phase '$invalid'" }
+      }
+      $env:NODE_DEV_AUDIT_ADVISORY = 'false'
+      $env:GITHUB_STEP_SUMMARY = [IO.Path]::GetTempFileName()
+      try {
+        $env:GATE_BACKEND = 'bad|value'
+        $env:BUILD_RESULT = 'failure'
+        if (-not (Test-Rejected)) { throw 'Gate accepted a failed build' }
+        $summary = Get-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Raw
+        foreach ($row in @('| backend | invalid | skipped |', '| build | false | failure |', '| frontend shard 4 | false | skipped |')) {
+          if (-not $summary.Contains($row)) { throw "Missing summary row: $row" }
+        }
+        if ($summary.Contains('bad|value')) { throw 'Summary rendered a malformed gate value' }
+      } finally {
+        Remove-Item -LiteralPath $env:GITHUB_STEP_SUMMARY
+        Remove-Item Env:GITHUB_STEP_SUMMARY
+        $env:GATE_BACKEND = 'false'
+        $env:BUILD_RESULT = 'skipped'
+      }
       [Environment]::SetEnvironmentVariable('TYPECHECK_RESULT', 'failure')
       if (-not (Test-Rejected)) { throw 'Gate accepted failure in an unselected job' }
       Reset-Env
@@ -740,6 +892,23 @@ function run() {
   assert(
     setupCi.includes('BUN_VERSION: 1.4.4') && setupCi.includes('bun-windows-x64.zip'),
     'setup-ci installs the pinned Bun release verified by SHA-256',
+  );
+  const windowsZipHelper = fs.readFileSync(path.join(path.dirname(SETUP_CI_PATH), 'expand-windows-zip.sh'), 'utf8');
+  for (const name of ['Install Bun', 'Install uv']) {
+    const step = parseYaml(setupCi).runs.steps.find((candidate) => candidate.name === name);
+    const expectedHash = name === 'Install Bun' ? 'BUN_WIN_SHA256' : 'UV_WIN_SHA256';
+    const checksum = step.run.indexOf(expectedHash);
+    const extraction = step.run.indexOf('expand-windows-zip.sh');
+    assert(
+      checksum >= 0 && extraction > checksum && step.run.slice(checksum, extraction).includes('sha256sum -c'),
+      `${name} verifies the Windows ZIP before extracting it through the shared helper`,
+    );
+  }
+  assert(
+    windowsZipHelper.includes('command -v unzip') &&
+      windowsZipHelper.includes('Expand-Archive -LiteralPath') &&
+      windowsZipHelper.includes('$ErrorActionPreference = "Stop"'),
+    'Windows ZIP extraction works when unzip is unavailable and fails on an invalid archive',
   );
   assertActionsPinned(setupCi, 'setup-ci');
 
