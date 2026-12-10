@@ -131,3 +131,14 @@ for (const provider of ['google', 'microsoft']) {
     assert.deepEqual((await pollDrive(trigger, result.cursor, 'cuenta')).items, []);
   });
 }
+
+test('Gmail no sustituye un cursor vencido por una línea base que omita correos', async (t) => {
+  const request = t.mock.method(cloud, 'request', async (_provider, _name, url) => {
+    assert.equal(new URL(url).searchParams.get('startHistoryId'), '100');
+    throw Object.assign(new Error('Cursor no disponible'), { status: 404 });
+  });
+  await assert.rejects(pollMail({ provider: 'google', query: 'pedido' }, '100', 'cuenta'), {
+    code: 'external_trigger_cursor_expired',
+  });
+  assert.equal(request.mock.callCount(), 1);
+});
