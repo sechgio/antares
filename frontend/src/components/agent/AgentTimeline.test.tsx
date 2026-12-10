@@ -1228,6 +1228,31 @@ it('envía un formulario con sus valores y lo deshabilita tras la respuesta', as
   expect(within(answered).getByText('Urgente').nextSibling).toHaveTextContent('Sí');
 });
 
+it('no reenvía el formulario mientras está en curso y conserva el borrador si sigue abierto', async () => {
+  const fields = [{ name: 'sector', label: 'Sector', type: 'select', required: true, options: ['Norte', 'Sur'] },
+    { name: 'importe', label: 'Importe', type: 'number', required: true }];
+  const panel = makePanel('form', { title: 'Cerrar orden', fields }, { id: 'p-envio-pendiente' });
+  let release!: () => void;
+  const respond = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
+  const { unmount } = renderPanel(panel, respond);
+  const form = screen.getByRole('form', { name: 'Cerrar orden' });
+  fireEvent.submit(form);
+  expect(respond).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole('combobox', { name: /Sector/ }), { target: { value: 'Sur' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: /Importe/ }), { target: { value: '12.5' } });
+  expect(screen.getByText('2 de 2 obligatorios')).toBeVisible();
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  expect(respond).toHaveBeenCalledTimes(1);
+  expect(respond).toHaveBeenCalledWith(expect.objectContaining({ id: panel.id }), { values: { sector: 'Sur', importe: 12.5 } });
+  release();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Enviar' })).toBeEnabled());
+  unmount();
+  renderPanel(panel, respond);
+  expect(screen.getByRole('combobox', { name: /Sector/ })).toHaveValue('Sur');
+  expect(screen.getByRole('spinbutton', { name: /Importe/ })).toHaveValue(12.5);
+});
+
 it('filtra las filas de un panel table', () => {
   renderPanel(makePanel('table', { title: 'Órdenes', columns: ['OT', 'Zona', 'Metrado'], rows: [[101, 'Norte', 80.5], [102, 'Sur', null], [103, 'Norte', 1230]] }));
   const table = screen.getByRole('region', { name: 'Órdenes' });

@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useState, type ComponentType, type KeyboardEvent, type ReactNode, type RefCallback } from 'react';
-import { AppWindow, ArrowDown, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Maximize2, Save, Search, Table2, X, type LucideIcon } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode, type RefCallback } from 'react';
+import { AppWindow, ArrowDown, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, ListChecks, Maximize2, Save, Search, Table2, X, type LucideIcon } from 'lucide-react';
 import { agentApi, type AgentPanel, type AgentPanelResponse } from '../../api/agentApi';
 import { useToast } from '../../hooks/useToast';
 import { errorMessage } from '../../utils/errors';
 import { DialogSurface } from '../ui/Dialog';
 import ErrorBoundary from '../ui/ErrorBoundary';
-import ThemedSelect from '../ui/ThemedSelect';
 import Toggle from '../ui/Toggle';
 import { PAGE_INLINE_MAX, useAgentPageFrame, type PageAdjustments } from './PageFrame';
 import {
@@ -26,7 +25,8 @@ const TABLE_PAGE_ROWS = 50;
 const TABLE_PREVIEW_ROWS = 8;
 const NUMBER = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
 const COLLATOR = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
-const formDrafts = new Map<string, Record<string, string | number | boolean>>();
+type FormValues = Record<string, string | number | boolean>;
+const formDrafts = new Map<string, FormValues>();
 
 function currentPageColorScheme(): 'light' | 'dark' {
   return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
@@ -109,21 +109,61 @@ function ChoicePanel({ panel, props, onRespond }: PanelViewProps<ChoicePanelProp
   </PanelFrame>;
 }
 
+function FormField({ id, field, value, busy, set }: {
+  id: string;
+  field: FormPanelProps['fields'][number];
+  value: string | number | boolean | undefined;
+  busy: boolean;
+  set: (name: string, value: string | number | boolean) => void;
+}) {
+  if (field.type === 'checkbox') {
+    return <div className="agent-panel__check">
+      <label htmlFor={id}>{field.label}</label>
+      <Toggle id={id} checked={value === true} disabled={busy} onChange={(checked) => set(field.name, checked)} />
+    </div>;
+  }
+  const base = { id, value: String(value ?? ''), disabled: busy, required: field.required, className: 'agent-panel__input' };
+  const edit = (text: string) => set(field.name, field.type === 'number' && text !== '' ? Number(text) : text);
+  return <div className={field.type === 'textarea' ? 'agent-panel__wide' : undefined}>
+    <label htmlFor={id} className="agent-panel__label">{field.label}{field.required && <span aria-hidden="true"> *</span>}</label>
+    {field.type === 'select'
+      ? <select {...base} className="agent-panel__input agent-panel__native-select"
+          onChange={(event) => edit(event.target.value)}>
+          <option value="" disabled={field.required}>Elige una opción</option>
+          {(field.options ?? []).map((option, index) => <option key={index} value={option}>{option}</option>)}
+        </select>
+      : field.type === 'textarea'
+        ? <textarea {...base} rows={3} onChange={(event) => edit(event.target.value)} />
+        : <input {...base} type={field.type} step={field.type === 'number' ? 'any' : undefined}
+            onChange={(event) => edit(event.target.value)} />}
+  </div>;
+}
+
 function FormPanel({ panel, props, onRespond }: PanelViewProps<FormPanelProps>) {
   const answered = panel.status === 'answered';
-  const initial = panel.response && 'values' in panel.response ? panel.response.values : formDrafts.get(panel.id) ?? {};
-  const [values, setValues] = useState<Record<string, string | number | boolean>>(initial);
+  const closed = panel.status !== 'open';
+  const draftKey = `${panel.session_id}:${panel.id}`;
+  const receipt = panel.response && 'values' in panel.response ? panel.response.values : undefined;
+  const [values, setValues] = useState<FormValues>(() => receipt ?? formDrafts.get(draftKey) ?? {});
   const [busy, setBusy] = useState(false);
-  const set = (name: string, value: string | number | boolean) => setValues((current) => {
-    const next = { ...current, [name]: value };
-    formDrafts.set(panel.id, next);
-    return next;
-  });
-  const missing = props.fields.some((field) => field.required && field.type !== 'checkbox' && !String(values[field.name] ?? '').trim());
-  const submit = async () => {
+  const pending = useRef(false);
+  const formId = useId();
+  useEffect(() => {
+    if (closed) formDrafts.delete(draftKey);
+  }, [closed, draftKey]);
+  const set = (name: string, value: string | number | boolean) => {
+    const next = { ...values, [name]: value };
+    formDrafts.set(draftKey, next);
+    setValues(next);
+  };
+  const required = props.fields.filter((field) => field.required && field.type !== 'checkbox');
+  const remaining = required.filter((field) => !String(values[field.name] ?? '').trim()).length;
+  const respond = async (response: AgentPanelResponse) => {
+    if (pending.current || closed) return;
+    pending.current = true;
     setBusy(true);
-    try { await onRespond(panel, { values }); } finally {
-      formDrafts.delete(panel.id);
+    try { await onRespond(panel, response); } finally {
+      pending.current = false;
       setBusy(false);
     }
   };
@@ -135,42 +175,25 @@ function FormPanel({ panel, props, onRespond }: PanelViewProps<FormPanelProps>) 
     return <PanelFrame title={title} answered>
       <dl className="agent-panel__summary">
         {props.fields.map((field) => {
-          const value = values[field.name];
+          const value = (receipt ?? values)[field.name];
           const shown = field.type === 'checkbox' ? (value === true ? 'Sí' : 'No') : String(value ?? '').trim();
           return <div key={field.name}><dt>{field.label}</dt><dd className={shown ? undefined : 'is-empty'}>{shown || '—'}</dd></div>;
         })}
       </dl>
     </PanelFrame>;
   }
-  const dismiss = busy ? undefined : () => {
-    setBusy(true);
-    void onRespond(panel, { dismissed: true }).finally(() => setBusy(false));
-  };
-  return <PanelFrame title={title} onDismiss={dismiss}>
-    <form className="agent-panel__fields" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-      {props.fields.map((field) => {
-        const id = `panel-${panel.id}-${field.name}`;
-        const value = values[field.name];
-        if (field.type === 'checkbox') {
-          return <div key={field.name} className="agent-panel__check">
-            <label htmlFor={id}>{field.label}</label>
-            <Toggle id={id} checked={value === true} disabled={busy} onChange={(checked) => set(field.name, checked)} />
-          </div>;
-        }
-        return <div key={field.name} className={field.type === 'textarea' ? 'agent-panel__wide' : undefined}>
-          <label htmlFor={id} className="agent-panel__label">{field.label}{field.required && <span aria-hidden="true"> *</span>}</label>
-          {field.type === 'select'
-            ? <ThemedSelect aria-label={field.label} value={String(value ?? '')} disabled={busy} placeholder="Elige una opción" triggerClassName="agent-panel__select"
-              options={(field.options ?? []).map((option) => ({ value: option, label: option }))} onChange={(next) => set(field.name, next)} />
-            : field.type === 'textarea'
-              ? <textarea id={id} rows={3} value={String(value ?? '')} disabled={busy} className="agent-panel__input" onChange={(event) => set(field.name, event.target.value)} />
-              : <input id={id} type={field.type} value={String(value ?? '')} disabled={busy} className="agent-panel__input"
-                onChange={(event) => set(field.name, field.type === 'number' && event.target.value !== '' ? Number(event.target.value) : event.target.value)} />}
-        </div>;
-      })}
-      <div className="agent-panel__wide">
-        <button type="submit" className="agent-panel__submit" disabled={busy || missing}>
-          {props.submit_label || 'Enviar'}<ArrowRight size={14} aria-hidden="true" />
+  return <PanelFrame title={title} onDismiss={busy ? undefined : () => void respond({ dismissed: true })}>
+    <form className="agent-panel__fields" aria-label={title} aria-describedby={`${formId}-hint`} aria-busy={busy}
+      onSubmit={(event) => { event.preventDefault(); if (!remaining) void respond({ values }); }}>
+      <div className="agent-panel__wide agent-panel__form-hint" id={`${formId}-hint`}>
+        <ListChecks size={16} aria-hidden="true" /><span>Completa los datos para responder al agente.</span>
+      </div>
+      {props.fields.map((field) => <FormField key={field.name} id={`${formId}-${field.name}`}
+        field={field} value={values[field.name]} busy={busy} set={set} />)}
+      <div className="agent-panel__wide agent-panel__form-footer">
+        <span aria-live="polite">{required.length ? `${required.length - remaining} de ${required.length} obligatorios` : 'Todos los campos son opcionales'}</span>
+        <button type="submit" className="agent-panel__submit" disabled={busy || remaining > 0}>
+          {busy ? 'Enviando…' : props.submit_label || 'Enviar'}<ArrowRight size={14} aria-hidden="true" />
         </button>
       </div>
     </form>
@@ -218,7 +241,9 @@ function DataTable({ columns, rows, numeric, limit, sort, onSort }: {
   </table>;
 }
 
-export function TablePanel({ props, onCloseFull }: { props: TablePanelProps; onCloseFull?: () => void }) {
+export function TablePanel({ props, onCloseFull, paginateInline = false }: {
+  props: TablePanelProps; onCloseFull?: () => void; paginateInline?: boolean;
+}) {
   const [query, setQuery] = useState('');
   const [full, setFull] = useState(false);
   const [page, setPage] = useState(0);
@@ -256,18 +281,19 @@ export function TablePanel({ props, onCloseFull }: { props: TablePanelProps; onC
   </label>;
   const empty = rows.length === 0 && <p className="agent-panel__note">Ninguna fila coincide con «{query.trim()}».</p>;
   const count = <span className="agent-panel__meta">{rows.length} de {props.rows.length}</span>;
-  const viewer = (full || onCloseFull) && <PanelViewer title={title} icon={Table2} onClose={onCloseFull ?? (() => setFull(false))}>
-    <div className="agent-panel-viewer__content">
-      <div className="agent-panel__head"><p className="agent-panel__title">{title}{count}</p>{search}{copy}</div>
-      <div className="agent-panel__table is-full"><DataTable columns={props.columns} rows={rows.slice(start, start + TABLE_PAGE_ROWS)} numeric={numeric} limit={TABLE_PAGE_ROWS} sort={sort} onSort={onSort} /></div>
-      {empty}
-      {lastPage > 0 && <nav aria-label="Paginación de filas" className="mt-2 flex flex-wrap items-center gap-2">
+  const pagination = lastPage > 0 && <nav aria-label="Paginación de filas" className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button" className="agent-panel__tool" disabled={shownPage === 0}
           aria-label="Filas anteriores" onClick={() => setPage(shownPage - 1)}><ChevronLeft size={14} aria-hidden="true" /></button>
         <span role="status" className="agent-panel__meta">{start + 1}–{Math.min(start + TABLE_PAGE_ROWS, rows.length)} de {rows.length}</span>
         <button type="button" className="agent-panel__tool" disabled={shownPage === lastPage}
           aria-label="Filas siguientes" onClick={() => setPage(shownPage + 1)}><ChevronRight size={14} aria-hidden="true" /></button>
-      </nav>}
+      </nav>;
+  const viewer = !paginateInline && (full || onCloseFull) && <PanelViewer title={title} icon={Table2} onClose={onCloseFull ?? (() => setFull(false))}>
+    <div className="agent-panel-viewer__content">
+      <div className="agent-panel__head"><p className="agent-panel__title">{title}{count}</p>{search}{copy}</div>
+      <div className="agent-panel__table is-full"><DataTable columns={props.columns} rows={rows.slice(start, start + TABLE_PAGE_ROWS)} numeric={numeric} limit={TABLE_PAGE_ROWS} sort={sort} onSort={onSort} /></div>
+      {empty}
+      {pagination}
     </div>
   </PanelViewer>;
   if (onCloseFull) return viewer;
@@ -276,12 +302,13 @@ export function TablePanel({ props, onCloseFull }: { props: TablePanelProps; onC
       <p className="agent-panel__title">{title}{count}</p>
       {search}
       {copy}
-      <button type="button" className="agent-panel__tool" aria-label={`Ver ${title} a pantalla completa`} title="Pantalla completa"
-        onClick={() => setFull(true)}><Maximize2 size={14} aria-hidden="true" /></button>
+      {!paginateInline && <button type="button" className="agent-panel__tool" aria-label={`Ver ${title} a pantalla completa`} title="Pantalla completa"
+        onClick={() => setFull(true)}><Maximize2 size={14} aria-hidden="true" /></button>}
     </div>
-    <div className="agent-panel__table"><DataTable columns={props.columns} rows={rows} numeric={numeric} limit={TABLE_PREVIEW_ROWS} sort={sort} onSort={onSort} /></div>
+    <div className="agent-panel__table"><DataTable columns={props.columns} rows={paginateInline ? rows.slice(start, start + TABLE_PAGE_ROWS) : rows} numeric={numeric} limit={paginateInline ? TABLE_PAGE_ROWS : TABLE_PREVIEW_ROWS} sort={sort} onSort={onSort} /></div>
     {empty}
-    {rows.length > TABLE_PREVIEW_ROWS && <button type="button" className="agent-panel__more" onClick={() => setFull(true)}>
+    {paginateInline && pagination}
+    {!paginateInline && rows.length > TABLE_PREVIEW_ROWS && <button type="button" className="agent-panel__more" onClick={() => setFull(true)}>
       Ver las {rows.length} filas<ArrowRight size={14} aria-hidden="true" />
     </button>}
     {viewer}

@@ -184,3 +184,156 @@
     flex-basis: 100%;
   }
 }
+
+.agent-openui__header > div {
+  min-width: 0;
+  flex: 1;
+}
+.agent-openui__expand {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.agent-openui__dialog {
+  display: flex;
+  max-width: 76rem;
+  max-height: calc(100dvh - 2rem);
+  padding: 4px;
+}
+.agent-openui__dialog > .agent-openui {
+  flex: 1;
+  overflow: auto;
+}
+.agent-openui__dialog .agent-openui__header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.agent-openui__explore {
+  gap: 14px;
+}
+.agent-openui__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+}
+.agent-openui__filters label {
+  display: grid;
+  flex: 1 1 8rem;
+  min-width: 0;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.agent-openui__filters input,
+.agent-openui__filters select {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+.agent-openui__filters :is(input, select):focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+.agent-openui__plots {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.agent-openui__metric small,
+.agent-openui__source {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: normal;
+}
+.agent-openui__drill {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.agent-openui__drill button {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+.agent-openui__empty {
+  margin: 0;
+  padding: 18px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-lg);
+  color: var(--text-secondary);
+}
+.agent-openui__source {
+  overflow-wrap: anywhere;
+}
+@container (max-width: 350px) {
+  .agent-openui__header {
+    flex-wrap: wrap;
+  }
+  .agent-openui__expand {
+    margin-left: auto;
+  }
+}
+@container (min-width: 610px) {
+  .agent-openui__plots {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.agent-openui__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 10px;
+}
+.agent-openui__card {
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--openui-card);
+  overflow-wrap: anywhere;
+}
+.agent-openui__card .agent-openui__eyebrow {
+  margin: 0 0 6px;
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.agent-openui__card h4 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.agent-openui__card p:last-child {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  white-space: pre-line;
+}
+@container (min-width: 710px) {
+  .agent-openui__body:has(> .agent-openui__chart + .agent-openui__chart:last-child)
+    > .agent-openui__chart:nth-last-child(2) {
+    grid-column: 1;
+  }
+  .agent-openui__body > .agent-openui__chart + .agent-openui__chart:last-child {
+    grid-column: 2;
+  }
+}
+
+html[data-theme='dark'] .agent-openui__filters :is(input, select) {
+  color-scheme: dark;
+}
+html[data-theme='light'] .agent-openui__filters :is(input, select) {
+  color-scheme: light;
+}
+.agent-openui__chart [data-chart] > div[style] .pele-xychart {
+  --pele-muted: var(--text-secondary);
+}

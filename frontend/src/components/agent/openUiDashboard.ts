@@ -2,6 +2,9 @@ import { createParser, isElementNode, type ElementNode, type LibraryJSONSchema }
 import type { ChartSpec } from '../../../../shared/chart-spec.js';
 import { parseTablePanel, type TablePanelProps } from './panelSchemas';
 
+import { parseOpenUiChart, OPENUI_CHART_TYPES } from './openUiChartSpec';
+import { dashboardText as text, parseDashboardDataset, type DashboardDataset } from './dashboardDataset';
+
 const MAX_SOURCE = 16_384;
 const MAX_WIDGETS = 8;
 const MAX_ROWS = 100;
@@ -9,19 +12,30 @@ const MAX_COLUMNS = 12;
 
 export type DashboardWidget =
   | { kind: 'metric'; label: string; value: string }
+  | { kind: 'card'; title: string; eyebrow: string; body: string }
   | { kind: 'table'; props: TablePanelProps }
   | { kind: 'chart'; spec: ChartSpec; unit: string };
-type Dashboard = { title: string; widgets: DashboardWidget[] };
+type Dashboard = { title: string } & (
+  | { kind: 'widgets'; widgets: DashboardWidget[] }
+  | { kind: 'dataset'; dataset: DashboardDataset }
+);
 
 const component = (props: Record<string, string>) => ({
   properties: Object.fromEntries(Object.entries(props).map(([name, type]) => [name, { type }])),
   required: Object.keys(props),
 });
+const chartProps = { title: 'string', unit: 'string', labels: 'array' };
+const singleSeries = component({ ...chartProps, values: 'array' });
 const schema: LibraryJSONSchema = {
   $defs: {
     Dashboard: component({ title: 'string', items: 'array' }),
+    Explore: component({ measure: 'string', unit: 'string', dimension: 'string', source: 'string', rows: 'array' }),
     Metric: component({ label: 'string', value: 'string' }),
-    BarChart: component({ title: 'string', unit: 'string', labels: 'array', values: 'array' }),
+    Card: component({ title: 'string', eyebrow: 'string', body: 'string' }),
+    BarChart: singleSeries,
+    LineChart: singleSeries,
+    PieChart: singleSeries,
+    CompareChart: component({ ...chartProps, series: 'array' }),
     Table: component({ title: 'string', columns: 'array', rows: 'array' }),
   },
 };
@@ -32,7 +46,12 @@ function isBoundedLiteral(source: string): boolean {
   if (source.length > MAX_SOURCE || !/^\s*root\s*=\s*Dashboard\s*\(/u.test(source)) return false;
   const outsideStrings = source.replace(/"(?:\\.|[^"\\\r\n])*"/gu, '""');
   const body = outsideStrings.slice(outsideStrings.indexOf('('));
-  if (/[^\d\s"\-+.eE,()[\]]/u.test(body.replace(/\b(?:Metric|Table|BarChart|null)\b/gu, ''))) return false;
+  if (
+    /[^\d\s"\-+.eE,()[\]]/u.test(
+      body.replace(/\b(?:Metric|Card|Table|BarChart|LineChart|PieChart|CompareChart|Explore|null)\b/gu, ''),
+    )
+  )
+    return false;
   let depth = 0;
   for (let i = 0; i < body.length; i += 1) {
     const char = body[i];
@@ -44,10 +63,6 @@ function isBoundedLiteral(source: string): boolean {
     if (depth > 8) return false;
   }
   return false;
-}
-
-function text(input: unknown, max = 160): input is string {
-  return typeof input === 'string' && input.trim().length > 0 && input.length <= max;
 }
 
 function parseTable(input: Record<string, unknown>): TablePanelProps | null {
@@ -62,21 +77,6 @@ function parseTable(input: Record<string, unknown>): TablePanelProps | null {
     : null;
 }
 
-function chartValue(value: unknown): value is number {
-  return (
-    typeof value === 'number' &&
-    Number.isFinite(value) &&
-    (value === 0 || (Math.abs(value) >= 1e-9 && Math.abs(value) <= 1e12))
-  );
-}
-
-function barChart({ title, unit, labels, values }: Record<string, unknown>): DashboardWidget | null {
-  if (!text(title) || !text(unit, 28) || !Array.isArray(labels) || !Array.isArray(values)) return null;
-  if (!labels.length || labels.length > 12 || labels.length !== values.length) return null;
-  if (!labels.every((label) => text(label, 36)) || !values.every(chartValue)) return null;
-  return { kind: 'chart', unit, spec: { type: 'bar', title, labels, series: [{ name: unit, data: values }] } };
-}
-
 function literalElement(value: unknown): value is ElementNode {
   return isElementNode(value) && !value.partial && value.hasDynamicProps === false;
 }
@@ -87,7 +87,12 @@ function widget(node: unknown): DashboardWidget | null {
   if (node.typeName === 'Metric' && text(props.label) && text(props.value)) {
     return { kind: 'metric', label: props.label, value: props.value };
   }
-  if (node.typeName === 'BarChart') return barChart(props);
+  if (node.typeName === 'Card' && text(props.title, 80) && text(props.eyebrow, 32) && text(props.body, 420)) {
+    return { kind: 'card', title: props.title, eyebrow: props.eyebrow, body: props.body };
+  }
+  if (Object.prototype.hasOwnProperty.call(OPENUI_CHART_TYPES, node.typeName)) {
+    return parseOpenUiChart(node.typeName as keyof typeof OPENUI_CHART_TYPES, props);
+  }
   if (node.typeName !== 'Table') return null;
   const table = parseTable(props);
   return table ? { kind: 'table', props: table } : null;
@@ -107,11 +112,16 @@ export function parseOpenUiDashboard(source: string): Dashboard | null {
   ) {
     return null;
   }
+  const first = items[0];
+  if (items.length === 1 && literalElement(first) && first.typeName === 'Explore') {
+    const dataset = parseDashboardDataset(first.props);
+    return dataset ? { kind: 'dataset', title, dataset } : null;
+  }
   const widgets: DashboardWidget[] = [];
   for (const item of items) {
     const value = widget(item);
     if (!value) return null;
     widgets.push(value);
   }
-  return { title, widgets };
+  return { kind: 'widgets', title, widgets };
 }

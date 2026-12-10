@@ -1,87 +1,80 @@
-import { lazy, memo, Suspense, useMemo } from 'react';
-import { LayoutDashboard } from 'lucide-react';
+import { memo, useCallback, useId, useMemo, useRef, useState } from 'react';
+import { LayoutDashboard, Maximize2, X } from 'lucide-react';
 import MarkdownCodeBlock from './MarkdownCodeBlock';
-import { parseOpenUiDashboard, type DashboardWidget } from './openUiDashboard';
-import { TablePanel } from './PanelRenderer';
+import { parseOpenUiDashboard } from './openUiDashboard';
+import Button from '../ui/Button';
+import { DialogSurface } from '../ui/Dialog';
+import OpenUiDashboardExplore from './OpenUiDashboardExplore';
+import { OpenUiDashboardTiles } from './OpenUiDashboardTiles';
+import { NO_DASHBOARD_FILTERS } from './dashboardDataset';
 import './openui-dashboard.css';
 
-const DashboardChart = lazy(() => import('./OpenUiDashboardChart'));
-type Metric = Extract<DashboardWidget, { kind: 'metric' }>;
-type Group = { kind: 'metrics'; items: Metric[] } | Exclude<DashboardWidget, Metric>;
-
-function groupMetrics(widgets: DashboardWidget[]): Group[] {
-  const groups: Group[] = [];
-  for (const widget of widgets) {
-    const previous = groups[groups.length - 1];
-    if (widget.kind !== 'metric') groups.push(widget);
-    else if (previous?.kind === 'metrics') previous.items.push(widget);
-    else groups.push({ kind: 'metrics', items: [widget] });
-  }
-  return groups;
-}
-
-function DashboardGroup({ group }: { group: Group }) {
-  if (group.kind === 'metrics') {
-    return (
-      <dl className="agent-openui__metrics" aria-label="Indicadores">
-        {group.items.map(({ label, value }, index) => (
-          <div className="agent-openui__metric" key={index}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-    );
-  }
-  if (group.kind === 'table') {
-    return (
-      <div className="agent-openui__table">
-        <TablePanel props={group.props} />
-      </div>
-    );
-  }
-  return (
-    <section className="agent-openui__chart" aria-label={group.spec.title}>
-      <header>
-        <h4>{group.spec.title}</h4>
-        <span>{group.unit}</span>
-      </header>
-      <Suspense
-        fallback={
-          <p className="agent-openui__chart-placeholder" role="status">
-            Cargando gráfico…
-          </p>
-        }
-      >
-        <DashboardChart spec={group.spec} />
-      </Suspense>
-    </section>
-  );
-}
-
 const OpenUiDashboardView = memo(function OpenUiDashboardView({ source }: { source: string }) {
-  const dashboard = useMemo(() => {
-    const parsed = parseOpenUiDashboard(source);
-    return parsed && { title: parsed.title, groups: groupMetrics(parsed.widgets) };
-  }, [source]);
+  const dashboard = useMemo(() => parseOpenUiDashboard(source), [source]);
+  const [panelHeight, setPanelHeight] = useState(0);
+  const surfaceRef = useRef<HTMLElement>(null);
+  const [filters, setFilters] = useState(NO_DASHBOARD_FILTERS);
+  const titleId = useId();
+  const close = useCallback(() => setPanelHeight(0), []);
   if (!dashboard) return <MarkdownCodeBlock lang="openui" text={source} />;
 
+  const content =
+    dashboard.kind === 'dataset' ? (
+      <OpenUiDashboardExplore
+        dataset={dashboard.dataset}
+        filters={filters}
+        setFilters={setFilters}
+        expanded={panelHeight > 0}
+      />
+    ) : (
+      <OpenUiDashboardTiles widgets={dashboard.widgets} expanded={panelHeight > 0} />
+    );
   return (
-    <section aria-label={dashboard.title} className="agent-openui">
+    <section
+      ref={surfaceRef}
+      aria-label={dashboard.title}
+      className="agent-openui"
+      style={panelHeight ? { minHeight: panelHeight } : undefined}
+    >
       <header className="agent-openui__header">
         <span className="agent-openui__icon" aria-hidden="true">
           <LayoutDashboard size={17} />
         </span>
         <div>
-          <p>Resumen interactivo</p>
+          <p>{dashboard.kind === 'dataset' ? 'Dashboard explorable' : 'Resumen interactivo'}</p>
           <h3>{dashboard.title}</h3>
         </div>
+        <Button
+          className="agent-openui__expand"
+          variant="ghost"
+          size="sm"
+          aria-haspopup="dialog"
+          onClick={() => setPanelHeight(surfaceRef.current?.offsetHeight || 1)}
+        >
+          <Maximize2 size={15} /> Abrir panel
+        </Button>
       </header>
-      <div className="agent-openui__body">
-        {dashboard.groups.map((group, index) => (
-          <DashboardGroup key={index} group={group} />
-        ))}
-      </div>
+      {panelHeight ? (
+        <DialogSurface portal onClose={close} labelledBy={titleId} className="agent-openui__dialog">
+          <div className="agent-openui">
+            <header className="agent-openui__header">
+              <span className="agent-openui__icon" aria-hidden="true">
+                <LayoutDashboard size={17} />
+              </span>
+              <div>
+                <p>Panel de análisis</p>
+                <h3 id={titleId}>{dashboard.title}</h3>
+              </div>
+              <Button className="agent-openui__expand" variant="ghost" size="sm" onClick={close}>
+                <X size={16} /> Cerrar panel
+              </Button>
+            </header>
+            {content}
+          </div>
+        </DialogSurface>
+      ) : (
+        content
+      )}
     </section>
   );
 });

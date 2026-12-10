@@ -1165,7 +1165,7 @@ button.agent-sidebar-delete > svg {
 }
 .agent-panel__fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: 14px 16px;
   max-width: 560px;
 }
@@ -1224,13 +1224,26 @@ textarea.agent-panel__input {
 .agent-panel__input:disabled {
   opacity: 0.6;
 }
-.agent-panel .agent-panel__select {
-  min-height: 36px;
-  padding: 8px 12px;
-  border-color: transparent;
+.agent-panel__native-select { padding-right: 22px; }
+.agent-panel__form-hint,
+.agent-panel__form-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.agent-panel__form-hint {
+  padding: 9px 11px;
   border-radius: var(--radius-lg);
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-regular);
+  background: color-mix(in srgb, var(--accent-primary) 9%, var(--bg-elevated));
+}
+.agent-panel__form-hint svg { color: var(--accent-text); }
+.agent-panel__form-footer {
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
 }
 .agent-panel__check {
   display: flex;

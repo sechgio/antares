@@ -82,3 +82,97 @@ it.each([
 ])('no dibuja gráficos con valores incompletos o fuera de rango', (widget) => {
   expect(parseOpenUiDashboard('root = Dashboard("X", [' + widget + '])')).toBeNull();
 });
+
+const explore =
+  'root = Dashboard("Operaciones", [Explore("Importe", "PEN", "Sector", "Cierre mensual", [["2026-01-12", "Norte", "Partida A", 250], ["2026-02-03", "Sur", "Partida B", 175], ["2026-02-04", "Norte", "Partida C", 125]])])';
+
+it('filtra indicadores, gráficos y detalle con las mismas filas, incluso en el panel amplio', async () => {
+  render(<MessageMarkdown dashboards text={fenced(explore)} />);
+  const chat = within(await screen.findByRole('region', { name: 'Operaciones' }));
+  expect(chat.getByText('550', { exact: false, selector: 'dd' })).toBeInTheDocument();
+  fireEvent.change(chat.getByLabelText('Desde'), { target: { value: '2026-02-01' } });
+  const trend = within(chat.getByRole('region', { name: 'Evolución mensual' }));
+  expect(await trend.findByRole('table')).toHaveTextContent('feb 26300');
+  expect(chat.queryByText('Partida A')).toBeNull();
+
+  const opener = chat.getByRole('button', { name: 'Abrir panel' });
+  opener.focus();
+  fireEvent.click(opener);
+  const panel = within(screen.getByRole('dialog', { name: 'Operaciones' }));
+  expect(panel.getByLabelText('Desde')).toHaveValue('2026-02-01');
+  fireEvent.click(panel.getByRole('button', { name: 'Ver detalle: Norte' }));
+  expect(panel.getByRole('combobox', { name: 'Sector' })).toHaveValue('Norte');
+  expect(panel.getByRole('combobox', { name: 'Sector' })).toHaveFocus();
+  expect(panel.getByText('Total · Importe').nextElementSibling).toHaveTextContent('125 PEN');
+  expect(panel.getByText('Partida C')).toBeInTheDocument();
+  expect(panel.queryByText('Partida B')).toBeNull();
+
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(opener).toHaveFocus();
+  expect(chat.getByRole('combobox', { name: 'Sector' })).toHaveValue('Norte');
+  expect(chat.getByText('Partida C')).toBeInTheDocument();
+});
+
+it('muestra un estado vacío claro y restablece la selección sin consultar otra fuente', async () => {
+  render(<MessageMarkdown dashboards text={fenced(explore)} />);
+  const chat = within(await screen.findByRole('region', { name: 'Operaciones' }));
+  fireEvent.change(chat.getByLabelText('Hasta'), { target: { value: '2026-01-01' } });
+  expect(chat.getByText('No hay registros con estos filtros.')).toBeInTheDocument();
+  expect(chat.queryByRole('table')).toBeNull();
+  fireEvent.change(chat.getByLabelText('Desde'), { target: { value: '2026-02-01' } });
+  expect(chat.getByText('La fecha de inicio debe ser anterior o igual a la fecha final.')).toBeInTheDocument();
+  fireEvent.click(chat.getByRole('button', { name: 'Restablecer' }));
+  expect(chat.getByText('Partida A')).toBeInTheDocument();
+  expect(chat.getByText(/Cierre mensual/)).toBeInTheDocument();
+  expect(chat.getByRole('button', { name: 'Restablecer' })).toBeDisabled();
+});
+
+it.each([
+  explore.replace('2026-02-03', '2026-02-30'),
+  explore.replace('175', '"175"'),
+  explore.replace('[Explore', '[Metric("Otro", "1"), Explore'),
+  explore.replace(
+    '["2026-01-12", "Norte", "Partida A", 250]',
+    Array.from({ length: 13 }, (_, i) => `["2026-01-12", "Grupo ${i}", "Partida", 250]`).join(','),
+  ),
+])('rechaza datos que no se pueden agregar sin inventar o recortar registros', (source) => {
+  expect(parseOpenUiDashboard(source)).toBeNull();
+});
+
+it('muestra tarjetas de hallazgos y series comparables con sus datos accesibles', async () => {
+  const source =
+    'root = Dashboard("Operación", [Card("Mayor gasto", "Hallazgo", "Revisa noviembre"), ' +
+    'CompareChart("Plan y ejecución", "PEN", ["Oct", "Nov"], [["Plan", [500, 700]], ["Real", [470, 820]]]), ' +
+    'PieChart("Distribución", "PEN", ["Norte", "Sur"], [150, 350])])';
+  render(<MessageMarkdown dashboards text={fenced(source)} />);
+  expect(await screen.findByRole('heading', { name: 'Mayor gasto' })).toBeInTheDocument();
+  const comparison = within(screen.getByRole('region', { name: 'Plan y ejecución' }));
+  const table = await comparison.findByRole('table');
+  expect(within(table).getByRole('columnheader', { name: 'Real' })).toBeInTheDocument();
+  expect(within(table).getByRole('row', { name: 'Nov 700 820' })).toBeInTheDocument();
+  expect(await screen.findByRole('table', { name: 'Distribución' })).toHaveTextContent('Sur350');
+});
+
+it.each([
+  'PieChart("X", "PEN", ["A", "B"], [0, 0])',
+  'PieChart("X", "PEN", ["A", "B"], [2, -1])',
+  'CompareChart("X", "PEN", ["A", "B"], [["Plan", [2, 1]], ["Real", [2]]])',
+  'LineChart("X", "PEN", ["A"], [1])',
+  'Form("Enviar", [])',
+])('mantiene los formatos acotados y los formularios fuera del bloque de texto', (widget) => {
+  expect(parseOpenUiDashboard('root = Dashboard("X", [' + widget + '])')).toBeNull();
+});
+
+it('pagina todas las filas dentro del panel amplio sin abrir otro diálogo', async () => {
+  const rows = Array.from({ length: 55 }, (_, index) => [`Fila ${index + 1}`]);
+  const source = `root = Dashboard("Historial", [Table("Registros", ["Detalle"], ${JSON.stringify(rows)})])`;
+  render(<MessageMarkdown dashboards text={fenced(source)} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Abrir panel' }));
+  const panel = within(screen.getByRole('dialog', { name: 'Historial' }));
+  expect(panel.queryByRole('button', { name: /pantalla completa/ })).toBeNull();
+  expect(panel.queryByText('Fila 55')).toBeNull();
+  fireEvent.click(panel.getByRole('button', { name: 'Filas siguientes' }));
+  expect(panel.getByText('Fila 55')).toBeVisible();
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+});
