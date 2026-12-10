@@ -46,16 +46,16 @@ export function tableTsv(columns: string[], rows: Cell[][]): string {
   return [columns, ...rows].map((row) => row.map(clean).join('\t')).join('\n');
 }
 
-function PanelFrame({ title, answered, dismissed, onDismiss, meta, form, children }: {
-  title: string; answered?: boolean; dismissed?: boolean; onDismiss?: () => void; meta?: ReactNode; form?: boolean; children: ReactNode;
+function PanelFrame({ title, answered, dismissed, onDismiss, form, children }: {
+  title: string; answered?: boolean; dismissed?: boolean; onDismiss?: () => void; form?: boolean; children: ReactNode;
 }) {
-  return <section aria-label={title} data-panel-state={answered ? 'answered' : dismissed ? 'dismissed' : 'open'} className={form ? 'agent-panel agent-panel--form' : 'agent-panel'}>
-    <p className={form ? 'agent-panel__title agent-panel__form-header' : 'agent-panel__title'}>
+  return <section aria-label={title} data-panel-state={answered ? 'answered' : dismissed ? 'dismissed' : 'open'} data-panel-form={form} className="agent-panel">
+    <p className="agent-panel__title">
       {form ? <><ListChecks size={17} aria-hidden="true" /><span>{title}</span></> : title}{answered
       ? <span className="agent-panel__meta"><Check size={12} className="mr-0.5 inline" aria-hidden="true" />Respondido</span>
       : dismissed
         ? <span className="agent-panel__meta">Omitido</span>
-        : meta && <span className="agent-panel__meta">{meta}</span>}
+        : null}
     {onDismiss && <button type="button" className="agent-panel__dismiss" aria-label={`Omitir ${title}`} title="Seguir sin responder" onClick={onDismiss}>Omitir</button>}</p>
     {children}
   </section>;
@@ -124,7 +124,7 @@ function FormField({ id, field, value, busy, set }: {
     </div>;
   }
   const base = { id, value: String(value ?? ''), disabled: busy, required: field.required, className: 'agent-panel__input' };
-  const edit = (text: string) => set(field.name, field.type === 'number' && text !== '' ? Number(text) : text);
+  function edit(text: string) { set(field.name, field.type === 'number' && text !== '' ? Number(text) : text); }
   return <div className={field.type === 'textarea' ? 'agent-panel__wide' : undefined}>
     <label htmlFor={id} className="agent-panel__label">{field.label}{field.required && <span aria-hidden="true"> *</span>}</label>
     {field.type === 'select'
@@ -140,11 +140,15 @@ function FormField({ id, field, value, busy, set }: {
   </div>;
 }
 
+function formReceipt(response: AgentPanel['response']) {
+  return response && 'values' in response ? response.values : undefined;
+}
+
 function FormPanel({ panel, props, onRespond }: PanelViewProps<FormPanelProps>) {
   const answered = panel.status === 'answered';
   const closed = panel.status !== 'open';
   const draftKey = `${panel.session_id}:${panel.id}`;
-  const receipt = panel.response && 'values' in panel.response ? panel.response.values : undefined;
+  const receipt = formReceipt(panel.response);
   const [values, setValues] = useState<FormValues>(() => receipt ?? formDrafts.get(draftKey) ?? {});
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -157,8 +161,10 @@ function FormPanel({ panel, props, onRespond }: PanelViewProps<FormPanelProps>) 
     formDrafts.set(draftKey, next);
     setValues(next);
   };
-  const required = props.fields.filter((field) => field.required && field.type !== 'checkbox');
-  const remaining = required.filter((field) => !String(values[field.name] ?? '').trim()).length;
+  function requiredField(field: FormPanelProps['fields'][number]) { return field.required && field.type !== 'checkbox'; }
+  function missingValue(field: FormPanelProps['fields'][number]) { return !String(values[field.name] ?? '').trim(); }
+  const required = props.fields.filter(requiredField);
+  const remaining = required.filter(missingValue).length;
   const respond = async (response: AgentPanelResponse) => {
     if (pending.current || closed) return;
     pending.current = true;
@@ -263,10 +269,10 @@ export function TablePanel({ props, onCloseFull, paginateInline = false }: {
       window.setTimeout(() => setCopied(false), 1500);
     }).catch(() => {});
   };
-  const copy = <button type="button" className="agent-panel__tool" aria-label={copied ? 'Filas copiadas' : 'Copiar filas para Excel'}
+  function copyButton() { return <button type="button" className="agent-panel__tool" aria-label={copied ? 'Filas copiadas' : 'Copiar filas para Excel'}
     title={copied ? 'Copiado' : 'Copiar filas (se pegan en Excel)'} onClick={copyRows}>
     {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-  </button>;
+  </button>; }
   const title = props.title || 'Tabla';
   const numeric = useMemo(() => props.columns.map((_, cell) => props.rows.some((row) => typeof row[cell] === 'number')
     && props.rows.every((row) => row[cell] === null || typeof row[cell] === 'number')), [props.columns, props.rows]);
@@ -279,19 +285,23 @@ export function TablePanel({ props, onCloseFull, paginateInline = false }: {
   </label>;
   const empty = rows.length === 0 && <p className="agent-panel__note">Ninguna fila coincide con «{query.trim()}».</p>;
   const count = <span className="agent-panel__meta">{rows.length} de {props.rows.length}</span>;
-  const pagination = lastPage > 0 && <nav aria-label="Paginación de filas" className="mt-2 flex flex-wrap items-center gap-2">
+  function pager() { return lastPage > 0 && <nav aria-label="Paginación de filas" className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button" className="agent-panel__tool" disabled={shownPage === 0}
           aria-label="Filas anteriores" onClick={() => setPage(shownPage - 1)}><ChevronLeft size={14} aria-hidden="true" /></button>
         <span role="status" className="agent-panel__meta">{start + 1}–{Math.min(start + TABLE_PAGE_ROWS, rows.length)} de {rows.length}</span>
         <button type="button" className="agent-panel__tool" disabled={shownPage === lastPage}
           aria-label="Filas siguientes" onClick={() => setPage(shownPage + 1)}><ChevronRight size={14} aria-hidden="true" /></button>
-      </nav>;
-  const viewer = !paginateInline && (full || onCloseFull) && <PanelViewer title={title} icon={Table2} onClose={onCloseFull ?? (() => setFull(false))}>
+      </nav>; }
+  function showViewer() { return !paginateInline && (full || onCloseFull); }
+  function showMore() { return !paginateInline && rows.length > TABLE_PREVIEW_ROWS; }
+  function tableRows() { return paginateInline ? rows.slice(start, start + TABLE_PAGE_ROWS) : rows; }
+  function inlineLimit() { return paginateInline ? TABLE_PAGE_ROWS : TABLE_PREVIEW_ROWS; }
+  const viewer = showViewer() && <PanelViewer title={title} icon={Table2} onClose={onCloseFull ?? (() => setFull(false))}>
     <div className="agent-panel-viewer__content">
-      <div className="agent-panel__head"><p className="agent-panel__title">{title}{count}</p>{search}{copy}</div>
+      <div className="agent-panel__head"><p className="agent-panel__title">{title}{count}</p>{search}{copyButton()}</div>
       <div className="agent-panel__table is-full"><DataTable columns={props.columns} rows={rows.slice(start, start + TABLE_PAGE_ROWS)} numeric={numeric} limit={TABLE_PAGE_ROWS} sort={sort} onSort={onSort} /></div>
       {empty}
-      {pagination}
+      {pager()}
     </div>
   </PanelViewer>;
   if (onCloseFull) return viewer;
@@ -299,14 +309,14 @@ export function TablePanel({ props, onCloseFull, paginateInline = false }: {
     <div className="agent-panel__head">
       <p className="agent-panel__title">{title}{count}</p>
       {search}
-      {copy}
+      {copyButton()}
       {!paginateInline && <button type="button" className="agent-panel__tool" aria-label={`Ver ${title} a pantalla completa`} title="Pantalla completa"
         onClick={() => setFull(true)}><Maximize2 size={14} aria-hidden="true" /></button>}
     </div>
-    <div className="agent-panel__table"><DataTable columns={props.columns} rows={paginateInline ? rows.slice(start, start + TABLE_PAGE_ROWS) : rows} numeric={numeric} limit={paginateInline ? TABLE_PAGE_ROWS : TABLE_PREVIEW_ROWS} sort={sort} onSort={onSort} /></div>
+    <div className="agent-panel__table"><DataTable columns={props.columns} rows={tableRows()} numeric={numeric} limit={inlineLimit()} sort={sort} onSort={onSort} /></div>
     {empty}
-    {paginateInline && pagination}
-    {!paginateInline && rows.length > TABLE_PREVIEW_ROWS && <button type="button" className="agent-panel__more" onClick={() => setFull(true)}>
+    {paginateInline && pager()}
+    {showMore() && <button type="button" className="agent-panel__more" onClick={() => setFull(true)}>
       Ver las {rows.length} filas<ArrowRight size={14} aria-hidden="true" />
     </button>}
     {viewer}

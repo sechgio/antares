@@ -59,13 +59,7 @@
   margin: 0;
 }
 .agent-openui__metric {
-  min-width: 0;
   margin: 0;
-  padding: var(--openui-pad);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--openui-card);
-  overflow-wrap: anywhere;
 }
 .agent-openui__metric dt {
   color: var(--text-secondary);
@@ -81,6 +75,8 @@
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
+.agent-openui__metric,
+.agent-openui__card,
 .agent-openui__table,
 .agent-openui__chart {
   min-width: 0;
@@ -88,6 +84,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--openui-card);
+  overflow-wrap: anywhere;
 }
 .agent-openui__chart header {
   display: flex;
@@ -150,9 +147,6 @@
   .agent-openui__header,
   .agent-openui__body {
     padding: 10px;
-  }
-  .agent-openui__metrics {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.4rem), 1fr));
   }
   .agent-openui__table .agent-panel__head .agent-panel__title {
     flex-basis: 100%;
@@ -286,14 +280,6 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: 10px;
-}
-.agent-openui__card {
-  min-width: 0;
-  padding: var(--openui-pad);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--openui-card);
-  overflow-wrap: anywhere;
 }
 .agent-openui__card .agent-openui__eyebrow {
   margin: 0 0 6px;

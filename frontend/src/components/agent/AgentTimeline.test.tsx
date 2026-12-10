@@ -1113,10 +1113,9 @@ it('mantiene las acciones del turno fuera del contenido y no las ofrece durante 
   const { rerender } = render(<AssistantTurn messages={[{ role: 'assistant', content: 'Resumen del agente', ts: 1, partial: true }]} />);
   const response = screen.getByText('Resumen del agente', { exact: false }).closest('.agent-answer-row')!;
   const actions = response.querySelector('.agent-answer-actions')!;
-  expect(actions).toHaveAttribute('aria-hidden', 'true');
+  expect(actions).toBeEmptyDOMElement();
   expect(screen.queryByRole('button', { name: 'Copiar respuesta' })).toBeNull();
   rerender(<AssistantTurn messages={[{ role: 'assistant', content: 'Resumen del agente', ts: 1 }]} />);
-  expect(actions).not.toHaveAttribute('aria-hidden');
   expect(actions).toContainElement(screen.getByRole('button', { name: 'Copiar respuesta' }));
   expect(response.querySelector('.agent-message-answer')).not.toContainElement(actions);
 });

@@ -33,7 +33,7 @@ export default function OpenUiDashboardChart({ spec }: { spec: ChartSpec }) {
         {values ? 'Ocultar valores' : 'Ver valores'}
       </button>
       <div id={valuesId} className={values ? 'agent-panel__table' : undefined}>
-        <DataTable spec={spec} visible={values} />
+        <DataTable spec={spec} {...(values ? { className: '', formatter: String } : {})} />
       </div>
     </>
   );
