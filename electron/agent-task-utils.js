@@ -9,6 +9,7 @@ const MAX_OUTPUT_CHARS = 4000;
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_STOP_REASON_CHARS = 400;
 const MAX_TASK_CONTINUATIONS = 3;
+const CONTINUATION_SUFFIX = /:cont\d+$/;
 
 const NEEDS_INPUT = /NECESITA ENTRADA:\s*([\s\S]+)$/i;
 const BLOCKED_MARKER = /BLOQUEADO:\s*([\s\S]+)$/i;
@@ -45,6 +46,7 @@ function pruneTasks(doc) {
   for (const old of tasks.filter((task) => !isActiveTask(task)).slice(0, Math.max(0, tasks.length - 199))) {
     delete doc.tasks[old.id];
     delete doc.task_event_receipts?.[old.id];
+    delete doc.trigger_state?.[old.id];
   }
 }
 
@@ -83,11 +85,18 @@ function recordRun(task, entry) {
   return run;
 }
 
+function deliveryEvidence(outcome) {
+  const { evidence } = outcome;
+  if (!evidence || (outcome.kind === 'noop' && !evidence.outputs.length)) return {};
+  return { evidence: { status: evidence.status, outputs: evidence.outputs } };
+}
+
 function recordDelivery(doc, task, { at, due_at, outcome }) {
   const noop = outcome.kind === 'noop';
   const run = recordRun(task, {
     at, due_at, status: 'delivered', silent: !!task.silent,
     ...(noop ? { noop: true } : outcome.output ? { output: outcome.output } : {}),
+    ...deliveryEvidence(outcome),
   });
   if (!noop && outcome.output) task.output = outcome.output;
   if (task.procedure_trial) return run;
@@ -191,15 +200,29 @@ function taskOutcome(text, entries) {
   return { kind: 'done', reported: false, output: String(text || '').trim().slice(0, MAX_OUTPUT_CHARS) };
 }
 
+function noopAcceptance(outcome) {
+  return outcome.evidence?.incomplete || outcome.evidence?.changed ? 'evidence_conflict' : 'complete';
+}
+
 // Una rutina recurrente no se reprograma por un párrafo suelto, y un done no
 // cierra el encargo si este turno dejó pasos del plan abiertos o fallidos.
 function deliveryAcceptance(outcome, { recurring = false, openSteps = false } = {}) {
   if (outcome?.kind === 'needs_input' || outcome?.kind === 'blocked') return outcome.kind;
   if (openSteps) return 'open';
-  if (outcome?.kind === 'noop') return 'complete';
+  if (outcome?.kind === 'noop') return noopAcceptance(outcome);
   if (outcome?.kind !== 'done') return 'uncertain';
   if (recurring && !outcome.reported) return 'unreported';
   return 'complete';
+}
+
+function deliveryEvidenceIssue(acceptance) {
+  return acceptance === 'evidence_conflict'
+    ? 'No se puede cerrar como sin novedad: hay cambios o comprobaciones pendientes.'
+    : '';
+}
+
+function deliveryEvidenceWarning(outcome) {
+  return outcome.evidence?.incomplete ? 'Quedó pendiente comprobar el resultado exacto.' : undefined;
 }
 
 function queueBudgetHold(aborted, continuation, rounds) {
@@ -214,26 +237,60 @@ function canContinueTask(aborted, continuation, rounds) {
     rounds < MAX_TASK_CONTINUATIONS;
 }
 
+function startsUserTurn(entry) {
+  if (entry.kind !== 'pi.user') return false;
+  const content = entry.model?.[0]?.content;
+  const first = typeof content === 'string' ? content : content?.[0]?.text;
+  return !first?.startsWith(require('./agent-shared').shared.CHECK_MARKER);
+}
+
 function latestTaskOutcome(entries) {
-  const { shared } = require('./agent-shared');
-  const start = entries.findLastIndex((entry) => {
-    if (entry.kind !== 'pi.user') return false;
-    const content = entry.model?.[0]?.content;
-    const first = typeof content === 'string' ? content : content?.[0]?.text;
-    return !first?.startsWith(shared.CHECK_MARKER);
-  });
+  const start = entries.findLastIndex(startsUserTurn);
   const turn = entries.slice(start + 1);
   return taskOutcome(lastAnswerText(turn), turn);
 }
 
 async function submissionOutcome(session, submission) {
   const { conversation } = require('./agent-shared');
-  const entries = await require('./agent-projection').allEntries(await conversation(session.id));
+  const conv = await conversation(session.id);
+  const entries = await require('./agent-projection').allEntries(conv);
   const start = entries.findIndex((entry) => entry.id === submission.entry);
   const end = entries.findIndex((entry) => entry.id === submission.answer);
   if (start < 0 || end <= start) return { kind: 'blocked', reason: 'No se pudo recuperar la respuesta de este encargo.' };
+  return submissionResult(conv, submission.requestId, entries, start, end);
+}
+
+async function earlierSubmissionStarts(conv, requestId) {
+  if (!CONTINUATION_SUFFIX.test(requestId)) return new Set();
+  return conv.commit(async (tx) => {
+    const starts = new Set();
+    let parent = requestId;
+    while (CONTINUATION_SUFFIX.test(parent)) {
+      parent = parent.replace(CONTINUATION_SUFFIX, '');
+      const previous = await tx.submissionByRequest(conv.id, parent);
+      if (!previous || previous.entry !== undefined) starts.add(previous?.entry);
+    }
+    return starts;
+  }, require('./agent-shared').ctx());
+}
+
+async function submissionResult(conv, requestId, entries, start, end) {
+  const { shared } = require('./agent-shared');
   const turn = entries.slice(start + 1, end + 1);
-  return taskOutcome(lastAnswerText(turn), turn);
+  const outcome = taskOutcome(lastAnswerText(turn), turn);
+  if (outcome.kind !== 'done' && outcome.kind !== 'noop') return outcome;
+  const starts = await earlierSubmissionStarts(conv, requestId);
+  let collecting = false;
+  const earlier = starts.size ? entries.slice(0, start).filter((entry) => {
+    if (starts.delete(entry.id)) {
+      collecting = true;
+      return false;
+    }
+    if (startsUserTurn(entry)) collecting = false;
+    return collecting;
+  }) : [];
+  const evidence = require('./agent-task-evidence').taskRunEvidence(earlier.length ? [...earlier, ...turn] : turn, shared.toolSpecs);
+  return { ...outcome, evidence: starts.size ? { ...evidence, status: 'unverified', incomplete: true } : evidence };
 }
 
 async function submitContinuation(state, session, task, requestId, runId) {
@@ -303,6 +360,8 @@ module.exports = {
   latestTaskOutcome,
   submissionOutcome,
   deliveryAcceptance,
+  deliveryEvidenceIssue,
+  deliveryEvidenceWarning,
   queueBudgetHold,
   canContinueTask,
   submitContinuation,

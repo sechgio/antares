@@ -4,9 +4,15 @@ const crypto = require('node:crypto');
 const { bridge, shared, ctx, validation } = require('./agent-shared');
 const { quoted, transition } = require('./agent-task-utils');
 const { pendTaskEvent } = require('./agent-events-fire');
+const { WORKFLOW_PREFIX, workflowProcedure } = require('./agent-workflow-template');
 
 async function procedureFor(session, id, version) {
   const profile = await require('./agent-tool-registry').sessionProfile(session);
+  if (typeof id === 'string' && id.startsWith(WORKFLOW_PREFIX)) {
+    const workflow = !session.incognito && !session.delegation && workflowProcedure(profile, id, version);
+    if (!workflow) throw validation('El flujo cambió o no está disponible para este agente');
+    return workflow;
+  }
   if (session.incognito || profile?.memory_scope === 'none') throw validation('Esta conversación no usa memoria');
   const { item } = await bridge('agent_memory_explain', { id });
   if (

@@ -422,7 +422,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         </button>
       </header>
       {browsingTemplates ? (
-        <BotTemplatePicker onBack={() => setBrowsingTemplates(false)} onPick={(template) => {
+        <BotTemplatePicker onBack={() => setBrowsingTemplates(false)} onImported={onSaved} onPick={(template) => {
           setName(template.name);
           setColor(template.color);
           setDescription(template.description);

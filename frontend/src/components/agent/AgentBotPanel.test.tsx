@@ -209,3 +209,18 @@ it('lista los conectores del agente, bloquea uno y lleva a reconectar el que lo 
   fireEvent.click(within(list).getByRole('button', { name: 'Reconectar' }));
   expect(onOpenComplementos).toHaveBeenCalledWith('slack');
 });
+
+it('encola un ensayo de la versión del flujo, sin programar ninguna ejecución', async () => {
+  const save = vi.spyOn(agentApi, 'agentTasksSave').mockResolvedValue({} as Awaited<ReturnType<typeof agentApi.agentTasksSave>>);
+  render(<AgentBotPanel profile={{ ...profile, workflow_template: {
+    version: 3, title: 'Revisar entrega', dependencies: [{ key: 'fuente', kind: 'file', label: 'Documento local' }],
+    steps: ['Revisa la fuente'], sample: 'Ejemplo ficticio', criterion: 'Identifica los campos faltantes.',
+  } }} chats={[chat('home', 'Chat')]} sessionId="home" now={NOW} onSelect={vi.fn()} onNewChat={vi.fn()} onSettings={vi.fn()} />);
+  expect(screen.getByText(/fuente: Documento local/)).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Ensayar sin escrituras' }));
+  await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith({
+    session_id: 'home', kind: 'queue', content: 'Ejemplo ficticio',
+    procedure_id: `portable-workflow:${profile.id}`, procedure_version: 3,
+  }));
+});

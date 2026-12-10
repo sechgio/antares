@@ -19,6 +19,8 @@ const { listTasks, hasDeletedProfile, tick } = require('./agent-schedule-runner'
 const { beginTaskRun, ownsTaskRun, submitTaskInput } = require('./agent-task-control');
 const { DEFAULT_MAX_ROUTINES, DEFAULT_ROUTINE_MIN_MINUTES } = require('./agent-profiles');
 const { procedureFor, verifiedTrial, verifyTask } = require('./agent-task-review');
+const { enqueueTrial } = require('./agent-schedule-trials');
+const { assertWorkflowTrial } = require('./agent-workflow-template');
 
 const TOOL = {
   name: 'task_schedule',
@@ -233,6 +235,7 @@ async function schedule(args, sessionId, api) {
           throw validation('El horario de la rutina se conserva al editar el encargo.');
         if (!task.calendar && !trigger && !Number.isFinite(scheduledDueAt)) throw validation(invalidSchedule);
         if (hasInterval) await checkRoutines(task.id);
+        await assertWorkflowTrial(tx, doc, executor, args, task);
         if (task.trial_id && task.content !== content) delete task.trial_id;
         task.content = content;
         if (!task.trigger && !task.calendar) task.due_at = scheduledDueAt;
@@ -248,6 +251,7 @@ async function schedule(args, sessionId, api) {
         return scheduledResult(task);
       }
       if (doc.tasks[id]) return scheduledResult(doc.tasks[id]);
+      await assertWorkflowTrial(tx, doc, executor, args);
       assertFieldRoutineAvailable(doc, sessionId, api);
       if (Object.values(doc.tasks).filter(isActiveTask).length >= 100)
         throw validation('Ya hay 100 encargos pendientes');
@@ -318,20 +322,7 @@ async function saveTask(params = {}) {
   if (params.field_report_trial === true) return require('./agent-field-reports').enqueueTrial(session);
   if (params.kind === 'queue') {
     if (params.id) throw validation('Un encargo en cola no se puede editar; cancélalo y crea otro');
-    if (params.trial_id) throw validation('Usa una prueba verificada al programar una rutina');
-    if (params.procedure_id) {
-      if (params.agent !== undefined) throw validation('Prueba el procedimiento en su conversación');
-      const sample = typeof params.content === 'string' ? params.content.trim() : '';
-      if (!sample) throw validation('Indica un caso concreto para la prueba');
-      const procedure = await procedureFor(session, params.procedure_id, params.procedure_version);
-      return queue.enqueue(
-        `${procedure.text}\nCaso de prueba: ${sample}`,
-        sessionId,
-        crypto.randomUUID(),
-        session,
-        procedure.receipt,
-      );
-    }
+    if (params.trial_id || params.procedure_id) return enqueueTrial(params, session);
     const target =
       params.agent !== undefined ? await require('./agent-profiles').resolveTargetSession(params.agent) : null;
     return queue.enqueue(params.content, target ? target.id : sessionId, crypto.randomUUID(), session);
@@ -346,6 +337,7 @@ async function saveTask(params = {}) {
       params.id ||
       params.agent !== undefined ||
       trial?.session_id !== sessionId ||
+      trial?.procedure_trial?.routine_sample ||
       !verifiedTrial(trial)
     ) {
       throw validation('Verifica la prueba del procedimiento en esta conversación antes de programarlo');
@@ -392,6 +384,11 @@ async function cancelTask(params = {}) {
     });
 }
 
+function assertManualRun(task) {
+  if (task.status === 'needs_input') throw validation('Responde a la pregunta pendiente antes de continuar el encargo');
+  if (task.trigger) throw validation('Usa Probar con muestra para ensayar una rutina por evento');
+}
+
 async function runTaskNow(params = {}) {
   const state = shared.state;
   const id = String(params.id || '');
@@ -403,6 +400,7 @@ async function runTaskNow(params = {}) {
     if (task.kind === 'queue') throw validation('Un encargo en cola se ejecuta en orden; no se puede adelantar');
     if (task.status === 'cancelled') throw validation('El encargo está cancelado');
     if (task.status === 'delivered') throw validation('El encargo ya se entregó');
+    assertManualRun(task);
     if (task.paused) throw validation('Reanuda el encargo antes de ejecutarlo');
     if (task.status === 'delivering')
       throw validation('El encargo ya se está entregando; espera a que termine o cancélalo');

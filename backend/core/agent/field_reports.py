@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import unicodedata
 from pathlib import Path
 
@@ -39,4 +40,9 @@ def review(path: Path, page: int, fields: list[str]) -> JsonObject:
         {"field": field, "page": page, "reason": f"Falta {field} o su valor está vacío."}
         for field in fields if _label(field) not in values
     ]
-    return {"status": "findings" if findings else "clean", "checked": checked, "findings": findings}
+    return {
+        "status": "findings" if findings else "clean",
+        "checked": checked,
+        "findings": findings,
+        "source_sha256": hashlib.sha256(data).hexdigest(),
+    }

@@ -421,6 +421,8 @@ function readProposalId({ id, proposal_id: proposalId }) {
   return proposalId;
 }
 
+const PORTABLE_WORKFLOW = Symbol('portable workflow import');
+
 async function persistProfile(tx, profile, existing, params, proposalId) {
   const doc = await tx.doc(shared.state.ProfilesDoc);
   const accepted = proposalId && doc.accepted_proposals?.[proposalId];
@@ -455,6 +457,8 @@ async function persistProfile(tx, profile, existing, params, proposalId) {
   const houseRules = params.house_rules === undefined ? current?.house_rules : validateHouseRules(params.house_rules);
   if (houseRules) profile.house_rules = houseRules;
   if (current?.onboarded_at) profile.onboarded_at = current.onboarded_at;
+  const workflow = params[PORTABLE_WORKFLOW] ?? current?.workflow_template;
+  if (workflow) profile.workflow_template = workflow;
   doc.profiles[profile.id] = profile;
   if (proposalId) doc.accepted_proposals = { ...doc.accepted_proposals, [proposalId]: profile.id };
   return profile;
@@ -631,9 +635,18 @@ async function templateExport(params = {}) {
   const id = String(params.id || '');
   const profile = (await _profiles())[id];
   if (!profile) throw notFound('El agente ya no existe');
-  return {
-    template: require('./agent-profile-templates').exportTemplate(profile, { includeUser: params.include_user === true }),
-  };
+  await require('./agent-workflow-template').ensureProvenWorkflow(profile);
+  return exportProfileTemplate(profile, params.include_user === true);
+}
+
+function exportProfileTemplate(profile, includeUser) {
+  try {
+    return {
+      template: require('./agent-profile-templates').exportTemplate(profile, { includeUser }),
+    };
+  } catch (error) {
+    throw validation(error.message);
+  }
 }
 
 async function templateImport(params = {}) {
@@ -644,7 +657,19 @@ async function templateImport(params = {}) {
   } catch (error) {
     throw validation(error.message);
   }
-  return profileSave(validated);
+  return profileSave(templateProfileParams(validated));
+}
+
+function templateProfileParams(validated) {
+  const { workflow_template, ...profile } = validated;
+  if (!workflow_template) return profile;
+  return {
+    ...profile,
+    [PORTABLE_WORKFLOW]: workflow_template,
+    role: 'reviewer',
+    memory_scope: 'own',
+    proactive: { level: 'off' },
+  };
 }
 
 async function sessionCreate(params) {

@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 import pymupdf
@@ -49,6 +50,9 @@ def test_field_report_checks_authorized_pdf_without_writing(tmp_path, monkeypatc
         assert result["checked"] == [{"field": field, "page": 1} for field in review["fields"]]
     if expected == "unreadable":
         assert result["reason"]
+        assert "source_sha256" not in result
+    else:
+        assert result["source_sha256"] == hashlib.sha256(original).hexdigest()
     assert report.read_bytes() == original
 
     with pytest.raises(ValidationError, match="cambió"):

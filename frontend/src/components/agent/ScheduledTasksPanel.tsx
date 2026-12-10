@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, Check, Pause, Pencil, Play, Plus, RefreshCw, X } from 'lucide-react';
+import { CalendarClock, Check, Pause, Pencil, Plus, RefreshCw, X } from 'lucide-react';
 import {
   agentApi, type AgentQueueState, type AgentSession, type AgentTask,
   type AgentTaskKind, type AgentTaskStatus,
@@ -15,6 +15,7 @@ import Textarea from '../ui/Textarea';
 import ThemedSelect from '../ui/ThemedSelect';
 import AgentQueuePanel, { TaskReplyBox, type AgentQueueGroup } from './AgentQueuePanel';
 import { calendarText } from './agentTaskSchedule';
+import ScheduledRunAction from './ScheduledRunAction';
 import ScheduledTaskHistory, { STATUS_LABELS } from './ScheduledTaskHistory';
 import { useScheduledRunControls } from './useScheduledRunControls';
 
@@ -422,8 +423,8 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-2 text-xs text-[var(--text-secondary)]">
-                          <span>{formatMoment(task.due_at, task.timezone)}{task.calendar ? '' : ` · ${task.timezone || localTimezone()}`}</span>
-                          <span>{task.calendar ? calendarText(task) : repeatText(task.interval_ms)}</span>
+                          {task.trigger ? <span>Por evento</span> : <><span>{formatMoment(task.due_at, task.timezone)}{task.calendar ? '' : ` · ${task.timezone || localTimezone()}`}</span>
+                          <span>{task.calendar ? calendarText(task) : repeatText(task.interval_ms)}</span></>}
                           {task.silent && <span className="text-[var(--accent-yellow)]">Silencioso</span>}
                           {task.paused && <span className="text-[var(--accent-yellow)]">Próximas corridas pausadas</span>}
                           {task.last_error && <span className="break-all text-[var(--accent-red)]">{task.last_error}</span>}
@@ -438,12 +439,8 @@ export default function ScheduledTasksPanel({ sessions, sessionId, onClose }: {
                           </div>
                         )}
                         <div className="flex flex-wrap items-center gap-1 border-t border-[var(--border-subtle)] px-2 py-1.5">
-                          {!task.paused && task.status !== 'delivering' && task.status !== 'cancelled' && task.status !== 'delivered' && (
-                            <Button variant="ghost" size="sm" aria-label={`Ejecutar ahora: ${task.content.slice(0, 60)}`}
-                              disabled={busy !== null} onClick={() => void run(task)}>
-                              <Play size={12} /> Ejecutar ahora
-                            </Button>
-                          )}
+                          <ScheduledRunAction task={task} busy={busy !== null} setBusy={setBusy} load={load}
+                            onRun={() => void run(task)} />
                           {task.status === 'pending' && (
                             <Button variant="ghost" size="sm" aria-label={`Editar encargo: ${task.content.slice(0, 60)}`}
                               disabled={busy !== null} onClick={() => editTask(task)}>

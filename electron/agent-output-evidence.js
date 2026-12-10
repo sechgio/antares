@@ -107,7 +107,8 @@ function matchesReconciliation(requested, result) {
       const source = result.sources[index];
       return source && !source.error && typeof request?.path === 'string' && path.isAbsolute(request.path) &&
         matchesDestination(request.path, source.path) && request.sheet === source.sheet && request.key === source.key &&
-        (request.value ?? null) === source.value && /^\d+$/.test(source.mtime_ns);
+        (request.value ?? null) === source.value && /^\d+$/.test(source.mtime_ns) &&
+        Number.isSafeInteger(source.size) && source.size >= 0;
     });
 }
 
@@ -117,21 +118,32 @@ function recordOutputEvidence(turn, name, args, result, failed, id) {
     turn.excelChecks ||= new Map();
     turn.excelPages ||= new Map();
     if (!failed && matchesReconciliation(args.reconcile, result)) {
-      const revision = result.sources.map((source) => source.mtime_ns).join(':');
+      const revision = stableJson(result.sources.map(({ mtime_ns, size }) => [String(mtime_ns), size]));
       const read = turn.excelPages.get(key);
       const covered = read?.revision === revision ? read.covered : 0;
       const offset = Number.isInteger(args.detail_offset) ? args.detail_offset : 0;
       const end = Number.isInteger(result.next_offset) ? result.next_offset : Infinity;
       const next = offset <= covered ? Math.max(covered, end) : covered;
       if (next === Infinity) {
+        turn.excelReceipts?.set(key, {
+          criterion: 'excel_reconciliation',
+          sources: result.sources.map(({ path: target, sheet, mtime_ns, size }) => ({
+            target,
+            sheet,
+            version: String(mtime_ns),
+            size,
+          })),
+        });
         turn.excelChecks.delete(key);
         turn.excelPages.delete(key);
         return;
       }
+      turn.excelReceipts?.delete(key);
       turn.excelPages.set(key, { revision, covered: next });
       const paths = args.reconcile.map((source) => `${source.path} [${source.sheet}]`).join(' y ');
       turn.excelChecks.set(key, `${paths} (faltan detalles desde detail_offset ${next})`);
     } else {
+      turn.excelReceipts?.delete(key);
       const failures = Array.isArray(result?.sources) ? result.sources.filter((source) => source?.error) : [];
       const sources = failures?.length ? failures : args.reconcile;
       turn.excelChecks.set(

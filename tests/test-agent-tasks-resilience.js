@@ -4,6 +4,7 @@ require('./helpers/agent-test-timing').useFastAgentTiming();
 // y reanudación de entregas interrumpidas al cerrar la app.
 
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -13,6 +14,10 @@ const events = require('../electron/agent-events-fire');
 const rooms = require('../electron/agent-rooms');
 const work = require('../electron/agent-work');
 const { conversation, ctx } = require('../electron/agent-shared');
+
+const inventoryText = 'Inventario comprobado';
+const inventoryDigest = createHash('sha256').update(inventoryText).digest('hex');
+const inventoryPath = (task) => path.join(os.tmpdir(), `inventario-${task.id}.txt`);
 
 async function until(check, diagnose) {
   const deadline = Date.now() + 40000;
@@ -70,10 +75,29 @@ async function leaveAdmittedContinuation(session, task, requestId, faux, fauxAss
     current.status = 'delivering';
     current.current_request_id = requestId;
     current.admitting_request_id = nextRequestId;
+    const placed = await tx.appendEntry(conv.id, {
+      kind: 'pi.user',
+      model: [{ role: 'user', content: 'Primera parte del encargo', timestamp: Date.now() }],
+    });
+    const file = inventoryPath(task);
+    const write = fauxToolCall('fs_write', { path: file, content: inventoryText });
+    await tx.appendEntry(conv.id, {
+      kind: 'pi.assistant',
+      model: [fauxAssistantMessage([write], { stopReason: 'toolUse' })],
+    });
+    const receipt = { saved_path: file, criterion: 'file_content', verified: true, sha256: inventoryDigest };
+    await tx.appendEntry(conv.id, {
+      kind: 'pi.tool-result',
+      model: [{
+        role: 'toolResult', toolName: 'fs_write', toolCallId: write.id, isError: false, timestamp: Date.now(),
+        content: [{ type: 'text', text: JSON.stringify(receipt) }],
+      }],
+    });
     await tx.createSubmission({
       conversationId: conv.id,
       type: 'input',
       requestId,
+      entry: placed.id,
       status: 'unanswered',
       reason: 'aborted',
     });
@@ -224,6 +248,10 @@ async function main() {
       assert.equal(settled.status, 'to_verify', 'reabrir recupera la continuación ya admitida');
       assert.equal(settled.output, 'Continuación entregada antes de cerrar');
       assert.equal(settled.runs.length, 1, 'la continuación produce un solo resultado');
+      assert.deepEqual(settled.runs[0].evidence, {
+        status: 'checked',
+        outputs: [{ criterion: 'file_content', target: inventoryPath(task), version: inventoryDigest }],
+      });
       assert.equal(
         messages.filter((message) => message.content === `Continuación de inventario ${task.id}`).length,
         1,

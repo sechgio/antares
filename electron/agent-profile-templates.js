@@ -1,6 +1,7 @@
 'use strict';
 
 const { validateRoutineLimits } = require('./agent-profiles');
+const workflow = require('./agent-workflow-template');
 
 // Plantillas portables de agentes: exporta un perfil a un paquete JSON sin
 // identidad local ni estado, y valida paquetes importados antes de crearlos.
@@ -41,7 +42,11 @@ function exportMetadata(profile) {
 }
 
 // includeUser=false omite USER.md (datos del usuario) al compartir la plantilla.
-function exportTemplate(profile, { includeUser = false } = {}) {
+function exportTemplate(profile, options) {
+  return profile?.workflow_template ? workflow.exportWorkflow(profile) : exportProfile(profile, options);
+}
+
+function exportProfile(profile, { includeUser = false } = {}) {
   if (!profile || typeof profile !== 'object') throw new Error('El perfil no existe');
   const bundle = { ...exportMetadata(profile), name: profile.name };
   for (const field of PROFILE_FIELDS.slice(1)) {
@@ -62,9 +67,10 @@ function validateTemplate(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('La plantilla debe ser un objeto JSON');
   }
-  const params = templateMetadata(raw.format, raw.routine_template);
   const serialized = JSON.stringify(raw);
   if (serialized.length > MAX_BUNDLE_CHARS) throw new Error('La plantilla excede el tamaño máximo');
+  if (raw.format === workflow.FORMAT) return workflow.validateWorkflowBundle(raw);
+  const params = templateMetadata(raw.format, raw.routine_template);
   const unknown = Object.keys(raw).filter((key) => !TEMPLATE_FIELDS.has(key) && !Object.hasOwn(params, key));
   if (unknown.length) throw new Error(`La plantilla tiene campos no reconocidos: ${unknown.join(', ')}`);
   if (typeof raw.name !== 'string' || !raw.name.trim()) throw new Error('La plantilla necesita un nombre');

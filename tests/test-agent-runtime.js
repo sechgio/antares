@@ -573,7 +573,7 @@ async function main() {
     const { pendingOutput, recordOutputEvidence } = require('../electron/agent-output-evidence');
     const turn = { toolCallIds: new Map() };
     const reconcile = ['Origen', 'Destino'].map((sheet) => ({ path: path.resolve(`${sheet}.xlsx`), sheet, key: 'ID' }));
-    const sources = reconcile.map((source) => ({ ...source, value: null, mtime_ns: '123' }));
+    const sources = reconcile.map((source) => ({ ...source, value: null, mtime_ns: '123', size: 320 }));
     const result = { criterion: 'excel_reconciliation', complete: true, sources };
     const record = (evidence) => recordOutputEvidence(turn, 'file_read', { reconcile }, evidence, false, 'reconcile');
     record({ ...result, sources: [sources[0], { ...sources[1], sheet: 'Otra' }] });

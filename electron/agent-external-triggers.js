@@ -2,7 +2,7 @@
 
 const { createHash } = require('node:crypto');
 const { shared, ctx, validation } = require('./agent-shared');
-const { commitExternalEvents } = require('./agent-events-fire');
+const { commitExternalEvents, noteExternalIssue } = require('./agent-events-fire');
 const { pollMail, mailContext } = require('./agent-mail-watcher');
 const { pollDrive, driveContext } = require('./agent-drive-watcher');
 const { createWebhookServer, registerWebhook } = require('./agent-webhook');
@@ -68,43 +68,66 @@ function registerTrigger(doc, trigger, id, { account }) {
   }
 }
 
+const COVERAGE_LOST = 'El cursor de Gmail venció. La cobertura no está garantizada: revisa el correo antes de volver a crear la rutina.';
+const SOURCE_UNAVAILABLE = 'No se pudo comprobar el origen. Revisa la conexión en Complementos.';
+
+async function pollSource(task, checkpoint, stillActive) {
+  const { trigger, id } = task;
+  try {
+    const { account, key } = await triggerAccount(trigger);
+    if (!stillActive()) return;
+    if (key !== checkpoint?.account) {
+      await noteExternalIssue(id, trigger, 'La cuenta de la rutina no coincide con la conectada en Complementos.');
+      return;
+    }
+    if (checkpoint.pending?.length) {
+      if (!(checkpoint.next_drain_at > Date.now()))
+        await commitExternalEvents(id, trigger, [], { account: key });
+      return;
+    }
+    const read = trigger.type === 'email_received' ? pollMail : pollDrive;
+    const { cursor, items } = await read(trigger, checkpoint.cursor, account, task.created_at);
+    if (!cursor) throw new Error('El proveedor no devolvió un cursor');
+    if (key !== (await triggerAccount(trigger)).key) {
+      if (stillActive()) await noteExternalIssue(id, trigger, 'La cuenta de la rutina cambió durante la comprobación.');
+      return;
+    }
+    if (!stillActive()) return;
+    await commitExternalEvents(
+      id,
+      trigger,
+      items.map((item) => ({ id: item.id, payload: JSON.stringify(item) })),
+      { cursor, account: key },
+    );
+  } catch (err) {
+    // Un fallo no confirma que el origen esté al día ni permite avanzar el cursor.
+    if (stillActive()) await noteExternalIssue(id, trigger, err?.code === 'external_trigger_cursor_expired'
+      ? COVERAGE_LOST : SOURCE_UNAVAILABLE).catch(() => {});
+  }
+}
+
 function poll() {
   const state = shared.state;
   const active = timer;
-  if (!state || !active || running) return;
+  if (!state || !active) return;
+  if (running) return running;
+  const stillActive = () => active === timer && shared.state === state;
   running = (async () => {
     const doc = await state.harness.snapshot(state.TasksDoc, ctx());
-    const pending = Object.values(doc.tasks || {}).filter((task) => task.status === 'pending' && task.trigger);
-    if (active !== timer) return;
+    const pending = Object.values(doc.tasks || {}).filter((task) =>
+      task.status === 'pending' && !task.paused && EXTERNAL_TYPES.has(task.trigger?.type));
+    if (!stillActive()) return;
     if (pending.some((task) => task.trigger.type === 'webhook')) await ensureWebhookServer().catch(() => {});
     for (const task of pending) {
-      if (active !== timer) return;
-      const trigger = task.trigger;
-      if (trigger.type !== 'email_received' && trigger.type !== 'drive_file_added') continue;
-      try {
-        const checkpoint = doc.trigger_state?.[task.id];
-        const { account, key } = await triggerAccount(trigger);
-        if (key !== checkpoint?.account) continue;
-        const read = trigger.type === 'email_received' ? pollMail : pollDrive;
-        const { cursor, items } = await read(trigger, checkpoint.cursor, account, task.created_at);
-        if (!cursor) throw new Error('El proveedor no devolvió un cursor');
-        if (key !== (await triggerAccount(trigger)).key) continue;
-        if (active !== timer || shared.state !== state) return;
-        await commitExternalEvents(
-          task.id,
-          trigger,
-          items.map((item) => ({ id: item.id, payload: JSON.stringify(item) })),
-          { cursor, account: key },
-        );
-      } catch {
-        // El cursor durable sigue vigente si falla la lectura o el commit.
-      }
+      if (!stillActive()) return;
+      if (task.trigger.type !== 'webhook') await pollSource(task, doc.trigger_state?.[task.id], stillActive);
     }
   })()
     .catch(() => {})
     .finally(() => {
       running = null;
     });
+  return running;
 }
 
 function start() {

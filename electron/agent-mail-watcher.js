@@ -25,8 +25,8 @@ async function gmailChanges(query, cursor, account) {
     try {
       page = await request(`/history?${history}`);
     } catch (err) {
-      if (err.status === 404) return baseline();
-      throw err;
+      if (err.status !== 404) throw err;
+      throw Object.assign(new Error('El cursor de Gmail venció'), { code: 'external_trigger_cursor_expired' });
     }
     for (const record of page.history || []) {
       for (const { message } of record.messagesAdded || []) added.add(message.id);
