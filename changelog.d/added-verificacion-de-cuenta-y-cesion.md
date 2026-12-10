@@ -1,1 +1,0 @@
-- Agent prioriza la herramienta de la operación y verifica la cuenta solicitada al leer Google Sheets. Una cesión del navegador conserva el turno y la pestaña abiertos hasta que pulses «Continuar». El detalle del turno muestra la vía empleada.

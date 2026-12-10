@@ -1,1 +1,0 @@
-- Ubicaciones admite archivos XLS y XLSX, reutiliza el Excel y el encuadre de sus mapas, avisa de las filas omitidas, conserva los códigos de texto y evita sobrescribir PDFs individuales.

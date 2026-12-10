@@ -3,13 +3,11 @@ const fs = require('fs');
 const path = require('path');
 const { builtinModules } = require('module');
 const { execFileSync } = require('child_process');
-const { NOTE_PATH } = require('./lib/changelog-notes');
 
 const ROOT = path.resolve(__dirname, '..');
 
 const MARKDOWN_ALLOWED = [
   /^(?:AGENTS|CHANGELOG|CLAUDE|README)\.md$/,
-  NOTE_PATH,
   /^docs\/adr\/[^/]+\.md$/,
   /^\.github\/pull_request_template\.md$/,
 ];

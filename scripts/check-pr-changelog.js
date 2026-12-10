@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 
 const { execFileSync } = require('node:child_process');
-const { NOTE_DIRECTORY, SECTIONS, parseNote } = require('./lib/changelog-notes');
+const { SECTIONS } = require('./lib/changelog-notes');
 
 const CHANGELOG = 'CHANGELOG.md';
+const LEGACY_PREFIX = 'changelog.d/';
 const INTERNAL_PATH = /^(?:(?:AGENTS|CODING_STANDARDS|CONTEXT)\.md$|docs\/(?:adr|verification)\/[^/]+\.md$|tests\/)/;
 
 function git(args) {
@@ -22,7 +23,8 @@ function parseChangelog(text, addedLines = new Set()) {
   }
 
   const all = new Set();
-  const unreleased = new Set();
+  const unreleased = new Map();
+  const addedUnreleased = new Set();
   const releases = new Map();
   let inUnreleased = false;
   let releaseNotes;
@@ -43,14 +45,17 @@ function parseChangelog(text, addedLines = new Set()) {
       const note = bullet.replace(/\s+/g, '');
       if (!/[\p{L}\p{N}]/u.test(note)) continue;
       all.add(note);
-      if (category && inUnreleased) unreleased.add(note);
+      const added = Array.from(entry.matchAll(/^/gm)).some(({ index }) => addedStarts.has(match.index + index));
+      if (category && inUnreleased) {
+        unreleased.set(note, category);
+        if (added) addedUnreleased.add(note);
+      }
       if (category && releaseNotes) {
-        const added = Array.from(entry.matchAll(/^/gm)).some(({ index }) => addedStarts.has(match.index + index));
         releaseNotes.push({ note, added, category });
       }
     }
   }
-  return { all, unreleased, releases };
+  return { all, unreleased, addedUnreleased, releases };
 }
 
 function readFile(commit, file) {
@@ -87,33 +92,35 @@ function readVersion(commit) {
   return JSON.parse(git(['show', `${commit}:package.json`])).version;
 }
 
-function findReleaseNotes(base, head, version) {
-  const before = parseChangelog(readFile(base, CHANGELOG) ?? '');
-  const after = parseChangelog(readFile(head, CHANGELOG) ?? '', getAddedLines(base, head));
-  const releaseNotes = after.releases.get(version);
-  if (!releaseNotes || before.releases.has(version)) return undefined;
-  const hasNewNote = releaseNotes.some(
-    ({ note, added }) =>
-      (added && !before.all.has(note)) || (before.unreleased.has(note) && !after.unreleased.has(note)),
-  );
-  return hasNewNote ? releaseNotes : undefined;
-}
-
-function checkReleaseNotes(base, files, releaseNotes, changedNotes) {
-  const pending = git(['ls-tree', '-r', '--name-only', '-z', base, '--', `${NOTE_DIRECTORY}/`])
-    .split('\0')
-    .filter(Boolean);
-  for (const file of pending) {
-    const { bullet, section } = parseNote(file, readFile(base, file));
-    const note = bullet.slice(2).replace(/\s+/g, '');
-    if (files.get(file) !== 'D' || !releaseNotes.some((entry) => entry.note === note && entry.category === section)) {
+function checkRelease(before, after, version) {
+  const notes = after.releases.get(version);
+  if (
+    !notes ||
+    before.releases.has(version) ||
+    !notes.some(({ note, added }) => (added && !before.all.has(note)) || before.unreleased.has(note))
+  ) {
+    throw new Error(`Añade una entrada nueva ## [${version}] — YYYY-MM-DD en CHANGELOG.md para este PR de versión.`);
+  }
+  for (const [note, category] of before.unreleased) {
+    if (after.unreleased.has(note) || !notes.some((entry) => entry.note === note && entry.category === category)) {
       throw new Error(
-        `Mueve ${file} a la sección ${section} de la nueva versión en CHANGELOG.md y elimina el fragmento.`,
+        'Traslada todas las notas pendientes de CHANGELOG.md a la nueva versión, conservando su sección.',
       );
     }
   }
-  if (changedNotes.some((file) => files.get(file) !== 'D')) {
-    throw new Error('El PR de versión solo puede retirar las notas que incorpora a CHANGELOG.md.');
+  return new Map(notes.map(({ note, category }) => [note, category]));
+}
+
+function checkMigratedNotes(base, changes, destination) {
+  for (const [file, status] of changes) {
+    if (!file.startsWith(LEGACY_PREFIX)) continue;
+    if (status !== 'D')
+      throw new Error('Usa CHANGELOG.md directamente; no agregues ni edites archivos en changelog.d.');
+    const category = SECTIONS.find((section) => file.startsWith(`${LEGACY_PREFIX}${section.toLowerCase()}-`));
+    const note = readFile(base, file)?.trim().replace(/^- /u, '').replace(/\s+/g, '');
+    if (!category || !note || destination.get(note) !== category) {
+      throw new Error(`Conserva la nota de ${file} en su sección de CHANGELOG.md antes de borrar el archivo.`);
+    }
   }
 }
 
@@ -134,37 +141,22 @@ function main(base, head) {
     return;
   }
 
-  const notes = paths.filter((file) => file.startsWith(`${NOTE_DIRECTORY}/`));
+  const before = parseChangelog(readFile(mergeBase, CHANGELOG) ?? '');
+  const after = parseChangelog(readFile(head, CHANGELOG) ?? '', getAddedLines(mergeBase, head));
   const newVersion = files.has('package.json') ? readVersion(head) : undefined;
   if (newVersion && newVersion !== readVersion(mergeBase)) {
-    const releaseNotes = findReleaseNotes(mergeBase, head, newVersion);
-    if (!releaseNotes) {
-      throw new Error(
-        `Añade una entrada nueva ## [${newVersion}] — YYYY-MM-DD en CHANGELOG.md para este PR de versión.`,
-      );
+    checkMigratedNotes(mergeBase, files, checkRelease(before, after, newVersion));
+    if (git(['ls-tree', '-r', '--name-only', head, '--', LEGACY_PREFIX]).trim()) {
+      throw new Error('Traslada todas las notas antiguas de changelog.d a CHANGELOG.md antes de publicar.');
     }
-    checkReleaseNotes(mergeBase, files, releaseNotes, notes);
     console.log('Changelog: el PR incluye las notas de la nueva versión.');
     return;
   }
-  if (files.has(CHANGELOG)) {
-    throw new Error(
-      'Reserva CHANGELOG.md para los PR de versión. Añade la nota en changelog.d/, por ejemplo changelog.d/fixed-mi-cambio.md.',
-    );
+  checkMigratedNotes(mergeBase, files, after.unreleased);
+  if (![...after.addedUnreleased].some((note) => !before.all.has(note))) {
+    throw new Error('Añade o actualiza una nota visible y propia del PR bajo ## [Unreleased] en CHANGELOG.md.');
   }
-  const [note] = notes;
-  if (notes.length !== 1 || files.get(note) !== 'A') {
-    throw new Error(
-      'Añade un archivo nuevo en changelog.d/ con una línea «- descripción del cambio», por ejemplo changelog.d/fixed-mi-cambio.md. ' +
-        'Las notas pendientes pasan a CHANGELOG.md en el PR de versión.',
-    );
-  }
-  const { bullet } = parseNote(note, readFile(head, note));
-  const previousNotes = parseChangelog(readFile(mergeBase, CHANGELOG) ?? '').all;
-  if (previousNotes.has(bullet.slice(2).replace(/\s+/g, ''))) {
-    throw new Error(`${note}: añade una nota propia del PR. Esa nota ya existe en CHANGELOG.md.`);
-  }
-  console.log(`Changelog: el PR aporta ${note}.`);
+  console.log('Changelog: el PR actualiza CHANGELOG.md [Unreleased].');
 }
 
 try {

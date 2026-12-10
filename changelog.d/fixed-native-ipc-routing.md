@@ -1,1 +1,0 @@
-- Las llamadas nativas se resuelven solo en su handler de Electron: si no puede atenderlas, Antares informa el error en vez de reenviar la llamada al backend.
