@@ -247,6 +247,8 @@ function accountCallSignature(spec, args, turn, parsed, text, isError, image) {
     repeated.count = (repeated.count || 0) + 1;
     repeated.exempt = false;
   }
+  repeated.failedRead = isError && !exempt && parsed?.uncertain !== true &&
+    spec.replay_safe === true && spec.kind === 'backend' && !spec.gated && countsAsObservation(spec);
   if (trackOutcome) repeated.outcome = hash;
   if (!isError) {
     repeated.recoveries = 0;

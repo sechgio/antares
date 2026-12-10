@@ -9,7 +9,7 @@ const mcpProxy = require('./agent-mcp-proxy');
 const { resolvePortableProfile } = require('./agent-profiles');
 const { refreshAutonomy } = require('./agent-autonomy');
 const compaction = require('./agent-compaction');
-const { trackSilentTurn, trackSilentToolRound } = require('./agent-turn-policy');
+const { trackSilentTurn } = require('./agent-turn-policy');
 const { sanitizeProviderError, loadModelRoute, beginModelAttempt } = require('./agent-provider-registry');
 const { createRequestFitter } = require('./agent-request-budget');
 const { allToolSpecs, sessionProfile, profileBudget, recordProfileUsage } = require('./agent-tool-registry');
@@ -20,6 +20,7 @@ const {
   LIMIT_NOTE,
   canRenewSegment,
   toolBudget,
+  settleToolRound,
   pauseForBudget,
   turnState,
   messageText,
@@ -356,13 +357,6 @@ function needsBudgetPause(answer, turn) {
   if (answer.stopReason === 'toolUse' || answer.stopReason === 'length') return true;
   return answer.stopReason === 'stop' &&
     (emptyAnswer(answer) || turn.remaining?.length || turn.failed?.length || needsVerification(turn));
-}
-
-async function settleToolRound(_output, results, api, context) {
-  await trackSilentToolRound(turnState(api.conversationId), results, api, context);
-  if ((await toolBudget(api, context, api.taskId)) < MAX_TOOL_STEPS) return;
-  const inbox = await api.snapshot(shared.deps.pi.InboxDoc, api.conversationId, context);
-  if (inbox?.items.length) await pauseForBudget(api, context);
 }
 
 async function pauseUnfinishedAtLimit(answer, turn, api, context) {

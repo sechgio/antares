@@ -243,7 +243,9 @@ async function continuationContext(session) {
       ? 'se agotó el presupuesto diario en USD'
       : continuation.reason === 'token_budget'
       ? 'se agotó el presupuesto diario de tokens'
-      : 'alcanzó el límite de pasos de herramienta';
+      : continuation.reason === 'stalled_read'
+        ? 'la misma lectura seguía fallando; retoma por una vía diferente'
+        : 'alcanzó el límite de pasos de herramienta';
   const parts = [
     `Checkpoint registrado por Antares: el turno anterior se interrumpió antes de completar el encargo porque ${reason}.`,
   ];

@@ -208,7 +208,7 @@ async function settleQueueTask(state, session, task, claimToken) {
     if (placed || isStopping(task)) return;
   }
   if (queueBudgetHold(aborted, session.continuation, rounds)) {
-    await holdQueueTask(state, task);
+    await holdQueueTask(state, task, session.continuation.reason);
     return;
   }
   const needsContinuation = aborted && !!session.continuation;

@@ -327,6 +327,45 @@ async function waitIdle(sessionId, timeoutMs = 15000) {
   return waitFor(async () => !(await runtime.handlers.agent_turn_status({ session_id: sessionId })).running, timeoutMs);
 }
 
+async function testStalledRead() {
+  const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
+  const { bridge } = makeBridge();
+  let calls = 0;
+  const stalledBridge = async (method, params) => {
+    if (method === 'agent_internal_tools') {
+      const result = await bridge(method, params);
+      result.tools.push({
+        name: 'stall_probe', gated: false, replay_safe: true, kind: 'backend', module: 'computer',
+        inputSchema: { type: 'object', properties: { page: { type: 'integer' } } },
+      });
+      return result;
+    }
+    if (method === 'agent_internal_dispatch' && params.name === 'stall_probe') {
+      calls += 1;
+      return { result: JSON.stringify(params.params.page === 1 ? { error: 'sin acceso' } : { data: 'informe' }) };
+    }
+    return bridge(method, params);
+  };
+  const read = (page) => fauxAssistantMessage([fauxToolCall('stall_probe', { page })], { stopReason: 'toolUse' });
+  const faux = await openFaux([...Array.from({ length: 5 }, () => read(1)), fauxAssistantMessage('No debe publicarse')], stalledBridge);
+  try {
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'lee la primera página' });
+    assert(await waitFor(async () => {
+      const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
+      return messages.some((message) => String(message.content).includes('la misma lectura seguía fallando'));
+    }), 'el atasco guarda un checkpoint y muestra la opción de reanudar');
+    assert(calls === 3 && faux.getPendingResponseCount() === 1, 'avisa al cuarto intento y pausa antes de otra generación');
+    faux.setResponses([read(2), fauxAssistantMessage('Informe encontrado')]);
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'reanuda con la segunda página' });
+    assert(await waitIdle(session.id), 'la reanudación termina');
+    const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(calls === 4 && listed.messages.some((m) => m.content === 'Informe encontrado'), 'otra página puede avanzar');
+  } finally {
+    await runtime.shutdown();
+  }
+}
+
 async function testSheetRoute() {
   const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
   const { bridge, state } = makeBridge();
@@ -476,6 +515,7 @@ async function testFileOutputEvidence() {
 }
 
 async function main() {
+  await testStalledRead();
   await testSheetRoute();
   await testFileOutputEvidence();
   {
