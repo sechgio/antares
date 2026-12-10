@@ -91,6 +91,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Los agentes cargan la guía detallada de gráficos y paneles cuando el encargo la necesita, sin cambiar las herramientas o permisos.
 - CI de Windows: las pruebas estáticas del frontend se ejecutan en el primer grupo para mantener el límite de 60 segundos por grupo sin omitir pruebas.
 - Los PR documentan los cambios directamente en `CHANGELOG.md` bajo `[Unreleased]`. Al preparar una versión se trasladan a su sección fechada.
 - El instalador completo de Windows pesa menos gracias a una compresión sin pérdida que conserva las actualizaciones diferenciales.
@@ -275,6 +276,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Agent mantiene las indicaciones puntuales en el encargo aunque el modelo las reformule al intentar guardarlas. Corregir un recuerdo desde una respuesta abre un solo editor por consulta.
 - Canvas conserva una edición guardada localmente si la nube la rechaza y pide resolver el conflicto antes de reemplazarla. Si un borrado remoto falla, los demás documentos siguen sincronizándose.
 - Resolver un conflicto de Canvas y borrar el documento en seguida ya no permite que un guardado tardío vuelva a crearlo.
+- Si una lectura falla de forma repetida, el agente pide cambiar de enfoque antes de pausar el turno con opción de reanudar. Las ediciones de texto evitan una verificación redundante cuando su comprobante coincide con el archivo y la versión editados.
 - Canvas coordina la limpieza de imágenes con los guardados y conserva una copia del registro de imágenes pendientes si se corrompe.
 - Espacios confirma los borrados con el servidor y recupera la vista si la operación no se aplica.
 - La migración de prioridad de Espacios completa la restricción de tareas sin reemplazar las prioridades registradas.
