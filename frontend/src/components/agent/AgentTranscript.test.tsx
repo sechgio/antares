@@ -103,6 +103,16 @@ function Transcript({ messages, sessionId = 's1' }: { messages: AgentMessage[]; 
   );
 }
 
+it('la respuesta terminada ofrece copia desde el chat', () => {
+  render(<Transcript messages={[
+    { id: 1, role: 'user', content: '¿Está listo?', ts: 1 },
+    { id: 2, role: 'assistant', content: 'El informe está listo.', ts: 2 },
+  ]} />);
+
+  expect(screen.getByRole('button', { name: 'Copiar respuesta' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Opciones de la respuesta' })).not.toBeInTheDocument();
+});
+
 it('al recibir texto en streaming no vuelve a renderizar los turnos anteriores', () => {
   const history: AgentMessage[] = [
     { id: 1, role: 'user', content: 'Prepara el informe', ts: 1 },

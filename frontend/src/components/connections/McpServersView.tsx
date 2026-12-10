@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronRight, Globe, Plus, Terminal, Trash2, Wrench } from 'lucide-react';
+import { Globe, Plus, Terminal, Trash2 } from 'lucide-react';
 import { mcpApi, type McpServer } from '../../api/mcpApi';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
@@ -9,21 +9,24 @@ import { hasProviderGlyph, ProviderIcon } from './connectionIcons';
 import McpServerDialog from './McpServerDialog';
 import McpToolPermissions from './McpToolPermissions';
 import { countLabel } from '../../utils/format';
+import { CATALOG_PILL, PILL_QUIET, PILL_SOLID } from '../complementos/catalogParts';
+
+type Verification = { status: 'connecting' | 'degraded' } | { status: 'healthy'; toolsCount: number };
 
 function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () => void }) {
   const { addToast } = useToast();
   const { confirm } = useDialog();
   const [expanded, setExpanded] = useState(false);
-  const [connectionError, setConnectionError] = useState(false);
-  const endpoint = server.transport === 'http' ? server.url : `${server.command} ${server.args.join(' ')}`;
+  const [verification, setVerification] = useState<Verification | null>(null);
+  const onLoad = useCallback((toolsCount: number) => setVerification({ status: 'healthy', toolsCount }), []);
   const onLoadError = useCallback(() => {
-    setConnectionError(true);
+    setVerification({ status: 'degraded' });
     setExpanded(false);
   }, []);
 
   const toggleTools = () => {
-    setConnectionError(false);
-    setExpanded((value) => !value);
+    if (!expanded) setVerification({ status: 'connecting' });
+    setExpanded(!expanded);
   };
 
   const remove = async () => {
@@ -44,33 +47,17 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
     }
   };
 
-  const tools = server.tools_count != null ? countLabel(server.tools_count, 'herramienta', 'herramientas') : 'Ver herramientas';
-  const TransportIcon = server.transport === 'http' ? Globe : Terminal;
+  const status = verification?.status ?? server.health;
+  const connecting = verification?.status === 'connecting';
+  const connected = status === 'healthy';
+  const action = connecting ? 'Conectando…' : connected ? 'Gestionar' : status === 'degraded' ? 'Reconectar' : 'Conectar';
+  const toolsCount = verification?.status === 'healthy' ? verification.toolsCount : server.tools_count;
 
   return (
     <section className="group rounded-xl p-2.5 transition-colors duration-150 hover:bg-[var(--bg-elevated)] focus-within:bg-[var(--bg-elevated)]">
       <div className="flex items-center gap-3">
         <ServerIcon server={server} />
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-base font-medium text-[var(--text-primary)]">{server.name}</span>
-            <TransportIcon size={12} className="shrink-0 text-[var(--text-muted)]" aria-label={server.transport === 'http' ? 'HTTP' : 'stdio'} />
-            {server.oauth && (
-              <span className="shrink-0 rounded-sm bg-[var(--bg-input)] px-1 py-px text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-secondary)]" title={`OAuth client_credentials · ${server.oauth.client_id}`}>
-                OAuth
-              </span>
-            )}
-          </div>
-          <div className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--text-muted)]">
-            <span className="truncate font-mono" title={endpoint}>{hostOf(server) || endpoint}</span>
-            {server.secret_keys.length > 0 && (
-              <>
-                <span aria-hidden>·</span>
-                <span className="truncate">Claves: {server.secret_keys.join(', ')}</span>
-              </>
-            )}
-          </div>
-        </div>
+        <ServerIdentity server={server} connected={connected} toolsCount={toolsCount} />
         <Button
           size="sm"
           variant="ghost"
@@ -80,31 +67,64 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
         >
           <Trash2 size={14} />
         </Button>
-      </div>
-
-      <div className="mt-1.5 pl-[52px]">
-        <button
-          type="button"
+        <Button
+          size="none"
+          variant="none"
           onClick={toggleTools}
+          disabled={connecting}
+          aria-label={`${action} ${server.name}`}
           aria-expanded={expanded}
-          className="-ml-1 flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+          className={`${CATALOG_PILL} ${connected ? PILL_QUIET : PILL_SOLID}`}
         >
-          <ChevronRight size={12} className={`transition-transform duration-150 ease-[var(--ease-out)] ${expanded ? 'rotate-90' : ''}`} />
-          <Wrench size={12} />
-          {tools}
-        </button>
+          {action}
+        </Button>
       </div>
-      {connectionError && <p className="mt-1.5 pl-[52px] text-xs text-[var(--accent-yellow)]" role="status">No se pudo conectar; vuelve a verificar</p>}
+      {status === 'degraded' && <p className="mt-1.5 pl-[52px] text-xs text-[var(--accent-yellow)]" role="status">No se pudo conectar</p>}
 
       {expanded && (
         <div className="animate-fade-in mt-2 pl-[52px]">
-          <McpToolPermissions serverId={server.id} onLoadError={onLoadError} />
+          <McpToolPermissions serverId={server.id} onLoad={onLoad} onLoadError={onLoadError} />
         </div>
       )}
       {server.transport === 'stdio' && <p className="mt-1.5 pl-[52px] text-xs text-[var(--text-muted)]">
         Este proceso se ejecuta con tu usuario de Windows. Puede acceder al sistema; los permisos de archivos de Antares no lo aíslan.
       </p>}
     </section>
+  );
+}
+
+function ServerIdentity({ server, connected, toolsCount }: { server: McpServer; connected: boolean; toolsCount: number | null }) {
+  const isHttp = server.transport === 'http';
+  const endpoint = isHttp ? server.url : `${server.command} ${server.args.join(' ')}`;
+  const TransportIcon = isHttp ? Globe : Terminal;
+  return (
+    <div className="min-w-0 flex-1">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate text-base font-medium text-[var(--text-primary)]">{server.name}</span>
+        <TransportIcon size={12} className="shrink-0 text-[var(--text-muted)]" aria-label={isHttp ? 'HTTP' : 'stdio'} />
+        {server.oauth && (
+          <span className="shrink-0 rounded-sm bg-[var(--bg-input)] px-1 py-px text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-secondary)]" title={`OAuth client_credentials · ${server.oauth.client_id}`}>
+            OAuth
+          </span>
+        )}
+      </div>
+      <div className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--text-muted)]">
+        {connected && <span className="size-1.5 shrink-0 rounded-full bg-[var(--accent-green)]" role="img" aria-label="Conectado" />}
+        <span className="truncate font-mono" title={endpoint}>{hostOf(server) || endpoint}</span>
+        {connected && toolsCount != null && (
+          <>
+            <span aria-hidden>·</span>
+            <span className="shrink-0">{countLabel(toolsCount, 'herramienta', 'herramientas')}</span>
+          </>
+        )}
+        {server.secret_keys.length > 0 && (
+          <>
+            <span aria-hidden>·</span>
+            <span className="truncate">Claves: {server.secret_keys.join(', ')}</span>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 

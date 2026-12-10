@@ -282,6 +282,41 @@ async function capCases() {
   }
 }
 
+async function deepSchemaCase() {
+  const { cappedOpenAIApi } = require('../electron/agent-provider-registry');
+  const { validateToolArguments } = await import('@earendil-works/pi-ai/utils/validation');
+  let parameters = { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] };
+  const shallow = { type: 'function', function: { name: 'mcp_list', parameters } };
+  let valid = { id: 'example' };
+  for (let index = 0; index < 15; index += 1) {
+    parameters = { type: 'object', properties: { nested: parameters }, required: ['nested'] };
+    valid = { nested: valid };
+  }
+  const original = { name: 'mcp_update', parameters };
+  const deep = { type: 'function', function: original };
+  const body = { tools: [shallow, deep], messages: [] };
+  const fake = { stream: (model, _context, options) => options.onPayload(body, model) };
+  const api = cappedOpenAIApi({ ...fake, streamSimple: fake.stream });
+  const outbound = await api.streamSimple({ id: 'deepseek-ai/DeepSeek-V4.1-Flash-1017' }, {}, {});
+  assert(
+    outbound.tools[0] === shallow && outbound.tools[1].function.name === original.name &&
+      outbound.tools[1].function.parameters.description?.endsWith(JSON.stringify(parameters)),
+    'DeepSeek conserva la herramienta MCP y recibe su esquema profundo como texto en el JSON de red',
+  );
+  assert(
+    (await api.stream({ id: 'another-model' }, {}, {})) === body && deep.function.parameters === parameters,
+    'el ajuste solo afecta la solicitud de DeepSeek y conserva el esquema registrado',
+  );
+  validateToolArguments(original, { name: original.name, arguments: valid });
+  let rejected = false;
+  try {
+    validateToolArguments(original, { name: original.name, arguments: {} });
+  } catch (error) {
+    rejected = /nested/.test(error.message);
+  }
+  assert(rejected, 'la validación de ejecución sigue rechazando argumentos que incumplen el esquema MCP');
+}
+
 async function integrationCases() {
   const { MemoryStorage } = await import('@earendil-works/pi-durable');
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
@@ -412,6 +447,7 @@ async function integrationCases() {
 async function main() {
   unitCases();
   await capCases();
+  await deepSchemaCase();
   await integrationCases();
 }
 

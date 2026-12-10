@@ -12,15 +12,40 @@ beforeEach(() => {
   vi.restoreAllMocks(); addToast.mockClear();
   dialogConfirm.mockReset().mockResolvedValue(true);
   vi.spyOn(mcpApi, 'mcpServersList').mockResolvedValue({ servers: [{ id: 's1', name: 'Servidor local', transport: 'stdio',
-    url: '', command: 'python', args: ['mcp.py'], secret_keys: ['API_KEY'], tools_count: 1 }] });
+    url: '', command: 'python', args: ['mcp.py'], secret_keys: ['API_KEY'], tools_count: 1, health: 'healthy' }] });
   vi.spyOn(mcpApi, 'mcpServerTools').mockResolvedValue({ tools: [{ name: 'search', description: 'Buscar', enabled: true }] });
   vi.spyOn(agentApi, 'agentPolicyGet').mockResolvedValue({ rules: {}, scoped_rules: [], audit: [] });
+});
+
+it('conecta un MCP personalizado, permite reintentar y abre sus herramientas al responder', async () => {
+  vi.mocked(mcpApi.mcpServersList).mockResolvedValue({ servers: [{ id: 's2', name: 'Servidor remoto', transport: 'http',
+    url: 'https://mcp.example.com/mcp', command: '', args: [], secret_keys: [], tools_count: 5, health: 'unverified' }] });
+  const tools = vi.mocked(mcpApi.mcpServerTools).mockRejectedValueOnce(new Error('Servidor no disponible'));
+  render(<McpServersView />);
+
+  const connect = await screen.findByRole('button', { name: 'Conectar Servidor remoto' });
+  expect(tools).not.toHaveBeenCalled();
+  fireEvent.click(connect);
+  expect(screen.getByRole('button', { name: 'Conectando… Servidor remoto' })).toBeDisabled();
+  const retry = await screen.findByRole('button', { name: 'Reconectar Servidor remoto' });
+  expect(screen.getByRole('status')).toHaveTextContent('No se pudo conectar');
+  expect(tools).toHaveBeenNthCalledWith(1, 's2');
+
+  fireEvent.click(retry);
+  expect(await screen.findByRole('group', { name: 'Permiso de search' })).toBeInTheDocument();
+  expect(tools).toHaveBeenNthCalledWith(2, 's2');
+  expect(screen.getByText('1 herramienta')).toBeInTheDocument();
+  const manage = screen.getByRole('button', { name: 'Gestionar Servidor remoto' });
+  expect(manage).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(manage);
+  expect(manage).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('group', { name: 'Permiso de search' })).not.toBeInTheDocument();
 });
 
 it('revierte la selección si falla su persistencia y muestra sólo las claves públicas', async () => {
   const toggle = vi.spyOn(mcpApi, 'mcpServerToolSet').mockRejectedValue(new Error('Disco no disponible'));
   render(<McpServersView />);
-  fireEvent.click(await screen.findByRole('button', { name: /1 herramienta(?!s)/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Gestionar Servidor local' }));
   const group = await screen.findByRole('group', { name: 'Permiso de search' });
   fireEvent.click(within(group).getByRole('button', { name: 'Bloquear' }));
   await waitFor(() => expect(toggle).toHaveBeenCalledWith('s1', 'search', false));
@@ -90,7 +115,7 @@ it('«Permitir» guarda una regla con alcance mcp y la marca de escritura se ve'
   const set = vi.spyOn(agentApi, 'agentPolicyScopedRulesSet').mockImplementation(async (scoped_rules) => ({ rules: {}, scoped_rules, audit: [] }));
   const toggle = vi.spyOn(mcpApi, 'mcpServerToolSet');
   render(<McpServersView />);
-  fireEvent.click(await screen.findByRole('button', { name: /1 herramienta(?!s)/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Gestionar Servidor local' }));
   const group = await screen.findByRole('group', { name: 'Permiso de create' });
   expect(screen.getByText('Lectura')).toBeInTheDocument();
   expect(screen.getByText('Escritura')).toBeInTheDocument();
@@ -104,7 +129,7 @@ it('filtra la lista por nombre o descripción cuando el servidor publica muchas 
   const tools = Array.from({ length: 9 }, (_, i) => ({ name: `tool_${i}`, description: i === 4 ? 'Borra una tabla' : 'Lee datos', enabled: true }));
   vi.spyOn(mcpApi, 'mcpServerTools').mockResolvedValue({ tools });
   render(<McpServersView />);
-  fireEvent.click(await screen.findByRole('button', { name: /1 herramienta(?!s)/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Gestionar Servidor local' }));
   const filter = await screen.findByRole('searchbox', { name: 'Filtrar herramientas' });
   fireEvent.change(filter, { target: { value: 'borra' } });
   expect(within(screen.getByRole('list', { name: 'Permisos de herramientas' })).getAllByRole('listitem')).toHaveLength(1);

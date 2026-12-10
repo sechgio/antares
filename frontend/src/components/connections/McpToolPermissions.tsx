@@ -45,7 +45,11 @@ export function matchesTool(tool: McpTool, query: string) {
   return !q || tool.name.toLowerCase().includes(q) || (tool.description ?? '').toLowerCase().includes(q);
 }
 
-export default function McpToolPermissions({ serverId, onLoadError }: { serverId: string; onLoadError?: () => void }) {
+export default function McpToolPermissions({ serverId, onLoad, onLoadError }: {
+  serverId: string;
+  onLoad?: (toolsCount: number) => void;
+  onLoadError?: () => void;
+}) {
   const { addToast } = useToast();
   const [tools, setTools] = useState<McpTool[] | null>(null);
   const [rules, setRules] = useState<AgentScopedRule[]>([]);
@@ -60,12 +64,13 @@ export default function McpToolPermissions({ serverId, onLoadError }: { serverId
       ]);
       setTools(res.tools);
       setRules(policy.scoped_rules ?? []);
+      onLoad?.(res.tools.length);
     } catch (err) {
       setTools(null);
       onLoadError?.();
       addToast({ message: errorMessage(err, 'No se pudieron listar las herramientas'), type: 'error' });
     }
-  }, [serverId, addToast, onLoadError]);
+  }, [serverId, addToast, onLoad, onLoadError]);
 
   useEffect(() => {
     void load();

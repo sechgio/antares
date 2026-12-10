@@ -368,7 +368,7 @@ async function main() {
     const original = path.join(dir, 'original.txt');
     fs.writeFileSync(original, 'Contenido original');
     const assignment = (await work.act('work_item', {
-      action: 'add', title: 'Padrón de noviembre · Norte', done_means: 'Copia revisada',
+      action: 'add', title: 'Padrón Norte de noviembre', done_means: 'Copia revisada',
       next_step: 'Revisar la copia', blockers: 'Falta el anexo', decisions: 'Usar una copia de trabajo',
     }, chatA.id)).item;
     await Promise.all([chatA, chatB, otherA].map(async ({ id }) => (await conversation(id)).waitForIdle(ctx())));

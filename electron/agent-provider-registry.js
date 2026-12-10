@@ -3,7 +3,7 @@
 const { withCacheTelemetry } = require('./agent-cache-telemetry');
 const { shared, bridge } = require('./agent-shared');
 const { requestBudget, withWorkingWindow } = require('./agent-request-budget');
-const { MAX_OPENAI_TOOLS, limitOpenAITools } = require('./agent-openai-tools');
+const { MAX_OPENAI_TOOLS, fitDeepSeekToolSchemas, limitOpenAITools } = require('./agent-openai-tools');
 const compaction = require('./agent-compaction');
 const { turnState } = require('./agent-turn-state');
 
@@ -268,19 +268,24 @@ function capOpenAITools(payload) {
   return { ...payload, tools: preserveToolBreakpoint(tools, retained) };
 }
 
+function prepareOpenAITools(payload, target, model) {
+  const capped = capOpenAITools(payload);
+  return DEEPSEEK_V4_MODEL.test(target?.id || model?.id || '') ? fitDeepSeekToolSchemas(capped) : capped;
+}
+
 function cappedOpenAIApi(api) {
   const wrap = (stream) => (model, context, options) =>
     stream(model, context, {
       ...options,
       onPayload: async (payload, target) => {
         const next = options && options.onPayload ? await options.onPayload(payload, target) : undefined;
-        const capped = capOpenAITools(next === undefined ? payload : next);
+        const body = prepareOpenAITools(next === undefined ? payload : next, target, model);
         const sessionId = options?.sessionId;
-        if (sessionId && options.cacheRetention !== 'none' && !capped?.prompt_cache_key) {
+        if (sessionId && options.cacheRetention !== 'none' && !body?.prompt_cache_key) {
           const url = URL.parse(target?.baseUrl || model?.baseUrl || '');
-          if (url?.origin === 'https://api.x.ai') return { ...capped, prompt_cache_key: sessionId };
+          if (url?.origin === 'https://api.x.ai') return { ...body, prompt_cache_key: sessionId };
         }
-        return capped;
+        return body;
       },
     });
   return { ...api, stream: wrap(api.stream), streamSimple: wrap(api.streamSimple) };

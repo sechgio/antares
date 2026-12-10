@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Brain } from 'lucide-react';
 import { agentApi, type AgentMemoryItem, type AgentProfile } from '../../api/agentApi';
@@ -84,8 +84,7 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
   const [items, setItems] = useState<AgentMemoryItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [kindFilter, setKindFilter] = useState('');
-  const [focusedId, setFocusedId] = useState<string | null>(null);
-  const visibleItems = items.filter((item) => (!focusedId || item.id === focusedId) && (!kindFilter || item.kind === kindFilter));
+  const visibleItems = items.filter((item) => !kindFilter || item.kind === kindFilter);
   const [editing, setEditing] = useState<{
     id: string; text: string; date?: string;
     workstream?: Pick<Extract<AgentMemoryItem, { kind: 'workstream' }>, 'workstream_status' | 'next_step'>;
@@ -102,20 +101,6 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
     maxHeightCap: 480,
     stopEscapePropagation: true,
   });
-  const { open } = menu;
-  useEffect(() => {
-    const focusItem = (event: Event) => {
-      if (!(event instanceof CustomEvent) || event.detail?.sessionId !== sessionId) return;
-      const item: AgentMemoryItem = event.detail.item;
-      setItems([item]);
-      setKindFilter('');
-      setEditing(null);
-      setFocusedId(item.id);
-      open();
-    };
-    window.addEventListener('agent:open-memory', focusItem);
-    return () => window.removeEventListener('agent:open-memory', focusItem);
-  }, [sessionId, open]);
 
   const load = async () => {
     setLoading(true);
@@ -129,10 +114,7 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
   };
 
   const toggle = () => {
-    if (!menu.isOpen) {
-      setFocusedId(null);
-      void load();
-    }
+    if (!menu.isOpen) void load();
     menu.toggle();
   };
 
