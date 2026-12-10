@@ -636,9 +636,13 @@ async function templateExport(params = {}) {
   const profile = (await _profiles())[id];
   if (!profile) throw notFound('El agente ya no existe');
   await require('./agent-workflow-template').ensureProvenWorkflow(profile);
+  return exportProfileTemplate(profile, params.include_user === true);
+}
+
+function exportProfileTemplate(profile, includeUser) {
   try {
     return {
-      template: require('./agent-profile-templates').exportTemplate(profile, { includeUser: params.include_user === true }),
+      template: require('./agent-profile-templates').exportTemplate(profile, { includeUser }),
     };
   } catch (error) {
     throw validation(error.message);
