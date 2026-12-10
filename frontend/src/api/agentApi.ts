@@ -413,7 +413,7 @@ export interface AgentTask {
   origin_task_id?: string;
   trigger?: AgentTaskTrigger;
   target_session_id?: string;
-  procedure_trial?: { id: string; version: number; title: string; field_report?: { folder: string } };
+  procedure_trial?: { id: string; version: number; title: string; field_report?: { folder: string }; routine_sample?: true };
   field_report?: { folder: string; version: number };
   trial_id?: string;
   runs?: AgentTaskRun[];

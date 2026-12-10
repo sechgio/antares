@@ -182,3 +182,42 @@ it('pausa y reanuda próximas corridas mientras la corrida actual sigue disponib
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Reanudar próximas corridas' })); });
   expect(pause).toHaveBeenLastCalledWith('t1', false);
 });
+
+it('conserva la pregunta pendiente y no ofrece reintentar antes de responder', async () => {
+  const waiting: AgentTask = { ...pending, status: 'needs_input', question: '¿Qué hoja debo usar?' };
+  vi.mocked(agentApi.agentTasksList).mockResolvedValue({ tasks: [waiting], queues: [] });
+  await open();
+  expect(screen.getByText(/Qué hoja debo usar/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Ejecutar ahora|Reintentar|Probar con muestra/ })).not.toBeInTheDocument();
+  expect(agentApi.agentTasksRun).not.toHaveBeenCalled();
+});
+
+it('encola una muestra independiente sin ejecutar ni editar el disparador de la rutina', async () => {
+  const event = { ...pending, interval_ms: 0, trigger: { type: 'task_result_new', task_id: 'source' } } satisfies AgentTask;
+  vi.mocked(agentApi.agentTasksList).mockResolvedValue({ tasks: [event], queues: [] });
+  await open();
+  expect(screen.getByText('Por evento')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Ejecutar ahora|Reintentar/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Probar con muestra/ }));
+  expect(screen.getByRole('button', { name: 'Encolar ensayo' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Datos de muestra'), { target: { value: '  informe ficticio  ' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Encolar ensayo' })); });
+  expect(agentApi.agentTasksSave).toHaveBeenCalledWith({
+    session_id: 's1', kind: 'queue', trial_id: 't1', content: 'informe ficticio',
+  });
+  expect(agentApi.agentTasksRun).not.toHaveBeenCalled();
+});
+
+it('muestra el resultado del ensayo sin instrucciones internas ni opción de reprogramarlo', async () => {
+  const sample: AgentTask = {
+    ...queued, content: 'Instrucciones internas de la prueba', status: 'delivered', output: 'Hallazgo de la muestra',
+    procedure_trial: { id: 't1', version: 1, title: 'Prueba de rutina: revisión', routine_sample: true },
+    runs: [{ at: 10, due_at: 0, status: 'delivered', id: 'trial-run', verified_at: 11 }],
+  };
+  vi.mocked(agentApi.agentTasksList).mockResolvedValue({ tasks: [pending, sample], queues: [] });
+  await open();
+  expect(screen.getByText('Prueba de rutina: revisión')).toBeInTheDocument();
+  expect(screen.getByText('Hallazgo de la muestra')).toBeInTheDocument();
+  expect(screen.queryByText(sample.content)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Programar rutina' })).not.toBeInTheDocument();
+});

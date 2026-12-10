@@ -48,6 +48,10 @@ function finishedLabel(task: AgentTask) {
   return run?.noop ? 'Sin novedad' : 'Completado';
 }
 
+function taskLabel(task: AgentTask) {
+  return task.procedure_trial?.routine_sample ? task.procedure_trial.title : task.content;
+}
+
 function canConfirmTrial(task: AgentTask) {
   const run = task.runs?.slice(-1)[0];
   return task.status === 'delivered' && task.procedure_trial && run?.noop && run.id && !run.verified_at;
@@ -55,7 +59,7 @@ function canConfirmTrial(task: AgentTask) {
 
 function canScheduleTrial(task: AgentTask) {
   const run = task.runs?.slice(-1)[0];
-  return task.status === 'delivered' && task.procedure_trial && !task.procedure_trial.field_report && (
+  return task.status === 'delivered' && task.procedure_trial && !task.procedure_trial.field_report && !task.procedure_trial.routine_sample && (
     run?.verified_at || (!run?.id && task.events?.some((event) => event.from === 'to_verify' && event.to === 'delivered'))
   );
 }
@@ -144,7 +148,10 @@ export default function AgentQueuePanel({ groups, sessions, busy, onToggle, onCa
                     <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold uppercase tracking-eyebrow ${QUEUE_STATUS_CLASSES[task.status]}`}>
                       {taskStatusLabel(task, group.state)}
                     </span>
-                    <span className="min-w-0 flex-1 break-words text-base text-[var(--text-primary)]">{task.content}</span>
+                    <span className="min-w-0 flex-1 break-words text-base text-[var(--text-primary)]">{taskLabel(task)}</span>
+                    {task.procedure_trial?.routine_sample && task.output && (
+                      <p className="w-full whitespace-pre-wrap break-words text-sm text-[var(--text-secondary)]">{task.output}</p>
+                    )}
                     {task.last_error && <span className="w-full break-all text-xs text-[var(--accent-red)]">{task.last_error}</span>}
                     {task.runs?.slice(-1)[0]?.stopped && (
                       <span className="w-full text-xs text-[var(--text-secondary)]">
@@ -153,23 +160,23 @@ export default function AgentQueuePanel({ groups, sessions, busy, onToggle, onCa
                     )}
                     {task.status === 'pending' && (
                       <Button variant="ghost" size="sm" disabled={busy !== null}
-                        aria-label={`Cancelar de la cola: ${task.content.slice(0, 60)}`}
+                        aria-label={`Cancelar de la cola: ${taskLabel(task).slice(0, 60)}`}
                         onClick={() => onCancel(task)}>
                         <X size={12} /> Cancelar
                       </Button>
                     )}
                     {task.status === 'delivering' && task.active_run_id && (
                       <Button variant="ghost" size="sm" disabled={busy !== null}
-                        aria-label={`Detener esta corrida: ${task.content.slice(0, 60)}`}
+                        aria-label={`Detener esta corrida: ${taskLabel(task).slice(0, 60)}`}
                         onClick={() => onStop(task)}>
                         <X size={12} /> Detener esta corrida
                       </Button>
                     )}
                     {(task.status === 'to_verify' || canConfirmTrial(task)) && (
                       <Button variant="ghost" size="sm" disabled={busy !== null}
-                        aria-label={`Marcar verificado: ${task.content.slice(0, 60)}`}
+                        aria-label={`Marcar verificado: ${taskLabel(task).slice(0, 60)}`}
                         onClick={() => onVerify(task)}>
-                        <Check size={12} /> {task.procedure_trial ? `Confirmar ensayo v${task.procedure_trial.version}` : 'Verificado'}
+                        <Check size={12} /> {task.procedure_trial?.routine_sample ? 'Confirmar ensayo' : task.procedure_trial ? `Confirmar ensayo v${task.procedure_trial.version}` : 'Verificado'}
                       </Button>
                     )}
                     {canScheduleTrial(task) && onScheduleTrial && (
