@@ -428,15 +428,18 @@ def _content_digest(path: Path) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _write_evidence(path: Path, content: str) -> JsonObject:
+def _write_evidence(path: Path, content: str | bytes, *, include_expected: bool = False) -> JsonObject:
     if path.suffix.lower() in _BINARY_EDIT | {".docx"}:
         return {}
+    expected = hashlib.sha256(content.encode("utf-8") if isinstance(content, str) else content).hexdigest()
+    candidate: JsonObject = {"expected_sha256": expected} if include_expected else {}
     try:
         digest = _content_digest(path)
     except (OSError, ValueError):
-        return {"uncertain": True}
-    matches = digest == hashlib.sha256(content.encode("utf-8")).hexdigest()
-    return {"criterion": "file_content", "sha256": digest, "verified": matches, **({} if matches else {"uncertain": True})}
+        return {**candidate, "uncertain": True}
+    matches = digest == expected
+    return {**candidate, "criterion": "file_content", "sha256": digest, "verified": matches,
+            **({} if matches else {"uncertain": True})}
 
 
 def write(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> JsonObject:
@@ -588,19 +591,21 @@ def edit(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> JsonO
     if text == before:
         _remember(path, root)
         return {"path": str(path), "replacements": count, "size": path.stat().st_size,
-                "encoding": encoding, "diff": "", "snippet": _snippet(text, start, edits[-1][1])}
+                "encoding": encoding, "diff": "", "snippet": _snippet(text, start, edits[-1][1]),
+                **_write_evidence(path, raw, include_expected=True)}
     try:
-        text.encode(encoding)
+        encoded = text.encode(encoding)
     except UnicodeEncodeError:
         raise ValueError(
             f"El archivo usa {encoding}; el texto nuevo no se puede representar en esa codificación. "
             "Reescríbelo con fs_write para convertirlo a UTF-8."
         ) from None
-    _atomic_write(path, lambda temp: temp.write_text(text, encoding=encoding, newline=""))
+    _atomic_write(path, lambda temp: temp.write_bytes(encoded))
     _remember(path, root)
     return {"path": str(path), "replacements": count, "size": path.stat().st_size,
             "encoding": encoding, "diff": _diff(before, text, path.name),
-            "snippet": _snippet(text, start, edits[-1][1])}
+            "snippet": _snippet(text, start, edits[-1][1]),
+            **_write_evidence(path, encoded, include_expected=True)}
 
 
 def resources(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> list[JsonObject]:

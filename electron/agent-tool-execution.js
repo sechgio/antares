@@ -7,7 +7,7 @@ const { clampRetryAfterMs, redactToolResult } = require('./agent-http');
 const { connectionErrorResult } = require('./cloud-connector-common');
 const script = require('./agent-script');
 const {
-  completeObservation, countsAsObservation, effectTarget, incompleteOutputPlan, observesOtherFile, recordOutputEvidence,
+  completeObservation, countsAsObservation, effectTarget, incompleteOutputPlan, invalidateEditedReceipts, observesOtherFile, recordOutputEvidence,
   tracksGenericEffect,
 } = require('./agent-output-evidence');
 const {
@@ -40,7 +40,6 @@ const { searchSessions, dispatchAndWait, dispatchMeta, dispatchNative, dispatchC
 
 const REPLAY_SAFE_EFFECTS = new Set([...CHILD_CONTROL_TOOLS, 'agent_delegate', 'agent_message', 'agent_stop']);
 
-const SCRIPT_TOOL = script.SCRIPT_TOOL;
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
@@ -201,6 +200,7 @@ async function trackToolProgress(spec, args, api, context, parsed, isError) {
   if (turn.discoverySteps === undefined) await restoreDiscovery(turn, api, context);
   turn.toolSeq = (turn.toolSeq || 0) + 1;
   noteDiscoveryStep(turn, countsAsObservation(spec), spec.kind === 'meta');
+  invalidateEditedReceipts(turn, spec, args, parsed);
   if (!isError) {
     if (tracksGenericEffect(spec, turn, args)) {
       turn.lastEffectSeq = turn.toolSeq;
@@ -317,7 +317,7 @@ function assembleToolContent(pre, text, planWarning, image, post, isError, contr
 }
 
 async function dispatchTool(spec, args, sessionId, api, context) {
-  if (spec.name === SCRIPT_TOOL) {
+  if (spec.name === script.SCRIPT_TOOL) {
     await blockModelFallback(api, context);
     return dispatchScript(args, sessionId, api, context);
   }

@@ -426,8 +426,11 @@ async function testFileOutputEvidence() {
   const schema = { type: 'object', properties: {} };
   let selfVerified = false;
   let writes = 0;
+  let verificationReads = 0;
   const tools = [
     { name: 'fs_write', gated: true },
+    { name: 'fs_edit', gated: true },
+    { name: 'tool_with_unknown_file_effect', gated: true },
     { name: 'fs_read', gated: false, replay_safe: true },
   ].map((tool) => ({ ...tool, kind: 'backend', module: 'computer', inputSchema: schema }));
   const faux = await openFaux([], async (method, params) => {
@@ -446,7 +449,22 @@ async function testFileOutputEvidence() {
         } : {}),
       }) };
     }
+    if (method === 'agent_internal_dispatch' && params.name === 'fs_edit') {
+      const args = params.params;
+      return { result: JSON.stringify({
+        path: args.wrongDestination ? other : args.path,
+        criterion: args.otherCriterion ? 'file_exists' : 'file_content',
+        expected_sha256: sha256,
+        sha256: args.wrongDigest ? '0'.repeat(64) : sha256,
+        verified: !args.failedReceipt,
+        ...(args.failedReceipt ? { uncertain: true } : {}),
+        ...(args.partial ? { truncated: true } : {}),
+      }) };
+    }
+    if (method === 'agent_internal_dispatch' && params.name === 'tool_with_unknown_file_effect')
+      return { result: JSON.stringify({ done: true }) };
     if (method === 'agent_internal_dispatch' && params.name === 'fs_read') {
+      verificationReads++;
       return { result: JSON.stringify({
         criterion: 'file_content',
         path: params.params.path,
@@ -458,6 +476,7 @@ async function testFileOutputEvidence() {
   });
   const call = (name, args) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: 'toolUse' });
   const write = (extra) => call('fs_write', { path: output, content, ...extra });
+  const edit = (extra) => call('fs_edit', { path: output, old: 'A,falta', new: 'A,coincide', ...extra });
   const read = (path, extra) => call('fs_read', { path, verify_content: true, ...extra });
   const verified = 'El resultado está verificado.';
   const close = () => fauxAssistantMessage(verified);
@@ -495,6 +514,38 @@ async function testFileOutputEvidence() {
     const wrongDestination = await finish(await send([write({ content: 'otro destino' }), close(), close()]));
     assert(wrongDestination.messages.at(-1).content.includes('Queda pendiente comprobar') &&
       wrongDestination.messages.at(-1).content.includes('conciliacion.csv'), 'el comprobante de escritura no acredita otro destino');
+
+    const readsBeforeEdit = verificationReads;
+    const checkedEdit = await finish(await send([edit(), close(), fauxAssistantMessage('Ronda redundante')]));
+    assert(checkedEdit.messages.at(-1).content === verified && faux.getPendingResponseCount() === 1,
+      'el turno cierra con el comprobante local sin otra ronda del modelo');
+    assert(verificationReads === readsBeforeEdit, 'el comprobante exacto de la edición evita otra lectura');
+
+    for (const invalid of [{ wrongDestination: true }, { wrongDigest: true }, { otherCriterion: true }, { partial: true }, { failedReceipt: true }]) {
+      const unverifiedEdit = await finish(await send([edit(invalid), close(), close()]));
+      assert(unverifiedEdit.messages.at(-1).content.includes('Queda pendiente comprobar'),
+        'otro destino, revisión, criterio o comprobante parcial no permiten reutilizar la prueba');
+    }
+
+    const modified = await finish(await send([edit(), read(output, { wrong: true }), close(), close()]));
+    assert(modified.messages.at(-1).content.includes('Queda pendiente comprobar'),
+      'una revisión posterior distinta invalida el comprobante anterior');
+
+    const afterUnknownChange = await finish(await send([edit(), call('tool_with_unknown_file_effect', {}), close(), close()]));
+    assert(afterUnknownChange.messages.at(-1).content.includes('Queda pendiente comprobar'),
+      'un efecto posterior que puede alterar el archivo invalida la revisión comprobada');
+
+    const { invalidateEditedReceipts, pendingOutput, recordOutputEvidence, startFileCheck } =
+      require('../electron/agent-output-evidence');
+    const editArgs = { path: output, old: 'falta', new: 'coincide' };
+    const turn = { toolCallIds: new Map() };
+    startFileCheck(turn, editArgs, false, 'fs_edit');
+    recordOutputEvidence(turn, 'fs_edit', editArgs, {
+      path: output, criterion: 'file_content', expected_sha256: sha256, sha256, verified: true,
+    }, false, 'receipt');
+    invalidateEditedReceipts(turn, { name: 'mcp_call', kind: 'meta', replay_safe: true }, {}, {});
+    assert(pendingOutput(turn).unchecked.includes(output) && turn.toolCallIds.get('receipt') === false,
+      'un efecto MCP dinámico invalida el comprobante aunque se despache mediante una herramienta meta');
 
     const direct = await finish(await send([fauxAssistantMessage('4')], 'full', '¿Cuánto es 2 + 2?'));
     assert(direct.messages.at(-1).content === '4' && !direct.messages.some((message) => message.tool_calls?.length),

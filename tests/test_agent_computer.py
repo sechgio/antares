@@ -133,6 +133,7 @@ def test_edit_preserves_cp1252_and_reports_the_encoding(store):
     result = _run(store, "fs_edit", path="latin.txt", old="café", new="café!")
     assert result["encoding"] == "cp1252"
     assert path.read_bytes() == "café!\n".encode("cp1252")
+    assert result["verified"] is True and result["expected_sha256"] == result["sha256"]
 
 
 def test_edit_preserves_utf8_bom_and_returns_a_diff(store):
@@ -143,6 +144,32 @@ def test_edit_preserves_utf8_bom_and_returns_a_diff(store):
     result = _run(store, "fs_edit", path="bom.txt", old="hola", new="adiós")
     assert result["encoding"] == "utf-8-sig" and "-hola\n+adiós" in result["diff"]
     assert path.read_bytes() == b"\xef\xbb\xbfadi\xc3\xb3s\n"
+
+
+def test_edit_receipt_matches_its_exact_bytes_and_not_a_later_rewrite(store, monkeypatch):
+    import hashlib
+
+    filename = "revision.txt"
+    path = store.drafts_dir("s1") / filename
+    _run(store, "fs_write", path=filename, content="antes")
+    result = _run(store, "fs_edit", path=filename, old="antes", new="después")
+    expected = hashlib.sha256("después".encode()).hexdigest()
+    assert result["path"] == str(path)
+    assert result["criterion"] == "file_content"
+    assert result["sha256"] == result["expected_sha256"] == expected
+    assert result["verified"] is True
+
+    write_original = computer_files._atomic_write
+
+    def write_and_replace(target, writer):
+        write_original(target, writer)
+        target.write_bytes(b"outside modification")
+
+    monkeypatch.setattr(computer_files, "_atomic_write", write_and_replace)
+    result = _run(store, "fs_edit", path=filename, old="después", new="corregido")
+    assert result["uncertain"] is True and result["verified"] is False
+    assert result["sha256"] == hashlib.sha256(b"outside modification").hexdigest()
+    assert result["expected_sha256"] == hashlib.sha256(b"corregido").hexdigest()
 
 
 def test_edit_rejects_text_outside_the_source_encoding_without_writing(store):

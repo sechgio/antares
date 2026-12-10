@@ -409,13 +409,13 @@ async function finishAnswer(answer, api, context) {
 }
 
 async function checkToolBeforeExecution(call, api, context) {
-  if (call.name !== 'fs_write') return beforeTool(call, api, context);
+  if (call.name !== 'fs_write' && call.name !== 'fs_edit') return beforeTool(call, api, context);
   const turn = turnState(api.conversationId);
   if (needsWriteObservation(turn, call.arguments)) {
     return { block: 'El resultado anterior quedó incierto. Comprueba el archivo exacto con fs_read y verify_content=true antes de volver a escribir.' };
   }
   const decision = await beforeTool(call, api, context);
-  startFileCheck(turn, call.arguments, !!decision?.block);
+  startFileCheck(turn, call.arguments, !!decision?.block, call.name);
   return decision;
 }
 
