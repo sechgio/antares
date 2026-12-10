@@ -91,6 +91,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- CI de Windows: las pruebas estáticas del frontend se ejecutan en el primer grupo para mantener el límite de 60 segundos por grupo sin omitir pruebas.
 - Los PR documentan los cambios directamente en `CHANGELOG.md` bajo `[Unreleased]`. Al preparar una versión se trasladan a su sección fechada.
 - El instalador completo de Windows pesa menos gracias a una compresión sin pérdida que conserva las actualizaciones diferenciales.
 - En Encargos puedes pausar y reanudar próximas corridas o detener la corrida en curso. Al detenerla, Antares indica qué se sabe sobre los cambios ya aplicados.

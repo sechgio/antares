@@ -130,8 +130,8 @@ async function runNodeTestsParallel(testNames) {
 }
 
 function isStaticFrontendShard(shard) {
-  const [index, count] = shard.split('/');
-  return index === (count === '4' ? '2' : '1');
+  // Windows CI shard 1 has room for the separate static Vitest startup.
+  return shard.split('/')[0] === '1';
 }
 
 function runFrontendSuite(shard) {
