@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
+const { mkdtempSync, realpathSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 
@@ -40,7 +40,8 @@ const destination = {
 const event = { task_id: 'origin', run_id: 'first', type: 'task_result_new' };
 
 async function main() {
-  const dir = mkdtempSync(path.join(tmpdir(), 'antares-task-event-'));
+  // The grants backend requires canonical paths; TEMP may be a Windows short name.
+  const dir = mkdtempSync(path.join(realpathSync.native(tmpdir()), 'antares-task-event-'));
   try {
     const file = path.join(dir, 'report.txt');
     writeFileSync(file, 'original');
