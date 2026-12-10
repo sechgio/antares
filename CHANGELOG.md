@@ -9,6 +9,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Las rutinas por evento admiten muestras de solo lectura. Los procedimientos verificados pueden exportarse como plantillas inactivas, sin datos de ensayo ni permisos; el Bot importado requiere su propia prueba.
 - Los agentes pueden revisar componentes específicos de un tablero o prototipo sin regenerar los demás ni sobrescribir el original.
 - El menú de cada respuesta de Agent abre «Memoria consultada». Muestra la versión enviada al modelo y permite corregir o desactivar los recuerdos que administra el usuario desde esa conversación.
 - Canvas: el lienzo es infinito. Dibujar, seleccionar con recuadro, lazo, curvar y cortar funcionan también fuera de la hoja.
@@ -272,6 +273,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Las rutinas de correo y Drive conservan eventos que exceden el cupo, los retoman al recuperar capacidad y avisan si no pudieron comprobar el origen.
+- Los agentes encadenan la corrida exacta, registran evidencia comprobada sin sustituir la revisión humana y conservan las preguntas pendientes al reintentar.
 - Agent mantiene las indicaciones puntuales en el encargo aunque el modelo las reformule al intentar guardarlas. Corregir un recuerdo desde una respuesta abre un solo editor por consulta.
 - Canvas conserva una edición guardada localmente si la nube la rechaza y pide resolver el conflicto antes de reemplazarla. Si un borrado remoto falla, los demás documentos siguen sincronizándose.
 - Resolver un conflicto de Canvas y borrar el documento en seguida ya no permite que un guardado tardío vuelva a crearlo.
