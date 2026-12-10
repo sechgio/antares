@@ -9,7 +9,7 @@ const mcpProxy = require('./agent-mcp-proxy');
 const { resolvePortableProfile } = require('./agent-profiles');
 const { refreshAutonomy } = require('./agent-autonomy');
 const compaction = require('./agent-compaction');
-const { trackSilentTurn, trackSilentToolRound } = require('./agent-turn-policy');
+const { trackSilentTurn } = require('./agent-turn-policy');
 const { sanitizeProviderError, loadModelRoute, beginModelAttempt } = require('./agent-provider-registry');
 const { createRequestFitter } = require('./agent-request-budget');
 const { allToolSpecs, sessionProfile, profileBudget, recordProfileUsage } = require('./agent-tool-registry');
@@ -20,6 +20,7 @@ const {
   LIMIT_NOTE,
   canRenewSegment,
   toolBudget,
+  settleToolRound,
   pauseForBudget,
   turnState,
   messageText,
@@ -358,13 +359,6 @@ function needsBudgetPause(answer, turn) {
     (emptyAnswer(answer) || turn.remaining?.length || turn.failed?.length || needsVerification(turn));
 }
 
-async function settleToolRound(_output, results, api, context) {
-  await trackSilentToolRound(turnState(api.conversationId), results, api, context);
-  if ((await toolBudget(api, context, api.taskId)) < MAX_TOOL_STEPS) return;
-  const inbox = await api.snapshot(shared.deps.pi.InboxDoc, api.conversationId, context);
-  if (inbox?.items.length) await pauseForBudget(api, context);
-}
-
 async function pauseUnfinishedAtLimit(answer, turn, api, context) {
   if ((shared.rounds.get(api.conversationId) || 0) < MAX_TOOL_STEPS || !needsBudgetPause(answer, turn)) return;
   await pauseForBudget(api, context);
@@ -415,13 +409,13 @@ async function finishAnswer(answer, api, context) {
 }
 
 async function checkToolBeforeExecution(call, api, context) {
-  if (call.name !== 'fs_write') return beforeTool(call, api, context);
+  if (call.name !== 'fs_write' && call.name !== 'fs_edit') return beforeTool(call, api, context);
   const turn = turnState(api.conversationId);
   if (needsWriteObservation(turn, call.arguments)) {
     return { block: 'El resultado anterior quedó incierto. Comprueba el archivo exacto con fs_read y verify_content=true antes de volver a escribir.' };
   }
   const decision = await beforeTool(call, api, context);
-  startFileCheck(turn, call.arguments, !!decision?.block);
+  startFileCheck(turn, call.arguments, !!decision?.block, call.name);
   return decision;
 }
 

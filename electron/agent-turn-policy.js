@@ -1,5 +1,7 @@
 'use strict';
 
+const { countsAsObservation } = require('./agent-output-evidence');
+
 const MAX_CALLS_PER_SIGNATURE = 10;
 const MAX_SILENT_TURNS = 5;
 const BLOCKED_DIAGNOSTIC = 'blocked';
@@ -30,6 +32,20 @@ async function hasToolFailureProgress(results, api, context) {
   return false;
 }
 
+function failedRead(spec, parsed, isError, exempt) {
+  return isError && !exempt && parsed?.uncertain !== true &&
+    spec.replay_safe === true && spec.kind === 'backend' && !spec.gated && countsAsObservation(spec);
+}
+
+function repeatedBlockedRead(turn, resultCount) {
+  const { blockedRead } = turn;
+  delete turn.blockedRead;
+  // A mixed round may be making progress, waiting for input or trying another route.
+  const same = resultCount === 1 && blockedRead && turn.previousBlockedRead === blockedRead;
+  turn.previousBlockedRead = resultCount === 1 ? blockedRead : undefined;
+  return Boolean(same);
+}
+
 function trackSilentTurn(message, turn, visible) {
   if (message.errorMessage || message.stopReason === 'aborted' || message.stopReason === 'error') return;
   if ((message.content || []).some((block) => block && block.type === 'toolCall')) {
@@ -49,4 +65,4 @@ function trackSilentTurn(message, turn, visible) {
   }
 }
 
-module.exports = { MAX_CALLS_PER_SIGNATURE, MAX_SILENT_TURNS, trackSilentTurn, trackSilentToolRound };
+module.exports = { MAX_CALLS_PER_SIGNATURE, MAX_SILENT_TURNS, trackSilentTurn, trackSilentToolRound, failedRead, repeatedBlockedRead };

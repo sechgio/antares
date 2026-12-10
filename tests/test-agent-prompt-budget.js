@@ -58,7 +58,8 @@ const cases = {
     const second = await basePromptEstimate(specs, DEPS);
     assert.deepEqual(first, second, 'la estimación debe ser determinista');
     assert.equal(first.tokens, first.system + first.tools + first.reminders);
-    assert(first.system > 1_000, 'el prompt de sistema es parte del total');
+    assert(first.systemWithoutRendering > 1_000, 'el prompt de sistema es parte del total');
+    assert(first.system > first.systemWithoutRendering, 'el techo cubre también el módulo visual opcional');
     assert(first.reminders > 100, 'los avisos fijos son parte del total');
     assert.equal(first.toolSelection, 'default');
     assert.equal(first.toolCount, toolRegistry.defaultToolNames(specs).length, 'usa la selección de conversación nueva');

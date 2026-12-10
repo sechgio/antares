@@ -18,17 +18,21 @@ async function pauseQueueFor(state, sessionId, reason) {
   }, ctx());
 }
 
-async function holdQueueTask(state, task) {
+async function holdQueueTask(state, task, reason) {
   await state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
     const current = doc.tasks[task.id];
     if (!isCurrentTaskRun(current, task)) return;
-    transition(current, 'pending', 'Continuación automática agotada');
+    const stalled = reason === 'stalled_read';
+    transition(current, 'pending', stalled ? 'Lectura repetida sin avance' : 'Continuación automática agotada');
+    current.continuation_rounds = Math.max(1, Number(current.continuation_rounds) || 0);
     delete current.claim_id;
     delete current.claimed_at;
     delete current.retry_at;
     delete current.current_request_id;
-    current.last_error = 'El turno alcanzó el tope de continuaciones automáticas. Reanuda la cola para seguir.';
+    current.last_error = stalled
+      ? 'La misma lectura seguía fallando. Reanuda la cola cuando puedas probar otra vía.'
+      : 'El turno alcanzó el tope de continuaciones automáticas. Reanuda la cola para seguir.';
     current.updated_at = Date.now();
     pauseQueue(doc, current.session_id, 'continuation');
   }, ctx());

@@ -225,13 +225,13 @@ function deliveryEvidenceWarning(outcome) {
 
 function queueBudgetHold(aborted, continuation, rounds) {
   if (!aborted || !continuation) return false;
-  if (continuation.reason === 'token_budget' || continuation.reason === 'usd_budget') return false;
-  return (Number(rounds) || 0) >= MAX_TASK_CONTINUATIONS;
+  if (['token_budget', 'usd_budget'].includes(continuation.reason)) return false;
+  return continuation.reason === 'stalled_read' || (Number(rounds) || 0) >= MAX_TASK_CONTINUATIONS;
 }
 
 function canContinueTask(aborted, continuation, rounds) {
   return aborted && !!continuation &&
-    continuation.reason !== 'token_budget' && continuation.reason !== 'usd_budget' &&
+    !['token_budget', 'usd_budget', 'stalled_read'].includes(continuation.reason) &&
     rounds < MAX_TASK_CONTINUATIONS;
 }
 

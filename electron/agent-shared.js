@@ -238,12 +238,14 @@ async function readPlan(sessionId) {
 async function continuationContext(session) {
   const continuation = session && session.continuation;
   if (!continuation) return '';
-  const reason =
-    continuation.reason === 'usd_budget'
-      ? 'se agotó el presupuesto diario en USD'
-      : continuation.reason === 'token_budget'
-      ? 'se agotó el presupuesto diario de tokens'
-      : 'alcanzó el límite de pasos de herramienta';
+  const descriptions = {
+    usd_budget: 'se agotó el presupuesto diario en USD',
+    token_budget: 'se agotó el presupuesto diario de tokens',
+    stalled_read: 'la misma lectura seguía fallando; retoma por una vía diferente',
+  };
+  const reason = Object.hasOwn(descriptions, continuation.reason)
+    ? descriptions[continuation.reason]
+    : 'alcanzó el límite de pasos de herramienta';
   const parts = [
     `Checkpoint registrado por Antares: el turno anterior se interrumpió antes de completar el encargo porque ${reason}.`,
   ];

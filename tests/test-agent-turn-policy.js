@@ -83,6 +83,20 @@ async function main() {
     assert.equal(turn.silentTurns, 0);
   }
 
+  {
+    const turn = {};
+    assert.equal(policy.repeatedBlockedRead(turn, 1), false);
+    turn.blockedRead = 'lectura A';
+    assert.equal(policy.repeatedBlockedRead(turn, 1), false);
+    turn.blockedRead = 'lectura A';
+    assert.equal(policy.repeatedBlockedRead(turn, 2), false, 'Una ronda mixta tiene otra vía activa');
+    turn.blockedRead = 'lectura A';
+    assert.equal(policy.repeatedBlockedRead(turn, 1), false);
+    turn.blockedRead = 'lectura B';
+    assert.equal(policy.repeatedBlockedRead(turn, 1), false, 'Otro recurso no es el mismo atasco');
+    turn.blockedRead = 'lectura B';
+    assert.equal(policy.repeatedBlockedRead(turn, 1), true);
+  }
   console.log('[PASS] agent-turn-policy: política de silencio y rondas de herramientas');
 }
 
