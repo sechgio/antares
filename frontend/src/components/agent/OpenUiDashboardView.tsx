@@ -1,7 +1,7 @@
 import { memo, useCallback, useId, useMemo, useRef, useState } from 'react';
 import { LayoutDashboard, Maximize2, X } from 'lucide-react';
 import MarkdownCodeBlock from './MarkdownCodeBlock';
-import { parseOpenUiDashboard } from './openUiDashboard';
+import { parseOpenUiDashboard, type Dashboard } from './openUiDashboard';
 import Button from '../ui/Button';
 import { DialogSurface } from '../ui/Dialog';
 import OpenUiDashboardExplore from './OpenUiDashboardExplore';
@@ -10,15 +10,13 @@ import { OpenUiDashboardTiles } from './OpenUiDashboardTiles';
 import { NO_DASHBOARD_FILTERS } from './dashboardDataset';
 import './openui-dashboard.css';
 
-const OpenUiDashboardView = memo(function OpenUiDashboardView({ source }: { source: string }) {
-  const dashboard = useMemo(() => parseOpenUiDashboard(source), [source]);
+export function OpenUiDashboardSurface({ dashboard, source }: { dashboard: Dashboard; source?: string }) {
   const [panelHeight, setPanelHeight] = useState(0);
   const surfaceRef = useRef<HTMLElement>(null);
   const [screen, setScreen] = useState(0);
   const [filters, setFilters] = useState(NO_DASHBOARD_FILTERS);
   const titleId = useId();
   const close = useCallback(() => setPanelHeight(0), []);
-  if (!dashboard) return <MarkdownCodeBlock lang="openui" text={source} />;
 
   const subtitle =
     dashboard.kind === 'prototype'
@@ -93,6 +91,14 @@ const OpenUiDashboardView = memo(function OpenUiDashboardView({ source }: { sour
       )}
     </section>
   );
-});
+}
 
+const OpenUiDashboardView = memo(function OpenUiDashboardView({ source }: { source: string }) {
+  const dashboard = useMemo(() => parseOpenUiDashboard(source), [source]);
+  return dashboard ? (
+    <OpenUiDashboardSurface dashboard={dashboard} source={source} />
+  ) : (
+    <MarkdownCodeBlock lang="openui" text={source} />
+  );
+});
 export default OpenUiDashboardView;

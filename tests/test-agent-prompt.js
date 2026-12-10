@@ -173,6 +173,9 @@ const cases = {
     assert.match(guide, /```openui\nroot = Dashboard\("[^"]+", \[Explore\(/);
     assert.match(guide, /no prometas actualización en vivo/);
     assert.match(guide, /No admite acciones, consultas ni enlaces/);
+    assert.match(guide, /openui-edit.*base = "título exacto", revision = 1.*widget_2 = Card\(/);
+    assert.match(guide, /screen_2_widget_1 = Metric\(.*Índices desde 1.*Pregunta si falta la base/);
+    assert.match(guide, /Solo sustituye componentes pedidos; no uses en Explore, altas, bajas ni reordenación/);
     const chart = guide.match(/```chart\n([^\n]+)\n```/)?.[1];
     assert(chart, 'el ejemplo usa un bloque completo que el chat puede renderizar');
     assert.deepEqual(parseChartSpec(chart)?.series[0].data, [3, 5]);

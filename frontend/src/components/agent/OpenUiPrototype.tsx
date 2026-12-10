@@ -51,7 +51,7 @@ export default function OpenUiPrototype({
   screen: number;
   setScreen: (index: number) => void;
   expanded: boolean;
-  source: string;
+  source?: string;
 }) {
   const [narrow, setNarrow] = useState(false);
   const selected = screens[screen] ?? screens[0];
@@ -74,7 +74,7 @@ export default function OpenUiPrototype({
         <Button size="sm" variant="ghost" aria-pressed={narrow} onClick={() => setNarrow(!narrow)}>
           Vista estrecha
         </Button>
-        <CopyButton text={source} label="Copiar especificación" className="!opacity-100" />
+        {source && <CopyButton text={source} label="Copiar especificación" className="!opacity-100" />}
       </div>
       <section className="agent-openui agent-openui__preview" data-narrow={narrow} aria-label={selected.title}>
         <OpenUiDashboardTiles key={selected.title} widgets={selected.widgets} expanded={expanded} />

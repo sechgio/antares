@@ -9,33 +9,10 @@ import { TablePanel } from './PanelRenderer';
 import ErrorBoundary from '../ui/ErrorBoundary';
 import { httpsSource, NO_REFERENCES, referencesIn } from './markdownSyntax';
 import { parseBlocks, splitMarkdownBlocks, visibleBlocks } from './markdownBlocks';
+import { isOpenUiLanguage, OpenUiBlock, VisualPlaceholder, VISUAL_LABELS } from './markdownVisuals';
 import { FilePreviewContext, localPreviewResource } from './filePreviewContext';
 
-const OpenUiDashboardView = lazy(() => import('./OpenUiDashboardView'));
 const ChatVisual = lazy(() => import('./ChatVisual'));
-const VISUAL_LABELS: Record<string, string> = { chart: 'gráfico', svg: 'ilustración', html: 'interfaz', mermaid: 'diagrama', openui: 'panel de resumen' };
-
-function VisualPlaceholder({ lang }: { lang: string }) {
-  return (
-    <div
-      role="status"
-      className="w-full overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"
-    >
-      <p className="border-b border-[var(--border-subtle)] px-4 py-2.5 text-sm text-[var(--text-muted)]">
-        Generando {VISUAL_LABELS[lang]}…
-      </p>
-      <div className="flex h-[188px] items-end gap-2 px-4 pb-4 pt-3.5 motion-safe:animate-pulse" aria-hidden="true">
-        {[45, 70, 55, 85, 40, 65].map((height, i) => (
-          <span
-            key={i}
-            className="flex-1 rounded-t-sm bg-[color:color-mix(in_srgb,var(--text-primary)_7%,transparent)]"
-            style={{ height: `${height}%` }}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
 
 const INLINE =
   /(`[^`\n]+`|~~[^~\n]+~~|\*\*(?:\*[^*\n]+\*|[^*\n])+\*\*|(?<![\p{L}\p{N}_])__[^_\n]+__(?![\p{L}\p{N}_])|\*[^*\n]+\*|(?<![\p{L}\p{N}_])_[^_\n]+_(?![\p{L}\p{N}_])|\[[^\]\n]+\](?:\((?:<[^>\n]+>|[^)\s]+)\)|\[[^\]\n]*\])|https:\/\/[^\s<>`]*[^\s<>`.,;:!?'")\]*_~]|(?<![\p{L}\p{N}_@./:-])(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+(?:com|net|org|tv|io|app|dev|ai|gg|vip|info|edu|gov|es|mx|ar|cl|pe|co|uk|de|fr)(?![\p{L}\p{N}_@-])(?:\/[^\s<>`]*[^\s<>`.,;:!?'")\]*_~])?)/gu;
@@ -276,7 +253,7 @@ function FittedTable({ table, stacked, cursor }: { table: ReactNode; stacked: ()
   );
 }
 
-function MarkdownPart({ text, streaming, references, columns, dashboards }: { text: string; streaming: boolean; dashboards?: boolean; references: ReadonlyMap<string, string>; columns: ReadonlyMap<string, string[]> }) {
+function MarkdownPart({ text, streaming, references, columns, dashboards, messageId, editingPending }: { text: string; streaming: boolean; editingPending: boolean; dashboards?: boolean; messageId?: number; references: ReadonlyMap<string, string>; columns: ReadonlyMap<string, string[]> }) {
   const onPreview = useContext(FilePreviewContext);
   const [expandedTable, setExpandedTable] = useState<number | null>(null);
   const renderInline = (value: string, key: string) => inline(value, key, onPreview, references);
@@ -415,16 +392,9 @@ function MarkdownPart({ text, streaming, references, columns, dashboards }: { te
               />
             );
           case 'code': {
-            if (block.lang === 'openui') {
-              const code = <MarkdownCodeBlock lang={block.lang} text={block.text} open={block.open} cursor={cursor} />;
-              if (!dashboards || (block.open && !streaming)) return <div key={key}>{code}</div>;
-              const loading = <VisualPlaceholder lang="openui" />;
-              if (block.open) return <div key={key}>{loading}</div>;
-              return <Suspense key={key} fallback={loading}>
-                <ErrorBoundary key={block.text} view="agent-openui" fallback={code}>
-                  <OpenUiDashboardView source={block.text} />
-                </ErrorBoundary>
-              </Suspense>;
+            if (isOpenUiLanguage(block.lang)) {
+              return <OpenUiBlock key={key} block={block} enabled={dashboards} streaming={streaming}
+                editingPending={editingPending} cursor={cursor} messageId={messageId} />;
             }
             const framed = !block.lang || !VISUAL_LABELS[block.lang];
             const pre = (
@@ -472,7 +442,7 @@ function MarkdownPart({ text, streaming, references, columns, dashboards }: { te
 
 const MemoMarkdownPart = memo(MarkdownPart);
 
-function MessageMarkdown({ text, streaming = false, dashboards }: { text: string; streaming?: boolean; dashboards?: boolean }) {
+function MessageMarkdown({ text, streaming = false, dashboards, messageId }: { text: string; streaming?: boolean; dashboards?: boolean; messageId?: number }) {
   const references = useMemo(() => referencesIn(text), [text]);
   const columns = useMemo(() => tableColumnsIn(text), [text]);
   const parts = splitMarkdownBlocks(text);
@@ -483,13 +453,15 @@ function MessageMarkdown({ text, streaming = false, dashboards }: { text: string
           <MemoMarkdownPart
             key={index}
             dashboards={dashboards}
+            messageId={messageId}
+            editingPending={streaming}
             text={part}
             references={part.includes('][') ? references : NO_REFERENCES}
             columns={part.includes('|') ? columns : NO_COLUMNS}
             streaming={streaming && index === parts.length - 1}
           />
         ))
-        : <MemoMarkdownPart dashboards={dashboards} text={text} references={references} columns={columns} streaming={streaming} />}
+        : <MemoMarkdownPart dashboards={dashboards} messageId={messageId} editingPending={streaming} text={text} references={references} columns={columns} streaming={streaming} />}
     </div>
   );
 }
