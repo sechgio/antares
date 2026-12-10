@@ -381,6 +381,11 @@ async function cancelTask(params = {}) {
     });
 }
 
+function assertManualRun(task) {
+  if (task.status === 'needs_input') throw validation('Responde a la pregunta pendiente antes de continuar el encargo');
+  if (task.trigger) throw validation('Usa Probar con muestra para ensayar una rutina por evento');
+}
+
 async function runTaskNow(params = {}) {
   const state = shared.state;
   const id = String(params.id || '');
@@ -392,8 +397,7 @@ async function runTaskNow(params = {}) {
     if (task.kind === 'queue') throw validation('Un encargo en cola se ejecuta en orden; no se puede adelantar');
     if (task.status === 'cancelled') throw validation('El encargo está cancelado');
     if (task.status === 'delivered') throw validation('El encargo ya se entregó');
-    if (task.status === 'needs_input') throw validation('Responde a la pregunta pendiente antes de continuar el encargo');
-    if (task.trigger) throw validation('Usa Probar con muestra para ensayar una rutina por evento');
+    assertManualRun(task);
     if (task.paused) throw validation('Reanuda el encargo antes de ejecutarlo');
     if (task.status === 'delivering')
       throw validation('El encargo ya se está entregando; espera a que termine o cancélalo');
