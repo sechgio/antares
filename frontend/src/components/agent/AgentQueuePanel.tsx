@@ -6,6 +6,7 @@ import type {
 import Button from '../ui/Button';
 import { STOP_EFFECT_LABELS } from './ScheduledTaskHistory';
 import Textarea from '../ui/Textarea';
+import PortableWorkflowDraft from './PortableWorkflowDraft';
 
 export interface AgentQueueGroup {
   sessionId: string;
@@ -182,6 +183,9 @@ export default function AgentQueuePanel({ groups, sessions, busy, onToggle, onCa
                     {canScheduleTrial(task) && onScheduleTrial && (
                       <Button variant="ghost" size="sm" disabled={busy !== null}
                         onClick={() => onScheduleTrial(task)}>Programar rutina</Button>
+                    )}
+                    {canScheduleTrial(task) && !task.procedure_trial?.id?.startsWith('portable-workflow:') && (
+                      <PortableWorkflowDraft trial={task} disabled={busy !== null} />
                     )}
                     {task.status === 'needs_input' && (
                       <TaskReplyBox question={task.question} busy={busy !== null}

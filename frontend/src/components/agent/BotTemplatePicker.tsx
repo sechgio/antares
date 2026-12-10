@@ -3,13 +3,17 @@ import Button from '../ui/Button';
 import Input from '../ui/Input';
 import { BotAvatar } from './AgentAvatar';
 import { BOT_TEMPLATES, type BotTemplate } from './botTemplates';
+import type { AgentProfile } from '../../api/agentApi';
+import { PortableWorkflowImport } from './PortableWorkflowTemplate';
 
 export default function BotTemplatePicker({
   onPick,
   onBack,
+  onImported,
 }: {
   onPick: (template: BotTemplate) => void;
   onBack: () => void;
+  onImported: (profile: AgentProfile) => void;
 }) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState('');
@@ -60,6 +64,7 @@ export default function BotTemplatePicker({
             </p>
           )}
         </div>
+        <PortableWorkflowImport onImported={onImported} />
       </div>
       <footer className="flex shrink-0 justify-end gap-2 px-5 pb-5 pt-3">
         <Button size="sm" variant="ghost" onClick={onBack}>

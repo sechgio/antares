@@ -405,3 +405,16 @@ it('avisa al guardar que los cambios se aplican a conversaciones nuevas', async 
     message: 'Agente actualizado. Los cambios se aplicarán a conversaciones nuevas.', type: 'success',
   });
 });
+
+it('solo importa un flujo portable cuando el usuario confirma la importación', async () => {
+  const install = vi.spyOn(agentApi, 'agentTemplateImport').mockResolvedValue({ profile: saved });
+  const onSaved = vi.fn();
+  render(<AgentEditor profile={null} onClose={vi.fn()} onSaved={onSaved} onDeleted={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Plantillas' }));
+  fireEvent.click(screen.getByText('Importar flujo portable'));
+  fireEvent.click(screen.getByRole('button', { name: 'Cargar ejemplo' }));
+  expect(install).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Importar sin activar' })); });
+  expect(install).toHaveBeenCalledWith(expect.objectContaining({ format: 'antares-agent-template/v3' }));
+  expect(onSaved).toHaveBeenCalledWith(saved);
+});

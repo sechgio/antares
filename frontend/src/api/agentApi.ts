@@ -138,7 +138,17 @@ export interface AgentProactiveNotice {
   at: number;
 }
 
+export interface AgentWorkflowTemplate {
+  version: number;
+  title: string;
+  dependencies: { key: string; kind: 'file' | 'connector' | 'input'; label: string }[];
+  steps: string[];
+  sample: string;
+  criterion: string;
+}
+
 export interface AgentProfile {
+  workflow_template?: AgentWorkflowTemplate;
   routine_template?: 'field_report';
   id: string;
   name: string;
@@ -878,6 +888,10 @@ export const agentApi = {
     _invoke<{ panel: AgentPanel; message: string }>('agent_panel_respond', { session_id, panel_id, response }),
 
   agentProfilesList: () => _invoke<{ profiles: AgentProfile[]; accepted_proposals?: Record<string, string> }>('agent_profiles_list'),
+
+  agentTemplateImport: (template: unknown) => _invoke<{ profile: AgentProfile }>('agent_template_import', { template }),
+
+  agentTemplateExport: (id: string) => _invoke<{ template: unknown }>('agent_template_export', { id }),
   agentUsageList: () => _invoke<{ rows: AgentDailyUsage[] }>('agent_usage_list'),
 
   agentProfileSave: (p: { routine_template?: AgentProfile['routine_template']; id?: string; proposal_id?: string; name: string; color?: string; mascot?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; house_rules?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; daily_usd?: number | null; proactive?: AgentProactiveSettings; max_routines?: number | null; routine_min_minutes?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: AgentModelRef | null; fallback_models?: AgentModelRef[]; internal_model?: AgentModelRef | null }) =>
