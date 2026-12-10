@@ -1,3 +1,4 @@
+import { OpenUiEditHistory, editHistoryFor } from './openUiEditHistory';
 import { startTransition, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { ArrowDown } from 'lucide-react';
 import {
@@ -256,7 +257,7 @@ export function AgentTranscript({
     );
   }, [showsContent, sessionId, listRef]);
   return (
-    <>
+    <OpenUiEditHistory.Provider value={editHistoryFor(loaded, earlier?.messages, messages)}>
       {session && earlier && (
         <div className="agent-return-latest mx-auto flex w-full justify-end px-4">
           <Button size="sm" variant="ghost" onClick={jumpToEnd}>
@@ -457,6 +458,6 @@ export function AgentTranscript({
       <div role="status" aria-label="Avisos del agente" aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement && <span key={announcement.key}>{announcement.text}</span>}
       </div>
-    </>
+    </OpenUiEditHistory.Provider>
   );
 }

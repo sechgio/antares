@@ -217,3 +217,24 @@ it('permite ver el dato exacto de un gráfico sin depender del puntero', async (
   expect(chart.getByRole('table')).not.toHaveClass('sr-only');
   expect(chart.getByRole('cell', { name: '102345.678' })).toBeVisible();
 });
+
+it('conserva el original mientras llega el parche y muestra la revisión solo al terminar', async () => {
+  const { OpenUiEditHistory } = await import('./openUiEditHistory');
+  const patch =
+    '\x60\x60\x60openui-edit\nbase = "Avance de obra", revision = 1\nwidget_1 = Metric("Listos", "3 de 3")\n\x60\x60\x60\n\nCambio preparado.';
+  const original = { id: 1, role: 'assistant' as const, ts: 1, content: fenced(board) };
+  const edit = { id: 2, role: 'assistant' as const, ts: 2, content: patch };
+  const chat = (partial: boolean) => (
+    <OpenUiEditHistory.Provider value={[original, { ...edit, partial }]}>
+      <MessageMarkdown dashboards text={original.content} messageId={original.id} />
+      <MessageMarkdown dashboards text={edit.content} messageId={edit.id} streaming={partial} />
+    </OpenUiEditHistory.Provider>
+  );
+  const { rerender } = render(chat(true));
+  expect(await screen.findByText('2 de 3')).toBeVisible();
+  expect(screen.queryByText('3 de 3')).toBeNull();
+  rerender(chat(false));
+  expect(await screen.findByText('3 de 3')).toBeVisible();
+  expect(screen.getByText('2 de 3')).toBeVisible();
+  expect(screen.getAllByText('Norte')).toHaveLength(2);
+});

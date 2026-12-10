@@ -601,11 +601,11 @@ function liveActivity(entries: ActivityEntry[], planStep: string | null, status:
   return liveStatus(workingPhrase('working'), planStep, status);
 }
 
-function AssistantBubble({ text, streaming = false, options }: { text: string; streaming?: boolean; options?: ReactNode }) {
+function AssistantBubble({ text, streaming = false, options, messageId }: { text: string; streaming?: boolean; options?: ReactNode; messageId?: number }) {
   return (
     <div className="agent-answer-row group/answer min-w-0">
       <div className="agent-message-answer min-w-0 text-base leading-relaxed text-[var(--text-primary)]">
-        <MessageMarkdown text={text} streaming={streaming} dashboards />
+        <MessageMarkdown text={text} streaming={streaming} dashboards messageId={messageId} />
       </div>
       <div className="agent-answer-actions flex min-h-6 items-center gap-1">
         {!streaming && <><CopyButton text={text} className="agent-answer-copy shrink-0" />{options}</>}
@@ -970,7 +970,7 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
     <div className={`agent-trace-in agent-turn group min-w-0 ${compact ? 'agent-turn--compact space-y-1' : 'space-y-2'}`} role="group" aria-label={agent?.name ?? 'Agente'}>
       {compact && messages.map((message, index) => (
         <Fragment key={index}>
-          {message.content?.trim() && <AssistantBubble text={message.content} streaming={!!message.partial} options={message === answer ? options : undefined} />}
+          {message.content?.trim() && <AssistantBubble text={message.content} messageId={message.id} streaming={!!message.partial} options={message === answer ? options : undefined} />}
           {sessionId && onPanelRespond && panelEntries.filter((panel) => message.tool_calls?.some((call) => call.id === panel.call_id))
             .map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
         </Fragment>
@@ -986,7 +986,7 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
           <MailDraftContent draft={draft} />
         </section>
       ))}
-      {!compact && answer && <AssistantBubble text={answer.content} streaming={!!answer.partial} options={options} />}
+      {!compact && answer && <AssistantBubble text={answer.content} messageId={answer.id} streaming={!!answer.partial} options={options} />}
       {onOpenModule && [...connectionIssues.values()].map(({ provider, error, action }) => (
         <div key={provider} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2">
           <p className="min-w-0 break-words text-base text-[var(--text-secondary)]">{error}</p>

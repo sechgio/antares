@@ -17,7 +17,7 @@ export type DashboardWidget =
   | { kind: 'chart'; spec: ChartSpec; unit: string };
 export type PrototypeScreen = { title: string; widgets: DashboardWidget[]; choices: string[] };
 
-type Dashboard = { title: string } & (
+export type Dashboard = { title: string } & (
   | { kind: 'widgets'; widgets: DashboardWidget[] }
   | { kind: 'dataset'; dataset: DashboardDataset }
   | { kind: 'prototype'; screens: PrototypeScreen[] }
