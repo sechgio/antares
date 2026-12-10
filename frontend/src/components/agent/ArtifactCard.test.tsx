@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { agentApi, type AgentArtifact } from '../../api/agentApi';
 import ArtifactCard, { ArtifactList } from './ArtifactCard';
 import QuestionCard from './QuestionCard';
@@ -11,6 +11,7 @@ const artifact: AgentArtifact = { id: 'a1', family: 'canvas', template_id: 'doc1
   files: [{ name: 'Informe.pdf', sha256: 'hash', pages: 2, mime: 'application/pdf', size: 2048 }] };
 
 beforeEach(() => { vi.restoreAllMocks(); addToast.mockClear(); document.documentElement.removeAttribute('data-theme'); });
+afterEach(() => vi.unstubAllGlobals());
 
 it('abre en el navegador la revisión del PDF seleccionado', async () => {
   const action = vi.spyOn(agentApi, 'agentArtifactAction').mockResolvedValue({ opened: true });
@@ -122,6 +123,13 @@ it('abre una página con su conversación y revisión sin acciones de PDF', asyn
 });
 
 it('muestra una miniatura aislada y actualiza su revisión y apariencia', async () => {
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private callback: IntersectionObserverCallback) {}
+    observe(target: Element) {
+      this.callback([{ isIntersecting: true, target } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+    }
+    disconnect() {}
+  });
   const action = vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) => ({
     html: `<h1>${params.sha256} ${params.color_scheme}</h1>`,
   }));

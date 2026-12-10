@@ -1109,6 +1109,17 @@ it('pregunta por la acción concreta y permite rechazarla o aprobarla', () => {
   expect(screen.getByRole('button', { name: 'Permitir esta acción' })).toBeDisabled();
 });
 
+it('mantiene las acciones del turno fuera del contenido y no las ofrece durante streaming', async () => {
+  const { rerender } = render(<AssistantTurn messages={[{ role: 'assistant', content: 'Resumen del agente', ts: 1, partial: true }]} />);
+  const response = screen.getByText('Resumen del agente', { exact: false }).closest('.agent-answer-row')!;
+  const actions = response.querySelector('.agent-answer-actions')!;
+  expect(actions).toBeEmptyDOMElement();
+  expect(screen.queryByRole('button', { name: 'Copiar respuesta' })).toBeNull();
+  rerender(<AssistantTurn messages={[{ role: 'assistant', content: 'Resumen del agente', ts: 1 }]} />);
+  expect(actions).toContainElement(screen.getByRole('button', { name: 'Copiar respuesta' }));
+  expect(response.querySelector('.agent-message-answer')).not.toContainElement(actions);
+});
+
 const panelTurn: AgentMessage[] = [{ role: 'assistant', content: 'Elige una opción', ts: 1, tool_calls: [
   { id: 'show', name: 'panel_show', params: {}, gated: false, status: 'done', result: '{"panel":{"id":"p1","type":"choice"}}' },
 ] }];
@@ -1226,6 +1237,31 @@ it('envía un formulario con sus valores y lo deshabilita tras la respuesta', as
   expect(within(answered).queryByRole('button', { name: 'Enviar orden' })).toBeNull();
   expect(within(answered).getByText('Zona').nextSibling).toHaveTextContent('Norte');
   expect(within(answered).getByText('Urgente').nextSibling).toHaveTextContent('Sí');
+});
+
+it('no reenvía el formulario mientras está en curso y conserva el borrador si sigue abierto', async () => {
+  const fields = [{ name: 'sector', label: 'Sector', type: 'select', required: true, options: ['Norte', 'Sur'] },
+    { name: 'importe', label: 'Importe', type: 'number', required: true }];
+  const panel = makePanel('form', { title: 'Cerrar orden', fields }, { id: 'p-envio-pendiente' });
+  let release!: () => void;
+  const respond = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
+  const { unmount } = renderPanel(panel, respond);
+  const form = screen.getByRole('form', { name: 'Cerrar orden' });
+  fireEvent.submit(form);
+  expect(respond).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole('combobox', { name: /Sector/ }), { target: { value: 'Sur' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: /Importe/ }), { target: { value: '12.5' } });
+  expect(screen.getByText('2 de 2 obligatorios')).toBeVisible();
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  expect(respond).toHaveBeenCalledTimes(1);
+  expect(respond).toHaveBeenCalledWith(expect.objectContaining({ id: panel.id }), { values: { sector: 'Sur', importe: 12.5 } });
+  release();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Enviar' })).toBeEnabled());
+  unmount();
+  renderPanel(panel, respond);
+  expect(screen.getByRole('combobox', { name: /Sector/ })).toHaveValue('Sur');
+  expect(screen.getByRole('spinbutton', { name: /Importe/ })).toHaveValue(12.5);
 });
 
 it('filtra las filas de un panel table', () => {

@@ -11,8 +11,9 @@ import { httpsSource, NO_REFERENCES, referencesIn } from './markdownSyntax';
 import { parseBlocks, splitMarkdownBlocks, visibleBlocks } from './markdownBlocks';
 import { FilePreviewContext, localPreviewResource } from './filePreviewContext';
 
+const OpenUiDashboardView = lazy(() => import('./OpenUiDashboardView'));
 const ChatVisual = lazy(() => import('./ChatVisual'));
-const VISUAL_LABELS: Record<string, string> = { chart: 'gráfico', svg: 'ilustración', html: 'interfaz', mermaid: 'diagrama' };
+const VISUAL_LABELS: Record<string, string> = { chart: 'gráfico', svg: 'ilustración', html: 'interfaz', mermaid: 'diagrama', openui: 'panel de resumen' };
 
 function VisualPlaceholder({ lang }: { lang: string }) {
   return (
@@ -275,7 +276,7 @@ function FittedTable({ table, stacked, cursor }: { table: ReactNode; stacked: ()
   );
 }
 
-function MarkdownPart({ text, streaming, references, columns }: { text: string; streaming: boolean; references: ReadonlyMap<string, string>; columns: ReadonlyMap<string, string[]> }) {
+function MarkdownPart({ text, streaming, references, columns, dashboards }: { text: string; streaming: boolean; dashboards?: boolean; references: ReadonlyMap<string, string>; columns: ReadonlyMap<string, string[]> }) {
   const onPreview = useContext(FilePreviewContext);
   const [expandedTable, setExpandedTable] = useState<number | null>(null);
   const renderInline = (value: string, key: string) => inline(value, key, onPreview, references);
@@ -414,6 +415,17 @@ function MarkdownPart({ text, streaming, references, columns }: { text: string; 
               />
             );
           case 'code': {
+            if (block.lang === 'openui') {
+              const code = <MarkdownCodeBlock lang={block.lang} text={block.text} open={block.open} cursor={cursor} />;
+              if (!dashboards || (block.open && !streaming)) return <div key={key}>{code}</div>;
+              const loading = <VisualPlaceholder lang="openui" />;
+              if (block.open) return <div key={key}>{loading}</div>;
+              return <Suspense key={key} fallback={loading}>
+                <ErrorBoundary key={block.text} view="agent-openui" fallback={code}>
+                  <OpenUiDashboardView source={block.text} />
+                </ErrorBoundary>
+              </Suspense>;
+            }
             const framed = !block.lang || !VISUAL_LABELS[block.lang];
             const pre = (
               <pre
@@ -460,7 +472,7 @@ function MarkdownPart({ text, streaming, references, columns }: { text: string; 
 
 const MemoMarkdownPart = memo(MarkdownPart);
 
-function MessageMarkdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
+function MessageMarkdown({ text, streaming = false, dashboards }: { text: string; streaming?: boolean; dashboards?: boolean }) {
   const references = useMemo(() => referencesIn(text), [text]);
   const columns = useMemo(() => tableColumnsIn(text), [text]);
   const parts = splitMarkdownBlocks(text);
@@ -470,13 +482,14 @@ function MessageMarkdown({ text, streaming = false }: { text: string; streaming?
         ? parts.map((part, index) => (
           <MemoMarkdownPart
             key={index}
+            dashboards={dashboards}
             text={part}
             references={part.includes('][') ? references : NO_REFERENCES}
             columns={part.includes('|') ? columns : NO_COLUMNS}
             streaming={streaming && index === parts.length - 1}
           />
         ))
-        : <MemoMarkdownPart text={text} references={references} columns={columns} streaming={streaming} />}
+        : <MemoMarkdownPart dashboards={dashboards} text={text} references={references} columns={columns} streaming={streaming} />}
     </div>
   );
 }

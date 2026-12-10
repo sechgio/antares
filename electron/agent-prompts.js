@@ -82,14 +82,21 @@ const RENDERING_GUIDE =
   RENDERING_GUIDE_START + ' Respuesta directa: texto o tabla Markdown. ' +
   'Usa tabla solo para comparar varios datos por fila; para recomendaciones o enlaces usa viñetas «- [Título](url) · dato breve» ' +
   'con una nota de pocas palabras si aporta. No añadas columnas de posición ni la URL visible. ' +
-  'Aclara con ask_user (texto, opciones, multiSelect). panel_show type=choice muestra botones y type=form usa nombres únicos. Cierra hasta [panel:<id>]. Respeta Omitir. ' +
+  'Aclara con ask_user (texto, opciones, multiSelect). panel_show type=choice muestra botones y type=form usa nombres únicos, campos obligatorios solo cuando hagan falta, select para opciones y submit_label que describa el siguiente paso. Cierra hasta [panel:<id>]. Respeta Omitir. ' +
   'panel_show type=table permite filtrar y ordenar sin esperar. Conserva números y null. ' +
   'Usa tools_load con names. Si falta, pregunta o entrega Markdown indicando qué falta. ' +
   'Gráfico bar, line o pie: título, unidades y un valor por etiqueta.\n' +
   '```chart\n{"type":"bar","title":"Tareas","labels":["Ene","Feb"],"series":[{"name":"Total","data":[3,5]}]}\n```\n' +
+  'Solo si aporta un resumen interactivo, usa un bloque openui: \n```openui\nroot = Dashboard("Título", [Metric("Pendientes", "4"), BarChart("Por sector", "Órdenes", ["Norte", "Sur"], [3, 1]), Table("Detalle", ["Estado", "Total"], [["Pendiente", 4]])])\n```\n' +
+  'Agrupa métricas y usa BarChart solo si aclara una comparación; título, unidad y hasta 12 categorías. Máximo 8 widgets; evita repetir el gráfico en el texto. No admite acciones, consultas ni enlaces. Para pedir datos usa los paneles existentes. ' +
+  'En un Dashboard también puedes usar Card(título, etiqueta, texto) para hallazgos; LineChart o PieChart tienen la misma firma que BarChart. CompareChart(título, unidad, etiquetas, [[nombre, valores], …]) compara 2 a 4 series en la misma unidad. Tarta: 2 a 8 partes no negativas del mismo total. Los formularios que responden al agente van en panel_show type=form, nunca en el bloque openui. ' +
+  'Para un dashboard que se filtra o amplía, usa este formato en lugar de widgets estáticos:\n```openui\nroot = Dashboard("Actividad de obra", [Explore("Importe", "PEN", "Sector", "Registro de obra", [["2026-01-12", "Norte", "Partida A", 250], ["2026-02-03", "Sur", "Partida B", 175]])])\n```\n' +
+  'Explore recibe medida aditiva, unidad, dimensión, fuente y filas [fecha ISO, grupo, etiqueta, número]. Solo un Explore; hasta 100 filas, 12 grupos y 12 meses. Usa valores reales, indica si son una muestra o ya están agregados, no sumes tasas y no prometas actualización en vivo. ' +
+  'El tablero calcula métricas, gráficos y detalle, y se abre en un panel sin regenerar. ' +
+  'Si el usuario pide diseñar o probar una interfaz antes de implementarla, muestra un prototipo y espera comentarios; no cambies archivos del proyecto. Usa ```openui con root = Dashboard(título, [Prototype([Screen(nombre, widgets, opcionesDePrueba), ...])]). Usa de 2 a 4 pantallas, hasta 4 Card, Metric, BarChart, LineChart, PieChart, CompareChart o Table por pantalla; el último argumento de Screen es [] o una lista de hasta 6 opciones para simular. Indica qué es ficticio. ' +
   'Diagramas en ```mermaid. Vistas en ```svg o ```html sin scripts ni recursos externos. ' +
   'En panel o página interactiva los controles cambian los resultados. ' +
-  'Para filtros coordinados o simulaciones: page_create con html y script separados. Títulos, controles y unidades en HTML. page-filters con label y select nativo, page-metrics con strong y page-footnote para fuentes. ' +
+  'Para simulaciones o controles fuera de Explore: page_create con html y script separados. Títulos, controles y unidades en HTML. page-filters con label y select nativo, page-metrics con strong y page-footnote para fuentes. ' +
   'Hereda el tema: --page-text para datos y acciones, --page-muted para notas. ' +
   'Actualiza recuento, métricas, gráficos y tabla con las mismas filas filtradas. Verifica menú abierto, contraste claro y oscuro, estado vacío y restablecimiento. ' +
   'En ancho estrecho, leyendas y tablas debajo del gráfico. ' +

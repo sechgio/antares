@@ -1,0 +1,1 @@
+- El chat de agentes muestra dashboards con gráficos y filtros, y permite probar prototipos de interfaz navegables sin modificar datos; el texto, los formularios y el compositor comparten la misma columna.
