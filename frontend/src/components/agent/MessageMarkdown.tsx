@@ -8,35 +8,11 @@ import MarkdownLink, { bareUrlLabel } from './MarkdownLink';
 import { TablePanel } from './PanelRenderer';
 import ErrorBoundary from '../ui/ErrorBoundary';
 import { httpsSource, NO_REFERENCES, referencesIn } from './markdownSyntax';
-import { parseBlocks, splitMarkdownBlocks, visibleBlocks, type Block } from './markdownBlocks';
+import { parseBlocks, splitMarkdownBlocks, visibleBlocks } from './markdownBlocks';
+import { isOpenUiLanguage, OpenUiBlock, VisualPlaceholder, VISUAL_LABELS } from './markdownVisuals';
 import { FilePreviewContext, localPreviewResource } from './filePreviewContext';
 
-const OpenUiEditView = lazy(() => import('./OpenUiEditView'));
-const OpenUiDashboardView = lazy(() => import('./OpenUiDashboardView'));
 const ChatVisual = lazy(() => import('./ChatVisual'));
-const VISUAL_LABELS: Record<string, string> = { chart: 'gráfico', svg: 'ilustración', html: 'interfaz', mermaid: 'diagrama', openui: 'panel de resumen', 'openui-edit': 'cambio de interfaz' };
-
-function VisualPlaceholder({ lang }: { lang: string }) {
-  return (
-    <div
-      role="status"
-      className="w-full overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"
-    >
-      <p className="border-b border-[var(--border-subtle)] px-4 py-2.5 text-sm text-[var(--text-muted)]">
-        Generando {VISUAL_LABELS[lang]}…
-      </p>
-      <div className="flex h-[188px] items-end gap-2 px-4 pb-4 pt-3.5 motion-safe:animate-pulse" aria-hidden="true">
-        {[45, 70, 55, 85, 40, 65].map((height, i) => (
-          <span
-            key={i}
-            className="flex-1 rounded-t-sm bg-[color:color-mix(in_srgb,var(--text-primary)_7%,transparent)]"
-            style={{ height: `${height}%` }}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
 
 const INLINE =
   /(`[^`\n]+`|~~[^~\n]+~~|\*\*(?:\*[^*\n]+\*|[^*\n])+\*\*|(?<![\p{L}\p{N}_])__[^_\n]+__(?![\p{L}\p{N}_])|\*[^*\n]+\*|(?<![\p{L}\p{N}_])_[^_\n]+_(?![\p{L}\p{N}_])|\[[^\]\n]+\](?:\((?:<[^>\n]+>|[^)\s]+)\)|\[[^\]\n]*\])|https:\/\/[^\s<>`]*[^\s<>`.,;:!?'")\]*_~]|(?<![\p{L}\p{N}_@./:-])(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+(?:com|net|org|tv|io|app|dev|ai|gg|vip|info|edu|gov|es|mx|ar|cl|pe|co|uk|de|fr)(?![\p{L}\p{N}_@-])(?:\/[^\s<>`]*[^\s<>`.,;:!?'")\]*_~])?)/gu;
@@ -275,26 +251,6 @@ function FittedTable({ table, stacked, cursor }: { table: ReactNode; stacked: ()
       {cursor}
     </div>
   );
-}
-
-function isOpenUiLanguage(lang?: string) {
-  return lang === 'openui' || lang === 'openui-edit';
-}
-
-function OpenUiBlock({ block, enabled, streaming, editingPending, cursor, messageId }: {
-  block: Extract<Block, { kind: 'code' }>; enabled?: boolean; streaming: boolean;
-  editingPending: boolean; cursor: ReactNode; messageId?: number;
-}) {
-  const code = <MarkdownCodeBlock lang={block.lang} text={block.text} open={block.open} cursor={cursor} />;
-  if (!enabled || (block.open && !streaming && !editingPending)) return code;
-  const editing = block.lang === 'openui-edit';
-  const loading = <VisualPlaceholder lang={editing ? 'openui-edit' : 'openui'} />;
-  if (block.open || (editing && editingPending)) return loading;
-  return <Suspense fallback={loading}>
-    <ErrorBoundary key={block.text} view="agent-openui" fallback={code}>
-      {editing ? <OpenUiEditView source={block.text} messageId={messageId} /> : <OpenUiDashboardView source={block.text} />}
-    </ErrorBoundary>
-  </Suspense>;
 }
 
 function MarkdownPart({ text, streaming, references, columns, dashboards, messageId, editingPending }: { text: string; streaming: boolean; editingPending: boolean; dashboards?: boolean; messageId?: number; references: ReadonlyMap<string, string>; columns: ReadonlyMap<string, string[]> }) {

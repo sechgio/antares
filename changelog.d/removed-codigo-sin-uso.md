@@ -1,1 +1,0 @@
-- Se eliminó código interno sin uso y se redujo la duplicación en Canvas, los informes, la navegación y el empaquetado.
