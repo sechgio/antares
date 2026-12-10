@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { ChartSpec } from '../../../../shared/chart-spec.js';
 import { DataTable, PeleChart } from './ChatChart';
 
@@ -17,11 +17,24 @@ function plotSpec(spec: ChartSpec): ChartSpec {
 
 export default function OpenUiDashboardChart({ spec }: { spec: ChartSpec }) {
   // The surrounding region provides the visible heading; keep it in the accessible data table.
+  const [values, setValues] = useState(false);
+  const valuesId = useId();
   const plot = useMemo(() => plotSpec(spec), [spec]);
   return (
     <>
       <PeleChart spec={plot} config={spec.series.length > 1 ? MULTI_SERIES_PLOT : DASHBOARD_PLOT} />
-      <DataTable spec={spec} />
+      <button
+        type="button"
+        className="agent-openui__values-toggle"
+        aria-expanded={values}
+        aria-controls={valuesId}
+        onClick={() => setValues(!values)}
+      >
+        {values ? 'Ocultar valores' : 'Ver valores'}
+      </button>
+      <div id={valuesId} className={values ? 'agent-panel__table' : undefined}>
+        <DataTable spec={spec} visible={values} />
+      </div>
     </>
   );
 }

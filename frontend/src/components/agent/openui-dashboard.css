@@ -347,3 +347,35 @@ html[data-theme='light'] .agent-openui__filters :is(input, select) {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.3rem), 1fr));
   }
 }
+
+.agent-openui__prototype {
+  display: grid;
+  gap: var(--openui-gap);
+  padding: var(--openui-pad);
+}
+.agent-openui__preview {
+  width: 100%;
+  margin-inline: auto;
+}
+.agent-openui__preview[data-narrow='true'] {
+  max-width: 23rem;
+}
+.agent-openui__preview > .agent-openui__filters {
+  padding: 0 var(--openui-pad) var(--openui-pad);
+}
+.agent-openui__prototype button[aria-pressed='true'] {
+  border-color: var(--accent-primary);
+  color: var(--accent-text);
+}
+.agent-openui__values-toggle {
+  margin-top: 4px;
+  padding: 4px 6px;
+  color: var(--accent-text);
+  font-size: var(--font-size-xs);
+}
+.agent-openui__values-toggle:focus-visible {
+  outline: 2px solid var(--accent-primary);
+}
+.agent-openui__chart > .agent-panel__table {
+  margin-top: 4px;
+}

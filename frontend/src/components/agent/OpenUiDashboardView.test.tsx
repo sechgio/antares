@@ -176,3 +176,44 @@ it('pagina todas las filas dentro del panel amplio sin abrir otro diálogo', asy
   expect(panel.getByText('Fila 55')).toBeVisible();
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
 });
+
+const prototype =
+  'root = Dashboard("Borrador de órdenes", [Prototype([Screen("Resumen", [Metric("Abiertas", "3")], []), Screen("Revisión", [Card("Orden 12", "Ejemplo", "Decide el estado")], ["Aprobar", "Devolver"])])])';
+
+it('navega y simula un prototipo local sin afectar el chat ni la aplicación', async () => {
+  render(<MessageMarkdown dashboards text={fenced(prototype)} />);
+  const chat = within(await screen.findByRole('region', { name: 'Borrador de órdenes' }));
+  expect(chat.getByText('Abiertas')).toBeVisible();
+  fireEvent.click(chat.getByRole('button', { name: 'Revisión' }));
+  expect(chat.queryByText('Abiertas')).toBeNull();
+  expect(chat.getByText('Orden 12')).toBeVisible();
+  fireEvent.change(chat.getByLabelText('Opción de prueba'), { target: { value: 'Aprobar' } });
+  fireEvent.click(chat.getByRole('button', { name: 'Simular' }));
+  expect(chat.getByRole('status')).toHaveTextContent('Aprobar. No se guardaron cambios');
+  fireEvent.click(chat.getByRole('button', { name: 'Vista estrecha' }));
+  expect(chat.getByRole('region', { name: 'Revisión' })).toHaveAttribute('data-narrow', 'true');
+  fireEvent.click(chat.getByRole('button', { name: 'Abrir panel' }));
+  expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revisión' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});
+
+it('rechaza pantallas duplicadas y no admite prototipos recursivos', () => {
+  expect(parseOpenUiDashboard(prototype.replace('"Revisión"', '"Resumen"'))).toBeNull();
+  expect(parseOpenUiDashboard(prototype.replace('Metric("Abiertas", "3")', 'Prototype([])'))).toBeNull();
+});
+
+it('permite ver el dato exacto de un gráfico sin depender del puntero', async () => {
+  render(
+    <MessageMarkdown
+      dashboards
+      text={fenced('root = Dashboard("X", [BarChart("Total", "PEN", ["Ene"], [102345.678])])')}
+    />,
+  );
+  const chart = within(await screen.findByRole('region', { name: 'Total' }));
+  fireEvent.click(await chart.findByRole('button', { name: 'Ver valores' }));
+  expect(chart.getByRole('button', { name: 'Ocultar valores' })).toHaveAttribute('aria-expanded', 'true');
+  expect(chart.getByRole('table')).not.toHaveClass('sr-only');
+  expect(chart.getByRole('cell', { name: '102345.678' })).toBeVisible();
+});

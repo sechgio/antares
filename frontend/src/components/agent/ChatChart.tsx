@@ -222,9 +222,9 @@ export function PeleChart({ spec, config }: { spec: ChartSpec; config?: PeleConf
   );
 }
 
-export function DataTable({ spec }: { spec: ChartSpec }) {
+export function DataTable({ spec, visible = false }: { spec: ChartSpec; visible?: boolean }) {
   return (
-    <table className="sr-only">
+    <table className={visible ? undefined : "sr-only"}>
       <caption>{spec.title || 'Datos del gráfico'}</caption>
       <thead>
         <tr>
@@ -241,7 +241,7 @@ export function DataTable({ spec }: { spec: ChartSpec }) {
           <tr key={i}>
             <th scope="row">{label}</th>
             {spec.series.map((s, si) => (
-              <td key={si}>{format(s.data[i])}</td>
+              <td key={si}>{visible ? String(s.data[i]) : format(s.data[i])}</td>
             ))}
           </tr>
         ))}

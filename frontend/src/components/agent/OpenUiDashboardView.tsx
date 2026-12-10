@@ -5,6 +5,7 @@ import { parseOpenUiDashboard } from './openUiDashboard';
 import Button from '../ui/Button';
 import { DialogSurface } from '../ui/Dialog';
 import OpenUiDashboardExplore from './OpenUiDashboardExplore';
+import OpenUiPrototype from './OpenUiPrototype';
 import { OpenUiDashboardTiles } from './OpenUiDashboardTiles';
 import { NO_DASHBOARD_FILTERS } from './dashboardDataset';
 import './openui-dashboard.css';
@@ -13,11 +14,18 @@ const OpenUiDashboardView = memo(function OpenUiDashboardView({ source }: { sour
   const dashboard = useMemo(() => parseOpenUiDashboard(source), [source]);
   const [panelHeight, setPanelHeight] = useState(0);
   const surfaceRef = useRef<HTMLElement>(null);
+  const [screen, setScreen] = useState(0);
   const [filters, setFilters] = useState(NO_DASHBOARD_FILTERS);
   const titleId = useId();
   const close = useCallback(() => setPanelHeight(0), []);
   if (!dashboard) return <MarkdownCodeBlock lang="openui" text={source} />;
 
+  const subtitle =
+    dashboard.kind === 'prototype'
+      ? 'Prototipo interactivo'
+      : dashboard.kind === 'dataset'
+        ? 'Dashboard explorable'
+        : 'Resumen interactivo';
   const content =
     dashboard.kind === 'dataset' ? (
       <OpenUiDashboardExplore
@@ -25,6 +33,14 @@ const OpenUiDashboardView = memo(function OpenUiDashboardView({ source }: { sour
         filters={filters}
         setFilters={setFilters}
         expanded={panelHeight > 0}
+      />
+    ) : dashboard.kind === 'prototype' ? (
+      <OpenUiPrototype
+        screens={dashboard.screens}
+        screen={screen}
+        setScreen={setScreen}
+        expanded={panelHeight > 0}
+        source={source}
       />
     ) : (
       <OpenUiDashboardTiles widgets={dashboard.widgets} expanded={panelHeight > 0} />
@@ -41,7 +57,7 @@ const OpenUiDashboardView = memo(function OpenUiDashboardView({ source }: { sour
           <LayoutDashboard size={17} />
         </span>
         <div>
-          <p>{dashboard.kind === 'dataset' ? 'Dashboard explorable' : 'Resumen interactivo'}</p>
+          <p>{subtitle}</p>
           <h3>{dashboard.title}</h3>
         </div>
         <Button
@@ -62,7 +78,7 @@ const OpenUiDashboardView = memo(function OpenUiDashboardView({ source }: { sour
                 <LayoutDashboard size={17} />
               </span>
               <div>
-                <p>Panel de análisis</p>
+                <p>{dashboard.kind === 'prototype' ? subtitle : 'Panel de análisis'}</p>
                 <h3 id={titleId}>{dashboard.title}</h3>
               </div>
               <Button className="agent-openui__expand" variant="ghost" size="sm" onClick={close}>

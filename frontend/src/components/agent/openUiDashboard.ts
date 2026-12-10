@@ -15,9 +15,12 @@ export type DashboardWidget =
   | { kind: 'card'; title: string; eyebrow: string; body: string }
   | { kind: 'table'; props: TablePanelProps }
   | { kind: 'chart'; spec: ChartSpec; unit: string };
+export type PrototypeScreen = { title: string; widgets: DashboardWidget[]; choices: string[] };
+
 type Dashboard = { title: string } & (
   | { kind: 'widgets'; widgets: DashboardWidget[] }
   | { kind: 'dataset'; dataset: DashboardDataset }
+  | { kind: 'prototype'; screens: PrototypeScreen[] }
 );
 
 const component = (props: Record<string, string>) => ({
@@ -29,6 +32,8 @@ const singleSeries = component({ ...chartProps, values: 'array' });
 const schema: LibraryJSONSchema = {
   $defs: {
     Dashboard: component({ title: 'string', items: 'array' }),
+    Prototype: component({ screens: 'array' }),
+    Screen: component({ title: 'string', items: 'array', choices: 'array' }),
     Explore: component({ measure: 'string', unit: 'string', dimension: 'string', source: 'string', rows: 'array' }),
     Metric: component({ label: 'string', value: 'string' }),
     Card: component({ title: 'string', eyebrow: 'string', body: 'string' }),
@@ -48,7 +53,10 @@ function isBoundedLiteral(source: string): boolean {
   const body = outsideStrings.slice(outsideStrings.indexOf('('));
   if (
     /[^\d\s"\-+.eE,()[\]]/u.test(
-      body.replace(/\b(?:Metric|Card|Table|BarChart|LineChart|PieChart|CompareChart|Explore|null)\b/gu, ''),
+      body.replace(
+        /\b(?:Metric|Card|Table|BarChart|LineChart|PieChart|CompareChart|Explore|Prototype|Screen|null)\b/gu,
+        '',
+      ),
     )
   )
     return false;
@@ -98,6 +106,22 @@ function widget(node: unknown): DashboardWidget | null {
   return table ? { kind: 'table', props: table } : null;
 }
 
+function parsePrototype(items: unknown): PrototypeScreen[] | null {
+  if (!Array.isArray(items) || items.length < 2 || items.length > 4) return null;
+  const screens: PrototypeScreen[] = [];
+  for (const node of items as unknown[]) {
+    if (!literalElement(node) || node.typeName !== 'Screen') return null;
+    const { title, items: tiles, choices } = node.props;
+    if (!text(title, 40) || screens.some((screen) => screen.title === title)) return null;
+    if (!Array.isArray(tiles) || !tiles.length || tiles.length > 4) return null;
+    if (!Array.isArray(choices) || choices.length > 6 || !choices.every((choice) => text(choice, 48))) return null;
+    const widgets = tiles.map(widget);
+    if (!widgets.every((item): item is DashboardWidget => item !== null)) return null;
+    screens.push({ title, widgets, choices: [...new Set(choices)] });
+  }
+  return screens;
+}
+
 export function parseOpenUiDashboard(source: string): Dashboard | null {
   if (!isBoundedLiteral(source)) return null;
   const { root, meta } = parser.parse(source);
@@ -116,6 +140,10 @@ export function parseOpenUiDashboard(source: string): Dashboard | null {
   if (items.length === 1 && literalElement(first) && first.typeName === 'Explore') {
     const dataset = parseDashboardDataset(first.props);
     return dataset ? { kind: 'dataset', title, dataset } : null;
+  }
+  if (items.length === 1 && literalElement(first) && first.typeName === 'Prototype') {
+    const screens = parsePrototype(first.props.screens);
+    return screens ? { kind: 'prototype', title, screens } : null;
   }
   const widgets: DashboardWidget[] = [];
   for (const item of items) {
