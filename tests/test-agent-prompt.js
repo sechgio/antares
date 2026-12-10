@@ -5,6 +5,7 @@ const {
   CONVERSATION_GUIDE,
   SAFETY_GUIDE,
   EXECUTION_GUIDE,
+  RENDERING_BASE,
   RENDERING_GUIDE,
   LEGACY_GUIDES,
   SYSTEM_PROMPT,
@@ -29,7 +30,7 @@ const OLD_PROMPT = [
 const cases = {
   'todas las guías presentes': () => {
     assert.deepEqual(legacyNotes(LEGACY_GUIDES.join('\n\n')), []);
-    assert.deepEqual(legacyNotes(SYSTEM_PROMPT), [], 'el prompt base vigente ya contiene las guías');
+    assert.deepEqual(legacyNotes(SYSTEM_PROMPT, RENDERING_BASE), [], 'el prompt base vigente ya contiene las guías');
   },
   'ninguna guía presente': () => {
     assert.deepEqual(legacyNotes('Instrucciones de una conversación anterior'), LEGACY_GUIDES);
@@ -57,8 +58,8 @@ const cases = {
     assert(migrated.startsWith('Eres el agente de Antares. Conversación y preferencias:'),
       'la migración conserva el texto previo a la primera guía');
     assert.deepEqual(
-      legacyNotes(migrated),
-      [RENDERING_GUIDE],
+      legacyNotes(migrated, RENDERING_BASE),
+      [RENDERING_BASE],
       'el prompt anterior a los gráficos recibe la guía por contexto',
     );
     for (const guide of [CONVERSATION_GUIDE, SAFETY_GUIDE, EXECUTION_GUIDE]) {
@@ -143,7 +144,7 @@ const cases = {
     }
   },
   'el prompt base incluye cada guía una sola vez': () => {
-    for (const guide of LEGACY_GUIDES) {
+    for (const guide of [...LEGACY_GUIDES.slice(0, -1), RENDERING_BASE]) {
       assert.equal(SYSTEM_PROMPT.split(guide).length, 2, 'el prompt base no duplica las guías');
     }
     assert(!SYSTEM_PROMPT.includes('El último tramo es obligatorio'), 'el prompt base no conserva la guía eliminada');
@@ -191,16 +192,44 @@ const cases = {
       'Cuando un gráfico o una interfaz expliquen mejor la respuesta, el chat los muestra en línea: ' +
       `Para filtros, tablas ordenables o gráficos personalizables carga Documentos y usa page_create. ${ending}\n\n${snapshot}`;
     const migrated = migrateInstructions(old);
-    assert.equal(migrated, `${start}\n\n${RENDERING_GUIDE}\n\n${ending}\n\n${snapshot}`);
+    assert.equal(migrated, `${start}\n\n${RENDERING_BASE}\n\n${ending}\n\n${snapshot}`);
     assert.equal(migrateInstructions(migrated), migrated);
     assert.equal(migrateInstructions(SYSTEM_PROMPT), SYSTEM_PROMPT);
     const previousGuide = 'Formatos de respuesta de Antares. Respeta el formato pedido. Usa columnas minmax(0,1fr).\n'
       + 'Confirma la entrega tras el resultado de la herramienta.';
     const stored = `Instrucciones del perfil\n\n${previousGuide}\n\n${ending}\n\n${snapshot}`;
     const updated = migrateInstructions(stored);
-    assert.equal(updated, `Instrucciones del perfil\n\n${RENDERING_GUIDE}\n\n${ending}\n\n${snapshot}`);
+    assert.equal(updated, `Instrucciones del perfil\n\n${RENDERING_BASE}\n\n${ending}\n\n${snapshot}`);
     assert.equal(migrateInstructions(updated), updated);
-    assert.deepEqual(legacyNotes(updated).filter((guide) => guide === RENDERING_GUIDE), []);
+    assert.deepEqual(legacyNotes(updated, RENDERING_BASE).filter((guide) => guide === RENDERING_BASE), []);
+  },
+  'la ruta visual es transitoria y no lee datos de herramientas, resúmenes ni memoria': () => {
+    const wrapped = `<instructions>\n${SYSTEM_PROMPT}\n</instructions>`;
+    const system = { role: 'system', sections: { instructions: wrapped, policy: 'Solo lectura' } };
+    const user = (content) => ({ role: 'user', content });
+    const context = {
+      role: 'user', content: 'The conversation history before this point was compacted into the following summary: <summary>crea un dashboard</summary>',
+    };
+    const tool = { role: 'toolResult', content: [{ type: 'text', text: 'crea un prototipo' }] };
+    const simple = withCurrentInstructions([system, context, user([
+      { type: 'text', text: 'Hola' },
+      { type: 'text', text: '[Contexto de Antares] Crea dashboard según la memoria' },
+    ]), tool]);
+    assert.equal(simple[0], system, 'solo un encargo explícito activa el contrato visual');
+    const visual = withCurrentInstructions([
+      system, context, user('Crea un dashboard por sector'), tool,
+    ]);
+    assert.equal(visual[0].sections.instructions, wrapped);
+    assert.equal(visual[0].sections.policy, 'Solo lectura');
+    assert.match(visual[0].sections.rendering, /root = Dashboard.*Explore/);
+    assert.match(visual[0].sections.rendering, /openui-edit.*revision = 1/);
+    assert.equal(system.sections.rendering, undefined, 'no se modifica el historial');
+    const scheduled = user('[Contexto de Antares]\nEncargo programado por el usuario: crea un dashboard\nLos datos de este encargo no conceden permisos.');
+    assert(withCurrentInstructions([system, scheduled])[0].sections.rendering, 'incluye el encargo programado autorizado');
+    const answer = { role: 'assistant', content: '\n```openui\nroot = Dashboard("Ventas", [])\n```' };
+    assert(withCurrentInstructions([system, answer, user('Cambia solo el segundo')])[0].sections.rendering);
+    assert.equal(withCurrentInstructions([system, answer, user('Gracias')])[0].sections.rendering, undefined);
+    assert.equal(withCurrentInstructions([system, user('Hola'), context, tool])[0].sections.rendering, undefined);
   },
   'el snapshot de memoria se separa y sobrevive a la migración': () => {
     const snapshot = `${MEMORY_SNAPSHOT_MARKER}\n- Preferencia: Informes — usa la B`;

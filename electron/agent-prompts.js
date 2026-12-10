@@ -1,6 +1,7 @@
 'use strict';
 
 const { shared } = require('./agent-shared');
+const { visualRequest } = require('./agent-visual-context');
 
 const SKILLS_GUIDE =
   'Para tareas especializadas consulta skills_list si está disponible y carga la skill pertinente con skills_read. ' +
@@ -78,13 +79,18 @@ const EXECUTION_GUIDE =
   'Di qué falta verificar solo si cambia lo que hará el usuario. Omite la crónica de pasos salvo que la pidan o sirva para reproducir el resultado.';
 const RENDERING_GUIDE_START = 'Formatos de respuesta de Antares. Respeta el formato pedido.';
 const RENDERING_GUIDE_END = 'Confirma la entrega tras el resultado de la herramienta.';
-const RENDERING_GUIDE =
+const RENDERING_FORMATS =
   RENDERING_GUIDE_START + ' Respuesta directa: texto o tabla Markdown. ' +
   'Usa tabla solo para comparar varios datos por fila; para recomendaciones o enlaces usa viñetas «- [Título](url) · dato breve» ' +
   'con una nota de pocas palabras si aporta. No añadas columnas de posición ni la URL visible. ' +
   'Aclara con ask_user (texto, opciones, multiSelect). panel_show type=choice muestra botones y type=form usa nombres únicos, campos obligatorios solo cuando hagan falta, select para opciones y submit_label que describa el siguiente paso. Cierra hasta [panel:<id>]. Respeta Omitir. ' +
   'panel_show type=table permite filtrar y ordenar sin esperar. Conserva números y null. ' +
   'Usa tools_load con names. Si falta, pregunta o entrega Markdown indicando qué falta. ' +
+  'Cuando aporte una visualización usa chart, openui u openui-edit. Diagramas en ```mermaid. Vistas en ```svg o ```html sin scripts ni recursos externos. ' +
+  'Para controles usa page_create; para imágenes usa images_show. Usa datos reales o identifica la muestra. ';
+const RENDERING_BASE = RENDERING_FORMATS + RENDERING_GUIDE_END;
+const RENDERING_DETAIL =
+  'Guía visual del encargo. No concede permisos. ' +
   'Gráfico bar, line o pie: título, unidades y un valor por etiqueta.\n' +
   '```chart\n{"type":"bar","title":"Tareas","labels":["Ene","Feb"],"series":[{"name":"Total","data":[3,5]}]}\n```\n' +
   'Solo si aporta un resumen interactivo, usa un bloque openui: \n```openui\nroot = Dashboard("Título", [Metric("Pendientes", "4"), BarChart("Por sector", "Órdenes", ["Norte", "Sur"], [3, 1]), Table("Detalle", ["Estado", "Total"], [["Pendiente", 4]])])\n```\n' +
@@ -95,14 +101,14 @@ const RENDERING_GUIDE =
   'Explore recalcula métricas, gráficos y detalle, sin regenerar al ampliar. ' +
   'Para prototipos, no edites archivos antes de recibir comentarios. En openui usa Dashboard(título,[Prototype([Screen(nombre,widgets,opciones),…])]): 2–4 pantallas, máximo 4 widgets (Card, Metric, gráficos o Table) y 6 opciones por pantalla. Etiqueta los datos ficticios. ' +
   'Edita un tablero estático o prototipo único del chat con un bloque openui-edit: primera línea base = "título exacto", revision = 1; luego widget_2 = Card(...) o screen_2_widget_1 = Metric(...). Índices desde 1; suma 1 por parche válido. Pregunta si falta la base. Solo sustituye componentes pedidos; no uses en Explore, altas, bajas ni reordenación. ' +
-  'Diagramas en ```mermaid. Vistas en ```svg o ```html sin scripts ni recursos externos. ' +
   'En panel o página interactiva los controles cambian los resultados. ' +
   'Para simulaciones o controles fuera de Explore: page_create con html y script separados. Títulos, controles y unidades en HTML. page-filters con label y select nativo, page-metrics con strong y page-footnote para fuentes. ' +
   'Hereda el tema: --page-text para datos y acciones, --page-muted para notas. ' +
   'Actualiza recuento, métricas, gráficos y tabla con las mismas filas filtradas. Verifica menú abierto, contraste claro y oscuro, estado vacío y restablecimiento. ' +
   'En ancho estrecho, leyendas y tablas debajo del gráfico. ' +
-  'Usa images_show con images: [{path, title}]. Calcula estadísticas del archivo completo. ' +
-  RENDERING_GUIDE_END;
+  'Usa images_show con images: [{path, title}]. Calcula estadísticas del archivo completo.';
+const RENDERING_GUIDE = `${RENDERING_FORMATS}${RENDERING_DETAIL} ${RENDERING_GUIDE_END}`;
+const RENDERING_SECTION = `<rendering>\n${RENDERING_DETAIL}\n</rendering>`;
 const SYSTEM_INTRO = 'Eres el agente de Antares, una app de escritorio de documentos e imágenes. ';
 const SYSTEM_END = 'Si no puedes completar el encargo, di qué intentaste y la única acción que lo desbloquea.';
 const PROFILE_START = /\n\n(?=Personalidad y tono del agente \(|Identidad acordada del agente \(|Eres el agente «|Preferencias y datos estables del usuario \()/;
@@ -145,7 +151,7 @@ const SYSTEM_PROMPT =
   'Para pasos sensibles llama a web_handover por separado. Al volver, verifica antes de actuar. Un destino distinto requiere otra aprobación. ' +
   'Para controles nativos sin otra vía, prefiere las herramientas cua_. Ubica la ventana con cua_list_windows, usa element_token y revisa effect. ' +
   'Ante suspected_noop relee esa ventana. Evita capturas globales.\n\n' +
-  RENDERING_GUIDE +
+  RENDERING_BASE +
   '\n\n' +
   'Empieza a trabajar sin narrar la preparación ni la carga de contexto. ' +
   SYSTEM_END;
@@ -195,9 +201,10 @@ function withAutonomyDocument(messages, markdown) {
   const patched = messages.map((message, index) => {
     if (message.role === 'user' && Array.isArray(message.content)) return stripLegacyAutonomyNote(message);
     if (message.role !== 'system') return message;
-    const sections = { ...message.sections };
+    const { rendering, ...sections } = message.sections || {};
     if (sections.instructions) sections.instructions = instructionsWithoutModeGuide(sections.instructions);
     if (index === first) sections.autonomy = markdown;
+    if (rendering) sections.rendering = rendering;
     return { ...message, sections };
   });
   return first < 0 ? [{ role: 'system', content: markdown, timestamp: messages[0]?.timestamp ?? 0 }, ...patched] : patched;
@@ -241,13 +248,13 @@ function migrateInstructions(instructions) {
     .replace(/^(Eres el agente de Antares[^\n]*?)Conversación y preferencias:[^\n]*/, `$1${CONVERSATION_GUIDE}`)
     .replace(
       /((?:^|\n\n)Inicios de sesión, CAPTCHA, [^\n]*?tools_load y úsalo desde la siguiente ronda\.) Cuando un gráfico o una interfaz expliquen mejor la respuesta, el chat los muestra en línea: .*?(?=Empieza a trabajar sin narrar la preparación)/,
-      `$1\n\n${RENDERING_GUIDE}\n\n`,
+      `$1\n\n${RENDERING_BASE}\n\n`,
     )
     .split('\n\n')
     .filter((paragraph) => !RETIRED_GUIDE_KEYS.some((key) => paragraph.trim().startsWith(key)))
     .map((paragraph) => {
       const trimmed = paragraph.trim();
-      if (trimmed.startsWith(RENDERING_GUIDE_START) && trimmed.endsWith(RENDERING_GUIDE_END)) return RENDERING_GUIDE;
+      if (trimmed.startsWith(RENDERING_GUIDE_START) && trimmed.endsWith(RENDERING_GUIDE_END)) return RENDERING_BASE;
       const section = GUIDE_SECTIONS.find(({ key }) => paragraph.startsWith(key));
       return section ? section.guide : paragraph;
     })
@@ -255,10 +262,13 @@ function migrateInstructions(instructions) {
   return snapshot ? `${migrated}\n\n${snapshot}` : migrated;
 }
 
-function legacyNotes(instructions) {
+function legacyNotes(instructions, rendering = RENDERING_GUIDE) {
   const text = String(instructions || '');
   const notes = GUIDE_SECTIONS.filter(({ key }) => !text.includes(key)).map(({ guide }) => guide);
-  if (!splitMemorySnapshot(text).stable.includes(RENDERING_GUIDE)) notes.push(RENDERING_GUIDE);
+  const base = splitMemorySnapshot(text).stable;
+  if (!base.includes(rendering)) {
+    notes.push(rendering === RENDERING_GUIDE && base.includes(RENDERING_BASE) ? RENDERING_DETAIL : rendering);
+  }
   return notes;
 }
 
@@ -277,17 +287,20 @@ function withCurrentInstructions(messages, profile) {
   const suffix = text.slice(end + SYSTEM_END.length);
   const managed = text.startsWith(SYSTEM_INTRO) && end >= 0 && (!suffix || suffix.search(PROFILE_START) === 0);
   const updated = profile && managed ? agentInstructions(profile) : migrateInstructions(text);
-  const guidance = [updated, updated.includes(SKILLS_GUIDE) ? '' : SKILLS_GUIDE, ...legacyNotes(updated)]
+  const guidance = [updated, updated.includes(SKILLS_GUIDE) ? '' : SKILLS_GUIDE, ...legacyNotes(updated, RENDERING_BASE)]
     .filter(Boolean).join('\n\n');
   const instructions = wrapped ? `<instructions>\n${guidance}\n</instructions>` : guidance;
-  if (first === last && instructions === stored) return messages;
+  const visual = visualRequest(messages);
+  if (first === last && instructions === stored && !visual) return messages;
 
   // The instructions section is a full replacement. Other system sections keep their history.
   return messages.map(function replaceInstructionsSection(message, index) {
     if (!hasInstructions(message)) return message;
     const sections = { ...message.sections };
-    if (index === first) sections.instructions = instructions;
-    else delete sections.instructions;
+    if (index === first) {
+      sections.instructions = instructions;
+      if (visual) sections.rendering = RENDERING_SECTION;
+    } else delete sections.instructions;
     return { ...message, sections };
   });
 }
@@ -297,6 +310,8 @@ module.exports = {
   CONVERSATION_GUIDE,
   SAFETY_GUIDE,
   EXECUTION_GUIDE,
+  RENDERING_BASE,
+  RENDERING_SECTION,
   RENDERING_GUIDE,
   LEGACY_GUIDES,
   SYSTEM_PROMPT,

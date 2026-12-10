@@ -2368,6 +2368,50 @@ async function main() {
     await runtime.shutdown();
   }
 
+  {
+    const { SYSTEM_PROMPT, RENDERING_BASE, RENDERING_GUIDE } = require('../electron/agent-prompts');
+    const { getCurrentTools, getCurrentSystemPrompt } = await import('@earendil-works/pi-ai/utils/transcript');
+    const { bridge } = makeBridge();
+    const requests = [];
+    const respond = (answer) => (request) => {
+      const sections = request.messages.find((message) => message.role === 'system')?.sections;
+      requests.push({
+        sections, prompt: getCurrentSystemPrompt(request.messages), tools: getCurrentTools(request.messages).map(({ name }) => name),
+      });
+      return fauxAssistantMessage(answer);
+    };
+    await openFaux([
+      respond('Hola'),
+      respond('```openui\nroot = Dashboard("Ventas", [Metric("Total", "17")])\n```'),
+      respond('De nada'),
+    ], bridge);
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Hola' });
+    assert(await waitIdle(session.id), 'un saludo usa el prompt compacto');
+    const state = runtime._internal.state();
+    const { requireSession } = require('../electron/agent-shared');
+    const conv = await state.harness.conversation((await requireSession(session.id)).conversationId, state.ctx);
+    const saved = SYSTEM_PROMPT.replace(RENDERING_BASE, RENDERING_GUIDE);
+    await conv.configure({ instructions: saved }, state.ctx);
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Crea un dashboard' });
+    assert(await waitIdle(session.id), 'un chat guardado con el prompt anterior entrega el dashboard');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Gracias' });
+    assert(await waitIdle(session.id), 'el turno siguiente no hereda el módulo visual');
+    const [plain, visual, next] = requests;
+    assert(plain.sections.instructions === visual.sections.instructions &&
+      visual.sections.instructions === next.sections.instructions, 'el prefijo del proveedor no cambia al activar un módulo');
+    assert(plain.tools.length && JSON.stringify(plain.tools) === JSON.stringify(visual.tools) &&
+      JSON.stringify(plain.tools) === JSON.stringify(next.tools),
+      'la ruta visual no cambia el catálogo de herramientas');
+    assert(!plain.sections.rendering && !next.sections.rendering && !next.sections.instructions.includes('root = Dashboard'),
+      'no llegan ejemplos en turnos normales aunque la conversación conserve el prompt antiguo');
+    assert(visual.prompt.startsWith(plain.prompt) && visual.prompt.includes('root = Dashboard') &&
+      visual.prompt.includes('openui-edit'),
+      'el primer pedido visual recibe la guía y el protocolo de edición');
+    assert((await conv.agent(state.ctx)).instructions === saved, 'no se reescriben las instrucciones almacenadas');
+    await runtime.shutdown();
+  }
+
   for (const legacy of [false, true]) {
     const { bridge } = makeBridge();
     const calls = [];
@@ -4796,10 +4840,15 @@ async function main() {
 
   {
     const { bridge } = makeBridge();
+    let compactedRequest;
     await openFaux([
       fauxAssistantMessage('listo'),
       fauxAssistantMessage('{"entries":[]}'),
       fauxAssistantMessage('## Encargo actual\nOrganizar el encargo'),
+      (request) => {
+        compactedRequest = request;
+        return fauxAssistantMessage('Este es el gráfico');
+      },
     ], bridge, {
       settings: { compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 100, backgroundTokens: 0 } },
     });
@@ -4815,6 +4864,11 @@ async function main() {
     await conv.waitForIdle(state.ctx);
     const { usage } = await runtime.handlers.agent_messages_list({ session_id: session.id });
     assert(usage && usage.compactions === 1, 'el medidor informa de la compactación aplicada');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Crea un gráfico de barras' });
+    assert(await waitIdle(session.id), 'un chat compactado contesta al pedido visual');
+    const { getCurrentSystemPrompt } = await import('@earendil-works/pi-ai/utils/transcript');
+    const prompt = compactedRequest ? getCurrentSystemPrompt(compactedRequest.messages) : '';
+    assert(prompt.includes('root = Dashboard') && prompt.includes('openui-edit'), 'la guía entra tras compactar');
     await runtime.shutdown();
   }
 
