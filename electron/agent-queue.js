@@ -9,6 +9,8 @@ const {
   recordDelivery,
   deliveryNotice,
   deliveryAcceptance,
+  deliveryEvidenceIssue,
+  deliveryEvidenceWarning,
   transition,
   submissionOutcome,
   queueBudgetHold,
@@ -285,12 +287,12 @@ async function settleQueueResult(state, session, task, submission, at) {
       return;
     }
     if (acceptance !== 'complete') {
-      const error = 'Quedaron pasos del plan sin cerrar.';
+      const error = deliveryEvidenceIssue(acceptance) || 'Quedaron pasos del plan sin cerrar.';
       transition(current, 'uncertain', error);
       recordRun(current, { at, due_at: dueAt, status: 'uncertain', silent: !!current.silent, error });
       return;
     }
-    transition(current, outcome.kind === 'noop' ? 'delivered' : 'to_verify');
+    transition(current, outcome.kind === 'noop' ? 'delivered' : 'to_verify', deliveryEvidenceWarning(outcome));
     delete current.question;
     recordDelivery(doc, current, { at, due_at: dueAt, outcome });
     return true;

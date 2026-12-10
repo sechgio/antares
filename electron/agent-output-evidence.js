@@ -95,14 +95,24 @@ function recordOutputEvidence(turn, name, args, result, failed, id) {
       const end = Number.isInteger(result.next_offset) ? result.next_offset : Infinity;
       const next = offset <= covered ? Math.max(covered, end) : covered;
       if (next === Infinity) {
+        turn.excelReceipts?.set(key, {
+          criterion: 'excel_reconciliation',
+          sources: result.sources.map(({ path: target, sheet, mtime_ns }) => ({
+            target,
+            sheet,
+            version: String(mtime_ns),
+          })),
+        });
         turn.excelChecks.delete(key);
         turn.excelPages.delete(key);
         return;
       }
+      turn.excelReceipts?.delete(key);
       turn.excelPages.set(key, { revision, covered: next });
       const paths = args.reconcile.map((source) => `${source.path} [${source.sheet}]`).join(' y ');
       turn.excelChecks.set(key, `${paths} (faltan detalles desde detail_offset ${next})`);
     } else {
+      turn.excelReceipts?.delete(key);
       const failures = Array.isArray(result?.sources) ? result.sources.filter((source) => source?.error) : [];
       const sources = failures?.length ? failures : args.reconcile;
       turn.excelChecks.set(

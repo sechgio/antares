@@ -27,6 +27,7 @@ test('el ensayo confirmado habilita el vigilante existente y solo los hallazgos 
   const sample = path.join(folder, 'muestra.pdf');
   fs.writeFileSync(sample, 'fixture');
   const binding = '101:202';
+  const source_sha256 = 'b'.repeat(64);
   let folderChanged = false;
   const bridge = async (method, params) => {
     if (method === 'agent_internal_tools') return { tools: [] };
@@ -42,8 +43,11 @@ test('el ensayo confirmado habilita el vigilante existente y solo los hallazgos 
       assert.deepEqual(params.fields, template.requirements.fields);
       const checked = [{ field: 'Fecha', page: 1 }];
       return params.path === sample
-        ? { status: 'clean', checked, findings: [] }
-        : { status: 'findings', checked, findings: [{ field: 'Responsable', page: 1, reason: 'Falta Responsable.' }] };
+        ? { status: 'clean', checked, findings: [], source_sha256 }
+        : {
+          status: 'findings', checked, source_sha256,
+          findings: [{ field: 'Responsable', page: 1, reason: 'Falta Responsable.' }],
+        };
     }
     if (method === 'agent_internal_activity') return { attention: {} };
     if (method === 'agent_internal_memory_capture_input') return { skip: true };
@@ -117,7 +121,16 @@ test('el ensayo confirmado habilita el vigilante existente y solo los hallazgos 
     await waitFor(async () => (await inbox()).length === 2);
     assert.match((await inbox()).map((item) => item.ask).join(' '), /cerrado\.pdf/);
     await delay(4000);
-    assert.equal((await runsOf('cerrado.pdf')).length, 1, 'el PDF que llegó con la app cerrada se revisa una vez');
+    const recovered = await runsOf('cerrado.pdf');
+    assert.equal(recovered.length, 1, 'el PDF que llegó con la app cerrada se revisa una vez');
+    assert.deepEqual(recovered[0].runs.at(-1).evidence, {
+      status: 'checked',
+      outputs: [{
+        criterion: 'pdf_field_review', target: closed, version: source_sha256, page: 1,
+        findings: [{ field: 'Responsable', page: 1 }],
+      }],
+    });
+    assert.equal(recovered[0].runs.at(-1).verified_at, undefined);
     assert.equal((await runsOf('nuevo.pdf')).length, 1, 'reabrir no repite la versión ya procesada');
     assert.equal((await runsOf('muestra.pdf')).length, 0, 'el inventario inicial no revisa la muestra');
     await handlers.agent_tasks_cancel({ id: routine.id });

@@ -82,6 +82,18 @@ function addDecision(doc, session, filePath, findings, summary) {
   return true;
 }
 
+function reviewEvidence(result, target) {
+  const { page, fields } = template.requirements;
+  if (result.status === 'unreadable' || !/^[a-f0-9]{64}$/.test(result.source_sha256 || '')) return;
+  const findings = fields.filter((field) =>
+    (result.findings || []).some((finding) => finding.field === field && finding.page === page),
+  ).map((field) => ({ field, page }));
+  return {
+    status: 'checked',
+    outputs: [{ criterion: 'pdf_field_review', target, version: result.source_sha256, page, findings }],
+  };
+}
+
 async function settle(state, session, task) {
   const trial = task.procedure_trial;
   const setup = trial?.field_report || task.field_report;
@@ -111,6 +123,7 @@ async function settle(state, session, task) {
   const checked = (result.checked || []).map(({ field, page }) => `${field} (página ${page})`);
   const findings = (result.findings || []).map(({ reason, page }) => `Página ${page}. ${reason}`);
   const output = [filename, ...(checked.length ? [`Comprobado: ${checked.join(', ')}.`] : []), ...findings].join('\n');
+  const evidence = reviewEvidence(result, setup.path);
   const changed = await state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
     const current = doc.tasks[task.id];
@@ -134,7 +147,7 @@ async function settle(state, session, task) {
     recordDelivery(doc, current, {
       at,
       due_at: current.created_at,
-      outcome: { kind: clean ? 'noop' : 'done', output },
+      outcome: { kind: clean ? 'noop' : 'done', output, evidence },
     });
     if (trial) current.output = clean ? `Sin novedad\n${output}` : output;
     else if (!clean)

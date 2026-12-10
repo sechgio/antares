@@ -83,11 +83,18 @@ function recordRun(task, entry) {
   return run;
 }
 
+function deliveryEvidence(outcome) {
+  const { evidence } = outcome;
+  if (!evidence || (outcome.kind === 'noop' && !evidence.outputs.length)) return {};
+  return { evidence: { status: evidence.status, outputs: evidence.outputs } };
+}
+
 function recordDelivery(doc, task, { at, due_at, outcome }) {
   const noop = outcome.kind === 'noop';
   const run = recordRun(task, {
     at, due_at, status: 'delivered', silent: !!task.silent,
     ...(noop ? { noop: true } : outcome.output ? { output: outcome.output } : {}),
+    ...deliveryEvidence(outcome),
   });
   if (!noop && outcome.output) task.output = outcome.output;
   if (task.procedure_trial) return run;
@@ -191,15 +198,29 @@ function taskOutcome(text, entries) {
   return { kind: 'done', reported: false, output: String(text || '').trim().slice(0, MAX_OUTPUT_CHARS) };
 }
 
+function noopAcceptance(outcome) {
+  return outcome.evidence?.incomplete || outcome.evidence?.changed ? 'evidence_conflict' : 'complete';
+}
+
 // Una rutina recurrente no se reprograma por un párrafo suelto, y un done no
 // cierra el encargo si este turno dejó pasos del plan abiertos o fallidos.
 function deliveryAcceptance(outcome, { recurring = false, openSteps = false } = {}) {
   if (outcome?.kind === 'needs_input' || outcome?.kind === 'blocked') return outcome.kind;
   if (openSteps) return 'open';
-  if (outcome?.kind === 'noop') return 'complete';
+  if (outcome?.kind === 'noop') return noopAcceptance(outcome);
   if (outcome?.kind !== 'done') return 'uncertain';
   if (recurring && !outcome.reported) return 'unreported';
   return 'complete';
+}
+
+function deliveryEvidenceIssue(acceptance) {
+  return acceptance === 'evidence_conflict'
+    ? 'No se puede cerrar como sin novedad: hay cambios o comprobaciones pendientes.'
+    : '';
+}
+
+function deliveryEvidenceWarning(outcome) {
+  return outcome.evidence?.incomplete ? 'Quedó pendiente comprobar el resultado exacto.' : undefined;
 }
 
 function queueBudgetHold(aborted, continuation, rounds) {
@@ -227,13 +248,19 @@ function latestTaskOutcome(entries) {
 }
 
 async function submissionOutcome(session, submission) {
-  const { conversation } = require('./agent-shared');
+  const { conversation, shared } = require('./agent-shared');
   const entries = await require('./agent-projection').allEntries(await conversation(session.id));
   const start = entries.findIndex((entry) => entry.id === submission.entry);
   const end = entries.findIndex((entry) => entry.id === submission.answer);
   if (start < 0 || end <= start) return { kind: 'blocked', reason: 'No se pudo recuperar la respuesta de este encargo.' };
-  const turn = entries.slice(start + 1, end + 1);
-  return taskOutcome(lastAnswerText(turn), turn);
+  return attachTaskEvidence(entries.slice(start + 1, end + 1), shared.toolSpecs);
+}
+
+function attachTaskEvidence(turn, specs) {
+  const outcome = taskOutcome(lastAnswerText(turn), turn);
+  if (outcome.kind === 'done' || outcome.kind === 'noop')
+    outcome.evidence = require('./agent-task-evidence').taskRunEvidence(turn, specs);
+  return outcome;
 }
 
 async function submitContinuation(state, session, task, requestId, runId) {
@@ -303,6 +330,8 @@ module.exports = {
   latestTaskOutcome,
   submissionOutcome,
   deliveryAcceptance,
+  deliveryEvidenceIssue,
+  deliveryEvidenceWarning,
   queueBudgetHold,
   canContinueTask,
   submitContinuation,

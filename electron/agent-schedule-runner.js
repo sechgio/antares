@@ -9,6 +9,8 @@ const {
   transition,
   submissionOutcome,
   deliveryAcceptance,
+  deliveryEvidenceIssue,
+  deliveryEvidenceWarning,
   MAX_STOP_REASON_CHARS,
   canContinueTask,
   submitContinuation,
@@ -195,9 +197,8 @@ async function settleScheduledResult(state, session, task, submission, requestId
     }
     if (acceptance !== 'complete') {
       const error =
-        acceptance === 'open'
-          ? 'Quedaron pasos del plan sin cerrar.'
-          : 'La rutina terminó sin registrar task_report.';
+        deliveryEvidenceIssue(acceptance) ||
+        (acceptance === 'open' ? 'Quedaron pasos del plan sin cerrar.' : 'La rutina terminó sin registrar task_report.');
       delete current.question;
       current.last_error = error;
       recordRun(current, { at, due_at: task.due_at, status: 'uncertain', silent: !!current.silent, error });
@@ -208,8 +209,8 @@ async function settleScheduledResult(state, session, task, submission, requestId
     delete current.last_error;
     if (isRecurring(current)) {
       current.due_at = nextOccurrence(current, task.due_at, at);
-      transition(current, 'pending');
-    } else transition(current, outcome.kind === 'noop' ? 'delivered' : 'to_verify');
+      transition(current, 'pending', deliveryEvidenceWarning(outcome));
+    } else transition(current, outcome.kind === 'noop' ? 'delivered' : 'to_verify', deliveryEvidenceWarning(outcome));
     delete current.retry_at;
     recordDelivery(doc, current, { at, due_at: task.due_at, outcome });
     return true;
