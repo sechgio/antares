@@ -17,6 +17,8 @@ Solo cambian por decisión explícita del desarrollador.
 - Pregunta antes de cambiar contratos de `shared/`, IPC, esquema Canvas, migraciones o RLS, o de eliminar una API.
 - El worktree puede tener cambios ajenos: no los descartes (`reset --hard`, `checkout --`) y stagea por ruta. `push:ship` y `pr-fix:ship` hacen `git add -A` si el índice está vacío.
 
+- Si el PR cambia código o documentación pública, añade o actualiza una nota en `CHANGELOG.md`, bajo `[Unreleased]` y en su categoría. No crees fragmentos separados.
+
 ## Verificación
 
 - Un cambio de comportamiento trae su test. Debilitar un test de paridad, migraciones o seguridad es un riesgo en sí mismo.

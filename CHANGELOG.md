@@ -82,9 +82,15 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - La memoria del agente admite entradas de diario con fecha (hoy por defecto) y autoría por versión. No se inyectan en cada turno: solo se consultan con `memory_search`, que ordena las coincidencias por relevancia y después por la fecha del diario; las preferencias y los hechos conservan su comportamiento y las correcciones del usuario siguen prevaleciendo.
 - Los agentes pueden crearse solo con nombre. Si no tienen instrucciones, su primera conversación empieza con una presentación y una tarjeta de pregunta («¿Para qué te gustaría usar este agente principalmente?») cuya respuesta orienta solo esa conversación, sin guardarse como memoria ni instrucción permanente.
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
+- El chat de agentes muestra dashboards con gráficos y filtros, y permite probar prototipos de interfaz navegables sin modificar datos; el texto, los formularios y el compositor comparten la misma columna.
+- Design se convierte en un estudio con el agente integrado, artboards HTML editables por capas, versiones restaurables, papelera y exportación a HTML, PDF y PNG. Las presentaciones existentes se convierten en proyectos y conservan sus archivos originales. Agentes incorpora bienvenida para Bots, panel de uso, títulos por tema y apertura más rápida de conversaciones. Las rutinas revisan los archivos que llegaron con Antares cerrado. El Bot retoma expedientes por palabras del título, conserva sus condiciones, muestra evidencia en «Te necesita» y verifica todas las páginas de una conciliación de Excel antes de cerrar. Canvas permite buscar y reemplazar texto con Ctrl + F. Antares estrena el tema Neutro, conserva el nombre original de los CSV y ajusta las vistas de Conversión, Vista previa y Padrón al espacio disponible. También mejora los diálogos MCP, los tiempos de carga y la recuperación de logos de fábrica en borradores de Volantes.
+- Las salas de agentes admiten un mensaje inicial y relevos por `@Nombre`, `@everyone` o respuesta directa. El correo entre agentes también acepta menciones individuales.
+- Los pasos de un plan se pueden asignar a un Bot desde el chat. La tarjeta muestra el avance, permite responder preguntas y conserva el resultado y la revisión en el encargo original.
+- Agent prioriza la herramienta de la operación y verifica la cuenta solicitada al leer Google Sheets. Una cesión del navegador conserva el turno y la pestaña abiertos hasta que pulses «Continuar». El detalle del turno muestra la vía empleada.
 
 ### Changed
 
+- Los PR documentan los cambios directamente en `CHANGELOG.md` bajo `[Unreleased]`. Al preparar una versión se trasladan a su sección fechada.
 - El instalador completo de Windows pesa menos gracias a una compresión sin pérdida que conserva las actualizaciones diferenciales.
 - En Encargos puedes pausar y reanudar próximas corridas o detener la corrida en curso. Al detenerla, Antares indica qué se sabe sobre los cambios ya aplicados.
 - Antares abre en modo claro por defecto. Si ya elegiste Oscuro o Sistema y guardaste el tema, se conserva; «Restaurar» vuelve al modo claro. Guardar en Claro conserva los colores que usa Oscuro.
@@ -191,12 +197,17 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - En Complementos, conectar un proveedor pide antes de abrir el navegador una confirmación con los permisos exactos que se van a conceder, y mientras llega la autorización la lista muestra «Conectando…»: el estado se refresca solo cuando el navegador termina y «Cancelar conexión» (nuevo método IPC `connections_cancel`) abandona el intento sin bloquear ni obligar a esperar al tiempo de espera. Un error de autorización que llega por el canal `connections.changed` aparece como aviso en pantalla.
 - Agent consulta la memoria una vez por sesión y congela su bloque al final del prompt estable, detrás de las instrucciones fijas, en lugar de reinyectarla en cada turno: el prefijo cacheable del proveedor sobrevive entre turnos y el bloque solo se regenera al compactar o al abrir una conversación nueva. `memory_remember` y `procedure_learn` siguen guardando al disco sin alterar el turno en curso.
 - CI comprueba las reglas que antes solo describía AGENTS.md: Markdown versionado, mocks de Vitest, imports del renderer, Conventional Commits, pausas fijas en tests y tool specs planas del agente. AGENTS.md se reduce a lo que ningún check cubre y se retiran CODING_STANDARDS.md, CONTEXT.md y docs/verification.
+- Los módulos de ejecución de agentes consultan a sus componentes propietarios directamente, sin cambiar los permisos, las rutinas ni los contratos IPC.
+- Antares carga la vista previa bajo demanda, reduce el tamaño de instalación al reutilizar los componentes de exportación PDF y acelera las suites de pruebas del agente.
+- El CI de Windows muestra los trabajos ejecutados y los tiempos del backend, evita repetir la comprobación de tipos del frontend y ofrece comparaciones manuales de workers y caché sin omitir pruebas.
+- Las notas de cambios se agregan por PR y se reúnen al preparar la versión para evitar conflictos en el historial.
 
 ### Removed
 - Antares ya no muestra notificaciones de Windows cuando un encargo de Agent necesita datos o aprobación, termina o requiere revisión con la ventana oculta; el icono de la bandeja se mantiene.
 - Se retiran los métodos IPC sin consumidor `agent_approvals_history`, `agent_grants_list` y `agent_grants_revoke`, con sus handlers nativos y sus entradas del catálogo compartido: eran puentes a datos internos de agente que la interfaz ya no consulta desde que desapareció el historial de aprobaciones.
 - Se retira la migración one-shot de sesiones de agente (`flows_retirement`) y su hilo de arranque: la flota instalada ya la ejecutó y no dejaba estado consumible por otros componentes.
 - Se retira superficie sin consumidor alrededor de la sesión: el método IPC `supabase_session_clear` (el cierre de sesión ya reescribe el archivo cifrado vía `supabase_session_put`), el aviso «Cuenta desactivada» de la app —inalcanzable porque la revocación siempre ocurre antes de fijar el usuario—, el campo `isDisabled` de `AppUser` y `refreshUser` del contrato de `useAuth`.
+- Se eliminó código interno sin uso y se redujo la duplicación en Canvas, los informes, la navegación y el empaquetado.
 
 ### Security
 
@@ -356,6 +367,12 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El selector de razonamiento aparece también para un modelo personalizado DeepSeek V4 sin capacidades declaradas, con Bajo, Alto y Máximo, y el nivel elegido viaja al proveedor.
 - Una cuenta desactivada o eliminada cierra su sesión aunque el aviso realtime se pierda (equipo dormido o sin red en ese momento): la app revalida el perfil al recuperar el foco, volver a ser visible o recuperar la red, y también cuando el canal de perfil reporta error o agota la suscripción. Antes la interfaz podía quedar abierta hasta que expirara el token de acceso, aunque el servidor ya denegaba todos los datos.
 - Recuperar el foco con la red caída ya no expulsa a la pantalla de acceso: un fallo transitorio al releer el perfil conserva la sesión en lugar de limpiar al usuario; el cierre sigue ocurriendo solo cuando la revocación es real (perfil desactivado, perfil borrado o sesión ausente).
+- Agentes empieza a cargar el historial al abrir la vista y muestra primero los mensajes recientes. El navegador, el editor de Bots y los encargos programados se cargan al abrir sus paneles.
+- Antares conserva los archivos del agente que no puede leer e incluye el esquema de diapositivas de Design en el backend empaquetado.
+- Agentes conserva la identidad de las corridas y recupera los mensajes admitidos al reintentar. Cada conversación mantiene su pestaña del navegador y las salas guardan los recibos de cada turno. El catálogo de herramientas de escritorio ocupa menos contexto y el cálculo reserva espacio para la respuesta con las herramientas activas, evitando falsos desbordes.
+- Formatos vuelve a intentar la migración tras una copia interrumpida sin reemplazar los archivos existentes. Los benchmarks locales de memoria y base de datos de agentes se pueden ejecutar desde Bun.
+- Las llamadas nativas se resuelven solo en su handler de Electron: si no puede atenderlas, Antares informa el error en vez de reenviar la llamada al backend.
+- Ubicaciones admite archivos XLS y XLSX, reutiliza el Excel y el encuadre de sus mapas, avisa de las filas omitidas, conserva los códigos de texto y evita sobrescribir PDFs individuales.
 
 ### Added
 - Agent registra el riesgo de los comandos pendientes sin conceder aprobaciones adicionales y descubre las skills locales de Codex y Claude Code.

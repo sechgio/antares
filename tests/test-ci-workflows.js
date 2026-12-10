@@ -69,19 +69,28 @@ function testShallowPullRequestSelection() {
     });
     return {
       outputs: fs.readFileSync(output, 'utf8').trim(),
-      files: stdout.split(/\r?\n/).filter((line) => line.startsWith('  ')).map((line) => line.trim()),
+      files: stdout
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('  '))
+        .map((line) => line.trim()),
     };
   };
   const probe = (prHead) =>
     runSelector(shallow, ['--probe-pr-merge'], { CI_PR_BASE_SHA: base, CI_PR_HEAD_SHA: prHead }).outputs;
-  assert(probe(head) === `base=${base}` && probe(base) === 'base=', 'The shallow probe rejects mismatched event parents');
+  assert(
+    probe(head) === `base=${base}` && probe(base) === 'base=',
+    'The shallow probe rejects mismatched event parents',
+  );
   const legacy = runSelector(cwd, ['main', 'pull_request']);
   const fast = runSelector(shallow, ['main', 'pull_request'], { CI_VERIFIED_PR_BASE: base });
   const expectedPaths = ['backend/remove.py', 'frontend/rename.ts', 'safe.md'];
   const expected = affected.classify(expectedPaths);
   assert(
     fast.outputs === legacy.outputs &&
-      fast.outputs === Object.entries(expected).map(([key, value]) => `${key}=${value}`).join('\n') &&
+      fast.outputs ===
+        Object.entries(expected)
+          .map(([key, value]) => `${key}=${value}`)
+          .join('\n') &&
       [fast, legacy].every(({ files }) => JSON.stringify(files) === JSON.stringify(expectedPaths)),
     'Shallow selection matches full history for deleted and renamed-away files, excluding base-only changes',
   );
@@ -135,13 +144,13 @@ function testChangelogCheck() {
   const cases = [
     ['A PR without a changelog entry fails even if its HEAD inherited one from the common base', 1],
     [
-      'Editing the shared changelog for a normal PR fails',
-      1,
+      'A new note in Unreleased satisfies a normal PR',
+      0,
       changelog.replace('- Nota heredada.', '- Nota nueva.\n- Nota heredada.'),
     ],
     [
-      'Editing a pending note in the shared changelog also fails',
-      1,
+      'A substantive update to a pending note also passes',
+      0,
       changelog.replace('Con detalle.', 'Con información actualizada.'),
     ],
     ['A changelog edit outside Unreleased fails', 1, changelog.replace('Nota publicada.', 'Nota histórica editada.')],
@@ -208,42 +217,28 @@ function testChangelogCheck() {
   );
 
   git('switch', '--quiet', '--detach', forkPoint);
-  write('electron/existing.js', 'module.exports = 3;\n');
-  write('changelog.d/fixed-first-change.md', '- Corrige el primer cambio.\n');
-  const first = commit();
-  assert(runCheck([base, first]).status === 0, 'A new independent changelog note passes');
-  git('switch', '--quiet', '--detach', forkPoint);
-  write('electron/parallel.js', 'module.exports = 4;\n');
-  write('changelog.d/added-second-change.md', '- Describe el segundo cambio.\n');
-  const second = commit();
-  assert(runCheck([first, second]).status === 0, 'A parallel PR supplies its own independent note');
-  const mergedTree = spawnSync('git', ['merge-tree', '--write-tree', first, second], { cwd, encoding: 'utf8' });
-  assert(mergedTree.status === 0, 'The two PRs merge cleanly with their independent changelog notes');
-
+  const fragment = 'changelog.d/fixed-first-change.md';
+  write(fragment, '- Corrige el primer cambio.\n');
+  const legacy = commit();
+  assert(runCheck([base, legacy]).status === 1, 'A new fragment no longer satisfies the guard');
   write('CHANGELOG.md', changelog.replace('- Nota heredada.', '- Nota nueva.\n- Nota heredada.'));
-  assert(runCheck([base, commit()]).status === 1, 'A fragment cannot bypass the ban on editing the shared changelog');
-  git('switch', '--quiet', '--detach', second);
-  write('changelog.d/added-second-change.md', '<!--\n- Nota oculta.\n-->\n');
-  assert(runCheck([base, commit()]).status === 1, 'A hidden fragment cannot satisfy the check');
-  write('changelog.d/added-second-change.md', '- Nota heredada. Con detalle.\n');
-  assert(runCheck([base, commit()]).status === 1, 'A fragment duplicating existing CHANGELOG content fails');
-  git('switch', '--quiet', '--detach', second);
-  write('electron/parallel.js', 'module.exports = 5;\n');
-  assert(runCheck([second, commit()]).status === 1, 'An inherited fragment cannot satisfy the check');
+  assert(runCheck([base, commit()]).status === 1, 'The guard rejects a new fragment even with a valid shared note');
 
-  git('switch', '--quiet', '--detach', first);
+  git('switch', '--quiet', '--detach', legacy);
+  git('rm', '--quiet', fragment);
+  write('CHANGELOG.md', changelog.replace('### Fixed', '### Changed\n\n- Corrige el primer cambio.\n\n### Fixed'));
+  assert(runCheck([legacy, commit()]).status === 1, 'Migration cannot change the category of a deleted fragment');
+  write('CHANGELOG.md', changelog.replace('- Nota heredada.', '- Nota nueva.\n- Nota heredada.'));
+  assert(runCheck([legacy, commit()]).status === 1, 'Migration cannot drop a fragment even with another valid note');
+  write('CHANGELOG.md', changelog.replace('- Nota heredada.', '- Corrige el primer cambio.\n- Nota heredada.'));
+  const migrated = commit();
+  assert(runCheck([legacy, migrated]).status === 0, 'Migration can move the fragment to its category in Unreleased');
+  write('electron/existing.js', 'module.exports = 5;\n');
+  assert(runCheck([migrated, commit()]).status === 1, 'A note inherited from the base does not satisfy a later PR');
+
   write('package.json', '{"version":"1.0.1"}\n');
-  assert(runCheck([base, commit()]).status === 1, 'A version bump cannot pass with only a fragment');
-  const release = changelog.replace('### Fixed', '## [1.0.1] — 2026-12-02\n\n### Fixed');
-  write('CHANGELOG.md', release.replace('- Nota heredada.', '- Corrige el primer cambio.\n- Nota heredada.'));
-  assert(runCheck([first, commit()]).status === 1, 'A release must remove each fragment it incorporates');
-  write('CHANGELOG.md', release);
-  git('rm', '--quiet', 'changelog.d/fixed-first-change.md');
-  assert(runCheck([first, commit()]).status === 1, 'A release cannot discard a pending note');
-  write('CHANGELOG.md', release.replace('### Fixed', '### Added\n\n- Corrige el primer cambio.\n\n### Fixed'));
-  assert(runCheck([first, commit()]).status === 1, 'A release must preserve the category of each fragment');
-  write('CHANGELOG.md', release.replace('- Nota heredada.', '- Corrige el primer cambio.\n- Nota heredada.'));
-  assert(runCheck([first, commit()]).status === 0, 'A release can consume a note by including it in the dated section');
+  write('CHANGELOG.md', changelog.replace('### Fixed', '## [1.0.1] — 2026-12-02\n\n### Fixed'));
+  assert(runCheck([migrated, commit()]).status === 1, 'A version bump cannot discard a pending shared note');
 }
 
 function assertSingleWorker(config, label) {
@@ -316,8 +311,9 @@ function run() {
   assert(
     Object.keys(workflow.jobs).length === workerJobs.length + devAuditJobs.length + experiments.length + 3 &&
       experiments.every(
-        (id) => workflow.jobs[id]?.if.startsWith("github.event_name == 'workflow_dispatch' && inputs.ci_profile ==")
-          && !workflow.jobs.verify.needs.includes(id),
+        (id) =>
+          workflow.jobs[id]?.if.startsWith("github.event_name == 'workflow_dispatch' && inputs.ci_profile ==") &&
+          !workflow.jobs.verify.needs.includes(id),
       ),
     'Performance experiments are manual and cannot change the required jobs',
   );
@@ -379,10 +375,11 @@ function run() {
       (_, i) => `.fixture-${i} { width: ${i}px; height: ${i + 24}px; margin: ${i + 48}px; }`,
     ).join('\n');
     const cli = path.join(ROOT, 'node_modules', 'jscpd', 'bin', 'jscpd');
-    const scan = () => spawnSync(process.execPath, [cli, '.', ...templateOptions], {
-      cwd: templateFixture,
-      encoding: 'utf8',
-    });
+    const scan = () =>
+      spawnSync(process.execPath, [cli, '.', ...templateOptions], {
+        cwd: templateFixture,
+        encoding: 'utf8',
+      });
     fs.writeFileSync(path.join(templateFixture, 'original.css'), css);
     assert(scan().status === 0, 'The template duplication check accepts a single stylesheet');
     fs.writeFileSync(path.join(templateFixture, 'duplicate.css'), css);
@@ -410,7 +407,10 @@ function run() {
   for (const name of ['agent-eval-mock', 'agent-eval-real']) {
     const steps = name === 'agent-eval-mock' ? workflow.jobs.electron.steps : realEval.steps;
     const upload = steps.find((step) => step.with?.name === name);
-    assert(upload?.if === 'always()' && upload.with.path === 'benchmarks/agent-eval/*.json', `${name} uploads reports on failure too`);
+    assert(
+      upload?.if === 'always()' && upload.with.path === 'benchmarks/agent-eval/*.json',
+      `${name} uploads reports on failure too`,
+    );
   }
   assert(!/^\s+(?:strategy|matrix):/m.test(ci), 'CI does not accidentally multiply suites through a matrix');
   assert(!ci.includes('ubuntu-latest'), 'PR CI runs only on Windows');
@@ -917,7 +917,9 @@ function run() {
   assert(packageJson.scripts.ci.includes('bun run check:complexity'), 'shared CI gate includes the complexity ratchet');
   assert(packageJson.scripts.ci.split(' && ').includes('bun run test'), 'shared CI gate runs the full test suite');
   assert(
-    packageJson.scripts['typecheck:backend'].includes('uv run --project . --locked --extra dev mypy --platform win32 backend'),
+    packageJson.scripts['typecheck:backend'].includes(
+      'uv run --project . --locked --extra dev mypy --platform win32 backend',
+    ),
     'backend typecheck uses the locked Python environment and targets Windows',
   );
   assert(
@@ -969,7 +971,8 @@ function run() {
     'shared Node audit covers Electron and frontend runtime dependencies via bun audit',
   );
   assert(
-    packageJson.scripts['audit:node:dev'] === 'bun audit --audit-level=high && bun audit --cwd frontend --audit-level=high',
+    packageJson.scripts['audit:node:dev'] ===
+      'bun audit --audit-level=high && bun audit --cwd frontend --audit-level=high',
     'The dev audit checks high-severity findings in both lockfiles including dev dependencies',
   );
 

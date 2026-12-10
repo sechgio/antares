@@ -1,1 +1,0 @@
-- Antares conserva los archivos del agente que no puede leer e incluye el esquema de diapositivas de Design en el backend empaquetado.

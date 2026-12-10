@@ -1,1 +1,0 @@
-- Agentes conserva la identidad de las corridas y recupera los mensajes admitidos al reintentar. Cada conversación mantiene su pestaña del navegador y las salas guardan los recibos de cada turno. El catálogo de herramientas de escritorio ocupa menos contexto y el cálculo reserva espacio para la respuesta con las herramientas activas, evitando falsos desbordes.

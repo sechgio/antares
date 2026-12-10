@@ -1,1 +1,0 @@
-- Antares carga la vista previa bajo demanda, reduce el tamaño de instalación al reutilizar los componentes de exportación PDF y acelera las suites de pruebas del agente.
