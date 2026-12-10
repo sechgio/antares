@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { stableJson } = require('./stable-json');
 const { shared, conversation, sessionForConversation, commitSessions, requireSession, ctx } = require('./agent-shared');
 const { appendTurn } = require('./turn-log');
+const { trackSilentToolRound, repeatedBlockedRead } = require('./agent-turn-policy');
 
 const MAX_TOOL_STEPS = 40;
 const MAX_TOOL_SEGMENTS = 20;
@@ -28,6 +29,17 @@ async function toolBudget(api, context, completedTask) {
   shared.rounds.set(api.conversationId, rounds);
   shared.turnRuns.set(api.conversationId, submission_id);
   return rounds;
+}
+
+async function settleToolRound(_output, results, api, context) {
+  const turn = turnState(api.conversationId);
+  await trackSilentToolRound(turn, results, api, context);
+  const stalled = repeatedBlockedRead(turn, results?.length);
+  const rounds = await toolBudget(api, context, api.taskId);
+  if (stalled) return pauseForBudget(api, context, 'stalled_read');
+  if (rounds < MAX_TOOL_STEPS) return;
+  const inbox = await api.snapshot(shared.deps.pi.InboxDoc, api.conversationId, context);
+  if (inbox?.items.length) await pauseForBudget(api, context);
 }
 
 async function advanceBudget(budget, liveRun, turn, completedTask, hasQueuedInput) {
@@ -113,7 +125,9 @@ async function pauseForBudget(api, context, reason = 'tool_budget') {
                 : reason === 'token_budget'
                   ? 'El agente agotó su presupuesto diario de tokens. Conservé un punto de continuación; ' +
                     'podrás reanudar mañana o al ampliar su presupuesto.'
-                  : 'Este turno alcanzó su límite de pasos. Conservé un punto de continuación. Usa Reanudar para seguir.') +
+                  : reason === 'stalled_read'
+                    ? 'Pausé el turno porque la misma lectura seguía fallando. Usa Reanudar cuando puedas probar otra vía.'
+                    : 'Este turno alcanzó su límite de pasos. Conservé un punto de continuación. Usa Reanudar para seguir.') +
               (remaining.length
                 ? `\nPendiente: ${remaining.map((title) => `«${shared.neutralizePlanText(title)}»`).join('; ')}\n${shared.PLAN_TITLE_TRUST}`
                 : ''),
@@ -346,6 +360,7 @@ module.exports = {
   LIMIT_NOTE,
   canRenewSegment,
   toolBudget,
+  settleToolRound,
   blockModelFallback,
   turnState,
   callSignature,

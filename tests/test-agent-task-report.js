@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { latestTaskOutcome, deliveryAcceptance, queueBudgetHold } = require('../electron/agent-task-utils');
+const { latestTaskOutcome, deliveryAcceptance, queueBudgetHold, canContinueTask } = require('../electron/agent-task-utils');
 
 function report(result, isError = false) {
   return {
@@ -64,6 +64,8 @@ assert.equal(queueBudgetHold(true, { reason: 'tool_budget' }, 2), false);
 assert.equal(queueBudgetHold(true, { reason: 'token_budget' }, 3), false);
 assert.equal(queueBudgetHold(true, { reason: 'usd_budget' }, 3), false);
 assert.equal(queueBudgetHold(false, { reason: 'tool_budget' }, 3), false);
+assert.equal(queueBudgetHold(true, { reason: 'stalled_read' }, 0), true);
+assert.equal(canContinueTask(true, { reason: 'stalled_read' }, 0), false);
 
 const { normalizeTaskReport, consecutiveFailures } = require('../electron/agent-task-utils');
 assert.deepEqual(normalizeTaskReport({ status: 'noop' }), { kind: 'noop' }, 'noop no exige detail');

@@ -4,6 +4,8 @@ const { createHash } = require('node:crypto');
 const path = require('node:path');
 const { stableJson } = require('./stable-json');
 
+const SHA256 = /^[a-f0-9]{64}$/;
+const TEXT_EFFECTS = new Set(['fs_write', 'fs_edit']);
 const OBSERVE_EXCLUDED_MODULES = new Set(['agent', 'plan', 'agenda']);
 const OBSERVE_TOOL_NAMES = new Set([
   'desktop_observe',
@@ -38,23 +40,29 @@ function completeObservation(spec, message) {
 }
 
 function fileKey(value) {
-  const normalized = path.normalize(value);
+  const normalized = path.normalize(value.trim());
   return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
 }
 
-function startFileCheck(turn, args, blocked) {
+function invalidateFileReceipt(turn, check) {
+  for (const id of check.receiptIds || []) turn.toolCallIds?.set(id, false);
+  check.receiptIds?.clear();
+}
+
+function startFileCheck(turn, args, blocked, method = 'fs_write') {
   if (
-    typeof args.path !== 'string' ||
-    typeof args.content !== 'string' ||
+    typeof args.path !== 'string' || !args.path.trim() ||
+    (method === 'fs_write' && typeof args.content !== 'string') ||
     /\.(?:docx|xlsx?|xlsm|pdf|png|jpe?g|webp|bmp|gif|tiff?)$/i.test(args.path)
   )
     return;
   const key = fileKey(args.path);
-  const digest = createHash('sha256').update(args.content).digest('hex');
+  const digest = method === 'fs_write' ? createHash('sha256').update(args.content).digest('hex') : undefined;
   turn.fileChecks ||= new Map();
   const previous = turn.fileChecks.get(key);
-  if (blocked && previous?.digest === digest) return;
-  turn.fileChecks.set(key, { path: args.path, digest, blocked });
+  if (blocked && digest && previous?.digest === digest) return;
+  if (previous) invalidateFileReceipt(turn, previous);
+  turn.fileChecks.set(key, { path: args.path, digest, blocked, method });
 }
 
 function needsWriteObservation(turn, args) {
@@ -68,8 +76,29 @@ function needsWriteObservation(turn, args) {
 
 function tracksGenericEffect(spec, turn, args) {
   const trackedWrite =
-    spec.name === 'fs_write' && typeof args.path === 'string' && turn.fileChecks?.has(fileKey(args.path));
+    TEXT_EFFECTS.has(spec.name) && typeof args.path === 'string' && turn.fileChecks?.has(fileKey(args.path));
   return spec.gated && !trackedWrite;
+}
+
+// An edit receipt proves the revision read back by that edit, not a future
+// version. A later effect without a trustworthy, distinct file target
+// invalidates the receipt and returns to the directed check.
+function invalidateEditedReceipts(turn, spec, args, result) {
+  const dynamicEffect = spec.name === 'mcp_call' || spec.name === 'subagent_run';
+  if (!dynamicEffect && (spec.kind === 'meta' || (!spec.gated && spec.replay_safe === true))) return;
+  const target = mutationTarget(spec.name, args, result);
+  for (const check of turn.fileChecks?.values() || []) {
+    if (check.method !== 'fs_edit' || !check.verified || (target && target !== fileKey(check.path))) continue;
+    invalidateFileReceipt(turn, check);
+    check.verified = false;
+    check.observed = false;
+  }
+}
+
+function mutationTarget(name, args, result) {
+  if (!TEXT_EFFECTS.has(name) || typeof args.path !== 'string' || !result) return;
+  const actual = name === 'fs_edit' ? result.path : result.saved_path;
+  if (matchesFileDestination(args.path, actual)) return fileKey(actual);
 }
 
 function matchesReconciliation(requested, result) {
@@ -116,30 +145,67 @@ function recordOutputEvidence(turn, name, args, result, failed, id) {
     return;
   }
   if (!turn.fileChecks?.size || !result) return;
-  if (name === 'fs_write' && typeof args.path === 'string') {
-    const check = turn.fileChecks.get(fileKey(args.path));
-    if (!check || failed || !matchesDestination(args.path, result.saved_path)) return;
-    check.path = result.saved_path;
-    check.verified = result.criterion === 'file_content' && result.sha256 === check.digest && result.verified === true;
+  if (TEXT_EFFECTS.has(name)) recordFileEffect(turn, name, args, result, failed, id);
+  if (name === 'fs_read' && args.verify_content === true) recordFileRead(turn, args, result, failed, id);
+}
+
+function recordFileRead(turn, args, result, failed, id) {
+  if (failed || !isContentReceipt(result) || typeof args.path !== 'string' || !matchesFileDestination(args.path, result.path)) {
+    turn.toolCallIds.set(id, false);
+    return;
+  }
+  for (const check of turn.fileChecks.values()) {
+    if (check.blocked || !path.isAbsolute(check.path) || fileKey(check.path) !== fileKey(result.path)) continue;
+    check.observed = true;
+    check.verified = result.sha256 === check.digest;
+    if (!check.verified) invalidateFileReceipt(turn, check);
+    else rememberFileReceipt(check, id);
     turn.toolCallIds.set(id, check.verified);
   }
-  if (
-    name === 'fs_read' &&
-    args.verify_content === true &&
-    !failed &&
-    result.criterion === 'file_content' &&
-    !result.truncated &&
-    !result.next_offset &&
-    typeof result.path === 'string' &&
-    path.isAbsolute(result.path)
-  ) {
-    for (const check of turn.fileChecks.values()) {
-      if (!check.blocked && path.isAbsolute(check.path) && fileKey(check.path) === fileKey(result.path)) {
-        check.observed = typeof result.sha256 === 'string' && /^[a-f0-9]{64}$/.test(result.sha256);
-        check.verified = result.sha256 === check.digest;
-      }
+}
+
+function isContentReceipt(result) {
+  return result.criterion === 'file_content' && !result.truncated && !result.next_offset && !result.uncertain &&
+    typeof result.sha256 === 'string' && SHA256.test(result.sha256);
+}
+
+function rememberFileReceipt(check, id) {
+  check.receiptIds ||= new Set();
+  check.receiptIds.add(id);
+}
+
+function recordFileEffect(turn, name, args, result, failed, id) {
+  if (typeof args.path !== 'string') return;
+  const key = fileKey(args.path);
+  const check = turn.fileChecks.get(key);
+  if (!check || (check.method && name !== check.method)) return;
+  const destination = name === 'fs_edit' ? result.path : result.saved_path;
+  if (failed || !matchesFileDestination(args.path, destination)) {
+    turn.toolCallIds.set(id, false);
+    return;
+  }
+  check.path = destination;
+  const target = fileKey(destination);
+  for (const [otherKey, prior] of turn.fileChecks) {
+    if (otherKey !== key && path.isAbsolute(prior.path) && fileKey(prior.path) === target) {
+      invalidateFileReceipt(turn, prior);
+      turn.fileChecks.delete(otherKey);
     }
   }
+  if (name === 'fs_edit' && typeof result.expected_sha256 === 'string' && SHA256.test(result.expected_sha256))
+    check.digest = result.expected_sha256;
+  check.verified = !!check.digest && isContentReceipt(result) && result.sha256 === check.digest && result.verified === true;
+  turn.toolCallIds.set(id, check.verified);
+  if (check.verified) rememberFileReceipt(check, id);
+}
+
+function matchesFileDestination(requested, actual) {
+  const request = requested.trim();
+  if (!matchesDestination(request, actual)) return false;
+  if (path.isAbsolute(request)) return true;
+  const relative = fileKey(request);
+  if (relative === '.' || relative.split(path.sep).includes('..')) return false;
+  return fileKey(actual).endsWith(path.sep + relative);
 }
 
 function absolutePaths(values) {
@@ -194,6 +260,7 @@ module.exports = {
   countsAsObservation,
   effectTarget,
   incompleteOutputPlan,
+  invalidateEditedReceipts,
   needsWriteObservation,
   observesOtherFile,
   pendingOutput,

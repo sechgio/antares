@@ -2,7 +2,7 @@
 
 const { createHash } = require('node:crypto');
 const { splitMemorySnapshot } = require('./agent-prompts');
-const { unwrapCompactionSummary } = require('./agent-request-budget');
+const { turnInput } = require('./agent-turn-input');
 const { bridge, shared } = require('./agent-shared');
 const { searchSessions } = require('./agent-tool-dispatch');
 const { sessionProfile } = require('./agent-tool-registry');
@@ -75,17 +75,6 @@ function redactMemoryMessages(messages, redact, current) {
       : redact(message.content);
     return { ...message, content };
   });
-}
-
-function turnInput(message) {
-  if (message.role !== 'user') return '';
-  const text = messageText(message.content, true);
-  if (text.startsWith(shared.CHECK_MARKER) || unwrapCompactionSummary(text)) return '';
-  if (!text.startsWith(shared.CONTEXT_MARKER)) return text;
-  const scheduled = /^\nEncargo (?:programado por el usuario|en cola): ([\s\S]+?)\nLos datos de este encargo/.exec(
-    text.slice(shared.CONTEXT_MARKER.length),
-  );
-  return scheduled?.[1] || '';
 }
 
 async function prepareTurnRequest(messages, session, profile, context) {

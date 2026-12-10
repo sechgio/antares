@@ -327,6 +327,45 @@ async function waitIdle(sessionId, timeoutMs = 15000) {
   return waitFor(async () => !(await runtime.handlers.agent_turn_status({ session_id: sessionId })).running, timeoutMs);
 }
 
+async function testStalledRead() {
+  const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
+  const { bridge } = makeBridge();
+  let calls = 0;
+  const stalledBridge = async (method, params) => {
+    if (method === 'agent_internal_tools') {
+      const result = await bridge(method, params);
+      result.tools.push({
+        name: 'stall_probe', gated: false, replay_safe: true, kind: 'backend', module: 'computer',
+        inputSchema: { type: 'object', properties: { page: { type: 'integer' } } },
+      });
+      return result;
+    }
+    if (method === 'agent_internal_dispatch' && params.name === 'stall_probe') {
+      calls += 1;
+      return { result: JSON.stringify(params.params.page === 1 ? { error: 'sin acceso' } : { data: 'informe' }) };
+    }
+    return bridge(method, params);
+  };
+  const read = (page) => fauxAssistantMessage([fauxToolCall('stall_probe', { page })], { stopReason: 'toolUse' });
+  const faux = await openFaux([...Array.from({ length: 5 }, () => read(1)), fauxAssistantMessage('No debe publicarse')], stalledBridge);
+  try {
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'lee la primera página' });
+    assert(await waitFor(async () => {
+      const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
+      return messages.some((message) => String(message.content).includes('la misma lectura seguía fallando'));
+    }), 'el atasco guarda un checkpoint y muestra la opción de reanudar');
+    assert(calls === 3 && faux.getPendingResponseCount() === 1, 'avisa al cuarto intento y pausa antes de otra generación');
+    faux.setResponses([read(2), fauxAssistantMessage('Informe encontrado')]);
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'reanuda con la segunda página' });
+    assert(await waitIdle(session.id), 'la reanudación termina');
+    const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(calls === 4 && listed.messages.some((m) => m.content === 'Informe encontrado'), 'otra página puede avanzar');
+  } finally {
+    await runtime.shutdown();
+  }
+}
+
 async function testSheetRoute() {
   const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
   const { bridge, state } = makeBridge();
@@ -387,8 +426,11 @@ async function testFileOutputEvidence() {
   const schema = { type: 'object', properties: {} };
   let selfVerified = false;
   let writes = 0;
+  let verificationReads = 0;
   const tools = [
     { name: 'fs_write', gated: true },
+    { name: 'fs_edit', gated: true },
+    { name: 'tool_with_unknown_file_effect', gated: true },
     { name: 'fs_read', gated: false, replay_safe: true },
   ].map((tool) => ({ ...tool, kind: 'backend', module: 'computer', inputSchema: schema }));
   const faux = await openFaux([], async (method, params) => {
@@ -407,7 +449,22 @@ async function testFileOutputEvidence() {
         } : {}),
       }) };
     }
+    if (method === 'agent_internal_dispatch' && params.name === 'fs_edit') {
+      const args = params.params;
+      return { result: JSON.stringify({
+        path: args.wrongDestination ? other : args.path,
+        criterion: args.otherCriterion ? 'file_exists' : 'file_content',
+        expected_sha256: sha256,
+        sha256: args.wrongDigest ? '0'.repeat(64) : sha256,
+        verified: !args.failedReceipt,
+        ...(args.failedReceipt ? { uncertain: true } : {}),
+        ...(args.partial ? { truncated: true } : {}),
+      }) };
+    }
+    if (method === 'agent_internal_dispatch' && params.name === 'tool_with_unknown_file_effect')
+      return { result: JSON.stringify({ done: true }) };
     if (method === 'agent_internal_dispatch' && params.name === 'fs_read') {
+      verificationReads++;
       return { result: JSON.stringify({
         criterion: 'file_content',
         path: params.params.path,
@@ -419,6 +476,7 @@ async function testFileOutputEvidence() {
   });
   const call = (name, args) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: 'toolUse' });
   const write = (extra) => call('fs_write', { path: output, content, ...extra });
+  const edit = (extra) => call('fs_edit', { path: output, old: 'A,falta', new: 'A,coincide', ...extra });
   const read = (path, extra) => call('fs_read', { path, verify_content: true, ...extra });
   const verified = 'El resultado está verificado.';
   const close = () => fauxAssistantMessage(verified);
@@ -457,6 +515,38 @@ async function testFileOutputEvidence() {
     assert(wrongDestination.messages.at(-1).content.includes('Queda pendiente comprobar') &&
       wrongDestination.messages.at(-1).content.includes('conciliacion.csv'), 'el comprobante de escritura no acredita otro destino');
 
+    const readsBeforeEdit = verificationReads;
+    const checkedEdit = await finish(await send([edit(), close(), fauxAssistantMessage('Ronda redundante')]));
+    assert(checkedEdit.messages.at(-1).content === verified && faux.getPendingResponseCount() === 1,
+      'el turno cierra con el comprobante local sin otra ronda del modelo');
+    assert(verificationReads === readsBeforeEdit, 'el comprobante exacto de la edición evita otra lectura');
+
+    for (const invalid of [{ wrongDestination: true }, { wrongDigest: true }, { otherCriterion: true }, { partial: true }, { failedReceipt: true }]) {
+      const unverifiedEdit = await finish(await send([edit(invalid), close(), close()]));
+      assert(unverifiedEdit.messages.at(-1).content.includes('Queda pendiente comprobar'),
+        'otro destino, revisión, criterio o comprobante parcial no permiten reutilizar la prueba');
+    }
+
+    const modified = await finish(await send([edit(), read(output, { wrong: true }), close(), close()]));
+    assert(modified.messages.at(-1).content.includes('Queda pendiente comprobar'),
+      'una revisión posterior distinta invalida el comprobante anterior');
+
+    const afterUnknownChange = await finish(await send([edit(), call('tool_with_unknown_file_effect', {}), close(), close()]));
+    assert(afterUnknownChange.messages.at(-1).content.includes('Queda pendiente comprobar'),
+      'un efecto posterior que puede alterar el archivo invalida la revisión comprobada');
+
+    const { invalidateEditedReceipts, pendingOutput, recordOutputEvidence, startFileCheck } =
+      require('../electron/agent-output-evidence');
+    const editArgs = { path: output, old: 'falta', new: 'coincide' };
+    const turn = { toolCallIds: new Map() };
+    startFileCheck(turn, editArgs, false, 'fs_edit');
+    recordOutputEvidence(turn, 'fs_edit', editArgs, {
+      path: output, criterion: 'file_content', expected_sha256: sha256, sha256, verified: true,
+    }, false, 'receipt');
+    invalidateEditedReceipts(turn, { name: 'mcp_call', kind: 'meta', replay_safe: true }, {}, {});
+    assert(pendingOutput(turn).unchecked.includes(output) && turn.toolCallIds.get('receipt') === false,
+      'un efecto MCP dinámico invalida el comprobante aunque se despache mediante una herramienta meta');
+
     const direct = await finish(await send([fauxAssistantMessage('4')], 'full', '¿Cuánto es 2 + 2?'));
     assert(direct.messages.at(-1).content === '4' && !direct.messages.some((message) => message.tool_calls?.length),
       'una respuesta directa termina sin herramientas');
@@ -476,6 +566,7 @@ async function testFileOutputEvidence() {
 }
 
 async function main() {
+  await testStalledRead();
   await testSheetRoute();
   await testFileOutputEvidence();
   {
@@ -2325,6 +2416,50 @@ async function main() {
       (await conv.agent(context)).instructions === oldPrompt,
       'la petición se actualiza sin reescribir las instrucciones guardadas',
     );
+    await runtime.shutdown();
+  }
+
+  {
+    const { SYSTEM_PROMPT, RENDERING_BASE, RENDERING_GUIDE } = require('../electron/agent-prompts');
+    const { getCurrentTools, getCurrentSystemPrompt } = await import('@earendil-works/pi-ai/utils/transcript');
+    const { bridge } = makeBridge();
+    const requests = [];
+    const respond = (answer) => (request) => {
+      const sections = request.messages.find((message) => message.role === 'system')?.sections;
+      requests.push({
+        sections, prompt: getCurrentSystemPrompt(request.messages), tools: getCurrentTools(request.messages).map(({ name }) => name),
+      });
+      return fauxAssistantMessage(answer);
+    };
+    await openFaux([
+      respond('Hola'),
+      respond('```openui\nroot = Dashboard("Ventas", [Metric("Total", "17")])\n```'),
+      respond('De nada'),
+    ], bridge);
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Hola' });
+    assert(await waitIdle(session.id), 'un saludo usa el prompt compacto');
+    const state = runtime._internal.state();
+    const { requireSession } = require('../electron/agent-shared');
+    const conv = await state.harness.conversation((await requireSession(session.id)).conversationId, state.ctx);
+    const saved = SYSTEM_PROMPT.replace(RENDERING_BASE, RENDERING_GUIDE);
+    await conv.configure({ instructions: saved }, state.ctx);
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Crea un dashboard' });
+    assert(await waitIdle(session.id), 'un chat guardado con el prompt anterior entrega el dashboard');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Gracias' });
+    assert(await waitIdle(session.id), 'el turno siguiente no hereda el módulo visual');
+    const [plain, visual, next] = requests;
+    assert(plain.sections.instructions === visual.sections.instructions &&
+      visual.sections.instructions === next.sections.instructions, 'el prefijo del proveedor no cambia al activar un módulo');
+    assert(plain.tools.length && JSON.stringify(plain.tools) === JSON.stringify(visual.tools) &&
+      JSON.stringify(plain.tools) === JSON.stringify(next.tools),
+      'la ruta visual no cambia el catálogo de herramientas');
+    assert(!plain.sections.rendering && !next.sections.rendering && !next.sections.instructions.includes('root = Dashboard'),
+      'no llegan ejemplos en turnos normales aunque la conversación conserve el prompt antiguo');
+    assert(visual.prompt.startsWith(plain.prompt) && visual.prompt.includes('root = Dashboard') &&
+      visual.prompt.includes('openui-edit'),
+      'el primer pedido visual recibe la guía y el protocolo de edición');
+    assert((await conv.agent(state.ctx)).instructions === saved, 'no se reescriben las instrucciones almacenadas');
     await runtime.shutdown();
   }
 
@@ -4756,10 +4891,15 @@ async function main() {
 
   {
     const { bridge } = makeBridge();
+    let compactedRequest;
     await openFaux([
       fauxAssistantMessage('listo'),
       fauxAssistantMessage('{"entries":[]}'),
       fauxAssistantMessage('## Encargo actual\nOrganizar el encargo'),
+      (request) => {
+        compactedRequest = request;
+        return fauxAssistantMessage('Este es el gráfico');
+      },
     ], bridge, {
       settings: { compaction: { enabled: true, reserveTokens: 1024, keepRecentTokens: 100, backgroundTokens: 0 } },
     });
@@ -4775,6 +4915,11 @@ async function main() {
     await conv.waitForIdle(state.ctx);
     const { usage } = await runtime.handlers.agent_messages_list({ session_id: session.id });
     assert(usage && usage.compactions === 1, 'el medidor informa de la compactación aplicada');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Crea un gráfico de barras' });
+    assert(await waitIdle(session.id), 'un chat compactado contesta al pedido visual');
+    const { getCurrentSystemPrompt } = await import('@earendil-works/pi-ai/utils/transcript');
+    const prompt = compactedRequest ? getCurrentSystemPrompt(compactedRequest.messages) : '';
+    assert(prompt.includes('root = Dashboard') && prompt.includes('openui-edit'), 'la guía entra tras compactar');
     await runtime.shutdown();
   }
 
