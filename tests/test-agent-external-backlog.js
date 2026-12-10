@@ -105,3 +105,45 @@ test('el watcher conserva y vacía una ráfaga tras reiniciar sin duplicar ni ex
   assert.doesNotMatch(task().last_error, /valor que nunca se muestra/);
   assert.equal(state().cursor, '103');
 });
+
+test('una respuesta repetida no duplica correos cuando la ráfaga supera la bandeja', async (t) => {
+  const { shared } = require('../electron/agent-shared');
+  const { commitExternalEvents } = require('../electron/agent-events-fire');
+  const trigger = { type: 'email_received', provider: 'microsoft', query: 'pedido' };
+  let time = Date.parse('2026-12-01T08:00:00Z');
+  t.mock.method(Date, 'now', () => time);
+  let disk = JSON.stringify({
+    tasks: { a: { id: 'a', trigger, status: 'pending', session_id: 's1' } },
+    trigger_state: { a: { account: 'cuenta' } },
+  });
+  const boot = () => {
+    shared.state = {
+      TasksDoc: 'tasks',
+      harness: {
+        commit: async (write) => {
+          const doc = JSON.parse(disk);
+          const result = await write({ doc: async () => doc });
+          disk = JSON.stringify(doc);
+          return result;
+        },
+      },
+    };
+  };
+  shared.deps = { chord: {} };
+  t.after(() => {
+    shared.state = null;
+    shared.deps = null;
+  });
+  boot();
+  const items = Array.from({ length: 510 }, (_, i) => ({ id: `pedido-${i}` }));
+  const commit = (events) => commitExternalEvents('a', trigger, events, { account: 'cuenta' });
+  assert.equal((await commit(items)).fired, 10);
+  for (let i = 0; i < 50; i++) {
+    time += 3_600_000;
+    assert.equal((await commit([])).fired, 10);
+  }
+  boot();
+  time += 3_600_000;
+  assert.equal((await commit(items)).fired, 0);
+  assert.equal(Object.keys(JSON.parse(disk).tasks).length, 511);
+});

@@ -2,11 +2,17 @@
 
 const path = require('node:path');
 const { stableJson } = require('./stable-json');
-const { pendingOutput, recordOutputEvidence, startFileCheck } = require('./agent-output-evidence');
+const {
+  invalidateEditedReceipts,
+  pendingOutput,
+  recordOutputEvidence,
+  startFileCheck,
+} = require('./agent-output-evidence');
 
 const MAX_RECEIPTS = 16;
 const SHA256 = /^[a-f0-9]{64}$/;
-const RECEIPT_TOOLS = new Set(['fs_write', 'fs_read', 'file_read', 'document_generate']);
+const FILE_EFFECTS = new Set(['fs_write', 'fs_edit']);
+const RECEIPT_TOOLS = new Set([...FILE_EFFECTS, 'fs_read', 'file_read', 'document_generate']);
 
 function parseReceipt(message) {
   let parsed;
@@ -59,7 +65,7 @@ function pdfReceipt(result) {
 
 function isUnrecognizedEffect(name, spec) {
   return (
-    (spec?.gated || ['fs_edit', 'shell_run', 'shell_job_start'].includes(name)) &&
+    (spec?.gated || ['shell_run', 'shell_job_start'].includes(name)) &&
     spec?.kind !== 'meta' &&
     !RECEIPT_TOOLS.has(name)
   );
@@ -68,9 +74,13 @@ function isUnrecognizedEffect(name, spec) {
 function observe(state, call, message, specs) {
   const name = call.name;
   const args = call.arguments || {};
-  if (isUnrecognizedEffect(name, specs.get(name))) state.unknownEffect = true;
-  if (!RECEIPT_TOOLS.has(name)) return;
-  const result = parseReceipt(message);
+  const spec = specs.get(name);
+  if (isUnrecognizedEffect(name, spec)) state.unknownEffect = true;
+  const receiptTool = RECEIPT_TOOLS.has(name);
+  const result = receiptTool ? parseReceipt(message) : undefined;
+  if (!message.isError && (spec || name === 'mcp_call' || name === 'subagent_run'))
+    invalidateEditedReceipts(state.turn, { ...spec, name }, args, result);
+  if (!receiptTool) return;
   const failed = message.isError || !result || result.uncertain === true;
   if (name === 'document_generate') {
     const key = stableJson(args);
@@ -81,8 +91,8 @@ function observe(state, call, message, specs) {
     } else state.failedPdf.add(key);
     return;
   }
-  if (name === 'fs_write') {
-    startFileCheck(state.turn, args, false);
+  if (FILE_EFFECTS.has(name)) {
+    startFileCheck(state.turn, args, false, name);
     if (![...(state.turn.fileChecks?.values() || [])].some((check) => check.path === args.path))
       state.unknownEffect = true;
   }
@@ -116,7 +126,7 @@ function taskRunEvidence(entries, specs = new Map()) {
   }
   for (const call of calls.values()) {
     if (
-      call.name === 'fs_write' ||
+      FILE_EFFECTS.has(call.name) ||
       call.name === 'document_generate' ||
       isUnrecognizedEffect(call.name, specs.get(call.name))
     )

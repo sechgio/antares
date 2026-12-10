@@ -98,29 +98,11 @@ async function checkReferences(parentId, profileId, referenceSession, resources,
     !(await toolEnabled(recipient.id, 'file_read', ctx()))
   )
     throw validation(INVALID_REFERENCE);
-  const { channelFor } = require('./agent-channels');
-  const { evaluateScoped, extractTargets } = require('./agent-policy-engine');
-  const { initialToolDecision, scopedRulesFor } = require('./agent-tool-gating');
+  const { referencePolicyAllows } = require('./agent-tool-gating');
   return Promise.all(
     resources.map(async (resource) => {
-      const arguments_ = { path: resource };
-      const name = 'file_read';
-      const channel = spec.channel || channelFor(name, spec.module);
       for (const session of [map[parentId], recipient]) {
-        if (!session || session.deleted) throw validation(INVALID_REFERENCE);
-        const rules = { ...shared.globalRules, ...session.approval_rules };
-        const scoped = evaluateScoped(scopedRulesFor(session), extractTargets(name, arguments_));
-        if (
-          rules[channel] === 'deny' ||
-          rules[channel] === 'ask' ||
-          initialToolDecision(
-            { name, arguments: arguments_ },
-            spec,
-            session.permission_mode || 'auto',
-            rules[channel],
-          ) !== 'allow' ||
-          (scoped && scoped.decision !== 'allow')
-        )
+        if (!session || session.deleted || !referencePolicyAllows(session, 'file_read', spec, resource))
           throw validation(INVALID_REFERENCE);
       }
       const origin = await readGrant(parentId, resource);

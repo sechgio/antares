@@ -1,9 +1,52 @@
 import { useState } from 'react';
+import { z } from 'zod';
+import { credential, local } from '../../../../shared/agent-portable-text.json';
 import { agentApi, type AgentTask } from '../../api/agentApi';
 import { useToast } from '../../hooks/useToast';
 import { errorMessage } from '../../utils/errors';
 import Button from '../ui/Button';
 import Textarea from '../ui/Textarea';
+
+const FORMAT = 'antares-agent-template/v3';
+const nonPortable = new RegExp([credential, local].join('|'), 'i');
+const portableText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((text) => !nonPortable.test(text));
+const portableDraft = z.strictObject({
+  format: z.literal(FORMAT),
+  name: portableText(60),
+  description: portableText(200).optional(),
+  workflow: z.strictObject({
+    title: portableText(120),
+    version: z.number().int().min(1).max(1000000),
+    dependencies: z
+      .array(
+        z.strictObject({
+          key: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),
+          kind: z.enum(['file', 'connector', 'input']),
+          label: portableText(120),
+        }),
+      )
+      .max(8)
+      .refine((dependencies) => new Set(dependencies.map(({ key }) => key)).size === dependencies.length),
+    steps: z.array(portableText(500)).min(1).max(8),
+    sample: portableText(1000),
+    criterion: portableText(500),
+  }),
+});
+
+function parseDraft(draft: string) {
+  try {
+    const parsed: unknown = JSON.parse(draft);
+    return portableDraft.safeParse(parsed).data;
+  } catch {
+    return undefined;
+  }
+}
 
 export default function PortableWorkflowDraft({ trial, disabled }: { trial: AgentTask; disabled: boolean }) {
   const [draft, setDraft] = useState('');
@@ -22,17 +65,16 @@ export default function PortableWorkflowDraft({ trial, disabled }: { trial: Agen
           entry.kind === 'procedure',
       );
       if (!item?.steps?.length) throw new Error('El procedimiento ya no coincide con la versión ensayada.');
-      // Never copy the trial's input/output or instructor's grants into a template.
       setDraft(
         JSON.stringify(
           {
-            format: 'antares-agent-template/v3',
-            name: item.title.slice(0, 60),
+            format: FORMAT,
+            name: '',
             workflow: {
-              title: item.title,
+              title: '',
               version: item.version,
               dependencies: [],
-              steps: item.steps.map(({ purpose }) => purpose),
+              steps: item.steps.slice(0, 8).map(() => ''),
               sample: '',
               criterion: '',
             },
@@ -48,8 +90,16 @@ export default function PortableWorkflowDraft({ trial, disabled }: { trial: Agen
     }
   };
   const copy = async () => {
+    const template = parseDraft(draft);
+    if (!template) {
+      addToast({
+        message: 'Completa la plantilla sin enlaces, rutas ni credenciales y revisa el JSON.',
+        type: 'error',
+      });
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(draft);
+      await navigator.clipboard.writeText(JSON.stringify(template, null, 2));
       addToast({ message: 'Borrador copiado. Impórtalo desde Nuevo agente → Plantillas.', type: 'success' });
     } catch (error) {
       addToast({ message: errorMessage(error, 'No se pudo copiar el borrador'), type: 'error' });
@@ -64,8 +114,8 @@ export default function PortableWorkflowDraft({ trial, disabled }: { trial: Agen
   return (
     <section aria-label="Borrador de plantilla portable" className="w-full space-y-2 text-sm">
       <p>
-        Sustituye rutas y cuentas por alias, elimina datos privados y añade una muestra ficticia y el criterio de
-        salida. El Bot receptor debe repetir el ensayo.
+        Escribe los pasos con alias para las entradas, una muestra ficticia y el criterio de salida. El Bot receptor
+        debe repetir el ensayo.
       </p>
       <Textarea
         aria-label="Borrador de flujo portable"

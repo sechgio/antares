@@ -30,6 +30,9 @@ function selectReceiptRefs(evidence) {
         criterion: receipt.criterion,
         target: entry?.target,
         version: entry?.version,
+        ...(receipt.criterion === 'excel_reconciliation' && Number.isSafeInteger(entry?.size)
+          ? { size: entry.size }
+          : {}),
         ...(typeof entry?.sheet === 'string' ? { sheet: entry.sheet.slice(0, 120) } : {}),
         ...(Number.isSafeInteger(entry?.pages) ? { pages: entry.pages } : {}),
         ...(Number.isSafeInteger(entry?.page) ? { page: entry.page } : {}),
@@ -72,9 +75,7 @@ const pathKey = (value) => (process.platform === 'win32' ? value.toLowerCase() :
 const usable = (session) => session && !session.deleted && !session.incognito && !session.delegation;
 
 async function allowsReference(session, tool, target) {
-  const { channelFor } = require('./agent-channels');
-  const { evaluateScoped, extractTargets } = require('./agent-policy-engine');
-  const { initialToolDecision, scopedRulesFor } = require('./agent-tool-gating');
+  const { referencePolicyAllows } = require('./agent-tool-gating');
   const spec = shared.toolSpecs.get(tool);
   if (
     !usable(session) ||
@@ -83,14 +84,7 @@ async function allowsReference(session, tool, target) {
     !(await require('./agent-tool-registry').toolEnabled(session.id, tool, ctx()))
   )
     return false;
-  const rule = { ...shared.globalRules, ...session.approval_rules }[spec.channel || channelFor(tool, spec.module)];
-  if (rule === 'deny' || rule === 'ask') return false;
-  const args = { path: target };
-  const scoped = evaluateScoped(scopedRulesFor(session), extractTargets(tool, args));
-  return (
-    (!scoped || scoped.decision === 'allow') &&
-    initialToolDecision({ name: tool, arguments: args }, spec, session.permission_mode || 'auto', rule) === 'allow'
-  );
+  return referencePolicyAllows(session, tool, spec, target);
 }
 
 const sameVersion = (a, b) =>
@@ -98,8 +92,9 @@ const sameVersion = (a, b) =>
 
 async function matchesVersion(target, reference, grantedSize) {
   if (reference.criterion === 'excel_reconciliation') {
+    if (!Number.isSafeInteger(reference.size) || reference.size < 0 || reference.size !== grantedSize) return false;
     const current = await lstat(target, { bigint: true });
-    return current.isFile() && current.size === BigInt(grantedSize) && String(current.mtimeNs) === reference.version;
+    return current.isFile() && current.size === BigInt(reference.size) && String(current.mtimeNs) === reference.version;
   }
   if (!Number.isSafeInteger(grantedSize) || grantedSize < 0 || grantedSize > MAX_DIGEST_BYTES) return false;
   const before = await lstat(target, { bigint: true });

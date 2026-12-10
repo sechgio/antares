@@ -274,8 +274,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- Las rutinas de correo y Drive conservan eventos que exceden el cupo, los retoman al recuperar capacidad y avisan si no pudieron comprobar el origen.
-- Los agentes encadenan la corrida exacta, registran evidencia comprobada sin sustituir la revisión humana y conservan las preguntas pendientes al reintentar.
+- Las rutinas de correo y Drive conservan eventos que exceden el cupo, evitan duplicados si el proveedor repite un lote tras un reinicio y avisan si no pudieron comprobar el origen.
+- Los agentes encadenan la corrida exacta, conservan los comprobantes de escritura y edición al reanudarla y comprueban la versión de Excel al pasar una referencia. Las preguntas pendientes se conservan al reintentar y la verificación humana sigue siendo explícita.
+- Los borradores portables empiezan con campos de texto vacíos, validan el JSON antes de copiarlo y exigen un ensayo de la versión en el chat que va a programar el flujo.
 - Agent mantiene las indicaciones puntuales en el encargo aunque el modelo las reformule al intentar guardarlas. Corregir un recuerdo desde una respuesta abre un solo editor por consulta.
 - Canvas conserva una edición guardada localmente si la nube la rechaza y pide resolver el conflicto antes de reemplazarla. Si un borrado remoto falla, los demás documentos siguen sincronizándose.
 - Resolver un conflicto de Canvas y borrar el documento en seguida ya no permite que un guardado tardío vuelva a crearlo.

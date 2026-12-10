@@ -152,6 +152,11 @@ test('un flujo portable no incluye perfil privado, prueba, credenciales ni acces
   }), /campos no reconocidos/);
 });
 
+test('el flujo rechaza campos de texto con formato de credencial', () => {
+  const credential = ['Bearer', 'ejemplo'.repeat(4)].join(' ');
+  assert.throws(() => validateTemplate({ ...recipe, workflow: { ...recipe.workflow, criterion: credential } }), /texto portable/);
+});
+
 test('importar un flujo inactivo exige ensayo confirmado de esa versión antes de exportar y programar', async () => {
   const fs = require('node:fs');
   const os = require('node:os');
@@ -181,6 +186,19 @@ test('importar un flujo inactivo exige ensayo confirmado de esa versión antes d
     const tasks = async () => (await handlers.agent_tasks_list({ session_id: session.id })).tasks;
     assert.deepEqual(await tasks(), []);
     await assert.rejects(share(), /Verifica una prueba/);
+    const schedule = (extra = {}) => handlers.agent_tasks_save({
+      session_id: session.id, content: 'Revisar las entregas seleccionadas',
+      due_at: new Date(Date.now() + 60000).toISOString(), every_minutes: 60, ...extra,
+    });
+    await assert.rejects(schedule(), /Verifica una prueba/);
+    const { session: owner } = await handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const { scheduled: previous } = await schedule({ session_id: owner.id, every_minutes: null });
+    const { harness, TasksDoc, ctx } = runtime._internal.state();
+    await harness.commit(async (tx) => {
+      (await tx.doc(TasksDoc)).tasks[previous.id].target_session_id = session.id;
+    }, ctx);
+    await assert.rejects(schedule({ session_id: owner.id, id: previous.id }), /Verifica una prueba/);
+    await handlers.agent_tasks_cancel({ id: previous.id });
     const draft = {
       session_id: session.id, kind: 'queue', procedure_id: `portable-workflow:${imported.id}`,
       procedure_version: recipe.workflow.version, content: 'Ejemplo local, no para exportar.',
@@ -192,10 +210,7 @@ test('importar un flujo inactivo exige ensayo confirmado de esa versión antes d
     ]);
     const { scheduled: trial } = await handlers.agent_tasks_save(draft);
     assert.match(trial.content, /Terminado cuando: El resultado identifica la fecha/);
-    const activate = () => handlers.agent_tasks_save({
-      session_id: session.id, content: 'Revisar las entregas seleccionadas', trial_id: trial.id,
-      due_at: new Date(Date.now() + 60000).toISOString(), every_minutes: 60,
-    });
+    const activate = () => schedule({ trial_id: trial.id });
     await assert.rejects(activate(), /Verifica la prueba/);
     const deadline = Date.now() + 10000;
     let completed;
@@ -210,6 +225,10 @@ test('importar un flujo inactivo exige ensayo confirmado de esa versión antes d
     const { scheduled } = await activate();
     assert.match(scheduled.content, /Revisar las entregas seleccionadas/);
     assert.doesNotMatch(scheduled.content, /Ejemplo local/);
+    const other = await handlers.agent_session_create({ profile_id: imported.id, provider: 'faux', model: 'faux-1' });
+    await assert.rejects(schedule({ session_id: other.session.id }), /Verifica una prueba/);
+    const { scheduled: direct } = await schedule();
+    await handlers.agent_tasks_cancel({ id: direct.id });
   } finally {
     await runtime.shutdown().catch(() => {});
     fs.rmSync(dir, { recursive: true, force: true });

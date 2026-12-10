@@ -20,6 +20,7 @@ const { beginTaskRun, ownsTaskRun, submitTaskInput } = require('./agent-task-con
 const { DEFAULT_MAX_ROUTINES, DEFAULT_ROUTINE_MIN_MINUTES } = require('./agent-profiles');
 const { procedureFor, verifiedTrial, verifyTask } = require('./agent-task-review');
 const { enqueueTrial } = require('./agent-schedule-trials');
+const { assertWorkflowTrial } = require('./agent-workflow-template');
 
 const TOOL = {
   name: 'task_schedule',
@@ -234,6 +235,7 @@ async function schedule(args, sessionId, api) {
           throw validation('El horario de la rutina se conserva al editar el encargo.');
         if (!task.calendar && !trigger && !Number.isFinite(scheduledDueAt)) throw validation(invalidSchedule);
         if (hasInterval) await checkRoutines(task.id);
+        await assertWorkflowTrial(tx, doc, executor, args, task);
         if (task.trial_id && task.content !== content) delete task.trial_id;
         task.content = content;
         if (!task.trigger && !task.calendar) task.due_at = scheduledDueAt;
@@ -249,6 +251,7 @@ async function schedule(args, sessionId, api) {
         return scheduledResult(task);
       }
       if (doc.tasks[id]) return scheduledResult(doc.tasks[id]);
+      await assertWorkflowTrial(tx, doc, executor, args);
       assertFieldRoutineAvailable(doc, sessionId, api);
       if (Object.values(doc.tasks).filter(isActiveTask).length >= 100)
         throw validation('Ya hay 100 encargos pendientes');

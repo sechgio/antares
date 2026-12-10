@@ -1,12 +1,13 @@
 'use strict';
 
+const { credential, local } = require('../shared/agent-portable-text.json');
+
 const FORMAT = 'antares-agent-template/v3';
 const WORKFLOW_PREFIX = 'portable-workflow:';
 const KINDS = new Set(['file', 'connector', 'input']);
 // Unlike a normal profile export, v3 carries only deliberately authored portable
 // text. Resolved dependencies, secrets, grants and proof from the source do not travel.
-const LOCAL_VALUE =
-  /(?:https?:\/\/|(?:^|\s)(?:[a-z]:[\\/]|~?[\\/]|\\\\)|\b(?:api[_ -]?key|token|password|contraseña)\s*[:=]|\bsk-[a-z0-9_-]{12,})/i;
+const LOCAL_VALUE = new RegExp([credential, local].join('|'), 'i');
 
 function exact(value, allowed, label) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} debe ser un objeto`);
@@ -15,7 +16,7 @@ function exact(value, allowed, label) {
 
 function portable(value, label, max) {
   const text = typeof value === 'string' ? value.trim() : '';
-  if (!text || text.length > max || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text) || LOCAL_VALUE.test(text))
+  if (!text || text.length > max || LOCAL_VALUE.test(text))
     throw new Error(`${label} debe ser texto portable, sin enlaces, rutas, ni credenciales`);
   return text;
 }
@@ -86,21 +87,42 @@ function workflowProcedure(profile, id, version) {
 async function ensureProvenWorkflow(profile) {
   if (!profile.workflow_template) return;
   const { shared, ctx, sessions, validation } = require('./agent-shared');
-  const { verifiedTrial } = require('./agent-task-review');
   const { harness, TasksDoc } = shared.state;
   const [taskDoc, chats] = await Promise.all([harness.snapshot(TasksDoc, ctx()), sessions()]);
   const verified = Object.values(taskDoc?.tasks || {}).some((task) => {
     const current = chats[task.session_id];
     return (
-      current?.profile?.id === profile.id &&
-      !current.incognito &&
-      !current.deleted &&
-      task.procedure_trial?.id === WORKFLOW_PREFIX + profile.id &&
-      task.procedure_trial.version === profile.workflow_template.version &&
-      verifiedTrial(task)
+      current?.profile?.id === profile.id && !current.incognito && !current.deleted && isWorkflowTrial(profile, task)
     );
   });
   if (!verified) throw validation('Verifica una prueba de esta versión antes de exportar el flujo.');
+}
+
+function isWorkflowTrial(profile, task) {
+  return (
+    task.procedure_trial?.id === WORKFLOW_PREFIX + profile.id &&
+    task.procedure_trial.version === profile.workflow_template.version &&
+    require('./agent-task-review').verifiedTrial(task)
+  );
+}
+
+async function assertWorkflowTrial(tx, doc, executor, { agent, every_minutes }, task) {
+  if (task && agent === undefined && !(every_minutes > 0)) return;
+  const existingTarget = agent === undefined ? task?.target_session_id : undefined;
+  if (!existingTarget && (!executor.profile || executor.profile.portable)) return;
+  const { shared, validation } = require('./agent-shared');
+  const { sessions } = await tx.doc(shared.state.SessionsDoc);
+  const session = sessions[existingTarget || executor.id];
+  if (!session?.profile || session.profile.portable) return;
+  const { profiles } = await tx.doc(shared.state.ProfilesDoc);
+  const profile = profiles[session.profile.id];
+  if (!profile?.workflow_template) return;
+  if (
+    session.incognito ||
+    session.delegation ||
+    !Object.values(doc.tasks).some((task) => task.session_id === session.id && isWorkflowTrial(profile, task))
+  )
+    throw validation('Verifica una prueba de esta versión en esta conversación antes de programar el flujo.');
 }
 
 module.exports = {
@@ -109,5 +131,6 @@ module.exports = {
   validateWorkflowBundle,
   exportWorkflow,
   workflowProcedure,
+  assertWorkflowTrial,
   ensureProvenWorkflow,
 };

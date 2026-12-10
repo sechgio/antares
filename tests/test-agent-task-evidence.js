@@ -50,6 +50,19 @@ assert.equal(
   'unverified',
 );
 assert.equal(taskRunEvidence([...checkedWrite, call('edit', 'fs_edit', { path: writePath })]).status, 'unverified');
+const checkedEdit = [
+  call('edit', 'fs_edit', { path: writePath }),
+  result('edit', 'fs_edit', {
+    path: writePath,
+    criterion: 'file_content',
+    verified: true,
+    expected_sha256: digest,
+    sha256: digest,
+  }),
+];
+assert.deepEqual(taskRunEvidence(checkedEdit), taskRunEvidence(checkedWrite));
+const afterExternalEffect = [...checkedEdit, call('other', 'mcp_call', {}), result('other', 'mcp_call', { ok: true })];
+assert.equal(taskRunEvidence(afterExternalEffect).status, 'unverified');
 assert.equal(
   taskRunEvidence([
     { kind: 'pi.assistant', model: [{ content: [{ type: 'text', text: JSON.stringify(writeResult) }] }] },
@@ -61,21 +74,30 @@ const reconcile = [
   { path: path.resolve('left.xlsx'), sheet: 'Input', key: 'ID' },
   { path: path.resolve('right.xlsx'), sheet: 'Input', key: 'ID' },
 ];
-const excel = (id, offset, next, version) => [
+const excel = (id, offset, next, version, size = 320) => [
   call(id, 'file_read', { reconcile, detail_offset: offset }),
   result(id, 'file_read', {
     criterion: 'excel_reconciliation',
     complete: true,
-    sources: reconcile.map((source) => ({ ...source, value: null, mtime_ns: version })),
+    sources: reconcile.map((source) => ({ ...source, value: null, mtime_ns: version, size })),
     ...(next === undefined ? {} : { next_offset: next }),
   }),
 ];
 assert.equal(taskRunEvidence(excel('p0', 0, 2, '1')).status, 'unverified');
 assert.equal(taskRunEvidence([...excel('p0', 0, 2, '1'), ...excel('p1', 3, undefined, '1')]).status, 'unverified');
 assert.equal(taskRunEvidence([...excel('p0', 0, 2, '1'), ...excel('p1', 2, undefined, '2')]).status, 'unverified');
+assert.equal(taskRunEvidence([...excel('p0', 0, 2, '1'), ...excel('p1', 2, undefined, '1', 321)]).status, 'unverified');
 const reconciliation = taskRunEvidence([...excel('p0', 0, 2, '1'), ...excel('p1', 2, undefined, '1')]);
 assert.equal(reconciliation.status, 'checked');
-assert.equal(reconciliation.outputs[0].sources.length, 2);
+assert.deepEqual(
+  reconciliation.outputs[0].sources,
+  reconcile.map(({ path: target, sheet }) => ({
+    target,
+    sheet,
+    version: '1',
+    size: 320,
+  })),
+);
 assert.equal(
   deliveryAcceptance({ kind: 'noop', evidence: reconciliation }),
   'complete',

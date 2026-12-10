@@ -102,22 +102,23 @@ function triggerFile(task, filePath) {
 function pendingExternalItems(previous, inbox, id, trigger, items, activations) {
   const { dedupeKey } = require('./agent-triggers');
   const pending = [...(previous?.pending || [])];
-  const seen = new Set([
+  const acceptedKeys = new Set([
+    ...(previous?.accepted_keys || []),
     ...(inbox || []).filter((entry) => entry.task_id === id).map((entry) => entry.key),
     ...activations.map((entry) => entry.key),
-    ...pending.map((item) => dedupeKey(trigger, item)),
   ]);
+  const pendingKeys = new Set(pending.map((item) => dedupeKey(trigger, item)));
   let duplicate = false;
   for (const item of items) {
     const key = dedupeKey(trigger, item);
-    if (seen.has(key)) {
+    if (acceptedKeys.has(key) || pendingKeys.has(key)) {
       duplicate = true;
       continue;
     }
-    seen.add(key);
+    pendingKeys.add(key);
     pending.push(item);
   }
-  return { pending, duplicate };
+  return { pending, duplicate, acceptedKeys };
 }
 
 function externalBacklogStatus(count) {
@@ -164,6 +165,7 @@ async function commitExternalEvents(id, event, items, checkpoint) {
         continue;
       }
       activations.push({ key: entry.key, at: now });
+      staged.acceptedKeys?.add(entry.key);
       enqueueTrigger(
         doc,
         task,
@@ -174,6 +176,7 @@ async function commitExternalEvents(id, event, items, checkpoint) {
     }
     const next = { ...previous, ...checkpoint, activations };
     if (checkpoint) {
+      if (fired || !previous?.accepted_keys) next.accepted_keys = [...staged.acceptedKeys];
       if (pending.length) {
         next.pending = pending;
         next.next_drain_at = activations[0].at + EXTERNAL_ACTIVATION_WINDOW_MS;

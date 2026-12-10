@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { isUtf8 } = require('node:buffer');
 const yaml = require('js-yaml');
+const { credential } = require('../shared/agent-portable-text.json');
 
 const MAX_FILE_BYTES = 64 * 1024;
 const MAX_SKILLS = 256;
@@ -13,7 +14,7 @@ const MAX_HOOK_TOTAL = 8000;
 const MAX_IDENTITY_CHARS = 4000;
 const MAX_USER_CHARS = 4000;
 const MAX_HOUSE_RULES_CHARS = 2000;
-const ONBOARDING_SECRET_RE = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY|bearer\s+[A-Za-z0-9._~+/-]{16,}|(?:password|contraseña|clave|api[_ -]?key|token|secret)\s*[:=]\s*\S+)/i;
+const ONBOARDING_SECRET_RE = new RegExp(credential, 'i');
 const HOOK_EVENTS = new Set(['subagentStart', 'subagentStop', 'preToolUse', 'postToolUse']);
 const HOOK_TOOL_EVENTS = new Set(['preToolUse', 'postToolUse']);
 

@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const { mkdtempSync, realpathSync, rmSync, writeFileSync } = require('node:fs');
+const { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 
@@ -21,11 +21,10 @@ stub('../electron/agent-shared', {
   bridge: async (_, { session_id, path: file }) => ({
     granted: !deniedSessions.has(session_id),
     path: file,
-    size: require('node:fs').statSync(file).size,
+    size: statSync(file).size,
   }),
 });
 stub('../electron/agent-tool-registry', { toolEnabled: async () => true });
-stub('../electron/agent-tool-gating', { initialToolDecision: () => 'allow', scopedRulesFor: () => [] });
 stub('../electron/agent-loop', { toolOutputBlock: (_, json) => json });
 
 const { taskEventResult, taskEventContext, taskEventBlock } = require('../electron/agent-task-event-context');
@@ -83,6 +82,10 @@ async function main() {
     const authorized = await taskEventBlock(queued.source_run, receiver);
     assert.ok(authorized.includes(version) && authorized.includes(JSON.stringify(file)));
     assert.ok(!authorized.includes('private original'), 'private source text does not cross conversations');
+    const channel = require('../electron/agent-channels').channelFor('fs_read', 'computer');
+    receiver.approval_rules = { [channel]: 'ask' };
+    assert.match(await taskEventBlock(queued.source_run, receiver), /"references_unavailable":true/);
+    delete receiver.approval_rules;
     deniedSessions.add('receiver');
     const denied = await taskEventBlock(queued.source_run, receiver);
     assert.ok(
@@ -128,6 +131,34 @@ async function main() {
     deniedSessions.add(source.id);
     assert.ok(!(await taskEventBlock(reviewed, receiver)).includes('Responsable'));
     deniedSessions.clear();
+    const spreadsheet = path.join(dir, 'inventario.xlsx');
+    writeFileSync(spreadsheet, 'datos del inventario');
+    const sheetVersion = String(statSync(spreadsheet, { bigint: true }).mtimeNs);
+    const sheetSize = statSync(spreadsheet).size;
+    const sheetReview = (size) =>
+      taskEventContext(
+        { tasks: {} },
+        {
+          ...event,
+          type: 'task_result_verified',
+          result: taskEventResult(origin, {
+            id: 'first',
+            verified_at: 1,
+            evidence: {
+              status: 'checked',
+              outputs: [
+                {
+                  criterion: 'excel_reconciliation',
+                  sources: [{ target: spreadsheet, sheet: 'Inventario', version: sheetVersion, size }],
+                },
+              ],
+            },
+          }),
+        },
+      );
+    assert.ok((await taskEventBlock(sheetReview(sheetSize), receiver)).includes('Inventario'));
+    await assert.rejects(taskEventBlock(sheetReview(sheetSize + 1), receiver), /referencia exacta/);
+    await assert.rejects(taskEventBlock(sheetReview(undefined), receiver), /referencia exacta/);
     source.incognito_periods = [{ from: 1 }];
     assert.ok(!(await taskEventBlock(queued.source_run, source)).includes('private original'));
     console.log('[PASS] Traspaso exacto, pausa, deduplicación, permisos vigentes y versión modificada.');

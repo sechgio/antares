@@ -396,6 +396,18 @@ function initialToolDecision(call, spec, mode, rule) {
   return decision === 'block' ? 'deny' : null;
 }
 
+function referencePolicyAllows(session, name, spec, target) {
+  const channel = spec.channel || channelFor(name, spec.module);
+  const rule = { ...shared.globalRules, ...session.approval_rules }[channel];
+  if (rule === 'deny' || rule === 'ask') return false;
+  const args = { path: target };
+  const scoped = policyEngine.evaluateScoped(scopedRulesFor(session), policyEngine.extractTargets(name, args));
+  return (
+    (!scoped || scoped.decision === 'allow') &&
+    initialToolDecision({ name, arguments: args }, spec, session.permission_mode || 'auto', rule) === 'allow'
+  );
+}
+
 function callKey(sessionId, callId) {
   return `${sessionId}:${callId}`;
 }
@@ -474,6 +486,7 @@ module.exports = {
   WEB_AUTO_APPROVE,
   NEVER_AUTO_APPROVE,
   initialToolDecision,
+  referencePolicyAllows,
   notifyDecision,
   requireSkill,
   scopedRulesFor,
