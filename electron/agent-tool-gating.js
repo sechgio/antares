@@ -291,20 +291,7 @@ function guardRepetition(admitted, api) {
     };
   }
   if (repeated.count >= MAX_REPEATS && !repeated.exempt) {
-    const stalled = repeated.failedRead;
-    if (stalled) turn.blockedRead = signature;
-    const detail = isWebClickRepeat(spec)
-      ? 'sin cambiar de página'
-      : !spec.gated || spec.name === 'desktop_observe'
-        ? 'con el mismo resultado o error'
-        : 'con los mismos argumentos';
-    return {
-      block:
-        `Ya llamaste a ${call.name} ${MAX_REPEATS} veces en este turno ${detail}. No la repitas: ` +
-        (stalled
-          ? 'Prueba una vía diferente o explica el bloqueo. Si insistes en esta lectura sin avance, Antares pausará el turno.'
-          : 'cambia de enfoque o informa al usuario de qué te bloquea, qué comprobaste y qué necesitas.'),
-    };
+    return blockRepeatedCall(turn, call.name, spec, signature, repeated.failedRead);
   }
   if (repeated.executions >= MAX_CALLS_PER_SIGNATURE) {
     return {
@@ -324,6 +311,22 @@ function guardRepetition(admitted, api) {
   admitted.repeated = repeated;
   admitted.failing = failing;
   return null;
+}
+
+function blockRepeatedCall(turn, name, spec, signature, stalled) {
+  if (stalled) turn.blockedRead = signature;
+  const detail = isWebClickRepeat(spec)
+    ? 'sin cambiar de página'
+    : !spec.gated || spec.name === 'desktop_observe'
+      ? 'con el mismo resultado o error'
+      : 'con los mismos argumentos';
+  return {
+    block:
+      `Ya llamaste a ${name} ${MAX_REPEATS} veces en este turno ${detail}. No la repitas: ` +
+      (stalled
+        ? 'Prueba una vía diferente o explica el bloqueo. Si insistes en esta lectura sin avance, Antares pausará el turno.'
+        : 'cambia de enfoque o informa al usuario de qué te bloquea, qué comprobaste y qué necesitas.'),
+  };
 }
 
 async function guardToolPolicy(admitted, api, context) {

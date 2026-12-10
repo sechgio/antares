@@ -6,6 +6,7 @@ const { stableJson } = require('./stable-json');
 const { clampRetryAfterMs, redactToolResult } = require('./agent-http');
 const { connectionErrorResult } = require('./cloud-connector-common');
 const script = require('./agent-script');
+const { failedRead } = require('./agent-turn-policy');
 const {
   completeObservation, countsAsObservation, effectTarget, incompleteOutputPlan, invalidateEditedReceipts, observesOtherFile, recordOutputEvidence,
   tracksGenericEffect,
@@ -247,8 +248,7 @@ function accountCallSignature(spec, args, turn, parsed, text, isError, image) {
     repeated.count = (repeated.count || 0) + 1;
     repeated.exempt = false;
   }
-  repeated.failedRead = isError && !exempt && parsed?.uncertain !== true &&
-    spec.replay_safe === true && spec.kind === 'backend' && !spec.gated && countsAsObservation(spec);
+  repeated.failedRead = failedRead(spec, parsed, isError, exempt);
   if (trackOutcome) repeated.outcome = hash;
   if (!isError) {
     repeated.recoveries = 0;

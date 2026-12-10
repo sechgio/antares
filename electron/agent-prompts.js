@@ -265,11 +265,13 @@ function migrateInstructions(instructions) {
 function legacyNotes(instructions, rendering = RENDERING_GUIDE) {
   const text = String(instructions || '');
   const notes = GUIDE_SECTIONS.filter(({ key }) => !text.includes(key)).map(({ guide }) => guide);
-  const base = splitMemorySnapshot(text).stable;
-  if (!base.includes(rendering)) {
-    notes.push(rendering === RENDERING_GUIDE && base.includes(RENDERING_BASE) ? RENDERING_DETAIL : rendering);
-  }
-  return notes;
+  const note = missingRenderingGuide(splitMemorySnapshot(text).stable, rendering);
+  return [...notes, note].filter(Boolean);
+}
+
+function missingRenderingGuide(base, rendering) {
+  if (base.includes(rendering)) return '';
+  return rendering === RENDERING_GUIDE && base.includes(RENDERING_BASE) ? RENDERING_DETAIL : rendering;
 }
 
 function hasInstructions(message) {

@@ -204,7 +204,7 @@ function deliveryAcceptance(outcome, { recurring = false, openSteps = false } = 
 
 function queueBudgetHold(aborted, continuation, rounds) {
   if (!aborted || !continuation) return false;
-  if (continuation.reason === 'token_budget' || continuation.reason === 'usd_budget') return false;
+  if (['token_budget', 'usd_budget'].includes(continuation.reason)) return false;
   return continuation.reason === 'stalled_read' || (Number(rounds) || 0) >= MAX_TASK_CONTINUATIONS;
 }
 

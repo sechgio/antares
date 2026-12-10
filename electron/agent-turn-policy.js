@@ -1,5 +1,7 @@
 'use strict';
 
+const { countsAsObservation } = require('./agent-output-evidence');
+
 const MAX_CALLS_PER_SIGNATURE = 10;
 const MAX_SILENT_TURNS = 5;
 const BLOCKED_DIAGNOSTIC = 'blocked';
@@ -30,6 +32,11 @@ async function hasToolFailureProgress(results, api, context) {
   return false;
 }
 
+function failedRead(spec, parsed, isError, exempt) {
+  return isError && !exempt && parsed?.uncertain !== true &&
+    spec.replay_safe === true && spec.kind === 'backend' && !spec.gated && countsAsObservation(spec);
+}
+
 function repeatedBlockedRead(turn, resultCount) {
   const { blockedRead } = turn;
   delete turn.blockedRead;
@@ -58,4 +65,4 @@ function trackSilentTurn(message, turn, visible) {
   }
 }
 
-module.exports = { MAX_CALLS_PER_SIGNATURE, MAX_SILENT_TURNS, trackSilentTurn, trackSilentToolRound, repeatedBlockedRead };
+module.exports = { MAX_CALLS_PER_SIGNATURE, MAX_SILENT_TURNS, trackSilentTurn, trackSilentToolRound, failedRead, repeatedBlockedRead };
