@@ -46,11 +46,12 @@ export function tableTsv(columns: string[], rows: Cell[][]): string {
   return [columns, ...rows].map((row) => row.map(clean).join('\t')).join('\n');
 }
 
-function PanelFrame({ title, answered, dismissed, onDismiss, meta, children }: {
-  title: string; answered?: boolean; dismissed?: boolean; onDismiss?: () => void; meta?: ReactNode; children: ReactNode;
+function PanelFrame({ title, answered, dismissed, onDismiss, meta, form, children }: {
+  title: string; answered?: boolean; dismissed?: boolean; onDismiss?: () => void; meta?: ReactNode; form?: boolean; children: ReactNode;
 }) {
-  return <section aria-label={title} data-panel-state={answered ? 'answered' : dismissed ? 'dismissed' : 'open'} className="agent-panel">
-    <p className="agent-panel__title">{title}{answered
+  return <section aria-label={title} data-panel-state={answered ? 'answered' : dismissed ? 'dismissed' : 'open'} className={form ? 'agent-panel agent-panel--form' : 'agent-panel'}>
+    <p className={form ? 'agent-panel__title agent-panel__form-header' : 'agent-panel__title'}>
+      {form ? <><ListChecks size={17} aria-hidden="true" /><span>{title}</span></> : title}{answered
       ? <span className="agent-panel__meta"><Check size={12} className="mr-0.5 inline" aria-hidden="true" />Respondido</span>
       : dismissed
         ? <span className="agent-panel__meta">Omitido</span>
@@ -169,10 +170,10 @@ function FormPanel({ panel, props, onRespond }: PanelViewProps<FormPanelProps>) 
   };
   const title = props.title || 'Completa los datos';
   if (panel.status === 'dismissed') {
-    return <PanelFrame title={title} dismissed><p className="agent-panel__note">Seguiste sin completar este formulario.</p></PanelFrame>;
+    return <PanelFrame form title={title} dismissed><p className="agent-panel__note">Seguiste sin completar este formulario.</p></PanelFrame>;
   }
   if (answered) {
-    return <PanelFrame title={title} answered>
+    return <PanelFrame form title={title} answered>
       <dl className="agent-panel__summary">
         {props.fields.map((field) => {
           const value = (receipt ?? values)[field.name];
@@ -182,12 +183,9 @@ function FormPanel({ panel, props, onRespond }: PanelViewProps<FormPanelProps>) 
       </dl>
     </PanelFrame>;
   }
-  return <PanelFrame title={title} onDismiss={busy ? undefined : () => void respond({ dismissed: true })}>
-    <form className="agent-panel__fields" aria-label={title} aria-describedby={`${formId}-hint`} aria-busy={busy}
+  return <PanelFrame form title={title} onDismiss={busy ? undefined : () => void respond({ dismissed: true })}>
+    <form className="agent-panel__fields" aria-label={title} aria-busy={busy}
       onSubmit={(event) => { event.preventDefault(); if (!remaining) void respond({ values }); }}>
-      <div className="agent-panel__wide agent-panel__form-hint" id={`${formId}-hint`}>
-        <ListChecks size={16} aria-hidden="true" /><span>Completa los datos para responder al agente.</span>
-      </div>
       {props.fields.map((field) => <FormField key={field.name} id={`${formId}-${field.name}`}
         field={field} value={values[field.name]} busy={busy} set={set} />)}
       <div className="agent-panel__wide agent-panel__form-footer">

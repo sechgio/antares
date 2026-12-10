@@ -258,7 +258,7 @@ export function AgentTranscript({
   return (
     <>
       {session && earlier && (
-        <div className="mx-auto flex w-full max-w-[880px] justify-end px-4">
+        <div className="agent-return-latest mx-auto flex w-full justify-end px-4">
           <Button size="sm" variant="ghost" onClick={jumpToEnd}>
             Volver a mensajes recientes
           </Button>
@@ -288,7 +288,7 @@ export function AgentTranscript({
         role="region"
         aria-label="Mensajes"
         tabIndex={-1}
-        className="custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-4 pb-[calc(var(--agent-dock-h,0px)+0.75rem)] pt-3 [&>*]:mx-auto [&>*]:max-w-[880px]"
+        className="agent-reading-column custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-4 pb-[calc(var(--agent-dock-h,0px)+0.75rem)] pt-3"
       >
         {firstShown === 0 && (earlier ? earlier.before : before) !== null && (
           <div className="flex justify-center">

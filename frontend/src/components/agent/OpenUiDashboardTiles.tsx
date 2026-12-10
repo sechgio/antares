@@ -28,7 +28,7 @@ function groupMetrics(widgets: DashboardWidget[]): Group[] {
 
 export function DashboardChartCard({ spec, unit, children }: { spec: ChartSpec; unit: string; children?: ReactNode }) {
   return (
-    <section className="agent-openui__chart" aria-label={spec.title}>
+    <section className="agent-openui__chart" data-chart-kind={spec.type} aria-label={spec.title}>
       <header>
         <h4>{spec.title}</h4>
         <span>{unit}</span>

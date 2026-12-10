@@ -1,8 +1,14 @@
 .agent-workspace {
   --agent-panel: var(--bg-surface);
+  --agent-reading-width: 52rem;
+  --agent-prose-width: 68ch;
+  --agent-content-pad: 0.875rem;
+  --agent-content-gap: 0.75rem;
 }
 
 .agent-workspace .agent-conversation {
+  container-type: inline-size;
+  --agent-reading-width: min(52rem, calc(100cqw - 3.5rem));
   background: var(--agent-panel);
 }
 .agent-workspace .agent-sidebar {
@@ -65,17 +71,30 @@ button.agent-sidebar-delete > svg {
   color: var(--agent-bot-menu-danger, var(--accent-red));
 }
 .agent-workspace .agent-message-user {
-  background: var(--accent-primary);
-  color: var(--text-on-accent);
+  background: color-mix(in srgb, var(--accent-primary) 11%, var(--bg-elevated));
+  color: var(--text-primary);
 }
-.agent-workspace .agent-message-answer {
-  background: var(--bg-elevated);
+.agent-reading-column > * {
+  max-width: var(--agent-reading-width, 52rem);
+  margin-inline: auto;
+}
+.agent-workspace :is(.agent-composer-dock, .agent-return-latest) {
+  max-width: calc(var(--agent-reading-width) + 2rem);
+}
+.agent-message-answer .agent-markdown > :is(p, h3, h4, ul, ol, blockquote) {
+  max-width: var(--agent-prose-width, 68ch);
+}
+.agent-answer-actions {
+  margin-top: 0.375rem;
+}
+.agent-answer-row:is(:hover, :focus-within) .agent-answer-copy {
+  opacity: 1;
+}
+@media (hover: none) {
+  .agent-answer-copy { opacity: 1; }
 }
 .agent-workspace .agent-turn--compact .agent-message-answer {
   line-height: var(--leading-normal);
-}
-.agent-workspace .agent-turn--compact .agent-markdown > :is(p, h3, h4, ul, ol) {
-  max-width: 36rem;
 }
 .agent-workspace .agent-transcript-turn:has(> .agent-turn--compact:only-child:empty) {
   display: none;
@@ -142,9 +161,6 @@ button.agent-sidebar-delete > svg {
 }
 .agent-workspace .agent-question__input::placeholder {
   color: var(--text-secondary);
-}
-.agent-workspace .agent-message-answer:has(.chat-visual) {
-  width: 100%;
 }
 .agent-workspace .agent-markdown {
   overflow-wrap: anywhere;
@@ -291,9 +307,6 @@ button.agent-sidebar-delete > svg {
 }
 .agent-workspace .agent-markdown-cards .is-numeric dd {
   white-space: nowrap;
-}
-.agent-workspace .agent-answer-row:has(.agent-markdown-table) > .agent-message-answer {
-  width: 100%;
 }
 .agent-workspace .agent-transcript-turn,
 .agent-workspace #agent-turn--1 {
@@ -1006,8 +1019,8 @@ button.agent-sidebar-delete > svg {
   padding: 5px 8px;
   border-radius: var(--radius-md);
   color: var(--accent-text);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
 }
 @media (hover: hover) and (pointer: fine) {
   .agent-page-card:hover .agent-page-card__open {
@@ -1225,7 +1238,6 @@ textarea.agent-panel__input {
   opacity: 0.6;
 }
 .agent-panel__native-select { padding-right: 22px; }
-.agent-panel__form-hint,
 .agent-panel__form-footer {
   display: flex;
   align-items: center;
@@ -1234,12 +1246,23 @@ textarea.agent-panel__input {
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
 }
-.agent-panel__form-hint {
-  padding: 9px 11px;
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--accent-primary) 9%, var(--bg-elevated));
+.agent-panel--form {
+  padding: var(--agent-content-pad, 0.875rem);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-2xl);
+  background: var(--bg-surface);
 }
-.agent-panel__form-hint svg { color: var(--accent-text); }
+.agent-panel--form .agent-panel__fields,
+.agent-panel--form .agent-panel__summary { max-width: none; }
+.agent-panel__form-header {
+  display: flex;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0 0 var(--agent-content-gap, 0.75rem);
+}
+.agent-panel__form-header svg { flex: none; color: var(--accent-text); }
+.agent-panel__form-header > span:first-of-type { min-width: 0; overflow-wrap: anywhere; }
+.agent-panel__form-header .agent-panel__dismiss { margin-left: auto; flex: none; }
 .agent-panel__form-footer {
   justify-content: space-between;
   padding-top: 10px;
@@ -1916,4 +1939,10 @@ textarea.agent-panel__input {
   .agent-approval :is(button, summary, svg) {
     transition: none;
   }
+}
+
+.agent-panel--form { container-type: inline-size; }
+.agent-panel--form .agent-panel__fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (max-width: 28rem) {
+  .agent-panel--form .agent-panel__fields { grid-template-columns: minmax(0, 1fr); }
 }

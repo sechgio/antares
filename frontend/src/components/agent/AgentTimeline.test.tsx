@@ -1109,6 +1109,18 @@ it('pregunta por la acción concreta y permite rechazarla o aprobarla', () => {
   expect(screen.getByRole('button', { name: 'Permitir esta acción' })).toBeDisabled();
 });
 
+it('mantiene las acciones del turno fuera del contenido y no las ofrece durante streaming', async () => {
+  const { rerender } = render(<AssistantTurn messages={[{ role: 'assistant', content: 'Resumen del agente', ts: 1, partial: true }]} />);
+  const response = screen.getByText('Resumen del agente', { exact: false }).closest('.agent-answer-row')!;
+  const actions = response.querySelector('.agent-answer-actions')!;
+  expect(actions).toHaveAttribute('aria-hidden', 'true');
+  expect(screen.queryByRole('button', { name: 'Copiar respuesta' })).toBeNull();
+  rerender(<AssistantTurn messages={[{ role: 'assistant', content: 'Resumen del agente', ts: 1 }]} />);
+  expect(actions).not.toHaveAttribute('aria-hidden');
+  expect(actions).toContainElement(screen.getByRole('button', { name: 'Copiar respuesta' }));
+  expect(response.querySelector('.agent-message-answer')).not.toContainElement(actions);
+});
+
 const panelTurn: AgentMessage[] = [{ role: 'assistant', content: 'Elige una opción', ts: 1, tool_calls: [
   { id: 'show', name: 'panel_show', params: {}, gated: false, status: 'done', result: '{"panel":{"id":"p1","type":"choice"}}' },
 ] }];

@@ -1,11 +1,7 @@
-.agent-workspace .agent-message-answer:has(.agent-openui) {
-  width: min(100%, 52rem);
-  background: transparent;
-}
-
 .agent-openui {
   --openui-card: color-mix(in srgb, var(--bg-surface) 68%, var(--bg-elevated));
-  --openui-wash: color-mix(in srgb, var(--accent-primary) 8%, var(--openui-card));
+  --openui-pad: var(--agent-content-pad, 0.875rem);
+  --openui-gap: var(--agent-content-gap, 0.75rem);
   container-type: inline-size;
   min-width: 0;
   overflow: hidden;
@@ -19,9 +15,9 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 15px 17px;
+  padding: var(--openui-pad);
   border-bottom: 1px solid var(--border-subtle);
-  background: var(--openui-wash);
+  background: var(--bg-surface);
   overflow-wrap: anywhere;
 }
 .agent-openui__icon {
@@ -29,32 +25,32 @@
   place-items: center;
   flex: 0 0 36px;
   height: 36px;
-  border: 1px solid color-mix(in srgb, var(--accent-primary) 28%, var(--border-subtle));
-  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--accent-primary) 12%, var(--bg-surface));
   color: var(--accent-text);
 }
 .agent-openui__header p {
   margin: 0 0 2px;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.3;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0.055em;
   text-transform: uppercase;
 }
 .agent-openui__header h3 {
   margin: 0;
-  font-size: clamp(16px, 4cqi, 21px);
-  font-weight: 650;
+  font-size: clamp(var(--font-size-md), 4cqi, var(--font-size-xl));
+  font-weight: var(--font-weight-semibold);
   letter-spacing: -0.026em;
   line-height: 1.2;
 }
 .agent-openui__body {
   display: grid;
   min-width: 0;
-  gap: 12px;
-  padding: 14px;
+  gap: var(--openui-gap);
+  padding: var(--openui-pad);
 }
 .agent-openui__metrics {
   display: grid;
@@ -65,7 +61,7 @@
 .agent-openui__metric {
   min-width: 0;
   margin: 0;
-  padding: 12px 14px;
+  padding: var(--openui-pad);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--openui-card);
@@ -73,14 +69,14 @@
 }
 .agent-openui__metric dt {
   color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
   line-height: 1.3;
 }
 .agent-openui__metric dd {
   margin: 6px 0 0;
-  font-size: clamp(19px, 5cqi, 27px);
-  font-weight: 650;
+  font-size: clamp(var(--font-size-lg), 5cqi, calc(var(--font-size-xl) + 2px));
+  font-weight: var(--font-weight-semibold);
   letter-spacing: -0.035em;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
@@ -88,7 +84,7 @@
 .agent-openui__table,
 .agent-openui__chart {
   min-width: 0;
-  padding: 12px 14px;
+  padding: var(--openui-pad);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--openui-card);
@@ -105,14 +101,14 @@
 .agent-openui__table .agent-panel__title {
   margin: 0;
   color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 650;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
   overflow-wrap: anywhere;
 }
 .agent-openui__chart header span,
 .agent-openui__chart-placeholder {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 .agent-openui__chart-placeholder {
   display: grid;
@@ -147,7 +143,7 @@
 }
 .agent-openui__table .agent-panel__table td {
   padding-block: 8px;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
 
 @container (max-width: 350px) {
@@ -222,7 +218,7 @@
   flex: 1 1 8rem;
   min-width: 0;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--text-secondary);
 }
 .agent-openui__filters input,
@@ -235,7 +231,7 @@
   border-radius: var(--radius-md);
   background: var(--bg-input);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
 .agent-openui__filters :is(input, select):focus-visible {
   outline: 2px solid var(--accent-primary);
@@ -249,8 +245,8 @@
 .agent-openui__metric small,
 .agent-openui__source {
   color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
   letter-spacing: normal;
 }
 .agent-openui__drill {
@@ -293,7 +289,7 @@
 }
 .agent-openui__card {
   min-width: 0;
-  padding: 14px 16px;
+  padding: var(--openui-pad);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--openui-card);
@@ -302,20 +298,20 @@
 .agent-openui__card .agent-openui__eyebrow {
   margin: 0 0 6px;
   color: var(--accent-text);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 .agent-openui__card h4 {
   margin: 0 0 6px;
-  font-size: 15px;
-  font-weight: 650;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
 }
 .agent-openui__card p:last-child {
   margin: 0;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   white-space: pre-line;
 }
 @container (min-width: 710px) {
@@ -336,4 +332,18 @@ html[data-theme='light'] .agent-openui__filters :is(input, select) {
 }
 .agent-openui__chart [data-chart] > div[style] .pele-xychart {
   --pele-muted: var(--text-secondary);
+}
+
+.agent-openui__chart[data-chart-kind='pie'] [data-chart] {
+  max-width: 20rem;
+  margin-inline: auto;
+}
+
+@container (max-width: 28rem) {
+  .agent-openui__header .agent-openui__icon {
+    display: none;
+  }
+  .agent-openui__metrics {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.3rem), 1fr));
+  }
 }

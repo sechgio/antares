@@ -754,7 +754,7 @@ export default function AgentView({
               })
             }
           />
-          <div ref={observeDock} className="agent-composer-dock absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-[912px] px-4 pb-3">
+          <div ref={observeDock} className="agent-composer-dock absolute inset-x-0 bottom-0 z-10 mx-auto w-full px-4 pb-3">
             {rooms.length > 0 && <RoomRoster rooms={rooms} />}
             {!compactTranscript && (
               <AgentProgress
