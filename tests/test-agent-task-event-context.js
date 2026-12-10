@@ -91,6 +91,10 @@ async function main() {
     writeFileSync(file, 'modified');
     const stale = await taskEventBlock(queued.source_run, receiver);
     assert.ok(stale.includes('"references_unavailable":true') && !stale.includes(version));
+    await assert.rejects(
+      taskEventBlock({ ...queued.source_run, condition: 'task_result_verified' }, receiver),
+      /referencia exacta/,
+    );
     const sameSession = await taskEventBlock(queued.source_run, source);
     assert.ok(sameSession.includes('private original') && !sameSession.includes('private newer'));
     shared.toolSpecs.set('file_read', { kind: 'backend', module: 'documents' });
