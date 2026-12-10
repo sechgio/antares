@@ -1,4 +1,5 @@
 import { useContext, useMemo } from 'react';
+import CopyButton from './CopyButton';
 import MarkdownCodeBlock from './MarkdownCodeBlock';
 import { OpenUiDashboardSurface } from './OpenUiDashboardView';
 import { OpenUiEditHistory } from './openUiEditHistory';
@@ -19,8 +20,19 @@ export default function OpenUiEditView({ source, messageId }: { source: string; 
     );
   return (
     <>
-      <p className="agent-openui__source">Revisión {snapshot.number}. El original se conserva en el chat.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="agent-openui__source">Revisión {snapshot.number}. El original se conserva en el chat.</p>
+        <CopyButton
+          className="!opacity-100"
+          label="Copiar referencia para otro ajuste"
+          text={`En ${JSON.stringify(snapshot.board.title)}, revisión ${snapshot.number}, cambia…`}
+        />
+      </div>
       <OpenUiDashboardSurface dashboard={snapshot.board} />
+      <details className="agent-openui__source">
+        <summary className="cursor-pointer">Ver cambios de esta revisión</summary>
+        <MarkdownCodeBlock lang="openui-edit" text={source} />
+      </details>
     </>
   );
 }

@@ -236,5 +236,7 @@ it('conserva el original mientras llega el parche y muestra la revisión solo al
   rerender(chat(false));
   expect(await screen.findByText('3 de 3')).toBeVisible();
   expect(screen.getByText('2 de 3')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Copiar referencia para otro ajuste' })).toBeVisible();
+  expect(screen.getByText('Ver cambios de esta revisión').closest('details')).not.toHaveAttribute('open');
   expect(screen.getAllByText('Norte')).toHaveLength(2);
 });
