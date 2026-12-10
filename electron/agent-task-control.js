@@ -95,6 +95,7 @@ async function cancelOrphanedRoutines(state, tx) {
 function summarizeTask({ sheet_rows, sheet_cursor, sheet_next_poll_at, sheet_connection_error, ...task }) {
   const summary = { ...task, runs: Array.isArray(task.runs) ? task.runs.slice(-MAX_RUNS) : [] };
   delete summary.trigger_output;
+  delete summary.source_run;
   delete summary.admitting_request_id;
   if (task.status === 'delivering') summary.active_run_id = activeRunId(task);
   else delete summary.active_run_id;

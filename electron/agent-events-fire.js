@@ -92,6 +92,7 @@ function enqueueTrigger(doc, task, now, trigger_output, sheet_rows, filePath) {
     ...triggerFile(task, filePath),
     ...(sheet_rows ? { sheet_rows } : {}),
   };
+  return doc.tasks[id];
 }
 
 function triggerFile(task, filePath) {
@@ -208,6 +209,7 @@ function pendTaskEvent(doc, task, run, type) {
     type,
     task_id: task.id,
     run_id: run.id,
+    result: require('./agent-task-event-context').taskEventResult(task, run),
     ...(task.origin_task_id ? { origin_task_id: task.origin_task_id } : {}),
   };
   const destinations = Object.values(doc.tasks)
@@ -225,7 +227,8 @@ function enqueueTaskEvent(doc, target, event, now) {
   doc.task_event_receipts[target.id] ||= {};
   const receipts = doc.task_event_receipts[target.id];
   if (Object.hasOwn(receipts, key)) return false;
-  enqueueTrigger(doc, target, now);
+  const queued = enqueueTrigger(doc, target, now);
+  queued.source_run = require('./agent-task-event-context').taskEventContext(doc, event);
   receipts[key] = true;
   return true;
 }
@@ -238,14 +241,18 @@ async function drainTaskEvents() {
   const { matchesTrigger } = require('./agent-triggers');
   await state.harness.commit(async (tx) => {
     const doc = await tx.doc(state.TasksDoc);
-    for (const event of Object.values(doc.pending_task_events || {})) {
+    for (const [key, event] of Object.entries(doc.pending_task_events || {})) {
+      const paused = [];
       for (const id of event.destinations) {
         const target = doc.tasks[id];
-        if (target?.status === 'pending' && matchesTrigger(target.trigger, event))
-          enqueueTaskEvent(doc, target, event, Date.now());
+        if (target?.status !== 'pending' || !matchesTrigger(target.trigger, event)) continue;
+        if (target.paused) paused.push(id);
+        else enqueueTaskEvent(doc, target, event, Date.now());
       }
+      if (paused.length) event.destinations = paused;
+      else delete doc.pending_task_events[key];
     }
-    delete doc.pending_task_events;
+    if (!Object.keys(doc.pending_task_events || {}).length) delete doc.pending_task_events;
   }, ctx());
 }
 
