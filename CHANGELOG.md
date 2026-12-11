@@ -11,7 +11,6 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 - Las rutinas por evento admiten muestras de solo lectura. Los procedimientos verificados pueden exportarse como plantillas inactivas, sin datos de ensayo ni permisos; el Bot importado requiere su propia prueba.
 - Los agentes pueden revisar componentes específicos de un tablero o prototipo sin regenerar los demás ni sobrescribir el original.
-- El menú de cada respuesta de Agent abre «Memoria consultada». Muestra la versión enviada al modelo y permite corregir o desactivar los recuerdos que administra el usuario desde esa conversación.
 - Canvas: el lienzo es infinito. Dibujar, seleccionar con recuadro, lazo, curvar y cortar funcionan también fuera de la hoja.
 - Servidores MCP: un diálogo propio permite añadirlos pegando su configuración. En el chat, escribir `@conector` lo muestra como chip con su icono.
 - Una rutina puede encadenarse a un resultado nuevo o esperar a que verifiques una corrida concreta. El historial indica qué corridas quedan por verificar.
@@ -92,6 +91,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Los servidores MCP personalizados muestran «Conectar» en Complementos. Si el servidor responde, puedes gestionar sus herramientas. Si falla, puedes volver a intentarlo con «Reconectar».
+- Los recuerdos se gestionan desde el panel de Memoria. El chat conserva el botón para copiar cada respuesta.
 - Los agentes cargan la guía detallada de gráficos y paneles cuando el encargo la necesita, sin cambiar las herramientas o permisos.
 - CI de Windows: las pruebas estáticas del frontend se ejecutan en el primer grupo para mantener el límite de 60 segundos por grupo sin omitir pruebas.
 - Los PR documentan los cambios directamente en `CHANGELOG.md` bajo `[Unreleased]`. Al preparar una versión se trasladan a su sección fechada.
@@ -274,6 +275,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- DeepSeek V4 puede continuar cuando un servidor MCP ofrece herramientas con esquemas muy anidados. Si el proveedor rechaza un turno antes de responder, el chat muestra un aviso.
 - Las rutinas de correo y Drive conservan eventos que exceden el cupo, evitan duplicados si el proveedor repite un lote tras un reinicio y avisan si no pudieron comprobar el origen.
 - Los agentes encadenan la corrida exacta, conservan los comprobantes de escritura y edición al reanudarla y comprueban la versión de Excel al pasar una referencia. Las preguntas pendientes se conservan al reintentar y la verificación humana sigue siendo explícita.
 - Los borradores portables empiezan con campos de texto vacíos, validan el JSON antes de copiarlo y exigen un ensayo de la versión en el chat que va a programar el flujo.

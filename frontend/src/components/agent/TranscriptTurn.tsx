@@ -19,7 +19,6 @@ export type TurnActions = {
   onReviewProfile: (proposal: AgentProfileProposal) => void;
   onOpenProfile: (profile: AgentProfile) => Promise<void>;
   onContinue?: (text: string) => void;
-  memoryOrigin: (sourceSession: string, message: number) => void;
 };
 
 type TranscriptTurnProps = {
@@ -41,7 +40,6 @@ type TranscriptTurnProps = {
   profiles: AgentProfile[];
   acceptedProposals: Record<string, string>;
   canContinue: boolean;
-  memoryLinks: boolean;
   actions: RefObject<TurnActions>;
 };
 
@@ -64,7 +62,6 @@ function TranscriptTurnView({
   profiles,
   acceptedProposals,
   canContinue,
-  memoryLinks,
   actions,
 }: TranscriptTurnProps) {
   const first = turn.role === 'user' ? turn.message : turn.messages[0];
@@ -117,9 +114,6 @@ function TranscriptTurnView({
           sessionId={sessionId}
           onPanelRespond={respondPanelStable}
           onOpenModule={onOpenModule}
-          memoryOrigin={
-            current && memoryLinks ? (source, message) => actions.current.memoryOrigin(source, message) : undefined
-          }
           results={
             results && (
               <ArtifactList

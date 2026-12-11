@@ -10,7 +10,6 @@ import { DiffStats, FileChangeStep, FileDiff } from './FileDiff';
 import { fileChange, parseUnifiedDiff } from './diffLines';
 import type { FileChange } from './diffLines';
 import CopyButton from './CopyButton';
-import ResponseMemoryMenu from './ResponseMemoryMenu';
 import { FileCard } from './ContextChips';
 import { FilePreviewContext } from './filePreviewContext';
 import AgentFileCards from './AgentFileCards';
@@ -601,14 +600,14 @@ function liveActivity(entries: ActivityEntry[], planStep: string | null, status:
   return liveStatus(workingPhrase('working'), planStep, status);
 }
 
-function AssistantBubble({ text, streaming = false, options, messageId }: { text: string; streaming?: boolean; options?: ReactNode; messageId?: number }) {
+function AssistantBubble({ text, streaming = false, messageId }: { text: string; streaming?: boolean; messageId?: number }) {
   return (
     <div className="agent-answer-row group/answer min-w-0">
       <div className="agent-message-answer min-w-0 text-base leading-relaxed text-[var(--text-primary)]">
         <MessageMarkdown text={text} streaming={streaming} dashboards messageId={messageId} />
       </div>
       <div className="agent-answer-actions flex min-h-6 items-center gap-1">
-        {!streaming && <><CopyButton text={text} className="agent-answer-copy shrink-0" />{options}</>}
+        {!streaming && <CopyButton text={text} className="agent-answer-copy shrink-0" />}
       </div>
     </div>
   );
@@ -860,7 +859,6 @@ type AssistantTurnProps = {
   sessionId?: string;
   onPanelRespond?: PanelRespond;
   onOpenModule?: (module: string, id?: string) => void;
-  memoryOrigin?: (session: string, message: number) => void;
   view?: TranscriptView;
   agent?: AgentIdentity;
   onUndo?: (callId: string) => Promise<void>;
@@ -947,7 +945,7 @@ function TurnActivity({ messages, compact, entries, view, hideReasoning, ...acti
     planStep={planStepText(turnCalls)} status={modelStatus(turnCalls)} />;
 }
 
-function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, onOpenModule, memoryOrigin, hideReasoning = false, compact = hideReasoning && view !== 'verbose' }: AssistantTurnProps) {
+function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, onOpenModule, hideReasoning = false, compact = hideReasoning && view !== 'verbose' }: AssistantTurnProps) {
   const last = messages[messages.length - 1];
   const answer = last?.content && (!last.tool_calls?.length || last.tool_calls.some((call) => call.name === 'ask_user')) ? last : null;
   const { entries, answered, drafts, connectionIssues } = collectAssistantActivity({
@@ -963,14 +961,11 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
     || entries.some((entry) => entry.kind === 'call' && ['running', 'queued'].includes(entry.call.status));
   const duration = !working && startedAt && last && last.ts > startedAt ? last.ts - startedAt : undefined;
   const activitySteps = hideReasoning ? steps.filter((entry) => entry.kind !== 'reasoning' || entry.streaming) : steps;
-  const options = answer?.id && sessionId && memoryOrigin
-    ? <ResponseMemoryMenu key={`${sessionId}:${answer.id}`} sessionId={sessionId} messageId={answer.id} onOrigin={memoryOrigin} />
-    : undefined;
   return (
     <div className={`agent-trace-in agent-turn group min-w-0 ${compact ? 'agent-turn--compact space-y-1' : 'space-y-2'}`} role="group" aria-label={agent?.name ?? 'Agente'}>
       {compact && messages.map((message, index) => (
         <Fragment key={index}>
-          {message.content?.trim() && <AssistantBubble text={message.content} messageId={message.id} streaming={!!message.partial} options={message === answer ? options : undefined} />}
+          {message.content?.trim() && <AssistantBubble text={message.content} messageId={message.id} streaming={!!message.partial} />}
           {sessionId && onPanelRespond && panelEntries.filter((panel) => message.tool_calls?.some((call) => call.id === panel.call_id))
             .map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
         </Fragment>
@@ -986,7 +981,7 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
           <MailDraftContent draft={draft} />
         </section>
       ))}
-      {!compact && answer && <AssistantBubble text={answer.content} messageId={answer.id} streaming={!!answer.partial} options={options} />}
+      {!compact && answer && <AssistantBubble text={answer.content} messageId={answer.id} streaming={!!answer.partial} />}
       {onOpenModule && [...connectionIssues.values()].map(({ provider, error, action }) => (
         <div key={provider} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2">
           <p className="min-w-0 break-words text-base text-[var(--text-secondary)]">{error}</p>
@@ -1022,7 +1017,7 @@ function sameAgent(left: AgentIdentity | undefined, right: AgentIdentity | undef
 
 function sameAssistantActions(prev: AssistantTurnProps, next: AssistantTurnProps): boolean {
   return prev.onUndo === next.onUndo && prev.onPanelRespond === next.onPanelRespond
-    && prev.onOpenModule === next.onOpenModule && prev.memoryOrigin === next.memoryOrigin;
+    && prev.onOpenModule === next.onOpenModule;
 }
 
 function sameAssistantTurn(prev: AssistantTurnProps, next: AssistantTurnProps): boolean {

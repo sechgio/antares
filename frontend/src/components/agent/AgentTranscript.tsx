@@ -220,18 +220,10 @@ export function AgentTranscript({
   const showsContent = transcriptReady(loadingMessages, changingSession, messages.length);
   const firstShown = useFirstShownTurn(sessionId, transcript, showsContent);
 
-  const memoryOrigin = (sourceSession: string, message: number) => {
-    if (sourceSession === sessionId) {
-      void visitHistory(message);
-      return;
-    }
-    transcript.setPendingTaskOrigin({ session: sourceSession, id: message, kind: 'message' });
-    selectSession(sourceSession);
-  };
   const recipients = assignableProfiles(session, profiles);
-  const actions = useRef<TurnActions>({ selectSession, onReviewProfile, onOpenProfile, onContinue, memoryOrigin });
+  const actions = useRef<TurnActions>({ selectSession, onReviewProfile, onOpenProfile, onContinue });
   useLayoutEffect(() => {
-    actions.current = { selectSession, onReviewProfile, onOpenProfile, onContinue, memoryOrigin };
+    actions.current = { selectSession, onReviewProfile, onOpenProfile, onContinue };
   });
   const loaded = messagesSessionId === sessionId;
   const [welcomed, setWelcomed] = useState('');
@@ -376,7 +368,6 @@ export function AgentTranscript({
                 profiles={profiles}
                 acceptedProposals={acceptedProposals}
                 canContinue={!!onContinue}
-                memoryLinks={!session?.incognito && activeProfile?.memory_scope !== 'none'}
                 actions={actions}
               />
             );

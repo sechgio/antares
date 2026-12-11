@@ -4,6 +4,33 @@ const { shared } = require('./agent-shared');
 const mcpProxy = require('./agent-mcp-proxy');
 
 const MAX_OPENAI_TOOLS = 128;
+const DEEPSEEK_TOOL_SCHEMA_DEPTH = 32 - 4; // El cuerpo, tools, la herramienta y function envuelven parameters.
+
+function exceedsDepth(value, remaining) {
+  if (!value || typeof value !== 'object') return false;
+  return remaining === 0 || Object.values(value).some((child) => exceedsDepth(child, remaining - 1));
+}
+
+function fitDeepSeekToolSchemas(payload) {
+  if (!Array.isArray(payload?.tools)) return payload;
+  const tools = payload.tools.map((tool) => {
+    const definition = tool?.function;
+    if (!exceedsDepth(definition?.parameters, DEEPSEEK_TOOL_SCHEMA_DEPTH)) return tool;
+    // El ejecutor conserva el esquema registrado y valida los argumentos contra él.
+    return {
+      ...tool,
+      function: {
+        ...definition,
+        ...(definition.strict === true ? { strict: false } : {}),
+        parameters: {
+          type: 'object',
+          description: `Los argumentos deben cumplir este JSON Schema. ${JSON.stringify(definition.parameters)}`,
+        },
+      },
+    };
+  });
+  return tools.some((tool, index) => tool !== payload.tools[index]) ? { ...payload, tools } : payload;
+}
 
 function limitOpenAITools(tools, called, nameOf) {
   if (tools.length <= MAX_OPENAI_TOOLS) return tools;
@@ -36,4 +63,4 @@ function catalogForWindow(messages, compat) {
   }));
 }
 
-module.exports = { MAX_OPENAI_TOOLS, catalogForWindow, limitOpenAITools };
+module.exports = { MAX_OPENAI_TOOLS, catalogForWindow, fitDeepSeekToolSchemas, limitOpenAITools };

@@ -29,7 +29,7 @@ _RUNTIME_KEYS = {
     "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "USERPROFILE",
     "HOME", "APPDATA", "LOCALAPPDATA", "LANG", "LC_ALL", "LC_CTYPE", "NODE_EXTRA_CA_CERTS",
 }
-_APPROVAL_REQUIRED = "Aprueba el comando MCP stdio desde «Ver herramientas» en Complementos"
+_APPROVAL_REQUIRED = "Aprueba el comando MCP stdio desde la tarjeta del servidor en Complementos"
 
 
 class StdioApprovalRequired(ValueError):

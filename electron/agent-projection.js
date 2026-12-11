@@ -574,6 +574,8 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
       continue;
     }
     if (projectsAssistant(entry, msg)) {
+      const content = textOf(msg);
+      const unansweredError = msg.stopReason === 'error' && !content.trim();
       const calls = (msg.content || []).filter((block) => block && block.type === 'toolCall');
       const tool_calls = calls.map((call) =>
         projectCall(call, resultByCall, slotByCall, pendingByCall, effectByCall, entry, entry.id === liveRound),
@@ -584,7 +586,8 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
       messages.push({
         role: 'assistant',
         ...entryId(entry),
-        content: textOf(msg),
+        content: unansweredError ? providerFailureNotice(msg.errorMessage) : content,
+        ...(unansweredError ? { notice: true } : {}),
         ...(reasoning ? { reasoning } : {}),
         ...(reasoningMs !== undefined ? { reasoning_ms: reasoningMs } : {}),
         ...(tool_calls.length ? { tool_calls } : {}),
@@ -607,6 +610,13 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
   const model = ref.provider && ref.model ? shared.state.models.getModel(ref.provider, ref.model) : null;
   if (model && Number(model.contextWindow) > 0) usage.window = Number(model.workingWindow || model.contextWindow);
   return { messages, pending, usage: usage.input + usage.output > 0 ? usage : null };
+}
+
+function providerFailureNotice(error) {
+  if (/JSON nesting too deep/i.test(error || '')) {
+    return 'El proveedor rechazó la solicitud porque una herramienta supera su límite de anidamiento. Puedes volver a enviar el mensaje.';
+  }
+  return 'El proveedor de IA no pudo responder. Puedes volver a enviar el mensaje.';
 }
 
 function mergeLegacyCalls(legacy, projected) {

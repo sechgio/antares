@@ -148,6 +148,24 @@ async function main() {
   assert(JSON.stringify(await project(contents)) === JSON.stringify(messages),
     'reconstruir el historial conserva los adjuntos sin usar el staging temporal');
 
+  const providerMessages = [
+    { stopReason: 'error', errorMessage: '400: JSON nesting too deep (max 32)', content: [] },
+    { stopReason: 'error', errorMessage: 'Provider response: private-value', content: [] },
+    { stopReason: 'error', errorMessage: '500', content: [{ type: 'text', text: 'Texto parcial' }] },
+    { stopReason: 'aborted', errorMessage: 'Cancelado', content: [] },
+  ];
+  const providerEntries = providerMessages.map((message, id) => ({
+    id: id + 1, kind: 'pi.assistant', model: [{ role: 'assistant', ...message }],
+  }));
+  const failedTurns = (await projectMessages({ entries: async () => ({ items: providerEntries.reverse() }) },
+    { id: 'session', conversationId: 'conversation' })).messages;
+  assert(failedTurns[0].notice && failedTurns[0].content.includes('anidamiento'),
+    'el fallo de profundidad sin respuesta aparece como aviso en el historial');
+  assert(failedTurns[1].notice && failedTurns[1].content && !failedTurns[1].content.includes('private-value'),
+    'el aviso de error evita exponer el cuerpo de la respuesta del proveedor');
+  assert(failedTurns[2].content === 'Texto parcial' && !failedTurns[2].notice && !failedTurns[3].notice,
+    'el aviso conserva las respuestas parciales y distingue las cancelaciones');
+
   const connectionError = JSON.stringify({
     error: 'Falta el permiso de Google Sheets', code: 'connection_missing_scopes', provider: 'google',
   });
