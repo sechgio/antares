@@ -174,6 +174,27 @@ function defaultToolNames(specs) {
   return require('./agent-work').defaultToolNames(specs, CORE_MODULES, CORE_TOOLS, MAX_DEFAULT_TOOLS);
 }
 
+function providerToolDescription(spec) {
+  const text = String(spec.description || spec.name);
+  if (spec.kind === 'mcp' || mcpProxy.isMcp(spec)) return text;
+  const header = /^([^·\n]+) · ([\w-]+) \(([^()\n]+)\)(?=: |$)/.exec(text);
+  if (!header || header[2] !== spec.name) return text;
+  const [prefix, category, , access] = header;
+  const concise = category === 'Navegador' && access === 'solo lectura en el navegador aislado del agente'
+    ? 'Navegador aislado del agente (solo lectura)'
+    : `${category} (${access})`;
+  return concise + text.slice(prefix.length);
+}
+
+function providerToolDefinition(spec) {
+  return {
+    name: spec.name,
+    description: providerToolDescription(spec),
+    parameters:
+      spec.inputSchema && typeof spec.inputSchema === 'object' ? spec.inputSchema : { type: 'object', properties: {} },
+  };
+}
+
 function moduleToolNames(modules) {
   const wanted = new Set(modules);
   return [...shared.toolSpecs.values()].filter((spec) => wanted.has(spec.module)).map((spec) => spec.name);
@@ -394,6 +415,7 @@ module.exports = {
   profileToolFilter,
   toolEnabled,
   allToolSpecs,
+  providerToolDefinition,
   normal,
   sessionProfile,
   loadTools,

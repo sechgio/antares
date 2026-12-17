@@ -12,7 +12,7 @@ const compaction = require('./agent-compaction');
 const { trackSilentTurn } = require('./agent-turn-policy');
 const { sanitizeProviderError, loadModelRoute, beginModelAttempt } = require('./agent-provider-registry');
 const { createRequestFitter } = require('./agent-request-budget');
-const { allToolSpecs, sessionProfile, profileBudget, recordProfileUsage } = require('./agent-tool-registry');
+const { allToolSpecs, providerToolDefinition, sessionProfile, profileBudget, recordProfileUsage } = require('./agent-tool-registry');
 const {
   MAX_TOOL_STEPS,
   MAX_TOOL_SEGMENTS,
@@ -116,12 +116,7 @@ async function refreshTools() {
   const registrations = tools.map((spec) => {
     shared.toolSpecs.set(spec.name, spec);
     return pi.defineTool({
-      name: spec.name,
-      description: String(spec.description || spec.name),
-      parameters:
-        spec.inputSchema && typeof spec.inputSchema === 'object'
-          ? spec.inputSchema
-          : { type: 'object', properties: {} },
+      ...providerToolDefinition(spec),
       replay: spec.replay_safe === true ? 'safe' : 'unsafe',
       ...(spec.gated ? { executionMode: 'sequential' } : {}),
       execute: (args, api, context) => executeTool(spec, args, api, context),

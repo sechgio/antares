@@ -2,6 +2,7 @@
 
 const { SYSTEM_PROMPT, RENDERING_SECTION, instructionsWithoutModeGuide } = require('./agent-prompts');
 const { policyPreview, autonomyDocument } = require('./agent-autonomy');
+const { providerToolDefinition } = require('./agent-tool-registry');
 
 let tokenEstimator;
 
@@ -10,12 +11,7 @@ async function basePromptEstimate(specs, { defaultToolNames, reminderTexts }) {
   const { estimateTextTokens } = tokenEstimator;
   const defaultNames = defaultToolNames(specs);
   const selected = defaultNames === null ? specs : specs.filter((spec) => defaultNames.includes(spec.name));
-  const definitions = selected.map((spec) => ({
-    name: spec.name,
-    description: String(spec.description || spec.name),
-    parameters:
-      spec.inputSchema && typeof spec.inputSchema === 'object' ? spec.inputSchema : { type: 'object', properties: {} },
-  }));
+  const definitions = selected.map(providerToolDefinition);
   const byName = new Map(specs.map((spec) => [spec.name, spec]));
   const profileInstructions = instructionsWithoutModeGuide(SYSTEM_PROMPT);
   const variants = [SYSTEM_PROMPT, ...['ask', 'auto', 'full'].map((mode) =>

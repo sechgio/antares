@@ -118,7 +118,13 @@ const cases = {
     }
   },
   'refreshTools registra el catálogo y mantiene las herramientas gated en ejecución secuencial': async () => {
-    const gated = TOOL('backend_escritura', 'conversion', 'Escritura del backend', true);
+    const approval = '(efecto: requiere aprobación del usuario): ejecuta backend_escritura';
+    const gated = TOOL('backend_escritura', 'conversion', `Equipo · backend_escritura ${approval}`, true);
+    const external = {
+      ...TOOL('externa', 'agent', 'Servidor · externa (solo lectura): consulta'),
+      mcp_server: 'server',
+      mcp_tool: 'consulta',
+    };
     const originalSpecs = new Map(shared.toolSpecs);
     const installed = [];
     const pi = {
@@ -130,7 +136,7 @@ const cases = {
       hook: (task, handlers) => ({ task, handlers }),
     };
     shared.deps = {
-      bridge: async () => ({ tools: [gated] }),
+      bridge: async () => ({ tools: [gated, external] }),
       chord: { BACKGROUND_CONTEXT: {} },
       pi,
     };
@@ -141,6 +147,18 @@ const cases = {
       const [{ tools, hooks }] = installed;
       assert.deepEqual(tools.map(({ name }) => name), [...shared.toolSpecs.keys()]);
       assert.equal(tools.find(({ name }) => name === gated.name).executionMode, 'sequential');
+      assert.equal(tools.find(({ name }) => name === gated.name).description, `Equipo ${approval}`);
+      assert.equal(shared.toolSpecs.get(gated.name).description, gated.description);
+      assert.equal(tools.find(({ name }) => name === external.name).description, external.description);
+      const read = tools.find(({ name }) => name === 'web_read');
+      assert.equal(read.description, `Navegador aislado del agente (solo lectura): ${shared.toolSpecs.get(read.name).label}`);
+      const specs = [...shared.toolSpecs.values()];
+      const names = toolRegistry.defaultToolNames(specs);
+      const definitions = tools
+        .filter(({ name }) => names === null || names.includes(name))
+        .map(({ name, description, parameters }) => ({ name, description, parameters }));
+      const { estimateTextTokens } = await import('@earendil-works/pi-ai/utils/estimate');
+      assert.equal((await basePromptEstimate(specs, DEPS)).tools, estimateTextTokens(JSON.stringify(definitions)));
       assert.deepEqual(hooks.map(({ task }) => task), [pi.ToolTask, pi.CompactionTask, pi.GenerationTask]);
       assert.equal(typeof hooks[0].handlers.beforeTool, 'function');
     } finally {
