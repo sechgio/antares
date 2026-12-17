@@ -42,21 +42,18 @@ function rememberOrder(db, order) {
   order.forEach((key, pos) => insert.run(pos, key));
 }
 
-function corpusDocs(byKey, order) {
-  return order.map((key) => {
-    const row = byKey.get(key);
-    return { text: row.text, ts: row.ts };
-  });
-}
-
 function fingerprint(byKey, order) {
   return fingerprintOf(order.map((key) => byKey.get(key)));
 }
 
-function positions(byKey, order) {
+function searchView(byKey, order) {
   const posByFtsId = new Map();
-  order.forEach((key, pos) => posByFtsId.set(byKey.get(key).ftsId, pos));
-  return posByFtsId;
+  const docs = order.map((key, pos) => {
+    const row = byKey.get(key);
+    posByFtsId.set(row.ftsId, pos);
+    return row;
+  });
+  return { docs, posByFtsId };
 }
 
 function main() {
@@ -69,8 +66,11 @@ function main() {
   const updateTs = db.prepare('UPDATE meta SET ts = ? WHERE key = ?');
   const deleteMeta = db.prepare('DELETE FROM meta WHERE key = ?');
   const match = db.prepare('SELECT rowid AS id, bm25(m) AS bm FROM m WHERE m MATCH ?');
+  const read = db.prepare('SELECT body FROM m WHERE rowid = ?');
+  let view;
 
   function wipe() {
+    view = undefined;
     db.exec('DELETE FROM m');
     db.exec('DELETE FROM meta');
     db.exec('DELETE FROM ord');
@@ -113,14 +113,29 @@ function main() {
     }
   }
 
-  function textsFor(keys) {
-    const missing = keys.filter((key) => byKey.get(key)?.text === undefined);
-    if (missing.length === 0) return;
-    const read = db.prepare('SELECT body FROM m WHERE rowid = ?');
-    for (const key of missing) {
-      const row = byKey.get(key);
-      row.text = read.get(row.ftsId)?.body || '';
+  function matchesFor(list) {
+    view ??= searchView(byKey, order);
+    const found = [];
+    for (const row of match.all(matchExpr(list))) {
+      const pos = view.posByFtsId.get(row.id);
+      if (pos === undefined) continue;
+      view.docs[pos].text ??= read.get(row.id)?.body || '';
+      found.push({ id: pos + 1, bm: row.bm });
     }
+    return found;
+  }
+
+  function patch(message) {
+    view = undefined;
+    if (!db.isTransaction) db.exec('BEGIN');
+    applyDeletes(message.deletes || []);
+    for (const row of message.upserts || []) upsert(row);
+    if (!message.order) return null;
+    order = message.order;
+    rememberOrder(db, order);
+    const result = fingerprint(byKey, order);
+    db.exec('COMMIT');
+    return result;
   }
 
   function reply(id, result) {
@@ -157,15 +172,7 @@ function main() {
         return;
       }
       if (message.type === 'patch') {
-        db.exec('BEGIN');
-        applyDeletes(message.deletes || []);
-        for (const row of message.upserts || []) upsert(row);
-        if (message.order) {
-          order = message.order;
-          rememberOrder(db, order);
-        }
-        db.exec('COMMIT');
-        reply(message.id, fingerprint(byKey, order));
+        reply(message.id, patch(message));
         return;
       }
       if (message.type === 'query') {
@@ -174,15 +181,8 @@ function main() {
           reply(message.id, null);
           return;
         }
-        textsFor(order);
-        const posByFtsId = positions(byKey, order);
-        const docs = corpusDocs(byKey, order);
-        const found = [];
-        for (const row of match.all(matchExpr(list))) {
-          const pos = posByFtsId.get(row.id);
-          if (pos !== undefined) found.push({ id: pos + 1, bm: row.bm });
-        }
-        const hits = scoreRows(message.query, docs, found, message.now);
+        const found = matchesFor(list);
+        const hits = scoreRows(message.query, view.docs, found, message.now);
         const snippetUntil = message.limit == null ? hits.length : Math.min(hits.length, message.limit);
         const ids = [];
         for (let index = 0; index < snippetUntil; index += 1) {
@@ -207,9 +207,9 @@ function main() {
       }
       reply(message.id, null);
     } catch {
-      try {
-        db.exec('ROLLBACK');
-      } catch {}
+      if (db.isTransaction) db.exec('ROLLBACK');
+      view = undefined;
+      ({ byKey, order, nextId } = loadState(db));
       parentPort.postMessage({ id: message.id, error: 'session-search index failed' });
     }
   });

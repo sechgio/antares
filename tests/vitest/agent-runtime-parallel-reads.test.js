@@ -6,7 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const runtime = require('../../electron/agent-runtime');
-const { ctx } = require('../../electron/agent-shared');
+const { ctx, conversation } = require('../../electron/agent-shared');
 
 let dir;
 
@@ -79,7 +79,16 @@ it('abrir una conversación pide aprobaciones y efectos a la vez', async () => {
     },
     [['a', 'uno']],
   );
+  const conv = await conversation('a');
+  const call = { type: 'toolCall', id: 'call', name: 'test', arguments: {} };
+  await conv.submit(
+    { type: 'write', entry: { kind: 'pi.assistant', model: [{ role: 'assistant', content: [call], timestamp: 2 }] } },
+    ctx(),
+  );
+  const result = { role: 'toolResult', toolCallId: call.id, toolName: call.name, content: 'ok', timestamp: 3 };
+  await conv.submit({ type: 'write', entry: { kind: 'pi.tool-result', model: [result] } }, ctx());
   reads = rendezvous('agent_internal_approvals_pending', 'agent_internal_effects');
   const { messages } = await runtime.handlers.agent_messages_page({ session_id: 'a' });
-  expect(messages.map(({ content }) => content)).toEqual(['Hola a']);
+  expect(messages.map(({ content }) => content)).toEqual(['Hola a', '']);
+  expect(messages[1].tool_calls[0].result).toBe('ok');
 });

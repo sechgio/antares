@@ -144,14 +144,15 @@ async function refreshTools() {
             await compaction.releaseHeldTurn(api, context);
             const portableProfile = resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
             const rounds = await toolBudget(api, context);
-            const session = (await sessions())[await sessionForConversation(api.conversationId, api, context)];
+            const sessionId = await sessionForConversation(api.conversationId, api, context);
+            const session = (await sessions())[sessionId];
             await waitForTurnAdmission(session, api.conversationId, context);
             await require('./agent-handoff').authorizeGeneration(session);
             const profile = await sessionProfile(session);
             const budget = await profileBudget(profile);
             if (budget?.exhausted)
               await pauseForBudget(api, context, budget.usdExhausted ? 'usd_budget' : 'token_budget');
-            await noteTurnStart(api, messages || []);
+            await noteTurnStart(api, messages || [], sessionId, session);
             const markdown = refreshAutonomy(session, profile || portableProfile);
             const cleaned = withoutMemorySnapshots(messages);
             const instructed = session?.delegation ? cleaned : withCurrentInstructions(cleaned, profile || portableProfile);

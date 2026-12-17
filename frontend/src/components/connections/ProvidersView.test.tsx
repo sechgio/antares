@@ -187,7 +187,8 @@ it('añade un modelo de Anthropic con el endpoint del preset y el ID como nombre
   render(<ProvidersView />);
   fireEvent.click(await screen.findByRole('button', { name: 'Añadir modelo' }));
   const dialog = screen.getByRole('dialog', { name: 'Añadir modelo personalizado' });
-  expect(within(dialog).getByText('Endpoint: https://api.anthropic.com')).toBeVisible();
+  expect(within(dialog).getByText('https://api.anthropic.com/v1/messages')).toBeVisible();
+  expect(within(dialog).queryByRole('group', { name: 'Formato de API del modelo personalizado' })).toBeNull();
 
   const model = within(dialog).getByRole('combobox', { name: 'Modelo personalizado' });
   fireEvent.focus(model);
@@ -224,7 +225,7 @@ it('añade un modelo de otro proveedor con formato, dirección, nombre y clave',
   fireEvent.click(await screen.findByRole('button', { name: 'Añadir modelo' }));
   const dialog = screen.getByRole('dialog', { name: 'Añadir modelo personalizado' });
   pick('Proveedor del modelo personalizado', 4);
-  pick('Formato de API del modelo personalizado', 1);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Anthropic Messages' }));
   fireEvent.change(within(dialog).getByLabelText('Dirección base del modelo personalizado'), { target: { value: 'https://gateway.example.com/v1' } });
   fireEvent.change(within(dialog).getByRole('combobox', { name: 'Modelo personalizado' }), { target: { value: 'mi-modelo' } });
   fireEvent.change(within(dialog).getByLabelText('Clave del modelo personalizado'), { target: { value: 'sk-9876' } });
@@ -239,6 +240,32 @@ it('añade un modelo de otro proveedor con formato, dirección, nombre y clave',
     api_key: 'sk-9876',
   }));
   expect(addToast).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'success' }));
+});
+
+it('elige la API Responses, muestra su endpoint y la conserva al cambiar a OpenRouter', async () => {
+  const save = vi.spyOn(aiProvidersApi, 'aiProviderCustomSave').mockResolvedValue({ id: customProvider.id, provider: customProvider });
+  render(<ProvidersView />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Añadir modelo' }));
+  const dialog = screen.getByRole('dialog', { name: 'Añadir modelo personalizado' });
+  pick('Proveedor del modelo personalizado', 1);
+  const formats = within(dialog).getByRole('group', { name: 'Formato de API del modelo personalizado' });
+  expect(within(formats).queryByRole('button', { name: 'Anthropic Messages' })).toBeNull();
+  expect(within(dialog).getByText('https://api.openai.com/v1/chat/completions')).toBeVisible();
+  fireEvent.click(within(formats).getByRole('button', { name: 'Responses' }));
+  expect(within(dialog).getByText('https://api.openai.com/v1/responses')).toBeVisible();
+  pick('Proveedor del modelo personalizado', 1);
+  expect(within(formats).getByRole('button', { name: 'Responses' })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.change(within(dialog).getByRole('combobox', { name: 'Modelo personalizado' }), { target: { value: 'gpt-5.5' } });
+  fireEvent.change(within(dialog).getByLabelText('Clave del modelo personalizado'), { target: { value: 'sk-1' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Añadir modelo' }));
+
+  await waitFor(() => expect(save).toHaveBeenCalledWith({
+    label: 'gpt-5.5',
+    api: 'openai-responses',
+    base_url: 'https://openrouter.ai/api/v1',
+    model: 'gpt-5.5',
+    api_key: 'sk-1',
+  }));
 });
 
 it('declara visión y ventana de contexto de un modelo local para el agente', async () => {

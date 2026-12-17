@@ -158,58 +158,116 @@ function rotatedPath(logPath) {
   return target;
 }
 
-function rotateIfNeeded(logPath, incomingBytes, maxBytesCap) {
-  let size = 0;
+function needsRotation(logPath, incomingBytes, maxBytesCap) {
   try {
-    size = fs.statSync(logPath).size;
+    return fs.statSync(logPath).size + incomingBytes > maxBytesCap;
   } catch {
-    return null;
+    return false;
   }
-  if (size + incomingBytes <= maxBytesCap) return null;
-  const target = rotatedPath(logPath);
-  fs.renameSync(logPath, target);
-  return target;
 }
 
-let dbOpChain = Promise.resolve();
+let logChain = Promise.resolve();
+const pendingSyncs = new Set();
 let dbOpBatch = [];
 let dbOpTimer = null;
+let dbOpPath;
+
+function enqueueWrite(write) {
+  const result = logChain.then(write);
+  logChain = result.catch(() => {});
+  return result;
+}
+
+function startDbBatch(logPath) {
+  if (dbOpPath !== logPath) flushDbOps();
+  dbOpPath = logPath;
+  dbOpTimer ??= setTimeout(flushDbOps, 50);
+}
 
 function noteDbOp(op, ms) {
   if (!DB_OPS.has(op) || !Number.isFinite(ms) || ms < 0) return;
+  startDbBatch(resolveLogPath());
   dbOpBatch.push({ kind: 'db_op', op, ms: Math.round(ms * 10) / 10 });
   if (dbOpBatch.length >= 40) flushDbOps();
-  else if (!dbOpTimer) dbOpTimer = setImmediate(flushDbOps);
+}
+
+function takeDbOps(logPath) {
+  if (!dbOpBatch.length || logPath !== dbOpPath) return '';
+  clearTimeout(dbOpTimer);
+  dbOpTimer = null;
+  const lines = dbOpBatch;
+  dbOpBatch = [];
+  return `${lines.map((entry) => JSON.stringify(entry)).join('\n')}\n`;
 }
 
 function flushDbOps() {
-  if (dbOpTimer) {
-    clearImmediate(dbOpTimer);
-    dbOpTimer = null;
+  const logPath = dbOpPath;
+  const payload = takeDbOps(logPath);
+  if (payload) enqueueWrite(() => writeMetrics(logPath, payload));
+  return logChain.then(() => Promise.allSettled(pendingSyncs));
+}
+
+async function writeMetrics(logPath, payload) {
+  try {
+    await fs.promises.appendFile(logPath, payload, 'utf8');
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    await fs.promises.mkdir(path.dirname(logPath), { recursive: true });
+    await fs.promises.appendFile(logPath, payload, 'utf8');
   }
-  if (dbOpBatch.length === 0) return dbOpChain;
-  const lines = dbOpBatch;
-  dbOpBatch = [];
-  const logPath = resolveLogPath();
-  const payload = `${lines.map((entry) => JSON.stringify(entry)).join('\n')}\n`;
-  dbOpChain = dbOpChain
-    .then(async () => {
-      await fs.promises.mkdir(path.dirname(logPath), { recursive: true });
-      await fs.promises.appendFile(logPath, payload, 'utf8');
-    })
-    .catch(() => {});
-  return dbOpChain;
+}
+
+function writeTurn(logPath, line, rotate) {
+  if (rotate) fs.renameSync(logPath, rotatedPath(logPath));
+  let fd;
+  try {
+    fd = fs.openSync(logPath, 'a');
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    fs.mkdirSync(path.dirname(logPath), { recursive: true });
+    fd = fs.openSync(logPath, 'a');
+  }
+  try {
+    fs.writeFileSync(fd, line);
+    return fd;
+  } catch (err) {
+    fs.closeSync(fd);
+    throw err;
+  }
+}
+
+function syncTurn(fd) {
+  const synced = new Promise((resolve, reject) => {
+    fs.fsync(fd, (err) => (err ? reject(err) : resolve()));
+  }).finally(() => {
+    pendingSyncs.delete(synced);
+    fs.closeSync(fd);
+  });
+  pendingSyncs.add(synced);
+  return synced;
+}
+
+async function appendTurnAsync(rawEntry, overrides = {}) {
+  const entry = normalizeEntry(rawEntry);
+  const logPath = resolveLogPath(overrides);
+  const line = `${takeDbOps(logPath)}${JSON.stringify(entry)}\n`;
+  const maxBytes = resolveMaxBytes(overrides);
+  const { synced } = await enqueueWrite(async () => {
+    const rotate = needsRotation(logPath, Buffer.byteLength(line), maxBytes);
+    if (rotate) await Promise.allSettled(pendingSyncs);
+    return { synced: syncTurn(writeTurn(logPath, line, rotate)) };
+  });
+  await synced;
+  return entry;
 }
 
 function appendTurn(rawEntry, overrides = {}) {
   const entry = normalizeEntry(rawEntry);
   const line = `${JSON.stringify(entry)}\n`;
   const logPath = resolveLogPath(overrides);
-  fs.mkdirSync(path.dirname(logPath), { recursive: true });
-  rotateIfNeeded(logPath, Buffer.byteLength(line), resolveMaxBytes(overrides));
-  const fd = fs.openSync(logPath, 'a');
+  const rotate = needsRotation(logPath, Buffer.byteLength(line), resolveMaxBytes(overrides));
+  const fd = writeTurn(logPath, line, rotate);
   try {
-    fs.writeSync(fd, line);
     fs.fsyncSync(fd);
   } finally {
     fs.closeSync(fd);
@@ -289,6 +347,7 @@ async function listTurns(filters = {}, overrides = {}) {
 
 module.exports = {
   appendTurn,
+  appendTurnAsync,
   listTurns,
   noteDbOp,
   flushDbOps,

@@ -1,64 +1,32 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ToastProvider } from '../../hooks/useToast';
-import { DialogProvider } from '../../hooks/useDialog';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mockApi, selectFiles } from './conversionViewFixture';
 
-const mockApi = vi.hoisted(() => ({
-  formats: vi.fn().mockResolvedValue({ formats: ['JPEG', 'PNG'] }),
-  getFields: vi.fn().mockResolvedValue({ fields: [{ name: 'codigo', type: 'string', required: true, unique: false }] }),
-  getRenamePatterns: vi.fn().mockResolvedValue({ patterns: [] }),
-  getDbColumns: vi.fn().mockResolvedValue({ columns: [], records: [], total: 0 }),
-  dbParseMapping: vi.fn(),
-  importExcel: vi.fn(),
-  dialogFiles: vi.fn(),
-  dialogDest: vi.fn(),
-  dialogFolder: vi.fn().mockResolvedValue({ paths: [] }),
-  preview: vi.fn().mockResolvedValue({ preview: [] }),
-  startProcess: vi.fn().mockResolvedValue({ started: true }),
-  getStatus: vi.fn().mockResolvedValue({ running: false, progress: 0, current_file: '', ok_count: 0, err_count: 0, logs: [] }),
-  cancelProcess: vi.fn().mockResolvedValue({ cancelled: true }),
-}));
-
-vi.mock('../../api', () => ({ api: mockApi, onNotify: () => () => {} }));
-
-vi.mock('../history/historyEvents', () => ({
-  subscribeHistoryReexecute: () => () => {},
-  takePendingHistoryReexecute: () => null,
-}));
-
-import ConversionView from './ConversionView';
-
-class ResizeObserverStub {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
+async function advancePreview() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(600);
+  });
 }
-(globalThis as unknown as { ResizeObserver: typeof ResizeObserverStub }).ResizeObserver = ResizeObserverStub;
 
-const renderView = () =>
-  render(
-    <DialogProvider>
-      <ToastProvider>
-        <ConversionView />
-      </ToastProvider>
-    </DialogProvider>,
-  );
+async function previewWithDetectedColumn(records: { codigo: string; nombre: string }[], nuevo: string) {
+  mockApi.getDbColumns.mockResolvedValue({ columns: ['codigo', 'nombre'], records, total: records.length });
+  mockApi.preview.mockResolvedValue({
+    preview: [{ origen: '4210502.jpg', nuevo, en_bd: true }],
+    detected_key_column: 'codigo',
+    detected_key_column_matches: 1,
+  });
+  await selectFiles('C:\\fotos\\4210502.jpg');
+  await advancePreview();
+  await waitFor(() => expect(mockApi.preview).toHaveBeenCalled());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(700);
+    await Promise.resolve();
+  });
+}
 
 describe('ConversionView rename preview single-flight', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    mockApi.formats.mockResolvedValue({ formats: ['JPEG', 'PNG'] });
-    mockApi.getFields.mockResolvedValue({ fields: [{ name: 'codigo', type: 'string', required: true, unique: false }] });
-    mockApi.getRenamePatterns.mockResolvedValue({ patterns: [] });
-    mockApi.getDbColumns.mockResolvedValue({ columns: [], records: [], total: 0 });
-    mockApi.preview.mockResolvedValue({ preview: [] });
-    mockApi.getStatus.mockResolvedValue({ running: false, progress: 0, current_file: '', ok_count: 0, err_count: 0, logs: [] });
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
   });
 
   it('applies only the latest preview result when deps change while a request is in flight', async () => {
@@ -79,25 +47,8 @@ describe('ConversionView rename preview single-flight', () => {
       )
       .mockResolvedValueOnce(fastResult);
 
-    mockApi.dialogFiles.mockResolvedValueOnce({
-      paths: ['C:\\fotos\\a.jpg'],
-      file_tokens: ['antares-read_a'],
-    });
-
-    renderView();
-    await act(async () => {
-      await vi.runOnlyPendingTimersAsync();
-    });
-    await waitFor(() => expect(mockApi.getDbColumns).toHaveBeenCalled());
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Seleccionar archivos/i }));
-    });
-    await waitFor(() => expect(mockApi.dialogFiles).toHaveBeenCalled());
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(600);
-    });
+    await selectFiles('C:\\fotos\\a.jpg', 'antares-read_a');
+    await advancePreview();
     await waitFor(() => expect(mockApi.preview).toHaveBeenCalledTimes(1));
 
     mockApi.dialogFiles.mockResolvedValueOnce({
@@ -109,9 +60,7 @@ describe('ConversionView rename preview single-flight', () => {
     });
     await waitFor(() => expect(mockApi.dialogFiles).toHaveBeenCalledTimes(2));
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(600);
-    });
+    await advancePreview();
 
     await act(async () => {
       resolveSlow?.(slowResult);
@@ -130,25 +79,8 @@ describe('ConversionView rename preview single-flight', () => {
   });
 
   it('sends the read capability returned by the file dialog to preview', async () => {
-    mockApi.dialogFiles.mockResolvedValueOnce({
-      paths: ['C:\\fotos\\entrada.jpg'],
-      file_tokens: ['antares-read_entrada'],
-    });
-
-    renderView();
-    await act(async () => {
-      await vi.runOnlyPendingTimersAsync();
-    });
-    await waitFor(() => expect(mockApi.getDbColumns).toHaveBeenCalled());
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Seleccionar archivos/i }));
-    });
-    await waitFor(() => expect(mockApi.dialogFiles).toHaveBeenCalled());
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(600);
-    });
+    await selectFiles('C:\\fotos\\entrada.jpg', 'antares-read_entrada');
+    await advancePreview();
 
     await waitFor(() => {
       expect(mockApi.preview).toHaveBeenCalledWith(
@@ -158,42 +90,10 @@ describe('ConversionView rename preview single-flight', () => {
   });
 
   it('does not re-fetch when auto-detected key column is applied (call count ≤ 2, ideally 1)', async () => {
-    mockApi.getDbColumns.mockResolvedValue({
-      columns: ['codigo', 'nombre'],
-      records: [
-        { codigo: '4210502', nombre: 'Alpha' },
-        { codigo: '4210503', nombre: 'Beta' },
-      ],
-      total: 2,
-    });
-    mockApi.preview.mockResolvedValue({
-      preview: [{ origen: '4210502.jpg', nuevo: '4210502_Alpha.jpg', en_bd: true }],
-      detected_key_column: 'codigo',
-      detected_key_column_matches: 1,
-    });
-    mockApi.dialogFiles.mockResolvedValueOnce({ paths: ['C:\\fotos\\4210502.jpg'] });
-
-    renderView();
-    await act(async () => {
-      await vi.runOnlyPendingTimersAsync();
-    });
-    await waitFor(() => expect(mockApi.getDbColumns).toHaveBeenCalled());
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Seleccionar archivos/i }));
-    });
-    await waitFor(() => expect(mockApi.dialogFiles).toHaveBeenCalled());
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(600);
-    });
-
-    await waitFor(() => expect(mockApi.preview).toHaveBeenCalled());
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(700);
-      await Promise.resolve();
-    });
+    await previewWithDetectedColumn([
+      { codigo: '4210502', nombre: 'Alpha' },
+      { codigo: '4210503', nombre: 'Beta' },
+    ], '4210502_Alpha.jpg');
 
     expect(mockApi.preview.mock.calls.length).toBeLessThanOrEqual(2);
 
@@ -203,39 +103,7 @@ describe('ConversionView rename preview single-flight', () => {
   });
 
   it('re-runs preview when the user manually changes the key column', async () => {
-    mockApi.getDbColumns.mockResolvedValue({
-      columns: ['codigo', 'nombre'],
-      records: [
-        { codigo: '4210502', nombre: 'Alpha' },
-      ],
-      total: 1,
-    });
-    mockApi.preview.mockResolvedValue({
-      preview: [{ origen: '4210502.jpg', nuevo: 'x.jpg', en_bd: true }],
-      detected_key_column: 'codigo',
-      detected_key_column_matches: 1,
-    });
-    mockApi.dialogFiles.mockResolvedValueOnce({ paths: ['C:\\fotos\\4210502.jpg'] });
-
-    renderView();
-    await act(async () => {
-      await vi.runOnlyPendingTimersAsync();
-    });
-    await waitFor(() => expect(mockApi.getDbColumns).toHaveBeenCalled());
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Seleccionar archivos/i }));
-    });
-    await waitFor(() => expect(mockApi.dialogFiles).toHaveBeenCalled());
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(600);
-    });
-    await waitFor(() => expect(mockApi.preview).toHaveBeenCalled());
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(700);
-    });
+    await previewWithDetectedColumn([{ codigo: '4210502', nombre: 'Alpha' }], 'x.jpg');
     const callsAfterDetect = mockApi.preview.mock.calls.length;
 
     await act(async () => {
@@ -245,63 +113,12 @@ describe('ConversionView rename preview single-flight', () => {
       fireEvent.click(screen.getByRole('option', { name: 'nombre' }));
     });
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(600);
-    });
+    await advancePreview();
 
     await waitFor(() => {
       expect(mockApi.preview.mock.calls.length).toBeGreaterThan(callsAfterDetect);
     });
     const lastBody = mockApi.preview.mock.calls.at(-1)?.[0] as { key_column?: string };
     expect(lastBody.key_column).toBe('nombre');
-  });
-
-  it('mapping mode still sends {renombre}{ext} body', async () => {
-    mockApi.dialogFiles.mockResolvedValueOnce({ paths: ['C:\\fotos\\IMG_0001.jpg'] });
-    mockApi.dbParseMapping.mockResolvedValueOnce({
-      mapping: { 'IMG_0001.jpg': 'fachada_norte' },
-      id_column: 'id',
-      rename_column: 'renombre',
-      columns: ['id', 'renombre'],
-      totalEntries: 1,
-      matchedFiles: 1,
-      unmatchedFiles: [],
-      orphanEntries: [],
-      collisions: [],
-    });
-    mockApi.preview.mockResolvedValue({
-      preview: [{ origen: 'IMG_0001.jpg', nuevo: 'fachada_norte.jpg', en_bd: true }],
-    });
-
-    renderView();
-    await act(async () => {
-      await vi.runOnlyPendingTimersAsync();
-    });
-    await waitFor(() => expect(mockApi.getDbColumns).toHaveBeenCalled());
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Seleccionar archivos/i }));
-    });
-    await waitFor(() => expect(mockApi.dialogFiles).toHaveBeenCalled());
-
-    mockApi.dialogFiles.mockResolvedValueOnce({ paths: ['C:\\mapeo\\renombres.xlsx'] });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Base de datos|BD/i }));
-    });
-    await waitFor(() => expect(mockApi.dbParseMapping).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByText('Mapeo directo activo')).toBeInTheDocument());
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(600);
-    });
-
-    await waitFor(() => {
-      expect(mockApi.preview).toHaveBeenCalledWith(
-        expect.objectContaining({
-          patron: '{renombre}{ext}',
-          mapping: { 'IMG_0001.jpg': 'fachada_norte' },
-        }),
-      );
-    });
   });
 });

@@ -177,6 +177,8 @@ export interface AgentProfile {
   model?: AgentModelRef | null;
   fallback_models?: AgentModelRef[];
   internal_model?: AgentModelRef | null;
+  share_chats?: boolean;
+  primary?: boolean;
   created_at: number;
   updated_at: number;
 }
@@ -587,33 +589,14 @@ interface AgentMemoryBase {
 
 export type AgentMemoryItem = AgentMemoryBase & (
   | { kind: 'preference' | 'fact' | 'journal' | 'procedure' | 'rule' }
-  | { kind: 'workstream'; workstream_status: 'activo' | 'pausado' | 'hecho'; next_step: string }
+  | { kind: 'workstream'; workstream_status: 'activo' | 'necesita_usuario' | 'pausado' | 'hecho'; next_step: string; needs?: string }
   | { kind: 'entity'; entity_type: 'persona' | 'obra' | 'ot' | 'nis'; aliases: string[] }
 );
 
 type WorkstreamMemory = Extract<AgentMemoryItem, { kind: 'workstream' }>;
 type EntityMemory = Extract<AgentMemoryItem, { kind: 'entity' }>;
-type AgentMemoryEditFields = Partial<Pick<WorkstreamMemory, 'workstream_status' | 'next_step'>
+type AgentMemoryEditFields = Partial<Pick<WorkstreamMemory, 'workstream_status' | 'next_step' | 'needs'>
   & Pick<EntityMemory, 'entity_type' | 'aliases'>>;
-
-export interface AgentMemoryConsultation {
-  id: string;
-  version: number;
-  confidence: 'inferred' | 'confirmed';
-  via: 'context' | 'search';
-  scope?: 'general' | 'bot' | 'shared';
-  title?: string;
-  text?: string;
-  current?: AgentMemoryItem;
-  message_origin?: { session_id: string; message_id: string };
-}
-
-type ConsultedMemoryEdit = { id: string; version: number } & (
-  | { action: 'edit'; content: string }
-  | { action: 'edit'; when: string }
-  | { action: 'edit'; next_step: string }
-  | { action: 'disable' }
-);
 
 export interface AgentSkill {
   id: string;
@@ -890,7 +873,7 @@ export const agentApi = {
   agentTemplateExport: (id: string) => _invoke<{ template: unknown }>('agent_template_export', { id }),
   agentUsageList: () => _invoke<{ rows: AgentDailyUsage[] }>('agent_usage_list'),
 
-  agentProfileSave: (p: { routine_template?: AgentProfile['routine_template']; id?: string; proposal_id?: string; name: string; color?: string; mascot?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; house_rules?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; daily_usd?: number | null; proactive?: AgentProactiveSettings; max_routines?: number | null; routine_min_minutes?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: AgentModelRef | null; fallback_models?: AgentModelRef[]; internal_model?: AgentModelRef | null }) =>
+  agentProfileSave: (p: { routine_template?: AgentProfile['routine_template']; id?: string; proposal_id?: string; name: string; color?: string; mascot?: string; description: string; role?: AgentRole; instructions: string; soul?: string; identity?: string; user?: string; house_rules?: string; starter: string; tools: string[] | null; tools_deny?: string[]; memory_scope?: AgentMemoryScope; browser_mode?: AgentBrowserMode; daily_tokens?: number | null; daily_usd?: number | null; proactive?: AgentProactiveSettings; max_routines?: number | null; routine_min_minutes?: number | null; dreaming?: boolean; recency_half_life_days?: number; model?: AgentModelRef | null; fallback_models?: AgentModelRef[]; internal_model?: AgentModelRef | null; share_chats?: boolean; primary?: boolean }) =>
     _invoke<{ profile: AgentProfile }>('agent_profile_save', p),
 
   agentProfileOnboard: (p: { id: string; identity: { name: string; role: string; tone: string }; user: string; description?: string; starter?: string }) =>
@@ -899,8 +882,6 @@ export const agentApi = {
   agentProfileDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_profile_delete', { id }),
 
   agentMemoryList: () => _invoke<{ items: AgentMemoryItem[] }>('agent_memory_list'),
-  agentMemoryConsulted: (session_id: string, message_id: number, edit?: ConsultedMemoryEdit) =>
-    _invoke<{ items: AgentMemoryConsultation[] }>('agent_memory_consulted', { session_id, message_id, ...(edit && { edit }) }),
   agentMemoryShare: (id: string, version: number, profile_ids: string[]) =>
     _invoke<{ item: AgentMemoryItem }>('agent_memory_share', { id, version, profile_ids }),
   agentSkillsList: (includeReviewable = false) =>

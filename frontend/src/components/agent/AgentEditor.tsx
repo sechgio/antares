@@ -68,6 +68,8 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
   const [maxRoutines, setMaxRoutines] = useState(profile?.max_routines?.toString() ?? '');
   const [routineMinMinutes, setRoutineMinMinutes] = useState(profile?.routine_min_minutes?.toString() ?? '');
   const [dreaming, setDreaming] = useState(profile?.dreaming ?? false);
+  const [shareChats, setShareChats] = useState(profile?.share_chats ?? false);
+  const [primary, setPrimary] = useState(profile?.primary ?? false);
   const [proactive, setProactive] = useState(() => initialProactive(profile));
   const [recencyHalfLife, setRecencyHalfLife] = useState(String(profile?.recency_half_life_days ?? 14));
   const [guidance, setGuidance] = useState({ instructions: draft.instructions, houseRules: profile?.house_rules ?? '' });
@@ -143,6 +145,8 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
           ? { routine_min_minutes: routineMinMinutes ? Number(routineMinMinutes) : null }
           : {}),
         dreaming,
+        share_chats: shareChats,
+        primary,
         proactive,
         recency_half_life_days: recencyDays,
         model: model ?? null,
@@ -302,6 +306,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         </>
       ))}
       {panel('memory', (
+        <>
         <div className={CARD}>
           <div className="space-y-1.5 py-3">
             <SegmentedControl<AgentMemoryScope>
@@ -329,6 +334,15 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
             </Row>
           )}
         </div>
+        <div className={CARD}>
+          <Row label="Bot principal" hint="Tu contacto por defecto: reparte el trabajo entre tus otros Bots.">
+            <Toggle checked={primary} aria-label="Bot principal" onChange={setPrimary} />
+          </Row>
+          <Row label="Compartir sus chats con otros Bots" hint="Otros Bots pueden leer su conversación más reciente, salvo la de incógnito.">
+            <Toggle checked={shareChats} aria-label="Compartir sus chats con otros Bots" onChange={setShareChats} />
+          </Row>
+        </div>
+        </>
       ))}
       {panel('permissions', (
         <>

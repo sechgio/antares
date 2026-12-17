@@ -1,6 +1,6 @@
 'use strict';
 
-const { createHash } = require('node:crypto');
+const { hash } = require('node:crypto');
 const { splitMemorySnapshot } = require('./agent-prompts');
 const { turnInput } = require('./agent-turn-input');
 const { bridge, shared } = require('./agent-shared');
@@ -13,6 +13,24 @@ const { allowsMemory, traceRequest } = require('./agent-memory-trace');
 const RECALL =
   /\b(?:recuerd\w*|antes|anteriormente|cu[aá]l (?:es|era|fue)|c[oó]mo (?:era|qued[oó])|remember|previously)\b/i;
 const turnSelections = new WeakMap();
+const revisionReads = new WeakMap();
+
+function readMemoryRevision() {
+  const state = shared.state;
+  const previous = revisionReads.get(state);
+  if (previous?.queued) return previous.promise;
+  const batch = { queued: true };
+  const ready = previous ? previous.promise.catch(() => {}) : new Promise(setImmediate);
+  batch.promise = ready.then(async () => {
+    batch.queued = false;
+    if (shared.state !== state) throw new Error('La sesión del agente se cerró');
+    return (await bridge('agent_internal_memory_revision', {})).revision;
+  }).finally(() => {
+    if (revisionReads.get(state) === batch) revisionReads.delete(state);
+  });
+  revisionReads.set(state, batch);
+  return batch.promise;
+}
 
 function withoutMemorySnapshots(messages) {
   return messages.map((message) => {
@@ -23,30 +41,39 @@ function withoutMemorySnapshots(messages) {
   });
 }
 
+function memoryTokens(text) {
+  const words = [];
+  const offsets = [];
+  let position = 0;
+  for (const match of text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)) {
+    const key = match[0].normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!key) continue;
+    words.push(key);
+    offsets.push({ position, start: match.index, end: match.index + match[0].length });
+    position += key.length + 1;
+  }
+  return { normalized: words.join(' '), offsets };
+}
+
 function memoryRedactor(fingerprints = []) {
   const blocked = new Set(fingerprints);
   const lengths = [...new Set(fingerprints.map((key) => Number(key.split(':', 1)[0])))].sort((a, b) => b - a);
   return (text) => {
     if (!lengths.length || typeof text !== 'string') return text;
-    const tokens = [...text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)].flatMap((match) =>
-      (
-        match[0]
-          .normalize('NFKD')
-          .toLowerCase()
-          .replace(/[^a-z0-9]/g, '')
-          .match(/[a-z0-9]+/g) || []
-      ).map((key) => ({ key, start: match.index, end: match.index + match[0].length })),
-    );
+    const { normalized, offsets: tokens } = memoryTokens(text);
+    const checked = new Map();
     let end = 0;
     let visible = '';
     for (let index = 0; index < tokens.length; index += 1) {
       const length = lengths.find((size) => {
         if (index + size > tokens.length) return false;
-        const candidate = tokens
-          .slice(index, index + size)
-          .map((word) => word.key)
-          .join(' ');
-        return blocked.has(`${size}:${createHash('sha256').update(candidate).digest('hex')}`);
+        const next = tokens[index + size];
+        const candidate = normalized.slice(tokens[index].position, next ? next.position - 1 : normalized.length);
+        const known = checked.get(candidate);
+        if (known !== undefined) return known;
+        const hidden = blocked.has(`${size}:${hash('sha256', candidate)}`);
+        if (checked.size < 512 && candidate.length <= 128) checked.set(candidate, hidden);
+        return hidden;
       });
       if (!length) continue;
       visible += text.slice(end, tokens[index].start) + '[recuerdo no disponible]';
@@ -101,8 +128,7 @@ async function prepareTurnRequest(messages, session, profile, context) {
     }
     const freshProfile = await sessionProfile(session);
     allowed = allowsMemory(session, freshProfile);
-    const revision =
-      selected.revision === undefined ? undefined : (await bridge('agent_internal_memory_revision', {})).revision;
+    const revision = selected.revision === undefined ? undefined : await readMemoryRevision();
     const sameScope = freshProfile?.memory_scope === profile?.memory_scope;
     if (
       !sameScope ||
@@ -113,7 +139,7 @@ async function prepareTurnRequest(messages, session, profile, context) {
       history = [];
       if (
         selected.revision !== undefined &&
-        (selected.revision !== (await bridge('agent_internal_memory_revision', {})).revision ||
+        (selected.revision !== await readMemoryRevision() ||
           (selected.valid_until && selected.valid_until <= Date.now()))
       )
         selected = undefined;

@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ActivityLabel, { ElapsedTime } from './ActivityLabel';
-import { liveStatus, modelStatus, planStepText } from './statusPhrase';
+import { activityText, liveStatus, modelStatus, planStepText } from './statusPhrase';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -92,4 +92,11 @@ it('muestra la frase que el agente escribe con status_set por encima de las genÃ
   expect(liveStatus('Ejecutando algunos comandos', 'Revisar los totales', 'Moviendo las fotos')).toBe('Moviendo las fotos');
   expect(liveStatus('Necesita tu respuesta', null, 'Moviendo las fotos')).toBe('Necesita tu respuesta');
   expect(liveStatus('Esperando un correo', null, 'Moviendo las fotos')).toBe('Esperando un correo');
+});
+
+it('nombra al Bot con el que se colabora en vez de un agente genÃ©rico', () => {
+  const names = (agent: string) => (agent === 'b1' ? 'Revisor' : undefined);
+  expect(activityText({ name: 'agent_delegate', params: { agent: 'b1' } }, false, names)).toBe('Consultando a Revisor');
+  expect(activityText({ name: 'agent_message', params: { agent: 'b1' } }, true, names)).toBe('Escribiendo a Revisor');
+  expect(activityText({ name: 'agent_delegate', params: { agent: 'otro' } }, false, names)).toBe('Consultando con otro agente');
 });

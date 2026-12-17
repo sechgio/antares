@@ -250,3 +250,33 @@ it('el primer pintado añade turnos hasta llenar la vista', async () => {
     Reflect.deleteProperty(HTMLElement.prototype, 'scrollHeight');
   }
 });
+
+it('marca con un separador lo que llegó desde la última visita y no lo mueve con lo que llega después', () => {
+  localStorage.clear();
+  localStorage.setItem('antares.agent.seen', JSON.stringify({ s9: 2 }));
+  const history: AgentMessage[] = [
+    { id: 1, role: 'user', content: 'Prepara el informe', ts: 1 },
+    { id: 2, role: 'assistant', content: 'Empiezo', ts: 2 },
+    { id: 3, role: 'user', content: '¿Cómo va?', ts: 3 },
+    { id: 4, role: 'assistant', content: 'Terminado el informe', ts: 4 },
+  ];
+  const { rerender } = render(<Transcript sessionId="s9" messages={history} />);
+  const divider = screen.getByRole('separator', { name: 'Nuevos mensajes' });
+  const answer = screen.getByText('Terminado el informe');
+  expect(divider.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(divider.compareDocumentPosition(screen.getByText('¿Cómo va?')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem('antares.agent.seen') ?? '{}').s9).toBe(4);
+
+  rerender(<Transcript sessionId="s9" messages={[...history,
+    { id: 5, role: 'user', content: 'Gracias', ts: 5 }, { id: 6, role: 'assistant', content: 'De nada', ts: 6 }]} />);
+  expect(screen.getAllByRole('separator', { name: 'Nuevos mensajes' })).toHaveLength(1);
+  expect(JSON.parse(localStorage.getItem('antares.agent.seen') ?? '{}').s9).toBe(6);
+});
+
+it('la primera visita a una conversación no muestra separador', () => {
+  localStorage.clear();
+  render(<Transcript sessionId="s10" messages={[
+    { id: 1, role: 'user', content: 'Hola', ts: 1 }, { id: 2, role: 'assistant', content: 'Hola, ¿qué necesitas?', ts: 2 },
+  ]} />);
+  expect(screen.queryByRole('separator', { name: 'Nuevos mensajes' })).toBeNull();
+});

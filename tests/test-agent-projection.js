@@ -3,7 +3,7 @@
 const { EventEmitter, once } = require('node:events');
 const { assert, finish } = require('./helpers/harness');
 const { shared } = require('../electron/agent-shared');
-const { notifyChanged, projectMessages, transcriptEntries, transcriptAround, searchTranscript, transcriptOrigin } = require('../electron/agent-projection');
+const { notifyChanged, profileReply, projectMessages, transcriptEntries, transcriptAround, searchTranscript, transcriptOrigin } = require('../electron/agent-projection');
 const { resolveToolApproval } = require('../electron/agent-tool-approval');
 
 shared.deps = {
@@ -121,7 +121,57 @@ async function testTerminalApprovalProjection() {
   }
 }
 
+async function testProfileReads() {
+  const reply = { kind: 'pi.assistant', model: [{ content: 'Respuesta', timestamp: 42 }] };
+  const history = Array(49).fill({ kind: 'pi.tool-result' });
+  const read = async (index, periods) => {
+    const records = history.with(index, reply);
+    let fetched = 0;
+    const result = await profileReply({ entries: async (_query, limit, cursor) => {
+      const start = cursor?.after ?? 0;
+      const items = records.slice(start, start + limit);
+      fetched += items.length;
+      return { items, next: start + limit < records.length ? { after: start + limit } : undefined };
+    } }, periods);
+    return { result, fetched };
+  };
+  const latest = await read(0);
+  assert(latest.result.text === 'Respuesta' && latest.fetched === 1, 'la vista previa solo lee la última respuesta');
+  assert((await read(47)).result.at === 42, 'sigue el cursor hasta la última entrada permitida');
+  const outside = await read(48);
+  assert(outside.result === null && outside.fetched === 48, 'no amplía el historial de la vista previa');
+  history[12] = { kind: 'pi.assistant', model: [{ content: 'Anterior', timestamp: 10 }] };
+  assert((await read(9, [[40, 44]])).result === null, 'una respuesta privada detiene la búsqueda entre páginas');
+}
+
+async function testEffectReads() {
+  const original = shared.deps.bridge;
+  const receipts = [{ call_id: 'call@task:1', method: 'test', status: 'succeeded' }];
+  let reads = 0;
+  shared.deps.bridge = async (method, params) => {
+    if (method !== 'agent_internal_effects') return original(method, params);
+    reads++;
+    return { dispatches: receipts };
+  };
+  try {
+    const entries = [{ kind: 'pi.assistant', id: 1,
+      model: [{ content: [{ type: 'toolCall', id: 'call', name: 'test' }] }] }];
+    const call = async () => (await projectMessages({}, { id: 's', conversationId: 'c' }, entries)).messages[0].tool_calls[0];
+    await project(['Texto']);
+    await call();
+    assert(reads === 0, 'sin resultados no se llevan a memoria los recibos de la sesión');
+    entries.push({ kind: 'pi.tool-result', model: [{ toolCallId: 'call', content: 'ok' }] });
+    assert((await call()).dispatch_id === 'call@task:1' && reads === 1, 'recupera el recibo de la acción terminada');
+    receipts.push({ ...receipts[0], call_id: 'call@task:2' });
+    assert((await call()).dispatch_id === null, 'descarta recibos ambiguos');
+  } finally {
+    shared.deps.bridge = original;
+  }
+}
+
 async function main() {
+  await testProfileReads();
+  await testEffectReads();
   const manifest = 'Archivos adjuntos por el usuario:\n- C:\\datos\\Informe (archivo).xlsx (archivo)\n- C:\\fotos (carpeta)';
   const attachments = [{ path: 'C:\\datos\\Informe (archivo).xlsx', folder: false }, { path: 'C:\\fotos', folder: true }];
   const context = (text, files = []) => ({ type: 'text', text: `${shared.CONTEXT_MARKER}\n${text}\n\n${shared.ATTACHMENTS_MARKER}\n${JSON.stringify(files)}` });

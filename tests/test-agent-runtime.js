@@ -1002,6 +1002,15 @@ async function main() {
           'anthropic',
       'un modelo personalizado en una API oficial usa el mismo catálogo que el proveedor integrado',
     );
+    const { apiForStyle } = require('../electron/agent-import');
+    assert(
+      catalogFor({ provider: 'custom-gpt', style: 'openai_responses', base_url: 'https://api.openai.com/v1' }) ===
+        'openai' &&
+        apiForStyle('openai_responses') === 'openai-responses' &&
+        apiForStyle('anthropic_messages') === 'anthropic-messages' &&
+        apiForStyle('openai_chat') === 'openai-completions',
+      'un modelo personalizado con la API Responses usa openai-responses y el catálogo de OpenAI',
+    );
     assert(
       catalogFor({ provider: 'custom-local', style: 'openai_chat', base_url: 'http://127.0.0.1:11434/v1' }) === null &&
         catalogFor({ provider: 'custom-x', style: 'openai_chat', base_url: 'https://api.anthropic.com' }) === null,
@@ -5557,7 +5566,7 @@ async function main() {
       }, 5000),
       'la segunda respuesta parcial llega en vivo',
     );
-    endDuring = 'agent_internal_effects';
+    endDuring = 'agent_internal_approvals_pending';
     const settled = await runtime.handlers.agent_messages_list({ session_id: session.id });
     const tail = settled.messages.slice(settled.messages.findLastIndex((m) => m.role === 'user') + 1);
     assert(
@@ -8450,6 +8459,16 @@ for line in sys.stdin:
     const few = { tools: many.slice(0, 5), messages: [] };
     sent.push(few);
     assert((await api.streamSimple({}, {}, {})) === few, 'una lista dentro del límite se envía sin cambios');
+    const flat = (name) => ({ type: 'function', name });
+    sent.push({
+      tools: [flat('efecto_0'), flat('efecto_1'), ...Array.from({ length: 140 }, (_, i) => flat(`lectura_${i}`))],
+      input: [{ type: 'function_call', call_id: 'c1', name: 'efecto_1', arguments: '{}' }],
+    });
+    const responsesNames = (await api.stream({}, {}, {})).tools.map((t) => t.name);
+    assert(
+      responsesNames.length === 128 && responsesNames.includes('efecto_1') && !responsesNames.includes('efecto_0'),
+      'la API Responses también limita las herramientas y conserva las ya llamadas',
+    );
     const xai = { baseUrl: 'https://api.x.ai/v1' };
     const routing = { sessionId: 'provider-session-id' };
     sent.push(few, few, few, { ...few, prompt_cache_key: 'caller-key' }, few);

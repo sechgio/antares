@@ -26,7 +26,7 @@ export interface AiModelCapabilities {
   context_window?: number;
 }
 
-export type AiProviderApiFormat = 'openai' | 'anthropic';
+export type AiProviderApiFormat = 'openai' | 'openai-responses' | 'anthropic';
 
 interface AiProviderCustomInput {
   id?: string;

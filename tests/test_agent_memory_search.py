@@ -56,6 +56,42 @@ def test_entity_aliases_are_indexed_and_follow_edits(store, reopen_memory):
     assert _ids(reopened.search("cisterna")) == [edited["id"]]
 
 
+@pytest.mark.parametrize("fallback", [False, True])
+def test_workstream_needs_follow_search_scope_and_status(store, reopen_memory, monkeypatch, fallback):
+    mem = memory.memory_for(store)
+    mem.context("s1", "", {}, profile_id="owner")
+    work = mem.remember("s1", {"kind": "workstream", "title": "Entrega", "content": "Montaje",
+                               "status": "necesita_usuario", "needs": "Tornillo azul", "next_step": "Ensamblar"})
+    reopened = reopen_memory()
+    if fallback:
+        monkeypatch.setattr(reopened._index, "_failed", True)
+    results = reopened.search("tornillo", session_id="s1", profile_id="owner")
+    assert _ids(results) == [work["id"]]
+    if not fallback:
+        assert "**Tornillo**" in results[0]["snippet"]
+    assert reopened.search("tornillo", session_id="s2", profile_id="other") == []
+    assert not reopened.context("s2", "tornillo", {}, profile_id="other")["matched"]
+    reopened.update(work["id"], {"action": "edit", "workstream_status": "activo"})
+    assert reopened.search("tornillo") == []
+    assert _ids(reopened.search("ensamblar")) == [work["id"]]
+
+
+def test_workstream_match_uses_only_the_visible_summary(store, monkeypatch):
+    mem = memory.memory_for(store)
+    work = mem.remember("s1", {"kind": "workstream", "title": "Entrega", "content": "Montaje",
+                               "status": "necesita_usuario", "needs": "Tornillo azul", "next_step": "Ensamblar"})
+    assert mem.context("s1", "tornillo", {})["matched"]
+    assert mem.context("s1", "entrega", {})["matched"]
+    for query in ("montaje", "ensamblar", "usuario"):
+        assert not mem.context("s1", query, {})["matched"]
+    mem.update(work["id"], {"action": "edit", "workstream_status": "activo"})
+    assert mem.context("s1", "ensamblar", {})["matched"]
+    assert not mem.context("s1", "tornillo", {})["matched"]
+    monkeypatch.setattr(memory, "WORKSTREAM_CHARS", 1)
+    omitted = mem.context("s1", "ensamblar", {})
+    assert omitted["items"] == [] and not omitted["matched"]
+
+
 def test_search_tolerates_accents_plurals_prefixes_and_highlights(store):
     mem = memory.memory_for(store)
     billing = mem.remember("s1", {"kind": "fact", "title": "Facturación electrónica",
@@ -144,6 +180,59 @@ def test_falls_back_to_word_search_without_fts5(store, monkeypatch, tmp_path, re
     assert report["id"] in mem.context("s1", "reporte mensual", VERSIONS)["items"]
     with pytest.raises(sqlite3.ProgrammingError, match="closed"):
         conn.execute("SELECT 1")
+
+
+def test_mmr_reuses_words_and_keeps_stable_ties(monkeypatch):
+    words = memory._words
+    calls = []
+
+    def counted(text):
+        calls.append(text)
+        return words(text)
+
+    monkeypatch.setattr(memory, "_words", counted)
+    candidates = [
+        (10, {"title": "Informe de obra", "updated_at": 1}),
+        (10, {"title": "Obra informe", "updated_at": 2}),
+        (9, {"title": "Informe de obra semanal"}),
+        (8, {"title": "Plano"}),
+        (8, {"title": "Costo"}),
+        (1, {"title": "a"}),
+        (1, {"title": "b"}),
+    ]
+    ordered = list(memory._mmr_order(candidates))
+    assert ordered == [candidates[i] for i in (1, 3, 4, 2, 5, 6)]
+    assert len(calls) <= len(candidates)
+
+
+def test_withdrawn_reuses_hashes_but_rechecks_access_and_versions(store, monkeypatch):
+    mem = memory.memory_for(store)
+    mem.context("s1", "", {}, profile_id="first")
+    item = mem.remember("s1", {"kind": "fact", "title": "Proyecto", "content": "Código privado ABC-123"})
+    original = memory._fingerprints
+    calls = []
+
+    def counted(version):
+        calls.append(version["version"])
+        return original(version)
+
+    def blocked(profile):
+        return set(mem.context("s1", "", {}, profile_id=profile, memory_scope="own")["withdrawn"])
+
+    monkeypatch.setattr(memory, "_fingerprints", counted)
+    first = original({"content": "Código privado ABC-123"})
+    assert blocked("other") == first
+    assert not blocked("first")
+    assert blocked("other") == first
+    assert calls == [1]
+    mem.update(item["id"], {"action": "edit", "content": "Dato vigente"})
+    assert blocked("first") == first
+    second = original({"content": "Dato vigente"})
+    assert blocked("other") == first | second
+    mem.update(item["id"], {"action": "revert", "version": 1})
+    assert blocked("first") == second
+    mem.delete(item["id"])
+    assert blocked("first") == first | second
 
 
 def test_context_uses_the_ranking_within_limits(store):

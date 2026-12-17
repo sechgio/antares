@@ -10,10 +10,19 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ### Added
 
 - El lint detecta comentarios innecesarios y admite las restricciones externas identificadas con `@external(origen)`, las licencias y las directivas de herramientas.
+- Cada Bot cuenta los hilos con nuevas respuestas y los muestra en «Solo no leídos». Puedes leerlos por separado o marcar el grupo de hilos como leído desde el menú del Bot.
+- En Memoria puedes usar las secciones de Bots como equipos locales para dar o revocar acceso a hechos y preferencias. Los permisos se guardan solo para los Bots seleccionados.
+- En Memoria del agente puedes buscar por texto, Bot, alias, fecha o tareas pendientes y combinar la búsqueda con el tipo de recuerdo.
+- En Opciones de Bots, «Solo no leídos» muestra los Bots y chats marcados, conserva el Bot activo y permite volver a la lista completa.
+- Los modelos personalizados pueden usar la API OpenAI Responses (`/v1/responses`), tanto en el chat como en los subagentes y el diseño. El formulario muestra el endpoint completo y elige el formato junto al proveedor. El selector de modelos muestra solo los modelos configurados, uno por línea.
 - Las rutinas por evento admiten muestras de solo lectura. Los procedimientos verificados pueden exportarse como plantillas inactivas, sin datos de ensayo ni permisos; el Bot importado requiere su propia prueba.
 - Los agentes pueden revisar componentes específicos de un tablero o prototipo sin regenerar los demás ni sobrescribir el original.
 - Canvas: el lienzo es infinito. Dibujar, seleccionar con recuadro, lazo, curvar y cortar funcionan también fuera de la hoja.
 - Servidores MCP: un diálogo propio permite añadirlos pegando su configuración. En el chat, escribir `@conector` lo muestra como chip con su icono.
+- Las menciones a Bots y conectores se ven como píldoras con avatar y nombre, también en el mensaje enviado, en lugar del identificador `@bot:…`.
+- Un Bot puede dirigirse a otro por su nombre al consultar, escribir, leer o detener una delegación, y retomar la última conversación con ese Bot conservando su historial. Mientras colaboran, el chat muestra «Consultando a {Bot}» en vez de «Consultando con otro agente».
+- Un Bot puede marcarse como «Bot principal»: aparece primero en la barra lateral y reparte el trabajo entre tus otros Bots. Solo puede haber uno.
+- En la ficha de cada Bot puedes permitir que otros Bots lean su conversación más reciente. Está desactivado por defecto y nunca incluye conversaciones que pasaron por incógnito.
 - Una rutina puede encadenarse a un resultado nuevo o esperar a que verifiques una corrida concreta. El historial indica qué corridas quedan por verificar.
 - La plantilla «Revisor de informes de campo» vigila los PDF de una carpeta autorizada después de que confirmes un ensayo. Registra los datos obligatorios faltantes con su página y conserva el original.
 - Las decisiones de «Te necesita» aparecen en el chat que las pidió. Una campana en Bots indica cuántas quedan pendientes y te lleva al chat. La tarjeta abre la pregunta o la página del PDF cuando están disponibles.
@@ -94,6 +103,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 - Los servidores MCP personalizados muestran «Conectar» en Complementos. Si el servidor responde, puedes gestionar sus herramientas. Si falla, puedes volver a intentarlo con «Reconectar».
 - Los recuerdos se gestionan desde el panel de Memoria. El chat conserva el botón para copiar cada respuesta.
+- Las pruebas de inicio de sesión, Conversión, Formatos PDF, Padrón e informes comparten datos de ejemplo y evitan repetir las mismas acciones en pantalla.
+- Agent prepara más rápido los turnos con muchos recuerdos, historiales largos y lecturas repetidas. Reutiliza las firmas de herramientas sin cambios y agrupa las métricas con el registro del turno. El cierre espera la sincronización en disco sin bloquear el proceso principal durante esa espera.
+- La búsqueda de conversaciones carga solo los textos coincidentes al reabrir el índice. Al borrar y actualizar cientos de mensajes juntos conserva el índice de SQLite y revierte todos los lotes si falla la actualización.
 - Los agentes cargan la guía detallada de gráficos y paneles cuando el encargo la necesita, sin cambiar las herramientas o permisos.
 - CI de Windows: las pruebas estáticas del frontend se ejecutan en el primer grupo para mantener el límite de 60 segundos por grupo sin omitir pruebas.
 - Los PR documentan los cambios directamente en `CHANGELOG.md` bajo `[Unreleased]`. Al preparar una versión se trasladan a su sección fechada.
@@ -278,9 +290,19 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 - El agente vuelve a respetar el presupuesto del prompt inicial al evitar nombres repetidos en las descripciones de herramientas enviadas al modelo.
 - DeepSeek V4 puede continuar cuando un servidor MCP ofrece herramientas con esquemas muy anidados. Si el proveedor rechaza un turno antes de responder, el chat muestra un aviso.
+- Antares carga las pestañas al usarlas y libera las respuestas de caché vencidas y los historiales de Canvas que ya no están en uso. Al exportar PDF, procesa las imágenes locales de una en una y cierra las ventanas de impresión tras 15 segundos de inactividad. En desarrollo, F12 abre y cierra DevTools.
+- Al consultar los chats de Bots, el agente lee menos historial para mostrar la última respuesta y libera el historial de los turnos terminados. Los chats sin resultados de herramientas evitan una consulta al motor local.
+- Al enviar mensajes a varios Bots a la vez, las consultas internas esperan si el canal hacia el motor local está ocupado. Se mantienen los límites de solicitudes, tamaño y tiempo de espera.
+- La captura automática y la consolidación respetan los recuerdos que confirmaste. La búsqueda de trabajos en curso también considera lo que el Bot necesita de ti.
+- Al olvidar un chat o cambiar de cuenta, las respuestas tardías ya no vuelven a guardar mensajes ni salas en la caché.
+- Si el nombre coincide con varios Bots, el agente pide un identificador antes de elegir una delegación o leer un chat compartido.
+- Las pruebas de colaboración entre Bots esperan a que la conversación procese la cola antes de comprobar los mensajes recuperados y los avisos de entrega.
+- Al cambiar de pestaña, Conversión y Espacios dejan de capturar teclas y archivos pegados en otras vistas. Abrir Espacios sin sesión conserva la cola de Conversión y el lienzo de Canvas. La barra lateral sigue la pestaña activa si se interrumpe la navegación.
+- Desagrupar en Canvas y restablecer el zoom del lienzo en Design ya no cambian de pestaña. El chat de Design permite abrir Proveedores y Complementos.
 - Las rutinas de correo y Drive conservan eventos que exceden el cupo, evitan duplicados si el proveedor repite un lote tras un reinicio y avisan si no pudieron comprobar el origen.
 - Los agentes encadenan la corrida exacta, conservan los comprobantes de escritura y edición al reanudarla y comprueban la versión de Excel al pasar una referencia. Las preguntas pendientes se conservan al reintentar y la verificación humana sigue siendo explícita.
 - Los borradores portables empiezan con campos de texto vacíos, validan el JSON antes de copiarlo y exigen un ensayo de la versión en el chat que va a programar el flujo.
+- DeepSeek V4 puede continuar cuando un servidor MCP ofrece herramientas con esquemas muy anidados. Si el proveedor rechaza un turno antes de responder, el chat muestra un aviso.
 - Agent mantiene las indicaciones puntuales en el encargo aunque el modelo las reformule al intentar guardarlas. Corregir un recuerdo desde una respuesta abre un solo editor por consulta.
 - Canvas conserva una edición guardada localmente si la nube la rechaza y pide resolver el conflicto antes de reemplazarla. Si un borrado remoto falla, los demás documentos siguen sincronizándose.
 - Resolver un conflicto de Canvas y borrar el documento en seguida ya no permite que un guardado tardío vuelva a crearlo.

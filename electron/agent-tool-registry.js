@@ -174,16 +174,22 @@ function defaultToolNames(specs) {
   return require('./agent-work').defaultToolNames(specs, CORE_MODULES, CORE_TOOLS, MAX_DEFAULT_TOOLS);
 }
 
+const ACCESS_LABELS = new Map([
+  ['efecto: requiere aprobación del usuario', 'Requiere aprobación.'],
+  ['efecto: requiere aprobación', 'Requiere aprobación.'],
+  ['solo lectura en el navegador aislado del agente', 'Solo lectura en navegador aislado.'],
+  ['solo lectura', 'Solo lectura.'],
+  ['sin efectos', 'Sin efectos.'],
+]);
+
 function providerToolDescription(spec) {
   const text = String(spec.description || spec.name);
-  if (spec.kind === 'mcp' || mcpProxy.isMcp(spec)) return text;
-  const header = /^([^·\n]+) · ([\w-]+) \(([^()\n]+)\)(?=: |$)/.exec(text);
-  if (!header || header[2] !== spec.name) return text;
-  const [prefix, category, , access] = header;
-  const concise = category === 'Navegador' && access === 'solo lectura en el navegador aislado del agente'
-    ? 'Navegador aislado del agente (solo lectura)'
-    : `${category} (${access})`;
-  return concise + text.slice(prefix.length);
+  if (spec.kind === 'mcp' || spec.mcp_server) return text;
+  const prefix = /^[\p{L} ]+ · (\w+) \(([^)]+)\): /u.exec(text);
+  if (!prefix || prefix[1] !== spec.name) return text;
+  const label = ACCESS_LABELS.get(prefix[2]);
+  if (!label || prefix[2].startsWith('efecto:') !== !!spec.gated) return text;
+  return `${label} ${text.slice(prefix[0].length)}`;
 }
 
 function providerToolDefinition(spec) {

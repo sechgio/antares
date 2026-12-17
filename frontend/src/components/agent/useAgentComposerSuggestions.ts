@@ -6,9 +6,9 @@ import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
 import { useConversationDrafts } from './useConversationDrafts';
 import { type AgentComposerInputHandle } from './AgentComposerInput';
+import type { ConnectorMention } from './agentMentions';
 import { useComposerAutocomplete, type ComposerSuggestion } from './useComposerAutocomplete';
 
-export type ConnectorMention = { mention: string; label: string; detail: string; brand: string | null };
 
 type ComposerOption =
   | { kind: 'bot'; profile: AgentProfile }

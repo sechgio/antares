@@ -171,7 +171,11 @@ it('abre adjuntos y referencias en el visor sin enviar mensajes al agente', asyn
   render(<AgentView />);
   await act(async () => {});
   await clickChat('Primera');
-  fireEvent.click(await screen.findByRole('button', { name: 'Previsualizar Notas' }));
+  const notes = await screen.findByRole('button', { name: 'Previsualizar Notas' });
+  await act(async () => {
+    fireEvent.click(notes);
+    await vi.dynamicImportSettled();
+  });
   expect(await screen.findByText('Vista local')).toBeInTheDocument();
   expect(preview).toHaveBeenLastCalledWith('s1', { kind: 'resource', resource: 'notas.txt' }, 0, 0);
   expect(screen.queryByRole('button', { name: 'Previsualizar datos.xlsx' })).toBeNull();
@@ -808,6 +812,46 @@ it('muestra los bots fuera del límite y los chats plegados al abrir Ocultos', a
   expect(await screen.findByRole('button', { name: 'Ocultos (1)' })).toHaveAttribute('aria-expanded', 'false');
 });
 
+it('filtra los no leídos, expande los chats fijados y restaura la lista al quitar el filtro', async () => {
+  const profiles = ['Revisor', 'Editor', 'Lector'].map((name) => ({
+    id: name, name, description: '', instructions: 'x', starter: '', tools: null, created_at: 1, updated_at: 1,
+  }));
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles });
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [
+    { ...session, id: 'pendiente', title: 'Entrega', profile: profiles[0] },
+    { ...session, id: 'leido', title: 'Ayer', profile: profiles[0] },
+    { ...session, id: 'oculto', title: 'Privado', profile: profiles[2] },
+  ] });
+  localStorage.setItem('antares-agent-sidebar', JSON.stringify({
+    pinned: ['Revisor'], unread: ['pendiente', 'oculto', 'Editor'], hidden: ['oculto'],
+  }));
+  render(<AgentView />);
+  const sidebar = within(screen.getByRole('complementary', { name: 'Bots' }));
+  await sidebar.findByLabelText('Abrir conversación con Lector');
+  fireEvent.click(sidebar.getByLabelText('Opciones de Bots'));
+  fireEvent.click(await screen.findByLabelText('Solo no leídos'));
+  fireEvent.click(sidebar.getByLabelText('Opciones de Bots'));
+  expect(sidebar.getByLabelText('Abrir conversación con Editor')).toBeVisible();
+  expect(sidebar.queryByLabelText('Abrir conversación con Lector')).toBeNull();
+  expect(sidebar.queryByText('Privado')).toBeNull();
+  expect(sidebar.queryByText('Ayer')).toBeNull();
+  searchBots('Entrega');
+  expect(sidebar.queryByLabelText('Abrir conversación con Editor')).toBeNull();
+  await act(async () => { fireEvent.click(sidebar.getByRole('button', { name: 'Entrega' })); });
+  expect(sidebar.queryByText('Entrega')).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Buscar en Bots' }), { target: { value: '' } });
+  fireEvent.click(sidebar.getByLabelText('Opciones de Editor'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Marcar como leído' }));
+  expect(sidebar.getByText('No hay elementos sin leer.')).toBeVisible();
+  expect(sidebar.getByLabelText('Abrir conversación con Revisor')).toBeVisible();
+  expect(sidebar.queryByLabelText('Abrir conversación con Editor')).toBeNull();
+  fireEvent.click(sidebar.getByRole('button', { name: 'Quitar filtro de no leídos' }));
+  expect(sidebar.getByLabelText('Abrir conversación con Lector')).toBeVisible();
+  expect(sidebar.queryByText('Entrega')).toBeNull();
+  expect(JSON.parse(localStorage.getItem('antares-agent-sidebar') ?? '{}').unread).toEqual(['oculto']);
+});
+
 it('marca como no leído y cambia el nombre del agente desde su menú', async () => {
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
   const profile = { id: 'revisor', name: 'Revisor', color: '#0E7490', description: '', instructions: 'Revisa informes', starter: '', tools: null, created_at: 1, updated_at: 1 };
@@ -908,6 +952,38 @@ it('encuentra un chat cuyo bot fue eliminado en una ventana estrecha', async () 
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('cuenta cada hilo una vez, conserva la lectura al volver y permite marcar el Bot entero como leído', async () => {
+  const profile = { id: 'a1', name: 'Kai', description: '', instructions: 'x', starter: '', tools: null, created_at: 1, updated_at: 1 };
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [profile] });
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  const notify = agentUpdates();
+  const chats = (at: number) => ['Uno', 'Dos', 'Oculto', 'Privado'].map((title) => ({
+    ...session, id: title, title, profile, incognito: title === 'Privado', last_reply: { at, text: 'Mensaje' },
+  }));
+  localStorage.setItem('antares-agent-sidebar', JSON.stringify({ hidden: ['Oculto'] }));
+  const list = vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: chats(10) });
+  const view = render(<AgentView />);
+  await screen.findByLabelText('Abrir conversación con Kai');
+  expect(screen.queryByLabelText(/hilos sin leer/)).toBeNull();
+  list.mockResolvedValue({ sessions: chats(20) });
+  await act(async () => notify('agent.changed', { session_id: 'Dos' }));
+  expect(await screen.findByLabelText('2 hilos sin leer de Kai')).toBeVisible();
+  fireEvent.click(screen.getByLabelText('Opciones de Bots'));
+  fireEvent.click(await screen.findByLabelText('Solo no leídos'));
+  fireEvent.click(screen.getByLabelText('Opciones de Bots'));
+  const sidebar = within(screen.getByRole('complementary', { name: 'Bots' }));
+  await act(async () => { fireEvent.click(sidebar.getByRole('button', { name: 'Uno' })); });
+  expect(screen.getByLabelText('1 hilo sin leer de Kai')).toBeVisible();
+  expect(sidebar.queryByRole('button', { name: 'Uno' })).toBeNull();
+  expect(sidebar.getByRole('button', { name: 'Dos' })).toBeVisible();
+  view.unmount();
+  render(<AgentView />);
+  expect(await screen.findByLabelText('1 hilo sin leer de Kai')).toBeVisible();
+  fireEvent.click(screen.getByLabelText('Opciones de Kai'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Marcar como leído' }));
+  expect(screen.queryByLabelText('1 hilo sin leer de Kai')).toBeNull();
 });
 
 it('muestra la última respuesta y permite plegar y desplegar el historial de un bot', async () => {

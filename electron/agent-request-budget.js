@@ -245,24 +245,17 @@ function canPruneToolResult(message) {
 }
 
 function pruneOldToolResults(messages, cut) {
-  const indexes = [];
-  for (let index = 0; index < messages.length; index++) if (messages[index].role === 'toolResult') indexes.push(index);
-  const pruned = new Set(indexes.slice(0, cut));
+  let seen = 0;
   let changed = false;
-  const next = messages.map((message, index) => {
-    if (!pruned.has(index) || !canPruneToolResult(message)) return message;
+  const next = messages.map(function pruneResult(message) {
+    if (message.role !== 'toolResult') return message;
+    seen++;
+    if (seen > cut || !canPruneToolResult(message)) return message;
     const chars = contentChars(message.content);
     if (chars <= 160) return message;
+    const text = `[Resultado de ${message.toolName || 'herramienta'} omitido para ahorrar contexto: ${chars} caracteres]`;
     changed = true;
-    return {
-      ...message,
-      content: [
-        {
-          type: 'text',
-          text: `[Resultado de ${message.toolName || 'herramienta'} omitido para ahorrar contexto: ${chars} caracteres]`,
-        },
-      ],
-    };
+    return { ...message, content: [{ type: 'text', text }] };
   });
   return changed ? next : null;
 }
@@ -271,7 +264,7 @@ function canTrim(message, index, cutoff, activeUser) {
   return index < cutoff && index !== activeUser && message.role !== 'system' && !isCheckpoint(message);
 }
 
-function trimOldMessages(messages, cutoff) {
+function trimHistory(messages, cutoff, max) {
   if (cutoff <= 0) return null;
   const activeUser = messages.findLastIndex((message) => message.role === 'user');
   let changed = false;
@@ -279,11 +272,11 @@ function trimOldMessages(messages, cutoff) {
     if (!canTrim(message, index, cutoff, activeUser)) return message;
     const trimmed =
       message.role === 'user'
-        ? trimUser(message, OLD_TEXT_CHARS)
+        ? trimUser(message, max)
         : message.role === 'assistant'
-          ? trimAssistant(message, OLD_TEXT_CHARS)
+          ? trimAssistant(message, max)
           : message.role === 'toolResult'
-            ? trimToolResult(message, OLD_TEXT_CHARS)
+            ? trimToolResult(message, max)
             : null;
     if (!trimmed) return message;
     changed = true;
@@ -350,9 +343,8 @@ function foldOldTurns(messages, keepTurns) {
   const dropped = [];
   const systems = [];
   let end = starts[0];
-  while (end < cutoff) {
-    const nextStart = starts.find((start) => start > end);
-    const groupEnd = nextStart === undefined ? messages.length : nextStart;
+  for (let turn = 1; end < cutoff; turn++) {
+    const groupEnd = starts[turn];
     const group = messages.slice(end, groupEnd);
     if (!callPairComplete(group)) break;
     for (const message of group) {
@@ -367,25 +359,12 @@ function foldOldTurns(messages, keepTurns) {
   return [...messages.slice(0, starts[0]), ...systems, summary, ...messages.slice(end)];
 }
 
+function trimOldMessages(messages, cutoff) {
+  return trimHistory(messages, cutoff, OLD_TEXT_CHARS);
+}
+
 function hardTrim(messages) {
-  const cutoff = Math.max(0, messages.length - 2);
-  const activeUser = messages.findLastIndex((message) => message.role === 'user');
-  let changed = false;
-  const next = messages.map((message, index) => {
-    if (!canTrim(message, index, cutoff, activeUser)) return message;
-    const trimmed =
-      message.role === 'toolResult'
-        ? trimToolResult(message, HARD_TEXT_CHARS)
-        : message.role === 'user'
-          ? trimUser(message, HARD_TEXT_CHARS)
-          : message.role === 'assistant'
-            ? trimAssistant(message, HARD_TEXT_CHARS)
-            : null;
-    if (!trimmed) return message;
-    changed = true;
-    return trimmed;
-  });
-  return changed ? next : null;
+  return trimHistory(messages, messages.length - 2, HARD_TEXT_CHARS);
 }
 
 function trimRecentToolResults(messages) {
@@ -458,7 +437,7 @@ async function createRequestFitter(conversationId, messages, present) {
   const estimator = await import('@earendil-works/pi-ai/utils/estimate');
   const { collapseSystemMessages } = await import('@earendil-works/pi-ai/utils/transcript');
   const anchor = messages.find((message) => message.role === 'user')?.timestamp;
-  return (model, input, options) => {
+  return function fitRequest(model, input, options) {
     const budget = requestBudget(model.workingWindow || model.contextWindow, options?.maxTokens ?? model.maxTokens);
     if (!budget) return input;
     const key = JSON.stringify([conversationId, model.provider, model.id, anchor]);
@@ -472,13 +451,18 @@ async function createRequestFitter(conversationId, messages, present) {
     const { tokens, lastUsageIndex } = estimator.estimateContextTokens(effective);
     const sampled = effective.messages[lastUsageIndex];
     const margin = sampled?.provider === model.provider && sampled?.model === model.id ? Math.max(0, tokens - initial) : 0;
-    const estimate = (candidate) => {
+    let last;
+    function estimate(candidate) {
       if (candidate === messages) return initial + margin;
-      const rendered = budgetContext(model, { ...input, messages: present(candidate) }, collapseSystemMessages);
-      return estimateRequest(rendered, estimator) + margin;
-    };
+      if (candidate === last?.candidate) return last.size;
+      const presented = present(candidate);
+      const rendered = budgetContext(model, { ...input, messages: presented }, collapseSystemMessages);
+      last = { candidate, presented, size: estimateRequest(rendered, estimator) + margin };
+      return last.size;
+    }
     const compacted = compactMessages(messages, { budget, cuts, estimate });
-    return compacted ? { ...input, messages: present(compacted) } : input;
+    if (!compacted) return input;
+    return { ...input, messages: compacted === last?.candidate ? last.presented : present(compacted) };
   };
 }
 

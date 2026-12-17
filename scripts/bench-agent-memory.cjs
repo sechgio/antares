@@ -106,21 +106,27 @@ async function main() {
   await once(backend, 'spawn');
   const { estimateTextTokens } = await import('@earendil-works/pi-ai/utils/estimate');
   const session = { id: 'bench', conversationId: 'bench', profile };
-  for (const mode of ['cold', 'warm', 'round', 'empty', 'no-candidates', 'none']) {
+  const history = Array.from({ length: 12 }, (_, index) => ({
+    role: 'assistant',
+    content: [{ type: 'text', text: `Informe ${index}: ${'avance de obra en el sector norte '.repeat(80)} X01-1` }],
+  }));
+  for (const mode of ['cold', 'warm', 'round', 'broad', 'history', 'history-round', 'empty', 'no-candidates', 'none']) {
     const results = [];
     profile.memory_scope = mode === 'none' ? 'none' : 'own';
     profile.id = mode === 'no-candidates' ? 'bot-without-memories' : 'bot-0';
     for (let run = 0; run < 30; run++) {
       shared.turnRuns.set(session.conversationId, run + 1);
-      const text = mode === 'empty' ? 'Zyzzyva' : `Obra${String((run % 6) * 4).padStart(2, '0')} Dato1`;
-      const messages = [{ role: 'user', content: text }];
-      if (mode === 'round') await prepareTurnRequest(messages, session, profile);
+      const text = mode === 'empty' ? 'Zyzzyva' : mode === 'broad' ? 'informe mensual' : `Obra${String((run % 6) * 4).padStart(2, '0')} Dato1`;
+      const messages = [...(mode.startsWith('history') ? history : []), { role: 'user', content: text }];
+      if (mode.endsWith('round')) await prepareTurnRequest(messages, session, profile);
       samples = { recovery: 0, sqlReads: 0, bridgeReads: 0 };
       const start = performance.now();
       if (mode === 'cold') await call('cold', {});
       const prepared = await prepareTurnRequest(messages, session, profile);
       const preparation = performance.now() - start;
-      const context = prepared.messages[0].content;
+      if (mode.startsWith('history') && prepared.messages.slice(0, -1).some((m) => m.content[0].text.includes('X01-1')))
+        throw new Error('Se filtró un código de otro perfil');
+      const context = prepared.messages.at(-1).content;
       const note = Array.isArray(context)
         ? context
             .slice(1)

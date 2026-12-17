@@ -218,6 +218,43 @@ def test_dreaming_supersession_explain_and_audit_trail(store):
     assert '"action":"superseded"' in audit and "Quito a Lima" in audit
 
 
+@pytest.mark.parametrize("kind", ["fact", "preference"])
+def test_capture_respects_confirmation_and_manual_edits(store, reopen_memory, kind):
+    mem = memory.memory_for(store)
+    mem.context("s1", "", {}, profile_id="p1")
+    mem.context("s2", "", {}, profile_id="p2")
+    item = mem.remember("s1", {"kind": kind, "title": "Oficina", "content": "Lima"})
+    confirmed = mem.update(item["id"], {"action": "confirm"})
+    other = mem.remember("s2", {"kind": kind, "title": "Oficina", "content": "Piura"})
+    proposal = [{"title": "Oficina", "content": "Cusco"}]
+    facts, preferences = (proposal, []) if kind == "fact" else ([], proposal)
+    counts = mem.capture("s1", None, facts, preferences, up_to_ts=100)
+    assert counts["deduplicated"] == 1 and counts["updated"] == 0
+    assert mem.capture("s2", None, facts, preferences, up_to_ts=100)["updated"] == 1
+    reopened = reopen_memory()
+    saved = {entry["id"]: entry for entry in reopened.items()}
+    assert saved[item["id"]] == confirmed
+    assert saved[other["id"]]["content"] == "Cusco"
+    edited = reopened.update(item["id"], {"action": "edit", "content": "Arequipa"})
+    assert edited["content"] == "Arequipa" and edited["version"] == 2
+    reverted = reopened.update(item["id"], {"action": "revert", "version": 1})
+    assert reverted["content"] == "Lima" and reverted["expires_at"] is None
+
+
+def test_dreaming_does_not_merge_into_a_confirmed_memory(store):
+    mem = memory.memory_for(store)
+    mem.context("s1", "inicio", VERSIONS, profile_id="p1")
+    item = mem.remember("s1", {"kind": "fact", "title": "Oficina", "content": "Lima"})
+    confirmed = mem.update(item["id"], {"action": "confirm"})
+    sources = [mem.remember("s1", {"kind": "journal", "title": title, "content": "Oficina en Cusco",
+                                   "date": (date.today() - timedelta(days=days)).isoformat()})["id"]
+               for title, days in (("Visita", 1), ("Llamada", 0))]
+    proposal = {"title": "Oficina", "content": "Cusco", "sources": sources}
+    counts = mem.consolidate("p1", None, sources, [proposal], [], [])
+    assert counts["deduplicated"] == 1 and counts["updated"] == 0
+    assert [entry for entry in mem.items() if entry["kind"] == "fact"] == [confirmed]
+
+
 def test_dreaming_does_not_supersede_user_confirmed_memory(store):
     mem = memory.memory_for(store)
     mem.context("s1", "inicio", VERSIONS, profile_id="p1")

@@ -551,12 +551,15 @@ def _usage(data: JsonObject, style: str, meter_usage: bool = False) -> JsonObjec
     def count(value: object) -> int:
         return value if type(value) is int and value >= 0 else 0
 
-    if style == "openai":
-        details = raw.get("prompt_tokens_details")
-        cached = count(details.get("cached_tokens")) if isinstance(details, dict) else 0
-        cache_write = count(details.get("cache_write_tokens")) if isinstance(details, dict) else 0
-        prompt = count(raw.get("prompt_tokens"))
-        output = count(raw.get("completion_tokens"))
+    if style in ("openai", "responses"):
+        prefix, output_key = ("input", "output_tokens") if style == "responses" else ("prompt", "completion_tokens")
+        details = raw.get(f"{prefix}_tokens_details")
+        if not isinstance(details, dict):
+            details = {}
+        cached = count(details.get("cached_tokens"))
+        cache_write = count(details.get("cache_write_tokens"))
+        prompt = count(raw.get(f"{prefix}_tokens"))
+        output = count(raw.get(output_key))
         _log_cache_usage(style, prompt, cached, cache_write, output)
         usage = {"usage": {"input": max(0, prompt - cached), "output": output}}
         if meter_usage:
@@ -642,6 +645,106 @@ def _chat_openai(
     if text is not None and not isinstance(text, str):
         raise ValueError("El proveedor no devolvió una respuesta válida de OpenAI Chat Completions")
     return {"text": text if isinstance(text, str) else "", "calls": calls, **_usage(data, "openai", meter_usage)}
+
+
+def _responses_wire(messages: list[JsonObject]) -> list[JsonObject]:
+    wire: list[JsonObject] = []
+    for msg in _with_synthetic_results(messages):
+        role = msg.get("role")
+        if role == "user":
+            text = str(msg.get("content") or "")[:MAX_MESSAGE_CHARS]
+            parts: list[JsonObject] = [{"type": "input_text", "text": text}] if text else []
+            parts.extend(
+                {"type": "input_image", "image_url": f"data:{img['media_type']};base64,{img['data_b64']}"}
+                for img in _sanitize_images(msg.get("images"))
+            )
+            wire.append({"role": "user", "content": parts or [{"type": "input_text", "text": ""}]})
+        elif role == "assistant":
+            text = str(msg.get("content") or "")
+            if text:
+                wire.append({"role": "assistant", "content": text})
+            wire.extend(
+                {
+                    "type": "function_call",
+                    "call_id": str(c["id"]),
+                    "name": str(c["name"]),
+                    "arguments": json.dumps(c.get("params") or {}, ensure_ascii=False),
+                }
+                for c in msg.get("tool_calls") or []
+            )
+        elif role == "tool_result":
+            wire.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": str(msg.get("tool_use_id") or ""),
+                    "output": _tool_result_content(
+                        msg.get("name"), str(msg.get("content") or "")[:_MAX_TOOL_RESULT_CHARS]
+                    ),
+                }
+            )
+    return wire
+
+
+def _chat_responses(
+    url: str,
+    headers: dict[str, str],
+    model: str,
+    messages: list[JsonObject],
+    with_tools: bool,
+    system: str | None,
+    on_delta: Callable[[str], None] | None = None,
+    extra_tools: list[JsonObject] | None = None,
+    max_tokens: int | None = None,
+    tools: list[JsonObject] | None = None,
+    meter_usage: bool = False,
+) -> JsonObject:
+    payload: JsonObject = {
+        "model": model,
+        "instructions": system or _SYSTEM_PROMPT,
+        "input": _responses_wire(messages),
+        "store": False,
+    }
+    if max_tokens:
+        payload["max_output_tokens"] = max_tokens
+    if with_tools:
+        payload["tools"] = [
+            {"type": "function", "name": s["name"], "description": s["description"], "parameters": s["inputSchema"]}
+            for s in (*(tool_specs() if tools is None else tools), *(extra_tools or []))
+        ]
+        payload["tool_choice"] = "auto"
+    data = _post_json(url, headers, payload)
+    output = data.get("output") if isinstance(data, dict) else None
+    if not isinstance(output, list):
+        raise ValueError("El proveedor no devolvió una respuesta válida de OpenAI Responses")
+    texts: list[str] = []
+    calls: list[JsonObject] = []
+    for item in output:
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "message":
+            texts.extend(
+                str(part.get("text") or "")
+                for part in item.get("content") or []
+                if isinstance(part, dict) and part.get("type") == "output_text"
+            )
+        elif item.get("type") == "function_call":
+            try:
+                params = json.loads(item.get("arguments") or "{}")
+            except (TypeError, json.JSONDecodeError):
+                raise ValueError("El proveedor devolvió argumentos de herramienta inválidos") from None
+            if not isinstance(params, dict):
+                raise ValueError("El proveedor devolvió argumentos de herramienta inválidos")
+            calls.append(
+                {
+                    "id": str(item.get("call_id") or item.get("id") or uuid.uuid4().hex[:8]),
+                    "name": str(item.get("name") or ""),
+                    "params": params,
+                }
+            )
+    text = "".join(texts)
+    if on_delta and text:
+        on_delta(text)
+    return {"text": text, "calls": calls, **_usage(data, "responses", meter_usage)}
 
 
 def _anthropic_wire(messages: list[JsonObject]) -> list[JsonObject]:
@@ -783,8 +886,9 @@ def chat(
     headers = _auth_headers(spec, config)
     if style == "openai_chat":
         return _chat_openai(url, headers, model, messages, with_tools, system, on_delta, extra_tools, tools, meter_usage)
-    if style == "anthropic_messages":
-        return _chat_anthropic(
-            url, headers, model, messages, with_tools, system, on_delta, extra_tools, max_tokens, tools, meter_usage,
-        )
-    raise ValueError(f"Estilo de chat no soportado: {style}")
+    handler = {"openai_responses": _chat_responses, "anthropic_messages": _chat_anthropic}.get(style)
+    if handler is None:
+        raise ValueError(f"Estilo de chat no soportado: {style}")
+    return handler(
+        url, headers, model, messages, with_tools, system, on_delta, extra_tools, max_tokens, tools, meter_usage,
+    )

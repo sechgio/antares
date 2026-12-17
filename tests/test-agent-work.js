@@ -341,6 +341,7 @@ async function main() {
     assert.equal(closedDelivery.receipt.request_id, lost.receipt.request_id);
     assert.equal(closedDelivery.receipt.state, 'unreachable');
     assert.equal(closedDelivery.delivered, false);
+    await (await conversation(chatB.id)).waitForIdle(ctx());
     const recoveredMail = (await messages(chatB.id)).messages.filter((message) =>
       String(message.content).includes(undelivered.body),
     );

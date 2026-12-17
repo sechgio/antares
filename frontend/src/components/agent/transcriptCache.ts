@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { agentApi, type AgentRoom } from '../../api/agentApi';
 
 export type TranscriptSnapshot = Awaited<ReturnType<typeof agentApi.agentMessagesList>> & { rooms?: AgentRoom[] };
@@ -6,6 +6,16 @@ export type TranscriptSnapshot = Awaited<ReturnType<typeof agentApi.agentMessage
 const LIMIT = 16;
 const snapshots = new Map<string, TranscriptSnapshot>();
 const inFlight = new Map<string, ReturnType<typeof agentApi.agentMessagesList>>();
+const pendingReads = new Set<{ id: string }>();
+
+export function beginTranscriptRead(id: string) {
+  const read = { id };
+  pendingReads.add(read);
+  return {
+    isCurrent: () => pendingReads.has(read),
+    finish: () => pendingReads.delete(read),
+  };
+}
 
 const isSettled = (res: TranscriptSnapshot) =>
   res.messages.length > 0 && !res.running && !res.pending_approvals.length && !res.questions?.length;
@@ -36,16 +46,20 @@ export function storeTranscriptRooms(id: string, rooms: AgentRoom[]) {
 export function forgetTranscript(id: string) {
   snapshots.delete(id);
   inFlight.delete(id);
+  for (const read of pendingReads) {
+    if (read.id === id) pendingReads.delete(read);
+  }
 }
 
 export function clearTranscriptCache() {
   snapshots.clear();
   inFlight.clear();
+  pendingReads.clear();
 }
 
 export function useTranscriptCacheOwner(user: { id: string } | null) {
   const userId = user?.id ?? null;
-  useEffect(() => clearTranscriptCache, [userId]);
+  useLayoutEffect(() => clearTranscriptCache, [userId]);
 }
 
 export function fetchTranscript(id: string): ReturnType<typeof agentApi.agentMessagesList> {
@@ -62,14 +76,30 @@ export function fetchTranscript(id: string): ReturnType<typeof agentApi.agentMes
 
 export function prefetchTranscript(id: string) {
   if (!id || snapshots.has(id) || inFlight.has(id)) return;
+  const read = beginTranscriptRead(id);
   void Promise.resolve()
-    .then(() => fetchTranscript(id))
+    .then(() => (read.isCurrent() ? fetchTranscript(id) : undefined))
     .then(
       (res) => {
-        if (!snapshots.has(id)) storeTranscript(id, res);
+        if (res && read.isCurrent() && !snapshots.has(id)) storeTranscript(id, res);
       },
       () => {},
-    );
+    )
+    .finally(read.finish);
+}
+
+export function loadTranscriptRooms(id: string, onRooms: (rooms: AgentRoom[]) => void) {
+  const read = beginTranscriptRead(id);
+  void agentApi
+    .agentRoomsList(id)
+    .then((list) => {
+      if (!read.isCurrent()) return;
+      const rooms = list.rooms ?? [];
+      storeTranscriptRooms(id, rooms);
+      onRooms(rooms);
+    })
+    .catch(() => {})
+    .finally(read.finish);
 }
 
 export function transcriptDetails(res: TranscriptSnapshot) {

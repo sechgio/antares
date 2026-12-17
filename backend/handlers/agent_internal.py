@@ -173,7 +173,7 @@ def _provider(params: JsonObject) -> JsonObject:
     endpoint = ""
     if isinstance(base, str) and base:
         endpoint = _ai_providers.endpoint_url(base, str(chat_spec.get("path") or ""))
-    suffix = "/v1/messages" if style == "anthropic_messages" else "/chat/completions"
+    suffix = {"anthropic_messages": "/v1/messages", "openai_responses": "/responses"}.get(style, "/chat/completions")
     wire_base = endpoint[: -len(suffix)] if endpoint.endswith(suffix) else endpoint
     return {
         "provider": provider,

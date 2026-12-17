@@ -26,15 +26,17 @@ import { useOptimisticMessages } from './useOptimisticMessages';
 import { useAgentProgress } from './useAgentProgress';
 import { useFollowBottom } from './useFollowBottom';
 import {
+  beginTranscriptRead,
   cachedTranscript,
   fetchTranscript,
+  loadTranscriptRooms,
   storeTranscript,
-  storeTranscriptRooms,
   transcriptDetails,
   type TranscriptSnapshot,
 } from './transcriptCache';
 
 const EMPTY_TRANSCRIPT: TranscriptSnapshot = { messages: [], running: false, pending_approvals: [] };
+type MessageRequest = ReturnType<typeof beginTranscriptRead> & { queuedSilent?: boolean };
 export const SESSION_KEY = 'antares-agent-session';
 const VIEW_KEY = 'antares-agent-transcript-view';
 const parseView = (raw: string): TranscriptView => (raw === 'verbose' ? raw : 'normal');
@@ -47,6 +49,14 @@ function rememberSession(sessionId: string, remember: boolean | undefined) {
 
 function shouldLoadMessages(optimisticCount: number, changing: boolean, missing: boolean, stale: boolean) {
   return !optimisticCount && (changing || (missing && !stale));
+}
+
+function firstVisibleMessage(list: HTMLElement | null) {
+  if (!list) return null;
+  const top = list.getBoundingClientRect().top;
+  return Array.from(list.querySelectorAll<HTMLElement>('[data-entry-ids]')).find(
+    (row) => row.getBoundingClientRect().bottom > top,
+  );
 }
 
 export function useAgentTranscript({
@@ -103,7 +113,7 @@ export function useAgentTranscript({
   const [tokenBudget, setTokenBudget] = useState<{ limit: number; used: number } | null>(null);
   const [messagesStale, setMessagesStale] = useState(false);
 
-  const messageRequestsRef = useRef(new Map<string, { queuedSilent?: boolean }>());
+  const messageRequestsRef = useRef(new Map<string, MessageRequest>());
   const messagesVersionRef = useRef(new Map<string, { version: number; pending: number }>());
   const sessionIdRef = useRef('');
   const changingSession = sessionId !== sessionIdRef.current;
@@ -179,15 +189,16 @@ export function useAgentTranscript({
   const loadMessages = useCallback(
     async (id: string, silent = true) => {
       const inFlight = messageRequestsRef.current.get(id);
-      if (inFlight) {
+      if (inFlight?.isCurrent()) {
         inFlight.queuedSilent = (inFlight.queuedSilent ?? true) && silent;
         return;
       }
-      const request: { queuedSilent?: boolean } = {};
+      const request: MessageRequest = beginTranscriptRead(id);
       messageRequestsRef.current.set(id, request);
       const version = messagesVersionRef.current.get(id)?.version ?? 0;
       try {
         const res = await fetchTranscript(id);
+        if (!request.isCurrent()) return;
         const current = messagesVersionRef.current.get(id);
         if (id === sessionIdRef.current && version === (current?.version ?? 0) && !current?.pending) {
           storeTranscript(id, res);
@@ -204,25 +215,21 @@ export function useAgentTranscript({
           if (!loadedEarlier.current) setBefore(res.before ?? null);
           transcriptRevision.current = res.revision ?? null;
           applyTranscript(res);
-          void agentApi
-            .agentRoomsList(id)
-            .then((list) => {
-              storeTranscriptRooms(id, list.rooms ?? []);
-              if (id === sessionIdRef.current) setRooms(list.rooms ?? []);
-            })
-            .catch(() => {});
+          loadTranscriptRooms(id, (rooms) => {
+            if (id === sessionIdRef.current) setRooms(rooms);
+          });
           setPending(res.pending_approvals);
           setRunning(res.running);
           clearAdmitted(id);
         }
       } catch (err) {
-        if (id === sessionIdRef.current) {
+        if (request.isCurrent() && id === sessionIdRef.current) {
           setMessagesStale(true);
           if (!silent) addToast({ message: errorMessage(err, 'No se pudieron cargar los mensajes'), type: 'error' });
         }
       } finally {
-        messageRequestsRef.current.delete(id);
-        if (request.queuedSilent !== undefined && id === sessionIdRef.current) {
+        if (messageRequestsRef.current.get(id) === request) messageRequestsRef.current.delete(id);
+        if (request.finish() && request.queuedSilent !== undefined && id === sessionIdRef.current) {
           void loadMessages(id, request.queuedSilent);
         }
       }
@@ -344,11 +351,11 @@ export function useAgentTranscript({
 
   const visitHistory = async (target?: number) => {
     const cursor = target ?? (earlier ? earlier.before : before);
-    if (historyBusy || cursor === null || !sessionId) return;
-    atBottomRef.current = false;
+    if (historyBusy || cursor === null || !sessionId) return true;
+    if (target !== undefined) atBottomRef.current = false;
     if (target !== undefined && (earlier?.messages ?? messages).some((message) => message.id === target)) {
       setHistoryTarget(target);
-      return;
+      return true;
     }
     const request = ++historyRequest.current;
     setHistoryBusy(true);
@@ -356,7 +363,7 @@ export function useAgentTranscript({
       const page = await (target === undefined
         ? agentApi.agentMessagesBefore(sessionId, cursor)
         : agentApi.agentMessagesAround(sessionId, target));
-      if (request !== historyRequest.current || sessionId !== sessionIdRef.current) return;
+      if (request !== historyRequest.current || sessionId !== sessionIdRef.current) return true;
       if (target !== undefined) {
         if (!page.messages.some((message) => message.id === target))
           throw new Error('El mensaje ya no está disponible');
@@ -364,14 +371,8 @@ export function useAgentTranscript({
         setHistoryTarget(target);
         setShowJump(true);
       } else {
-        const list = listRef.current;
-        if (list) {
-          const top = list.getBoundingClientRect().top;
-          const node = Array.from(list.querySelectorAll<HTMLElement>('[data-entry-ids]')).find(
-            (row) => row.getBoundingClientRect().bottom > top,
-          );
-          if (node) prependAnchor.current = { node, top: node.getBoundingClientRect().top };
-        }
+        const node = firstVisibleMessage(listRef.current);
+        if (node) prependAnchor.current = { node, top: node.getBoundingClientRect().top };
         if (earlier) setEarlier({ messages: [...page.messages, ...earlier.messages], before: page.before });
         else {
           loadedEarlier.current = true;
@@ -382,9 +383,11 @@ export function useAgentTranscript({
           setBefore(page.before);
         }
       }
+      return true;
     } catch (error) {
       if (request === historyRequest.current)
         addToast({ message: errorMessage(error, 'No se pudo cargar el historial'), type: 'error' });
+      return false;
     } finally {
       if (request === historyRequest.current) setHistoryBusy(false);
     }

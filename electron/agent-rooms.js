@@ -34,7 +34,8 @@ const TOOL = {
   gated: false,
   replay_safe: true,
   description:
-    'Coordina una sala de mensajes con turnos entre delegaciones creadas con agent_delegate. ' +
+    'Coordina una sala de mensajes con turnos entre delegaciones creadas con agent_delegate. Cada miembro lee todos ' +
+    'los mensajes, así que cuesta más que consultas separadas: úsala solo si deben debatir o contrastarse entre sí. ' +
     `La conversación principal la abre con action=create (topic, members con 2-${MAX_MEMBERS} session_id y rounds 1-${MAX_ROUNDS}); ` +
     'cada miembro recibe su turno en orden y participa con action=post o cede con action=pass. ' +
     'Con turn_order=mentions, kickoff inicia el hilo. @Nombre, @everyone y reply_to pasan la palabra a los destinatarios. ' +

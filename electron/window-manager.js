@@ -236,7 +236,12 @@ function createWindow(isDev) {
     showLoadFailurePage();
   });
   if (isDev && !require('electron').app.isPackaged) {
-    mainWindow.webContents.openDevTools();
+    const contents = mainWindow.webContents;
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || input.key !== 'F12' || input.isAutoRepeat) return;
+      event.preventDefault();
+      contents.toggleDevTools();
+    });
   }
 
   mainWindow.once('ready-to-show', () => {

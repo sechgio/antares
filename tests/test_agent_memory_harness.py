@@ -40,6 +40,28 @@ def test_typed_snapshot_prioritizes_confirmed_rules_and_active_work(store, reope
     assert "Usa PDF" in context()["context"]
 
 
+def test_work_that_needs_the_user_comes_first_with_what_it_needs(store):
+    mem = memory.memory_for(store)
+
+    def context():
+        return mem.context("s1", "entrega", {}, profile_id="bot")
+
+    with pytest.raises(ValueError, match="needs"):
+        mem.remember("s1", {"kind": "workstream", "title": "Contrato", "content": "Firma", "status": "necesita_usuario"})
+    active = mem.remember("s1", {"kind": "workstream", "title": "Entrega", "content": "Informe",
+                                 "status": "activo", "next_step": "Revisar anexos"})
+    blocked = mem.remember("s1", {"kind": "workstream", "title": "Contrato", "content": "Firma del cliente",
+                                  "status": "necesita_usuario", "needs": "El NIF del cliente"})
+    snapshot = context()
+    assert snapshot["items"][:2] == [blocked["id"], active["id"]]
+    assert "- Contrato — Necesita del usuario: El NIF del cliente" in snapshot["context"]
+    assert snapshot["context"].index("Contrato") < snapshot["context"].index("Entrega")
+
+    mem.update(blocked["id"], {"action": "edit", "workstream_status": "activo", "next_step": "Enviar el contrato"})
+    assert "Necesita del usuario" not in context()["context"]
+    assert "Enviar el contrato" in context()["context"]
+
+
 def test_automatic_memory_cannot_create_a_rule(store):
     mem = memory.memory_for(store)
     proposal = {"kind": "rule", "title": "Formato", "content": "Usa PDF", "confidence": "confirmed"}

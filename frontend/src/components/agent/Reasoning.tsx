@@ -4,12 +4,16 @@ import MessageMarkdown from './MessageMarkdown';
 import { thinkingPhrase } from './statusPhrase';
 import ActivityLabel from './ActivityLabel';
 
-function thoughtLabel(ms?: number): [string, string] {
-  if (ms === undefined) return ['Pensó', ''];
+function thoughtDuration(ms?: number): string {
+  if (ms === undefined) return '';
   const seconds = Math.round(ms / 1000);
-  if (seconds < 1) return ['Pensó', ' menos de 1 s'];
-  if (seconds < 60) return ['Pensó', ` durante ${seconds} s`];
-  return ['Pensó', ` durante ${Math.floor(seconds / 60)} min ${seconds % 60} s`];
+  if (seconds < 1) return ' menos de 1 s';
+  if (seconds < 60) return ` durante ${seconds} s`;
+  return ` durante ${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}
+
+function thoughtLabel(ms?: number, label?: string): [string, string] {
+  return label ? [label, ''] : ['Pensó', thoughtDuration(ms)];
 }
 
 export function ThinkingStatus({ seed }: { seed: string }) {
@@ -21,12 +25,18 @@ export function ThinkingStatus({ seed }: { seed: string }) {
   );
 }
 
-export default function Reasoning({ text, streaming, ms, defaultOpen = false }: { text: string; streaming: boolean; ms?: number; defaultOpen?: boolean }) {
+export default function Reasoning({ text, streaming, ms, label, defaultOpen = false }: {
+  text: string;
+  streaming: boolean;
+  ms?: number;
+  label?: string;
+  defaultOpen?: boolean;
+}) {
   const [openOverride, setOpenOverride] = useState<boolean | null>(null);
   const bodyId = useId();
   const bodyRef = useRef<HTMLDivElement>(null);
   const open = openOverride ?? (streaming || defaultOpen);
-  const [verb, duration] = thoughtLabel(ms);
+  const [verb, duration] = thoughtLabel(ms, label);
 
   useEffect(() => {
     const body = bodyRef.current;

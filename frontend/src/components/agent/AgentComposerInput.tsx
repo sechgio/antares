@@ -9,11 +9,8 @@ import {
   type Ref,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Plug } from 'lucide-react';
 import type { AgentProfile } from '../../api/agentApi';
-import { ProviderGlyph } from '../connections/connectionIcons';
-import { BotAvatar } from './AgentAvatar';
-import type { ConnectorMention } from './useAgentComposerSuggestions';
+import { MENTION_PATTERN, MentionIcon, mentionTarget, type ConnectorMention, type Mentionables } from './agentMentions';
 
 const mentionSelector = '[data-agent-mention]';
 
@@ -78,25 +75,15 @@ function selectRange(editor: HTMLElement, start: number, end: number) {
   return range;
 }
 
-type Mentionables = { profiles: AgentProfile[]; connectors: ConnectorMention[] };
-
-function mentionLabel(token: string, { profiles, connectors }: Mentionables): string | undefined {
-  if (token.startsWith('@bot:')) return profiles.find(({ id }) => token === `@bot:${id}`)?.name;
-  return connectors.find(({ mention }) => token === `@${mention}`)?.label;
-}
-
-const MENTION_PATTERN =
-  /```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|$)|(?<![\p{L}\p{N}_@/])@(?:bot:[a-zA-Z0-9_-]+|[\p{L}\p{N}_-]+(?=\s))/gu;
-
 function draftNodes(text: string, mentionables: Mentionables): Node[] {
   const nodes: Node[] = [];
   let start = 0;
   for (const match of text.matchAll(MENTION_PATTERN)) {
-    const label = mentionLabel(match[0], mentionables);
+    const label = mentionTarget(match[0], mentionables)?.label;
     if (!label) continue;
     nodes.push(document.createTextNode(text.slice(start, match.index)));
     const mention = document.createElement('span');
-    mention.className = 'agent-composer-mention';
+    mention.className = 'agent-mention';
     mention.contentEditable = 'false';
     mention.dataset.agentMention = match[0];
     mention.textContent = label;
@@ -232,25 +219,8 @@ export default function AgentComposerInput({
         }}
       />
       {mentions.map((mention, index) => {
-        const token = mention.dataset.agentMention;
-        const profile = profiles.find(({ id }) => token === `@bot:${id}`);
-        const connector = connectors.find((item) => token === `@${item.mention}`);
-        const icon = profile ? (
-          <BotAvatar seed={profile.id} mascot={profile.mascot} color={profile.color} name={profile.name} size={15} />
-        ) : connector?.brand ? (
-          <ProviderGlyph providerId={connector.brand} size={15} />
-        ) : connector ? (
-          <Plug size={15} />
-        ) : null;
-        return icon
-          ? createPortal(
-              <span aria-hidden="true" className="agent-composer-mention-icon">
-                {icon}
-              </span>,
-              mention,
-              String(index),
-            )
-          : null;
+        const icon = mentionTarget(mention.dataset.agentMention, { profiles, connectors })?.icon;
+        return icon ? createPortal(<MentionIcon>{icon}</MentionIcon>, mention, String(index)) : null;
       })}
     </>
   );

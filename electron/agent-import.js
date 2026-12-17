@@ -13,8 +13,10 @@ function _readJson(file, fallback) {
   }
 }
 
+const API_BY_STYLE = { anthropic_messages: 'anthropic-messages', openai_responses: 'openai-responses' };
+
 function _apiFor(style) {
-  return style === 'anthropic_messages' ? 'anthropic-messages' : 'openai-completions';
+  return API_BY_STYLE[style] || 'openai-completions';
 }
 
 function _resolveStyle(provider) {
@@ -172,4 +174,4 @@ async function _importSession(runtime, sourceDir, legacySession, deniedCalls, ct
   return true;
 }
 
-module.exports = { importLegacySessions };
+module.exports = { apiForStyle: _apiFor, importLegacySessions };

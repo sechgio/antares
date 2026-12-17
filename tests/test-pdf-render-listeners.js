@@ -1,6 +1,10 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const { createFileCapability } = require('../electron/file-capabilities');
+const { installInertTimers } = require('./helpers/harness');
 
 const { renderHtmlToPdf, _resetPdfRenderPool } = require('../electron/pdf-render');
 
@@ -42,7 +46,48 @@ class FailingBrowserWindow extends EventEmitterBrowserWindow {
   }
 }
 
+async function checkLocalImages() {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pdf-images-'));
+  const read = fs.readFile;
+  const sources = ['1', '10', 'unused'];
+  const reads = [];
+  let active = 0;
+  let peak = 0;
+  let rendered;
+  class ImageWindow extends EventEmitterBrowserWindow {
+    async loadFile(file) {
+      rendered = await read(file, 'utf8');
+      await super.loadFile();
+    }
+  }
+  try {
+    const localImagePaths = {};
+    for (const name of sources) {
+      const filePath = path.join(dir, name + '.jpg');
+      await fs.writeFile(filePath, name);
+      localImagePaths['antares-local-image:' + name] = createFileCapability({ filePath, mode: 'read', webContentsId: null }).token;
+    }
+    fs.readFile = async (file, ...args) => {
+      reads.push(path.basename(file));
+      peak = Math.max(peak, ++active);
+      try { return await read(file, ...args); } finally { active--; }
+    };
+    const html = '<p>Inicio</p><img src="antares-local-image:10"><img src="antares-local-image:1"><p>Fin</p>';
+    const pdf = await renderHtmlToPdf({ html, localImagePaths }, { BrowserWindow: ImageWindow });
+    await fs.rm(pdf.saved_path);
+    assert.equal(peak, 1, 'solo carga una imagen por vez');
+    assert.deepEqual(reads, ['10.jpg', '1.jpg'], 'solo lee los archivos usados en el HTML');
+    assert.ok(rendered.includes('<p>Inicio</p><img src="data:image/jpeg;base64,MTA="><img src="data:image/jpeg;base64,MQ=="><p>Fin</p>'));
+  } finally {
+    fs.readFile = read;
+    _resetPdfRenderPool();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function run() {
+  await checkLocalImages();
+  const timers = installInertTimers({ isInert: (ms) => ms === 15_000, fastForward: false });
   _resetPdfRenderPool();
   EventEmitterBrowserWindow.instances.length = 0;
   try {
@@ -79,15 +124,21 @@ async function run() {
       assert.equal(pooledWindow.webContents.listenerCount('did-finish-load'), 0);
     }
 
+    const [firstIdle] = timers.inertTimers;
+    assert.equal(timers.inertTimers.size, 2, 'cada ventana en reposo programa su cierre');
     const third = await renderHtmlToPdf(
       { html: '<html><body>third</body></html>', filename: 'listener-third.pdf' },
       { BrowserWindow: EventEmitterBrowserWindow },
     );
     assert.equal(EventEmitterBrowserWindow.instances.length, 2);
+    assert.equal(timers.inertTimers.has(firstIdle), false, 'reutilizar la ventana cancela el cierre anterior');
+    firstIdle.fn();
+    assert.equal(window.isDestroyed(), false, 'un cierre obsoleto no destruye una ventana reutilizada');
+    for (const timer of timers.inertTimers) timer.fn();
     for (const pooledWindow of EventEmitterBrowserWindow.instances) {
       assert.equal(pooledWindow.webContents.listenerCount('did-fail-load'), 0);
       assert.equal(pooledWindow.webContents.listenerCount('did-finish-load'), 0);
-      pooledWindow.destroy();
+      assert.equal(pooledWindow.isDestroyed(), true, 'el proceso de impresión se libera al quedar inactivo');
     }
     await fs.rm(third.saved_path, { force: true });
 
@@ -106,6 +157,7 @@ async function run() {
     assert.equal(failed[0].webContents.listenerCount('did-finish-load'), 0);
   } finally {
     _resetPdfRenderPool();
+    timers.restore();
   }
 }
 

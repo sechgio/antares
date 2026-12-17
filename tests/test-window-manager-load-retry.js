@@ -1,7 +1,7 @@
 const { EventEmitter } = require('events');
 const { assert, finish, stubModule, evictModule, installInertTimers } = require('./helpers/harness');
 
-function makeHarness() {
+function makeHarness(isPackaged = true) {
   const state = { loadFileCalls: 0, loadURLCalls: [], logEvents: [], calls: [], windowOpts: null, currentURL: 'file:///app/dist/index.html' };
 
   const webContents = new EventEmitter();
@@ -13,7 +13,8 @@ function makeHarness() {
   webContents.setBackgroundThrottling = () => {};
   webContents.setWindowOpenHandler = () => {};
   webContents.isLoadingMainFrame = () => false;
-  webContents.openDevTools = () => {};
+  webContents.openDevTools = () => state.calls.push('openDevTools');
+  webContents.toggleDevTools = () => state.calls.push('toggleDevTools');
   webContents.getURL = () => state.currentURL;
 
   const win = new EventEmitter();
@@ -36,7 +37,7 @@ function makeHarness() {
   stubModule('electron', {
     BrowserWindow: function FakeBrowserWindow(opts) { state.windowOpts = opts; return win; },
     screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1280, height: 800 } }) },
-    app: { isPackaged: true },
+    app: { isPackaged },
     shell: { openExternal: () => Promise.resolve() },
   });
   stubModule('electron/app-log.js', {
@@ -104,9 +105,15 @@ async function main() {
     assert(readyEvent !== undefined, 'ready-to-show records the desktop startup duration');
     assert(Number.isFinite(readyEvent[2].duration_ms), 'ready-to-show duration is finite');
 
-    const dev = makeHarness();
+    assert(!fireReload(state.win.webContents, { key: 'F12', control: false }).prevented,
+      'la build instalada no intercepta F12');
+    const dev = makeHarness(false);
     require('../electron/window-manager.js').createWindow(true);
     const contents = dev.win.webContents;
+    assert(!dev.calls.includes('openDevTools'), 'el arranque de desarrollo no mantiene otra ventana en memoria');
+    assert(fireReload(contents, { key: 'F12', control: false }).prevented, 'F12 abre las herramientas bajo demanda');
+    fireReload(contents, { key: 'F12', control: false });
+    assert(dev.calls.filter((call) => call === 'toggleDevTools').length === 2, 'F12 también permite cerrarlas');
     for (const isMainFrame of [true, false]) {
       const details = { isMainFrame };
       let granted;

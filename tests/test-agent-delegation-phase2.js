@@ -146,6 +146,16 @@ async function main() {
       parent.id, {}, {}), /sigue en marcha/, 'una delegación activa no se retoma');
     await assert.rejects(tasks.delegate(writer, { agent: writer.id, task: 'x', resume: child.id, fork: true },
       parent.id, {}, {}), /no lo combines/);
+    await assert.rejects(tasks.delegate(writer, { agent: writer.id, task: 'otra vez', continue: true },
+      parent.id, {}, {}), /sigue en marcha/, 'continue no retoma una delegación activa');
+    await assert.rejects(tasks.delegate(writer, { agent: writer.id, task: 'x', continue: true, resume: child.id },
+      parent.id, {}, {}), /no ambos/);
+    await assert.rejects(tasks.delegate(intruder, { agent: intruder.id, task: 'x', continue: true },
+      parent.id, {}, {}), /No hay una delegación/);
+    assert.equal((await tasks.checkDelegations({ agent: 'continuo' }, parent.id)).session_id, child.id,
+      'agent_check localiza la delegación por el nombre del agente');
+    await assert.rejects(tasks.checkDelegations({ agent: 'Nadie' }, parent.id), /no tiene delegaciones/);
+    await assert.rejects(tasks.readTranscript({}, parent.id), /session_id\) o el agente/);
     await assert.rejects(tasks.delegate(writer, { agent: writer.id, task: 'x', idle_minutes: 2 },
       parent.id, {}, {}), /max_rounds/);
     await assert.rejects(tasks.delegate(writer, { agent: writer.id, task: 'x', max_rounds: 11 },
@@ -246,6 +256,16 @@ async function main() {
     assert.equal((await recheck()).completion.output, 'Tercera parte terminada');
     const thirdRoundMessages = (await messages(child.id)).messages;
     assert.equal(thirdRoundMessages.filter((message) => message.content === 'Continuación automática 1/1 del encargo').length, 1);
+
+    assert.equal((await tasks.readTranscript({ agent: `@bot:${writer.id}` }, parent.id)).session_id, child.id,
+      'agent_transcript acepta la mención del agente');
+    await assert.rejects(tasks.sendMessage({ agent: 'Continuo', message: 'hola' }, parent.id, {}),
+      /continue=true/, 'un agente que terminó se retoma con agent_delegate');
+    const continued = await tasks.delegate(writer, { agent: writer.id, task: 'SOLO_CONTINUO: TERCERA PARTE', continue: true },
+      parent.id, { taskId: 'p2-continue', agent: async () => ({ tools: [] }) }, {});
+    assert.equal(continued.resumed, true);
+    assert.equal(continued.session_id, child.id, 'continue retoma la última conversación con el agente');
+    await until(async () => (await recheck()).status === 'delivered');
 
     console.log('[PASS] delegaciones Fase 2: continuación automática con nudge, retomar conservando historial, '
       + 'rechazos de resume, fork con contexto heredado y modelo propio, y respuesta completa sin reanudar.');

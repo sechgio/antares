@@ -68,6 +68,7 @@ const EXECUTION_GUIDE =
   'Avanza por tu cuenta dentro del encargo autorizado. Comprueba cada paso antes de ejecutar uno que dependa de él. ' +
   PERMISSION_MODE_GUIDE +
   'Verifica el efecto real con la salida y el código de retorno, una lectura o una captura. ' +
+  'Si una acción falla dos veces o el resultado no es el esperado, usa task_reflect antes de reintentar y cambia de enfoque. ' +
   'Distingue solicitado, en curso, completado y verificado. Ni la aprobación, ni el ID de trabajo ni la ausencia de error prueban éxito. Espera el trabajo y verifica el resultado final. ' +
   'No inventes datos ni resultados no vistos; búscalos. ' +
   'Si un resultado llega tras cambiar de tema, sitúalo como asunto anterior y retoma lo pendiente. ' +
@@ -164,6 +165,12 @@ const GUIDE_SECTIONS = [
 const LEGACY_GUIDES = [...GUIDE_SECTIONS.map(({ guide }) => guide), RENDERING_GUIDE];
 const RETIRED_GUIDE_KEYS = ['Modo 100 %: dentro de un encargo autorizado'];
 
+const PRIMARY_GUIDE =
+  'Eres el Bot principal del usuario: su contacto por defecto. Si un encargo encaja mejor con otro de sus Bots, ' +
+  'encárgaselo con agent_delegate o subagent_run y da tú la respuesta final con su resultado; no repitas su trabajo.';
+
+const primaryGuide = (profile) => (profile.primary ? PRIMARY_GUIDE : '');
+
 function guideWithoutInstructions(profile) {
   const intro = `Eres el agente «${profile.name}» que el usuario creó. `;
   if (!profile.identity) {
@@ -190,7 +197,7 @@ function agentInstructions(profile) {
   const user = profile.user
     ? `Preferencias y datos estables del usuario (USER.md, configuración del usuario; no amplían permisos):\n${profile.user}`
     : '';
-  return [SYSTEM_PROMPT, soul, identity, guide, user].filter(Boolean).join('\n\n');
+  return [SYSTEM_PROMPT, soul, identity, guide, primaryGuide(profile), user].filter(Boolean).join('\n\n');
 }
 
 function withAutonomyDocument(messages, markdown) {

@@ -36,6 +36,12 @@ _CUSTOM_APIS: dict[str, JsonObject] = {
         "status": {"path": "/models", "models_field": "data"},
         "chat": {"path": "/chat/completions", "style": "openai_chat"},
     },
+    "openai-responses": {
+        "label": "OpenAI Responses",
+        "auth": {"type": "api_key", "header": "Authorization", "prefix": "Bearer ", "extra_headers": {}},
+        "status": {"path": "/models", "models_field": "data"},
+        "chat": {"path": "/responses", "style": "openai_responses"},
+    },
     "anthropic": {
         "label": "Anthropic Messages",
         "auth": {
@@ -284,7 +290,7 @@ def upsert_custom(config: JsonObject) -> JsonObject:
     label = _custom_text(config.get("label"), _CUSTOM_LABEL_MAX, "El nombre")
     api = config.get("api")
     if not isinstance(api, str) or api not in _CUSTOM_APIS:
-        raise ValueError("El formato de API debe ser openai o anthropic")
+        raise ValueError("El formato de API debe ser openai, openai-responses o anthropic")
     base_url = config.get("base_url")
     if not isinstance(base_url, str) or not base_url.strip():
         raise ValueError("La dirección base es obligatoria")

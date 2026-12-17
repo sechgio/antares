@@ -49,25 +49,99 @@ function notifyChanged(convId, partialOnly = false) {
   }, NOTIFY_MS);
 }
 
+// @external(pi-durable) watchEvents conserva en RAM todas las entradas desde la última compactación.
+function observeIdleWrites(harness) {
+  return harness.subscribeCommits(({ changes }) => {
+    for (const change of changes) {
+      if (change.type !== 'entry') continue;
+      const id = change.value.conversationId;
+      if (shared.live.has(id) && !shared.watchers.has(id)) notifyChanged(id);
+    }
+  });
+}
+
+async function observeTranscript(session) {
+  const id = session.conversationId;
+  const watcher = shared.watchers.get(id);
+  if (watcher) return watcher.ready;
+  if (shared.live.has(id)) return;
+  shared.live.set(id, liveFor(id));
+  await require('./agent-runtime').regenerateMemorySnapshot(session.id);
+}
+
 async function ensureWatcher(session, context) {
+  return acquireWatcher(session, context).ready;
+}
+
+function acquireWatcher(session, context) {
   const convId = session.conversationId;
-  if (shared.watchers.has(convId)) return;
+  const current = shared.watchers.get(convId);
+  if (current) return current;
   const { pi } = shared.deps;
-  const stream = await pi.watchEvents(shared.state.harness, convId, context || ctx());
-  shared.watchers.set(convId, stream);
+  const opening = pi.watchEvents(shared.state.harness, convId, context || ctx());
+  const watcher = { holds: 0, stop: async () => (await opening).stop() };
+  shared.watchers.set(convId, watcher);
+  watcher.ready = opening.then((stream) => {
+    if (shared.watchers.get(convId) !== watcher) return;
+    watcher.stop = stream.stop;
+    return startWatcher(session, stream, watcher);
+  }).catch((error) => {
+    if (shared.watchers.get(convId) === watcher) {
+      shared.watchers.delete(convId);
+      watcher.stop().catch(() => {});
+    }
+    throw error;
+  });
+  return watcher;
+}
+
+// @external(pi-durable) Las notificaciones de un commit se entregan en microtareas.
+function releaseWhenIdle(id, watcher) {
+  setImmediate(() => {
+    if (shared.watchers.get(id) !== watcher || watcher.holds) return;
+    if (isRunning(id) || liveFor(id).compactions?.length) return;
+    shared.watchers.delete(id);
+    watcher.stop().catch(() => {});
+  });
+}
+
+async function withWatcher(id, operation) {
+  const sessionId = shared.convToSession.get(id);
+  if (!sessionId) return operation();
+  const watcher = acquireWatcher({ id: sessionId, conversationId: id });
+  watcher.holds++;
+  try {
+    await watcher.ready;
+    if (shared.watchers.get(id) !== watcher) throw new Error('La conversación se cerró antes de iniciar el turno');
+    return await operation();
+  } finally {
+    watcher.holds--;
+    releaseWhenIdle(id, watcher);
+  }
+}
+
+async function startWatcher(session, stream, watcher) {
+  const convId = session.conversationId;
   applySnapshot(convId, stream.snapshot);
   stream.start(async (events) => {
     for (const event of events) applyEvent(convId, event);
     if (events.length) notifyChanged(convId, events.every((event) => event.type === 'message_update'));
     if (events.some((event) => event.type === 'message_end' && event.entry?.kind === 'pi.compaction')) {
-      await require('./agent-runtime').regenerateMemorySnapshot(session.id);
+      watcher.holds++;
+      try {
+        await require('./agent-runtime').regenerateMemorySnapshot(session.id);
+      } finally {
+        watcher.holds--;
+      }
     }
+    if (!isRunning(convId)) releaseWhenIdle(convId, watcher);
   });
   await require('./agent-runtime').regenerateMemorySnapshot(session.id);
+  releaseWhenIdle(convId, watcher);
 }
 
-function applySnapshot(convId, snapshot) {
-  shared.live.set(convId, { ...snapshot, transcriptRevision: liveFor(convId).transcriptRevision ?? 0 });
+function applySnapshot(convId, { run, generation, tools, compactions, inbox }) {
+  shared.live.set(convId, { run, generation, tools, compactions, inbox, transcriptRevision: liveFor(convId).transcriptRevision ?? 0 });
 }
 
 function releaseTurnResources(convId, inputs) {
@@ -323,8 +397,12 @@ function entryTs(entry, message) {
   return 0;
 }
 
-async function profileReply(conv) {
-  const { items } = await conv.entries({}, 48, undefined, ctx());
+function publicReply(text, at, privatePeriods) {
+  if (privatePeriods?.some(([start, end]) => at >= start && at <= (end ?? Infinity))) return null;
+  return { text, at };
+}
+
+function latestReply(items) {
   for (const entry of items) {
     if (entry.kind !== 'pi.assistant') continue;
     const message = entry.model?.[0];
@@ -332,6 +410,19 @@ async function profileReply(conv) {
     const at = entryTs(entry, message);
     if (text && at) return { text, at };
   }
+  return null;
+}
+
+async function profileReply(conv, privatePeriods) {
+  let remaining = 48;
+  let cursor;
+  do {
+    const page = await conv.entries({}, cursor ? Math.min(8, remaining) : 1, cursor, ctx());
+    const reply = latestReply(page.items);
+    if (reply) return publicReply(reply.text, reply.at, privatePeriods);
+    remaining -= page.items.length;
+    cursor = page.next;
+  } while (cursor && remaining > 0);
   return null;
 }
 
@@ -451,13 +542,41 @@ async function conversationSpend(convId) {
   return totals;
 }
 
+async function effectsForResults(sessionId, results) {
+  const byCall = new Map();
+  if (!results.size) return byCall;
+  const ids = new Set();
+  for (const { msg } of results.values()) ids.add(msg.toolCallId);
+  const effects = await bridge('agent_internal_effects', { session_id: sessionId })
+    .then((res) => res.dispatches || []).catch(() => []);
+  for (const effect of effects) {
+    if (!effect?.call_id) continue;
+    const id = providerCallId(effect.call_id);
+    if (ids.has(id)) byCall.set(id, byCall.has(id) ? null : effect);
+  }
+  return byCall;
+}
+
+async function readResults(conv, sessionId, entriesOverride) {
+  const entries = entriesOverride ?? await allEntries(conv);
+  const resultByCall = new Map();
+  let assistantId = '';
+  for (const entry of entries) {
+    if (entry.kind === 'pi.assistant') assistantId = entry.id;
+    if (entry.kind !== 'pi.tool-result') continue;
+    const msg = entry.model?.[0];
+    const key = msg && `${assistantId}:${msg.toolCallId}`;
+    if (msg && !resultByCall.has(key)) resultByCall.set(key, { entry, msg });
+  }
+  return { entries, resultByCall, effectByCall: await effectsForResults(sessionId, resultByCall) };
+}
+
 async function projectMessages(conv, session, entriesOverride, historical = false) {
   const convId = session.conversationId;
   const live = historical ? {} : liveFor(convId);
-  const [approvals, effects, entries, spend] = await Promise.all([
+  const [approvals, { entries, resultByCall, effectByCall }, spend] = await Promise.all([
     pendingUserApprovals(session.id),
-    bridge('agent_internal_effects', { session_id: session.id }).then((res) => res.dispatches || []).catch(() => []),
-    entriesOverride ?? allEntries(conv),
+    readResults(conv, session.id, entriesOverride),
     conversationSpend(convId),
   ]);
   const pending = approvals.map(
@@ -467,31 +586,13 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
     },
   );
   const pendingByCall = new Map(pending.map((a) => [providerCallId(a.call_id), a]));
-  const effectByCall = new Map();
-  const ambiguousEffects = new Set();
-  for (const effect of effects) {
-    if (!effect || !effect.call_id) continue;
-    const id = providerCallId(effect.call_id);
-    if (effectByCall.has(id)) ambiguousEffects.add(id);
-    else effectByCall.set(id, effect);
-  }
-  for (const id of ambiguousEffects) effectByCall.delete(id);
   const entryId = (entry) => entriesOverride ? { id: entry.id } : {};
   const handoffTasks = entries.some((entry) => entry.kind === NOTICE_KIND && entry.data?.handoff)
     ? (await shared.state.harness.snapshot(shared.state.TasksDoc, ctx()))?.tasks
     : undefined;
 
-  const resultByCall = new Map();
-  let assistantId = '';
-  for (const entry of entries) {
-    if (entry.kind === 'pi.assistant') assistantId = entry.id;
-    if (entry.kind !== 'pi.tool-result') continue;
-    const msg = entry.model && entry.model[0];
-    const key = msg && `${assistantId}:${msg.toolCallId}`;
-    if (msg && !resultByCall.has(key)) resultByCall.set(key, { entry, msg });
-  }
   const slotByCall = new Map((live.tools || []).map((slot) => [slot.callId, slot]));
-  const lastAssistant = [...entries].reverse().find((entry) => entry.kind === 'pi.assistant');
+  const lastAssistant = entries.findLast((entry) => entry.kind === 'pi.assistant');
   const liveRound = live.run && lastAssistant ? lastAssistant.id : null;
 
   const messages = [];
@@ -719,6 +820,9 @@ function projectCall(call, resultByCall, slotByCall, pendingByCall, effectByCall
 
 module.exports = {
   emitChanged,
+  observeIdleWrites,
+  observeTranscript,
+  withWatcher,
   ensureWatcher,
   notifyChanged,
   liveFor,

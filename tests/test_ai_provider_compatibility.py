@@ -113,6 +113,12 @@ def provider_server(tmp_path, monkeypatch, test_vault_cipher):
                 self.reply({"error": "unsupported"})
             elif payload["model"] == "echo-key":
                 self.reply({"error": {"message": self.headers.get("Authorization") or self.headers.get("x-api-key")}}, 401)
+            elif self.path.endswith("/responses"):
+                self.reply({"output": [
+                    {"type": "reasoning", "summary": []},
+                    {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Listo"}]},
+                    {"type": "function_call", "call_id": "call-1", "name": "formats", "arguments": "{}"},
+                ], "usage": {"input_tokens": 12, "input_tokens_details": {"cached_tokens": 2}, "output_tokens": 3}})
             elif self.path.endswith("/messages"):
                 self.reply({"content": [{"type": "text", "text": "Listo"}, {
                     "type": "tool_use", "id": "call-1", "name": "formats", "input": {},
@@ -195,6 +201,43 @@ def test_custom_provider_roundtrip_and_protocol(provider_server, monkeypatch, pr
         assert followup["messages"][-1]["tool_call_id"] == "call-1"
     else:
         assert followup["messages"][-1]["content"][0]["tool_use_id"] == "call-1"
+
+
+def test_custom_openai_responses_roundtrip(provider_server, monkeypatch):
+    base, requests = provider_server
+    provider = ai_providers.upsert_custom({
+        "label": "Responses", "api": "openai-responses", "base_url": base + "/gateway/v1",
+        "model": "custom-model", "api_key": "test-key-1234",
+    })["id"]
+    monkeypatch.setattr(agent_chat, "tool_specs", lambda: [{
+        "name": "formats", "description": "Formatos", "inputSchema": {"type": "object", "properties": {}},
+    }])
+    response = agent_chat.chat(provider, "custom-model", [{"role": "user", "content": "Hola"}], max_tokens=64)
+    assert response == {
+        "text": "Listo",
+        "calls": [{"id": "call-1", "name": "formats", "params": {}}],
+        "usage": {"input": 10, "output": 3},
+    }
+    path, headers, payload = requests[-1]
+    assert path == "/gateway/v1/responses"
+    assert {k.lower(): v for k, v in headers.items()}["authorization"] == "Bearer test-key-1234"
+    assert payload["instructions"] and payload["store"] is False and payload["max_output_tokens"] == 64
+    assert payload["tools"] == [{"type": "function", "name": "formats", "description": "Formatos",
+                                 "parameters": {"type": "object", "properties": {}}}]
+    assert payload["input"] == [{"role": "user", "content": [{"type": "input_text", "text": "Hola"}]}]
+
+    agent_chat.chat(provider, "custom-model", [
+        {"role": "user", "content": "Hola"},
+        {"role": "assistant", "content": "Miro", "tool_calls": response["calls"]},
+        {"role": "tool_result", "tool_use_id": "call-1", "name": "formats", "content": '{"formats": ["PDF"]}'},
+    ], with_tools=False)
+    followup = requests[-1][2]
+    assert "tools" not in followup
+    assert followup["input"][1:3] == [
+        {"role": "assistant", "content": "Miro"},
+        {"type": "function_call", "call_id": "call-1", "name": "formats", "arguments": "{}"},
+    ]
+    assert followup["input"][3]["type"] == "function_call_output" and followup["input"][3]["call_id"] == "call-1"
 
 
 def test_model_and_url_can_be_reset_but_key_must_be_reentered(provider_server):

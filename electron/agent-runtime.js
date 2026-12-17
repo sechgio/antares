@@ -32,7 +32,7 @@ const messageAdmission = require('./agent-message-admission');
 const projection = require('./agent-projection');
 const { validateRules } = require('./agent-channels');
 const compactionPolicy = require('./agent-compaction');
-const { noteDbOp } = require('./turn-log');
+const { noteDbOp, flushDbOps } = require('./turn-log');
 const {
   loadAgentProfile,
   resolvePortableProfile,
@@ -108,14 +108,15 @@ let _opening = null;
 
 async function _loadDeps() {
   if (shared.deps) return shared.deps;
-  const [pi, chord, aiOpenai, aiAnthropic, { _callBackend }] = await Promise.all([
+  const [pi, chord, aiOpenai, aiResponses, aiAnthropic, { _callBackend }] = await Promise.all([
     import('@earendil-works/pi-durable'),
     import('@earendil-works/chord/context'),
     import('@earendil-works/pi-ai/api/openai-completions.lazy'),
+    import('@earendil-works/pi-ai/api/openai-responses.lazy'),
     import('@earendil-works/pi-ai/api/anthropic-messages.lazy'),
     Promise.resolve(require('./ipc-router')),
   ]);
-  shared.deps = { pi, chord, aiOpenai, aiAnthropic, bridge: _callBackend };
+  shared.deps = { pi, chord, aiOpenai, aiResponses, aiAnthropic, bridge: _callBackend };
   return shared.deps;
 }
 
@@ -247,6 +248,7 @@ async function _open(options = {}) {
     shared.globalRules = { ...(policy && policy.rules ? policy.rules : {}) };
     shared.globalScopedRules = Array.isArray(policy && policy.scoped_rules) ? policy.scoped_rules.map((rule) => ({ ...rule })) : [];
     await _indexConversations();
+    shared.state.stopIdleWrites = projection.observeIdleWrites(harness);
     await messageAdmission.recoverAdmissions(shared.state);
     await _restoreExecutionContext();
     if (!options.skipImport) {
@@ -291,8 +293,12 @@ async function _restoreExecutionContext() {
     } catch (error) {
       if (pending) throw error;
     }
-    if (pending) await projection.ensureWatcher(session);
+    await restoreWatcher(session, pending, live);
   }
+}
+
+async function restoreWatcher(session, pending, live) {
+  if (pending || live?.compactions?.length) await projection.ensureWatcher(session);
 }
 
 async function _indexConversations() {
@@ -348,16 +354,16 @@ async function sessionsList(params) {
     };
   });
   if (params?.include_profile_activity === true) {
-    const seen = new Set();
-    await Promise.all(listed.map(async (session, index) => {
-      const profileId = session.profile?.id;
-      if (!profileId || session.delegation || session.incognito || seen.has(profileId)) return;
-      seen.add(profileId);
-      const reply = await conversation(session.id).then(projection.profileReply).catch(() => null);
+    const { mapWithConcurrency } = require('./autoimg-concurrency');
+    await mapWithConcurrency(listed, 4, async (session, index) => {
+      if (!session.profile?.id || session.delegation || session.incognito) return;
+      const reply = await conversation(session.id)
+        .then((conv) => projection.profileReply(conv, session.incognito_periods))
+        .catch(() => null);
       if (reply && !SECRET_RE.test(reply.text)) {
         result[index].last_reply = { text: providerRegistry.sanitizeProviderError(reply.text).slice(0, 240), at: reply.at };
       }
-    }));
+    });
   }
   return { sessions: result };
 }
@@ -456,6 +462,7 @@ async function persistProfile(tx, profile, existing, params, proposalId) {
   if (current?.onboarded_at) profile.onboarded_at = current.onboarded_at;
   const workflow = params[PORTABLE_WORKFLOW] ?? current?.workflow_template;
   if (workflow) profile.workflow_template = workflow;
+  claimPrimary(doc, profile);
   doc.profiles[profile.id] = profile;
   if (proposalId) doc.accepted_proposals = { ...doc.accepted_proposals, [proposalId]: profile.id };
   return profile;
@@ -473,6 +480,19 @@ function validateProfileAppearance(params) {
   if (params.mascot !== undefined && !BOT_MASCOT_IDS.includes(params.mascot)) {
     throw validation('La mascota no existe');
   }
+}
+
+function collaborationFields(params, existing) {
+  const share = params.share_chats === undefined ? existing?.share_chats === true : params.share_chats;
+  const primary = params.primary === undefined ? existing?.primary === true : params.primary;
+  if (typeof share !== 'boolean') throw validation('Indica si otros Bots pueden leer las conversaciones del agente');
+  if (typeof primary !== 'boolean') throw validation('Indica si el agente es el Bot principal');
+  return { ...(share ? { share_chats: true } : {}), ...(primary ? { primary: true } : {}) };
+}
+
+function claimPrimary(doc, profile) {
+  if (!profile.primary) return;
+  for (const other of Object.values(doc.profiles)) if (other.id !== profile.id) delete other.primary;
 }
 
 function profileAppearance(params, existing) {
@@ -578,6 +598,7 @@ async function profileSave(params = {}) {
     ...(fallbackModels?.length ? { fallback_models: fallbackModels } : {}),
     ...(internalModel ? { internal_model: internalModel } : {}),
     ...(routineTemplate ? { routine_template: routineTemplate } : {}),
+    ...collaborationFields(params, existing),
     created_at: existing ? existing.created_at : now,
     updated_at: now,
   };
@@ -1121,7 +1142,7 @@ async function messagesList(params, paged = false) {
   const sessionId = String((params && params.session_id) || '');
   const session = await requireSession(sessionId);
   const conv = await conversation(sessionId);
-  await projection.ensureWatcher(session);
+  await projection.observeTranscript(session);
   const revision = projection.liveFor(session.conversationId).transcriptRevision ?? 0;
   const partial = projection.projectPartial(session.conversationId);
   const transcript = async () => {
@@ -1335,6 +1356,46 @@ async function requireChatInput(sessionId) {
   return session;
 }
 
+const normalizeMention = (value) =>
+  value
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[\s_]+/g, '-');
+const moduleAliases = new Set(
+  Object.entries(require('../shared/agent-modules.json').modules)
+    .flatMap(([id, spec]) => [id, spec.label, ...(spec.aliases || [])])
+    .map(normalizeMention),
+);
+
+async function resolveBotMentions(content) {
+  const mentionedBots = new Map();
+  if (!content.includes('@')) return { mentionedBots, mentionText: content };
+  const saved = Object.values(await _profiles());
+  const mentionText = content.replace(
+    /```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|$)|(?<![\p{L}\p{N}_@/])@(?:"([^"\r\n]+)"|bot:([a-zA-Z0-9_-]+)|([\p{L}\p{N}_-]+))/gu,
+    (match, quoted, id, plain) => {
+      if (match.startsWith('`')) return match;
+      if (plain && moduleAliases.has(normalizeMention(plain))) return match;
+      const found = saved.filter((profile) =>
+        id ? profile.id === id : normalizeMention(profile.name) === normalizeMention(quoted || plain),
+      );
+      if (found.length > 1)
+        throw validation(
+          `@${quoted || plain} identifica varios bots; selecciónalo en las sugerencias de @ para usar su identificador`,
+        );
+      if (!found.length) {
+        if (quoted || id) throw validation(`El bot mencionado ya no existe: ${quoted || id}`);
+        return match;
+      }
+      mentionedBots.set(found[0].id, { id: found[0].id, name: found[0].name });
+      return ' '.repeat(match.length);
+    },
+  );
+  return { mentionedBots, mentionText };
+}
+
 function explicitBotCollaboration(bots, content, mentionText) {
   if (!bots.size) return false;
   if (/^(?:colabora|coordina|re[uú]ne|delega|asigna|encarga|p[ií]de(?:le)?)\b/iu.test(content)) return true;
@@ -1400,40 +1461,7 @@ async function prepareChatSubmission(session, content, requestId, params, { corr
   await Promise.all([agentLoop.refreshTools(), providerRegistry.ensureProvider(session.provider, session.model)]);
   await _syncReasoning(session);
   const conv = await conversation(sessionId);
-  const saved = Object.values(await _profiles());
-  const mentionedBots = new Map();
-  const normalizeMention = (value) =>
-    value
-      .normalize('NFKD')
-      .replace(/\p{M}/gu, '')
-      .toLowerCase()
-      .trim()
-      .replace(/[\s_]+/g, '-');
-  const moduleAliases = new Set(
-    Object.entries(require('../shared/agent-modules.json').modules)
-      .flatMap(([id, spec]) => [id, spec.label, ...(spec.aliases || [])])
-      .map(normalizeMention),
-  );
-  const mentionText = content.replace(
-    /```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|$)|(?<![\p{L}\p{N}_@/])@(?:"([^"\r\n]+)"|bot:([a-zA-Z0-9_-]+)|([\p{L}\p{N}_-]+))/gu,
-    (match, quoted, id, plain) => {
-      if (match.startsWith('`')) return match;
-      if (plain && moduleAliases.has(normalizeMention(plain))) return match;
-      const found = saved.filter((profile) =>
-        id ? profile.id === id : normalizeMention(profile.name) === normalizeMention(quoted || plain),
-      );
-      if (found.length > 1)
-        throw validation(
-          `@${quoted || plain} identifica varios bots; selecciónalo en las sugerencias de @ para usar su identificador`,
-        );
-      if (!found.length) {
-        if (quoted || id) throw validation(`El bot mencionado ya no existe: ${quoted || id}`);
-        return match;
-      }
-      mentionedBots.set(found[0].id, { id: found[0].id, name: found[0].name });
-      return ' '.repeat(match.length);
-    },
-  );
+  const { mentionedBots, mentionText } = await resolveBotMentions(content);
   const configuredTools = (await conv.agent(ctx())).tools;
   const explicitCollaboration = explicitBotCollaboration(mentionedBots, content, mentionText);
   const delegationTool = configuredTools.some((tool) => tool.name === 'agent_delegate')
@@ -1445,7 +1473,7 @@ async function prepareChatSubmission(session, content, requestId, params, { corr
     );
   }
   loadSkillCatalog(configuredTools);
-  await projection.ensureWatcher(session);
+  await projection.observeTranscript(session);
   let skill = null;
   if (params.skill_id !== undefined) {
     if (projection.isRunning(session.conversationId))
@@ -1791,12 +1819,20 @@ function _accounts() {
   return accounts;
 }
 
-function _toolVersion(spec) {
-  const shape = { description: spec.description || '', inputSchema: spec.inputSchema || null, gated: !!spec.gated };
-  return {
-    name: spec.name,
-    version: crypto.createHash('sha256').update(JSON.stringify(shape)).digest('hex').slice(0, 16),
-  };
+let toolVersions = new Map();
+
+function currentToolVersions() {
+  const next = new Map();
+  const tools = [];
+  for (const { name, description, inputSchema, gated } of shared.toolSpecs.values()) {
+    const shape = JSON.stringify({ description: description || '', inputSchema: inputSchema || null, gated: !!gated });
+    const cached = toolVersions.get(name);
+    const version = cached?.shape === shape ? cached.version : crypto.hash('sha256', shape).slice(0, 16);
+    next.set(name, { shape, version });
+    tools.push({ name, version });
+  }
+  toolVersions = next;
+  return tools;
 }
 
 let skillCatalogIndex = '';
@@ -1837,7 +1873,7 @@ function memoryContext(session, text, profile, workSessions) {
   return bridge('agent_internal_memory_context', {
     session_id: session.id,
     text,
-    tools: [...shared.toolSpecs.values()].map(_toolVersion),
+    tools: currentToolVersions(),
     accounts: _accounts(),
     profile_id: session.profile?.id,
     memory_scope: profile?.memory_scope ?? null,
@@ -1971,7 +2007,7 @@ async function toolsSet(params) {
 async function turnStatus(params) {
   const sessionId = String((params && params.session_id) || '');
   const session = await requireSession(sessionId);
-  await projection.ensureWatcher(session);
+  await projection.observeTranscript(session);
   const pending = (await bridge('agent_internal_approvals_pending', { session_id: sessionId })).approvals;
   return {
     running: projection.isRunning(session.conversationId),
@@ -1984,7 +2020,7 @@ async function turnStatus(params) {
 async function turnCancel(params) {
   const sessionId = String((params && params.session_id) || '');
   const session = await requireSession(sessionId);
-  await projection.ensureWatcher(session);
+  await projection.observeTranscript(session);
   const live = projection.liveFor(session.conversationId);
   const pending = (await bridge('agent_internal_approvals_pending', { session_id: sessionId })).approvals;
   const busy = live.run || live.inbox?.length;
@@ -2268,9 +2304,13 @@ function timeCall(op, fn) {
 
 function timeConversation(conv) {
   if (!conv || conv.submit.__timed) return conv;
-  const submit = timeCall('submit', conv.submit.bind(conv));
-  submit.__timed = true;
-  conv.submit = submit;
+  const submit = conv.submit.bind(conv);
+  const compact = conv.compact.bind(conv);
+  conv.submit = timeCall('submit', (draft, context) => draft.type === 'input'
+    ? projection.withWatcher(conv.id, () => submit(draft, context))
+    : submit(draft, context));
+  conv.submit.__timed = true;
+  conv.compact = (...args) => projection.withWatcher(conv.id, () => compact(...args));
   return conv;
 }
 
@@ -2284,6 +2324,7 @@ function instrumentHarness(harness) {
 }
 
 async function shutdown() {
+  shared.state?.stopIdleWrites?.();
   shared.state?.keepAwake?.dispose();
   await require('./session-search').closeSearchIndex();
   compactionPolicy.flushAuditSync();
@@ -2296,6 +2337,7 @@ async function shutdown() {
   }
   shared.watchers.clear();
   shared.live.clear();
+  toolVersions.clear();
   skillCatalogIndex = '';
   skillCatalogLoad = null;
   require('./agent-browser').close();
@@ -2307,6 +2349,7 @@ async function shutdown() {
       await harness.close(ctx());
     } catch {}
   }
+  await flushDbOps();
 }
 
 module.exports = {
