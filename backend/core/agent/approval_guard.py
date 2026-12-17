@@ -111,7 +111,7 @@ def _is_read_only_git(subcommand: str, args: list[str]) -> bool:
         return args == ["--list"] or (2 <= len(args) <= 3 and args[0] == "--get"
                                     and all(not arg.startswith("-") for arg in args[1:]))
 
-    # Git admite abreviaturas inequívocas para las opciones largas.
+    # @external(Git) Git admite abreviaturas inequívocas para las opciones largas.
     for arg in args:
         if arg == "--":
             break

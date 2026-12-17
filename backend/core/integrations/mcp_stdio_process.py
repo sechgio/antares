@@ -73,7 +73,7 @@ def _attach_job(proc: subprocess.Popen[bytes]) -> Callable[[], None]:
                 raise ctypes.WinError()
         finally:
             kernel.CloseHandle(process)
-        # CREATE_SUSPENDED deja un solo hilo hasta que lo reanudamos, ya dentro del job.
+        # @external(Win32) CREATE_SUSPENDED deja un solo hilo hasta que lo reanudamos, ya dentro del job.
         (initial_thread,) = psutil.Process(proc.pid).threads()
         thread = kernel.OpenThread(_THREAD_SUSPEND_RESUME, False, initial_thread.id)
         if not thread:

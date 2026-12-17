@@ -159,8 +159,6 @@ function normalizeTaskReport(args) {
   throw new Error('Usa task_report con status=done o noop, o indica status=needs_input o blocked y el campo detail.');
 }
 
-// Racha de fallos consecutivos al final del historial: la rutina que encadena
-// errores debe detenerse en lugar de reintentar para siempre.
 function consecutiveFailures(runs) {
   let count = 0;
   for (const run of [...(Array.isArray(runs) ? runs : [])].reverse()) {
@@ -204,8 +202,6 @@ function noopAcceptance(outcome) {
   return outcome.evidence?.incomplete || outcome.evidence?.changed ? 'evidence_conflict' : 'complete';
 }
 
-// Una rutina recurrente no se reprograma por un párrafo suelto, y un done no
-// cierra el encargo si este turno dejó pasos del plan abiertos o fallidos.
 function deliveryAcceptance(outcome, { recurring = false, openSteps = false } = {}) {
   if (outcome?.kind === 'needs_input' || outcome?.kind === 'blocked') return outcome.kind;
   if (openSteps) return 'open';

@@ -275,8 +275,6 @@ function cancelConnect(provider) {
   _pending.delete(provider);
 }
 
-// Cliente, scopes y PKCE del intento: credenciales guardadas en OAuth clásico; en MCP, el servidor de autorización
-// descubierto y el cliente registrado.
 async function _prepareAuthorization(provider, spec, entry, mailEnabled, isCurrent) {
   if (!spec.mcp) {
     const scopes = mailEnabled ? [...spec.auth.scopes, ...spec.auth.mail_scopes] : spec.auth.scopes;

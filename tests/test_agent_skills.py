@@ -450,7 +450,6 @@ def test_manifest_version_and_requirements_are_exposed_in_catalog(store):
     assert entry["requires_tools"] == ["document_generate", "artifact_print"]
     assert entry["requires_modules"] == ["documents"]
     assert entry["author"] == "Equipo Datos"
-    # Las skills sin manifiesto no llevan ruido en el catálogo.
     plain = run(store, "skills_list", query="pdf-review")["skills"][0]
     assert "version" not in plain and "requires_tools" not in plain
 

@@ -49,7 +49,6 @@ def _migrate_legacy_data_dir() -> None:
         for src in legacy_uploads.iterdir():
             if src.is_file():
                 copy_missing_legacy_file(src, _UPLOADS_DIR / src.name)
-    # The catalog is the completion marker; an interrupted copy must leave it unpublished.
     copy_missing_legacy_file(legacy_catalog, _CATALOG_PATH)
     logger.info("Catálogo de formatos migrado de %s a %s", _LEGACY_DATA_DIR, _DATA_DIR)
 

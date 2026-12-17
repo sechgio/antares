@@ -66,7 +66,7 @@ function PreviewResizer({ panelRef, width, setWidth }: {
     setWidth(next);
     try {
       if (next === null) localStorage.removeItem(WIDTH_KEY); else localStorage.setItem(WIDTH_KEY, String(next));
-    } catch { /* storage unavailable: width lasts for this panel only */ }
+    } catch {}
   };
   return <div role="separator" tabIndex={0} aria-label="Ancho de la vista previa" aria-orientation="vertical"
       aria-valuemin={MIN_WIDTH} aria-valuenow={width ?? undefined}

@@ -53,7 +53,6 @@ it('mode="wait" desmonta la vista saliente antes de montar la entrante', async (
   const { rerender } = render(<WaitSwap view="a" />);
   await waitFor(() => expect(screen.getByTestId('view-a').style.opacity).toBe('1'));
   rerender(<WaitSwap view="b" />);
-  // Mientras sale "a", "b" todavía no existe.
   expect(screen.getByTestId('view-a')).toBeInTheDocument();
   expect(screen.queryByTestId('view-b')).not.toBeInTheDocument();
   await waitFor(() => expect(screen.getByTestId('view-b')).toBeInTheDocument());
@@ -83,7 +82,6 @@ function Collapse({ open }: { open: boolean }) {
 
 it('resuelve variants por nombre y respeta initial={false} en el primer montaje', async () => {
   const { rerender } = render(<Collapse open />);
-  // initial={false} en presence: el primer montaje aparece directo en "open".
   expect(screen.getByTestId('collapse').style.opacity).toBe('1');
   rerender(<Collapse open={false} />);
   await waitFor(() => expect(screen.queryByTestId('collapse')).not.toBeInTheDocument());
@@ -127,7 +125,6 @@ it('una reapertura rápida cancela la salida y conserva el elemento', async () =
   await waitFor(() => expect(screen.getByTestId('panel').style.opacity).toBe('1'));
   screen.getByTestId('toggle').click();
   expect(screen.getByTestId('panel')).toBeInTheDocument();
-  // Reabrir antes de que termine la salida.
   screen.getByTestId('toggle').click();
   await new Promise((resolve) => setTimeout(resolve, 150));
   expect(screen.getByTestId('panel')).toBeInTheDocument();

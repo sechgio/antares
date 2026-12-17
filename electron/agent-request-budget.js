@@ -109,7 +109,7 @@ function fitSummaryTranscript(parts, priorities, budget, estimate) {
     if (index < 0) continue;
     const limit = Math.floor(remaining / 2);
     const part = parts[index];
-    // The pi-ai estimator uses four characters per token. Leave room for the separator.
+    // @external(pi-ai) The estimator uses four characters per token.
     const bounded =
       estimate(`${part}\n\n`) <= limit ? part : clipMiddle(part, Math.max(0, (limit - 1) * 4), '\n[… recortado …]\n');
     remaining -= estimate(`${bounded}\n\n`);
@@ -406,7 +406,6 @@ function applyStableCuts(messages, cuts, fits) {
     [trimOldMessages, 'messages', Math.max(0, messages.length - KEEP_RECENT_MESSAGES)],
   ];
   let current = messages;
-  // Reapply both cuts before comparing against the budget. Together they can still fit without moving either.
   for (const [stage, key, fresh] of stableStages) {
     const previous = cuts?.[key];
     if (Number.isInteger(previous) && previous > 0 && previous <= fresh) current = stage(current, previous) || current;
@@ -472,7 +471,6 @@ async function createRequestFitter(conversationId, messages, present) {
     const initial = estimateRequest(effective, estimator);
     const { tokens, lastUsageIndex } = estimator.estimateContextTokens(effective);
     const sampled = effective.messages[lastUsageIndex];
-    // Usage belongs to the model that produced it and may describe an earlier pruned request.
     const margin = sampled?.provider === model.provider && sampled?.model === model.id ? Math.max(0, tokens - initial) : 0;
     const estimate = (candidate) => {
       if (candidate === messages) return initial + margin;

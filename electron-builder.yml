@@ -42,7 +42,6 @@ files:
   - "shared/**/*"
   - "assets/icon.ico"
   - "node_modules/**/*"
-  # scripts/build-electron-vendor.js los empaqueta; tests/test-electron-vendor.js vigila esta lista.
   - "!node_modules/@anthropic-ai/**/*"
   - "!node_modules/@aws/**/*"
   - "!node_modules/@aws-sdk/**/*"
@@ -155,7 +154,7 @@ publish:
 asar: true
 asarUnpack:
   - "**/*.node"
-  # worker_threads no carga entradas desde app.asar; el sandbox de script_run y el índice de búsqueda se descomprimen.
+  # @external(Electron) worker_threads no carga entradas desde app.asar.
   - "electron/agent-script-worker.js"
   - "electron/session-search-worker.js"
 electronLanguages:

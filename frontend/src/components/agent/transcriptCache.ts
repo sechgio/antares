@@ -7,8 +7,6 @@ const LIMIT = 16;
 const snapshots = new Map<string, TranscriptSnapshot>();
 const inFlight = new Map<string, ReturnType<typeof agentApi.agentMessagesList>>();
 
-// Solo se guarda una conversación en reposo: aprobaciones, preguntas o un turno en curso
-// restaurados desde caché parecerían accionables antes de que llegue el estado real.
 const isSettled = (res: TranscriptSnapshot) =>
   res.messages.length > 0 && !res.running && !res.pending_approvals.length && !res.questions?.length;
 

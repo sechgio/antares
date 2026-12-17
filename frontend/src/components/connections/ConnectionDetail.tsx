@@ -7,7 +7,6 @@ import Input from '../ui/Input';
 import { ProviderIcon } from './connectionIcons';
 import McpToolPermissions from './McpToolPermissions';
 
-/** Cómo terminó el último inicio de sesión lanzado desde Complementos. */
 export type ConnectOutcome = { kind: 'done' } | { kind: 'failed'; error: string };
 
 interface Props {
@@ -15,7 +14,6 @@ interface Props {
   outcome?: ConnectOutcome | null;
   onDismissOutcome?: () => void;
   connecting: boolean;
-  /** Página de autorización abierta en el navegador, para volver a abrirla mientras se espera. */
   authUrl?: string | null;
   onConnect: (p: ConnectionProviderSpec, enableMail?: boolean) => void;
   onDisableMail?: (p: ConnectionProviderSpec) => void;
@@ -209,7 +207,6 @@ export default function ConnectionDetail({
     }
   };
 
-  // Sin credenciales todavía, guardar es el paso previo a conectar: el mismo botón hace las dos cosas.
   const persist = async (then: () => void) => {
     if (!(await onSaveCreds(p, { clientId, clientSecret }))) return;
     setClientId('');
@@ -385,7 +382,6 @@ export default function ConnectionDetail({
   );
 }
 
-// Las herramientas de un complemento MCP llegan de su servidor vinculado, que existe mientras está conectado.
 function AgentToolsSection({ p }: { p: ConnectionProviderSpec }) {
   if (!p.connected || p.agent_tools !== 'mcp') return null;
   return (

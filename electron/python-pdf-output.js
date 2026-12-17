@@ -9,7 +9,6 @@ function pdfDestination(rawPath, writeToken) {
     return normalized;
   }
   const base = path.basename(normalized);
-  // Matches sanitizar_nombre in backend/utils/validators.py.
   let name = base
     .replace(/^[\p{White_Space}\x1c-\x1f]+|[\p{White_Space}\x1c-\x1f]+$/gu, '')
     .replace(/[<>:"/\\|?*]/g, '_')

@@ -124,9 +124,6 @@ class DesignCanvasStore:
         self._prune_due = False
         self._sessions: dict[str, str] | None = None
 
-    # Images live once per content under assets/, and board html refers to them as
-    # img/<sha256>.<ext>. The editor gets them back as data: URIs (inline); the agent,
-    # the history and the file on disk keep the short reference.
 
     def _assets(self) -> Path:
         return self._root / "assets"
@@ -260,8 +257,6 @@ class DesignCanvasStore:
         atomic_write_json(self._path_for(str(payload["id"])), payload)
         self._reindex(str(payload["id"]), payload)
 
-    # find_by_session runs on every agent turn: the session -> canvas map is built from disk
-    # once and then kept in step with every write, delete and restore of this store.
     def _reindex(self, canvas_id: str, raw: JsonObject | None) -> None:
         if self._sessions is None:
             return
@@ -336,8 +331,6 @@ class DesignCanvasStore:
             return payload
 
     def _snapshot_manual(self, current: JsonObject) -> None:
-        # Autosave runs every few hundred ms, so hand edits are kept at most one per
-        # interval; a revision the agent wrote is always kept before a hand edit replaces it.
         if not current["boards"] and not current["notes"]:
             return
         canvas_id = str(current["id"])

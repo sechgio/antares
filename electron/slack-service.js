@@ -152,7 +152,6 @@ async function run(name, params = {}, { approvedContext } = {}) {
   throw new Error(`Herramienta de Slack no disponible: ${name}`);
 }
 
-// Proveedores de Complementos cuya conexión activa estas herramientas.
 const PROVIDERS = ['slack'];
 
 module.exports = { TOOLS, PROVIDERS, context, run };

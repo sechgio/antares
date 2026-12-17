@@ -38,7 +38,6 @@ async function buildElectronVendor(destination = outDir) {
     outdir: destination,
     chunkNames: '@earendil-works/chunks/[name]-[hash]',
     bundle: true,
-    // Un solo grafo con chunks compartidos: cada módulo conserva una única instancia entre subrutas.
     splitting: true,
     format: 'esm',
     platform: 'node',
@@ -87,7 +86,7 @@ module.exports = {
   BUNDLED_PACKAGES,
   buildElectronVendor,
   bundledSpecifiers,
-  // electron-builder ejecuta el export default como hook beforePack.
+  // @external(electron-builder) electron-builder ejecuta el export default como hook beforePack.
   default: async () => {
     await buildElectronVendor();
   },

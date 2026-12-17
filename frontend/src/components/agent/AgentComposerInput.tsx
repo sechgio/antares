@@ -23,7 +23,6 @@ function draftParts(nodes: Iterable<ChildNode>) {
   return Array.from(nodes, (node) => {
     const token = node instanceof HTMLElement ? node.dataset.agentMention : undefined;
     const text = token ?? (node.nodeName === 'BR' ? '\n' : (node.textContent ?? ''));
-    // A mention stays a separate token even if the user erases the space next to it.
     const gap =
       (token && /[\p{L}\p{N}_@/]$/u.test(previous)) || (previousMention && /^[a-zA-Z0-9_@-]/u.test(text)) ? ' ' : '';
     if (text) {
@@ -37,7 +36,7 @@ function draftParts(nodes: Iterable<ChildNode>) {
 function readDraft(editor: HTMLElement): string {
   const children = Array.from(editor.childNodes);
   const last = editor.lastChild;
-  // Chromium adds an extra line break to keep the caret visible on an empty last line.
+  // @external(Chromium) Chromium adds an extra line break to keep the caret visible on an empty last line.
   if (last?.nodeName === 'BR' || (last?.textContent === '\n' && last.previousSibling?.textContent?.endsWith('\n'))) {
     children.pop();
   }
@@ -86,7 +85,6 @@ function mentionLabel(token: string, { profiles, connectors }: Mentionables): st
   return connectors.find(({ mention }) => token === `@${mention}`)?.label;
 }
 
-// A connector becomes a chip only once a space follows it, so it never turns into one mid-word.
 const MENTION_PATTERN =
   /```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|$)|(?<![\p{L}\p{N}_@/])@(?:bot:[a-zA-Z0-9_-]+|[\p{L}\p{N}_-]+(?=\s))/gu;
 
@@ -94,7 +92,6 @@ function draftNodes(text: string, mentionables: Mentionables): Node[] {
   const nodes: Node[] = [];
   let start = 0;
   for (const match of text.matchAll(MENTION_PATTERN)) {
-    // Code spans start with a backtick, so they never match a mention token.
     const label = mentionLabel(match[0], mentionables);
     if (!label) continue;
     nodes.push(document.createTextNode(text.slice(start, match.index)));
@@ -192,7 +189,7 @@ export default function AgentComposerInput({
         const nodes = draftNodes(text, { profiles, connectors });
         const contents = document.createElement('div');
         contents.append(...nodes);
-        // Keep the browser's undo history for autocomplete and use plain-text editing elsewhere.
+        // @external(Chromium) execCommand preserves the native undo history.
         replacingRef.current = true;
         editor.contentEditable = 'true';
         const inserted = document.execCommand?.('insertHTML', false, contents.innerHTML);

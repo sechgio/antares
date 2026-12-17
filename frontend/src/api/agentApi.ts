@@ -272,16 +272,15 @@ export interface AgentAttachment {
 export type AgentFilePreviewTarget = { kind: 'attachment'; id: string; name: string } | { kind: 'resource'; resource: string };
 export type AgentFileInfo = { resource: string } & ({ exists: true; name: string; size: number; mtime_ms: number } | { exists: false });
 export type AgentDocumentBlock = { kind: 'paragraph'; text: string; style: string } | { kind: 'table'; rows: string[][] };
-/** Excel appearance of a cell; `num` marks values Excel right-aligns by default, borders are CSS shorthands. */
 export type AgentCellStyle = {
   b?: 1; i?: 1; u?: 1; s?: 1; num?: 1; wrap?: 1; size?: number; color?: string; bg?: string;
   align?: 'left' | 'center' | 'right'; valign?: 'top' | 'middle'; bt?: string; br?: string; bb?: string; bl?: string;
 };
-/** One page of a sheet. Layout fields come only from .xlsx files; merges are [row1, col1, row2, col2] with 1-based rows and 0-based columns. */
 export type AgentSheetPage = {
   sheets: string[]; sheet: number; page: number; pages: number; total_rows: number; total_columns: number;
   rows: string[][]; row_start: number; truncated: boolean; columns?: number[]; heights?: (number | null)[];
-  styles?: number[][]; palette?: AgentCellStyle[]; merges?: [number, number, number, number][];
+  styles?: number[][]; palette?: AgentCellStyle[];
+  merges?: [topRow1Based: number, leftColumn0Based: number, bottomRow1Based: number, rightColumn0Based: number][];
 };
 export type AgentFilePreview = { name: string; size: number } & (
   | { kind: 'pdf'; png_base64: string; pages: number; page: number }
@@ -303,9 +302,7 @@ export interface AgentToolSpec {
   gated: boolean;
   kind: 'backend' | 'mcp' | 'native' | 'subagent';
   module?: string | null;
-  /** Complementos cuya conexión activa la herramienta. */
   providers?: string[];
-  /** Servidor MCP que publica la herramienta. */
   mcp_server_id?: string;
 }
 
@@ -664,7 +661,6 @@ type AgentArtifactActionResult = { png_base64?: string; html?: string; pages?: n
   revisions?: { revision: number; parent_revision: number | null; at?: number; provenance?: Record<string, unknown>; files?: { index?: number; name?: string; sha256?: string; bytes?: number; available?: boolean }[] }[];
   tombstoned?: boolean; restored?: number };
 
-// Electron admits 8 pending calls per method; previews share half so a gallery never starves save/print/open.
 const runArtifactPreviewLimited = createConcurrencyLimiter(4);
 
 function runArtifactAction(action: string, call: () => Promise<AgentArtifactActionResult>) {

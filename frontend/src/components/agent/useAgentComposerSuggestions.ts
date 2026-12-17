@@ -125,7 +125,7 @@ export function useAgentComposerSuggestions({
         : `agent-skill-${option.skill.id}`;
   const selectedOptionId = autocomplete?.selected ? optionId(autocomplete.selected) : undefined;
   const listboxId = autocomplete?.id === 'bot' ? 'agent-bot-mentions' : 'agent-skill-options';
-  // Scrolls only the listbox: scrollIntoView would also scroll the chat and the view behind the palette.
+  // @external(DOM) scrollIntoView can scroll all ancestors, including the chat behind the palette.
   useEffect(() => {
     const list = suggestionsRef.current;
     const option = Array.from(list?.children ?? []).find(
@@ -139,7 +139,6 @@ export function useAgentComposerSuggestions({
   }, [selectedOptionId]);
   const skillsOpen = autocomplete?.id === 'skill';
   const mentionsOpen = autocomplete?.id === 'bot';
-  // Also loads on mount so a restored draft can show its MCP mentions as chips.
   useEffect(() => {
     let alive = true;
     mcpApi
@@ -152,7 +151,6 @@ export function useAgentComposerSuggestions({
       alive = false;
     };
   }, [mentionsOpen]);
-  // Prefetched on mount so «/» shows the catalog at once; reopening refreshes it in place.
   const skillsRequested = useRef(false);
   useEffect(() => {
     if (!skillsOpen && skillsRequested.current) return;

@@ -40,7 +40,6 @@ function failedRead(spec, parsed, isError, exempt) {
 function repeatedBlockedRead(turn, resultCount) {
   const { blockedRead } = turn;
   delete turn.blockedRead;
-  // A mixed round may be making progress, waiting for input or trying another route.
   const same = resultCount === 1 && blockedRead && turn.previousBlockedRead === blockedRead;
   turn.previousBlockedRead = resultCount === 1 ? blockedRead : undefined;
   return Boolean(same);

@@ -316,7 +316,6 @@ const release = (event) => {
 };
 for (const type of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture']) viewport.addEventListener(type, release);
 viewport.addEventListener('dblclick', (event) => { const id = boardAt(event.target); if (id) focusBoard(id); });
-// Reajusta mientras el iframe cambia de alto, hasta que el usuario mueva la vista.
 let touched = false;
 for (const type of ['pointerdown', 'keydown']) viewport.addEventListener(type, () => { touched = true; });
 bar.addEventListener('click', () => { touched = true; }); jump.addEventListener('focus', () => { touched = true; });

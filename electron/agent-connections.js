@@ -1,8 +1,5 @@
 'use strict';
 
-// Complementos vistos desde el agente: qué herramientas se anuncian según la conexión
-// y la tarjeta de chat que pide al usuario conectar la app que falta.
-
 const CONNECTION_REQUEST = 'connection_request';
 
 function _providers() {
@@ -23,8 +20,6 @@ function connectedProviderIds() {
   );
 }
 
-// Una herramienta nativa ligada a proveedores solo se anuncia si alguno de ellos está conectado;
-// las MCP de un complemento aparecen solas porque su servidor existe solo mientras está conectado.
 function withoutDisconnected(specs, connected = connectedProviderIds()) {
   return specs.filter(
     (spec) =>
@@ -81,7 +76,6 @@ async function request(args, sessionId) {
   };
 }
 
-// Lo que el agente ve hoy: las herramientas de apps conectadas y, si falta alguna, la petición para conectarla.
 function forAgent(specs) {
   const connected = connectedProviderIds();
   const ask = requestSpec(connected);

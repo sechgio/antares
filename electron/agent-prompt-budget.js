@@ -22,7 +22,6 @@ async function basePromptEstimate(specs, { defaultToolNames, reminderTexts }) {
     profileInstructions + '\n\n' + autonomyDocument(mode, policyPreview(mode, byName)),
   )];
   const systemWithoutRendering = Math.max(...variants.map(estimateTextTokens));
-  // The default request is shorter, but the CI ceiling still covers a request with the full guide.
   const system = Math.max(...variants.map((prompt) => estimateTextTokens(`${prompt}\n\n${RENDERING_SECTION}`)));
   const tools = estimateTextTokens(JSON.stringify(definitions));
   const reminders = reminderTexts().reduce((total, text) => total + estimateTextTokens(text), 0);

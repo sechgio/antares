@@ -9,6 +9,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- El lint detecta comentarios innecesarios y admite las restricciones externas identificadas con `@external(origen)`, las licencias y las directivas de herramientas.
 - Las rutinas por evento admiten muestras de solo lectura. Los procedimientos verificados pueden exportarse como plantillas inactivas, sin datos de ensayo ni permisos; el Bot importado requiere su propia prueba.
 - Los agentes pueden revisar componentes específicos de un tablero o prototipo sin regenerar los demás ni sobrescribir el original.
 - Canvas: el lienzo es infinito. Dibujar, seleccionar con recuadro, lazo, curvar y cortar funcionan también fuera de la hoja.

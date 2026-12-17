@@ -45,10 +45,6 @@ jobs:
       - name: Get Factory GitHub App token
         shell: bash
         run: |
-          # Exchange this run's GitHub OIDC token for a Factory GitHub App installation
-          # token scoped to this repository, so later steps can push, comment and open
-          # pull requests as the Factory app. When no token can be obtained the run
-          # continues without one.
           skip() {
             echo "::warning::$1 Continuing without a GitHub token, so the prompt cannot write to GitHub."
             exit 0
@@ -63,8 +59,6 @@ jobs:
             || skip "Requesting a GitHub OIDC token failed."
           [ -n "$oidc_token" ] || skip "GitHub returned an empty OIDC token."
           response="$RUNNER_TEMP/factory-github-token.json"
-          # Never leave an exchange response (success or failure body) behind for the
-          # later steps to read.
           trap 'rm -f "$response"' EXIT
           status=$(curl -sS --retry 3 --retry-delay 2 -o "$response" -w '%{http_code}' \
             -X POST -H "Authorization: Bearer $oidc_token" \
@@ -84,13 +78,8 @@ jobs:
           token=$(jq -r '.token // empty' "$response" 2>/dev/null || true)
           [ -n "$token" ] || skip "The Factory token exchange returned no token."
           echo "::add-mask::$token"
-          # GH_TOKEN is a Factory GitHub App installation token for this repository only
-          # (it expires after one hour). gh reads it directly; git reads it through the
-          # credential helper below.
           echo "GH_TOKEN=$token" >> "$GITHUB_ENV"
-          # actions/checkout stored the read-only Actions token as an Authorization
-          # header on this clone, which git would send instead of consulting a
-          # credential helper. Drop it so pushes authenticate as the Factory app.
+          # @external(actions/checkout) The stored Authorization header takes precedence over Git credential helpers.
           git config --local --unset-all "http.$GITHUB_SERVER_URL/.extraheader" || true
           git config --local --replace-all credential.helper ''
           git config --local --add credential.helper '!f() { echo "username=x-access-token"; echo "password=$GH_TOKEN"; }; f'
@@ -101,7 +90,6 @@ jobs:
         run: droid exec --auto high -m 'glm-5.3-flash' -r 'max' -f "$RUNNER_TEMP/factory-automation-prompt.txt"
         env:
           FACTORY_API_KEY: ${{ secrets.FACTORY_API_KEY }}
-    # Sin checkout de PRs externos: este job lleva FACTORY_API_KEY y token de escritura.
     if: >-
       github.event_name != 'issue_comment' ||
       (

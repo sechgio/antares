@@ -19,8 +19,6 @@ def compose_bundled_template(root: Path, source: str) -> str:
     if not source.startswith(_BUNDLED_INHERITANCE):
         return source
 
-    # Resolve layout blocks before the consumer supplies report data. Keep its
-    # {{ expressions }} and raw-wrapped control flow for the final render.
     layout = SandboxedEnvironment(
         loader=FileSystemLoader(root),
         variable_start_string="[[",

@@ -137,7 +137,6 @@ function hostOf(server: McpServer): string {
   }
 }
 
-// Logo de marca si el host o el nombre la delatan (mcp.github.com, «Vercel»); si no, monograma.
 function brandOf(server: McpServer): string | null {
   const words = [...hostOf(server).toLowerCase().split('.'), ...server.name.toLowerCase().split(/[^a-z0-9]+/)];
   return words.find((word) => !(word in Object.prototype) && hasProviderGlyph(word)) ?? null;
@@ -159,7 +158,6 @@ function ServerIcon({ server }: { server: McpServer }) {
   );
 }
 
-// Mientras carga reserva el alto de una tarjeta; vacía solo lo dice cuando ya respondió el backend.
 function ServerList({ servers, showEmpty, onDeleted }: { servers: McpServer[] | null; showEmpty: boolean; onDeleted: () => void }) {
   if (servers === null) {
     return (
@@ -183,9 +181,7 @@ function ServerList({ servers, showEmpty, onDeleted }: { servers: McpServer[] | 
 }
 
 export default function McpServersView({ refreshKey = 0, onAdd }: {
-  /** Cambia cuando otro punto de Complementos registra un servidor. */
   refreshKey?: number;
-  /** Abre el diálogo compartido; sin él, la sección abre el suyo. */
   onAdd?: () => void;
 }) {
   const { addToast } = useToast();

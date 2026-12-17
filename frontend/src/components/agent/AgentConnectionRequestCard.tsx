@@ -36,8 +36,6 @@ export function readConnectionRequest(call: AgentToolCall): ConnectionRequest | 
   return request;
 }
 
-// La tarjeta aparece cuando el agente la pide con connection_request o cuando una herramienta
-// falla porque su app no está conectada o perdió la autorización.
 function parseConnectionRequest(call: AgentToolCall): ConnectionRequest | null {
   const result = parse(call.result);
   if (!result) return null;

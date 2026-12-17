@@ -156,7 +156,6 @@ describe('renderHtml seguridad: escape de atributos style', () => {
       logoLeft: null,
       logoRight: null,
     });
-    // El HTML serializado no contiene comillas literales dentro de los atributos style.
     const boxAttr = html.match(/data-layer="txt-benign"[^>]*style="([^"]*)"/)?.[1] ?? '';
     expect(boxAttr).toContain('&#39;');
     expect(boxAttr).not.toContain("'");

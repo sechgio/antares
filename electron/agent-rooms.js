@@ -475,7 +475,6 @@ async function deliverClose(state, room) {
       if (current) delete current.close_summary_pending;
     }, ctx());
   } catch {
-    // El cierre queda pendiente y los IDs de entrega deduplican el próximo intento.
   }
 }
 

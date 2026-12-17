@@ -469,8 +469,6 @@ function planCheck(answer, api) {
     const notice = PLAN_CHECK_TEXT.replace('{steps}', () => steps).replace('{next}', () => next);
     return { continue: `${shared.CHECK_MARKER} ${notice}` };
   }
-  // Una sola comprobación por turno, y nunca sobre una respuesta ya visible: el usuario la vio en vivo
-  // y descartarla para que el modelo la reescriba hace que desaparezca y vuelva a escribirse.
   if (!needsVerification(turn) || turn.lastVerifyCheck) return undefined;
   if (messageText(answer.content).trim()) return { message: UNVERIFIED_NOTE };
   turn.lastVerifyCheck = `verify:${turn.lastEffectSeq}`;

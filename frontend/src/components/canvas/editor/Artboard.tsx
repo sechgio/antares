@@ -551,8 +551,6 @@ function Artboard({
       if (panLayer) {
         panLayer.style.transform = `translate3d(calc(-50% + ${p.x}px), calc(-50% + ${p.y}px), 0)`;
       }
-      // Pan sin cambio de zoom: basta mover la capa de pan; alternar el modo
-      // del artboard (zoom CSS ↔ scale) forzaría dos re-layouts completos.
       if (panOnly) return;
       const frame = frameRef.current;
       if (frame) {
@@ -1087,8 +1085,6 @@ function Artboard({
     }
   };
 
-  // Lienzo infinito: el área fuera de la página acepta las mismas
-  // herramientas que la página (dibujar, recuadro, lazo, curvar, cortar).
   const onCanvasPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button === 1) {
       startPanDrag(e);

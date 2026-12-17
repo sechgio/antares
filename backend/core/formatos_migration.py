@@ -16,7 +16,7 @@ def copy_missing_legacy_file(source: Path, destination: Path) -> None:
             temp.flush()
             os.fsync(temp.fileno())
         try:
-            # Windows rename does not overwrite; POSIX rename would.
+            # @external(Windows) Windows rename does not overwrite; POSIX rename would.
             if os.name == "nt":
                 staged.rename(destination)
             else:

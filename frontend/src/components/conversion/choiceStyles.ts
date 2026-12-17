@@ -1,4 +1,3 @@
-// Un solo lenguaje de selección para formato, calidad, columnas y separador: borde y tinte de acento, sin colores extra.
 export const choiceClass = (active: boolean) =>
   active
     ? 'border-[color:color-mix(in_srgb,var(--accent-primary)_45%,transparent)] bg-[color:color-mix(in_srgb,var(--accent-primary)_12%,transparent)] text-[var(--accent-text)]'

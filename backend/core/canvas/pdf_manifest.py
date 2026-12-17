@@ -43,7 +43,7 @@ def _decode(value: object) -> bytes:
 
 
 def attach_canvas_manifest(pdf: pymupdf.Document, value: object) -> None:
-    # PyMuPDF devuelve el xref del adjunto aunque la anotación de embfile_add diga None.
+    # @external(PyMuPDF) PyMuPDF devuelve el xref del adjunto aunque la anotación de embfile_add diga None.
     add_attachment = cast("Callable[..., int]", pdf.embfile_add)
     stream_xref = add_attachment(
         _FILENAME,

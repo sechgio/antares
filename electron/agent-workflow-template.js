@@ -5,8 +5,6 @@ const { credential, local } = require('../shared/agent-portable-text.json');
 const FORMAT = 'antares-agent-template/v3';
 const WORKFLOW_PREFIX = 'portable-workflow:';
 const KINDS = new Set(['file', 'connector', 'input']);
-// Unlike a normal profile export, v3 carries only deliberately authored portable
-// text. Resolved dependencies, secrets, grants and proof from the source do not travel.
 const LOCAL_VALUE = new RegExp([credential, local].join('|'), 'i');
 
 function exact(value, allowed, label) {
@@ -63,7 +61,6 @@ function exportWorkflow(profile) {
     ...(profile.description?.trim() ? { description: profile.description } : {}),
     workflow: profile.workflow_template,
   };
-  // Return a detached, validated bundle; no copies of profile tools or chat state.
   const { name, description, workflow_template } = validateWorkflowBundle(raw);
   return { format: FORMAT, name, ...(description ? { description } : {}), workflow: workflow_template };
 }

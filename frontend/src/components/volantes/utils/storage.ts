@@ -75,8 +75,6 @@ function readNullableString(
   return fallback;
 }
 
-// Uploads are always data: URLs; any other string is a bundled asset URL from an
-// older build, which may no longer exist, so it resolves to the current default.
 function readImageSlot(
   record: Record<string, unknown> | null,
   key: string,

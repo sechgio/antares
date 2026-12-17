@@ -14,7 +14,7 @@ const { LOAD_TIMEOUT_MS } = require('./agent-browser-page');
 
 const PARTITION = 'persist:antares-agent-browser';
 const USER_PARTITION = 'persist:antares-agent-user';
-// Sin el prefijo persist: Electron guarda la partición solo en memoria.
+// @external(Electron) Sin el prefijo persist: Electron guarda la partición solo en memoria.
 const EPHEMERAL_PREFIX = 'antares-agent-ephemeral-';
 const MAX_EPHEMERAL_SESSIONS = 3;
 const BROWSER_MODES = new Set(['ephemeral', 'persistent']);
@@ -103,8 +103,6 @@ function dropAgentView(tab) {
   tab.parent = null;
 }
 
-// Cierra la vista, borra cookies, almacenamiento y caché de la partición efímera de la sesión y la libera.
-// Si el usuario tiene el control de esa pestaña, la tarea sigue abierta hasta que lo devuelva.
 function disposeEphemeral(sessionId, tab, force = false) {
   const partition = ephemeral.get(sessionId);
   const onTab = !!partition && !!tab && tab.partition === partition;

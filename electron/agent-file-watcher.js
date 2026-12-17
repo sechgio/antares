@@ -1,12 +1,5 @@
 'use strict';
 
-// Vigilante de carpetas para triggers file_changed: un fs.watch por carpeta
-// con encargos pendientes, sincronizado con el estado durable. Cada archivo se
-// despacha cuando deja de cambiar y con su versión (tamaño y fecha), así la
-// bandeja no encola dos veces la misma versión ni un archivo a medio copiar.
-// Al activar una rutina se guarda el inventario de la carpeta; al reabrir la
-// app se compara con él y solo se encolan las versiones nuevas.
-
 const fs = require('node:fs');
 const path = require('node:path');
 const { bridge, shared, ctx } = require('./agent-shared');
@@ -16,8 +9,8 @@ const { isActiveTask } = require('./agent-task-utils');
 const SETTLE_MS = 1500;
 const SETTLE_ATTEMPTS = 200;
 
-const watchers = new Map(); // carpeta normalizada -> { watcher, folder }
-const settling = new Map(); // archivo normalizado -> temporizador
+const watchers = new Map();
+const settling = new Map();
 let stopped = false;
 let syncVersion = 0;
 
@@ -36,8 +29,7 @@ function fileVersion(stat) {
   return `${stat.size}:${Math.trunc(stat.mtimeMs)}`;
 }
 
-// Devuelve la versión del archivo o null si no existe o sigue abierto en
-// exclusiva por quien lo copia (Windows responde EBUSY).
+// @external(Windows) Abrir un archivo en uso exclusivo falla con EBUSY.
 async function readVersion(full) {
   try {
     const stat = await fs.promises.stat(full);
@@ -50,8 +42,6 @@ async function readVersion(full) {
   }
 }
 
-// Espera a que dos lecturas seguidas devuelvan la misma versión antes de
-// encolar: el Bot nunca revisa un PDF que todavía se está copiando.
 function settle(full, previous = null, attempts = 0) {
   const key = normalizePath(full);
   clearTimeout(settling.get(key));
@@ -105,7 +95,6 @@ async function authorizedFolder(task) {
   }
 }
 
-// Inventario del primer nivel de la carpeta: ruta normalizada -> versión.
 async function inventory(folder) {
   const files = new Map();
   let entries;
@@ -132,8 +121,6 @@ function matching(task, files) {
   );
 }
 
-// La rutina recién activada adopta lo que ya hay en la carpeta como procesado;
-// las versiones de rutinas que ya no están pendientes se descartan.
 async function recordInventories(state, doc, tasks) {
   const fresh = tasks.filter((task) => !doc?.file_versions?.[task.id]);
   const gone = (tasksById, id) => !tasksById?.[id] || !isActiveTask(tasksById[id]);
@@ -153,8 +140,6 @@ async function recordInventories(state, doc, tasks) {
   }, ctx());
 }
 
-// Al empezar a vigilar una carpeta, encola los archivos cuya versión no figura
-// en el registro de alguna rutina: los que llegaron con la app cerrada.
 async function catchUp(state, folder) {
   const doc = await state.harness.snapshot(state.TasksDoc, ctx());
   const tasks = Object.values(doc?.tasks ?? {}).filter(

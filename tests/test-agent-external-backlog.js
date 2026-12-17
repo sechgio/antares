@@ -70,7 +70,7 @@ test('el watcher conserva y vacía una ráfaga tras reiniciar sin duplicar ni ex
   assert.equal(state().cursor, '102');
 
   watcher.stop();
-  setup(); // No queda ningún estado JS de la admisión: TasksDoc vuelve del JSON persistido.
+  setup();
   watcher.start();
   await watcher.poll();
   assert.equal(read.mock.callCount(), 1);
@@ -94,7 +94,7 @@ test('el watcher conserva y vacía una ráfaga tras reiniciar sin duplicar ni ex
     assert.ok(item.trigger_output.includes(`"id":"correo-${index}"`));
   }
 
-  await watcher.poll(); // Simula una respuesta repetida del proveedor tras reanudar.
+  await watcher.poll();
   assert.equal(queued().length, 12);
   assert.equal(state().cursor, '103');
   assert.equal(state().activations.length, 2);

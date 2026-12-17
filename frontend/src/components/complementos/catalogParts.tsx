@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 
 export const CATALOG_WIDTH = 'mx-auto w-full max-w-[1360px] px-4 pb-8 pt-4 lg:px-6';
-// Columnas según el ancho real del panel (no del viewport): llena el espacio lateral en vez de alargar el scroll.
 export const CATALOG_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-x-8 gap-y-0.5';
 export const CATALOG_ROW =
   '-mx-2 flex min-w-0 items-center gap-3.5 rounded-xl px-2 py-1.5 text-left transition-colors duration-150 hover:bg-[color:color-mix(in_srgb,var(--text-primary)_3%,transparent)]';
@@ -85,8 +84,6 @@ export function SectionHeading({ children }: { children: ReactNode }) {
   );
 }
 
-// La cabecera reserva la altura de la acción de la derecha: el subtítulo nunca comparte fila con ella,
-// así que la acción puede llegar tarde (p. ej. el resumen de conectados) sin recolocar el texto.
 export function CatalogHeader({ title, subtitle, action }: { title: string; subtitle: string; action?: ReactNode }) {
   return (
     <header>
@@ -101,15 +98,12 @@ export function CatalogHeader({ title, subtitle, action }: { title: string; subt
   );
 }
 
-// Cabecera, búsqueda y filtros quedan fijos arriba; solo la lista se desplaza bajo ellos.
 export function CatalogToolbar({ children }: { children: ReactNode }) {
   return (
     <div className="sticky top-0 z-10 -mx-4 -mt-4 bg-[var(--bg-base)] px-4 pb-2 pt-4 lg:-mx-6 lg:px-6">{children}</div>
   );
 }
 
-// Una sola fila con desplazamiento horizontal: los filtros que llegan con los datos no cambian su altura.
-// El borde final se desvanece para anunciar que hay más; el relleno deja nítido el último filtro al llegar al final.
 export function ChipRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div role="group" aria-label={label} className="no-scrollbar mt-2.5 flex h-8 gap-1.5 overflow-x-auto pr-8 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]">
@@ -118,7 +112,6 @@ export function ChipRow({ label, children }: { label: string; children: ReactNod
   );
 }
 
-// Mismas medidas que una fila real (y que el título de sección, si lo hay) para que el contenido no salte al llegar.
 export function RowSkeletons({
   label,
   count = 8,

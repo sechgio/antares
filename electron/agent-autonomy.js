@@ -68,7 +68,6 @@ function refreshAutonomy(session, profile) {
   try {
     saveAutonomyDocument(shared.state.dir, session, markdown);
   } catch {
-    // El documento de disco es una copia derivada. El turno usa la política recién generada.
   }
   return markdown;
 }
@@ -77,7 +76,6 @@ function clearAutonomy(session) {
   try {
     removeAutonomyDocument(shared.state.dir, session);
   } catch {
-    // El borrado del perfil o la conversación es independiente de la copia derivada.
   }
 }
 

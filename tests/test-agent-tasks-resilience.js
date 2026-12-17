@@ -1,7 +1,5 @@
 'use strict';
 require('./helpers/agent-test-timing').useFastAgentTiming();
-// Resiliencia de rutinas: noop semántico, circuit breaker de fallos consecutivos
-// y reanudación de entregas interrumpidas al cerrar la app.
 
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
@@ -262,7 +260,6 @@ async function main() {
     await verifyIndependentPasses();
     console.log('[PASS] Salas y correo avanzan con el drenaje de eventos fallido u ocupado.');
 
-    // 1. noop en encargo único: se entrega sin pasar por verificación ni ruido.
     const soon = new Date(Date.now() + 1200).toISOString();
     const { scheduled: noopOnce } = await runtime.handlers.agent_tasks_save({
       session_id: session.id,
@@ -305,7 +302,6 @@ async function main() {
     const { messages: noopMessages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
     assert.ok(!noopMessages.some((message) => message.content.includes('Encargo programado: Repasa el panel')));
 
-    // 2. noop en rutina: vuelve a pending con la siguiente ocurrencia y sin salida.
     const { scheduled: routine } = await runtime.handlers.agent_tasks_save({
       session_id: session.id,
       content: 'Vigila el panel cada cinco minutos',
@@ -326,7 +322,6 @@ async function main() {
     assert.equal(cycled.output, undefined);
     await runtime.handlers.agent_tasks_cancel({ id: routine.id });
 
-    // 3. Circuit breaker: una rutina con dos fallos previos que vuelve a fallar se detiene.
     const { scheduled: fragile } = await runtime.handlers.agent_tasks_save({
       session_id: session.id,
       content: 'Rutina frágil',
@@ -377,7 +372,6 @@ async function main() {
     assert.equal(rerun.status, 'pending', 'el usuario puede reanudar la rutina detenida');
     await runtime.handlers.agent_tasks_cancel({ id: fragile.id });
 
-    // 4. Reanudación al abrir: una entrega interrumpida por el cierre se repite sola.
     const { scheduled: interrupted } = await runtime.handlers.agent_tasks_save({
       session_id: session.id,
       content: 'Encargo interrumpido',

@@ -30,7 +30,6 @@ const {
 } = require('./agent-tool-registry');
 const { callKey, waitResource, waitForDecision } = require('./agent-tool-gating');
 
-// Las pruebas comprimen el sondeo con ANTARES_DISPATCH_POLL_MS; producción sigue en 400ms.
 const dispatchPollIntervalMs = () => Math.max(5, Number.parseInt(process.env.ANTARES_DISPATCH_POLL_MS || '', 10) || 400);
 const DISPATCH_POLL_MAX_FAILURES = 8;
 const DISPATCH_POLL_ERROR_BACKOFF_MAX_MS = 4000;

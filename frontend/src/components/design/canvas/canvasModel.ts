@@ -42,10 +42,6 @@ function copyName(taken: Record<string, unknown>, name: string): string {
   return copy;
 }
 
-// Geometry and html merge independently. When both sides rewrote the same
-// board's html, the server's stays in place and the local edit is kept as a
-// copy below it, and a deletion never discards html the other side rewrote,
-// so neither side's work is dropped.
 function mergeBoards(
   base: Record<string, CanvasBoard>,
   local: Record<string, CanvasBoard>,

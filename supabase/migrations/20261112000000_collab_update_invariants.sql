@@ -1,5 +1,3 @@
--- Invariantes anti-takeover en escrituras colaborativas.
--- Las políticas DELETE dependen de created_by/espacio_id; esos campos no pueden ser reasignados por el cliente.
 
 CREATE OR REPLACE FUNCTION public.espacios_preserve_created_by()
 RETURNS trigger
@@ -65,9 +63,6 @@ REVOKE ALL ON FUNCTION public.espacios_preserve_created_by() FROM PUBLIC, anon, 
 REVOKE ALL ON FUNCTION public.tareas_preserve_created_by() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.proyectos_guard_espacio_move() FROM PUBLIC, anon, authenticated;
 
--- Las escrituras directas siguen la misma ventana de sesgo horario que el RPC LWW.
--- La atribución de INSERT ya existía; UPDATE también debe reestampar updated_by
--- cuando hay JWT. Sin sesión (service_role/mantenimiento) se conservan los valores.
 CREATE OR REPLACE FUNCTION public.canvas_documents_force_attribution()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -96,8 +91,6 @@ CREATE TRIGGER canvas_documents_force_attribution
   BEFORE INSERT OR UPDATE ON public.canvas_documents
   FOR EACH ROW EXECUTE FUNCTION public.canvas_documents_force_attribution();
 
--- Un cliente no puede crear columnas de sistema. current_user distingue el INSERT
--- directo de authenticated del seed SECURITY DEFINER y de service_role.
 CREATE OR REPLACE FUNCTION public.board_columns_force_client_columns_non_system()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -118,7 +111,6 @@ CREATE TRIGGER board_columns_force_client_columns_non_system
   BEFORE INSERT OR UPDATE ON public.board_columns
   FOR EACH ROW EXECUTE FUNCTION public.board_columns_force_client_columns_non_system();
 
--- Conserva la autorización de sb-003 y restaura la poda/deduplicación centralizada.
 CREATE OR REPLACE FUNCTION private.canvas_append_document_version(p_document_id uuid, p_document jsonb)
 RETURNS uuid
 LANGUAGE plpgsql

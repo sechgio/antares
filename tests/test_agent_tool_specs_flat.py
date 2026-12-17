@@ -6,10 +6,9 @@ import pytest
 
 from backend.handlers.agent_internal import _tools
 
-# Los conversores de los providers pierden estas claves y el modelo adivina formas que nunca vio.
+# @external(Provider SDKs) Los conversores de esquemas de los proveedores descartan estas claves.
 COMPOSITION_KEYS = frozenset({"oneOf", "anyOf", "allOf", "not", "const", "$ref"})
 
-# Deuda heredada del catálogo IPC: aplanarla cambia shared/ y exige decisión del desarrollador.
 KNOWN_NESTED = frozenset({"design_preflight"})
 
 

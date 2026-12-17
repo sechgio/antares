@@ -116,7 +116,6 @@ export default function PetMascot() {
     behaviorTimeoutRef.current = null;
   }, []);
 
-  // Fija la posición animada como base antes de cancelar, para que no salte.
   const stopWalkAnimation = useCallback(() => {
     const walk = walkRef.current;
     if (!walk) return;
@@ -126,7 +125,6 @@ export default function PetMascot() {
     walk.animation.cancel();
   }, [readPosition, writePosition]);
 
-  // El desplazamiento corre en el compositor: no depende de que el hilo principal esté libre.
   const startWalkAnimation = useCallback((requested: Direction) => {
     stopWalkAnimation();
     const element = mascotRef.current;

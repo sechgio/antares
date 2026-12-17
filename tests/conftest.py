@@ -17,11 +17,6 @@ import pytest
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 
-# Los tests no deben tocar el store real del usuario (%LOCALAPPDATA%\Antares):
-# la redirección ocurre al importar conftest, antes de que los módulos de test
-# importen backend y se calculen constantes de rutas, y la heredan los backend
-# lanzados como subprocesos. mkdtemp es único por proceso, así los workers de
-# xdist no comparten store.
 _TEST_USER_DATA_ROOT = Path(tempfile.mkdtemp(prefix="antares-test-userdata-"))
 os.environ["LOCALAPPDATA"] = str(_TEST_USER_DATA_ROOT)
 os.environ["XDG_DATA_HOME"] = str(_TEST_USER_DATA_ROOT)

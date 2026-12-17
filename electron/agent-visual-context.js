@@ -16,8 +16,6 @@ function visualRequest(messages) {
   if (VISUAL.test(text)) return true;
   if (!FOLLOW_UP.test(text)) return false;
 
-  // Only the preceding assistant answer in this chat can supply a visual follow-up signal.
-  // Compaction, tools, and retrieved memory cannot supply authority or choose the route.
   for (let i = active - 1; i >= 0; i--) {
     const message = messages[i];
     if (message.role === 'assistant') {

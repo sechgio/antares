@@ -1,10 +1,5 @@
 'use strict';
 
-// Ensamblador puro del grafo de ejecución: toma las conversaciones durables y
-// el estado en vivo y produce un bosque de nodos operable (ver, cancelar,
-// inspeccionar). No conoce SQLite ni el harness; las dependencias llegan por
-// parámetro para que las pruebas lo ejerciten sin arrancar el runtime.
-
 const GRAPH_STATES = new Set(['queued', 'running', 'blocked', 'done', 'failed', 'cancelled', 'uncertain']);
 
 function delegationState(status) {
@@ -76,8 +71,6 @@ function buildRunGraph(sessions, liveStates) {
     nodes.push(node);
     ids.add(node.id);
   }
-  // Un padre borrado o ausente convierte al hijo en raíz: el grafo nunca
-  // esconde trabajo por un hueco en el lineage.
   const byId = new Map(nodes.map((node) => [node.id, node]));
   for (const node of nodes) {
     if (node.parent_id && !byId.has(node.parent_id)) node.parent_id = null;

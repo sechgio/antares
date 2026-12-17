@@ -46,7 +46,6 @@ const MAX_USER_TABS = 8;
 const MENU_ITEM =
   'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-base text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)] disabled:pointer-events-none disabled:opacity-40';
 
-// Hidden until the native page steps aside, or it would paint over the menu.
 function useMenuVisibility(
   popupRef: RefObject<HTMLElement | null>,
   pageRef: RefObject<HTMLElement | null>,
@@ -54,7 +53,6 @@ function useMenuVisibility(
   pageOnTop: boolean,
 ): 'visible' | 'hidden' {
   const [overPage, setOverPage] = useState(false);
-  // No deps: the menu's size changes with its content, so it is measured after every render.
   useLayoutEffect(() => {
     const popup = popupRef.current;
     const page = pageRef.current;

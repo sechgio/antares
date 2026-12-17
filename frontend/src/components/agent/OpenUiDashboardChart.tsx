@@ -10,13 +10,11 @@ function plotSpec(spec: ChartSpec): ChartSpec {
   const values = spec.series.flatMap(({ data }) => data);
   const max = Math.max(...values);
   const min = Math.min(...values);
-  // When values are almost identical, a zero-based axis avoids sub-precision tick intervals.
   const nearFlat = max - min < Math.max(Math.abs(max), Math.abs(min)) * 1e-10;
   return { ...spec, title: '', type: nearFlat ? 'bar' : 'line' };
 }
 
 export default function OpenUiDashboardChart({ spec }: { spec: ChartSpec }) {
-  // The surrounding region provides the visible heading; keep it in the accessible data table.
   const [values, setValues] = useState(false);
   const valuesId = useId();
   const plot = useMemo(() => plotSpec(spec), [spec]);

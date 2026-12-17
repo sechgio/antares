@@ -18,7 +18,6 @@ BEGIN
       CHECK (priority IN ('low', 'normal', 'high', 'urgent')) NOT VALID;
   END IF;
 
-  -- Preserve legacy values from databases where the historical check was missing.
   IF NOT EXISTS (SELECT 1 FROM public.tareas WHERE priority NOT IN ('low', 'normal', 'high', 'urgent')) THEN
     ALTER TABLE public.tareas VALIDATE CONSTRAINT tareas_priority_check;
   END IF;

@@ -68,7 +68,6 @@ def test_restore_refuses_unknown_or_incomplete_revision(layout):
         artifact_versions.restore(base, "s1", "a1", 9, drafts)
     with pytest.raises(ValueError, match="historial"):
         artifact_versions.restore(base, "s1", "desconocido", 1, drafts)
-    # Corrompe la copia almacenada: la restauración debe negarse por hash.
     blob = base / ".artifact-versions" / "a1" / "1" / "0"
     blob.write_bytes(b"corrupcion")
     with pytest.raises(ValueError, match="corrupta"):
@@ -77,7 +76,7 @@ def test_restore_refuses_unknown_or_incomplete_revision(layout):
 
 def test_revision_without_bytes_is_not_restorable(layout):
     base, drafts = layout
-    artifact = _artifact("a1", "reporte.pdf", "0" * 64)  # sin archivo en disco
+    artifact = _artifact("a1", "reporte.pdf", "0" * 64)
     created = artifact_versions.record(base, "s1", artifact, drafts)
     assert created is None or artifact_versions.versions(base, "s1", "a1")["revisions"][0]["files"][0]["available"] is False
     with pytest.raises(ValueError):

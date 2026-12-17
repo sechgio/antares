@@ -370,7 +370,6 @@ button.agent-sidebar-delete > svg {
 .agent-workspace .agent-composer:focus-within {
   border-color: color-mix(in srgb, var(--text-muted) 55%, var(--border-medium));
 }
-/* El dock flota sobre el transcript: solo se tapa lo que queda bajo el composer. */
 .agent-workspace .agent-composer::after {
   content: '';
   position: absolute;

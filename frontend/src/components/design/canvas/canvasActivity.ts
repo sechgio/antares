@@ -21,7 +21,6 @@ interface Pending {
   until: number;
 }
 
-/** Hover outlines and the highlight of what the agent just changed, drawn inside each board's frame. */
 export class CanvasActivity {
   private hovered: Element | null = null;
   private rows = new WeakMap<Element, HTMLElement>();
@@ -42,7 +41,6 @@ export class CanvasActivity {
     this.rows.get(node)?.classList.add('is-hover');
   }
 
-  /** The layers panel registers its row for each element so a hover on the canvas lights the row too. */
   bindRow(node: Element, row: HTMLElement): void {
     this.rows.set(node, row);
     if (node === this.hovered) row.classList.add('is-hover');
@@ -64,7 +62,6 @@ export class CanvasActivity {
     this.later(() => this.apply(board), RETRY_MS);
   }
 
-  /** Runs when a board's frame loads; an agent change reloads the frame it highlights. */
   apply(board: string): void {
     const pending = this.pending;
     if (!pending || pending.board !== board) return;
@@ -101,7 +98,6 @@ export class CanvasActivity {
     this.later(() => node.classList.remove('cv-agent'), FLASH_MS);
   }
 
-  /** Brings a board mostly out of view back into it, never zooming in and never while the person types. */
   private reveal(board: string): void {
     const { ed } = this;
     const f = ed.index.boards[board];

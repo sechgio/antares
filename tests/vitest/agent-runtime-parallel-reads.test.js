@@ -15,7 +15,6 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-// Cada lectura responde solo cuando la otra ya llegó: en serie, la llamada se queda colgada.
 function rendezvous(first, second) {
   const arrived = new Set();
   const waiting = [];

@@ -158,8 +158,6 @@ export function useAgentTranscript({
     openPanel,
   });
 
-  // Todo lo que acompaña a los mensajes se aplica junto: restaurado desde caché, la conversación
-  // aparece completa en un frame en vez de recibir artefactos, paneles y plan un instante después.
   const applyTranscript = useCallback((res: TranscriptSnapshot) => {
     const details = transcriptDetails(res);
     setArtifacts(details.artifacts);
@@ -242,8 +240,6 @@ export function useAgentTranscript({
     cancel: cancelProgress,
   } = useAgentProgress(sessionId, loadMessages, (message) => addToast({ message, type: 'error' }));
 
-  // Layout effect: la conversación nueva (desde caché) y el anclaje al final llegan antes del primer
-  // pintado, sin un frame en blanco ni uno con la vista arriba que luego salta.
   useLayoutEffect(function restoreConversation() {
     sessionIdRef.current = sessionId;
     atBottomRef.current = true;

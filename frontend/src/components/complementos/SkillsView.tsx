@@ -64,7 +64,6 @@ function initials(name: string) {
   return (parts.length > 1 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
 }
 
-// Monograma con un tono estable por nombre: distingue las habilidades de un vistazo sin depender de iconos.
 function SkillMark({ name, pending }: { name: string; pending: boolean }) {
   let hash = 0;
   for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;

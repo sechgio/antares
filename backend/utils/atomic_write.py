@@ -31,7 +31,7 @@ class PdfOutputAuthorization(TypedDict):
 def _ipc_file_identity(info: os.stat_result) -> list[str]:
     dev, ino = info.st_dev, info.st_ino
     if os.name == "nt":
-        # Node/libuv reports the Windows volume serial and file ID at these widths.
+        # @external(libuv) Node/libuv reports the Windows volume serial and file ID at these widths.
         dev &= (1 << 32) - 1
         ino &= (1 << 64) - 1
     return [str(dev), str(ino)]

@@ -766,7 +766,7 @@ class CanvasStore:
         max_history: int,
         doc_id: str,
         base_digest: str,
-    ) -> tuple[bytes, tuple[str, int, int, int, int, tuple[int, ...], tuple[int, ...]]] | None:
+    ) -> tuple[bytes, tuple[int, int, int, int, tuple[int, ...], tuple[int, ...]]] | None:
         """Encode a delta reusing the certified-unchanged prefix bytes verbatim.
 
         Applies when the layout recorded at our last write matches ``base_digest`` and
@@ -804,7 +804,6 @@ class CanvasStore:
         kept_past_lens = past_lens[past_drop:]
         kept_future_lens = future_lens[future_drop:]
         new_layout = (
-            "",  # digest filled in by the caller once computed
             len(kept_past_lens) + len(encoded_past_suffix),
             len(past_body),
             len(kept_future_lens) + len(encoded_future_suffix),
@@ -869,7 +868,7 @@ class CanvasStore:
             self.history_dir.mkdir(parents=True, exist_ok=True)
             _write_atomic(path, encoded)
             self._history_digests[str(doc_id)] = digest
-            self._history_layouts[str(doc_id)] = (digest, *new_layout[1:])
+            self._history_layouts[str(doc_id)] = (digest, *new_layout)
             signature = _file_signature(path)
             if signature is None:
                 self._history_signatures.pop(str(doc_id), None)

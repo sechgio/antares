@@ -21,7 +21,7 @@ function bun(args, cwd, env = process.env) {
   const cli = process.env.BUN_EXECPATH;
   const bin = cli ? process.execPath : resolveBunBinary();
   const options = { cwd, env, stdio: 'inherit', windowsHide: true };
-  // Sin ruta absoluta, en Windows bun suele ser solo bun.cmd (npm global): cmd.exe es quien lo resuelve.
+  // @external(Windows) Las instalaciones globales de npm pueden exponer solo bun.cmd, que requiere cmd.exe.
   if (process.platform === 'win32' && bin === 'bun') return spawnSync([bin, ...args].join(' '), { ...options, shell: true });
   return spawnSync(bin, cli ? [cli, ...args] : args, options);
 }

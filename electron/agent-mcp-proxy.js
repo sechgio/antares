@@ -1,9 +1,5 @@
 'use strict';
 
-// Proxy MCP: cuando un servidor o el catálogo completo superan el umbral, sus esquemas no se
-// inyectan al modelo; mcp_search consulta el catálogo cacheado y mcp_call valida y despacha la
-// herramienta real con el mismo gating que una llamada directa.
-
 const MCP_SEARCH = 'mcp_search';
 const MCP_CALL = 'mcp_call';
 const META = new Set([MCP_SEARCH, MCP_CALL]);
@@ -149,7 +145,6 @@ function same(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-// Validación JSON Schema acotada a las palabras clave estructurales; el servidor MCP valida el resto.
 function validate(schema, value, at = 'args') {
   if (!schema || typeof schema !== 'object') return null;
   const actual = typeOf(value);
@@ -221,7 +216,6 @@ function resolveCall(specs, args) {
   return { spec: matches[0], args: callArgs };
 }
 
-// Origen del resultado: el servidor de la llamada, o el pedido a mcp_search («catalogo» si buscó en todos).
 function origin(args) {
   const server = typeof args?.server === 'string' && args.server.trim() ? args.server.trim() : 'catalogo';
   return `mcp:${server}`;

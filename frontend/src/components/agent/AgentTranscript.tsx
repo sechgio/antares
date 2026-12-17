@@ -47,7 +47,6 @@ function useFirstShownTurn(sessionId: string, transcript: ReturnType<typeof useA
   const firstShown = showAll ? 0 : Math.max(0, turns.length - paintTurns);
   useEffect(() => {
     if (!hasTurns || !showsContent) return;
-    // El navegador pinta los turnos recientes entre estos dos callbacks.
     let finalFrame: number | undefined;
     const firstFrame = requestAnimationFrame(() => {
       finalFrame = requestAnimationFrame(() => startTransition(() => setCompleteSession(sessionId)));
@@ -102,8 +101,6 @@ function TranscriptCredentials({
   );
 }
 
-// Al abrir otra conversación o cargar historial, los turnos ya existentes aparecen asentados:
-// solo lo que llega después anima su entrada.
 function finishEntrances(list: HTMLElement | null) {
   if (typeof list?.getAnimations !== 'function') return;
   for (const animation of list.getAnimations({ subtree: true })) {
@@ -232,8 +229,7 @@ export function AgentTranscript({
   useLayoutEffect(() => {
     finishEntrances(listRef.current);
   }, [sessionId, loaded, earlier, firstEntry, listRef]);
-  // La conversación nueva entra con un fundido corto en vez de sustituir a la anterior de golpe.
-  // WAAPI con opacity/transform: corre en el compositor aunque el hilo principal siga montando turnos.
+  // @external(WAAPI) Las animaciones de opacity y transform pueden continuar en el compositor mientras el hilo principal está ocupado.
   const fadedSession = useRef(sessionId);
   useLayoutEffect(() => {
     const list = listRef.current;

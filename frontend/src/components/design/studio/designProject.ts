@@ -21,7 +21,6 @@ export const DESIGN_PROJECT_TOOLS = [
   'design_board_screenshot',
   'design_board_measure',
 ];
-// Tools that deliver designs outside the project canvas: in a Design chat they only pull the agent off it.
 const OFF_CANVAS_TOOLS = new Set(['design_canvas_write', 'design_canvas_read', 'page_create']);
 
 export const PROJECT_KINDS = [

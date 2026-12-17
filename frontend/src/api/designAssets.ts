@@ -1,10 +1,5 @@
 import type { DesignCanvas } from './designApi';
 
-// The backend stores each canvas image once and writes img/<sha256>.<ext> in the
-// board html. The editor works with data: URIs, so this module translates at the
-// IPC edge: an image the backend already holds travels as its short reference,
-// and a reference coming back is resolved from this cache or fetched once.
-
 const DATA_IMAGE = /data:image\/(png|jpeg|gif|webp|avif|svg\+xml);base64,([A-Za-z0-9+/]+={0,2})/g;
 const ASSET_REF = /\bimg\/([0-9a-f]{64}\.(?:png|jpg|gif|webp|avif|svg))\b/g;
 const EXT: Record<string, string> = {

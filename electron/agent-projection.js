@@ -427,7 +427,6 @@ async function transcriptOrigin(conv, kind, ref) {
       try {
         if (JSON.parse(content)?.artifact?.id === ref) callId = message.toolCallId;
       } catch {
-        // The same tool result channel also carries ordinary text.
       }
     }
     cursor = page.next;

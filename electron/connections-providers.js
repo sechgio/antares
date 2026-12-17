@@ -10,7 +10,6 @@ function _mcpSpec(raw) {
   return { url: mcp.url, registration: mcp.registration === 'manual' ? 'manual' : 'dynamic' };
 }
 
-// De dónde salen las herramientas del agente y qué credenciales pide; null si la entrada no es válida.
 function _toolSource(raw, auth) {
   if (auth.type !== 'mcp_oauth') {
     if (typeof auth.authorize_url !== 'string' || typeof auth.token_url !== 'string') return null;
@@ -96,8 +95,6 @@ function getProvider(id) {
   return spec;
 }
 
-// Estado de conexión → vocabulario de salud compartido con los servidores MCP
-// (backend/core/integrations/connector_states.py).
 const CONNECTOR_HEALTH = {
   connecting: 'connecting',
   unconfigured: 'disconnected',

@@ -39,7 +39,7 @@ const destination = {
 const event = { task_id: 'origin', run_id: 'first', type: 'task_result_new' };
 
 async function main() {
-  // The grants backend requires canonical paths; TEMP may be a Windows short name.
+  // @external(Windows) TEMP may be a short path.
   const dir = mkdtempSync(path.join(realpathSync.native(tmpdir()), 'antares-task-event-'));
   try {
     const file = path.join(dir, 'report.txt');

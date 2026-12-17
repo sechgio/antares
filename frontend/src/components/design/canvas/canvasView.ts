@@ -29,7 +29,6 @@ export function canvasWheel(ed: CanvasEditor, e: WheelEvent, frame?: HTMLIFrameE
   }
 }
 
-/** Follows one pointer until release, even across iframes: captures it and turns off iframe hit-testing meanwhile. */
 export function trackPointer(
   ed: CanvasEditor,
   e: PointerEvent,
@@ -40,7 +39,6 @@ export function trackPointer(
   try {
     target.setPointerCapture(e.pointerId);
   } catch {
-    /* pointer already gone */
   }
   ed.view.classList.add('cv-tracking');
   const onMove = (m: PointerEvent) => {

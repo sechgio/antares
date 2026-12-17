@@ -5,14 +5,9 @@ import { CONTENT_GUTTER, MAX_PREVIEW_PAGES, pad, pageWidthCss } from './formatHe
 import { ensurePdfJs } from '../../lib/pdfjs';
 import Button from '@/components/ui/Button';
 
-// Upper bound on pixels per rendered page (≈ A4 at 4.9x) so high zoom stays
-// sharp without allocating huge canvases.
 const MAX_RENDER_PIXELS = 12_000_000;
 const DPR_CAP = 1.5;
-// Pages within one viewport above or below the visible area render ahead of time.
 const PREFETCH_MARGIN = '100% 0px';
-// Re-render only once zoom or panel width has settled, and only when the page
-// would otherwise be drawn noticeably blurrier than the screen can show.
 const RETARGET_DELAY_MS = 250;
 const UPSCALE_TOLERANCE = 0.9;
 
@@ -138,7 +133,6 @@ export default function PdfMultiViewer({
   const [renderKey, setRenderKey] = useState(0);
   const desdeRef = useRef(desde);
   desdeRef.current = desde;
-  // Zoom re-lays out every page; deferring it keeps the slider responsive.
   const deferredZoom = useDeferredValue(zoom);
 
   const nodesRef = useRef(new Map<number, HTMLElement>());
@@ -150,7 +144,6 @@ export default function PdfMultiViewer({
   const contentWidthRef = useRef(0);
   const prevZoomRef = useRef(deferredZoom);
 
-  // Keep the point at the center of the viewport in place while zooming.
   useLayoutEffect(() => {
     const prev = prevZoomRef.current;
     prevZoomRef.current = deferredZoom;
@@ -255,8 +248,6 @@ export default function PdfMultiViewer({
     let rafId = 0;
     let resolveFrame: (() => void) | null = null;
     let activeTask: RenderTask | null = null;
-    // Scale each page was last rendered at; a page re-renders when the current
-    // zoom and panel width need noticeably more pixels than it has.
     const renderedScale = new Map<number, number>();
     let pageSizes: Array<{ width: number; height: number }> = [];
     const firstNumber = desdeRef.current;
@@ -301,7 +292,6 @@ export default function PdfMultiViewer({
         for (let next = pickNext(); next !== null && !cancelled; next = pickNext()) {
           const pageNum = next;
           const scale = targetScale(pageNum);
-          // Sharpening a page that already shows an image happens silently.
           setRenderingPage(renderedScale.has(pageNum) ? 0 : pageNum);
           await nextFrame();
           if (cancelled) break;
@@ -347,8 +337,6 @@ export default function PdfMultiViewer({
       if (contentWidthRef.current === 0) {
         contentWidthRef.current = Math.max((containerRef.current?.clientWidth ?? 1100) - CONTENT_GUTTER, 200);
       }
-      // Visible pages keep the previous image until their replacement is ready;
-      // off-screen ones drop to a blank page so stale numbers never scroll into view.
       setSlots((prev) =>
         sizes.map((size, idx) => {
           const pageNum = idx + 1;

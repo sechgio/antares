@@ -100,7 +100,6 @@ async function pollSource(task, checkpoint, stillActive) {
       { cursor, account: key },
     );
   } catch (err) {
-    // Un fallo no confirma que el origen esté al día ni permite avanzar el cursor.
     if (stillActive()) await noteExternalIssue(id, trigger, err?.code === 'external_trigger_cursor_expired'
       ? COVERAGE_LOST : SOURCE_UNAVAILABLE).catch(() => {});
   }

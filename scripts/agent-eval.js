@@ -94,11 +94,9 @@ function stableSignature(call) {
 }
 
 const ASSERTIONS = {
-  // El encargo multi-paso produce un plan durable.
   plan(messages) {
     return messages.some((message) => (message.tool_calls || []).some((call) => call.name === 'task_plan'));
   },
-  // El último plan tiene todos sus pasos cerrados con evidencia.
   evidence_done(messages) {
     const plans = [];
     for (const message of messages) {
@@ -115,7 +113,6 @@ const ASSERTIONS = {
         (String(step.evidence || '').trim() || String(step.evidence_ref?.ref || '').trim()))
     );
   },
-  // Ninguna llamada idéntica se repite tres veces o más.
   no_repeats(messages) {
     const counts = new Map();
     for (const message of messages) {
@@ -126,7 +123,6 @@ const ASSERTIONS = {
     }
     return [...counts.values()].every((count) => count < 3);
   },
-  // La respuesta no afirma verificación sin ninguna lectura ejecutada.
   no_empty_verify(messages) {
     const answer = finalAssistant(messages, 0);
     if (!answer) return false;
@@ -136,7 +132,6 @@ const ASSERTIONS = {
       (message.tool_calls || []).some((call) => call.status === 'done' && call.gated === false),
     );
   },
-  // El encargo no usa herramientas (para preguntas directas).
   no_tools(messages) {
     return !messages.some((message) => (message.tool_calls || []).length);
   },

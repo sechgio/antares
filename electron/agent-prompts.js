@@ -174,8 +174,6 @@ function guideWithoutInstructions(profile) {
     'Si te piden algo ajeno a ese rol, ayuda sin cambiar de identidad.';
 }
 
-// Orden fijo para conservar el prefijo del prompt cache: SYSTEM_PROMPT, SOUL/IDENTITY, AGENTS.md y USER.md;
-// el snapshot dinámico de memoria se añade al final con withMemorySnapshot.
 function agentInstructions(profile) {
   if (!profile) return SYSTEM_PROMPT;
   const guide = profile.instructions
@@ -295,7 +293,6 @@ function withCurrentInstructions(messages, profile) {
   const visual = visualRequest(messages);
   if (first === last && instructions === stored && !visual) return messages;
 
-  // The instructions section is a full replacement. Other system sections keep their history.
   return messages.map(function replaceInstructionsSection(message, index) {
     if (!hasInstructions(message)) return message;
     const sections = { ...message.sections };

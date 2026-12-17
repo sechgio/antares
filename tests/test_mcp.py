@@ -535,7 +535,6 @@ def test_failed_server_backs_off_instead_of_hammering(mcp_root, monkeypatch):
     with pytest.raises(ValueError, match="caído"):
         mcp_servers.list_tools(server["id"])
     assert len(attempts) == 1
-    # La segunda lectura automática no reintenta: respeta el backoff.
     with pytest.raises(ValueError, match="caído"):
         mcp_servers.list_tools(server["id"])
     assert len(attempts) == 1, "el backoff evita martillear el servidor caído"
@@ -544,7 +543,6 @@ def test_failed_server_backs_off_instead_of_hammering(mcp_root, monkeypatch):
     assert entry["state"] == "degraded"
     assert entry["failures"] == 1
     assert entry["backoff_seconds"] > 0
-    # El reintento explícito (force) sí atraviesa el backoff y agrava la espera.
     with pytest.raises(ValueError, match="caído"):
         mcp_servers.list_tools(server["id"], force=True)
     assert len(attempts) == 2

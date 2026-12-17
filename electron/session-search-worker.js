@@ -190,7 +190,7 @@ function main() {
           if (Number.isInteger(ftsId)) ids.push(ftsId);
         }
         if (ids.length) {
-          // FTS5 ignora `rowid = ?` junto a MATCH. Una lista IN con nuestros ids sí filtra.
+          // @external(SQLite FTS5) FTS5 ignora `rowid = ?` junto a MATCH. Una lista IN con nuestros ids sí filtra.
           const sql = [
             "SELECT rowid AS id, snippet(m, 0, '**', '**', '…', 24) AS snip",
             `FROM m WHERE m MATCH ? AND rowid IN (${ids.join(',')})`,

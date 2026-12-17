@@ -29,7 +29,6 @@ const BOT_MASCOTS: Record<string, string> = Object.fromEntries(
     .map(([path, src]) => [path.slice(path.lastIndexOf('/') + 1, -'.webp'.length), src]),
 );
 export const BOT_MASCOT_IDS = Object.keys(BOT_MASCOTS).sort();
-// Sin elección, la mascota sale de las cuatro originales para que los agentes existentes no cambien de cara.
 const AUTO_MASCOTS = ['K2', 'N1', 'H1', 'G1'];
 
 export function botMascotFor(seed: string, mascot?: string): string {
