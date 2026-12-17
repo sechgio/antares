@@ -28,17 +28,18 @@ vi.mock('../components/agent', () => ({
   ),
 }));
 
-it('no hay tab de Conexiones y el agente abre la sección Proveedores de Ajustes', async () => {
+vi.mock('../components/design', () => import('../components/agent'));
+
+it.each(['Agent', 'Design'])('no hay tab de Conexiones y %s abre la sección Proveedores de Ajustes', async (tab) => {
   render(<App />);
   expect(screen.queryByRole('button', { name: 'Flujos' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Conexiones' })).not.toBeInTheDocument();
-  fireEvent.click(await findSidebarTab('Agent'));
-  fireEvent.click(screen.getAllByRole('button', { name: 'Agent' }).at(-1)!);
+  fireEvent.click(await findSidebarTab(tab));
   fireEvent.click(await screen.findByRole('button', { name: 'Configurar IA' }));
   await screen.findByText('Sección Proveedores');
 });
 
-it('abre el detalle del complemento desde Agentes y espera la acción del usuario', async () => {
+it.each(['Agent', 'Design'])('abre el detalle del complemento desde %s y espera la acción del usuario', async (tab) => {
   await import('../components/complementos/ComplementosView');
   const providers = vi.spyOn(connectionsApi, 'connectionsProviders').mockResolvedValue({
     providers: [{ id: 'google', provider: 'google', label: 'Google', description: '', docs: '', auth_type: 'oauth_pkce',
@@ -49,8 +50,7 @@ it('abre el detalle del complemento desde Agentes y espera la acción del usuari
   const connect = vi.spyOn(connectionsApi, 'connectionsConnect');
   try {
     render(<App />);
-    fireEvent.click(await findSidebarTab('Agent'));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Agent' }).at(-1)!);
+    fireEvent.click(await findSidebarTab(tab));
     fireEvent.click(await screen.findByRole('button', { name: 'Conectar Google' }));
     expect(await screen.findByLabelText('Detalle de Google')).toBeVisible();
     expect(connect).not.toHaveBeenCalled();

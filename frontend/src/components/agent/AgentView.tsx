@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { createPortal } from 'react-dom';
 import type { AgentDecisionTarget, AgentFilePreviewTarget, AgentInboxItem } from '../../api/agentApi';
 import { ArtifactPreviewContext, FileForwardContext, FilePreviewContext, type ArtifactPreviewTarget } from './filePreviewContext';
+import { MentionablesContext } from './agentMentions';
 import { revealTurn } from './revealTurn';
 import { PanelLeftClose, PanelLeftOpen, Settings2, X } from 'lucide-react';
 import {
@@ -161,7 +162,9 @@ export default function AgentView({
       return null;
     }
   }, [addToast]);
-  const sidebar = useAgentSidebar({ sessions, refreshSessions, addToast, confirm });
+  const agentTools = useAgentTools({ sessionId, addToast });
+  const transcript = useAgentTranscript({ sessionId, addToast, remember: !pinnedSessionId });
+  const sidebar = useAgentSidebar({ sessions, reading: transcript.messagesSessionId, refreshSessions, addToast, confirm });
   const {
     setSearchOpen,
     sessionSearchRef,
@@ -170,8 +173,6 @@ export default function AgentView({
     profiles,
     markRead,
   } = sidebar;
-  const agentTools = useAgentTools({ sessionId, addToast });
-  const transcript = useAgentTranscript({ sessionId, addToast, remember: !pinnedSessionId });
   const { needs_you, suggestions: inboxSuggestions, dismiss } = useAgentInbox();
   const [decisionFocus, setDecisionFocus] = useState<{ id: string } | null>(null);
   const chatDecisions = needs_you.filter((decision) => decision.session_id === sessionId);
@@ -569,6 +570,10 @@ export default function AgentView({
 
   const showHero = showConversationHero(sessionId, messagesSessionId, messages.length === 0, chatDecisions);
   const activeProfile = session?.profile ? (profiles.find((item) => item.id === session.profile?.id) ?? null) : null;
+  const mentionables = useMemo(
+    () => ({ profiles, connectors: suggestions.connectors }),
+    [profiles, suggestions.connectors],
+  );
   const agentIdentity = useMemo(
     () => (session
       ? { seed: session.profile?.id ?? session.id, name: session.profile?.name ?? 'Antares', color: activeProfile?.color, mascot: activeProfile?.mascot, isBot: !!session.profile }
@@ -657,6 +662,7 @@ export default function AgentView({
   };
 
   return (
+    <MentionablesContext.Provider value={mentionables}>
     <FilePreviewContext.Provider value={previewResource}>
     <ArtifactPreviewContext.Provider value={previewArtifact}>
     <FileForwardContext.Provider value={forwardResource}>
@@ -706,6 +712,7 @@ export default function AgentView({
             browserOpen={browserOpen}
             setBrowserOpen={setBrowserOpen}
             profiles={profiles}
+            sections={sidebar.sidebarPrefs.sections}
             renameSession={renameSession}
             removeSession={removeSession}
             addToast={addToast}
@@ -957,5 +964,6 @@ export default function AgentView({
     </FileForwardContext.Provider>
     </ArtifactPreviewContext.Provider>
     </FilePreviewContext.Provider>
+    </MentionablesContext.Provider>
   );
 }

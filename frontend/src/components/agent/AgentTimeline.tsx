@@ -12,6 +12,7 @@ import type { FileChange } from './diffLines';
 import CopyButton from './CopyButton';
 import { FileCard } from './ContextChips';
 import { FilePreviewContext } from './filePreviewContext';
+import { MentionablesContext, MentionText, profileName } from './agentMentions';
 import AgentFileCards from './AgentFileCards';
 import MessageMarkdown from './MessageMarkdown';
 import PanelRenderer, { type PanelRespond } from './PanelRenderer';
@@ -512,7 +513,7 @@ function UserBubble({ msg }: { msg: AgentMessage }) {
       {msg.content && <div className="flex w-full min-w-0 items-start justify-end gap-1">
         <CopyButton text={msg.content} label="Copiar mensaje" />
         <div className="agent-message-user min-w-0 max-w-[min(600px,88%)] rounded-2xl px-3 py-2 text-base leading-relaxed">
-          <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{msg.content}</p>
+          <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"><MentionText text={msg.content} /></p>
         </div>
       </div>}
     </div>
@@ -520,7 +521,7 @@ function UserBubble({ msg }: { msg: AgentMessage }) {
 }
 
 type ActivityEntry =
-  | { kind: 'reasoning'; key: string; text: string; ms?: number; streaming: boolean }
+  | { kind: 'reasoning'; key: string; text: string; ms?: number; streaming: boolean; label?: string }
   | { kind: 'note'; key: string; text: string }
   | { kind: 'call'; key: string; call: AgentToolCall }
   | { kind: 'panel'; key: string; panel: AgentPanel };
@@ -584,16 +585,36 @@ export function stepsSummary(calls: AgentToolCall[]): string {
   return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} y ${labels[labels.length - 1]}` : labels[0];
 }
 
-const NON_ACTIVITY_TOOLS = new Set(['task_plan', 'status_set']);
+const NON_ACTIVITY_TOOLS = new Set(['task_plan', 'status_set', 'task_reflect']);
+
+const REFLECTION_PARTS: [string, string][] = [
+  ['unexpected_outcome', 'Qué pasó'],
+  ['relevant_instructions', 'Qué pidió el usuario'],
+  ['analysis', 'Análisis'],
+  ['conclusion', 'Conclusión'],
+  ['next_step', 'Siguiente paso'],
+];
+
+function reflectionText(params: AgentToolCall['params']): string {
+  return REFLECTION_PARTS.flatMap(([field, title]) => {
+    const value = params[field];
+    return typeof value === 'string' && value.trim() ? [`**${title}.** ${value.trim()}`] : [];
+  }).join('\n\n');
+}
 
 function finishedActivityLabel(steps: string, duration?: number): string {
   return duration ? `${steps} · ${workDuration(duration)}` : steps;
 }
 
-function liveActivity(entries: ActivityEntry[], planStep: string | null, status: string | null): string {
+function liveActivity(
+  entries: ActivityEntry[],
+  planStep: string | null,
+  status: string | null,
+  agentName: (agent: string) => string | undefined,
+): string {
   const calls = entries.flatMap((entry) => (entry.kind === 'call' ? [entry.call] : []));
   const running = [...calls].reverse().find((call) => call.status === 'running');
-  if (running) return liveStatus(activityText(running), planStep, status);
+  if (running) return liveStatus(activityText(running, false, agentName), planStep, status);
   if (calls.some((call) => call.status === 'pending')) return 'Esperando tu aprobación';
   const thought = [...entries].reverse().find((entry) => entry.kind === 'reasoning' && entry.streaming);
   if (thought?.kind === 'reasoning') return thinkingPhrase(thought.key);
@@ -622,7 +643,7 @@ function ActivityItem({ entry, onUndo, view, hideReasoning = false }: {
   if (entry.kind === 'reasoning') {
     if (hideReasoning) return entry.streaming ? <ThinkingStatus seed={entry.key} /> : null;
     if (view === 'normal') return null;
-    return <Reasoning text={entry.text} streaming={entry.streaming} ms={entry.ms} defaultOpen />;
+    return <Reasoning text={entry.text} streaming={entry.streaming} ms={entry.ms} label={entry.label} defaultOpen />;
   }
   if (entry.kind === 'note') return <AssistantBubble text={entry.text} />;
   return (
@@ -648,6 +669,7 @@ function Activity({ entries, agent, working, answering, duration, startedAt, pla
 }) {
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const [showEarlier, setShowEarlier] = useState(false);
+  const { profiles } = useContext(MentionablesContext);
   const calls = entries.flatMap((entry) => (entry.kind === 'call' ? [entry.call] : []));
   const review = calls.filter((call) => call.status === 'failed' || call.status === 'interrupted').length;
   const notes = entries.filter((entry) => entry.kind === 'note');
@@ -670,7 +692,9 @@ function Activity({ entries, agent, working, answering, duration, startedAt, pla
   }
   const icons = [...new Set(calls.map((call) => (call.name === 'shell_run' ? Terminal : toolIcon(call.name))))].slice(0, 4);
   const steps = [stepsSummary(calls), notes.length > 0 ? count(notes.length, 'nota', 'notas') : ''].filter(Boolean).join(' · ');
-  const label = live ? liveActivity(entries, planStep, status) : finishedActivityLabel(steps, duration);
+  const label = live
+    ? liveActivity(entries, planStep, status, (agent) => profileName(agent, profiles))
+    : finishedActivityLabel(steps, duration);
   return (
     <div className="w-full space-y-1.5">
       {leadNote && <AssistantBubble text={leadNote.text} />}
@@ -912,6 +936,11 @@ function collectAssistantActivity({
     if (!compact && message.content?.trim() && message !== answer) entries.push({ kind: 'note', key: `note-${index}`, text: message.content });
     for (const call of message.tool_calls ?? []) {
       if ((call.name === 'task_plan' && call.status === 'done') || call.name === 'status_set') continue;
+      if (call.name === 'task_reflect') {
+        const text = reflectionText(call.params);
+        if (!compact && text) entries.push({ kind: 'reasoning', key: call.id, text, streaming: false, label: 'Reflexionó' });
+        continue;
+      }
       if (call.name === 'mail_draft' && call.status === 'done') {
         const draft = mailDraft(call.result);
         if (draft) { drafts.set(call.id, draft); continue; }
@@ -937,7 +966,7 @@ function TurnActivity({ messages, compact, entries, view, hideReasoning, ...acti
   const thought = entries.length === 1 && entries[0].kind === 'reasoning' ? entries[0] : null;
   if (thought) {
     if (hideReasoning || view === 'normal') return thought.streaming ? <ThinkingStatus seed={thought.key} /> : null;
-    return <Reasoning text={thought.text} streaming={thought.streaming} ms={thought.ms} defaultOpen />;
+    return <Reasoning text={thought.text} streaming={thought.streaming} ms={thought.ms} label={thought.label} defaultOpen />;
   }
   if (compact || entries.length === 0) return null;
   const turnCalls = messages.flatMap((message) => message.tool_calls ?? []);

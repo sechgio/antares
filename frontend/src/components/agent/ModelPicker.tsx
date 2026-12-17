@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Loader2, RefreshCw } from 'lucide-react';
 import { aiProvidersApi, type AiProviderSpec } from '../../api/aiProvidersApi';
@@ -31,7 +31,12 @@ interface MenuItem {
 }
 
 const MENU_HEIGHT = 420;
-const MENU_WIDTH = 260;
+const MENU_WIDTH = 300;
+
+function selectedModelLabel(provider: AiProviderSpec | undefined, model: string) {
+  if (provider?.custom && (!model || model === provider.default_model)) return provider.label || model;
+  return model;
+}
 
 export default function ModelPicker({ providers, value, onChange, disabled = false, className, label, placeholder }: ModelPickerProps) {
   const { isOpen, position, triggerRef, popupRef, open, close, updatePosition } = useAnchoredPopover({
@@ -51,7 +56,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
   const customs = useMemo(() => providers.filter((item) => item.custom), [providers]);
   const selectedProvider = providers.find((item) => item.id === value.provider);
   const currentProvider = standard.find((item) => item.id === value.provider) ?? standard[0];
-  const defaultProvider = selectedProvider ?? currentProvider;
+  const defaultProvider = selectedProvider?.custom ? currentProvider : selectedProvider ?? currentProvider;
 
   const load = useCallback(async (id: string) => {
     setModels((prev) => ({ ...prev, [id]: { loading: true, models: prev[id]?.models ?? [], error: null } }));
@@ -100,19 +105,22 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
       }
       return { id: item.id, label: item.label, state, entries, custom: false };
     });
-    const customEntries: MenuItem[] = customs.flatMap((item) => [
-      { provider: item.id, model: item.default_model, label: item.label, detail: item.default_model },
-      ...[...new Set(models[item.id]?.models ?? [])].filter((model) => model !== item.default_model)
-        .map((model) => ({ provider: item.id, model, label: model, detail: item.label })),
-    ]).filter((entry) => !needle || entry.label.toLowerCase().includes(needle) || entry.model.toLowerCase().includes(needle));
-    const customLoading = customs.some((item) => models[item.id]?.loading);
-    return customs.length
-      ? [...listed, { id: 'custom', label: 'Personalizados', state: { loading: customLoading, models: customEntries.map((entry) => entry.model), error: null }, entries: customEntries, custom: true }]
-      : listed;
+    const matchesNeedle = (entry: MenuItem) => !needle || entry.label.toLowerCase().includes(needle) || entry.model.toLowerCase().includes(needle);
+    const configured: MenuItem[] = customs
+      .map((item) => ({
+        provider: item.id,
+        model: item.default_model,
+        label: item.label,
+        detail: item.label === item.default_model ? undefined : item.default_model,
+      }))
+      .filter(matchesNeedle);
+    const customGroup = { id: 'custom', label: 'Personalizados', state: { loading: false, models: [], error: null }, entries: configured, custom: true };
+    return configured.length ? [...listed, customGroup] : listed;
   }, [standard, customs, models, term, currentProvider?.id]);
   const items = useMemo(() => groups.flatMap((group) => group.entries), [groups]);
-  const loading = groups.some((group) => group.state.loading);
-  const selectedIndex = items.findIndex((item) => item.provider === value.provider && item.model === value.model);
+  const loading = standard.some((item) => models[item.id]?.loading ?? true);
+  const isSelected = (item: MenuItem) => item.provider === value.provider && item.model === value.model;
+  const selectedIndex = items.findIndex(isSelected);
 
   useEffect(() => {
     if (isOpen) updatePosition();
@@ -164,8 +172,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
     );
   }
 
-  const modelLabel = (selectedProvider?.custom && (!value.model || value.model === selectedProvider.default_model) && selectedProvider.label)
-    || value.model || placeholder || currentProvider?.default_model || 'Elegir modelo';
+  const modelLabel = selectedModelLabel(selectedProvider, value.model) || placeholder || currentProvider?.default_model || 'Elegir modelo';
   let index = -1;
 
   return (
@@ -195,7 +202,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
           ref={popupRef}
           role="dialog"
           aria-label="Modelos disponibles"
-          className="agent-popover-in agent-model-menu fixed z-menu-raised flex flex-col overflow-hidden rounded-2xl border p-1.5 shadow-md"
+          className="agent-popover-in agent-model-menu fixed z-menu-raised flex flex-col overflow-hidden rounded-xl border p-1 shadow-md"
           style={{
             top: position?.top ?? -9999,
             left: position?.left ?? -9999,
@@ -219,13 +226,13 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
               && !triggerRef.current?.contains(event.relatedTarget)) close();
           }}
         >
-          <div className="flex h-7 shrink-0 items-center gap-2 px-2">
+          <div className="mb-1 flex h-8 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-2 pb-1">
             <input
               ref={searchRef}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={handleSearchKey}
-              placeholder="Seleccionar modelo"
+              placeholder="Buscar modelo"
               spellCheck={false}
               aria-label="Buscar modelo"
               role="combobox"
@@ -245,93 +252,73 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
               aria-label={`Usar modelo predeterminado de ${defaultProvider.label}`}
               title={defaultProvider.default_model}
               onClick={() => choose(defaultProvider.id, defaultProvider.default_model)}
-              className="mb-1 rounded-xl px-2 py-1.5 text-left hover:bg-[var(--bg-input)]"
+              className="flex items-baseline gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-[var(--bg-input)]"
             >
-              <span className="block text-base text-[var(--text-primary)]">Predeterminado</span>
-              <span className="block truncate text-sm text-[var(--text-secondary)]">Modelo recomendado de {defaultProvider.label}</span>
+              <span className="shrink-0 text-[var(--text-primary)]">Predeterminado</span>
+              <span className="min-w-0 truncate text-xs text-[var(--text-muted)]">{defaultProvider.default_model}</span>
             </Button>
           )}
 
           <div role="listbox" id={listId} aria-label="Modelos" aria-busy={loading} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-            {groups.map(({ id, label, state, entries, custom }, groupIndex) => (
-              <Fragment key={id}>
-                {groupIndex > 0 && <div role="separator" className="my-1 h-px bg-[var(--border-subtle)]" />}
-                <div role="group" aria-label={label}>
-                  {(groups.length > 1 || custom) && <p className="px-2 py-1.5 text-sm text-[var(--text-muted)]">{label}</p>}
-                  {state.loading && state.models.length === 0 && (
-                    <div className="space-y-1 px-2 pb-1" aria-hidden="true">
-                      {[0, 1].map((row) => (
-                        <div key={row} className="h-5 animate-pulse rounded-sm bg-[var(--bg-input)]" style={{ opacity: 1 - row * 0.3 }} />
-                      ))}
-                    </div>
-                  )}
-                  {entries.map((item) => {
-                    index += 1;
-                    const itemIndex = index;
-                    const selected = value.provider === item.provider && value.model === item.model;
-                    return (
-                      <button
-                        key={`${item.provider}:${item.model}:${item.label}`}
-                        type="button"
-                        role="option"
-                        id={`${listId}-${itemIndex}`}
-                        aria-selected={selected}
-                        tabIndex={-1}
-                        onMouseMove={() => setHighlighted(itemIndex)}
-                        onClick={() => choose(item.provider, item.model)}
-                        className={`relative flex w-full cursor-default select-none items-center rounded-xl py-1.5 pl-2 pr-8 text-left text-base font-normal text-[var(--text-primary)] outline-none ${
-                          itemIndex === highlighted ? 'bg-[var(--bg-input)]' : ''
-                        }`}
-                      >
-                        <span className="min-w-0">
-                          <span className="block truncate">{item.label}</span>
-                          {item.detail && <span className="block truncate text-sm text-[var(--text-secondary)]">{item.detail}</span>}
-                        </span>
-                        {selected && <Check size={14} className="absolute right-2 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />}
-                      </button>
-                    );
-                  })}
-                  {!custom && !state.loading && entries.length === 0 && (
-                    <p className="px-2 pb-1.5 text-sm leading-relaxed text-[var(--text-muted)]">
-                      {state.error
-                        ? state.error
-                        : state.models.length === 0
-                          ? 'Escribe el nombre exacto del modelo.'
-                          : 'Sin coincidencias.'}
-                    </p>
-                  )}
-                  {state.error && entries.length > 0 && (
-                    <p className="px-2 pb-1.5 text-xs leading-relaxed text-[var(--text-muted)]">{state.error}</p>
-                  )}
-                  {custom && customs.map((item) => {
-                    const fetched = models[item.id];
-                    return (
-                      <Fragment key={item.id}>
-                        <button
-                          type="button"
-                          onClick={() => void load(item.id)}
-                          disabled={fetched?.loading}
-                          aria-label={`Buscar modelos activos de ${item.label}`}
-                          className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-sm text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:opacity-60"
-                        >
-                          {fetched?.loading ? <Loader2 size={12} className="shrink-0 animate-spin" /> : <RefreshCw size={12} className="shrink-0" />}
-                          <span className="truncate">{customs.length > 1 ? `Buscar modelos activos · ${item.label}` : 'Buscar modelos activos'}</span>
-                        </button>
-                        {fetched?.error && <p className="px-2 pb-1.5 text-xs leading-relaxed text-[var(--text-muted)]">{fetched.error}</p>}
-                      </Fragment>
-                    );
-                  })}
-                  {state.error && (
+            {groups.map(({ id, label, state, entries, custom }) => (
+              <div key={id} role="group" aria-label={label} className="pt-1.5 first:pt-0">
+                {(groups.length > 1 || custom) && (
+                  <p className="truncate px-2 pb-0.5 pt-1 text-xs font-medium text-[var(--text-muted)]">{label}</p>
+                )}
+                {state.loading && state.models.length === 0 && (
+                  <div className="space-y-1 px-2 py-1" aria-hidden="true">
+                    {[0, 1].map((row) => (
+                      <div key={row} className="h-4 animate-pulse rounded-sm bg-[var(--bg-input)]" style={{ opacity: 1 - row * 0.3 }} />
+                    ))}
+                  </div>
+                )}
+                {entries.map((item) => {
+                  index += 1;
+                  const itemIndex = index;
+                  const selected = isSelected(item);
+                  return (
                     <button
+                      key={`${item.provider}:${item.model}:${item.label}`}
                       type="button"
-                      onClick={() => void load(id)}
-                      className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                      role="option"
+                      id={`${listId}-${itemIndex}`}
+                      aria-selected={selected}
+                      tabIndex={-1}
+                      title={item.detail ? `${item.label} · ${item.detail}` : item.label}
+                      onMouseMove={() => setHighlighted(itemIndex)}
+                      onClick={() => choose(item.provider, item.model)}
+                      className={`relative flex w-full cursor-default select-none items-baseline gap-2 rounded-lg py-1.5 pl-2 pr-7 text-left text-sm font-normal text-[var(--text-primary)] outline-none ${
+                        itemIndex === highlighted ? 'bg-[var(--bg-input)]' : ''
+                      }`}
                     >
-                      <RefreshCw size={12} /> Reintentar
+                      <span className="min-w-0 shrink truncate">{item.label}</span>
+                      {item.detail && <span className="min-w-0 flex-1 truncate text-xs text-[var(--text-muted)]">{item.detail}</span>}
+                      {selected && <Check size={14} className="absolute right-2 top-1/2 shrink-0 -translate-y-1/2 text-[var(--text-secondary)]" aria-hidden="true" />}
                     </button>
-                  )}
-                </div>
-              </Fragment>
+                  );
+                })}
+                {!custom && !state.loading && entries.length === 0 && (
+                  <p className="px-2 py-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                    {state.error
+                      ? state.error
+                      : state.models.length === 0
+                        ? 'Escribe el nombre exacto del modelo.'
+                        : 'Sin coincidencias.'}
+                  </p>
+                )}
+                {!custom && state.error && entries.length > 0 && (
+                  <p className="px-2 py-1 text-xs leading-relaxed text-[var(--text-muted)]">{state.error}</p>
+                )}
+                {!custom && state.error && (
+                  <button
+                    type="button"
+                    onClick={() => void load(id)}
+                    className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                  >
+                    <RefreshCw size={12} /> Reintentar
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         </div>,

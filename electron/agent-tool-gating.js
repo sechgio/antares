@@ -247,7 +247,7 @@ async function guardWorkAdmission(session, call, spec, context) {
     return gateBlock({ block: 'La mención identifica un Bot. Para asignarle un paso usa el selector del plan.' });
   const trialRead =
     (spec.kind === 'backend' && spec.delegable === true && !spec.gated) ||
-    ['task_plan', 'status_set', 'task_report'].includes(call.name);
+    ['task_plan', 'status_set', 'task_reflect', 'task_report'].includes(call.name);
   if (!trialRead) {
     const { harness, TasksDoc } = shared.state;
     const tasks = (await harness.snapshot(TasksDoc, context))?.tasks || {};
@@ -286,7 +286,8 @@ function guardRepetition(admitted, api) {
     return {
       block:
         `Las últimas ${MAX_RECOVERABLE_FAILURES} recuperaciones de ${call.name} no resolvieron el fallo. No la repitas: ` +
-        'diagnostica la causa con otra herramienta, cambia de enfoque o informa al usuario de qué te bloquea.',
+        'analiza lo ocurrido con task_reflect y luego diagnostica la causa con otra herramienta, cambia de enfoque ' +
+        'o informa al usuario de qué te bloquea.',
     };
   }
   if (repeated.count >= MAX_REPEATS && !repeated.exempt) {
@@ -303,7 +304,7 @@ function guardRepetition(admitted, api) {
     return {
       block:
         `Las últimas ${MAX_REPEATS} llamadas a ${call.name} fallaron por la misma causa aunque cambiaste los argumentos ` +
-        `(«${failing.message}»). No la repitas: diagnostica la causa con otra herramienta, cambia de enfoque ` +
+        `(«${failing.message}»). No la repitas: analiza lo ocurrido con task_reflect, diagnostica la causa con otra herramienta, cambia de enfoque ` +
         'o informa al usuario de qué te bloquea, qué comprobaste y qué necesitas.',
     };
   }

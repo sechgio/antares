@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { useKeyboardShortcut } from '@/hooks/useKeyboardShortcut';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DesignCanvas } from '@/api/designApi';
 import DesignApp from './DesignApp';
@@ -123,6 +124,22 @@ describe('DesignApp', () => {
     expect(await screen.findByTestId('agent-chat')).toHaveAttribute('data-session', 's9');
     await waitFor(() => expect(agent.agentToolsList).toHaveBeenCalledWith('s9'));
     expect(agent.agentToolsSet).not.toHaveBeenCalled();
+  });
+
+  it('reserva Ctrl+0 para el zoom solo en la pestaña Lienzo', async () => {
+    designApi.designCanvasList.mockResolvedValue({ canvases: [{ id: 'c1', name: 'Recetas', boardCount: 1 }] });
+    designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 's9' }) });
+    agent.agentSessionsList.mockResolvedValue({ sessions: [{ id: 's9' }] });
+    const openReports = vi.fn();
+    renderHook(() => useKeyboardShortcut('0', openReports, { ctrl: true }));
+    render(<DesignApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir Recetas' }));
+    const files = await screen.findByRole('tab', { name: /Archivos de diseño/ });
+    fireEvent.keyDown(document.body, { key: '0', ctrlKey: true });
+    expect(openReports).not.toHaveBeenCalled();
+    fireEvent.click(files);
+    fireEvent.keyDown(document.body, { key: '0', ctrlKey: true });
+    expect(openReports).toHaveBeenCalledOnce();
   });
 
   it('abre un proyecto reciente, enseña sus archivos y se actualiza cuando el agente lo cambia', async () => {

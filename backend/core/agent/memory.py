@@ -11,6 +11,7 @@ import time
 import unicodedata
 import uuid
 from datetime import date, timedelta
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -20,14 +21,15 @@ from backend.utils.atomic_write import atomic_write_json
 from backend.utils.validators import sanitizar_nombre
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from backend.core.agent.agent import AgentStore
 
 LABELS = {"preference": "Preferencia", "fact": "Hecho", "journal": "Diario", "procedure": "Procedimiento",
           "rule": "Regla", "workstream": "Trabajo en curso", "entity": "Entidad"}
 TYPED_KINDS = ("rule", "workstream", "entity")
-WORKSTREAM_STATUSES = ("activo", "pausado", "hecho")
+WORKSTREAM_STATUSES = ("activo", "necesita_usuario", "pausado", "hecho")
+OPEN_WORKSTREAMS = ("necesita_usuario", "activo")
 ENTITY_TYPES = ("persona", "obra", "ot", "nis")
 MAX_ALIASES = 12
 MAX_ITEMS = 300
@@ -106,13 +108,16 @@ TOOL_SPECS: list[JsonObject] = [
         "name": "memory_remember", "module": "agent", "gated": False,
         "description": (
             "Memoria · guarda lo indicado por el usuario. rule requiere confirmación; workstream requiere status; "
-            "activo requiere next_step; entity requiere entity_type. Nunca guardes secretos"
+            "activo requiere next_step; necesita_usuario requiere needs (qué falta que aporte el usuario); "
+            "entity requiere entity_type. Nunca guardes secretos"
         ),
         "inputSchema": {"type": "object", "properties": {
             "kind": {"type": "string", "enum": ["preference", "fact", "journal", *TYPED_KINDS]},
             "title": {"type": "string", "maxLength": MAX_TITLE}, "content": _TEXT,
             "status": {"type": "string", "enum": list(WORKSTREAM_STATUSES)},
             "next_step": {"type": "string", "maxLength": 300},
+            "needs": {"type": "string", "maxLength": 300,
+                      "description": "Qué debe aportar o decidir el usuario para seguir"},
             "entity_type": {"type": "string", "enum": list(ENTITY_TYPES)},
             "aliases": {"type": "array", "maxItems": MAX_ALIASES, "items": {"type": "string", "maxLength": MAX_TITLE}},
             "date": {"type": "string", "pattern": _DATE_RE.pattern,
@@ -173,7 +178,8 @@ def _words(text: str) -> set[str]:
 
 
 def _fingerprints(version: JsonObject) -> set[str]:
-    texts = (str(version.get("content") or version.get("when") or ""), str(version.get("next_step", "")))
+    texts = (str(version.get("content") or version.get("when") or ""), str(version.get("next_step", "")),
+             str(version.get("needs", "")))
     codes = re.findall(r"\b[a-zA-Z0-9]+(?:[-_/][a-zA-Z0-9]+)*\b", " ".join(texts))
     keys = {*map(_key, texts), *(_key(code) for code in codes if re.search("[0-9]", code) and len(code) >= 4)}
     return {f"{len(key.split())}:{hashlib.sha256(key.encode()).hexdigest()}" for key in keys if len(key) >= 3}
@@ -214,14 +220,22 @@ def _rule_line(view: JsonObject) -> str:
     return _memory_line(f"- Regla: {view['title']} — {view['content']}")
 
 
+def _workstream_step(status: str, step: object) -> str:
+    if status != "activo" and isinstance(step, str) and not step.strip():
+        return ""
+    return _clean(step, "el siguiente paso (next_step)", 300)
+
+
 def _typed_data(kind: str, data: JsonObject, params: JsonObject) -> None:
     if kind == "workstream":
         status = params.get("workstream_status", data.get("workstream_status"))
         if status not in WORKSTREAM_STATUSES:
-            raise ValueError('Para workstream indica status: "activo", "pausado" o "hecho"')
+            raise ValueError('Para workstream indica status: "activo", "necesita_usuario", "pausado" o "hecho"')
         step = params.get("next_step", data.get("next_step", ""))
-        data["next_step"] = ("" if status != "activo" and isinstance(step, str) and not step.strip()
-                             else _clean(step, "el siguiente paso (next_step)", 300))
+        data["next_step"] = _workstream_step(status, step)
+        needs = params.get("needs", data.get("needs", ""))
+        data["needs"] = (_clean(needs, "qué necesita del usuario (needs)", 300) if status == "necesita_usuario"
+                         else "")
         data["workstream_status"] = status
     elif kind == "entity":
         entity_type = str(params.get("entity_type", data.get("entity_type", ""))).strip().lower()
@@ -235,7 +249,9 @@ def _typed_data(kind: str, data: JsonObject, params: JsonObject) -> None:
 
 
 def _typed_search_text(view: JsonObject) -> str:
-    return " ".join([str(view.get("entity_type") or view.get("next_step") or ""), *(view.get("aliases") or [])])
+    if view["kind"] == "workstream":
+        return f"{view.get('next_step', '')} {view.get('needs', '')}".strip()
+    return " ".join([str(view.get("entity_type") or ""), *(view.get("aliases") or [])])
 
 
 def _provider(tool: str) -> str | None:
@@ -287,42 +303,34 @@ def _item_decay(view: JsonObject) -> float:
     return 1.0
 
 
-def _similarity(first: str, second: str) -> float:
-    left, right = _words(first), _words(second)
+def _similarity(left: set[str], right: set[str]) -> float:
     if not left or not right:
         return 0.0
-    return len(left & right) / len(left | right)
+    common = len(left & right)
+    return common / (len(left) + len(right) - common)
 
 
-def _mmr_order(chosen: list[tuple[float, JsonObject]]) -> list[tuple[float, JsonObject]]:
+def _mmr_order(chosen: list[tuple[float, JsonObject]]) -> Iterator[tuple[float, JsonObject]]:
     if len(chosen) <= 1:
-        return list(chosen)
+        yield from chosen
+        return
     peak = max(max(score, 0.0) for score, _ in chosen) or 1.0
-    remaining = list(chosen)
-    ordered: list[tuple[float, JsonObject]] = []
+    words = [_words(" ".join(str(view.get(k) or "") for k in ("title", "content", "when"))) for _, view in chosen]
+    remaining = list(range(len(chosen)))
+    closest = [0.0] * len(chosen)
+
+    def mmr(index: int) -> tuple[float, float, int]:
+        score, view = chosen[index]
+        normalized = max(0.0, score) / peak
+        return (MMR_LAMBDA * normalized - (1 - MMR_LAMBDA) * closest[index], score, int(view.get("updated_at") or 0))
+
     while remaining:
-        def mmr(entry: tuple[float, JsonObject]) -> tuple[float, float, int]:
-            score, view = entry
-            normalized = max(0.0, score) / peak
-            text = " ".join(str(view.get(k) or "") for k in ("title", "content", "when"))
-            similarity = max(
-                (_similarity(text, " ".join(str(other.get(k) or "") for k in ("title", "content", "when")))
-                 for _, other in ordered),
-                default=0.0,
-            )
-            return (MMR_LAMBDA * normalized - (1 - MMR_LAMBDA) * similarity, score, int(view.get("updated_at") or 0))
         best = max(remaining, key=mmr)
         remaining.remove(best)
-        if ordered:
-            text = " ".join(str(best[1].get(k) or "") for k in ("title", "content", "when"))
-            near_duplicate = any(
-                _similarity(text, " ".join(str(other.get(k) or "") for k in ("title", "content", "when"))) >= 0.82
-                for _, other in ordered
-            )
-            if near_duplicate:
-                continue
-        ordered.append(best)
-    return ordered
+        yield chosen[best]
+        for index in remaining:
+            closest[index] = max(closest[index], _similarity(words[index], words[best]))
+        remaining = [index for index in remaining if closest[index] < 0.82]
 
 
 def _signature(text: str) -> frozenset[str]:
@@ -455,6 +463,7 @@ class MemoryStore:
         self._work_sessions: dict[str, set[str]] = {}
         self._capture: dict[str, int] = {str(k): int(v) for k, v in dict(data.get("capture") or {}).items()}
         self._forgotten: set[str] = set(data.get("forgotten", []))
+        self._version_fingerprints: dict[tuple[str, int], set[str]] = {}
         self.revision = int(data.get("revision") or 0)
         self._index = MemoryIndex(base_dir / "memory_index.sqlite")
 
@@ -478,6 +487,7 @@ class MemoryStore:
                                      **({"capture": self._capture} if self._capture else {})})
         self.revision = revision
         if refresh_snapshot:
+            self._version_fingerprints.clear()
             self._index.sync(self._docs())
 
     def _docs(self) -> dict[str, Doc]:
@@ -640,6 +650,8 @@ class MemoryStore:
     def _consulted_text(version: JsonObject, ref: JsonObject) -> str:
         if ref["via"] == "context" and version.get("workstream_status") == "activo":
             return str(version["next_step"])
+        if ref["via"] == "context" and version.get("workstream_status") == "necesita_usuario":
+            return str(version.get("needs", ""))
         return str(version.get("content", version.get("when", "")))
 
     def share(self, item_id: str, version: int, profile_ids: list[str]) -> JsonObject:
@@ -749,7 +761,7 @@ class MemoryStore:
             return "promoted", item
         expired = self._expired(match)
         if (match.get("profile_id") != profile_id or match["status"] != "active"
-                or match["versions"][-1]["source"]["kind"] == "user" or not (update or expired)):
+                or self._user_confirmed(match) or not (update or expired)):
             return "deduplicated", match
         changed = _key(content) != _key(str(self._view(match).get("content") or ""))
         if not changed and not expired and (update or match.get("expires_at") == expires_at):
@@ -789,7 +801,8 @@ class MemoryStore:
         source = self._cited_source({"kind": "agent", "session_id": session_id}, {"message_id": message_id})
         data = {"content": content}
         if kind == "workstream":
-            _typed_data(kind, data, {"workstream_status": params.get("status"), "next_step": params.get("next_step", "")})
+            _typed_data(kind, data, {"workstream_status": params.get("status"), "next_step": params.get("next_step", ""),
+                                     "needs": params.get("needs", "")})
         elif kind == "entity":
             _typed_data(kind, data, params)
         if journal_date:
@@ -1320,7 +1333,10 @@ class MemoryStore:
         for item_id, item in self._items.items():
             for version in item["versions"]:
                 target = current if item_id in allowed and version["version"] == item["version"] else blocked
-                target.update(_fingerprints(version))
+                key = (item_id, version["version"])
+                if key not in self._version_fingerprints:
+                    self._version_fingerprints[key] = _fingerprints(version)
+                target.update(self._version_fingerprints[key])
         return sorted(blocked - current)
 
     def search(self, query: str, limit: int = 10, *, session_id: str | None = None,
@@ -1405,7 +1421,7 @@ class MemoryStore:
                 if item.get("confidence") == "confirmed":
                     rules.append(view)
                 continue
-            if item["kind"] == "workstream" and view.get("workstream_status") == "activo":
+            if item["kind"] == "workstream" and view.get("workstream_status") in OPEN_WORKSTREAMS:
                 workstreams.append(view)
                 continue
             if item["kind"] == "procedure":
@@ -1495,28 +1511,30 @@ class MemoryStore:
                 score *= _item_decay(view)
                 if score:
                     chosen.append((score, view))
-            chosen = [(0.0, view) for view in essential] + _mmr_order(chosen)
             sections = [RULES_HEADER, *(_rule_line(view) for view in rules)] if rules else []
             used = [str(view["id"]) for view in rules]
             if workstreams:
                 summary = ["Trabajos en curso activos (datos de referencia):"]
                 size = len(summary[0]) + 1
-                for view in sorted(workstreams, key=lambda view: -int(view["updated_at"])):
-                    line = _memory_line(f"- {view['title']} — Siguiente paso: {view['next_step']}")
+                for view in sorted(workstreams, key=lambda view: (
+                        OPEN_WORKSTREAMS.index(view["workstream_status"]), -int(view["updated_at"]))):
+                    detail = self._consulted_text(view, {"via": "context"})
+                    label = "Necesita del usuario" if view["workstream_status"] == "necesita_usuario" else "Siguiente paso"
+                    line = _memory_line(f"- {view['title']} — {label}: {detail}")
                     if size + len(line) + 1 > WORKSTREAM_CHARS:
                         continue
                     size += len(line) + 1
                     summary.append(line)
                     used.append(str(view["id"]))
+                    if words & _words(f"{view['title']} {detail}"):
+                        matching.add(str(view["id"]))
                 sections.extend(summary)
             lines: list[str] = []
             size = sum(len(line) + 1 for line in sections)
             user_size = 0
             agent_size = 0
             ranked_used = 0
-            for _, view in chosen:
-                if not view.get("essential") and ranked_used >= CONTEXT_ITEMS:
-                    break
+            for view in chain(essential, (item for _, item in _mmr_order(chosen))):
                 if view["kind"] == "procedure":
                     steps = "; ".join(f"{n}. {s['tool']} — {s['purpose']}" for n, s in enumerate(view["steps"], 1))
                     line = f"- Procedimiento «{view['title']}» (v{view['version']}, id {view['id']}). Cuándo: {view['when']}. Pasos: {steps}"
@@ -1550,6 +1568,8 @@ class MemoryStore:
                     agent_size += len(line)
                 else:
                     user_size += len(line)
+                if ranked_used >= CONTEXT_ITEMS:
+                    break
             self._record_context_use(session_id, used)
             if used or suspended or binding_changed:
                 self._write(refresh_snapshot=suspended)

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { Suspense, lazy, startTransition, useCallback, useEffect, useOptimistic, useState, type ComponentType, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from '../../i18n';
 import {
@@ -185,18 +185,15 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
   const [expanded, setExpanded] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [browsed, setBrowsed] = useState<{ tab: TabId; group: string } | null>(null);
-  const [pendingTab, setPendingTab] = useState<TabId | null>(null);
-  useEffect(() => {
-    setPendingTab((pending) => (pending === activeTab ? null : pending));
-  }, [activeTab]);
-  const highlightedTab = pendingTab ?? activeTab;
+  if (browsed && browsed.tab !== activeTab) setBrowsed(null);
+  const [highlightedTab, highlightTab] = useOptimistic(activeTab);
   const account = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
     positioner: placeBesideRail,
     stopEscapePropagation: true,
   });
 
   const activeGroupId = NAV_GROUPS.find((group) => group.tabs.includes(activeTab))?.id ?? NAV_GROUPS[0].id;
-  const shownGroupId = browsed?.tab === activeTab ? browsed.group : activeGroupId;
+  const shownGroupId = browsed?.group ?? activeGroupId;
   const shownGroup = NAV_GROUPS.find((group) => group.id === shownGroupId) ?? NAV_GROUPS[0];
 
   const { peeking, cancelPeekTimer, closePeek, schedulePeekClose, peekGroup } = useSidebarPeek(
@@ -222,8 +219,10 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
 
   const openTab = (tabId: TabId) => {
     closePeek();
-    if (tabId !== activeTab) setPendingTab(tabId);
-    onTabChange(tabId);
+    startTransition(() => {
+      highlightTab(tabId);
+      onTabChange(tabId);
+    });
   };
 
   const handleSignOut = useCallback(async () => {

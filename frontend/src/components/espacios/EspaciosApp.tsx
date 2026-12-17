@@ -58,7 +58,7 @@ import { errorMessage } from '@/utils/errors';
 
 type CreateModal = 'espacio' | 'proyecto' | null;
 
-export default function EspaciosApp() {
+export default function EspaciosApp({ active }: { active?: boolean }) {
   const { user } = useAuth();
   const { confirm } = useDialog();
   const { addToast } = useToast();
@@ -549,14 +549,13 @@ export default function EspaciosApp() {
     scheduleDeleteWithUndo(snapshots);
   }, [sync.tareas, selectedIds, confirm, scheduleDeleteWithUndo]);
 
-  useEffect(() => {
+  useEffect(function bindProjectShortcuts() {
+    if (active === false || showMyTasks || !sync.activeProyecto || taskFormOpen || createModal) return;
     const views: VistaType[] = ['list', 'board', 'table', 'calendar', 'gantt'];
     const handler = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (!target || isEditableKeyboardTarget(target)) return;
-      if (taskFormOpen || createModal) return;
-      if (!sync.activeProyecto) return;
 
       if (e.key === 'n' || e.key === 'N') {
         e.preventDefault();
@@ -575,7 +574,7 @@ export default function EspaciosApp() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [sync.activeProyecto, taskFormOpen, createModal, openTaskForm, handleViewChange]);
+  }, [active, showMyTasks, sync.activeProyecto, taskFormOpen, createModal, openTaskForm, handleViewChange]);
 
   const handleCreate = useCallback(
     async (name: string) => {

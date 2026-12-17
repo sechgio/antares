@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import turnLog from '../../electron/turn-log.js';
 
-const { appendTurn, listTurns, noteDbOp, flushDbOps } = turnLog;
+const { appendTurn, appendTurnAsync, listTurns, noteDbOp, flushDbOps } = turnLog;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -46,6 +46,90 @@ function seed(entry, overrides = {}) {
     { logPath, ...overrides },
   );
 }
+
+describe('appendTurnAsync', () => {
+  it('agrupa las métricas pendientes con el turno solo si comparten archivo', async () => {
+    vi.stubEnv('TURN_LOG_PATH', logPath);
+    const spy = vi.spyOn(fs, 'writeFileSync');
+    const background = vi.spyOn(fs.promises, 'appendFile');
+    try {
+      noteDbOp('commit', 1);
+      await appendTurnAsync({ turn_id: 'a', status: 'ok' });
+      await flushDbOps();
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(background).not.toHaveBeenCalled();
+      expect(readLines().map((line) => JSON.parse(line))).toMatchObject([{ op: 'commit' }, { turn_id: 'a' }]);
+      const other = path.join(tmpDir, 'other', 'turns.jsonl');
+      noteDbOp('submit', 2);
+      await appendTurnAsync({ turn_id: 'b', status: 'ok' }, { logPath: other });
+      await flushDbOps();
+      expect(readLines(other)).toHaveLength(1);
+      expect(JSON.parse(readLines().at(-1)).op).toBe('submit');
+    } finally {
+      await flushDbOps();
+      spy.mockRestore();
+      background.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('espera la sincronización en disco y conserva el orden de rotación entre cierres', async () => {
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const sync = fs.fsync;
+    const spy = vi.spyOn(fs, 'fsync').mockImplementationOnce((fd, done) => {
+      started.resolve();
+      release.promise.then(() => sync(fd, done));
+    });
+    try {
+      const options = { logPath, maxMb: 0.0001 };
+      const first = appendTurnAsync({ turn_id: 'a', status: 'ok', input_summary: 'password=private' }, options);
+      const second = appendTurnAsync({ turn_id: 'b', status: 'ok' }, options);
+      await Promise.race([started.promise, first, second]);
+      const tick = new Promise((resolve) => setImmediate(() => resolve('pendiente')));
+      expect(await Promise.race([first, second, tick])).toBe('pendiente');
+      expect(readLines()[0]).not.toContain('private');
+      expect(spy).toHaveBeenCalledTimes(1);
+      release.resolve();
+      expect((await first).turn_id).toBe('a');
+      expect((await second).turn_id).toBe('b');
+      expect(JSON.parse(readLines()[0]).turn_id).toBe('b');
+      expect((await listTurns({}, options)).map((t) => t.turn_id).sort()).toEqual(['a', 'b']);
+    } finally {
+      release.resolve();
+      spy.mockRestore();
+      await flushDbOps();
+    }
+  });
+
+  it('solapa dos sincronizaciones sin alterar el orden ni propagar el fallo a otro turno', async () => {
+    const finishes = [];
+    const spy = vi.spyOn(fs, 'fsync').mockImplementation((fd, done) => finishes.push(done));
+    try {
+      const first = appendTurnAsync({ turn_id: 'a', status: 'ok' }, { logPath });
+      const second = appendTurnAsync({ turn_id: 'b', status: 'ok' }, { logPath });
+      const result = Promise.allSettled([first, second]);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(finishes).toHaveLength(2);
+      expect(readLines().map((line) => JSON.parse(line).turn_id)).toEqual(['a', 'b']);
+      finishes.pop()(null);
+      finishes.pop()(new Error('sync'));
+      expect(await result).toMatchObject([{ status: 'rejected' }, { status: 'fulfilled' }]);
+    } finally {
+      spy.mockRestore();
+      for (const done of finishes) done(null);
+      await flushDbOps();
+    }
+  });
+
+  it('propaga el fallo de escritura y recupera la cola para el siguiente turno', async () => {
+    const bad = appendTurnAsync({ turn_id: 'bad' }, { logPath: tmpDir });
+    const good = appendTurnAsync({ turn_id: 'good', status: 'ok' }, { logPath });
+    await expect(bad).rejects.toThrow();
+    await expect(good).resolves.toMatchObject({ turn_id: 'good' });
+    expect(readLines()).toHaveLength(1);
+  });
+});
 
 describe('appendTurn', () => {
   it('escribe una entrada estructurada como una línea JSONL', () => {

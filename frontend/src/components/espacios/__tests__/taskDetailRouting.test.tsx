@@ -74,6 +74,19 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('shared task detail routing', () => {
+  it('only switches project views by keyboard while Espacios is active', async () => {
+    const { rerender } = render(<EspaciosApp />);
+    const board = await screen.findByRole('button', { name: 'Vista board' });
+    fireEvent.keyDown(document.body, { key: '2' });
+    expect(board).toHaveAttribute('aria-pressed', 'true');
+    rerender(<EspaciosApp active={false} />);
+    fireEvent.keyDown(document.body, { key: '3' });
+    expect(board).toHaveAttribute('aria-pressed', 'true');
+    rerender(<EspaciosApp active />);
+    fireEvent.keyDown(document.body, { key: '3' });
+    expect(screen.getByRole('button', { name: 'Vista table' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('keeps a draft and shows a persistent retry action after a background load fails', async () => {
     const { rerender } = render(<EspaciosApp />);
     fireEvent.click(await screen.findByRole('button', { name: 'Abrir Informe' }));

@@ -100,6 +100,8 @@ def run(name: str, args: JsonObject, store: AgentStore, session_id: str, token: 
         return computer_desktop.run(name, args, root, token)
     if name in {"task_plan", "status_set"}:
         return _run_task_plan(name, args)
+    if name == "task_reflect":
+        return task_plan.reflect(args)
     if name == "drafts_list":
         return drafts.list_drafts(root)
     if name == "drafts_save":

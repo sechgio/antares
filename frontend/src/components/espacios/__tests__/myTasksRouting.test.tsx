@@ -66,6 +66,14 @@ vi.mock('../components/TaskActivityFeed', () => ({ default: () => <div>Actividad
 beforeEach(() => vi.clearAllMocks());
 
 describe('my tasks routing', () => {
+  it('does not intercept project shortcuts in Mis tareas', () => {
+    render(<EspaciosApp />);
+    expect(fireEvent.keyDown(document.body, { key: '2' })).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Mis tareas' }));
+    expect(fireEvent.keyDown(document.body, { key: '2' })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { key: 'n' })).toBe(true);
+  });
+
   it('opens and saves a global task through the same T02 drawer', async () => {
     render(<EspaciosApp />);
     fireEvent.click(screen.getByRole('button', { name: 'Mis tareas' }));

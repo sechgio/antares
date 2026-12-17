@@ -7,6 +7,7 @@ import { ApprovalCard, AssistantTurn, MessageRow, groupTurns, placeArtifacts, pl
 import { thinkingPhrase } from './statusPhrase';
 import { PlanCard } from './AgentPlanCard';
 import { FilePreviewContext } from './filePreviewContext';
+import { MentionablesContext } from './agentMentions';
 
 it('conserva los archivos junto al mensaje y abre su vista previa sin mostrar rutas internas', () => {
   const preview = vi.fn();
@@ -25,6 +26,17 @@ it('conserva los archivos junto al mensaje y abre su vista previa sin mostrar ru
   rerender(<MessageRow msg={{ role: 'user', content: 'Mensaje anterior sin adjuntos.', ts: 1 }} />);
   expect(screen.queryByLabelText('Archivos del mensaje')).toBeNull();
   expect(screen.getByText('Mensaje anterior sin adjuntos.')).toBeVisible();
+});
+
+it('muestra las menciones del mensaje enviado como chips con nombre en vez del id', () => {
+  const profile = { id: '364990fa188b', name: 'Revisor' } as never;
+  const connectors = [{ mention: 'drive', label: 'Google Drive', detail: '', brand: 'google' }];
+  const { container } = render(<MentionablesContext.Provider value={{ profiles: [profile], connectors }}><MessageRow msg={{
+    role: 'user', content: '@bot:364990fa188b revisa @drive y `@bot:364990fa188b`', ts: 1,
+  }} /></MentionablesContext.Provider>);
+  const chips = container.querySelectorAll('.agent-mention');
+  expect(Array.from(chips, (chip) => chip.textContent)).toEqual(['Revisor', 'Google Drive']);
+  expect(container.textContent).toBe('Revisor revisa Google Drive y `@bot:364990fa188b`');
 });
 
 const { addToast } = vi.hoisted(() => ({ addToast: vi.fn() }));
@@ -425,6 +437,22 @@ it('en la vista de pensamiento la fila cerrada no copia la cadena', () => {
   fireEvent.click(toggle);
   expect(toggle).not.toHaveTextContent('Comparo');
   expect(screen.getByText(/Comparo/).closest('[aria-hidden="true"]')).not.toBeNull();
+});
+
+it('muestra task_reflect como una reflexión plegable y no como un paso más', () => {
+  const reflect = {
+    id: 'r1', name: 'task_reflect', status: 'done' as const, gated: false,
+    params: { unexpected_outcome: 'La ruta no existe', analysis: 'Usé barras invertidas', next_step: 'Listar la carpeta' },
+  };
+  render(<AssistantTurn view="thinking" messages={[
+    { role: 'assistant', content: '', tool_calls: [reflect], ts: 1 },
+    { role: 'assistant', content: 'Listo', ts: 2 },
+  ]} />);
+  const toggle = screen.getByRole('button', { name: 'Reflexionó' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByText(/Usé barras invertidas/)).toBeInTheDocument();
+  expect(screen.getByText(/Listar la carpeta/)).toBeInTheDocument();
+  expect(stepsSummary([reflect])).toBe('');
 });
 
 it('oculta la cadena de un agente y conserva solo el estado genérico mientras piensa', () => {

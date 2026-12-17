@@ -17,6 +17,8 @@ _MAX_EVIDENCE_REF_CHARS = int(_CONTRACT["max_evidence_ref_chars"])
 _EVIDENCE_REF_KINDS = tuple(_CONTRACT["evidence_ref_kinds"])
 _DELEGATED_REF_KINDS = tuple(_CONTRACT["delegated_evidence_ref_kinds"])
 _MAX_STATUS_CHARS = 60
+_MAX_REFLECTION_CHARS = 600
+_REFLECTION_FIELDS = ("unexpected_outcome", "relevant_instructions", "analysis", "conclusion", "next_step")
 
 TOOL_SPECS: list[JsonObject] = [
     {
@@ -85,6 +87,47 @@ TOOL_SPECS: list[JsonObject] = [
                 "status": {"type": "string", "maxLength": _MAX_STATUS_CHARS, "description": "Frase en gerundio"},
             },
             "required": ["status"],
+        },
+    },
+    {
+        "name": "task_reflect",
+        "gated": False,
+        "module": "plan",
+        "description": (
+            "Reflexión · task_reflect (sin efectos): úsala cuando una acción no dé el resultado esperado o falle dos "
+            "veces, antes de reintentar. Contrasta lo ocurrido con las instrucciones del usuario, saca una conclusión "
+            "y decide un siguiente paso distinto del que falló. No la uses para narrar avances normales"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "unexpected_outcome": {
+                    "type": "string",
+                    "maxLength": _MAX_REFLECTION_CHARS,
+                    "description": "Qué esperabas y qué ocurrió en realidad, con el dato observado",
+                },
+                "relevant_instructions": {
+                    "type": "string",
+                    "maxLength": _MAX_REFLECTION_CHARS,
+                    "description": "Qué pidió o limitó el usuario que afecte a cómo seguir",
+                },
+                "analysis": {
+                    "type": "string",
+                    "maxLength": _MAX_REFLECTION_CHARS,
+                    "description": "Causas posibles y qué evidencia apoya o descarta cada una",
+                },
+                "conclusion": {
+                    "type": "string",
+                    "maxLength": _MAX_REFLECTION_CHARS,
+                    "description": "La causa más probable y qué cambia en tu enfoque",
+                },
+                "next_step": {
+                    "type": "string",
+                    "maxLength": _MAX_REFLECTION_CHARS,
+                    "description": "La siguiente acción concreta, distinta de la que falló",
+                },
+            },
+            "required": ["unexpected_outcome", "analysis", "next_step"],
         },
     },
 ]
@@ -286,6 +329,16 @@ def update(params: JsonObject) -> JsonObject:
     resolved = _resolve_dependencies(steps, by_id, by_title)
     _reject_cycles(steps, resolved)
     return _result(goal, steps, resolved)
+
+
+def reflect(params: JsonObject) -> JsonObject:
+    fields = {
+        name: " ".join(str(params.get(name) or "").split())[:_MAX_REFLECTION_CHARS].rstrip()
+        for name in _REFLECTION_FIELDS
+    }
+    if not fields["unexpected_outcome"] or not fields["next_step"]:
+        raise ValueError("Indica qué resultado no esperabas y qué harás distinto a continuación")
+    return {"recorded": True, **fields, "next": f"Aplica ahora: {fields['next_step']}"}
 
 
 def set_status(params: JsonObject) -> JsonObject:

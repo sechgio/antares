@@ -8,6 +8,7 @@ import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 import { EMPTY_SIDEBAR_PREFS, parseSidebarPrefs, toggleId, type SidebarPrefs } from './SidebarItemMenu';
 import type { AgentProfileProposal } from './AgentProfileProposalCard';
+import { useThreadReads } from './useThreadReads';
 
 const SIDEBAR_KEY = 'antares-agent-sidebar';
 
@@ -27,11 +28,13 @@ export const DEFAULT_BOT = 'antares-agent';
 export const BOT_SIDEBAR_BREAKPOINT = 768;
 export function useAgentSidebar({
   sessions,
+  reading,
   refreshSessions,
   addToast,
   confirm,
 }: {
   sessions: AgentSession[];
+  reading: string;
   refreshSessions: () => Promise<AgentSession[] | null>;
   addToast: ReturnType<typeof useToast>['addToast'];
   confirm: ReturnType<typeof useDialog>['confirm'];
@@ -62,7 +65,8 @@ export function useAgentSidebar({
 
   const saveProfile = (saved: AgentProfile, proposalId?: string) => {
     setProfiles((prev) =>
-      [...prev.filter((p) => p.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name, 'es')),
+      [...prev.filter((p) => p.id !== saved.id).map((p) => (saved.primary && p.primary ? { ...p, primary: false } : p)), saved]
+        .sort((a, b) => a.name.localeCompare(b.name, 'es')),
     );
     if (proposalId) setAcceptedProposals((current) => ({ ...current, [proposalId]: saved.id }));
     setEditing(null);
@@ -87,7 +91,7 @@ export function useAgentSidebar({
   const botOptions = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
     align: 'end',
     estimatedWidth: 210,
-    estimatedHeight: 126,
+    estimatedHeight: 162,
     stopEscapePropagation: true,
   });
 
@@ -204,9 +208,21 @@ export function useAgentSidebar({
     }
   };
 
+  const { unread, pendingThreads, readThreads } = useThreadReads(sessions, reading, sidebarPrefs, showHidden);
+  const pendingFor = (id: string) => pendingThreads(botChats.get(id) ?? []);
   const markRead = (id: string) => {
     if (sidebarPrefs.unread.includes(id)) setSidebarPrefs((p) => ({ ...p, unread: toggleId(p.unread, id, false) }));
   };
+
+  const toggleUnread = (id: string, on: boolean) => {
+    if (on) return setSidebarPrefs((p) => ({ ...p, unread: toggleId(p.unread, id, true) }));
+    const chats = botChats.has(id) ? pendingFor(id) : sessions.filter((chat) => chat.id === id);
+    readThreads(chats);
+    const cleared = new Set([id, ...chats.map((chat) => chat.id)]);
+    setSidebarPrefs((p) => ({ ...p, unread: p.unread.filter((key) => !cleared.has(key)) }));
+  };
+
+  const hasUnread = (id: string) => unread.has(id) || pendingFor(id).length > 0;
 
   const sidebarMenu = (id: string, name: string, noun: 'conversación' | 'agente') => ({
     id,
@@ -214,11 +230,11 @@ export function useAgentSidebar({
     noun,
     renameLabel: noun === 'agente' ? 'Cambiar nombre del agente' : 'Cambiar nombre',
     pinned: sidebarPrefs.pinned.includes(id),
-    unread: sidebarPrefs.unread.includes(id),
+    unread: hasUnread(id),
     hidden: sidebarPrefs.hidden.includes(id),
     section: sidebarPrefs.sections[id],
     onPin: (on: boolean) => setSidebarPrefs((p) => ({ ...p, pinned: toggleId(p.pinned, id, on) })),
-    onUnread: (on: boolean) => setSidebarPrefs((p) => ({ ...p, unread: toggleId(p.unread, id, on) })),
+    onUnread: (on: boolean) => toggleUnread(id, on),
     onHidden: (on: boolean) => setSidebarPrefs((p) => ({ ...p, hidden: toggleId(p.hidden, id, on) })),
     onSection: (section: string | null) =>
       setSidebarPrefs((p) => {
@@ -263,6 +279,8 @@ export function useAgentSidebar({
     setEditing,
     botOptions,
     botChats,
+    unread,
+    pendingFor,
     renameProfile,
     removeProfile,
     markRead,

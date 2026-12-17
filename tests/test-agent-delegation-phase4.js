@@ -30,7 +30,7 @@ async function main() {
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
   const tasks = require('../electron/agent-tasks');
-  const { shared, conversation } = require('../electron/agent-shared');
+  const { shared, conversation, ctx } = require('../electron/agent-shared');
   const projection = require('../electron/agent-projection');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-delegation-phase4-'));
   const bridge = async (method) => {
@@ -169,7 +169,9 @@ async function main() {
     assert.equal(deferred.delivery.attempts, 3, 'los intentos no crecen por encima del tope');
     assert.equal(deferred.delivery.retry_at, undefined, 'una delegación aparcada no reintenta sola');
     assert.match(deferred.delivery.error, /proveedor no disponible/);
-    const notices = (await projection.allEntries(await conversation(parent.id)))
+    const parentConversation = await conversation(parent.id);
+    await parentConversation.waitForIdle(ctx());
+    const notices = (await projection.allEntries(parentConversation))
       .filter((entry) => entry.kind === shared.NOTICE_KIND).map((entry) => String(entry.data?.text || ''));
     assert.ok(notices.some((text) => text.includes('3 intentos')),
       'el padre recibe un aviso cuando la entrega acumula tres fallos');

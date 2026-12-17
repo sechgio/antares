@@ -6,17 +6,24 @@ const { shared, ctx, conversation, requireSession, sessions, validation, wakeWai
 const {
   quoted,
   unmarked,
-  latestTaskOutcome,
   MAX_QUESTION_CHARS,
   MAX_OUTPUT_CHARS,
   MAX_MESSAGE_CHARS,
   MAX_STOP_REASON_CHARS,
 } = require('./agent-task-utils');
 
+const {
+  ACTIVE_DELEGATION,
+  MAX_TRANSCRIPT_TURNS,
+  isLegacyChild,
+  requireDelegation,
+  delegationsWith,
+  targetsOne,
+  resolveDelegation,
+  readTranscript,
+} = require('./agent-delegation-lookup');
+
 const DONE_WHEN_MAX = 1000;
-const MAX_TRANSCRIPT_TURNS = 8;
-const TRANSCRIPT_CHARS = 800;
-const ACTIVE_DELEGATION = new Set(['pending', 'working']);
 const FINISHED_DELEGATION = { delivered: 'entregada', cancelled: 'cancelada' };
 const MAX_WAKE_CHARS = 2000;
 const MAX_PROGRESS_NOTE_CHARS = 500;
@@ -53,6 +60,7 @@ const CHECK_TOOL = {
     type: 'object',
     properties: {
       session_id: { type: 'string', description: 'Conversación hija que devolvió agent_delegate' },
+      agent: { type: 'string', description: 'Nombre o id del agente, en vez de session_id' },
     },
   },
 };
@@ -66,11 +74,13 @@ const TRANSCRIPT_TOOL = {
   description:
     'Lee sin modificar nada los últimos mensajes de una delegación de agent_delegate, para revisar su trabajo ' +
     'antes del informe. Devuelve solo el texto del agente, no razonamiento, resultados de herramientas ni aprobaciones, ' +
-    'e indica si quedó esperando una respuesta del usuario.',
+    'e indica si quedó esperando una respuesta del usuario. Con agent y sin delegación suya, lee la última ' +
+    'conversación propia de ese agente solo si su ficha la comparte con otros Bots.',
   inputSchema: {
     type: 'object',
     properties: {
       session_id: { type: 'string', description: 'Conversación hija que devolvió agent_delegate' },
+      agent: { type: 'string', description: 'Nombre o id del agente, en vez de session_id' },
       max_turns: {
         type: 'integer',
         minimum: 1,
@@ -78,7 +88,6 @@ const TRANSCRIPT_TOOL = {
         description: 'Cantidad de mensajes recientes a devolver (por defecto 4)',
       },
     },
-    required: ['session_id'],
   },
 };
 
@@ -98,6 +107,7 @@ const MESSAGE_TOOL = {
     type: 'object',
     properties: {
       session_id: { type: 'string', description: 'Conversación hija que devolvió agent_delegate' },
+      agent: { type: 'string', description: 'Nombre o id del agente, en vez de session_id' },
       message: { type: 'string', minLength: 1, maxLength: MAX_MESSAGE_CHARS },
       delivery: {
         type: 'string',
@@ -105,7 +115,7 @@ const MESSAGE_TOOL = {
         description: 'steer lo entrega en el turno en curso; follow_up lo entrega al terminarlo (por defecto steer)',
       },
     },
-    required: ['session_id', 'message'],
+    required: ['message'],
   },
 };
 
@@ -122,9 +132,9 @@ const STOP_TOOL = {
     type: 'object',
     properties: {
       session_id: { type: 'string', description: 'Conversación hija que devolvió agent_delegate' },
+      agent: { type: 'string', description: 'Nombre o id del agente, en vez de session_id' },
       reason: { type: 'string', maxLength: MAX_STOP_REASON_CHARS, description: 'Motivo breve para el registro' },
     },
-    required: ['session_id'],
   },
 };
 
@@ -167,10 +177,6 @@ const PROGRESS_NOTE_TOOL = {
   },
 };
 
-function isLegacyChild(child, parentId) {
-  return child && !child.deleted && child.delegation && !child.delegation.handoff && child.delegation.parent_session_id === parentId;
-}
-
 function markChildStarted(job) {
   job.status = 'working';
   job.started_at = Date.now();
@@ -185,16 +191,6 @@ async function recordChildStart(id) {
     const current = (await tx.doc(SessionsDoc)).sessions[id];
     if (current && !current.deleted && current.delegation.status === 'pending') markChildStarted(current.delegation);
   }, ctx());
-}
-
-async function requireDelegation(parentId, rawId) {
-  const id = typeof rawId === 'string' ? rawId.trim() : '';
-  if (!id) throw validation('Indica la conversación de la delegación (session_id)');
-  const child = (await sessions())[id];
-  if (!isLegacyChild(child, parentId)) {
-    throw validation(`La conversación ${id} no es una delegación de esta conversación`);
-  }
-  return child;
 }
 
 async function delegationActivity(child) {
@@ -300,8 +296,8 @@ async function receiptsFor(child) {
 }
 
 async function checkDelegations(args, sessionId) {
-  if (typeof args.session_id === 'string' && args.session_id.trim()) {
-    const child = await requireDelegation(sessionId, args.session_id);
+  if (targetsOne(args)) {
+    const child = await resolveDelegation(sessionId, args);
     return { ...await describeDelegation(child), ...await receiptsFor(child) };
   }
   const delegations = await roster(sessionId);
@@ -309,36 +305,15 @@ async function checkDelegations(args, sessionId) {
   return { delegations };
 }
 
-async function readTranscript(args, sessionId) {
-  const child = await requireDelegation(sessionId, args.session_id);
-  const wanted = Number(args.max_turns);
-  const limit = Number.isInteger(wanted) ? Math.min(Math.max(wanted, 1), MAX_TRANSCRIPT_TURNS) : 4;
-  const entries = await require('./agent-projection').allEntries(await conversation(child.id));
-  const turns = [];
-  for (const entry of entries) {
-    if (entry.kind !== 'pi.assistant' || !entry.model?.[0]) continue;
-    const text = (entry.model[0].content || [])
-      .filter((block) => block && block.type === 'text')
-      .map((block) => String(block.text || ''))
-      .join('\n')
-      .trim();
-    if (text) turns.push(text);
-  }
-  const recent = turns.slice(-limit).map((text) => text.slice(0, TRANSCRIPT_CHARS));
-  return {
-    session_id: child.id,
-    agent: child.profile?.name || 'delegado',
-    status: child.delegation?.status || '',
-    messages: recent,
-    awaiting_user: latestTaskOutcome(entries).kind === 'needs_input',
-    truncated: turns.length > recent.length,
-  };
-}
+const agentLabel = (child, fallback = 'delegado') => child.profile?.name || fallback;
 
 async function sendMessage(args, sessionId, api) {
-  const child = await requireDelegation(sessionId, args.session_id);
+  const child = await resolveDelegation(sessionId, args);
   if (!ACTIVE_DELEGATION.has(child.delegation.status)) {
-    throw validation(`La delegación ya terminó (${child.delegation.status}); no admite mensajes`);
+    throw validation(
+      `La delegación ya terminó (${child.delegation.status}); no admite mensajes. Para seguir hablando con ` +
+        `«${agentLabel(child, 'el agente')}», usa agent_delegate con continue=true: retoma su conversación con el historial.`,
+    );
   }
   const text = typeof args.message === 'string' ? args.message.trim() : '';
   if (!text || text.length > MAX_MESSAGE_CHARS) {
@@ -448,7 +423,7 @@ async function wakeParent(args, sessionId) {
 }
 
 async function stopDelegation(args, sessionId) {
-  const child = await requireDelegation(sessionId, args.session_id);
+  const child = await resolveDelegation(sessionId, args);
   if (!ACTIVE_DELEGATION.has(child.delegation.status)) {
     throw validation(`La delegación ya terminó (${child.delegation.status})`);
   }
@@ -484,6 +459,7 @@ module.exports = {
   MAX_WAKES_PER_ROUND,
   ACTIVE_DELEGATION,
   requireDelegation,
+  delegationsWith,
   delegationActivity,
   roster,
   checkDelegations,

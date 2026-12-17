@@ -36,6 +36,8 @@ const { mockSupabase } = vi.hoisted(() => {
 
 vi.mock('../lib/supabase', () => ({ supabase: mockSupabase }));
 
+vi.mock('../components/design', () => ({ default: () => <p>Design abierto</p> }));
+
 vi.mock('../auth/AuthContext', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => children,
   useAuth: () => ({
@@ -106,6 +108,20 @@ describe('App Canvas keep-alive', () => {
       window.electronAPI = previousApi;
     }
   });
+
+  it('reserves Ctrl+Shift+G for ungrouping only while Canvas is active', async () => {
+    render(<App />);
+    await import('../components/design');
+    fireEvent.click(await findSidebarTab('Canvas'));
+    const canvas = await screen.findByTestId('canvas-keep-alive', {}, { timeout: 15000 });
+    const shortcut = () => fireEvent.keyDown(document.body, { key: 'G', code: 'KeyG', ctrlKey: true, shiftKey: true });
+    await act(async () => { shortcut(); });
+    expect(canvas).not.toHaveAttribute('inert');
+    fireEvent.click(await findSidebarTab('Conversión'));
+    await waitFor(() => expect(canvas).toHaveAttribute('inert'), { timeout: 8000 });
+    shortcut();
+    expect(await screen.findByText('Design abierto')).toBeVisible();
+  }, 30000);
 
   it('keeps Canvas mounted when switching away and back', async () => {
     render(<App />);

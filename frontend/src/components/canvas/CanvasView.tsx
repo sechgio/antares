@@ -145,7 +145,7 @@ const GeneratePanel = lazy(() => import('./editor/GeneratePanel'));
 
 type PlaceableTool = Exclude<CanvasTool, 'select' | 'hand'>;
 
-const CANVAS_OWNED_SHELL_CHORDS = ['ctrl+0', 'ctrl+shift+i', 'ctrl+shift+v'] as const;
+const CANVAS_OWNED_SHELL_CHORDS = ['ctrl+0', 'ctrl+shift+g', 'ctrl+shift+i', 'ctrl+shift+v'] as const;
 
 const DEFAULT_SIZES: Partial<Record<PlaceableTool, { w: number; h: number }>> = {
   rect: { w: 50, h: 40 },

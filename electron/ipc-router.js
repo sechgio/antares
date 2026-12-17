@@ -475,6 +475,34 @@ function resetIpcBackpressureWaits() {
   _ipcBackpressureWaits = 0;
 }
 
+function _rejectWhileDraining(proc, method) {
+  if (!_stdinBackpressure.has(proc)) return false;
+  const catalog = _ipcCatalog();
+  return !catalog.INTERNAL_METHODS.has(method) || catalog.METHODS[method].handler !== 'backend:agent_internal';
+}
+
+function _resumeStdin(proc, error) {
+  if (!_stdinBackpressure.delete(proc)) return;
+  for (const entry of _pendingRequests.values()) {
+    if (_stdinBackpressure.has(proc)) break;
+    if (entry.proc === proc) entry.resumeWrite?.(error);
+  }
+}
+
+function _writeWhenReady(entry, payload) {
+  const { proc } = entry;
+  if (!_stdinBackpressure.has(proc)) return _writeStdinWithBackpressure(proc, payload);
+  return new Promise((resolve, reject) => {
+    entry.resumeWrite = (error) => {
+      entry.resumeWrite = null;
+      if (entry.pendingReleased) return resolve();
+      if (error) return reject(error);
+      if (proc.killed || proc !== getProcess()) return reject(new Error('Backend process changed before write'));
+      resolve(_writeStdinWithBackpressure(proc, payload));
+    };
+  }).then(() => ({ waitedForDrain: true }));
+}
+
 function _writeStdinWithBackpressure(proc, payload) {
   return new Promise((resolve, reject) => {
     if (!proc || !proc.stdin || typeof proc.stdin.write !== 'function') {
@@ -491,7 +519,7 @@ function _writeStdinWithBackpressure(proc, payload) {
       if (onError) proc.stdin.removeListener('error', onError);
       proc.stdin.removeListener?.('close', onClose);
       proc.removeListener?.('close', onClose);
-      _stdinBackpressure.delete(proc);
+      _resumeStdin(proc);
       resolve({ waitedForDrain: !!waitedForDrain });
     };
     const fail = (err) => {
@@ -501,7 +529,7 @@ function _writeStdinWithBackpressure(proc, payload) {
       if (onError) proc.stdin.removeListener('error', onError);
       proc.stdin.removeListener?.('close', onClose);
       proc.removeListener?.('close', onClose);
-      _stdinBackpressure.delete(proc);
+      _resumeStdin(proc, err);
       reject(err);
     };
     const onClose = () => fail(new Error('Backend stdin closed'));
@@ -544,7 +572,7 @@ function _sendRequest(method, params) {
   const startedAt = Date.now();
   const reservation = _reservePendingRequest(method);
   let admissionError = reservation.error;
-  if (!admissionError && _stdinBackpressure.has(proc)) {
+  if (!admissionError && _rejectWhileDraining(proc, method)) {
     admissionError = _capacityError('ipc_stdin_backpressure', 1, 1);
   }
   let line;
@@ -615,6 +643,7 @@ function _sendRequest(method, params) {
       releasePending: () => {
         if (entry.pendingReleased) return;
         entry.pendingReleased = true;
+        entry.resumeWrite?.();
         reservation.release();
         releaseBytes();
         decrementPendingRequests();
@@ -663,7 +692,7 @@ function _sendRequest(method, params) {
 
     _pendingRequests.set(id, entry);
 
-    _writeStdinWithBackpressure(proc, line)
+    _writeWhenReady(entry, line)
       .then((writeResult) => {
         entry.waitedForDrain = !!(writeResult && writeResult.waitedForDrain);
       })

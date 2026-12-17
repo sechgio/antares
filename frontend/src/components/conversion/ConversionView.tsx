@@ -25,7 +25,7 @@ import { isEditableKeyboardTarget } from '../../utils/dom';
 import { useConversionFileRefs } from './useConversionFileRefs';
 import { errorMessage } from '@/utils/errors';
 
-export default function ConversionView() {
+export default function ConversionView({ active = true }: { active?: boolean }) {
   const [files, setFiles] = useState<string[]>([]);
   const [destino, setDestino] = useState('');
   const [formato, setFormato] = useState('JPEG');
@@ -655,6 +655,7 @@ export default function ConversionView() {
   }, []);
 
   useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       if (selectedFilesRef.current.size === 0) return;
@@ -665,7 +666,7 @@ export default function ConversionView() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [removeSelectedFiles]);
+  }, [active, removeSelectedFiles]);
 
   const onDragOver = useCallback((e: React.DragEvent) => { e.preventDefault(); setDragOver(true); }, []);
   const onDragLeave = useCallback((e: React.DragEvent) => { e.preventDefault(); setDragOver(false); }, []);
@@ -715,7 +716,7 @@ export default function ConversionView() {
         fileCount={files.length - videoFiles.size}
         videoCount={videoFiles.size}
         onClear={clearFiles}
-        onPasteFiles={onPasteFiles}
+        onPasteFiles={active ? onPasteFiles : undefined}
         centerControls={!isEmpty ? (
           <div className="flex min-w-0 items-center gap-1">
             <ConversionPresets currentConfig={currentConfig} onLoadConfig={handleLoadConfig} className="hidden sm:block shrink-0" />

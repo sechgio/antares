@@ -40,7 +40,7 @@ it('crea un agente solo con nombre, color e indicaciones', async () => {
   expect(save).toHaveBeenCalledWith({ name: 'Informe mensual', color: '#0E7490', description: '', role: 'explorer', instructions: 'Usa la plantilla de cortes',
     starter: '', tools: null, tools_deny: [], memory_scope: 'shared-read', daily_tokens: null, dreaming: false,
     proactive: { level: 'light', brief_at: '07:00', quiet_start: '22:00', quiet_end: '07:00', checkin_minutes: 180 },
-    recency_half_life_days: 14, model: null, fallback_models: [], internal_model: null });
+    recency_half_life_days: 14, model: null, fallback_models: [], internal_model: null, share_chats: false, primary: false });
   expect(onSaved).toHaveBeenCalledWith(saved);
 });
 
@@ -210,7 +210,7 @@ it('permite empezar solo con nombre y sin abrir las opciones avanzadas', async (
   await act(async () => { fireEvent.click(create); });
   expect(save).toHaveBeenCalledWith({ name: 'Revisor', color: '', role: 'explorer', instructions: '', description: '', starter: '', tools: null, tools_deny: [], memory_scope: 'shared-read', daily_tokens: null, dreaming: false,
     proactive: { level: 'light', brief_at: '07:00', quiet_start: '22:00', quiet_end: '07:00', checkin_minutes: 180 },
-    recency_half_life_days: 14, model: null, fallback_models: [], internal_model: null });
+    recency_half_life_days: 14, model: null, fallback_models: [], internal_model: null, share_chats: false, primary: false });
 });
 
 it('conserva el color al editar y permite volver al automático', async () => {
@@ -417,4 +417,15 @@ it('solo importa un flujo portable cuando el usuario confirma la importación', 
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Importar sin activar' })); });
   expect(install).toHaveBeenCalledWith(expect.objectContaining({ format: 'antares-agent-template/v3' }));
   expect(onSaved).toHaveBeenCalledWith(saved);
+});
+
+it('marca el Bot principal y comparte sus chats con otros Bots solo al activarlo', async () => {
+  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
+  await act(async () => { render(<AgentEditor profile={saved} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  openTab('Memoria');
+  expect(screen.getByRole('switch', { name: 'Compartir sus chats con otros Bots' })).not.toBeChecked();
+  fireEvent.click(screen.getByRole('switch', { name: 'Bot principal' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Compartir sus chats con otros Bots' }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
+  expect(save.mock.calls[0][0]).toMatchObject({ primary: true, share_chats: true });
 });

@@ -270,6 +270,20 @@ def test_custom_model_status_uses_its_api_format(tmp_path, monkeypatch):
     assert seen["headers"]["anthropic-version"] == "2023-06-01"
 
 
+def test_custom_model_speaks_openai_responses(tmp_path, monkeypatch):
+    monkeypatch.setattr(ai_providers, "user_data_path", lambda rel: tmp_path / rel)
+    seen = {}
+    monkeypatch.setattr(ai_providers, "_get_json", lambda url, headers: seen.update(url=url) or {"data": []})
+    provider = ai_providers.upsert_custom(_custom(api="openai-responses"))["id"]
+
+    spec = ai_providers.get_provider(provider)
+    assert spec["api"] == "openai-responses"
+    assert spec["chat"]["style"] == "openai_responses"
+    assert ai_providers.endpoint_url(spec["base_url"], spec["chat"]["path"]) == "https://gateway.example.com/v1/responses"
+    ai_providers.status(provider)
+    assert seen["url"] == "https://gateway.example.com/v1/models"
+
+
 def test_catalog_providers_still_resolve_with_custom_models(tmp_path, monkeypatch):
     monkeypatch.setattr(ai_providers, "user_data_path", lambda rel: tmp_path / rel)
     ai_providers.upsert_custom(_custom())

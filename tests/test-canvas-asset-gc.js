@@ -116,14 +116,15 @@ async function main() {
     const concurrentId = 'f'.repeat(64);
     const concurrentAsset = path.join(assetsDir(), concurrentId);
     await fsp.writeFile(concurrentAsset, 'bytes being published');
+    const collection = { nowMs: (await fsp.stat(concurrentAsset)).mtimeMs, graceMs: 0 };
     try {
       lockDatabase.exec('BEGIN IMMEDIATE');
-      await gcOrphanCanvasAssets({ graceMs: 0 });
+      await gcOrphanCanvasAssets(collection);
       assert.ok(fs.existsSync(concurrentAsset), 'GC defers to an active Canvas publisher');
     } finally {
       lockDatabase.close();
     }
-    await gcOrphanCanvasAssets({ graceMs: 0 });
+    await gcOrphanCanvasAssets(collection);
     assert.ok(!fs.existsSync(concurrentAsset), 'GC resumes after the publisher releases its lock');
     assert.ok(fs.existsSync(path.join(docsDir, '..', '.collected-assets', concurrentId)), 'retirement is recorded');
 

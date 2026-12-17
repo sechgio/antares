@@ -284,6 +284,17 @@ def test_provider_wire_base_url_per_style(monkeypatch):
     assert anthropic["extra_headers"].get("anthropic-version")
 
 
+def test_provider_wire_base_url_strips_the_responses_path(tmp_path, monkeypatch):
+    monkeypatch.setattr(ai_providers, "user_data_path", lambda rel: tmp_path / rel)
+    provider = ai_providers.upsert_custom({
+        "label": "Responses", "api": "openai-responses", "base_url": "https://gateway.example.com/v1",
+        "model": "gpt-5.5", "api_key": "sk-test",
+    })["id"]
+    info = _provider_info(provider)
+    assert info["style"] == "openai_responses"
+    assert info["base_url"] == "https://gateway.example.com/v1"
+
+
 def test_provider_requires_key_and_known_provider(monkeypatch):
     monkeypatch.setattr(ai_providers, "get_config", lambda provider: None)
     with pytest.raises(ValidationError):

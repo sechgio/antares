@@ -99,20 +99,30 @@ export function apiRetryAfterMs(err: unknown): number | null {
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
 type CacheEntry<T> =
-  | { status: 'ok'; value: T; expires: number }
+  | { status: 'ok'; value: T; expires: number; timer: ReturnType<typeof setTimeout> }
   | { status: 'pending'; promise: Promise<T> };
 const _cache = new Map<string, CacheEntry<unknown>>();
-const _cacheGenerations = new Map<string, number>();
+
+function dropCacheEntry(key: string) {
+  const entry = _cache.get(key);
+  if (entry?.status === 'ok') clearTimeout(entry.timer);
+  _cache.delete(key);
+}
+
 export function cachedInvoke<T>(key: string, fn: () => Promise<T>, ttl = CACHE_TTL_MS): Promise<T> {
   const now = Date.now();
-  const generation = _cacheGenerations.get(key) ?? 0;
   const hit = _cache.get(key);
   if (hit?.status === 'pending') return hit.promise as Promise<T>;
   if (hit?.status === 'ok' && hit.expires > now) return Promise.resolve(hit.value as T);
+  dropCacheEntry(key);
+  const expires = now + ttl;
   const p = fn()
     .then((v) => {
-      if ((_cacheGenerations.get(key) ?? 0) === generation) {
-        _cache.set(key, { status: 'ok', value: v, expires: now + ttl });
+      const entry = _cache.get(key);
+      const remaining = expires - Date.now();
+      if (entry?.status === 'pending' && entry.promise === p && remaining > 0) {
+        const timer = setTimeout(() => _cache.delete(key), remaining);
+        _cache.set(key, { status: 'ok', value: v, expires, timer });
       }
       return v;
     })
@@ -124,15 +134,8 @@ export function cachedInvoke<T>(key: string, fn: () => Promise<T>, ttl = CACHE_T
   return p;
 }
 export function invalidateApiCache(key?: string) {
-  if (key) {
-    _cacheGenerations.set(key, (_cacheGenerations.get(key) ?? 0) + 1);
-    _cache.delete(key);
-    return;
-  }
-  for (const cacheKey of _cache.keys()) {
-    _cacheGenerations.set(cacheKey, (_cacheGenerations.get(cacheKey) ?? 0) + 1);
-  }
-  _cache.clear();
+  if (key) return dropCacheEntry(key);
+  for (const cacheKey of _cache.keys()) dropCacheEntry(cacheKey);
 }
 
 export function invalidateDatabaseCaches() {

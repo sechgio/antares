@@ -133,7 +133,6 @@ export function AgentSidebar({
     saveProfile,
     sidebarOpen,
     searchOpen,
-    search,
     setSearch,
     setSearchOpen,
     botChats,
@@ -162,6 +161,8 @@ export function AgentSidebar({
     hiddenItemsId,
   } = sidebar;
   const [usageOpen, setUsageOpen] = useState(false);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const { query, filtering, chatsFor, visibleProfiles, empty } = sidebarMatches(sidebar, unreadOnly, activeProfile?.id);
   const [agentLimit, setAgentLimit] = useState(Infinity);
   const editor = profileEditorProps(editing, provider);
   const bell = (id: string, name: string, className?: string) => {
@@ -202,24 +203,17 @@ export function AgentSidebar({
 
         <div className="flex min-h-0 flex-1 flex-col px-1">
           {(() => {
-            const query = search.trim();
-            const textQuery = query.toLocaleLowerCase('es');
-            const matches = (value: string) => value.toLocaleLowerCase('es').includes(textQuery);
-            const chatsFor = (id: string) =>
-              (botChats.get(id) ?? []).filter((item) => matches(item.title || 'Conversación'));
-            const visibleProfiles = profiles.filter(
-              (profile) => matches(`${profile.name} ${profile.description}`) || chatsFor(profile.id).length > 0,
-            );
-            const hasDefaultChatMatches = chatsFor(DEFAULT_BOT).length > 0;
             const activityFor = (profile: AgentProfile) =>
               botChats
                 .get(profile.id)
                 ?.find((item) => item.last_reply && !item.incognito && !sidebarPrefs.hidden.includes(item.id))
                 ?.last_reply;
-            const orderedProfiles = sortBotsByActivity
-              ? [...visibleProfiles].sort((a, b) => (activityFor(b)?.at ?? 0) - (activityFor(a)?.at ?? 0))
-              : visibleProfiles;
-            const arrangedProfiles = arrangeSidebar(orderedProfiles, sidebarPrefs, Boolean(query));
+            const orderedProfiles = (
+              sortBotsByActivity
+                ? [...visibleProfiles].sort((a, b) => (activityFor(b)?.at ?? 0) - (activityFor(a)?.at ?? 0))
+                : [...visibleProfiles]
+            ).sort((a, b) => Number(b.primary === true) - Number(a.primary === true));
+            const arrangedProfiles = arrangeSidebar(orderedProfiles, sidebarPrefs, filtering);
             const hiddenChats = orderedProfiles.flatMap((profile) =>
               (botChats.get(profile.id) ?? []).filter((item) => sidebarPrefs.hidden.includes(item.id)),
             );
@@ -230,7 +224,7 @@ export function AgentSidebar({
               { label: '', items: arrangedProfiles.rest },
             ];
             const agentTotal = agentGroups.reduce((total, group) => total + group.items.length, 0);
-            const agentsCollapsible = agentLimit < agentTotal && !query;
+            const agentsCollapsible = agentLimit < agentTotal && !filtering;
             let agentBudget = agentsExpanded || !agentsCollapsible ? agentTotal : agentLimit;
             const agentsShown = agentBudget;
             const shownAgentGroups = agentGroups
@@ -240,10 +234,10 @@ export function AgentSidebar({
                 return { ...group, items };
               })
               .filter((group) => group.items.length > 0);
-            const historyFor = (id: string) => arrangeSidebar(chatsFor(id), sidebarPrefs, Boolean(query));
-            const historyExpanded = (id: string) => (query ? chatsFor(id).length > 0 : expandedBotChats.includes(id));
+            const historyFor = (id: string) => arrangeSidebar(chatsFor(id), sidebarPrefs, filtering);
+            const historyExpanded = (id: string) => (filtering ? chatsFor(id).length > 0 : expandedBotChats.includes(id));
             const historyToggle = (id: string, name: string, className: string) =>
-              !query &&
+              !filtering &&
               chatsFor(id).some((item) => !sidebarPrefs.hidden.includes(item.id)) && (
                 <button
                   type="button"
@@ -297,6 +291,11 @@ export function AgentSidebar({
                               >
                                 {profile.name}
                               </span>
+                              {profile.primary && (
+                                <span className="shrink-0 rounded px-1 text-2xs leading-tight text-[var(--agent-sidebar-secondary)] ring-1 ring-[var(--border-subtle)]">
+                                  Principal
+                                </span>
+                              )}
                               {reply && (
                                 <time
                                   dateTime={new Date(reply.at).toISOString()}
@@ -315,9 +314,7 @@ export function AgentSidebar({
                     </BotHoverCard>
                     {bell(profile.id, profile.name)}
                     {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} mr-1 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent-primary)]`)}
-                    {menu.unread && (
-                      <span aria-hidden="true" className="mx-1 h-2 w-2 shrink-0 rounded-full bg-[var(--accent-primary)]" />
-                    )}
+                    {menu.unread && <ThreadCount name={profile.name} count={sidebar.pendingFor(profile.id).length} />}
                   </SidebarItemMenu>
                   {renderHistory(profile.id, profile.name)}
                 </Fragment>
@@ -351,12 +348,7 @@ export function AgentSidebar({
                       >
                         <span className="relative">
                           <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={48} />
-                          {menu.unread && (
-                            <span
-                              aria-hidden="true"
-                              className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-[var(--bg-base)] bg-[var(--accent-primary)]"
-                            />
-                          )}
+                          {menu.unread && <ThreadCount name={profile.name} count={sidebar.pendingFor(profile.id).length} pinned />}
                         </span>
                         <span
                           className={`line-clamp-2 w-full px-0.5 text-center text-sm leading-snug text-[var(--text-primary)] [overflow-wrap:anywhere] ${menu.unread ? 'font-semibold' : 'font-medium'}`}
@@ -486,6 +478,13 @@ export function AgentSidebar({
                         Ordenar por actividad
                       </label>
                       <label className="flex items-center gap-2 p-1">
+                        <input type="checkbox" checked={unreadOnly} onChange={(event) => {
+                          setUnreadOnly(event.target.checked);
+                          setAgentsCollapsed(false);
+                        }} />
+                        Solo no leídos
+                      </label>
+                      <label className="flex items-center gap-2 p-1">
                         <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} />
                         Mostrar elementos ocultos
                       </label>
@@ -507,14 +506,12 @@ export function AgentSidebar({
                   className="custom-scrollbar min-h-0 flex-1 overflow-y-auto"
                   total={agentTotal}
                   shown={agentsShown}
-                  resetKey={`${query}|${expandedBotChats.join()}|${showHidden}|${hiddenCount}`}
+                  resetKey={`${query}|${unreadOnly}|${expandedBotChats.join()}|${showHidden}|${hiddenCount}`}
                   onFit={setAgentLimit}
                 >
-                  {query && !hasDefaultChatMatches && visibleProfiles.length === 0 && (
-                    <p className="px-2.5 py-2 text-sm text-[var(--text-muted)]">Sin resultados para «{query}».</p>
-                  )}
-                  <NoBotsHint query={query} count={profiles.length} onCreate={() => setEditing('new')} />
-                  {query && renderHistory(DEFAULT_BOT, 'Antares')}
+                  <SidebarHint query={query} unreadOnly={unreadOnly} onClear={() => setUnreadOnly(false)}
+                    empty={empty} onCreate={() => setEditing('new')} />
+                  {filtering && renderHistory(DEFAULT_BOT, 'Antares')}
                   {shownAgentGroups.map((group, index) =>
                     group.label ? (
                       <section key={group.label} aria-label={group.label} className="flex flex-col gap-0.5">
@@ -526,7 +523,7 @@ export function AgentSidebar({
                         <div role="group" aria-label="Agentes fijados" className="mb-1 grid grid-cols-3 gap-1">
                           {group.items.map(profileTile)}
                         </div>
-                        {query && group.items.map((profile) => renderHistory(profile.id, profile.name))}
+                        {filtering && group.items.map((profile) => renderHistory(profile.id, profile.name))}
                       </Fragment>
                     ) : (
                       <div key={`agents-${index}`} className="flex flex-col">
@@ -546,7 +543,7 @@ export function AgentSidebar({
                       {agentsExpanded ? 'Ver menos' : `Ver ${agentTotal - agentLimit} más`}
                     </button>
                   )}
-                  {hiddenCount > 0 && !query && (
+                  {hiddenCount > 0 && !filtering && (
                     <div className="mt-2 border-t border-[var(--agent-sidebar-divider)] pt-1">
                       <Button
                         variant="none"
@@ -585,8 +582,53 @@ export function AgentSidebar({
   );
 }
 
-function NoBotsHint({ query, count, onCreate }: { query: string; count: number; onCreate: () => void }) {
-  if (query || count > 0) return null;
+function ThreadCount({ name, count, pinned }: { name: string; count: number; pinned?: boolean }) {
+  const location = pinned ? 'absolute -bottom-0.5 -right-0.5 ring-2 ring-[var(--bg-base)]' : 'mx-1';
+  if (!count) return <span aria-hidden="true" className={`${location} size-2 shrink-0 rounded-full bg-[var(--accent-primary)]`} />;
+  return (
+    <span role="img" aria-label={`${count} ${count === 1 ? 'hilo' : 'hilos'} sin leer de ${name}`}
+      className={`${location} min-w-4 shrink-0 rounded-full bg-[var(--accent-primary)] px-1 text-center text-2xs font-semibold tabular-nums text-[var(--text-on-accent)]`}>
+      {count}
+    </span>
+  );
+}
+
+function sidebarMatches(
+  { profiles, botChats, search, sidebarPrefs, showHidden, unread }: ReturnType<typeof useAgentSidebar>,
+  unreadOnly: boolean,
+  currentId?: string,
+) {
+  const query = search.trim();
+  const text = query.toLocaleLowerCase('es');
+  const filtering = unreadOnly || Boolean(query);
+  const visible = (id: string) => !unreadOnly || showHidden || !sidebarPrefs.hidden.includes(id);
+  const matches = (label: string) => label.toLocaleLowerCase('es').includes(text);
+  const chatsFor = (id: string) => (botChats.get(id) ?? []).filter(
+    (chat) => visible(chat.id) && (!unreadOnly || unread.has(chat.id)) && matches(chat.title || 'Conversación'),
+  );
+  const matchingProfiles = profiles.filter((profile) => visible(profile.id) &&
+    ((!unreadOnly || unread.has(profile.id)) && matches(`${profile.name} ${profile.description}`) || chatsFor(profile.id).length > 0));
+  const empty = matchingProfiles.length === 0 && (!filtering || chatsFor(DEFAULT_BOT).length === 0);
+  const current = unreadOnly && !query && profiles.find((profile) => profile.id === currentId && visible(profile.id));
+  if (current && !matchingProfiles.includes(current)) matchingProfiles.unshift(current);
+  return { query, filtering, chatsFor, visibleProfiles: matchingProfiles, empty };
+}
+
+function SidebarHint({ query, empty, unreadOnly, onClear, onCreate }: {
+  query: string; empty: boolean; unreadOnly: boolean; onClear: () => void; onCreate: () => void;
+}) {
+  if (query || unreadOnly) return (
+    <div className="text-sm text-[var(--agent-sidebar-secondary)]">
+      {unreadOnly && (
+        <button type="button" aria-label="Quitar filtro de no leídos" onClick={onClear}
+          className="my-1 rounded-full bg-[var(--bg-input)] px-2.5 py-1">
+          Solo no leídos ×
+        </button>
+      )}
+      {empty && <p className="px-2.5 py-2">{query ? `Sin resultados para «${query}».` : 'No hay elementos sin leer.'}</p>}
+    </div>
+  );
+  if (!empty) return null;
   return (
     <div className="flex flex-col items-start gap-2 px-2.5 py-3 text-sm text-[var(--agent-sidebar-secondary)]">
       <p>Todavía no tienes bots. Crea uno para una tarea que repites a menudo.</p>

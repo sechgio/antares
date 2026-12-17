@@ -21,7 +21,6 @@ import { bootThemeFromBackend } from './utils/themeApplier';
 import { usePluginEnabled } from './plugins';
 import { KEEP_ALIVE_VIEWS, useKeepAliveViews } from './hooks/useKeepAliveViews';
 import { useAppNavigation } from './hooks/useAppNavigation';
-import { runStaggeredIdle } from './utils/staggeredIdle';
 
 const LoginScreen = React.lazy(() => import('./auth/LoginScreen'));
 const SettingsModal = React.lazy(() => import('./components/settings/SettingsModal'));
@@ -105,10 +104,6 @@ function prefetchSettingsModal() {
   void import('./components/settings/SettingsModal');
 }
 
-function prefetchCanvasView() {
-  void loadCanvasView();
-}
-
 function isPetMascotEnabled(): boolean {
   try {
     return localStorage.getItem('petdex_enabled') === 'true';
@@ -184,8 +179,6 @@ function ElectronOnlyNotice() {
     </main>
   );
 }
-
-const CLOUD_AUTH_TABS = new Set<TabId>(['espacios']);
 
 function AuthGate() {
   if (!window.electronAPI) {
@@ -297,16 +290,6 @@ function AppContent() {
     });
   }, [addToast]);
 
-  useEffect(() => {
-    if (import.meta.env.MODE === 'test') return;
-    const tasks = [
-      ...TAB_DEFINITIONS.map((tab) => VIEW_LOADERS[tab.id]),
-      prefetchCanvasView,
-      prefetchSettingsModal,
-    ];
-    return runStaggeredIdle(tasks, 2000);
-  }, []);
-
   useEffect(() => bootThemeFromBackend(api.getTheme), []);
 
   useEffect(() => {
@@ -369,12 +352,46 @@ function AppContent() {
   }, [returnToConversion]);
 
   const keepAliveOrder = useKeepAliveViews(activeTab);
-  const needsCloudAuth = CLOUD_AUTH_TABS.has(activeTab);
-  const cloudAuthBlocked = needsCloudAuth && !user;
   const isFullBleed = FULL_BLEED_TABS.has(activeTab);
   const showCanvas = activeTab === 'canvas';
-  const ActiveView = showCanvas || KEEP_ALIVE_VIEWS.has(activeTab) ? null : VIEWS[activeTab];
   const CanvasKeepAlive = VIEWS.canvas;
+
+  function renderKeptView(tab: TabId) {
+    const isActive = tab === activeTab;
+    if (tab === 'espacios' && !user) {
+      if (!isActive) return null;
+      return (
+        <Suspense key={tab} fallback={<EspaciosAuthSkeleton />}>
+          {authLoading ? <EspaciosAuthSkeleton /> : <LoginScreen />}
+        </Suspense>
+      );
+    }
+    if (!isActive && !keepAliveOrder.includes(tab)) return null;
+    const KeepAliveView = VIEWS[tab];
+    return (
+      <div
+        key={tab}
+        data-testid={`keep-alive-${tab}`}
+        className={`h-full min-h-0 ${FULL_BLEED_TABS.has(tab) ? 'overflow-hidden' : 'overflow-y-auto px-6 py-4 [scrollbar-gutter:stable]'} ${isActive ? '' : 'hidden'}`}
+        aria-hidden={!isActive}
+        inert={!isActive ? true : undefined}
+      >
+        <ErrorBoundary key={tab === 'espacios' ? user?.id : tab} view={tab}>
+          <KeepAliveView active={isActive} />
+        </ErrorBoundary>
+      </div>
+    );
+  }
+
+  function renderActiveView() {
+    const agentNavigation = { onConfigureProvider: openProvidersSection, onOpenModule: openAgentModule };
+    if (activeTab === 'agent') {
+      return <AgentView getInitialSessions={getInitialAgentSessions} {...agentNavigation} />;
+    }
+    if (activeTab === 'design') return <DesignView {...agentNavigation} />;
+    const ActiveView = VIEWS[activeTab];
+    return <ActiveView />;
+  }
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-base)] text-[var(--text-primary)]">
@@ -388,69 +405,34 @@ function AppContent() {
         >
           <div className="flex-1 flex flex-col min-w-0 min-h-0">
             <main className="flex-1 overflow-hidden relative">
-              {cloudAuthBlocked ? (
-                authLoading ? (
-                  <EspaciosAuthSkeleton />
-                ) : (
-                  <Suspense fallback={<EspaciosAuthSkeleton />}>
-                    <LoginScreen />
-                  </Suspense>
-                )
-              ) : (
-                <Suspense
-                  fallback={
-                    <div className="loading-reveal flex h-full items-center justify-center text-base text-[var(--text-muted)]">
-                      Cargando...
-                    </div>
-                  }
-                >
-                  {canvasMounted && (
-                    <div
-                      data-testid="canvas-keep-alive"
-                      className={`h-full min-h-0 overflow-hidden ${showCanvas ? '' : 'hidden'}`}
-                      aria-hidden={!showCanvas}
-                      inert={!showCanvas ? true : undefined}
-                    >
-                      <ErrorBoundary view="canvas">
-                        <CanvasKeepAlive active={showCanvas} />
-                      </ErrorBoundary>
-                    </div>
-                  )}
-                  {[...KEEP_ALIVE_VIEWS].map((tab) => {
-                    if (tab !== activeTab && !keepAliveOrder.includes(tab)) return null;
-                    const isActive = tab === activeTab;
-                    const KeepAliveView = VIEWS[tab];
-                    return (
-                      <div
-                        key={tab}
-                        data-testid={`keep-alive-${tab}`}
-                        className={`h-full min-h-0 ${FULL_BLEED_TABS.has(tab) ? 'overflow-hidden' : 'overflow-y-auto px-6 py-4 [scrollbar-gutter:stable]'} ${isActive ? '' : 'hidden'}`}
-                        aria-hidden={!isActive}
-                        inert={!isActive ? true : undefined}
-                      >
-                        <ErrorBoundary view={tab}>
-                          <KeepAliveView active={isActive} />
-                        </ErrorBoundary>
-                      </div>
-                    );
-                  })}
-                  {ActiveView && (
-                    <div className={`h-full min-h-0 ${isFullBleed ? 'overflow-hidden' : 'overflow-y-auto px-6 py-4 [scrollbar-gutter:stable]'}`}>
-                      <ErrorBoundary key={activeTab} view={activeTab}>
-                        {activeTab === 'agent' ? (
-                          <AgentView
-                            getInitialSessions={getInitialAgentSessions}
-                            onConfigureProvider={openProvidersSection}
-                            onOpenModule={openAgentModule}
-                          />
-                        ) : (
-                          <ActiveView />
-                        )}
-                      </ErrorBoundary>
-                    </div>
-                  )}
-                </Suspense>
-              )}
+              <Suspense
+                fallback={
+                  <div className="loading-reveal flex h-full items-center justify-center text-base text-[var(--text-muted)]">
+                    Cargando...
+                  </div>
+                }
+              >
+                {canvasMounted && (
+                  <div
+                    data-testid="canvas-keep-alive"
+                    className={`h-full min-h-0 overflow-hidden ${showCanvas ? '' : 'hidden'}`}
+                    aria-hidden={!showCanvas}
+                    inert={!showCanvas ? true : undefined}
+                  >
+                    <ErrorBoundary view="canvas">
+                      <CanvasKeepAlive active={showCanvas} />
+                    </ErrorBoundary>
+                  </div>
+                )}
+                {[...KEEP_ALIVE_VIEWS].map(renderKeptView)}
+                {!showCanvas && !KEEP_ALIVE_VIEWS.has(activeTab) && (
+                  <div className={`h-full min-h-0 ${isFullBleed ? 'overflow-hidden' : 'overflow-y-auto px-6 py-4 [scrollbar-gutter:stable]'}`}>
+                    <ErrorBoundary key={activeTab} view={activeTab}>
+                      {renderActiveView()}
+                    </ErrorBoundary>
+                  </div>
+                )}
+              </Suspense>
             </main>
           </div>
         </Sidebar>

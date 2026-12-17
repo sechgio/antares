@@ -504,6 +504,20 @@ async function main() {
       toolResult('changed', 'fs_read', body + ' modificación'),
     ];
     const compacted = compactMessages(history, { budget: 256000, estimate });
+    const { createRequestFitter } = require('../electron/agent-request-budget');
+    const { envelopeToolResults } = require('../electron/agent-loop');
+    let renders = 0;
+    const fit = await createRequestFitter('repeated-read', history, (list) => {
+      renders++;
+      return envelopeToolResults(list);
+    });
+    const model = { contextWindow: 256000, maxTokens: 2048 };
+    const input = { messages: envelopeToolResults(history) };
+    const prepared = fit(model, input);
+    assert(renders === 1 && prepared.messages[2].content[0].text.includes('Lectura idéntica') &&
+      prepared.messages[6].content[0].text.includes('modificación'), 'cada candidato se renderiza una sola vez');
+    fit(model, input);
+    assert(renders === 2, 'la estimación y el render se vuelven a ejecutar en cada intento');
     assert(
       compacted && estimate(history) - estimate(compacted) > 29000 &&
         compacted[2].toolCallId === 'first' && compacted[4] === history[4] && compacted[6] === history[6],

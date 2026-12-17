@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { AlertCircle, ChevronDown, ChevronRight, Lock, Pencil, PlugZap, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, ChevronDown, Lock, Pencil, PlugZap, Plus, Trash2 } from 'lucide-react';
 import contextPolicy from '../../../../shared/agent-context.json';
 import {
   aiProvidersApi,
@@ -17,10 +17,21 @@ import ThemedSelect from '../ui/ThemedSelect';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { TONE_COLOR, providerStatusText, providerStatusTone } from './providerStatus';
 
-const API_FORMATS: { value: AiProviderApiFormat; label: string }[] = [
-  { value: 'openai', label: 'OpenAI compatible (Chat Completions)' },
-  { value: 'anthropic', label: 'Anthropic Messages' },
+const API_FORMATS: { value: AiProviderApiFormat; label: string; name: string; path: string }[] = [
+  { value: 'openai', label: 'Chat Completions', name: 'OpenAI compatible (Chat Completions)', path: '/chat/completions' },
+  { value: 'openai-responses', label: 'Responses', name: 'OpenAI Responses', path: '/responses' },
+  { value: 'anthropic', label: 'Anthropic Messages', name: 'Anthropic Messages', path: '/v1/messages' },
 ];
+
+const isApiFormat = (api: unknown): api is AiProviderApiFormat => API_FORMATS.some((format) => format.value === api);
+const apiFamily = (api: AiProviderApiFormat) => (api === 'anthropic' ? 'anthropic' : 'openai');
+
+function endpointFor(baseUrl: string, api: AiProviderApiFormat): string {
+  const base = baseUrl.trim().replace(/\/+$/, '');
+  if (!base) return '';
+  const path = API_FORMATS.find((format) => format.value === api)?.path ?? '';
+  return `${base}${base.endsWith('/v1') && path.startsWith('/v1/') ? path.slice(3) : path}`;
+}
 
 interface Suggestion {
   model: string;
@@ -119,13 +130,18 @@ interface EditorState {
 
 const normalizeUrl = (url: string) => url.trim().replace(/\/+$/, '');
 
-function presetFor(api: string | undefined, baseUrl: string): Preset {
-  return PRESETS.find((p) => p.id !== 'custom' && p.api === api && normalizeUrl(p.baseUrl) === normalizeUrl(baseUrl))
+function apiForPreset(preset: Preset, current: AiProviderApiFormat): AiProviderApiFormat {
+  if (preset.id === 'custom' || apiFamily(current) === apiFamily(preset.api)) return current;
+  return preset.api;
+}
+
+function presetFor(api: AiProviderApiFormat, baseUrl: string): Preset {
+  return PRESETS.find((p) => p.id !== 'custom' && apiFamily(p.api) === apiFamily(api) && normalizeUrl(p.baseUrl) === normalizeUrl(baseUrl))
     ?? CUSTOM_PRESET;
 }
 
 const apiFormatLabel = (api?: string): string =>
-  API_FORMATS.find((format) => format.value === api)?.label ?? 'Formato no válido';
+  API_FORMATS.find((format) => format.value === api)?.name ?? 'Formato no válido';
 
 function ModelCombobox({
   id,
@@ -180,7 +196,7 @@ function ModelCombobox({
     <div className="mt-1.5">
       <Input
         id={id}
-        className={`w-full font-mono ${invalid ? 'border-[var(--accent-red)]' : ''}`}
+        className={`w-full font-mono placeholder:font-sans ${invalid ? 'border-[var(--accent-red)]' : ''}`}
         value={value}
         disabled={disabled}
         maxLength={120}
@@ -267,7 +283,7 @@ function CustomModelEditor({
     const keepAuth = form.id !== null || form.apiKey.trim() !== '';
     patch({
       preset: next.id,
-      api: next.api,
+      api: apiForPreset(next, form.api),
       baseUrl: next.baseUrl,
       advanced: form.advanced || next.id === 'custom',
       ...(keepAuth ? {} : { auth: next.keyless ? 'none' : 'key' }),
@@ -316,6 +332,9 @@ function CustomModelEditor({
     }
   };
 
+  const formatOptions = API_FORMATS.filter((format) => isCustom || apiFamily(format.value) === apiFamily(preset.api));
+  const endpoint = endpointFor(form.baseUrl, form.api);
+
   const authOptions: { value: Auth; label: string }[] = [
     ...(editing?.has_key ? [{ value: 'stored' as const, label: 'Clave guardada' }] : []),
     { value: 'key', label: editing?.has_key ? 'Clave nueva' : 'Clave de API' },
@@ -362,7 +381,7 @@ function CustomModelEditor({
             void save();
           }}
           >
-          <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          <div className="custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
             <div>
               <span className={fieldLabel}>Proveedor</span>
               <ThemedSelect
@@ -373,40 +392,51 @@ function CustomModelEditor({
                 options={PRESETS.map((p) => ({ value: p.id, label: p.label }))}
                 onChange={choosePreset}
               />
-              {!isCustom && (
-                <span className={`${helper} break-all`}>Endpoint: {baseUrl || 'Sin definir'}</span>
-              )}
-            </div>
-
-            {isCustom && (
-              <>
-                <label className={fieldLabel}>
-                  Dirección base
+              {isCustom && (
+                <>
                   <Input
-                    className={`mt-1.5 w-full ${show('baseUrl') ? 'border-[var(--accent-red)]' : ''}`}
+                    className={`mt-2 w-full font-mono placeholder:font-sans ${show('baseUrl') ? 'border-[var(--accent-red)]' : ''}`}
                     value={form.baseUrl}
                     disabled={form.saving}
                     onChange={(event) => patch({ baseUrl: event.target.value })}
-                    placeholder="https://api.proveedor.com/v1"
+                    placeholder="Dirección base, p. ej. https://api.proveedor.com/v1"
                     spellCheck={false}
                     aria-label="Dirección base del modelo personalizado"
                   />
                   {fieldError(show('baseUrl'))}
-                  <span className={helper}>Sin /chat/completions ni /messages. Conserva /v1 si el servicio lo indica.</span>
-                </label>
-                <div className={fieldLabel}>
-                  <span>Formato de API</span>
-                  <ThemedSelect
-                    className="mt-1.5 w-full"
-                    aria-label="Formato de API del modelo personalizado"
-                    value={form.api}
-                    disabled={form.saving}
-                    options={API_FORMATS}
-                    onChange={(value) => patch({ api: value === 'anthropic' ? 'anthropic' : 'openai' })}
-                  />
-                </div>
-              </>
-            )}
+                </>
+              )}
+              {formatOptions.length > 1 && (
+                <SegmentedControl
+                  className="mt-2 flex gap-0.5 rounded-lg bg-[var(--bg-input)] p-0.5 [&>button]:text-xs"
+                  aria-label="Formato de API del modelo personalizado"
+                  options={formatOptions.map(({ value, label }) => ({ value, label }))}
+                  value={form.api}
+                  disabled={form.saving}
+                  onChange={(value) => patch({ api: value })}
+                />
+              )}
+              <span className={`${helper} break-all`}>
+                {endpoint
+                  ? <>Endpoint: <span className="font-mono text-[var(--text-secondary)]">{endpoint}</span></>
+                  : 'Sin /chat/completions, /responses ni /messages. Conserva /v1 si el servicio lo indica.'}
+              </span>
+            </div>
+
+            <div>
+              <label className={fieldLabel} htmlFor={`${baseId}-model`}>Modelo</label>
+              <ModelCombobox
+                id={`${baseId}-model`}
+                value={form.model}
+                suggestions={suggestions}
+                placeholder={`Busca o escribe un ID, p. ej. ${preset.modelPlaceholder}`}
+                disabled={form.saving}
+                invalid={!!show('model')}
+                onChange={(value) => patch({ model: value })}
+              />
+              {fieldError(show('model'))}
+              <span className={helper}>Usa cualquier ID de modelo. Las sugerencias no se verifican con tu cuenta.</span>
+            </div>
 
             <div>
               <span className={fieldLabel}>Autenticación</span>
@@ -445,37 +475,29 @@ function CustomModelEditor({
               </span>
             </div>
 
-            <div>
-              <label className={fieldLabel} htmlFor={`${baseId}-model`}>Modelo</label>
-              <ModelCombobox
-                id={`${baseId}-model`}
-                value={form.model}
-                suggestions={suggestions}
-                placeholder={`Busca o escribe un ID, p. ej. ${preset.modelPlaceholder}`}
-                disabled={form.saving}
-                invalid={!!show('model')}
-                onChange={(value) => patch({ model: value })}
-              />
-              {fieldError(show('model'))}
-              <span className={helper}>Usa cualquier ID de modelo. Las sugerencias no se verifican con tu cuenta.</span>
-            </div>
-
-            <div>
-              <Button
+            <div className="border-t border-[var(--border-subtle)] pt-3">
+              <button
                 type="button"
-                size="sm"
-                variant="ghost"
-                className="px-0 text-sm text-[var(--text-secondary)] hover:bg-transparent hover:text-[var(--text-primary)]"
+                className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:opacity-50"
                 aria-expanded={form.advanced}
                 aria-controls={`${baseId}-advanced`}
                 disabled={form.saving}
                 onClick={() => patch({ advanced: !form.advanced })}
               >
-                {form.advanced ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 Opciones avanzadas
-              </Button>
+                {!form.advanced && (
+                  <span aria-hidden="true" className="min-w-0 flex-1 truncate text-xs font-normal text-[var(--text-muted)]">
+                    Nombre visible, imágenes, razonamiento y contexto
+                  </span>
+                )}
+                <ChevronDown
+                  size={14}
+                  aria-hidden="true"
+                  className={`ml-auto shrink-0 transition-transform duration-200 ease-[var(--ease-out)] ${form.advanced ? 'rotate-180' : ''}`}
+                />
+              </button>
               {form.advanced && (
-                <div id={`${baseId}-advanced`} className="mt-2 space-y-4">
+                <div id={`${baseId}-advanced`} className="mt-3 space-y-4">
                   <label className={fieldLabel}>
                     Nombre visible (opcional)
                     <Input
@@ -490,31 +512,18 @@ function CustomModelEditor({
                     />
                   </label>
                   {!isCustom && (
-                    <>
-                      <label className={fieldLabel}>
-                        Dirección base
-                        <Input
-                          className={`mt-1.5 w-full ${show('baseUrl') ? 'border-[var(--accent-red)]' : ''}`}
-                          value={form.baseUrl}
-                          disabled={form.saving}
-                          onChange={(event) => patch({ baseUrl: event.target.value })}
-                          spellCheck={false}
-                          aria-label="Dirección base del modelo personalizado"
-                        />
-                        {fieldError(show('baseUrl'))}
-                      </label>
-                      <div className={fieldLabel}>
-                        <span>Formato de API</span>
-                        <ThemedSelect
-                          className="mt-1.5 w-full"
-                          aria-label="Formato de API del modelo personalizado"
-                          value={form.api}
-                          disabled={form.saving}
-                          options={API_FORMATS}
-                          onChange={(value) => patch({ api: value === 'anthropic' ? 'anthropic' : 'openai' })}
-                        />
-                      </div>
-                    </>
+                    <label className={fieldLabel}>
+                      Dirección base
+                      <Input
+                        className={`mt-1.5 w-full font-mono ${show('baseUrl') ? 'border-[var(--accent-red)]' : ''}`}
+                        value={form.baseUrl}
+                        disabled={form.saving}
+                        onChange={(event) => patch({ baseUrl: event.target.value })}
+                        spellCheck={false}
+                        aria-label="Dirección base del modelo personalizado"
+                      />
+                      {fieldError(show('baseUrl'))}
+                    </label>
                   )}
                   <div className={fieldLabel}>
                     <span>Imágenes en el agente</span>
@@ -604,7 +613,7 @@ export default function CustomModelsSection({
   };
 
   const openEdit = (p: AiProviderSpec) => {
-    const api: AiProviderApiFormat = p.api === 'anthropic' ? 'anthropic' : 'openai';
+    const api: AiProviderApiFormat = isApiFormat(p.api) ? p.api : 'openai';
     setStatuses((s) => ({ ...s, [p.id]: undefined }));
     setEditor({
       id: p.id,

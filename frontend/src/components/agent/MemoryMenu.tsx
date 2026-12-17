@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Brain } from 'lucide-react';
+import { Brain, Flag } from 'lucide-react';
 import { agentApi, type AgentMemoryItem, type AgentProfile } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
@@ -12,6 +12,8 @@ import Input from '../ui/Input';
 import Textarea from '../ui/Textarea';
 import { METHOD_LABELS } from './methodLabels';
 import { memoryCorrection, memoryText } from './memoryCorrection';
+import MemoryRecipients from './MemoryRecipients';
+import { searchKey, matchesMemory } from './memoryFilter';
 
 const KIND_LABELS: Record<AgentMemoryItem['kind'], string> = {
   preference: 'Preferencia',
@@ -25,7 +27,8 @@ const KIND_LABELS: Record<AgentMemoryItem['kind'], string> = {
 
 const SELECT_CLASS = 'w-full shrink-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)]';
 const WORKSTREAM_OPTIONS = [
-  { value: 'activo', label: 'Activo' }, { value: 'pausado', label: 'Pausado' }, { value: 'hecho', label: 'Hecho' },
+  { value: 'activo', label: 'Activo' }, { value: 'necesita_usuario', label: 'Necesita tu ayuda' },
+  { value: 'pausado', label: 'Pausado' }, { value: 'hecho', label: 'Hecho' },
 ] as const;
 const ENTITY_OPTIONS = [
   { value: 'persona', label: 'Persona' }, { value: 'obra', label: 'Obra' },
@@ -37,8 +40,28 @@ function isPendingConfirmation(item: AgentMemoryItem): boolean {
     (item.kind === 'fact' || item.kind === 'preference' || item.kind === 'rule');
 }
 
+function needsUser(item: AgentMemoryItem): boolean {
+  return item.kind === 'workstream' && item.status === 'active' && item.workstream_status === 'necesita_usuario';
+}
+
+function inactiveReason(item: AgentMemoryItem): string {
+  if (item.status === 'disabled') return 'Desactivado';
+  if (item.status === 'superseded') return `Reemplazado: ${item.reason ?? 'hay una versión más reciente'}`;
+  return `Suspendido: ${item.reason ?? 'revísalo antes de reutilizarlo'}`;
+}
+
+function memorySharing(item: AgentMemoryItem, profiles: AgentProfile[]) {
+  const targets = profiles.filter((profile) =>
+    profile.id !== item.profile_id && (!profile.memory_scope || profile.memory_scope === 'shared-read'));
+  const shared = item.shared_with_profiles ?? [];
+  const canShare = !!item.profile_id && (item.kind === 'preference' || item.kind === 'fact') &&
+    (shared.length > 0 || (item.status === 'active' && !isPendingConfirmation(item) && targets.length > 0));
+  return { targets, shared, canShare };
+}
+
 function sortMemoryItems(items: AgentMemoryItem[]): AgentMemoryItem[] {
-  return [...items].sort((a, b) => Number(isPendingConfirmation(b)) - Number(isPendingConfirmation(a)));
+  return [...items].sort((a, b) =>
+    Number(isPendingConfirmation(b)) - Number(isPendingConfirmation(a)) || Number(needsUser(b)) - Number(needsUser(a)));
 }
 
 function sourceText(item: AgentMemoryItem): string {
@@ -76,7 +99,8 @@ function MemoryProvenance({ item, profiles }: { item: AgentMemoryItem; profiles:
   );
 }
 
-export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: {
+export default function MemoryMenu({ profiles = [], sections, sessionId, onTrialQueued }: {
+  sections?: Record<string, string>;
   profiles?: AgentProfile[]; sessionId?: string; onTrialQueued?: () => void;
 }) {
   const { addToast } = useToast();
@@ -84,10 +108,12 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
   const [items, setItems] = useState<AgentMemoryItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [kindFilter, setKindFilter] = useState('');
-  const visibleItems = items.filter((item) => !kindFilter || item.kind === kindFilter);
+  const [search, setSearch] = useState('');
+  const query = searchKey(search.trim());
+  const visibleItems = items.filter((item) => matchesMemory(item, query, kindFilter, profiles, sections));
   const [editing, setEditing] = useState<{
     id: string; text: string; date?: string;
-    workstream?: Pick<Extract<AgentMemoryItem, { kind: 'workstream' }>, 'workstream_status' | 'next_step'>;
+    workstream?: Pick<Extract<AgentMemoryItem, { kind: 'workstream' }>, 'workstream_status' | 'next_step'> & { needs: string };
     entity?: Pick<Extract<AgentMemoryItem, { kind: 'entity' }>, 'entity_type'> & { aliasesText: string };
   } | null>(null);
   const [sharing, setSharing] = useState<{ id: string; profileIds: string[] } | null>(null);
@@ -209,9 +235,12 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
             La memoria es local. Cada perfil conserva sus propios recuerdos; los recuerdos globales anteriores siguen disponibles.
             {' '}Tu pedido actual tiene prioridad; después, las indicaciones del agente y, por último, las preferencias de memoria.
           </p>
+          <Input type="search" aria-label="Buscar recuerdos" placeholder="Buscar recuerdos" value={search}
+            className="w-full shrink-0 text-xs" onChange={(event) => setSearch(event.target.value)} />
           <select aria-label="Filtrar por tipo de memoria" value={kindFilter} className={SELECT_CLASS}
             onChange={(event) => setKindFilter(event.target.value)}>
             <option value="">Todos los tipos</option>
+            <option value="shared">Compartidos con Bots</option>
             {Object.entries(KIND_LABELS).map(([value, label]) => <option key={value} value={value}>{value === 'journal' ? 'Entradas del diario' : label}</option>)}
           </select>
           <ul className="custom-scrollbar min-h-0 space-y-2 overflow-y-auto">
@@ -221,11 +250,7 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
               const text = memoryText(item);
               const older = item.versions.filter((v) => v.version < item.version);
               const previous = older[older.length - 1];
-              const targets = profiles.filter((profile) =>
-                profile.id !== item.profile_id && (!profile.memory_scope || profile.memory_scope === 'shared-read'));
-              const shared = item.shared_with_profiles ?? [];
-              const canShare = !!item.profile_id && (item.kind === 'preference' || item.kind === 'fact') &&
-                (shared.length > 0 || (item.status === 'active' && !pending && targets.length > 0));
+              const { targets, shared, canShare } = memorySharing(item, profiles);
               return (
                 <Fragment key={item.id}>
                 {index === 0 && pending && (
@@ -247,7 +272,7 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
                   </div>
                   {item.status !== 'active' && (
                     <p className="text-[var(--accent-yellow)]">
-                      {item.status === 'disabled' ? 'Desactivado' : item.status === 'superseded' ? `Reemplazado: ${item.reason ?? 'hay una versión más reciente'}` : `Suspendido: ${item.reason ?? 'revísalo antes de reutilizarlo'}`}
+                      {inactiveReason(item)}
                     </p>
                   )}
                   {item.kind === 'journal' && item.date && (
@@ -286,6 +311,12 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
                             value={editing.workstream.next_step} onChange={(e) => {
                               if (editing.workstream) setEditing({ ...editing, workstream: { ...editing.workstream, next_step: e.target.value } });
                             }} />
+                          {editing.workstream.workstream_status === 'necesita_usuario' && (
+                            <Input aria-label="Qué necesita de ti" placeholder="Qué necesita de ti para seguir" className="w-full" maxLength={300}
+                              value={editing.workstream.needs} onChange={(e) => {
+                                if (editing.workstream) setEditing({ ...editing, workstream: { ...editing.workstream, needs: e.target.value } });
+                              }} />
+                          )}
                         </>
                       )}
                       {editing.entity && (
@@ -307,10 +338,17 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
                   ) : (
                     <>
                       <p className="whitespace-pre-wrap text-[var(--text-secondary)]">{text}</p>
-                      {item.kind === 'workstream' && <p className="text-[var(--text-muted)]">
-                        {WORKSTREAM_OPTIONS.find((status) => status.value === item.workstream_status)?.label}
-                        {item.next_step && ` · Siguiente paso: ${item.next_step}`}
-                      </p>}
+                      {item.kind === 'workstream' && (needsUser(item) ? (
+                        <p className="flex items-start gap-1 text-[var(--accent-yellow)]">
+                          <Flag size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
+                          <span>Necesita tu ayuda{item.needs && `: ${item.needs}`}</span>
+                        </p>
+                      ) : (
+                        <p className="text-[var(--text-muted)]">
+                          {WORKSTREAM_OPTIONS.find((status) => status.value === item.workstream_status)?.label}
+                          {item.next_step && ` · Siguiente paso: ${item.next_step}`}
+                        </p>
+                      ))}
                       {item.kind === 'entity' && <p className="text-[var(--text-muted)]">
                         {ENTITY_OPTIONS.find((type) => type.value === item.entity_type)?.label}
                         {item.aliases.length > 0 && ` · Alias: ${item.aliases.join(', ')}`}
@@ -334,14 +372,8 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
                   {sharing?.id === item.id && (
                     <fieldset className="space-y-1" disabled={savingShare}>
                       <legend className="text-[var(--text-secondary)]">Perfiles que podrán usar este recuerdo</legend>
-                      {targets.map((profile) => (
-                        <label key={profile.id} className="flex items-center gap-2">
-                          <input type="checkbox" checked={sharing.profileIds.includes(profile.id)}
-                            onChange={(event) => setSharing({ id: item.id, profileIds: event.target.checked
-                              ? [...sharing.profileIds, profile.id] : sharing.profileIds.filter((id) => id !== profile.id) })} />
-                          {profile.name}
-                        </label>
-                      ))}
+                      <MemoryRecipients targets={targets} sections={sections} selected={sharing.profileIds}
+                        onChange={(profileIds) => setSharing({ id: item.id, profileIds })} />
                       <Button size="sm" variant="secondary" onClick={() => void saveSharing(item, sharing.profileIds)}>Guardar acceso</Button>
                       <Button size="sm" variant="ghost" onClick={() => setSharing(null)}>Cancelar</Button>
                     </fieldset>
@@ -360,13 +392,18 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
                     {editing?.id === item.id ? (
                       <>
                         <Button size="sm" variant="secondary" disabled={!editing.text.trim() ||
-                          (editing.workstream?.workstream_status === 'activo' && !editing.workstream.next_step.trim())}
+                          (editing.workstream?.workstream_status === 'activo' && !editing.workstream.next_step.trim()) ||
+                          (editing.workstream?.workstream_status === 'necesita_usuario' && !editing.workstream.needs.trim())}
                           onClick={() => void apply({
                             id: item.id,
                             action: 'edit',
                             ...memoryCorrection(item, editing.text),
                             ...(item.kind === 'journal' && editing.date ? { date: editing.date } : {}),
-                            ...editing.workstream,
+                            ...(editing.workstream && {
+                              workstream_status: editing.workstream.workstream_status,
+                              next_step: editing.workstream.next_step,
+                              ...(editing.workstream.workstream_status === 'necesita_usuario' && { needs: editing.workstream.needs }),
+                            }),
                             ...(editing.entity && {
                               entity_type: editing.entity.entity_type,
                               aliases: editing.entity.aliasesText.split('\n').map((alias) => alias.trim()).filter(Boolean),
@@ -405,7 +442,9 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
                         <Button size="sm" variant="ghost" onClick={() => setEditing({
                           id: item.id, text,
                           ...(item.kind === 'journal' && { date: item.date }),
-                          ...(item.kind === 'workstream' && { workstream: { workstream_status: item.workstream_status, next_step: item.next_step } }),
+                          ...(item.kind === 'workstream' && {
+                            workstream: { workstream_status: item.workstream_status, next_step: item.next_step, needs: item.needs ?? '' },
+                          }),
                           ...(item.kind === 'entity' && { entity: { entity_type: item.entity_type, aliasesText: item.aliases.join('\n') } }),
                         })}>Corregir</Button>
                         <Button size="sm" variant="ghost" onClick={() => void apply({ id: item.id, action: item.status === 'active' ? 'disable' : 'enable' })}>
@@ -429,6 +468,7 @@ export default function MemoryMenu({ profiles = [], sessionId, onTrialQueued }: 
             <p className="text-xs leading-relaxed text-[var(--text-muted)]">
               {loading
                 ? 'Cargando memoria…'
+                : query ? 'No hay recuerdos que coincidan.'
                 : kindFilter ? 'No hay recuerdos de este tipo.' : 'El agente aún no ha guardado recuerdos.'}
             </p>
           )}

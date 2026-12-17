@@ -957,13 +957,17 @@ async function resumeSummary(sessionId) {
   await providerRegistry.ensureProvider(ref.provider, ref.model);
   const conv = await conversation(id);
   await conv.waitForIdle(ctx());
+  return require('./agent-projection').withWatcher(session.conversationId, () => resumeAndGenerate(session, conv));
+}
+
+async function resumeAndGenerate(session, conv) {
   const taskId = await beginResume(session);
   if (taskId) {
     const task = await shared.state.harness.waitForTask(taskId, ctx());
     await conv.waitForIdle(ctx());
     if (await finishResume(session, taskId, await resumeEntryId(task))) return { resumed: true };
   }
-  const fresh = await requireSession(id);
+  const fresh = await requireSession(session.id);
   return { resumed: false, summary_hold: fresh.summary_hold || null };
 }
 

@@ -35,6 +35,28 @@ async function open() {
   await act(async () => { fireEvent.click(screen.getByLabelText('Memoria del agente')); });
 }
 
+it('busca en recuerdos locales sin tildes y combina la consulta con el tipo sin recargar', async () => {
+  vi.mocked(agentApi.agentMemoryList).mockResolvedValue({ items: [journal, procedure, {
+    ...journal, id: 'w1', title: 'Presupuesto', kind: 'workstream', workstream_status: 'necesita_usuario',
+    needs: 'Confirmación de gastos', next_step: 'Revisar anexos',
+  }] });
+  await open();
+  const search = screen.getByLabelText('Buscar recuerdos');
+  const kind = screen.getByLabelText('Filtrar por tipo de memoria');
+  fireEvent.change(search, { target: { value: '  CONFIRMACION  ' } });
+  expect(screen.getByText('Presupuesto')).toBeVisible();
+  expect(screen.queryByText('Visita de obra')).toBeNull();
+  fireEvent.change(kind, { target: { value: 'procedure' } });
+  expect(screen.getByText('No hay recuerdos que coincidan.')).toBeVisible();
+  fireEvent.change(search, { target: { value: 'imprimir' } });
+  expect(screen.getByText('Informe mensual')).toBeVisible();
+  fireEvent.change(search, { target: { value: '' } });
+  expect(screen.queryByText('Presupuesto')).toBeNull();
+  fireEvent.change(kind, { target: { value: '' } });
+  expect(screen.getByText('Visita de obra')).toBeVisible();
+  expect(agentApi.agentMemoryList).toHaveBeenCalledTimes(1);
+});
+
 it('muestra qué aprendió, su fuente, su versión y por qué se suspendió', async () => {
   await open();
   expect(screen.getByText('Informe mensual')).toBeInTheDocument();
@@ -136,6 +158,41 @@ it('muestra el mensaje de origen y la versión seleccionada en un chat', async (
   expect(screen.getByText(/Seleccionado para el modelo.*v1.*chat-destino/)).toBeVisible();
 });
 
+it('selecciona y revoca un equipo local sin cambiar otros accesos ni incluir perfiles privados', async () => {
+  const profiles = ['Dueño', 'Uno', 'Dos', 'Privado', 'Otro'].map((name) => ({
+    id: name, name, description: '', instructions: '', starter: '', tools: null, created_at: 1, updated_at: 1,
+    memory_scope: name === 'Privado' ? 'own' as const : 'shared-read' as const,
+  }));
+  const fact: AgentMemoryItem = {
+    ...journal, kind: 'fact', title: 'Distancias', profile_id: 'Dueño', confidence: 'confirmed', shared_with_profiles: ['Otro', 'Uno'],
+  };
+  vi.mocked(agentApi.agentMemoryList).mockResolvedValue({ items: [fact] });
+  const share = vi.spyOn(agentApi, 'agentMemoryShare').mockImplementation(async (_id, _version, ids) => ({
+    item: { ...fact, shared_with_profiles: ids },
+  }));
+  render(<MemoryMenu profiles={profiles} sections={{ Dueño: 'Obra', Uno: 'Obra', Dos: 'Obra', Privado: 'Obra', Otro: 'Plan' }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Memoria del agente' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Compartir' }));
+  const group = () => screen.getByRole('checkbox', { name: 'Equipo Obra' });
+  expect(group()).toBePartiallyChecked();
+  expect(screen.queryByRole('checkbox', { name: 'Privado' })).toBeNull();
+  fireEvent.click(group());
+  expect(group()).toBeChecked();
+  expect(share).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Guardar acceso'));
+  await screen.findByText('Compartido con Uno, Dos, Otro');
+  expect(share).toHaveBeenLastCalledWith(fact.id, fact.version, ['Uno', 'Dos', 'Otro']);
+  fireEvent.change(screen.getByLabelText('Filtrar por tipo de memoria'), { target: { value: 'shared' } });
+  fireEvent.change(screen.getByLabelText('Buscar recuerdos'), { target: { value: 'obra' } });
+  fireEvent.click(screen.getByText('Compartir'));
+  fireEvent.click(group());
+  fireEvent.click(screen.getByText('Guardar acceso'));
+  await screen.findByText('No hay recuerdos que coincidan.');
+  fireEvent.change(screen.getByLabelText('Buscar recuerdos'), { target: { value: 'Plan' } });
+  await screen.findByText('Compartido con Otro');
+  expect(share).toHaveBeenLastCalledWith(fact.id, fact.version, ['Otro']);
+});
+
 it('guarda los perfiles elegidos y puede revocar el acceso', async () => {
   const fact: AgentMemoryItem = {
     ...journal, id: 'fact', kind: 'fact', title: 'Unidades', content: 'Usa metros',
@@ -160,4 +217,29 @@ it('guarda los perfiles elegidos y puede revocar el acceso', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Guardar acceso' }));
   await waitFor(() => expect(screen.queryByText('Compartido con Revisor')).toBeNull());
   expect(share).toHaveBeenLastCalledWith(fact.id, fact.version, []);
+});
+
+it('sube el trabajo que necesita al usuario y exige decir qué falta al marcarlo así', async () => {
+  const work = (id: string, title: string, status: 'activo' | 'necesita_usuario', extra = {}): AgentMemoryItem => ({
+    id, kind: 'workstream', title, status: 'active', reason: null, version: 1, updated_at: 1, content: `Detalle de ${title}`,
+    workstream_status: status, next_step: 'Revisar anexos', source: { kind: 'agent' },
+    versions: [{ version: 1, created_at: 1, source: { kind: 'agent' } }], ...extra,
+  });
+  vi.spyOn(agentApi, 'agentMemoryList').mockResolvedValue({ items: [
+    work('w1', 'Entrega', 'activo'), work('w2', 'Contrato', 'necesita_usuario', { needs: 'El NIF del cliente' }),
+  ] });
+  const update = vi.spyOn(agentApi, 'agentMemoryUpdate').mockResolvedValue({ item: work('w1', 'Entrega', 'necesita_usuario') });
+  await open();
+  const titles = screen.getAllByText(/^(Entrega|Contrato)$/).map((node) => node.textContent);
+  expect(titles).toEqual(['Contrato', 'Entrega']);
+  expect(screen.getByText('Necesita tu ayuda: El NIF del cliente')).toBeInTheDocument();
+
+  fireEvent.click(screen.getAllByText('Corregir')[1]);
+  fireEvent.change(screen.getByLabelText('Estado del trabajo'), { target: { value: 'necesita_usuario' } });
+  expect(screen.getByText('Guardar corrección')).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Qué necesita de ti'), { target: { value: 'Tu firma' } });
+  await act(async () => { fireEvent.click(screen.getByText('Guardar corrección')); });
+  expect(update).toHaveBeenLastCalledWith(expect.objectContaining({
+    id: 'w1', action: 'edit', workstream_status: 'necesita_usuario', needs: 'Tu firma',
+  }));
 });

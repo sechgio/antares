@@ -2,8 +2,8 @@
 
 const crypto = require('node:crypto');
 const { stableJson } = require('./stable-json');
-const { shared, conversation, sessionForConversation, commitSessions, requireSession, ctx } = require('./agent-shared');
-const { appendTurn } = require('./turn-log');
+const { shared, conversation, sessionForConversation, commitSessions, ctx } = require('./agent-shared');
+const { appendTurnAsync } = require('./turn-log');
 const { trackSilentToolRound, repeatedBlockedRead } = require('./agent-turn-policy');
 
 const MAX_TOOL_STEPS = 40;
@@ -200,12 +200,12 @@ function messageText(content, excludeContext = false) {
   return '';
 }
 
-function noteTurnStart(api, messages) {
+function noteTurnStart(api, messages, sessionId, session) {
   return (async () => {
     const turn = turnState(api.conversationId);
-    const input = [...messages]
-      .reverse()
-      .find((message) => message.role === 'user' && !messageText(message.content).startsWith(shared.CHECK_MARKER));
+    const input = messages.findLast(
+      (message) => message.role === 'user' && !messageText(message.content).startsWith(shared.CHECK_MARKER),
+    );
     if (turn.emptyAnswerInput !== input?.timestamp) {
       turn.emptyAnswerInput = input?.timestamp;
       delete turn.emptyAnswerRetried;
@@ -214,16 +214,10 @@ function noteTurnStart(api, messages) {
       turn.roundProgress = false;
     }
     if (turn.log) return;
-    const sessionId = (await sessionForConversation(api.conversationId, api, null)) || '';
-    let agent = '';
-    try {
-      const session = sessionId ? await requireSession(sessionId) : null;
-      agent = session ? `${session.provider || ''}/${session.model || ''}` : '';
-    } catch {}
     turn.log = {
       turn_id: `turn_${crypto.randomUUID()}`,
-      session_id: sessionId,
-      agent,
+      session_id: sessionId || '',
+      agent: session && !session.deleted ? `${session.provider || ''}/${session.model || ''}` : '',
       started_at: new Date().toISOString(),
       input_summary: boundedSummary(messageText(lastUserContent(messages), true)),
       tool_calls: [],
@@ -301,7 +295,7 @@ async function closeTurnLog(message, api) {
   turn.log = null;
   const error = message && message.errorMessage ? String(message.errorMessage) : null;
   try {
-    appendTurn({
+    await appendTurnAsync({
       turn_id: record.turn_id,
       session_id: record.session_id,
       agent: record.agent || '',

@@ -1,5 +1,7 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { agentApi } from '../../api/agentApi';
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { agentApi, type AgentRoom } from '../../api/agentApi';
+import { useAgentTranscript } from './useAgentTranscript';
 import {
   cachedTranscript,
   clearTranscriptCache,
@@ -7,6 +9,7 @@ import {
   forgetTranscript,
   prefetchTranscript,
   storeTranscript,
+  useTranscriptCacheOwner,
 } from './transcriptCache';
 
 const settled = {
@@ -51,4 +54,145 @@ it('la precarga llena la caché y la carga visible reutiliza su petición en cur
   expect(list).toHaveBeenCalledTimes(1);
   prefetchTranscript('s1');
   expect(list).toHaveBeenCalledTimes(1);
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+const room: AgentRoom = {
+  room_id: 'previa',
+  topic: 'Anterior',
+  status: 'closed',
+  rounds: 1,
+  round: 1,
+  members: [],
+  transcript: 'Anterior',
+};
+
+function openChat() {
+  const addToast = vi.fn();
+  return renderHook(() => useAgentTranscript({ sessionId: 's1', addToast }));
+}
+
+it('la primera carga de otra cuenta recibe solo los mensajes nuevos', async () => {
+  const pending = deferred<typeof settled>();
+  vi.spyOn(agentApi, 'agentMessagesList').mockReturnValue(pending.promise);
+  vi.spyOn(agentApi, 'agentRoomsList').mockResolvedValue({ rooms: [] });
+  const addToast = vi.fn();
+  const { result, rerender } = renderHook(
+    ({ user, sessionId }) => {
+      useTranscriptCacheOwner(user);
+      return useAgentTranscript({ sessionId, addToast });
+    },
+    { initialProps: { user: { id: 'a' }, sessionId: '' } },
+  );
+  storeTranscript('s1', settled);
+  rerender({ user: { id: 'b' }, sessionId: 's1' });
+  expect(result.current.messages).toEqual([]);
+  const next = { ...settled, messages: [{ ...settled.messages[0], content: 'nueva' }] };
+  await act(async () => {
+    pending.resolve(next);
+  });
+  expect(result.current.messages).toEqual(next.messages);
+});
+
+it('olvidar un chat conserva la precarga de los demás', async () => {
+  const pending = deferred<typeof settled>();
+  vi.spyOn(agentApi, 'agentMessagesList').mockReturnValue(pending.promise);
+  prefetchTranscript('s1');
+  prefetchTranscript('s2');
+  await Promise.resolve();
+  forgetTranscript('s1');
+  await act(async () => {
+    pending.resolve(settled);
+  });
+  expect(cachedTranscript('s1')).toBeUndefined();
+  expect(cachedTranscript('s2')?.messages).toEqual(settled.messages);
+});
+
+describe.each([
+  { action: 'cambiar de cuenta', invalidate: clearTranscriptCache },
+  { action: 'eliminar la conversación', invalidate: () => forgetTranscript('s1') },
+])('al $action', ({ invalidate }) => {
+  it('cancela la precarga diferida antes de iniciar la lectura', async () => {
+    const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(settled);
+    prefetchTranscript('s1');
+    invalidate();
+    await Promise.resolve();
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('descarta la precarga que se resuelve después de la invalidación', async () => {
+    const pending = deferred<typeof settled>();
+    const list = vi.spyOn(agentApi, 'agentMessagesList').mockReturnValue(pending.promise);
+    prefetchTranscript('s1');
+    await Promise.resolve();
+    expect(list).toHaveBeenCalledOnce();
+    invalidate();
+    await act(async () => {
+      pending.resolve(settled);
+    });
+    expect(cachedTranscript('s1')).toBeUndefined();
+  });
+
+  it('una respuesta visible antigua no sobrescribe la nueva ni solicita sus salas', async () => {
+    const pending = deferred<typeof settled>();
+    const next = { ...settled, messages: [{ ...settled.messages[0], content: 'nueva' }] };
+    vi.spyOn(agentApi, 'agentMessagesList').mockReturnValueOnce(pending.promise).mockResolvedValue(next);
+    const rooms = vi.spyOn(agentApi, 'agentRoomsList').mockResolvedValue({ rooms: [] });
+    const { result } = openChat();
+    invalidate();
+    await act(async () => {
+      result.current.reloadVisibleMessages();
+    });
+    expect(result.current.messages).toEqual(next.messages);
+    await act(async () => {
+      pending.resolve(settled);
+    });
+    expect(result.current.messages).toEqual(next.messages);
+    expect(cachedTranscript('s1')?.messages).toEqual(next.messages);
+    expect(rooms).toHaveBeenCalledOnce();
+  });
+
+  it('descarta también la recarga en espera', async () => {
+    const pending = deferred<typeof settled>();
+    const list = vi.spyOn(agentApi, 'agentMessagesList').mockReturnValue(pending.promise);
+    const rooms = vi.spyOn(agentApi, 'agentRoomsList').mockResolvedValue({ rooms: [] });
+    const { result } = openChat();
+    result.current.reloadVisibleMessages();
+    invalidate();
+    await act(async () => {
+      pending.resolve(settled);
+    });
+    expect(list).toHaveBeenCalledOnce();
+    expect(rooms).not.toHaveBeenCalled();
+    expect(result.current.messages).toEqual([]);
+    expect(cachedTranscript('s1')).toBeUndefined();
+  });
+
+  it('las salas antiguas no se aplican a la conversación restaurada', async () => {
+    const pending = deferred<{ rooms: AgentRoom[] }>();
+    vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(settled);
+    const list = vi.spyOn(agentApi, 'agentRoomsList').mockReturnValueOnce(pending.promise);
+    const { result } = openChat();
+    await vi.waitFor(() => expect(list).toHaveBeenCalledOnce());
+    invalidate();
+    storeTranscript('s1', { ...settled, rooms: [] });
+    await act(async () => {
+      pending.resolve({ rooms: [room] });
+    });
+    expect(result.current.rooms).toEqual([]);
+    expect(cachedTranscript('s1')?.rooms).toEqual([]);
+    list.mockResolvedValue({ rooms: [room] });
+    await act(async () => {
+      result.current.reloadVisibleMessages();
+    });
+    expect(result.current.rooms).toEqual([room]);
+    expect(cachedTranscript('s1')?.rooms).toEqual([room]);
+  });
 });

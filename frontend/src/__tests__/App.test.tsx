@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import App from '../App';
 import { findSidebarTab } from './sidebarNav';
 import { TAB_DEFINITIONS } from '../navigation';
+import * as idle from '../utils/staggeredIdle';
 import { connectionsApi } from '../api/connectionsApi';
 import { aiProvidersApi } from '../api/aiProvidersApi';
 import { mcpApi } from '../api/mcpApi';
@@ -82,6 +83,18 @@ vi.mock('../auth/AuthContext', () => ({
 }));
 
 describe('App', () => {
+  it('no programa la descarga de todas las vistas al arrancar', () => {
+    const schedule = vi.spyOn(idle, 'runStaggeredIdle').mockReturnValue(() => {});
+    vi.stubEnv('MODE', 'production');
+    try {
+      render(<App />);
+      expect(schedule).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      schedule.mockRestore();
+    }
+  });
+
   it('shows an Electron-only message when the preload bridge is unavailable', () => {
     const electronAPI = window.electronAPI;
     window.electronAPI = undefined;

@@ -125,6 +125,7 @@ const cases = {
       mcp_server: 'server',
       mcp_tool: 'consulta',
     };
+    const mismatched = TOOL('otro', 'otros', 'Equipo · otro (solo lectura): Inconsistente.', true);
     const originalSpecs = new Map(shared.toolSpecs);
     const installed = [];
     const pi = {
@@ -136,7 +137,7 @@ const cases = {
       hook: (task, handlers) => ({ task, handlers }),
     };
     shared.deps = {
-      bridge: async () => ({ tools: [gated, external] }),
+      bridge: async () => ({ tools: [gated, external, mismatched] }),
       chord: { BACKGROUND_CONTEXT: {} },
       pi,
     };
@@ -147,11 +148,11 @@ const cases = {
       const [{ tools, hooks }] = installed;
       assert.deepEqual(tools.map(({ name }) => name), [...shared.toolSpecs.keys()]);
       assert.equal(tools.find(({ name }) => name === gated.name).executionMode, 'sequential');
-      assert.equal(tools.find(({ name }) => name === gated.name).description, `Equipo ${approval}`);
+      assert.equal(tools.find(({ name }) => name === gated.name).description, 'Requiere aprobación. ejecuta backend_escritura');
       assert.equal(shared.toolSpecs.get(gated.name).description, gated.description);
       assert.equal(tools.find(({ name }) => name === external.name).description, external.description);
       const read = tools.find(({ name }) => name === 'web_read');
-      assert.equal(read.description, `Navegador aislado del agente (solo lectura): ${shared.toolSpecs.get(read.name).label}`);
+      assert.equal(read.description, `Solo lectura en navegador aislado. ${shared.toolSpecs.get(read.name).label}`);
       const specs = [...shared.toolSpecs.values()];
       const names = toolRegistry.defaultToolNames(specs);
       const definitions = tools
@@ -159,6 +160,10 @@ const cases = {
         .map(({ name, description, parameters }) => ({ name, description, parameters }));
       const { estimateTextTokens } = await import('@earendil-works/pi-ai/utils/estimate');
       assert.equal((await basePromptEstimate(specs, DEPS)).tools, estimateTextTokens(JSON.stringify(definitions)));
+      assert.equal(tools.find(({ name }) => name === mismatched.name).description, mismatched.description);
+      const full = await basePromptEstimate([...shared.toolSpecs.values()], { ...DEPS, defaultToolNames: () => null });
+      const declarations = tools.map(({ name, description, parameters }) => ({ name, description, parameters }));
+      assert.equal(full.tools, estimateTextTokens(JSON.stringify(declarations)));
       assert.deepEqual(hooks.map(({ task }) => task), [pi.ToolTask, pi.CompactionTask, pi.GenerationTask]);
       assert.equal(typeof hooks[0].handlers.beforeTool, 'function');
     } finally {

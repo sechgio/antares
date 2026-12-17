@@ -1,5 +1,5 @@
 import { OpenUiEditHistory, editHistoryFor } from './openUiEditHistory';
-import { startTransition, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { ArrowDown } from 'lucide-react';
 import {
   agentApi,
@@ -33,6 +33,7 @@ import { AgentChatIdeas } from './AgentProactive';
 import AgentOnboarding, { AgentWelcome } from './AgentOnboarding';
 import { profileNeedsOnboarding } from './onboardingCatalog';
 import { TranscriptTurn, type TurnActions } from './TranscriptTurn';
+import { useUnreadDivider } from './unreadDivider';
 import type { useAgentTranscript } from './useAgentTranscript';
 
 const FIRST_PAINT_TURNS = 4;
@@ -64,6 +65,40 @@ function useFirstShownTurn(sessionId: string, transcript: ReturnType<typeof useA
     }
   }, [firstShown, historyTarget, listRef, paintTurns, sessionId, showsContent]);
   return firstShown;
+}
+
+const PREFETCH_OLDER_PX = 4000;
+
+function useAutoLoadOlder(transcript: ReturnType<typeof useAgentTranscript>, firstShown: number) {
+  const { earlier, before, historyBusy, listRef, turns, visitHistory } = transcript;
+  const cursor = earlier ? earlier.before : before;
+  const failedCursor = useRef<number | null>(null);
+  const latest = useRef({ cursor, historyBusy, firstShown, visitHistory });
+  useLayoutEffect(() => {
+    latest.current = { cursor, historyBusy, firstShown, visitHistory };
+  });
+  const maybeLoadOlder = useCallback(() => {
+    const { cursor, historyBusy, firstShown, visitHistory } = latest.current;
+    const list = listRef.current;
+    if (!list || cursor === null || historyBusy || firstShown > 0 || cursor === failedCursor.current) return;
+    if (list.scrollTop > PREFETCH_OLDER_PX) return;
+    void visitHistory().then((ok) => {
+      if (!ok) failedCursor.current = cursor;
+    });
+  }, [listRef]);
+  useEffect(maybeLoadOlder, [maybeLoadOlder, cursor, historyBusy, firstShown, turns.length]);
+  return maybeLoadOlder;
+}
+
+function UnreadDivider() {
+  return (
+    <div data-unread-divider role="separator" aria-label="Nuevos mensajes"
+      className="flex items-center gap-3 text-xs font-medium text-[var(--accent-primary)]">
+      <span aria-hidden="true" className="h-px flex-1 bg-current opacity-40" />
+      Nuevos mensajes
+      <span aria-hidden="true" className="h-px flex-1 bg-current opacity-40" />
+    </div>
+  );
 }
 
 function showChatPlan(transcript: ReturnType<typeof useAgentTranscript>, profiles: AgentProfile[], showHero: boolean) {
@@ -190,8 +225,6 @@ export function AgentTranscript({
     jumpToOrigin,
     listRef,
     onListScroll,
-    before,
-    historyBusy,
     loadingMessages,
     changingSession,
     messages,
@@ -216,6 +249,8 @@ export function AgentTranscript({
   } = transcript;
   const showsContent = transcriptReady(loadingMessages, changingSession, messages.length);
   const firstShown = useFirstShownTurn(sessionId, transcript, showsContent);
+  const maybeLoadOlder = useAutoLoadOlder(transcript, firstShown);
+  const dividerTurn = useUnreadDivider(sessionId, transcript, firstShown);
 
   const recipients = assignableProfiles(session, profiles);
   const actions = useRef<TurnActions>({ selectSession, onReviewProfile, onOpenProfile, onContinue });
@@ -273,19 +308,15 @@ export function AgentTranscript({
       )}
       <div
         ref={listRef}
-        onScroll={onListScroll}
+        onScroll={() => {
+          onListScroll();
+          maybeLoadOlder();
+        }}
         role="region"
         aria-label="Mensajes"
         tabIndex={-1}
         className="agent-reading-column custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-4 pb-[calc(var(--agent-dock-h,0px)+0.75rem)] pt-3"
       >
-        {firstShown === 0 && (earlier ? earlier.before : before) !== null && (
-          <div className="flex justify-center">
-            <Button size="sm" variant="ghost" disabled={historyBusy} onClick={() => void visitHistory()} pending={historyBusy} pendingLabel="Cargando…">
-              Cargar mensajes anteriores
-            </Button>
-          </div>
-        )}
         {!showsContent ? (
           <p role="status" className="agent-transcript-loading py-8 text-center text-base text-[var(--text-secondary)]">
             Cargando conversación…
@@ -331,7 +362,7 @@ export function AgentTranscript({
             )}
           </div>
         ) : (
-          turns.slice(firstShown).map((turn, shown) => {
+          turns.slice(firstShown).flatMap((turn, shown) => {
             const i = firstShown + shown;
             const first = turn.role === 'user' ? turn.message : turn.messages[0];
             const label = first.ts ? dayLabel(first.ts) : '';
@@ -343,7 +374,7 @@ export function AgentTranscript({
               turn.role === 'assistant' && before?.role === 'user' && before.message.id !== undefined
                 ? `after-${before.message.id}`
                 : (first.id ?? turn.key);
-            return (
+            const row = (
               <TranscriptTurn
                 key={`${sessionId}-${turn.role}-${stableKey}`}
                 turn={turn}
@@ -367,6 +398,7 @@ export function AgentTranscript({
                 actions={actions}
               />
             );
+            return i === dividerTurn ? [<UnreadDivider key="unread-divider" />, row] : [row];
           })
         )}
         {compactTranscript && !earlier && attention?.kind === 'working' && (

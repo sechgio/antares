@@ -26,6 +26,7 @@ export function AgentConversationHeader({
   browserOpen,
   setBrowserOpen,
   profiles,
+  sections,
   renameSession,
   removeSession,
   addToast,
@@ -43,6 +44,7 @@ export function AgentConversationHeader({
   browserOpen: boolean;
   setBrowserOpen: Dispatch<SetStateAction<boolean>>;
   profiles: AgentProfile[];
+  sections: Record<string, string>;
   renameSession: (id: string, title: string) => Promise<void>;
   removeSession: (id: string) => Promise<void>;
   addToast: ReturnType<typeof useToast>['addToast'];
@@ -103,7 +105,7 @@ export function AgentConversationHeader({
               </button>
             </WithHoverTooltip>
             <BrowserToggle open={browserOpen} setOpen={setBrowserOpen} />
-            <MemoryMenu profiles={profiles} sessionId={sessionId} onTrialQueued={() => setTasksOpen(true)} />
+            <MemoryMenu profiles={profiles} sections={sections} sessionId={sessionId} onTrialQueued={() => setTasksOpen(true)} />
             <WithHoverTooltip label="Herramientas del agente">
               <Button
                 ref={toolsMenu.triggerRef}

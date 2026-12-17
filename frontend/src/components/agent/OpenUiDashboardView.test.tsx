@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import MessageMarkdown from './MessageMarkdown';
 import { parseOpenUiDashboard } from './openUiDashboard';
 
@@ -64,10 +64,15 @@ it('muestra texto con etiquetas como texto, sin interpretarlo como HTML', async 
   expect(container.querySelector('b')).toBeNull();
 });
 
+async function waitForChartModule() {
+  await act(async () => { await vi.dynamicImportSettled(); });
+}
+
 it('usa el renderer Pele y conserva una tabla accesible de los valores reales', async () => {
   const source = 'root = Dashboard("Obra", [BarChart("Cerradas por día", "Órdenes", ["Lun", "Mar"], [8, 12])])';
   const { container } = render(<MessageMarkdown dashboards text={fenced(source)} />);
   const chart = await screen.findByRole('region', { name: 'Cerradas por día' });
+  await waitForChartModule();
   const data = await within(chart).findByRole('table', { name: 'Cerradas por día' });
   expect(data).toHaveTextContent('Lun8');
   expect(data).toHaveTextContent('Mar12');
@@ -92,6 +97,7 @@ it('filtra indicadores, gráficos y detalle con las mismas filas, incluso en el 
   expect(chat.getByText('550', { exact: false, selector: 'dd' })).toBeInTheDocument();
   fireEvent.change(chat.getByLabelText('Desde'), { target: { value: '2026-02-01' } });
   const trend = within(chat.getByRole('region', { name: 'Evolución mensual' }));
+  await waitForChartModule();
   expect(await trend.findByRole('table')).toHaveTextContent('feb 26300');
   expect(chat.queryByText('Partida A')).toBeNull();
 
@@ -148,6 +154,7 @@ it('muestra tarjetas de hallazgos y series comparables con sus datos accesibles'
   render(<MessageMarkdown dashboards text={fenced(source)} />);
   expect(await screen.findByRole('heading', { name: 'Mayor gasto' })).toBeInTheDocument();
   const comparison = within(screen.getByRole('region', { name: 'Plan y ejecución' }));
+  await waitForChartModule();
   const table = await comparison.findByRole('table');
   expect(within(table).getByRole('columnheader', { name: 'Real' })).toBeInTheDocument();
   expect(within(table).getByRole('row', { name: 'Nov 700 820' })).toBeInTheDocument();

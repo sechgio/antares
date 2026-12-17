@@ -6,6 +6,7 @@ const { requestBudget, withWorkingWindow } = require('./agent-request-budget');
 const { MAX_OPENAI_TOOLS, fitDeepSeekToolSchemas, limitOpenAITools } = require('./agent-openai-tools');
 const compaction = require('./agent-compaction');
 const { turnState } = require('./agent-turn-state');
+const { apiForStyle } = require('./agent-import');
 
 const REASONING_OPENAI_MODEL = /deepseek-(r1|reasoner)|qwq|qwen3|gpt-oss|thinking/i;
 const REASONING_ANTHROPIC_MODEL = /claude-(3-7|(opus|sonnet|haiku|fable)-[4-9])/i;
@@ -180,7 +181,9 @@ const MODEL_CATALOGS = {
 const CATALOG_HOSTS = [
   ['anthropic', 'anthropic_messages', /(^|\.)api\.anthropic\.com$/i],
   ['openai', 'openai_chat', /(^|\.)api\.openai\.com$/i],
+  ['openai', 'openai_responses', /(^|\.)api\.openai\.com$/i],
   ['openrouter', 'openai_chat', /(^|\.)openrouter\.ai$/i],
+  ['openrouter', 'openai_responses', /(^|\.)openrouter\.ai$/i],
 ];
 
 function catalogFor(info) {
@@ -200,17 +203,19 @@ async function catalogModels(provider) {
   return module[entry[1]] || {};
 }
 
-async function providerApi(anthropic) {
-  if (anthropic) return withWorkingWindow(withCacheTelemetry(shared.deps.aiAnthropic.anthropicMessagesApi()));
-  const api = await withWorkingWindow(withCacheTelemetry(shared.deps.aiOpenai.openAICompletionsApi()));
-  return cappedOpenAIApi(api);
+async function providerApi(api) {
+  if (api === 'anthropic-messages')
+    return withWorkingWindow(withCacheTelemetry(shared.deps.aiAnthropic.anthropicMessagesApi()));
+  const streams =
+    api === 'openai-responses' ? shared.deps.aiResponses.openAIResponsesApi() : shared.deps.aiOpenai.openAICompletionsApi();
+  return cappedOpenAIApi(await withWorkingWindow(withCacheTelemetry(streams)));
 }
 
 async function buildProvider(record) {
   const { createProvider } = await import('@earendil-works/pi-ai');
   const { info, modelIds } = record;
-  const anthropic = info.style === 'anthropic_messages';
-  const api = anthropic ? 'anthropic-messages' : 'openai-completions';
+  const api = apiForStyle(info.style);
+  const anthropic = api === 'anthropic-messages';
   const providerId = info.provider;
   const catalog = await catalogModels(catalogFor(info));
   return createProvider({
@@ -235,7 +240,7 @@ async function buildProvider(record) {
       },
     },
     models: [...modelIds].map((id) => modelDefinition(info, id, api, anthropic ? catalog[id] : undefined, catalog[id])),
-    api: await providerApi(anthropic),
+    api: await providerApi(api),
   });
 }
 
@@ -248,11 +253,17 @@ function preserveToolBreakpoint(tools, retained) {
   return retained;
 }
 
+function calledOpenAITools(payload) {
+  const calls = (payload.messages || []).flatMap((message) => message.tool_calls || []);
+  const input = Array.isArray(payload.input) ? payload.input : [];
+  return [...calls, ...input.filter((item) => item?.type === 'function_call')];
+}
+
 function capOpenAITools(payload) {
   const tools = payload && payload.tools;
   if (!Array.isArray(tools) || tools.length <= MAX_OPENAI_TOOLS) return payload;
-  const nameOf = (tool) => ((tool && (tool.function || tool.custom)) || {}).name;
-  const called = new Set((payload.messages || []).flatMap((message) => (message.tool_calls || []).map(nameOf)));
+  const nameOf = (tool) => (tool?.function || tool?.custom || tool)?.name;
+  const called = new Set(calledOpenAITools(payload).map(nameOf));
   const retained = limitOpenAITools(tools, called, nameOf);
   const kept = new Set(retained);
   const dropped = tools.filter((tool) => !kept.has(tool)).map(nameOf);

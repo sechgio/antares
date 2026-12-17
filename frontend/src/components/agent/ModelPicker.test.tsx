@@ -53,7 +53,7 @@ it('filtra por nombre y permite escribir un modelo que no aparece', async () => 
 
   fireEvent.click(screen.getByLabelText('Elegir proveedor y modelo'));
   const again = screen.getByRole('dialog', { name: 'Modelos disponibles' });
-  await waitFor(() => expect(within(again).getByText('llama3.1')).toBeInTheDocument());
+  await waitFor(() => expect(within(again).getByRole('option', { name: 'llama3.1' })).toBeInTheDocument());
   fireEvent.change(within(again).getByLabelText('Buscar modelo'), { target: { value: 'modelo-propio' } });
   fireEvent.click(within(again).getByText('Usar «modelo-propio»'));
   expect(change).toHaveBeenLastCalledWith({ provider: 'local', model: 'modelo-propio' });
@@ -107,11 +107,11 @@ it('permite recorrer la lista con teclado y señala la selección actual', async
   expect(trigger).toHaveFocus();
 });
 
-it('agrupa los modelos personalizados y los elige sin consultar su servicio', async () => {
+it('agrupa los modelos personalizados y muestra su nombre y modelo', async () => {
   const custom: AiProviderSpec = {
     ...providers[1], id: 'custom-mi-gateway-1a2b3c', label: 'Mi gateway', default_model: 'mi-modelo', custom: true, api: 'openai',
   };
-  const list = mockStatus(['llama3.1']);
+  mockStatus(['llama3.1']);
   const change = vi.fn();
   render(<ModelPicker providers={[...providers, custom]} value={{ provider: custom.id, model: 'mi-modelo' }} onChange={change} />);
   const trigger = screen.getByLabelText('Elegir proveedor y modelo');
@@ -122,32 +122,28 @@ it('agrupa los modelos personalizados y los elige sin consultar su servicio', as
   const option = within(within(dialog).getByRole('group', { name: 'Personalizados' })).getByRole('option', { name: /Mi gateway/ });
   expect(option).toHaveAttribute('aria-selected', 'true');
   expect(option).toHaveTextContent('mi-modelo');
-  await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
-  expect(list).not.toHaveBeenCalledWith(custom.id);
   fireEvent.click(option);
   expect(change).toHaveBeenCalledWith({ provider: custom.id, model: 'mi-modelo' });
 });
 
-it('busca bajo demanda los modelos activos de un modelo personalizado y elige uno', async () => {
-  const custom: AiProviderSpec = {
-    ...providers[1], id: 'custom-inferencia-1a2b3c', label: 'Inferencia', default_model: 'zai-org/GLM-5.3-Flash', custom: true, api: 'openai',
-  };
-  const list = vi.spyOn(aiProvidersApi, 'aiProviderStatus').mockImplementation(async (id: string) => (
-    id === custom.id
-      ? { provider: { ...custom, reachable: true, models_count: 2, models: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4'], error: null } }
-      : status(id, [])
-  ));
+it('muestra solo los modelos personalizados configurados sin consultar su servicio', async () => {
+  const base = { ...providers[1], custom: true, api: 'openai', base_url: 'https://api.inferencia.test/v1' };
+  const first: AiProviderSpec = { ...base, id: 'custom-glm', label: 'zai-org/GLM-5.3-Flash', default_model: 'zai-org/GLM-5.3-Flash' };
+  const second: AiProviderSpec = { ...base, id: 'custom-qwen', label: 'Qwen', default_model: 'qwen/qwen3' };
+  const list = mockStatus(['llama3.1']);
   const change = vi.fn();
-  render(<ModelPicker providers={[...providers, custom]} value={{ provider: custom.id, model: custom.default_model }} onChange={change} />);
+  render(<ModelPicker providers={[...providers, first, second]} value={{ provider: first.id, model: first.default_model }} onChange={change} />);
   fireEvent.click(screen.getByLabelText('Elegir proveedor y modelo'));
-  const group = within(screen.getByRole('dialog', { name: 'Modelos disponibles' })).getByRole('group', { name: 'Personalizados' });
-  expect(list).not.toHaveBeenCalledWith(custom.id);
-  fireEvent.click(within(group).getByRole('button', { name: 'Buscar modelos activos de Inferencia' }));
-  const fetched = await within(group).findByRole('option', { name: /DeepSeek-V4/ });
-  expect(list).toHaveBeenCalledWith(custom.id);
-  expect(within(group).getAllByRole('option')).toHaveLength(2);
-  fireEvent.click(fetched);
-  expect(change).toHaveBeenCalledWith({ provider: custom.id, model: 'deepseek-ai/DeepSeek-V4' });
+  const dialog = screen.getByRole('dialog', { name: 'Modelos disponibles' });
+  const configured = within(within(dialog).getByRole('group', { name: 'Personalizados' })).getAllByRole('option');
+  expect(configured).toHaveLength(2);
+  expect(configured[0]).toHaveTextContent(/^zai-org\/GLM-5.3-Flash$/);
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  expect(list).not.toHaveBeenCalledWith(first.id);
+  expect(list).not.toHaveBeenCalledWith(second.id);
+  expect(within(dialog).queryByRole('group', { name: 'api.inferencia.test' })).toBeNull();
+  fireEvent.click(configured[1]);
+  expect(change).toHaveBeenCalledWith({ provider: second.id, model: 'qwen/qwen3' });
 });
 
 it('restablece el modelo predeterminado del proveedor seleccionado', async () => {

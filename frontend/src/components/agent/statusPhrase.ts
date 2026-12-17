@@ -104,10 +104,24 @@ function compactToolStatus(tool: string): string {
   return toolStatus(tool) ?? 'Trabajando en ello';
 }
 
-export function activityText(call?: { name: string; params?: Record<string, unknown> }, compact = false): string {
+const AGENT_CALLS = new Set(['agent_delegate', 'agent_message', 'agent_check', 'agent_transcript', 'subagent_run']);
+
+function agentActivity(tool: string, agent: unknown, agentName?: (agent: string) => string | undefined) {
+  const name = AGENT_CALLS.has(tool) && typeof agent === 'string' ? agentName?.(agent) : undefined;
+  if (!name) return null;
+  return tool === 'agent_message' ? `Escribiendo a ${name}` : `Consultando a ${name}`;
+}
+
+export function activityText(
+  call?: { name: string; params?: Record<string, unknown> },
+  compact = false,
+  agentName?: (agent: string) => string | undefined,
+): string {
   const tool = call?.name;
   if (!tool) return 'Trabajando en ello';
   if (tool === 'wait_event') return WAIT_LABELS.get(call.params?.kind) ?? 'Esperando un evento';
+  const named = agentActivity(tool, call.params?.agent, agentName);
+  if (named) return named;
   if (compact) return compactToolStatus(tool);
   const path = call.params?.path;
   const file = typeof path === 'string' ? path.split(/[\\/]/).pop() : '';

@@ -3,14 +3,23 @@ import type { HistoryStep } from '../components/canvas/utils/canvasDiff';
 type HistoryResponse = { success: boolean; digest?: string };
 type HistoryInvoke = (params: Record<string, unknown>) => Promise<HistoryResponse>;
 type HistoryTransportState = {
-  past: HistoryStep[];
-  future: HistoryStep[];
+  past: symbol[];
+  future: symbol[];
   digest: string;
 };
 
 const transportState = new Map<string, HistoryTransportState>();
 const saveQueues = new Map<string, Promise<HistoryResponse>>();
 const MAX_CACHED_DOCUMENTS = 2;
+const stepIds = new WeakMap<HistoryStep, symbol>();
+
+function stepId(step: HistoryStep): symbol {
+  const existing = stepIds.get(step);
+  if (existing) return existing;
+  const id = Symbol('historyStep');
+  stepIds.set(step, id);
+  return id;
+}
 
 export function forgetCanvasHistoryTransport(id: string): void {
   transportState.delete(id);
@@ -21,10 +30,10 @@ export function resetCanvasHistoryTransportForTests(): void {
   saveQueues.clear();
 }
 
-function commonPrefix(previous: HistoryStep[], next: HistoryStep[]): number {
+function commonPrefix(previous: symbol[], next: HistoryStep[]): number {
   const limit = Math.min(previous.length, next.length);
   let index = 0;
-  while (index < limit && previous[index] === next[index]) index += 1;
+  while (index < limit && previous[index] === stepIds.get(next[index])) index += 1;
   return index;
 }
 
@@ -64,8 +73,8 @@ export function saveCanvasHistoryIncrementally(
     if (response.digest) {
       transportState.delete(id);
       transportState.set(id, {
-        past: past.slice(),
-        future: future.slice(),
+        past: past.map(stepId),
+        future: future.map(stepId),
         digest: response.digest,
       });
       if (transportState.size > MAX_CACHED_DOCUMENTS) {

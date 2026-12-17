@@ -3,27 +3,43 @@ import { describe, expect, it, vi } from 'vitest';
 import FormPanel from './FormPanel';
 import { createEmptyInforme as createEmptyClientReport } from './types';
 
-describe('Informes v2 FormPanel', () => {
-  it('exposes logo file inputs and opens section fields', () => {
-    const report = createEmptyClientReport(1);
-    const onLogoChange = vi.fn();
+function renderForm(report = createEmptyClientReport(1)) {
+  const onChange = vi.fn();
+  const onLogoChange = vi.fn();
+  const panel = (logoLeft: string | null) => (
+    <FormPanel
+      report={report}
+      hasChanges={false}
+      busy={false}
+      logoLeft={logoLeft}
+      logoRight={null}
+      photoCount={0}
+      onChange={onChange}
+      onSave={vi.fn()}
+      onDelete={vi.fn()}
+      onLogoChange={onLogoChange}
+      onPhotosChange={vi.fn()}
+      onClearPhotos={vi.fn()}
+    />
+  );
+  const { rerender } = render(panel(null));
+  return { onChange, onLogoChange, setLogoLeft: (src: string) => rerender(panel(src)) };
+}
 
-    render(
-      <FormPanel
-        report={report}
-        hasChanges={false}
-        busy={false}
-        logoLeft={null}
-        logoRight={null}
-        photoCount={0}
-        onChange={vi.fn()}
-        onSave={vi.fn()}
-        onDelete={vi.fn()}
-        onLogoChange={onLogoChange}
-        onPhotosChange={vi.fn()}
-        onClearPhotos={vi.fn()}
-      />,
-    );
+describe('Informes v2 FormPanel', () => {
+  it('shows the classic template fields without a template switcher', () => {
+    renderForm();
+
+    expect(screen.getByLabelText('Estación')).toBeInTheDocument();
+    expect(screen.getByLabelText('ID de imágenes')).toBeInTheDocument();
+    expect(screen.getByText('Línea')).toBeInTheDocument();
+    expect(screen.queryByText('Contratista')).not.toBeInTheDocument();
+
+    expect(screen.queryByRole('group', { name: 'Plantilla' })).not.toBeInTheDocument();
+  });
+
+  it('adds and removes the left logo', () => {
+    const { onLogoChange, setLogoLeft } = renderForm();
 
     expect(screen.getByText('Logo izq')).toBeInTheDocument();
     expect(screen.getByText('Logo der')).toBeInTheDocument();
@@ -36,82 +52,15 @@ describe('Informes v2 FormPanel', () => {
     fireEvent.change(logoInputs[0], { target: { files: [file] } });
     expect(onLogoChange).toHaveBeenCalledWith('left', file);
 
-    expect(screen.getByLabelText('Estación')).toBeInTheDocument();
-    expect(screen.getByLabelText('ID de imágenes')).toBeInTheDocument();
-  });
-
-  it('shows clear control when a logo is set', () => {
-    const report = createEmptyClientReport(1);
-    const onLogoChange = vi.fn();
-
-    render(
-      <FormPanel
-        report={report}
-        hasChanges={false}
-        busy={false}
-        logoLeft="data:image/png;base64,abc"
-        logoRight={null}
-        photoCount={0}
-        onChange={vi.fn()}
-        onSave={vi.fn()}
-        onDelete={vi.fn()}
-        onLogoChange={onLogoChange}
-        onPhotosChange={vi.fn()}
-        onClearPhotos={vi.fn()}
-      />,
-    );
-
+    setLogoLeft('data:image/png;base64,abc');
     fireEvent.click(screen.getByLabelText('Quitar logo izquierdo'));
     expect(onLogoChange).toHaveBeenCalledWith('left', null);
-  });
-
-  it('muestra los campos de la plantilla clásica sin conmutador en el panel', () => {
-    const report = createEmptyClientReport(1);
-
-    render(
-      <FormPanel
-        report={report}
-        hasChanges={false}
-        busy={false}
-        logoLeft={null}
-        logoRight={null}
-        photoCount={0}
-        onChange={vi.fn()}
-        onSave={vi.fn()}
-        onDelete={vi.fn()}
-        onLogoChange={vi.fn()}
-        onPhotosChange={vi.fn()}
-        onClearPhotos={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText('Línea')).toBeInTheDocument();
-    expect(screen.queryByText('Contratista')).not.toBeInTheDocument();
-
-    expect(screen.queryByRole('group', { name: 'Plantilla' })).not.toBeInTheDocument();
   });
 
   it('edita la inspección de la plantilla Reservorios 2', () => {
     const report = createEmptyClientReport(1);
     report.plantilla = 'reservorios2';
-    const onChange = vi.fn();
-
-    render(
-      <FormPanel
-        report={report}
-        hasChanges={false}
-        busy={false}
-        logoLeft={null}
-        logoRight={null}
-        photoCount={0}
-        onChange={onChange}
-        onSave={vi.fn()}
-        onDelete={vi.fn()}
-        onLogoChange={vi.fn()}
-        onPhotosChange={vi.fn()}
-        onClearPhotos={vi.fn()}
-      />,
-    );
+    const { onChange } = renderForm(report);
 
     expect(screen.queryByLabelText('Ubicación')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('SGIO')).not.toBeInTheDocument();
@@ -147,24 +96,7 @@ describe('Informes v2 FormPanel', () => {
     const report = createEmptyClientReport(2);
     report.plantilla = 'reservorios2';
     report.reservorios2.valvulas_totales = { oper: 8, no_op: 2 };
-    const onChange = vi.fn();
-
-    render(
-      <FormPanel
-        report={report}
-        hasChanges={false}
-        busy={false}
-        logoLeft={null}
-        logoRight={null}
-        photoCount={0}
-        onChange={onChange}
-        onSave={vi.fn()}
-        onDelete={vi.fn()}
-        onLogoChange={vi.fn()}
-        onPhotosChange={vi.fn()}
-        onClearPhotos={vi.fn()}
-      />,
-    );
+    const { onChange } = renderForm(report);
 
     fireEvent.click(screen.getByText('Válvulas').closest('button') as HTMLElement);
     const conduccion = screen.getByText('CONDUCCIÓN').closest('.tr-diameter-row') as HTMLElement;
@@ -182,24 +114,7 @@ describe('Informes v2 FormPanel', () => {
   it('permite editar los cuatro textos de medidas de la plantilla Nueva', () => {
     const report = createEmptyClientReport(3);
     report.plantilla = 'reservorios2';
-    const onChange = vi.fn();
-
-    render(
-      <FormPanel
-        report={report}
-        hasChanges={false}
-        busy={false}
-        logoLeft={null}
-        logoRight={null}
-        photoCount={0}
-        onChange={onChange}
-        onSave={vi.fn()}
-        onDelete={vi.fn()}
-        onLogoChange={vi.fn()}
-        onPhotosChange={vi.fn()}
-        onClearPhotos={vi.fn()}
-      />,
-    );
+    const { onChange } = renderForm(report);
 
     fireEvent.click(screen.getByText('Medidas').closest('button') as HTMLElement);
     fireEvent.change(screen.getByLabelText('Texto de altura útil'), {

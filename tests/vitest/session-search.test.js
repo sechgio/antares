@@ -73,6 +73,70 @@ describe('sessions_search con FTS5', () => {
     }
   });
 
+  it('mantiene el índice al quitar, reordenar y cambiar más de un lote tras reabrir', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-search-'));
+    const dbPath = path.join(dir, 'session-search.sqlite');
+    const docs = Array.from({ length: 205 }, (_, i) => ({
+      key: String(i),
+      text: i === 0 ? 'factura anterior' : i === 204 ? 'informe final' : 'plano inicial',
+      ts: NOW - i,
+    }));
+    const check = async (query, rows) => {
+      const hits = await sessionSearch.searchIndexed(dbPath, query, rows, { now: NOW });
+      expect(sessionSearch.lastSearchEngine()).toBe('index');
+      expect(hits).toEqual(sessionSearch.rank(query, rows, NOW));
+    };
+    try {
+      await check('factura', docs);
+      await sessionSearch.closeSearchIndex();
+      await check('informe', docs);
+      await check('factura', docs);
+      const updated = docs.slice(1).reverse().map((doc, i) => i ? { ...doc, text: 'plano actualizado' } : doc);
+      await check('informe', updated);
+      expect(sessionSearch.lastSyncMutations()).toBe(204);
+      await check('factura', updated);
+      await check('informe', docs);
+      await check('factura', docs);
+      await sessionSearch.closeSearchIndex();
+      await check('informe', docs);
+      expect(sessionSearch.lastSyncMutations()).toBe(0);
+    } finally {
+      await sessionSearch.closeSearchIndex();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('revierte también el primer lote si SQLite rechaza el segundo', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-search-'));
+    const dbPath = path.join(dir, 'session-search.sqlite');
+    const docs = [{ key: 'original', text: 'informe inicial', ts: NOW }];
+    const more = Array.from({ length: 201 }, (_, i) => ({ key: String(i), text: 'factura', ts: NOW }));
+    const search = (rows) => sessionSearch.searchIndexed(dbPath, 'informe', rows, { now: NOW });
+    try {
+      const original = await search(docs);
+      await sessionSearch.closeSearchIndex();
+      const db = new (require('node:sqlite').DatabaseSync)(dbPath);
+      try {
+        db.exec(`CREATE TRIGGER fail_batch BEFORE INSERT ON meta WHEN NEW.key = '200'
+          BEGIN SELECT RAISE(ABORT, 'segundo lote'); END`);
+      } finally {
+        db.close();
+      }
+      expect(await search(docs)).toEqual(original);
+      expect(sessionSearch.lastSyncMutations()).toBe(0);
+      expect(await search(more)).toEqual([]);
+      expect(sessionSearch.lastSearchEngine()).toBe('memory');
+      expect(await search(docs)).toEqual(original);
+      expect(sessionSearch.lastSearchEngine()).toBe('index');
+      await sessionSearch.closeSearchIndex();
+      expect(await search(docs)).toEqual(original);
+      expect(sessionSearch.lastSyncMutations()).toBe(0);
+    } finally {
+      await sessionSearch.closeSearchIndex();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('repite frase, cobertura y recencia del índice en memoria', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-search-'));
     const dbPath = path.join(dir, 'session-search.sqlite');

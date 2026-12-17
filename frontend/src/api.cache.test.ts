@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { api, invalidateApiCache } from './api';
+import { cachedInvoke } from './api/core';
 
 const mockInvoke = vi.fn();
 
@@ -13,6 +14,27 @@ beforeEach(() => {
 });
 
 describe('api cache dedupe', () => {
+  it('retira los resultados vencidos aunque nadie vuelva a pedirlos y cancela el vencimiento al invalidar', async () => {
+    vi.useFakeTimers();
+    try {
+      const load = vi.fn(async () => ({ records: [1] }));
+      await cachedInvoke('db_columns', load, 100);
+      expect(vi.getTimerCount()).toBe(1);
+      invalidateApiCache('db_columns');
+      expect(vi.getTimerCount()).toBe(0);
+      await cachedInvoke('db_columns', load, 100);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(vi.getTimerCount()).toBe(0);
+      vi.setSystemTime(Date.now() - 50);
+      await cachedInvoke('db_columns', load, 100);
+      expect(load).toHaveBeenCalledTimes(3);
+      invalidateApiCache();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('dedupes concurrent templatesList calls', async () => {
     mockInvoke.mockImplementation(async () => ({ templates: [] }));
     const [a, b] = await Promise.all([api.templatesList(), api.templatesList()]);

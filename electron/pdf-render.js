@@ -61,6 +61,26 @@ async function _localImageDataUrl(entry) {
   return `data:${mime};base64,${content.toString('base64')}`;
 }
 
+async function writePdfHtml(file, html, images, expired) {
+  const body = images.length ? htmlWithImages(html, images, expired) : html;
+  await fs.promises.writeFile(file, body, 'utf8');
+  if (expired()) throw new Error('Tiempo agotado generando el PDF');
+}
+
+async function* htmlWithImages(html, images, expired) {
+  const entries = new Map(images.map((entry) => [entry.token, entry]));
+  let offset = 0;
+  for (const match of html.matchAll(/antares-local-image:[a-zA-Z0-9_-]+/g)) {
+    const entry = entries.get(match[0]);
+    if (!entry) continue;
+    if (expired()) return;
+    yield html.slice(offset, match.index);
+    yield await _localImageDataUrl(entry).catch(() => '');
+    offset = match.index + match[0].length;
+  }
+  yield html.slice(offset);
+}
+
 async function _cleanupStagedImageCapabilities(rawPaths, webContentsId = null) {
   if (!rawPaths || typeof rawPaths !== 'object' || Array.isArray(rawPaths)) return;
   const tokens = new Set(
@@ -70,6 +90,7 @@ async function _cleanupStagedImageCapabilities(rawPaths, webContentsId = null) {
 }
 
 const PDF_RENDER_SLOTS = 2;
+const PDF_WINDOW_IDLE_MS = 15_000;
 const MAX_QUEUED_PDF_RENDERS = 2;
 const MAX_QUEUED_PDF_HTML_BYTES = 64 * 1024 * 1024;
 const pdfRenderSlots = Array.from({ length: PDF_RENDER_SLOTS }, (_, i) => ({
@@ -77,6 +98,7 @@ const pdfRenderSlots = Array.from({ length: PDF_RENDER_SLOTS }, (_, i) => ({
   busy: false,
   queued: 0,
   window: null,
+  idleTimer: null,
   session: null,
   partition: `pdf-render-${i}`,
 }));
@@ -106,6 +128,20 @@ function _reserveQueuedPdfRender(htmlBytes) {
   };
 }
 
+function releasePdfSlot(slot) {
+  if (slot.queued) return;
+  slot.busy = false;
+  if (!slot.window) return;
+  const timer = setTimeout(() => {
+    if (slot.idleTimer !== timer || slot.busy) return;
+    slot.idleTimer = null;
+    if (!slot.window.isDestroyed()) slot.window.destroy();
+    slot.window = null;
+  }, PDF_WINDOW_IDLE_MS);
+  timer.unref?.();
+  slot.idleTimer = timer;
+}
+
 function renderHtmlToPdf(params = {}, electronModules = {}, webContentsId = null) {
   const slot = _nextPdfSlot();
   const isQueued = slot.busy;
@@ -120,6 +156,8 @@ function renderHtmlToPdf(params = {}, electronModules = {}, webContentsId = null
     }
     slot.queued += 1;
   } else {
+    clearTimeout(slot.idleTimer);
+    slot.idleTimer = null;
     slot.busy = true;
   }
 
@@ -132,7 +170,7 @@ function renderHtmlToPdf(params = {}, electronModules = {}, webContentsId = null
     try {
       return await _renderHtmlToPdf(params, electronModules, slot, webContentsId);
     } finally {
-      if (slot.queued === 0) slot.busy = false;
+      releasePdfSlot(slot);
     }
   };
   const result = slot.queue.then(render, render);
@@ -145,6 +183,8 @@ function renderHtmlToPdf(params = {}, electronModules = {}, webContentsId = null
 
 function _resetPdfRenderPool() {
   for (const slot of pdfRenderSlots) {
+    clearTimeout(slot.idleTimer);
+    slot.idleTimer = null;
     slot.queue = Promise.resolve();
     slot.busy = false;
     slot.queued = 0;
@@ -170,23 +210,6 @@ async function _renderHtmlToPdf(params = {}, electronModules = {}, slot, webCont
     throw new Error('HTML excede el tamaño máximo permitido (150 MB)');
   }
   const sanitizedHtml = sanitizeHtmlForPdf(html);
-  const dataUrlByToken = new Map();
-  await Promise.all(
-    localImages.map(async (entry) => {
-      try {
-        dataUrlByToken.set(entry.token, await _localImageDataUrl(entry));
-      } catch {
-        dataUrlByToken.set(entry.token, '');
-      }
-    }),
-  );
-  const htmlWithLocalImages =
-    localImages.length === 0
-      ? sanitizedHtml
-      : sanitizedHtml.replace(
-          new RegExp(localImages.map((entry) => entry.token).join('|'), 'g'),
-          (match) => dataUrlByToken.get(match) || '',
-        );
 
   const { BrowserWindow, session } = electronModules;
   if (!BrowserWindow) {
@@ -262,7 +285,7 @@ async function _renderHtmlToPdf(params = {}, electronModules = {}, slot, webCont
     const htmlPath = path.join(tempDir, 'render.html');
     const htmlUrl = pathToFileURL(htmlPath).toString();
     allowedFileUrls.add(htmlUrl);
-    await fs.promises.writeFile(htmlPath, htmlWithLocalImages, 'utf8');
+    await writePdfHtml(htmlPath, sanitizedHtml, localImages, () => timedOut);
 
     const didFinishLoad = new Promise((resolve, reject) => {
       const onDidFailLoad = (_event, _code, description) => {

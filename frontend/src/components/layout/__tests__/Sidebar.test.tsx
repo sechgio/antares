@@ -102,6 +102,29 @@ describe('Sidebar', () => {
     expect(within(panel()).getByRole('button', { name: 'Sellador' })).toHaveAttribute('aria-current', 'page');
   });
 
+  it('keeps the current item when a pending navigation is cancelled', () => {
+    renderSidebar();
+    const current = within(panel()).getByRole('button', { name: 'Conversión' });
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Sellador' }));
+    fireEvent.click(current);
+    expect(current).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('discards a previously browsed group when returning by shortcut', () => {
+    const sidebar = (activeTab: TabId) => (
+      <ToastProvider>
+        <Sidebar activeTab={activeTab} onTabChange={vi.fn()} />
+      </ToastProvider>
+    );
+    const { rerender } = render(sidebar('technicalReports'));
+    fireEvent.click(screen.getByTestId('sidebar-group-produccion'));
+    expect(panel()).toHaveAccessibleName('Producción');
+    rerender(sidebar('convert'));
+    rerender(sidebar('technicalReports'));
+    expect(panel()).toHaveAccessibleName('Reportes');
+    expect(within(panel()).getByText('Informes técnicos').closest('button')).toHaveAttribute('aria-current', 'page');
+  });
+
   it('switches the panel group from the rail without navigating', () => {
     const onTabChange = vi.fn();
     renderSidebar({ onTabChange });

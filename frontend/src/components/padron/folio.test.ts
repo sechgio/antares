@@ -10,106 +10,34 @@ import {
   syncFolioEndWithPageCount,
 } from './folio';
 
-function hasDuplicateFolios(folios: number[]): boolean {
-  return new Set(folios).size !== folios.length;
-}
-
 describe('resolvePhysicalFolios', () => {
-  it('assigns sequential folios 1 to 50 by default', () => {
-    const folios = resolvePhysicalFolios(50, {
-      folioStart: 1,
-      folioEnd: 50,
-      folioInverted: false,
-    });
-    expect(folios[0]).toBe(1);
-    expect(folios[49]).toBe(50);
-    expect(folios).toHaveLength(50);
-    expect(hasDuplicateFolios(folios)).toBe(false);
+  it('keeps folios unique and reverses the full range for inverted numbering', () => {
+    for (const pages of [2, 3, 10, 18, 50, 100]) {
+      for (const folioStart of [1, 2, 5, 10]) {
+        const folioEnd = expectedFolioEnd(folioStart, pages);
+        const range = { folioStart, folioEnd };
+        const ascending = resolvePhysicalFolios(pages, { ...range, folioInverted: false });
+        const inverted = resolvePhysicalFolios(pages, { ...range, folioInverted: true });
+
+        expect(ascending).toHaveLength(pages);
+        expect(new Set(ascending).size).toBe(pages);
+        expect(ascending[0]).toBe(folioStart);
+        expect(ascending[pages - 1]).toBe(folioEnd);
+        expect(inverted).toEqual([...ascending].reverse());
+      }
+    }
   });
 
-  it('reverses folios when inverted', () => {
-    const folios = resolvePhysicalFolios(50, {
-      folioStart: 1,
-      folioEnd: 50,
-      folioInverted: true,
-    });
-    expect(folios[0]).toBe(50);
-    expect(folios[49]).toBe(1);
-    expect(hasDuplicateFolios(folios)).toBe(false);
-  });
-
-  it('supports offset start at 2 ascending to 51', () => {
-    const folios = resolvePhysicalFolios(50, {
-      folioStart: 2,
-      folioEnd: 51,
-      folioInverted: false,
-    });
-    expect(folios[0]).toBe(2);
-    expect(folios[49]).toBe(51);
-    expect(hasDuplicateFolios(folios)).toBe(false);
-  });
-
-  it('supports inverted offset (51 down to 2)', () => {
-    const folios = resolvePhysicalFolios(50, {
-      folioStart: 2,
-      folioEnd: 51,
-      folioInverted: true,
-    });
-    expect(folios[0]).toBe(51);
-    expect(folios[49]).toBe(2);
-    expect(hasDuplicateFolios(folios)).toBe(false);
-  });
-
-  it('returns a single folio for one page', () => {
-    expect(
-      resolvePhysicalFolios(1, {
-        folioStart: 5,
-        folioEnd: 10,
-        folioInverted: true,
-      }),
-    ).toEqual([10]);
+  it('uses the configured end for a single inverted page', () => {
+    expect(resolvePhysicalFolios(1, { folioStart: 5, folioEnd: 10, folioInverted: true })).toEqual([10]);
   });
 
   it('returns empty array for zero pages', () => {
-    expect(
-      resolvePhysicalFolios(0, {
-        folioStart: 1,
-        folioEnd: 50,
-        folioInverted: false,
-      }),
-    ).toEqual([]);
+    expect(resolvePhysicalFolios(0, { folioStart: 1, folioEnd: 50, folioInverted: false })).toEqual([]);
   });
 
-  it('never duplicates folios when start is offset and end was page-count synced', () => {
-    const folios = resolvePhysicalFolios(3, {
-      folioStart: 2,
-      folioEnd: 3,
-      folioInverted: false,
-    });
-    expect(folios).toEqual([2, 3, 4]);
-    expect(hasDuplicateFolios(folios)).toBe(false);
-  });
-
-  it('never duplicates folios across common page counts with offset starts', () => {
-    for (const pages of [2, 3, 10, 18, 50, 100]) {
-      for (const start of [1, 2, 5, 10]) {
-        const end = expectedFolioEnd(start, pages);
-        const ascending = resolvePhysicalFolios(pages, {
-          folioStart: start,
-          folioEnd: end,
-          folioInverted: false,
-        });
-        const inverted = resolvePhysicalFolios(pages, {
-          folioStart: start,
-          folioEnd: end,
-          folioInverted: true,
-        });
-        expect(hasDuplicateFolios(ascending)).toBe(false);
-        expect(hasDuplicateFolios(inverted)).toBe(false);
-        expect(ascending).toHaveLength(pages);
-        expect(inverted).toHaveLength(pages);
-      }
-    }
+  it('keeps the offset start when the end still matches the page count', () => {
+    expect(resolvePhysicalFolios(3, { folioStart: 2, folioEnd: 3, folioInverted: false })).toEqual([2, 3, 4]);
   });
 });
 
@@ -124,28 +52,14 @@ describe('getPageFolio', () => {
 });
 
 describe('syncFolioEndWithPageCount', () => {
-  it('auto-updates folioEnd when it was synced to previous page count', () => {
-    const prev = {
-      ...createDefaultFolioConfig(),
-      folioStart: 1,
-      folioEnd: 2,
-      syncedPageCount: 2,
-    };
-    const next = syncFolioEndWithPageCount(prev, 3);
-    expect(next.folioEnd).toBe(3);
-    expect(next.syncedPageCount).toBe(3);
-  });
-
-  it('auto-updates folioEnd relative to folioStart when pages change', () => {
-    const prev = {
-      ...createDefaultFolioConfig(),
-      folioStart: 5,
-      folioEnd: 6,
-      syncedPageCount: 2,
-    };
-    const next = syncFolioEndWithPageCount(prev, 4);
-    expect(next.folioEnd).toBe(8);
-    expect(next.syncedPageCount).toBe(4);
+  it.each([
+    { folioStart: 1, folioEnd: 2, pages: 3, expectedEnd: 3 },
+    { folioStart: 5, folioEnd: 6, pages: 4, expectedEnd: 8 },
+  ])('updates a synced range starting at $folioStart for $pages pages', ({ folioStart, folioEnd, pages, expectedEnd }) => {
+    const prev = { ...createDefaultFolioConfig(), folioStart, folioEnd, syncedPageCount: 2 };
+    const next = syncFolioEndWithPageCount(prev, pages);
+    expect(next.folioEnd).toBe(expectedEnd);
+    expect(next.syncedPageCount).toBe(pages);
   });
 
   it('preserves custom folioEnd when user changed it outside the auto window', () => {
@@ -176,15 +90,9 @@ describe('expectedFolioEnd', () => {
 });
 
 describe('formatPageNumberLabel', () => {
-  it('formats Página N de X', () => {
+  it('formats all explicit styles without a template', () => {
     expect(formatPageNumberLabel('pagina_de', 2, 5)).toBe('Página 2 de 5');
-  });
-
-  it('formats N de X', () => {
     expect(formatPageNumberLabel('n_de', 2, 5)).toBe('2 de 5');
-  });
-
-  it('formats solo número', () => {
     expect(formatPageNumberLabel('solo', 2, 5)).toBe('2');
   });
 

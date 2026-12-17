@@ -7,6 +7,7 @@ import type { DesignCanvas } from '@/api/designApi';
 import AgentView from '@/components/agent/AgentView';
 import { prefetchTranscript } from '@/components/agent/transcriptCache';
 import { useDialog } from '@/hooks/useDialog';
+import { claimShellShortcuts } from '@/hooks/useKeyboardShortcut';
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 import { errorMessage } from '@/utils/errors';
 import { downloadBase64Blob, downloadBase64Pdf } from '@/utils/pdfAssets';
@@ -108,6 +109,12 @@ export default function DesignStudio({
 
   const linking = useRef('');
   const loaded = canvas !== null;
+  useEffect(() => {
+    if (!loaded || tab.kind !== 'canvas') return;
+    claimShellShortcuts('design', ['ctrl+0']);
+    return () => claimShellShortcuts('design', null);
+  }, [loaded, tab.kind]);
+
   useEffect(() => {
     if (!loaded || sessionId || linking.current === canvasId) return;
     const current = canvasRef.current;

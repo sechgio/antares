@@ -50,6 +50,8 @@ def test_computer_tools_are_registered_with_their_permission_level():
         assert specs[name]["module"] == "computer"
     assert specs["task_plan"]["gated"] is False
     assert specs["task_plan"]["module"] == "plan"
+    assert specs["task_reflect"]["gated"] is False
+    assert specs["task_reflect"]["module"] == "plan"
     for name in ("fs_write", "fs_edit", "shell_run", "desktop_observe", "desktop_click", "desktop_type",
                  "desktop_key", "desktop_scroll", "desktop_launch", "desktop_focus", "shell_job_start", "shell_job_cancel"):
         assert specs[name]["gated"] is True
@@ -718,6 +720,25 @@ def test_shell_jobs_use_workspace_and_keep_logs_in_drafts(store, tmp_path):
         assert (target / "salida.txt").read_text().strip() == "hecho"
     assert not list(folder.rglob("shell-*.json"))
     assert list(store.drafts_dir("s1").glob("shell-*.json"))
+
+
+def test_task_reflect_records_the_reflection_and_returns_the_next_step():
+    with pytest.raises(ValueError, match="distinto a continuaci"):
+        task_plan.reflect({"unexpected_outcome": "El archivo no existe", "analysis": "Ruta mal escrita"})
+    out = task_plan.reflect({
+        "unexpected_outcome": "  fs_read devolvió\n«no existe»  ",
+        "analysis": "La ruta usa barras invertidas",
+        "next_step": "Listar la carpeta para obtener la ruta real",
+    })
+    assert out == {
+        "recorded": True,
+        "unexpected_outcome": "fs_read devolvió «no existe»",
+        "relevant_instructions": "",
+        "analysis": "La ruta usa barras invertidas",
+        "conclusion": "",
+        "next_step": "Listar la carpeta para obtener la ruta real",
+        "next": "Aplica ahora: Listar la carpeta para obtener la ruta real",
+    }
 
 
 def test_task_plan_requires_evidence_to_close_a_step():

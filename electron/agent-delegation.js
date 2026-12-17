@@ -14,15 +14,14 @@ const {
 } = require('./agent-shared');
 const { quoted, TASK_REPORT_TOOL, TASK_REPORT_PROMPT } = require('./agent-task-utils');
 const {
-  ACTIVE_DELEGATION,
   DONE_WHEN_MAX,
   MAX_WAKES_PER_ROUND,
   WAKE_TOOL,
   PROGRESS_NOTE_TOOL,
   recordChildStart,
-  requireDelegation,
   roleInstructions,
 } = require('./agent-delegation-tools');
+const { ACTIVE_DELEGATION, requireDelegation, resumeTarget } = require('./agent-delegation-lookup');
 const { parentPlanText } = require('./agent-plan');
 const { ORIGIN_MAX, userRequest, delegationAssignment, withDelegationAssignment, delegationPlan } = require('./agent-work-context');
 
@@ -52,8 +51,8 @@ const DELEGATE_TOOL = {
     'Para repartir trabajo entre varios agentes, llama agent_delegate una vez por agente en el mismo turno: sus informes ' +
     'vuelven juntos en una sola reanudación cuando ninguno sigue en marcha. Si el usuario cambia el encargo de una ' +
     'delegación en curso, usa agent_message; para consultar su avance, agent_check; para detenerla, agent_stop. ' +
-    'Si una delegación ya terminó y quieres ampliarla conservando su historial, llama agent_delegate con resume y su ' +
-    'session_id. fork copia esta conversación como contexto del agente nuevo. max_rounds reanuda automáticamente al ' +
+    'Para seguir con un agente cuya delegación terminó, usa continue=true (o resume con su session_id): conserva ' +
+    'su historial. fork copia esta conversación como contexto del agente nuevo. max_rounds reanuda automáticamente al ' +
     'agente si queda sin respuesta final o con error, hasta ese número de veces, tras idle_minutes de inactividad y ' +
     `con nudge como mensaje; una respuesta completa no se altera. ${shared.DELEGATION_GUIDE}`,
   inputSchema: {
@@ -69,6 +68,7 @@ const DELEGATE_TOOL = {
         description: 'Qué debe ser cierto para dar el encargo por terminado',
       },
       resume: { type: 'string', description: 'session_id de una delegación terminada que continuará con task' },
+      continue: { type: 'boolean', description: 'Retoma la última delegación terminada con este agente' },
       fork: { type: 'boolean', description: 'Copia el historial de esta conversación como contexto del agente nuevo' },
       max_rounds: {
         type: 'integer',
@@ -278,7 +278,7 @@ async function delegate(profile, args, sessionId, api, context, visible) {
   if (args.resume !== undefined && (typeof args.resume !== 'string' || !args.resume.trim())) {
     throw validation('Indica la conversación de la delegación que quieres retomar');
   }
-  const resumeId = typeof args.resume === 'string' ? args.resume.trim() : '';
+  const resumeId = await resumeTarget(args, sessionId, profile);
   const stepId = typeof args.step_id === 'string' ? args.step_id.trim() : '';
   if (args.step_id !== undefined) await validateStep(sessionId, stepId, visible);
   if (resumeId && args.fork === true) throw validation('resume ya conserva el contexto; no lo combines con fork');
