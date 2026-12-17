@@ -419,7 +419,6 @@ def test_expired_memories_leave_context_and_search(store):
     mem._items[item["id"]]["expires_at"] = 0
     assert "Dato caducable" not in mem.context("s1", "caducable", dict(VERSIONS))["context"]
     assert not any(i["id"] == item["id"] for i in mem.search("caducable", session_id="s1"))
-    # El recuerdo sigue existiendo para que el usuario decida renovarlo o borrarlo.
     assert any(i["id"] == item["id"] for i in mem.items())
 
 

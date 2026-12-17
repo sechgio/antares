@@ -24,7 +24,6 @@ function storeText(id: string, text: string) {
     if (text) localStorage.setItem(storageKey(id), text);
     else localStorage.removeItem(storageKey(id));
   } catch {
-    // A full or disabled store leaves the draft available in memory.
   }
 }
 

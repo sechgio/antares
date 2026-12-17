@@ -45,7 +45,6 @@ def strip_scripts(html: str) -> str:
     return _SCRIPT.sub("", html)
 
 
-# Mirrors frameDocument in frontend/src/components/design/canvas/canvasFrame.ts.
 _FRAME_CSP = (
     "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline' "
     "https://fonts.googleapis.com; img-src data: blob:; font-src data: https://fonts.gstatic.com; script-src 'none'; "

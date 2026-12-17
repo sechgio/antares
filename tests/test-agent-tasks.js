@@ -647,8 +647,6 @@ async function main() {
 
 main().then(triggerChain).then(dreamingRoutine).then(routedEncargos).catch((err) => { console.error(err); process.exitCode = 1; });
 
-// Integración del encadenamiento por eventos: el despacho atómico de
-// fireEvent sobre tareas reales creadas por la vía pública.
 async function triggerChain() {
   const { fauxProvider, fauxAssistantMessage } = await import('@earendil-works/pi-ai');
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
@@ -988,10 +986,6 @@ async function dreamingRoutine() {
   }
 }
 
-// Encargos dirigidos a otro agente: la sesión que crea el encargo lo administra
-// (lo lista, edita y cancela), pero la ejecución corre en la conversación del
-// agente destino con sus reglas y permisos; los triggers también encadenan a
-// otro perfil.
 async function routedEncargos() {
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
@@ -1111,8 +1105,6 @@ async function routedEncargos() {
       .some((task) => task.kind === 'queue' && task.content === 'Encadenado al destino'),
       'la cadena no vuelve a la cola del origen');
 
-    // Ejecución real: el turno corre en la conversación destino con sus reglas
-    // (files: deny) aunque el origen tenga acceso completo.
     faux.setResponses([
       fauxAssistantMessage([fauxToolCall('fs_write', { path: 'fuera.txt', content: 'nope' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('No pude escribir'),

@@ -54,7 +54,6 @@ describe('HoverTooltip', () => {
   });
 });
 
-// El estado «warm» del módulo compara contra Date.now(): cada test arranca más tarde que el anterior.
 let clock = Date.now() + 60_000;
 
 function hover(el: Element) {

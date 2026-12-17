@@ -64,7 +64,6 @@ describe('PetdexView', () => {
     expect(await screen.findByText('Pet 0')).toBeInTheDocument();
     expect(screen.getByText('Pet 19')).toBeInTheDocument();
 
-    // 448px wide fits 4 cards of 104px + 8px gap; 224px tall fits 2 rows of 108px.
     act(() => resize?.([{ contentRect: { width: 448, height: 224 } }]));
 
     expect(screen.getByText('1–8 de 20')).toBeInTheDocument();

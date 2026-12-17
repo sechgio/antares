@@ -7,7 +7,6 @@
   unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
 
-/* Generado desde shared/default-theme.json vía computeThemeVars; themeTokens.test.ts verifica la paridad. */
 :root {
   --bg-base: #121212;
   --bg-surface: #161616;
@@ -578,7 +577,6 @@ html.theme-light {
   to { opacity: 1; transform: scale(1); }
 }
 
-/* Recorre los 8 frames de una fila del spritesheet de la mascota en el compositor. */
 .pet-mascot-frames {
   animation: pet-mascot-frames 1040ms steps(8) infinite;
 }

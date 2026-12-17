@@ -67,7 +67,6 @@ const SHORTCUTS = [...'ABCDEFGHIJ'];
 const GENERAL_JOB: OnboardingJob = { name: 'Asistente general', description: '', starter: '' };
 const GENERAL_PURPOSE = 'Uso general';
 
-// Conectar una app abre otro módulo y desmonta esta vista: el avance se guarda para retomarlo al volver.
 function readProgress(id: string): Progress {
   try {
     const raw = sessionStorage.getItem(progressKey(id));
@@ -82,12 +81,9 @@ function writeProgress(id: string, progress: Progress | null) {
     if (progress) sessionStorage.setItem(progressKey(id), JSON.stringify(progress));
     else sessionStorage.removeItem(progressKey(id));
   } catch {
-    // Sin almacenamiento solo se pierde el avance al cambiar de módulo.
   }
 }
 
-// Bienvenida de un agente nuevo: elige para qué lo usarás y un trabajo concreto, conecta lo que falte y guarda.
-// Nombre, tono, idioma y zona horaria se deducen; no se pregunta nada que el sistema ya sepa.
 export default function AgentOnboarding({
   profile,
   onOpenConnection,
@@ -411,7 +407,6 @@ function focusComposer() {
   selection.addRange(range);
 }
 
-// Cierre de la presentación: confirma la especialidad y señala el primer encargo que quedó en el cuadro de mensaje.
 export function AgentWelcome({ profile }: { profile: AgentProfile }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => headingRef.current?.focus({ preventScroll: true }), []);

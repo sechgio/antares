@@ -35,8 +35,6 @@ const {
   taskRunDelivery,
 } = require('./agent-task-control');
 
-// Una rutina que falla en racha quema presupuesto sin avisar; tras este número
-// de fallos consecutivos se detiene y escala al usuario en vez de reintentar.
 const MAX_CONSECUTIVE_FAILURES = 3;
 
 let timer = null;
@@ -46,10 +44,12 @@ let claimToken = null;
 let reconciled = false;
 let reconciling = null;
 
-// Una rutina o encargo que falla en racha quema presupuesto sin avisar; al
-// alcanzar el circuit breaker queda bloqueado y visible para el usuario en
-// lugar de reintentar para siempre. Debe llamarse tras registrar la corrida.
-function haltIfFailingStreak(current, error) {
+function recordFailureAndCheckHalt(current, entry) {
+  const { status, error } = recordRun(current, entry);
+  if (status === 'uncertain' && !isRecurring(current)) {
+    transition(current, 'uncertain', error);
+    return true;
+  }
   const streak = consecutiveFailures(current.runs);
   if (streak < MAX_CONSECUTIVE_FAILURES) return false;
   current.last_error =
@@ -148,12 +148,10 @@ async function settleScheduledTask(state, session, task) {
     delete current.current_request_id;
     delete current.continuation_rounds;
     current.last_error = error;
-    recordRun(current, { at, due_at: dueAt, status: 'uncertain', silent: !!current.silent, error });
-    if (!isRecurring(current)) {
-      transition(current, 'uncertain', error);
-      return;
-    }
-    if (haltIfFailingStreak(current, error)) return;
+    const halted = recordFailureAndCheckHalt(current, {
+      at, due_at: dueAt, status: 'uncertain', silent: !!current.silent, error,
+    });
+    if (halted) return;
     current.due_at = nextOccurrence(current, current.due_at, at);
     transition(current, 'pending', error);
   }, ctx());
@@ -233,9 +231,6 @@ async function reconcileStale(state) {
         continue;
       const session = (sessionDoc.sessions || {})[task.target_session_id || task.session_id];
       if (session?.conversationId && (await reconcileTaskSubmission(tx, session.conversationId, task))) continue;
-      // La entrega quedó a medias por el cierre: se reanuda en cuanto abra la
-      // app en lugar de perderse. No cuenta como fallo de la rutina —el cierre
-      // no es culpa del encargo—, así que no se registra en runs.
       const error = 'La entrega se interrumpió al cerrar Antares; se reanuda al abrir.';
       if (task.calendar || task.window_minutes !== undefined) task.late_due_at = task.due_at;
       else task.due_at = now;
@@ -364,14 +359,14 @@ async function tickScheduled(state) {
             current.continuation_rounds = Number(current.continuation_rounds) || 0;
             current.updated_at = Date.now();
           } else {
-            recordRun(current, {
+            const halted = recordFailureAndCheckHalt(current, {
               at: Date.now(),
               due_at: task.due_at,
               status: 'failed',
               silent: !!current.silent,
               error: message,
             });
-            if (!haltIfFailingStreak(current, message)) {
+            if (!halted) {
               transition(current, 'pending', message);
               if (current.late_due_at === task.due_at) {
                 current.due_at = nextOccurrence(current, task.due_at, Date.now());

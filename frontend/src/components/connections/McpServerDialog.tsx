@@ -269,7 +269,6 @@ export default function McpServerDialog({ onClose, onAdded }: { onClose: () => v
     setView('form');
   };
 
-  // Pegar un JSON en cualquier campo del formulario abre la importación con ese texto.
   const onFormPaste = (e: ClipboardEvent<HTMLFormElement>) => {
     if (importing || !(e.target instanceof HTMLInputElement)) return;
     const text = e.clipboardData.getData('text').trim();
@@ -324,7 +323,6 @@ export default function McpServerDialog({ onClose, onAdded }: { onClose: () => v
       const failed = targets[added]?.name ?? '';
       addToast({ message: errorMessage(err, `No se pudo añadir ${failed || 'el conector'}`), type: 'error' });
       if (added && many) {
-        // Los ya registrados salen de la lista para no repetirlos al reintentar.
         const done = new Set(targets.slice(0, added));
         const rest = found.filter((server) => !done.has(server));
         setFound(rest);

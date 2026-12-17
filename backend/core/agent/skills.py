@@ -451,8 +451,7 @@ def _child_skills(folder: Path, children: list[Path]) -> list[Path]:
 
 
 def _mirrors_external(child: Path, homes: set[str]) -> bool:
-    # Skill managers install into ~/.agents/skills and link the same folder from
-    # ~/.claude/skills or ~/.codex/skills; that copy is already listed from its home.
+    # @external(Skill managers) Installers can symlink ~/.agents/skills entries into ~/.claude/skills or ~/.codex/skills.
     real = os.path.realpath(child)
     return (os.path.normcase(real) != os.path.normcase(str(child))
             and os.path.normcase(os.path.dirname(real)) in homes)

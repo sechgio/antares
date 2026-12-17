@@ -40,7 +40,7 @@ def theme_colors(workbook: Any) -> list[str]:
               for entry in scheme]
     if len(colors) < 4:
         return _DEFAULT_THEME
-    # SpreadsheetML numbers the first four theme slots lt1, dk1, lt2, dk2 while the XML lists dk1, lt1, dk2, lt2.
+    # @external(SpreadsheetML) SpreadsheetML numbers the first four theme slots lt1, dk1, lt2, dk2 while the XML lists dk1, lt1, dk2, lt2.
     colors[0], colors[1], colors[2], colors[3] = colors[1], colors[0], colors[3], colors[2]
     return colors
 

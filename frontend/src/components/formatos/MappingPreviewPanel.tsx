@@ -26,7 +26,6 @@ interface MappingPreviewPanelProps {
 type LoadStage = 'rendering' | 'template' | 'idle';
 
 const CONTAINER_WIDTH_RELOAD_THRESHOLD = 48;
-// Must stay in sync with _MAX_PREVIEW_WIDTH in backend/handlers/formatos.py.
 const MAX_RENDER_WIDTH = 4000;
 const RENDER_PIXEL_RATIO = 2;
 const ZOOM_SETTLE_MS = 250;
@@ -70,8 +69,6 @@ export default function MappingPreviewPanel({
   const [containerWidth, setContainerWidth] = useState(0);
   const [settledZoom, setSettledZoom] = useState(zoom);
   const [requestedWidth, setRequestedWidth] = useState(0);
-  // Widest image the backend actually returned when it delivered less than
-  // asked (it caps preview DPI); asking for more would return the same image.
   const backendCeilingRef = useRef<number | null>(null);
 
   const pageNum = Math.max(1, mapping.page + 1);
@@ -105,8 +102,6 @@ export default function MappingPreviewPanel({
     return () => window.clearTimeout(timer);
   }, [zoom]);
 
-  // Only ask for a bigger image when the current one would look blurry; zooming
-  // out or shrinking the panel keeps the sharper image already loaded.
   const neededWidth = containerWidth > 0
     ? Math.min(
       Math.round(containerWidth * (Math.max(settledZoom, 100) / 100) * RENDER_PIXEL_RATIO),

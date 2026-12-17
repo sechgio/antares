@@ -1319,7 +1319,6 @@ select.canvas-input option {
 .canvas-dot-bg[data-canvas-panning='1'] {
   cursor: grabbing;
 }
-/* Arrastre de pan: las capas dejan de recibir el puntero sin re-renderizarlas. */
 .canvas-dot-bg[data-canvas-panning='1'] [data-layer-id] {
   pointer-events: none !important;
   cursor: grabbing !important;

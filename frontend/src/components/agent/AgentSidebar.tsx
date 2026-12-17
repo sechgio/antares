@@ -43,7 +43,6 @@ function DecisionBell({ name, decisions, onOpen, className = '' }: {
   );
 }
 
-/** Lista que avisa cuántos agentes caben en el alto disponible antes de necesitar «Ver más». */
 function FittedAgentList({ total, shown, resetKey, onFit, children, ...props }: {
   id: string;
   hidden: boolean;

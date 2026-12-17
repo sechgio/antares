@@ -120,7 +120,7 @@ for line in sys.stdin:
     assert mcp_servers.get_server(server_id)["stdio_approval"] == candidate
     env = mcp._server_tools({"server": server_id})["tools"][0]["description"]
     observed_env = json.loads(env)
-    # CPython can set LC_CTYPE at startup on POSIX (PEP 538).
+    # @external(CPython) CPython can set LC_CTYPE at startup on POSIX (PEP 538).
     if sys.platform != "win32" and observed_env.get("LC_CTYPE") in {"C.UTF-8", "C.utf8", "UTF-8"}:
         del observed_env["LC_CTYPE"]
     assert observed_env == {"MCP_DECLARED": "<REDACTED>"}

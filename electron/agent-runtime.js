@@ -59,7 +59,6 @@ function systemTimeZone() {
   }
 }
 
-// La zona horaria y el idioma se deducen; solo se pregunta el propósito y la tarjeta de aprobación confirma el guardado.
 function profileOnboardingPrompt(timeZone = systemTimeZone()) {
   return (
     'El usuario creó este agente sin completar su presentación persistente. ' +
@@ -326,7 +325,6 @@ async function _syncListedReasoning() {
     byProvider.set(session.provider, models);
     models.set(session.model, [...(models.get(session.model) ?? []), session]);
   }
-  // ensureProvider reescribe el registro compartido del proveedor: sus modelos van en serie.
   await Promise.all([...byProvider].map(async ([provider, models]) => {
     for (const [model, listed] of models) {
       const ready = await providerRegistry.ensureProvider(provider, model).then(() => true, () => false);
@@ -381,7 +379,6 @@ function _text(value, label, max, required = false) {
   return text;
 }
 
-// SOUL/USER opcionales: si el guardado no los envía se conservan los anteriores; vacíos no se persisten.
 function identityFields(params, existing) {
   const identity = _text(params.identity ?? existing?.identity, 'la identidad del agente (IDENTITY)', 4000);
   const soul = _text(params.soul ?? existing?.soul, 'la personalidad (SOUL)', 4000);
@@ -684,7 +681,6 @@ async function sessionCreate(params) {
   const title = String(params.title || (profile && profile.name) || '').slice(0, 120);
   await Promise.all([agentLoop.refreshTools(), providerRegistry.ensureProvider(provider, model)]);
   const levels = await providerRegistry.reasoningLevels(provider, model);
-  // Los agentes guardados se presentan con la pantalla de bienvenida; solo los portables lo hacen conversando.
   const needsOnboarding = Boolean(!savedProfile && portableProfile && !portableProfile.onboarded_at);
   const instructions = agentInstructions(profile);
   const conv = await shared.state.harness.createConversation(
@@ -826,7 +822,6 @@ async function sessionIncognitoSet(params) {
       current.incognito_periods = [...(current.incognito_periods || []), [Date.now()]];
     } else if (!params.incognito && current.incognito) {
       delete current.incognito;
-      // Older builds did not track when the private interval began.
       const periods = current.incognito_periods || [[0]];
       current.incognito_periods = [...periods.slice(0, -1), [periods.at(-1)?.[0] || 0, Date.now()]];
     }
@@ -1144,7 +1139,6 @@ async function messagesList(params, paged = false) {
     ]);
   const currentPartial = projection.projectPartial(session.conversationId);
   const partialSettled = partial && currentPartial?.ts !== partial.ts;
-  // La respuesta puede guardarse después de la lectura paralela de las entradas.
   const { page, messages, pending, usage } = partialSettled ? await transcript() : initialTranscript;
   if (paged) {
     const queuedSteers = await projection.projectQueuedSteers(session.conversationId, messages.at(-1)?.ts ?? Date.now());
@@ -1387,7 +1381,6 @@ async function messageSend(params) {
 async function prepareChatSubmission(session, content, requestId, params, { correction, whenBusy }) {
   const sessionId = session.id;
   resolvePortableProfile(shared.state.portableProfiles, session.conversationId);
-  // Los adjuntos añaden grants que cambian los artefactos: solo sin ellos se puede leer por adelantado.
   let artifactsRead = null;
   const readArtifacts = () => (artifactsRead ??= bridge('agent_internal_artifacts', { session_id: sessionId }));
   if (!(Array.isArray(params.attachments) && params.attachments.length)) readArtifacts().catch(() => {});
@@ -2035,17 +2028,10 @@ function scopedRuleForApproval(approval) {
     const singleSegment = command && !/&&|\|\||[;|]/.test(command);
     if (singleSegment) candidate = { scope: 'command', value: command, decision: 'allow' };
   } else if (typeof params.path === 'string' && params.path.trim() && /^(fs_|spreadsheet_)/.test(method)) {
-    // La regla vive en el mismo espacio que la evaluación: los params crudos.
-    // La unidad útil de recuerdo es la carpeta cuando la hay —una regla de
-    // archivo exacto no cubriría nunca una escritura nueva— y el matching de
-    // paths ya es por prefijo con separadores normalizados. Un archivo suelto
-    // en la raíz del workspace degrada a regla exacta de ese archivo.
     const trimmed = params.path.trim().replace(/[\\/]+$/, '');
     const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
     candidate = { scope: 'path', value: cut > 0 ? trimmed.slice(0, cut) : trimmed, decision: 'allow' };
   } else if (/^mcp2?__/.test(method)) {
-    // Los alias mcp2 llevan hashes irreversibles: la regla se guarda con la
-    // identidad real del contexto verificado, la misma que matchea el motor.
     const context = (approval && approval.context) || {};
     const server = typeof context.server_name === 'string' && context.server_name.trim()
       ? context.server_name.trim() : null;
@@ -2106,8 +2092,6 @@ async function approve(params, approved) {
       ? String(approval.method || '')
       : null;
   if (remembered !== null && !remembered.startsWith('web_') && !remembered.startsWith('cua_') && approval.channel) {
-    // Recuerdo granular: si la acción tiene un objetivo extraíble (comando, ruta o herramienta MCP)
-    // se guarda una regla con scope exacto; solo cuando no hay objetivo se degrada al canal completo.
     const scopedRule = scopedRuleForApproval(approval);
     try {
       if (scopedRule) await addSessionScopedRule(String(approval.session_id), scopedRule);

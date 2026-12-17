@@ -4,7 +4,7 @@ export function useFollowBottom(listRef: RefObject<HTMLDivElement | null>, atBot
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    // ResizeObserver entrega antes del paint: desplazar aquí evita un frame con el final cortado.
+    // @external(ResizeObserver) Las notificaciones se entregan antes del repintado.
     const follow = new ResizeObserver(() => {
       if (atBottomRef.current) list.scrollTo?.({ top: list.scrollHeight });
     });

@@ -1,9 +1,5 @@
 'use strict';
 
-// sessions_search rankea con FTS5. rank() reconstruye un índice en memoria: es el contrato de las
-// pruebas. La búsqueda del producto usa un índice persistente en archivo propio y, si el corpus
-// cambia, lo sincroniza desde un worker para no bloquear el proceso principal.
-
 const { Worker } = require('node:worker_threads');
 const path = require('node:path');
 
@@ -437,7 +433,6 @@ function closeSearchIndex() {
   );
 }
 
-// docs: [{ text, ts }]. Devuelve [{ index, score, snippet }] de mayor a menor, o null si no puede rankear.
 function rank(query, docs, now = Date.now()) {
   const list = terms(query);
   if (!list.length || !available()) return null;

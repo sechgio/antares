@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import type { TabId } from '../navigation';
 
-// Keep-alive es opt-in por vista: algunas vistas no toleran seguir montadas
-// mientras están ocultas, así que la lista blanca crece solo tras validarlas.
 export const KEEP_ALIVE_VIEWS: ReadonlySet<TabId> = new Set<TabId>(['espacios', 'convert']);
 export const KEEP_ALIVE_LIMIT = 3;
 

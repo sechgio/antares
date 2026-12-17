@@ -42,7 +42,7 @@ const CARET_CLASS: Record<Placement, string> = {
 const TOOLTIP_SURFACE =
   'pointer-events-none z-tooltip flex w-max max-w-[calc(100vw-16px)] items-center gap-2 rounded-md bg-[var(--text-primary)] px-2 py-[5px] text-xs font-medium leading-none text-[var(--bg-base)] shadow-md';
 
-// Tailwind emite `relative` e `inline-flex` después de las variantes que los reemplazan.
+// @external(Tailwind) Tailwind emite `relative` e `inline-flex` después de las variantes que los reemplazan.
 const POSITION_CLASS = /(?:^|\s)(?:absolute|fixed|sticky|static)(?=\s|$)/;
 const DISPLAY_CLASS = /(?:^|\s)(?:block|inline-block|inline|flex|grid|inline-grid|contents|hidden)(?=\s|$)/;
 
@@ -126,7 +126,6 @@ const POINTER_FOCUS_MS = 500;
 let openCount = 0;
 let warmUntil = 0;
 
-// Al recorrer una toolbar, el siguiente tooltip aparece sin espera ni fundido.
 function isWarm(): boolean {
   return openCount > 0 || Date.now() < warmUntil;
 }
@@ -161,7 +160,6 @@ function useTooltipOpen(canShow: boolean) {
     timer.current = window.setTimeout(() => setOpen(true, false), OPEN_DELAY_MS);
   }, [canShow, setOpen]);
 
-  // El foco que provoca un clic no reabre el tooltip; el foco por teclado sí.
   const showOnFocus = useCallback(() => {
     if (!canShow || Date.now() - pointerDownAt.current < POINTER_FOCUS_MS) return;
     window.clearTimeout(timer.current);

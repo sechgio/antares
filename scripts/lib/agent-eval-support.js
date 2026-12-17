@@ -141,7 +141,6 @@ function observeRequests(runtime, simulated) {
     void events.result().then(({ usage }) => {
       if (!usage) return;
       const { input, output, cache_read, cache_write } = usageCounts(usage);
-      // The faux provider includes cache writes in input. Real adapters report them separately.
       const uncachedInput = simulated ? Math.max(input, cache_write) : input + cache_write;
       counts.responses++;
       counts.input += uncachedInput - cache_write;
@@ -184,7 +183,6 @@ function perCorrectDelivery(runs, field, succeeded) {
   return values.reduce((sum, value) => sum + value, 0) / succeeded;
 }
 
-// La latencia cuenta solo entregas correctas; el gasto incluye también las fallidas.
 function summarizeRuns(results) {
   const byTask = new Map();
   for (const result of results) byTask.set(result.id, [...(byTask.get(result.id) || []), result]);
@@ -214,11 +212,9 @@ function traceLine(trace) {
     `${trace.step_count} pasos, ${trace.tokens ?? 'sin uso'} tokens, ${trace.approvals_requested} aprobaciones`;
 }
 
-// Una tarea puede alterar el catálogo de herramientas que ve el proveedor, p. ej. para forzar una ruta de referencia.
 function withTaskTools(call, currentTask) {
   return async (method, params) => {
     if (method !== 'agent_internal_tools') return call(method, params);
-    // A cached catalog may carry the previous route's schema even at the same backend revision.
     const request = { ...params };
     delete request.revision;
     const task = currentTask();

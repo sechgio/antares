@@ -48,10 +48,8 @@ function stateLabel(p: ConnectionProviderSpec): string {
 }
 
 type RowTone = 'connected' | 'attention' | 'idle';
-/** Qué hace la píldora: abrir el detalle o empezar el inicio de sesión sin pasos previos (como «Add» en Orca). */
 type RowAction = 'manage' | 'connect' | 'setup' | 'wait';
 
-// Lo que dice una fila: su tono, la línea de estado bajo el nombre y la acción de la píldora.
 function rowView(p: ConnectionProviderSpec, connecting?: boolean): { tone: RowTone; status: string | null; label: string; action: RowAction } {
   if (p.connected) return { tone: 'connected', status: p.account || 'Conectada', label: 'Gestionar', action: 'manage' };
   const attention = p.health ? p.health === 'needs_auth' : p.state === 'missing_scopes' || p.state === 'reauth_required';
@@ -229,8 +227,6 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
     }
   };
 
-  // Como «Add» en Orca: abre el detalle y arranca el inicio de sesión; la pantalla del proveedor es el consentimiento.
-  // Solo ampliar a envío de correo pide confirmación, porque deja al agente mandar mensajes en tu nombre.
   const connect = async (p: ConnectionProviderSpec, enableMail = false) => {
     if (enableMail) {
       const ok = await confirm({

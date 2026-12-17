@@ -65,8 +65,6 @@ export type WriteDiffPreview = {
   truncated: boolean;
 };
 
-// Convierte el diff unificado acotado que el backend calcula sobre el contenido
-// real en disco (write_diff de la aprobación) en la estructura que FileDiff renderiza.
 export function parseUnifiedDiff(preview: WriteDiffPreview): FileChange {
   const lines: DiffLine[] = [];
   for (const row of preview.preview.split('\n')) {

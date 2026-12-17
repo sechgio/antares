@@ -80,9 +80,6 @@ function tracksGenericEffect(spec, turn, args) {
   return spec.gated && !trackedWrite;
 }
 
-// An edit receipt proves the revision read back by that edit, not a future
-// version. A later effect without a trustworthy, distinct file target
-// invalidates the receipt and returns to the directed check.
 function invalidateEditedReceipts(turn, spec, args, result) {
   const dynamicEffect = spec.name === 'mcp_call' || spec.name === 'subagent_run';
   if (!dynamicEffect && (spec.kind === 'meta' || (!spec.gated && spec.replay_safe === true))) return;

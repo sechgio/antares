@@ -76,7 +76,6 @@ def test_empty_user_templates_dir_does_not_hide_bundled(tmp_path: Path, monkeypa
     assert "report.html" in names
 
 
-# Captured from main before composing the bundled templates.
 BUNDLED_SNAPSHOTS = {
     "aniegos chorrillos.html": (
         "905a1c263ced94c994a1459cfacef4a4135c4a5dee7afe0f98ebb3ea753d3c0b",

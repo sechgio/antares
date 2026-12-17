@@ -160,7 +160,6 @@ async function main() {
     await runtime.handlers.agent_tools_set({ session_id: bot.id, names: ['mail_draft', 'mail_send'] });
     const { conversation, ctx } = require('../electron/agent-shared');
     const conv = await conversation(bot.id);
-    // Use the same durable request key as the scheduler, independently of any in-memory allowlist.
     faux.setResponses([
       tool('mail_draft', params),
       tool('mail_send', send),

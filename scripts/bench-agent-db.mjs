@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Mide session_search y un commit de pi-durable sobre 10k mensajes sintéticos.
-// Sale 1 si la búsqueda caliente pasa de 50 ms o el proceso principal se bloquea 16 ms o más.
 
 import { createRequire } from 'node:module';
 import fs from 'node:fs';

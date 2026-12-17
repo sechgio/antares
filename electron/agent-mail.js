@@ -346,7 +346,6 @@ async function run(name, params, { dir, approvedContext }) {
   }
 }
 
-// Proveedores de Complementos cuya conexión activa estas herramientas.
 const PROVIDERS = ['google', 'microsoft'];
 
 module.exports = { TOOLS, PROVIDERS, context, run };

@@ -99,7 +99,6 @@ async function prepareTurnRequest(messages, session, profile, context) {
       const query = input.replace(RECALL, '').trim().slice(0, 200) || input.slice(0, 200);
       ({ matches: history } = await searchSessions({ query, limit: 3 }, session.id, context, true));
     }
-    // Revalidate after asynchronous history search and before adding any bytes to the request.
     const freshProfile = await sessionProfile(session);
     allowed = allowsMemory(session, freshProfile);
     const revision =

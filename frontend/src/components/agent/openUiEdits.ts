@@ -89,7 +89,6 @@ export function resolveOpenUiEdit(
     if (block.lang === 'openui') {
       const original = parseOpenUiDashboard(block.text);
       if (!original || original.kind === 'dataset' || original.title !== edit.title) continue;
-      // An ambiguous name must not silently target an unrelated program.
       if (previous) return null;
       previous = { board: original, number: 1 };
     } else if (block.lang === 'openui-edit' && previous) {

@@ -43,8 +43,6 @@ interface FrontendEventReport {
   requestId?: string;
 }
 
-// Mismas categorías que SENSITIVE_TEXT_RE de electron/app-log.js: la redacción
-// se aplica en origen para que secretos y PII no crucen el canal IPC.
 const SENSITIVE_TEXT_RE: RegExp[] = [
   /(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|secret|token|cookie)\s*[:=]\s*)(?:"[^",;]*"?|'[^',;]*'?|[^\s,;"']+)/gi,
   /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,

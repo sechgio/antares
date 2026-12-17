@@ -52,7 +52,6 @@ function migrateLegacyLocalStorageKeys(blob: SessionBlob, persist: () => void): 
     }
     if (migrated) persist();
   } catch {
-    // Sin acceso a localStorage no hay nada que migrar; el storage seguro sigue activo.
   }
 }
 

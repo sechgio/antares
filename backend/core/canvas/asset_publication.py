@@ -47,7 +47,6 @@ def protect_canvas_asset_publication(encoded: bytes) -> Iterator[None]:
             if exc.sqlite_errorcode in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                 raise ResourceLockedError("La limpieza de imágenes de Canvas está en curso") from exc
             raise
-        # Electron records collection before unlinking. Keep legacy missing refs readable.
         missing = {
             asset_id for asset_id in asset_ids
             if (root / ".collected-assets" / asset_id).is_file() and not (root / "assets" / asset_id).is_file()

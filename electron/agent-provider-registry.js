@@ -55,7 +55,6 @@ async function providerInfo(provider) {
   return bridge('agent_internal_provider', { provider });
 }
 
-// A saturated IPC queue is transient: reuse the credentials already loaded instead of failing the turn as an auth error.
 async function freshProviderInfo(record, provider) {
   try {
     return await providerInfo(provider);

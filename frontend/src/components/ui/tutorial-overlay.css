@@ -20,7 +20,7 @@
         inset 0 0 8px var(--accent-primary);
 }
 
-/* El pulso anima solo la opacidad de una capa con la sombra final: animar box-shadow repinta cada frame. */
+/* @external(Chromium) Animar box-shadow requiere repintar cada fotograma. */
 .tutorial-spotlight-ring::after {
     content: '';
     position: absolute;

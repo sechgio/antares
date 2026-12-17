@@ -14,6 +14,13 @@ from backend.core.integrations import vault
 from backend.core.integrations.types import JsonObject
 from backend.utils.paths import user_data_path
 
+_CREDUI_FLAGS_DO_NOT_PERSIST = 0x00002
+_CREDUI_FLAGS_EXCLUDE_CERTIFICATES = 0x00008
+_CREDUI_FLAGS_ALWAYS_SHOW_UI = 0x00080
+_CREDUI_FLAGS_GENERIC_CREDENTIALS = 0x40000
+_CREDUI_FLAGS_KEEP_USERNAME = 0x100000
+_ERROR_CANCELLED = 1223
+
 _NAMESPACE = "agent-secrets"
 _VAULT_FILE = "vault/agent-secrets.dpapi"
 _REDACTED = "[REDACTADO]"
@@ -114,11 +121,17 @@ def _prompt_password(parent: int, name: str, hosts: list[str], replacing: bool) 
         ctypes.POINTER(wintypes.BOOL), wintypes.DWORD,
     ]
     prompt.restype = wintypes.DWORD
-    flags = 0x00002 | 0x00008 | 0x00080 | 0x40000 | 0x100000  # DO_NOT_PERSIST, EXCLUDE_CERTIFICATES, ALWAYS_SHOW_UI, GENERIC_CREDENTIALS, KEEP_USERNAME
+    flags = (
+        _CREDUI_FLAGS_DO_NOT_PERSIST
+        | _CREDUI_FLAGS_EXCLUDE_CERTIFICATES
+        | _CREDUI_FLAGS_ALWAYS_SHOW_UI
+        | _CREDUI_FLAGS_GENERIC_CREDENTIALS
+        | _CREDUI_FLAGS_KEEP_USERNAME
+    )
     try:
         status = prompt(ctypes.byref(info), "Antares Bots", None, 0, username, len(username),
                         password, len(password), ctypes.byref(save), flags)
-        if status == 1223:  # ERROR_CANCELLED
+        if status == _ERROR_CANCELLED:
             return None
         if status:
             raise ValueError("No se pudo abrir el diálogo de claves de Windows")

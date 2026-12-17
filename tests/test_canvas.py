@@ -1457,6 +1457,19 @@ def test_canvas_history_delta_reuses_persisted_prefix(tmp_path: Path) -> None:
     assert store.get_history(doc_id) == {"past": [first, second], "future": []}
     assert store.get_history_digest(doc_id) != base_digest
 
+    store.save_history_delta(
+        doc_id,
+        past_prefix=2,
+        past_suffix=[],
+        future_prefix=0,
+        future_suffix=[first],
+        base_digest=store.get_history_digest(doc_id),
+        max_history=1,
+    )
+    reopened = CanvasStore(tmp_path)
+    assert reopened.get_history(doc_id) == {"past": [second], "future": [first]}
+    assert reopened.get_history_digest(doc_id) == store.get_history_digest(doc_id)
+
 
 def test_canvas_history_delta_rejects_a_stale_base(tmp_path: Path) -> None:
     store = CanvasStore(tmp_path)

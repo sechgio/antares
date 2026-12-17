@@ -2,7 +2,6 @@ import { LazyMotion, domAnimation } from 'framer-motion';
 import * as m from 'framer-motion/m';
 import type { ComponentType } from 'react';
 
-// Animación, variantes y salida sin el motor de layout y arrastre que `motion` incluye entero.
 function animated<Props extends object>(Element: ComponentType<Props>) {
   return function AnimatedElement(props: Props) {
     return (

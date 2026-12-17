@@ -21,7 +21,7 @@ function reveal(frame: HTMLIFrameElement) {
 
 function seatFrame(slot: HTMLElement, frame: HTMLIFrameElement) {
   if (frame.parentElement === slot) return;
-  // Element.moveBefore keeps the iframe document (Chromium 133+). appendChild can discard it.
+  // @external(Chromium) Element.moveBefore keeps the iframe document (Chromium 133+). appendChild can discard it.
   const host = slot as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void };
   if (frame.isConnected && slot.isConnected && typeof host.moveBefore === 'function') host.moveBefore(frame, null);
   else slot.appendChild(frame);
@@ -64,7 +64,6 @@ export function useAgentPageFrame(
       const created = frame;
       created.addEventListener('load', () => {
         api.current.sendTheme();
-        // A page that never reports its height would stay invisible as an empty box.
         window.setTimeout(() => reveal(created), PAGE_REVEAL_MS);
       });
       frameRef.current = frame;
@@ -78,10 +77,7 @@ export function useAgentPageFrame(
     frameRef.current = null;
     measuredHeight.current = null;
   };
-  // A new callback identity makes React pass null, and drop() reloads the page.
-  // React 19 detaches the ref before removeChild, so viewerSeat(null) is the
-  // moment moveBefore can return the iframe while the viewer is still connected.
-  // The seat div must stay empty of React children or that commit deletes the iframe.
+  // @external(React 19) React detaches the ref before removeChild, while the iframe is still connected.
   const clipSeat = useCallback((node: HTMLDivElement | null) => {
     clipRef.current = node;
     if (node) {

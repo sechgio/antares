@@ -40,7 +40,8 @@
     "orbs": "node scripts/orbs.js",
     "lint:js": "bun x oxlint -c .oxlintrc.json frontend/src electron shared scripts tests",
     "lint:python": "uv run --project . --locked --extra dev ruff check backend tests scripts",
-    "lint": "bun run lint:js && bun run lint:python",
+    "lint:comments": "uv run --project . --locked --extra dev python scripts/lint_comments.py",
+    "lint": "bun run lint:js && bun run lint:python && bun run lint:comments",
     "lint:fix": "bun x oxlint -c .oxlintrc.json --fix frontend/src electron shared scripts tests && uv run --project . --locked --extra dev ruff check backend tests scripts --fix",
     "format": "node scripts/check-format.js --write",
     "format:check": "node scripts/check-format.js",
@@ -74,6 +75,8 @@
     "postinstall": "node scripts/postinstall.js"
   },
   "devDependencies": {
+    "@babel/parser": "7.29.15",
+    "@csstools/css-tokenizer": "4.0.2",
     "electron": "^44.9.3",
     "electron-builder": "^26.15.3",
     "esbuild": "0.28.2",

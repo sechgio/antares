@@ -1,8 +1,5 @@
 'use strict';
 
-// Contrato compartido del bloque ```chart: validación del JSON y conversión a
-// sintaxis Mermaid (xychart/pie) para renderizar con Pele en el chat y en las páginas.
-
 const MAX_POINTS = 120;
 const SERIES_LIMIT = 8;
 
@@ -60,8 +57,6 @@ function horizontalChart(spec) {
   );
 }
 
-// Pasado el límite de la paleta los colores se repetirían; las porciones más
-// pequeñas comparten una porción "Otros".
 function pieSlices(spec) {
   const { labels } = spec;
   const data = spec.series[0].data;
@@ -83,8 +78,6 @@ function xyToMermaid(spec) {
   const values = spec.series.flatMap((s) => s.data);
   const min = Math.min(...values);
   const max = Math.max(...values);
-  // Las barras necesitan línea base en cero; una línea conserva su rango de datos
-  // para que los cambios pequeños sigan visibles.
   const ticks =
     spec.type === 'line' && min !== max ? niceTicks(min, max) : niceTicks(Math.min(0, min), Math.max(0, max));
   const lines = [`xychart-beta${horizontalChart(spec) ? ' horizontal' : ''}`];

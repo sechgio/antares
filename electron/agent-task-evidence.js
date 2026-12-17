@@ -24,7 +24,6 @@ function parseReceipt(message) {
       if (parsed) return null;
       parsed = candidate;
     } catch {
-      // Hook annotations can add ordinary text alongside the tool result.
     }
   }
   return parsed;
@@ -105,8 +104,6 @@ function noteCalls(calls, message) {
   }
 }
 
-// The task may settle after process restart. Use only calls/results within its
-// durable submission, never the live state of another turn or the final prose.
 function taskRunEvidence(entries, specs = new Map()) {
   const state = {
     turn: { toolCallIds: new Map(), excelReceipts: new Map() },

@@ -1,7 +1,5 @@
 'use strict';
 
-// Complementos con MCP remoto: descubrimiento OAuth, registro dinámico y lo que ve el agente.
-
 const { assert, finish } = require('./helpers/harness');
 const auth = require('../electron/connections-mcp-auth');
 const cloud = require('../electron/cloud-connector-common');
@@ -15,7 +13,6 @@ function json(body, status = 200, headers = {}) {
 
 (async () => {
   try {
-    // --- Descubrimiento: 401 con resource_metadata → recurso protegido → servidor de autorización ---
     const seen = [];
     auth._setFetchForTests(async (url, options = {}) => {
       seen.push([options.method || 'GET', url]);
@@ -61,7 +58,6 @@ function json(body, status = 200, headers = {}) {
       'guarda el cliente registrado',
     );
 
-    // --- Un servidor que anuncia endpoints sin https se rechaza ---
     auth._setFetchForTests(async (url) => {
       if (url.includes('oauth-protected-resource')) return json({ authorization_servers: ['http://auth.example.com'] });
       return new Response('', { status: 401 });
@@ -74,7 +70,6 @@ function json(body, status = 200, headers = {}) {
     }
     assert(/sin https/.test(rejected), 'rechaza un servidor de autorización sin https');
 
-    // --- Sin registro dinámico se explica que hace falta el Client ID ---
     let manual = '';
     try {
       await auth.register({ ...found, registration_endpoint: '' }, 'http://127.0.0.1:1/callback', 'Asana');
@@ -84,7 +79,6 @@ function json(body, status = 200, headers = {}) {
     assert(/Client ID/.test(manual) && /Complementos/.test(manual), 'pide el Client ID en Complementos');
     auth._setFetchForTests(null);
 
-    // --- Catálogo: cada complemento declara de dónde salen sus herramientas ---
     const byId = new Map(listProviders().map((spec) => [spec.id, spec]));
     assert(
       byId.get('notion').agent_tools === 'mcp' && byId.get('notion').mcp.registration === 'dynamic',
@@ -94,7 +88,6 @@ function json(body, status = 200, headers = {}) {
     assert(byId.get('google').agent_tools === 'native', 'Google sigue con herramientas nativas');
     assert(byId.get('zoom').agent_tools === 'none', 'Zoom todavía no da herramientas al agente');
 
-    // --- El agente solo ve herramientas de apps conectadas y puede pedir las demás ---
     const tokens = { google: { access_token: 'x' }, notion: { access_token: 'legacy-rest-token' } };
     cloud._setDeps({ session: { loadTokens: (id) => tokens[id] || null }, fetch: async () => json({}) });
     const connected = connections.connectedProviderIds();
@@ -121,7 +114,6 @@ function json(body, status = 200, headers = {}) {
     );
     cloud._setDeps(null);
 
-    // --- beginConnect: el flujo MCP usa el servidor descubierto y el clásico sigue igual ---
     const loadSession = (spec, stored = new Map(), wired = []) => {
       const module = { exports: {} };
       const deps = {
@@ -219,7 +211,6 @@ function json(body, status = 200, headers = {}) {
     );
     assert(!classic.searchParams.has('resource'), 'OAuth clásico no envía resource');
 
-    // --- Un token guardado antes de pasar a MCP se conserva, pero pide volver a conectar sin intentar renovarse ---
     const legacyToken = { access_token: 'rest', refresh_token: 'R', expiry_date: Date.now() + 3600000, account: 'yo' };
     const legacyStore = new Map([['connections/demo-tokens.json', legacyToken]]);
     const legacySpec = {

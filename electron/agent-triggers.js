@@ -1,9 +1,5 @@
 'use strict';
 
-// Núcleo puro de automatización por eventos: evaluación de triggers y bandeja
-// idempotente durable. Un mismo evento no puede lanzar dos veces el mismo
-// encargo aunque el proceso se reinicie a mitad de la entrega.
-
 const EXTERNAL_TYPES = new Set(['email_received', 'drive_file_added', 'webhook']);
 const TASK_TYPES = new Set(['task_completed', 'task_result_new', 'task_result_verified']);
 const TRIGGER_TYPES = new Set(['file_changed', 'sheet_row_added', ...TASK_TYPES, ...EXTERNAL_TYPES]);
@@ -99,7 +95,7 @@ function matchesTrigger(trigger, event) {
     const file = normalizePath(event.path);
     if (!file.startsWith(`${folder}/`)) return false;
     const name = file.slice(folder.length + 1);
-    if (name.includes('/')) return false; // solo el nivel directo: recursión explícita queda fuera de la v1
+    if (name.includes('/')) return false;
     return matchesPattern(name, trigger.pattern || '');
   }
   if (TASK_TYPES.has(trigger.type)) return [event.task_id, event.origin_task_id].includes(trigger.task_id);
@@ -120,9 +116,6 @@ function matchesTrigger(trigger, event) {
   return false;
 }
 
-// Clave estable de deduplicación: mismo trigger, mismo evento, mismo minuto de
-// observación para archivos (un editor puede emitir ráfagas) y entrega única
-// por ciclo de vida de la tarea origen.
 function dedupeKey(trigger, event) {
   if (trigger.type === 'file_changed') {
     const minute = Math.floor(Number(event.at || 0) / 60000);
@@ -149,9 +142,6 @@ function inboxEntry(trigger, event, taskId) {
   };
 }
 
-// Inserta en la bandeja si la clave no existe. Devuelve la entrada nueva o
-// null cuando el evento ya fue entregado: la ejecución es idempotente aunque
-// el watcher reemita o el proceso se reinicie entre el evento y el encargo.
 function inboxAccept(inbox, entry, activations) {
   const items = Array.isArray(inbox) ? inbox : [];
   if (items.some((item) => item.key === entry.key && item.task_id === entry.task_id)) return { accepted: null, items };

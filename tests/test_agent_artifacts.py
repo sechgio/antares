@@ -323,14 +323,11 @@ def test_restore_recovers_exact_bytes_and_updates_the_record(tmp_path):
     outcome = artifacts.action(store, "s1", {"artifact_id": artifact["id"], "action": "restore", "revision": 1})
     assert outcome["restored"] == 1
     assert json.loads(path.read_text(encoding="utf-8"))["content"][0]["text"] == "versión uno"
-    # El registro apunta ahora al hash restaurado: las lecturas verificadas vuelven a pasar.
     updated = store.artifacts_for("s1")[0]
     assert updated["files"][0]["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
-    # La restauración misma queda registrada con su lineage.
     history = artifacts.action(store, "s1", {"artifact_id": artifact["id"], "action": "versions"})
     assert len(history["revisions"]) == 3
     assert history["revisions"][-1]["provenance"]["restored_from"] == 1
-    # Y se puede volver a la versión dos: nada se pierde al deshacer.
     artifacts.action(store, "s1", {"artifact_id": artifact["id"], "action": "restore", "revision": 2})
     assert json.loads(path.read_text(encoding="utf-8"))["content"][0]["text"] == "versión dos"
 

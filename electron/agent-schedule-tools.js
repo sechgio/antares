@@ -165,9 +165,6 @@ async function schedule(args, sessionId, api) {
     args.action === 'update'
       ? String(args.id || '')
       : crypto.createHash('sha256').update(`${sessionId}:${api?.taskId}`).digest('hex').slice(0, 24);
-  // Un encargo dirigido (agent) conserva session_id de quien lo crea — lo lista,
-  // edita y cancela — pero se entrega a la conversación destino: el ejecutor es
-  // target_session_id || session_id en el disparo, la entrega y las respuestas.
   const target = args.agent !== undefined ? await require('./agent-profiles').resolveTargetSession(args.agent) : null;
   const executor = target || session;
   const externalTriggers = require('./agent-external-triggers');

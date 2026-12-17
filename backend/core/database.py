@@ -138,8 +138,7 @@ def _create_indexes(cursor: sqlite3.Cursor, fields: list[dict[str, Any]]) -> Non
                     f"CREATE UNIQUE INDEX IF NOT EXISTS idx_imagenes_{name} ON imagenes({_qi(name)})"
                 )
         elif plain_index in existing_indexes:
-            # Las búsquedas del catálogo usan lower(campo) IN (...): el índice directo
-            # no las cubre y solo amplifica escrituras en importaciones.
+            # @external(SQLite) Un índice sobre la columna no cubre las consultas con lower(campo) IN (...).
             cursor.execute(f"DROP INDEX IF EXISTS idx_imagenes_{name}")
         lower_index = f"idx_imagenes_lower_{name}"
         if lower_index not in existing_indexes:

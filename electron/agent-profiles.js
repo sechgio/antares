@@ -95,7 +95,6 @@ function readText(file, root) {
   }
 }
 
-// SOUL.md (personalidad y tono), IDENTITY.md (identidad acordada) y USER.md (preferencias estables) son opcionales.
 function optionalText(file, root) {
   if (!fs.existsSync(file)) return '';
   const text = readText(file, root).trim();
@@ -368,7 +367,6 @@ function applyOnboardingDefaults(profile, { description, starter }) {
   if (starter && !profile.starter) profile.starter = starter;
 }
 
-// La pantalla de bienvenida rellena descripción y mensaje inicial solo si el usuario los dejó vacíos.
 async function saveProfileOnboarding(profileId, data, extras = {}) {
   const { shared, ctx } = require('./agent-shared');
   const saved = await shared.state.harness.commit(async (tx) => {
@@ -396,10 +394,6 @@ function resolvePortableProfile(registry, conversationId) {
   return profile;
 }
 
-// Destino de un encargo dirigido: perfil guardado por id o nombre único, o el
-// perfil de una sesión viva (cubre agentes portables). Devuelve la sesión viva
-// más reciente del perfil destino: el encargo corre con las reglas, tools y
-// permisos de esa conversación y nada del perfil origen se hereda.
 async function resolveTargetSession(agent) {
   const { sessions, profiles, validation } = require('./agent-shared');
   const wanted = String(agent || '').trim();

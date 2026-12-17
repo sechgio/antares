@@ -3,7 +3,6 @@ import type { AgentCellStyle, AgentSheetPage } from '../../api/agentApi';
 import Button from '../ui/Button';
 import './agent.css';
 
-// The sheet keeps Excel's own light palette in every app theme so file colors read as they do in Excel.
 const GRIDLINE = '1px solid #e1e1e1';
 const HEADER_LINE = '#d4d4d4';
 const DEFAULT_ROW_PX = 20;
@@ -84,7 +83,6 @@ export default function SpreadsheetGrid({
       .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   };
-  // Keep filling until the sheet overflows the viewport; scrolling takes over from there.
   useEffect(loadMore);
 
   const rows = useMemo(() => pages.flatMap(toRows), [pages]);
@@ -160,7 +158,6 @@ export default function SpreadsheetGrid({
               const merged = anchors.get(key);
               let colSpan = merged?.colSpan ?? 1;
               if (!merged && text && !style.wrap && !style.num && (style.align ?? 'left') === 'left' && !style.br) {
-                // Like Excel, text spills into the empty cells to its right instead of being cut.
                 const needed = text.length * (style.size ?? DEFAULT_FONT_PX) * 0.52 + 8;
                 let reach = widths[col];
                 while (needed > reach && col + colSpan < columns) {

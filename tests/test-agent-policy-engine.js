@@ -240,7 +240,6 @@ try {
   );
   assert(mcpExact.decision === 'deny', 'la regla exacta de herramienta MCP gana');
 
-  // --- El id del servidor (sin espacios) también identifica al servidor en las reglas ---
   const byId = engine.extractTargets('mcp2__app-notion-a1b2c3d4e5f6__notion-search-f6e5d4c3b2a1', {}, {
     mcp_server: 'Mi Notion', mcp_tool: 'notion-search', mcp_server_id: 'app-notion',
   });
@@ -250,7 +249,6 @@ try {
   const otherTool = engine.evaluateScoped([{ scope: 'mcp', value: 'app-notion/notion-create', decision: 'allow' }], byId);
   assert(otherTool === null, 'la regla por id sigue siendo exacta por herramienta');
 
-  // --- MCP mcp2: la identidad real del spec gana al alias con hashes ---
   const realTargets = engine.extractTargets(
     'mcp2__github-a1b2c3d4e5f6__create_issue-f6e5d4c3b2a1',
     {},

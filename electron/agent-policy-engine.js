@@ -1,19 +1,5 @@
 'use strict';
 
-// Motor de política granular del agente. Módulo puro: sin IO, sin harness, sin bridge.
-//
-// Una regla con scope es { scope, value, decision } donde scope es
-// path|command|domain|app|mcp y decision es allow|ask|deny. La duración la fija
-// dónde se guarda la regla: PolicyDoc (persistente global) o sesión (conversación).
-// Una aprobación simple sin remember es el «once».
-//
-// Propiedades de seguridad del matching de comandos:
-// - allow/ask: TODOS los segmentos del comando deben coincidir con la regla.
-//   «git» no cubre «git status && rm x» porque el segundo segmento no empieza por git.
-// - deny: basta que UN segmento coincida; es la dirección segura.
-// - Redirección o ejecución dinámica (>, <, `, $() bloquean el match de allow/ask:
-//   «git status > archivo» escribe y nunca hereda un allow de lectura.
-
 const SCOPES = Object.freeze(['path', 'command', 'domain', 'app', 'mcp']);
 const DECISIONS = Object.freeze(['allow', 'ask', 'deny']);
 const MAX_SCOPED_RULES = 200;
@@ -144,7 +130,6 @@ function validateAllowValue(scope, value) {
   }
 }
 
-// El id del servidor no lleva espacios: permite reglas «servidor/herramienta» aunque el nombre los tenga.
 function mcpServerIdTarget(ctx) {
   const id = typeof ctx.mcp_server_id === 'string' ? ctx.mcp_server_id.trim().toLowerCase() : '';
   return id ? { mcp_server_id: id } : {};
@@ -181,8 +166,6 @@ function extractTargets(name, args, context) {
   const mcpBody = tool.startsWith('mcp2__') ? tool.slice(6) : tool.startsWith('mcp__') ? tool.slice(5) : '';
   if (mcpBody) {
     if (ctx && typeof ctx.mcp_server === 'string' && ctx.mcp_server.trim()) {
-      // Los alias mcp2 llevan hashes irreversibles; la identidad real del
-      // servidor y la herramienta llega en el spec anunciado por el backend.
       targets.mcp_server = ctx.mcp_server.trim().toLowerCase();
       if (typeof ctx.mcp_tool === 'string' && ctx.mcp_tool.trim()) targets.mcp_tool = ctx.mcp_tool.trim().toLowerCase();
       Object.assign(targets, mcpServerIdTarget(ctx));
@@ -287,7 +270,6 @@ function mcpMatches(rule, targets) {
   return mcpServerIs(targets, value.slice(0, slash)) && targets.mcp_tool === value.slice(slash + 1);
 }
 
-// Una regla nombra al servidor por su nombre o por su id.
 function mcpServerIs(targets, server) {
   return targets.mcp_server === server || targets.mcp_server_id === server;
 }
@@ -328,7 +310,6 @@ function evaluateScoped(rules, targets) {
     else if (rule.decision === 'ask' && (!ask || score >= ask.score)) ask = match;
     else if (rule.decision === 'allow' && (!allow || score >= allow.score)) allow = match;
   }
-  // Precedencia: deny gana siempre; ask fuerza revisión manual; allow es lo más específico restante.
   if (deny) return { decision: 'deny', rule: deny.rule, reason: describeRule(deny.rule) };
   if (ask) return { decision: 'ask', rule: ask.rule, reason: describeRule(ask.rule) };
   if (allow) return { decision: 'allow', rule: allow.rule, reason: describeRule(allow.rule) };

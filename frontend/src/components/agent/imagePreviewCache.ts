@@ -12,7 +12,7 @@ export type PreviewRequest = {
 type Entry = { promise: Promise<string>; src?: string };
 type Pool = { entries: Map<string, Entry>; bytes: number; maxBytes: number };
 
-// Data URLs are one byte per character in V8; full pages are large, thumbnails small, so each gets its own budget.
+// @external(V8) ASCII data URLs can use one byte per character.
 const pools = {
   thumb: { entries: new Map(), bytes: 0, maxBytes: 16 * 1024 * 1024 } as Pool,
   full: { entries: new Map(), bytes: 0, maxBytes: 48 * 1024 * 1024 } as Pool,

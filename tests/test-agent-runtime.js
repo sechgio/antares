@@ -8159,9 +8159,6 @@ async function main() {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const { dispatchApproved } = require('../electron/agent-tool-dispatch');
     const checkDispatchBackoff = async (startDispatch) => {
-      // La cadencia que se verifica es la de producción (400ms): se anula la
-      // compresión del sondeo solo dentro de esta prueba, que corre con
-      // temporizadores falsos y no paga el coste en pared.
       const compressedPoll = process.env.ANTARES_DISPATCH_POLL_MS;
       delete process.env.ANTARES_DISPATCH_POLL_MS;
       mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });

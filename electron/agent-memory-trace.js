@@ -35,7 +35,6 @@ function searchRefs(message) {
             rows.push({ id: item.id, version: item.version, confidence: item.confidence ?? 'inferred', via: 'search' });
         }
       } catch {
-        // A truncated tool response does not supply a complete memory result.
       }
     }
   }

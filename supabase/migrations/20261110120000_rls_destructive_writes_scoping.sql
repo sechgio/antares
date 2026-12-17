@@ -1,12 +1,4 @@
--- Refuerzo de autoridad en escrituras destructivas (sb-001/002/003/005/007).
--- Modelo decidido: las lecturas y las ediciones colaborativas siguen de equipo;
--- el BORRADO destructivo exige autoría o administración; los documentos Canvas
--- se escriben solo por su creador o un administrador; las columnas de sistema
--- del tablero quedan fijas; y el LWW deja de obedecer relojes de cliente en el
--- futuro (ventana de sesgo: 5 minutos).
 
--- ── 1) espacios: DELETE solo creador o admin (sb-002) ─────────────────────────
--- created_by existe desde 0003 y 0009 fuerza su atribución en INSERT.
 DROP POLICY IF EXISTS "espacios_active_users_all" ON public.espacios;
 
 CREATE POLICY "espacios_active_users_read"
@@ -37,8 +29,6 @@ CREATE POLICY "espacios_active_users_delete"
     AND (created_by = (SELECT auth.uid()) OR (SELECT private.is_admin()))
   );
 
--- ── 2) proyectos: DELETE por el dueño del espacio padre o admin (sb-002) ─────
--- proyectos no lleva created_by; la autoría vive en el espacio que lo contiene.
 DROP POLICY IF EXISTS "proyectos_active_users_all" ON public.proyectos;
 
 CREATE POLICY "proyectos_active_users_read"
@@ -74,8 +64,6 @@ CREATE POLICY "proyectos_active_users_delete"
     )
   );
 
--- ── 3) tareas: DELETE solo creador o admin (sb-002) ──────────────────────────
--- La reasignación (assignee_id) y las ediciones siguen de equipo.
 DROP POLICY IF EXISTS "tareas_active_users_all" ON public.tareas;
 
 CREATE POLICY "tareas_active_users_read"
@@ -106,7 +94,6 @@ CREATE POLICY "tareas_active_users_delete"
     AND (created_by = (SELECT auth.uid()) OR (SELECT private.is_admin()))
   );
 
--- ── 4) canvas: UPDATE solo creador o admin (sb-001) ──────────────────────────
 DROP POLICY IF EXISTS "canvas_documents_active_users_update" ON public.canvas_documents;
 
 CREATE POLICY "canvas_documents_owner_update"
@@ -122,9 +109,6 @@ CREATE POLICY "canvas_documents_owner_update"
     AND (created_by = (SELECT auth.uid()) OR (SELECT private.is_admin()))
   );
 
--- ── 5) canvas_append_document_version: sin IDOR (sb-003) ─────────────────────
--- La versión se anexa solo al documento propio (o siendo admin); el documento
--- debe existir y lo verifica en el mismo statement.
 CREATE OR REPLACE FUNCTION private.canvas_append_document_version(p_document_id uuid, p_document jsonb)
 RETURNS uuid
 LANGUAGE plpgsql
@@ -165,10 +149,6 @@ $$;
 REVOKE ALL ON FUNCTION private.canvas_append_document_version(uuid, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION private.canvas_append_document_version(uuid, jsonb) TO authenticated, service_role;
 
--- ── 6) LWW sin relojes de cliente en el futuro (sb-005) ──────────────────────
--- Un timestamp futuro apodaría el arbitraje para siempre. Se rechaza
--- cualquier marca más allá de 5 minutos de reloj del servidor y, por la misma
--- vía, un documento Canvas ajeno deja de escribirse por RPC (sb-001).
 CREATE OR REPLACE FUNCTION private.canvas_push_document_lww_v2(
   p_document jsonb,
   p_updated_at timestamptz DEFAULT NULL,
@@ -357,9 +337,6 @@ REVOKE ALL ON FUNCTION private.canvas_delete_document_lww_v2(uuid, timestamptz)
 GRANT EXECUTE ON FUNCTION private.canvas_delete_document_lww_v2(uuid, timestamptz)
   TO authenticated, service_role;
 
--- ── 7) columnas de sistema del tablero fijas (sb-007) ────────────────────────
--- El guard de 0009 impide borrarlas; también impide degradarlas
--- (is_system=false), renombrarlas o alterar su semántica por UPDATE.
 CREATE OR REPLACE FUNCTION public.board_columns_protect_system_columns()
 RETURNS trigger
 LANGUAGE plpgsql

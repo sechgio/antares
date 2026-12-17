@@ -14,8 +14,6 @@ const OPTIONS: { value: ToolPermission; label: string }[] = [
   { value: 'block', label: 'Bloquear' },
 ];
 
-// «Permitir» es una regla con alcance mcp «servidor/herramienta» (Permisos del agente);
-// «Bloquear» retira la herramienta del catálogo del agente; «Preguntar» es el comportamiento por defecto.
 export function ruleValue(serverId: string, tool: string) {
   return `${serverId}/${tool}`.toLowerCase();
 }

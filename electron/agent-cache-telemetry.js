@@ -33,7 +33,7 @@ function textDigest(value) {
 function messageDigest(message) {
   const content = message?.content;
   const block = Array.isArray(content) && content.length === 1 ? content[0] : null;
-  // OpenRouter wraps a string in a text block when Pi moves the Anthropic cache breakpoint to it.
+  // @external(OpenRouter) OpenRouter wraps a string in a text block when Pi moves the Anthropic cache breakpoint to it.
   if (
     block?.type === 'text' &&
     typeof block.text === 'string' &&

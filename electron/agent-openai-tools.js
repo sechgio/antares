@@ -4,7 +4,9 @@ const { shared } = require('./agent-shared');
 const mcpProxy = require('./agent-mcp-proxy');
 
 const MAX_OPENAI_TOOLS = 128;
-const DEEPSEEK_TOOL_SCHEMA_DEPTH = 32 - 4; // El cuerpo, tools, la herramienta y function envuelven parameters.
+const DEEPSEEK_REQUEST_DEPTH = 32;
+const TOOL_PARAMETERS_ENVELOPE_DEPTH = 4;
+const DEEPSEEK_TOOL_SCHEMA_DEPTH = DEEPSEEK_REQUEST_DEPTH - TOOL_PARAMETERS_ENVELOPE_DEPTH;
 
 function exceedsDepth(value, remaining) {
   if (!value || typeof value !== 'object') return false;
@@ -16,7 +18,6 @@ function fitDeepSeekToolSchemas(payload) {
   const tools = payload.tools.map((tool) => {
     const definition = tool?.function;
     if (!exceedsDepth(definition?.parameters, DEEPSEEK_TOOL_SCHEMA_DEPTH)) return tool;
-    // El ejecutor conserva el esquema registrado y valida los argumentos contra él.
     return {
       ...tool,
       function: {

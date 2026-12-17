@@ -58,9 +58,7 @@ function runNodeTests(testNames) {
   }
 }
 
-// require('electron') downloads and extracts the zip when dist is missing.
-// Parallel workers on Windows then fail creating electron.exe or dxcompiler.dll
-// with access denied. install.js returns immediately once the binary is present.
+// @external(Electron) Concurrent installs can race extracting electron.exe and dxcompiler.dll on Windows.
 function ensureElectronBinary() {
   const installScript = path.join(ROOT, 'node_modules', 'electron', 'install.js');
   if (!fs.existsSync(installScript)) return;
@@ -130,7 +128,6 @@ async function runNodeTestsParallel(testNames) {
 }
 
 function isStaticFrontendShard(shard) {
-  // Windows CI shard 1 has room for the separate static Vitest startup.
   return shard.split('/')[0] === '1';
 }
 
@@ -150,9 +147,7 @@ async function runSuite(name, shard = null) {
       runNodeTests(CONTRACT_TESTS);
       return;
     case 'backend':
-      // `python -m pytest` en vez del console script: con el launcher pytest.exe
-      // tempfile no logra escribir en %LOCALAPPDATA%\Temp en algunos entornos
-      // Windows y gettempdir() cae al cwd, contaminando backend/ con artefactos.
+      // @external(Windows) Con el launcher pytest.exe, tempfile puede usar el directorio actual si falla la escritura en TEMP.
       run(
         'uv',
         ['run', '--project', ROOT, '--locked', '--extra', 'dev', 'python', '-m', 'pytest', '../tests', '-v'],

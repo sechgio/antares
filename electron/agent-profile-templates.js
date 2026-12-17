@@ -3,10 +3,6 @@
 const { validateRoutineLimits } = require('./agent-profiles');
 const workflow = require('./agent-workflow-template');
 
-// Plantillas portables de agentes: exporta un perfil a un paquete JSON sin
-// identidad local ni estado, y valida paquetes importados antes de crearlos.
-// Las credenciales nunca viajan: el modelo referencia proveedor+nombre, no llaves.
-
 const TEMPLATE_FORMAT = 'antares-agent-template/v1';
 const ROUTINE_TEMPLATE_FORMAT = 'antares-agent-template/v2';
 const fieldReport = require('../shared/agent-field-report.json');
@@ -41,7 +37,6 @@ function exportMetadata(profile) {
     : { format: TEMPLATE_FORMAT };
 }
 
-// includeUser=false omite USER.md (datos del usuario) al compartir la plantilla.
 function exportTemplate(profile, options) {
   return profile?.workflow_template ? workflow.exportWorkflow(profile) : exportProfile(profile, options);
 }

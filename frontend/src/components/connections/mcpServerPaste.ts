@@ -1,6 +1,3 @@
-// Lo que se pega en «Añadir servidor MCP»: una URL, un comando de arranque o un JSON de configuración
-// (el bloque `mcpServers` de Claude, Cursor o VS Code, o un solo servidor). Devuelve borradores editables.
-
 export interface KeyValue {
   key: string;
   value: string;
@@ -12,7 +9,6 @@ export interface McpServerDraft {
   url: string;
   command: string;
   args: string[];
-  /** Cabeceras (http) o variables de entorno (stdio); se guardan cifradas como secretos. */
   secrets: KeyValue[];
 }
 
@@ -45,7 +41,6 @@ function titleCase(word: string): string {
   return word ? word[0].toUpperCase() + word.slice(1) : word;
 }
 
-/** Nombre legible a partir del host de la URL: `https://mcp.notion.com/mcp` → «Notion». */
 export function nameFromUrl(text: string): string {
   try {
     const host = new URL(text).hostname;
@@ -56,7 +51,6 @@ export function nameFromUrl(text: string): string {
   }
 }
 
-/** Nombre a partir del paquete o script: `npx -y @scope/server-filesystem` → «Filesystem». */
 export function nameFromCommand(command: string, args: string[]): string {
   const target = args.find((arg) => !arg.startsWith('-')) ?? command;
   const base =
@@ -72,7 +66,6 @@ export function nameFromCommand(command: string, args: string[]): string {
   return words.map(titleCase).join(' ') || command;
 }
 
-/** Divide una línea de comando respetando comillas simples y dobles. */
 export function splitCommandLine(line: string): string[] {
   const out: string[] = [];
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
@@ -145,7 +138,6 @@ function parseJson(text: string): McpServerDraft[] {
   return [serverFromJson('', root)];
 }
 
-/** Interpreta lo pegado; lanza un Error con un mensaje para el usuario si no se reconoce. */
 export function parseServerPaste(input: string): McpServerDraft[] {
   const text = input.trim();
   if (!text) return [];
@@ -159,7 +151,6 @@ export function parseServerPaste(input: string): McpServerDraft[] {
   return [{ ...emptyDraft(), transport: 'stdio', name: nameFromCommand(command, args), command, args }];
 }
 
-/** Error que impide registrar el borrador, o null si está listo. */
 export function draftError(draft: McpServerDraft): string | null {
   if (!draft.name.trim()) return 'Ponle un nombre al servidor';
   if (draft.name.trim().length > 80) return 'El nombre admite hasta 80 caracteres';
@@ -180,7 +171,6 @@ export function draftError(draft: McpServerDraft): string | null {
   return null;
 }
 
-/** Secretos listos para la API: sin filas vacías. */
 export function draftSecrets(draft: McpServerDraft): Record<string, string> {
   return Object.fromEntries(draft.secrets.filter((row) => row.key.trim()).map((row) => [row.key.trim(), row.value]));
 }

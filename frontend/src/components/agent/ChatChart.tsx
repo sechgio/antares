@@ -31,9 +31,6 @@ const compact = new Intl.NumberFormat('es', { notation: 'compact', maximumFracti
 const full = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
 const format = (n: number) => (Math.abs(n) >= 10000 ? compact.format(n) : full.format(n));
 
-// Monta un diagrama con Pele en el elemento referenciado y devuelve el error si no
-// se pudo dibujar. onRendered se invoca tras cada render (incluidos los re-render
-// por cambio de ancho), cuando el SVG ya está en el DOM.
 export function usePeleMount(
   ref: RefObject<HTMLDivElement | null>,
   source: string,
@@ -94,8 +91,7 @@ function Swatch({ color }: { color: string }) {
 
 type Hover = { si: number; i: number; xp: number; y: number };
 
-// Pele reordena las series por tipo (barras antes que líneas) y las porciones de
-// pie omiten los valores cero: el emparejamiento con los datos se hace por data-id.
+// @external(Pele) Las barras preceden a las líneas y las porciones de valor cero se omiten en gráficos circulares.
 function seriesGroups(root: HTMLElement, spec: ChartSpec): (Element | null)[] {
   const groups = [...root.querySelectorAll('.pele-series')];
   if (groups.length === 0) return [];
@@ -156,7 +152,6 @@ export function PeleChart({ spec, config }: { spec: ChartSpec; config?: PeleConf
         });
       });
     });
-    // La leyenda sigue el orden de entrada; al pasar sobre una serie se atenúan las demás.
     root.querySelectorAll('.pele-legend-item').forEach((item, si) => {
       const group = groups[si];
       if (!group) return;

@@ -71,7 +71,6 @@ function useAgentSidePanels(browserOpen: boolean, filePreview: ConversationFileP
       try {
         localStorage.setItem(BOT_PANEL_KEY, previous ? '0' : '1');
       } catch {
-        // La preferencia es solo una comodidad local.
       }
       return !previous;
     });

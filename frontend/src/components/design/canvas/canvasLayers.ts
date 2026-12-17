@@ -30,7 +30,6 @@ export function readableName(node: Element, kind: Kind): string {
   return KIND_LABEL[kind];
 }
 
-/** Elements of a board that the layers panel and the selection keys walk; an inline SVG is one layer. */
 export function layerChildren(node: Element): Element[] {
   if (node.namespaceURI === SVG_NS && node.tagName.toLowerCase() === 'svg') return [];
   return [...node.children].filter((child) => !SKIP.has(child.tagName.toUpperCase()));

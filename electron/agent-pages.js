@@ -160,8 +160,6 @@ function encoded(value) {
     .replace(/\u2029/g, '\\u2029');
 }
 
-// Pele y el contrato ```chart se inyectan en cada página para que los paneles
-// rendericen diagramas y gráficos con el mismo motor que el chat, sin red ni imports.
 const CHART_BOOTSTRAP = `
 ;(function () {
   if (typeof pele === 'undefined') return;

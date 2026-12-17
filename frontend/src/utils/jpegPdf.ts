@@ -33,7 +33,6 @@ function pdfDate(date: Date): string {
   return `D:${date.toISOString().replace(/\D/g, '').slice(0, 14)}Z`;
 }
 
-/** PDF cuyas páginas son una imagen JPEG a página completa; las imágenes repetidas se guardan una vez. */
 export class JpegPdf {
   private readonly images: { bytes: Uint8Array<ArrayBuffer>; info: JpegInfo }[] = [];
   private readonly pages: Page[] = [];

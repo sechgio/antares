@@ -27,7 +27,6 @@ async function pendingUserApprovals(sessionId) {
     const revision = terminalApprovalRevision;
     const { approvals = [] } = await bridge('agent_internal_approvals_pending', { session_id: sessionId });
     if (!approvals.some((approval) => approval.channel === 'terminal')) return approvals;
-    // Python puede haber leído la solicitud antes de que terminara su revisión.
     if (revision !== terminalApprovalRevision) continue;
     const checking = new Set();
     for (const check of terminalApprovalChecks) {
@@ -74,9 +73,6 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
       ...(unattendedApps ? { unattended_apps: unattendedApps } : {}),
     });
     ({ approval } = ensured);
-    // Una regla con alcance es más específica que el canal o el modo:
-    // ask fuerza revisión manual; allow auto-aprueba incluso herramientas NEVER_AUTO_APPROVE
-    // porque el usuario acotó exactamente la operación (comando, ruta, app o dominio).
     const channelSource = automaticApprovalSource(call.name, policy, scoped, NEVER_AUTO_APPROVE, () =>
       webAlwaysAllowed(call.name, approvedContext),
     );

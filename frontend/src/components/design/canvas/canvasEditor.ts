@@ -107,8 +107,6 @@ export class CanvasEditor {
     void (this.timer ? this.flush() : Promise.resolve()).finally(() => nodes.forEach((node) => node.remove()));
   }
 
-  // ---- files <-> DOM
-
   mount(name: string, html: string): Board {
     return mountBoard(this, name, html);
   }
@@ -123,14 +121,11 @@ export class CanvasEditor {
     layoutBoardsAndNotes(this);
   }
 
-  /** Pan/zoom only: cheap enough to run on every pointer or wheel event. */
   applyView(): void {
     this.world.style.transform = `translate(${this.px}px,${this.py}px) scale(${this.zoom})`;
     this.world.style.setProperty('--z', String(this.zoom));
     this.zoomLabel.textContent = `${Math.round(this.zoom * 100)}%`;
   }
-
-  // ---- saving
 
   historyEntry(name?: string): UndoEntry {
     return { index: norm(this.index), name, html: name ? this.serialize(name) : undefined };
@@ -238,8 +233,6 @@ export class CanvasEditor {
   redoLast(): void {
     stepHistory(this, this.redo, this.undo);
   }
-
-  // ---- selection and editing
 
   select(target: HTMLElement | null, name?: string | null, note?: string | null): void {
     if (this.editing) this.editing.blur();
@@ -406,8 +399,6 @@ export class CanvasEditor {
   props(): void {
     renderPanel(this);
   }
-
-  // ---- view: pan, zoom, keys
 
   fit(names = this.index.order): void {
     fitCanvasView(this, names);

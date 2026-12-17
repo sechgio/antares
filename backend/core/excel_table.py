@@ -12,7 +12,6 @@ from zipfile import is_zipfile
 
 from backend.core.import_guard import serialized_import
 
-# Textos que una celda puede contener y que cuentan como vacío al leer una tabla.
 _NA_TEXT = frozenset({
     "", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN",
     "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null",
@@ -205,7 +204,7 @@ def read_table(path: str | Path, *, as_text: bool = False, preserve_text: bool =
         with serialized_import():
             from openpyxl import load_workbook
 
-        # Con una ruta, openpyxl en modo read_only mantiene el archivo abierto en Windows.
+        # @external(openpyxl) Con una ruta, openpyxl en modo read_only mantiene el archivo abierto en Windows.
         with excel_path.open("rb") as source:
             workbook = load_workbook(source, read_only=True, data_only=True, keep_links=False)
             try:

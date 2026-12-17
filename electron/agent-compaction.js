@@ -153,7 +153,7 @@ function workingWindow(contextWindow) {
 function compactionWindow(working, policy, promptBudget = working) {
   if (!policy?.enabled) return working;
   const threshold = Math.min(Math.floor(working * contextPolicy.compactRatio), promptBudget);
-  // Pi Durable subtracts the global reserve. The provider still receives the physical working window.
+  // @external(Pi Durable) Pi Durable subtracts the global reserve. The provider still receives the physical working window.
   return threshold + policy.reserveTokens;
 }
 
@@ -700,7 +700,7 @@ async function summarize(runtime, model, parts, session, instructions) {
     1,
     Math.min(Math.floor(policy.reserveTokens * 0.8), model.maxTokens || Infinity, Math.floor(window / 4)),
   );
-  // pi-ai reserves 4096 tokens when building the provider request. Leave room for the summary and framing too.
+  // @external(pi-ai) The provider request reserves 4096 tokens.
   const focusPrefix = summaryFocusPrefix(instructions);
   const budget =
     window - maxTokens - 4096 - 64 - estimateTextTokens(SUMMARY_SYSTEM_PROMPT + focusPrefix + SUMMARY_USER_PROMPT);

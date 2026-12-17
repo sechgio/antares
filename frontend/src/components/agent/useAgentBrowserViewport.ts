@@ -96,7 +96,7 @@ export default function useAgentBrowserViewport({
       if (key === boundsKeyRef.current) return null;
       boundsKeyRef.current = key;
       dockedRef.current = shown;
-      // The native page paints above the DOM: report it on top as soon as it docks, off only once it has left.
+      // @external(Electron) A native WebContentsView paints above the renderer DOM.
       setPageOnTop((current) => current || shown);
       const request = agentApi.agentBrowser('bounds', payload);
       void request.then(
@@ -115,7 +115,6 @@ export default function useAgentBrowserViewport({
       frozenRef.current = false;
       setFrozenPage(null);
     };
-    // Hiding in place keeps the page at its size: undocking would resize it and make the site reflow.
     const hideUnderOverlay = () => sendBounds(viewportBounds(element), true);
     const freezePage = () => {
       if (freezingRef.current || frozenRef.current || capturingRef.current) return;

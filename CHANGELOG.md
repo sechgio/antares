@@ -9,6 +9,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- El lint detecta comentarios innecesarios y admite las restricciones externas identificadas con `@external(origen)`, las licencias y las directivas de herramientas.
 - Las rutinas por evento admiten muestras de solo lectura. Los procedimientos verificados pueden exportarse como plantillas inactivas, sin datos de ensayo ni permisos; el Bot importado requiere su propia prueba.
 - Los agentes pueden revisar componentes específicos de un tablero o prototipo sin regenerar los demás ni sobrescribir el original.
 - Canvas: el lienzo es infinito. Dibujar, seleccionar con recuadro, lazo, curvar y cortar funcionan también fuera de la hoja.
@@ -275,6 +276,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- El agente vuelve a respetar el presupuesto del prompt inicial al evitar nombres repetidos en las descripciones de herramientas enviadas al modelo.
 - DeepSeek V4 puede continuar cuando un servidor MCP ofrece herramientas con esquemas muy anidados. Si el proveedor rechaza un turno antes de responder, el chat muestra un aviso.
 - Las rutinas de correo y Drive conservan eventos que exceden el cupo, evitan duplicados si el proveedor repite un lote tras un reinicio y avisan si no pudieron comprobar el origen.
 - Los agentes encadenan la corrida exacta, conservan los comprobantes de escritura y edición al reanudarla y comprueban la versión de Excel al pasar una referencia. Las preguntas pendientes se conservan al reintentar y la verificación humana sigue siendo explícita.

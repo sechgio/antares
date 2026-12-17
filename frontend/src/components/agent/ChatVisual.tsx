@@ -21,8 +21,7 @@ function Frame({ lang, source }: { lang: 'svg' | 'html'; source: string }) {
   }, [lang, source]);
   const observer = useRef<ResizeObserver | null>(null);
   useEffect(() => () => observer.current?.disconnect(), []);
-  // The first load can report the empty initial document, and the content keeps
-  // resizing with the chat width, so the height follows the document instead.
+  // @external(HTML) An iframe can fire its first load for the initial empty document.
   const measure = () => {
     const frame = ref.current;
     const root = frame?.contentDocument?.documentElement;
@@ -31,7 +30,6 @@ function Frame({ lang, source }: { lang: 'svg' | 'html'; source: string }) {
     if (!root || !Observer) return;
     const fit = () => {
       const content = Math.ceil(root.getBoundingClientRect().height);
-      // A scrollbar narrows the content until it fits and then stays; only scroll past the cap.
       root.style.overflowY = content > 640 ? 'auto' : 'hidden';
       if (content) setHeight(Math.min(Math.max(content, 40), 640));
     };

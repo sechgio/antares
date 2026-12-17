@@ -256,10 +256,6 @@ def test_cold_import_requests_wait_for_warm_critical(monkeypatch) -> None:
 
     source = inspect.getsource(HandlerRegistry.warm_post_ready)
     assert "WARM_CRITICAL_DONE.set()" in source
-    # Lo que los métodos heavy/preview necesitan es que los módulos de handlers
-    # canvas/conversion estén importados; el scan del store de Canvas (stat y
-    # parseo de metadata de cada documento) no bloquea su dispatch y corre
-    # después en el mismo thread, así que el gate se libera antes del scan.
     assert "list_documents" in source
     assert source.index("WARM_CRITICAL_DONE.set()") < source.index("list_documents")
 

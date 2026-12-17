@@ -85,7 +85,6 @@ async function run(name, params = {}) {
   throw new Error(`Herramienta de GitHub no disponible: ${name}`);
 }
 
-// Proveedores de Complementos cuya conexión activa estas herramientas.
 const PROVIDERS = ['github'];
 
 module.exports = { TOOLS, PROVIDERS, context, run, runs, get };

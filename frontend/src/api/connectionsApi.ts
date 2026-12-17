@@ -3,7 +3,6 @@ import type { ConnectorHealth } from './mcpApi';
 
 interface ConnectionState {
   state?: 'connecting' | 'unconfigured' | 'unavailable' | 'disconnected' | 'reauth_required' | 'missing_scopes' | 'connected';
-  /** Vocabulario de salud compartido con los servidores MCP. */
   health?: ConnectorHealth;
   status_message?: string;
   missing_scopes?: string[];
@@ -18,7 +17,6 @@ export interface ConnectionProviderSpec extends ConnectionState {
   description: string;
   docs: string;
   auth_type: 'oauth_secret' | 'oauth_pkce' | 'mcp_oauth';
-  /** De dónde salen las herramientas del agente: servicio nativo, servidor MCP remoto o ninguna todavía. */
   agent_tools?: 'native' | 'mcp' | 'none';
   requires_client_secret: boolean;
   scopes: string[];

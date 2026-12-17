@@ -106,8 +106,6 @@ export function useSmoothViewport(initialZoom = 1) {
     [applyLive, cancelAnim, cancelInertia],
   );
 
-  // Gestos continuos (rueda, arrastre, pellizco): mueve la cámara en vivo y deja
-  // que applyLive limite los commits a React en vez de re-renderizar cada frame.
   const setLive = useCallback(
     (z: number, p: { x: number; y: number }) => {
       cancelAnim();

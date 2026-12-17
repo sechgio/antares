@@ -4,9 +4,6 @@ const crypto = require('node:crypto');
 const EXTERNAL_ACTIVATION_WINDOW_MS = 3_600_000;
 const { shared, ctx } = require('./agent-shared');
 
-// Disparo idempotente de encargos encadenados: la escritura en la bandeja de
-// triggers y la creación del encargo en cola ocurren en el mismo commit, así
-// un reinicio a mitad no duplica ni pierde la activación.
 async function fireEvent(event) {
   const state = shared.state;
   if (!state) return { fired: 0 };
@@ -58,8 +55,6 @@ async function fireEvent(event) {
   }, ctx());
 }
 
-// Registro durable de la versión procesada de cada archivo por rutina. Antes
-// del inventario inicial no hay registro y el evento vivo se acepta tal cual.
 function acceptFileVersion(doc, taskId, event) {
   const seen = doc.file_versions?.[taskId];
   if (!seen) return true;
@@ -138,8 +133,6 @@ async function commitExternalEvents(id, event, items, checkpoint) {
     if (checkpoint && previous?.account !== checkpoint.account) return { fired: 0 };
     const now = Date.now();
     const activations = (previous?.activations || []).filter((item) => now - item.at < EXTERNAL_ACTIVATION_WINDOW_MS);
-    // El cursor del proveedor y sus eventos pendientes se guardan en el mismo
-    // commit. Un webhook conserva su respuesta 429 y es el emisor quien reintenta.
     const staged = checkpoint
       ? pendingExternalItems(previous, doc.external_trigger_inbox, id, task.trigger, items, activations)
       : { pending: items, duplicate: false };

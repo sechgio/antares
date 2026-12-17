@@ -105,8 +105,6 @@ def evaluate(current: dict[str, list[int]], baseline: dict[str, list[int]] | Non
     if baseline is None:
         return [Violation("missing-baseline", ".complexity-baseline.json", 0, None)]
     violations: list[Violation] = []
-    # Los homónimos se comparan como grupo. Cada miembro adicional aporta un
-    # techo de 50, que se ordena junto con los techos existentes.
     for key, values in current.items():
         ceilings = [(ceiling, "regression") for ceiling in baseline.get(key, [])]
         ceilings.extend([(NEW_FUNCTION_MAX, "new")] * (len(values) - len(ceilings)))

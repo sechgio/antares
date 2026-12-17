@@ -201,7 +201,6 @@ async function stopRun(id, runId) {
   if (!result.stopped) return result;
   const { effect, ownerId, sessionId } = result;
   if (ownerId) {
-    // An aborted generation leaves follow-ups queued. A passive write reopens the inbox once its owner has settled.
     void harness
       .waitForTask(ownerId, ctx())
       .then(() => deliveryNotice({ id: sessionId }, `stop:${runId}`, 'Corrida detenida por el usuario.'))
@@ -229,7 +228,6 @@ async function stopSubmission(tx, conversationId, submission, task) {
     await Promise.all((live.tools || []).filter(({ taskId }) => taskId).map(({ taskId }) => tx.task(taskId)))
   ).filter((tool) => tool && tool.state.status !== 'terminal');
   const effect = await appliedEffects(tx, conversationId, submission.entry, earlierTurn || tools.length > 0);
-  // The generation ID changes between tool rounds. Mark the current owner and its live tools on the same commit line.
   for (const record of [owner, ...tools]) {
     if (record && record.state.status !== 'terminal') tx.setTask({ ...record, abortRequested: true });
   }

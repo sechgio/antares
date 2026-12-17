@@ -34,7 +34,6 @@ export function visiblePageRectMm(
   };
 }
 
-/** Devuelve `prev` si contiene exactamente las mismas capas que `next`, para no re-renderizar. */
 export function reuseIfSameLayers(prev: CanvasLayer[] | null, next: CanvasLayer[]): CanvasLayer[] {
   if (!prev || prev.length !== next.length) return next;
   for (let i = 0; i < next.length; i++) {

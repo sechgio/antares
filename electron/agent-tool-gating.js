@@ -160,7 +160,6 @@ function gateBlock(block) {
   return { block };
 }
 
-// mcp_call se evalúa como la herramienta MCP real: mismas reglas, permisos y aprobación que una llamada directa.
 function rewriteMcpCall(call) {
   if (call.name !== mcpProxy.MCP_CALL) return { call };
   const target = mcpProxy.resolveCall([...shared.toolSpecs.values()], call.arguments);
