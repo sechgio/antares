@@ -306,6 +306,31 @@ const cases = {
       },
     });
   },
+  'ambas rutas de Excel respetan el pedido de JSON puro sin cambiar otros formatos': () => {
+    const { excelReconciliationHint } = require('../electron/agent-runtime')._internal;
+    const { pilot, sequential } = require('./fixtures/agent-eval/excel-pilot');
+    const files = pilot.seedFiles.map((file) => file.name);
+    const tools = [{ name: 'file_read', inputSchema: { properties: { path: {}, reconcile: {} } } }];
+    for (const task of [pilot, sequential]) {
+      const catalog = task.tools ? task.tools(tools) : tools;
+      const hint = (text, granted = files) => excelReconciliationHint(text, granted, catalog, catalog[0].inputSchema);
+      const guidance = hint(task.prompt);
+      assert.match(guidance, /JSON\.parse/);
+      assert.match(guidance, /sin Markdown/i);
+      assert.match(guidance, /lista de números de fila por cada lado/);
+      assert.match(guidance, /duplicados/);
+      assert.doesNotMatch(hint('Concilia y entrega solo JSON con los totales.'), /números de fila/);
+      assert.match(hint('Concilia y devuelve únicamente JSON.'), /JSON\.parse/);
+      assert.match(hint('Concilia y entrega solo JSON como array.'), /array/i);
+      assert.doesNotMatch(hint('Concilia y entrega solo JSON como array.'), /primer carácter debe ser \{/);
+      assert.match(hint('Concilia, lista las diferencias y entrega solo un JSON.'), /primer carácter debe ser \{/);
+      assert.doesNotMatch(hint('Concilia y entrega un informe, no solo JSON.'), /JSON\.parse/);
+      assert.equal(guidance.includes('usa primero file_read con reconcile'), task === pilot);
+      assert.doesNotMatch(hint('Concilia los Excel y entrega una tabla Markdown.'), /JSON\.parse/);
+      assert.doesNotMatch(hint('Concilia un JSON con Excel y explica las diferencias.'), /JSON\.parse/);
+      assert.equal(hint('Concilia y entrega solo JSON.', ['datos.csv']), '');
+    }
+  },
   'la ruta secuencial retira reconcile del esquema que ve el proveedor': () => {
     const { sequential } = require('./fixtures/agent-eval/excel-pilot');
     const properties = { path: {}, max_rows: {}, reconcile: {}, detail_offset: {} };
