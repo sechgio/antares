@@ -28,7 +28,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - En la ficha de cada Bot puedes permitir que otros Bots lean su conversación más reciente. Está desactivado por defecto y nunca incluye conversaciones que pasaron por incógnito.
 - Una rutina puede encadenarse a un resultado nuevo o esperar a que verifiques una corrida concreta. El historial indica qué corridas quedan por verificar.
 - La plantilla «Revisor de informes de campo» vigila los PDF de una carpeta autorizada después de que confirmes un ensayo. Registra los datos obligatorios faltantes con su página y conserva el original.
-- Las decisiones de «Te necesita» aparecen en el chat que las pidió. Una campana en Bots indica cuántas quedan pendientes y te lleva al chat. La tarjeta abre la pregunta o la página del PDF cuando están disponibles.
+- Las decisiones de «Te necesita» aparecen en el chat que las pidió. Una campana en Bots indica cuántas quedan pendientes y te lleva al chat. La tarjeta muestra la evidencia que motivó la decisión y permite abrir la pregunta o la página del PDF cuando están disponibles.
+- Al activar una rutina de carpeta, Antares registra los archivos existentes. Al volver a abrir la app, revisa las versiones nuevas que llegaron mientras estaba cerrada y espera a que termine la copia antes de procesarlas.
 - El panel de Memoria muestra el mensaje de origen, el Bot y la última versión seleccionada para el modelo. Los recuerdos antiguos sin una cita verificable se identifican como tales.
 - Los expedientes conservan las condiciones, decisiones y pendientes al compactar, reiniciar y reanudar desde otro chat del mismo Bot. Si una corrección cambia el expediente, el Bot vuelve a verificar el trabajo delegado antes de cerrarlo.
 - Las tarjetas de archivos que crea el agente permiten descargarlos con «Guardar como» o reenviarlos como adjunto al cuadro de mensaje.
@@ -98,7 +99,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las delegaciones entregadas conservan un resultado estructurado de éxito o fallo al inspeccionarlas; si el delegado registra varios `task_report` en un turno, el primero es el que cuenta.
 - El chat de agentes muestra dashboards con gráficos y filtros, y permite probar prototipos de interfaz navegables sin modificar datos; el texto, los formularios y el compositor comparten la misma columna.
 - Design se convierte en un estudio con el agente integrado, artboards HTML editables por capas, versiones restaurables, papelera y exportación a HTML, PDF y PNG. Las presentaciones existentes se convierten en proyectos y conservan sus archivos originales. Agentes incorpora bienvenida para Bots, panel de uso, títulos por tema y apertura más rápida de conversaciones. Las rutinas revisan los archivos que llegaron con Antares cerrado. El Bot retoma expedientes por palabras del título, conserva sus condiciones, muestra evidencia en «Te necesita» y verifica todas las páginas de una conciliación de Excel antes de cerrar. Canvas permite buscar y reemplazar texto con Ctrl + F. Antares estrena el tema Neutro, conserva el nombre original de los CSV y ajusta las vistas de Conversión, Vista previa y Padrón al espacio disponible. También mejora los diálogos MCP, los tiempos de carga y la recuperación de logos de fábrica en borradores de Volantes.
-- Las salas de agentes admiten un mensaje inicial y relevos por `@Nombre`, `@everyone` o respuesta directa. El correo entre agentes también acepta menciones individuales.
+- Las salas de agentes admiten un mensaje inicial y relevos por `@Nombre`, `@everyone` o respuesta directa. El correo entre agentes acepta las mismas menciones individuales que el chat.
 - Los pasos de un plan se pueden asignar a un Bot desde el chat. La tarjeta muestra el avance, permite responder preguntas y conserva el resultado y la revisión en el encargo original.
 - Agent prioriza la herramienta de la operación y verifica la cuenta solicitada al leer Google Sheets. Una cesión del navegador conserva el turno y la pestaña abiertos hasta que pulses «Continuar». El detalle del turno muestra la vía empleada.
 
@@ -107,7 +108,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las pruebas de Antares usan relojes simulados para comprobar reintentos, aprobaciones y autoguardado. También reducen la preparación de catálogos y PDF grandes, las búsquedas en la interfaz y las esperas entre delegaciones.
 - Los paneles del agente validan cada tipo con un único esquema y evitan envíos duplicados. Las tablas del chat y de los paneles de datos comparten el visor. El chat prepara la tabla para Excel al pulsar «Copiar tabla». Si falla la copia, muestra un aviso que desaparece al copiar de nuevo.
 - Al conciliar Excel, si pides solo JSON, el agente recibe una indicación explícita para entregar el objeto sin bloques Markdown ni texto adicional.
-- Al encadenar rutinas, el Bot elige entre «Resultado nuevo» y «Resultado verificado». «Corrida terminada» sigue disponible en la configuración manual y en las rutinas existentes.
+- Al encadenar rutinas, el Bot elige entre «Resultado nuevo», que omite las corridas sin novedades, y «Resultado verificado». «Corrida terminada» sigue disponible en la configuración manual y en las rutinas existentes.
+- Al buscar herramientas para Excel, el Bot ve primero las que leen y concilian hojas.
 - Los servidores MCP personalizados muestran «Conectar» en Complementos. Si el servidor responde, puedes gestionar sus herramientas. Si falla, puedes volver a intentarlo con «Reconectar».
 - Los recuerdos se gestionan desde el panel de Memoria. El chat conserva el botón para copiar cada respuesta.
 - Las pruebas de inicio de sesión, Conversión, Formatos PDF, Padrón e informes comparten datos de ejemplo y evitan repetir las mismas acciones en pantalla.
@@ -360,8 +362,10 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El agente confirma que Windows activó la ventana solicitada y pide un destino preciso si el título coincide con varias ventanas.
 - La vista previa de órdenes de trabajo aplica la cuadrícula de fotos de la plantilla, incluida la de nueve fotos.
 - Los Bots reutilizan la selección de memoria durante las rondas del mismo turno y la renuevan si cambia la petición o deja de estar vigente.
-- «Sigue con el padrón de noviembre» puede retomar un expediente por su título desde otro chat del Bot. Si hay varias coincidencias, el Bot pide elegir un expediente.
-- Una conciliación Excel queda pendiente si su comprobante corresponde a otras hojas o si uno de los libros cambia mientras se lee el otro.
+- «Sigue con el padrón de noviembre» retoma «Padrón Norte de noviembre» desde otro chat del Bot, incluso con palabras intercaladas. El Bot recupera los recuerdos relacionados con el objetivo y el siguiente paso. Si hay varias coincidencias, pide elegir un expediente.
+- «No toques el original» y «No modificar el original» se guardan como condiciones del expediente. La memoria del Bot conserva las preferencias generales y deja fuera las condiciones de cada encargo.
+- Una conciliación de Excel queda pendiente si el comprobante corresponde a otras hojas o faltan páginas de detalle por leer en orden. Si cambia un libro durante la lectura, la verificación vuelve a empezar.
+- Leer otro archivo después de generar un entregable ya no cuenta como comprobación del archivo entregado.
 - Reentregar el resultado de una corrida conserva un solo encargo hijo por destino.
 - «Te necesita» permite abrir el chat de una decisión cuando falta un enlace directo a la pregunta o a la evidencia.
 - La campana de decisiones tiene su propio espacio en los Bots fijados al desplegar sus conversaciones.
@@ -430,7 +434,11 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Recuperar el foco con la red caída ya no expulsa a la pantalla de acceso: un fallo transitorio al releer el perfil conserva la sesión en lugar de limpiar al usuario; el cierre sigue ocurriendo solo cuando la revocación es real (perfil desactivado, perfil borrado o sesión ausente).
 - Agentes empieza a cargar el historial al abrir la vista y muestra primero los mensajes recientes. El navegador, el editor de Bots y los encargos programados se cargan al abrir sus paneles.
 - Antares conserva los archivos del agente que no puede leer e incluye el esquema de diapositivas de Design en el backend empaquetado.
-- Agentes conserva la identidad de las corridas y recupera los mensajes admitidos al reintentar. Cada conversación mantiene su pestaña del navegador y las salas guardan los recibos de cada turno. El catálogo de herramientas de escritorio ocupa menos contexto y el cálculo reserva espacio para la respuesta con las herramientas activas, evitando falsos desbordes.
+- Si Antares se interrumpe tras aceptar un mensaje, al reabrir o reintentar recupera el título del chat, los módulos mencionados y la condición del expediente sin duplicar el mensaje.
+- Las corridas conservan su identidad. Las corridas y los mensajes recuperan sus recibos antes de avanzar. Al reiniciar, las rutinas y la cola retoman el trabajo ya aceptado y registran cada resultado una sola vez.
+- Las salas y el correo siguen avanzando si falla el procesamiento de eventos del agente. Las salas conservan los recibos de cada turno. Los Bots pueden seguir correos, turnos y encargos hasta el chat de destino y distinguir un correo guardado de un mensaje aceptado en el chat. Antares recupera las entregas interrumpidas.
+- Cada conversación tiene su propia pestaña en el navegador integrado. La actividad del usuario, las vistas previas locales y la cesión de control se aíslan por pestaña. El almacenamiento persistente se mantiene separado por perfil.
+- El agente ajusta el contexto a la ventana y las herramientas del modelo que recibe el turno. Un modelo de respaldo con menos capacidad puede continuar el encargo con la memoria vigente. El catálogo de escritorio ocupa menos espacio y el cálculo reserva espacio para la respuesta, evitando falsos desbordes.
 - Formatos vuelve a intentar la migración tras una copia interrumpida sin reemplazar los archivos existentes. Los benchmarks locales de memoria y base de datos de agentes se pueden ejecutar desde Bun.
 - Las llamadas nativas se resuelven solo en su handler de Electron: si no puede atenderlas, Antares informa el error en vez de reenviar la llamada al backend.
 - Ubicaciones admite archivos XLS y XLSX, reutiliza el Excel y el encuadre de sus mapas, avisa de las filas omitidas, conserva los códigos de texto y evita sobrescribir PDFs individuales.

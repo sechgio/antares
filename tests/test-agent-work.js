@@ -385,7 +385,7 @@ async function main() {
       assert.ok(context?.includes(content), 'el proveedor recibió el turno solicitado');
       return context;
     };
-    const originalCondition = 'No modificar el original';
+    const originalCondition = 'No toques el original';
     const amended = await send(chatA.id, originalCondition);
     const protectedItem = (await work.act('work_item', { action: 'show', id: assignment.id }, chatA.id)).item;
     assert.equal(protectedItem.user_conditions?.[0]?.text, originalCondition);
@@ -405,11 +405,8 @@ async function main() {
       action: 'add', title: 'Padrón de octubre', done_means: 'Verificar totales de octubre',
     }, chatA.id)).item;
     const resumed = await send(otherA.id, 'Sigue con el padrón de noviembre');
-    assert.ok(
-      memoryQueries.at(-1).includes('Revisar la copia'),
-      'la memoria del turno se elige también con el expediente retomado',
-    );
-    for (const required of ['No modificar el original', 'Revisar la copia', 'Falta el anexo', 'Copia revisada']) {
+    assert.match(memoryQueries.at(-1), /Revisar la copia/, 'la memoria se elige con el expediente retomado');
+    for (const required of [originalCondition, 'Revisar la copia', 'Falta el anexo', 'Copia revisada']) {
       assert.ok(resumed.includes(required), `la ficha rehidratada incluye ${required}`);
     }
     assert.ok(!resumed.includes(unrelated.done_means));
@@ -434,7 +431,7 @@ async function main() {
     }]);
     await tasks.startChild(await requireSession(delegated.session_id));
     await (await conversation(delegated.session_id)).waitForIdle(ctx());
-    assert.ok(brief?.includes('No modificar el original'), 'el delegado recibe la condición vigente');
+    assert.ok(brief?.includes(originalCondition), 'el delegado recibe la condición vigente');
     assert.ok(!/Falta el anexo|Usar una copia de trabajo/.test(brief), 'el delegado recibe solo sus condiciones');
     assert.equal(fs.readFileSync(original, 'utf8'), 'Contenido original');
     await send(otherA.id, 'Corrección: ahora puedes modificar el original', true);
@@ -444,9 +441,10 @@ async function main() {
     );
     const updated = (await work.act('work_item', { action: 'show', id: assignment.id }, chatA.id)).item;
     assert.deepEqual(updated.user_conditions.map(({ text }) => text), ['Corrección: ahora puedes modificar el original']);
-    await send(otherA.id, 'No toques el original');
+    const restoredCondition = 'No modificar el original';
+    await send(otherA.id, restoredCondition);
     const untouched = (await work.act('work_item', { action: 'show', id: assignment.id }, chatA.id)).item;
-    assert.deepEqual(untouched.user_conditions.map(({ text }) => text), ['No toques el original'], '«no toques» protege el original');
+    assert.deepEqual(untouched.user_conditions.map(({ text }) => text), [restoredCondition], 'vuelve a proteger el original');
     assert.equal(fs.readFileSync(original, 'utf8'), 'Contenido original');
 
     const { session: decisionChat } = await runtime.handlers.agent_session_create({

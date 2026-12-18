@@ -36,6 +36,24 @@ bun run build:win  # instalador (requiere: uv sync --locked --extra dev --extra 
 
 Ambos usan datos temporales, sin credenciales ni llamadas a proveedores. Para comparar ramas, usa el mismo equipo y las mismas versiones de Node y Python. No forman parte del CI obligatorio.
 
+### Conciliación de Excel
+
+Compara la lectura secuencial y la conciliación directa con los mismos libros sintéticos y la misma petición.
+
+```powershell
+node scripts/agent-eval.js --electron --mock --tasks excel_conciliacion_secuencial,excel_conciliacion
+```
+
+El piloto usa `faux-1`, autoriza las rutas de prueba y adjunta los archivos mediante `agent_attach` sin abrir el selector nativo. Lee los valores guardados de las fórmulas, entrega JSON y comprueba que los originales conservan sus bytes. La ruta secuencial retira `reconcile` del esquema de `file_read` y falla la comprobación `sequential_route` si el agente lo usa.
+
+Repite el par de identificadores en `--tasks` para alternar las rutas. La primera ejecución arranca con el backend en frío. En `summary.by_task`, las medianas de tiempo y rondas corresponden a las entregas correctas. Los tokens sin caché y el costo incluyen los intentos fallidos y se dividen entre las entregas correctas. La ejecución simulada no mide la latencia ni el costo de un proveedor real. Para medirlos, el flujo manual de CI con `agent_eval_real` repite el par cinco veces con OpenAI y publica el informe con la etiqueta `excel-rutas`. Esta comparación no aísla el efecto de la caché entre sesiones.
+
+### Verificación de rutinas
+
+- `tests/test-agent-scheduler.js` comprueba la pausa persistida en SQLite, la reanudación, el rechazo de identificadores desactualizados, la retirada de una corrida en espera y la detención seguida de otro mensaje en el mismo chat. `ScheduledTasksPanel.test.tsx` verifica los controles y el aviso sobre cambios ya iniciados. Cada herramienta informa del resultado de sus efectos externos.
+- `tests/test_agent_field_reports.py` usa PDF sintéticos y permisos reales. Cubre informes válidos, campos ausentes, archivos dañados o sin texto, cambios de autorización y revocación. Compara los bytes de los originales. `FieldReportRoutine.test.tsx` prueba el ensayo, la confirmación, la activación y la desactivación con IPC simulado.
+- `tests/test-agent-field-reports.js` usa SQLite, el vigilante real y un lector simulado. Comprueba que el inventario inicial excluye la muestra y que, al reabrir, se procesa una sola vez el PDF recibido con la app cerrada. El vigilante compara tamaño y fecha de modificación cada 1,5 segundos y detecta bloqueos exclusivos de Windows. Esta prueba no simula una copia lenta.
+
 ## Estructura
 
 ```text
