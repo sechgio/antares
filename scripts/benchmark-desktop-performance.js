@@ -113,6 +113,8 @@ async function connectCdp(url) {
     try {
       message = JSON.parse(event.data);
     } catch {
+      console.error('CDP devolvió un mensaje JSON inválido.');
+      socket.close();
       return;
     }
     if (!message.id) {
@@ -211,6 +213,11 @@ async function waitForDevTools(profileDir, child, startedAt) {
   throw new Error('No apareció DevToolsActivePort; comprueba que la build acepta --remote-debugging-port.');
 }
 
+function checkTargetError(error) {
+  if (error instanceof SyntaxError) throw new Error('La lista de destinos CDP es inválida.');
+  if (!(error instanceof TypeError) && error.name !== 'TimeoutError') throw error;
+}
+
 async function waitForPageTarget(port, child) {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
@@ -220,7 +227,9 @@ async function waitForPageTarget(port, child) {
       const targets = await response.json();
       const page = targets.find((target) => target.type === 'page');
       if (page) return page;
-    } catch {}
+    } catch (error) {
+      checkTargetError(error);
+    }
     await sleep(100);
   }
   throw new Error('CDP no encontró la ventana principal de Antares.');
@@ -367,12 +376,9 @@ async function waitForCanvasOpen(cdp) {
 }
 
 async function rendererHeapBytes(cdp) {
-  try {
-    const usage = await cdp.command('Runtime.getHeapUsage');
-    return Number.isFinite(usage.usedSize) ? usage.usedSize : null;
-  } catch {
-    return null;
-  }
+  const usage = await cdp.command('Runtime.getHeapUsage');
+  if (!Number.isFinite(usage.usedSize)) throw new Error('CDP no pudo medir la memoria del renderer.');
+  return usage.usedSize;
 }
 
 async function waitForUi(cdp, expression, label, timeoutMs = 15_000, logsDir = null) {
@@ -478,6 +484,10 @@ async function measureCanvasWorkflow(cdp, tempDir, phase) {
   return { create_template_ms: createMs, edit_layer_ms: nudgeMs, save_document_ms: Date.now() - saveStarted, layers };
 }
 
+function appendAppEvent(events, line) {
+  if (line.trim()) events.push(JSON.parse(line));
+}
+
 function readAppEvents(logsDir) {
   if (!fs.existsSync(logsDir)) return [];
   const events = [];
@@ -485,8 +495,10 @@ function readAppEvents(logsDir) {
     const content = fs.readFileSync(path.join(logsDir, name), 'utf8');
     for (const line of content.split(/\r?\n/)) {
       try {
-        events.push(JSON.parse(line));
-      } catch {}
+        appendAppEvent(events, line);
+      } catch {
+        console.warn('Registro JSON inválido. Los eventos leídos están incompletos.');
+      }
     }
   }
   return events;
@@ -582,7 +594,7 @@ async function measureCanvasScenario(cdp, mode, scriptRequestsSince, canvasAsset
       canvas_open_ms: opened.open_ms,
     };
   } finally {
-    await cdp.command('Page.removeScriptToEvaluateOnNewDocument', { identifier: injection.identifier }).catch(() => {});
+    await cdp.command('Page.removeScriptToEvaluateOnNewDocument', { identifier: injection.identifier });
   }
 }
 
@@ -610,16 +622,16 @@ async function stopBenchmarkApp(child, cdp, tempDir, cleanup = true) {
         stdio: 'ignore',
         timeout: 3_000,
       });
-    } catch {}
+    } catch {
+      console.warn('No se pudo finalizar el proceso de la prueba de rendimiento.');
+    }
     await Promise.race([
       new Promise((resolve) => child.once('exit', resolve)),
       sleep(1_000),
     ]);
   }
   if (cleanup) {
-    try {
-      fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-    } catch {}
+    fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 }
 

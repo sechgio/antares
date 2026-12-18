@@ -85,6 +85,26 @@ def test_batch_p95_within_tolerance() -> None:
     assert bench.batches_agree(100.0, 130.0, tolerance=0.15) is False
 
 
+def test_setup_propagates_timeouts_and_rpc_errors() -> None:
+    bench = _load_bench()
+
+    class FailedIPC:
+        def rpc(self, method, params):
+            return 0.0, {"error": {"message": "failed"}}
+
+    class TimeoutIPC:
+        def rpc(self, method, params):
+            raise TimeoutError(method)
+
+    with pytest.raises(RuntimeError, match="theme_get"):
+        bench.setup_process(FailedIPC(), {})
+    with pytest.raises(TimeoutError, match="theme_get"):
+        bench.setup_process(TimeoutIPC(), {})
+    with pytest.raises(ValueError):
+        bench.IPCProcess._decode_response("[]")
+    assert bench.IPCProcess._decode_response('{"id": 7}')[1] == 7
+
+
 def test_report_benchmark_uses_created_items(tmp_path: Path) -> None:
     bench = _load_bench()
     fixtures = bench.make_fixtures(tmp_path)

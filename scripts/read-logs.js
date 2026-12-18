@@ -59,7 +59,9 @@ function readEvents(logsDir) {
       if (!line.trim()) continue;
       try {
         events.push(JSON.parse(line));
-      } catch {}
+      } catch {
+        console.warn('Registro JSON inválido. Los eventos leídos están incompletos.');
+      }
     }
   }
   return events;

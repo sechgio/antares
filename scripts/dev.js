@@ -71,13 +71,18 @@ function prepareDependencies(dir, commands) {
   if (remaining.length) throw new Error(`La instalación sigue incompleta en ${dir}: ${remaining.join(', ')}. Revisa la salida de bun install.`);
 }
 
-function electronBinaryExists() {
+function electronBinaryName() {
   try {
-    const binary = fs.readFileSync(path.join(ELECTRON, 'path.txt'), 'utf8').trim();
-    return Boolean(binary) && fs.existsSync(path.join(ELECTRON, 'dist', binary));
-  } catch {
-    return false;
+    return fs.readFileSync(path.join(ELECTRON, 'path.txt'), 'utf8').trim();
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
   }
+}
+
+function electronBinaryExists() {
+  const binary = electronBinaryName();
+  return Boolean(binary) && fs.existsSync(path.join(ELECTRON, 'dist', binary));
 }
 
 try {

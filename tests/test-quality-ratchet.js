@@ -74,11 +74,12 @@ function testCounters() {
 
   const empty = tmpProject({ 'backend/core/a.py': 'x = 1\n' });
   eq(ratchet.countTypeIgnore(ratchet.collectSourceFiles(empty)), 0, 'sin ocurrencias cuenta 0');
-  eq(
-    ratchet.countTypeIgnore(ratchet.collectSourceFiles(path.join(os.tmpdir(), 'no-existe-' + Date.now()))),
-    0,
-    'un directorio inexistente no rompe, cuenta 0',
-  );
+  const missing = path.join(empty, 'backend', 'no-existe');
+  const { throws } = require('node:assert/strict');
+  throws(() => ratchet.collectSourceFiles(missing), { code: 'ENOENT' });
+  throws(() => ratchet.countTypeIgnore([path.join(missing, 'a.py')]), { code: 'ENOENT' });
+  throws(() => ratchet.parseBaseline('{'), /baseline/);
+  throws(() => ratchet.parseBaseline('{"metrics":{}}'), /baseline/);
 }
 
 function testCompare() {

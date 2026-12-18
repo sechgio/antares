@@ -10,49 +10,43 @@ const EXCLUDED =
   /^(bun\.lock|frontend\/bun\.lock|dist\/|dist-electron\/|frontend\/dist\/|node_modules\/|frontend\/node_modules\/|\.venv\/|scratch\/)/;
 
 function resolveChangedFiles(baseRef) {
-  const candidates = baseRef
-    ? [baseRef]
-    : [process.env.GITHUB_BASE_REF ? `origin/${process.env.GITHUB_BASE_REF}` : null, 'origin/main', 'HEAD~1'].filter(
-        Boolean,
-      );
+  const requested = baseRef || (process.env.GITHUB_BASE_REF && `origin/${process.env.GITHUB_BASE_REF}`);
+  const ref = requested || 'origin/main';
+  const mergeBase = execFileSync('git', ['merge-base', ref, 'HEAD'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim();
+  const committed = execFileSync('git', ['diff', '--name-only', '--diff-filter=A', `${mergeBase}...HEAD`], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  const working = execFileSync('git', ['diff', '--name-only', '--diff-filter=A', 'HEAD'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  return [
+    ...new Set(
+      `${committed}\n${working}`
+        .split(/\r?\n/)
+        .map((f) => f.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
 
-  for (const ref of candidates) {
-    try {
-      const mergeBase = execFileSync('git', ['merge-base', ref, 'HEAD'], {
-        cwd: ROOT,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }).trim();
-      const committed = execFileSync('git', ['diff', '--name-only', '--diff-filter=A', `${mergeBase}...HEAD`], {
-        cwd: ROOT,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      const working = execFileSync('git', ['diff', '--name-only', '--diff-filter=A', 'HEAD'], {
-        cwd: ROOT,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      return [
-        ...new Set(
-          `${committed}\n${working}`
-            .split(/\r?\n/)
-            .map((f) => f.trim())
-            .filter(Boolean),
-        ),
-      ];
-    } catch {
-      continue;
-    }
-  }
-  return [];
+function requireBase(ref) {
+  if (!ref || ref.startsWith('-')) throw new Error('Falta la referencia de --base.');
+  return ref;
 }
 
 function main() {
   const argv = process.argv.slice(2);
   const write = argv.includes('--write');
   const baseIdx = argv.indexOf('--base');
-  const baseRef = baseIdx !== -1 ? argv[baseIdx + 1] : null;
+  const baseRef = baseIdx !== -1 ? requireBase(argv[baseIdx + 1]) : null;
   const explicitFiles = argv.filter((arg, idx) => !arg.startsWith('--') && (baseIdx === -1 || idx !== baseIdx + 1));
 
   const rawFiles = explicitFiles.length > 0 ? explicitFiles : resolveChangedFiles(baseRef);

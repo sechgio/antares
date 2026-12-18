@@ -9,6 +9,7 @@ Solo cambian por decisión explícita del desarrollador.
 - **Los datos del usuario sobreviven a cada actualización.** El updater instala sin intervención: una release que pierde datos no tiene deshacer. Un formato persistido que rompe la lectura anterior cambia en dos releases (primero leer viejo y nuevo, una release después escribir el nuevo). Un store ante un formato más nuevo falla explícito; nunca arranca vacío ni descarta lo que no reconoce.
 - **Los contratos de `shared/` y las respuestas IPC no cambian de significado** para las builds instaladas: se añaden campos opcionales o métodos, no se reinterpretan.
 - **No relajes una guarda para que pase un test o un flujo:** frontera renderer–main, RLS y least privilege de Supabase, grants de recursos del agente, `approval_guard.py` y `agent-policy-engine.js`.
+- Nunca te tragues errores ni recurras a datos simulados para fingir que una función funciona. Que falle de forma visible.
 - **Ningún secreto** en el repo, la UI, los logs ni las exportaciones de diagnóstico.
 
 ## Alcance

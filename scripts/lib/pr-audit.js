@@ -183,14 +183,25 @@ async function fetchPrData(number, repo) {
   };
 }
 
+function parsePrNumber(out) {
+  const number = JSON.parse(out).number;
+  if (!Number.isSafeInteger(number) || number < 1) throw new Error('Número de PR inválido.');
+  return number;
+}
+
+function handlePrLookupFailure(error) {
+  if (/no pull requests? found/i.test(error.stderr || '')) return null;
+  throw error;
+}
+
 async function currentBranchPr(repo) {
   try {
     const out = await ghAsync(['pr', 'view', '--json', 'number', ...(repo ? ['--repo', repo] : [])], {
       timeout: FETCH_TIMEOUT_MS,
     });
-    return JSON.parse(out).number;
-  } catch {
-    return null;
+    return parsePrNumber(out);
+  } catch (error) {
+    return handlePrLookupFailure(error);
   }
 }
 
@@ -212,16 +223,14 @@ function selectPolicyComment(comments) {
 }
 
 function shouldPublishReport(auditedSha, currentSha) {
-  return !auditedSha || !currentSha || auditedSha === currentSha;
+  return Boolean(auditedSha && currentSha && auditedSha === currentSha);
 }
 
 async function currentHeadSha(repo, number) {
-  try {
-    const raw = await withRetry(() => ghApiAsync([`repos/${repo}/pulls/${number}`], { timeout: FETCH_TIMEOUT_MS }));
-    return (JSON.parse(raw || '{}').head || {}).sha || '';
-  } catch {
-    return '';
-  }
+  const raw = await withRetry(() => ghApiAsync([`repos/${repo}/pulls/${number}`], { timeout: FETCH_TIMEOUT_MS }));
+  const sha = JSON.parse(raw).head?.sha;
+  if (typeof sha !== 'string' || !sha.trim()) throw new Error('No se pudo verificar la revisión actual del PR.');
+  return sha;
 }
 
 async function upsertPolicyComment(repo, pr, report) {
@@ -229,7 +238,7 @@ async function upsertPolicyComment(repo, pr, report) {
   for (const stale of remove) {
     await ghApiAsync(['-X', 'DELETE', `repos/${repo}/issues/comments/${stale.id}`], {
       timeout: FETCH_TIMEOUT_MS,
-    }).catch(() => null);
+    });
   }
   if (update) {
     await sendBody('PATCH', `repos/${repo}/issues/comments/${update.id}`, report);

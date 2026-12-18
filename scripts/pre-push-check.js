@@ -18,20 +18,13 @@ function git(args) {
 }
 
 function changedFiles() {
-  let base = null;
-  try {
-    const upstream = git(['rev-parse', '--abbrev-ref', '@{upstream}'])[0];
-    if (upstream) base = git(['merge-base', upstream, 'HEAD'])[0];
-  } catch {}
+  const upstream = git(['for-each-ref', '--points-at', 'HEAD', '--format=%(if)%(HEAD)%(then)%(upstream)%(end)'])[0];
+  let base = upstream && git(['merge-base', upstream, 'HEAD'])[0];
   if (!base) {
-    for (const ref of ['origin/main', 'HEAD~1']) {
-      try {
-        base = git(['merge-base', ref, 'HEAD'])[0];
-        if (base) break;
-      } catch {}
-    }
+    base = git(['merge-base', 'origin/main', 'HEAD'])[0];
   }
-  const committed = base ? git(['diff', '--name-only', '--diff-filter=ACMR', `${base}...HEAD`]) : [];
+  if (!base) throw new Error('No se pudo calcular la base de los cambios.');
+  const committed = git(['diff', '--name-only', '--diff-filter=ACMR', `${base}...HEAD`]);
   const working = git(['diff', '--name-only', '--diff-filter=ACMR', 'HEAD']);
   const staged = git(['diff', '--name-only', '--diff-filter=ACMR', '--cached', 'HEAD']);
   return [...new Set([...committed, ...working, ...staged])].filter((file) => fs.existsSync(path.join(ROOT, file)));

@@ -200,7 +200,8 @@ async function verifyFrozenBackendTemplates(exePath, options = {}) {
           try {
             msg = JSON.parse(line);
           } catch {
-            continue;
+            finish(new Error('El backend empaquetado emitió JSON inválido.'));
+            return;
           }
           if (msg.method === 'ready') {
             ready = true;

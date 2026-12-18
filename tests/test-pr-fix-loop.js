@@ -47,14 +47,19 @@ function run() {
   const waits = [];
   let snapshots = [];
   const loop = vm.runInNewContext(
-    content.replace(/\bmain\(\);\s*$/, '') + '\n({ allChecksPass, anyCheckFails, canAutoMerge, runLoop })',
+    content.replace(/\bmain\(\);\s*$/, '') + '\n({ allChecksPass, anyCheckFails, canAutoMerge, runLoop, parseChecks })',
     {
       require: () => ({
         ROOT,
+        shDetailed: (command) => {
+          commands.push(command);
+          if (!command.startsWith('gh pr checks')) throw new Error(`Unexpected command: ${command}`);
+          const checks = snapshots.shift();
+          return { output: JSON.stringify(checks), status: checks.some((c) => c.bucket === 'pending') ? 8 : 0 };
+        },
         trySh: (command) => {
           commands.push(command);
           if (command.startsWith('gh pr view')) return JSON.stringify({ state: 'OPEN', headRefName: 'feature' });
-          if (command.startsWith('gh pr checks')) return JSON.stringify(snapshots.shift() || []);
           if (command.startsWith('gh run list')) return '[]';
           throw new Error(`Unexpected command: ${command}`);
         },
@@ -65,6 +70,9 @@ function run() {
     },
   );
   const green = [{ bucket: 'pass' }, { bucket: 'skipping' }];
+  require('node:assert/strict').throws(() => loop.parseChecks('invalid', 1));
+  require('node:assert/strict').throws(() => loop.parseChecks(JSON.stringify(green), 1));
+  assert(loop.anyCheckFails(loop.parseChecks('[{"bucket":"fail"}]', 1)), 'a nonzero exit preserves failed checks');
   assert(loop.allChecksPass(green), 'gh pass/skipping buckets are successful');
   assert(!loop.allChecksPass([]), 'an empty check list cannot pass');
   assert(!loop.allChecksPass([{ bucket: 'unknown' }]), 'an unknown bucket cannot pass');

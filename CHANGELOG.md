@@ -9,6 +9,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- El lint detecta nuevas capturas vacías, rechazos ignorados y respuestas simuladas. `bun run lint:errors --all` enumera los candidatos por archivo y línea.
+
+- El lint de `agent-eval` valida cada campo de tarea y prueba respuestas por dominio. El evaluador reconoce tablas de mapeo NIS y hallazgos en campos separados, y detecta cifras contradictorias y conclusiones negadas. En las rutinas acepta «la estación afectada es la Norte, fuera de servicio» y detecta recuentos invertidos.
 - El lint detecta comentarios innecesarios y admite las restricciones externas identificadas con `@external(origen)`, las licencias y las directivas de herramientas.
 - Cada Bot cuenta los hilos con nuevas respuestas y los muestra en «Solo no leídos». Puedes leerlos por separado o marcar el grupo de hilos como leído desde el menú del Bot.
 - En Memoria puedes usar las secciones de Bots como equipos locales para dar o revocar acceso a hechos y preferencias. Los permisos se guardan solo para los Bots seleccionados.
@@ -101,6 +104,10 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Las pruebas de Antares usan relojes simulados para comprobar reintentos, aprobaciones y autoguardado. También reducen la preparación de catálogos y PDF grandes, las búsquedas en la interfaz y las esperas entre delegaciones.
+- Los paneles del agente validan cada tipo con un único esquema y evitan envíos duplicados. Las tablas del chat y de los paneles de datos comparten el visor. El chat prepara la tabla para Excel al pulsar «Copiar tabla». Si falla la copia, muestra un aviso que desaparece al copiar de nuevo.
+- Al conciliar Excel, si pides solo JSON, el agente recibe una indicación explícita para entregar el objeto sin bloques Markdown ni texto adicional.
+- Al encadenar rutinas, el Bot elige entre «Resultado nuevo» y «Resultado verificado». «Corrida terminada» sigue disponible en la configuración manual y en las rutinas existentes.
 - Los servidores MCP personalizados muestran «Conectar» en Complementos. Si el servidor responde, puedes gestionar sus herramientas. Si falla, puedes volver a intentarlo con «Reconectar».
 - Los recuerdos se gestionan desde el panel de Memoria. El chat conserva el botón para copiar cada respuesta.
 - Las pruebas de inicio de sesión, Conversión, Formatos PDF, Padrón e informes comparten datos de ejemplo y evitan repetir las mismas acciones en pantalla.
@@ -288,6 +295,26 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Ubicaciones informa de claves ausentes y mapas incompletos antes de exportar. Los documentos también avisan si no se puede leer una imagen suministrada.
+- La vista previa conserva los logos al abrirse. Volantes protege los borradores ilegibles frente al autoguardado. Los fallos de carga del agente, el navegador y los conectores se muestran en la interfaz.
+- Los controles de formato y complejidad avisan cuando falta la referencia de Git. Las pruebas de rendimiento interrumpen la medición si no pueden leer la memoria o preparar el backend.
+
+- Las pruebas locales del frontend se ejecutan en los cuatro grupos de la CI de Windows. Las pruebas del panel y de la cuenta desactivada esperan a que terminen la carga del módulo y el cierre local de sesión, respectivamente.
+
+- La prueba de borrado de formatos integrados comprueba que la plantilla se conserva byte por byte al desactivarla.
+- Las pruebas de navegación toleran que termine una transición al abrir un grupo. La prueba del almacén de conexiones altera siempre un bit de los datos cifrados.
+- La prueba de exportación de Padrón comprueba que se retiren las páginas temporales del PDF antes de verificar los folios de la vista previa.
+- Antares avisa si no puede leer o guardar credenciales, diseños, documentos y catálogos. Conserva las claves anteriores hasta confirmar la copia cifrada y permite reintentar el borrado de un chat si falla la revocación de permisos.
+- AutoIMG distingue una cuenta guardada de una conexión verificada, avisa si Google no confirma la revocación y conserva los datos anteriores si falla la actualización del historial o de los casos de arrastre.
+- El agente informa de los fallos al cargar rutinas o copiar texto y conserva la cola de mensajes si no puede leerla. Los controles de calidad fallan ante archivos ilegibles o límites dañados.
+- La automatización de Windows bloquea la escritura si no puede comprobar si el campo es de contraseña. Canvas y Diseño requieren sus esquemas originales para abrir documentos.
+- Si falla la validación de un permiso específico, la aprobación queda pendiente. Antares avisa de errores en notas, borradores, conectores, configuraciones de conversión y la cola de sincronización de Canvas.
+- El agente espera a que se guarden los permisos antes de concederlos. Si falla la actualización del historial de un artefacto, conserva los archivos de la revisión anterior.
+- Antares avisa si no puede confirmar una cancelación, guardar una imagen importada o leer el registro de memoria. Conserva los marcadores de lectura dañados y evita sobrescribir el tema al abrir el inicio de sesión.
+- Formatos rechaza los PDF cuyo contenido no puede comprobar y conserva las entradas si falla el borrado. Espacios deja de inventar columnas, Spotify rechaza las respuestas ilegibles y el actualizador de desarrollo indica que la consulta no está disponible.
+
+- El agente conserva errores y correcciones anteriores al compactar el historial y reserva espacio para responder y guardar memoria en ventanas pequeñas. Carga herramientas a pedido cuando el catálogo inicial no cabe. Las lecturas idénticas consecutivas del mismo archivo pueden reutilizar la caché sin cambiar el historial guardado.
+- Los esqueletos de Espacios, Complementos, Habilidades, Formatos y el agente reservan el espacio de sus filas, controles y vistas previas para reducir los saltos al cargar.
 - El agente vuelve a respetar el presupuesto del prompt inicial al evitar nombres repetidos en las descripciones de herramientas enviadas al modelo.
 - DeepSeek V4 puede continuar cuando un servidor MCP ofrece herramientas con esquemas muy anidados. Si el proveedor rechaza un turno antes de responder, el chat muestra un aviso.
 - Antares carga las pestañas al usarlas y libera las respuestas de caché vencidas y los historiales de Canvas que ya no están en uso. Al exportar PDF, procesa las imágenes locales de una en una y cierra las ventanas de impresión tras 15 segundos de inactividad. En desarrollo, F12 abre y cierra DevTools.

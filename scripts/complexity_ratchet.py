@@ -151,12 +151,12 @@ def main_baseline() -> dict[str, list[int]] | None:
             capture_output=True,
             text=True,
         ).stdout
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return None
+    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+        raise RuntimeError("No se pudo leer el baseline de complejidad de origin/main") from exc
     payload = json.loads(raw)
     functions = payload.get("functions")
     if not isinstance(functions, dict):
-        return None
+        raise ValueError("Baseline de complejidad de origin/main inválido")
     return {str(key): [int(value) for value in values] for key, values in functions.items()}
 
 
