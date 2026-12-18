@@ -41,6 +41,7 @@ test('la prueba por evento no escribe, no se encadena y no consume el evento rea
         ],
       };
     if (method === 'agent_internal_provider') return { style: 'openai_chat', default_model: 'faux-1' };
+    if (method === 'agent_internal_effects') return { dispatches: [] };
     if (method === 'agent_internal_approvals_pending') return { approvals: [] };
     if (method === 'agent_internal_approval_ensure') {
       askedToWrite++;

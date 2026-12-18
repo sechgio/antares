@@ -305,7 +305,7 @@ async function probe(raw, options = {}) {
           Math.min(MAX_TIMEOUT_MS, Number(options.timeout_ms) || MAX_TIMEOUT_MS),
           {},
         );
-    if (response.body) response.body.cancel?.().catch?.(() => {});
+    if (response.body) response.body.cancel?.().catch?.(() => console.warn('No se pudo cerrar el cuerpo de la respuesta HTTP.'));
     return {
       status: response.status,
       latency_ms: Date.now() - started,

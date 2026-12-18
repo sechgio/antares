@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.wintypes as wt
+import logging
 import threading
 import time
-from contextlib import suppress
 
 from backend.core.computer_use.policy import DriverRefused
 
@@ -62,6 +62,14 @@ def _user32() -> ctypes.WinDLL | None:
     if _win_dll is None:
         _win_dll = ctypes.WinDLL("user32", use_last_error=True)
     return _win_dll
+
+
+def _unhook(user32: ctypes.WinDLL, handle: int) -> None:
+    try:
+        if not user32.UnhookWindowsHookEx(handle):
+            raise OSError("UnhookWindowsHookEx failed")
+    except Exception:
+        logging.getLogger(__name__).warning("No se pudo retirar un hook de entrada de Windows.")
 
 
 class InputGuard:
@@ -144,9 +152,7 @@ class InputGuard:
         except Exception:
             self._mark()
         finally:
-            with suppress(Exception):
-                if hhk_k:
-                    user32.UnhookWindowsHookEx(hhk_k)
-                if hhk_m:
-                    user32.UnhookWindowsHookEx(hhk_m)
+            for handle in (hhk_k, hhk_m):
+                if handle:
+                    _unhook(user32, handle)
             ready.set()

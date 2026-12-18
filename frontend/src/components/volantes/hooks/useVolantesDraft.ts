@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../../utils/notifyFailure';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SetStateAction } from "react";
 import { DEFAULT_BRAND, DEFAULT_ENCABEZADOS, DEFAULT_FOOTER, DEFAULT_HEADING } from "../constants";
@@ -14,7 +15,7 @@ import { clearVolantesDraft, loadVolantesDraft, saveVolantesDraft } from "../uti
 
 const SAVE_DEBOUNCE_MS = 350;
 
-type VolantesPersistenceStatus = "loading" | "saving" | "saved" | "error";
+type VolantesPersistenceStatus = "loading" | "saving" | "saved" | "error" | "restore-error";
 
 type PersistedSetter<T> = (value: SetStateAction<T>) => void;
 
@@ -92,6 +93,7 @@ export function useVolantesDraft(): UseVolantesDraftResult {
     useState<VolantesPersistenceStatus>("loading");
 
   const dirtyRef = useRef(false);
+  const canPersist = useRef(false);
   const clearRequestedRef = useRef(false);
   const skipNextPersistRef = useRef(false);
   const mountedRef = useRef(true);
@@ -229,13 +231,15 @@ export function useVolantesDraft(): UseVolantesDraftResult {
           setSelectedRecordIdState(selectedId);
         }
 
+        canPersist.current = true;
         setIsLoaded(true);
         setPersistenceStatus("saved");
       })
       .catch(() => {
         if (cancelled) return;
+        canPersist.current = false;
         setIsLoaded(true);
-        setPersistenceStatus("error");
+        setPersistenceStatus("restore-error");
       });
 
     return () => {
@@ -243,8 +247,8 @@ export function useVolantesDraft(): UseVolantesDraftResult {
     };
   }, []);
 
-  useEffect(() => {
-    if (!isLoaded) return;
+  useEffect(function scheduleLoadedDraft() {
+    if (!isLoaded || !canPersist.current) return;
     if (skipNextPersistRef.current) {
       skipNextPersistRef.current = false;
       return;
@@ -255,14 +259,18 @@ export function useVolantesDraft(): UseVolantesDraftResult {
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => {
+    return function saveOnExit() {
       mountedRef.current = false;
       if (saveTimerRef.current !== null) {
         clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
       if (!dirtyRef.current || skipNextPersistRef.current) return;
-      void saveVolantesDraft(draftRef.current).catch(() => undefined);
+      if (!canPersist.current) {
+        notifyFailure("No se guardaron los cambios porque no se pudo verificar el borrador anterior.");
+        return;
+      }
+      void saveVolantesDraft(draftRef.current).catch(() => notifyFailure('No se pudo guardar el borrador de volantes al cerrar la vista.'));
     };
   }, []);
 
@@ -287,6 +295,7 @@ export function useVolantesDraft(): UseVolantesDraftResult {
 
     try {
       await clearVolantesDraft();
+      canPersist.current = true;
       if (mountedRef.current) setPersistenceStatus("saved");
       return true;
     } catch {

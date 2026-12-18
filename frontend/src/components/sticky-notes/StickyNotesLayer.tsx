@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../utils/notifyFailure';
 import { useEffect, useRef, useState } from 'react';
 import { useKeyboardShortcut } from '../../hooks/useKeyboardShortcut';
 import { useToast } from '../../hooks/useToast';
@@ -59,6 +60,7 @@ function loadPos(paneId: string, w: number, h: number): Position | null {
     const v = JSON.parse(localStorage.getItem(POS_KEY_PREFIX + paneId) || 'null') as Position | null;
     if (v && typeof v.x === 'number' && typeof v.y === 'number') return clampPos(v, w, h);
   } catch {
+    console.warn('No se pudo leer la posición de la nota.');
   }
   return null;
 }
@@ -67,6 +69,7 @@ function savePos(paneId: string, pos: Position): void {
   try {
     localStorage.setItem(POS_KEY_PREFIX + paneId, JSON.stringify(pos));
   } catch {
+    notifyFailure('No se pudo guardar la posición de la nota.');
   }
 }
 
@@ -172,7 +175,7 @@ export default function StickyNotesLayer() {
   const { addToast } = useToast();
 
   useEffect(() => {
-    setStickyNotify((message) => addToast({ type: 'info', message, view: 'sticky-notes' }));
+    setStickyNotify((message, type) => addToast({ type, message, view: 'sticky-notes' }));
     return () => setStickyNotify(() => {});
   }, [addToast]);
 

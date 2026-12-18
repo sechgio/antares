@@ -116,7 +116,7 @@ async function securityReviewWithModel(session, prompt, context, reviewOptions =
   );
   try {
     await recordProfileUsage(session, message);
-  } catch {}
+  } catch { console.warn('No se pudo registrar el consumo del perfil.'); }
   if (message.stopReason !== 'stop') throw new Error(`el revisor no terminó (${message.stopReason})`);
   const text = (message.content || [])
     .filter((block) => block && block.type === 'text')

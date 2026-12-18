@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { agentApi, type AgentDecisionTarget, type AgentInboxItem, type AgentInboxSuggestion } from '../../api/agentApi';
 import { onNotify } from '../../api/core';
+import { notifyFailure } from '../../utils/notifyFailure';
 import Button from '../ui/Button';
 
 type Inbox = { needs_you: AgentInboxItem[]; suggestions: AgentInboxSuggestion[] };
@@ -15,11 +16,18 @@ function destinationLabel(target: AgentDecisionTarget | undefined) {
 export function useAgentInbox() {
   const [inbox, setInbox] = useState<Inbox>(EMPTY);
   const request = useRef(0);
+  const [inboxError, setInboxError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const current = ++request.current;
-    const value = await agentApi.agentInboxList().catch(() => null);
-    if (current === request.current && value) setInbox(value);
+    try {
+      const value = await agentApi.agentInboxList();
+      if (current === request.current) setInbox(value);
+    } catch {
+      if (current === request.current) setInboxError('No se pudo actualizar la bandeja del agente.');
+      return;
+    }
+    if (current === request.current) setInboxError(null);
   }, []);
   useEffect(() => {
     const unsubscribe = onNotify((method, params) => {
@@ -36,10 +44,13 @@ export function useAgentInbox() {
   const dismiss = (id: string) => {
     request.current += 1;
     setInbox((current) => ({ ...current, suggestions: current.suggestions.filter((item) => item.id !== id) }));
-    void agentApi.agentSuggestionDismiss(id).catch(refresh);
+    void agentApi.agentSuggestionDismiss(id).catch(() => {
+      notifyFailure('No se pudo descartar la propuesta del agente.');
+      return refresh();
+    });
   };
 
-  return { ...inbox, dismiss };
+  return { ...inbox, dismiss, inboxError, refresh };
 }
 
 export function AgentNeedsYou({ decisions, focus, onOpen }: {

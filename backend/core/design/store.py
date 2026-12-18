@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import logging
 import threading
 import uuid
 from pathlib import Path
@@ -16,8 +15,6 @@ from backend.core.design.types import JsonObject
 from backend.utils.atomic_write import atomic_write_json
 from backend.utils.paths import user_data_path
 from backend.utils.validators import sanitizar_nombre
-
-logger = logging.getLogger(__name__)
 
 MAX_DESIGN_DOCUMENT_BYTES = 4 * 1024 * 1024
 
@@ -41,16 +38,17 @@ class DesignStore:
     def _read_raw(self, path: Path) -> JsonObject | None:
         try:
             data = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        except FileNotFoundError:
             return None
         if len(data.encode("utf-8")) > MAX_DESIGN_DOCUMENT_BYTES:
-            logger.warning("[designStore] document too large: %s", path.name)
-            return None
+            raise ValueError("El diseño supera el tamaño máximo permitido")
         try:
             parsed = json.loads(data)
-        except json.JSONDecodeError:
-            return None
-        return parsed if isinstance(parsed, dict) else None
+        except json.JSONDecodeError as exc:
+            raise ValueError("No se puede leer el diseño guardado") from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("Formato de diseño desconocido")
+        return parsed
 
     def list_documents(self) -> list[JsonObject]:
         with self._lock:
@@ -89,7 +87,9 @@ class DesignStore:
             raise ValueError("El diseño supera el tamaño máximo permitido")
         with self._lock:
             self._ensure_root()
-            atomic_write_json(self._path_for(str(payload["id"])), payload)
+            path = self._path_for(str(payload["id"]))
+            self.get_document(str(payload["id"]))
+            atomic_write_json(path, payload)
         return payload
 
     def create_empty(self, name: str | None = None) -> JsonObject:

@@ -106,6 +106,12 @@ function testCommitSubjects() {
   const base = git('rev-parse', 'HEAD');
   fs.writeFileSync(path.join(cwd, 'a.txt'), '2');
   git('commit', '--quiet', '-am', 'cambios varios');
+  const renderer = path.join(cwd, 'frontend/src/view.ts');
+  fs.mkdirSync(path.dirname(renderer), { recursive: true });
+  fs.writeFileSync(renderer, 'export const value = 1;');
+  git('add', 'frontend/src/view.ts');
+  fs.unlinkSync(renderer);
+  require('node:assert/strict').throws(() => rules.checkTree(cwd), { code: 'ENOENT' });
   const range = rules.commitsInRange(base, 'HEAD', cwd);
   eq(range.length, 1, 'el rango excluye la base');
   eq(rules.checkCommitSubjects(range).length, 1, 'un commit real fuera de formato dispara');

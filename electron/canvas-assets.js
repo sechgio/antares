@@ -1,3 +1,4 @@
+const { requireMissingFile } = require('./fs-errors');
 const crypto = require('crypto');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -69,6 +70,7 @@ async function readPendingAssets() {
     if (!(error instanceof SyntaxError)) throw error;
     await fsp.writeFile(pendingAssetsRecoveryPath(), '', { flush: true });
     await fsp.rename(file, `${file}.invalid-${crypto.randomUUID()}`);
+    console.warn('Se conservó el registro de imágenes dañado y se aplazó la limpieza de Canvas.');
     return [];
   }
 }
@@ -92,7 +94,7 @@ function parsePendingAssets(text) {
 async function writePendingAssets(entries) {
   const p = pendingAssetsPath();
   if (entries.length === 0) {
-    await fsp.rm(p, { force: true }).catch(() => {});
+    await fsp.rm(p, { force: true });
     return;
   }
   await fsp.mkdir(path.dirname(p), { recursive: true });
@@ -102,12 +104,10 @@ async function writePendingAssets(entries) {
 }
 
 async function _markAssetPendingUnlocked(assetId) {
-  try {
-    const entries = (await readPendingAssets()).filter((e) => e.id !== assetId);
-    entries.push({ id: assetId, at: Date.now() });
-    await writePendingAssets(entries.slice(-MAX_PENDING_ASSET_MARKERS));
-    await fsp.rm(collectedAssetPath(assetId), { force: true });
-  } catch {}
+  const entries = (await readPendingAssets()).filter((e) => e.id !== assetId);
+  entries.push({ id: assetId, at: Date.now() });
+  await writePendingAssets(entries.slice(-MAX_PENDING_ASSET_MARKERS));
+  await fsp.rm(collectedAssetPath(assetId), { force: true });
 }
 
 let assetWriteChain = Promise.resolve();
@@ -120,8 +120,8 @@ function withAssetWriteLock(work, queuedBytes) {
     );
   }
   pendingAssetWriteBytes += queuedBytes;
-  const next = assetWriteChain.then(work);
-  assetWriteChain = next.catch(() => {});
+  const next = assetWriteChain.then(work, work);
+  assetWriteChain = next;
   return next.finally(() => {
     pendingAssetWriteBytes = Math.max(0, pendingAssetWriteBytes - queuedBytes);
   });
@@ -131,7 +131,8 @@ async function canvasAssetUsageBytes() {
   let entries;
   try {
     entries = await fsp.readdir(assetsDir(), { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    requireMissingFile(error);
     return 0;
   }
 
@@ -140,7 +141,9 @@ async function canvasAssetUsageBytes() {
     if (!ent.isFile() || !/^[a-f0-9]{32,128}$/i.test(ent.name)) continue;
     try {
       total += (await fsp.stat(path.join(assetsDir(), ent.name))).size;
-    } catch {}
+    } catch (error) {
+      requireMissingFile(error);
+    }
   }
   return total;
 }
@@ -251,9 +254,9 @@ async function putCanvasAsset(bytes) {
       }
     } catch (e) {
       if (handle) {
-        await handle.close().catch(() => {});
+        await handle.close().catch(() => console.warn('No se pudo cerrar el archivo temporal de Canvas.'));
       }
-      await fsp.rm(temp, { force: true }).catch(() => {});
+      await fsp.rm(temp, { force: true }).catch(() => console.warn('No se pudo eliminar la copia temporal de Canvas.'));
       throw e;
     }
     await _markAssetPendingUnlocked(assetId);
@@ -412,6 +415,7 @@ async function findProtectedAssetIds(nowMs) {
     });
     if (recovery && nowMs - recovery.mtimeMs <= PENDING_ASSET_TTL_MS) return null;
   } catch {
+    console.warn('Se suspendió la limpieza de Canvas porque no se pudieron verificar las referencias.');
     return null;
   }
   const livePending = [];
@@ -433,7 +437,8 @@ async function gcOrphanCanvasAssets({ nowMs = Date.now(), graceMs = GC_GRACE_MS 
   try {
     entries = await fsp.readdir(dir, { withFileTypes: true });
   } catch (err) {
-    if (err && err.code === 'ENOENT') cachedAssetUsageBytes = 0;
+    requireMissingFile(err);
+    cachedAssetUsageBytes = 0;
     return { removed: 0, kept: referenced.size, skippedGrace: 0 };
   }
 
@@ -457,7 +462,7 @@ async function gcOrphanCanvasAssets({ nowMs = Date.now(), graceMs = GC_GRACE_MS 
       await fsp.rm(full, { force: true });
       if (!isTemp) invalidateVerifiedAsset(id);
       removed += 1;
-    } catch {}
+    } catch { console.warn('No se pudo retirar un recurso huérfano de Canvas.'); }
   }
 
   await reconcileAssetUsageBytes();

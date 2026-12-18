@@ -362,6 +362,16 @@ describe('useReportWorkspace', () => {
     await act(async () => {
       await expect(result.current.saveCurrent()).resolves.toBeTruthy();
     });
+    expect(mocks.addToast).toHaveBeenCalledWith({ message: expect.stringContaining('actualizar la lista'), type: 'error' });
+  });
+
+  it('does not overwrite an unreadable report draft', () => {
+    const api = makeApi();
+    const draftKey = 'test-report';
+    localStorage.setItem(draftKey, '{');
+    expect(() => renderHook(() => useReportWorkspace(api, { draftKey }))).toThrow(/borrador/);
+    expect(localStorage.getItem(draftKey)).toBe('{');
+    localStorage.removeItem(draftKey);
   });
 
   it('does not save when there is no form data', async () => {

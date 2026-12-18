@@ -4,6 +4,7 @@ const {
   BASE_BRANCH,
   ROOT,
   trySh,
+  shDetailed,
   parseLoopArgs,
   printLoopBanner,
   step,
@@ -48,13 +49,17 @@ function getPrInfo(prNumber) {
 }
 
 function getPrChecks(prNumber) {
-  const json = trySh(`gh pr checks ${prNumber} --json name,state,bucket 2>&1`);
-  if (!json || json === 'null' || json.includes('error')) return [];
-  try {
-    return JSON.parse(json);
-  } catch {
-    return [];
+  const { output, status } = shDetailed(`gh pr checks ${prNumber} --json name,state,bucket`);
+  if (![0, 1, 8].includes(status)) throw new Error('No se pudieron consultar los checks del PR.');
+  return parseChecks(output, status);
+}
+
+function parseChecks(output, status) {
+  const checks = JSON.parse(output);
+  if (!Array.isArray(checks) || (status !== 0 && (checks.length === 0 || allChecksPass(checks)))) {
+    throw new Error('Respuesta inválida al consultar los checks del PR.');
   }
+  return checks;
 }
 
 function allChecksPass(checks) {

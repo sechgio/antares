@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useRef, type RefCallback } from 'react';
-import { parsePageAdjustments, type PageAdjustments } from './panelSchemas';
+import { useEffect, useState, useSyncExternalStore, useTransition, type RefCallback } from 'react';
+import { AppWindow, ExternalLink, Maximize2, Save } from 'lucide-react';
+import { agentApi } from '../../api/agentApi';
+import { useLiveRef } from '../../hooks/useLiveRef';
+import { useToastAction } from '../../hooks/useToastAction';
+import { PanelTool, PanelViewer } from './PanelViewer';
+import { parsePageAdjustments, type PageAdjustments, type PagePanelProps } from './panelSchemas';
 
 export type { PageAdjustments };
 
-const PAGE_HEIGHT = { initial: 360, min: 120, max: 20000 };
+export const PAGE_HEIGHT = { initial: 360, min: 120, max: 20000 };
 const PAGE_REVEAL_MS = 1500;
 export const PAGE_INLINE_MAX = 640;
 const PAGE_THEME = {
@@ -14,136 +19,166 @@ const PAGE_THEME = {
   '--page-accent': '--accent-primary',
 } as const;
 
-function reveal(frame: HTMLIFrameElement) {
-  frame.classList.remove('is-loading');
-  frame.setAttribute('aria-busy', 'false');
+function loading(frame: HTMLIFrameElement, busy: boolean) {
+  frame.classList.toggle('is-loading', busy);
+  frame.setAttribute('aria-busy', String(busy));
 }
 
 function seatFrame(slot: HTMLElement, frame: HTMLIFrameElement) {
   if (frame.parentElement === slot) return;
   // @external(Chromium) Element.moveBefore keeps the iframe document (Chromium 133+). appendChild can discard it.
-  const host = slot as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void };
-  if (frame.isConnected && slot.isConnected && typeof host.moveBefore === 'function') host.moveBefore(frame, null);
+  if (frame.isConnected && slot.isConnected && typeof slot.moveBefore === 'function') slot.moveBefore(frame, null);
   else slot.appendChild(frame);
 }
 
-export function useAgentPageFrame(
-  url: string,
-  title: string,
-  colorScheme: 'light' | 'dark',
-  onHeight?: (height: number) => void,
-  onAdjustments?: (values: PageAdjustments) => void,
-): { clipSeat: RefCallback<HTMLDivElement>; viewerSeat: RefCallback<HTMLDivElement> } {
-  const frameRef = useRef<HTMLIFrameElement | null>(null);
-  const measuredHeight = useRef<number | null>(null);
-  const clipRef = useRef<HTMLDivElement | null>(null);
-  const viewerRef = useRef<HTMLDivElement | null>(null);
-  const urlRef = useRef(url);
-  const titleRef = useRef(title);
-  const schemeRef = useRef(colorScheme);
-  const onHeightRef = useRef(onHeight);
-  const onAdjustmentsRef = useRef(onAdjustments);
-  const api = useRef({ seat(_slot: HTMLDivElement | null) {}, sendTheme() {} });
-  urlRef.current = url;
-  titleRef.current = title;
-  schemeRef.current = colorScheme;
-  onHeightRef.current = onHeight;
-  onAdjustmentsRef.current = onAdjustments;
-  api.current.seat = (slot) => {
-    if (!slot || !urlRef.current) return;
-    let frame = frameRef.current;
-    if (!frame) {
-      frame = document.createElement('iframe');
-      frame.setAttribute('sandbox', 'allow-scripts');
-      frame.referrerPolicy = 'no-referrer';
-      frame.className = 'is-loading';
-      frame.setAttribute('aria-busy', 'true');
-      frame.style.height = `${PAGE_HEIGHT.initial}px`;
-      frame.style.colorScheme = schemeRef.current;
-      frame.setAttribute('src', urlRef.current);
-      const created = frame;
-      created.addEventListener('load', () => {
-        api.current.sendTheme();
-        window.setTimeout(() => reveal(created), PAGE_REVEAL_MS);
-      });
-      frameRef.current = frame;
+function observeRoot(attribute: string, update: () => void) {
+  const observer = new MutationObserver(update);
+  observer.observe(document.documentElement, { attributeFilter: [attribute] });
+  return () => observer.disconnect();
+}
+
+export function useAgentPageFrame(url: string, title: string, colorScheme: 'light' | 'dark',
+  onHeight?: (height: number) => void, onAdjustments?: (values: PageAdjustments) => void) {
+  const latest = useLiveRef({ url, title, colorScheme, onHeight, onAdjustments });
+  const [frame] = useState(function createPageFrame() {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('sandbox', 'allow-scripts');
+    iframe.referrerPolicy = 'no-referrer';
+    let revealTimer: number | undefined;
+    iframe.onload = () => {
+      sendTheme();
+      window.clearTimeout(revealTimer);
+      revealTimer = window.setTimeout(() => loading(iframe, false), PAGE_REVEAL_MS);
+    };
+    let measured: number | undefined;
+    const slots: Record<'clip' | 'viewer', HTMLDivElement | null> = { clip: null, viewer: null };
+    function sendTheme() {
+      const { colorScheme } = latest.current;
+      iframe.style.colorScheme = colorScheme;
+      if (!iframe.contentWindow) return;
+      const tokens = getComputedStyle(document.documentElement);
+      const vars = Object.fromEntries(Object.entries(PAGE_THEME).map(([name, token]) => [name, tokens.getPropertyValue(token).trim()]));
+      iframe.contentWindow.postMessage({ type: 'antares-page-theme', colorScheme, vars }, '*');
     }
-    frame.title = titleRef.current;
-    seatFrame(slot, frame);
-  };
-
-  const drop = () => {
-    frameRef.current?.remove();
-    frameRef.current = null;
-    measuredHeight.current = null;
-  };
-  // @external(React 19) React detaches the ref before removeChild, while the iframe is still connected.
-  const clipSeat = useCallback((node: HTMLDivElement | null) => {
-    clipRef.current = node;
-    if (node) {
-      if (!viewerRef.current) api.current.seat(node);
-      return;
-    }
-    if (!viewerRef.current) drop();
-  }, []);
-  const viewerSeat = useCallback((node: HTMLDivElement | null) => {
-    viewerRef.current = node;
-    if (node) api.current.seat(node);
-    else if (clipRef.current) api.current.seat(clipRef.current);
-    else drop();
-  }, []);
-
-  useEffect(() => {
-    const frame = frameRef.current;
-    if (!frame || !url || frame.getAttribute('src') === url) return;
-    measuredHeight.current = null;
-    frame.classList.add('is-loading');
-    frame.setAttribute('aria-busy', 'true');
-    frame.style.height = `${PAGE_HEIGHT.initial}px`;
-    frame.setAttribute('src', url);
-  }, [url]);
-
-  api.current.sendTheme = () => {
-    const frame = frameRef.current;
-    if (!frame) return;
-    frame.style.colorScheme = schemeRef.current;
-    const tokens = getComputedStyle(document.documentElement);
-    const vars = Object.fromEntries(
-      Object.entries(PAGE_THEME).map(([name, token]) => [name, tokens.getPropertyValue(token).trim()]),
-    );
-    frame.contentWindow?.postMessage({ type: 'antares-page-theme', colorScheme: schemeRef.current, vars }, '*');
-  };
-
-  useEffect(() => api.current.sendTheme(), [colorScheme, url]);
-
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      const frame = frameRef.current;
-      if (!frame?.contentWindow || event.source !== frame.contentWindow) return;
-      if (event.data?.type === 'antares-design-adjustments' && onAdjustmentsRef.current) {
-        const parsed = parsePageAdjustments(event.data.adjustments);
-        if (parsed) onAdjustmentsRef.current(parsed);
+    function sync() {
+      const slot = slots.viewer ?? slots.clip;
+      if (!slot) {
+        window.clearTimeout(revealTimer);
+        iframe.remove();
+        iframe.removeAttribute('src');
+        return;
       }
-      if (event.data?.type !== 'antares-page-height') return;
-      const next = Number(event.data.height);
+      const { url, title } = latest.current;
+      if (!url) return;
+      iframe.title = title;
+      if (iframe.getAttribute('src') !== url) {
+        window.clearTimeout(revealTimer);
+        measured = undefined;
+        loading(iframe, true);
+        iframe.style.height = `${PAGE_HEIGHT.initial}px`;
+        iframe.setAttribute('src', url);
+      }
+      seatFrame(slot, iframe);
+    }
+    function onMessage({ source, data }: MessageEvent) {
+      if (!iframe.contentWindow || source !== iframe.contentWindow) return;
+      if (data?.type === 'antares-design-adjustments' && latest.current.onAdjustments) {
+        const values = parsePageAdjustments(data.adjustments);
+        if (values) latest.current.onAdjustments(values);
+      }
+      if (data?.type !== 'antares-page-height') return;
+      const next = Math.ceil(Number(data.height));
       if (!Number.isFinite(next)) return;
-      const clamped = Math.min(PAGE_HEIGHT.max, Math.max(PAGE_HEIGHT.min, Math.ceil(next)));
-      if (measuredHeight.current === clamped) return;
-      measuredHeight.current = clamped;
-      frame.style.height = `${clamped}px`;
-      reveal(frame);
-      onHeightRef.current?.(clamped);
-    };
-    window.addEventListener('message', onMessage);
-    const observer = new MutationObserver(() => api.current.sendTheme());
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
-    return () => {
-      window.removeEventListener('message', onMessage);
-      observer.disconnect();
-    };
-  }, []);
+      const height = Math.min(PAGE_HEIGHT.max, Math.max(PAGE_HEIGHT.min, next));
+      if (height === measured) return;
+      measured = height;
+      iframe.style.height = `${height}px`;
+      loading(iframe, false);
+      latest.current.onHeight?.(height);
+    }
+    // @external(React 19) React detaches the ref before removeChild, while the iframe is still connected.
+    const seat = (key: keyof typeof slots): RefCallback<HTMLDivElement> => node => { slots[key] = node; sync(); };
+    return { sync, sendTheme, onMessage, clipSeat: seat('clip'), viewerSeat: seat('viewer') };
+  });
+  useEffect(frame.sync, [frame, url, title]);
+  useEffect(frame.sendTheme, [frame, colorScheme, url]);
+  useEffect(() => {
+    window.addEventListener('message', frame.onMessage);
+    const stop = observeRoot('style', frame.sendTheme);
+    return () => { window.removeEventListener('message', frame.onMessage); stop(); };
+  }, [frame]);
+  return { clipSeat: frame.clipSeat, viewerSeat: frame.viewerSeat };
+}
 
-  useEffect(() => () => drop(), []);
+const observeTheme = (update: () => void) => observeRoot('data-theme', update);
 
-  return { clipSeat, viewerSeat };
+export function usePageActions(session_id: string, artifact_id: string, sha256?: string) {
+  const toast = useToastAction();
+  const color_scheme = useSyncExternalStore(observeTheme, () => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+  const request = { session_id, artifact_id, sha256, file_index: 0, color_scheme } as const;
+  const open = () => toast(() => agentApi.agentArtifactAction({ ...request, action: 'open' }),
+    { error: 'No se pudo abrir la página', rethrow: false });
+  return { request, open };
+}
+
+type Page = { kind: 'loading' | 'failed' } | { kind: 'ready'; url: string; sha256?: string; design_current?: boolean };
+
+export function PagePanel({ props, sessionId }: { props: PagePanelProps; sessionId: string }) {
+  const toast = useToastAction();
+  const [page, setPage] = useState<Page>({ kind: 'loading' });
+  const [revision, setRevision] = useState<{ original: string; sha256?: string }>();
+  const [adjustments, setAdjustments] = useState<PageAdjustments>({});
+  const [saving, startSaving] = useTransition();
+  const [clipped, setClipped] = useState(false);
+  const [full, setFull] = useState(false);
+  const sha256 = revision?.original === props.sha256 ? revision.sha256 : props.sha256;
+  const { request, open } = usePageActions(sessionId, props.artifact_id, sha256);
+  useEffect(() => {
+    let active = true;
+    setPage({ kind: 'loading' });
+    setAdjustments({});
+    function show(result?: Awaited<ReturnType<typeof agentApi.agentArtifactAction>>) {
+      if (active) setPage(result?.url ? { ...result, kind: 'ready', url: result.url } : { kind: 'failed' });
+    }
+    void agentApi.agentArtifactAction({ ...request, action: 'embed' }).then(show, () => show());
+    return () => { active = false; };
+  }, [sessionId, props.artifact_id, sha256]);
+
+  const current = page.kind === 'ready' ? page : undefined;
+  const editable = current?.design_current;
+  const { clipSeat, viewerSeat } = useAgentPageFrame(current?.url ?? '', props.title, request.color_scheme,
+    height => setClipped(height > PAGE_INLINE_MAX), editable ? setAdjustments : undefined);
+  const select = (sha256?: string) => setRevision({ original: props.sha256, sha256 });
+  async function save() {
+    if (!editable || !current.sha256) return;
+    await toast(async () => {
+      const result = await agentApi.agentArtifactAction({ ...request, sha256: current.sha256, action: 'save_design_adjustments', adjustments });
+      if (!result.sha256) throw new Error('El guardado no devolvió la revisión del diseño');
+      select(result.sha256);
+    }, { success: 'Ajustes de diseño guardados', error: 'No se pudieron guardar los ajustes de diseño', rethrow: false });
+  }
+  const saveButton = editable && Object.keys(adjustments).length > 0 &&
+    <PanelTool icon={Save} label="Guardar ajustes" title="Guardar ajustes" disabled={saving} onClick={() => startSaving(save)} />;
+  const expand = () => setFull(true);
+  return <section aria-label={`Página ${props.title}`} className="agent-panel agent-panel__page">
+    {page.kind === 'failed' && <p role="status" className="agent-panel__note">Esta versión de la página ya no está disponible.</p>}
+    {page.kind === 'loading' && <div className="agent-panel__skeleton" style={{ height: PAGE_HEIGHT.initial }} aria-busy="true" />}
+    {current && <>
+      <div className="agent-panel__toolbar">
+        {!full && saveButton}
+        {current.design_current === false && <button type="button" className="agent-panel__more" onClick={() => select()}>Abrir versión actual</button>}
+        <PanelTool icon={Maximize2} label={`Abrir página ${props.title} en vista completa`} title="Pantalla completa" onClick={expand} />
+      </div>
+      <div className={`agent-panel__clip${clipped ? ' is-clipped' : ''}`} style={{ maxHeight: PAGE_INLINE_MAX }}>
+        <div ref={clipSeat} />
+        {clipped && <button type="button" className="agent-panel__more is-floating" onClick={expand}>
+          Ver todo<Maximize2 size={12} aria-hidden="true" />
+        </button>}
+      </div>
+      {full && <PanelViewer title={props.title} icon={AppWindow} onClose={() => setFull(false)}
+        actions={<>{saveButton}<PanelTool icon={ExternalLink} label="Abrir en una ventana aparte" title="Abrir en una ventana aparte" onClick={open} /></>}>
+        <div ref={viewerSeat} className="agent-panel-viewer__content agent-panel-viewer__content--page" />
+      </PanelViewer>}
+    </>}
+  </section>;
 }

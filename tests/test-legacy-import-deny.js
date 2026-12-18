@@ -60,6 +60,15 @@ async function run() {
     },
   };
 
+  const { rejects } = require('node:assert/strict');
+  for (const file of ['sessions.json', 'approvals.json', 'messages/sess-1.json']) {
+    const target = path.join(dir, file);
+    const original = fs.readFileSync(target);
+    fs.writeFileSync(target, '{broken');
+    await rejects(importLegacySessions(runtime, dir), /importar/);
+    assert(!submitted.length, 'un archivo ilegible bloquea la importación parcial');
+    fs.writeFileSync(target, original);
+  }
   const result = await importLegacySessions(runtime, dir);
   assert(result.imported === 1, 'la sesión legacy se importa');
 

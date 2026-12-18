@@ -175,11 +175,18 @@ function testChangelogCheck() {
     ],
     ['Replacing the changelog with an empty file fails', 1, ''],
   ];
-  for (const [label, expected, notes] of cases) {
-    git('switch', '--quiet', '--detach', forkPoint);
-    write('electron/existing.js', 'module.exports = 3;\n');
-    if (notes !== undefined) write('CHANGELOG.md', notes);
-    const result = runCheck([base, commit()]);
+  const refs = cases.map((_, index) => `refs/heads/notes-${index}`);
+  const data = (text) => `data ${Buffer.byteLength(text)}\n${text}\n`;
+  const commits = cases.map(([label, , notes], index) =>
+    `commit ${refs[index]}\ncommitter Antares tests <test@example.invalid> 1700000000 +0000\n` +
+    data(label) + `from ${forkPoint}\n` +
+    'M 100644 inline electron/existing.js\n' + data('module.exports = 3;\n') +
+    (notes === undefined ? '' : 'M 100644 inline CHANGELOG.md\n' + data(notes)),
+  );
+  execFileSync('git', ['fast-import', '--quiet'], { cwd, input: commits.join('\n') });
+  const heads = git('rev-parse', ...refs).split(/\r?\n/);
+  for (const [index, [label, expected]] of cases.entries()) {
+    const result = runCheck([base, heads[index]]);
     assert(result.status === expected && (expected === 0 || result.stderr.includes('CHANGELOG.md')), label);
   }
 
@@ -660,6 +667,13 @@ function run() {
   assert(
     (ciJobs.match(/node scripts\/run-test-suites\.js frontend\b/g) || []).length === 4,
     'Windows CI runs the frontend suite exactly once per shard',
+  );
+  const frontendSteps = frontendPackageJson.scripts['test:all'].split(' && ');
+  assert(
+    frontendSteps.length === 5 &&
+      [1, 2, 3, 4].every((index) => frontendSteps[index - 1] === `bun run test -- --shard=${index}/4`) &&
+      frontendSteps[4] === 'bun run test:static',
+    'Local frontend CI runs all four Windows shards in separate processes and the static suite once',
   );
   assert(
     runner.includes("run(bunCommand, ['run', 'test', '--', `--shard=${shard}`], frontend)"),

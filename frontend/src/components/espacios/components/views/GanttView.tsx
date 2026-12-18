@@ -28,11 +28,12 @@ import {
 } from '../../utils/ganttLayout';
 import { columnIsDone, pickerColumns, OVERDUE_COLOR, softSurface, statusAccent } from '../../utils/statusConfig';
 import { useOpenCreateForDate } from '../../hooks/useOpenCreateForDate';
-import EmptyState from '../EmptyState';
+import EmptyState, { isEmptyAfterLoad } from '../EmptyState';
 import ViewStatsBar from './ViewStatsBar';
 import Button from '@/components/ui/Button';
 
 interface GanttViewProps {
+  loading?: boolean;
   tareas: Tarea[];
   columns?: BoardColumn[];
   onDatesChange: (id: string, startDate: string | null, dueDate: string | null) => void;
@@ -85,6 +86,7 @@ function StatusDot({ status, color, isDone }: { status: TareaStatus; color: stri
 }
 
 export default function GanttView({
+  loading,
   tareas,
   columns = [],
   onDatesChange,
@@ -315,6 +317,7 @@ export default function GanttView({
       try {
         target.setPointerCapture(pointerId);
       } catch {
+        console.warn('No se pudo capturar el puntero del diagrama.');
       }
     }
   };
@@ -402,7 +405,7 @@ export default function GanttView({
     requestAnimationFrame(() => scrollChartIntoFocus(true));
   };
 
-  if (tareas.length === 0) {
+  if (isEmptyAfterLoad(tareas.length, loading)) {
     return (
       <EmptyState
         icon={ChartGantt}
@@ -506,7 +509,7 @@ export default function GanttView({
         </div>
       </div>
 
-      {scheduledCount === 0 && (
+      {isEmptyAfterLoad(scheduledCount, loading) && (
         <div className="shrink-0 border-b border-dashed border-[var(--border-subtle)] px-4 py-2 text-center text-sm text-[var(--text-muted)]">
           Ninguna tarea tiene fecha. Haz clic en un día del cronograma o en «Nueva tarea» para crear.
         </div>

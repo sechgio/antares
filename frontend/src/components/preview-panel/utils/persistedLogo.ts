@@ -6,13 +6,16 @@ const PERSISTED_LOGO_QUALITY = 0.86;
 export function loadPersistedLogo(
   key: string,
 ): { dataUrl: string; fileName: string } | null {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    return JSON.parse(raw);
-  } catch {
-    return null;
+  const raw = localStorage.getItem(key);
+  return raw === null ? null : parseLogo(raw);
+}
+
+function parseLogo(raw: string) {
+  const logo = JSON.parse(raw);
+  if (typeof logo?.dataUrl !== "string" || typeof logo.fileName !== "string") {
+    throw new Error("El logo guardado tiene un formato desconocido.");
   }
+  return logo;
 }
 
 export function savePersistedLogo(
@@ -29,9 +32,7 @@ export function savePersistedLogo(
 }
 
 export function clearPersistedLogo(key: string): void {
-  try {
-    localStorage.removeItem(key);
-  } catch {}
+  localStorage.removeItem(key);
 }
 
 function loadImage(dataUrl: string): Promise<HTMLImageElement> {

@@ -51,6 +51,16 @@ describe('FormatosView', () => {
     vi.restoreAllMocks();
   });
 
+  it('reserva el rango y el resumen hasta recibir el catálogo', async () => {
+    const { container } = renderFormatosView();
+    const placeholder = container.querySelector('[data-surface-part="sidebar"] section[aria-hidden="true"]');
+    expect(placeholder).toHaveClass('animate-pulse');
+    expect(placeholder?.querySelectorAll('.divide-y > div')).toHaveLength(4);
+    await screen.findByText('Rango de números');
+    expect(placeholder).not.toBeInTheDocument();
+    expect(screen.getAllByRole('spinbutton')).toHaveLength(2);
+  });
+
   it('abre el formato solicitado desde una tarjeta de Agent después de cargar el catálogo', async () => {
     sessionStorage.setItem('agent:open:formatos', 'second');
     renderFormatosView([

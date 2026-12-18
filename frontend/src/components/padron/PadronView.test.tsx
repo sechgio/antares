@@ -205,9 +205,11 @@ describe('padron PDF export guards', () => {
       const download = screen.getByRole('button', { name: 'Descargar PDF' });
       await waitFor(() => expect(download).toBeEnabled());
       fireEvent.click(download);
-      await waitFor(() => expect(save).toHaveBeenCalledWith('padron-1-198.pdf'));
-      await waitFor(() => expect(download).toBeEnabled());
+      expect(download).toBeDisabled();
+      await waitFor(() => expect(download).toBeEnabled(), { container: download, timeout: 3000 });
 
+      expect(document.querySelector('.vpad-pdf-export-root')).not.toBeInTheDocument();
+      expect(save).toHaveBeenCalledWith('padron-1-198.pdf');
       expect(addPage.mock.calls.map(([jpeg, ...size]) => [jpeg.length, ...size])).toEqual(
         Array.from({ length: 11 }, () => [1, 297, 210]),
       );

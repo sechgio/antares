@@ -151,6 +151,7 @@ export async function registerImageBlob(
       width = processed.width;
       height = processed.height;
     } catch {
+      reportAssetFailure('canvas_image_processing_failed');
       blob = fileOrBlob;
     }
   }
@@ -181,8 +182,11 @@ export async function registerAndPersistCanvasImage(
   const putAsset = window.electronAPI?.canvasAssetPut;
   if (!putAsset) return registered.url;
   try {
-    await persistRegisteredBlob(registered, putAsset as CanvasAssetPutter, true);
-  } catch {
+    const stored = await withAssetPersistenceLock(async () => putAsset(await registered.blob.arrayBuffer()));
+    registered.persistedAssetRef = confirmedAssetRef(stored?.ref);
+  } catch (error) {
+    releaseImageBlob(registered.blobId);
+    throw error;
   }
   return registered.url;
 }
@@ -215,9 +219,26 @@ let assetPersistenceChain: Promise<unknown> = Promise.resolve();
 const inFlightAssetPersistence = new WeakMap<Blob, Promise<string>>();
 
 function withAssetPersistenceLock<T>(work: () => Promise<T>): Promise<T> {
-  const next = assetPersistenceChain.then(work);
-  assetPersistenceChain = next.catch(() => undefined);
+  const next = assetPersistenceChain.then(work, work);
+  assetPersistenceChain = next;
   return next;
+}
+
+function reportAssetFailure(reason: string) {
+  reportFrontendEvent({
+    event: 'storage.local',
+    level: 'WARN',
+    outcome: 'degraded',
+    reason,
+    view: 'canvas.assets',
+  });
+}
+
+function confirmedAssetRef(ref: string | undefined): string {
+  if (!ref || !isCanvasAssetRef(ref) || ref === CANVAS_ASSET_REF_PREFIX) {
+    throw new Error('Canvas no confirmó la referencia de la imagen.');
+  }
+  return ref;
 }
 
 function persistRegisteredBlob(
@@ -237,36 +258,26 @@ function persistRegisteredBlob(
               return reg.persistedAssetRef;
             }
           } catch {
+            reportAssetFailure('canvas_asset_info_failed');
           }
           delete reg.persistedAssetRef;
         }
+        let stored;
         try {
-          const stored = await putAsset(await reg.blob.arrayBuffer());
-          if (stored?.ref) {
-            reg.persistedAssetRef = stored.ref;
-            return stored.ref;
-          }
+          stored = await putAsset(await reg.blob.arrayBuffer());
         } catch {
-          reportFrontendEvent({
-            event: 'storage.local',
-            level: 'WARN',
-            outcome: 'degraded',
-            reason: 'canvas_asset_put_failed',
-            view: 'canvas.assets',
-          });
+          reportAssetFailure('canvas_asset_put_failed');
+          return null;
         }
-        return null;
+        reg.persistedAssetRef = confirmedAssetRef(stored?.ref);
+        return reg.persistedAssetRef;
       }).then((storedRef) => storedRef ?? reg.dataUrl ?? fileToDataUrl(reg.blob))
     : Promise.resolve(reg.dataUrl ?? fileToDataUrl(reg.blob));
-  inFlightAssetPersistence.set(reg.blob, next);
-  void next
-    .finally(() => {
-      if (inFlightAssetPersistence.get(reg.blob) === next) {
-        inFlightAssetPersistence.delete(reg.blob);
-      }
-    })
-    .catch(() => undefined);
-  return next;
+  const tracked = next.finally(() => {
+    inFlightAssetPersistence.delete(reg.blob);
+  });
+  inFlightAssetPersistence.set(reg.blob, tracked);
+  return tracked;
 }
 
 export async function serializeDocumentImages(
@@ -813,6 +824,8 @@ export function clearBlobStore(): void {
   const processorModule = imageProcessorModulePromise;
   imageProcessorModulePromise = null;
   if (processorModule) {
-    void processorModule.then(({ disposeImageProcessorWorker }) => disposeImageProcessorWorker(), () => {});
+    void processorModule
+      .then(({ disposeImageProcessorWorker }) => disposeImageProcessorWorker())
+      .catch(() => reportAssetFailure('canvas_image_processor_cleanup_failed'));
   }
 }

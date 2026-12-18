@@ -101,7 +101,7 @@ async function pollSource(task, checkpoint, stillActive) {
     );
   } catch (err) {
     if (stillActive()) await noteExternalIssue(id, trigger, err?.code === 'external_trigger_cursor_expired'
-      ? COVERAGE_LOST : SOURCE_UNAVAILABLE).catch(() => {});
+      ? COVERAGE_LOST : SOURCE_UNAVAILABLE).catch(() => console.warn('No se pudo registrar la pérdida de cobertura del disparador.'));
   }
 }
 
@@ -116,13 +116,13 @@ function poll() {
     const pending = Object.values(doc.tasks || {}).filter((task) =>
       task.status === 'pending' && !task.paused && EXTERNAL_TYPES.has(task.trigger?.type));
     if (!stillActive()) return;
-    if (pending.some((task) => task.trigger.type === 'webhook')) await ensureWebhookServer().catch(() => {});
+    if (pending.some((task) => task.trigger.type === 'webhook')) await ensureWebhookServer().catch(() => console.warn('No se pudo abrir el servidor de webhooks.'));
     for (const task of pending) {
       if (!stillActive()) return;
       if (task.trigger.type !== 'webhook') await pollSource(task, doc.trigger_state?.[task.id], stillActive);
     }
   })()
-    .catch(() => {})
+    .catch(() => console.warn('Falló la revisión de disparadores externos.'))
     .finally(() => {
       running = null;
     });

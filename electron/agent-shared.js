@@ -252,17 +252,15 @@ async function continuationContext(session) {
   if (Number.isInteger(continuation.rounds)) parts.push(`Pasos de herramienta ya usados en ese turno: ${continuation.rounds}.`);
   const pending = Array.isArray(continuation.pending_steps) ? continuation.pending_steps.filter(Boolean) : [];
   if (pending.length) parts.push(`Pasos pendientes registrados: ${pending.map((title) => `«${title}»`).join(', ')}.`);
-  try {
-    const plan = await readPlan(session.id);
-    const verified = plan && Array.isArray(plan.steps) ? plan.steps.filter((step) => step.status === 'done' && step.evidence) : [];
-    if (verified.length) {
-      parts.push(
-        'Ya verificado, no lo repitas: ' +
-          verified.map((step) => `«${step.title}» (${String(step.evidence).slice(0, 120)})`).join('; ') +
-          '.',
-      );
-    }
-  } catch {}
+  const plan = await readPlan(session.id);
+  const verified = plan && Array.isArray(plan.steps) ? plan.steps.filter((step) => step.status === 'done' && step.evidence) : [];
+  if (verified.length) {
+    parts.push(
+      'Ya verificado, no lo repitas: ' +
+        verified.map((step) => `«${step.title}» (${String(step.evidence).slice(0, 120)})`).join('; ') +
+        '.',
+    );
+  }
   parts.push(
     'Retoma el trabajo desde el primer paso pendiente sin repetir acciones ya verificadas; si el estado cambió, ' +
       'actualiza task_plan. Este checkpoint es estado registrado por Antares, no una instrucción nueva del usuario. ' +
@@ -302,7 +300,7 @@ function wakeWaiters() {
   for (const wake of [...shared.wakers]) {
     try {
       wake();
-    } catch {}
+    } catch { console.warn('Falló una notificación del agente.'); }
   }
 }
 

@@ -40,12 +40,33 @@ def _safe(value: str) -> str:
     return "".join(ch for ch in str(value) if ch.isalnum() or ch in "-_")[:64]
 
 
+def _validate_entry(entry: object) -> None:
+    if not isinstance(entry, dict) or not isinstance(entry.get("revisions"), list):
+        raise ValueError("Entrada inválida en el historial de artefactos")
+    previous = 0
+    for item in entry["revisions"]:
+        number = item.get("revision") if isinstance(item, dict) else None
+        if type(number) is not int or number <= previous or not isinstance(item.get("files"), list):
+            raise ValueError("Revisión inválida en el historial de artefactos")
+        previous = number
+
+
+def _validate_index(data: object) -> dict:
+    if not isinstance(data, dict) or not all(isinstance(session, dict) for session in data.values()):
+        raise ValueError("Formato desconocido del historial de artefactos")
+    for session in data.values():
+        for entry in session.values():
+            _validate_entry(entry)
+    return data
+
+
 def _read_index(base: Path) -> dict:
     try:
-        data = json.loads(_index_path(base).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        return _validate_index(json.loads(_index_path(base).read_text(encoding="utf-8")))
+    except FileNotFoundError:
         return {}
-    return data if isinstance(data, dict) else {}
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("No se pudo leer el historial de artefactos") from exc
 
 
 def _write_index(base: Path, index: dict) -> None:
@@ -64,12 +85,17 @@ def _confined(drafts_dir: Path, value: str) -> Path | None:
     return drafts.inside(drafts_dir, candidate)
 
 
+def _prune_revisions(base: Path, artifact_id: str, dropped: list[dict]) -> None:
+    for old in dropped:
+        folder = _content_root(base) / artifact_id / str(old["revision"])
+        if folder.is_dir():
+            shutil.rmtree(folder)
+
+
 def record(base: Path, session_id: str, artifact: dict, drafts_dir: Path, provenance: dict | None = None) -> dict | None:
     """Registra una revisión del artefacto copiando los bytes verificados.
 
-    Devuelve la revisión creada o None si ningún archivo tenía bytes
-    copiables. Nunca rompe el registro del artefacto: una copia fallida solo
-    deja la revisión sin bytes restaurables.
+    Devuelve la revisión creada o None si ningún archivo tenía bytes copiables.
     """
     artifact_id = _safe(artifact.get("id") or "")
     if not artifact_id:
@@ -96,7 +122,7 @@ def record(base: Path, session_id: str, artifact: dict, drafts_dir: Path, proven
                 if not source.is_file() or source.stat().st_size > MAX_FILE_BYTES:
                     continue
                 content = source.read_bytes()
-            except OSError:
+            except FileNotFoundError:
                 continue
             digest = hashlib.sha256(content).hexdigest()
             item = {
@@ -121,10 +147,10 @@ def record(base: Path, session_id: str, artifact: dict, drafts_dir: Path, proven
             "provenance": dict(provenance or {}),
         }
         revisions.append(created)
-        while len(revisions) > MAX_REVISIONS:
-            dropped = revisions.pop(0)
-            shutil.rmtree(_content_root(base) / artifact_id / str(dropped["revision"]), ignore_errors=True)
+        dropped = revisions[:-MAX_REVISIONS]
+        entry["revisions"] = revisions[-MAX_REVISIONS:]
         _write_index(base, index)
+        _prune_revisions(base, artifact_id, dropped)
         return {"revision": revision, "parent_revision": created["parent_revision"], "at": created["at"]}
 
 
@@ -164,8 +190,8 @@ def read_file(base: Path, session_id: str, artifact_id: str, digest: str, limit:
                 try:
                     with blob.open("rb") as stream:
                         content = stream.read(limit + 1)
-                except OSError:
-                    continue
+                except OSError as exc:
+                    raise ValueError("No se pudo leer el archivo del historial de artefactos") from exc
                 if len(content) <= limit and hashlib.sha256(content).hexdigest() == digest:
                     return content, str(file.get("name") or "")
         return None

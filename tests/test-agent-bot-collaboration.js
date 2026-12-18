@@ -143,7 +143,7 @@ async function main() {
     if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
     if (method === 'agent_internal_activity') return { attention: {} };
     if (method.startsWith('agent_internal_memory_')) return {};
-    throw new Error(`Puente inesperado: ${method}`);
+    return require('./helpers/session-cleanup')(method);
   };
   const faux = fauxProvider({ models: [{ id: 'faux-1' }] });
   runtime._internal._providerOverrides.set('faux', faux.provider);

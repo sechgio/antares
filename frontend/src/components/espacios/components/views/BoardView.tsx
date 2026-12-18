@@ -30,6 +30,7 @@ import { Column, AddColumnCard } from './BoardColumn';
 import { TaskCard } from './BoardTaskCard';
 
 interface BoardViewProps {
+  loadingCards?: (status: string) => React.ReactNode;
   tareas: Tarea[];
   members: TeamMember[];
   columns: BoardColumn[];
@@ -63,6 +64,7 @@ const boardCollisionDetection: CollisionDetection = (args) => {
 
 
 export default function BoardView({
+  loadingCards,
   tareas,
   members,
   columns: allColumns,
@@ -238,6 +240,7 @@ export default function BoardView({
         {columns.map((column) => (
           <Column
             key={column.id || column.key}
+            loadingCards={loadingCards?.(column.key)}
             column={column}
             taskIds={items[column.key] ?? []}
             tareaById={tareaById}

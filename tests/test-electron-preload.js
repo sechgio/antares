@@ -150,6 +150,13 @@ async function run() {
     assert(invokeCalls.length === 0, 'rejected methods should not reach ipcRenderer.invoke');
   }
 
+  {
+    for (const allowedMethods of [{ invalid: true }, [], [null], 'dialog_files']) {
+      const { exposedApi, invokeCalls } = loadPreload({ packaged: true, allowedMethods });
+      await require('node:assert/strict').rejects(exposedApi.invoke('dialog_files'), /not allowed/i);
+      assert(invokeCalls.length === 0, 'un catálogo vacío o malformado no concede los métodos predeterminados');
+    }
+  }
   finish();
 }
 

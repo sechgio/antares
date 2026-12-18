@@ -151,7 +151,7 @@ async function updateRange(params) {
     );
     return { item_id: String(params.item_id), address: body.address, ...(body.reconciled ? { reconciled: true } : {}) };
   } finally {
-    await _request(`${base}/closeSession`, { method: 'POST', headers, body: '{}' }).catch(() => {});
+    await _request(`${base}/closeSession`, { method: 'POST', headers, body: '{}' }).catch(() => console.warn('Microsoft no confirmó el cierre de la sesión del libro.'));
   }
 }
 

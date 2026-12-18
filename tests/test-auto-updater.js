@@ -128,14 +128,8 @@ async function run() {
     assert(logEvents.at(-1)?.fields.method === 'auto-update-install', 'dev rejection identifies install channel');
 
     res = await ipcMain.handlers.get('auto-update-check')({ trusted: true });
-    assert(res.success === true, 'dev check succeeds for trusted sender');
-    const devNotify = timers.timeouts.find((t) => t.delay === 500);
-    assert(devNotify !== undefined, 'dev check schedules the mocked up-to-date broadcast');
-    devNotify.fn();
-    assert(
-      win.sent.some((m) => m.channel === 'auto-update-status' && m.data.status === 'up-to-date'),
-      'dev check broadcasts up-to-date to the renderer',
-    );
+    assert(res.success === false && /desarrollo/i.test(res.reason), 'dev check reports unavailable');
+    assert(!timers.timeouts.length && !win.sent.length, 'dev never schedules or broadcasts a fictitious result');
 
     res = await ipcMain.handlers.get('auto-update-install')({ trusted: true });
     assert(res.success === false && /desarrollo/i.test(res.reason), 'dev install reports unavailable');

@@ -139,13 +139,12 @@ def test_fetch_xyz_tiles_map_downloads_tiles_in_parallel(monkeypatch: pytest.Mon
     assert len(calls) >= 2
 
 
-def test_fetch_static_map_fallback_on_http_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(u_client, "_http_get", lambda *a, **k: None)
-    data = ub.fetch_static_map(-12.0, -77.0, 800, 600, zoom=18, provider="osm")
-    img = Image.open(BytesIO(data))
-    fw, fh = ub._cap_fetch_size(800, 600)
-    assert img.size == (fw, fh)
-    assert not ub._screenshot_has_map_tiles(data)
+@pytest.mark.parametrize("payload", [None, b"broken"])
+@pytest.mark.parametrize("provider", ["osm", "google"])
+def test_map_failure_never_returns_a_blank_image(monkeypatch, provider, payload):
+    monkeypatch.setattr(u_client, "_http_get", lambda *a, **k: payload)
+    with pytest.raises((RuntimeError, ValueError), match=r"mapa|imagen"):
+        ub.fetch_static_map(-12.0, -77.0, 800, 600, zoom=18, provider=provider, api_key="fixture")
 
 
 def test_map_screenshot_fetch_is_single_flight(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -201,9 +200,15 @@ def test_map_fallback_uses_short_negative_cache(monkeypatch: pytest.MonkeyPatch)
     ub._clear_ubicaciones_caches()
 
 
-def test_fetch_static_map_google_without_key_falls_back() -> None:
-    data = ub.fetch_static_map(-12.0, -77.0, 800, 600, zoom=18, provider="google", api_key=None)
-    assert not ub._screenshot_has_map_tiles(data)
+@pytest.mark.parametrize("provider", ["google", "mapbox", "maptiler"])
+def test_fetch_static_map_requires_provider_key(provider: str) -> None:
+    with pytest.raises(ValueError, match="clave API"):
+        ub.fetch_static_map(-12.0, -77.0, 800, 600, zoom=18, provider=provider, api_key=None)
+
+
+def test_fetch_static_map_rejects_unknown_provider() -> None:
+    with pytest.raises(ValueError, match="desconocido"):
+        ub.fetch_static_map(-12.0, -77.0, 800, 600, provider="unknown")
 
 
 def test_fetch_static_map_google_with_key(monkeypatch: pytest.MonkeyPatch) -> None:

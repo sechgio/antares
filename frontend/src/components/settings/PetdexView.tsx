@@ -66,6 +66,7 @@ function readManifestCache(): ManifestCache | null {
     }
     return parsed;
   } catch {
+    console.warn('No se pudo leer la caché de Petdex.');
     return null;
   }
 }
@@ -82,6 +83,7 @@ function writeManifestCache(pets: Pet[]) {
     const payload: ManifestCache = { cachedAt: Date.now(), pets };
     localStorage.setItem(PETDEX_MANIFEST_CACHE_KEY, JSON.stringify(payload));
   } catch {
+    console.warn('No se pudo guardar la caché de Petdex.');
   }
 }
 

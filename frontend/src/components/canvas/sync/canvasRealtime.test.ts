@@ -78,6 +78,13 @@ describe('canvas realtime transport', () => {
     expect(canvasDocumentTopic('doc-1')).toBe('canvas-document:doc-1');
   });
 
+  it('distinguishes missing sessions from failed session reads', async () => {
+    supabaseMock.auth.getSession.mockResolvedValueOnce({ data: { session: null } })
+      .mockResolvedValueOnce({ data: { session: null }, error: new Error('private') });
+    await expect(getCanvasPresenceIdentity()).resolves.toBeNull();
+    await expect(getCanvasPresenceIdentity()).rejects.toThrow(/sesión de Canvas/);
+  });
+
   it('opens a private channel and publishes accepted events', async () => {
     const onSaved = vi.fn();
     const onPresence = vi.fn();
@@ -92,6 +99,8 @@ describe('canvas realtime transport', () => {
       },
     });
     expect(onStatus).toHaveBeenCalledWith('live');
+    channel.send.mockResolvedValueOnce('timed out');
+    await expect(broadcastCanvasDocumentSaved(savedEvent)).rejects.toThrow(/notificación/);
     expect(await broadcastCanvasDocumentSaved(savedEvent)).toBe(true);
     expect(channel.send).toHaveBeenCalledWith({
       type: 'broadcast',

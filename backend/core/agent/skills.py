@@ -18,7 +18,6 @@ import yaml
 
 from backend.core.agent import computer_files, modules
 from backend.core.integrations.types import JsonObject
-from backend.core.json_store import backup_corrupt_file
 from backend.utils.atomic_write import atomic_output_file, atomic_write_json
 
 _MAX_BYTES = 64 * 1024
@@ -195,8 +194,7 @@ def _snapshot_tree(root: Path, main_text: str | None = None) -> JsonObject:
             try:
                 if target.is_symlink():
                     kind = "link"
-                    with contextlib.suppress(OSError):
-                        digest.update(os.readlink(target).encode("utf-8", errors="surrogateescape"))
+                    digest.update(os.readlink(target).encode("utf-8", errors="surrogateescape"))
                 elif target.is_file():
                     kind = "file"
                     size = 0
@@ -230,19 +228,21 @@ def _review_file(library: Path, review_id: str) -> Path:
 def _read_review(library: Path, review_id: str) -> JsonObject | None:
     try:
         raw = json.loads(_review_file(library, review_id).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except FileNotFoundError:
         return None
-    if not isinstance(raw, dict) or not isinstance(raw.get("hash"), str) \
+    return _validate_review(raw)
+
+
+def _validate_review(raw: object) -> JsonObject:
+    if not isinstance(raw, dict) or raw.get("version", 1) != 1 or not isinstance(raw.get("hash"), str) \
             or not isinstance(raw.get("files"), dict) or not isinstance(raw.get("entries"), list):
-        return None
+        raise ValueError("Registro de revisión de habilidad inválido")
     return raw
 
 
 def _write_review(library: Path, review_id: str, record: JsonObject) -> None:
     target = _review_file(library, review_id)
-    if target.exists() and _read_review(library, review_id) is None:
-        with contextlib.suppress(OSError):
-            backup_corrupt_file(target)
+    _read_review(library, review_id)
     atomic_write_json(target, record)
 
 
@@ -259,12 +259,12 @@ def _management_levels() -> tuple[Path, ...]:
     home = Path(os.path.abspath(os.environ.get("SKILLS_HOME") or "skills"))
     shared = Path(os.path.abspath(os.environ.get("ORBS_SHARED_HOME") or home / "_shared"))
     roots: list[Path] = [shared, *_external_homes()]
-    with contextlib.suppress(OSError):
+    with contextlib.suppress(FileNotFoundError):
         roots.extend(child for child in sorted(home.iterdir(), key=lambda item: item.name.casefold())
                      if child.is_dir() and child != shared and child.name != "_shared")
     agents_home = Path(os.path.abspath(os.environ.get("AGENTS_HOME") or "agents"))
     roots.append(agents_home / "_shared" / "skills")
-    with contextlib.suppress(OSError):
+    with contextlib.suppress(FileNotFoundError):
         roots.extend(child / "skills" for child in sorted(agents_home.iterdir(), key=lambda item: item.name.casefold())
                      if child.is_dir() and child.name != "_shared")
     return tuple(dict.fromkeys(roots))
@@ -326,7 +326,7 @@ def _skill_name(value: object) -> str:
 def _library_full(library: Path) -> bool:
     try:
         return sum(1 for _ in itertools.islice(library.iterdir(), _MAX_CANDIDATES)) >= _MAX_CANDIDATES
-    except OSError:
+    except FileNotFoundError:
         return False
 
 
@@ -361,6 +361,13 @@ def _publish(target: Path, data: bytes) -> None:
         output.tmp_path.write_bytes(data)
 
 
+def _remove_skill_folder(folder: Path) -> None:
+    try:
+        folder.rmdir()
+    except OSError:
+        logger.warning("No se pudo retirar la carpeta tras el fallo al guardar la habilidad.")
+
+
 def create(library: Path, name: object, description: object, content: object = "") -> JsonObject:
     """Crea una skill local y devuelve su entrada de catálogo.
 
@@ -393,12 +400,10 @@ def create(library: Path, name: object, description: object, content: object = "
         _publish(target, encoded)
         approve_path(target, library)
     except FileExistsError:
-        with contextlib.suppress(OSError):
-            folder.rmdir()
+        _remove_skill_folder(folder)
         raise ValueError(f"La skill ya existe: {safe}") from None
     except OSError as err:
-        with contextlib.suppress(OSError):
-            folder.rmdir()
+        _remove_skill_folder(folder)
         raise ValueError(f"No se pudo guardar la skill: {err}") from None
     return {"id": _skill_id(target), "name": safe, "description": description}
 

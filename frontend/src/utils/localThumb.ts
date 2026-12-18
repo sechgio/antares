@@ -109,6 +109,7 @@ async function loadCachedDataUrl(
       }
       return null;
     } catch {
+      console.warn('No se pudo obtener la miniatura local.');
       return null;
     } finally {
       inFlight.delete(key);

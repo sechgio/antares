@@ -161,6 +161,8 @@ class AgentStore:
         self._sessions: dict[str, JsonObject] = self._read(self._sessions_path)
         self._approvals: dict[str, JsonObject] = self._read(self._approvals_path)
         self._grants: dict[str, JsonObject] = self._read(self._grants_path)
+        self._approvals_dirty = False
+        self._grants_dirty = False
         self._artifacts_path = base / "artifacts.json"
         self._artifacts: dict[str, JsonObject] = self._read(self._artifacts_path)
         self._questions_path = base / "questions.json"
@@ -197,10 +199,26 @@ class AgentStore:
         atomic_write_json(self._sessions_path, self._sessions)
 
     def _write_approvals(self) -> None:
+        self._approvals_dirty = True
         atomic_write_json(self._approvals_path, self._approvals)
+        self._approvals_dirty = False
+
+    def _commit_approval(self, approval: JsonObject) -> None:
+        updated = {**self._approvals, approval["id"]: approval}
+        atomic_write_json(self._approvals_path, updated)
+        self._approvals = updated
+        self._approvals_dirty = False
 
     def _write_grants(self) -> None:
+        self._grants_dirty = True
         atomic_write_json(self._grants_path, self._grants)
+        self._grants_dirty = False
+
+    def _commit_session_grants(self, session_id: str, grants: JsonObject) -> None:
+        updated = {**self._grants, session_id: grants}
+        atomic_write_json(self._grants_path, updated)
+        self._grants = updated
+        self._grants_dirty = False
 
     def _write_dispatches(self) -> None:
         atomic_write_json(self._dispatches_path, self._dispatches)
@@ -267,13 +285,13 @@ class AgentStore:
 
     def add_grants(self, session_id: str, records: list[JsonObject]) -> None:
         with self._lock:
-            session_grants = self._grants.setdefault(session_id, {})
+            session_grants = dict(self._grants.get(session_id, {}))
             for record in records:
                 key = str(record["key"]) if record.get("key") else resource_grants.grant_key(record)
                 if record.get("kind") == "computer_app" and not isinstance(record.get("max_uses"), int):
                     record = {**record, "uses": 0, "max_uses": COMPUTER_APP_GRANT_MAX_USES}
                 session_grants[key] = record
-            self._write_grants()
+            self._commit_session_grants(session_id, session_grants)
 
     def consume_computer_app_grant(self, session_id: str, key: str) -> bool:
         """Consume un uso del grant computer_app; False si no existe o agotó.
@@ -312,7 +330,7 @@ class AgentStore:
 
     def set_workspace(self, session_id: str, path: str | None) -> str | None:
         with self._lock:
-            grants = self._grants.get(session_id) or {}
+            grants = self.grants_for(session_id)
             target = os.path.normcase(path) if path else None
             if target is not None and not any(
                     g.get("mode") == "folder" and os.path.normcase(str(g["path"])) == target for g in grants.values()):
@@ -324,7 +342,7 @@ class AgentStore:
                     active = str(grant["path"])
                 else:
                     grant.pop("active", None)
-            self._write_grants()
+            self._commit_session_grants(session_id, grants)
             return active
 
     def grants_for(self, session_id: str) -> dict[str, JsonObject]:
@@ -342,9 +360,12 @@ class AgentStore:
             keys = [key for key, record in grants.items() if str(record.get("path")) == path]
             for key in keys:
                 del grants[key]
-            if keys:
-                self._write_grants()
+            self._flush_revocations(bool(keys))
             return len(keys)
+
+    def _flush_revocations(self, changed: bool) -> None:
+        if changed or self._grants_dirty:
+            self._write_grants()
 
     def accounts_for(self, session_id: str) -> list[str]:
         with self._lock:
@@ -356,8 +377,7 @@ class AgentStore:
     def revoke_grants(self, session_id: str) -> int:
         with self._lock:
             removed = self._grants.pop(session_id, None)
-            if removed is not None:
-                self._write_grants()
+            self._flush_revocations(removed is not None)
             return len(removed or {})
 
     def add_artifact(self, session_id: str, artifact: JsonObject, *, expected_revision: str | None = None) -> JsonObject:
@@ -386,13 +406,12 @@ class AgentStore:
         return dict(record)
 
     def _record_artifact_revision(self, session_id: str, record: JsonObject) -> None:
-        """Copia los bytes del artefacto al historial; nunca rompe el registro."""
         try:
             artifact_versions.record(
                 self.base_dir, session_id, record, self.drafts_dir(session_id), {"session_id": session_id},
             )
-        except Exception:
-            logging.getLogger(__name__).exception("No se pudo registrar la revisión del artefacto")
+        except (OSError, ValueError) as exc:
+            raise DatabaseError("El artefacto se guardó, pero no se pudo completar su historial de revisiones.") from exc
 
     def update_artifact_file_hashes(self, session_id: str, artifact_id: str, hashes: dict[int, str]) -> None:
         """Apunta los archivos del artefacto a los bytes restaurados en borradores."""
@@ -523,8 +542,7 @@ class AgentStore:
             "resources": call.get("resources") or [],
         }
         with self._lock:
-            self._approvals[approval["id"]] = approval
-            self._write_approvals()
+            self._commit_approval(approval)
         return approval
 
     def _expire_stale_approvals(self) -> None:
@@ -565,11 +583,10 @@ class AgentStore:
                 return None
             if approved and approval.get("method") in {"mail_send", "slack_post"} and source != "manual":
                 return None
-            approval["status"] = "approved" if approved else "denied"
-            approval["source"] = source
-            approval["decided_at"] = _now_ms()
-            self._write_approvals()
-            return dict(approval)
+            decision = {**approval, "status": "approved" if approved else "denied",
+                        "source": source, "decided_at": _now_ms()}
+            self._commit_approval(decision)
+            return dict(decision)
 
     def note_approval_risk(self, approval_id: str, risk: str, reason: str) -> None:
         """Anota el veredicto del guard en una aprobación pendiente.
@@ -630,9 +647,12 @@ class AgentStore:
                     approval["source"] = "cancel"
                     approval["decided_at"] = _now_ms()
                     denied.append(str(approval["id"]))
-            if denied:
-                self._write_approvals()
+            self._flush_denials(denied)
             return denied
+
+    def _flush_denials(self, denied: list[str]) -> None:
+        if denied or self._approvals_dirty:
+            self._write_approvals()
 
     def reconcile_stale_dispatches(self) -> None:
         """Reconcilia los dispatches ``running`` heredados de un proceso anterior.

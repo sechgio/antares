@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../utils/notifyFailure';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Code2, FolderOpen, Repeat, Search, Sparkles, type LucideIcon } from 'lucide-react';
 import { onNotify } from '../../api';
@@ -81,6 +82,7 @@ function writeProgress(id: string, progress: Progress | null) {
     if (progress) sessionStorage.setItem(progressKey(id), JSON.stringify(progress));
     else sessionStorage.removeItem(progressKey(id));
   } catch {
+    notifyFailure('No se pudo guardar el avance de la configuración.');
   }
 }
 

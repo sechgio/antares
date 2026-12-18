@@ -42,6 +42,7 @@ vi.mock('../utils/imageBlobStore', () => ({
 }));
 
 import { api } from '../../../api';
+import { reportFrontendEvent } from '../../../utils/observability';
 import { useCanvasQuitFlush } from '../hooks/useCanvasQuitFlush';
 
 function makeHistory(): CanvasHistoryHandle {
@@ -95,6 +96,15 @@ describe('useCanvasQuitFlush', () => {
     vi.resetAllMocks();
     vi.mocked(api.canvasSave).mockResolvedValue({ document: makeHistory().document });
     vi.mocked(api.canvasSaveHistory).mockResolvedValue({ success: true });
+  });
+
+  it('reports a failed acknowledgement separately from the save and retries on the next request', async () => {
+    ackMock.acknowledgeCanvasFlush.mockRejectedValueOnce(new Error('IPC'));
+    const flush = renderFlush({ isOpenDirty: () => false });
+    await flush();
+    expect(reportFrontendEvent).toHaveBeenCalledWith(expect.objectContaining({ reason: 'canvas_ack_failed' }));
+    await flush();
+    expect(ackMock.acknowledgeCanvasFlush).toHaveBeenCalledTimes(2);
   });
 
   it('marks saved state and acks success after local fallback when onSave fails', async () => {

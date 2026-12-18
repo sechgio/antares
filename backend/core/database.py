@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import logging
 import re
 import sqlite3
@@ -15,6 +14,7 @@ from backend.core.exceptions import DatabaseError
 from backend.core.repository import _db_lock, _db_read_lock, _db_schema_lock, get_connection, get_read_connection
 from backend.utils.atomic_write import atomic_output_file
 from backend.utils.paths import user_data_path
+from backend.utils.secondary_errors import report_secondary_failure
 
 logger = logging.getLogger(__name__)
 
@@ -185,7 +185,7 @@ def _init_db(*, allow_catalog_wipe: bool = False) -> None:
                     except sqlite3.Error as exc:
                         logger.warning("No se pudieron leer datos antiguos durante migración: %s", exc)
                         if read_cursor is not None:
-                            with contextlib.suppress(sqlite3.Error):
+                            with report_secondary_failure("No se pudo cerrar el cursor de lectura.", sqlite3.Error):
                                 read_cursor.close()
                             read_cursor = None
                         has_rows = False
@@ -356,8 +356,7 @@ def importar_excel(excel_path: str) -> dict[str, int]:
             try:
                 init_db(allow_catalog_wipe=True)
             except Exception:
-                with contextlib.suppress(Exception):
-                    save_fields(old_fields)
+                save_fields(old_fields)
                 raise
 
         with _db_schema_lock.read(), _db_lock:

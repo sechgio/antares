@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../../utils/notifyFailure';
 export type CanvasToolbarPosition = 'top' | 'bottom';
 
 export const PANEL_CHROME_KEYS = {
@@ -18,6 +19,7 @@ export function readBoolLS(key: string, fallback: boolean): boolean {
     if (v === null) return fallback;
     return v === 'true';
   } catch {
+    console.warn('No se pudo leer la preferencia del panel.');
     return fallback;
   }
 }
@@ -26,6 +28,7 @@ export function writeBoolLS(key: string, value: boolean): void {
   try {
     localStorage.setItem(key, String(value));
   } catch {
+    notifyFailure('No se pudo guardar la visibilidad del panel.');
   }
 }
 
@@ -37,6 +40,7 @@ export function readToolbarPosition(
     const value = localStorage.getItem(key);
     if (value === 'top' || value === 'bottom') return value;
   } catch {
+    console.warn('No se pudo leer la posición del panel.');
   }
   return fallback;
 }
@@ -45,6 +49,7 @@ export function writeToolbarPosition(key: string, value: CanvasToolbarPosition):
   try {
     localStorage.setItem(key, value);
   } catch {
+    notifyFailure('No se pudo guardar la posición del panel.');
   }
 }
 
@@ -71,5 +76,6 @@ export function writeLeftPanelWidth(key: string, width: number): void {
   try {
     localStorage.setItem(key, String(clampLeftPanelWidth(width)));
   } catch {
+    notifyFailure('No se pudo guardar el ancho del panel.');
   }
 }

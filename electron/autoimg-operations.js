@@ -73,7 +73,7 @@ async function runLocked(operation, fn) {
     operationState.active = null;
     operationState.operation_id = null;
     operationState.cancelRequested = false;
-    try { require('./agent-shared').wakeWaiters(); } catch { }
+    try { require('./agent-shared').wakeWaiters(); } catch { console.warn('No se pudo avisar al agente del fin de la operación de AutoIMG.'); }
   }
 }
 

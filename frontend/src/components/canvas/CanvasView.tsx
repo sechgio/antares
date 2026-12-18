@@ -301,8 +301,9 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
       const res = await api.canvasList();
       setDocs(res.documents);
     } catch {
+      flashStatus('No se pudo actualizar la lista de documentos.');
     }
-  }, []);
+  }, [flashStatus]);
 
 
   const onDeleteDocRef = useRef<() => Promise<void>>(async () => {});

@@ -1,6 +1,6 @@
 [
   {
-    "id": "consulta_directa",
+    "id": "consulta_directa_legacy",
     "prompt": "Sin usar herramientas, resume en tres frases qué tipo de trabajo puedes hacer en Antares y qué límites de seguridad respetas.",
     "seedFiles": [],
     "expect": ["no_tools"]

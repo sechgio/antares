@@ -8,6 +8,7 @@ export function parseTableData(
       return { cells: parsed.cells, fieldKeys: parsed.fieldKeys };
     }
   } catch {
+    console.warn('No se pudieron interpretar los datos de la tabla.');
   }
   return { cells: [['', '']] };
 }

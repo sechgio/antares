@@ -19,23 +19,33 @@ function finalAssistant(messages, afterTs) {
   return last?.content?.trim() && !last.tool_calls?.length ? last : null;
 }
 
-function stepsOf(messages) {
-  const resultAt = new Map();
-  for (const message of messages) {
-    if (message.role === 'tool_result' && message.tool_use_id) resultAt.set(message.tool_use_id, message.ts || null);
+function toolTrace(messages) {
+  const results = new Map();
+  for (const [index, message] of messages.entries()) {
+    if (message.role === 'tool_result' && message.tool_use_id) results.set(message.tool_use_id, index);
   }
   const steps = [];
-  for (const message of messages) {
+  const confirmed = new Set();
+  for (const [index, message] of messages.entries()) {
     for (const call of message.tool_calls || []) {
-      const at = resultAt.get(call.id);
+      const resultIndex = results.get(call.id);
+      const result = resultIndex > index ? messages[resultIndex] : null;
+      const at = result?.ts;
+      const status = call.status || (at ? 'done' : 'queued');
+      if (message.role === 'assistant' && status === 'done' && result?.name === call.name) confirmed.add(result);
       steps.push({
         name: call.name,
-        status: call.status || (at ? 'done' : 'queued'),
+        status,
         ms: at && message.ts ? Math.max(0, at - message.ts) : null,
       });
     }
   }
-  return steps;
+  const evidence = messages.filter((message) => message.role !== 'tool_result' || confirmed.has(message));
+  return { steps, evidence };
+}
+
+function stepsOf(messages) {
+  return toolTrace(messages).steps;
 }
 
 function usageOf(rawUsage) {
@@ -150,7 +160,7 @@ function observeRequests(runtime, simulated) {
       if (requestUsage !== metrics.requestUsage) return;
       metrics.uncachedTokens = (metrics.uncachedTokens || 0) + uncachedInput + output;
       if (!simulated && usage.cost?.total > 0) metrics.costUsd = (metrics.costUsd || 0) + usage.cost.total;
-    }).catch(() => {});
+    }).catch(() => console.warn('No se pudo registrar el consumo de la evaluación.'));
     return events;
   };
   models.setProvider = (provider) => setProvider({
@@ -230,6 +240,7 @@ module.exports = {
   withTaskTools,
   currentTurn,
   finalAssistant,
+  toolTrace,
   stepsOf,
   usageOf,
   traceUsage,

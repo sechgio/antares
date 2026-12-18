@@ -86,16 +86,22 @@ def _user32() -> Any:
     return ctypes.WinDLL("user32", use_last_error=True)
 
 
+def _enable_dpi_awareness() -> None:
+    with suppress(OSError, AttributeError):
+        ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)
+    if not _user32().IsProcessDPIAware():
+        with suppress(OSError, AttributeError):
+            _user32().SetProcessDPIAware()
+    if not _user32().IsProcessDPIAware():
+        raise DriverRefused("Windows no confirmó la escala de pantalla. Se cancela el control.")
+
+
 def _ensure_dpi() -> None:
     global _dpi_ready
     with _dpi_lock:
         if _dpi_ready:
             return
-        with suppress(OSError, AttributeError):
-            ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)
-        if not _user32().IsProcessDPIAware():
-            with suppress(OSError, AttributeError):
-                _user32().SetProcessDPIAware()
+        _enable_dpi_awareness()
         _dpi_ready = True
 
 
@@ -132,19 +138,28 @@ _worker_thread: threading.Thread | None = None
 _worker_queue: queue.Queue = queue.Queue()
 
 
-def _worker_loop() -> None:
+def _initialize_com() -> None:
+    if sys.platform != "win32":
+        return
     try:
         import comtypes
 
         comtypes.CoInitialize()
-    except Exception:
-        pass
+    except Exception as exc:
+        raise DriverError("No se pudo inicializar COM para controlar Windows.") from exc
+
+
+def _worker_loop() -> None:
+    initialized = False
     while True:
         fn, box = _worker_queue.get()
         try:
             _worker_context.cancelled = box["cancelled"]
             if box["cancelled"].is_set():
                 raise DriverError("computer-use: la operación excedió el tiempo límite")
+            if not initialized:
+                _initialize_com()
+                initialized = True
             box["result"] = fn()
         except BaseException as exc:
             box["error"] = exc
@@ -303,40 +318,37 @@ def _uia_cache_request(iuia: Any) -> Any:
     return request
 
 
+def _password_flag(read: Callable[[], object]) -> bool:
+    try:
+        value = read()
+    except Exception as exc:
+        raise DriverError("No se pudo verificar si el campo es de contraseña.") from exc
+    if not isinstance(value, bool):
+        raise DriverError("Windows no confirmó si el campo es de contraseña.")
+    return value
+
+
 def _entry_from_cached(el: Any, control_type_names: dict[int, str]) -> JsonObject | None:
     uia_client = uia_module()
 
     try:
         rect = el.CachedBoundingRectangle
         rt = el.GetCachedPropertyValue(uia_client.UIA_RuntimeIdPropertyId)
-    except Exception:
-        return None
+    except Exception as exc:
+        raise DriverError("No se pudo identificar el control de Windows.") from exc
     if not rt:
         return None
+    is_password = _password_flag(lambda: el.GetCachedPropertyValue(UIA_ISPASSWORD))
     try:
-        is_password = bool(el.GetCachedPropertyValue(UIA_ISPASSWORD))
-    except Exception:
-        is_password = False
-    try:
-        raw_value = el.GetCachedPropertyValue(UIA_VALUEVALUE)
-    except Exception:
-        raw_value = None
-    try:
+        raw_value = None if is_password else el.GetCachedPropertyValue(UIA_VALUEVALUE)
         control_type = str(control_type_names.get(int(el.CachedControlType)) or "").lower()
-    except Exception:
-        control_type = ""
-    try:
         name = el.CachedName
-    except Exception:
-        name = ""
-    try:
         automation_id = el.CachedAutomationId
-    except Exception:
-        automation_id = None
-    try:
-        enabled = bool(el.CachedIsEnabled)
-    except Exception:
-        enabled = True
+        enabled = el.CachedIsEnabled
+        if enabled not in (True, False, -1):
+            raise ValueError("Estado de control desconocido")
+    except Exception as exc:
+        raise DriverError("No se pudieron consultar las propiedades del control de Windows.") from exc
     left, top = int(rect.left), int(rect.top)
     width, height = int(rect.right) - left, int(rect.bottom) - top
     entry: JsonObject = {
@@ -346,7 +358,7 @@ def _entry_from_cached(el: Any, control_type_names: dict[int, str]) -> JsonObjec
         "automation_id": str(automation_id or "")[:120] or None,
         "rect": [left, top, width, height],
         "center": [left + width // 2, top + height // 2],
-        "enabled": enabled,
+        "enabled": bool(enabled),
         "is_password": is_password,
     }
     if raw_value is not None and not isinstance(raw_value, bool):
@@ -376,8 +388,8 @@ def _walk_elements(
         found = root.FindAllBuildCache(uia_client.TreeScope_Descendants, condition, cache_request)
         count = int(found.Length)
         discovered = [cached_root] + [found.GetElement(index) for index in range(count)]
-    except Exception:
-        return out, raws, False
+    except Exception as exc:
+        raise DriverError("No se pudo consultar el árbol de controles de Windows.") from exc
     total = 0
     for el in discovered:
         entry = _entry_from_cached(el, control_type_names)
@@ -387,8 +399,8 @@ def _walk_elements(
             try:
                 if bool(el.CachedIsOffscreen):
                     continue
-            except Exception:
-                pass
+            except Exception as exc:
+                raise DriverError("No se pudo comprobar la visibilidad del control de Windows.") from exc
             if entry["rect"][2] <= 2 or entry["rect"][3] <= 2:
                 continue
         total += 1
@@ -488,19 +500,15 @@ def _ensure_element_focus(ctx: _ActionContext, target: JsonObject) -> None:
             int(v) for v in raw.GetRuntimeId()
         ):
             return
-    except Exception:
-        pass
+    except Exception as exc:
+        raise DriverError("No se pudo comprobar el foco del teclado.") from exc
     _set_focus(raw)
 
 
 def focused_is_password() -> bool:
     """Si el control con el foco del teclado es un campo de contraseña; desktop_type escribe ahí sin elemento."""
     def run() -> bool:
-        try:
-            focused = _iuia().GetFocusedElement()
-            return focused is not None and bool(focused.GetCurrentPropertyValue(UIA_ISPASSWORD))
-        except Exception:
-            return False
+        return _password_flag(lambda: _iuia().GetFocusedElement().GetCurrentPropertyValue(UIA_ISPASSWORD))
 
     return bool(_run_on_worker(run, 5.0))
 

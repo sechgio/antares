@@ -14,6 +14,12 @@ const saved: AgentProfile = {
 
 const openTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
 
+it('avisa cuando no se pueden cargar las herramientas', async () => {
+  vi.mocked(agentApi.agentToolsList).mockRejectedValueOnce(new Error('offline'));
+  await act(async () => { render(<AgentEditor profile={null} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  expect(addToast).toHaveBeenCalledWith({ type: 'error', message: expect.stringContaining('herramientas') });
+});
+
 beforeEach(() => {
   vi.restoreAllMocks();
   confirm.mockReset();

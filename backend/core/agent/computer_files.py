@@ -5,6 +5,7 @@ import fnmatch
 import hashlib
 import itertools
 import json
+import logging
 import ntpath
 import os
 import re
@@ -186,6 +187,7 @@ def _folder_grant(path: Path, grants: dict[str, JsonObject]) -> bool:
             try:
                 stat = os.stat(str(grant["path"]))
             except OSError:
+                logging.getLogger(__name__).warning("No se pudo comprobar una autorización de carpeta. Se omite ese permiso.")
                 continue
             if (grant.get("dev"), grant.get("ino")) == (stat.st_dev, stat.st_ino):
                 return True
@@ -366,7 +368,7 @@ def search(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> Jso
                 continue
             try:
                 text = _text_of(file)
-            except (ValueError, OSError, KeyError):
+            except (ValueError, KeyError):
                 continue
             lines = text.splitlines()
             if files_only:
@@ -634,7 +636,7 @@ def write_diff_preview(params: JsonObject, grants: dict[str, JsonObject], root: 
             return None
         try:
             current = target.read_bytes().decode("utf-8-sig")
-        except (OSError, UnicodeDecodeError):
+        except UnicodeDecodeError:
             return None
         if current == content:
             return {"added_lines": 0, "removed_lines": 0, "unchanged": True, "preview": "", "truncated": False}
@@ -650,6 +652,7 @@ def write_diff_preview(params: JsonObject, grants: dict[str, JsonObject], root: 
             "truncated": len(diff) > _DIFF_MAX_LINES,
         }
     except (OSError, ValueError):
+        logging.getLogger(__name__).warning("No se pudo preparar la vista previa de la escritura.")
         return None
 
 

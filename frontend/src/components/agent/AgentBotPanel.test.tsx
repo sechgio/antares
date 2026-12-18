@@ -4,7 +4,7 @@ import { agentApi, type AgentProfile, type AgentSession, type AgentTask } from '
 import { connectionsApi, type ConnectionProviderSpec } from '../../api/connectionsApi';
 import { mcpApi } from '../../api/mcpApi';
 import AgentBotPanel, { partitionBotTasks } from './AgentBotPanel';
-import { withConnectorAccess } from './AgentBotConnectors';
+import AgentBotConnectors, { withConnectorAccess } from './AgentBotConnectors';
 
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast: vi.fn() }) }));
 
@@ -96,6 +96,17 @@ it('muestra Inicio con sus secciones y abre la conversación de un encargo', asy
   expect(within(closed).queryByRole('button', { name: /Corregir CI del PR/ })).toBeNull();
 });
 
+it('permite reintentar si falla la carga de los encargos', async () => {
+  const list = vi.spyOn(agentApi, 'agentTasksList').mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({ queues: [], tasks: [] });
+  render(<AgentBotPanel profile={profile} chats={chats} sessionId="home" now={NOW}
+    onSelect={vi.fn()} onNewChat={vi.fn()} onSettings={vi.fn()} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(/encargos/);
+  fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(list).toHaveBeenCalledTimes(2);
+});
+
 it('filtra los chats y crea uno nuevo desde la pestaña Chats', async () => {
   vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ queues: [], tasks: [] });
   const onNewChat = vi.fn();
@@ -156,6 +167,17 @@ it('cambia el acceso a un conector sobre la lista permitida o la de bloqueadas',
   });
   expect(withConnectorAccess({ tools: ['x'] }, ['a'], true)).toEqual({ tools: ['x', 'a'], tools_deny: [] });
   expect(withConnectorAccess({ tools: ['x', 'a'] }, ['a'], false)).toEqual({ tools: ['x'], tools_deny: [] });
+});
+
+it('distingue una consulta fallida de una cuenta sin conectores', async () => {
+  vi.spyOn(connectionsApi, 'connectionsProviders').mockResolvedValue({ providers: [], categories: [] });
+  vi.spyOn(agentApi, 'agentToolsList').mockResolvedValue({ tools: [] });
+  vi.spyOn(mcpApi, 'mcpServersList').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ servers: [] });
+  render(<AgentBotConnectors profile={profile} onOpenComplementos={vi.fn()} onProfileSaved={vi.fn()} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('consultar los conectores');
+  expect(screen.queryByText('Añadir un conector')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+  expect(await screen.findByText('Añadir un conector')).toBeVisible();
 });
 
 it('lista los conectores del agente, bloquea uno y lleva a reconectar el que lo necesita', async () => {

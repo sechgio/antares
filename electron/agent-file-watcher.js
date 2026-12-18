@@ -19,8 +19,8 @@ function dropWatcher(key) {
   if (!entry) return;
   try {
     entry.watcher.close();
-  } catch (err) {
-    void err;
+  } catch {
+    console.warn('No se pudo cerrar el observador de archivos.');
   }
   watchers.delete(key);
 }
@@ -38,7 +38,9 @@ async function readVersion(full) {
     await handle.close();
     return { version: fileVersion(stat) };
   } catch (err) {
-    return err?.code === 'EBUSY' ? { busy: true } : { gone: true };
+    if (err?.code === 'ENOENT') return { gone: true };
+    if (err?.code !== 'EBUSY') console.warn('No se pudo leer la versión del archivo vigilado.');
+    return { busy: true };
   }
 }
 
@@ -53,6 +55,7 @@ function settle(full, previous = null, attempts = 0) {
     if (gone) return;
     if (!version || version !== previous) {
       if (attempts < SETTLE_ATTEMPTS) settle(full, version ?? null, attempts + 1);
+      else console.error('Se agotó el plazo para comprobar el archivo vigilado.');
       return;
     }
     require('./agent-tasks')
@@ -75,7 +78,10 @@ function ensureWatcher(folder) {
   if (watchers.has(key) || stopped) return false;
   try {
     const watcher = fs.watch(folder, { persistent: false }, (_eventType, filename) => handleEvent(folder, filename));
-    watcher.on('error', () => dropWatcher(key));
+    watcher.on('error', () => {
+      console.error('Se interrumpió la vigilancia de una carpeta.');
+      dropWatcher(key);
+    });
     watchers.set(key, { watcher, folder });
     return true;
   } catch (err) {
@@ -91,25 +97,21 @@ async function authorizedFolder(task) {
     await bridge('agent_internal_field_report', { action: 'check', session_id: task.session_id, folder, binding });
     return true;
   } catch {
+    console.warn('No se activó la vigilancia porque no se pudo verificar el permiso de la carpeta.');
     return false;
   }
 }
 
 async function inventory(folder) {
   const files = new Map();
-  let entries;
-  try {
-    entries = await fs.promises.readdir(folder, { withFileTypes: true });
-  } catch {
-    return files;
-  }
+  const entries = await fs.promises.readdir(folder, { withFileTypes: true });
   for (const entry of entries) {
     if (!entry.isFile()) continue;
     const full = path.join(folder, entry.name);
     try {
       files.set(normalizePath(full), { full, version: fileVersion(await fs.promises.stat(full)) });
     } catch (err) {
-      void err;
+      if (err.code !== 'ENOENT') throw err;
     }
   }
   return files;
@@ -171,13 +173,7 @@ async function syncWatchers() {
   const state = shared.state;
   if (!state || stopped) return;
   const version = ++syncVersion;
-  let doc;
-  try {
-    doc = await state.harness.snapshot(state.TasksDoc, ctx());
-  } catch (err) {
-    void err;
-    return;
-  }
+  const doc = await state.harness.snapshot(state.TasksDoc, ctx());
   const tasks = await watchedTasks(doc);
   const needed = new Map(tasks.map((task) => [normalizePath(task.trigger.path), task.trigger.path]));
   if (version !== syncVersion) return;

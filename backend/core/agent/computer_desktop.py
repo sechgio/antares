@@ -223,10 +223,7 @@ def _elements(window: JsonObject) -> list[JsonObject]:
         canonical = {str(control_type).lower(): str(control_type) for control_type in driver.known_control_types().values()}
         return elements, canonical
 
-    try:
-        entries, canonical = driver._run_on_worker(walk, _UIA_TIMEOUT_S)
-    except Exception:
-        return []
+    entries, canonical = driver._run_on_worker(walk, _UIA_TIMEOUT_S)
     scale = _scale()
     elements: list[JsonObject] = []
     for entry in entries:

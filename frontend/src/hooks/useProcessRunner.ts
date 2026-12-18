@@ -123,10 +123,11 @@ export function useProcessRunner(): ProcessRunnerHookResult {
 
   const cancelProcess = useCallback(async () => {
     try {
-      await api.cancelProcess();
-    } catch {
+      const result = await api.cancelProcess();
+      if (!result?.cancelled) throw new Error('El proceso no confirmó la cancelación.');
+    } finally {
+      await pollStatus();
     }
-    pollStatus();
   }, [pollStatus]);
 
   const state: ProcessRunnerState = useMemo(() => {

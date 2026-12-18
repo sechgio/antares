@@ -47,9 +47,11 @@ describe('ConversionView start-button double-submit guard', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /Detener/i })).toBeInTheDocument());
     expect(mockApi.startProcess).toHaveBeenCalledTimes(1);
 
+    mockApi.cancelProcess.mockRejectedValueOnce(new Error('IPC timeout'));
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Detener/i }));
     });
+    expect(await screen.findByText(/No se pudo confirmar la cancelación/)).toBeInTheDocument();
     expect(mockApi.startProcess).toHaveBeenCalledTimes(1);
     expect(mockApi.cancelProcess).toHaveBeenCalled();
 

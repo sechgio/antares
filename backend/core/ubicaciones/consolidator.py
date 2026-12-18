@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import contextlib
 import errno
 import logging
 import os
 from typing import Any
 
 from backend.core.exceptions import ResourceLockedError
+from backend.utils.secondary_errors import report_secondary_failure
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ def _write_consolidated_pdf(tmp_path: str, base_path: str) -> str:
             if not _is_destination_locked(err):
                 break
 
-    with contextlib.suppress(OSError):
+    with report_secondary_failure("No se pudo limpiar el archivo temporal de consolidación."):
         os.remove(tmp_path)
 
     if last_err is not None and _is_destination_locked(last_err):
@@ -81,7 +81,7 @@ def _save_consolidated_writer(writer: Any, output_dir: str) -> str:
         with open(tmp_path, "wb") as f:
             writer.write(f)
     except Exception:
-        with contextlib.suppress(OSError):
+        with report_secondary_failure("No se pudo limpiar el archivo temporal de consolidación."):
             os.remove(tmp_path)
         raise
 

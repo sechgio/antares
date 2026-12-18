@@ -97,7 +97,8 @@ export default function AgentRoutines({ profileId, maxRoutines = 3 }: {
   const conversations = sessions.map((session) => ({ value: session.id, label: session.title || 'Sin título' }));
   const destination = routineDestination(conversations, sessionId);
 
-  const load = useCallback(async () => {
+  const [loadFailed, setLoadFailed] = useState(false);
+  const refresh = useCallback(async () => {
     const [{ sessions: all }, { tasks }] = await Promise.all([agentApi.agentSessionsList(), agentApi.agentTasksList()]);
     const own = all.filter((session) => session.profile?.id === profileId).sort((a, b) => b.updated_at - a.updated_at);
     const ids = new Set(own.map((session) => session.id));
@@ -109,7 +110,15 @@ export default function AgentRoutines({ profileId, maxRoutines = 3 }: {
       && (task.status === 'pending' || task.status === 'delivering')));
   }, [profileId]);
 
-  useEffect(() => { load().catch(() => {}); }, [load]);
+  const load = useCallback(async () => {
+    try {
+      await refresh();
+      setLoadFailed(false);
+    } catch {
+      setLoadFailed(true);
+    }
+  }, [refresh]);
+  useEffect(() => { void load(); }, [load]);
 
   const add = async () => {
     const every = Number(minutes);
@@ -143,6 +152,12 @@ export default function AgentRoutines({ profileId, maxRoutines = 3 }: {
     }
   };
 
+  if (loadFailed) return (
+    <div role="alert">
+      No se pudieron cargar las rutinas.
+      <Button size="sm" variant="ghost" onClick={() => void load()}>Reintentar</Button>
+    </div>
+  );
   const full = routines.length >= maxRoutines;
   return (
     <section className="space-y-2">

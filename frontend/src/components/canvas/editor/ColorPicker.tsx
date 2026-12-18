@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../../utils/notifyFailure';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Pipette, X } from 'lucide-react';
@@ -157,18 +158,24 @@ export default function ColorPicker({
     setOp(clampOpacity(((clientX - rect.left) / rect.width) * 100));
   };
 
+  function reportPickerError(error: unknown) {
+    if (error instanceof DOMException && error.name === 'AbortError') return;
+    notifyFailure('No se pudo obtener el color de la pantalla.');
+  }
+
   const eyeDrop = async () => {
     const EyeDropperCtor = (
       window as Window & { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } }
     ).EyeDropper;
-    if (!EyeDropperCtor) return;
+    if (!EyeDropperCtor) return notifyFailure('El selector de color de pantalla no está disponible.');
     try {
       const result = await new EyeDropperCtor().open();
       const next = hexToHsv(result.sRGBHex);
       setH(next.h);
       setS(next.s);
       setV(next.v);
-    } catch {
+    } catch (error) {
+      reportPickerError(error);
     }
   };
 

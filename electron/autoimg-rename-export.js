@@ -179,11 +179,6 @@ async function _renameExportCore({ dest_folder_id, only_completos = true } = {})
   if (hitRateLimit) _noteRenameRateLimit();
   else if (failed.length === 0 && jobs.length > 0) _noteRenameBatchClean();
 
-  const configPersistence = await tryUpsertConfigValues({ [RENAME_DEST_CONFIG_KEY]: rootFolderId });
-  try {
-    saveRenameDest(rootFolderId, rootMeta.name);
-  } catch {}
-
   const detail =
     `Renombre SGIO → ${rootMeta.name}/{DESTINO}: ${copied.length} copiadas` +
     (foldersCreated.length ? `, ${foldersCreated.length} carpeta(s) nuevas` : '') +
@@ -191,13 +186,11 @@ async function _renameExportCore({ dest_folder_id, only_completos = true } = {})
     (skipped.length ? `, ${skipped.length} omitida(s)` : '') +
     (cancelledMidCopy ? ', cancelado' : '');
 
-  try {
-    await sheets.appendRow('LOGS!A:E', [nowStamp(), 'RENAME_SGIO', detail, '', '']);
-  } catch {}
+  const persistence = await persistRenameResult(rootFolderId, rootMeta.name, detail);
 
   appendLogEvent('INFO', 'autoimg.rename_complete', {
     component: 'electron',
-    outcome: failed.length === 0 ? 'success' : 'partial',
+    outcome: failed.length === 0 && !persistence.partial ? 'success' : 'partial',
     count: copied.length,
     message: `AutoIMG rename complete: ${copied.length} copied, ${failed.length} failed, ${skipped.length} skipped`,
   });
@@ -220,18 +213,31 @@ async function _renameExportCore({ dest_folder_id, only_completos = true } = {})
     skipped,
     planned: jobs.length,
     scan_summary: scan.summary,
-    partial: !configPersistence.persisted,
-    config_persisted: configPersistence.persisted,
-    ...(configPersistence.error ? { warning: configPersistence.error } : {}),
+    ...persistence,
+  };
+}
+
+async function persistRenameResult(folderId, folderName, detail) {
+  const config = await tryUpsertConfigValues({ [RENAME_DEST_CONFIG_KEY]: folderId });
+  const warnings = config.error ? [config.error] : [];
+  try {
+    saveRenameDest(folderId, folderName);
+  } catch {
+    warnings.push('No se pudo guardar la carpeta de destino en este equipo.');
+  }
+  try {
+    await sheets.appendRow('LOGS!A:E', [nowStamp(), 'RENAME_SGIO', detail, '', '']);
+  } catch {
+    warnings.push('No se pudo registrar la operación en el historial de la hoja.');
+  }
+  return {
+    partial: !config.persisted || warnings.length > 0,
+    config_persisted: config.persisted,
+    ...(warnings.length ? { warning: warnings.join(' ') } : {}),
   };
 }
 
 async function renameExport(params = {}) {
-  if (params?.dest_folder_id) {
-    try {
-      saveRenameDest(String(params.dest_folder_id), '');
-    } catch {}
-  }
   return runLocked('rename', () => _renameExportCore(params));
 }
 

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import contextlib
 import hashlib
 import json
 import logging
@@ -400,9 +399,9 @@ def _trim_ubicaciones_preview_files(cache_dir: Path) -> None:
         if excess <= 0:
             return
         for stale in files[:excess]:
-            with contextlib.suppress(OSError):
-                stale.unlink()
+            stale.unlink()
     except OSError:
+        logging.getLogger(__name__).warning("No se pudo completar la limpieza de las vistas previas.")
         return
 
 

@@ -116,7 +116,7 @@ function observeDiagnostics(contents) {
     if (consoleLog.length > CONSOLE_KEEP) consoleLog.shift();
   });
   contents.debugger.on('message', (_event, method, params) => noteNetwork(log, method, params));
-  ensureDebugger(contents).catch(() => {});
+  ensureDebugger(contents).catch(() => console.warn('No se pudo iniciar el diagnóstico del navegador.'));
 }
 
 function diagnosticMark(contents) {

@@ -1,3 +1,4 @@
+import { notifyFailure } from '../utils/notifyFailure';
 import { _invoke } from './core';
 
 export const spreadsheetApi = {
@@ -45,7 +46,7 @@ export const spreadsheetApi = {
           sheets.push({ name: meta.name, rows });
         }
       } finally {
-        await _invoke('file_token_cleanup', { token: res.result_file_token }).catch(() => undefined);
+        await _invoke('file_token_cleanup', { token: res.result_file_token }).catch(() => notifyFailure('No se pudo retirar el archivo temporal de la hoja de cálculo.'));
       }
       return {
         workbookName: res.workbookName,

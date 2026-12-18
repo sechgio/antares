@@ -5,12 +5,19 @@ const path = require('node:path');
 
 const TERMINAL_CALL_STATUSES = new Set(['done', 'denied', 'failed', 'interrupted']);
 
-function _readJson(file, fallback) {
+function readLegacyRecords(file, initial, valid) {
+  let data;
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return fallback;
+    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    if (err.code === 'ENOENT') return initial;
+    throw new Error('No se pudo importar el historial anterior. Comprueba los archivos de conversaciones y aprobaciones.');
   }
+  if (!data || typeof data !== 'object' || Array.isArray(data) !== Array.isArray(initial) ||
+      !Object.values(data).every(valid)) {
+    throw new Error('No se pudo importar el historial anterior. Formato desconocido.');
+  }
+  return data;
 }
 
 const API_BY_STYLE = { anthropic_messages: 'anthropic-messages', openai_responses: 'openai-responses' };
@@ -20,13 +27,8 @@ function _apiFor(style) {
 }
 
 function _resolveStyle(provider) {
-  try {
-    const catalog = JSON.parse(fs.readFileSync(
-      path.join(__dirname, '..', 'shared', 'ai-providers-catalog.json'), 'utf8'));
-    return (((catalog.providers || {})[provider] || {}).chat || {}).style || 'openai_chat';
-  } catch {
-    return 'openai_chat';
-  }
+  const catalog = require('../shared/ai-providers-catalog.json');
+  return catalog.providers[provider]?.chat?.style || 'openai_chat';
 }
 
 function _assistantMessage(msg, session, ts) {
@@ -102,14 +104,14 @@ function _entryFor(msg, session, deniedCalls) {
 async function importLegacySessions(runtime, sourceDir) {
   const { dir, ctx } = runtime;
   const source = sourceDir || dir;
-  const sessionsJson = _readJson(path.join(source, 'sessions.json'), {});
-  const approvals = _readJson(path.join(source, 'approvals.json'), {});
+  const sessionsJson = readLegacyRecords(path.join(source, 'sessions.json'), {}, (item) => item?.id);
+  const approvals = readLegacyRecords(path.join(source, 'approvals.json'), {}, (item) => item?.status);
   const deniedCalls = new Set(
     Object.values(approvals)
       .filter((a) => a && a.status === 'pending')
       .map((a) => a.call_id),
   );
-  const legacy = Object.values(sessionsJson).filter((s) => s && s.id);
+  const legacy = Object.values(sessionsJson);
   if (!legacy.length) return { imported: 0, skipped: 0 };
   legacy.sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
 
@@ -129,8 +131,7 @@ async function _importSession(runtime, sourceDir, legacySession, deniedCalls, ct
   if (!record && sessions[legacySession.id]) record = sessions[legacySession.id];
 
   const messagesPath = path.join(sourceDir, 'messages', `${legacySession.id}.json`);
-  const messages = _readJson(messagesPath, []);
-  if (!Array.isArray(messages)) return false;
+  const messages = readLegacyRecords(messagesPath, [], (item) => item?.role);
 
   if (!record) {
     const conv = await harness.createConversation({
@@ -159,7 +160,7 @@ async function _importSession(runtime, sourceDir, legacySession, deniedCalls, ct
   if (!record.import || record.import.done >= messages.length) return false;
 
   const conv = await harness.conversation(record.conversationId, ctx);
-  if (!conv) return false;
+  if (!conv) throw new Error('No se encontró la conversación donde importar el historial.');
   for (let i = record.import.done; i < messages.length; i++) {
     const entry = _entryFor(messages[i], record, deniedCalls);
     if (entry) {

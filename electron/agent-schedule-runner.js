@@ -437,7 +437,7 @@ function nudgeHandoff(id) {
       const child = (await sessions())[id];
       if (child?.delegation.status === 'working') await (await conversation(id)).waitForIdle(ctx());
       if (timer && !stopping && shared.state === state) await collectDelegations(state, id);
-    } catch {}
+    } catch { console.warn('No se pudo recoger el resultado de la delegación.'); }
   });
 }
 const tickIntervalMs = () => Math.max(10, Number.parseInt(process.env.ANTARES_AGENT_TICK_MS || '', 10) || 1000);
@@ -455,7 +455,7 @@ function start() {
   require('./agent-file-watcher').reset?.();
   require('./agent-file-watcher')
     .syncWatchers()
-    .catch(() => {});
+    .catch(() => console.warn('No se pudieron actualizar los observadores de archivos.'));
   require('./agent-external-triggers').start();
 }
 

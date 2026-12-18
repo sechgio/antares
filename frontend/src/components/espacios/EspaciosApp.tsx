@@ -44,7 +44,6 @@ import {
   ESPACIOS_FOCUS_EVENT,
 } from './utils/focusTarget';
 import { readEspaciosPrefs, writeEspaciosPrefs } from './utils/sessionPrefs';
-import { fallbackBoardColumns } from './utils/statusConfig';
 import {
   clampSidebarWidth,
   ESPACIOS_SIDEBAR_DEFAULT_WIDTH,
@@ -55,6 +54,17 @@ import {
 } from './utils/sidebarWidth';
 import Button from '@/components/ui/Button';
 import { errorMessage } from '@/utils/errors';
+
+function useTaskCounts(tasks: Tarea[]) {
+  const byProject = useRef(new Map<string, Record<string, number>>());
+  useEffect(function rememberCounts() {
+    if (!tasks.length) return;
+    const counts: Record<string, number> = Object.create(null);
+    for (const task of tasks) counts[task.status] = (counts[task.status] ?? 0) + 1;
+    byProject.current.set(tasks[0].proyecto_id, counts);
+  }, [tasks]);
+  return byProject.current;
+}
 
 type CreateModal = 'espacio' | 'proyecto' | null;
 
@@ -185,6 +195,7 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
     () => filterTareas(sync.tareas, filters, sync.boardColumns),
     [sync.tareas, filters, sync.boardColumns],
   );
+  const taskCounts = useTaskCounts(filteredTareas);
   const taskStats = useMemo(
     () => computeTaskStats(sync.tareas, sync.boardColumns),
     [sync.tareas, sync.boardColumns],
@@ -224,7 +235,7 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
   const openMyTask = useCallback((tarea: MyTask) => {
     setEditingTarea(tarea);
     editingTareaIdRef.current = tarea.id;
-    setEditingColumns(fallbackBoardColumns(tarea.proyecto_id));
+    setEditingColumns([]);
     setCreateStartDate(null);
     setCreateDueDate(null);
     setCreateStatus(null);
@@ -941,7 +952,12 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
                     onAction={sync.activeEspacioId ? () => setCreateModal('proyecto') : undefined}
                   />
                 ) : sync.tareasLoading && sync.tareas.length === 0 ? (
-                  <TareasLoadingSkeleton view={activeView} />
+                  <TareasLoadingSkeleton
+                    view={activeView}
+                    columns={sync.boardColumns}
+                    showClosed={filters.showClosed}
+                    counts={taskCounts.get(sync.activeProyecto.id)}
+                  />
                 ) : sync.tareasError && sync.tareas.length === 0 ? null : filtersHideAll ? (
                   <EmptyState
                     icon={SearchX}
@@ -995,12 +1011,7 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
                   />
                 ) : activeView === 'calendar' ? (
                   <Suspense
-                    fallback={
-                      <div className="flex h-full flex-col items-center justify-center gap-3">
-                        <Loader2 className="h-6 w-6 animate-spin text-[var(--accent-text)]" />
-                        <p className="text-base text-[var(--text-muted)]">Cargando calendario...</p>
-                      </div>
-                    }
+                    fallback={<TareasLoadingSkeleton view="calendar" columns={sync.boardColumns} />}
                   >
                     <CalendarView
                       tareas={filteredTareas}

@@ -334,7 +334,7 @@ async function deferDelegations(state, children, err) {
         ctx(),
       );
       wakeWaiters();
-    } catch {}
+    } catch { console.warn('No se pudo notificar la entrega de la delegación.'); }
   }
   console.warn('[agent] delegation delivery failed:', message);
 }

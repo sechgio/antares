@@ -65,18 +65,12 @@ function refreshAutonomy(session, profile) {
   const mode = session.permission_mode || 'auto';
   const rules = { ...shared.globalRules, ...session.approval_rules };
   const markdown = autonomyDocument(mode, policyPreview(mode, shared.toolSpecs, rules), profile?.house_rules);
-  try {
-    saveAutonomyDocument(shared.state.dir, session, markdown);
-  } catch {
-  }
+  saveAutonomyDocument(shared.state.dir, session, markdown);
   return markdown;
 }
 
 function clearAutonomy(session) {
-  try {
-    removeAutonomyDocument(shared.state.dir, session);
-  } catch {
-  }
+  removeAutonomyDocument(shared.state.dir, session);
 }
 
 module.exports = { policyPreview, autonomyDocument, refreshAutonomy, clearAutonomy };

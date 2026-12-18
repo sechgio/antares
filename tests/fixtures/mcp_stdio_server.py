@@ -20,7 +20,7 @@ def serve() -> None:
             rpc_id = request["id"]
             arguments = request["params"]["arguments"]
             if arguments.get("tree"):
-                child = subprocess.Popen([sys.executable, __file__, "child"], stdout=subprocess.PIPE)
+                child = subprocess.Popen([sys.executable, "-S", __file__, "child"], stdout=subprocess.PIPE)
                 assert child.stdout is not None
                 with child.stdout:
                     child_pid, grandchild_pid = map(int, child.stdout.readline().split())
@@ -42,7 +42,7 @@ def serve() -> None:
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else None
     if mode == "child":
-        grandchild = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], stdout=subprocess.DEVNULL)
+        grandchild = subprocess.Popen([sys.executable, "-S", "-c", "import time; time.sleep(120)"], stdout=subprocess.DEVNULL)
         print(os.getpid(), grandchild.pid, flush=True)
         grandchild.wait()
     elif mode is None:

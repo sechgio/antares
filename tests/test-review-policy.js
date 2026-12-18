@@ -886,8 +886,8 @@ async function testCommentTruncation() {
 
   assert(audit.shouldPublishReport('sha1', 'sha1'), 'el head no avanzó: se publica');
   assert(!audit.shouldPublishReport('sha1', 'sha2'), 'el head avanzó: no se publica un informe obsoleto');
-  assert(audit.shouldPublishReport('', 'sha2'), 'sin sha auditado se publica (falla abierta)');
-  assert(audit.shouldPublishReport('sha1', ''), 'sin poder comprobar se publica (falla abierta)');
+  assert(!audit.shouldPublishReport('', 'sha2'), 'sin revisión auditada se bloquea la publicación');
+  assert(!audit.shouldPublishReport('sha1', ''), 'sin poder comprobar la revisión se bloquea la publicación');
 }
 
 async function testCommentPagination() {

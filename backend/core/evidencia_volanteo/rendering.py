@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import contextlib
 import logging
 from datetime import datetime
 from io import BytesIO
@@ -24,7 +23,6 @@ from backend.utils.image_data import (
     build_image_uris,
     contain_fit_cm,
     prepare_logos,
-    valid_image_bytes,
 )
 from backend.utils.pdf_html import write_pdf_sanitized
 
@@ -282,24 +280,20 @@ def render_docx(
 
     image_bytes: dict[str, bytes] = {}
     for filename, b64 in images.items():
-        with contextlib.suppress(Exception):
-            image_bytes[filename] = base64.b64decode(b64, validate=True)
+        image_bytes[filename] = base64.b64decode(b64, validate=True)
     for filename, raw_path in (image_paths or {}).items():
         path = Path(raw_path)
-        if path.is_file() and filename not in image_bytes:
-            with contextlib.suppress(Exception):
-                image_bytes[filename] = path.read_bytes()
+        if filename not in image_bytes:
+            image_bytes[filename] = path.read_bytes()
 
     logo_left_bytes: bytes | None = None
     logo_right_bytes: bytes | None = None
     left_b64 = logos.get("left")
     if left_b64:
-        with contextlib.suppress(Exception):
-            logo_left_bytes = base64.b64decode(left_b64, validate=True)
+        logo_left_bytes = base64.b64decode(left_b64, validate=True)
     right_b64 = logos.get("right")
     if right_b64:
-        with contextlib.suppress(Exception):
-            logo_right_bytes = base64.b64decode(right_b64, validate=True)
+        logo_right_bytes = base64.b64decode(right_b64, validate=True)
 
     logo_left_dims = (
         contain_fit_cm(logo_left_bytes, LOGO_MAX_WIDTH_CM, LOGO_MAX_HEIGHT_CM)
@@ -465,7 +459,7 @@ def render_docx(
                 _set_cell_frame(cell)
                 slot_filename = slot_map.get(position)
                 content = image_bytes.get(slot_filename or "")
-                if slot_filename and content and valid_image_bytes(content):
+                if slot_filename and content is not None:
                     run = cell.paragraphs[0].add_run()
                     run.add_picture(
                         BytesIO(content),

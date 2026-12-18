@@ -7,6 +7,7 @@ import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Button from '../ui/Button';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
 import Input from '../ui/Input';
+import { writeClipboard } from './CopyButton';
 
 const VIEWS: { value: TranscriptView; label: string; hint: string }[] = [
   { value: 'normal', label: 'Normal', hint: 'Mensajes y archivos' },
@@ -47,7 +48,7 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
   onView: (view: TranscriptView) => void;
   onRename: (title: string) => Promise<void>;
   onDelete: () => void;
-  onCopied: () => void;
+  onCopied: (success: boolean) => void;
   onIncognito?: (incognito: boolean) => Promise<void>;
   onSearchMessages?: () => void;
   onSaveSecret?: () => void;
@@ -113,7 +114,8 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
                 className={ITEM}
                 disabled={!messages.length}
                 onClick={() => {
-                  void navigator.clipboard?.writeText(conversationText(session.title || 'Conversación', messages)).then(onCopied).catch(() => {});
+                  void writeClipboard(conversationText(session.title || 'Conversación', messages))
+                    .then(() => onCopied(true), () => onCopied(false));
                   close();
                 }}
               >

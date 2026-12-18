@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../utils/notifyFailure';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Circle, Loader2, Minus, MousePointer2, Pencil, Square, Type, X } from 'lucide-react';
@@ -94,7 +95,7 @@ export default function BrowserAnnotator({ source, onPick, onSubmit, onClose }: 
   useEffect(() => {
     if (pages[index]) return undefined;
     let alive = true;
-    void source.page(index).then((next) => { if (alive) setPages((prev) => ({ ...prev, [index]: next })); }).catch(() => {});
+    void source.page(index).then((next) => { if (alive) setPages((prev) => ({ ...prev, [index]: next })); }).catch(() => notifyFailure('No se pudo cargar la página para anotarla.'));
     return () => { alive = false; };
   }, [index, pages, source]);
 
@@ -160,7 +161,10 @@ export default function BrowserAnnotator({ source, onPick, onSubmit, onClose }: 
   });
 
   const pick = async (at: Point) => {
-    const info = await onPick?.(at.x / width, at.y / height).catch(() => null);
+    const info = await onPick?.(at.x / width, at.y / height).catch(() => {
+      console.warn('No se pudo identificar el elemento de la página.');
+      return null;
+    });
     if (!info) return;
     setMarks((prev) => prev.some((mark) => mark.kind === 'pick' && mark.info.selector === info.selector) ? prev : [...prev, {
       kind: 'pick', color: PICK_COLOR, width: 2, info, n: prev.filter((mark) => mark.kind === 'pick').length + 1, ...area(info),
@@ -177,7 +181,10 @@ export default function BrowserAnnotator({ source, onPick, onSubmit, onClose }: 
       while (state.next) {
         const next = state.next;
         state.next = null;
-        const info = await onPick(next.x / width, next.y / height).catch(() => null);
+        const info = await onPick(next.x / width, next.y / height).catch(() => {
+      console.warn('No se pudo identificar el elemento de la página.');
+      return null;
+    });
         if (!state.left) setHover(info ? area(info) : null);
       }
       state.busy = false;

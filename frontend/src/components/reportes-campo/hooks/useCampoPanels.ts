@@ -120,12 +120,12 @@ export function useCampoPanels(config: ReportTypeConfig): CampoPanelsHookResult 
             clearTimeout(timer);
             saveTimersRef.current.delete(id);
         }
-    }, []);
+    }, [addToast]);
 
     const persistPanelNow = useCallback((panel: CampoPanel, type: ReportTypeConfig['id']) => {
         void savePanel(panelToStored(panel, type)).then(() => {
             dirtyIdsRef.current.delete(panel.id);
-        }, () => {});
+        }, () => addToast({ type: 'error', message: 'No se pudo guardar el panel del informe.' }));
     }, []);
 
     const flushPendingSaves = useCallback((type: ReportTypeConfig['id'] = reportTypeRef.current) => {

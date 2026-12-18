@@ -108,6 +108,7 @@ function isPetMascotEnabled(): boolean {
   try {
     return localStorage.getItem('petdex_enabled') === 'true';
   } catch {
+    console.warn('No se pudo consultar la preferencia de Petdex.');
     return false;
   }
 }
@@ -271,7 +272,7 @@ function AppContent() {
               errorMessage(err, 'No se pudo ejecutar la función'),
               err instanceof Error && err.name === 'AgentEffectUncertainError',
             )
-            .catch(() => {});
+            .catch(() => addToast({ type: 'error', message: 'No se pudo entregar el resultado al agente.' }));
         }
         return;
       }
@@ -295,9 +296,12 @@ function AppContent() {
   useEffect(() => {
     if (import.meta.env.MODE === 'test') return;
     const run = () => {
+      void api.formatosList().catch(() => reportFrontendError({
+        kind: 'app_error', view: 'formatos', name: 'CatalogPreloadError',
+      }));
       void import('./components/ubicaciones/useUbicacionesApiKeys')
         .then((m) => m.migratePlaintextApiKeys())
-        .catch(() => {});
+        .catch(() => addToast({ type: 'error', message: 'No se pudieron migrar las claves de mapas.' }));
     };
     const ric = window.requestIdleCallback?.bind(window);
     if (ric) {
@@ -306,7 +310,7 @@ function AppContent() {
     }
     const t = window.setTimeout(run, 2000);
     return () => window.clearTimeout(t);
-  }, []);
+  }, [addToast]);
 
   useEffect(() => {
     const sync = () => setPetEnabled(isPetMascotEnabled());

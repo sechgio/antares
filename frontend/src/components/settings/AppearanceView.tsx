@@ -190,6 +190,7 @@ export default function AppearanceView() {
     try {
       backendTheme = await api.getTheme();
     } catch {
+      addToast({ type: 'error', message: 'No se pudo consultar el tema guardado.' });
     }
 
     const initialTheme = cachedTheme || backendTheme || DEFAULT_THEME;

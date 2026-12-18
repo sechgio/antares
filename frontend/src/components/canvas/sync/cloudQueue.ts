@@ -1,7 +1,7 @@
 import type { CanvasDocument } from '../types';
 import { recordPendingCanvasDelete, recordPendingCanvasPush } from './pendingCloudOperations';
 
-export function queueCanvasCloudPush(
+export async function queueCanvasCloudPush(
   doc: CanvasDocument,
   options?: { forceResurrect?: boolean },
 ): Promise<void> {

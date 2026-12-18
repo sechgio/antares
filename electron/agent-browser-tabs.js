@@ -220,7 +220,7 @@ function notify(reason) {
   try {
     const win = require('./window-manager').getMainWindow();
     if (alive(win)) win.webContents.send('ipc-notify', 'agent.browser', { ...state(), reason });
-  } catch {}
+  } catch { console.warn('No se pudo notificar el estado del navegador.'); }
 }
 
 function noteUserInput(tab) {
@@ -280,7 +280,7 @@ function ensureTab(id) {
   tab.parent = null;
   const contents = tab.view.webContents;
   contents.setWindowOpenHandler(({ url }) => {
-    if (permitted(url, tab.sessionId)) setImmediate(() => contents.loadURL(url).catch(() => {}));
+    if (permitted(url, tab.sessionId)) setImmediate(() => contents.loadURL(url).catch(() => console.warn('No se pudo abrir el enlace de la ventana emergente.')));
     return { action: 'deny' };
   });
   contents.on('will-navigate', (event, url) => {
@@ -490,7 +490,7 @@ function detachEngine() {
   engineLink = null;
   engineShutdown = ready.then(
     (link) => link.close(),
-    () => {},
+    () => console.warn('Falló el inicio del motor que se intentó desconectar.'),
   );
 }
 
@@ -577,7 +577,7 @@ async function openExternal(tab) {
   const opened = await link.openTab({
     allow: requestAllowed,
     onPopup: (url) => {
-      if (contents && permitted(url)) contents.loadURL(url).catch(() => {});
+      if (contents && permitted(url)) contents.loadURL(url).catch(() => console.warn('No se pudo cargar la dirección solicitada.'));
     },
   });
   if (!externalOpeningIsCurrent(tab, sessionId, pending)) {
@@ -669,9 +669,9 @@ async function navigate(action, url, id = activeTab) {
     return state();
   }
   const contents = current(id);
-  if (action === 'back' && contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack();
-  else if (action === 'forward' && contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward();
-  else if (action === 'reload') contents.reload();
+  if (action === 'back' && contents.navigationHistory.canGoBack()) await contents.navigationHistory.goBack();
+  else if (action === 'forward' && contents.navigationHistory.canGoForward()) await contents.navigationHistory.goForward();
+  else if (action === 'reload') await contents.reload();
   return state();
 }
 
@@ -760,7 +760,7 @@ async function assertInteraction(input) {
       page.page_url === input.expected.page_url &&
       page.page_time_origin === input.expected.page_time_origin;
     sameControl = page.page_control_epoch === input.expected.page_control_epoch;
-  } catch {}
+  } catch { console.warn('No se pudo verificar el control de la página. Se descartó la operación.'); }
   const control = controlIsHeld(agent);
   const remaining = busyRemaining(agent);
   const changed = !samePage || controlReturned(control, sameControl);
@@ -845,7 +845,7 @@ async function inspect(x, y, id = activeTab) {
 
 function reloadPreview(scope) {
   const contents = tabContents(agentSurface(scope));
-  if (contents && preview.owns(contents.getURL(), false, scope)) contents.reload();
+  if (contents && preview.owns(contents.getURL(), false, scope)) Promise.resolve(contents.reload()).catch(() => console.warn('No se pudo recargar la vista previa.'));
 }
 
 function close() {
@@ -855,10 +855,9 @@ function close() {
   }
   closePartitions();
   if (engineLink) {
-    engineLink.ready.then(
-      (link) => link.close(),
-      () => {},
-    );
+    engineLink.ready
+      .then((link) => link.close())
+      .catch(() => console.warn('No se pudo cerrar el navegador del agente.'));
   }
   engineLink = null;
   engineChoice = null;

@@ -3,6 +3,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from backend.utils.secondary_errors import report_secondary_failure
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 if hasattr(sys.stdin, "reconfigure"):
@@ -452,8 +454,7 @@ def main() -> None:
         while True:
             if _shutdown_requested:
                 logger.info("Shutdown signal received, exiting...")
-                from contextlib import suppress
-                with suppress(Exception):
+                with report_secondary_failure("No se pudo enviar el aviso de apagado.", Exception):
                     send_notification("backend.shutdown", {"reason": "signal"})
                 break
 

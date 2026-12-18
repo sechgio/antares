@@ -58,7 +58,7 @@ export function getPluginOrder(): TitleBarPluginId[] {
   let stored: unknown = sessionOrder;
   try {
     stored = JSON.parse(localStorage.getItem(ORDER_STORAGE_KEY) ?? 'null') ?? sessionOrder;
-  } catch {}
+  } catch { console.warn('No se pudo leer el orden de las extensiones.'); }
   const next = normalizeOrder(Array.isArray(stored) ? stored : []);
   if (!orderSnapshot || orderSnapshot.length !== next.length || orderSnapshot.some((id, i) => id !== next[i])) {
     orderSnapshot = next;

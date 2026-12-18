@@ -1,21 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AgentSession } from '../../api/agentApi';
 import type { SidebarPrefs } from './SidebarItemMenu';
+import { useToast } from '../../hooks/useToast';
+import { readProgress } from './readProgress';
 
 const KEY = 'antares.agent.threadReads.v1';
 type Reads = Record<string, number>;
 
-function readTimestamps(): Reads | null {
+function readTimestamps() {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return null;
-    const value = JSON.parse(raw);
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    return Object.fromEntries(
-      Object.entries(value).filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
-    );
+    return { reads: readProgress(KEY), failed: false };
   } catch {
-    return null;
+    return { reads: null, failed: true };
   }
 }
 
@@ -37,7 +33,12 @@ function acknowledge(previous: Reads | null, chats: AgentSession[]) {
 }
 
 export function useThreadReads(sessions: AgentSession[], reading: string, prefs: SidebarPrefs, showHidden: boolean) {
-  const [reads, setReads] = useState(readTimestamps);
+  const { addToast } = useToast();
+  const [initial] = useState(readTimestamps);
+  const [reads, setReads] = useState(initial.reads);
+  useEffect(() => {
+    if (initial.failed) addToast({ message: 'No se pudieron leer los marcadores de los hilos.', type: 'error' });
+  }, [initial, addToast]);
   useEffect(() => {
     if (!sessions.length) return;
     const current = sessions.filter((chat) => chat.id === reading);
@@ -53,11 +54,13 @@ export function useThreadReads(sessions: AgentSession[], reading: string, prefs:
     return () => document.removeEventListener('visibilitychange', update);
   }, [sessions, reading]);
   useEffect(() => {
-    if (!reads) return;
+    if (!reads || initial.failed) return;
     try {
       localStorage.setItem(KEY, JSON.stringify(reads));
-    } catch {}
-  }, [reads]);
+    } catch {
+      addToast({ message: 'No se pudieron guardar los marcadores de los hilos.', type: 'error' });
+    }
+  }, [reads, initial, addToast]);
 
   const unread = useMemo(() => {
     const ids = new Set(prefs.unread);

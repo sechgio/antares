@@ -51,6 +51,7 @@ export function safeJsonParse<T>(json: string, fallback: T): T {
   try {
     return JSON.parse(json) as T;
   } catch {
+    console.warn('Se encontró un registro de historial ilegible.');
     return fallback;
   }
 }

@@ -8,7 +8,9 @@ const { listeners } = vi.hoisted(() => ({ listeners: [] as ((method: string, par
 vi.mock('../../api', () => ({
   onNotify: (listener: (method: string, params?: unknown) => void) => {
     listeners.push(listener);
-    return () => {};
+    return () => {
+      listeners.splice(listeners.indexOf(listener), 1);
+    };
   },
 }));
 
@@ -60,6 +62,19 @@ it('lee la petición del agente y los fallos por falta de conexión', () => {
   expect(
     readConnectionRequest(call({ result: JSON.stringify({ connection_request: { provider: '../x' } }) })),
   ).toBeNull();
+});
+
+it('retira la confirmación si falla la consulta y permite reintentar', async () => {
+  const providers = vi.spyOn(connectionsApi, 'connectionsProviders')
+    .mockResolvedValue({ providers: [notion(true)], categories: [] });
+  render(<AgentConnectionRequestCard request={{ provider: 'notion' }} onOpen={vi.fn()} onContinue={vi.fn()} />);
+  expect(await screen.findByRole('button', { name: 'Continuar' })).toBeEnabled();
+  providers.mockRejectedValueOnce(new Error('IPC'));
+  act(() => listeners.forEach((listener) => listener('connections.changed', { provider: 'notion' })));
+  expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo comprobar');
+  expect(screen.queryByRole('button', { name: 'Continuar' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+  expect(await screen.findByRole('button', { name: 'Continuar' })).toBeEnabled();
 });
 
 it('abre Complementos para conectar y, ya conectada, pide continuar una sola vez', async () => {

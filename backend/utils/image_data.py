@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import contextlib
 from io import BytesIO
 from pathlib import Path
 
@@ -16,28 +15,15 @@ _IMAGE_MIME_TYPES = {
 }
 
 
-def _detect_mime_from_b64_sample(b64_string: str, default_mime: str) -> str:
-    sample = b64_string[:24]
-    sample += "=" * ((4 - len(sample) % 4) % 4)
-    header = base64.b64decode(sample, validate=True)
-    if header.startswith(b"\xff\xd8"):
-        return "image/jpeg"
-    if header.startswith(b"\x89PNG"):
-        return "image/png"
-    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
-        return "image/webp"
-    return default_mime
-
-
 def data_uri_from_bytes(content: bytes, default_mime: str = "image/png") -> str:
-    mime = default_mime
     try:
         from PIL import Image
 
         with Image.open(BytesIO(content)) as image:
             mime = _IMAGE_MIME_TYPES.get(image.format or "", default_mime)
-    except Exception:
-        pass
+            image.verify()
+    except Exception as exc:
+        raise ValueError("No se pudo leer la imagen") from exc
     encoded = base64.b64encode(content).decode("ascii")
     return f"data:{mime};base64,{encoded}"
 
@@ -63,11 +49,7 @@ def decode_b64_payload(content_b64: str) -> bytes:
 
 
 def data_uri_from_b64(b64_string: str, default_mime: str = "image/png") -> str:
-    b64_clean = _strip_data_uri_prefix(b64_string)
-    mime = default_mime
-    with contextlib.suppress(Exception):
-        mime = _detect_mime_from_b64_sample(b64_clean, default_mime)
-    return f"data:{mime};base64,{b64_clean}"
+    return data_uri_from_bytes(decode_b64_payload(b64_string), default_mime)
 
 
 def valid_image_bytes(content: bytes) -> bool:
@@ -93,8 +75,8 @@ def valid_b64_image(b64_string: str) -> bool:
 def prepare_logos(logos: dict[str, str | None]) -> tuple[str | None, str | None]:
     left_raw = logos.get("left")
     right_raw = logos.get("right")
-    left = data_uri_from_b64(left_raw) if left_raw and valid_b64_image(left_raw) else None
-    right = data_uri_from_b64(right_raw) if right_raw and valid_b64_image(right_raw) else None
+    left = data_uri_from_b64(left_raw) if left_raw else None
+    right = data_uri_from_b64(right_raw) if right_raw else None
     return left, right
 
 
@@ -104,14 +86,9 @@ def build_image_uris(
 ) -> dict[str, str]:
     image_uris: dict[str, str] = {}
     for filename, raw_path in (image_paths or {}).items():
-        path = Path(raw_path)
-        if path.is_file():
-            with contextlib.suppress(Exception):
-                content = path.read_bytes()
-                if valid_image_bytes(content):
-                    image_uris[filename] = data_uri_from_bytes(content)
+        image_uris[filename] = data_uri_from_bytes(Path(raw_path).read_bytes())
     for filename, b64_string in images.items():
-        if filename not in image_uris and valid_b64_image(b64_string):
+        if filename not in image_uris:
             image_uris[filename] = data_uri_from_b64(b64_string)
     return image_uris
 
@@ -122,9 +99,9 @@ def contain_fit_cm(content: bytes, max_width_cm: float, max_height_cm: float) ->
 
         with Image.open(BytesIO(content)) as image:
             width_px, height_px = image.size
-    except Exception:
-        return max_width_cm, max_height_cm
+    except Exception as exc:
+        raise ValueError("No se pudo determinar el tamaño de la imagen") from exc
     if width_px <= 0 or height_px <= 0:
-        return max_width_cm, max_height_cm
+        raise ValueError("Las dimensiones de la imagen no son válidas")
     scale = min(max_width_cm / width_px, max_height_cm / height_px)
     return width_px * scale, height_px * scale

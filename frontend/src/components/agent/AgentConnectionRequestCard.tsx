@@ -76,32 +76,49 @@ export function AgentConnectionRequestCard({
   const [spec, setSpec] = useState<ConnectionProviderSpec | null>(null);
   const [continued, setContinued] = useState(false);
   const [renewed, setRenewed] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
-    const load = () =>
-      void connectionsApi
-        .connectionsProviders()
-        .then((res) => {
-          if (alive) setSpec(res.providers.find((p) => p.id === request.provider) ?? null);
-        })
-        .catch(() => {});
-    load();
+    let latest = 0;
+    const load = async () => {
+      const id = ++latest;
+      try {
+        const res = await connectionsApi.connectionsProviders();
+        if (!alive || latest !== id) return;
+        setSpec(res.providers.find((p) => p.id === request.provider) ?? null);
+        setFailed(false);
+      } catch {
+        if (alive && latest === id) setFailed(true);
+      }
+    };
+    void load();
     const off = onNotify((method, params) => {
       if (method !== 'connections.changed' || !params || typeof params !== 'object') return;
       if ('provider' in params && params.provider && params.provider !== request.provider) return;
       if ('provider' in params && params.provider === request.provider && 'connected' in params && params.connected === true) {
         setRenewed(true);
       }
-      load();
+      void load();
     });
     return () => {
       alive = false;
       off();
     };
-  }, [request.provider]);
+  }, [request.provider, attempt]);
 
   const label = spec?.label ?? request.label ?? request.provider;
+  if (failed) {
+    return (
+      <section role="alert">
+        No se pudo comprobar la conexión con {label}.{' '}
+        <button type="button" className={CATALOG_PILL} onClick={() => setAttempt((count) => count + 1)}>
+          Reintentar
+        </button>
+      </section>
+    );
+  }
   const connected = spec?.connected === true && (!request.reauthorize || renewed);
   const waiting = spec?.state === 'connecting';
   const continueTask = () => {

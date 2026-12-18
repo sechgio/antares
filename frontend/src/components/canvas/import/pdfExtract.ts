@@ -156,6 +156,7 @@ async function encodeRgbaPng(data: Uint8Array, width: number, height: number): P
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
     return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
   } catch {
+    console.warn('No se pudo extraer una imagen del PDF.');
     return null;
   }
 }
@@ -170,6 +171,7 @@ async function resolvePdfImage(page: unknown, reference: unknown): Promise<unkno
     const direct = (get as (id: unknown) => unknown)(imageId);
     if (direct) return direct;
   } catch {
+    console.warn('No se pudo acceder a una imagen del PDF directamente.');
   }
   if (imageId === undefined) return reference;
   return new Promise((resolve) => {

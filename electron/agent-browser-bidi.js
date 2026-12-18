@@ -40,6 +40,7 @@ function bidiTransport(socket) {
     try {
       message = JSON.parse(String(event.data));
     } catch {
+      console.warn('Se recibió un mensaje inválido del navegador Firefox.');
       return;
     }
     const call = message.id !== undefined ? pending.get(message.id) : null;
@@ -127,6 +128,19 @@ async function createBidiContents(
   let attached = false;
   let nodeSeq = 0;
   const call = (method, params) => transport.send(method, params);
+  async function traverse(delta) {
+    page.index += delta;
+    page.traversing += 1;
+    try {
+      await call('browsingContext.traverseHistory', { context, delta });
+    } catch (error) {
+      if (page.traversing > 0) {
+        page.traversing -= 1;
+        page.index -= delta;
+      }
+      throw error;
+    }
+  }
   const evaluate = async (code, { sandbox, gesture } = {}) =>
     unwrap(
       await call('script.evaluate', {
@@ -145,7 +159,7 @@ async function createBidiContents(
           contents.emit('page-title-updated', {}, title);
         }
       })
-      .catch(() => {});
+      .catch(() => console.warn('No se pudo actualizar el título de la pestaña.'));
   const recordNavigation = (url) => {
     if (page.traversing > 0) {
       page.traversing -= 1;
@@ -311,22 +325,18 @@ async function createBidiContents(
       return done;
     },
     reload() {
-      call('browsingContext.reload', { context }).catch(() => {});
+      return call('browsingContext.reload', { context });
     },
     navigationHistory: {
       canGoBack: () => page.index > 0,
       canGoForward: () => page.index < page.history.length - 1,
       goBack() {
         if (page.index <= 0) return;
-        page.index -= 1;
-        page.traversing += 1;
-        call('browsingContext.traverseHistory', { context, delta: -1 }).catch(() => {});
+        return traverse(-1);
       },
       goForward() {
         if (page.index >= page.history.length - 1) return;
-        page.index += 1;
-        page.traversing += 1;
-        call('browsingContext.traverseHistory', { context, delta: 1 }).catch(() => {});
+        return traverse(1);
       },
     },
     async capturePage() {
@@ -338,7 +348,7 @@ async function createBidiContents(
       return imageFromBuffer(Buffer.from(String(shot.data || ''), 'base64'));
     },
     close() {
-      call('browsingContext.close', { context }).catch(() => {});
+      call('browsingContext.close', { context }).catch(() => console.warn('Firefox no confirmó el cierre de la pestaña.'));
     },
     debugger: Object.assign(debuggerEvents, {
       isAttached: () => attached,

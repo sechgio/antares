@@ -80,6 +80,36 @@ def test_store_round_trip_keeps_newer_files_listed(tmp_path: Path) -> None:
     assert store.get(created["id"]) is None
 
 
+@pytest.mark.parametrize("raw", ["{", "[]", "null"])
+def test_unreadable_canvas_cannot_be_overwritten(tmp_path, raw):
+    store = DesignCanvasStore(tmp_path)
+    created = store.create_empty("Nuevo")
+    path = tmp_path / f"{created['id']}.json"
+    path.write_text(raw, encoding="utf-8")
+    with pytest.raises(ValueError, match="lienzo"):
+        store.save(created)
+    assert path.read_text(encoding="utf-8") == raw
+    with pytest.raises(ValueError, match="lienzo"):
+        DesignCanvasStore(tmp_path).list_canvases()
+
+
+def test_failed_history_purge_keeps_the_trash_entry_for_retry(tmp_path, monkeypatch):
+    store = DesignCanvasStore(tmp_path)
+    doc = store.create_empty("Nuevo")
+    store.update(doc["id"], lambda draft: draft.update(title="Editado"), "cambio")
+    assert store.history(doc["id"])
+    assert store.delete(doc["id"])
+
+    def fail(*args, **kwargs):
+        raise PermissionError("locked")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("shutil.rmtree", fail)
+        with pytest.raises(PermissionError, match="locked"):
+            store.purge_deleted(doc["id"])
+    assert DesignCanvasStore(tmp_path).purge_deleted(doc["id"])
+
+
 def test_canvas_handlers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store = DesignCanvasStore(tmp_path)
     monkeypatch.setattr(design_handlers.design_canvas_module, "get_canvas_store", lambda: store)

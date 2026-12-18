@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../../../../utils/notifyFailure';
 import { registerImageBlob, releaseImageBlob } from '../../../utils/imageBlobStore';
 import { fileToDataUrl } from '../../../../../utils/pdfAssets';
 import { ImageObjectControls, SectionHeader } from '../shared';
@@ -27,7 +28,7 @@ export default function ImageSection({ layer, onChange, setVar, setVarLive, onCo
                     releaseImageBlob(previous);
                     onChange({ ...layer, value: dataUrl });
                   })
-                  .catch(() => {});
+                  .catch(() => notifyFailure('No se pudo leer la imagen seleccionada.'));
               });
           }}
         />

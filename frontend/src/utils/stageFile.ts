@@ -1,3 +1,4 @@
+import { notifyFailure } from './notifyFailure';
 import { reportFrontendError } from './observability';
 import { errorMessage } from '@/utils/errors';
 
@@ -43,7 +44,7 @@ export async function stageFileForIpc(file: File): Promise<string | null> {
     if (stagedToken && api.fileStagedAbort) {
       try {
         await api.fileStagedAbort(stagedToken);
-      } catch {}
+      } catch { notifyFailure('No se pudo cancelar la carga temporal del archivo.'); }
     }
     reportFrontendError({
       kind: 'storage_error',

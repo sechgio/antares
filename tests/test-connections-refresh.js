@@ -36,6 +36,7 @@ function session(backend, extra = {}, overrides = {}) {
       return backend(method, params);
     } },
     './app-log': { appendLogEvent: () => {} },
+    './bundled-oauth': require('../electron/bundled-oauth'),
     './connections-mcp-auth': mcpAuth,
     ...overrides,
   };
@@ -174,6 +175,8 @@ async function main() {
   const none = session(async () => ({ tokens: fresh }), { process: { env: {}, resourcesPath: path.join(resources, 'falta') } });
   none.stored.delete('connections/demo-oauth-config.json');
   assert.equal((await none.api.getStatus('demo')).state, 'unconfigured');
+  fs.writeFileSync(path.join(resources, 'oauth-clients.json'), '{');
+  assert.throws(() => publicApp.api.loadOAuthConfig('demo'), /configuración OAuth/);
   fs.rmSync(resources, { recursive: true, force: true });
   console.log('[PASS] La app OAuth pública evita pedir Client ID sin reemplazar la configuración propia.');
 

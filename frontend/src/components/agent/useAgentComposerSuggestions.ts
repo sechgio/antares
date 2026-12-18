@@ -146,11 +146,13 @@ export function useAgentComposerSuggestions({
       .then((res) => {
         if (alive) setMcpServers(res.servers);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (alive) addToast({ type: 'error', message: 'No se pudieron consultar los servidores MCP.' });
+      });
     return () => {
       alive = false;
     };
-  }, [mentionsOpen]);
+  }, [mentionsOpen, addToast]);
   const skillsRequested = useRef(false);
   useEffect(() => {
     if (!skillsOpen && skillsRequested.current) return;

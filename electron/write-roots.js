@@ -46,7 +46,7 @@ function _isUnderStandardUserDir(dir) {
         if (stdRoot && isPathInside(stdRoot, resolvedDir)) return true;
       }
     }
-  } catch {}
+  } catch { console.warn('No se pudo comprobar el directorio de escritura. Se denegó el acceso.'); }
   return false;
 }
 

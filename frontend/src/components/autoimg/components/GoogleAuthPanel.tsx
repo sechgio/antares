@@ -49,23 +49,22 @@ export default function GoogleAuthPanel({ onAuthChange, onSheetLinked, initialCo
       setSavedClientIdMasked(status.client_id_masked || '');
       if (status.configured) setEditingOAuth(false);
     } catch {
-      setOauthConfigured(false);
-      setSavedClientIdMasked('');
+      setError('No se pudo consultar la configuración de Google.');
     }
   }, []);
 
   const refreshStatus = useCallback(async () => {
     try {
       const status = await api.autoimgSheetsAuthStatus();
+      if ('unreachable' in status && status.unreachable) {
+        setError('No se pudo verificar la conexión con Google. Se muestra la última cuenta guardada.');
+      }
       setConnected(status.authenticated);
       setEmail(status.email || '');
       onAuthChange?.(status.authenticated);
       return status.authenticated;
     } catch {
-      setConnected(false);
-      setEmail('');
-      onAuthChange?.(false);
-      return false;
+      setError('No se pudo comprobar la conexión con Google.');
     }
   }, [onAuthChange]);
 
@@ -78,6 +77,7 @@ export default function GoogleAuthPanel({ onAuthChange, onSheetLinked, initialCo
         if (config.linked) onSheetLinked?.();
       }
     } catch {
+      setError('No se pudo restaurar la hoja de Google Sheets.');
     }
   }, [onSheetLinked]);
 
@@ -138,21 +138,28 @@ export default function GoogleAuthPanel({ onAuthChange, onSheetLinked, initialCo
     }
   };
 
-  const handleCancelAuth = async () => {
+  const finishAuth = async (action: () => Promise<void>, failure: string) => {
     setLoading(true);
+    setError('');
     try {
-      await api.autoimgSheetsAuthCancel();
+      await action();
+    } catch {
+      setError(failure);
     } finally {
-      setAwaitingAuth(false);
-      setAuthUrl('');
       setLoading(false);
     }
   };
 
-  const handleDisconnect = async () => {
-    setLoading(true);
+  const handleCancelAuth = () => finishAuth(async () => {
+    await api.autoimgSheetsAuthCancel();
+    setAwaitingAuth(false);
+    setAuthUrl('');
+  }, 'No se pudo cancelar la conexión con Google.');
+
+  const handleDisconnect = () => finishAuth(async () => {
     try {
       await api.autoimgSheetsAuthRevoke();
+    } finally {
       setEmail('');
       setSheetId('');
       setSheetName('');
@@ -160,10 +167,8 @@ export default function GoogleAuthPanel({ onAuthChange, onSheetLinked, initialCo
       setAuthUrl('');
       setAwaitingAuth(false);
       await refreshStatus();
-    } finally {
-      setLoading(false);
     }
-  };
+  }, 'No se pudo confirmar la revocación de acceso. Revisa los permisos en tu cuenta de Google.');
 
   const resolvedSheetId = parseSheetId(sheetId);
 

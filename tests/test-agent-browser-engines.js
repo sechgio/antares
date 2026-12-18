@@ -139,7 +139,7 @@ async function transportTest() {
   assert(closed === 'cerrado' && after === 'cerrado', 'al cerrarse rechaza lo pendiente y lo que se envíe después');
 }
 
-function fakeBrowser({ failStart = false } = {}) {
+function fakeBrowser({ failStart = false, rejectCommand = () => false } = {}) {
   const commands = [];
   const child = new EventEmitter();
   const toBrowser = new PassThrough();
@@ -165,7 +165,7 @@ function fakeBrowser({ failStart = false } = {}) {
       const message = JSON.parse(buffer.slice(0, end));
       buffer = buffer.slice(end + 1);
       commands.push(message);
-      if (failStart && message.method === 'Target.setDiscoverTargets') {
+      if ((failStart && message.method === 'Target.setDiscoverTargets') || rejectCommand(message)) {
         reply({ id: message.id, error: { message: 'perfil ocupado' } });
         continue;
       }
@@ -364,6 +364,23 @@ async function launchTest() {
       destroyed && contents.isDestroyed() && exited === 1 && afterExit === 'ENGINE_CLOSED',
       'si el usuario cierra el navegador la pestaña se destruye y se avisa al agente',
     );
+
+    const blocked = fakeBrowser({ rejectCommand: (cmd) => cmd.method === 'Browser.setPermission' });
+    await require('node:assert/strict').rejects(launch('chrome', { profileRoot, engines, spawn: () => blocked.child }));
+    assert(blocked.child.killed, 'no se inicia un navegador que no aplica las restricciones de permisos');
+    const restricted = fakeBrowser({
+      rejectCommand: (cmd) => cmd.method === 'Page.reload' || (cmd.sessionId === 'C' && cmd.method === 'Fetch.enable'),
+    });
+    const isolated = await launch('chrome', { profileRoot, engines, spawn: () => restricted.child });
+    const tab = await isolated.openTab({ allow: () => false, onPopup: () => {} });
+    await require('node:assert/strict').rejects(tab.reload(), /perfil ocupado/);
+    restricted.event('Target.attachedToTarget', { sessionId: 'C', targetInfo: { type: 'iframe' } }, 'S1');
+    await tick();
+    await tick();
+    assert(restricted.commands.some((cmd) => cmd.method === 'Target.closeTarget') &&
+      !restricted.commands.some((cmd) => cmd.method === 'Runtime.runIfWaitingForDebugger'),
+    'un marco sin protección permanece en pausa y se cierra la pestaña');
+    restricted.child.emit('exit', 0);
 
     const busy = fakeBrowser({ failStart: true });
     let startError = null;

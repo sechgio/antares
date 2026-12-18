@@ -51,6 +51,7 @@ from backend.core.ubicaciones.consolidator import (
     create_consolidated_writer,
 )
 from backend.handlers.common import with_locale
+from backend.utils.secondary_errors import report_secondary_failure
 
 logger = logging.getLogger(__name__)
 
@@ -363,7 +364,7 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
                 ok = True
                 return (True, tmp_name)
             except Exception:
-                with contextlib.suppress(OSError):
+                with report_secondary_failure("No se pudo limpiar el archivo temporal de la exportación."):
                     os.remove(tmp_name)
                 raise
         except Exception:
@@ -416,7 +417,7 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
                     else:
                         generados += 1
                     finally:
-                        with contextlib.suppress(OSError):
+                        with report_secondary_failure("No se pudo retirar una página temporal de la exportación."):
                             os.remove(page_path)
                 else:
                     generados += 1

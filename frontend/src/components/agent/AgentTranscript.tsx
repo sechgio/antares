@@ -250,7 +250,7 @@ export function AgentTranscript({
   const showsContent = transcriptReady(loadingMessages, changingSession, messages.length);
   const firstShown = useFirstShownTurn(sessionId, transcript, showsContent);
   const maybeLoadOlder = useAutoLoadOlder(transcript, firstShown);
-  const dividerTurn = useUnreadDivider(sessionId, transcript, firstShown);
+  const { dividerTurn, progressFailed } = useUnreadDivider(sessionId, transcript, firstShown);
 
   const recipients = assignableProfiles(session, profiles);
   const actions = useRef<TurnActions>({ selectSession, onReviewProfile, onOpenProfile, onContinue });
@@ -281,6 +281,7 @@ export function AgentTranscript({
   }, [showsContent, sessionId, listRef]);
   return (
     <OpenUiEditHistory.Provider value={editHistoryFor(loaded, earlier?.messages, messages)}>
+      {progressFailed && <p role="alert">No se pudo actualizar la última lectura de este chat.</p>}
       {session && earlier && (
         <div className="agent-return-latest mx-auto flex w-full justify-end px-4">
           <Button size="sm" variant="ghost" onClick={jumpToEnd}>

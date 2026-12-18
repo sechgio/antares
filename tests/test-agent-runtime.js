@@ -293,6 +293,8 @@ function makeBridge() {
             }
           : { modules, unknown, ambiguous: [] };
       }
+      case 'agent_internal_shell_jobs_cancel_session':
+        return { cancelled: 0 };
       case 'agent_internal_grants_revoke':
         state.revoked.push(params.session_id);
         return { revoked: 1 };
@@ -325,6 +327,17 @@ async function waitFor(predicate, timeoutMs = 10000) {
 
 async function waitIdle(sessionId, timeoutMs = 15000) {
   return waitFor(async () => !(await runtime.handlers.agent_turn_status({ session_id: sessionId })).running, timeoutMs);
+}
+
+async function withTurnClock(run) {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const clock = setInterval(() => mock.timers.tick(100), 5);
+  try {
+    await run();
+  } finally {
+    clearInterval(clock);
+    mock.timers.reset();
+  }
 }
 
 async function testStalledRead() {
@@ -951,6 +964,13 @@ async function main() {
       payload?.tools.map((tool) => tool.function.name).join() === active.name && payload.max_completion_tokens === 512,
       'el adaptador ignora el esquema retirado al calcular el contexto y la salida de una petición que sí cabe',
     );
+    const long = { messages: [{ role: 'user', content: 'x'.repeat(20000), timestamp: 1 }] };
+    await adapter.streamSimple(fixture, long, options).result();
+    assert(payload.max_completion_tokens === 512, 'en 8k una entrada de 5k deja espacio para responder');
+    await adapter.streamSimple(fixture, long, { ...options, maxTokens: 17 }).result();
+    assert(payload.max_completion_tokens === 17, 'la reserva respeta un límite explícito menor');
+    await adapter.stream(fixture, long, { ...options, maxTokens: 1 }).result();
+    assert(payload.max_completion_tokens === 1, 'el transporte directo conserva la salida explícita de un token');
     const oversized = await adapter.streamSimple(fixture, { messages: messages.slice(0, 2) }, options).result();
     assert(oversized.errorMessage?.includes('context_length_exceeded'), 'la guarda sigue bloqueando un esquema activo demasiado grande');
     const noOutputRoom = await adapter.streamSimple(fixture, { messages }, {
@@ -5351,10 +5371,11 @@ async function main() {
     assert(pendingAfter.length === 1, 'la aprobación sigue pendiente tras reabrir');
     assert(state.dispatchLog.length === 0, 'nada se ejecutó solo al reabrir');
     await runtime.handlers.agent_approve({ approval_id: 'ap-legacy' });
-    await sleep(600);
-    const { messages: afterApprove } = await runtime.handlers.agent_messages_list({ session_id: 'legacy-1' });
-    const result = afterApprove.find((m) => m.role === 'tool_result' && m.tool_use_id === 'call-1');
-    assert(result && result.content.includes('"ok":true'), 'aprobación recuperada ejecuta el efecto una vez');
+    const recovered = await waitFor(async () => {
+      const { messages } = await runtime.handlers.agent_messages_list({ session_id: 'legacy-1' });
+      return messages.find((m) => m.role === 'tool_result' && m.tool_use_id === 'call-1')?.content.includes('"ok":true');
+    });
+    assert(recovered, 'aprobación recuperada ejecuta el efecto una vez');
     assert(
       state.dispatchLog.filter((id) => id === 'call-1').length === 1,
       'dispatch de la aprobación recuperada deduplicado',
@@ -7112,12 +7133,14 @@ async function main() {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     if (scenario.gated)
       await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
-    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'insiste' });
-    assert(await waitIdle(session.id), `el turno de ${scenario.label} termina`);
+    await withTurnClock(async () => {
+      await runtime.handlers.agent_message_send({ session_id: session.id, content: 'insiste' });
+      assert(await waitIdle(session.id), `el turno de ${scenario.label} termina`);
+    });
     assert(probes === scenario.expected, `${scenario.label}: solo se ejecutan los intentos seguros`);
     if (scenario.replay_safe && !scenario.gated && !scenario.uncertain) {
       assert(
-        attempts.slice(1).every((time, index) => time - attempts[index] >= 1100),
+        attempts.slice(1).every((time, index) => time - attempts[index] >= 1200),
         'una nueva llamada respeta retry_after_ms del error recuperable anterior',
       );
     }
@@ -7663,25 +7686,6 @@ async function main() {
   }
 
   {
-    const { bridge, state } = makeBridge();
-    await openFaux(
-      [fauxAssistantMessage([fauxToolCall('db_clear', {})], { stopReason: 'toolUse' }), fauxAssistantMessage('hecho')],
-      bridge,
-    );
-    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
-    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'espera mi aprobación' });
-    assert(await waitFor(() => state.approvals.size === 1), 'la aprobación queda pendiente');
-    await sleep(3100);
-    const [approval] = state.approvals.values();
-    const waiters = runtime._internal.shared.decisionWaiters.get(approval.id);
-    assert(waiters && waiters.size === 1, 'una aprobación larga conserva una sola espera activa');
-    await runtime.handlers.agent_approve({ approval_id: approval.id });
-    assert(await waitIdle(session.id), 'la aprobación larga termina tras la decisión');
-    assert(!runtime._internal.shared.decisionWaiters.has(approval.id), 'la decisión libera su espera y su listener');
-    await runtime.shutdown();
-  }
-
-  {
     const { bridge } = makeBridge();
     let started = false;
     let release;
@@ -8082,8 +8086,7 @@ async function main() {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 
-  {
-    const decision = 'cancel';
+  for (const decision of ['approve', 'cancel']) {
     const { bridge, state } = makeBridge();
     let checks = 0;
     const approvalBridge = async (method, params) => {
@@ -8098,20 +8101,28 @@ async function main() {
       approvalBridge,
     );
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
-    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'espera mi decisión' });
-    assert(await waitFor(() => checks >= 2), `${decision}: la aprobación atraviesa varios sondeos`);
-    const [approval] = state.approvals.values();
-    assert(
-      runtime._internal.shared.decisionWaiters.get(approval.id)?.size === 1,
-      `${decision}: solo queda viva la espera actual de aprobación`,
-    );
-    await runtime.handlers.agent_turn_cancel({ session_id: session.id });
-    assert(await waitIdle(session.id), `${decision}: la decisión cierra el turno`);
-    assert(
-      !runtime._internal.shared.decisionWaiters.has(approval.id),
-      `${decision}: no quedan esperas de aprobación residuales`,
-    );
-    assert(state.dispatches.length === 0, `${decision}: respeta la decisión sin repetir el efecto`);
+    await withTurnClock(async () => {
+      await runtime.handlers.agent_message_send({ session_id: session.id, content: 'espera mi decisión' });
+      const started = Date.now();
+      assert(await waitFor(() => checks >= 2 && Date.now() - started >= 3100),
+        `${decision}: la aprobación atraviesa varios sondeos`);
+      assert(state.approvals.size === 1 && state.dispatchLog.length === 0, 'la aprobación queda pendiente');
+      const [approval] = state.approvals.values();
+      assert(
+        runtime._internal.shared.decisionWaiters.get(approval.id)?.size === 1,
+        `${decision}: solo queda viva la espera actual de aprobación`,
+      );
+      if (decision === 'approve') await runtime.handlers.agent_approve({ approval_id: approval.id });
+      else await runtime.handlers.agent_turn_cancel({ session_id: session.id });
+      assert(await waitIdle(session.id), `${decision}: la decisión cierra el turno`);
+      assert(
+        !runtime._internal.shared.decisionWaiters.has(approval.id),
+        `${decision}: no quedan esperas de aprobación residuales`,
+      );
+      const expected = decision === 'approve' ? 1 : 0;
+      assert(state.dispatches.length === expected && state.dispatchLog.length === expected,
+        `${decision}: respeta la decisión sin repetir el efecto`);
+    });
     await runtime.shutdown();
   }
 
@@ -8483,6 +8494,17 @@ for line in sys.stdin:
         (await api.streamSimple({ baseUrl: 'https://api.x.ai.example.com/v1' }, {}, routing)) === few,
       'la clave automática respeta la política, las claves del llamador y el origen de xAI',
     );
+    const glm = { api: 'openai-completions', id: 'zai-org/GLM-5.3-Flash', baseUrl: 'https://api.river.ai/v1' };
+    const internal = { antaresRequest: { kind: 'compaction' } };
+    sent.push(few, few, few, few, { ...few, reasoning_effort: 'high' });
+    const summary = await api.streamSimple(glm, {}, internal);
+    const flush = await api.streamSimple(glm, {}, { antaresRequest: { kind: 'memory_flush' } });
+    assert(summary.reasoning_effort === 'low' && flush.reasoning_effort === 'low',
+      'GLM en River reserva salida para el resumen y la memoria');
+    assert((await api.streamSimple(glm, {}, {})) === few &&
+      (await api.streamSimple({ ...glm, baseUrl: 'https://api.river.ai.example.com/v1' }, {}, internal)) === few &&
+      (await api.streamSimple(glm, {}, internal)).reasoning_effort === 'high',
+      'la compactación conserva el esfuerzo explícito y no altera otros proveedores ni la conversación');
     const { withCacheTelemetry } = require('../electron/agent-cache-telemetry');
     const appLog = require('../electron/app-log');
     const prefixLogs = [];

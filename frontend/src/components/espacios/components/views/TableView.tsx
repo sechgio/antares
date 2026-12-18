@@ -1,7 +1,7 @@
 import { Plus, Table2 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { List } from 'react-window';
-import EmptyState from '../EmptyState';
+import EmptyState, { isEmptyAfterLoad } from '../EmptyState';
 import type { BoardColumn, Tarea, TareaStatus, TeamMember } from '../../types';
 import { isOverdue } from '../../utils/filters';
 import { memberName } from '../../utils/members';
@@ -14,6 +14,7 @@ import { ESPACIOS_VIRTUALIZE_THRESHOLD, TABLE_ROW_HEIGHT } from './virtualizeCon
 import Button from '@/components/ui/Button';
 
 interface TableViewProps {
+  loadingRows?: React.ReactNode;
   tareas: Tarea[];
   members: TeamMember[];
   columns?: BoardColumn[];
@@ -31,6 +32,7 @@ type SortKey = 'title' | 'assignee' | 'status' | 'due_date' | 'priority';
 type SortDir = 'asc' | 'desc';
 
 export default function TableView({
+  loadingRows,
   tareas,
   members,
   columns = [],
@@ -173,7 +175,7 @@ export default function TableView({
     [sorted, members, columns, selectedIds, selectable, onToggleSelect, onStatusChange, onComplete, onEdit, onDelete],
   );
 
-  if (tareas.length === 0) {
+  if (isEmptyAfterLoad(tareas.length, Boolean(loadingRows))) {
     return (
       <EmptyState
         icon={Table2}
@@ -252,6 +254,7 @@ export default function TableView({
             </tr>
           </thead>
           <tbody>
+            {loadingRows}
             {sorted.map((tarea, index) => {
               const overdue = isOverdue(tarea, columns);
               const done = columnIsDone(columns, tarea.status);

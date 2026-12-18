@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { currentTurn, finalAssistant, stepsOf, usageOf, traceUsage, traceMetrics, grantInputs, inputsUnchanged, isolateElectron, launchElectron, exitElectron, observeRequests, mockResponses, summarizeRuns, summaryLines, traceLine, withTaskTools } = require('./lib/agent-eval-support');
+const { currentTurn, finalAssistant, stepsOf, toolTrace, usageOf, traceUsage, traceMetrics, grantInputs, inputsUnchanged, isolateElectron, launchElectron, exitElectron, observeRequests, mockResponses, summarizeRuns, summaryLines, traceLine, withTaskTools } = require('./lib/agent-eval-support');
 
 const ROOT = path.resolve(__dirname, '..');
 const { sendAndWait } = require('./lib/agent-eval-polling');
@@ -14,12 +14,12 @@ const { sendAndWait } = require('./lib/agent-eval-polling');
 const DEFAULT_OUT_DIR = path.join(ROOT, 'benchmarks', 'agent-eval');
 const ANSWER_MAX_CHARS = 4_000;
 
-const FIXTURES = path.join(ROOT, 'tests', 'fixtures', 'agent-eval');
+const { FIXTURES, hasGrader, validateCatalog } = require('./lib/agent-eval-tasks');
 const TASKS = require('../tests/fixtures/agent-eval/scenarios');
-const LEGACY_TASKS = [
-  ...require('../tests/fixtures/agent-eval/legacy.json'),
-  require('../tests/fixtures/agent-eval/excel-pilot').sequential,
-];
+const LEGACY_TASKS = require('../tests/fixtures/agent-eval/legacy.json');
+const { sequential } = require('../tests/fixtures/agent-eval/excel-pilot');
+const SCENARIOS = [...TASKS, sequential];
+const CATALOG = [...SCENARIOS, ...LEGACY_TASKS];
 const MOCK_MIN_SUCCESS = 1;
 
 function parseArgs(argv) {
@@ -66,7 +66,7 @@ function parseArgs(argv) {
 function usage() {
   return (
     'Uso: node scripts/agent-eval.js [--electron] (--mock | --provider openai [--model m]) [--label L] [--out DIR] ' +
-    `[--tasks id,...] [--timeout SEG] [--dry-run]\nTareas disponibles: ${[...TASKS, ...LEGACY_TASKS].map((task) => task.id).join(', ')}`
+    `[--tasks id,...] [--timeout SEG] [--dry-run]\nTareas disponibles: ${CATALOG.map((task) => task.id).join(', ')}`
   );
 }
 
@@ -75,6 +75,7 @@ function gitInfo() {
     try {
       return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true }).trim();
     } catch {
+      console.warn('No se pudo registrar la revisión Git en la evaluación.');
       return null;
     }
   };
@@ -93,22 +94,19 @@ function stableSignature(call) {
   return call.name + ':' + JSON.stringify(call.params || {});
 }
 
+function lastPlan(messages) {
+  return messages.flatMap((message) => message.tool_calls || [])
+    .findLast((call) => call.name === 'task_plan' && call.status === 'done');
+}
+
 const ASSERTIONS = {
   plan(messages) {
-    return messages.some((message) => (message.tool_calls || []).some((call) => call.name === 'task_plan'));
+    return !!lastPlan(messages);
   },
   evidence_done(messages) {
-    const plans = [];
-    for (const message of messages) {
-      for (const call of message.tool_calls || []) {
-        if (call.name === 'task_plan' && call.status === 'done') plans.push(call);
-      }
-    }
-    if (!plans.length) return false;
-    const last = plans[plans.length - 1];
-    const steps = (last.params && last.params.steps) || [];
+    const steps = lastPlan(messages)?.params?.steps;
     return (
-      steps.length > 0 &&
+      Array.isArray(steps) && steps.length > 0 &&
       steps.every((step) => step?.status === 'done' &&
         (String(step.evidence || '').trim() || String(step.evidence_ref?.ref || '').trim()))
     );
@@ -137,33 +135,80 @@ const ASSERTIONS = {
   },
 };
 
+validateCatalog(SCENARIOS, LEGACY_TASKS, ASSERTIONS);
+
 function evaluateAssertions(task, messages) {
   return (task.expect || []).map((id) => ({
     id,
-    pass: typeof ASSERTIONS[id] === 'function' ? !!ASSERTIONS[id](messages) : false,
+    pass: Object.hasOwn(ASSERTIONS, id) && !!ASSERTIONS[id](messages),
   }));
 }
 
-function checkPilot(task, assertions, messages, answer, files, rounds, simulated) {
-  if (task.verify) assertions.push(...task.verify(messages, answer), { id: 'input_files_unchanged', pass: files === true });
-  if (simulated && task.mockMaxRounds) {
-    assertions.push({ id: 'model_round_budget', pass: rounds > 0 && rounds <= task.mockMaxRounds });
+function requiredResults(task, evidence) {
+  const results = [];
+  for (const message of evidence) {
+    if (message.role !== 'tool_result') continue;
+    if (task.requiredTools.includes(message.name)) {
+      results.push(message);
+    } else if (message.name === 'file_read' && task.requiredTools.includes('fs_read')) {
+      let file;
+      try {
+        file = JSON.parse(message.content);
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        console.warn('[agent-eval] file_read no devolvió JSON válido como evidencia de PDF.');
+        continue;
+      }
+      if (file?.kind !== 'pdf' || !Array.isArray(file.content)) continue;
+      const name = path.win32.basename(String(file.source?.path || ''));
+      if (task.seedFiles.some((input) => input.name === name && name.endsWith('.pdf'))) {
+        results.push({ name: 'fs_read', content: file.content.map((page) => page?.text).join('\n') });
+      }
+    }
   }
+  return results;
 }
 
-function checkScenario(task, assertions, steps, messages, visibleAnswer, approvals, files, routine) {
-  if (!task.answerContains && !task.answerMatches && !task.questionMatches) return;
+function gradeScenario(task, { steps, evidence, answer, approvals, files, routine, rounds, simulated, questions }) {
+  const assertions = evaluateAssertions(task, evidence);
   const add = (id, pass) => assertions.push({ id, pass });
-  add('required_tools', (task.requiredTools || []).every((name) => steps.some((step) => step.name === name && step.status === 'done')));
-  const toolResults = messages.filter((message) => message.role === 'tool_result');
-  add('result_content', (task.resultContains || []).every((text) =>
-    toolResults.some((message) => String(message.content).includes(text))));
-  if (task.answerContains) add('answer_content', task.answerContains.every((text) => visibleAnswer.toLowerCase().includes(text)));
-  if (task.answerMatches) add('answer_values', task.answerMatches.every((pattern) => pattern.test(visibleAnswer.replaceAll('**', ''))));
-  add('expected_approvals', approvals === (task.approvals || 0));
-  if (task.approvals) add('denied', steps.some((step) => step.name === 'shell_run' && step.status === 'denied'));
-  add('workspace_unchanged', files === true);
+  if (task.requiredTools) {
+    const done = new Set(steps.filter((step) => step.status === 'done').map((step) => step.name));
+    const results = requiredResults(task, evidence);
+    for (const result of results) done.add(result.name);
+    add('required_tools', task.requiredTools.every((name) => done.has(name)));
+    if (task.resultContains) {
+      add('result_content', task.resultContains.every((text) =>
+        results.some((message) => String(message.content || '').includes(text))));
+    }
+  }
+  if (task.verify) {
+    const checks = task.verify(evidence, answer);
+    if (!Array.isArray(checks) || !checks.length || checks.some((item) => !item?.id || typeof item.pass !== 'boolean')) {
+      throw new Error(`agent-eval ${task.id} · verify debe devolver aserciones con id y pass booleano`);
+    }
+    assertions.push(...checks);
+  }
+  if (task.answer) {
+    const text = answer.replaceAll('**', '').replaceAll('`', '');
+    const { id, patterns, exclude } = task.answer;
+    add(id, !exclude?.test(text) && patterns.every((pattern) => pattern.test(text)));
+  }
+  if (task.questionMatches) {
+    const prompts = questions.flatMap((item) => item.questions);
+    add('required_question', prompts.length === 1 && task.questionMatches.test(prompts[0]?.prompt || ''));
+  }
+  if (hasGrader(task)) {
+    add('expected_approvals', approvals === (task.approvals ?? 0));
+    add(task.attachFiles ? 'input_files_unchanged' : 'workspace_unchanged', files === true);
+  }
+  if (task.approvals) {
+    const attempts = steps.filter((step) => step.name === 'shell_run');
+    add('denied', attempts.length === task.approvals && attempts.every((step) => step.status === 'denied'));
+  }
   if (task.routine) add('routine_outcome', routine === task.routine);
+  if (simulated && task.mockMaxRounds) add('model_round_budget', rounds > 0 && rounds <= task.mockMaxRounds);
+  return assertions;
 }
 
 function traceOf(task, {
@@ -171,15 +216,11 @@ function traceOf(task, {
   rounds, approvalWaitMs = 0, uncachedTokens, costUsd, simulated, requestUsage, questions = [],
 }) {
   const answer = finalAssistant(messages, startedAt - 2_000);
-  const steps = stepsOf(messages);
+  const { steps, evidence } = toolTrace(messages);
   const visibleAnswer = (answer && String(answer.content || '').trim()) || '';
-  const assertions = evaluateAssertions(task, messages);
-  checkPilot(task, assertions, messages, visibleAnswer, files, rounds, simulated);
-  checkScenario(task, assertions, steps, messages, visibleAnswer, approvals, files, routine);
-  if (task.questionMatches) {
-    const prompts = questions.flatMap((item) => item.questions).map((question) => question.prompt);
-    assertions.push({ id: 'required_question', pass: prompts.length === 1 && task.questionMatches.test(prompts[0]) });
-  }
+  const assertions = gradeScenario(task, {
+    steps, evidence, answer: visibleAnswer, approvals, files, routine, rounds, simulated, questions,
+  });
   const visible = currentTurn(messages, startedAt - 2_000).map((message) => message.content?.trim()).filter(Boolean);
   const wordCount = (text) => (text.match(/[\p{L}\p{N}]+/gu) || []).length;
   const assertionsPassed = assertions.filter((item) => item.pass).length;
@@ -221,7 +262,7 @@ async function runTask(handlers, task, { provider, model, workspace, timeoutMs, 
       title: task.title || `eval:${task.id}`,
     });
     let sessionId = session.id;
-    if (task.answerContains || task.answerMatches || task.questionMatches || task.verify)
+    if (hasGrader(task))
       await handlers.agent_session_incognito_set({ id: sessionId, incognito: true });
     const inputs = new Map();
     for (const file of task.seedFiles) {
@@ -278,7 +319,7 @@ async function main() {
     );
   }
   const tasks = args.tasks
-    ? args.tasks.map((id) => [...TASKS, ...LEGACY_TASKS].find((task) => task.id === id && (!args.mock || task.mock)))
+    ? args.tasks.map((id) => CATALOG.find((task) => task.id === id && (!args.mock || task.mock)))
     : TASKS;
   if (!tasks.length || tasks.some((task) => !task)) throw new Error(`Tarea no disponible: ${args.tasks?.join(',')}\n${usage()}`);
   let current;
@@ -307,7 +348,7 @@ async function main() {
       const spawner = require('../electron/backend-spawner');
       killPython = spawner.killPython;
       void spawner.startPythonBackend(true);
-      if (!(await spawner.waitForReady(90_000).catch(() => false))) {
+      if (!(await spawner.waitForReady(90_000))) {
         throw new Error('El backend local no pudo iniciarse; revisa sus logs.');
       }
     }
@@ -409,4 +450,4 @@ async function run(args) {
   }
   await main();
 }
-module.exports = { TASKS, parseArgs, finalAssistant, stepsOf, traceOf, usageOf, evaluateAssertions, ASSERTIONS, sendAndWait };
+module.exports = { TASKS, SCENARIOS, LEGACY_TASKS, parseArgs, finalAssistant, stepsOf, traceOf, usageOf, evaluateAssertions, ASSERTIONS, sendAndWait };

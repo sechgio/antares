@@ -1,16 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createTarea, fetchTareas, updateTarea } from '../api/espaciosApi';
+import { createTarea, fetchBoardColumns, fetchTareas, updateTarea } from '../api/espaciosApi';
 import type { TareaPriority } from '../types';
 
-const { query, from } = vi.hoisted(() => {
+const { query, from, rpc } = vi.hoisted(() => {
   const query = {
     select: vi.fn(), eq: vi.fn(), order: vi.fn(), insert: vi.fn(),
     update: vi.fn(), single: vi.fn(), maybeSingle: vi.fn(), range: vi.fn(),
   };
-  return { query, from: vi.fn() };
+  return { query, from: vi.fn(), rpc: vi.fn() };
 });
 
-vi.mock('../../../lib/supabase', () => ({ supabase: { from } }));
+vi.mock('../../../lib/supabase', () => ({ supabase: { from, rpc } }));
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -25,6 +25,15 @@ beforeEach(() => {
     data: { id: 'task-1', status: 'in_progress', priority: 'urgent' }, error: null,
   });
   query.maybeSingle.mockResolvedValue({ data: { id: 'task-1', updated_at: 'new-version' }, error: null });
+});
+
+it('reports a failed or empty column seed and returns only confirmed rows on retry', async () => {
+  query.order.mockImplementation((key) => key === 'created_at' ? { data: [], error: null } : query);
+  rpc.mockResolvedValueOnce({ error: { message: 'sin permisos' } }).mockResolvedValue({ error: null });
+  await expect(fetchBoardColumns('p')).rejects.toThrow('sin permisos');
+  await expect(fetchBoardColumns('p')).rejects.toThrow(/columnas/);
+  query.order.mockReturnValueOnce(query).mockResolvedValueOnce({ data: [{ id: 'real' }], error: null });
+  expect(await fetchBoardColumns('p')).toEqual([{ id: 'real' }]);
 });
 
 describe('priority persistence', () => {

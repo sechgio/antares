@@ -35,7 +35,7 @@ import { HoverTooltip } from '@/components/ui/HoverTooltip';
 import { cn } from '@/lib/utils';
 import { TAB_DEFINITIONS, type TabId } from '../../navigation';
 import { useAuth } from '../../auth/AuthContext';
-import { useToast } from '../../hooks/useToast';
+import { useToastAction } from '../../hooks/useToastAction';
 import { useKeyboardShortcut } from '../../hooks/useKeyboardShortcut';
 import { useAnchoredPopover, type PopoverPosition } from '../../hooks/useAnchoredPopover';
 import Button from '@/components/ui/Button';
@@ -181,7 +181,7 @@ function useSidebarPanelTransition(expanded: boolean) {
 export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenSettings, children }: SidebarProps) {
   const { t } = useTranslation();
   const { user, signOut } = useAuth();
-  const { addToast } = useToast();
+  const toastAction = useToastAction();
   const [expanded, setExpanded] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [browsed, setBrowsed] = useState<{ tab: TabId; group: string } | null>(null);
@@ -230,12 +230,15 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
     account.close();
     setSigningOut(true);
     try {
-      await signOut();
-      addToast({ message: t('auth.signedOut'), type: 'success' });
+      await toastAction(signOut, {
+        success: t('auth.signedOut'),
+        error: 'No se pudo cerrar la sesión. Vuelve a intentarlo.',
+        rethrow: false,
+      });
     } finally {
       setSigningOut(false);
     }
-  }, [account, addToast, signOut, signingOut, t]);
+  }, [account, toastAction, signOut, signingOut, t]);
 
   const runFromMenu = (action: () => void) => {
     account.close();

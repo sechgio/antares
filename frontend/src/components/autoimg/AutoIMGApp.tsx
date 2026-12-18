@@ -108,13 +108,6 @@ export default function AutoIMGApp() {
     return trackedRequest;
   }, []);
 
-  const refreshFolders = useCallback(async () => {
-    try {
-      const res = await api.autoimgFoldersList(true);
-      setFolders(res.folders);
-    } catch {}
-  }, []);
-
   const refreshAfterFolderChange = useCallback(async (nextFolders?: AutoImgFolder[]) => {
     if (nextFolders) {
       setFolders(nextFolders);
@@ -123,28 +116,24 @@ export default function AutoIMGApp() {
         : current);
       return;
     }
-    await refreshFolders();
     try {
+      const res = await api.autoimgFoldersList(true);
+      setFolders(res.folders);
       setStatus(await api.autoimgStatus());
-    } catch {}
-  }, [refreshFolders]);
-
-  const refreshLogs = useCallback(async () => {
-    try {
-      const res = await api.autoimgLogsList(true);
-      setLogRows(res.values);
+      setGlobalError('');
     } catch {
-      setLogRows([]);
+      setGlobalError('No se pudieron actualizar las carpetas y su estado.');
     }
   }, []);
 
+  const refreshLogs = useCallback(async () => {
+    const res = await api.autoimgLogsList(true);
+    setLogRows(res.values);
+  }, []);
+
   const refreshArrastre = useCallback(async () => {
-    try {
-      const res = await api.autoimgArrastreList(true);
-      setArrastre(res.entries);
-    } catch {
-      setArrastre([]);
-    }
+    const res = await api.autoimgArrastreList(true);
+    setArrastre(res.entries);
   }, []);
 
   useEffect(() => {

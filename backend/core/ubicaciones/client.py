@@ -116,7 +116,7 @@ def _http_get(
                     "ubicaciones.http_error",
                     outcome="failed",
                     error_code=str(exc.code),
-                    message=f"HTTP GET {exc.code} failed for {_redact_url_for_log(url)}: {exc.reason}",
+                    message=f"HTTP GET {exc.code} failed for {_redact_url_for_log(url)}",
                 )
                 return None
             retry_after = 0.0
@@ -138,7 +138,7 @@ def _http_get(
                     logging.WARNING,
                     "ubicaciones.http_error",
                     outcome="timeout" if is_timeout else "failed",
-                    message=f"HTTP GET failed for {_redact_url_for_log(url)}: {type(exc).__name__}: {exc}",
+                    message=f"HTTP GET failed for {_redact_url_for_log(url)}: {type(exc).__name__}",
                 )
                 return None
             last_exc = exc
@@ -149,7 +149,7 @@ def _http_get(
                 logging.WARNING,
                 "ubicaciones.http_error",
                 outcome="failed",
-                message=f"HTTP GET failed for {_redact_url_for_log(url)}: {type(exc).__name__}: {exc}",
+                message=f"HTTP GET failed for {_redact_url_for_log(url)}: {type(exc).__name__}",
             )
             return None
         assert start is not None and deadline is not None
@@ -161,7 +161,7 @@ def _http_get(
                 logging.ERROR,
                 "ubicaciones.deadline_exceeded",
                 outcome="timeout",
-                message=f"HTTP GET deadline exceeded for {_redact_url_for_log(url)}: {type(last_exc).__name__}: {last_exc}",
+                message=f"HTTP GET deadline exceeded for {_redact_url_for_log(url)}: {type(last_exc).__name__}",
             )
             return None
         sleep_for = retry_after if retry_after > 0 else 0.0
@@ -216,24 +216,23 @@ def _fetch_xyz_tiles_map(
             url = url_template.format(z=zoom, x=tx_mod, y=ty, key=urllib.parse.quote(api_key or ""))
             tile_jobs.append((tx - tile_x0, ty - tile_y0, url))
 
-    def _download_tile(job: tuple[int, int, str]) -> tuple[int, int, Image.Image | None]:
+    def _download_tile(job: tuple[int, int, str]) -> tuple[int, int, Image.Image]:
         col, row, url = job
         tile_bytes = _http_get(url, headers)
         if not tile_bytes:
-            return col, row, None
+            raise RuntimeError("No se pudo descargar una sección del mapa.")
         try:
             with Image.open(BytesIO(tile_bytes)) as tile:
-                decoded = tile.convert("RGB")
-            return col, row, decoded
-        except Exception:
-            logger.debug("Tile decode failed for %s", _redact_url_for_log(url), exc_info=True)
-            return col, row, None
+                return col, row, tile.convert("RGB")
+        except OSError as exc:
+            raise ValueError("Una sección del mapa no es una imagen válida.") from exc
 
+    if not tile_jobs:
+        raise ValueError("Las coordenadas están fuera de la cobertura del mapa.")
     max_workers = min(_MAX_RENDER_WORKERS, max(len(tile_jobs), 1))
     with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="map-tile") as ex:
         for col, row, tile in ex.map(bind_context(_download_tile), tile_jobs):
-            if tile is not None:
-                canvas.paste(tile, (col * _OSM_TILE_SIZE, row * _OSM_TILE_SIZE))
+            canvas.paste(tile, (col * _OSM_TILE_SIZE, row * _OSM_TILE_SIZE))
 
     offset_x = round(left - tile_x0 * _OSM_TILE_SIZE)
     offset_y = round(top - tile_y0 * _OSM_TILE_SIZE)
@@ -253,13 +252,12 @@ def _fetch_google_static_map(lat: float, lon: float, width: int, height: int, zo
     url = _GOOGLE_STATIC_URL + params
     data = _http_get(url, {"User-Agent": _HTTP_USER_AGENT})
     if not data:
-        return Image.new("RGB", (width, height), (215, 215, 215))
+        raise RuntimeError("Google Static Maps no devolvió el mapa.")
     try:
         with Image.open(BytesIO(data)) as opened:
             return opened.convert("RGB")
-    except Exception:
-        logger.debug("Google Static Maps decode failed", exc_info=True)
-        return Image.new("RGB", (width, height), (215, 215, 215))
+    except OSError as exc:
+        raise ValueError("Google Static Maps no devolvió una imagen válida.") from exc
 
 
 def fetch_static_map(
@@ -273,32 +271,19 @@ def fetch_static_map(
     api_key: str | None = None,
 ) -> bytes:
     fetch_w, fetch_h = _cap_fetch_size(width, height)
-    try:
-        if provider == "google":
-            if not api_key:
-                logger.warning("Google Static Maps seleccionado pero falta llave API; usando fallback.")
-                return _fallback_map_bytes(fetch_w, fetch_h)
-            img = _fetch_google_static_map(lat, lon, fetch_w, fetch_h, zoom, api_key)
-        else:
-            url_template = _XYZ_PROVIDERS.get(provider)
-            if not url_template:
-                logger.warning("Proveedor desconocido %s; haciendo fallback a OSM.", provider)
-                url_template = _XYZ_PROVIDERS["osm"]
-
-            if provider != "osm" and not api_key:
-                logger.warning(
-                    "Proveedor %s requiere una llave API pero no se proporcionó. La petición de mapa probablemente fallará.",
-                    provider,
-                )
-
-            img = _fetch_xyz_tiles_map(lat, lon, fetch_w, fetch_h, zoom, url_template, api_key or "")
-        img = img.resize((fetch_w, fetch_h), Image.Resampling.LANCZOS) if img.size != (fetch_w, fetch_h) else img
-        buf = BytesIO()
-        img.save(buf, format="PNG")
-        return buf.getvalue()
-    except Exception:
-        logger.exception("fetch_static_map falló para %s,%s; usando placeholder", lat, lon)
-        return _fallback_map_bytes(fetch_w, fetch_h)
+    if provider != "google" and provider not in _XYZ_PROVIDERS:
+        raise ValueError("Proveedor de mapas desconocido.")
+    if provider != "osm" and not api_key:
+        raise ValueError("Falta la clave API del proveedor de mapas seleccionado.")
+    if provider == "google":
+        img = _fetch_google_static_map(lat, lon, fetch_w, fetch_h, zoom, api_key or "")
+    else:
+        img = _fetch_xyz_tiles_map(lat, lon, fetch_w, fetch_h, zoom, _XYZ_PROVIDERS[provider], api_key or "")
+    if img.size != (fetch_w, fetch_h):
+        img = img.resize((fetch_w, fetch_h), Image.Resampling.LANCZOS)
+    buf = BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
 
 
 def _is_na(value: Any) -> bool:

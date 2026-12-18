@@ -37,7 +37,7 @@ export function readImageAsDataUrl(
   if (reader) {
     try {
       reader.abort();
-    } catch {}
+    } catch { console.warn('No se pudo interrumpir la lectura de la imagen.'); }
   }
   reader = new FileReader();
   imageReaders[slotKey] = reader;
@@ -53,7 +53,7 @@ export function abortAllImageReaders(): void {
   for (const key of Object.keys(imageReaders)) {
     try {
       imageReaders[key]?.abort();
-    } catch {}
+    } catch { console.warn('No se pudo interrumpir una lectura anterior.'); }
     imageReaders[key] = null;
   }
 }

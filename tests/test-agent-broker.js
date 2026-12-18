@@ -5,7 +5,7 @@ const path = require('node:path');
 const { assert, finish } = require('./helpers/harness');
 const runtime = require('../electron/agent-runtime');
 const toolDispatch = require('../electron/agent-tool-dispatch');
-const { ctx } = require('../electron/agent-shared');
+const { ctx, shared } = require('../electron/agent-shared');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -122,6 +122,7 @@ function makeBridge() {
         return { result: params.result };
       }
       case 'agent_internal_effects':
+        if (state.receiptsError) throw state.receiptsError;
         return { dispatches: state.dispatches.filter((d) => d.session_id === params.session_id)
           .map(({ result, ...rest }) => rest) };
       case 'agent_internal_effect_undo':
@@ -169,6 +170,21 @@ async function main() {
       'las reglas por canal se guardan en la conversación');
     assert(saved.audit && saved.audit.some((entry) => entry.scope === 'session' && entry.channel === 'files'),
       'la sesión registra la auditoría de sus reglas');
+    const registry = require('../electron/agent-provider-registry');
+    const ensure = registry.ensureProvider;
+    const log = console.error;
+    const errors = [];
+    try {
+      registry.ensureProvider = async () => { throw new Error('dato privado'); };
+      console.error = (...args) => errors.push(args.join(' '));
+      const offline = await runtime.handlers.agent_sessions_list({});
+      assert(offline.sessions.some((item) => item.id === session.id), 'sin proveedor se conservan los chats locales');
+      assert(errors.some((msg) => msg.includes('niveles de razonamiento')) && !errors.join('').includes('dato privado'),
+        'se informa del fallo de sincronización sin exponer el error privado');
+    } finally {
+      registry.ensureProvider = ensure;
+      console.error = log;
+    }
     const listed = await runtime.handlers.agent_sessions_list({});
     assert(listed.sessions.find((item) => item.id === session.id).approval_rules.files === 'allow',
       'la lista pública de conversaciones conserva las reglas');
@@ -225,6 +241,11 @@ async function main() {
       'la aprobación automática conserva su fuente rule');
     assert(state.dispatches.length === 1 && state.dispatches[0].approval_source === 'rule',
       'el dispatch registra que la acción la permitió una regla');
+    state.receiptsError = new Error('No se pudieron consultar los recibos');
+    await require('node:assert/strict').rejects(
+      runtime.handlers.agent_messages_list({ session_id: session.id }), /consultar los recibos/,
+    );
+    delete state.receiptsError;
     const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
     const call = listed.messages.flatMap((message) => message.tool_calls || []).find((item) => item.name === 'fs_write');
     assert(call && call.channel === 'files' && call.approval_source === 'rule',
@@ -238,6 +259,18 @@ async function main() {
       const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
       return messages.some((message) => /deshizo/.test(String(message.content)) && /archivo\.txt/.test(String(message.content)));
     }), 'el Undo avisa al agente de que el archivo ya no conserva lo escrito');
+    const harness = shared.state.harness;
+    const original = harness.conversation;
+    try {
+      harness.conversation = async () => null;
+      await require('node:assert/strict').rejects(
+        runtime.handlers.agent_effect_undo({ session_id: session.id, call_id: 'otra-accion' }),
+        /Se deshizo la acción, pero no se pudo avisar al agente/,
+      );
+      assert(state.undoCalls.length === 2, 'el fallo al avisar no vuelve a ejecutar Undo');
+    } finally {
+      harness.conversation = original;
+    }
     await runtime.shutdown();
   }
 
@@ -317,6 +350,14 @@ async function main() {
     assert(await waitFor(() => [...state.approvals.values()].some((a) => a.status === 'pending')),
       'la primera acción pide aprobación antes de recordar');
     const [first] = [...state.approvals.values()];
+    const pending = { ...first, id: 'invalid-scope', params: { path: 'a/file.txt' } };
+    state.approvals.set(pending.id, pending);
+    await require('node:assert/strict').rejects(
+      runtime.handlers.agent_approve({ approval_id: pending.id, remember: true }),
+      /alcance|permiso de ruta/,
+    );
+    assert(pending.status === 'pending', 'un alcance inválido no aprueba ni ejecuta la acción');
+    state.approvals.delete(pending.id);
     await runtime.handlers.agent_approve({ approval_id: first.id, remember: true });
     assert(await waitIdle(session.id), 'la aprobación recordada termina');
     const listed = await runtime.handlers.agent_sessions_list({});

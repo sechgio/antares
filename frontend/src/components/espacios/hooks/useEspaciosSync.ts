@@ -22,7 +22,6 @@ import { subscribeEspaciosSync, unsubscribeEspaciosSync, type RealtimeStatus } f
 import type { BoardColumn, BoardColumnInput, Espacio, Proyecto, Tarea, TareaInput } from '../types';
 import { emitDueNotificationsInvalidate } from '../utils/dueNotificationsBus';
 import { readEspaciosPrefs, writeEspaciosPrefs } from '../utils/sessionPrefs';
-import { fallbackBoardColumns } from '../utils/statusConfig';
 import { reportFrontendError, reportFrontendEvent } from '../../../utils/observability';
 import { errorMessage } from '../../../utils/errors';
 import { nextRequest } from '../../../utils/async';
@@ -357,7 +356,7 @@ export function useEspaciosSync(userId: string | undefined) {
     setTareas([]);
     setTareasError(null);
     setColumnsError(null);
-    setBoardColumns(fallbackBoardColumns(activeProyectoId));
+    setBoardColumns([]);
     setTareasLoading(true);
     void loadTareas(activeProyectoId).catch((err) => {
       const message = reportEspaciosSyncError('loadTareas', err, 'Error al cargar tareas');
@@ -369,7 +368,6 @@ export function useEspaciosSync(userId: string | undefined) {
     void loadBoardColumns(activeProyectoId).catch((err) => {
       const message = reportEspaciosSyncError('loadBoardColumns', err, 'Error al cargar columnas del tablero');
       if (activeProyectoIdRef.current === activeProyectoId) {
-        setBoardColumns(fallbackBoardColumns(activeProyectoId));
         setWarning(message);
       }
     });

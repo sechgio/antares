@@ -35,12 +35,7 @@ const DICT_ANY_ALLOW_RE = /#\s*(allowlist|type:\s*ignore|noqa\b)/i;
 function collectSourceFiles(rootDir = ROOT) {
   const out = [];
   const walk = (dir) => {
-    let entries;
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
@@ -55,11 +50,7 @@ function collectSourceFiles(rootDir = ROOT) {
 }
 
 function readText(file) {
-  try {
-    return fs.readFileSync(file, 'utf8');
-  } catch {
-    return '';
-  }
+  return fs.readFileSync(file, 'utf8');
 }
 
 function countMatchingLines(files, pattern) {
@@ -187,26 +178,35 @@ function nextBaseline(current, previous, { force = false } = {}) {
   return { baseline: { updatedAt: new Date().toISOString().slice(0, 10), metrics }, blocked };
 }
 
-function loadBaseline() {
-  if (!fs.existsSync(BASELINE_PATH)) return null;
+function parseBaseline(text) {
+  let baseline;
   try {
-    return JSON.parse(readText(BASELINE_PATH));
+    baseline = JSON.parse(text);
   } catch {
-    return null;
+    throw new Error('JSON inválido en .quality-baseline.json');
+  }
+  for (const { id } of METRICS) {
+    const metric = baseline?.metrics?.[id];
+    if (!Number.isFinite(metric?.value) || metric.direction !== 'max') {
+      throw new Error(`Techo inválido en .quality-baseline.json para ${id}`);
+    }
+  }
+  return baseline;
+}
+
+function loadBaseline() {
+  try {
+    return parseBaseline(readText(BASELINE_PATH));
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
   }
 }
 
 function readCommittedBaseline() {
-  try {
-    const raw = execFileSync('git', ['show', `HEAD:${BASELINE_REL}`], {
-      cwd: ROOT,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
+  const options = { cwd: ROOT, encoding: 'utf8' };
+  if (!execFileSync('git', ['ls-tree', '--name-only', 'HEAD', '--', BASELINE_REL], options).trim()) return null;
+  return parseBaseline(execFileSync('git', ['show', `HEAD:${BASELINE_REL}`], options));
 }
 
 function chooseBaseline({ committed, local }) {
@@ -283,7 +283,7 @@ function run() {
     }
   }
 
-  if (ceiling === null) process.exit(0);
+  if (ceiling === null) throw new Error('Falta .quality-baseline.json. Crea el archivo con --update.');
   const blocking = rows.filter((r) => r.status === 'regression');
   if (blocking.length > 0) {
     console.error(`\n✗ ${blocking.length} métrica(s) empeoraron: ${blocking.map((r) => r.id).join(', ')}`);
@@ -306,6 +306,7 @@ module.exports = {
   evaluate,
   renderReport,
   nextBaseline,
+  parseBaseline,
   readCommittedBaseline,
   chooseBaseline,
   loosenedCeilings,

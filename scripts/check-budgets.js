@@ -26,22 +26,15 @@ function newestMtimeMs(dir) {
   let newest = 0;
   const stack = [dir];
   while (stack.length) {
-    let entries;
     const current = stack.pop();
-    try {
-      entries = fs.readdirSync(current, { withFileTypes: true });
-    } catch {
-      continue;
-    }
+    const entries = fs.readdirSync(current, { withFileTypes: true });
     for (const entry of entries) {
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) {
         if (!SKIP_DIRS.has(entry.name)) stack.push(full);
         continue;
       }
-      try {
-        newest = Math.max(newest, fs.statSync(full).mtimeMs);
-      } catch {}
+      newest = Math.max(newest, fs.statSync(full).mtimeMs);
     }
   }
   return newest;

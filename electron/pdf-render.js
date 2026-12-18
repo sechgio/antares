@@ -11,24 +11,20 @@ const { resolveCapability, createFileCapability, cleanupStagedCapability } = req
 const { embedCanvasManifest } = require('./canvas-pdf-manifest');
 const { _sanitizeFilename, _sanitizePdfOutputPath, _assertSafePdfOutputPath } = require('./write-roots');
 
+function resolveImagePath(rawPath, webContentsId) {
+  if (typeof rawPath !== 'string') return null;
+  if (rawPath.startsWith('antares-')) return resolveCapability(rawPath, 'read', webContentsId).path;
+  return path.isAbsolute(rawPath) && isAllowedReadPath(rawPath) ? rawPath : null;
+}
+
 function _localImageEntries(rawPaths, webContentsId = null) {
   if (!rawPaths || typeof rawPaths !== 'object' || Array.isArray(rawPaths)) return [];
   const allowedExtensions = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff', '.ico']);
 
-  return Object.entries(rawPaths).flatMap(([token, rawPath]) => {
+  return Object.entries(rawPaths).flatMap(function localImageEntry([token, rawPath]) {
     if (typeof token !== 'string' || !/^antares-local-image:[a-zA-Z0-9_-]{1,120}$/.test(token)) return [];
 
-    let resolvedPath = rawPath;
-    const isCapabilityToken = typeof rawPath === 'string' && rawPath.startsWith('antares-');
-    if (isCapabilityToken) {
-      try {
-        resolvedPath = resolveCapability(rawPath, 'read', webContentsId).path;
-      } catch {
-        return [];
-      }
-    } else if (typeof rawPath !== 'string' || !path.isAbsolute(rawPath) || !isAllowedReadPath(rawPath)) {
-      return [];
-    }
+    const resolvedPath = resolveImagePath(rawPath, webContentsId);
 
     if (typeof resolvedPath !== 'string' || !path.isAbsolute(resolvedPath)) return [];
     if (!allowedExtensions.has(path.extname(resolvedPath).toLowerCase())) return [];
@@ -75,7 +71,7 @@ async function* htmlWithImages(html, images, expired) {
     if (!entry) continue;
     if (expired()) return;
     yield html.slice(offset, match.index);
-    yield await _localImageDataUrl(entry).catch(() => '');
+    yield await _localImageDataUrl(entry);
     offset = match.index + match[0].length;
   }
   yield html.slice(offset);
@@ -261,7 +257,7 @@ async function _renderHtmlToPdf(params = {}, electronModules = {}, slot, webCont
         if (targetSession && targetSession.webRequest) {
           targetSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, null);
         }
-      } catch {}
+      } catch { console.warn('No se pudo retirar el filtro de solicitudes del PDF.'); }
     };
 
     if (pdfWindow.webContents.session && pdfWindow.webContents.session.webRequest) {
@@ -311,7 +307,7 @@ async function _renderHtmlToPdf(params = {}, electronModules = {}, slot, webCont
         1500,
         () => {},
       );
-    } catch {}
+    } catch { console.warn('No se pudo confirmar la carga del contenido antes de imprimir.'); }
 
     let pdfBuffer = await pdfWindow.webContents.printToPDF({
       printBackground: true,
@@ -366,7 +362,7 @@ async function _renderHtmlToPdf(params = {}, electronModules = {}, slot, webCont
       clearTimeout(timeoutHandle);
       await fs.promises.rename(stagedPath, outputPath);
     } finally {
-      await fs.promises.rm(stagedPath, { force: true }).catch(() => {});
+      await fs.promises.rm(stagedPath, { force: true }).catch(() => console.warn('No se pudo eliminar el PDF temporal.'));
     }
 
     const cap = createFileCapability({

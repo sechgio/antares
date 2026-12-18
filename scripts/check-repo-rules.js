@@ -112,12 +112,7 @@ function checkTree(cwd = ROOT) {
     const scanMocks = isFrontendTest(file);
     const scanImports = isRendererSource(file);
     if (!scanMocks && !scanImports) continue;
-    let source;
-    try {
-      source = fs.readFileSync(path.join(cwd, file), 'utf8');
-    } catch {
-      continue;
-    }
+    const source = fs.readFileSync(path.join(cwd, file), 'utf8');
     if (scanMocks) violations.push(...checkMockDefaults(file, source));
     if (scanImports) violations.push(...checkRendererImports(file, source));
   }

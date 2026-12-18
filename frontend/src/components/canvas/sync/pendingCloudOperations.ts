@@ -1,3 +1,6 @@
+import { reportFrontendError } from '../../../utils/observability';
+import { notifyPushHealth } from './pushHealth';
+
 const PENDING_DELETES_KEY = 'antares:canvas:pending-deletes';
 const PENDING_PUSHES_KEY = 'antares:canvas:pending-pushes';
 const localDeletesInFlight = new Set<string>();
@@ -12,7 +15,7 @@ type PendingCanvasPush = {
 };
 
 function readPendingCanvasDeletes() {
-  const raw = localStorage.getItem(PENDING_DELETES_KEY) || '[]';
+  const raw = localStorage.getItem(PENDING_DELETES_KEY) ?? '[]';
   if (raw === deleteIndex.raw) return deleteIndex;
   const ids: unknown = JSON.parse(raw);
   if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) {
@@ -42,37 +45,67 @@ function readPushConflictState(item: object): true | undefined {
 }
 
 export function pendingCanvasPushes(): PendingCanvasPush[] {
+  const queue = readCanvasPushQueue();
+  if (!queue) throw new Error('No se puede consultar la cola local de Canvas.');
+  return queue;
+}
+
+function reportQueueFailure() {
+  notifyPushHealth(true);
+  reportFrontendError({ kind: 'storage_error', view: 'canvas.push', name: 'PendingQueueUnavailable' });
+}
+
+export function readCanvasPushQueue(): PendingCanvasPush[] | null {
+  let raw;
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(PENDING_PUSHES_KEY) || '[]');
-    if (!Array.isArray(parsed)) return [];
-    return parsed.flatMap((item: unknown): PendingCanvasPush[] => {
-      if (!item || typeof item !== 'object' || !('id' in item) || typeof item.id !== 'string') return [];
-      const push: PendingCanvasPush = { id: item.id, waitingForConflict: readPushConflictState(item) };
-      if (!('options' in item) || item.options === undefined) return [push];
-      const options = item.options;
-      if (!options || typeof options !== 'object') return [];
-      if (!('forceResurrect' in options)) return [push];
-      if (typeof options.forceResurrect !== 'boolean') return [];
-      return [{ ...push, options: { forceResurrect: options.forceResurrect } }];
-    });
+    raw = localStorage.getItem(PENDING_PUSHES_KEY);
   } catch {
-    return [];
+    reportQueueFailure();
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw ?? '[]');
+    if (!Array.isArray(parsed)) throw new Error('Cola inválida');
+    return parsed.map(parsePendingPush);
+  } catch {
+    reportQueueFailure();
+    throw new Error('La cola de sincronización de Canvas tiene un formato inválido. Se conserva la copia original.');
   }
 }
 
-function persistPendingCanvasPushes(pending: PendingCanvasPush[]): void {
+function parsePendingPush(item: unknown): PendingCanvasPush {
+  if (!item || typeof item !== 'object' || !('id' in item) || typeof item.id !== 'string' || !item.id.trim()) {
+    throw new Error('Falta el identificador del documento.');
+  }
+  const push: PendingCanvasPush = { id: item.id, waitingForConflict: readPushConflictState(item) };
+  if (!('options' in item)) return push;
+  const options = item.options;
+  if (!options || typeof options !== 'object' || Array.isArray(options)) throw new Error('Opciones inválidas');
+  if (!('forceResurrect' in options)) return push;
+  if (typeof options.forceResurrect !== 'boolean') throw new Error('Opción de restauración inválida');
+  return { ...push, options: { forceResurrect: options.forceResurrect } };
+}
+
+function updatePendingCanvasPushes(id: string, push?: PendingCanvasPush): void {
+  const queue = readCanvasPushQueue();
+  if (!queue) return;
+  const pending = queue.filter((item) => item.id !== id);
+  if (push) pending.push(push);
   try {
     if (pending.length) localStorage.setItem(PENDING_PUSHES_KEY, JSON.stringify(pending));
     else localStorage.removeItem(PENDING_PUSHES_KEY);
-  } catch {}
+  } catch {
+    reportQueueFailure();
+    throw new Error('No se pudo guardar la cola de sincronización de Canvas.');
+  }
 }
 
 export function recordPendingCanvasPush(push: PendingCanvasPush): void {
-  persistPendingCanvasPushes([...pendingCanvasPushes().filter((item) => item.id !== push.id), push]);
+  updatePendingCanvasPushes(push.id, push);
 }
 
 export function clearPendingCanvasPush(id: string): void {
-  persistPendingCanvasPushes(pendingCanvasPushes().filter((item) => item.id !== id));
+  updatePendingCanvasPushes(id);
 }
 
 export function clearPendingCanvasDelete(id: string): void {

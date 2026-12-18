@@ -47,6 +47,7 @@ async function main() {
       } };
     }
     if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
+    if (method === 'agent_internal_effects') return { dispatches: [] };
     if (method === 'agent_internal_approvals_pending') return { approvals: pendingApprovals };
     if (method === 'agent_internal_approval_ensure') {
       let found = [...approvals.values()].find((item) => item.call_id === params.call_id);

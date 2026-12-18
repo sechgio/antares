@@ -81,10 +81,14 @@ try {
   );
   assert.strictEqual(JSON.parse(fs.readFileSync(filePath, 'utf8')).v, 1, 'sin safeStorage el sobre v1 no se reescribe');
 
-  fs.writeFileSync(filePath, '{not-json');
-  assert.strictEqual(secure.readSecureJson(filename, namespace), null, 'corrupt envelopes recover as empty state');
+  for (const invalid of ['{not-json', '{}', '{"v":2,"data":"bad"}', '{"v":3,"data":"bad"}']) {
+    fs.writeFileSync(filePath, invalid);
+    assert.throws(() => secure.readSecureJson(filename, namespace), /almacenamiento cifrado/);
+    assert.strictEqual(fs.readFileSync(filePath, 'utf8'), invalid);
+  }
 
   cleanup();
+  assert.strictEqual(secure.readSecureJson(filename, namespace), null);
 
   const restoreStub = withElectronStub();
   const confidential = require('../electron/autoimg-secure-storage');
@@ -94,6 +98,12 @@ try {
       true,
       'con safeStorage disponible el almacenamiento es confidencial',
     );
+
+    const future = JSON.stringify({ v: 3, data: 'future' });
+    fs.writeFileSync(filePath, future);
+    assert.throws(() => confidential.writeSecureJson(filename, namespace, {}), /no compatible/);
+    assert.strictEqual(fs.readFileSync(filePath, 'utf8'), future);
+    cleanup();
 
     const first = { access_token: 'access', refresh_token: 'refresh', expiry_date: 123 };
     confidential.writeSecureJson(filename, namespace, first);

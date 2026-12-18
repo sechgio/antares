@@ -47,6 +47,7 @@ function StatusPill({ column, count }: { column: BoardColumn; count: number }) {
 }
 
 export function Column({
+  loadingCards,
   column,
   taskIds,
   tareaById,
@@ -61,6 +62,7 @@ export function Column({
   onRenameColumn,
   onDeleteColumn,
 }: {
+  loadingCards?: React.ReactNode;
   column: BoardColumn;
   taskIds: string[];
   tareaById: Map<string, Tarea>;
@@ -201,6 +203,7 @@ export function Column({
         <SortableContext items={taskIds} strategy={verticalListSortingStrategy} id={dropId}>
           {!useVirtual ? (
             <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+              {loadingCards}
               {taskIds.map((id) => {
                 const tarea = tareaById.get(id);
                 if (!tarea) return null;

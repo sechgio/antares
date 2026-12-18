@@ -157,6 +157,7 @@ export function parseCanvasManifest(
   try {
     parsed = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
+    console.warn('El manifiesto del PDF no es JSON válido.');
     return null;
   }
   const manifest = asRecord(parsed);
@@ -165,6 +166,7 @@ export function parseCanvasManifest(
   try {
     return normalizeDocument(manifest.document);
   } catch {
+    console.warn('No se pudo restaurar el documento incrustado en el PDF.');
     return null;
   }
 }

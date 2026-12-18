@@ -220,17 +220,13 @@ export function readCachedActiveTheme() {
     const cached = localStorage.getItem(THEME_ACTIVE_CACHE_KEY);
     return cached ? parseCachedTheme(cached) : null;
   } catch {
+    console.warn('No se pudo leer el tema guardado.');
     return null;
   }
 }
 
 export function hasCachedThemeCSS() {
-  if (typeof window === 'undefined') return false;
-  try {
-    return Boolean(localStorage.getItem(THEME_CSS_CACHE_KEY));
-  } catch {
-    return false;
-  }
+  return Boolean(cachedValue(THEME_CSS_CACHE_KEY));
 }
 
 function ensureReadableTheme(theme: ThemeConfig): ThemeConfig {
@@ -364,7 +360,7 @@ export function computeThemeVars(theme: ThemeConfig, mode: ThemeMode, accentKey:
 function syncWindowBackground(color: string) {
   const hex = normalizeHexColor(color);
   if (!hex) return;
-  window.electronAPI?.setWindowBackground?.(hex).catch(() => {});
+  window.electronAPI?.setWindowBackground?.(hex).catch(() => console.warn('No se pudo cambiar el fondo de la ventana.'));
 }
 
 export function applyThemeToCSS(theme: ThemeConfig, mode: ThemeMode, accentKey: string) {
@@ -390,7 +386,7 @@ export function applyThemeToCSS(theme: ThemeConfig, mode: ThemeMode, accentKey: 
     localStorage.setItem(THEME_ACTIVE_CACHE_KEY, JSON.stringify({ ...nextTheme, preferences }));
     localStorage.setItem(THEME_MODE_CACHE_KEY, mode);
     localStorage.setItem(THEME_DENSITY_CACHE_KEY, density);
-  } catch {}
+  } catch { console.warn('No se pudo guardar la densidad del tema.'); }
 }
 
 export function applyThemeWithCrossfade(apply: () => void): void {
@@ -458,7 +454,7 @@ export function restoreCachedTheme(): void {
       }
     }
     syncColorScheme();
-  } catch {}
+  } catch { console.warn('No se pudo aplicar el tema guardado.'); }
 }
 
 function syncColorScheme() {
@@ -467,16 +463,18 @@ function syncColorScheme() {
   if (resolved === 'light' || resolved === 'dark') root.style.colorScheme = resolved;
 }
 
-function activeCacheSignature(): string | null {
+function cachedValue(key: string): string | null {
+  if (typeof window === 'undefined') return null;
   try {
-    return localStorage.getItem(THEME_ACTIVE_CACHE_KEY);
+    return localStorage.getItem(key);
   } catch {
+    console.warn('No se pudo consultar la caché del tema.');
     return null;
   }
 }
 
 export function bootThemeFromBackend(fetchTheme: () => Promise<ThemeConfig>): () => void {
-  return loadBootTheme(fetchTheme, activeCacheSignature());
+  return loadBootTheme(fetchTheme, cachedValue(THEME_ACTIVE_CACHE_KEY));
 }
 
 function loadBootTheme(fetchTheme: () => Promise<ThemeConfig>, cacheAtBoot: string | null): () => void {
@@ -485,11 +483,12 @@ function loadBootTheme(fetchTheme: () => Promise<ThemeConfig>, cacheAtBoot: stri
   fetchTheme()
     .then((theme) => {
       if (cancelled || !theme) return;
-      if (activeCacheSignature() !== cacheAtBoot) return;
+      if (cachedValue(THEME_ACTIVE_CACHE_KEY) !== cacheAtBoot) return;
       const mode = (theme.mode as ThemeMode) || 'light';
       applyThemeToCSS(theme, mode, accentKeyForTheme(theme));
     })
     .catch(() => {
+      if (!cancelled) console.warn('No se pudo cargar el tema al iniciar.');
     });
   return () => {
     cancelled = true;

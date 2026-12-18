@@ -55,7 +55,7 @@ const TOOL = {
       trigger: {
         type: 'object',
         properties: {
-          type: { type: 'string', enum: ['file_changed', 'task_completed', 'task_result_new', 'task_result_verified'] },
+          type: { type: 'string', enum: ['file_changed', 'task_result_new', 'task_result_verified'] },
           path: { type: 'string', maxLength: 500 },
           pattern: { type: 'string', maxLength: 200 },
           task_id: { type: 'string', maxLength: 100 },
@@ -280,15 +280,14 @@ async function schedule(args, sessionId, api) {
       return { scheduled: task };
     }, ctx())
     .then(async (result) => {
-      const watching = require('./agent-file-watcher')
-        .syncWatchers()
-        .catch(() => {});
+      const watching = require('./agent-file-watcher').syncWatchers();
       if (api?.fieldReport) await watching;
+      else void watching.catch(() => console.error('No se pudo activar la vigilancia de archivos del encargo.'));
       if (external) externalTriggers.poll();
       if (trigger?.type === 'sheet_row_added')
         require('./agent-sheet-watcher')
           .syncWatchers()
-          ?.catch(() => {});
+          ?.catch(() => console.error('No se pudo activar la vigilancia de la hoja de cálculo.'));
       return result;
     });
 }
@@ -376,7 +375,7 @@ async function cancelTask(params = {}) {
     .then((result) => {
       require('./agent-file-watcher')
         .syncWatchers()
-        .catch(() => {});
+        .catch(() => console.warn('No se pudieron actualizar los observadores del encargo.'));
       return result;
     });
 }

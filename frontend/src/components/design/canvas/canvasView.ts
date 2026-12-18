@@ -39,6 +39,7 @@ export function trackPointer(
   try {
     target.setPointerCapture(e.pointerId);
   } catch {
+    console.warn('No se pudo capturar el puntero del lienzo.');
   }
   ed.view.classList.add('cv-tracking');
   const onMove = (m: PointerEvent) => {

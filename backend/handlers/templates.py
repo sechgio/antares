@@ -16,34 +16,25 @@ def _bundled_template_dirs() -> list[Path]:
     ]
     bundled: list[Path] = []
     for directory in candidates:
-        try:
-            if directory.is_dir():
-                bundled.append(directory.resolve())
-        except (OSError, RuntimeError):
-            continue
+        if directory.is_dir():
+            bundled.append(directory.resolve())
     return bundled
 
 
 def _preview_template_dirs() -> list[Path]:
     candidates: list[Path] = []
     user_dir = user_data_path("templates")
-    try:
-        if user_dir.is_dir() and any(user_dir.glob("*.html")):
-            candidates.append(user_dir)
-    except OSError:
-        pass
+    if user_dir.is_dir() and any(user_dir.glob("*.html")):
+        candidates.append(user_dir)
     candidates.extend(_bundled_template_dirs())
 
     existing: list[Path] = []
     seen: set[Path] = set()
     for cand in candidates:
-        try:
-            resolved = cand.resolve()
-            if resolved.exists() and resolved.is_dir() and resolved not in seen:
-                seen.add(resolved)
-                existing.append(resolved)
-        except OSError:
-            continue
+        resolved = cand.resolve()
+        if resolved.exists() and resolved.is_dir() and resolved not in seen:
+            seen.add(resolved)
+            existing.append(resolved)
     return existing
 
 

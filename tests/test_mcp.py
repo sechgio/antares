@@ -20,6 +20,20 @@ def mcp_root(tmp_path, monkeypatch, test_vault_cipher):
     return tmp_path
 
 
+@pytest.mark.parametrize("invalid", ["{bad", "{}", '{"servers":[null]}', '{"servers":[],"version":99}'])
+def test_invalid_server_catalog_is_not_replaced(mcp_root, invalid):
+    path = mcp_servers._servers_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(invalid, encoding="utf-8")
+    with pytest.raises(ValueError, match="MCP"):
+        mcp_servers.list_servers()
+    with pytest.raises(ValueError, match="MCP"):
+        mcp_servers.ensure_provider_server("test", "Test", "https://example.test")
+    assert path.read_text(encoding="utf-8") == invalid
+    path.unlink()
+    assert mcp_servers.list_servers() == []
+
+
 _FAKE_SERVER = """
 import json, sys
 
@@ -83,7 +97,21 @@ def test_reused_server_name_does_not_inherit_orphaned_credentials(mcp_root):
     assert replacement["secret_keys"] == []
 
 
-def test_agent_can_diagnose_a_failed_mcp_catalog_without_receiving_secrets(mcp_root, monkeypatch):
+def test_failed_secret_removal_preserves_server_for_retry(mcp_root, monkeypatch):
+    server = mcp_servers.add_server("Local", "http", url="https://example.test/mcp")
+
+    def locked(_path):
+        raise PermissionError("locked")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(vault, "clear", locked)
+        with pytest.raises(OSError, match="credenciales"):
+            mcp_servers.remove_server(server["id"])
+    assert mcp_servers.get_server(server["id"])["id"] == server["id"]
+    assert mcp_servers.remove_server(server["id"])["deleted"] is True
+
+
+def test_agent_can_diagnose_a_failed_mcp_catalog_without_receiving_secrets(mcp_root, monkeypatch, caplog):
     from backend.core.agent import agent, agent_chat, agent_tools
 
     monkeypatch.setattr(mcp_servers, "_tools_cache", {})
@@ -95,6 +123,7 @@ def test_agent_can_diagnose_a_failed_mcp_catalog_without_receiving_secrets(mcp_r
 
     monkeypatch.setattr(mcp_client, "list_tools_http", unavailable)
     specs = {spec["name"]: spec for spec in agent_chat.tool_specs()}
+    assert "mcp_status" in caplog.text and "private-credential" not in caplog.text
     assert "mcp_status" in specs and specs["mcp_status"]["gated"] is False
     assert not any(name.startswith("mcp2__") for name in specs)
     result = agent_tools.run("mcp_status", {}, agent.AgentStore(mcp_root / "agent"), "s1")

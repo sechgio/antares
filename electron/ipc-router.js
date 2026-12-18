@@ -46,7 +46,7 @@ function reloadIpcMethods() {
   for (const rel of modules) {
     try {
       delete require.cache[require.resolve(rel)];
-    } catch {}
+    } catch { console.warn('No se pudo invalidar el módulo del catálogo IPC.'); }
   }
   _ipcMethodsCache = null;
   return _loadIpcMethods();
@@ -114,10 +114,10 @@ let _backendRestartInFlight = false;
 function _resolveIsDev() {
   try {
     return require('./window-manager').getIsDev();
-  } catch {}
+  } catch { console.warn('No se pudo consultar el modo de la ventana.'); }
   try {
     return !require('electron').app.isPackaged;
-  } catch {}
+  } catch { console.warn('No se pudo consultar el modo de ejecución.'); }
   return false;
 }
 
@@ -916,6 +916,7 @@ function _isPackaged() {
   try {
     return !!require('electron').app.isPackaged;
   } catch {
+    console.warn('No se pudo comprobar el empaquetado de Electron.');
     return false;
   }
 }

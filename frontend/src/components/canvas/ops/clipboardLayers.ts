@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../../utils/notifyFailure';
 import { mm, newId, parseMm, type CanvasLayer, type LayerCssVars } from '../types';
 import { expandWithDescendants } from './layerTree';
 import { selectionBounds } from './selectionTransform';
@@ -141,8 +142,9 @@ export function parseClipboardLayers(text: string): CanvasLayer[] | null {
 export function writeClipboardLayersText(layers: CanvasLayer[]): void {
   if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return;
   try {
-    void navigator.clipboard.writeText(JSON.stringify(layers)).catch(() => {});
+    void navigator.clipboard.writeText(JSON.stringify(layers)).catch(() => notifyFailure('No se pudieron copiar las capas al portapapeles.'));
   } catch {
+    notifyFailure('No se pudieron copiar las capas al portapapeles.');
   }
 }
 
@@ -184,7 +186,7 @@ export function createClipboardCopyCoordinator(
           for (const url of createdUrls) activeUrls.add(url);
           onResolved(resolvedLayers);
         })
-        .catch(() => {});
+        .catch(() => notifyFailure('No se pudieron preparar las imágenes de las capas copiadas.'));
     },
     invalidate(): void {
       generation += 1;

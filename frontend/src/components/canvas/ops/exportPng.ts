@@ -170,12 +170,12 @@ export async function exportPagePng(
       root.render(createElement(PageLayerPreview, { document: exportDocument, pageIndex }));
     });
     const page = wrap.querySelector<HTMLElement>('[data-testid="page-layer-preview"]');
-    if (!page) return;
+    if (!page) throw new Error('No se pudo preparar la página para exportar.');
     page.style.boxShadow = 'none';
     const images = Array.from(page.querySelectorAll('img'));
     for (const image of images) image.loading = 'eager';
     if (document.fonts?.ready) await document.fonts.ready;
-    await Promise.all(images.map((image) => image.decode?.().catch(() => undefined)));
+    await Promise.all(images.map((image) => image.decode?.()));
     const { toPng } = await import('html-to-image');
     const dataUrl = await toPng(wrap, {
       pixelRatio: scale,

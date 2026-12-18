@@ -14,15 +14,29 @@ function policyFile() {
   return path.join(require('./canvas-assets').antaresUserData('ai-agent'), 'browser-policy.json');
 }
 
-function load() {
-  if (!cache) {
-    try {
-      cache = JSON.parse(fs.readFileSync(policyFile(), 'utf8'));
-      if (!cache || typeof cache !== 'object' || Array.isArray(cache)) cache = {};
-    } catch {
-      cache = {};
+function readPolicy() {
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(policyFile(), 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return {};
+    throw new Error('No se pudo leer la política de permisos del navegador.');
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Formato de política de navegador inválido.');
+  }
+  for (const key of ['blocked', 'always_allowed']) {
+    const list = data[key];
+    if (list === undefined) continue;
+    if (!Array.isArray(list) || list.some((host) => typeof host !== 'string' || !host.trim())) {
+      throw new Error('Lista de dominios inválida en la política del navegador.');
     }
   }
+  return data;
+}
+
+function load() {
+  cache ??= readPolicy();
   return cache;
 }
 

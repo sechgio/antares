@@ -61,7 +61,7 @@ function _logCapabilityDenial(reason) {
       outcome: 'rejected',
       reason,
     });
-  } catch {}
+  } catch { console.warn('No se pudo registrar el rechazo del archivo.'); }
 }
 
 function _now() {
@@ -218,8 +218,8 @@ function sweepExpired() {
   }
   try {
     const { sweepIpcTempDirs } = require('./ipc-temp-cleanup');
-    void sweepIpcTempDirs(now);
-  } catch {}
+    void sweepIpcTempDirs(now).catch(() => console.warn('Falló la limpieza de temporales IPC.'));
+  } catch { console.warn('No se pudo iniciar la limpieza de temporales IPC.'); }
 }
 
 async function _ensureStagedRoot() {
@@ -375,9 +375,12 @@ async function abortStagedSession(token, webContentsId = null) {
   if (session.readToken) _capabilities.delete(session.readToken);
   const retiringBytes = session.bytesWritten + session.queuedBytes;
   _retiringStagedBytes += retiringBytes;
-  await session.pendingWrite.catch(() => {});
-  if (session.tmpPath) await fsp.rm(session.tmpPath, { force: true }).catch(() => {});
-  _retiringStagedBytes -= retiringBytes;
+  try {
+    await session.pendingWrite.catch(() => console.warn('La escritura temporal terminó con error antes de cancelarse.'));
+    if (session.tmpPath) await fsp.rm(session.tmpPath, { force: true });
+  } finally {
+    _retiringStagedBytes -= retiringBytes;
+  }
 }
 
 async function cleanupAllStaged() {
@@ -385,10 +388,10 @@ async function cleanupAllStaged() {
   for (const sessions of _allStagedSessions) {
     await Promise.all([...sessions.keys()].map((token) => abortStagedSession(token)));
   }
-  if (_stagedRoot) await fsp.rm(_stagedRoot, { recursive: true, force: true }).catch(() => {});
+  if (_stagedRoot) await fsp.rm(_stagedRoot, { recursive: true, force: true });
   for (const [k, v] of _capabilities) {
     if (v.staged && v.path && v.path.includes(STAGED_DIR_PREFIX)) {
-      await fsp.rm(v.path, { force: true }).catch(() => {});
+      await fsp.rm(v.path, { force: true });
       _capabilities.delete(k);
     }
   }
@@ -435,15 +438,14 @@ function _assertNoRawAbsolutePaths(params, options = {}) {
 
       if (!isWriteKey && path.isAbsolute(value)) {
         const isExplicitlyAllowed = allowRawAbsolutePathKeys.has(normalizedKey);
-        let isRegisteredReadPath = false;
-        if (allowRegisteredReadPaths && !isExplicitlyAllowed) {
+        if (!isExplicitlyAllowed) {
+          const denied = new Error(`raw absolute paths not allowed for ${keyPath.join('.')}; use file token`);
+          if (!allowRegisteredReadPaths) throw denied;
           try {
             assertAllowedReadPath(value);
-            isRegisteredReadPath = true;
-          } catch {}
-        }
-        if (!isExplicitlyAllowed && !isRegisteredReadPath) {
-          throw new Error(`raw absolute paths not allowed for ${keyPath.join('.')}; use file token`);
+          } catch {
+            throw denied;
+          }
         }
       }
       if (/^[a-zA-Z]:/.test(value) && !/^[a-zA-Z]:[\\/]/.test(value)) {

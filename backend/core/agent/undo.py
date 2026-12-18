@@ -28,17 +28,15 @@ def _target(method: str, resources: list[JsonObject]) -> JsonObject | None:
 
 
 def _directory_size(directory: Path) -> int:
-    total = 0
+    return sum(entry.stat().st_size for entry in directory.rglob("*") if entry.is_file() and not entry.is_symlink())
+
+
+def _remove_snapshot(directory: Path) -> None:
     try:
-        for entry in directory.rglob("*"):
-            try:
-                if entry.is_file() and not entry.is_symlink():
-                    total += entry.stat().st_size
-            except OSError:
-                continue
-    except OSError:
-        pass
-    return total
+        shutil.rmtree(directory)
+    except FileNotFoundError as exc:
+        if directory.exists():
+            raise OSError("No se pudo limpiar la copia de deshacer.") from exc
 
 
 def _safe_path(path: Path) -> None:
@@ -79,7 +77,7 @@ class UndoJournal:
                 before_sha256 = _sha256(snapshot)
                 expected = target.get("sha256")
                 if isinstance(expected, str) and expected and before_sha256 != expected:
-                    shutil.rmtree(directory, ignore_errors=True)
+                    _remove_snapshot(directory)
                     return {"available": False, "reason": "El archivo cambió antes de la copia previa"}
             return {
                 "available": True,
@@ -92,10 +90,10 @@ class UndoJournal:
                 "undone_at": None,
             }
         except ValueError as err:
-            shutil.rmtree(directory, ignore_errors=True)
+            _remove_snapshot(directory)
             return {"available": False, "reason": str(err)}
         except OSError as err:
-            shutil.rmtree(directory, ignore_errors=True)
+            _remove_snapshot(directory)
             return {"available": False, "reason": f"No se pudo guardar la copia previa: {err}"}
 
     def finish(self, undo: JsonObject | None) -> JsonObject | None:
@@ -159,22 +157,18 @@ class UndoJournal:
     def prune(self, max_age_days: int = 7, max_bytes: int = 512 * 1024 * 1024) -> list[str]:
         try:
             directories = [entry for entry in self._root.iterdir() if entry.is_dir() and not entry.is_symlink()]
-        except OSError:
+        except FileNotFoundError:
             return []
         entries: list[tuple[float, int, str]] = []
         for directory in directories:
-            try:
-                entries.append((directory.stat().st_mtime, _directory_size(directory), directory.name))
-            except OSError:
-                continue
+            entries.append((directory.stat().st_mtime, _directory_size(directory), directory.name))
         cutoff = time.time() - max_age_days * 86400
         removed: list[str] = []
         kept: list[tuple[float, int, str]] = []
         for modified, size, name in entries:
             if modified < cutoff:
-                shutil.rmtree(self._root / name, ignore_errors=True)
-                if not (self._root / name).exists():
-                    removed.append(name)
+                _remove_snapshot(self._root / name)
+                removed.append(name)
             else:
                 kept.append((modified, size, name))
         total = sum(size for _, size, _ in kept)
@@ -182,13 +176,12 @@ class UndoJournal:
         for _, size, name in kept:
             if total <= max_bytes:
                 break
-            shutil.rmtree(self._root / name, ignore_errors=True)
-            if not (self._root / name).exists():
-                removed.append(name)
-                total -= size
+            _remove_snapshot(self._root / name)
+            removed.append(name)
+            total -= size
         return removed
 
     def discard(self, undo: JsonObject | None) -> None:
         directory = undo.get("dir") if isinstance(undo, dict) else None
         if isinstance(directory, str) and directory:
-            shutil.rmtree(directory, ignore_errors=True)
+            _remove_snapshot(Path(directory))

@@ -32,6 +32,7 @@ export default function GoogleDrivePanel({ googleConnected, onFolderAdded }: Goo
       setDriveConnected(status.connected);
     } catch {
       setDriveConnected(false);
+      setError('No se pudo consultar el estado de Google Drive.');
     }
   }, [googleConnected]);
 

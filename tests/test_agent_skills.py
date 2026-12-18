@@ -17,12 +17,13 @@ def store(tmp_path, monkeypatch):
     return store
 
 
-def install(folder: Path, name: str = "pdf-review", description: str = "Revisa documentos PDF", body: str = "Revisa cada página.") -> Path:
+def install(folder: Path, name: str = "pdf-review", description: str = "Revisa documentos PDF",
+            body: str = "Revisa cada página.", *, reviewed: bool = True) -> Path:
     target = folder / name / "SKILL.md"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(f"---\nname: {name}\ndescription: {description}\n---\n{body}", encoding="utf-8")
     review_library = os.environ.get("ANTARES_TEST_REVIEW_LIBRARY")
-    if review_library:
+    if reviewed and review_library:
         skills.approve_path(target, Path(review_library))
     return target
 
@@ -72,7 +73,7 @@ def test_read_opens_only_selected_skill_and_requested_file(store, monkeypatch, r
 
 def test_attached_folder_takes_priority_over_full_library(store, tmp_path):
     for index in range(256):
-        install(store.base_dir / "skills", name=f"library-{index:03}")
+        install(store.base_dir / "skills", name=f"library-{index:03}", reviewed=False)
     folder = tmp_path / "selected-project"
     install(folder / ".agents/skills", name="target-review")
     approve(store, folder / ".agents/skills/target-review/SKILL.md")
@@ -365,7 +366,7 @@ def test_attached_shared_skill_still_cannot_override_agent_skill(store, tmp_path
 def test_full_shared_catalog_preserves_attached_skill_priority(store, tmp_path, attach_file):
     home = tmp_path / "configured-skills"
     for index in range(256):
-        install(home / "_shared", name=f"shared-{index:03}")
+        install(home / "_shared", name=f"shared-{index:03}", reviewed=False)
     target = install(tmp_path / "attached/.agents/skills", name="attached-only")
     grant = resource_grants.grant_record(str(target), "request") if attach_file \
         else resource_grants.folder_record(str(tmp_path / "attached"), "request")
@@ -383,7 +384,7 @@ def test_full_shared_catalog_keeps_agent_override_with_attached_shared_root(stor
     own = install(home / "reader", name="review", body="Propia")
     install(home / "_shared", name="review", body="Compartida")
     for index in range(255):
-        install(home / "_shared", name=f"shared-{index:03}")
+        install(home / "_shared", name=f"shared-{index:03}", reviewed=False)
     grant = resource_grants.folder_record(str(home / "_shared"), "request")
     scans = []
     original_iterdir = Path.iterdir

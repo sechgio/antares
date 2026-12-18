@@ -164,6 +164,7 @@ async function currentRunId(conversationId) {
     const live = await shared.state.harness.snapshot(shared.deps.pi.LiveDoc, conversationId, ctx());
     return live && live.run && live.run.taskId ? String(live.run.taskId) : null;
   } catch {
+    console.warn('No se pudo identificar el encargo activo.');
     return null;
   }
 }
@@ -181,7 +182,7 @@ function usedWaitMs(waits, sessionId, runId) {
 function logWait(event, fields) {
   try {
     require('./app-log').appendLogEvent('INFO', event, fields);
-  } catch { }
+  } catch { console.warn('No se pudo escribir el evento del agente.'); }
 }
 
 const shellJobWakers = new Map();
@@ -261,6 +262,7 @@ async function delegationQueued(parentId, childId) {
       return !!submission && ['queued', 'placed', 'done'].includes(submission.status);
     }, ctx());
   } catch {
+    console.warn('No se pudo verificar la entrega de la delegación.');
     return false;
   }
 }
@@ -552,7 +554,7 @@ async function releaseClaim(record) {
       delete child.delegation.inline_wait_id;
       delete child.delegation.inline_wait_until;
     }, ctx());
-  } catch { }
+  } catch { console.warn('No se pudo limpiar el estado de espera de la delegación.'); }
 }
 
 function waitForWake(ms, signal, wake) {

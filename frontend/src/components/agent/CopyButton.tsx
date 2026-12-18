@@ -1,7 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 
-export function writeClipboard(text: string, html?: string): Promise<void> {
+const copyFailure = 'No se pudo copiar al portapapeles.';
+
+export function copyToast(success: boolean, message: string) {
+  return success
+    ? { message, type: 'success' as const }
+    : { message: copyFailure, type: 'error' as const };
+}
+
+export async function writeClipboard(text: string, html?: string): Promise<void> {
   if (html && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
     return navigator.clipboard.write([new ClipboardItem({
       'text/html': new Blob([html], { type: 'text/html' }),
@@ -11,22 +19,29 @@ export function writeClipboard(text: string, html?: string): Promise<void> {
   return navigator.clipboard?.writeText(text) ?? Promise.reject(new Error('Portapapeles no disponible'));
 }
 
-export default function CopyButton({ text, html, label = 'Copiar respuesta', className = 'group-hover:opacity-100' }: { text: string; html?: string; label?: string; className?: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      className={`flex size-5 items-center justify-center rounded-md text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] focus-visible:opacity-100 ${className}`}
-      aria-label={copied ? 'Copiado' : label}
-      title={copied ? 'Copiado' : label}
-      onClick={() => {
-        void writeClipboard(text, html).then(() => {
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1500);
-        }).catch(() => {});
-      }}
-    >
-      {copied ? <Check size={14} className="text-[var(--accent-green)]" /> : <Copy size={14} />}
-    </button>
+export function useCopy() {
+  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const copied = status === 'copied';
+  useEffect(function resetConfirmation() {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setStatus('idle'), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  const copy = (text: string, html?: string) => writeClipboard(text, html).then(
+    () => setStatus('copied'), () => setStatus('failed'),
   );
+  const error = status === 'failed' && <span role="alert">{copyFailure}</span>;
+  return { copied, copy, error, Icon: copied ? Check : Copy };
+}
+
+export default function CopyButton({ text, html, label = 'Copiar respuesta', className = 'group-hover:opacity-100' }: { text: string; html?: string; label?: string; className?: string }) {
+  const { copied, copy, Icon, error } = useCopy();
+  const title = copied ? 'Copiado' : label;
+  return <>
+    <button type="button" aria-label={title} title={title} onClick={() => copy(text, html)}
+      className={`flex size-5 items-center justify-center rounded-md text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] focus-visible:opacity-100 ${className}`}>
+      <Icon size={14} className={copied ? 'text-[var(--accent-green)]' : undefined} />
+    </button>
+    {error}
+  </>;
 }

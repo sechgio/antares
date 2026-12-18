@@ -40,13 +40,13 @@ let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let breakoutAnchorCursor = 0;
 let loaded = false;
 
-type NotifyFn = (message: string) => void;
+type NotifyFn = (message: string, type: 'info' | 'error') => void;
 let notifyFn: NotifyFn = () => {};
 export function setStickyNotify(fn: NotifyFn): void {
   notifyFn = fn;
 }
 function notify(message: string): void {
-  notifyFn(message);
+  notifyFn(message, 'info');
 }
 
 function suppressMerge(ms = SPLIT_MERGE_GRACE_MS): void {
@@ -92,19 +92,24 @@ function migrateNote(raw: unknown): StickyNote | null {
   };
 }
 
+function readNotes(): unknown[] {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+    if (!Array.isArray(raw)) throw new Error('Formato de notas desconocido.');
+    return raw;
+  } catch {
+    throw new Error('No se pudieron leer las notas. Se conserva la copia original.');
+  }
+}
+
 export function loadNotes(): void {
   if (loaded) return;
-  loaded = true;
-  let raw: unknown = [];
-  try {
-    raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-  } catch {
-    raw = [];
-  }
   const byId = new Map<string, StickyNote>();
-  for (const item of Array.isArray(raw) ? raw : []) {
+  for (const item of readNotes()) {
     let note = migrateNote(item);
-    if (!note) continue;
+    if (!note || Array.isArray(item) || byId.has(note.id)) {
+      throw new Error('Hay notas inválidas o duplicadas. Se conserva la copia original.');
+    }
     if (isDefaultTitle(note.title)) {
       const line = oneLine(note.body);
       if (line) note = { ...note, title: line.length > 48 ? `${line.slice(0, 47)}…` : line };
@@ -115,6 +120,7 @@ export function loadNotes(): void {
     byId.set(note.id, note);
   }
   const list = [...byId.values()];
+  loaded = true;
   $notes.set(list);
   updateNotes((l) =>
     l.map((n) => (n.open && n.surface !== 'breakout' ? { ...n, surface: 'stack' as const, rotation: 0 } : n)),
@@ -127,6 +133,7 @@ export function loadNotes(): void {
 }
 
 export function resetStickyNotesForTests(): void {
+  cancelPersist();
   loaded = false;
   $notes.set([]);
   $activeStackId.set(null);
@@ -140,7 +147,9 @@ export function resetStickyNotesForTests(): void {
 function persistNow(list: StickyNote[]): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-  } catch {}
+  } catch {
+    notifyFn('No se pudieron guardar las notas. Conserva una copia antes de cerrar.', 'error');
+  }
 }
 
 function schedulePersist(): void {
@@ -152,10 +161,15 @@ function schedulePersist(): void {
   }, 200);
 }
 
-function flushPersist(): void {
+function cancelPersist(): void {
   if (!persistTimer) return;
   clearTimeout(persistTimer);
   persistTimer = null;
+}
+
+function flushPersist(): void {
+  if (!persistTimer) return;
+  cancelPersist();
   persistNow($notes.get());
 }
 

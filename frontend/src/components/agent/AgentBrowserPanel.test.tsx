@@ -18,6 +18,16 @@ beforeEach(() => {
   vi.spyOn(agentApi, 'agentBrowserCapture').mockResolvedValue({ png_base64: 'iVBOR', width: 800, height: 600, url: '', title: '' });
 });
 
+it('avisa si la primera consulta de estado falla', async () => {
+  vi.spyOn(agentApi, 'agentBrowser').mockImplementation(async (action) => {
+    if (action === 'state') throw new Error('offline');
+    return base;
+  });
+  render(<AgentBrowserPanel onClose={vi.fn()} />);
+  await waitFor(() => expect(addToast).toHaveBeenCalledWith({ type: 'error', message: expect.stringMatching(/estado del navegador/) }));
+  addToast.mockClear();
+});
+
 it('coloca la página sobre su hueco, la retira al cerrarse y refleja lo que hace el agente', async () => {
   let notify: ((method: string, params: unknown) => void) | null = null;
   vi.spyOn(window.electronAPI, 'onNotify').mockImplementation((cb) => { notify = cb; return () => { notify = null; }; });

@@ -148,12 +148,17 @@ def test_store_id_cannot_escape_the_documents_root(tmp_path: Path) -> None:
     assert not (tmp_path.parent / "escaped.json").exists()
 
 
-def test_store_ignores_corrupt_files(tmp_path: Path) -> None:
+def test_store_reports_corrupt_files(tmp_path: Path) -> None:
     store = DesignStore(tmp_path)
     tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "roto.json").write_text("{no es json", encoding="utf-8")
-    assert store.list_documents() == []
-    assert store.get_document("roto") is None
+    with pytest.raises(ValueError, match="diseño"):
+        store.list_documents()
+    with pytest.raises(ValueError, match="diseño"):
+        store.get_document("roto")
+    with pytest.raises(ValueError, match="diseño"):
+        store.save_document({**create_empty_document(), "id": "roto"})
+    assert (tmp_path / "roto.json").read_text(encoding="utf-8") == "{no es json"
 
 
 def test_handlers_get_and_delete_raise_not_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

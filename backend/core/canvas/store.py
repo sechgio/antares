@@ -25,6 +25,7 @@ from backend.core.canvas.models import (
 from backend.core.exceptions import ResourceLockedError, UnsupportedFormatVersionError
 from backend.utils.lazy import LazySingleton
 from backend.utils.paths import resource_path, user_data_path
+from backend.utils.secondary_errors import report_secondary_failure
 from backend.utils.validators import _WINDOWS_RESERVED_NAMES, sanitizar_nombre
 
 logger = logging.getLogger(__name__)
@@ -78,7 +79,7 @@ def _write_atomic(path: Path, encoded: bytes) -> None:
                 os.fsync(f.fileno())
             tmp.replace(path)
     except Exception:
-        with contextlib.suppress(OSError):
+        with report_secondary_failure("No se pudo limpiar la escritura temporal de Canvas."):
             tmp.unlink(missing_ok=True)
         raise
 
@@ -86,7 +87,7 @@ def _write_atomic(path: Path, encoded: bytes) -> None:
 def _file_signature(path: Path) -> _FileSignature | None:
     try:
         info = path.stat()
-    except OSError:
+    except FileNotFoundError:
         return None
     return (info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino)
 
@@ -148,6 +149,7 @@ def migrate_legacy_canvas_documents(*, source: Path, dest: Path) -> int:
             shutil.copy2(path, target)
             copied += 1
         except OSError:
+            logging.getLogger(__name__).warning("No se pudo copiar un documento de Canvas. Se conserva el original.")
             continue
     return copied
 
@@ -505,7 +507,7 @@ class CanvasStore:
                 continue
             except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as exc:
                 logger.warning("Could not recover interrupted canvas spill %s: %s", tmp_path, exc)
-                with contextlib.suppress(OSError):
+                with report_secondary_failure("No se pudo retirar un archivo temporal de Canvas."):
                     tmp_path.unlink(missing_ok=True)
                 continue
 
@@ -921,9 +923,8 @@ class CanvasStore:
                 for stem, meta in self._metadata_cache.items()
             ):
                 return
-            with contextlib.suppress(OSError):
-                orphan.unlink(missing_ok=True)
-                self._drop_index_entry(orphan_stem)
+            orphan.unlink(missing_ok=True)
+            self._drop_index_entry(orphan_stem)
 
     def create(self, *, name: str = "Sin título") -> dict[str, Any]:  # allowlist: dict[str, Any]
         return self.save(create_empty_document(name=name))

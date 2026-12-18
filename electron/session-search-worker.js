@@ -145,11 +145,11 @@ function main() {
   parentPort.on('message', (message) => {
     if (message.type === 'close') {
       try {
-        db.exec('ROLLBACK');
-      } catch {}
+        if (db.isTransaction) db.exec('ROLLBACK');
+      } catch { console.warn('Falló la reversión del índice de búsqueda.'); }
       try {
         db.close();
-      } catch {}
+      } catch { console.warn('No se pudo cerrar el índice de búsqueda.'); }
       process.exit(0);
     }
     try {

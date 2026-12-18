@@ -26,6 +26,9 @@ async function main() {
 
   const engine = require('../electron/autoimg-sync-engine');
   try {
+    const config = require('../electron/autoimg-sheet-config');
+    await assert.rejects(config.readConfigValue('DEDUP_STRATEGY'), /estado remoto/);
+    await assert.rejects(config.getRenameDestConfig(), /estado remoto/);
     const sheetResult = await engine.persistSheetIdConfig('sheet-1');
     assert.equal(sheetResult.success, false);
     assert.equal(sheetResult.persisted, false);

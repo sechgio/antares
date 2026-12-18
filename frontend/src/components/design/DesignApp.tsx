@@ -23,6 +23,7 @@ const parseModel = (raw: string): ProjectModel | null => {
     const parsed = JSON.parse(raw) as ProjectModel;
     return typeof parsed?.provider === 'string' ? parsed : null;
   } catch {
+    console.warn('No se pudo restaurar el modelo del proyecto.');
     return null;
   }
 };
@@ -107,7 +108,9 @@ export default function DesignApp({ active = true, onConfigureProvider, onOpenMo
     if (!ok) return;
     try {
       await api.designCanvasDelete(item.id);
-      await discardUnusedSession(item.agentSessionId).catch(() => {});
+      await discardUnusedSession(item.agentSessionId).catch(() => {
+        setError('El proyecto está en la papelera, pero no se pudo limpiar su conversación vacía.');
+      });
       await refresh();
     } catch (err) {
       setError(errorMessage(err, 'No se pudo eliminar el proyecto'));

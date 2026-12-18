@@ -99,7 +99,7 @@ async function _request(method, path, { params, jsonBody, allowRetryOn401 = true
     missingTokenError: () => new SpotifyAuthRequiredError(REAUTH_REQUIRED_MESSAGE),
     canRefresh: () => allowRetryOn401,
     refresh: async (_staleTokens, response) => {
-      try { await response.text(); } catch {}
+      await response.body?.cancel();
       let fresh;
       try {
         fresh = await forceRefreshTokens();
@@ -128,18 +128,12 @@ async function _request(method, path, { params, jsonBody, allowRetryOn401 = true
     return emptyResponse || { success: true, status_code: 204, empty: true };
   }
   const text = await res.text();
-  if (!text) {
-    return emptyResponse || { success: true, status_code: res.status, empty: true };
+  if (!text && method !== 'GET') return { success: true, status_code: res.status, empty: true };
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new SpotifyAPIError('Spotify devolvió una respuesta JSON inválida.', { statusCode: res.status, path });
   }
-  const contentType = res.headers.get('content-type') || '';
-  if (contentType.includes('application/json')) {
-    try {
-      return JSON.parse(text);
-    } catch {
-      return { success: true, text };
-    }
-  }
-  return { success: true, text };
 }
 
 const _empty204 = (message) => ({ status_code: 204, empty: true, message });

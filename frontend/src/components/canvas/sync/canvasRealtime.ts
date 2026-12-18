@@ -97,19 +97,16 @@ export async function getCanvasPresenceIdentity(): Promise<CanvasPresence | null
   const supabase = await getSupabaseClient();
   if (!supabase) return null;
 
-  try {
-    const { data } = await supabase.auth.getSession();
-    const user = data.session?.user;
-    if (!user?.id) return null;
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw new Error('No se pudo consultar la sesión de Canvas.');
+  const user = data.session?.user;
+  if (!user?.id) return null;
 
-    return {
-      userId: user.id,
-      displayName: presenceDisplayName(user),
-      mode: 'viewing',
-    };
-  } catch {
-    return null;
-  }
+  return {
+    userId: user.id,
+    displayName: presenceDisplayName(user),
+    mode: 'viewing',
+  };
 }
 
 function statusFromSubscription(status: string): CanvasRealtimeStatus {
@@ -174,6 +171,7 @@ export async function subscribeCanvasDocument(
           return true;
         }
       } catch {
+        console.warn('No se pudo publicar la presencia en Canvas.');
       }
       return false;
     },
@@ -236,6 +234,7 @@ export async function subscribeCanvasDocument(
       realtimeAuthSubscriptions.set(topic, authSubscription);
     }
   } catch {
+    console.warn('No se pudo cerrar la sesión en tiempo real de Canvas.');
   }
 
   return subscription;
@@ -250,13 +249,11 @@ export async function broadcastCanvasDocumentSaved(
   const channel = realtimeChannels.get(canvasDocumentTopic(event.documentId));
   if (!channel || !isSavedEvent(event, event.documentId)) return false;
 
-  try {
-    return (await channel.send({
-      type: 'broadcast',
-      event: 'document_saved',
-      payload: event,
-    })) === 'ok';
-  } catch {
-    return false;
-  }
+  const status = await channel.send({
+    type: 'broadcast',
+    event: 'document_saved',
+    payload: event,
+  });
+  if (status !== 'ok') throw new Error('No se confirmó la notificación de guardado de Canvas.');
+  return true;
 }

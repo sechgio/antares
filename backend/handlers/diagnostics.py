@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import tempfile
 from typing import Any
 
 from backend.core.scheduler import get_scheduler
+from backend.utils.secondary_errors import report_secondary_failure
 from backend.utils.timestamps import utc_now_iso
 
 
@@ -24,7 +26,7 @@ def _process_snapshot() -> dict[str, Any]:
         snapshot["cpu_percent"] = round(float(process.cpu_percent(interval=None)), 2)
         snapshot["thread_count"] = int(process.num_threads())
     except (ImportError, OSError, RuntimeError, ValueError):
-        pass
+        logging.getLogger(__name__).warning("No se pudieron leer las métricas del proceso.")
     return snapshot
 
 
@@ -34,14 +36,12 @@ def _temporary_storage_snapshot() -> dict[str, Any]:
         "total_bytes": None,
         "used_percent": None,
     }
-    try:
+    with report_secondary_failure("No se pudo consultar el espacio en disco."):
         usage = shutil.disk_usage(tempfile.gettempdir())
         snapshot["free_bytes"] = int(usage.free)
         snapshot["total_bytes"] = int(usage.total)
         if usage.total > 0:
             snapshot["used_percent"] = round((usage.total - usage.free) * 100 / usage.total, 2)
-    except OSError:
-        pass
     return snapshot
 
 

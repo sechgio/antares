@@ -25,7 +25,8 @@ function sh(command, opts = {}) {
 function trySh(command, opts = {}) {
   try {
     return sh(command, opts);
-  } catch {
+  } catch (error) {
+    console.warn(`Falló el comando auxiliar ${command.split(' ')[0]} (estado ${String(error.status)}).`);
     return null;
   }
 }
@@ -147,6 +148,7 @@ function detectRepo() {
     const match = url.match(/[:/]([^/:]+)\/([^/]+?)(?:\.git)?$/);
     return match ? `${match[1]}/${match[2]}` : null;
   } catch {
+    console.warn('No se pudo determinar el repositorio de origin.');
     return null;
   }
 }
@@ -189,10 +191,7 @@ function commitAll(message) {
 }
 
 function pushBranch(branch) {
-  let upstream = null;
-  try {
-    upstream = git(['rev-parse', '--abbrev-ref', `${branch}@{upstream}`]);
-  } catch {}
+  const upstream = git(['for-each-ref', '--format=%(upstream)', `refs/heads/${branch}`]);
   if (upstream) {
     git(['push', 'origin', branch]);
   } else {
@@ -202,26 +201,24 @@ function pushBranch(branch) {
 }
 
 function findOpenPrNumber(branch) {
-  let json = null;
-  try {
-    json = gh([
-      'pr',
-      'list',
-      '--head',
-      branch,
-      '--base',
-      BASE_BRANCH,
-      '--state',
-      'open',
-      '--json',
-      'number',
-      '--jq',
-      '.[0].number',
-    ]);
-  } catch {}
+  const json = gh([
+    'pr',
+    'list',
+    '--head',
+    branch,
+    '--base',
+    BASE_BRANCH,
+    '--state',
+    'open',
+    '--json',
+    'number',
+    '--jq',
+    '.[0].number',
+  ]);
   if (!json || json === 'null') return null;
   const num = Number(json);
-  return Number.isFinite(num) ? num : null;
+  if (!Number.isSafeInteger(num) || num < 1) throw new Error('Número de PR inválido.');
+  return num;
 }
 
 function mergePr(prNumber) {

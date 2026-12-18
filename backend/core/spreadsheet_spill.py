@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-import contextlib
 import json
+import logging
 import sqlite3
 import uuid
 from pathlib import Path
 from typing import Any
+
+from backend.utils.secondary_errors import report_secondary_failure
 
 
 class SpreadsheetResultBuilder:
@@ -94,7 +96,7 @@ class SpreadsheetResultBuilder:
             self._conn.close()
             self._conn = None
         if self._path is not None:
-            with contextlib.suppress(OSError):
+            with report_secondary_failure("No se pudo retirar el archivo temporal de la hoja de cálculo."):
                 self._path.unlink(missing_ok=True)
 
     def _open_spill(self) -> None:
@@ -140,6 +142,7 @@ def is_indexed_sheet_cache(path: Path) -> bool:
         with path.open("rb") as fh:
             return fh.read(16) == b"SQLite format 3\x00"
     except OSError:
+        logging.getLogger(__name__).warning("No se pudo comprobar la cabecera del archivo temporal.")
         return False
 
 

@@ -4,12 +4,20 @@ import {
   parseFormPanel,
   parsePageAdjustments,
   parsePagePanel,
+  parsePanel,
   parseQuestionItems,
   parseQuestionResult,
   parseTablePanel,
 } from './panelSchemas';
 
 describe('panelSchemas', () => {
+  it('valida las propiedades según el tipo de panel y descarta datos ajenos a la vista', () => {
+    const props = { prompt: '¿Formato?', options: ['PDF'] };
+    expect(parsePanel({ type: 'choice', props, id: 'p1' })).toEqual({ type: 'choice', props });
+    expect(parsePanel({ type: 'form', props })).toBeNull();
+    expect(parsePanel({ type: 'constructor', props })).toBeNull();
+  });
+
   it('acepta un panel choice válido y elimina claves desconocidas', () => {
     const parsed = parseChoicePanel({
       prompt: '¿Siguiente paso?',
@@ -64,6 +72,27 @@ describe('panelSchemas', () => {
     expect(parseFormPanel({ title: 3, fields: [{ name: 'n', label: 'l' }] })).toBeNull();
   });
 
+  it('acepta los límites inclusivos y conserva solo los campos admitidos', () => {
+    const options = Array(12).fill('A');
+    expect(parseChoicePanel({ prompt: 'x', options })?.options).toEqual(options);
+    const field = { name: 'n', label: 'Número', type: 'number', required: false };
+    const fields = Array(30).fill({ ...field, extra: true });
+    expect(parseFormPanel({ fields, submit_label: 'Listo', extra: true })).toStrictEqual({
+      fields: Array(30).fill(field),
+      submit_label: 'Listo',
+    });
+    const adjustments = { bloque: { text: 'x'.repeat(2000) } };
+    expect(parsePageAdjustments(adjustments)).toEqual(adjustments);
+  });
+
+  it('rechaza campos nulos, opciones no textuales y respuestas que no sean un objeto', () => {
+    const field = { name: 'n', label: 'Nombre' };
+    expect(parseFormPanel({ fields: [{ ...field, type: null }] })).toBeNull();
+    expect(parseFormPanel({ fields: [{ ...field, options: [1] }] })).toBeNull();
+    expect(parseFormPanel({ fields: [field], submit_label: null })).toBeNull();
+    expect(parseQuestionResult({ answers: [] })).toBeNull();
+  });
+
   it('valida tabla con columnas, filas mixtas y nulls', () => {
     const parsed = parseTablePanel({ columns: ['A'], rows: [['x', 2, null]] });
     expect(parsed).toEqual({ columns: ['A'], rows: [['x', 2, null]] });
@@ -88,6 +117,13 @@ describe('panelSchemas', () => {
     expect(parsePageAdjustments({ bloque: { text: true } })).toBeNull();
     expect(parsePageAdjustments('no')).toBeNull();
     expect(parsePageAdjustments({ bloque: 'no-objeto' })).toBeNull();
+  });
+
+  it('rechaza una clave de prototipo inválida en lugar de ignorarla', () => {
+    const invalid = { ['__proto__']: false };
+    expect(parsePageAdjustments(invalid)).toBeNull();
+    expect(parsePageAdjustments({ bloque: invalid })).toBeNull();
+    expect(parseQuestionResult({ answers: invalid })).toBeNull();
   });
 
   it('valida preguntas entre 1 y 3 con id y prompt texto', () => {

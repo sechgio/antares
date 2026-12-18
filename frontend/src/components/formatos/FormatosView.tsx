@@ -18,6 +18,7 @@ import {
   Eye,
 } from "lucide-react";
 import { api } from "../../api";
+import { formatPlaceholderCount } from "../../api/formatosApi";
 import { saveFeatureHistory } from "../../utils/history";
 import { useToast } from "../../hooks/useToast";
 import { useDialog } from "../../hooks/useDialog";
@@ -48,8 +49,6 @@ import Button from "@/components/ui/Button";
 import { errorMessage } from "@/utils/errors";
 
 const PREVIEW_DEBOUNCE_MS = 400;
-const BUILTIN_FORMAT_COUNT = 3;
-let lastFormatCount = BUILTIN_FORMAT_COUNT;
 const SIMPLE_OVERLAY_DEFAULT_MAPPING: VisualMapping = {
   page: 0,
   x: 500,
@@ -537,7 +536,6 @@ export default function FormatosView() {
     setLoadingFormats(true);
     try {
       const res = await api.formatosList();
-      lastFormatCount = res.formats?.length || BUILTIN_FORMAT_COUNT;
       setFormats(res.formats ?? []);
       if (res.formats.length > 0) {
         setSelectedId((prev) => prev || res.formats[0].id);
@@ -574,7 +572,7 @@ export default function FormatosView() {
     const t = setTimeout(async () => {
       if (token !== previewToken.current) return;
       if (capturedDesde < numMin || capturedHasta < capturedDesde) return;
-      void ensurePdfJs().catch(() => {});
+      void ensurePdfJs().catch(() => console.warn('No se pudo precargar el visor PDF.'));
       setPreviewLoading(true);
       setError(null);
       try {
@@ -721,7 +719,7 @@ export default function FormatosView() {
     setSelectedId(f.id);
   };
 
-  const previewPagesShown = Math.min(previewTotal, MAX_PREVIEW_PAGES);
+  const previewPagesShown = Math.min(previewTotal || hasta - desde + 1, MAX_PREVIEW_PAGES);
   const isCapped = previewTotal > MAX_PREVIEW_PAGES;
   const previewPillsShown = !!previewBlob && previewPagesShown > 0;
   const previewPending = !previewBlob && !mappingMode && canGenerate && !error;
@@ -1007,7 +1005,7 @@ export default function FormatosView() {
                 </div>
               ))}
               {formats.length === 0 && loadingFormats &&
-                Array.from({ length: lastFormatCount }, (_, i) => (
+                Array.from({ length: formatPlaceholderCount() }, (_, i) => (
                   <div
                     key={i}
                     aria-hidden="true"
@@ -1125,6 +1123,30 @@ export default function FormatosView() {
                 <div className="border-t border-[var(--border-subtle)]" />
               </>
             )}
+
+          {loadingFormats && !formats.length && (
+            <section aria-hidden="true" className="animate-pulse">
+              <div className="mb-3 h-[1lh] w-20 rounded bg-[var(--bg-input)] text-2xs" />
+              {[0, 1].map((i) => (
+                <div key={i} className="mb-8 last:mb-0">
+                  <div className="mb-1.5 h-[1lh] w-12 rounded bg-[var(--bg-input)] text-2xs" />
+                  <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] py-2.5 text-base">
+                    <div className="h-[1lh]" />
+                  </div>
+                </div>
+              ))}
+              <div className="mt-4 border-t border-[var(--border-subtle)] pt-4">
+                <div className="mb-3 h-[1lh] w-20 rounded bg-[var(--bg-input)] text-2xs" />
+                <div className="divide-y divide-[var(--border-subtle)] rounded-md border border-[var(--border-subtle)]">
+                  {[0, 1, 2, 3].map((i) => (
+                    <div key={i} className="px-3 py-2 text-2xs">
+                      <div className="h-[1lh] rounded bg-[var(--bg-input)]" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+          )}
 
           {selected && !mappingMode && (
             <section>

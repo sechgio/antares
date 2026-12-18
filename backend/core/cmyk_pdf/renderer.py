@@ -59,6 +59,7 @@ def _parse_rotate_deg(css_vars: dict[str, Any]) -> float:
     try:
         return float(s)
     except ValueError:
+        logging.getLogger(__name__).warning("No se pudo interpretar la rotación de la capa CMYK. Se usará la orientación original.")
         return 0.0
 
 

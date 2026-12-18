@@ -1,7 +1,7 @@
 import { ListTodo } from 'lucide-react';
 import React, { useMemo } from 'react';
 import { List } from 'react-window';
-import EmptyState from '../EmptyState';
+import EmptyState, { isEmptyAfterLoad } from '../EmptyState';
 import type { BoardColumn, Tarea, TeamMember } from '../../types';
 import { isOverdue } from '../../utils/filters';
 import ListTaskRowContent from './ListTaskRowContent';
@@ -10,6 +10,7 @@ import { useViewportHeight } from './useViewportHeight';
 import { ESPACIOS_VIRTUALIZE_THRESHOLD, LIST_ROW_HEIGHT } from './virtualizeConfig';
 
 interface ListViewProps {
+  loadingRows?: React.ReactNode;
   tareas: Tarea[];
   members: TeamMember[];
   columns?: BoardColumn[];
@@ -88,6 +89,7 @@ const ListVirtualRow = React.memo(function ListVirtualRow({
 });
 
 function ListRowTable({
+  loadingRows,
   tareas,
   members,
   columns,
@@ -101,6 +103,7 @@ function ListRowTable({
   onEdit,
   onDelete,
 }: {
+  loadingRows?: React.ReactNode;
   tareas: Tarea[];
   members: TeamMember[];
   columns: BoardColumn[];
@@ -136,6 +139,7 @@ function ListRowTable({
           </tr>
         </thead>
         <tbody>
+          {loadingRows}
           {tareas.map((tarea) => {
             const overdue = isOverdue(tarea, columns);
             const selected = selectedIds?.has(tarea.id) ?? false;
@@ -168,6 +172,7 @@ function ListRowTable({
 }
 
 export default function ListView({
+  loadingRows,
   tareas,
   members,
   columns = [],
@@ -201,7 +206,7 @@ export default function ListView({
     [tareas, members, columns, selectedIds, selectable, onToggleSelect, onStatusChange, onEdit, onDelete],
   );
 
-  if (tareas.length === 0) {
+  if (isEmptyAfterLoad(tareas.length, Boolean(loadingRows))) {
     return (
       <EmptyState
         icon={ListTodo}
@@ -216,6 +221,7 @@ export default function ListView({
   if (!useVirtual) {
     return (
       <ListRowTable
+        loadingRows={loadingRows}
         tareas={tareas}
         members={members}
         columns={columns}

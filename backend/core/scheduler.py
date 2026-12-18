@@ -37,8 +37,10 @@ def _available_bytes() -> int | None:
 
         return int(psutil.virtual_memory().available)
     except ImportError:
+        logging.getLogger(__name__).warning("No se pudo cargar psutil para determinar la memoria disponible.")
         return None
     except Exception:
+        logging.getLogger(__name__).warning("No se pudo medir la memoria para ajustar la concurrencia.")
         return None
 
 
@@ -457,7 +459,7 @@ class WorkScheduler:
             m["system_ram_available_mb"] = int(vm.available / (1024 * 1024))
             m["system_ram_percent"] = int(vm.percent)
         except ImportError:
-            pass
+            logging.getLogger(__name__).warning("No se pudo cargar psutil para calcular la presión de memoria.")
         avail_mb = m.get("system_ram_available_mb")
         m["memory_pressure"] = bool(avail_mb is not None and avail_mb < MEMORY_PRESSURE_THRESHOLD_MB)
         m["memory_alert"] = (

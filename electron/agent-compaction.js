@@ -10,6 +10,7 @@ const {
   clipMiddle,
   deduplicateFileReads,
   fitSummaryTranscript,
+  PI_CONTEXT_RESERVE,
   unwrapCompactionSummary,
 } = require('./agent-request-budget');
 const {
@@ -137,17 +138,33 @@ function loadPolicy(dir) {
     if (policy.keepRecentTokens > policy.reserveTokens + policy.backgroundTokens) {
       throw new Error('keep_recent_tokens no puede superar el margen del aviso');
     }
-    return policy;
+    return {
+      ...policy,
+      scaleRecent: raw.keep_recent_tokens === undefined,
+      scaleBackground: raw.background_tokens === undefined,
+    };
   } catch (err) {
     if (err.code !== 'ENOENT') {
       console.error(`[agent] compaction.json inválido (${err.message}); se usan los umbrales por defecto`);
     }
-    return { ...DEFAULT_POLICY };
+    return DEFAULT_POLICY;
   }
 }
 
 function workingWindow(contextWindow) {
   return Math.min(contextWindow, WORKING_CONTEXT_CAP);
+}
+
+function policyForWindow(policy, working) {
+  if (!policy.enabled || !(working > 0 && working < WORKING_CONTEXT_CAP)) return policy;
+  const scaleRecent = policy.scaleRecent ?? policy === DEFAULT_POLICY;
+  const scaleBackground = policy.scaleBackground ?? policy === DEFAULT_POLICY;
+  if (!scaleRecent && !scaleBackground) return policy;
+  return {
+    ...policy,
+    keepRecentTokens: scaleRecent ? Math.max(1, Math.round(working * contextPolicy.keepRecentRatio)) : policy.keepRecentTokens,
+    backgroundTokens: scaleBackground ? Math.round(working * contextPolicy.backgroundRatio) : policy.backgroundTokens,
+  };
 }
 
 function compactionWindow(working, policy, promptBudget = working) {
@@ -368,6 +385,25 @@ function fileChange(message) {
   return '';
 }
 
+const CONTINUITY_CUE = /\b(?:error(?:es|s)?|fall[oó]s?|pendientes?|correcci[oó]n|corrige|cambia|en vez de|restricci[oó]n|no debes|failed|failure|pending|correction|instead|must|do not)\b/i;
+
+function userExcerpts(users) {
+  const [first, ...rest] = users;
+  if (!first) return [];
+  const distinct = [...new Set(rest.reverse())].filter((text) => text !== first).reverse();
+  const older = distinct.slice(0, -3).filter((text) => CONTINUITY_CUE.test(text)).slice(-4);
+  return [first, ...older, ...distinct.slice(-3)];
+}
+
+function quoteExcerpt(text, limit) {
+  const cue = text.search(CONTINUITY_CUE);
+  if (text.length > limit && cue >= limit / 2 && cue < text.length - limit / 2) {
+    const start = cue - 48;
+    return '… ' + text.slice(start, start + limit - 4) + ' …';
+  }
+  return clipMiddle(text, limit, ' […] ');
+}
+
 function continuity(parts, compaction) {
   const priorIndex = parts.findIndex((part) => part.startsWith(PREVIOUS_PART));
   const prior = priorIndex >= 0 ? parts[priorIndex].slice(PREVIOUS_PART.length) : '';
@@ -377,9 +413,7 @@ function continuity(parts, compaction) {
     ...checkpointExcerpts(old, USER_EXCERPTS),
     ...parts.filter((part) => part.startsWith('[Usuario]: ')).map((part) => part.slice(11)),
   ];
-  const first = users[0];
-  const recent = [...new Set(users.slice(1).reverse())].filter((text) => text !== first).slice(0, 3).reverse();
-  const excerpts = first ? [first, ...recent] : [];
+  const excerpts = userExcerpts(users);
   const evidence = checkpointExcerpts(old, RECORDED_EVIDENCE);
   for (const entry of compaction.entries) {
     for (const message of entry.model || []) {
@@ -388,7 +422,9 @@ function continuity(parts, compaction) {
   }
   for (const message of compaction.messages) {
     if (message.role !== 'toolResult') continue;
-    const text = message.isError ? `Error de ${message.toolName}: ${blockText(message.content).join('\n')}` : fileChange(message);
+    const text = message.isError
+      ? `Error literal «${blockText(message.content).join('\n')}» (herramienta ${message.toolName})`
+      : fileChange(message);
     if (text) evidence.push(text);
   }
   const distinct = [...new Set(evidence.map((text) => clipMiddle(redactSecrets(unmarked(text)), 512, ' […] ')))];
@@ -403,12 +439,14 @@ function continuity(parts, compaction) {
   return { excerpts, results };
 }
 
-function continuityLines({ excerpts, results }) {
+function continuityLines({ excerpts, results }, preview = false) {
   const lines = [];
   if (excerpts.length) {
     const quotes = excerpts.map((text, index) => {
-      const limit = index === excerpts.length - 1 ? 2048 : index === 0 ? 1024 : 256;
-      return JSON.stringify(clipMiddle(text, limit, ' […] '));
+      const last = index === excerpts.length - 1;
+      if (index > 0 && !last) return JSON.stringify(quoteExcerpt(text, preview ? 192 : 256));
+      const size = preview ? 320 : last ? 2048 : 1024;
+      return JSON.stringify(clipMiddle(text, size, ' […] '));
     });
     lines.push(USER_EXCERPTS, ...quotes, '');
   }
@@ -643,6 +681,10 @@ function compactionCycle(parts) {
   return String(parts.length) + ':' + String((parts[0] || '').length) + ':' + String((parts[parts.length - 1] || '').length);
 }
 
+function flushPrompt(transcript) {
+  return ['Vuelca la memoria durable de esta conversación antes de compactarla.', '', '<conversación>', transcript, '</conversación>'].join('\n');
+}
+
 async function flushMemory(runtime, model, parts, sessionId) {
   const toolRegistry = require('./agent-tool-registry');
   const session = (await sessions())[sessionId];
@@ -658,9 +700,14 @@ async function flushMemory(runtime, model, parts, sessionId) {
   const budget = await toolRegistry.unattendedBudget(profile);
   if (budget && budget.exhausted) return { skipped: 'sin presupuesto' };
   const { estimateTextTokens } = await import('@earendil-works/pi-ai/utils/estimate');
-  const transcript = fitSummaryTranscript(parts, [parts.length - 1], FLUSH_TRANSCRIPT_TOKENS, estimateTextTokens);
-  const prompt = ['Vuelca la memoria durable de esta conversación antes de compactarla.', '', '<conversación>', transcript, '</conversación>'].join(String.fromCharCode(10));
-  if (budget && budget.used + Math.ceil((FLUSH_SYSTEM_PROMPT.length + prompt.length) / 4) + FLUSH_MAX_TOKENS > budget.limit) {
+  const window = model.workingWindow || model.contextWindow || WORKING_CONTEXT_CAP;
+  const maxTokens = Math.min(FLUSH_MAX_TOKENS, model.maxTokens || FLUSH_MAX_TOKENS);
+  const overhead = estimateTextTokens(FLUSH_SYSTEM_PROMPT + flushPrompt('') + JSON.stringify([FLUSH_TOOL])) + 64;
+  const available = Math.min(FLUSH_TRANSCRIPT_TOKENS, window - PI_CONTEXT_RESERVE - maxTokens - overhead);
+  if (available < 256) return { skipped: 'ventana insuficiente' };
+  const transcript = fitSummaryTranscript(parts, [parts.length - 1], available, estimateTextTokens);
+  const prompt = flushPrompt(transcript);
+  if (budget && budget.used + overhead + estimateTextTokens(transcript) + maxTokens > budget.limit) {
     return { skipped: 'sin presupuesto' };
   }
   const message = await runtime.models.completeSimple(
@@ -671,12 +718,12 @@ async function flushMemory(runtime, model, parts, sessionId) {
     ], tools: [FLUSH_TOOL] },
     {
       cacheRetention: 'none',
-      maxTokens: FLUSH_MAX_TOKENS,
+      maxTokens,
       signal: runtime.signal,
       antaresRequest: { kind: 'memory_flush', sessionId },
     },
   );
-  try { await toolRegistry.recordProfileUsage(session, message); } catch {}
+  try { await toolRegistry.recordProfileUsage(session, message); } catch { console.warn('No se pudo guardar el consumo del perfil al compactar la conversación.'); }
   const entries = journalEntries(message);
   if (!entries.length) return { saved: 0, rejected: 0 };
   runtime.signal.throwIfAborted();
@@ -700,10 +747,9 @@ async function summarize(runtime, model, parts, session, instructions) {
     1,
     Math.min(Math.floor(policy.reserveTokens * 0.8), model.maxTokens || Infinity, Math.floor(window / 4)),
   );
-  // @external(pi-ai) The provider request reserves 4096 tokens.
   const focusPrefix = summaryFocusPrefix(instructions);
   const budget =
-    window - maxTokens - 4096 - 64 - estimateTextTokens(SUMMARY_SYSTEM_PROMPT + focusPrefix + SUMMARY_USER_PROMPT);
+    window - maxTokens - PI_CONTEXT_RESERVE - 64 - estimateTextTokens(SUMMARY_SYSTEM_PROMPT + focusPrefix + SUMMARY_USER_PROMPT);
   if (budget < 256) throw new Error('ventana insuficiente para resumir el historial');
   const priorities = [
     parts.findLastIndex((part) => part.startsWith('[Evidencia de continuidad]')),
@@ -797,7 +843,7 @@ async function requestSummary(runtime, context, sessionId, parts, compaction) {
 async function settleCompactionSummary(sessionId, compaction, runtime, context, parts) {
   const session = (await sessions())[sessionId];
   const source = continuity(parts, compaction);
-  const lines = continuityLines(source);
+  const lines = continuityLines(source, true);
   if (lines.length) parts.push(`[Evidencia de continuidad]\n${lines.join('\n')}`);
   let summary;
   let fallback;
@@ -874,7 +920,7 @@ async function beforeCompact(compaction, runtime, context) {
         if (checkpoint) visibleCheckpoint = messages[0];
       }
     }
-  } catch {}
+  } catch { console.warn('No se pudo recuperar el punto de control de la conversación.'); }
   const parts = transcriptParts(messages, visibleCheckpoint);
   return settleCompactionSummary(sessionId, compaction, runtime, context, parts);
 }
@@ -975,6 +1021,7 @@ module.exports = {
   DEFAULT_POLICY,
   WORKING_CONTEXT_CAP,
   workingWindow,
+  policyForWindow,
   compactionWindow,
   thresholdsFor,
   loadPolicy,

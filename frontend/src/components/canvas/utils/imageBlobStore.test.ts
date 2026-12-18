@@ -193,6 +193,17 @@ describe("serializeDocumentImages", () => {
     expect(canvasAssetPut).toHaveBeenCalledTimes(2);
   });
 
+  it("rejects unconfirmed registrations, releases the URL and accepts a later save", async () => {
+    const canvasAssetPut = vi.fn().mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("IPC"))
+      .mockResolvedValue({ ref: "canvas-asset:stored" });
+    (window as { electronAPI?: unknown }).electronAPI = { canvasAssetPut };
+    const blob = new Blob(["image"]);
+    await expect(registerAndPersistCanvasImage(blob)).rejects.toThrow("no confirmó");
+    await expect(registerAndPersistCanvasImage(blob)).rejects.toThrow("IPC");
+    expect(revoked).toHaveLength(2);
+    await expect(registerAndPersistCanvasImage(blob)).resolves.toMatch(/^blob:/);
+  });
+
   it("retries persistence after a failure and still honors data URL export mode", async () => {
     const ref = "canvas-asset:stored";
     const blob = new Blob(["image"]);

@@ -30,8 +30,23 @@ interface MenuItem {
   detail?: string;
 }
 
+const lastModelCounts = new Map<string, number>();
 const MENU_HEIGHT = 420;
 const MENU_WIDTH = 300;
+
+function ModelSkeletons({ provider }: { provider: string }) {
+  const visibleRows = Math.ceil(MENU_HEIGHT / 30);
+  const count = Math.min(lastModelCounts.get(provider) || 2, visibleRows);
+  return (
+    <div aria-hidden="true">
+      {Array.from({ length: count }, (_, row) => (
+        <div key={row} className="py-1.5 pl-2 pr-7 text-sm">
+          <div className="h-[1lh] animate-pulse rounded-sm bg-[var(--bg-input)]" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function selectedModelLabel(provider: AiProviderSpec | undefined, model: string) {
   if (provider?.custom && (!model || model === provider.default_model)) return provider.label || model;
@@ -62,6 +77,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
     setModels((prev) => ({ ...prev, [id]: { loading: true, models: prev[id]?.models ?? [], error: null } }));
     try {
       const { provider: status } = await aiProvidersApi.aiProviderStatus(id);
+      lastModelCounts.set(id, new Set(status.models).size);
       setModels((prev) => ({
         ...prev,
         [id]: {
@@ -265,13 +281,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
                 {(groups.length > 1 || custom) && (
                   <p className="truncate px-2 pb-0.5 pt-1 text-xs font-medium text-[var(--text-muted)]">{label}</p>
                 )}
-                {state.loading && state.models.length === 0 && (
-                  <div className="space-y-1 px-2 py-1" aria-hidden="true">
-                    {[0, 1].map((row) => (
-                      <div key={row} className="h-4 animate-pulse rounded-sm bg-[var(--bg-input)]" style={{ opacity: 1 - row * 0.3 }} />
-                    ))}
-                  </div>
-                )}
+                {state.loading && state.models.length === 0 && <ModelSkeletons provider={id} />}
                 {entries.map((item) => {
                   index += 1;
                   const itemIndex = index;

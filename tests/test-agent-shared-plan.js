@@ -48,7 +48,18 @@ async function main() {
   assert.ok(!longPlan.includes('Paso 9'), 'el plan compartido se recorta');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-shared-plan-'));
   const dbPath = path.join(dir, 'agent.sqlite');
+  let failRevocation = false;
+  const cancelledJobs = [];
   const bridge = async (method, params) => {
+    if (method === 'agent_internal_approvals_deny_session') return { denied: 0 };
+    if (method === 'agent_internal_grants_revoke') {
+      if (failRevocation) throw new Error('revocación fallida');
+      return { revoked: 0 };
+    }
+    if (method === 'agent_internal_shell_jobs_cancel_session') {
+      cancelledJobs.push(params.session_id);
+      return { cancelled: 0 };
+    }
     if (method === 'agent_internal_tools')
       return {
         tools: [
@@ -86,6 +97,7 @@ async function main() {
     if (method === 'agent_internal_dispatch_result') return { result: JSON.stringify({ recorded: true }) };
     if (method === 'agent_internal_provider')
       return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
+    if (method === 'agent_internal_effects') return { dispatches: [] };
     if (method === 'agent_internal_approvals_pending') return { approvals: [] };
     if (method === 'agent_internal_memory_context') return { context: '' };
     if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
@@ -279,6 +291,11 @@ async function main() {
     assert.equal(evidenceCalls.at(-1).status, 'done', 'puede citar una llamada observada en el delegado tras reiniciar');
     assert.equal(verifiedPlan.plan.steps[0].evidence_ref.session_id, child.id);
 
+    failRevocation = true;
+    await assert.rejects(runtime.handlers.agent_session_delete({ id: parent.id }), /revocar/);
+    assert.ok(cancelledJobs.includes(parent.id));
+    assert.ok(!(await sessions())[parent.id].deleted);
+    failRevocation = false;
     await runtime.handlers.agent_session_delete({ id: parent.id });
     const afterDelete = await reopenedState.harness.snapshot(reopenedState.PlanDoc, reopenedState.ctx);
     assert.equal(afterDelete.plans[parent.id], undefined, 'el borrado elimina el plan');

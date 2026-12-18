@@ -86,7 +86,7 @@ export default function ImageGallery({ artifact, sessionId, onRefresh }: { artif
     if (selected === null) return;
     for (const index of [selected + 1, selected - 1]) {
       const item = artifact.files[index];
-      if (item) loadPreview({ sessionId, artifactId: artifact.id, fileIndex: index, file: item, fullSize: true }).catch(() => {});
+      if (item) loadPreview({ sessionId, artifactId: artifact.id, fileIndex: index, file: item, fullSize: true }).catch(() => console.warn('Falló la precarga de la imagen de la galería.'));
     }
   }, [selected, sessionId, artifact]);
 

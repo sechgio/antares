@@ -1,3 +1,4 @@
+import { AuthError } from '@supabase/supabase-js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { useAuth, AuthProvider } from './AuthContext';
@@ -74,6 +75,37 @@ describe('AuthProvider session revalidation', () => {
     vi.mocked(supabase!.auth.signOut).mockResolvedValue({ error: null });
     mockSession();
     mockProfile({ display_name: 'A', is_admin: false, is_disabled: false });
+  });
+
+  it('reports a session read failure instead of treating it as an empty session', async () => {
+    vi.mocked(supabase!.auth.getSession).mockResolvedValueOnce({ data: { session: null }, error: new AuthError('offline') });
+    const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
+    await waitFor(() => expect(result.current.error).toMatch(/comprobar la sesión/));
+  });
+
+  it('rejects a sign-out failure reported by the SDK', async () => {
+    vi.mocked(supabase!.auth.getSession).mockResolvedValue({ data: { session: null }, error: null });
+    vi.mocked(supabase!.auth.signOut).mockResolvedValueOnce({ error: new AuthError('offline') });
+    const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await expect(result.current.signOut()).rejects.toThrow();
+  });
+
+  it('blocks a disabled account even if local sign-out fails', async () => {
+    mockProfile({ display_name: 'A', is_admin: false, is_disabled: true });
+    const signOut = Promise.withResolvers<{ error: AuthError | null }>();
+    vi.mocked(supabase!.auth.signOut).mockReturnValueOnce(signOut.promise);
+    const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
+    await waitFor(() => expect(result.current.error).toMatch(/desactivad/i));
+    expect(supabase!.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(result.current.user).toBeNull();
+
+    await act(async () => {
+      signOut.resolve({ error: new AuthError('offline') });
+      await signOut.promise;
+    });
+    expect(result.current.error).toMatch(/cerrar la sesión local/);
+    expect(result.current.user).toBeNull();
   });
 
   it('revalidates the session on window focus and signs out a newly disabled profile', async () => {

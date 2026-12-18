@@ -236,18 +236,24 @@ function isLocalStorageAvailable(): boolean {
   try {
     return typeof localStorage !== "undefined";
   } catch {
+    console.warn('No se puede acceder al almacenamiento de volantes.');
     return false;
   }
 }
 
 function readFallbackDraft(): StoredVolantesDraft | null {
-  if (!isLocalStorageAvailable()) return null;
-  try {
-    const raw = localStorage.getItem(VOLANTES_DRAFT_STORAGE_KEY);
-    return raw ? normalizeStoredDraft(JSON.parse(raw) as unknown) : null;
-  } catch {
-    return null;
+  if (typeof localStorage === "undefined") return null;
+  const raw = localStorage.getItem(VOLANTES_DRAFT_STORAGE_KEY);
+  return raw === null ? null : checkedDraft(JSON.parse(raw));
+}
+
+function checkedDraft(value: unknown): StoredVolantesDraft {
+  const draft = normalizeStoredDraft(value);
+  const records = asRecord(value)?.records;
+  if (!draft || !Array.isArray(records) || records.length !== draft.records.length) {
+    throw new Error("El borrador de volantes está dañado o requiere otra versión.");
   }
+  return draft;
 }
 
 function writeFallbackDraft(stored: StoredVolantesDraft): void {
@@ -289,13 +295,12 @@ function openDb(): Promise<IDBDatabase> {
 async function readIndexedDbDraft(): Promise<StoredVolantesDraft | null> {
   await writeChain.catch(() => undefined);
   const db = await openDb();
-  return new Promise<StoredVolantesDraft | null>((resolve, reject) => {
+  const value = await new Promise<unknown>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, "readonly");
     const request = tx.objectStore(STORE_NAME).get(CURRENT_DRAFT_KEY);
     request.onsuccess = () => {
-      const stored = normalizeStoredDraft(request.result as unknown);
       db.close();
-      resolve(stored);
+      resolve(request.result);
     };
     request.onerror = () => {
       db.close();
@@ -306,6 +311,11 @@ async function readIndexedDbDraft(): Promise<StoredVolantesDraft | null> {
       reject(tx.error);
     };
   });
+  return decodeIndexedDraft(value);
+}
+
+function decodeIndexedDraft(value: unknown) {
+  return value === undefined ? null : checkedDraft(value);
 }
 
 async function writeIndexedDbDraft(stored: StoredVolantesDraft): Promise<void> {
@@ -367,7 +377,7 @@ export async function loadVolantesDraft(): Promise<VolantesDraft | null> {
       indexedDraft = await readIndexedDbDraft();
     } catch (err) {
       reportStorageError("load", err);
-      indexedDraft = null;
+      throw err;
     }
   }
 

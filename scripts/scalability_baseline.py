@@ -11,6 +11,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import psutil
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -278,26 +280,13 @@ class RssPeakTracker:
         self.observe()
 
     def observe(self) -> None:
-        try:
-            self.peak_rss_bytes = max(self.peak_rss_bytes, max(0, int(self._sampler())))
-        except (OSError, TypeError, ValueError):
-            return
+        self.peak_rss_bytes = max(self.peak_rss_bytes, max(0, int(self._sampler())))
 
 
 def runtime_metadata() -> dict[str, Any]:
-    memory_total_bytes = 0
-    memory_available_bytes = 0
-    try:
-        import psutil
-    except ImportError:
-        pass
-    else:
-        try:
-            memory = psutil.virtual_memory()
-            memory_total_bytes = int(memory.total)
-            memory_available_bytes = int(memory.available)
-        except (OSError, psutil.Error):
-            pass
+    memory = psutil.virtual_memory()
+    memory_total_bytes = int(memory.total)
+    memory_available_bytes = int(memory.available)
     return {
         "python": platform.python_version(),
         "platform": platform.platform(),
@@ -311,14 +300,7 @@ def runtime_metadata() -> dict[str, Any]:
 
 
 def _peak_rss_bytes() -> int:
-    try:
-        import psutil
-    except ImportError:
-        return 0
-    try:
-        return int(psutil.Process(os.getpid()).memory_info().rss)
-    except (OSError, psutil.Error):
-        return 0
+    return int(psutil.Process(os.getpid()).memory_info().rss)
 
 
 def _measure_scenario(

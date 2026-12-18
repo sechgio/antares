@@ -131,6 +131,7 @@ class IPCProcess:
             bufsize=1,
         )
         self._condition = threading.Condition()
+        self._invalid_response = False
         self._write_lock = threading.Lock()
         self._responses: dict[int, tuple[float, dict[str, Any]]] = {}
         self._stderr: list[str] = []
@@ -144,19 +145,33 @@ class IPCProcess:
         for thread in self._threads:
             thread.start()
 
+    def _check_response(self) -> None:
+        if self._invalid_response:
+            raise RuntimeError("Invalid backend response during IPC benchmark")
+
+    @staticmethod
+    def _decode_response(line: str) -> tuple[dict[str, Any], int | None]:
+        payload = json.loads(line)
+        if not isinstance(payload, dict):
+            raise ValueError("Expected JSON object")
+        return payload, int(payload["id"]) if "id" in payload else None
+
     def _read_stdout(self) -> None:
         assert self.proc.stdout is not None
         for line in self.proc.stdout:
             observed = time.perf_counter()
             try:
-                payload = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+                payload, request_id = self._decode_response(line)
+            except (TypeError, ValueError, OverflowError):
+                with self._condition:
+                    self._invalid_response = True
+                    self._condition.notify_all()
+                return
             if payload.get("method") == "ready" and self.ready_at is None:
                 self.ready_at = observed
-            if "id" in payload:
+            if request_id is not None:
                 with self._condition:
-                    self._responses[int(payload["id"])] = (observed, payload)
+                    self._responses[request_id] = (observed, payload)
                     self._condition.notify_all()
 
     def _read_stderr(self) -> None:
@@ -168,6 +183,7 @@ class IPCProcess:
     def wait_ready(self, timeout: float = TIMEOUT_SECONDS) -> float:
         deadline = time.perf_counter() + timeout
         while self.ready_at is None:
+            self._check_response()
             if self.proc.poll() is not None:
                 raise RuntimeError(
                     f"Backend exited before ready: {self.proc.returncode}\n"
@@ -201,6 +217,7 @@ class IPCProcess:
         deadline = sent_at + timeout
         with self._condition:
             while request_id not in self._responses:
+                self._check_response()
                 remaining = deadline - time.perf_counter()
                 if remaining <= 0:
                     raise TimeoutError(f"Timed out waiting for {method}")
@@ -425,11 +442,10 @@ def setup_process(ipc: IPCProcess, fixtures: dict[str, Any]) -> dict[str, Any]:
     setup: dict[str, Any] = {}
 
     def result(method: str, params: dict[str, Any]) -> Any:
-        try:
-            _, response = ipc.rpc(method, params)
-        except TimeoutError:
-            return {}
-        return response.get("result") or {}
+        _, response = ipc.rpc(method, params)
+        if response.get("error") or not isinstance(response.get("result"), dict):
+            raise RuntimeError(f"Invalid IPC benchmark setup response for {method}")
+        return response["result"]
 
     setup["theme"] = result("theme_get", {})
     setup["db_fields"] = result("db_fields", {}).get("fields", [])
@@ -731,7 +747,7 @@ def run_benchmark(
             )
         return result
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(tmp)
 
 
 def main() -> None:

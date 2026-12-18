@@ -15,7 +15,8 @@ it('mantiene Markdown, muestra el panel cuando cierra el bloque y filtra la tabl
   expect(screen.queryByRole('table')).toBeNull();
 
   rerender(<MessageMarkdown dashboards streaming text={opening + '\x60\x60\x60'} />);
-  const dashboard = await screen.findByRole('region', { name: 'Avance de obra' });
+  await waitForVisualModule();
+  const dashboard = screen.getByRole('region', { name: 'Avance de obra' });
   expect(within(dashboard).getByText('2 de 3')).toBeInTheDocument();
   fireEvent.change(within(dashboard).getByRole('textbox', { name: 'Filtrar filas' }), { target: { value: 'Sur' } });
   expect(within(dashboard).queryByText('Norte')).toBeNull();
@@ -64,7 +65,7 @@ it('muestra texto con etiquetas como texto, sin interpretarlo como HTML', async 
   expect(container.querySelector('b')).toBeNull();
 });
 
-async function waitForChartModule() {
+async function waitForVisualModule() {
   await act(async () => { await vi.dynamicImportSettled(); });
 }
 
@@ -72,7 +73,7 @@ it('usa el renderer Pele y conserva una tabla accesible de los valores reales', 
   const source = 'root = Dashboard("Obra", [BarChart("Cerradas por día", "Órdenes", ["Lun", "Mar"], [8, 12])])';
   const { container } = render(<MessageMarkdown dashboards text={fenced(source)} />);
   const chart = await screen.findByRole('region', { name: 'Cerradas por día' });
-  await waitForChartModule();
+  await waitForVisualModule();
   const data = await within(chart).findByRole('table', { name: 'Cerradas por día' });
   expect(data).toHaveTextContent('Lun8');
   expect(data).toHaveTextContent('Mar12');
@@ -97,7 +98,7 @@ it('filtra indicadores, gráficos y detalle con las mismas filas, incluso en el 
   expect(chat.getByText('550', { exact: false, selector: 'dd' })).toBeInTheDocument();
   fireEvent.change(chat.getByLabelText('Desde'), { target: { value: '2026-02-01' } });
   const trend = within(chat.getByRole('region', { name: 'Evolución mensual' }));
-  await waitForChartModule();
+  await waitForVisualModule();
   expect(await trend.findByRole('table')).toHaveTextContent('feb 26300');
   expect(chat.queryByText('Partida A')).toBeNull();
 
@@ -154,7 +155,7 @@ it('muestra tarjetas de hallazgos y series comparables con sus datos accesibles'
   render(<MessageMarkdown dashboards text={fenced(source)} />);
   expect(await screen.findByRole('heading', { name: 'Mayor gasto' })).toBeInTheDocument();
   const comparison = within(screen.getByRole('region', { name: 'Plan y ejecución' }));
-  await waitForChartModule();
+  await waitForVisualModule();
   const table = await comparison.findByRole('table');
   expect(within(table).getByRole('columnheader', { name: 'Real' })).toBeInTheDocument();
   expect(within(table).getByRole('row', { name: 'Nov 700 820' })).toBeInTheDocument();

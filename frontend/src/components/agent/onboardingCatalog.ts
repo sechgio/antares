@@ -151,6 +151,7 @@ function systemTimeZone() {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
   } catch {
+    console.warn('No se pudo detectar la zona horaria del equipo.');
     return '';
   }
 }

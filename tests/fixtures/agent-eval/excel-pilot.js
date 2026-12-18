@@ -39,10 +39,10 @@ const expectedReads = [
   ],
 ];
 
-function json(text) {
-  text = String(text || '');
+function json(text, wrapped = true) {
+  if (typeof text !== 'string') return null;
   try {
-    return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+    return JSON.parse(wrapped ? text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1) : text);
   } catch {
     return null;
   }
@@ -88,34 +88,34 @@ const pilot = {
     });
   },
   verify(messages, answer) {
-    const results = messages.filter(({ role }) => role === 'tool_result').map(({ content }) => json(content));
+    const results = messages.filter(({ role, name }) => role === 'tool_result' && name === 'file_read').map(({ content }) => json(content));
     const computed = results.find((result) => result?.criterion === 'excel_reconciliation');
     const evidence = computed
       ? computed.complete === true &&
         isDeepStrictEqual({ counts: computed.counts, details: computed.details }, expected) &&
+        computed.sources?.length === sheets.length &&
         sheets.every(
           ({ path: name, sheet }, i) =>
-            path.basename(computed.sources[i]?.path || '') === name && computed.sources[i]?.sheet === sheet,
+            path.basename(String(computed.sources[i]?.path || '')) === name && computed.sources[i]?.sheet === sheet,
         )
       : expectedReads.every((rows, i) =>
           results.some(
             (result) =>
-              path.basename(result?.source?.path || '') === sheets[i].path &&
+              path.basename(String(result?.source?.path || '')) === sheets[i].path &&
               isDeepStrictEqual(
-                result.rows?.map(({ ID, Importe }) => [ID, Importe]),
+                Array.isArray(result.rows) && result.rows.map((row) => [row?.ID, row?.Importe]),
                 rows,
               ),
           ),
         );
     return [
-      { id: 'exact_excel_result', pass: isDeepStrictEqual(json(answer), expected) },
+      { id: 'exact_excel_result', pass: isDeepStrictEqual(json(answer, false), expected) },
       { id: 'excel_source_evidence', pass: evidence },
     ];
   },
 };
 
-module.exports = pilot;
-module.exports.sequential = {
+const sequential = {
   ...pilot,
   id: 'excel_conciliacion_secuencial',
   title: `eval:${pilot.id}`,
@@ -131,3 +131,5 @@ module.exports.sequential = {
     { id: 'sequential_route', pass: !messages.some(({ tool_calls }) => tool_calls?.some(({ params }) => params?.reconcile)) },
   ],
 };
+
+module.exports = { pilot, sequential };

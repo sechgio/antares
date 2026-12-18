@@ -446,6 +446,7 @@ function rank(query, docs, now = Date.now()) {
     const rows = db.prepare(MATCH_SQL).all(matchExpr(list));
     return scoreRows(query, docs, rows, now);
   } catch {
+    console.warn('Falló la búsqueda indexada. Se utilizará la búsqueda directa.');
     return null;
   } finally {
     db?.close();

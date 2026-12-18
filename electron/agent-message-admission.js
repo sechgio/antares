@@ -131,7 +131,11 @@ async function admitPreparedMessage(session, requestId, details, submit) {
   try {
     await prepareAdmission(state, session, requestId, details, change);
     await submit(requestId).catch(async (error) => {
-      await discardUnadmitted(state, session, requestId).catch(() => {});
+      try {
+        await discardUnadmitted(state, session, requestId);
+      } catch (cleanup) {
+        throw new AggregateError([error, cleanup], 'Falló el envío y no se pudo descartar la solicitud pendiente.');
+      }
       throw error;
     });
     await finalizeRequest(state, session, requestId);

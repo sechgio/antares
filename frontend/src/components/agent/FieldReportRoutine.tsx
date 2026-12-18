@@ -19,22 +19,28 @@ export default function FieldReportRoutine({ sessionId, workspace }: { sessionId
     trial?.procedure_trial?.version === template.version && trial.procedure_trial.field_report?.folder === folder;
   const waiting = trial?.status === 'pending' || trial?.status === 'delivering';
 
-  const loadTasks = useCallback(async () => {
-    const result = await agentApi.agentTasksList(sessionId);
-    setTasks(result.tasks);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadTasks = useCallback(async function refreshReports() {
+    try {
+      const result = await agentApi.agentTasksList(sessionId);
+      setTasks(result.tasks);
+      setLoadFailed(false);
+    } catch {
+      setLoadFailed(true);
+    }
   }, [sessionId]);
 
   useEffect(() => {
-    void loadTasks().catch(() => {});
+    void loadTasks();
   }, [loadTasks]);
 
   useEffect(() => setFolder(workspace), [workspace]);
 
   useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => void loadTasks().catch(() => {}), 1000);
+    if (!waiting || loadFailed) return;
+    const timer = setInterval(() => void loadTasks(), 1000);
     return () => clearInterval(timer);
-  }, [waiting, loadTasks]);
+  }, [waiting, loadFailed, loadTasks]);
 
   const act = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -48,6 +54,12 @@ export default function FieldReportRoutine({ sessionId, workspace }: { sessionId
     }
   };
 
+  if (loadFailed) return (
+    <div role="alert">
+      No se pudo comprobar la revisión de informes de campo.
+      <Button size="sm" variant="ghost" onClick={() => void loadTasks()}>Reintentar</Button>
+    </div>
+  );
   return (
     <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] px-2 py-2 text-sm">
       <p className="font-medium text-[var(--text-primary)]">Revisión de informes de campo</p>

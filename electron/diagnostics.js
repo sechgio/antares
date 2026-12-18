@@ -52,35 +52,22 @@ async function exportDiagnostics(params = {}, dialog, window) {
   }
 
   const logsDir = getLogsDir();
-  try {
-    await raceTimeout(flushLogQueue(), 3_000, () => {});
-  } catch {}
+  const flushed = await raceTimeout(flushLogQueue().then(() => true), 3_000, () => false);
+  if (!flushed) throw new Error('Los registros no terminaron de guardarse a tiempo.');
   const recentLogs = [];
-  try {
-    if (fs.existsSync(logsDir)) {
-      const files = fs.readdirSync(logsDir)
-        .filter((f) => managedLogPattern.test(f))
-        .map((f) => {
-          const p = path.join(logsDir, f);
-          return { name: f, path: p, mtimeMs: fs.statSync(p).mtimeMs };
-        })
-        .sort((a, b) => b.mtimeMs - a.mtimeMs);
-
-      for (const file of files.slice(0, 2)) {
-        try {
-          const content = fs.readFileSync(file.path, 'utf8');
-          const lines = content.trim().split(/\r?\n/).slice(-200);
-          for (const line of lines) {
-            recentLogs.push({
-              file: file.name,
-              line: redactText(line),
-            });
-          }
-        } catch {
-        }
-      }
+  if (fs.existsSync(logsDir)) {
+    const files = fs.readdirSync(logsDir)
+      .filter((f) => managedLogPattern.test(f))
+      .map((f) => {
+        const p = path.join(logsDir, f);
+        return { name: f, path: p, mtimeMs: fs.statSync(p).mtimeMs };
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const file of files.slice(0, 2)) {
+      const content = fs.readFileSync(file.path, 'utf8');
+      const lines = content.trim().split(/\r?\n/).slice(-200);
+      for (const line of lines) recentLogs.push({ file: file.name, line: redactText(line) });
     }
-  } catch {
   }
 
   const payload = {

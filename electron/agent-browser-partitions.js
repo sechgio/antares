@@ -120,11 +120,8 @@ function disposeEphemeral(sessionId, tab, force = false) {
   sessionCache.delete(partition);
   barrierSessions.delete(partition);
   if (!ses) return;
-  for (const clear of [() => ses.clearStorageData(), () => ses.clearCache()]) {
-    try {
-      Promise.resolve(clear()).catch(() => {});
-    } catch {}
-  }
+  const cleanup = [async () => ses.clearStorageData(), async () => ses.clearCache()];
+  for (const clear of cleanup) void clear().catch(() => console.error('No se pudo limpiar la sesión temporal del navegador.'));
 }
 
 const sessionCache = new Map();

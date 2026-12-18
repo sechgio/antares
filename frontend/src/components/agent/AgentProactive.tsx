@@ -199,14 +199,22 @@ export function AgentChatIdeas({
 }
 
 function ChatIdeas({ sessionId }: { sessionId: string }) {
+  const [loadFailed, setLoadFailed] = useState(false);
   const [ideas, setIdeas] = useState<AgentTask[]>([]);
   useEffect(() => {
     let live = true;
     let latest = 0;
     const load = async () => {
       const request = ++latest;
-      const data = await agentApi.agentTasksList(sessionId).catch(() => null);
-      if (live && request === latest && data) setIdeas(data.ideas ?? []);
+      try {
+        const data = await agentApi.agentTasksList(sessionId);
+        if (live && request === latest) {
+          setIdeas(data.ideas ?? []);
+          setLoadFailed(false);
+        }
+      } catch {
+        if (live && request === latest) setLoadFailed(true);
+      }
     };
     void load();
     const unsubscribe = onNotify((method, params) => {
@@ -217,6 +225,7 @@ function ChatIdeas({ sessionId }: { sessionId: string }) {
       unsubscribe();
     };
   }, [sessionId]);
+  if (loadFailed) return <p role="alert">No se pudieron actualizar las sugerencias.</p>;
   if (!ideas.length) return null;
   return (
     <div className="space-y-2">

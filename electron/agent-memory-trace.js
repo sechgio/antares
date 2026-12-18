@@ -35,6 +35,7 @@ function searchRefs(message) {
             rows.push({ id: item.id, version: item.version, confidence: item.confidence ?? 'inferred', via: 'search' });
         }
       } catch {
+        console.warn('No se pudo reconstruir una referencia de la memoria del agente.');
       }
     }
   }

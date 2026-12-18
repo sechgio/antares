@@ -5,7 +5,8 @@ from backend.core import formatos
 
 def test_delete_format_disables_builtin_without_removing_b64_file(monkeypatch, tmp_path) -> None:
     builtin_b64 = tmp_path / "builtin.b64"
-    builtin_b64.write_text("JVBERi0=", encoding="ascii")
+    original = b"JVBERi0="
+    builtin_b64.write_bytes(original)
 
     entry = {
         "id": "builtin-test",
@@ -27,18 +28,10 @@ def test_delete_format_disables_builtin_without_removing_b64_file(monkeypatch, t
     monkeypatch.setattr(formatos, "_BUILTIN_DIR", tmp_path)
     monkeypatch.setattr(formatos, "_formats", {"builtin-test": dict(entry)})
 
-    removed_paths: list[str] = []
-
-    def spy_remove(path):
-        removed_paths.append(str(path))
-
-    monkeypatch.setattr(formatos.os, "remove", spy_remove)
-
     result = formatos.delete_format("builtin-test")
 
     assert result is True
-    assert builtin_b64.exists()
-    assert removed_paths == []
+    assert builtin_b64.read_bytes() == original
     assert formatos._formats["builtin-test"]["enabled"] is False
 
 

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 from pathlib import PureWindowsPath
 from typing import Any
 
@@ -76,8 +75,7 @@ def db_fields_update(params: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
         try:
             init_db()
         except Exception:
-            with contextlib.suppress(Exception):
-                save_fields(old_fields)
+            save_fields(old_fields)
             raise
         return {"fields": result}
 
@@ -93,8 +91,7 @@ def db_fields_reset(params: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
         try:
             init_db()
         except Exception:
-            with contextlib.suppress(Exception):
-                save_fields(old_fields)
+            save_fields(old_fields)
             raise
         return {"fields": result}
 

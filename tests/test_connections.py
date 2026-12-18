@@ -140,16 +140,40 @@ def test_vault_rejects_tampered_legacy_payload(legacy_vault):
 @pytest.mark.windows_only(reason="Rechazo de un blob de DPAPI real manipulado")
 def test_vault_rejects_tampered_payload(tmp_path):
     path = tmp_path / "conn.json"
-    vault.seal("github", path, {"access_token": "abc"})
+    payload = {"access_token": "abc"}
+    vault.seal("github", path, payload)
+    assert vault.open_sealed("github", path) == payload
     raw = json.loads(path.read_text(encoding="utf-8"))
-    raw["data"] = raw["data"][:-4] + "AAAA"
+    data = bytearray(base64.b64decode(raw["data"]))
+    data[-1] ^= 1
+    raw["data"] = base64.b64encode(data).decode("ascii")
     path.write_text(json.dumps(raw), encoding="utf-8")
     with pytest.raises(ValueError):
         vault.open_sealed("github", path)
 
 
+@pytest.mark.parametrize("payload", ["{bad", "[]", "{}", '{"kind":"dpapi"}'])
+def test_vault_corruption_is_not_a_missing_connection(tmp_path, payload):
+    path = tmp_path / "conn.json"
+    path.write_text(payload, encoding="utf-8")
+    with pytest.raises(ValueError, match="vault"):
+        vault.open_sealed("github", path)
+    assert path.read_text(encoding="utf-8") == payload
+
+
 def test_vault_missing_returns_none(tmp_path):
     assert vault.open_sealed("github", tmp_path / "none.json") is None
+
+
+def test_missing_or_invalid_provider_catalog_is_an_error(tmp_path):
+    from backend.core.integrations.catalog import load_catalog_providers
+
+    path = tmp_path / "providers.json"
+    with pytest.raises(ValueError, match="catálogo"):
+        load_catalog_providers(path)
+    path.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="catálogo"):
+        load_catalog_providers(path)
 
 
 def test_provider_specs_loaded():

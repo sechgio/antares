@@ -166,21 +166,13 @@ function setupAutoUpdater(isDev, deps = {}) {
   }
 
   if (isDev || !app.isPackaged) {
-    logInfo('[auto-updater] desactivado (modo dev / app no empaquetada). Registrando manejadores mock.');
+    logInfo('[auto-updater] desactivado (modo dev / app no empaquetada).');
 
     ipcMain.handle('auto-update-check', async (event) => {
       if (!_isTrustedUpdateRequest(event, 'auto-update-check')) {
         return { success: false, reason: 'untrusted sender' };
       }
-      logInfo('[auto-updater] (dev) Manual check requested. Mocking up-to-date.');
-      setTimeout(() => {
-        _broadcastToRenderer('auto-update-status', {
-          status: 'up-to-date',
-          version: app.getVersion(),
-          progress: 0,
-        });
-      }, 500);
-      return { success: true };
+      return { success: false, reason: 'No disponible en modo desarrollo' };
     });
 
     ipcMain.handle('auto-update-install', async (event) => {

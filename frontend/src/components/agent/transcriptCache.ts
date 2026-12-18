@@ -83,7 +83,7 @@ export function prefetchTranscript(id: string) {
       (res) => {
         if (res && read.isCurrent() && !snapshots.has(id)) storeTranscript(id, res);
       },
-      () => {},
+      () => console.warn('Falló la precarga de la conversación.'),
     )
     .finally(read.finish);
 }
@@ -98,7 +98,7 @@ export function loadTranscriptRooms(id: string, onRooms: (rooms: AgentRoom[]) =>
       storeTranscriptRooms(id, rooms);
       onRooms(rooms);
     })
-    .catch(() => {})
+    .catch(() => console.warn('Falló la precarga del historial.'))
     .finally(read.finish);
 }
 

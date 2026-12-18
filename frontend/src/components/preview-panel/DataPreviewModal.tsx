@@ -266,8 +266,10 @@ export default function DataPreviewModal({
         await navigator.clipboard.writeText(text);
         setCopiedNotification(`${label} copiado`);
         setTimeout(() => setCopiedNotification(null), 2000);
-      }
-    } catch {}
+      } else setCopiedNotification('El portapapeles no está disponible');
+    } catch {
+      setCopiedNotification('No se pudo copiar al portapapeles');
+    }
   };
 
   const exportFilteredToCsv = () => {

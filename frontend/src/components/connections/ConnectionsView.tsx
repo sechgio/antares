@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlertCircle, ChevronRight, LoaderCircle, Plus } from 'lucide-react';
+import catalog from '../../../../shared/connections-catalog.json';
 import { onNotify } from '../../api';
 import { connectionsApi, type ConnectionCategory, type ConnectionProviderSpec } from '../../api/connectionsApi';
 import { errorMessage } from '../../utils/errors';
@@ -25,6 +26,16 @@ import {
   SearchField,
   SectionHeading,
 } from '../complementos/catalogParts';
+
+const catalogGroups = catalog.categories.map(({ id }) => ({
+  count: Object.values(catalog.providers).filter((provider) => provider.category === id).length,
+  heading: true,
+})).filter((group) => group.count > 0);
+
+function visibleCategories(loading: boolean, categories: ConnectionCategory[], providers: ConnectionProviderSpec[]) {
+  if (loading) return catalog.categories;
+  return categories.filter((c) => providers.some((p) => p.category === c.id));
+}
 
 type Filter = 'all' | 'connected' | `category:${string}`;
 
@@ -271,10 +282,11 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
   };
 
   const cancel = async (p: ConnectionProviderSpec) => {
-    setAwaitingId((id) => (id === p.id ? null : id));
     try {
       await connectionsApi.connectionsCancel(p.id);
+      setAwaitingId((id) => (id === p.id ? null : id));
     } catch {
+      addToast({ type: 'error', message: 'No se pudo confirmar la cancelación de la conexión.' });
     } finally {
       await refresh();
     }
@@ -311,7 +323,7 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
     return ordered;
   }, [providers, categories, filter, search]);
 
-  const usedCategories = categories.filter((c) => providers.some((p) => p.category === c.id));
+  const usedCategories = visibleCategories(loading, categories, providers);
   const detail = providers.find((p) => p.id === detailId) ?? null;
 
   return (
@@ -350,7 +362,7 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
           </CatalogToolbar>
 
           {loading ? (
-            <RowSkeletons label="Cargando complementos" count={24} heading />
+            <RowSkeletons label="Cargando complementos" groups={catalogGroups} />
           ) : (
             <>
               {groups.map((g) => (

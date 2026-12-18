@@ -136,13 +136,13 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
     if (current.status === 'denied') return { block: 'El usuario rechazó esta acción' };
     return { block: 'La aprobación expiró; vuelve a pedírselo al agente' };
   } finally {
+    shared.liveApprovals.delete(approval.id);
+    shared.approvalReviews.delete(approval.id);
     if (context?.abortSignal?.aborted) {
       await bridge('agent_internal_approval_decide', {
         approval_id: approval.id, approve: false, source: 'stopped',
-      }).catch(() => {});
+      });
     }
-    shared.liveApprovals.delete(approval.id);
-    shared.approvalReviews.delete(approval.id);
   }
 }
 

@@ -88,7 +88,7 @@ export function loadPreview(request: PreviewRequest): Promise<string> {
       }
       const image = new Image();
       image.src = src;
-      void image.decode?.().catch(() => {});
+      void image.decode?.().catch(() => console.warn('No se pudo precargar la imagen.'));
       return src;
     }),
   };

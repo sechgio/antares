@@ -188,7 +188,7 @@ export default function useAgentBrowserViewport({
               requestAnimationFrame(() => {
                 if (!coveredRef.current && !annotatingRef.current) clearFrozen();
               });
-            if (request) void request.then(clear).catch(() => {});
+            if (request) void request.then(clear).catch(() => console.warn('No se pudo actualizar el área del navegador.'));
             else clear();
           }
           return;
@@ -227,7 +227,7 @@ export default function useAgentBrowserViewport({
       dockedRef.current = false;
       freezingRef.current = false;
       frozenRef.current = false;
-      void agentApi.agentBrowser('bounds', { bounds: null }).catch(() => {});
+      void agentApi.agentBrowser('bounds', { bounds: null }).catch(() => console.warn('No se pudo retirar el navegador de la vista.'));
     };
   }, [panelRef, setLayout, viewportRef]);
 

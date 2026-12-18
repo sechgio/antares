@@ -32,6 +32,8 @@ const messageAdmission = require('./agent-message-admission');
 const projection = require('./agent-projection');
 const { validateRules } = require('./agent-channels');
 const compactionPolicy = require('./agent-compaction');
+const { compactionRegistry } = require('./agent-compaction-registry');
+const { initialToolsForModel } = require('./agent-prompt-budget');
 const { noteDbOp, flushDbOps } = require('./turn-log');
 const {
   loadAgentProfile,
@@ -55,6 +57,7 @@ function systemTimeZone() {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
   } catch {
+    console.warn('No se pudo detectar la zona horaria del equipo.');
     return '';
   }
 }
@@ -215,7 +218,8 @@ async function _open(options = {}) {
     };
     const requestAttempts = new Map();
     providerRegistry.routeModelRequests(models, { ...pi.DEFAULT_RETRY_POLICY, ...settings.retry }, requestAttempts);
-    const harness = instrumentHarness(await pi.Harness.open(storage, { models, registry, settings }, ctx()));
+    const reader = compactionRegistry(pi, registry, settings.compaction);
+    const harness = instrumentHarness(await pi.Harness.open(storage, { models, registry: reader, settings }, ctx()));
     shared.boot = crypto.randomUUID();
     shared.state = {
       harness,
@@ -333,8 +337,12 @@ async function _syncListedReasoning() {
   }
   await Promise.all([...byProvider].map(async ([provider, models]) => {
     for (const [model, listed] of models) {
-      const ready = await providerRegistry.ensureProvider(provider, model).then(() => true, () => false);
-      if (ready) await Promise.all(listed.map((session) => _syncReasoning(session).catch(() => {})));
+      try {
+        await providerRegistry.ensureProvider(provider, model);
+        await Promise.all(listed.map((session) => _syncReasoning(session)));
+      } catch {
+        console.error('[agent] No se pudieron actualizar los niveles de razonamiento. Se conservan las conversaciones guardadas.');
+      }
     }
   }));
 }
@@ -359,7 +367,10 @@ async function sessionsList(params) {
       if (!session.profile?.id || session.delegation || session.incognito) return;
       const reply = await conversation(session.id)
         .then((conv) => projection.profileReply(conv, session.incognito_periods))
-        .catch(() => null);
+        .catch(() => {
+          console.warn('No se pudo leer la última respuesta del Bot.');
+          return null;
+        });
       if (reply && !SECRET_RE.test(reply.text)) {
         result[index].last_reply = { text: providerRegistry.sanitizeProviderError(reply.text).slice(0, 240), at: reply.at };
       }
@@ -644,7 +655,7 @@ async function profileDelete(params = {}) {
   }, ctx());
   if (!removed) throw notFound('El agente ya no existe');
   (await profileConversations(id)).forEach(clearAutonomy);
-  require('./agent-file-watcher').syncWatchers().catch(() => {});
+  require('./agent-file-watcher').syncWatchers().catch(() => console.warn('No se pudo sincronizar la vigilancia de archivos.'));
   await (shared.browser || require('./agent-browser')).clearProfileStorage(id);
   return { deleted: true, id };
 }
@@ -711,7 +722,7 @@ async function sessionCreate(params) {
     },
     ctx(),
   );
-  const initialTools = toolRegistry.profileInitialTools(profile, [...shared.toolSpecs.values()]);
+  const initialTools = await initialToolsForModel(profile, [...shared.toolSpecs.values()], shared.state.models.getModel(provider, model));
   const tools = initialTools && needsOnboarding && !profile?.tools_deny?.includes('profile_onboarding_save')
     ? [...new Set([...initialTools, 'profile_onboarding_save'])]
     : initialTools;
@@ -946,14 +957,8 @@ async function runGraph() {
   const all = Object.values(await sessions()).filter((session) => !session.deleted);
   const liveStates = new Map();
   for (const session of all) {
-    let live = null;
-    let inbox = null;
-    try {
-      live = await shared.state.harness.snapshot(pi.LiveDoc, session.conversationId, ctx());
-      inbox = await shared.state.harness.snapshot(pi.InboxDoc, session.conversationId, ctx());
-    } catch (err) {
-      void err;
-    }
+    const live = await shared.state.harness.snapshot(pi.LiveDoc, session.conversationId, ctx());
+    const inbox = await shared.state.harness.snapshot(pi.InboxDoc, session.conversationId, ctx());
     liveStates.set(session.id, {
       run: live && live.run ? live.run : null,
       inboxPending: !!(inbox && inbox.items && inbox.items.length),
@@ -1086,30 +1091,42 @@ async function _syncReasoning(session) {
   }, ctx());
 }
 
+async function stopSessionActivity(sessionId) {
+  const conv = await conversation(sessionId);
+  const failures = [];
+  const attempt = async (action, run) => {
+    try {
+      await run();
+    } catch {
+      failures.push(action);
+    }
+  };
+  const abort = () => conv.abort(ctx(), { background: true });
+  await Promise.all([
+    attempt('cancelar delegaciones', () => require('./agent-tasks').cancelDelegations(sessionId))
+      .then(() => attempt('detener la conversación', abort)),
+    attempt('interrumpir el turno', abort),
+  ]);
+  const args = { session_id: sessionId };
+  await attempt('denegar aprobaciones', () => bridge('agent_internal_approvals_deny_session', args));
+  await attempt('revocar permisos', () => bridge('agent_internal_grants_revoke', args));
+  await attempt('cancelar procesos', () => bridge('agent_internal_shell_jobs_cancel_session', args));
+  await attempt('cancelar esperas', () => require('./agent-events').cancelSession(sessionId));
+  if (failures.length) throw new Error(`No se pudo ${failures.join(', ')}. Reintenta el borrado.`);
+}
+
 async function sessionDelete(params) {
   const sessionId = String((params && params.id) || '');
   const session = await requireSession(sessionId);
-  const conv = await conversation(sessionId);
-  await Promise.all([
-    require('./agent-tasks')
-      .cancelDelegations(sessionId)
-      .then(() => conv.abort(ctx(), { background: true }).catch(() => {})),
-    conv.abort(ctx(), { background: true }).catch(() => {}),
-  ]);
-  await bridge('agent_internal_approvals_deny_session', { session_id: sessionId }).catch(() => {});
-  await bridge('agent_internal_grants_revoke', { session_id: sessionId }).catch(() => {});
-  await bridge('agent_internal_shell_jobs_cancel_session', { session_id: sessionId }).catch(() => {});
-  await require('./agent-events')
-    .cancelSession(sessionId)
-    .catch(() => {});
+  await stopSessionActivity(sessionId);
+  const watcher = shared.watchers.get(session.conversationId);
+  if (watcher) {
+    await watcher.stop();
+    shared.watchers.delete(session.conversationId);
+  }
   await deleteSessionAndPlan(sessionId);
   require('./agent-browser').closeConversationSurface(sessionId);
   clearAutonomy(session);
-  const watcher = shared.watchers.get(session.conversationId);
-  if (watcher) {
-    watcher.stop().catch(() => {});
-    shared.watchers.delete(session.conversationId);
-  }
   shared.live.delete(session.conversationId);
   shared.convToSession.delete(session.conversationId);
   shared.state.portableProfiles.delete(session.conversationId);
@@ -1175,7 +1192,7 @@ async function messagesList(params, paged = false) {
   const hold = activeSummaryHold(session);
   noteSummaryHold(messages, hold);
   const contextWindow = providerRegistry.contextWindowFor(session);
-  const credentialPasses = running ? await require('./agent-http').activePasses(sessionId).catch(() => undefined) : undefined;
+  const credentialPasses = running ? await require('./agent-http').activePasses(sessionId) : undefined;
   return {
     messages,
     ...(page ? { before: page.before, revision } : {}),
@@ -1204,7 +1221,7 @@ async function messagesList(params, paged = false) {
     usage: usage || null,
     context_window: contextWindow,
     compaction_thresholds: compactionPolicy.thresholdsFor(
-      shared.state.compaction,
+      compactionPolicy.policyForWindow(shared.state.compaction, contextWindow),
       providerRegistry.compactionWindowFor(session),
     ),
     compacting: (projection.liveFor(session.conversationId).compactions || []).length > 0,
@@ -1295,7 +1312,7 @@ async function contextRemoveFile(params) {
   const filePath = String(params.path || '');
   if (!filePath) throw validation('Indica el archivo que quieres retirar');
   const result = await bridge('agent_internal_grant_remove', { session_id: sessionId, path: filePath });
-  void require('./agent-file-watcher').syncWatchers().catch(() => {});
+  void require('./agent-file-watcher').syncWatchers().catch(() => console.warn('No se pudo sincronizar la vigilancia de archivos.'));
   return result;
 }
 
@@ -1323,12 +1340,12 @@ async function workspaceSet(params) {
       folders: [response.filePaths[0]],
     });
     if (!result.workspace) throw validation(result.rejected?.[0]?.reason || 'No se pudo activar la carpeta de trabajo');
-    void require('./agent-file-watcher').syncWatchers().catch(() => {});
+    void require('./agent-file-watcher').syncWatchers().catch(() => console.warn('No se pudo sincronizar la vigilancia de archivos.'));
     return { workspace: result.workspace };
   }
   const folder = typeof params.path === 'string' && params.path ? params.path : undefined;
   const result = await bridge('agent_internal_workspace_set', { session_id: sessionId, ...(folder ? { path: folder } : {}) });
-  void require('./agent-file-watcher').syncWatchers().catch(() => {});
+  void require('./agent-file-watcher').syncWatchers().catch(() => console.warn('No se pudo sincronizar la vigilancia de archivos.'));
   return result;
 }
 
@@ -1337,17 +1354,30 @@ function chatDelivery(params) {
   return { correction, whenBusy: correction || params.delivery === 'steer' ? 'steer' : 'followUp' };
 }
 
-function excelReconciliationHint(text, granted, tools) {
+function excelJsonHint(text) {
+  const request = /(?:^|\s)(no\s+)?(?:(?:solo|sólo|únicamente|exclusivamente)\s+(?:un\s+)?json\b|json\s+puro\b)/i.exec(text);
+  if (!request || request[1]) return '';
+  const array = /\bjson\s+(?:como|en forma de)\s+(?:una?\s+)?(?:array|arreglo|lista)\b/i.test(text);
+  const rows = /\bnúmeros? de filas?\b/i.test(text)
+    ? 'Salvo indicación contraria, incluye para cada clave una lista de números de fila por cada lado. ' +
+      'Usa [] si falta, una lista de un elemento si es única y todas las filas si hay duplicados, sin emparejarlas. '
+    : '';
+  return rows + 'La respuesta final completa debe pasar JSON.parse sin procesamiento previo. ' +
+    `Entrega el ${array ? 'array' : 'objeto'} JSON sin Markdown, sin bloques de código, sin comillas invertidas y sin texto adicional. ` +
+    (array ? 'El primer carácter debe ser [ y el último debe ser ].' : 'El primer carácter debe ser { y el último debe ser }.');
+}
+
+function excelReconciliationHint(text, granted, tools, fileSchema) {
   if (!/\b(?:concili|reconcil)\p{L}*/iu.test(text) ||
-      !granted?.some((file) => path.extname(file).toLowerCase() === '.xlsx') ||
-      !tools.some((tool) => tool.name === 'file_read') ||
-      !shared.toolSpecs.get('file_read')?.inputSchema?.properties?.reconcile) return '';
+      !granted?.some((file) => path.extname(file).toLowerCase() === '.xlsx')) return '';
+  const format = excelJsonHint(text);
+  if (!tools.some((tool) => tool.name === 'file_read') || !fileSchema?.properties?.reconcile) return format;
   return 'Para conciliar los Excel adjuntos, usa primero file_read con reconcile si el pedido identifica las hojas y las columnas. ' +
     'Envía dos fuentes .xlsx en orden izquierda/derecha, por ejemplo {"path":"ruta absoluta","sheet":"Registro","key":"ID","value":"Importe"}. ' +
     'Usa encabezados exactos de la fila 1. Omite value en ambas fuentes si solo importa la clave. ' +
     'La herramienta usa los valores de fórmulas guardados en el archivo. complete=true acredita los conteos sobre ambas hojas. ' +
     'Si aparece next_offset, pásalo como detail_offset hasta leer todos los detalles: el resultado queda pendiente mientras falte una página. ' +
-    'Usa la lectura habitual para descubrir columnas.';
+    'Usa la lectura habitual para descubrir columnas.' + (format ? '\n' + format : '');
 }
 
 async function requireChatInput(sessionId) {
@@ -1551,7 +1581,7 @@ async function prepareChatSubmission(session, content, requestId, params, { corr
     mentions.context,
     designNote,
     attachedNote,
-    excelReconciliationHint(mentionText, files.granted, agentConfig.tools),
+    excelReconciliationHint(mentionText, files.granted, agentConfig.tools, shared.toolSpecs.get('file_read')?.inputSchema),
     skillIndex?.note,
     ...delegatedGuidance,
     botsNote,
@@ -1617,7 +1647,7 @@ async function sendNewMessage(session, content, requestId, params, delivery) {
   if (correction) shared.turns.get(session.conversationId)?.calls.clear();
   try {
     require('./agent-browser').resetUserActivity(session.id);
-  } catch {}
+  } catch { console.warn('No se pudo reiniciar el control del navegador.'); }
   return {
     accepted: true,
     files,
@@ -1779,7 +1809,7 @@ async function _inlineImages(conv, attached, rejected) {
   if (!model || !model.input.includes('image')) return [];
   const images = [];
   for (const item of candidates) {
-    const stat = await fs.promises.stat(item.path).catch(() => null);
+    const stat = await fs.promises.stat(item.path);
     if (!stat || !stat.isFile() || stat.size > MAX_INLINE_IMAGE_BYTES) continue;
     images.push({
       type: 'image',
@@ -1805,17 +1835,13 @@ function _takeAttachments(ids) {
 
 function _accounts() {
   const accounts = {};
-  try {
-    const connections = require('./connections-session');
-    for (const provider of ['google', 'microsoft']) {
-      const account = connections.loadTokens(provider)?.account;
-      if (account) accounts[provider] = String(account);
-    }
-  } catch {}
-  try {
-    const email = require('./autoimg-user-scope').getActiveEmail();
-    if (email) accounts.autoimg = String(email);
-  } catch {}
+  const connections = require('./connections-session');
+  for (const provider of ['google', 'microsoft']) {
+    const account = connections.loadTokens(provider)?.account;
+    if (account) accounts[provider] = String(account);
+  }
+  const email = require('./autoimg-user-scope').getActiveEmail();
+  if (email) accounts.autoimg = String(email);
   return accounts;
 }
 
@@ -1849,7 +1875,7 @@ function loadSkillCatalog(tools) {
         .map((skill) => `- ${skill.name} (skill_id ${skill.id}): ${String(skill.description || '').slice(0, 160)}`)
         .join('\n');
     })
-    .catch(() => {})
+    .catch(() => console.warn('No se pudo actualizar el índice de habilidades.'))
     .finally(() => {
       if (skillCatalogLoad === load) skillCatalogLoad = null;
     });
@@ -1999,7 +2025,10 @@ async function toolsSet(params) {
   const selected =
     names !== null
       ? [...new Set(names)]
-      : toolRegistry.profileInitialTools(await toolRegistry.sessionProfile(session), [...shared.toolSpecs.values()]);
+      : await initialToolsForModel(
+        await toolRegistry.sessionProfile(session), [...shared.toolSpecs.values()],
+        shared.state.models.getModel(session.provider, session.model),
+      );
   await conv.configure({ tools: agentWork.toolSelection(selected) }, ctx());
   return toolsList(params);
 }
@@ -2050,7 +2079,9 @@ async function turnCancel(params) {
       },
       ctx(),
     )
-    .catch(() => {});
+    .catch((cause) => {
+      throw new Error('Se detuvo el turno pero no se pudo registrar la cancelación en el chat.', { cause });
+    });
   return { cancelled: true };
 }
 
@@ -2075,12 +2106,13 @@ function scopedRuleForApproval(approval) {
     if (server && toolName) candidate = { scope: 'mcp', value: `${server}/${toolName}`, decision: 'allow' };
     else if (server) candidate = { scope: 'mcp', value: server, decision: 'allow' };
   }
-  if (!candidate) return null;
-  try {
-    return engine.validateScopedRules([candidate])[0] || null;
-  } catch {
+  if (!candidate) {
+    if (/^(shell_run$|shell_job_start$|fs_|spreadsheet_|mcp2?__)/.test(method)) {
+      throw validation('No se puede determinar el alcance del permiso. Aprueba solo esta acción.');
+    }
     return null;
   }
+  return engine.validateScopedRules([candidate])[0];
 }
 
 async function addSessionScopedRule(sessionId, rule) {
@@ -2088,7 +2120,7 @@ async function addSessionScopedRule(sessionId, rule) {
   return shared.state.harness.commit(async (tx) => {
     const doc = await tx.doc(shared.state.SessionsDoc);
     const current = doc.sessions[sessionId];
-    if (!current || current.deleted) return false;
+    if (!current || current.deleted) throw notFound('Conversación no encontrada.');
     const existing = Array.isArray(current.scoped_rules) ? current.scoped_rules : [];
     const key = `${rule.scope}:${engine.normalizeScopeValue(rule.scope, rule.value)}`;
     if (existing.some((item) => `${item.scope}:${item.value}` === key && item.decision === rule.decision)) return true;
@@ -2099,13 +2131,28 @@ async function addSessionScopedRule(sessionId, rule) {
   }, ctx());
 }
 
+async function rememberApproval(approval, scopedRule) {
+  const method = String(approval.method || '');
+  if (method.startsWith('web_')) {
+    const policy = require('./agent-browser-policy');
+    const domain = policy.hostOf(approval.context && approval.context.page_url);
+    if (!domain) throw validation('No se pudo determinar el dominio.');
+    if (!policy.isBlocked(domain)) policy.addAlwaysAllowed(domain);
+  } else if (!method.startsWith('cua_') && approval.channel) {
+    if (scopedRule) await addSessionScopedRule(String(approval.session_id), scopedRule);
+    else await saveSessionRule(String(approval.session_id), String(approval.channel), 'allow');
+  }
+}
+
 async function approve(params, approved) {
   const approvalId = String((params && params.approval_id) || '');
   const channel = typeof params.channel === 'string' ? params.channel : '';
   const rule = params.rule === 'allow' || params.rule === 'deny' ? params.rule : null;
   if ((channel && !rule) || (rule && !channel)) throw validation('Indica el canal y la regla juntos');
-  if (rule) {
-    if (rule !== (approved ? 'allow' : 'deny')) throw validation('La regla no coincide con la decisión');
+  const remember = approved && params.remember === true;
+  let scopedRule;
+  if (rule || remember) {
+    if (rule && rule !== (approved ? 'allow' : 'deny')) throw validation('La regla no coincide con la decisión');
     const { approval: current } = await bridge('agent_internal_approval_status', { approval_id: approvalId });
     if (!current || current.status !== 'pending') {
       throw validation(
@@ -2114,34 +2161,25 @@ async function approve(params, approved) {
           : 'La aprobación ya no está pendiente',
       );
     }
-    await saveSessionRule(String(current.session_id), channel, rule);
+    if (remember) scopedRule = scopedRuleForApproval(current);
+    if (rule) await saveSessionRule(String(current.session_id), channel, rule);
   }
   const { approval } = await bridge('agent_internal_approval_decide', {
     approval_id: approvalId,
     approve: !!approved,
     source: 'manual',
     ...(params.grant_app ? { grant_app: true } : {}),
-    ...(approved && params.remember === true ? { remember: true } : {}),
+    ...(remember ? { remember: true } : {}),
   });
-  const remembered =
-    approved && params.remember === true && approval && approval.status === 'approved'
-      ? String(approval.method || '')
-      : null;
-  if (remembered !== null && !remembered.startsWith('web_') && !remembered.startsWith('cua_') && approval.channel) {
-    const scopedRule = scopedRuleForApproval(approval);
+  let persistenceError;
+  if (remember && approval?.status === 'approved') {
     try {
-      if (scopedRule) await addSessionScopedRule(String(approval.session_id), scopedRule);
-      else await saveSessionRule(String(approval.session_id), String(approval.channel), 'allow');
-    } catch {}
+      await rememberApproval(approval, scopedRule);
+    } catch {
+      persistenceError = new Error('La acción se aprobó, pero no se pudo guardar el permiso para futuras acciones.');
+    }
   }
   toolGating.notifyDecision(approvalId);
-  if (remembered !== null && remembered.startsWith('web_')) {
-    try {
-      const policy = require('./agent-browser-policy');
-      const domain = policy.hostOf(approval.context && approval.context.page_url);
-      if (domain && !policy.isBlocked(domain)) policy.addAlwaysAllowed(domain);
-    } catch {}
-  }
   const approvalCall = approval && toolGating.callKey(String(approval.session_id), String(approval.call_id));
   const approvalSession = approval && (await sessions())[String(approval.session_id)];
   const approvalLive = approvalSession && shared.live.get(approvalSession.conversationId);
@@ -2155,8 +2193,9 @@ async function approve(params, approved) {
   if (approval && !liveWait) {
     await new Promise((r) => setTimeout(r, 150));
     const stillLive = shared.liveApprovals.has(approval.id) || shared.approvalsByCall.has(approvalCall);
-    if (!stillLive) void _settleRecoveredApproval(approval).catch(() => {});
+    if (!stillLive) await _settleRecoveredApproval(approval);
   }
+  if (persistenceError) throw persistenceError;
   return { approval };
 }
 
@@ -2183,7 +2222,9 @@ async function effectUndo(params) {
       },
       ctx(),
     );
-  } catch {}
+  } catch (cause) {
+    throw new Error('Se deshizo la acción, pero no se pudo avisar al agente. No repitas la operación.', { cause });
+  }
   return result;
 }
 
@@ -2210,7 +2251,7 @@ async function _settleRecoveredApproval(approval) {
     } finally {
       try {
         require('./agent-browser').release(sessionId);
-      } catch {}
+      } catch { console.warn('No se pudo liberar el navegador tras la aprobación.'); }
     }
   } else {
     text = JSON.stringify({ error: 'El usuario rechazó esta acción' });
@@ -2333,7 +2374,7 @@ async function shutdown() {
   for (const stream of shared.watchers.values()) {
     try {
       await stream.stop();
-    } catch {}
+    } catch { console.warn('No se pudo detener el flujo del agente.'); }
   }
   shared.watchers.clear();
   shared.live.clear();
@@ -2347,7 +2388,7 @@ async function shutdown() {
     shared.state = null;
     try {
       await harness.close(ctx());
-    } catch {}
+    } catch { console.warn('No se pudo cerrar el almacén de conversaciones.'); }
   }
   await flushDbOps();
 }
@@ -2453,6 +2494,7 @@ module.exports = {
     agent_tasks_verify: tasksVerify,
   },
   _internal: {
+    excelReconciliationHint,
     state: () => shared.state,
     shared,
     _providerOverrides: shared.providerOverrides,
