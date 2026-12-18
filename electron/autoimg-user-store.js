@@ -132,7 +132,7 @@ function loadSheetConfig() {
 
 function saveSheetConfig(sheet_id, name = '') {
   if (!getActiveUserKey()) {
-    return;
+    throw new Error('No hay cuenta activa para guardar la hoja de Google.');
   }
   const id = String(sheet_id || '').trim();
   if (id && !/^[a-zA-Z0-9_-]{10,128}$/.test(id)) {
@@ -165,13 +165,19 @@ function _sanitizeFolderId(id) {
   return /^[a-zA-Z0-9_-]{10,128}$/.test(s) ? s : '';
 }
 
+function checkedFolders(folders = []) {
+  if (!Array.isArray(folders)) throw new Error('Lista de carpetas de AutoIMG inválida.');
+  return folders;
+}
+
 function loadLocalPrefs() {
   if (!getActiveUserKey()) return _default();
   const { file, ns } = _prefsPaths();
   const data = readSecureJson(file, ns);
-  if (!data || typeof data !== 'object') return _default();
+  if (!data) return _default();
   return {
-    folders: Array.isArray(data.folders) ? data.folders : [],
+    ...data,
+    folders: checkedFolders(data.folders),
     rename_dest_folder_id: _sanitizeFolderId(data.rename_dest_folder_id),
     rename_dest_name: String(data.rename_dest_name || '').slice(0, 200),
   };
@@ -179,14 +185,14 @@ function loadLocalPrefs() {
 
 function saveLocalPrefs(partial) {
   if (!getActiveUserKey()) {
-    return _default();
+    throw new Error('No hay cuenta activa para guardar la configuración de AutoIMG.');
   }
   const current = loadLocalPrefs();
   const next = {
     ...current,
     ...(partial && typeof partial === 'object' ? partial : {}),
   };
-  if (!Array.isArray(next.folders)) next.folders = current.folders;
+  checkedFolders(next.folders);
   next.rename_dest_folder_id = _sanitizeFolderId(next.rename_dest_folder_id);
   next.rename_dest_name = String(next.rename_dest_name || '').slice(0, 200);
   const { file, ns } = _prefsPaths();

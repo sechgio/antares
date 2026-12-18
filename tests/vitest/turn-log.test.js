@@ -286,7 +286,7 @@ describe('listTurns', () => {
     expect(limited.map((t) => t.turn_id)).toEqual(['t1', 't2']);
   });
 
-  it('omite rotados anteriores a --since por su sello y tolera ficheros ilegibles', async () => {
+  it('omite rotados anteriores a --since y directorios con nombre de log', async () => {
     const oldRotated = path.join(tmpDir, 'turns-2020-01-01T00-00-00-000Z.jsonl');
     fs.writeFileSync(
       oldRotated,
@@ -300,6 +300,16 @@ describe('listTurns', () => {
 
     const everything = await listTurns({}, { logPath });
     expect(everything.map((t) => t.turn_id)).toEqual(['t-viejo', 't-actual']);
+  });
+
+  it('no presenta el historial como vacío si se deniega el acceso al directorio', async () => {
+    const denied = Object.assign(new Error('denied'), { code: 'EACCES' });
+    const read = vi.spyOn(fs, 'readdirSync').mockImplementationOnce(() => { throw denied; });
+    try {
+      await expect(listTurns({}, { logPath })).rejects.toBe(denied);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('devuelve lista vacía cuando no hay log', () => {

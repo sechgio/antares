@@ -466,8 +466,7 @@ async function attachToolImage(spec, api, context, parsed, isError) {
 async function resultImage(ref) {
   const fs = require('node:fs');
   const path = require('node:path');
-  const { antaresUserData } = require('./canvas-assets');
-  const root = path.resolve(antaresUserData('ai-agent', 'drafts'));
+  const root = path.resolve(require('./canvas-assets').antaresUserData('ai-agent', 'drafts'));
   const target = path.resolve(ref.path);
   if (!target.toLowerCase().startsWith(`${root.toLowerCase()}${path.sep}`)) return null;
   try {
@@ -475,6 +474,7 @@ async function resultImage(ref) {
     if (!stat.isFile() || stat.size > MAX_IMAGE_BYTES) return null;
     return { type: 'image', data: (await fs.promises.readFile(target)).toString('base64'), mimeType: 'image/jpeg' };
   } catch {
+    console.warn('No se pudo leer la captura de pantalla de la herramienta.');
     return null;
   }
 }

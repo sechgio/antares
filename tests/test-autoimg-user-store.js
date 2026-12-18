@@ -50,6 +50,8 @@ assert(threw, 'oauth client id inválido lanza error');
 
 assert(store.loadLocalPrefs().folders.length === 0, 'sin usuario devuelve prefs default');
 assert(store.loadLocalFolders().length === 0, 'sin usuario no expone carpetas');
+const { throws } = require('node:assert/strict');
+throws(() => store.saveLocalFolders([]), /cuenta activa/);
 
 scope.setActiveUser('user-store-test@example.com');
 
@@ -62,6 +64,8 @@ store.saveLocalFolders([
 const folders = store.loadLocalFolders();
 assert(folders.length === 2, 'folders válidos guardados, inválidos filtrados');
 assert(folders[0].folder_id === 'folderAAA111', 'folder id A persistido');
+throws(() => store.saveLocalPrefs({ folders: 'invalid' }), /carpetas/);
+assert(store.loadLocalFolders().length === 2, 'una lista inválida no sustituye las carpetas guardadas');
 
 const merged = store.saveLocalPrefs({ rename_dest_name: 'Destino' });
 assert(merged.rename_dest_name === 'Destino', 'merge parcial actualiza rename_dest_name');
@@ -115,11 +119,11 @@ assert(!secure.readSecureJson('autoimg-tokens.json', 'tokens'), 'legacy root tok
 assert(!store.loadSheetConfig().sheet_id, 'sin usuario no expone sheet');
 assert(store.loadLocalFolders().length === 0, 'sin usuario no expone carpetas');
 
-store.saveSheetConfig('Xx1234567890AbCdEf');
-store.saveLocalPrefs({ rename_dest_name: 'no-debe-guardarse' });
+throws(() => store.saveSheetConfig('Xx1234567890AbCdEf'), /cuenta activa/);
+throws(() => store.saveLocalPrefs({ rename_dest_name: 'no-debe-guardarse' }), /cuenta activa/);
 scope.setActiveUser('user-store-test@example.com');
-assert(store.loadSheetConfig().sheet_id.startsWith('199VwTc4'), 'saveSheetConfig no-op sin usuario (sheet previo intacto)');
-assert(store.loadLocalFolders().length === 2, 'saveLocalPrefs no-op sin usuario (prefs previas intactas)');
+assert(store.loadSheetConfig().sheet_id.startsWith('199VwTc4'), 'saveSheetConfig rechazado sin usuario (sheet previo intacto)');
+assert(store.loadLocalFolders().length === 2, 'saveLocalPrefs rechazado sin usuario (prefs previas intactas)');
 
 scope.clearActiveUser();
 console.log('[PASS] autoimg consolidated user store (tokens/sheet/prefs/oauth)');

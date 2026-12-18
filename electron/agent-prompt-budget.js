@@ -2,9 +2,24 @@
 
 const { SYSTEM_PROMPT, RENDERING_SECTION, instructionsWithoutModeGuide } = require('./agent-prompts');
 const { policyPreview, autonomyDocument } = require('./agent-autonomy');
-const { providerToolDefinition } = require('./agent-tool-registry');
+const { providerToolDefinition, profileInitialTools } = require('./agent-tool-registry');
+const { requestBudget } = require('./agent-request-budget');
+const { isInitialTool } = require('./agent-work');
 
 let tokenEstimator;
+
+const DISCOVERY_TOOLS = new Set(['tools_load', 'ask_user', 'task_plan', 'skills_read', 'agent_delegate', 'subagent_run']);
+
+async function initialToolsForModel(profile, specs, model) {
+  const names = profileInitialTools(profile, specs);
+  if (!model?.workingWindow || Array.isArray(profile?.tools)) return names;
+  const selected = specs.filter((spec) => names ? names.includes(spec.name) : isInitialTool(spec.name));
+  if (!selected.some((spec) => spec.name === 'tools_load')) return names;
+  const budget = requestBudget(model.workingWindow, model.maxTokens);
+  const base = await basePromptEstimate(selected, { defaultToolNames: () => null, reminderTexts: () => [] });
+  if (base.systemWithoutRendering + base.tools <= budget) return names;
+  return selected.map((spec) => spec.name).filter((name) => DISCOVERY_TOOLS.has(name));
+}
 
 async function basePromptEstimate(specs, { defaultToolNames, reminderTexts }) {
   tokenEstimator ||= await import('@earendil-works/pi-ai/utils/estimate');
@@ -32,4 +47,4 @@ async function basePromptEstimate(specs, { defaultToolNames, reminderTexts }) {
   };
 }
 
-module.exports = { basePromptEstimate };
+module.exports = { basePromptEstimate, initialToolsForModel };

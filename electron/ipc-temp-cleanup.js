@@ -7,6 +7,10 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const SWEEP_MIN_INTERVAL_MS = 5 * 60 * 1000;
 const TEMP_DIR_NAMES = ['antares-pdf-out', 'antares-spreadsheet-results'];
 
+function reportSweepReadError(error) {
+  if (error.code !== 'ENOENT') console.warn('No se pudo leer el directorio temporal IPC.');
+}
+
 function ipcTempDirs() {
   return TEMP_DIR_NAMES.map((name) => path.join(os.tmpdir(), name));
 }
@@ -17,7 +21,7 @@ async function cleanupSpreadsheetSpillFile(filePath) {
   if (path.dirname(path.resolve(filePath)) !== path.resolve(spillRoot)) return;
   try {
     if ((await fsp.lstat(spillRoot)).isDirectory()) await fsp.rm(filePath, { force: true });
-  } catch {}
+  } catch { console.warn('No se pudo retirar el archivo temporal de Canvas.'); }
 }
 
 async function _sweepIpcTempDirsOnce(nowMs) {
@@ -27,7 +31,8 @@ async function _sweepIpcTempDirsOnce(nowMs) {
     try {
       if (!(await fsp.lstat(dir)).isDirectory()) continue;
       entries = await fsp.readdir(dir, { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      reportSweepReadError(error);
       continue;
     }
     for (const ent of entries) {
@@ -40,6 +45,7 @@ async function _sweepIpcTempDirsOnce(nowMs) {
           removed += 1;
         }
       } catch {
+        console.warn('No se pudo retirar un temporal IPC.');
       }
     }
   }
@@ -47,6 +53,7 @@ async function _sweepIpcTempDirsOnce(nowMs) {
     const { gcOrphanCanvasAssets } = require('./canvas-assets');
     await gcOrphanCanvasAssets({ nowMs });
   } catch {
+    console.warn('No se pudo completar la limpieza de recursos de Canvas.');
   }
   return removed;
 }

@@ -2,6 +2,7 @@ const sheets = require('./google-sheets-service');
 const drive = require('./google-drive-service');
 const { saveLocalFolders, loadLocalFolders } = require('./autoimg-user-store');
 const { sanitizeErrorText } = require('./autoimg-security');
+const { emitError } = require('./autoimg-notify');
 const { parseFoldersFromValues, AUTOIMG_SHEET_TABS, tabStartIndex } = require('./autoimg-sheet-rows');
 const { ensureSheetId } = require('./autoimg-sheet-config');
 const {
@@ -18,7 +19,9 @@ const {
 function persistFoldersLocal(folders) {
   try {
     saveLocalFolders(folders);
-  } catch {}
+  } catch {
+    emitError('FOLDERS_CACHE_FAILED', 'No se pudo guardar la copia local de las carpetas.');
+  }
 }
 
 function buildFolderErrorSummary(folder, error) {
@@ -61,7 +64,9 @@ async function markFolderErrorsInSheet(folderSummary) {
       }
     }
     if (fValues.length) await sheets.writeRange('FOLDERS!A:E', fValues);
-  } catch {}
+  } catch {
+    emitError('FOLDERS_REPORT_FAILED', 'No se pudieron registrar los errores de carpetas en la hoja.');
+  }
 }
 
 function applyFolderSummaryToSheetRows(fValues, summary, timestamp) {
@@ -102,6 +107,7 @@ async function listFolders({ force = false } = {}) {
   } catch (err) {
     const local = loadLocalFolders();
     if (local.length) {
+      emitError('FOLDERS_OFFLINE', 'No se pudieron consultar las carpetas. Se muestra la última copia local.');
       tryCommitSheetCache({ folders: local });
       return { folders: local, cached: true, offline: true };
     }

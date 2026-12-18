@@ -192,7 +192,7 @@ function stopWatching(preview) {
   if (preview.watcher) {
     try {
       preview.watcher.close();
-    } catch {}
+    } catch { console.warn('No se pudo detener la observación de la vista previa.'); }
   }
   preview.watcher = null;
 }
@@ -384,6 +384,7 @@ function registerPageScheme() {
   try {
     protocol = require('electron').protocol;
   } catch {
+    console.warn('No se pudo registrar el protocolo de la vista previa.');
     return;
   }
   if (!protocol || typeof protocol.registerSchemesAsPrivileged !== 'function') return;
@@ -398,6 +399,7 @@ function installPageProtocol(ses) {
   try {
     protocol = ses ? ses.protocol : require('electron').protocol;
   } catch {
+    console.warn('No se pudo iniciar el protocolo de la vista previa.');
     return;
   }
   if (!protocol || typeof protocol.handle !== 'function' || boundPageProtocols.has(protocol)) return;

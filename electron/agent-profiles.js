@@ -301,7 +301,7 @@ function writeTextAtomic(file, content) {
     fs.writeFileSync(temporary, content, { encoding: 'utf8', flag: 'wx' });
     fs.renameSync(temporary, file);
   } catch (error) {
-    try { fs.rmSync(temporary, { force: true }); } catch {}
+    try { fs.rmSync(temporary, { force: true }); } catch { console.warn('No se pudo retirar el archivo temporal de perfiles.'); }
     throw error;
   }
 }

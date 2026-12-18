@@ -1,6 +1,6 @@
 try {
   require('node:module').enableCompileCache();
-} catch {}
+} catch { console.warn('No se pudo activar la caché de compilación.'); }
 
 const { app, Menu, ipcMain, Tray } = require('electron');
 const webhookCommand = app.isPackaged ? 1 : 2;
@@ -36,7 +36,7 @@ process.on('unhandledRejection', (reason) => {
       reason: reason instanceof Error && reason.name ? reason.name : 'unhandled_rejection',
       message,
     });
-  } catch {}
+  } catch { process.emitWarning('Falló la escritura del registro de Electron.'); }
 });
 
 process.on('uncaughtException', async (err) => {
@@ -49,11 +49,11 @@ process.on('uncaughtException', async (err) => {
       reason: err instanceof Error && err.name ? err.name : 'uncaught_exception',
       message,
     });
-  } catch {}
+  } catch { process.emitWarning('Falló la escritura del registro de Electron.'); }
   await raceTimeout(flushLogQueue(), 1_000, () => {});
   try {
     flushLogQueueSync();
-  } catch {}
+  } catch { process.emitWarning('Falló la escritura del registro de Electron.'); }
   process.exit(1);
 });
 
@@ -66,7 +66,7 @@ app.on('child-process-gone', (_event, details) => {
       reason: 'child_process_gone',
       message: `type=${details && details.type ? details.type : 'unknown'} reason=${details && details.reason ? details.reason : 'unknown'} exit_code=${details && Number.isInteger(details.exitCode) ? details.exitCode : 'unknown'}`,
     });
-  } catch {}
+  } catch { process.emitWarning('Falló la escritura del registro de Electron.'); }
 });
 
 const isDev = !app.isPackaged;
@@ -200,7 +200,7 @@ function _shutdownOnce() {
   try {
     require('./agent-runtime')
       .shutdown()
-      .catch(() => {});
+      .catch(() => console.warn('No se pudo completar el cierre del agente.'));
   } catch (err) {
     console.warn('[main] agent runtime shutdown threw:', err && err.message);
   }
@@ -211,7 +211,7 @@ function _shutdownOnce() {
   }
   try {
     flushLogQueueSync();
-  } catch {}
+  } catch { process.emitWarning('Falló la escritura del registro de Electron.'); }
 }
 
 function _installWindowCloseGuard() {
@@ -242,7 +242,9 @@ ipcMain.handle('canvas-flush-ack', async (event, saved) => {
     if (!trustedSender) {
       appendLogEvent('WARN', 'app.flush-ack-rejected', { component: 'electron', reason: 'untrusted_sender' });
     }
-  } catch {}
+  } catch {
+    appendLogEvent('ERROR', 'app.flush-ack-rejected', { component: 'electron', reason: 'sender_validation_failed' });
+  }
   if (!trustedSender || (saved !== undefined && typeof saved !== 'boolean')) return { ok: false };
   if (_canvasFlushResolver) {
     const resolve = _canvasFlushResolver;
@@ -309,7 +311,7 @@ async function _flushCanvasBeforeQuit(win) {
       try {
         webContents.removeListener('render-process-gone', onRendererGone);
         webContents.removeListener('destroyed', onRendererGone);
-      } catch {}
+      } catch { console.warn('No se pudo desconectar el observador de la ventana.'); }
       resolve(ok);
     }
     const onRendererGone = () => {
@@ -354,7 +356,7 @@ async function _flushCanvasAndQuit(win) {
   if (win && !win.isDestroyed()) {
     try {
       win.destroy();
-    } catch {}
+    } catch { console.warn('No se pudo destruir la ventana al salir.'); }
   }
   app.quit();
 }

@@ -149,44 +149,17 @@ async function _resolveGoogleEmail(accessToken) {
     const email = info && info.email;
     return typeof email === 'string' && email ? email : null;
   } catch {
+    console.warn('No se pudo consultar el correo de la cuenta de Google.');
     return null;
   }
 }
 
 async function getAuthStatus() {
-  let tokens;
-  try {
-    tokens = await getValidTokens();
-  } catch {
-    return { authenticated: false };
-  }
+  const tokens = await getValidTokens();
   if (!tokens) return { authenticated: false };
+  let res;
   try {
-    const res = await _apiFetch('https://www.googleapis.com/oauth2/v2/userinfo');
-    const info = await res.json();
-    const email = info.email || undefined;
-    if (email) {
-      const stored = store.loadTokens();
-      const tokensUnchanged =
-        stored &&
-        stored.access_token === tokens.access_token &&
-        stored.refresh_token === tokens.refresh_token &&
-        stored.expiry_date === tokens.expiry_date;
-      if (!(tokensUnchanged && getActiveEmail() === normalizeEmail(email))) {
-        setActiveUser(email);
-        store.saveTokens({
-          access_token: tokens.access_token,
-          refresh_token: tokens.refresh_token,
-          expiry_date: tokens.expiry_date,
-          ...(typeof tokens.scope === 'string' ? { scope: tokens.scope } : {}),
-        });
-      }
-    }
-    return {
-      authenticated: true,
-      email,
-      email_masked: email ? maskEmail(email) : undefined,
-    };
+    res = await _apiFetch('https://www.googleapis.com/oauth2/v2/userinfo');
   } catch {
     if (tokens.access_token) {
       const email = getActiveEmail() || undefined;
@@ -199,27 +172,59 @@ async function getAuthStatus() {
     }
     return { authenticated: false };
   }
+  const info = await res.json().catch(() => {
+    throw new Error('Google devolvió información de cuenta ilegible.');
+  });
+  const email = info?.email;
+  if (typeof email !== 'string' || !email.trim()) throw new Error('Google no identificó la cuenta.');
+  const stored = store.loadTokens();
+  const tokensUnchanged =
+    stored &&
+    stored.access_token === tokens.access_token &&
+    stored.refresh_token === tokens.refresh_token &&
+    stored.expiry_date === tokens.expiry_date;
+  if (!(tokensUnchanged && getActiveEmail() === normalizeEmail(email))) {
+    setActiveUser(email);
+    store.saveTokens({
+      access_token: tokens.access_token,
+      refresh_token: tokens.refresh_token,
+      expiry_date: tokens.expiry_date,
+      ...(typeof tokens.scope === 'string' ? { scope: tokens.scope } : {}),
+    });
+  }
+  return { authenticated: true, email, email_masked: maskEmail(email) };
+}
+
+async function revokeGoogleToken(token) {
+  try {
+    const response = await fetchWithRetry(
+      'https://oauth2.googleapis.com/revoke',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `token=${encodeURIComponent(token)}`,
+      },
+      { retries: 0 },
+    );
+    if (response.ok) return;
+    throw new Error(`Google rechazó la revocación (HTTP ${response.status}).`);
+  } catch (cause) {
+    throw new Error('No se pudo confirmar la revocación de acceso en Google.', { cause });
+  }
 }
 
 async function revokeAuth() {
   cancelBrowserOAuthFlow();
   const session = _captureAuthSession();
   const tokens = store.loadTokens();
-  if (tokens?.access_token) {
-    await fetchWithRetry(
-      'https://oauth2.googleapis.com/revoke',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: `token=${encodeURIComponent(tokens.access_token)}`,
-      },
-      { retries: 0 },
-    ).catch(() => {});
+  try {
+    if (tokens?.access_token) await revokeGoogleToken(tokens.access_token);
+  } finally {
+    store.clearTokensForUserKey(_sessionStoreKey(session));
+    if (_isAuthSessionCurrent(session)) clearActiveUser();
+    _sheetId = null;
+    _sheetMeta = null;
   }
-  store.clearTokensForUserKey(_sessionStoreKey(session));
-  if (_isAuthSessionCurrent(session)) clearActiveUser();
-  _sheetId = null;
-  _sheetMeta = null;
   return { success: true };
 }
 
@@ -328,18 +333,14 @@ function getStoredSheetConfig() {
 
 async function restorePersistedSheet() {
   if (_sheetId) {
-    try {
-      await ensureAutoImgTabs();
-    } catch {}
+    await ensureAutoImgTabs();
     return getStoredSheetConfig();
   }
   const stored = store.loadSheetConfig();
   if (!stored.sheet_id) return getStoredSheetConfig();
   const tokens = await getValidTokens();
   if (!tokens) return getStoredSheetConfig();
-  try {
-    await openSpreadsheet(stored.sheet_id);
-  } catch {}
+  await openSpreadsheet(stored.sheet_id);
   return getStoredSheetConfig();
 }
 

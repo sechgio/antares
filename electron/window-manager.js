@@ -16,7 +16,7 @@ function _resolvePinnedSupabaseHost() {
     if (url.protocol === 'https:' && /(^|\.)supabase\.co$/i.test(host)) {
       return host;
     }
-  } catch {}
+  } catch { console.warn('La URL de Supabase configurada no es válida.'); }
   return null;
 }
 
@@ -103,7 +103,11 @@ function createWindow(isDev) {
           delete requestHeaders.Referer;
           delete requestHeaders.referer;
         }
-      } catch {}
+      } catch {
+        delete requestHeaders.Referer;
+        delete requestHeaders.referer;
+        console.warn('Se retiró una referencia de origen inválida.');
+      }
     }
     callback({ requestHeaders });
   });
@@ -122,7 +126,7 @@ function createWindow(isDev) {
       '<!doctype html><meta charset="utf-8"><title>Antares</title>' +
       '<style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;display:grid;place-items:center;height:100vh;margin:0;text-align:center}main{max-width:34rem;padding:2rem}h1{font-size:1.35rem}p{color:#94a3b8}</style>' +
       '<main><h1>Antares no pudo cargar la aplicación</h1><p>Pulsa Ctrl+R para reintentar o reinicia Antares.</p></main>';
-    void mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => {});
+    void mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => console.warn('No se pudo mostrar el error de inicio de la ventana.'));
   };
 
   mainWindow.webContents.on('render-process-gone', (_event, details = {}) => {
@@ -190,7 +194,7 @@ function createWindow(isDev) {
     if (parsed.protocol === 'https:') {
       require('electron')
         .shell.openExternal(url)
-        .catch(() => {});
+        .catch(() => console.warn('No se pudo abrir el enlace en el navegador externo.'));
     } else {
       appendLogEvent('WARN', 'security.rejected', {
         component: 'window',

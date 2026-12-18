@@ -1,5 +1,6 @@
 'use strict';
 
+const { requireMissingFile } = require('./fs-errors');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -161,7 +162,8 @@ function rotatedPath(logPath) {
 function needsRotation(logPath, incomingBytes, maxBytesCap) {
   try {
     return fs.statSync(logPath).size + incomingBytes > maxBytesCap;
-  } catch {
+  } catch (error) {
+    requireMissingFile(error);
     return false;
   }
 }
@@ -280,8 +282,9 @@ function listLogFiles(logPath) {
   const base = path.basename(logPath);
   let names;
   try {
-    names = fs.readdirSync(dir);
-  } catch {
+    names = fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name);
+  } catch (error) {
+    requireMissingFile(error);
     return [];
   }
   const stem = base.replace(/\.jsonl$/i, '');
@@ -296,6 +299,7 @@ function parseLine(line) {
     const parsed = JSON.parse(trimmed);
     return parsed && typeof parsed === 'object' ? parsed : null;
   } catch {
+    console.warn('Se omitió una línea dañada del registro de turnos.');
     return null;
   }
 }
@@ -323,24 +327,22 @@ async function listTurns(filters = {}, overrides = {}) {
     if (limit != null && matches.length >= limit) break;
     const stamp = Number.isFinite(since) ? rotationStampMs(path.basename(filePath), base, stem) : null;
     if (stamp != null && stamp < since) continue;
-    try {
-      const lines = readline.createInterface({
-        input: fs.createReadStream(filePath, { encoding: 'utf8' }),
-        crlfDelay: Infinity,
-      });
-      for await (const line of lines) {
-        const entry = parseLine(line);
-        if (!entry || entry.kind === 'db_op') continue;
-        if (filters.session != null && entry.session_id !== filters.session) continue;
-        if (filters.status != null && entry.status !== filters.status) continue;
-        if (Number.isFinite(since)) {
-          const endedAt = Date.parse(entry.ended_at ?? entry.started_at);
-          if (!Number.isFinite(endedAt) || endedAt < since) continue;
-        }
-        matches.push(entry);
-        if (limit != null && matches.length >= limit) break;
+    const lines = readline.createInterface({
+      input: fs.createReadStream(filePath, { encoding: 'utf8' }),
+      crlfDelay: Infinity,
+    });
+    for await (const line of lines) {
+      const entry = parseLine(line);
+      if (!entry || entry.kind === 'db_op') continue;
+      if (filters.session != null && entry.session_id !== filters.session) continue;
+      if (filters.status != null && entry.status !== filters.status) continue;
+      if (Number.isFinite(since)) {
+        const endedAt = Date.parse(entry.ended_at ?? entry.started_at);
+        if (!Number.isFinite(endedAt) || endedAt < since) continue;
       }
-    } catch {}
+      matches.push(entry);
+      if (limit != null && matches.length >= limit) break;
+    }
   }
   return matches;
 }

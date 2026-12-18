@@ -72,7 +72,7 @@ async function createCdpContents(transport, { targetId, sessionId, imageFromBuff
     try {
       const history = await call('Page.getNavigationHistory');
       page.history = { index: history.currentIndex, entries: history.entries || [] };
-    } catch {}
+    } catch { console.warn('No se pudo actualizar el historial de navegación.'); }
   };
   const destroy = () => {
     if (page.destroyed) return;
@@ -176,18 +176,18 @@ async function createCdpContents(transport, { targetId, sessionId, imageFromBuff
       return done;
     },
     reload() {
-      call('Page.reload').catch(() => {});
+      return call('Page.reload');
     },
     navigationHistory: {
       canGoBack: () => page.history.index > 0,
       canGoForward: () => page.history.index < page.history.entries.length - 1,
       goBack() {
         const entry = page.history.entries[page.history.index - 1];
-        if (entry) call('Page.navigateToHistoryEntry', { entryId: entry.id }).catch(() => {});
+        if (entry) return call('Page.navigateToHistoryEntry', { entryId: entry.id });
       },
       goForward() {
         const entry = page.history.entries[page.history.index + 1];
-        if (entry) call('Page.navigateToHistoryEntry', { entryId: entry.id }).catch(() => {});
+        if (entry) return call('Page.navigateToHistoryEntry', { entryId: entry.id });
       },
     },
     async capturePage() {
@@ -195,7 +195,7 @@ async function createCdpContents(transport, { targetId, sessionId, imageFromBuff
       return imageFromBuffer(Buffer.from(String(shot.data || ''), 'base64'));
     },
     close() {
-      browserCall('Target.closeTarget', { targetId }).catch(() => {});
+      browserCall('Target.closeTarget', { targetId }).catch(() => console.warn('No se pudo cerrar la pestaña del navegador externo.'));
     },
     debugger: Object.assign(debuggerEvents, {
       isAttached: () => attached,

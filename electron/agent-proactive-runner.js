@@ -358,7 +358,7 @@ async function proactivePass(state, at, idle, signal, clock = () => at) {
         return claimed;
       },
       remember: (print) => rememberSignals(state, action.target, print),
-    }).catch(() => null);
+    });
     if (outcome && outcome.kind !== 'nothing') {
       return completePass(state, { ...action, outcome }, signal, localTime(clock(), timezone), timezone);
     }

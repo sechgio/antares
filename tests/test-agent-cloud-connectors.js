@@ -149,6 +149,11 @@ async function main() {
     const mail = await gmail.run('gmail_get', { id: 'msg01' });
     assert(mail.body === 'Cuerpo del correo' && mail.has_attachments === true, 'el cuerpo se lee y el adjunto solo se anuncia');
     assert(!JSON.stringify([foundMail, mail]).includes(TOKEN), 'los correos no contienen el token');
+    setup([[has('/messages/msg01?format=full'), () => json({
+      id: 'msg01', payload: { mimeType: 'text/plain', body: { data: '!!!' } },
+    })]]);
+    const invalidBody = await rejects(gmail.run('gmail_get', { id: 'msg01' }));
+    assert(/base64url/.test(invalidBody?.message), 'un cuerpo dañado no parece un correo vacío');
 
     setup([], { ...SCOPES, microsoft: 'User.Read Files.ReadWrite' });
     assert(/Mail.Read/.test((await rejects(outlook.context('outlook_search')))?.message || ''),

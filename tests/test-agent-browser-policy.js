@@ -56,6 +56,16 @@ assert(!conflictoPolicy.isAlwaysAllowed('bazar.miejemplo.pe'),
   'un dominio bloqueado por el usuario gana a su entrada de siempre-permitidos');
 assert(conflictoPolicy.isAlwaysAllowed('miejemplo.pe') && conflictoPolicy.isAlwaysAllowed('tienda.miejemplo.pe'),
   'el resto de subdominios del dominio permitido siguen auto-aprobándose');
+const policyPath = path.join(userData3.path, 'ai-agent', 'browser-policy.json');
+for (const content of ['{', '[]', '{"blocked":"example.com"}', '{"always_allowed":[null]}']) {
+  fs.writeFileSync(policyPath, content);
+  delete require.cache[require.resolve('../electron/agent-browser-policy')];
+  const invalid = require('../electron/agent-browser-policy');
+  require('node:assert/strict').throws(() => invalid.addAlwaysAllowed('example.com'), /política/);
+  assert(fs.readFileSync(policyPath, 'utf8') === content, 'no sustituye permisos ilegibles');
+  fs.writeFileSync(policyPath, '{"blocked":["example.com"]}');
+  assert(invalid.isBlocked('example.com'), 'vuelve a consultar la política después de repararla');
+}
 fs.rmSync(root3, { recursive: true, force: true });
 
 fs.rmSync(root, { recursive: true, force: true });

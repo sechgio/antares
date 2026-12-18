@@ -381,8 +381,7 @@ async function markDelivered(state, roomId, turn, startedAt) {
       room.turn.delivered_at ??= now;
       if (now - startedAt >= DELIVERY_GRACE_MS)
         room.turn.deadline = Math.max(room.turn.deadline, now + room.turn_seconds * 1000);
-    }, ctx())
-    .catch(() => {});
+    }, ctx());
   wakeWaiters();
 }
 
@@ -414,8 +413,7 @@ async function extendTurn(state, roomId, turn) {
       if (!sameTurn(room.turn, turn)) return;
       room.turn.grace = (Number(room.turn.grace) || 0) + 1;
       room.turn.deadline = now + TURN_GRACE_MS;
-    }, ctx())
-    .catch(() => {});
+    }, ctx());
 }
 
 async function submitTurnWithRetry(state, room) {
@@ -433,9 +431,7 @@ async function deliver(state, room) {
   const status = await submitTurnWithRetry(state, room);
   if (status === 'ok') await markDelivered(state, roomId, turn, startedAt);
   if (status === 'error') {
-    await settle(state, roomId, turn.member, 'UNDELIVERED', [], '', 'no se pudo entregar el turno', '', turn).catch(
-      () => {},
-    );
+    await settle(state, roomId, turn.member, 'UNDELIVERED', [], '', 'no se pudo entregar el turno', '', turn);
     return (await state.harness.snapshot(state.RoomsDoc, ctx()))?.rooms?.[roomId] ?? room;
   }
   return room;
@@ -476,6 +472,7 @@ async function deliverClose(state, room) {
       if (current) delete current.close_summary_pending;
     }, ctx());
   } catch {
+    console.warn('No se pudo confirmar el resumen de cierre de la sala.');
   }
 }
 
@@ -668,7 +665,7 @@ async function createRoom(state, args, parentId) {
     return plain(created);
   }, ctx());
   if (!room) throw validation('No se pudo abrir la sala; revisa que las delegaciones sigan activas');
-  await notifyParent(state, room, 'open').catch(() => {});
+  await notifyParent(state, room, 'open').catch(() => console.warn('No se pudo enviar la apertura de la sala a la conversación principal.'));
   return roomWithReceipt(await deliver(state, room), map);
 }
 
@@ -796,7 +793,7 @@ async function tickRooms(state) {
   for (const room of Object.values(rooms).filter((item) => item.status === 'open')) {
     const parent = map[room.parent_session_id];
     if (!parent || parent.deleted) {
-      await finish(state, room.id, 'sin conversación principal').catch(() => {});
+      await finish(state, room.id, 'sin conversación principal');
       changed = true;
       continue;
     }
@@ -805,7 +802,7 @@ async function tickRooms(state) {
       return member && !member.deleted && member.delegation && ACTIVE_DELEGATION.has(member.delegation.status);
     };
     if (room.members.every((id) => !active(id))) {
-      await finish(state, room.id, 'todos los participantes terminaron').catch(() => {});
+      await finish(state, room.id, 'todos los participantes terminaron');
       changed = true;
       continue;
     }
@@ -821,7 +818,7 @@ async function tickRooms(state) {
         [],
         '',
         failed ? `error del proveedor: ${member.last_error}` : cancelled ? 'miembro detenido' : '',
-      ).catch(() => {});
+      );
       changed = true;
       continue;
     }
@@ -843,7 +840,7 @@ async function tickRooms(state) {
         changed = true;
         continue;
       }
-      await settle(state, room.id, room.turn.member, 'TIMEOUT', [], '', 'plazo agotado').catch(() => {});
+      await settle(state, room.id, room.turn.member, 'TIMEOUT', [], '', 'plazo agotado');
       changed = true;
     }
   }

@@ -20,6 +20,18 @@ async function main() {
   const second = await putCanvasAsset(payload);
   assert.strictEqual(second.asset_id, first.asset_id, 'identical bytes must dedupe by sha256');
 
+  const writeFile = fsp.writeFile;
+  try {
+    fsp.writeFile = async (file, ...args) => {
+      if (String(file).includes('pending-assets.json')) throw new Error('registro bloqueado');
+      return writeFile(file, ...args);
+    };
+    await assert.rejects(putCanvasAsset(payload), /registro bloqueado/);
+  } finally {
+    fsp.writeFile = writeFile;
+  }
+  assert.strictEqual((await putCanvasAsset(payload)).asset_id, first.asset_id);
+
   const loaded = await getCanvasAsset(first.ref);
   assert.ok(loaded.equals(payload));
 

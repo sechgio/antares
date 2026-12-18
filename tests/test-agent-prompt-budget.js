@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { shared } = require('../electron/agent-shared');
 const toolRegistry = require('../electron/agent-tool-registry');
 const agentLoop = require('../electron/agent-loop');
-const { basePromptEstimate } = require('../electron/agent-prompt-budget');
+const { basePromptEstimate, initialToolsForModel } = require('../electron/agent-prompt-budget');
 const BUDGETS = require('../shared/budgets.json');
 
 const DEPS = { defaultToolNames: toolRegistry.defaultToolNames, reminderTexts: agentLoop.reminderTexts };
@@ -36,6 +36,17 @@ function fixtureSpecs({ extraCore = [] } = {}) {
 }
 
 const cases = {
+  'una ventana pequeña difiere solo herramientas permitidas y recuperables por catálogo': async () => {
+    const specs = fixtureSpecs({ extraCore: [TOOL('grande', 'documents', 'a'.repeat(16000))] });
+    const small = { workingWindow: 8192, maxTokens: 2048 };
+    const defaults = toolRegistry.defaultToolNames(specs);
+    const reduced = await initialToolsForModel({ tools_deny: ['task_plan'] }, specs, small);
+    assert.deepEqual(reduced, ['tools_load']);
+    assert.deepEqual(await initialToolsForModel({ tools: ['grande', 'tools_load'] }, specs, small), ['grande', 'tools_load']);
+    assert.deepEqual(await initialToolsForModel({ tools_deny: ['tools_load'] }, specs, small),
+      defaults.filter((name) => name !== 'tools_load'));
+    assert.deepEqual(await initialToolsForModel(null, specs, { ...small, workingWindow: 256000 }), defaults);
+  },
   'shared/budgets.json define un techo positivo para el prompt base': () => {
     const ceiling = Number(BUDGETS.agentPrompt && BUDGETS.agentPrompt.maxTokens);
     assert(Number.isFinite(ceiling) && ceiling > 0, 'falta agentPrompt.maxTokens o no es un techo válido');

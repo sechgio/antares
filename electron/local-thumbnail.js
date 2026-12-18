@@ -43,7 +43,7 @@ function getThumbnailCacheDir() {
     if (app && typeof app.getPath === 'function') {
       return path.join(app.getPath('userData'), 'thumb-cache');
     }
-  } catch {}
+  } catch { console.warn('No se pudo localizar la caché de miniaturas de la cuenta.'); }
   return path.join(os.tmpdir(), 'antares-thumb-cache');
 }
 
@@ -89,7 +89,7 @@ async function _readDiskCache(cachePath) {
     try {
       const now = new Date();
       await fsp.utimes(cachePath, now, now);
-    } catch {}
+    } catch { console.warn('No se pudo actualizar la antigüedad de la miniatura.'); }
     _scheduleTrim(path.dirname(cachePath));
     return `data:image/jpeg;base64,${buf.toString('base64')}`;
   } catch (err) {
@@ -168,10 +168,10 @@ async function _trimDiskCache(cacheDir, { maxFiles = DISK_CACHE_MAX_FILES, maxBy
       staleEntries.map(async (entry) => {
         try {
           await fsp.unlink(entry.full);
-        } catch {}
+        } catch { console.warn('No se pudo retirar una miniatura vencida.'); }
       }),
     );
-  } catch {}
+  } catch { console.warn('Falló la limpieza de la caché de miniaturas.'); }
 }
 
 function _isPngHeader(head) {
@@ -291,12 +291,13 @@ async function _probeImageFileDimensions(filePath) {
     };
     return await _probeImageDimensions(read);
   } catch {
+    console.warn('No se pudieron consultar las dimensiones de la imagen.');
     return null;
   } finally {
     if (handle) {
       try {
         await handle.close();
-      } catch {}
+      } catch { console.warn('No se pudo cerrar el archivo de miniatura.'); }
     }
   }
 }

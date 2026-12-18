@@ -13,15 +13,11 @@ try {
 }
 
 function _safeStorageAvailable() {
-  try {
-    return !!(
-      safeStorage &&
-      typeof safeStorage.isEncryptionAvailable === 'function' &&
-      safeStorage.isEncryptionAvailable()
-    );
-  } catch {
-    return false;
-  }
+  return !!(
+    safeStorage &&
+    typeof safeStorage.isEncryptionAvailable === 'function' &&
+    safeStorage.isEncryptionAvailable()
+  );
 }
 
 function _deriveKey(namespace) {
@@ -76,42 +72,54 @@ function userDataPath(filename) {
   return path.join(base, filename);
 }
 
-function readSecureJson(filename, namespace) {
-  const filePath = userDataPath(filename);
-  if (!fs.existsSync(filePath)) return null;
+function readStoredJson(filePath) {
   try {
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    if (raw?.data && typeof raw.data === 'string') {
-      const version = Number(raw.v) === 2 ? 2 : 1;
-      const payload = decryptPayload(namespace, raw.data, version);
-      if (version === 1 && _safeStorageAvailable()) {
-        try {
-          writeSecureJson(filename, namespace, payload);
-        } catch (err) {
-          try {
-            require('./app-log').appendLogEvent('WARN', 'autoimg.storage_upgrade_failed', {
-              outcome: 'failed',
-              message: err && err.message ? err.message : String(err),
-            });
-          } catch {}
-        }
-      }
-      return payload;
-    }
-    return null;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Formato de almacenamiento cifrado inválido.');
+    return raw;
   } catch (err) {
-    try {
-      require('./app-log').appendLogEvent('WARN', 'secure_storage.read_failed', {
-        outcome: 'failed',
-        message: err && err.message ? err.message : String(err),
-      });
-    } catch {}
-    return null;
+    if (err.code === 'ENOENT') return null;
+    throw new Error('No se pudo leer el almacenamiento cifrado.');
   }
+}
+
+function envelopeVersion(raw) {
+  if (raw.v === undefined || raw.v === 1 || raw.v === '1') return 1;
+  if (raw.v === 2 || raw.v === '2') return 2;
+  throw new Error('Versión de almacenamiento cifrado no compatible. Actualiza Antares.');
+}
+
+function readSecureJson(filename, namespace) {
+  const raw = readStoredJson(userDataPath(filename));
+  if (!raw) return null;
+  const version = envelopeVersion(raw);
+  if (!raw.data || typeof raw.data !== 'string') throw new Error('Formato de almacenamiento cifrado inválido.');
+  let payload;
+  try {
+    payload = decryptPayload(namespace, raw.data, version);
+  } catch {
+    throw new Error('No se pudo abrir el almacenamiento cifrado. Comprueba la sesión de Windows.');
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error('Contenido de almacenamiento cifrado inválido.');
+  }
+  if (version === 1 && _safeStorageAvailable()) {
+    try {
+      writeSecureJson(filename, namespace, payload);
+    } catch (err) {
+      require('./app-log').appendLogEvent('WARN', 'autoimg.storage_upgrade_failed', {
+        outcome: 'failed',
+        message: err.message,
+      });
+    }
+  }
+  return payload;
 }
 
 function writeSecureJson(filename, namespace, payload) {
   const filePath = userDataPath(filename);
+  const current = readStoredJson(filePath);
+  if (current) envelopeVersion(current);
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const sealed = encryptPayload(namespace, payload);
   const envelope = { v: sealed.v, data: sealed.data, savedAt: new Date().toISOString() };
@@ -121,29 +129,23 @@ function writeSecureJson(filename, namespace, payload) {
     fs.renameSync(tmpPath, filePath);
   } catch (err) {
     try {
-      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-    } catch {}
+      fs.rmSync(tmpPath, { force: true });
+    } catch (cleanupError) {
+      throw new AggregateError([err, cleanupError], 'Falló la escritura y la limpieza del almacenamiento cifrado.');
+    }
     throw err;
   }
 }
 
 function clearSecureJson(filename) {
-  const filePath = userDataPath(filename);
-  if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  fs.rmSync(userDataPath(filename), { force: true });
 }
 
 function migratePlaintextJson(filename, namespace, isPlaintext) {
-  const filePath = userDataPath(filename);
-  if (!fs.existsSync(filePath)) return false;
-  try {
-    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    if (raw?.data && typeof raw.data === 'string') return false;
-    if (!isPlaintext(raw)) return false;
-    writeSecureJson(filename, namespace, raw);
-    return true;
-  } catch {
-    return false;
-  }
+  const raw = readStoredJson(userDataPath(filename));
+  if (!raw || typeof raw.data === 'string' || !isPlaintext(raw)) return false;
+  writeSecureJson(filename, namespace, raw);
+  return true;
 }
 
 module.exports = {

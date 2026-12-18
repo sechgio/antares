@@ -54,6 +54,7 @@ function _emitGoogleApi({ url, httpMethod, outcome, status, attempt, durationMs,
       },
     );
   } catch {
+    console.warn('No se pudo registrar la petición de Google.');
   }
 }
 
@@ -68,6 +69,7 @@ function _emitRateLimitWait(waitMs) {
       message: `Sheets client-side rate limit wait ${Math.round(waitMs)}ms`,
     });
   } catch {
+    console.warn('No se pudo registrar la espera por el límite de Google.');
   }
 }
 

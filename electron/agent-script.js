@@ -296,7 +296,7 @@ async function runScript(options = {}) {
     throw new Error(`No se pudo iniciar el sandbox: ${errorMessage(error)}`);
   }
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let settled = false;
     let output = '';
     let outputTotal = 0;
@@ -316,7 +316,10 @@ async function runScript(options = {}) {
       if (settled || !worker) return;
       try {
         worker.postMessage({ type: 'result', id, ok, text });
-      } catch {}
+      } catch {
+        error = 'No se pudo entregar el resultado al proceso aislado.';
+        finish().catch(reject);
+      }
     };
 
     const runCall = async (job) => {
@@ -362,10 +365,10 @@ async function runScript(options = {}) {
       controller.abort();
       try {
         worker.removeAllListeners();
-      } catch {}
+      } catch { console.warn('No se pudieron desconectar los eventos del proceso aislado.'); }
       try {
         await worker.terminate();
-      } catch {}
+      } catch { console.warn('No se pudo terminar el proceso aislado.'); }
       const durationMs = Date.now() - startedAt;
       let saved = { saved_path: null, filename: null, file_truncated: false, saved_error: null };
       try {
@@ -421,7 +424,7 @@ async function runScript(options = {}) {
     const onAbort = () => {
       if (settled) return;
       error = 'Ejecución cancelada';
-      finish().catch(() => {});
+      finish().catch(reject);
     };
 
     worker.on('message', (message) => {
@@ -470,7 +473,7 @@ async function runScript(options = {}) {
       if (message.type === 'done') {
         let payload = null;
         try {
-          payload = JSON.parse(String(message.payload_json || '{}'));
+          payload = JSON.parse(String(message.payload_json));
         } catch {}
         if (!payload || typeof payload !== 'object') {
           error = 'El sandbox devolvió un resultado no válido';
@@ -479,23 +482,23 @@ async function runScript(options = {}) {
           if (typeof payload.result_json === 'string') resultJson = payload.result_json;
           resultTruncated = payload.result_truncated === true;
         }
-        finish().catch(() => {});
+        finish().catch(reject);
       }
     });
     worker.on('error', (failure) => {
       if (settled) return;
       error = errorMessage(failure);
-      finish().catch(() => {});
+      finish().catch(reject);
     });
     worker.on('messageerror', () => {
       if (settled) return;
       error = 'El sandbox no pudo leer un mensaje';
-      finish().catch(() => {});
+      finish().catch(reject);
     });
     worker.on('exit', (code) => {
       if (settled) return;
       error = `El sandbox terminó sin devolver un resultado (código ${code})`;
-      finish().catch(() => {});
+      finish().catch(reject);
     });
     if (parentSignal) {
       if (parentSignal.aborted) {
@@ -508,7 +511,7 @@ async function runScript(options = {}) {
       if (settled) return;
       timedOut = true;
       error = `El script excedió el tiempo máximo de ${Math.round(timeoutMs / 1000)} s`;
-      finish().catch(() => {});
+      finish().catch(reject);
     }, timeoutMs);
     if (timer.unref) timer.unref();
   });

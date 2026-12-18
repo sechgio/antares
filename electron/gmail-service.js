@@ -82,12 +82,19 @@ async function triggerMetadata(id, account) {
 }
 
 function _decode(data) {
-  if (typeof data !== 'string' || !data) return '';
-  try {
-    return Buffer.from(data, 'base64url').toString('utf8');
-  } catch {
-    return '';
+  if (data == null || data === '') return '';
+  return decodeBody(data);
+}
+
+function decodeBody(data) {
+  if (typeof data !== 'string' || !/^[A-Za-z0-9_-]+={0,2}$/.test(data)) {
+    throw new Error('El contenido del correo no es base64url válido.');
   }
+  const bytes = Buffer.from(data, 'base64url');
+  if (bytes.toString('base64url') !== data.replace(/=+$/, '')) {
+    throw new Error('El contenido del correo está incompleto.');
+  }
+  return bytes.toString('utf8');
 }
 
 function _stripHtml(html) {

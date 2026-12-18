@@ -392,9 +392,9 @@ function initAppLogs() {
         if (fs.statSync(path.join(dir, name)).mtimeMs < cutoff) {
           fs.unlinkSync(path.join(dir, name));
         }
-      } catch {}
+      } catch { _originalConsole.warn('No se pudo eliminar un registro vencido.'); }
     }
-  } catch {}
+  } catch { _originalConsole.warn('No se pudieron revisar los registros vencidos.'); }
   return dir;
 }
 
@@ -442,14 +442,10 @@ function _isProcessAlive(pid) {
 
 function _dirContentMaxMtime(p) {
   let max = 0;
-  try {
-    for (const entry of fs.readdirSync(p)) {
-      try {
-        const st = fs.statSync(path.join(p, entry));
-        if (st.mtimeMs > max) max = st.mtimeMs;
-      } catch {}
-    }
-  } catch {}
+  for (const entry of fs.readdirSync(p)) {
+    const st = fs.statSync(path.join(p, entry));
+    if (st.mtimeMs > max) max = st.mtimeMs;
+  }
   return max;
 }
 
@@ -469,9 +465,9 @@ function cleanStaleTempDirs() {
         if (_dirContentMaxMtime(p) >= cutoff) continue;
         fs.rmSync(p, { recursive: true, force: true });
         removed += 1;
-      } catch {}
+      } catch { _originalConsole.warn('No se pudo retirar una carpeta temporal.'); }
     }
-  } catch {}
+  } catch { _originalConsole.warn('No se pudo completar la limpieza de carpetas temporales.'); }
   return removed;
 }
 

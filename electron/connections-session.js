@@ -1,8 +1,6 @@
 'use strict';
 
 const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
 const { readSecureJson, writeSecureJson, clearSecureJson } = require('./autoimg-secure-storage');
 const { fetchWithRetry } = require('./autoimg-google-fetch');
 const { maskClientId } = require('./autoimg-security');
@@ -59,10 +57,10 @@ function _mirrorToBackend(provider, tokens, cfg) {
           ...(tokens.resource ? { resource: tokens.resource } : {}),
         },
       }),
-    (err) => {
+    () => {
       require('./app-log').appendLogEvent('WARN', 'connections.mirror_failed', {
         provider,
-        reason: String((err && err.message) || err).slice(0, 200),
+        reason: 'token_put_failed',
       });
     },
   );
@@ -72,7 +70,7 @@ function _mirrorDelete(provider) {
   _enqueueMirror(
     provider,
     () => require('./ipc-router')._callBackend('connections_token_delete', { provider }),
-    () => {},
+    () => console.error('No se pudo eliminar la copia de las credenciales del backend.'),
   );
 }
 
@@ -85,10 +83,7 @@ function publicOAuthConfig(provider) {
     client_secret: process.env[`ANTARES_${key}_OAUTH_CLIENT_SECRET`],
   };
   if (!data.client_id && process.resourcesPath) {
-    try {
-      const all = JSON.parse(fs.readFileSync(path.join(process.resourcesPath, 'oauth-clients.json'), 'utf8'));
-      data = (all && typeof all[provider] === 'object' && all[provider]) || {};
-    } catch {}
+    data = require('./bundled-oauth').bundledOAuthConfig(process.resourcesPath, provider);
   }
   return {
     clientId: String(data.client_id || '').trim(),
@@ -265,6 +260,7 @@ async function getValidTokens(provider) {
   try {
     return await refreshTokens(provider, tokens);
   } catch {
+    console.warn('No se pudo renovar la autorización de la cuenta.');
     return null;
   }
 }
@@ -391,6 +387,7 @@ async function probeAccount(provider) {
     }
     return String(account || 'Cuenta conectada');
   } catch {
+    console.warn('No se pudo verificar la cuenta del proveedor.');
     return null;
   }
 }

@@ -90,7 +90,7 @@ function comparePrefixes(previous, current) {
 function emit(event, fields) {
   try {
     appLog.appendLogEvent('INFO', event, fields);
-  } catch {}
+  } catch { console.warn('No se pudo registrar el evento de caché.'); }
 }
 
 function contextChanges(context) {
@@ -255,11 +255,11 @@ function withCacheTelemetry(api) {
           reported = true;
           try {
             recordUsage(request, message);
-          } catch {}
+          } catch { console.warn('No se pudo contabilizar el consumo del modelo.'); }
         }
         return message;
       };
-    } catch {}
+    } catch { console.warn('No se pudo activar la medición del consumo.'); }
     return streamed;
   };
   return { ...api, stream: wrap(api.stream), streamSimple: wrap(api.streamSimple) };

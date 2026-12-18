@@ -319,6 +319,7 @@ function makeScript(faux) {
     return typeof next === 'function' ? next(requestText) : fauxAssistantMessage(`Respuesta ${script.requests.length}`);
   };
   faux.setResponses([step]);
+  script.allowConcurrentRequest = () => faux.appendResponses([step]);
   return script;
 }
 
@@ -343,15 +344,25 @@ async function openCompaction({ window = WINDOW, policy = POLICY, retry, results
     bridge,
     skipImport: true,
     dir,
-    compaction: { ...compactionModule.DEFAULT_POLICY, ...policy },
+    ...(policy && { compaction: { ...compactionModule.DEFAULT_POLICY, ...policy } }),
     ...(retry ? { retry } : {}),
   });
   const faux = fauxProvider({
     models: [
-      ...['faux-1', 'faux-internal'].map((id) =>
+      ...['faux-1', 'faux-internal', 'faux-large'].map((id) =>
         ({ id, name: id, reasoning: false, input: ['text'], contextWindow: window, maxTokens: 2048 })),
     ],
   });
+  if (!policy) {
+    for (const model of faux.models) {
+      const working = model.id === 'faux-large' ? BIG_WINDOW : window;
+      const { modelDefinition } = require('../electron/agent-provider-registry');
+      const { workingWindow, contextWindow } = modelDefinition(
+        { provider: 'faux' }, model.id, model.api, { contextWindow: working, maxTokens: 2048 },
+      );
+      Object.assign(model, { workingWindow, contextWindow });
+    }
+  }
   runtime._internal._providerOverrides.set('faux', faux.provider);
   const script = makeScript(faux);
   return { faux, script, dir, state: base.state };
@@ -382,6 +393,25 @@ async function allEntriesOf(sessionId) {
 
 async function hasCompaction(sessionId) {
   return (await allEntriesOf(sessionId)).some((entry) => entry.kind === 'pi.compaction');
+}
+
+async function seedHistory(sessionId) {
+  const { harness, ctx } = runtime._internal.state();
+  const conv = await convOf(sessionId);
+  await conv.configure({ tools: [], instructions: null }, ctx);
+  await harness.commit(async (tx) => {
+    for (let index = 0; index < 6; index++) {
+      const reply = fauxAssistantMessage('a'.repeat(2000));
+      const note = [
+        'Registro 0'.padEnd(105, ' ') + 'error por verificar',
+        'Anexo '.padEnd(900, '.') + ' Error pendiente: falta la firma',
+        'Corrección: usar la sede sur',
+      ][index];
+      const request = user((note || 'Registro ' + index).padEnd(2000, 'x'), index + 1);
+      await tx.appendEntry(conv.id, { kind: 'pi.user', model: [request] });
+      await tx.appendEntry(conv.id, { kind: 'pi.assistant', model: [reply] });
+    }
+  }, ctx);
 }
 
 async function auditRecords(dir) {
@@ -491,6 +521,38 @@ async function main() {
     requestBudget(128000, 32768) === 88832 && requestBudget(1024, 256) === 512,
     'el presupuesto reserva toda la salida del modelo y no excede una ventana pequeña',
   );
+
+  {
+    const { createRequestFitter } = require('../electron/agent-request-budget');
+    const { envelopeToolResults } = require('../electron/agent-loop');
+    const body = 'x'.repeat(120000);
+    const pair = (id, text = body, name = 'fs_read') => [
+      assistant('', 2, [{ ...toolCall(id, name), arguments: { path: 'datos.csv' } }]),
+      toolResult(id, name, text),
+    ];
+    const fit = async (history, contextWindow = 256000) => {
+      const prepare = await createRequestFitter('prefix-read', history, envelopeToolResults);
+      return prepare({ contextWindow, maxTokens: 2048 }, { messages: envelopeToolResults(history) },
+        { cacheRetention: 'long' }).messages;
+    };
+    const first = [user('Revisa el CSV'), ...pair('a')];
+    const second = [...first, ...pair('b')];
+    const third = [...second, ...pair('c')];
+    const one = await fit(first);
+    const two = await fit(second);
+    const three = await fit(third);
+    assert(JSON.stringify(one) === JSON.stringify(two.slice(0, one.length)) &&
+      JSON.stringify(two) === JSON.stringify(three.slice(0, two.length)) &&
+      estimate(three) < 31000 && three[6].toolCallId === 'c',
+      'tres lecturas idénticas mantienen el prefijo en caché y una sola copia completa');
+    const changed = await fit([...first, ...pair('b', body + '!')]);
+    const edited = await fit([...first, ...pair('write', 'ok', 'fs_write'), ...pair('b')]);
+    assert(changed[4].content[0].text.includes(body + '!') && edited.at(-1).content[0].text.includes(body),
+      'tras una modificación o escritura queda visible la nueva lectura');
+    const limited = await fit(third, 8192);
+    assert(!JSON.stringify(limited).includes('resultado anterior') && estimate(limited) < 5735 &&
+      third[2].content[0].text === body, 'la poda no deja referencias a una lectura anterior descartada ni modifica el historial');
+  }
 
   {
     const body = 'Lectura exacta ' + 'á'.repeat(120000);
@@ -870,6 +932,71 @@ async function main() {
       emergency.includes('## Encargo actual') && emergency.includes('Preparar el informe.'),
       'el resumen de emergencia conserva el resumen anterior',
     );
+  }
+
+  {
+    const { script } = await openCompaction({ policy: null });
+    const create = async (model) => {
+      const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model });
+      await runtime.handlers.agent_session_incognito_set({ id: session.id, incognito: true });
+      return session.id;
+    };
+    const small = await create('faux-1');
+    const large = await create('faux-large');
+    const send = async (session_id) => {
+      await runtime.handlers.agent_message_send({ session_id, content: 'Continúa el informe' });
+      await waitIdle(session_id);
+    };
+    script.allowConcurrentRequest();
+    await Promise.all([seedHistory(small), seedHistory(large)]);
+    await Promise.all([send(small), send(large)]);
+    const listing = await runtime.handlers.agent_messages_list({ session_id: small });
+    assert(listing.compaction_thresholds.compact === 5735 && listing.compaction_thresholds.warn > 0,
+      'el aviso de 8k deja margen antes del umbral efectivo');
+    assert(await hasCompaction(small) && script.requests.some((request) => request.includes('(resumen de prueba)')),
+      'con los valores predeterminados un historial de 6000 tokens se resume y continúa en 8k');
+    assert(script.summaries[0].includes('Registro 0') && script.summaries[0].includes('falta la firma') &&
+      script.summaries[0].includes('usar la sede sur'),
+      'los errores y las correcciones antiguos llegan al resumidor aunque no quepan los turnos enteros');
+    assert(!(await hasCompaction(large)) && script.summaries.length === 1 && script.requests.length === 2,
+      'la sesión simultánea de 32k mantiene su historial');
+    const { harness, ctx } = runtime._internal.state();
+    const conv = await convOf(small);
+    await harness.commit(async (tx) => {
+      const call = fauxToolCall('fs_write', { path: 'datos.csv' });
+      const receipt = toolResult(call.id, 'fs_write', '{"saved_path":"datos.csv"}');
+      const error = { ...fauxAssistantMessage(''), stopReason: 'error', errorMessage: 'EACCES: salida.pdf' };
+      await tx.appendEntry(conv.id, { kind: 'pi.user', model: [user('Corrección: conserva el CSV y revisa el PDF')] });
+      await tx.appendEntry(conv.id, { kind: 'pi.assistant', model: [fauxAssistantMessage([call], { stopReason: 'toolUse' })] });
+      await tx.appendEntry(conv.id, { kind: 'pi.tool-result', model: [receipt] });
+      await tx.appendEntry(conv.id, { kind: 'pi.assistant', model: [error] });
+      await tx.appendEntry(conv.id, { kind: 'pi.user', model: [user('Anexo ' + 'x'.repeat(12000))] });
+    }, ctx);
+    await send(small);
+    const continued = script.requests.at(-1);
+    assert(continued.includes('falta la firma') && continued.includes('usar la sede sur'),
+      'las citas antiguas sobreviven al segundo resumen aunque el modelo las omita');
+    assert(script.summaries.length === 2 && continued.includes('Corrección: conserva el CSV') &&
+      continued.includes('fs_write: datos.csv') && continued.includes('EACCES: salida.pdf') &&
+      continued.includes('Registro 0'), 'el segundo resumen entrega la corrección, el recibo y el error junto al encargo original');
+    await runtime.handlers.agent_session_model_set({ id: large, provider: 'faux', model: 'faux-1' });
+    await send(large);
+    assert(await hasCompaction(large), 'cambiar de 32k a 8k adapta la retención del historial');
+    const short = await create('faux-1');
+    await send(short);
+    const { estimateRequest } = require('../electron/agent-request-budget');
+    const estimator = await import('@earendil-works/pi-ai/utils/estimate');
+    const last = JSON.parse(script.requests.at(-1));
+    const offered = (messages, name) => messages.some((message) => message.toolsAdded?.some((tool) => tool.name === name));
+    assert(!(await hasCompaction(short)) && estimateRequest({ messages: last }, estimator) <= 5735 &&
+      offered(last, 'tools_load') && !offered(last, 'canvas_list'),
+      'una sesión corta de 8k cabe con su catálogo inicial sin compactar');
+    script.queue.push(() => fauxAssistantMessage([fauxToolCall('tools_load', { names: ['canvas_list'] })], { stopReason: 'toolUse' }));
+    await send(short);
+    assert(offered(JSON.parse(script.requests.at(-1)), 'canvas_list'), 'el catálogo reducido permite cargar herramientas a demanda');
+    const reset = await runtime.handlers.agent_tools_set({ session_id: short, names: null });
+    assert(!reset.tools.find((tool) => tool.name === 'canvas_list').enabled, 'restablecer herramientas recupera el catálogo reducido');
+    await runtime.shutdown();
   }
 
   {
@@ -1447,7 +1574,8 @@ async function main() {
     const goal = 'Entrega el informe en PDF. No lo publiques sin mi aprobación.';
     const failed = { ...assistant(''), stopReason: 'error', errorMessage: 'EACCES: salida/final.pdf' };
     const edit = toolResult('edit', 'fs_edit', JSON.stringify({ path: 'salida/datos.csv', replacements: 1 }));
-    const source = [user(goal), edit];
+    const readFailure = { ...toolResult('read', 'fs_read', 'ENOENT'), isError: true };
+    const source = [user(goal), edit, readFailure];
     let decision = await compactionModule.beforeCompact(
       { ...fakeCompaction(), messages: source, entries: [...source, failed].map((model) => ({ model: [model] })) }, run, state.ctx,
     );
@@ -1462,6 +1590,9 @@ async function main() {
       decision.summary.includes('salida/datos.csv') && decision.summary.includes(failed.errorMessage) &&
       decision.summary.length < 1500 && decision.summary.split(goal).length === 2,
       'seis relevos conservan encargo, corrección, archivo y error aunque el resumidor los omita, sin acumular checkpoints');
+    assert(decision.summary.includes('Error literal «ENOENT» (herramienta fs_read)') &&
+      !decision.summary.includes('fs_read: ENOENT'),
+      'el código de error sigue separado del nombre de la herramienta tras compactar varias veces');
     await runtime.shutdown();
   }
 
@@ -1549,6 +1680,13 @@ async function main() {
 
   {
     const policy = compactionModule.DEFAULT_POLICY;
+    const scoped = compactionModule.policyForWindow(policy, WINDOW);
+    assert(scoped.keepRecentTokens === 328 && scoped.backgroundTokens === 537 &&
+      compactionModule.policyForWindow(policy, WORKING_WINDOW) === policy,
+      'la ventana pequeña escala la cola y el aviso sin modificar los valores de 256k');
+    const disabled = { ...policy, enabled: false };
+    assert(compactionModule.policyForWindow(disabled, WINDOW) === disabled &&
+      compactionModule.policyForWindow(POLICY, WINDOW) === POLICY, 'se respetan los ajustes explícitos y la desactivación');
     assert(
       WORKING_WINDOW === 256000 &&
         compactionModule.workingWindow(1000000) === WORKING_WINDOW && compactionModule.workingWindow(200000) === 200000,
@@ -1612,23 +1750,28 @@ async function main() {
     const convId = map.sessions[session.id].conversationId;
     shared.live.set(convId, { tools: [] });
     let flushCalls = 0;
+    let flushTokens;
+    const { estimateContextTokens, estimateTextTokens } = await import('@earendil-works/pi-ai/utils/estimate');
     const harnessRuntime = {
       ...fakeRuntime(convId),
       agent: async () => ({ model: { provider: 'faux', modelId: 'faux-1' } }),
       models: {
-        getModel: () => ({ maxTokens: 2048 }),
-        completeSimple: async (_model, request) => {
+        getModel: () => ({ maxTokens: 2048, workingWindow: 8192 }),
+        completeSimple: async (_model, request, options) => {
           if (String(request.messages[0].content || '').includes('turno interno')) {
             flushCalls += 1;
+            flushTokens = estimateContextTokens(request).tokens + estimateTextTokens(JSON.stringify(request.tools)) + options.maxTokens;
             return { stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'flush-1', name: 'memory_journal', arguments: { entries: [{ title: 'Pendiente', content: 'Enviar el informe final' }] } }] };
           }
           return { stopReason: 'stop', content: [{ type: 'text', text: '## Encargo actual\nSeguir.' }] };
         },
       },
     };
-    await compactionModule.beforeCompact(fakeCompaction(), harnessRuntime, state.ctx);
-    await compactionModule.beforeCompact(fakeCompaction(), harnessRuntime, state.ctx);
+    const large = { ...fakeCompaction(), messages: Array.from({ length: 12 }, (_, i) => user(String(i).padEnd(2000, 'x'))) };
+    await compactionModule.beforeCompact(large, harnessRuntime, state.ctx);
+    await compactionModule.beforeCompact(large, harnessRuntime, state.ctx);
     assert(flushCalls === 1, 'el volcado corre una sola vez por ciclo de compactación');
+    assert(flushTokens <= 8192 - 4096, 'el volcado reserva espacio para el esquema, la respuesta y el margen de Pi');
     assert(
       bridgeState.flushes?.length === 1 && bridgeState.flushes[0].entries.length === 1 &&
         bridgeState.flushes[0].entries[0].title === 'Pendiente',

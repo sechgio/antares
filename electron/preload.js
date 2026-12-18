@@ -1,18 +1,28 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+function parseAllowedMethods(raw) {
+  const methods = JSON.parse(raw);
+  if (!Array.isArray(methods) || methods.some((method) => typeof method !== 'string')) throw new TypeError('La lista de métodos IPC no es válida.');
+  return new Set(methods);
+}
+
 function resolveAllowedMethods() {
   const prefix = '--allowed-ipc-methods=';
   const argv = Array.isArray(process.argv) ? process.argv : [];
   const arg = argv.find((a) => typeof a === 'string' && a.startsWith(prefix));
   if (arg) {
     try {
-      return new Set(JSON.parse(arg.slice(prefix.length)));
-    } catch {}
+      return parseAllowedMethods(arg.slice(prefix.length));
+    } catch {
+      console.error('La lista de métodos IPC está dañada. Se bloqueó el acceso.');
+      return new Set();
+    }
   }
   try {
     const { PUBLIC_METHOD_NAMES } = require('../shared/ipc-method-catalog');
     return new Set(PUBLIC_METHOD_NAMES);
   } catch {
+    console.error('No se pudo cargar el catálogo de métodos IPC.');
     return new Set();
   }
 }
@@ -31,7 +41,7 @@ const FILE_INPUT_NONCE = resolveFileInputNonce();
 function reportRendererError(payload) {
   try {
     ipcRenderer.send('renderer-error', payload);
-  } catch {}
+  } catch { console.warn('No se pudo enviar el error de la interfaz.'); }
 }
 
 function registerFileInputPath(filePath) {
@@ -47,7 +57,7 @@ function registerFileInputPath(filePath) {
 function reportRendererEvent(event, fields, level) {
   try {
     ipcRenderer.send('renderer-event', { event, fields, level });
-  } catch {}
+  } catch { console.warn('No se pudo enviar el evento de la interfaz.'); }
 }
 
 function resolveIsPackaged() {
@@ -70,7 +80,7 @@ try {
       if (typeof method !== 'string' || !method) {
         return Promise.reject(new Error('IPC method not allowed: invalid method name.'));
       }
-      if (!isDev && ALLOWED_RENDERER_METHODS.size > 0 && !ALLOWED_RENDERER_METHODS.has(method)) {
+      if (ALLOWED_RENDERER_METHODS.size === 0 || (!isDev && !ALLOWED_RENDERER_METHODS.has(method))) {
         return Promise.reject(new Error(`IPC method not allowed: ${method}`));
       }
       if (ALLOWED_RENDERER_METHODS.size > 0 && !ALLOWED_RENDERER_METHODS.has(method) && isDev) {
@@ -108,6 +118,7 @@ try {
         }
         return resolvedPath;
       } catch {
+        console.warn('No se pudo registrar el archivo seleccionado.');
         return '';
       }
     },

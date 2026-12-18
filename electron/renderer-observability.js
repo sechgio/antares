@@ -147,6 +147,7 @@ function registerRendererObservability(ipcMain) {
         }
         record(payload);
       } catch {
+        console.warn('No se pudo registrar el error de la interfaz.');
       }
     });
   }

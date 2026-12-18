@@ -273,7 +273,7 @@ async function describeDelegation(child) {
   try {
     const tool = await lastTool(await conversation(child.id));
     if (tool) described.last_tool = tool;
-  } catch {}
+  } catch { console.warn('No se pudo consultar la última herramienta de la delegación.'); }
   return described;
 }
 

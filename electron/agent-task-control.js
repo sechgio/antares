@@ -159,7 +159,7 @@ function stopTaskRun({ id, run_id: runId }) {
 }
 
 async function stopRun(id, runId) {
-  await admitting.get(id)?.catch(() => {});
+  await admitting.get(id)?.catch(() => console.warn('La admisión de la tarea falló antes de poder detenerla.'));
   const { harness, TasksDoc, SessionsDoc } = shared.state;
   const result = await harness.commit(async (tx) => {
     const task = (await tx.doc(TasksDoc)).tasks[id];
@@ -204,7 +204,7 @@ async function stopRun(id, runId) {
     void harness
       .waitForTask(ownerId, ctx())
       .then(() => deliveryNotice({ id: sessionId }, `stop:${runId}`, 'Corrida detenida por el usuario.'))
-      .catch(() => {});
+      .catch(() => console.warn('No se pudo notificar la detención del encargo.'));
   }
   return { stopped: true, effect };
 }

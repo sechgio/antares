@@ -24,7 +24,7 @@ function getBackendCommand(isDev, platform, dir) {
       } catch {}
     }
 
-    return { cmd: 'python', args: script ? [script] : [] };
+    throw new Error('No se encontró un intérprete de Python disponible.');
   }
   
   const exeName = platform === 'win32'

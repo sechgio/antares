@@ -110,7 +110,7 @@ function stop() {
   for (const child of [current.proxy, current.daemon]) {
     try {
       child.kill();
-    } catch {}
+    } catch { console.warn('No se pudo detener el proceso de control del escritorio.'); }
   }
 }
 
@@ -161,6 +161,7 @@ async function start() {
     try {
       message = JSON.parse(line);
     } catch {
+      console.warn('El controlador del escritorio envió un mensaje ilegible.');
       return;
     }
     const waiter = current.pending.get(message.id);

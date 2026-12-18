@@ -102,6 +102,7 @@ async function readSheetRevision() {
     const meta = await drive.getFileMetadata(sheetId, 'modifiedTime,version');
     return meta?.modifiedTime || (meta?.version != null ? String(meta.version) : null);
   } catch {
+    console.warn('No se pudo comprobar la revisión de la hoja. Se requiere una lectura completa.');
     return null;
   }
 }

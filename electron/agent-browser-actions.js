@@ -250,7 +250,7 @@ async function waitFor(contents, params, signal) {
   const started = Date.now();
   for (;;) {
     signal?.throwIfAborted();
-    const state = await contents.executeJavaScript(check, true).catch(() => null);
+    const state = await contents.executeJavaScript(check, true);
     met = !!(state && state.text && state.gone && state.url);
     if (met || waited >= timeout) break;
     await delay(Math.min(WAIT_STEP_MS, timeout - waited), signal);

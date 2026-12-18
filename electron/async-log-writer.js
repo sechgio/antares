@@ -1,3 +1,4 @@
+const { requireMissingFile } = require('./fs-errors');
 const fs = require('fs');
 const path = require('path');
 
@@ -24,7 +25,9 @@ function createAsyncLogWriter({
         await fs.promises.unlink(filePath);
         fileSizes.delete(filePath);
       }
-    } catch {}
+    } catch (error) {
+      requireMissingFile(error);
+    }
     return filePath;
   }
 
@@ -40,7 +43,8 @@ function createAsyncLogWriter({
       const size = (await fs.promises.stat(filePath)).size;
       fileSizes.set(filePath, size);
       return size;
-    } catch {
+    } catch (error) {
+      requireMissingFile(error);
       fileSizes.set(filePath, 0);
       return 0;
     }
@@ -81,7 +85,7 @@ function createAsyncLogWriter({
         fileSizes.delete(entry.filePath);
         total -= entry.size;
       }
-    } catch {}
+    } catch { process.emitWarning('No se pudo aplicar el límite del directorio de registros.'); }
   }
 
   async function enforceBudgetThrottled(entryCount) {
@@ -133,7 +137,7 @@ function createAsyncLogWriter({
       flushScheduled = false;
       const entries = pendingEntries;
       pendingEntries = [];
-      drainPromise = drainPromise.then(() => writeBatch(entries)).catch(() => {}).finally(() => {
+      drainPromise = drainPromise.then(() => writeBatch(entries)).catch(() => process.emitWarning('No se pudo vaciar el lote de registros.')).finally(() => {
         queuedEntryCount -= entries.length;
       });
     });
@@ -145,7 +149,9 @@ function createAsyncLogWriter({
         fs.unlinkSync(filePath);
         fileSizes.delete(filePath);
       }
-    } catch {}
+    } catch (error) {
+      requireMissingFile(error);
+    }
     return filePath;
   }
 
@@ -155,7 +161,9 @@ function createAsyncLogWriter({
     let size = 0;
     try {
       size = fs.statSync(filePath).size;
-    } catch {}
+    } catch (error) {
+      requireMissingFile(error);
+    }
     fileSizes.set(filePath, size);
     return size;
   }
@@ -176,7 +184,7 @@ function createAsyncLogWriter({
     if (entries.length === 0) return;
     try {
       fs.mkdirSync(getLogsDir(), { recursive: true });
-    } catch {}
+    } catch { process.emitWarning('No se pudo preparar el directorio de registros.'); }
     for (const entry of entries) {
       const lineBytes = Buffer.byteLength(entry.line, 'utf8');
       try {

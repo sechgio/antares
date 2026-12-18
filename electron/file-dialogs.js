@@ -41,16 +41,16 @@ async function _scanFolderRecursive(dirPath, extensions) {
   const results = [];
   const pending = [dirPath];
   let active = 0;
-  await new Promise((resolve) => {
+  await new Promise((resolve, reject) => {
     const schedule = () => {
       while (active < FOLDER_SCAN_CONCURRENCY && pending.length > 0) {
         const dir = pending.shift();
         active++;
-        _scanOneDir(dir, extensions, results, pending).finally(() => {
+        _scanOneDir(dir, extensions, results, pending).then(() => {
           active--;
           if (pending.length === 0 && active === 0) resolve();
           else schedule();
-        });
+        }, reject);
       }
       if (pending.length === 0 && active === 0) resolve();
     };
@@ -60,23 +60,15 @@ async function _scanFolderRecursive(dirPath, extensions) {
 }
 
 async function _scanOneDir(dirPath, extensions, results, pending) {
-  let dir;
-  try {
-    dir = await fs.promises.opendir(dirPath);
-  } catch {
-    return;
-  }
-  try {
-    for await (const entry of dir) {
-      const fullPath = path.join(dirPath, entry.name);
-      if (entry.isDirectory()) {
-        pending.push(fullPath);
-      } else if (entry.isFile()) {
-        const ext = path.extname(entry.name).toLowerCase();
-        if (extensions.has(ext)) results.push(fullPath);
-      }
+  const dir = await fs.promises.opendir(dirPath);
+  for await (const entry of dir) {
+    const fullPath = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      pending.push(fullPath);
+    } else if (entry.isFile()) {
+      const ext = path.extname(entry.name).toLowerCase();
+      if (extensions.has(ext)) results.push(fullPath);
     }
-  } catch {
   }
 }
 

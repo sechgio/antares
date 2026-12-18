@@ -226,7 +226,7 @@ async function dispatchAndWait(request, context, api) {
   try {
     const first = await bridge('agent_internal_dispatch', request);
     if (signal?.aborted) {
-      bridge('agent_internal_dispatch_cancel', { session_id: sessionId, call_id: callId }).catch(() => {});
+      bridge('agent_internal_dispatch_cancel', { session_id: sessionId, call_id: callId }).catch(() => console.warn('No se pudo confirmar la cancelación de la herramienta.'));
       throw aborted();
     }
     if (first.result != null) return String(first.result);
@@ -446,7 +446,7 @@ function pollDispatch(sessionId, callId, context, onOutput, completion = {}) {
     };
     const onAbort = () => {
       if (done(aborted())) {
-        bridge('agent_internal_dispatch_cancel', { session_id: sessionId, call_id: callId }).catch(() => {});
+        bridge('agent_internal_dispatch_cancel', { session_id: sessionId, call_id: callId }).catch(() => console.warn('No se pudo confirmar la cancelación de la herramienta.'));
       }
     };
     const poll = async () => {

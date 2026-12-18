@@ -56,7 +56,7 @@ function versionedOpera(file, { exists, readdir }) {
   let versions = [];
   try {
     versions = readdir(dir).filter((name) => /^\d+(\.\d+)+$/.test(name));
-  } catch {}
+  } catch { console.warn('No se pudieron consultar las versiones instaladas de Opera.'); }
   versions.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
   const found = versions
     .map((version) => path.win32.join(dir, version, 'opera.exe'))
@@ -102,6 +102,7 @@ function transportCore(write) {
       try {
         message = JSON.parse(raw);
       } catch {
+        console.warn('El navegador envió un mensaje de control inválido.');
         return;
       }
       const call = message.id !== undefined ? pending.get(message.id) : null;
@@ -197,7 +198,7 @@ function processShutdown(child) {
   return (requestClose) => {
     if (exited) return done;
     if (!closing) {
-      requestClose().catch(() => {});
+      requestClose().catch(() => console.warn('Falló la solicitud de cierre del navegador. Se intentará detener el proceso.'));
       const timer = setTimeout(() => child.kill(), CLOSE_GRACE_MS);
       closing = done.finally(() => clearTimeout(timer));
     }
@@ -244,7 +245,10 @@ function controller(transport, engine, { session, shutdown }) {
       return !attachment(params.responseHeaders);
     const mainFrame = params.resourceType === 'Document' && params.frameId === tab.targetId;
     return Promise.resolve(tab.allow(String((params.request || {}).url || ''), tab.pageUrl(), mainFrame)).catch(
-      () => false,
+      () => {
+        console.error('No se pudo verificar la autorización de navegación. Se bloqueó la solicitud.');
+        return false;
+      },
     );
   };
   transport.on(({ method, params = {}, sessionId }) => {
@@ -260,18 +264,22 @@ function controller(transport, engine, { session, shutdown }) {
             sessionId,
           ),
         )
-        .catch(() => {});
+        .catch(() => console.warn('No se pudo completar la solicitud interceptada del navegador.'));
     } else if (method === 'Target.attachedToTarget') {
       const info = params.targetInfo || {};
       const child = params.sessionId;
       if (info.type === 'page') {
-        transport.send('Target.closeTarget', { targetId: info.targetId }).catch(() => {});
+        transport.send('Target.closeTarget', { targetId: info.targetId }).catch(() => console.warn('No se pudo cerrar la ventana emergente bloqueada.'));
         if (info.url && info.url !== 'about:blank') tab.onPopup(info.url);
         return;
       }
       guard(child, tab)
-        .catch(() => {})
-        .finally(() => transport.send('Runtime.runIfWaitingForDebugger', {}, child).catch(() => {}));
+        .then(() => transport.send('Runtime.runIfWaitingForDebugger', {}, child))
+        .catch(async () => {
+          console.error('Se bloqueó un destino secundario porque falló la protección del navegador.');
+          await transport.send('Target.closeTarget', { targetId: tab.targetId });
+        })
+        .catch(() => console.error('No se pudo cerrar la pestaña afectada. El destino secundario sigue en pausa.'));
     } else if (method === 'Target.detachedFromTarget') {
       guarded.delete(params.sessionId);
     }
@@ -328,7 +336,7 @@ async function launchDedicated(engine, { profileRoot, spawn }) {
     await transport.send('Target.setDiscoverTargets', { discover: true });
     await transport.send('Browser.setDownloadBehavior', { behavior: 'deny' });
     for (const name of DENIED_PERMISSIONS) {
-      await transport.send('Browser.setPermission', { permission: { name }, setting: 'denied' }).catch(() => {});
+      await transport.send('Browser.setPermission', { permission: { name }, setting: 'denied' });
     }
   } catch (error) {
     await stop(async () => child.kill());
@@ -370,7 +378,7 @@ function openSocket(url, WebSocketImpl, timeoutMs) {
       clearTimeout(timer);
       try {
         socket.close();
-      } catch {}
+      } catch { console.warn('Falló el cierre del canal de control del navegador.'); }
       reject(
         Object.assign(
           new Error(
@@ -401,7 +409,7 @@ async function connectSession(engine, { readFile, WebSocketImpl, acceptMs }) {
       Promise.allSettled(targets.map((targetId) => transport.send('Target.closeTarget', { targetId }))).finally(() => {
         try {
           socket.close();
-        } catch {}
+        } catch { console.warn('No se pudo desconectar el navegador.'); }
       });
     },
   });
@@ -500,7 +508,7 @@ async function launchFirefox(engine, { profileRoot, spawn, WebSocketImpl, startM
   } catch (error) {
     try {
       if (socket) socket.close();
-    } catch {}
+    } catch { console.warn('No se pudo cerrar el canal de Firefox.'); }
     await stop(async () => child.kill());
     throw error.code === 'ENGINE_START'
       ? error
@@ -528,7 +536,7 @@ async function launchFirefox(engine, { profileRoot, spawn, WebSocketImpl, startM
   child.on('exit', end);
   child.on('error', end);
   socket.addEventListener('close', end);
-  const answer = (method, request) => transport.send(method, { request }).catch(() => {});
+  const answer = (method, request) => transport.send(method, { request }).catch(() => console.warn('Firefox no confirmó la decisión sobre la solicitud interceptada.'));
   transport.on(({ method, params = {} }) => {
     if (method === 'browsingContext.contextCreated') {
       const owner = owners.get(params.parent || params.originalOpener);
@@ -543,7 +551,7 @@ async function launchFirefox(engine, { profileRoot, spawn, WebSocketImpl, startM
       if (popup && params.navigation) {
         popups.delete(params.context);
         answer('network.failRequest', request.request);
-        transport.send('browsingContext.close', { context: params.context }).catch(() => {});
+        transport.send('browsingContext.close', { context: params.context }).catch(() => console.warn('No se pudo cerrar la ventana emergente de Firefox.'));
         popup.onPopup(String(request.url || ''));
         return;
       }
@@ -551,7 +559,10 @@ async function launchFirefox(engine, { profileRoot, spawn, WebSocketImpl, startM
       const allow = tab ? tab.allow : policy;
       const mainFrame = !!tab && !!params.navigation && params.context === tab.context;
       Promise.resolve(allow ? allow(String(request.url || ''), tab ? tab.pageUrl() : '', mainFrame) : true)
-        .catch(() => false)
+        .catch(() => {
+          console.error('Falló la comprobación de acceso en Firefox. Se bloqueó la solicitud.');
+          return false;
+        })
         .then((ok) => answer(ok ? 'network.continueRequest' : 'network.failRequest', request.request));
     } else if (method === 'network.responseStarted' && params.isBlocked) {
       const headers = ((params.response || {}).headers || []).map((item) => ({

@@ -2,6 +2,7 @@
 
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { catalogForWindow } = require('./agent-openai-tools');
+const { clipMiddle, fitSummaryTranscript } = require('./agent-summary-transcript');
 
 const KEEP_RECENT_MESSAGES = 8;
 const KEEP_RECENT_TOOL_RESULTS = 3;
@@ -10,6 +11,8 @@ const OLD_TEXT_CHARS = 1200;
 const HARD_TEXT_CHARS = 400;
 const SAFETY_MARGIN_CAP = 16384;
 const RESERVE_FLOOR = 2048;
+// @external(pi-ai) clampMaxTokensToContext subtracts a fixed reserve in streamSimple.
+const PI_CONTEXT_RESERVE = 4096;
 const MESSAGE_FRAMING_TOKENS = 4;
 const CONTROL_TOOL_RESULTS = new Set(CONTROL_TOOL_RESULT_NAMES);
 const COMPACTION_WRAPPER_RE =
@@ -67,17 +70,31 @@ function budgetContext(model, input, collapseSystemMessages) {
   return tools ? withPayloadTools(model, context, { messages: context.messages, tools }) : context;
 }
 
+function fitSimpleOutput(model, context, options, payload, estimator) {
+  if (model.api !== 'openai-completions' || !payload) return payload;
+  const field = payload.max_completion_tokens != null ? 'max_completion_tokens' : 'max_tokens';
+  const requested = Math.min(options?.maxTokens ?? model.maxTokens, model.maxTokens);
+  if (!(payload[field] < requested)) return payload;
+  const { tokens } = estimator.estimateContextTokens(context);
+  const window = model.workingWindow;
+  if (payload[field] !== Math.max(1, window - tokens - PI_CONTEXT_RESERVE)) return payload;
+  const input = Math.max(tokens, estimateRequest(withPayloadTools(model, context, payload), estimator));
+  if (input > requestBudget(window, requested)) return payload;
+  return { ...payload, [field]: requested };
+}
+
 async function withWorkingWindow(api) {
   const { collapseSystemMessages } = await import('@earendil-works/pi-ai/utils/transcript');
   const estimator = await import('@earendil-works/pi-ai/utils/estimate');
-  const wrap = (stream) => (model, context, options) => {
+  const wrap = (stream, simple) => (model, context, options) => {
     if (!model?.workingWindow) return stream(model, context, options);
     const effective = effectiveContext(model, context, collapseSystemMessages);
     return stream({ ...model, contextWindow: model.workingWindow }, effective, {
       ...options,
       onPayload: async (payload, target) => {
-        const replacement = await options?.onPayload?.(payload, target);
-        const next = replacement === undefined ? payload : replacement;
+        const fitted = simple ? fitSimpleOutput(model, effective, options, payload, estimator) : payload;
+        const replacement = await options?.onPayload?.(fitted, target);
+        const next = replacement === undefined ? fitted : replacement;
         const input = estimateRequest(withPayloadTools(model, effective, next), estimator);
         const output = next?.max_completion_tokens ?? next?.max_tokens ?? 0;
         if (input >= model.workingWindow || input + output > model.workingWindow) {
@@ -89,40 +106,7 @@ async function withWorkingWindow(api) {
       },
     });
   };
-  return { ...api, stream: wrap(api.stream), streamSimple: wrap(api.streamSimple) };
-}
-
-function clipMiddle(text, max, marker) {
-  if (text.length <= max) return text;
-  const half = Math.floor((max - marker.length) / 2);
-  return half > 0 ? `${text.slice(0, half)}${marker}${text.slice(-half)}` : text.slice(0, max);
-}
-
-function fitSummaryTranscript(parts, priorities, budget, estimate) {
-  const transcript = parts.join('\n\n');
-  if (estimate(transcript) <= budget) return transcript;
-
-  const notice = '[Se omitió o recortó parte del historial para ajustarlo a la ventana del resumidor.]';
-  let remaining = budget - estimate(`${notice}\n\n`);
-  const kept = new Map();
-  for (const index of priorities) {
-    if (index < 0) continue;
-    const limit = Math.floor(remaining / 2);
-    const part = parts[index];
-    // @external(pi-ai) The estimator uses four characters per token.
-    const bounded =
-      estimate(`${part}\n\n`) <= limit ? part : clipMiddle(part, Math.max(0, (limit - 1) * 4), '\n[… recortado …]\n');
-    remaining -= estimate(`${bounded}\n\n`);
-    kept.set(index, bounded);
-  }
-  for (let index = parts.length - 1; index >= 0; index -= 1) {
-    if (kept.has(index)) continue;
-    const tokens = estimate(`${parts[index]}\n\n`);
-    if (tokens > remaining) continue;
-    remaining -= tokens;
-    kept.set(index, parts[index]);
-  }
-  return [notice, ...parts.flatMap((_, index) => (kept.has(index) ? [kept.get(index)] : []))].join('\n\n');
+  return { ...api, stream: wrap(api.stream, false), streamSimple: wrap(api.streamSimple, true) };
 }
 
 function textOf(content) {
@@ -138,8 +122,17 @@ function isCheckpoint(message) {
   return message.role === 'user' && !!unwrapCompactionSummary(textOf(message.content));
 }
 
-function deduplicateFileReads(messages) {
-  const seen = new Map([['fs_read', new Set()], ['file_read', new Set()]]);
+function readArguments(messages, index) {
+  const previous = messages[index - 1];
+  if (previous?.role !== 'assistant' || !Array.isArray(previous.content)) return;
+  const calls = previous.content.filter((block) => block.type === 'toolCall');
+  const call = calls[0];
+  if (calls.length === 1 && call.id === messages[index].toolCallId && call.name === messages[index].toolName &&
+      call.arguments?.path) return JSON.stringify(call.arguments);
+}
+
+function deduplicateFileReads(messages, preservePrefix = false) {
+  const seen = new Map([['fs_read', new Map()], ['file_read', new Map()]]);
   let next = messages;
   for (let index = messages.length - 1; index >= 0; index--) {
     const result = messages[index];
@@ -148,15 +141,15 @@ function deduplicateFileReads(messages) {
     const text = textOf(result.content);
     if (text.length <= 160) continue;
     const reads = seen.get(result.toolName);
-    if (!reads.has(text)) {
-      reads.add(text);
-      continue;
-    }
+    const later = reads.get(text);
+    reads.set(text, index);
+    if (later === undefined) continue;
+    const args = preservePrefix && later === index + 2 && next[later] === messages[later] && readArguments(messages, index);
+    const keepEarlier = args && args === readArguments(messages, later);
+    const omitted = keepEarlier ? later : index;
+    const marker = keepEarlier ? '[Lectura idéntica al resultado anterior de este archivo]' : '[Lectura idéntica omitida]';
     if (next === messages) next = messages.slice();
-    next[index] = {
-      ...result,
-      content: [{ type: 'text', text: '[Lectura idéntica a un resultado posterior]' }],
-    };
+    next[omitted] = { ...messages[omitted], content: [{ type: 'text', text: marker }] };
   }
   return next;
 }
@@ -417,11 +410,18 @@ function estimateWithCuts(messages, estimate, messageTokens) {
   };
 }
 
-function compactMessages(messages, { budget, estimate, messageTokens, cuts }) {
+function readsForBudget(messages, preservePrefix, cuts, fits) {
+  if (!preservePrefix || cuts?.toolResults || cuts?.messages) return deduplicateFileReads(messages);
+  const unique = deduplicateFileReads(messages, true);
+  return unique === messages || fits(unique) ? unique : deduplicateFileReads(messages);
+}
+
+function compactMessages(messages, { budget, estimate, messageTokens, cuts, preservePrefix }) {
   if (!Array.isArray(messages) || !budget || typeof estimate !== 'function') return undefined;
   const size = messageTokens ? estimateWithCuts(messages, estimate, messageTokens) : estimate;
   const fits = (list) => size(list) <= budget;
-  let current = foldForBudget(applyStableCuts(deduplicateFileReads(messages), cuts, fits), fits);
+  const unique = readsForBudget(messages, preservePrefix, cuts, fits);
+  let current = foldForBudget(applyStableCuts(unique, cuts, fits), fits);
   for (const stage of [hardTrim, trimRecentToolResults]) {
     if (fits(current)) break;
     const next = stage(current);
@@ -460,13 +460,15 @@ async function createRequestFitter(conversationId, messages, present) {
       last = { candidate, presented, size: estimateRequest(rendered, estimator) + margin };
       return last.size;
     }
-    const compacted = compactMessages(messages, { budget, cuts, estimate });
+    const preservePrefix = options?.cacheRetention === 'long' || options?.cacheRetention === 'short';
+    const compacted = compactMessages(messages, { budget, cuts, estimate, preservePrefix });
     if (!compacted) return input;
     return { ...input, messages: compacted === last?.candidate ? last.presented : present(compacted) };
   };
 }
 
 module.exports = {
+  PI_CONTEXT_RESERVE,
   clipMiddle,
   compactMessages,
   createRequestFitter,

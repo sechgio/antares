@@ -173,7 +173,7 @@ function start() {
 async function stop() {
   clearInterval(timer);
   controller?.abort();
-  await polling?.catch(() => {});
+  await polling?.catch(() => console.warn('Falló la consulta de la hoja al detener el observador.'));
   controller = null;
 }
 

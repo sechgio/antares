@@ -70,7 +70,7 @@ async function main() {
       if (method === 'agent_internal_skill_resolve' && withSkill) return { skill: { id: 'skill-1', name: 'Auditar', notice: '' } };
       if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
       if (method === 'agent_internal_activity') return { attention: {} };
-      throw new Error(`Puente inesperado: ${method}`);
+      return require('./helpers/session-cleanup')(method);
     };
     runtime._internal._providerOverrides.set('faux', faux.provider);
     const open = async () => {

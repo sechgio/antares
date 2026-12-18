@@ -1,5 +1,7 @@
 'use strict';
 
+require('./helpers/agent-test-timing').useFastAgentTiming();
+
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -48,6 +50,7 @@ async function main() {
     throw new Error(`Puente inesperado: ${method}`);
   };
   const faux = fauxProvider({ models: [{ id: 'faux-1' }] });
+  const review = Promise.withResolvers();
   runtime._internal._providerOverrides.set('faux', faux.provider);
   const respond = async (context) => {
     const input = lastUser(context);
@@ -60,10 +63,10 @@ async function main() {
           fauxToolCall('agent_progress_note', { note: '  Contrato localizado; comparando anexos  ' }),
         ], { stopReason: 'toolUse' });
       }
-      return (await new Promise((resolve) => setTimeout(resolve, 1500)), fauxAssistantMessage('Contrato revisado'));
+      await review.promise;
+      return fauxAssistantMessage('Contrato revisado');
     }
     if (input.includes('FASE4: amplía la revisión')) {
-      await new Promise((resolve) => setTimeout(resolve, 300));
       return fauxAssistantMessage('Revisión ampliada');
     }
     return fauxAssistantMessage('Informe recibido');
@@ -127,6 +130,7 @@ async function main() {
     await assert.rejects(tasks.progressNote({ note: '   ' }, delegated.session_id), /entre 1 y 500/);
     await assert.rejects(tasks.progressNote({ note: 'x'.repeat(501) }, delegated.session_id), /entre 1 y 500/);
 
+    review.resolve();
     await until(async () => (await tasks.checkDelegations({ session_id: delegated.session_id }, parent.id)).status === 'delivered');
     const finished = await tasks.checkDelegations({ session_id: delegated.session_id }, parent.id);
     assert.equal(finished.parent_request_id, 'fase4-turno-1');
@@ -194,6 +198,7 @@ async function main() {
       + 'conservada al retomar, roster en vivo con estado, herramienta, duración y nota pasiva persistente, vaciado '
       + 'al entregar, y entrega tipada con espera creciente, tope y aviso al tercer fallo.');
   } finally {
+    review.resolve();
     await tasks.stop();
     await runtime.shutdown();
     fs.rmSync(dir, { recursive: true, force: true });

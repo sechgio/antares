@@ -274,13 +274,22 @@ function capOpenAITools(payload) {
       dropped: dropped.length,
       dropped_tools: dropped.slice(0, 40).join(','),
     });
-  } catch {}
+  } catch { console.warn('No se pudo informar de las herramientas omitidas.'); }
   return { ...payload, tools: preserveToolBreakpoint(tools, retained) };
 }
 
 function prepareOpenAITools(payload, target, model) {
   const capped = capOpenAITools(payload);
   return DEEPSEEK_V4_MODEL.test(target?.id || model?.id || '') ? fitDeepSeekToolSchemas(capped) : capped;
+}
+
+function internalReasoning(body, model, kind) {
+  if (kind !== 'compaction' && kind !== 'memory_flush') return body;
+  if (model.api !== 'openai-completions' || body?.reasoning_effort != null) return body;
+  // @external(River) GLM-5.3 requires reasoning and defaults to max, sharing the output budget.
+  if (!/^(?:zai-org\/)?GLM-5\.3(?:-Flash)?$/i.test(model.id)) return body;
+  if (URL.parse(model.baseUrl)?.origin !== 'https://api.river.ai') return body;
+  return { ...body, reasoning_effort: 'low' };
 }
 
 function cappedOpenAIApi(api) {
@@ -295,7 +304,7 @@ function cappedOpenAIApi(api) {
           const url = URL.parse(target?.baseUrl || model?.baseUrl || '');
           if (url?.origin === 'https://api.x.ai') return { ...body, prompt_cache_key: sessionId };
         }
-        return body;
+        return internalReasoning(body, model, options?.antaresRequest?.kind);
       },
     });
   return { ...api, stream: wrap(api.stream), streamSimple: wrap(api.streamSimple) };

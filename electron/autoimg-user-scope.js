@@ -24,6 +24,7 @@ function _notifyActiveUserChange(previousKey, nextKey) {
     try {
       fn({ previousKey, nextKey });
     } catch {
+      console.warn('Falló un observador del cambio de cuenta de AutoIMG.');
     }
   }
 }

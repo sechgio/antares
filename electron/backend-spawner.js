@@ -181,13 +181,13 @@ function _notifyRenderer(method, params) {
     if (win && !win.isDestroyed()) {
       win.webContents.send('ipc-notify', method, params);
     }
-  } catch {}
+  } catch { console.warn('No se pudo notificar al panel el estado del backend.'); }
 }
 function _resolveAppVersion() {
   try {
     const { app } = require('electron');
     if (app && typeof app.getVersion === 'function') return app.getVersion();
-  } catch {}
+  } catch { console.warn('No se pudo consultar la versión instalada.'); }
   return process.env.npm_package_version || null;
 }
 function _stderrLevel(line) {
@@ -495,7 +495,7 @@ function _probeBackendResponsiveness(proc) {
                 finish(resolve, true);
                 return;
               }
-            } catch {}
+            } catch { console.warn('Se recibió una respuesta inválida al comprobar el backend.'); }
           }
         }
         start = idx + 1;
@@ -791,6 +791,13 @@ function _spawn(isDev) {
   return new Promise((resolve, reject) => {
     let buffer = '';
     let handshakeDone = false;
+    function failHandshake() {
+      handshakeDone = true;
+      clearTimeout(handshakeTimer);
+      spawnedProcess.stdout.off('data', onData);
+      reject(new Error('El backend envió una respuesta de inicio inválida.'));
+      _forceKillProcess(spawnedProcess);
+    }
     const onData = (data) => {
       buffer += data.toString();
       const lines = buffer.split('\n');
@@ -828,7 +835,10 @@ function _spawn(isDev) {
             resolve(spawnedPid);
             return;
           }
-        } catch {}
+        } catch {
+          failHandshake();
+          return;
+        }
       }
     };
     spawnedProcess.stdout.on('data', onData);
@@ -858,14 +868,14 @@ function _forceKillProcess(proc) {
   if (!proc || proc.killed) return;
   try {
     proc.stdin.end();
-  } catch {}
+  } catch { console.warn('No se pudo cerrar la entrada del backend.'); }
   try {
     proc.kill();
-  } catch {}
+  } catch { console.warn('No se pudo enviar la orden de cierre al backend.'); }
   if (process.platform === 'win32' && proc.pid && typeof proc.pid === 'number') {
     try {
       execFile('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', timeout: 5000 }, () => {});
-    } catch {}
+    } catch { console.warn('No se pudo terminar el árbol de procesos del backend.'); }
   }
 }
 function killPython() {

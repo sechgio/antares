@@ -25,7 +25,7 @@ function emitChanged(payload) {
   try {
     const win = require('./window-manager').getMainWindow();
     if (win && !win.isDestroyed()) win.webContents.send('ipc-notify', 'agent.changed', payload);
-  } catch {}
+  } catch { console.warn('No se pudo notificar el cambio de la conversación.'); }
 }
 
 function notifyChanged(convId, partialOnly = false) {
@@ -88,7 +88,7 @@ function acquireWatcher(session, context) {
   }).catch((error) => {
     if (shared.watchers.get(convId) === watcher) {
       shared.watchers.delete(convId);
-      watcher.stop().catch(() => {});
+      watcher.stop().catch(() => console.warn('No se pudo detener la observación de la conversación.'));
     }
     throw error;
   });
@@ -101,7 +101,7 @@ function releaseWhenIdle(id, watcher) {
     if (shared.watchers.get(id) !== watcher || watcher.holds) return;
     if (isRunning(id) || liveFor(id).compactions?.length) return;
     shared.watchers.delete(id);
-    watcher.stop().catch(() => {});
+    watcher.stop().catch(() => console.warn('No se pudo detener la observación de la conversación.'));
   });
 }
 
@@ -149,10 +149,10 @@ function releaseTurnResources(convId, inputs) {
   try {
     const sessionId = shared.convToSession.get(convId);
     if (sessionId) require('./agent-browser').release(sessionId);
-  } catch {}
+  } catch { console.warn('No se pudo liberar el navegador al terminar el turno.'); }
   require('./agent-http').revokeRuns(shared.convToSession.get(convId), inputs)
     .then((changed) => { if (changed) notifyChanged(convId); })
-    .catch(() => {});
+    .catch(() => console.warn('No se pudo actualizar el estado del turno.'));
 }
 
 function applyEvent(convId, event) {
@@ -247,7 +247,7 @@ function applyEvent(convId, event) {
           if (session)
             session.last_error =
               require('./agent-provider-registry').sanitizeProviderError(event.message).slice(0, 300) || session.last_error;
-        }).catch(() => {});
+        }).catch(() => console.warn('No se pudo registrar el error de la sesión.'));
         if (event.kind === 'pi.compaction') {
           conversation(sessionId)
             .then((conv) =>
@@ -267,7 +267,7 @@ function applyEvent(convId, event) {
                 ctx(),
               ),
             )
-            .catch(() => {});
+            .catch(() => console.warn('No se pudo guardar el aviso del turno fallido.'));
         }
       }
       break;
@@ -370,6 +370,7 @@ function userAttachmentsOf(message) {
           .map((item) => ({ path: item.path, folder: item.folder }))
       : [];
   } catch {
+    console.warn('No se pudieron recuperar los adjuntos del mensaje.');
     return [];
   }
 }
@@ -547,8 +548,8 @@ async function effectsForResults(sessionId, results) {
   if (!results.size) return byCall;
   const ids = new Set();
   for (const { msg } of results.values()) ids.add(msg.toolCallId);
-  const effects = await bridge('agent_internal_effects', { session_id: sessionId })
-    .then((res) => res.dispatches || []).catch(() => []);
+  const { dispatches: effects } = await bridge('agent_internal_effects', { session_id: sessionId });
+  if (!Array.isArray(effects)) throw new Error('No se pudieron verificar los efectos de las acciones del agente.');
   for (const effect of effects) {
     if (!effect?.call_id) continue;
     const id = providerCallId(effect.call_id);

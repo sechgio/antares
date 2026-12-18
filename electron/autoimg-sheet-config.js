@@ -21,11 +21,8 @@ function parseAutoSyncConfig(value) {
 }
 
 async function readConfigValue(key) {
-  try {
-    const batch = await sheets.readRanges(['CONFIG!A:B']);
-    return configValueFromRows(batch['CONFIG!A:B'], key);
-  } catch {}
-  return '';
+  const batch = await sheets.readRanges(['CONFIG!A:B']);
+  return configValueFromRows(batch['CONFIG!A:B'], key);
 }
 
 async function upsertConfigValues(entries) {
@@ -69,11 +66,7 @@ async function ensureSheetId() {
   await sheets.restorePersistedSheet();
   const restored = sheets.getSheetId();
   if (restored) return restored;
-  let sheetId = await readConfigValue('SHEET_ID');
-  if (!sheetId) {
-    const stored = sheets.getStoredSheetConfig?.() || {};
-    sheetId = stored.sheet_id || '';
-  }
+  const sheetId = sheets.getStoredSheetConfig()?.sheet_id;
   if (sheetId) {
     await sheets.openSpreadsheet(sheetId);
     await tryUpsertConfigValues({ SHEET_ID: sheetId });
@@ -115,9 +108,8 @@ async function getRenameDestConfig() {
   const local = loadRenameDest();
   if (!folderId && local.folder_id) folderId = local.folder_id;
   if (folderId && folderId !== local.folder_id) {
-    try {
-      saveRenameDest(folderId, local.name || '');
-    } catch {}
+    saveRenameDest(folderId, '');
+    return { folder_id: folderId, name: '' };
   }
   return { folder_id: folderId, name: local.name || '' };
 }

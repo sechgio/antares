@@ -125,6 +125,7 @@ async function main() {
     if (method === 'agent_internal_dispatch_result') return { result: JSON.stringify({ documents: [] }) };
     if (method === 'agent_internal_provider')
       return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
+    if (method === 'agent_internal_effects') return { dispatches: [] };
     if (method === 'agent_internal_approvals_pending') return { approvals: [] };
     if (method === 'agent_internal_memory_context') return { context: '' };
     if (method === 'agent_internal_memory_capture_input') return { skip: true };
@@ -409,6 +410,9 @@ async function main() {
     });
     const { session: destination } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_tasks_queue({ session_id: destination.id, action: 'pause' });
+    const botTriggers = tasks.TOOL.inputSchema.properties.trigger.properties.type.enum;
+    assert.ok(botTriggers.includes('task_result_new') && botTriggers.includes('task_result_verified'));
+    assert.ok(!botTriggers.includes('task_completed'), 'el Bot solo encadena rutinas por resultado nuevo o verificado');
     const dependents = {};
     for (const type of ['task_completed', 'task_result_new', 'task_result_verified']) {
       const { scheduled } = await runtime.handlers.agent_tasks_save({
