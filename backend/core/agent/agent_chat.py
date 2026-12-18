@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import http.client
 import json
 import logging
@@ -21,6 +20,7 @@ from backend.core.integrations.types import JsonObject
 from backend.core.ipc_catalog import ORCHESTRATABLE_METHODS, backend_methods, input_schema_for, is_idempotent
 from backend.core.observability import log_event
 from backend.utils.paths import resource_path
+from backend.utils.secondary_errors import report_secondary_failure
 
 MAX_MESSAGE_CHARS = 12_000
 _MAX_TOOL_RESULT_CHARS = 6_000
@@ -170,6 +170,7 @@ def tool_specs() -> list[JsonObject]:
         try:
             tools = mcp_servers.catalog_tools(str(server["id"]))
         except Exception:
+            logger.warning("No se pudo cargar el catálogo de un servidor MCP. Consulta mcp_status para ver el diagnóstico.")
             continue
         for tool in tools:
             if not tool.get("enabled", True):
@@ -274,8 +275,7 @@ def _stream_silence_s() -> float:
 def _set_read_timeout(res: http.client.HTTPResponse, seconds: float) -> None:
     sock = getattr(getattr(getattr(res, "fp", None), "raw", None), "_sock", None)
     if sock is not None:
-        with contextlib.suppress(OSError):
-            sock.settimeout(seconds)
+        sock.settimeout(seconds)
 
 
 class _StreamSilence(ValueError):
@@ -529,7 +529,7 @@ def _openai_wire(messages: list[JsonObject], system: str | None) -> list[JsonObj
 
 
 def _log_cache_usage(style: str, prompt: int, cache_read: int, cache_write: int, output: int) -> None:
-    with contextlib.suppress(Exception):
+    with report_secondary_failure("No se pudo registrar el consumo de la caché del agente.", Exception):
         log_event(
             logger,
             logging.INFO,

@@ -1,42 +1,29 @@
 from __future__ import annotations
 
-import contextlib
 import copy
 import json
+import logging
 import math
 import re
 import uuid
-from typing import Any, cast
+from typing import Any
 
 from backend.core.exceptions import UnsupportedFormatVersionError
+from backend.utils.document_schema import read_document_schema
 from backend.utils.paths import resource_path
 from backend.utils.timestamps import utc_now_iso
 
 
 def _load_canvas_schema() -> dict[str, Any]:  # allowlist: dict[str, Any]
-    try:
-        p = resource_path("shared/canvas-schema.json")
-        if p.exists():
-            return cast("dict[str, Any]", json.loads(p.read_text(encoding="utf-8")))  # allowlist: dict[str, Any]
-    except Exception:
-        pass
-    from typing import get_args
-
-    from backend.core.canvas.types import CanvasLayerType
-    return {
-        "documentVersion": 2,
-        "layerTypes": [str(t) for t in get_args(CanvasLayerType)],
-        "a4": {"widthMm": 210, "heightMm": 297},
-        "guideAxes": ["x", "y"],
-    }
+    return read_document_schema(resource_path("shared/canvas-schema.json"), ("layerTypes", "a4", "guideAxes"))
 
 
 _SCHEMA = _load_canvas_schema()
-DOCUMENT_VERSION: int = int(_SCHEMA.get("documentVersion", 2))
-ALLOWED_LAYER_TYPES = frozenset(str(x) for x in _SCHEMA.get("layerTypes", []))
-ALLOWED_GUIDE_AXES = frozenset(str(x) for x in _SCHEMA.get("guideAxes", ["x", "y"]))
-A4_WIDTH_MM = int(_SCHEMA.get("a4", {}).get("widthMm", 210))
-A4_HEIGHT_MM = int(_SCHEMA.get("a4", {}).get("heightMm", 297))
+DOCUMENT_VERSION: int = int(_SCHEMA["documentVersion"])
+ALLOWED_LAYER_TYPES = frozenset(str(x) for x in _SCHEMA["layerTypes"])
+ALLOWED_GUIDE_AXES = frozenset(str(x) for x in _SCHEMA["guideAxes"])
+A4_WIDTH_MM = int(_SCHEMA["a4"]["widthMm"])
+A4_HEIGHT_MM = int(_SCHEMA["a4"]["heightMm"])
 MAX_LEGACY_MIGRATION_PAGES = 100
 
 
@@ -139,6 +126,7 @@ def _normalize_grid_rules(raw: Any) -> list[dict[str, int]]:
                 }
             )
         except (TypeError, ValueError):
+            logging.getLogger(__name__).warning("Canvas descartó una regla de distribución de imágenes inválida.")
             continue
     return rules
 
@@ -217,6 +205,7 @@ def _normalize_meta(raw: Any) -> dict[str, Any] | None:  # allowlist: dict[str, 
 
                     cleaned_points.append(pt_dict)
                 except (TypeError, ValueError):
+                    logging.getLogger(__name__).warning("Canvas descartó un punto inválido del trazado.")
                     continue
             path_dict: dict[str, Any] = {"points": cleaned_points}  # allowlist: dict[str, Any]
             if "closed" in raw_path:
@@ -355,6 +344,7 @@ def _normalize_auto_layout(raw: Any) -> dict[str, Any] | None:  # allowlist: dic
         gap_mm = _finite_float(raw["gapMm"])
         pad_mm = _finite_float(raw["padMm"])
     except (KeyError, TypeError, ValueError):
+        logging.getLogger(__name__).warning("Canvas no pudo interpretar la separación o el margen de la distribución automática.")
         return None
     if gap_mm < 0 or pad_mm < 0:
         return None
@@ -373,7 +363,7 @@ def _normalize_auto_layout(raw: Any) -> dict[str, Any] | None:  # allowlist: dic
                 if v >= 0:
                     res[pad_key] = v
             except (TypeError, ValueError):
-                pass
+                logging.getLogger(__name__).warning("Canvas ignoró un margen lateral inválido.")
     if isinstance(raw.get("wrap"), bool):
         res["wrap"] = raw["wrap"]
     if "crossGapMm" in raw and raw["crossGapMm"] is not None:
@@ -382,7 +372,7 @@ def _normalize_auto_layout(raw: Any) -> dict[str, Any] | None:  # allowlist: dic
             if v >= 0:
                 res["crossGapMm"] = v
         except (TypeError, ValueError):
-            pass
+            logging.getLogger(__name__).warning("Canvas ignoró una distancia de cruce inválida.")
     return res
 
 
@@ -400,6 +390,7 @@ def _normalize_track_list(raw: Any) -> list[float] | None:
         try:
             value = _finite_float(item)
         except (TypeError, ValueError):
+            logging.getLogger(__name__).warning("Canvas no pudo interpretar la secuencia de medidas.")
             return None
         if value <= 0:
             return None
@@ -475,13 +466,22 @@ def _normalize_pages(raw: Any) -> list[dict[str, str]]:
     return pages or [{"id": _new_id(), "name": "Página 1"}]
 
 
+def _images_per_page(settings: Any) -> int | None:
+    if "imagesPerPage" not in settings:
+        return None
+    try:
+        return max(1, _finite_int(settings["imagesPerPage"]))
+    except (TypeError, ValueError):
+        logging.getLogger(__name__).warning("Canvas ignoró una cantidad de imágenes por página inválida.")
+        return None
+
+
 def _normalize_settings(raw: Any) -> dict[str, Any]:  # allowlist: dict[str, Any]
     if not isinstance(raw, dict):
         return {}
     out: dict[str, Any] = {}  # allowlist: dict[str, Any]
-    if "imagesPerPage" in raw:
-        with contextlib.suppress(TypeError, ValueError):
-            out["imagesPerPage"] = max(1, _finite_int(raw["imagesPerPage"]))
+    if (count := _images_per_page(raw)) is not None:
+        out["imagesPerPage"] = count
     if "showRulers" in raw:
         out["showRulers"] = bool(raw["showRulers"])
     if "snapToGrid" in raw:
@@ -492,14 +492,14 @@ def _normalize_settings(raw: Any) -> dict[str, Any]:  # allowlist: dict[str, Any
             if size > 0:
                 out["gridSizeMm"] = size
         except (TypeError, ValueError):
-            pass
+            logging.getLogger(__name__).warning("Canvas ignoró el tamaño de cuadrícula inválido.")
     if "pageMarginMm" in raw:
         try:
             margin = _finite_float(raw["pageMarginMm"])
             if margin >= 0:
                 out["pageMarginMm"] = margin
         except (TypeError, ValueError):
-            pass
+            logging.getLogger(__name__).warning("Canvas ignoró el margen de página inválido.")
     if isinstance(raw.get("gridRules"), list):
         rules = _normalize_grid_rules(raw["gridRules"])
         if rules:
@@ -543,6 +543,7 @@ def _normalize_guides(raw: Any, last_page: int) -> list[dict[str, Any]]:  # allo
         try:
             pos_mm = _finite_float(pos_raw)
         except (TypeError, ValueError):
+            logging.getLogger(__name__).warning("Canvas descartó una guía con posición inválida.")
             continue
         guide_id = str(item.get("id") or "").strip() or _new_id()
         page_raw = item.get("pageIndex", 0)

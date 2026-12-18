@@ -11,6 +11,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, NamedTuple, TypedDict
 
+from backend.utils.secondary_errors import report_secondary_failure
 from backend.utils.validators import sanitizar_nombre
 
 _PDF_PUBLISH_LOCK = Lock()
@@ -155,13 +156,13 @@ def atomic_output_file(
                         raise
                     os.rename(tmp, destination)
                 else:
-                    with contextlib.suppress(OSError):
+                    with report_secondary_failure("No se pudo retirar el archivo temporal tras guardar."):
                         os.unlink(tmp)
     except BaseException:
         if tmp_fd >= 0:
-            with contextlib.suppress(OSError):
+            with report_secondary_failure("No se pudo cerrar el archivo de la escritura interrumpida."):
                 os.close(tmp_fd)
-        with contextlib.suppress(OSError):
+        with report_secondary_failure("No se pudo limpiar la escritura interrumpida."):
             if tmp_info is None or os.path.samestat(tmp_info, tmp.lstat()):
                 tmp.unlink(missing_ok=True)
         raise
@@ -185,7 +186,7 @@ def atomic_write_text(path: str | Path, content: str) -> None:
         os.replace(tmp_path, destination)
     finally:
         if fd >= 0:
-            with contextlib.suppress(OSError):
+            with report_secondary_failure("No se pudo cerrar el descriptor de escritura."):
                 os.close(fd)
         tmp_path.unlink(missing_ok=True)
 

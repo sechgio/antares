@@ -18,20 +18,24 @@ logger = logging.getLogger(__name__)
 _legacy_migration_lock = threading.Lock()
 
 
+def _is_record(item: object) -> bool:
+    return isinstance(item, dict)
+
+
 def _items_from_raw(
     raw: Any,
     normalizer: Callable[[dict[str, Any]], dict[str, Any]],
     path: Path,
 ) -> dict[str, dict[str, Any]]:
     if isinstance(raw, list):
-        items = [normalizer(item) for item in raw if isinstance(item, dict)]
-        return {str(item["id"]): item for item in items if item.get("id") is not None}
-    if isinstance(raw, dict):
-        return {
-            str(item_id): normalizer(item)
-            for item_id, item in raw.items()
-            if isinstance(item, dict)
-        }
+        items = map(normalizer, filter(_is_record, raw))
+        indexed = {str(item["id"]): item for item in items if item.get("id") is not None}
+    elif isinstance(raw, dict):
+        indexed = {str(k): normalizer(item) for k, item in raw.items() if isinstance(item, dict)}
+    else:
+        raise DatabaseError(f"Formato JSON incompatible en {path}")
+    if len(indexed) == len(raw):
+        return indexed
     raise DatabaseError(f"Formato JSON incompatible en {path}")
 
 
@@ -80,9 +84,8 @@ def migrate_legacy_json_store(
         if target_exists:
             try:
                 target_items = _read_items(target, normalizer)
-            except json.JSONDecodeError:
-                return
             except (KeyError, TypeError, ValueError, DatabaseError):
+                logger.warning("No se pudo migrar el catálogo porque el destino es ilegible")
                 return
 
         merged = dict(legacy_items)
@@ -122,12 +125,12 @@ class JsonDocumentStore:
 
     def _load(self) -> None:
         with self._lock:
-            if not self.db_path.exists():
+            try:
+                raw = json.loads(self.db_path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
                 self._items = {}
                 self._encoded_items = {}
                 return
-            try:
-                raw = json.loads(self.db_path.read_text(encoding="utf-8"))
             except json.JSONDecodeError as exc:
                 raise self._backup_load_error("JSON corrupto") from exc
 

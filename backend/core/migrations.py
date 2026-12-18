@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-import contextlib
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
+
+from backend.utils.secondary_errors import report_secondary_failure
 
 MIGRATIONS_TABLE = "_schema_migrations"
 
@@ -57,7 +58,7 @@ class MigrationManager:
             self._record(migration)
             self.conn.execute("COMMIT")
         except Exception:
-            with contextlib.suppress(sqlite3.Error):
+            with report_secondary_failure("Falló la reversión de la transacción de migración.", sqlite3.Error):
                 self.conn.execute("ROLLBACK")
             raise
         return True

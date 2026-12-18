@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import ipaddress
 import json
+import logging
 import re
 import threading
 import time
@@ -59,13 +59,20 @@ def _is_loopback_url(url: str) -> bool:
 
 def _load() -> list[JsonObject]:
     path = _servers_path()
-    if not path.exists():
-        return []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return []
-    return [s for s in data.get("servers", []) if isinstance(s, dict)]
+    except ValueError as exc:
+        raise ValueError("No se pudo leer el catálogo de servidores MCP") from exc
+    return _parse_servers(data)
+
+
+def _parse_servers(data: object) -> list[JsonObject]:
+    servers = data.get("servers") if isinstance(data, dict) and set(data) == {"servers"} else None
+    if not isinstance(servers, list) or any(not isinstance(s, dict) or not s.get("id") for s in servers):
+        raise ValueError("Formato de catálogo de servidores MCP desconocido")
+    return servers
 
 
 def _save(servers: list[JsonObject]) -> None:
@@ -241,8 +248,18 @@ def ensure_provider_server(provider: str, label: str, url: str) -> JsonObject:
 
 
 def remove_provider_server(provider: str) -> None:
-    with contextlib.suppress(ValueError):
-        remove_server(provider_server_id(provider))
+    server_id = provider_server_id(provider)
+    with _lock:
+        if any(server.get("id") == server_id for server in _load()):
+            remove_server(server_id)
+
+
+def _clear_server_secrets(server_id: str, servers: list[JsonObject]) -> None:
+    try:
+        vault.clear(_secrets_path(server_id))
+    except OSError as exc:
+        _save(servers)
+        raise OSError("No se pudieron borrar las credenciales MCP. Vuelve a intentar la eliminación.") from exc
 
 
 def remove_server(server_id: str) -> JsonObject:
@@ -255,8 +272,7 @@ def remove_server(server_id: str) -> JsonObject:
         _tools_cache.pop(server_id, None)
         _tools_status.pop(server_id, None)
         mcp_stdio.pool.discard(server_id)
-        with contextlib.suppress(OSError):
-            vault.clear(_secrets_path(server_id))
+        _clear_server_secrets(server_id, servers)
     return {"deleted": True, "id": server_id}
 
 
@@ -414,6 +430,7 @@ def catalog_revision() -> str | None:
                     try:
                         mcp_stdio.verify_command(server["command"], server.get("args") or [], server.get("stdio_approval"))
                     except Exception:
+                        logging.getLogger(__name__).warning("Se invalidó el catálogo MCP al fallar la verificación del comando.")
                         return None
                 parts.append([server, cached[0]])
                 continue
@@ -507,13 +524,21 @@ def list_tools(
     return [{**tool, "enabled": tool["name"] not in server.get("disabled_tools", [])} for tool in clean]
 
 
+def _refresh_status(server_id: str) -> None:
+    try:
+        list_tools(server_id, force=True)
+    except Exception:
+        with _lock:
+            if (_tools_status.get(server_id) or {}).get("status") != "unavailable":
+                _tools_status[server_id] = {"status": "unavailable", "error": "No se pudo actualizar el catálogo MCP."}
+
+
 def server_statuses(*, refresh: bool = False) -> list[JsonObject]:
     result = []
     for server in _load():
         server_id = str(server["id"])
         if refresh:
-            with contextlib.suppress(Exception):
-                list_tools(server_id, force=True)
+            _refresh_status(server_id)
         with _lock:
             status = dict(_tools_status.get(server_id) or {"status": "unverified"})
         backoff_until = float(status.get("backoff_until") or 0)

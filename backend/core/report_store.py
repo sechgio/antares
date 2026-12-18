@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -36,6 +37,7 @@ def next_report_number(reports: list[ReportDocument]) -> int:
         try:
             current = max(current, int(report.get("metadata", {}).get("informe_id", 0)))
         except (TypeError, ValueError):
+            logging.getLogger(__name__).warning("Se omitió un número de informe inválido al calcular el siguiente.")
             continue
     return current + 1
 

@@ -20,6 +20,7 @@ from backend.core.excel_table import write_table
 from backend.core.spreadsheet_spill import SpreadsheetResultBuilder, is_indexed_sheet_cache, load_indexed_sheet_page
 from backend.handlers.common import with_locale
 from backend.utils.atomic_write import atomic_output_file
+from backend.utils.secondary_errors import report_secondary_failure
 from backend.utils.text_decoding import sniff_csv
 
 MAX_SPREADSHEET_BYTES = 100 * 1024 * 1024
@@ -129,12 +130,9 @@ def _trim_row(values: list[Any]) -> list[Any] | None:
 
 
 def _validate_zip_bomb(path: Path) -> None:
-    try:
-        with path.open("rb") as fh:
-            header = fh.read(4)
-        if header != b"PK\x03\x04":
-            return
-    except OSError:
+    with path.open("rb") as fh:
+        header = fh.read(4)
+    if header != b"PK\x03\x04":
         return
     try:
         with zipfile.ZipFile(path) as zf:
@@ -190,11 +188,11 @@ def _resolve_input_path(params: dict[str, Any]) -> tuple[Path, bool]:
                 finally:
                     os.close(fd)
             except Exception:
-                with contextlib.suppress(OSError):
+                with report_secondary_failure("No se pudo retirar el archivo temporal de importación."):
                     tmp_path.unlink(missing_ok=True)
                 raise
             if tmp_path.stat().st_size == 0:
-                with contextlib.suppress(OSError):
+                with report_secondary_failure("No se pudo eliminar la hoja temporal vacía."):
                     tmp_path.unlink(missing_ok=True)
                 msg = "El archivo está vacío"
                 raise ValueError(msg)
@@ -219,18 +217,15 @@ def _resolve_input_path(params: dict[str, Any]) -> tuple[Path, bool]:
 
 
 def _detect_format_from_content(path: Path) -> str | None:
-    try:
-        with path.open("rb") as f:
-            header = f.read(8)
-        if header[:4] == b"PK\x03\x04":
-            return "xlsx"
-        if header[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
-            return "xls"
-        header_text = header.decode("utf-8", errors="ignore").strip()
-        if "," in header_text or ";" in header_text:
-            return "csv"
-    except OSError:
-        return None
+    with path.open("rb") as f:
+        header = f.read(8)
+    if header[:4] == b"PK\x03\x04":
+        return "xlsx"
+    if header[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        return "xls"
+    header_text = header.decode("utf-8", errors="ignore").strip()
+    if "," in header_text or ";" in header_text:
+        return "csv"
     return None
 
 
@@ -284,7 +279,7 @@ def _parse_xlsx(path: Path, result: SpreadsheetResultBuilder) -> list[str]:
                 if total_cells > MAX_CELLS:
                     break
         finally:
-            with contextlib.suppress(Exception):
+            with report_secondary_failure("No se pudo cerrar el libro de cálculo.", Exception):
                 wb.close()
     return warnings
 
@@ -371,7 +366,7 @@ def spreadsheet_parse(params: dict[str, Any]) -> dict[str, Any]:
         raise
     finally:
         if is_temp:
-            with contextlib.suppress(OSError):
+            with report_secondary_failure("No se pudo retirar la hoja de cálculo temporal."):
                 p.unlink(missing_ok=True)
 
 

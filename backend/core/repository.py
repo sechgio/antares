@@ -105,11 +105,9 @@ def get_connection(db_path: Path) -> sqlite3.Connection:
         current_path = str(db_path)
         if _db_conn is None or _db_conn_path != current_path:
             if _db_conn is not None:
-                with contextlib.suppress(Exception):
-                    _db_conn.close()
+                _db_conn.close()
             if _db_read_conn is not None:
-                with contextlib.suppress(Exception):
-                    _db_read_conn.close()
+                _db_read_conn.close()
                 _db_read_conn = None
                 _db_read_conn_path = None
             db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -125,8 +123,7 @@ def get_read_connection(db_path: Path) -> sqlite3.Connection:
         current_path = str(db_path)
         if _db_read_conn is None or _db_read_conn_path != current_path:
             if _db_read_conn is not None:
-                with contextlib.suppress(Exception):
-                    _db_read_conn.close()
+                _db_read_conn.close()
             if not db_path.exists():
                 get_connection(db_path)
             uri = f"{db_path.resolve().as_uri()}?mode=ro"
@@ -158,7 +155,6 @@ def close_connection() -> None:
             _db_conn = None
             _db_conn_path = None
         if _db_read_conn is not None:
-            with contextlib.suppress(Exception):
-                _db_read_conn.close()
+            _db_read_conn.close()
             _db_read_conn = None
             _db_read_conn_path = None

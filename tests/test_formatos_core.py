@@ -49,6 +49,7 @@ def catalog_env(monkeypatch, tmp_path):
     monkeypatch.setattr(formatos, "_BUILTIN_DIR", tmp_path / "builtin")
     monkeypatch.setattr(formatos, "_DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(formatos, "_formats", {})
+    monkeypatch.setattr(formatos, "_catalog_error", None, raising=False)
     return tmp_path
 
 
@@ -123,11 +124,16 @@ def test_update_mapping_promotes_to_visual_overlay(catalog_env) -> None:
     assert updated["has_mapping"] is True
 
 
-def test_load_catalog_tolerates_corrupt_json_and_backfills(catalog_env, tmp_path) -> None:
+@pytest.mark.parametrize("invalid", ["{corrupt", '{"v":2}', '[{"id":"a"},null]', '[{"id":"a"},{"id":"a"}]'])
+def test_load_catalog_blocks_writes_until_valid_reload(catalog_env, tmp_path, invalid) -> None:
     catalog = tmp_path / "catalog.json"
-    catalog.write_text("{corrupt", encoding="utf-8")
+    catalog.write_text(invalid, encoding="utf-8")
     formatos._load_catalog()
-    assert len(formatos._formats) >= 1
+    with pytest.raises(RuntimeError, match="catálogo"):
+        formatos.list_formats()
+    with pytest.raises(RuntimeError, match="catálogo"):
+        formatos.add_uploaded_format("n", "a.pdf", _minimal_pdf())
+    assert catalog.read_text(encoding="utf-8") == invalid
 
     without_flag = _entry("up1")
     del without_flag["has_mapping"]
@@ -237,14 +243,46 @@ def test_safe_filename_format_bloquea_atributos() -> None:
     assert conspec == "000000001.pdf"
 
 
-def test_delete_format_logs_oserror_but_returns_true(catalog_env, monkeypatch) -> None:
+def test_delete_format_keeps_entry_until_file_can_be_removed(catalog_env, monkeypatch) -> None:
     fmt = _entry("u1", storage_path="gone.pdf")
     (formatos._UPLOADS_DIR / "gone.pdf").write_bytes(b"x")
     formatos._formats["u1"] = fmt
 
-    def _raise(_path: Any) -> None:
+    def _raise(_path: Any, *, missing_ok: bool) -> None:
         raise OSError("locked")
 
-    monkeypatch.setattr(formatos.os, "remove", _raise)
+    with monkeypatch.context() as patch:
+        patch.setattr(type(formatos._UPLOADS_DIR), "unlink", _raise)
+        with pytest.raises(OSError, match="locked"):
+            formatos.delete_format("u1")
+    assert formatos.get_format("u1") is not None
     assert formatos.delete_format("u1") is True
     assert "u1" not in formatos._formats
+
+
+def test_pdf_unreadable_content_cannot_bypass_size_check(catalog_env, monkeypatch) -> None:
+    from unittest.mock import Mock
+
+    page = Mock()
+    page.get_contents.return_value.get_data.side_effect = OSError("read")
+    monkeypatch.setattr(formatos, "PdfReader", lambda stream: Mock(pages=[page]))
+    with pytest.raises(ValueError, match="contenido"):
+        formatos.add_uploaded_format("n", "a.pdf", _minimal_pdf())
+    assert not list(formatos._UPLOADS_DIR.iterdir())
+
+
+def test_failed_save_does_not_publish_mapping_or_upload(catalog_env, monkeypatch) -> None:
+    formatos._load_catalog()
+
+    def fail(*args):
+        raise OSError("disk")
+
+    monkeypatch.setattr(formatos, "atomic_write_json", fail)
+    before = formatos.list_formats()
+    with pytest.raises(OSError, match="disk"):
+        formatos.update_mapping("maquina", {"page": 1})
+    assert formatos.list_formats() == before
+    with pytest.raises(OSError, match="disk"):
+        formatos.add_uploaded_format("n", "a.pdf", _minimal_pdf())
+    assert formatos.list_formats() == before
+    assert not list(formatos._UPLOADS_DIR.iterdir())

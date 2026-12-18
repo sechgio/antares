@@ -38,10 +38,10 @@ def _legacy_machine_key(namespace: str) -> bytes:
 def _machine_key(namespace: str) -> bytes | None:
     try:
         material = user_data_path(_KEY_FILE).read_bytes()
-    except OSError:
+    except FileNotFoundError:
         return None
     if len(material) != 32:
-        return None
+        raise ValueError("La clave del vault tiene un tamaño inválido")
     return hmac.new(material, f"antares:{_NS}:{namespace}".encode(), hashlib.sha256).digest()
 
 
@@ -170,16 +170,22 @@ def seal(namespace: str, path: Path, payload: JsonObject) -> None:
             tmp.unlink()
 
 
+def _read_envelope(path: Path) -> JsonObject | None:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("No se pudo leer el vault de conexiones") from exc
+    if not isinstance(raw, dict) or not isinstance(raw.get("data"), str) or not raw["data"]:
+        raise ValueError("Formato de vault de conexiones inválido")
+    return raw
+
+
 def open_sealed(namespace: str, path: Path) -> JsonObject | None:
     with _lock:
-        if not path.exists():
-            return None
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            logger.warning("Vault de conexiones corrupto en %s", path)
-            return None
-        if not isinstance(raw, dict) or not isinstance(raw.get("data"), str):
+        raw = _read_envelope(path)
+        if raw is None:
             return None
         kind = raw.get("kind")
         if kind == "dpapi":

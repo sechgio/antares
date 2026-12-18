@@ -15,10 +15,7 @@ def sum_diameter_columns(
             value = row.get(diameter)
             if not value:
                 continue
-            try:
-                totals[diameter] += int(value)
-            except (TypeError, ValueError):
-                continue
+            totals[diameter] += int(value)
     return totals
 
 
@@ -33,9 +30,6 @@ def sum_diameter_row(
         value = row.get(diameter)
         if not value:
             continue
-        try:
-            total += int(value)
-        except (TypeError, ValueError):
-            continue
+        total += int(value)
     return total
 

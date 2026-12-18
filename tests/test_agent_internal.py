@@ -592,6 +592,34 @@ def test_approval_from_another_conversation_or_with_other_params_is_rejected(sto
         )
 
 
+def test_failed_permissions_are_not_published_and_revocations_retry(store, tmp_path, monkeypatch):
+    grant = {"kind": "computer_app", "key": "app:example", "app": "example"}
+    approval = store.create_approval("s1", {"id": "c1", "name": "db_export", "params": {}})
+    store.add_grants("s1", [grant])
+
+    def fail(*args):
+        raise OSError("quota")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(agent, "atomic_write_json", fail)
+        with pytest.raises(OSError, match="quota"):
+            store.add_grants("s2", [grant])
+        assert not store.grants_for("s2")
+        with pytest.raises(OSError, match="quota"):
+            store.decide_approval(approval["id"], True)
+        assert store.get_approval(approval["id"])["status"] == "pending"
+        with pytest.raises(OSError, match="quota"):
+            store.deny_pending_approvals("s1")
+        with pytest.raises(OSError, match="quota"):
+            store.revoke_grants("s1")
+        assert not store.grants_for("s1")
+    store.deny_pending_approvals("s1")
+    store.revoke_grants("s1")
+    reopened = agent.AgentStore(tmp_path)
+    assert not reopened.grants_for("s1")
+    assert reopened.get_approval(approval["id"])["status"] == "denied"
+
+
 def test_approval_is_consumed_once_and_survives_a_crash_between_writes(store, tmp_path, monkeypatch):
     monkeypatch.setattr(agent_internal._agent_chat, "gated_methods", lambda: ["db_export"])
     approval_id = _approve("s1", "c1", "db_export", {})

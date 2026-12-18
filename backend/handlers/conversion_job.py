@@ -19,6 +19,7 @@ from backend.core.scheduler import get_scheduler
 from backend.core.state import ProcessState, log_message
 from backend.ipc_protocol import send_notification
 from backend.utils.i18n import set_locale, t
+from backend.utils.secondary_errors import report_secondary_failure
 from backend.utils.validators import redact_internal_error
 
 try:
@@ -587,12 +588,10 @@ def _calculate_chunk_size() -> int:
             size = max(100, min(chunk_size, 1000))
         except Exception:
             size = 500
-    try:
+    with report_secondary_failure("No se pudo aplicar el límite de concurrencia al lote.", Exception):
         cap = int(getattr(get_scheduler(), "heavy_capacity", 0) or 0)
         if cap > 0:
             size = min(size, max(100, cap * 6))
-    except Exception:
-        pass
     return size
 
 

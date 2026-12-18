@@ -168,8 +168,8 @@ class DesignCanvasStore:
         def load(match: re.Match[str]) -> str:
             try:
                 data = (self._assets() / f"{match.group(1)}.{match.group(2)}").read_bytes()
-            except OSError:
-                return match.group(0)
+            except OSError as exc:
+                raise ValueError("No se pudo recuperar una imagen del lienzo.") from exc
             return f"data:image/{_MIME_FOR_EXT[match.group(2)]};base64,{base64.b64encode(data).decode('ascii')}"
 
         return _ASSET_REF.sub(load, html)
@@ -179,7 +179,7 @@ class DesignCanvasStore:
             return None
         try:
             return (self._assets() / name).read_bytes()
-        except OSError:
+        except FileNotFoundError:
             return None
 
     def inline(self, canvas: JsonObject) -> JsonObject:
@@ -212,12 +212,15 @@ class DesignCanvasStore:
     def _read(self, path: Path) -> JsonObject | None:
         try:
             if path.stat().st_size > MAX_CANVAS_BYTES:
-                logger.warning("[designCanvas] canvas too large: %s", path.name)
-                return None
+                raise ValueError("El lienzo supera el tamaño máximo permitido")
             parsed = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        except FileNotFoundError:
             return None
-        return parsed if isinstance(parsed, dict) else None
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("No se pudo leer el lienzo guardado.") from exc
+        if not isinstance(parsed, dict) or not parsed.get("id"):
+            raise ValueError("Formato de lienzo desconocido.")
+        return parsed
 
     def list_canvases(self) -> list[JsonObject]:
         with self._lock:
@@ -477,8 +480,10 @@ class DesignCanvasStore:
             return True
 
     def _purge(self, trashed: Path) -> None:
+        history = self._root / ".history" / trashed.stem
+        if history.is_dir():
+            shutil.rmtree(history)
         trashed.unlink(missing_ok=True)
-        shutil.rmtree(self._root / ".history" / trashed.stem, ignore_errors=True)
 
     def _purge_expired(self) -> None:
         cutoff = datetime.now(UTC) - timedelta(days=TRASH_DAYS)
@@ -488,6 +493,7 @@ class DesignCanvasStore:
             try:
                 deleted = datetime.fromisoformat(str((raw or {}).get("deletedAt")))
             except ValueError:
+                logging.getLogger(__name__).warning("Se conserva un documento en la papelera porque su fecha de eliminación no es válida.")
                 continue
             if deleted.tzinfo is not None and deleted < cutoff:
                 self._purge(path)

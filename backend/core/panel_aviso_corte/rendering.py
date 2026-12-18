@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import contextlib
 import logging
 from datetime import datetime
 from io import BytesIO
@@ -249,24 +248,20 @@ def render_docx(
 
     image_bytes: dict[str, bytes] = {}
     for filename, b64 in images.items():
-        with contextlib.suppress(Exception):
-            image_bytes[filename] = base64.b64decode(b64, validate=True)
+        image_bytes[filename] = base64.b64decode(b64, validate=True)
 
     disk_image_paths = {
         filename: Path(raw_path)
         for filename, raw_path in (image_paths or {}).items()
-        if Path(raw_path).is_file()
     }
 
     logo_bytes: bytes | None = None
     left_raw = logos.get("left")
     right_raw = logos.get("right")
     if left_raw:
-        with contextlib.suppress(Exception):
-            logo_bytes = base64.b64decode(left_raw, validate=True)
+        logo_bytes = base64.b64decode(left_raw, validate=True)
     elif right_raw:
-        with contextlib.suppress(Exception):
-            logo_bytes = base64.b64decode(right_raw, validate=True)
+        logo_bytes = base64.b64decode(right_raw, validate=True)
 
     logo_w = logo_h = 0.0
     if logo_bytes:
@@ -401,8 +396,7 @@ def render_docx(
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 image_content: bytes | None = None
                 if img_ref and img_ref.filename in disk_image_paths:
-                    with contextlib.suppress(Exception):
-                        image_content = disk_image_paths[img_ref.filename].read_bytes()
+                    image_content = disk_image_paths[img_ref.filename].read_bytes()
                 elif img_ref and img_ref.filename in image_bytes:
                     image_content = image_bytes[img_ref.filename]
 

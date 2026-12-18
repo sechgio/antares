@@ -13,7 +13,6 @@ Límites: 1 MiB por respuesta, timeout acotado por transporte.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import queue
 import threading
@@ -25,6 +24,7 @@ from collections.abc import Callable
 
 from backend.core.integrations import http_guard
 from backend.core.integrations.types import JsonObject
+from backend.utils.secondary_errors import report_secondary_failure
 
 _PROTOCOL_VERSION = "2024-11-05"
 _CLIENT_INFO = {"name": "antares", "version": "1.0"}
@@ -217,11 +217,11 @@ def _http_session_call(
             except queue.Empty:
                 if cancelled():
                     def notify() -> None:
-                        with contextlib.suppress(Exception):
+                        with report_secondary_failure("El servidor MCP no confirmó la cancelación. Comprueba el efecto antes de repetir.", Exception):
                             _http_post(url, headers, {"jsonrpc": "2.0", "method": "notifications/cancelled",
                                                      "params": {"requestId": current_id, "reason": "Cancelado por el usuario"}})
                     threading.Thread(target=notify, daemon=True, name="mcp-http-cancel").start()
-                    raise McpCancelled("Cancelación enviada al servidor MCP; comprueba el efecto antes de repetir") from None
+                    raise McpCancelled("Cancelación local solicitada sin confirmación remota. Comprueba el efecto antes de repetir") from None
 
     for method, params in calls:
         results.append(_tool_pages(lambda page: request("tools/list", page)) if method == "tools/list" else request(method, params))

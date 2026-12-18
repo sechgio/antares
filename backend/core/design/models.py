@@ -1,49 +1,45 @@
 from __future__ import annotations
 
-import json
 import re
 import uuid
 from typing import Any, cast
 
 from backend.core.design.types import JsonObject
 from backend.core.exceptions import UnsupportedFormatVersionError
+from backend.utils.document_schema import read_document_schema
 from backend.utils.paths import resource_path
 from backend.utils.timestamps import utc_now_iso
 
 
 def _load_design_schema() -> JsonObject:
-    try:
-        p = resource_path("shared/design-schema.json")
-        if p.exists():
-            return cast("JsonObject", json.loads(p.read_text(encoding="utf-8")))
-    except Exception:
-        pass
-    return {}
+    return read_document_schema(
+        resource_path("shared/design-schema.json"), ("layouts", "pagePresets", "fonts", "theme", "limits")
+    )
 
 
 _SCHEMA = _load_design_schema()
 
-DOCUMENT_VERSION: int = int(_SCHEMA.get("documentVersion", 1))
-LAYOUTS: frozenset[str] = frozenset(str(x) for x in _SCHEMA.get("layouts", []))
+DOCUMENT_VERSION: int = int(_SCHEMA["documentVersion"])
+LAYOUTS: frozenset[str] = frozenset(str(x) for x in _SCHEMA["layouts"])
 PAGE_PRESETS: dict[str, dict[str, float]] = {
-    str(name): {"widthMm": float(spec.get("widthMm", 210)), "heightMm": float(spec.get("heightMm", 297))}
-    for name, spec in cast("dict[str, JsonObject]", _SCHEMA.get("pagePresets", {})).items()
+    str(name): {"widthMm": float(spec["widthMm"]), "heightMm": float(spec["heightMm"])}
+    for name, spec in cast("dict[str, JsonObject]", _SCHEMA["pagePresets"]).items()
 }
-FONTS: frozenset[str] = frozenset(str(x) for x in _SCHEMA.get("fonts", []))
-DEFAULT_THEME: dict[str, str] = {str(k): str(v) for k, v in cast("dict[str, str]", _SCHEMA.get("theme", {})).items()}
-_LIMITS: dict[str, int] = {str(k): int(v) for k, v in cast("dict[str, int]", _SCHEMA.get("limits", {})).items()}
+FONTS: frozenset[str] = frozenset(str(x) for x in _SCHEMA["fonts"])
+DEFAULT_THEME: dict[str, str] = {str(k): str(v) for k, v in cast("dict[str, str]", _SCHEMA["theme"]).items()}
+_LIMITS: dict[str, int] = {str(k): int(v) for k, v in cast("dict[str, int]", _SCHEMA["limits"]).items()}
 
 DEFAULT_PAGE_PRESET = "a4"
 DEFAULT_LAYOUT = "bullets"
 
-MAX_SLIDES = _LIMITS.get("maxSlides", 40)
-MAX_TITLE_CHARS = _LIMITS.get("maxTitleChars", 200)
-MAX_SUBTITLE_CHARS = _LIMITS.get("maxSubtitleChars", 400)
-MAX_BODY_CHARS = _LIMITS.get("maxBodyChars", 4000)
-MAX_BULLETS = _LIMITS.get("maxBullets", 12)
-MAX_BULLET_CHARS = _LIMITS.get("maxBulletChars", 400)
-MAX_NOTES_CHARS = _LIMITS.get("maxNotesChars", 2000)
-MAX_NAME_CHARS = _LIMITS.get("maxNameChars", 120)
+MAX_SLIDES = _LIMITS["maxSlides"]
+MAX_TITLE_CHARS = _LIMITS["maxTitleChars"]
+MAX_SUBTITLE_CHARS = _LIMITS["maxSubtitleChars"]
+MAX_BODY_CHARS = _LIMITS["maxBodyChars"]
+MAX_BULLETS = _LIMITS["maxBullets"]
+MAX_BULLET_CHARS = _LIMITS["maxBulletChars"]
+MAX_NOTES_CHARS = _LIMITS["maxNotesChars"]
+MAX_NAME_CHARS = _LIMITS["maxNameChars"]
 
 _HEX_COLOR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 _MIN_PAGE_MM = 20.0

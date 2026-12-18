@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import queue
 import sys
+import threading
 from collections.abc import Iterator
 
 import pytest
@@ -85,6 +87,75 @@ class _FakeRaw:
         if prop == 30045:
             return "texto"
         return self._runtime_id
+
+
+@pytest.mark.parametrize("value", [None, "unknown", OSError("UIA")])
+def test_focus_requires_a_verified_password_flag(monkeypatch, value):
+    from types import SimpleNamespace
+
+    def read(_prop):
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    control = SimpleNamespace(GetCurrentPropertyValue=read)
+    monkeypatch.setattr(driver, "_iuia", lambda: SimpleNamespace(GetFocusedElement=lambda: control))
+    monkeypatch.setattr(driver, "_run_on_worker", lambda fn, timeout: fn())
+    with pytest.raises(DriverError, match="contraseña"):
+        driver.focused_is_password()
+
+
+def test_cache_does_not_read_values_from_password_or_unverified_controls(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(driver, "uia_module", lambda: SimpleNamespace(UIA_RuntimeIdPropertyId=1))
+    control = _FakeRaw()
+    calls = []
+
+    def read(prop):
+        calls.append(prop)
+        return (42, 100) if prop == 1 else True
+
+    control.GetCachedPropertyValue = read
+    assert driver._entry_from_cached(control, {})["is_password"] is True
+    assert driver.UIA_VALUEVALUE not in calls
+    control.GetCachedPropertyValue = lambda prop: (42, 100) if prop == 1 else None
+    with pytest.raises(DriverError, match="contraseña"):
+        driver._entry_from_cached(control, {})
+
+
+def test_worker_reports_com_init_failure_and_retries(monkeypatch):
+    from types import SimpleNamespace
+
+    jobs = queue.Queue()
+    boxes = [{"cancelled": threading.Event(), "done": threading.Event()} for _ in range(2)]
+    for box in boxes:
+        jobs.put((lambda: "ok", box))
+    attempts = []
+
+    def initialize():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise OSError("COM")
+
+    monkeypatch.setattr(driver, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setitem(sys.modules, "comtypes", SimpleNamespace(CoInitialize=initialize))
+    monkeypatch.setattr(driver, "_worker_queue", SimpleNamespace(get=jobs.get_nowait))
+    with pytest.raises(queue.Empty):
+        driver._worker_loop()
+    assert isinstance(boxes[0]["error"], DriverError)
+    assert "result" not in boxes[0]
+    assert boxes[1]["result"] == "ok"
+
+
+def test_missing_control_state_cannot_authorize_input(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(driver, "uia_module", lambda: SimpleNamespace(UIA_RuntimeIdPropertyId=1))
+    control = _FakeRaw()
+    del control.CachedIsEnabled
+    with pytest.raises(DriverError, match="propiedades"):
+        driver._entry_from_cached(control, {})
 
 
 class _ResolveCache:

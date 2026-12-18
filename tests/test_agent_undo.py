@@ -188,6 +188,25 @@ def test_drafts_save_overwrite_undo_restores_the_destination(store):
     assert target.read_text(encoding="utf-8") == "original"
 
 
+def test_undo_cleanup_reports_locked_files_and_can_retry(tmp_path, monkeypatch):
+    journal = undo_journal.UndoJournal(tmp_path)
+    assert journal.prune() == []
+    directory = tmp_path / "undo" / "operation"
+    directory.mkdir(parents=True)
+    (directory / "before").write_bytes(b"copy")
+
+    def locked(*args, **kwargs):
+        raise PermissionError("locked")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(undo_journal.shutil, "rmtree", locked)
+        with pytest.raises(PermissionError, match="locked"):
+            journal.prune(max_bytes=0)
+        with pytest.raises(PermissionError, match="locked"):
+            journal.discard({"dir": str(directory)})
+    assert journal.prune(max_bytes=0) == ["operation"]
+
+
 def test_prune_removes_expired_and_excess_snapshots(tmp_path):
     journal = undo_journal.UndoJournal(tmp_path)
     now = time.time()

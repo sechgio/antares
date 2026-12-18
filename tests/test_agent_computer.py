@@ -311,14 +311,22 @@ def test_shell_runs_powershell_in_the_workspace(store):
     assert "código 3" in out["error"] and agent.result_failed(json.dumps(out))
 
 
+def _wait_for_file(gate):
+    path = str(gate).replace("'", "''")
+    return (f"$wait=[Diagnostics.Stopwatch]::StartNew(); while (-not [IO.File]::Exists('{path}')) "
+            "{ if ($wait.Elapsed.TotalSeconds -gt 15) { exit 1 }; Start-Sleep -Milliseconds 20 };")
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell")
-def test_shell_that_exceeds_its_timeout_continues_as_a_job_without_repeating(store):
-    command = "[Console]::Write('antes'); Start-Sleep -Seconds 3; [Console]::Write('despues')"
+def test_shell_that_exceeds_its_timeout_continues_as_a_job_without_repeating(store, tmp_path):
+    gate = tmp_path / "adopted.ready"
+    command = f"[Console]::Write('antes'); {_wait_for_file(gate)} [Console]::Write('despues')"
     try:
         out = _run(store, "shell_run", command=command, timeout_s=1)
         assert out["status"] == "running" and out["exit_code"] is None and "error" not in out
         assert out["output_id"] == out["job_id"] and "shell_job_status" in out["background"]
         assert out["duration_s"] < 10 and not agent.result_failed(json.dumps(out))
+        gate.touch()
         finished = _wait_job(store, out["job_id"], {"exited"}, timeout=20)
         assert finished["exit_code"] == 0
         assert _run(store, "shell_output", output_id=out["output_id"])["content"] == "antesdespues"
@@ -360,36 +368,45 @@ def test_shell_cancellation_kills_the_command(store):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell")
-def test_shell_reports_output_while_the_command_runs(store):
+def test_shell_reports_output_while_the_command_runs(store, tmp_path):
     token = _CancelEvent()
     seen = []
+    gate = tmp_path / "progress.ready"
+    command = f"'uno'; 'dos'; {_wait_for_file(gate)} 'tres'"
     worker = threading.Thread(target=lambda: seen.append(agent_tools.run(
-        "shell_run", {"command": "'uno'; 'dos'; Start-Sleep -Seconds 3; 'tres'"}, store, "s1", token)))
+        "shell_run", {"command": command}, store, "s1", token)))
     worker.start()
-    deadline = time.monotonic() + 10
-    while "dos" not in token.progress and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert token.progress == "uno\ndos\n" and worker.is_alive()
-    worker.join(15)
+    try:
+        deadline = time.monotonic() + 10
+        while "dos" not in token.progress and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert token.progress == "uno\ndos\n" and worker.is_alive()
+    finally:
+        gate.touch()
+        worker.join(15)
     assert token.progress == "uno\ndos\ntres\n" and seen[0]["stdout"] == "uno\ndos\ntres\n"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell")
-def test_shell_streams_partial_lines_and_split_utf8_while_running(store):
+def test_shell_streams_partial_lines_and_split_utf8_while_running(store, tmp_path):
     token = _CancelEvent()
+    gate = tmp_path / "partial.ready"
     command = (
         "$bytes=[Text.Encoding]::UTF8.GetBytes('ñandú✓');$out=[Console]::OpenStandardOutput();"
         "$out.Write($bytes,0,1);$out.Flush();Start-Sleep -Milliseconds 150;"
         "$out.Write($bytes,1,$bytes.Length-1);$out.Flush();"
-        "[Console]::Error.Write('aviso');[Console]::Error.Flush();Start-Sleep -Seconds 3;[Console]::Write('fin')"
+        f"[Console]::Error.Write('aviso');[Console]::Error.Flush();{_wait_for_file(gate)}[Console]::Write('fin')"
     )
     with ThreadPoolExecutor(max_workers=1) as executor:
         future = executor.submit(agent_tools.run, "shell_run", {"command": command}, store, "s1", token)
-        deadline = time.monotonic() + 10
-        while ("ñandú✓" not in token.progress or "aviso" not in token.progress) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert not future.done() and "ñandú✓" in token.progress and "aviso" in token.progress
-        assert "fin" not in token.progress
+        try:
+            deadline = time.monotonic() + 10
+            while ("ñandú✓" not in token.progress or "aviso" not in token.progress) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert not future.done() and "ñandú✓" in token.progress and "aviso" in token.progress
+            assert "fin" not in token.progress
+        finally:
+            gate.touch()
         result = future.result(timeout=15)
     assert result["stdout"] == "ñandú✓fin" and result["stderr"] == "aviso"
     assert "�" not in token.progress
@@ -397,11 +414,12 @@ def test_shell_streams_partial_lines_and_split_utf8_while_running(store):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell")
-def test_shell_job_persists_partial_lines_during_a_silent_command(store, monkeypatch):
+def test_shell_job_persists_partial_lines_during_a_silent_command(store, monkeypatch, tmp_path):
     monkeypatch.setattr(computer_jobs, "_WRITE_INTERVAL_S", 1.5)
+    gate = tmp_path / "persisted.ready"
     job = _run(store, "shell_job_start", command=(
         "[Console]::Write('ñandú✓');[Console]::Out.Flush();"
-        "[Console]::Error.Write('aviso');[Console]::Error.Flush();Start-Sleep -Seconds 5"
+        f"[Console]::Error.Write('aviso');[Console]::Error.Flush();{_wait_for_file(gate)}"
     ))
     try:
         deadline = time.monotonic() + 10
@@ -413,6 +431,7 @@ def test_shell_job_persists_partial_lines_during_a_silent_command(store, monkeyp
             time.sleep(0.05)
         assert stdout == "ñandú✓" and stderr == "aviso"
         assert _run(store, "shell_job_status", job_id=job["job_id"])["status"] == "running"
+        gate.touch()
         assert _wait_job(store, job["job_id"], {"exited"})["exit_code"] == 0
     finally:
         computer_jobs.cancel_session("s1")
@@ -422,9 +441,7 @@ def test_shell_job_persists_partial_lines_during_a_silent_command(store, monkeyp
 def test_shell_job_defers_incomplete_utf8_and_crlf_until_more_output(store, tmp_path, monkeypatch):
     monkeypatch.setattr(computer_jobs, "_WRITE_INTERVAL_S", 0.1)
     gates = [tmp_path / "utf8.ready", tmp_path / "newline.ready"]
-    paths = [str(gate).replace("'", "''") for gate in gates]
-    waits = [f"while (-not [IO.File]::Exists('{path}')) "
-             "{ Start-Sleep -Milliseconds 20 };" for path in paths]
+    waits = [_wait_for_file(gate) for gate in gates]
     job = _run(store, "shell_job_start", command=(
         "$bytes=[Text.Encoding]::UTF8.GetBytes('unoñ');$out=[Console]::OpenStandardOutput();"
         "$out.Write($bytes,0,4);$out.Flush();" + waits[0]
@@ -936,6 +953,15 @@ def test_desktop_stops_typing_when_the_turn_is_cancelled(store, monkeypatch):
     assert len(sent) == 64
     monkeypatch.setattr(computer_desktop, "observe", lambda *_: {"observed": True})
     assert _run(store, "desktop_observe") == {"observed": True}
+
+
+def test_desktop_control_read_failure_is_not_an_empty_window(monkeypatch):
+    def fail(*args):
+        raise TimeoutError("UIA")
+
+    monkeypatch.setattr(computer_desktop.driver, "_run_on_worker", fail)
+    with pytest.raises(TimeoutError, match="UIA"):
+        computer_desktop._elements({"_hwnd": 1})
 
 
 def test_desktop_type_refuses_a_focused_password_field(store, monkeypatch):

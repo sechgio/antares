@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import ntpath
 import os
 from pathlib import Path
@@ -83,6 +84,7 @@ def _folder_for(real: str, grants: dict[str, JsonObject]) -> JsonObject | None:
             try:
                 stat = os.stat(str(grant["path"]))
             except OSError:
+                logging.getLogger(__name__).warning("No se pudo comprobar la identidad de la carpeta autorizada.")
                 continue
             if (grant.get("dev"), grant.get("ino")) == (stat.st_dev, stat.st_ino):
                 return grant

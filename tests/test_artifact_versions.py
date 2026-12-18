@@ -32,6 +32,33 @@ def layout(tmp_path):
     return base, drafts
 
 
+@pytest.mark.parametrize("invalid", ["{", "[]", '{"s1":{"a1":{"revisions":[{"revision":"x"}]}}}'])
+def test_corrupt_revision_index_is_preserved(layout, invalid):
+    base, drafts = layout
+    index = base / "artifact-versions.json"
+    index.write_text(invalid, encoding="utf-8")
+    digest, pdf_path = _write(drafts, "reporte.pdf", b"v1")
+    with pytest.raises(ValueError, match="historial"):
+        artifact_versions.record(base, "s1", _artifact("a1", "reporte.pdf", digest, pdf_path), drafts)
+    assert index.read_text(encoding="utf-8") == invalid
+
+
+def test_failed_index_commit_keeps_last_restorable_bytes(layout, monkeypatch):
+    base, drafts = layout
+    monkeypatch.setattr(artifact_versions, "MAX_REVISIONS", 1)
+    digest, path = _write(drafts, "file.pdf", b"v1")
+    artifact_versions.record(base, "s1", _artifact("a1", "file.pdf", digest, path), drafts)
+    updated, path = _write(drafts, "file.pdf", b"v2")
+
+    def fail(*args):
+        raise OSError("quota")
+
+    monkeypatch.setattr(artifact_versions, "_write_index", fail)
+    with pytest.raises(OSError, match="quota"):
+        artifact_versions.record(base, "s1", _artifact("a1", "file.pdf", updated, path), drafts)
+    assert artifact_versions.read_file(base, "s1", "a1", digest, 16) == (b"v1", "file.pdf")
+
+
 def test_record_captures_bytes_and_provenance(layout):
     base, drafts = layout
     digest, pdf_path = _write(drafts, "reporte.pdf", b"version-1")

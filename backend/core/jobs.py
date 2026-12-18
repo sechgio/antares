@@ -41,6 +41,7 @@ def _detect_max_concurrent() -> int:
         ram_limited = max(1, int(available_gb // 2))
         return max(4, min(cpu_count, ram_limited, 16))
     except Exception:
+        logging.getLogger(__name__).warning("No se pudo medir la memoria disponible. Se limitará la concurrencia a cuatro tareas.")
         return 4
 
 

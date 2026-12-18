@@ -60,6 +60,26 @@ def test_guard_instala_y_desinstala_los_dos_hooks(monkeypatch):
     assert fake.calls == {"hook": 2, "unhook": 2}
 
 
+@pytest.mark.windows_only(reason="Callbacks de hooks Win32 mediante ctypes.WINFUNCTYPE")
+def test_guard_limpia_el_segundo_hook_si_falla_el_primero(monkeypatch, caplog):
+    fake = _FakeUser32()
+
+    def unhook(*_args):
+        fake.calls["unhook"] += 1
+        if fake.calls["unhook"] == 1:
+            raise OSError("private")
+        return 1
+
+    monkeypatch.setattr(fake, "UnhookWindowsHookEx", unhook)
+    monkeypatch.setattr(input_guard, "_user32", lambda: fake)
+    guard = input_guard.InputGuard()
+    guard.begin()
+    guard.end()
+    assert fake.calls["unhook"] == 2
+    assert "hook de entrada" in caplog.text
+    assert "private" not in caplog.text
+
+
 def test_guard_rechaza_sin_windows(monkeypatch):
     monkeypatch.setattr(input_guard, "_user32", lambda: None)
     guard = input_guard.InputGuard()

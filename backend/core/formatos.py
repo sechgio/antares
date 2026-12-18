@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import base64
 import io
-import json
 import logging
 import math
-import os
 import re
 import sys
 import threading
@@ -15,7 +13,7 @@ from typing import Any
 
 from pypdf import PdfReader
 
-from backend.core.formatos_migration import copy_missing_legacy_file
+from backend.core.formatos_migration import copy_missing_legacy_file, read_catalog
 from backend.utils.atomic_write import atomic_write_json
 from backend.utils.paths import resource_path, user_data_path
 from backend.utils.validators import is_safe_user_path, sanitizar_nombre
@@ -53,8 +51,13 @@ def _migrate_legacy_data_dir() -> None:
     logger.info("Catálogo de formatos migrado de %s a %s", _LEGACY_DATA_DIR, _DATA_DIR)
 
 
-def _assert_catalog_ready() -> None:
-    if _legacy_migration_failed and _pending_legacy_catalog() is not None:
+_catalog_error: Exception | None = None
+
+
+def _assert_catalog_ready(*, reading: bool = False) -> None:
+    if _catalog_error:
+        raise RuntimeError("No se pudo abrir el catálogo de formatos. Revisa el archivo y reinicia Antares.") from _catalog_error
+    if not reading and _legacy_migration_failed and _pending_legacy_catalog() is not None:
         msg = "Migración pendiente del catálogo de formatos. Reinicia Antares para reintentar."
         raise RuntimeError(msg)
 
@@ -135,44 +138,38 @@ _BUILTIN_FORMATS: list[dict[str, Any]] = [
 ]
 
 
-_formats: dict[str, dict[str, Any]] = {}
+FormatCatalog = dict[str, dict[str, Any]]
+_formats: FormatCatalog = {}
 _formats_lock = threading.RLock()
 
 
 def _load_catalog() -> None:
-    global _formats
-    new_formats: dict[str, dict[str, Any]] = {}
-    for fmt in _BUILTIN_FORMATS:
-        new_formats[fmt["id"]] = dict(fmt)
-
-    if _CATALOG_PATH.exists():
-        try:
-            with open(_CATALOG_PATH, encoding="utf-8") as f:
-                data = json.load(f)
-            for raw in data:
-                fid = raw.get("id")
-                if "has_mapping" not in raw:
-                    raw["has_mapping"] = raw.get("mapping") is not None
-
-                if fid in new_formats and new_formats[fid]["origen"] == "builtin":
-                    new_formats[fid]["enabled"] = raw.get("enabled", True)
-                    if raw.get("mapping") is not None:
-                        new_formats[fid]["mapping"] = raw["mapping"]
-                        new_formats[fid]["has_mapping"] = True
-                else:
-                    if raw.get("origen") == "uploaded" and raw.get("strategy") == VISUAL_OVERLAY and raw.get("mapping") is None:
-                        raw["strategy"] = SIMPLE_OVERLAY
-                    new_formats[fid] = raw
-        except Exception:
-            logger.exception("Error cargando catalogo desde %s", _CATALOG_PATH)
+    global _formats, _catalog_error
+    new_formats = {fmt["id"]: dict(fmt) for fmt in _BUILTIN_FORMATS}
+    try:
+        for raw in read_catalog(_CATALOG_PATH):
+            fid = raw["id"]
+            raw.setdefault("has_mapping", raw.get("mapping") is not None)
+            if fid in new_formats:
+                new_formats[fid]["enabled"] = raw.get("enabled", True)
+                if raw.get("mapping") is not None:
+                    new_formats[fid]["mapping"] = raw["mapping"]
+                    new_formats[fid]["has_mapping"] = True
+            else:
+                if raw.get("origen") == "uploaded" and raw.get("strategy") == VISUAL_OVERLAY and raw.get("mapping") is None:
+                    raw["strategy"] = SIMPLE_OVERLAY
+                new_formats[fid] = raw
+    except (OSError, ValueError) as exc:
+        _catalog_error = exc
+        logger.error("No se pudo abrir el catálogo de formatos")
+        return
     with _formats_lock:
+        _catalog_error = None
         _formats = new_formats
 
 
-def _save_catalog() -> None:
-    with _formats_lock:
-        persistable = [fmt for fmt in _formats.values() if fmt.get("persisted", True)]
-        atomic_write_json(_CATALOG_PATH, persistable)
+def _save_catalog(entries: FormatCatalog) -> None:
+    atomic_write_json(_CATALOG_PATH, [fmt for fmt in entries.values() if fmt.get("persisted", True)])
 
 
 def _resolve_path(fmt: dict[str, Any]) -> Path:
@@ -216,6 +213,7 @@ def _load_template_bytes(fmt: dict[str, Any]) -> bytes:
 
 def list_formats() -> list[dict[str, Any]]:
     with _formats_lock:
+        _assert_catalog_ready(reading=True)
         snapshots = [dict(f) for f in _formats.values()]
     result = []
     for f in snapshots:
@@ -228,6 +226,7 @@ def list_formats() -> list[dict[str, Any]]:
 
 def get_format(fmt_id: str) -> dict[str, Any] | None:
     with _formats_lock:
+        _assert_catalog_ready(reading=True)
         fmt = _formats.get(fmt_id)
     if fmt:
         result = dict(fmt)
@@ -237,22 +236,26 @@ def get_format(fmt_id: str) -> dict[str, Any] | None:
 
 
 def delete_format(fmt_id: str) -> bool:
+    global _formats
     with _formats_lock:
         entry = _formats.get(fmt_id)
         if entry is None:
             return False
         _assert_catalog_ready()
+        updated = _formats.copy()
         if entry["origen"] == "builtin":
-            entry["enabled"] = False
+            updated[fmt_id] = {**entry, "enabled": False}
+            _save_catalog(updated)
         else:
-            _formats.pop(fmt_id, None)
+            path = _resolve_path(entry)
+            del updated[fmt_id]
+            _save_catalog(updated)
             try:
-                os.remove(_resolve_path(entry))
-            except FileNotFoundError:
-                pass
+                path.unlink(missing_ok=True)
             except OSError:
-                logger.exception("Error eliminando archivo de formato %s", fmt_id)
-        _save_catalog()
+                _save_catalog(_formats)
+                raise
+        _formats = updated
     return True
 
 
@@ -322,10 +325,11 @@ def update_mapping(fmt_id: str, mapping: dict[str, Any]) -> dict[str, Any] | Non
         if entry is None:
             return None
         _assert_catalog_ready()
-        entry["mapping"] = _sanitize_mapping(mapping)
+        entry = {**entry, "mapping": _sanitize_mapping(mapping)}
         if entry["strategy"] == SIMPLE_OVERLAY:
             entry["strategy"] = VISUAL_OVERLAY
-        _save_catalog()
+        _save_catalog({**_formats, fmt_id: entry})
+        _formats[fmt_id] = entry
         result = dict(entry)
     result["has_mapping"] = result.get("mapping") is not None
     return result
@@ -376,20 +380,17 @@ def add_uploaded_format(
 
         total_size = 0
         for page in reader.pages:
-            contents = page.get_contents() if hasattr(page, "get_contents") else None
+            contents = page.get_contents()
             if contents is not None:
                 try:
-                    raw = contents.get_data()
-                    total_size += len(raw)
-                except Exception:
-                    pass
+                    total_size += len(contents.get_data())
+                except Exception as exc:
+                    raise ValueError("No se pudo verificar el contenido descomprimido del PDF") from exc
             if total_size > MAX_UPLOAD_PDF_BYTES * MAX_UNCOMPRESSED_RATIO:
                 msg = "PDF excede el límite de contenido descomprimido"
                 raise ValueError(msg)
     finally:
         pdf_stream.close()
-
-    dest.write_bytes(content)
 
     entry = {
         "id": fmt_id,
@@ -407,9 +408,15 @@ def add_uploaded_format(
         "has_mapping": False,
     }
     with _formats_lock:
+        with dest.open("xb") as output:
+            output.write(content)
+        if persisted:
+            try:
+                _save_catalog({**_formats, fmt_id: entry})
+            except Exception:
+                dest.unlink(missing_ok=True)
+                raise
         _formats[fmt_id] = entry
-    if persisted:
-        _save_catalog()
     return entry
 
 

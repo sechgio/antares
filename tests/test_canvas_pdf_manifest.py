@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
-import random
+import zlib
 from pathlib import Path
 
 import fitz
@@ -50,9 +50,12 @@ def test_staged_rgb_pdf_embeds_canvas_manifest(
         page = pdf.new_page()
         page.insert_text((40, 40), "Canvas RGB")
         if image_size:
-            pixels = random.Random(569).randbytes(image_size * image_size * 3)
+            pixels = bytes(image_size * image_size * 3)
             image = fitz.Pixmap(fitz.csRGB, image_size, image_size, pixels, False)
-            page.insert_image(fitz.Rect(40, 60, 400, 420), pixmap=image)
+            xref = page.insert_image(fitz.Rect(40, 60, 400, 420), pixmap=image)
+            pdf.update_stream(xref, zlib.compress(pixels, level=0), compress=False)
+            pdf.xref_set_key(xref, "Filter", "/FlateDecode")
+            del image, pixels
         pdf.save(source, deflate=True)
     if image_size:
         assert source.stat().st_size > 48 * 1024 * 1024
@@ -64,6 +67,8 @@ def test_staged_rgb_pdf_embeds_canvas_manifest(
         assert pdf.embfile_names() == ["antares-canvas-manifest.json"]
         assert pdf.embfile_get("antares-canvas-manifest.json") == manifest
         assert "Canvas RGB" in pdf[0].get_text()
+        if image_size:
+            assert pdf[0].get_images()[0][2:4] == (image_size, image_size)
         subtypes = [
             pdf.xref_get_key(xref, "Subtype")
             for xref in range(1, pdf.xref_length())

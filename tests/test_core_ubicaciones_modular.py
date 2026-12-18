@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -200,12 +201,16 @@ def test_module_exports_consistency() -> None:
 
 def test_compose_and_screenshot(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(u_client, "_http_get", lambda *a, **k: None)
-    fallback = fetch_static_map(-12.0, -77.0, 100, 100)
-    assert fallback is not None
+    with pytest.raises(RuntimeError, match="descargar"):
+        fetch_static_map(-12.0, -77.0, 100, 100)
+    tile = BytesIO()
+    Image.new("RGB", (256, 256), (60, 120, 160)).save(tile, format="PNG")
+    monkeypatch.setattr(u_client, "_http_get", lambda *a, **k: tile.getvalue())
+    screenshot = fetch_static_map(-12.0, -77.0, 100, 100)
     img = _compose_ubicacion_image(
         {"cod_componente": "TEST", "direccion": "D", "localidad": "L", "distrito": "DI"},
         "vertical",
-        fallback,
+        screenshot,
         preview=True,
     )
     dim = _dimensions_for("vertical", preview=True)

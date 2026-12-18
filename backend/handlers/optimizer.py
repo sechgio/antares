@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import contextlib
 import os
 import shutil
 import tempfile
@@ -11,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.handlers.common import with_locale
+from backend.utils.secondary_errors import report_secondary_failure
 from backend.utils.validators import sanitizar_nombre
 
 MAX_DEDUP_ATTEMPTS = 1000
@@ -109,17 +109,14 @@ def image_optimizer_save_files(params: dict[str, Any]) -> dict[str, Any]:
                 os.rename(tmp_target, target)
             except FileExistsError:
                 skipped.append({"filename": archive_name, "reason": "no_free_slot"})
-                with contextlib.suppress(OSError):
-                    tmp_target.unlink(missing_ok=True)
+                tmp_target.unlink(missing_ok=True)
                 continue
             saved.append({"filename": archive_name, "path": str(target)})
         except (OSError, binascii.Error, ValueError) as err:
             skipped.append({"filename": archive_name, "reason": str(err)})
-            try:
+            with report_secondary_failure("No se pudo eliminar la copia temporal de la imagen."):
                 if tmp_target.exists():
                     os.remove(tmp_target)
-            except OSError:
-                pass
 
     return {
         "saved_path": str(destination),

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import os
 import shutil
 import tempfile
@@ -11,6 +10,7 @@ from PIL import Image, ImageOps
 
 from backend.core.format_registry import get_registry
 from backend.core.image_limits import apply_default_pixels_limit
+from backend.utils.secondary_errors import report_secondary_failure
 
 apply_default_pixels_limit()
 
@@ -102,7 +102,7 @@ def _write_staged(ruta_destino: Path, write: Callable[[Path], object]) -> None:
         write(tmp_destino)
         os.replace(tmp_destino, ruta_destino)
     except Exception:
-        with contextlib.suppress(OSError):
+        with report_secondary_failure("No se pudo retirar el archivo temporal de la conversión."):
             tmp_destino.unlink(missing_ok=True)
         raise
 

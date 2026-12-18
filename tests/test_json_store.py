@@ -203,7 +203,8 @@ def test_failed_save_does_not_commit_in_memory(tmp_path, monkeypatch) -> None:
     assert db.get("doc-1") is None
 
 
-@pytest.mark.parametrize("initial, message", [("42", "incompatible"), ('"texto plano"', "incompatible"), ("{", "corrupto")])
+@pytest.mark.parametrize("initial, message", [('[{"id":"a"},null]', "incompatible"), ('{"a":null}', "incompatible"),
+                                         ('[{"id":"a"},{"id":"a"}]', "incompatible"), ("42", "incompatible"), ('"texto plano"', "incompatible"), ("{", "corrupto")])
 def test_unreadable_catalog_is_backed_up_and_fails_closed(tmp_path, initial, message) -> None:
     path = tmp_path / "docs.json"
     path.write_text(initial, encoding="utf-8")

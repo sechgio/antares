@@ -140,6 +140,7 @@ def begin_parse() -> tuple[float, int | None] | None:
     try:
         return time.perf_counter(), _rss_bytes()
     except Exception:
+        logging.getLogger(__name__).warning("No se pudo iniciar la medición de la fase IPC.")
         return None
 
 

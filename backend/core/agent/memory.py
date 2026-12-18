@@ -4,6 +4,7 @@ import atexit
 import copy
 import hashlib
 import json
+import logging
 import os
 import re
 import threading
@@ -287,6 +288,7 @@ def _journal_age(view: JsonObject) -> int:
     try:
         return int(max(0, (date.today() - date.fromisoformat(str(view.get("date") or ""))).days))
     except ValueError:
+        logging.getLogger(__name__).warning("Se ignoró una fecha de memoria inválida al calcular la relevancia.")
         return 0
 
 
@@ -725,16 +727,17 @@ class MemoryStore:
         path = self._audit_path(self._path.parent, profile_id)
         try:
             lines = path.read_text(encoding="utf-8").splitlines()
-        except OSError:
+        except FileNotFoundError:
             return []
         events: list[JsonObject] = []
-        for line in lines[-200:]:
+        for number, line in enumerate(lines[-200:], start=max(1, len(lines) - 199)):
             try:
                 event = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(event, dict):
-                events.append(event)
+            except ValueError as exc:
+                raise ValueError(f"Auditoría de memoria dañada en la línea {number}") from exc
+            if not isinstance(event, dict):
+                raise ValueError(f"Evento de auditoría de memoria inválido en la línea {number}")
+            events.append(event)
         return events
 
     def _absorb_detail(

@@ -20,6 +20,22 @@ def store(tmp_path, monkeypatch, request):
     return instance
 
 
+def test_missing_damaged_and_unreadable_memory_audit(store):
+    mem = memory.memory_for(store)
+    assert mem._audit_events("local") == []
+    path = mem._audit_path(mem._path.parent, "local")
+    path.mkdir(parents=True)
+    with pytest.raises(OSError):
+        mem._audit_events("local")
+    path.rmdir()
+    for bad in ("{", "[]"):
+        path.write_text("{}\n" * 201 + bad, encoding="utf-8")
+        with pytest.raises(ValueError, match="línea 202"):
+            mem._audit_events("local")
+    path.write_text("{}\n", encoding="utf-8")
+    assert mem._audit_events("local") == [{}]
+
+
 def test_compaction_candidates_become_expiring_inferred_memories(store, monkeypatch, reopen_memory):
     mem = memory.memory_for(store)
     mem.context("s1", "inicio", VERSIONS)

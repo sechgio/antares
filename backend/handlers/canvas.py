@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import logging
 import uuid
 from pathlib import Path
@@ -26,6 +25,7 @@ from backend.core.scheduler import (
 )
 from backend.handlers.common import validate_params, with_locale
 from backend.utils.atomic_write import atomic_output_file
+from backend.utils.secondary_errors import report_secondary_failure
 from backend.utils.validators import sanitizar_nombre
 
 logger = logging.getLogger(__name__)
@@ -64,7 +64,7 @@ def _spill_payload(doc_id: str, payload: dict[str, Any], suffix: str = ".json") 
                     tmp.write_bytes(encoded)
                     tmp.replace(final)
             except OSError:
-                with contextlib.suppress(OSError):
+                with report_secondary_failure("No se pudo limpiar el archivo temporal de Canvas."):
                     tmp.unlink(missing_ok=True)
                 raise
         return str(final)

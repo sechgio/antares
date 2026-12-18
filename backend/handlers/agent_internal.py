@@ -723,12 +723,12 @@ def _dispatch(params: JsonObject) -> JsonObject:
                 if status == "succeeded":
                     try:
                         payload = json.loads(result)
-                        artifact = payload.get("artifact") if isinstance(payload, dict) else None
-                        artifact_id = artifact.get("id") if isinstance(artifact, dict) else None
-                        if isinstance(artifact_id, str) and artifact_id:
-                            store.dispatch_note(session_id, op_id, {"artifact_id": artifact_id})
-                    except (ValueError, TypeError):
-                        pass
+                    except (json.JSONDecodeError, TypeError):
+                        payload = None
+                    artifact = payload.get("artifact") if isinstance(payload, dict) else None
+                    artifact_id = artifact.get("id") if isinstance(artifact, dict) else None
+                    if isinstance(artifact_id, str) and artifact_id:
+                        store.dispatch_note(session_id, op_id, {"artifact_id": artifact_id})
             finally:
                 try:
                     store.undo_finish(session_id, call_id, op_id)
