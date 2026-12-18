@@ -32,37 +32,42 @@ function electronBridge(): ElectronBridge | null {
   return bridge && typeof bridge.invoke === 'function' ? bridge : null;
 }
 
-function migrateLegacyLocalStorageKeys(blob: SessionBlob, persist: () => void): void {
-  try {
-    const legacyKeys: string[] = [];
-    for (let i = 0; i < window.localStorage.length; i += 1) {
-      const key = window.localStorage.key(i);
-      if (key && key.startsWith('sb-')) legacyKeys.push(key);
-    }
-    let migrated = false;
-    for (const key of legacyKeys) {
-      if (!Object.prototype.hasOwnProperty.call(blob, key)) {
-        const value = window.localStorage.getItem(key);
-        if (value !== null) {
-          blob[key] = value;
-          migrated = true;
-        }
-      }
-      window.localStorage.removeItem(key);
-    }
-    if (migrated) persist();
-  } catch {
+function confirmSessionWrite(result: unknown): void {
+  if (!result || typeof result !== 'object' || !('success' in result) || result.success !== true) {
+    throw new Error('No se confirmó el guardado de la sesión de Supabase.');
   }
 }
 
-async function loadSeedBlob(bridge: ElectronBridge): Promise<SessionBlob> {
-  try {
-    const result = (await bridge.invoke('supabase_session_get')) as { blob?: unknown } | null;
-    const seed = result && typeof result === 'object' ? result.blob : null;
-    return seed && typeof seed === 'object' && !Array.isArray(seed) ? { ...(seed as SessionBlob) } : {};
-  } catch {
-    return {};
+async function persist(bridge: ElectronBridge, blob: SessionBlob): Promise<void> {
+  confirmSessionWrite(await bridge.invoke('supabase_session_put', { blob }));
+}
+
+async function loadSession(bridge: ElectronBridge): Promise<SessionBlob> {
+  const result = await bridge.invoke('supabase_session_get');
+  const seed = result && typeof result === 'object' && 'blob' in result ? result.blob : undefined;
+  if (seed !== null && (!seed || typeof seed !== 'object' || Array.isArray(seed) ||
+      Object.entries(seed).some(([key, value]) => !key.trim() || typeof value !== 'string'))) {
+    throw new Error('La sesión de Supabase tiene un formato desconocido.');
   }
+  const blob = { ...(seed as SessionBlob | null) };
+  const legacy = new Map<string, string>();
+  let migrated = false;
+  for (let i = 0; i < window.localStorage.length; i += 1) {
+    const key = window.localStorage.key(i);
+    if (!key?.startsWith('sb-')) continue;
+    const value = window.localStorage.getItem(key);
+    if (value === null) continue;
+    legacy.set(key, value);
+    if (!Object.prototype.hasOwnProperty.call(blob, key)) {
+      blob[key] = value;
+      migrated = true;
+    }
+  }
+  if (migrated) await persist(bridge, blob);
+  for (const [key, value] of legacy) {
+    if (window.localStorage.getItem(key) === value) window.localStorage.removeItem(key);
+  }
+  return blob;
 }
 
 export function createSecureSupabaseStorage(): {
@@ -72,29 +77,30 @@ export function createSecureSupabaseStorage(): {
 } | null {
   const bridge = electronBridge();
   if (!bridge) return null;
-  let blob: SessionBlob = {};
-  const persist = () => {
-    void bridge.invoke('supabase_session_put', { blob: { ...blob } }).catch(() => {});
+  let blob: SessionBlob | undefined;
+  let pending = Promise.resolve();
+  const enqueue = <T>(operation: (current: SessionBlob) => Promise<T>) => {
+    const result = pending.then(async () => {
+      blob ??= await loadSession(bridge);
+      return operation(blob);
+    });
+    pending = result.then(
+      () => undefined,
+      () => reportFrontendError({ kind: 'storage_error', view: 'supabase', name: 'SessionStorageError' }),
+    );
+    return result;
   };
-  const ready: Promise<void> = (async () => {
-    blob = await loadSeedBlob(bridge);
-    migrateLegacyLocalStorageKeys(blob, persist);
-  })();
+  const update = (key: string, value?: string) => enqueue(async (current) => {
+    const next = { ...current };
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+    await persist(bridge, next);
+    blob = next;
+  });
   return {
-    getItem: async (key) => {
-      await ready;
-      return Object.prototype.hasOwnProperty.call(blob, key) ? blob[key] : null;
-    },
-    setItem: async (key, value) => {
-      await ready;
-      blob[key] = value;
-      persist();
-    },
-    removeItem: async (key) => {
-      await ready;
-      delete blob[key];
-      persist();
-    },
+    getItem: (key) => enqueue(async (current) => Object.prototype.hasOwnProperty.call(current, key) ? current[key] : null),
+    setItem: update,
+    removeItem: (key) => update(key),
   };
 }
 

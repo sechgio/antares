@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../../utils/notifyFailure';
 export const ESPACIOS_SIDEBAR_DEFAULT_WIDTH = 240;
 export const ESPACIOS_SIDEBAR_MIN_WIDTH = 180;
 export const ESPACIOS_SIDEBAR_MAX_WIDTH = 420;
@@ -25,5 +26,6 @@ export function writeStoredSidebarWidth(width: number): void {
   try {
     localStorage.setItem(ESPACIOS_SIDEBAR_WIDTH_KEY, String(clampSidebarWidth(width)));
   } catch {
+    notifyFailure('No se pudo guardar el ancho de la barra lateral.');
   }
 }

@@ -16,7 +16,6 @@ import type {
 import { DEFAULT_MY_TASKS_FILTERS } from '../types';
 import { isTareaPriority, tareaPriority } from '../utils/priority';
 import {
-  fallbackBoardColumns,
   nextColumnColor,
   nextColumnSortOrder,
   uniqueColumnKey,
@@ -331,9 +330,7 @@ export async function fetchBoardColumns(proyectoId: string): Promise<BoardColumn
     const { error: seedError } = await client.rpc('seed_default_board_columns', {
       p_proyecto_id: proyectoId,
     });
-    if (seedError) {
-      return fallbackBoardColumns(proyectoId);
-    }
+    throwOnError(seedError);
     const second = await client
       .from('board_columns')
       .select('*')
@@ -342,7 +339,8 @@ export async function fetchBoardColumns(proyectoId: string): Promise<BoardColumn
       .order('created_at');
     throwOnError(second.error);
     const seeded = (second.data ?? []) as BoardColumn[];
-    return seeded.length > 0 ? seeded : fallbackBoardColumns(proyectoId);
+    if (!seeded.length) throw new Error('No se pudieron confirmar las columnas del tablero.');
+    return seeded;
   }
   return rows;
 }

@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../../utils/notifyFailure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 interface Position {
@@ -23,6 +24,7 @@ function safeSetItem(key: string, value: string): void {
   try {
     localStorage.setItem(key, value);
   } catch {
+    notifyFailure('No se pudo guardar la posición del panel flotante.');
   }
 }
 
@@ -30,6 +32,7 @@ function safeRemoveItem(key: string): void {
   try {
     localStorage.removeItem(key);
   } catch {
+    notifyFailure('No se pudo borrar la posición del panel flotante.');
   }
 }
 

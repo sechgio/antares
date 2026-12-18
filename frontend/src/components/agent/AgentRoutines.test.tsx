@@ -22,6 +22,18 @@ beforeEach(() => {
   vi.spyOn(agentApi, 'agentSessionsList').mockResolvedValue({ sessions });
 });
 
+it('permite reintentar si no pudo comprobar las rutinas', async () => {
+  vi.spyOn(agentApi, 'agentTasksList').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
+    queues: [], tasks: [task('diaria', {})],
+  });
+  await act(async () => { render(<AgentRoutines profileId="bot" />); });
+  expect(screen.getByRole('alert')).toHaveTextContent('No se pudieron cargar las rutinas');
+  expect(screen.queryByText(/Abre una conversación/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+  expect(await screen.findByText('Rutina diaria')).toBeVisible();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 it('lista solo las rutinas activas del agente y crea las nuevas en su conversación más reciente', async () => {
   vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ queues: [], tasks: [
     task('diaria', { interval_ms: 86_400_000 }),

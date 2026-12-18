@@ -251,6 +251,7 @@ export async function renderOtherPagesPreview(
       try {
         await pdf.destroy();
       } catch {
+        console.warn('No se pudo liberar el PDF de vista previa.');
       }
     }
     pdfHandle?.release();

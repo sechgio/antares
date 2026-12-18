@@ -134,6 +134,8 @@ export default function AgentBotPanel({
 }) {
   const [tab, setTab] = useState<Tab>('home');
   const [tasks, setTasks] = useState<AgentTask[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
   const tabsId = useId();
   const chatIds = chats.map((chat) => chat.id).join(',');
@@ -143,13 +145,17 @@ export default function AgentBotPanel({
     agentApi
       .agentTasksList()
       .then((res) => {
-        if (!cancelled) setTasks(res.tasks);
+        if (cancelled) return;
+        setTasks(res.tasks);
+        setLoadFailed(false);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setLoadFailed(true);
+      });
     return () => {
       cancelled = true;
     };
-  }, [profile.id, chatIds, lastUpdate]);
+  }, [profile.id, chatIds, lastUpdate, attempt]);
 
   const { open, closed, automations } = partitionBotTasks(tasks, new Set(chatIds ? chatIds.split(',') : []));
   const reply = chats.find((chat) => chat.last_reply && !chat.incognito)?.last_reply;
@@ -215,6 +221,12 @@ export default function AgentBotPanel({
               </button>
             </WithHoverTooltip>
           </div>
+          {loadFailed && (
+            <p role="alert" className={NOTE}>
+              No se pudieron actualizar los encargos.{' '}
+              <button type="button" className="underline" onClick={() => setAttempt((count) => count + 1)}>Reintentar</button>
+            </p>
+          )}
           {open.length > 0 && (
             <PanelSection title="En curso">
               {open.map((task) => (
@@ -254,7 +266,7 @@ export default function AgentBotPanel({
                 </span>
               </button>
             ))}
-            {automations.length === 0 && !profile.routine_template && !profile.workflow_template && (
+            {!loadFailed && automations.length === 0 && !profile.routine_template && !profile.workflow_template && (
               <p className={NOTE}>
                 Pide a {profile.name} en el chat que ejecute algo según una programación o cuando ocurra algo.
               </p>

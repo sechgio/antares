@@ -20,6 +20,11 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function requireAuthSuccess<T extends { error: unknown }>(response: T): T {
+  if (response.error) throw new Error('No se pudo completar la operación de sesión.');
+  return response;
+}
+
 function loadSupabaseModule() {
   return import('../lib/supabase');
 }
@@ -98,8 +103,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
     }
     if (!client) return;
-    void client.auth.signOut({ scope: 'local' }).catch((err) => {
-      console.warn('[auth] signOut after account revocation failed:', err);
+    void client.auth.signOut({ scope: 'local' }).then(requireAuthSuccess).catch(() => {
+      reportFrontendError({ kind: 'storage_error', view: 'auth', name: 'LocalSignOutError' });
+      setError((previous) => previous === DISABLED_ACCOUNT_MESSAGE
+        ? `${previous} No se pudo cerrar la sesión local.`
+        : previous);
     });
   }, []);
 
@@ -136,7 +144,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!client) { setLoading(false); return; }
     const gen = ++authGenRef.current;
     try {
-      const { data: { session } } = await client.auth.getSession();
+      const { data: { session } } = requireAuthSuccess(await client.auth.getSession());
       if (gen !== authGenRef.current) return;
       if (!session) {
         if (mountedRef.current) { setUser(null); setLoading(false); }
@@ -144,7 +152,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       await applyAuthenticatedUser(session.user, gen);
     } catch (err) {
-      console.warn('[auth] refreshUser error:', err);
       reportFrontendError({
         kind: 'app_error',
         view: 'auth',
@@ -152,6 +159,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         message: errorMessage(err, String(err)),
       });
       if (gen === authGenRef.current && mountedRef.current) {
+        setError('No se pudo comprobar la sesión.');
         setLoading(false);
       }
     }
@@ -351,8 +359,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     const client = clientRef.current;
-    if (!client) return;
-    await client.auth.signOut();
+    if (!client) throw new Error('Sesión no disponible.');
+    requireAuthSuccess(await client.auth.signOut());
     if (mountedRef.current) {
       setUser(null);
       setError(null);

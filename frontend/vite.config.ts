@@ -11,14 +11,13 @@ const sharedCjsModulePaths = ['../shared/html-sanitizer.js', '../shared/chart-sp
 );
 
 const configuredSupabaseOrigin = (() => {
-  try {
-    const raw = process.env.VITE_SUPABASE_URL;
-    if (!raw) return '';
-    const url = new URL(raw);
-    return url.protocol === 'https:' && url.hostname ? url.origin : '';
-  } catch {
-    return '';
+  const raw = process.env.VITE_SUPABASE_URL;
+  if (!raw) return '';
+  const url = URL.parse(raw);
+  if (!url || url.protocol !== 'https:' || !url.hostname) {
+    throw new Error('VITE_SUPABASE_URL debe ser una URL HTTPS válida.');
   }
+  return url.origin;
 })();
 const supabaseConnectSrc = configuredSupabaseOrigin
   ? `${configuredSupabaseOrigin.replace(/^https:/, 'wss:')} ${configuredSupabaseOrigin}`

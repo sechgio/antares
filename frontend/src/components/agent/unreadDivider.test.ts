@@ -28,9 +28,12 @@ it('sin visita previa no hay separador y el primer turno nuevo es del agente', (
   expect(newestMessageId(turns)).toBe(4);
 });
 
-it('si el almacenamiento está corrupto la conversación sigue sin separador', () => {
-  localStorage.setItem('antares.agent.seen', '{no es json');
-  expect(lastSeenMessage('s1')).toBeUndefined();
+it.each(['{no es json', '[]', '{"s1":"otro formato"}'])('conserva los marcadores dañados %s', (raw) => {
+  localStorage.setItem('antares.agent.seen', raw);
+  expect(() => lastSeenMessage('s1')).toThrow();
+  expect(() => markMessagesSeen('s1', 3)).toThrow();
+  expect(localStorage.getItem('antares.agent.seen')).toBe(raw);
+  localStorage.removeItem('antares.agent.seen');
   markMessagesSeen('s1', 3);
   expect(lastSeenMessage('s1')).toBe(3);
 });

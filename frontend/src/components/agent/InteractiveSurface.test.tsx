@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { agentApi, type AgentPageArtifact } from '../../api/agentApi';
+import { agentApi, type AgentPageArtifact, type AgentPanel } from '../../api/agentApi';
 import PageArtifactCard from './PageArtifactCard';
 import { useAgentPageFrame } from './PageFrame';
-import { TablePanel } from './PanelRenderer';
+import PanelRenderer, { TablePanel } from './PanelRenderer';
 
 vi.mock('../../api/agentApi', () => ({ agentApi: { agentArtifactAction: vi.fn() } }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast: vi.fn() }) }));
@@ -20,6 +20,61 @@ const artifact = {
   title: 'Seguimiento',
   files: [{ name: 'page.html', sha256: 'revision-1', mime: 'text/html', size: 12 }],
 } as AgentPageArtifact;
+
+function panel(type: string, props: AgentPanel['props']): AgentPanel {
+  return { id: 'p', session_id: 's', call_id: 'c', type, props, status: 'open', response: null, created_at: 1 };
+}
+
+it('ignora atajos con modificadores y bloquea otras respuestas hasta terminar el envío', async () => {
+  let finish!: () => void;
+  const respond = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const choice = panel('choice', { prompt: 'Formato', options: ['PDF', 'Excel'] });
+  render(<PanelRenderer panel={choice} sessionId="s" onRespond={respond} />);
+  const pdf = screen.getByRole('button', { name: 'PDF' });
+  fireEvent.keyDown(pdf, { key: '1', ctrlKey: true });
+  expect(respond).not.toHaveBeenCalled();
+  fireEvent.keyDown(pdf, { key: '2' });
+  fireEvent.keyDown(pdf, { key: '1' });
+  expect(respond).toHaveBeenCalledExactlyOnceWith(choice, { choice: 'Excel' });
+  expect(pdf).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Omitir Formato' })).toBeNull();
+  await act(async () => finish());
+  expect(pdf).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Omitir Formato' })).toBeEnabled();
+});
+
+it('ignora la carga de una revisión anterior y permite volver a abrir una página tras un fallo', async () => {
+  const action = vi.mocked(agentApi.agentArtifactAction);
+  let stale!: (result: { url: string }) => void;
+  action.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        stale = resolve;
+      }),
+  );
+  action.mockRejectedValueOnce(new Error('No disponible'));
+  action.mockResolvedValueOnce({ url: 'about:blank' });
+  const view = (sha256: string) => (
+    <PanelRenderer
+      panel={panel('page', { artifact_id: 'p', title: 'Informe', sha256 })}
+      sessionId="s"
+      onRespond={vi.fn()}
+    />
+  );
+  const { rerender } = render(view('a'));
+  rerender(view('b'));
+  expect(await screen.findByRole('status')).toHaveTextContent('Esta versión de la página ya no está disponible');
+  await act(async () => stale({ url: 'about:blank#anterior' }));
+  expect(screen.queryByTitle('Informe')).toBeNull();
+  rerender(view('c'));
+  expect(await screen.findByTitle('Informe')).toHaveAttribute('src', 'about:blank');
+  expect(screen.queryByRole('status')).toBeNull();
+});
 
 it('no solicita miniaturas fuera de pantalla, y abrir no depende de haber generado la miniatura', async () => {
   let show = () => {};
@@ -60,6 +115,19 @@ it('comunica si falla la miniatura y sigue dejando abrir la página', async () =
   expect(screen.getByRole('button', { name: 'Abrir página Seguimiento' })).toBeEnabled();
 });
 
+it('avisa si falla el portapapeles y retira el aviso al copiar de nuevo', async () => {
+  const writeText = vi.fn().mockRejectedValueOnce(new Error('denegado')).mockResolvedValueOnce(undefined);
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  render(<TablePanel props={{ columns: ['Zona'], rows: [['Norte']] }} />);
+  const copy = screen.getByRole('button', { name: 'Copiar filas para Excel' });
+  fireEvent.click(copy);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo copiar al portapapeles');
+  expect(copy).toHaveAccessibleName('Copiar filas para Excel');
+  fireEvent.click(copy);
+  expect(await screen.findByRole('button', { name: 'Filas copiadas' })).toBeEnabled();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 it('el visor pagina sin truncar y copiar conserva todas las filas filtradas', async () => {
   const copy = vi.fn(async (_text: string) => {});
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copy } });
@@ -72,6 +140,9 @@ it('el visor pagina sin truncar y copiar conserva todas las filas filtradas', as
   expect(viewer.getByRole('status')).toHaveTextContent('501–510 de 510');
   expect(viewer.getByText('Última partida')).toBeInTheDocument();
   expect(viewer.getByRole('button', { name: 'Filas siguientes' })).toBeDisabled();
+  fireEvent.click(viewer.getByRole('button', { name: 'Filas anteriores' }));
+  expect(viewer.getByRole('status')).toHaveTextContent('451–500 de 510');
+  expect(viewer.queryByText('Última partida')).toBeNull();
   await act(async () => fireEvent.click(viewer.getByRole('button', { name: 'Copiar filas para Excel' })));
   expect(copy).toHaveBeenCalledWith(expect.stringContaining('1\tNorte\n'));
   expect(copy).toHaveBeenCalledWith(expect.stringContaining('510\tÚltima partida'));
@@ -79,6 +150,9 @@ it('el visor pagina sin truncar y copiar conserva todas las filas filtradas', as
   expect(viewer.getAllByRole('row')).toHaveLength(2);
   expect(viewer.getByText('Última partida')).toBeInTheDocument();
   expect(viewer.queryByRole('navigation')).toBeNull();
+  fireEvent.change(viewer.getByRole('textbox', { name: 'Filtrar filas' }), { target: { value: '' } });
+  expect(viewer.getByRole('status')).toHaveTextContent('1–50 de 510');
+  expect(viewer.getByRole('button', { name: 'Filas anteriores' })).toBeDisabled();
 });
 
 it('ignora alturas repetidas de la misma página sin perder cambios reales', () => {

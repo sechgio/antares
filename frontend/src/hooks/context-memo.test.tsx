@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { memo } from 'react';
-import { render } from '@testing-library/react';
+import { render, waitFor } from '@testing-library/react';
 import { ToastProvider, useToast } from './useToast';
 import { DialogProvider, useDialog } from './useDialog';
 import { AuthProvider, useAuth } from '../auth/AuthContext';
@@ -89,24 +89,22 @@ describe('context memoization', () => {
     let renders = 0;
     const Consumer = memo(function Consumer() {
       renders++;
-      const { user } = useAuth();
-      void user;
-      return null;
+      const { loading } = useAuth();
+      return loading ? null : <span>Sesión comprobada</span>;
     });
 
-    const { rerender } = render(
+    const { rerender, getByText } = render(
       <AuthProvider>
         <Consumer />
       </AuthProvider>,
     );
-    await new Promise((r) => setTimeout(r, 20));
+    await waitFor(() => expect(getByText('Sesión comprobada')).toBeInTheDocument());
     const before = renders;
     rerender(
       <AuthProvider>
         <Consumer />
       </AuthProvider>,
     );
-    await new Promise((r) => setTimeout(r, 10));
     expect(renders).toBe(before);
   });
 });

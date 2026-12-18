@@ -1,5 +1,11 @@
+function requireAcceptedFlush(response: unknown): void {
+  if (!response || typeof response !== 'object' || !('ok' in response) || response.ok !== true) {
+    throw new Error('Electron no aceptó la confirmación de guardado de Canvas.');
+  }
+}
+
 export async function acknowledgeCanvasFlush(saved?: boolean): Promise<void> {
-  await window.electronAPI?.canvasFlushAck?.(saved);
+  requireAcceptedFlush(await window.electronAPI?.canvasFlushAck?.(saved));
 }
 
 let canvasFlushOwners = 0;

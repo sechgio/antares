@@ -33,14 +33,20 @@ function useReducedMotion() {
   return reducedMotion;
 }
 
-function readInitialAppearanceMode(): AppearanceMode {
+function parseAppearanceMode(stored: string | null): AppearanceMode | null {
+  if (stored === null) return 'light';
+  if (stored === 'dark' || stored === 'light') return stored;
+  return null;
+}
+
+function readInitialAppearanceMode(): AppearanceMode | null {
   if (typeof window === 'undefined') return 'light';
   try {
-    const stored = window.localStorage.getItem(HC_LOGIN_APPEARANCE_KEY);
-    if (stored === 'light' || stored === 'dark') return stored;
+    return parseAppearanceMode(window.localStorage.getItem(HC_LOGIN_APPEARANCE_KEY));
   } catch {
+    console.error('No se pudo acceder al tema de inicio de sesión.');
   }
-  return 'light';
+  return null;
 }
 
 function applyAppearanceMode(mode: AppearanceMode) {
@@ -49,10 +55,6 @@ function applyAppearanceMode(mode: AppearanceMode) {
   root.dataset.themeMode = mode;
   root.classList.toggle('theme-light', mode === 'light');
   root.classList.toggle('theme-dark', mode === 'dark');
-  try {
-    window.localStorage.setItem(HC_LOGIN_APPEARANCE_KEY, mode);
-  } catch {
-  }
 }
 
 const HC_THEME_MODE_KEY = 'hc_theme_mode';
@@ -67,6 +69,7 @@ function restoreAppThemeMode() {
     root.classList.toggle('theme-light', mode === 'light');
     root.classList.toggle('theme-dark', mode === 'dark');
   } catch {
+    console.error('No se pudo restaurar el tema de la aplicación.');
   }
 }
 
@@ -82,20 +85,20 @@ const videoEnter = {
   transition: { duration: 1.8, ease: MOTION_EASE },
 };
 
-export default function LoginScreen() {
-  const { t } = useTranslation();
-  const { signIn, error, loading } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
-  const [appearanceMode, setAppearanceMode] = useState<AppearanceMode>(() => {
-    const mode = readInitialAppearanceMode();
-    applyAppearanceMode(mode);
-    return mode;
-  });
-  const reducedMotion = useReducedMotion();
-  const displayError = localError ?? error;
+function useLoginAppearance() {
+  const [initialMode] = useState(readInitialAppearanceMode);
+  const [appearanceMode, setAppearanceMode] = useState<AppearanceMode>(initialMode ?? 'light');
+  const [themeError, setThemeError] = useState(initialMode ? null : 'No se pudo leer el tema de inicio de sesión.');
+
+  function chooseAppearance(mode: AppearanceMode) {
+    setAppearanceMode(mode);
+    try {
+      window.localStorage.setItem(HC_LOGIN_APPEARANCE_KEY, mode);
+      setThemeError(null);
+    } catch {
+      setThemeError('No se pudo guardar el tema de inicio de sesión.');
+    }
+  }
 
   useEffect(() => {
     applyAppearanceMode(appearanceMode);
@@ -106,6 +109,20 @@ export default function LoginScreen() {
       restoreAppThemeMode();
     };
   }, []);
+
+  return { appearanceMode, chooseAppearance, themeError };
+}
+
+export default function LoginScreen() {
+  const { t } = useTranslation();
+  const { signIn, error, loading } = useAuth();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const { appearanceMode, chooseAppearance, themeError } = useLoginAppearance();
+  const reducedMotion = useReducedMotion();
+  const displayError = [localError, error, themeError].find(Boolean);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -149,13 +166,13 @@ export default function LoginScreen() {
           <div className="at-mode-toggle" role="group" aria-label={t('auth.appearanceLabel')}>
             <Button variant="none" size="none"
               aria-pressed={appearanceMode === 'dark'}
-              onClick={() => setAppearanceMode('dark')}
+              onClick={() => chooseAppearance('dark')}
             >
               {t('auth.modeDark')}
             </Button>
             <Button variant="none" size="none"
               aria-pressed={appearanceMode === 'light'}
-              onClick={() => setAppearanceMode('light')}
+              onClick={() => chooseAppearance('light')}
             >
               {t('auth.modeLight')}
             </Button>

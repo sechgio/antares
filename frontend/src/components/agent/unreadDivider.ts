@@ -1,34 +1,24 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { useAgentTranscript } from './useAgentTranscript';
 import type { TimelineTurn } from './AgentTimeline';
+import { readProgress } from './readProgress';
 
 const SEEN_KEY = 'antares.agent.seen';
 const MAX_SESSIONS = 500;
 
-function readSeen(): Record<string, number> {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}');
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : {};
-  } catch {
-    return {};
-  }
-}
-
 export function lastSeenMessage(sessionId: string): number | undefined {
-  const id = readSeen()[sessionId];
+  const id = readProgress(SEEN_KEY)?.[sessionId];
   return typeof id === 'number' ? id : undefined;
 }
 
 export function markMessagesSeen(sessionId: string, id: number) {
-  const seen = readSeen();
+  const seen = readProgress(SEEN_KEY) ?? {};
   if ((seen[sessionId] ?? -Infinity) >= id) return;
   delete seen[sessionId];
   seen[sessionId] = id;
   const sessions = Object.keys(seen);
   for (const stale of sessions.slice(0, Math.max(0, sessions.length - MAX_SESSIONS))) delete seen[stale];
-  try {
-    localStorage.setItem(SEEN_KEY, JSON.stringify(seen));
-  } catch {}
+  localStorage.setItem(SEEN_KEY, JSON.stringify(seen));
 }
 
 function turnIds(turn: TimelineTurn): number[] {
@@ -58,6 +48,14 @@ export function turnHolding(turns: TimelineTurn[], id: number | undefined): numb
   return id === undefined ? -1 : turns.findIndex((turn) => turnIds(turn).includes(id));
 }
 
+function initialDivider(sessionId: string, turns: TimelineTurn[]) {
+  try {
+    return { sessionId, unread: firstUnreadMessage(turns, lastSeenMessage(sessionId)), landed: false, failed: false };
+  } catch {
+    return { sessionId, unread: undefined, landed: false, failed: true };
+  }
+}
+
 export function useUnreadDivider(
   sessionId: string,
   transcript: ReturnType<typeof useAgentTranscript>,
@@ -65,9 +63,10 @@ export function useUnreadDivider(
 ) {
   const { atBottomRef, listRef, messagesSessionId, turns } = transcript;
   const loaded = messagesSessionId === sessionId;
-  const [frozen, setFrozen] = useState<{ sessionId: string; unread?: number; landed: boolean } | null>(null);
+  const [frozen, setFrozen] = useState<ReturnType<typeof initialDivider> | null>(null);
+  const [failedWrite, setFailedWrite] = useState<string | null>(null);
   if (loaded && frozen?.sessionId !== sessionId) {
-    setFrozen({ sessionId, unread: firstUnreadMessage(turns, lastSeenMessage(sessionId)), landed: false });
+    setFrozen(initialDivider(sessionId, turns));
   }
   const current = frozen?.sessionId === sessionId ? frozen : null;
   const dividerTurn = turnHolding(turns, current?.unread);
@@ -75,7 +74,13 @@ export function useUnreadDivider(
   useEffect(() => {
     if (!loaded || newest === undefined) return;
     const mark = () => {
-      if (document.visibilityState === 'visible') markMessagesSeen(sessionId, newest);
+      if (document.visibilityState !== 'visible') return;
+      try {
+        markMessagesSeen(sessionId, newest);
+        setFailedWrite(null);
+      } catch {
+        setFailedWrite(sessionId);
+      }
     };
     mark();
     document.addEventListener('visibilitychange', mark);
@@ -93,5 +98,5 @@ export function useUnreadDivider(
     }
     setFrozen({ ...current, landed: true });
   }, [atBottomRef, current, dividerTurn, firstShown, listRef]);
-  return dividerTurn;
+  return { dividerTurn, progressFailed: current?.failed || failedWrite === sessionId };
 }

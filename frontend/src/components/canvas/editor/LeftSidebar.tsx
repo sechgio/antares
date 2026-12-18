@@ -260,6 +260,7 @@ export default memo(function LeftSidebar({
         try {
           handle.releasePointerCapture(event.pointerId);
         } catch {
+          console.warn('No se pudo liberar el puntero del panel.');
         } finally {
           cleanup();
         }

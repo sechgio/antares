@@ -10,25 +10,25 @@ interface LogsViewerProps {
 
 export default function LogsViewer({ rows: externalRows, onRefresh }: LogsViewerProps) {
   const [rows, setRows] = useState<string[][]>(externalRows ?? []);
-  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState<'ready' | 'loading' | 'failed'>('ready');
+  const loading = status === 'loading';
 
   useEffect(() => {
     if (externalRows) setRows(externalRows);
   }, [externalRows]);
 
   const load = useCallback(async (force = false) => {
-    setLoading(true);
+    setStatus('loading');
     try {
       if (onRefresh && force) {
         await onRefresh();
       } else if (!externalRows) {
         const res = await api.autoimgLogsList(force);
-        setRows(res.values || []);
+        setRows(res.values);
       }
+      setStatus('ready');
     } catch {
-      if (!externalRows) setRows([]);
-    } finally {
-      setLoading(false);
+      setStatus('failed');
     }
   }, [externalRows, onRefresh]);
 
@@ -36,8 +36,7 @@ export default function LogsViewer({ rows: externalRows, onRefresh }: LogsViewer
     if (!externalRows) load(false);
   }, [externalRows, load]);
 
-  const first = rows[0];
-  const hasHeader = !!first && String(first[0] || '').trim().toUpperCase() === 'FECHA';
+  const hasHeader = rows[0]?.[0]?.trim().toUpperCase() === 'FECHA';
   const data = [...rows.slice(hasHeader ? 1 : 0)].reverse();
 
   return (
@@ -65,6 +64,7 @@ export default function LogsViewer({ rows: externalRows, onRefresh }: LogsViewer
       />
 
       <div className="flex-1 overflow-y-auto">
+        {status === 'failed' && <p role="alert">No se pudo actualizar el historial. Vuelve a intentarlo.</p>}
         {data.length > 0 ? (
           <div className="divide-y divide-[var(--border-subtle)]">
             {data.map((row, i) => (
@@ -81,7 +81,7 @@ export default function LogsViewer({ rows: externalRows, onRefresh }: LogsViewer
               </div>
             ))}
           </div>
-        ) : !loading ? (
+        ) : status === 'ready' ? (
           <EmptyState
             icon={ScrollText}
             title="Sin registros"

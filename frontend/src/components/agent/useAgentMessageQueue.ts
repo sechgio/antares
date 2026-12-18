@@ -448,9 +448,12 @@ export function useAgentMessageQueue({
     setStopping(true);
     setQueued((q) => q.map((item) => (item.session === sessionId ? { ...item, failed: true } : item)));
     try {
-      await admissions.current.get(sessionId)?.catch(() => {});
-      await agentApi.agentTurnCancel(sessionId);
-      await loadMessages(sessionId);
+      try {
+        await admissions.current.get(sessionId);
+      } finally {
+        await agentApi.agentTurnCancel(sessionId);
+        await loadMessages(sessionId);
+      }
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudo detener el turno'), type: 'error' });
     } finally {

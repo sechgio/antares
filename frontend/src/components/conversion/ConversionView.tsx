@@ -25,6 +25,18 @@ import { isEditableKeyboardTarget } from '../../utils/dom';
 import { useConversionFileRefs } from './useConversionFileRefs';
 import { errorMessage } from '@/utils/errors';
 
+function readConversionHistory(run: HistoryRun) {
+  const files: unknown = JSON.parse(run.files_json);
+  const options: unknown = JSON.parse(run.options_json);
+  if (!Array.isArray(files) || files.some((path) => typeof path !== 'string')) {
+    throw new Error('Lista de archivos inválida');
+  }
+  if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    throw new Error('Opciones de conversión inválidas');
+  }
+  return { files: files as string[], options: options as Record<string, unknown> };
+}
+
 export default function ConversionView({ active = true }: { active?: boolean }) {
   const [files, setFiles] = useState<string[]>([]);
   const [destino, setDestino] = useState('');
@@ -130,18 +142,18 @@ export default function ConversionView({ active = true }: { active?: boolean }) 
   const applyHistoryRun = useCallback((run: HistoryRun) => {
     if (!run || typeof run !== 'object') return;
 
-    defaultsLockedRef.current = true;
     const gen = ++applyHistoryGenRef.current;
 
     void (async () => {
-      let f: string[] = [];
-      let options: Record<string, unknown> = {};
+      let history;
       try {
-        f = JSON.parse(run.files_json || '[]') as string[];
-      } catch {}
-      try {
-        options = JSON.parse(run.options_json || '{}') as Record<string, unknown>;
-      } catch {}
+        history = readConversionHistory(run);
+      } catch {
+        addToast({ type: 'error', message: 'No se pudo leer la conversión guardada. Se mantienen las opciones actuales.' });
+        return;
+      }
+      defaultsLockedRef.current = true;
+      const { files: f, options } = history;
 
       if (gen !== applyHistoryGenRef.current) return;
 
@@ -751,7 +763,14 @@ export default function ConversionView({ active = true }: { active?: boolean }) 
               <ArrowRight className="h-4 w-4 opacity-60" />
             </Button>
           ) : (
-            <Button variant="danger" size="md" className="h-9 px-4" onClick={cancelProcess}>
+            <Button
+              variant="danger"
+              size="md"
+              className="h-9 px-4"
+              onClick={() => cancelProcess().catch(() => {
+                addToast({ message: 'No se pudo confirmar la cancelación de la conversión.', type: 'error' });
+              })}
+            >
               <Square className="h-4 w-4 fill-current" />
               Detener
             </Button>

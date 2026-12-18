@@ -251,6 +251,14 @@ it('el primer pintado añade turnos hasta llenar la vista', async () => {
   }
 });
 
+it('avisa al abrir un chat con marcadores ilegibles y conserva los datos', () => {
+  localStorage.setItem('antares.agent.seen', '{');
+  render(<Transcript sessionId="s9" messages={[{ id: 1, role: 'assistant', content: 'Listo', ts: 1 }]} />);
+  expect(screen.getByRole('alert')).toHaveTextContent('última lectura');
+  expect(localStorage.getItem('antares.agent.seen')).toBe('{');
+  localStorage.removeItem('antares.agent.seen');
+});
+
 it('marca con un separador lo que llegó desde la última visita y no lo mueve con lo que llega después', () => {
   localStorage.clear();
   localStorage.setItem('antares.agent.seen', JSON.stringify({ s9: 2 }));

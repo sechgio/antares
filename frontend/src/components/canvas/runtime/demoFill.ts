@@ -7,6 +7,7 @@ function parseTableFieldKeys(raw: string | undefined): string[] {
     if (!Array.isArray(parsed.fieldKeys)) return [];
     return parsed.fieldKeys.flat().filter((k): k is string => typeof k === 'string' && k.length > 0);
   } catch {
+    console.warn('No se pudieron leer los campos de la muestra.');
     return [];
   }
 }

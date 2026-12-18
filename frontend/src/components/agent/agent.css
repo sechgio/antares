@@ -1615,8 +1615,18 @@ textarea.agent-panel__input {
   outline: 2px solid var(--accent-primary);
   outline-offset: -2px;
 }
+/* @external(pele) Default XY size is 700 x 500 with a 60% height floor. */
+.chat-chart-placeholder,
+.chat-visual [data-chart] > div:empty {
+  width: 100%;
+  aspect-ratio: 7 / 5;
+  min-height: 300px;
+  max-height: 500px;
+}
+.chat-visual [data-mermaid]:empty {
+  height: 60px;
+}
 .agent-panel__skeleton {
-  height: 160px;
   border-radius: var(--radius-xl);
   background: linear-gradient(90deg, var(--bg-input), var(--bg-elevated), var(--bg-input));
   background-size: 200% 100%;

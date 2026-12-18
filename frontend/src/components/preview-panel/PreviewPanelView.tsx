@@ -152,23 +152,25 @@ export default function PreviewPanelView() {
       setAvailableTemplates(templates);
       return templates;
     } catch {
-      return [];
+      addToast({ type: "error", message: "No se pudieron actualizar las plantillas." });
+      return null;
     }
-  }, []);
+  }, [addToast]);
 
   useEffect(() => {
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     loadTemplates().then((templates) => {
-      if (cancelled) return;
-      if (!templates || templates.length === 0) {
-        const timer = setTimeout(() => {
+      if (cancelled || !templates) return;
+      if (templates.length === 0) {
+        timer = setTimeout(() => {
           if (!cancelled) void loadTemplates();
         }, 1500);
-        return () => clearTimeout(timer);
       }
     });
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [backendState, loadTemplates]);
 

@@ -1,5 +1,8 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import ConversionPresets from './ConversionPresets';
+import { ToastProvider } from '../../hooks/useToast';
+import ToastContainer from '../ui/Toast';
 import { mockApi, renderView, takePendingHistoryReexecute } from './conversionViewFixture';
 import type { HistoryRun } from '../history/RunList';
 
@@ -22,7 +25,58 @@ const filenameHistoryRun = (): HistoryRun => ({
   }),
 });
 
+function renderPresets() {
+  return render(
+    <ToastProvider>
+      <ConversionPresets currentConfig={{
+        formato: 'WEBP', calidad: 80, resizeEnabled: false, resizeAncho: '', resizeAlto: '',
+        keepExif: false, usarRename: false, patron: '', secuencia: 1, useFilenameSeq: true, namingMode: 'code_name',
+      }} onLoadConfig={vi.fn()} />
+      <ToastContainer />
+    </ToastProvider>,
+  );
+}
+
 describe('ConversionView history sequence_mode restore', () => {
+  it.each([{ files_json: '{' }, { options_json: '[]' }])('does not run corrupt history (%#)', async (fields) => {
+    takePendingHistoryReexecute.mockReturnValueOnce({ ...filenameHistoryRun(), ...fields });
+    renderView();
+    await waitFor(() => expect(takePendingHistoryReexecute).toHaveBeenCalled());
+    expect(mockApi.preview).not.toHaveBeenCalled();
+    expect(mockApi.startProcess).not.toHaveBeenCalled();
+  });
+
+  it('preserves unreadable presets', () => {
+    const key = 'antares_conversion_presets';
+    localStorage.setItem(key, '[null]');
+    try {
+      expect(renderPresets).toThrow(/configuraciones de conversión/);
+      expect(localStorage.getItem(key)).toBe('[null]');
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+
+  it('keeps the editor open after a failed write so it can be retried', async () => {
+    renderPresets();
+    fireEvent.click(screen.getByRole('button', { name: 'Configuración' }));
+    fireEvent.click(await screen.findByText('+ Guardar actual'));
+    const input = screen.getByPlaceholderText('Nombre del preset...');
+    fireEvent.change(input, { target: { value: 'Prueba' } });
+    const save = screen.getByRole('button', { name: 'Guardar configuración' });
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('quota'); });
+    try {
+      fireEvent.click(save);
+      expect(await screen.findByText(/No se pudieron guardar las configuraciones/)).toBeVisible();
+      expect(input).toHaveValue('Prueba');
+      fireEvent.click(save);
+      expect(localStorage.getItem('antares_conversion_presets')).toContain('Prueba');
+    } finally {
+      write.mockRestore();
+      localStorage.removeItem('antares_conversion_presets');
+    }
+  });
+
   it('re-runs with sequence_mode filename (does not coerce to record)', async () => {
     takePendingHistoryReexecute.mockReturnValueOnce(filenameHistoryRun());
     mockApi.dialogDest.mockResolvedValue({ paths: ['C:\\salida'] });

@@ -9,6 +9,7 @@ import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 import { EMPTY_SIDEBAR_PREFS, parseSidebarPrefs, toggleId, type SidebarPrefs } from './SidebarItemMenu';
 import type { AgentProfileProposal } from './AgentProfileProposalCard';
 import { useThreadReads } from './useThreadReads';
+import { copyToast } from './CopyButton';
 
 const SIDEBAR_KEY = 'antares-agent-sidebar';
 
@@ -82,11 +83,13 @@ export function useAgentSidebar({
           if (res.accepted_proposals) setAcceptedProposals((current) => ({ ...res.accepted_proposals, ...current }));
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) addToast({ message: 'No se pudieron cargar los perfiles de los Bots.', type: 'error' });
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [addToast]);
 
   const botOptions = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
     align: 'end',
@@ -243,7 +246,7 @@ export function useAgentSidebar({
         else delete sections[id];
         return { ...p, sections };
       }),
-    onCopied: () => addToast({ message: 'ID copiado', type: 'success' }),
+    onCopied: (success: boolean) => addToast(copyToast(success, 'ID copiado')),
   });
   return {
     sidebarPrefs,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import ToastContainer from '../../ui/Toast';
 import Sidebar from '../Sidebar';
 import { TAB_DEFINITIONS, type TabId } from '../../../navigation';
 import { ToastProvider } from '../../../hooks/useToast';
@@ -386,6 +387,19 @@ describe('Sidebar', () => {
 
     expect(items).toEqual(['Cuenta', 'Configuración', 'Cerrar sesión']);
     expect(screen.getByRole('menuitem', { name: 'Cuenta' })).toBeDisabled();
+  });
+
+  it('shows a failed sign-out and lets the user retry', async () => {
+    mockSignOut.mockRejectedValueOnce(new Error('No se pudo cerrar la sesión'));
+    render(<ToastProvider><Sidebar activeTab="convert" onTabChange={vi.fn()} /><ToastContainer /></ToastProvider>);
+    const signOut = () => {
+      fireEvent.click(screen.getByTestId('sidebar-account-button'));
+      fireEvent.click(screen.getByTestId('sidebar-signout-button'));
+    };
+    signOut();
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cerrar la sesión');
+    signOut();
+    expect(mockSignOut).toHaveBeenCalledTimes(2);
   });
 
   it('calls signOut from the account menu', () => {

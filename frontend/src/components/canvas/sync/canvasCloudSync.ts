@@ -20,6 +20,7 @@ import {
   recordPendingCanvasDelete,
   clearPendingCanvasDelete,
   pendingCanvasPushes,
+  readCanvasPushQueue,
   recordPendingCanvasPush,
   clearPendingCanvasPush,
 } from './pendingCloudOperations';
@@ -576,11 +577,11 @@ let pushFlushQueued = false;
 let pushFlushPromise: Promise<void> | null = null;
 
 function hydratePendingCanvasPushes(): void {
-  for (const pending of pendingCanvasPushes()) {
+  readCanvasPushQueue()?.forEach((pending) => {
     if (!pending.waitingForConflict && !pendingPushById.has(pending.id)) {
       pendingPushById.set(pending.id, pending);
     }
-  }
+  });
 }
 
 function hasPendingCanvasPush(id: string): boolean {
@@ -908,7 +909,9 @@ const PUSH_RETRY_BASE_MS = 5_000;
 const PUSH_RETRY_MAX_DELAY_MS = 120_000;
 const pushRetry = new TimerScheduler(() => {
   if (pendingPushById.size === 0 && pendingCanvasDeletes().length === 0) return;
-  void flushPendingPushes().catch(() => {});
+  void flushPendingPushes().catch(() => {
+    reportFrontendError({ kind: 'sync_error', view: 'canvas.push', name: 'PushRetryFailed' });
+  });
 });
 
 function schedulePendingPushRetry(): void {
@@ -973,19 +976,24 @@ function flushPendingPushes(): Promise<void> {
     const hasPendingDeletes = pendingCanvasDeletes().length > 0;
     if (hasPendingDeletes) schedulePendingPushRetry();
     else pushRetry.reset();
-    notifyPushHealth(hasPendingDeletes || pendingCanvasPushes().some((item) => item.waitingForConflict));
+    notifyPushHealth(hasPendingDeletes || hasBlockedPushes());
   });
   pushFlushPromise = flush;
   opChain = flush.catch(() => {});
   return flush.then(() => undefined);
 }
 
-export function queueCanvasCloudPush(
+function hasBlockedPushes() {
+  const queue = readCanvasPushQueue();
+  return !queue || queue.some((item) => item.waitingForConflict);
+}
+
+export async function queueCanvasCloudPush(
   doc: CanvasDocument,
   options?: { forceResurrect?: boolean },
 ): Promise<void> {
-  pendingPushById.set(doc.id, { id: doc.id, doc, options });
   recordPendingCanvasPush({ id: doc.id, options });
+  pendingPushById.set(doc.id, { id: doc.id, doc, options });
   return flushPendingPushes();
 }
 

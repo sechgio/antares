@@ -167,6 +167,7 @@ it('muestra un marcador mientras el bloque se transmite y el código si queda ab
   const { container, rerender } = render(<MessageMarkdown text={chart.slice(0, -3)} streaming />);
 
   expect(screen.getByRole('status')).toHaveTextContent('Generando gráfico…');
+  expect(container.querySelector('.chat-chart-placeholder')).toBeInTheDocument();
   expect(container.querySelector('pre')).toBeNull();
 
   rerender(<MessageMarkdown text={chart.slice(0, -3)} />);

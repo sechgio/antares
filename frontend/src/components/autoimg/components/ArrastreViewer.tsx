@@ -3,7 +3,6 @@ import { ClipboardList, Loader2 } from 'lucide-react';
 import { api } from '../../../api';
 import type { ArrastreEntry } from '../types';
 import { ActionButton, EmptyState, PanelHeader, PanelShell } from './shared';
-import { errorMessage } from '@/utils/errors';
 
 interface ArrastreViewerProps {
   entries?: ArrastreEntry[];
@@ -12,16 +11,15 @@ interface ArrastreViewerProps {
 
 export default function ArrastreViewer({ entries: externalEntries, onRefresh }: ArrastreViewerProps) {
   const [entries, setEntries] = useState<ArrastreEntry[]>(externalEntries ?? []);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [status, setStatus] = useState<'ready' | 'loading' | 'failed'>('ready');
+  const loading = status === 'loading';
 
   useEffect(() => {
     if (externalEntries) setEntries(externalEntries);
   }, [externalEntries]);
 
   const load = useCallback(async (force = false) => {
-    setLoading(true);
-    setError('');
+    setStatus('loading');
     try {
       if (onRefresh && force) {
         await onRefresh();
@@ -29,11 +27,9 @@ export default function ArrastreViewer({ entries: externalEntries, onRefresh }: 
         const res = await api.autoimgArrastreList(force);
         setEntries(res.entries);
       }
-    } catch (e) {
-      if (!externalEntries) setEntries([]);
-      setError(errorMessage(e, 'Error al cargar BD_ARRASTRE'));
-    } finally {
-      setLoading(false);
+      setStatus('ready');
+    } catch {
+      setStatus('failed');
     }
   }, [externalEntries, onRefresh]);
 
@@ -66,6 +62,7 @@ export default function ArrastreViewer({ entries: externalEntries, onRefresh }: 
       />
 
       <div className="flex-1 overflow-auto">
+        {status === 'failed' && <p role="alert">No se pudo actualizar BD_ARRASTRE. Vuelve a intentarlo.</p>}
         {entries.length > 0 ? (
           <table className="w-full min-w-[640px] text-left text-sm">
             <thead className="sticky top-0 border-b border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--bg-base)_95%,transparent)] backdrop-blur-sm">
@@ -101,11 +98,11 @@ export default function ArrastreViewer({ entries: externalEntries, onRefresh }: 
               ))}
             </tbody>
           </table>
-        ) : !loading ? (
+        ) : status === 'ready' ? (
           <EmptyState
             icon={ClipboardList}
             title="Sin casos de arrastre"
-            description={error || 'Los registros manuales de BD_ARRASTRE aparecerán aquí.'}
+            description="Los registros manuales de BD_ARRASTRE aparecerán aquí."
           />
         ) : null}
       </div>

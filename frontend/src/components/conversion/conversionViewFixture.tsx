@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, vi } from 'vitest';
 import { ToastProvider } from '../../hooks/useToast';
+import ToastContainer from '../ui/Toast';
 import { DialogProvider } from '../../hooks/useDialog';
 import type { HistoryRun } from '../history/RunList';
 import ConversionView from './ConversionView';
@@ -55,6 +56,7 @@ export function renderView() {
     <DialogProvider>
       <ToastProvider>
         <ConversionView />
+        <ToastContainer />
       </ToastProvider>
     </DialogProvider>,
   );

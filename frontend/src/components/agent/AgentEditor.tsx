@@ -93,7 +93,9 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
 
   useEffect(() => {
     let cancelled = false;
-    agentApi.agentToolsList().then((res) => { if (!cancelled) setTools(res.tools); }).catch(() => {});
+    agentApi.agentToolsList().then((res) => { if (!cancelled) setTools(res.tools); }).catch(() => {
+      if (!cancelled) addToast({ message: 'No se pudieron cargar las herramientas del agente.', type: 'error' });
+    });
     return () => { cancelled = true; };
   }, []);
 

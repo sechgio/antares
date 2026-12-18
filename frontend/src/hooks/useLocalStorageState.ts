@@ -14,7 +14,7 @@ export function useLocalStorageState<T>(
       const raw = localStorage.getItem(key);
       return raw === null ? fallback : parse(raw);
     } catch {
-      return fallback;
+      throw new Error('No se pudo leer la configuración local. Se conserva la copia original.');
     }
   });
   const serializeRef = useRef(serialize);
@@ -29,6 +29,7 @@ export function useLocalStorageState<T>(
         localStorage.setItem(key, serialized);
       }
     } catch {
+      throw new Error('No se pudo guardar la configuración local. Comprueba el espacio disponible.');
     }
   }, [key, value]);
 

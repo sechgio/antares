@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../../utils/notifyFailure';
 import { useSyncExternalStore } from 'react';
 
 export interface Station {
@@ -219,13 +220,14 @@ export function createNamespacedStorage(prefix: string): NamespacedStorage {
         const raw = window.localStorage.getItem(`${prefix}.${key}`);
         return raw === null ? fallback : (JSON.parse(raw) as T);
       } catch {
+        console.warn('No se pudo leer la configuración de la radio.');
         return fallback;
       }
     },
     set(key: string, value: unknown) {
       try {
         window.localStorage.setItem(`${prefix}.${key}`, JSON.stringify(value));
-      } catch {}
+      } catch { notifyFailure('No se pudo guardar la configuración de la radio.'); }
     },
   };
 }

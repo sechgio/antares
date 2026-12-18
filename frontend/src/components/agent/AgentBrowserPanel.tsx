@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -134,6 +134,9 @@ export default function AgentBrowserPanel({
 }) {
   const { addToast } = useToast();
   const { confirm } = useDialog();
+  const reportFailure = useCallback((active: boolean, message: string) => {
+    if (active) addToast({ type: 'error', message });
+  }, [addToast]);
   const [state, setState] = useState<AgentBrowserState>(EMPTY);
   const [address, setAddress] = useState('');
   const [editing, setEditing] = useState(false);
@@ -183,7 +186,7 @@ export default function AgentBrowserPanel({
       .then((next) => {
         if (alive) setState(next);
       })
-      .catch(() => {});
+      .catch(() => reportFailure(alive, 'No se pudo consultar el estado del navegador.'));
     const stop = onNotify((method, params) => {
       if (method === 'agent.browser' && params && typeof params === 'object') setState(params as AgentBrowserState);
     });
@@ -191,7 +194,7 @@ export default function AgentBrowserPanel({
       alive = false;
       stop();
     };
-  }, []);
+  }, [reportFailure]);
 
   useEffect(() => {
     if (!editing) setAddress(state.url);
@@ -207,11 +210,11 @@ export default function AgentBrowserPanel({
       .then((next) => {
         if (alive) setEngines(next.available);
       })
-      .catch(() => {});
+      .catch(() => reportFailure(alive, 'No se pudieron consultar los navegadores disponibles.'));
     return () => {
       alive = false;
     };
-  }, [menu.isOpen]);
+  }, [menu.isOpen, reportFailure]);
 
   const chooseEngine = async (engine: string) => {
     menu.close();

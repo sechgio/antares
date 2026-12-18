@@ -1,7 +1,7 @@
 import { useMemo, useRef, type RefObject } from 'react';
 import { ChevronRight, RotateCcw } from 'lucide-react';
 import Button from '../ui/Button';
-import { TablePanel } from './PanelRenderer';
+import { TablePanel } from './TablePanel';
 import { DashboardChartCard } from './OpenUiDashboardTiles';
 import {
   dashboardSnapshot,

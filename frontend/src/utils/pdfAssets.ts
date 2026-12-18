@@ -72,6 +72,7 @@ export function getElectronFilePath(file: File): string | null {
     const fromApi = window.electronAPI?.getPathForFile?.(file);
     if (typeof fromApi === 'string' && fromApi.trim()) return fromApi.trim();
   } catch {
+    console.warn('No se pudo obtener la ruta de Electron para el archivo.');
   }
   const maybePath = (file as File & { path?: unknown }).path;
   return typeof maybePath === 'string' && maybePath.trim() ? maybePath : null;

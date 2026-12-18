@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "test": "node node_modules/vitest/vitest.mjs run",
     "test:static": "node node_modules/vitest/vitest.mjs run --config vitest.static.config.ts",
-    "test:all": "node node_modules/vitest/vitest.mjs run && bun run test:static",
+    "test:all": "bun run test -- --shard=1/4 && bun run test -- --shard=2/4 && bun run test -- --shard=3/4 && bun run test -- --shard=4/4 && bun run test:static",
     "test:coverage": "node node_modules/vitest/vitest.mjs run --coverage"
   },
   "engines": {

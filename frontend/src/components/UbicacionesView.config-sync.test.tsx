@@ -2,6 +2,21 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AntaresAPIError } from '../api/core';
 
+import { migratePlaintextApiKeys } from './ubicaciones/useUbicacionesApiKeys';
+import { LS_API_KEYS } from './ubicaciones/ubicacionesTypes';
+
+it('retains legacy keys until encrypted storage confirms the migration', async () => {
+  const original = JSON.stringify({ google: 'fixture' });
+  localStorage.setItem(LS_API_KEYS, original);
+  mockKeysSet.mockRejectedValueOnce(new Error('storage'));
+  await expect(migratePlaintextApiKeys()).rejects.toThrow();
+  expect(localStorage.getItem(LS_API_KEYS)).toBe(original);
+  const confirmed = { keys: {}, configured: { google: true }, storage_confidential: true };
+  mockKeysSet.mockResolvedValueOnce(confirmed);
+  await migratePlaintextApiKeys();
+  expect(localStorage.getItem(LS_API_KEYS)).toBeNull();
+});
+
 const previewPayloads: Record<string, unknown>[] = [];
 const generatePayloads: Record<string, unknown>[] = [];
 

@@ -152,6 +152,7 @@ export default function PdfPagePreview({
         try {
           await pdf.destroy();
         } catch {
+          console.warn('No se pudo cerrar la página PDF.');
         }
       }
     }

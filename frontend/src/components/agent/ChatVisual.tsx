@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../utils/notifyFailure';
 import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, Copy, Image as ImageIcon, Maximize2, X } from 'lucide-react';
 import { DialogSurface } from '../ui/Dialog';
@@ -75,18 +76,22 @@ function ChatVisual({ lang, source, fallback }: { lang: string; source: string; 
   const title =
     spec?.title ||
     (lang === 'html' ? 'Interfaz' : lang === 'svg' ? 'Ilustración' : lang === 'mermaid' ? mermaidTitle(source) : 'Gráfico');
+  async function writeSource(text: string) {
+    await navigator.clipboard.writeText(text);
+  }
   const copy = () => {
-    void navigator.clipboard
-      ?.writeText(source)
+    void writeSource(source)
       .then(() => {
         setCopied(true);
         window.setTimeout(() => setCopied(false), 1500);
       })
-      .catch(() => {});
+      .catch(() => notifyFailure('No se pudo copiar el código.'));
   };
   const copyImage = () => {
     const node = view.current;
-    if (!node || typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) return;
+    if (!node || typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
+      return notifyFailure('No se puede copiar la imagen al portapapeles.');
+    }
     const backgroundColor = getComputedStyle(node.closest('section') ?? node).backgroundColor;
     void import('html-to-image')
       .then(({ toBlob }) =>
@@ -104,7 +109,7 @@ function ChatVisual({ lang, source, fallback }: { lang: string; source: string; 
         setImaged(true);
         window.setTimeout(() => setImaged(false), 1500);
       })
-      .catch(() => {});
+      .catch(() => notifyFailure('No se pudo copiar la imagen.'));
   };
   const body = spec ? (
     <PeleChart spec={spec} />

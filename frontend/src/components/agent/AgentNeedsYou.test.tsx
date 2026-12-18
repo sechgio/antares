@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { agentApi, type AgentInboxItem } from '../../api/agentApi';
 import { AgentNeedsYou, AgentSuggestions, useAgentInbox } from './AgentNeedsYou';
+import { onFailure } from '../../utils/notifyFailure';
 
 const listeners = new Set<(method: string, params: unknown) => void>();
 beforeEach(() => {
@@ -12,6 +13,15 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.restoreAllMocks());
+
+it('avisa si falla la bandeja y borra el aviso al recuperar la conexión', async () => {
+  vi.spyOn(agentApi, 'agentInboxList').mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({ needs_you: [], suggestions: [] });
+  const { result } = renderHook(useAgentInbox);
+  await waitFor(() => expect(result.current.inboxError).toMatch(/bandeja/));
+  await act(() => result.current.refresh());
+  expect(result.current.inboxError).toBeNull();
+});
 
 function Conversation({ onOpen }: { onOpen: (id: string, target?: AgentInboxItem['target']) => void }) {
   const { needs_you, suggestions, dismiss } = useAgentInbox();
@@ -40,6 +50,24 @@ it('abre el chat cuando la decisión no tiene enlace preciso y permite descartar
   fireEvent.click(screen.getByRole('button', { name: 'Descartar' }));
   expect(dismiss).toHaveBeenCalledWith('s1');
   expect(screen.queryByText('Quitar un clic')).not.toBeInTheDocument();
+});
+
+it('avisa y restaura la propuesta si el descarte falla', async () => {
+  vi.spyOn(agentApi, 'agentInboxList').mockResolvedValue({
+    needs_you: [],
+    suggestions: [{ id: 's1', title: 'Revisar', why: 'Pendiente', ask: '¿Revisar?' }],
+  });
+  vi.spyOn(agentApi, 'agentSuggestionDismiss').mockRejectedValue(new Error('offline'));
+  const notice = vi.fn();
+  const unsubscribe = onFailure(notice);
+  try {
+    render(<Conversation onOpen={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Descartar' }));
+    await waitFor(() => expect(notice).toHaveBeenCalledWith(expect.stringMatching(/descartar/)));
+    expect(await screen.findByRole('button', { name: 'Descartar' })).toBeEnabled();
+  } finally {
+    unsubscribe();
+  }
 });
 
 it('incorpora y retira una decisión en la misma vista, con su destino exacto', async () => {

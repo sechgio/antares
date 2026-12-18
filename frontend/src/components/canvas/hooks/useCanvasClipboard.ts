@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../../utils/notifyFailure';
 import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 
 import {
@@ -92,6 +93,7 @@ export function useCanvasClipboard({
         setClipboard(parsed);
         applyPasteLayers(parsed, offsetMm);
       } catch {
+        notifyFailure('No se pudieron pegar las capas desde el portapapeles.');
       }
     },
     [applyPasteLayers, clipboard],

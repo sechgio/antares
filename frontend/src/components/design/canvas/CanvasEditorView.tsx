@@ -42,7 +42,7 @@ export default function CanvasEditorView({ canvas, remote, leading, onSaved, onE
       },
       status: setStatus,
       confirmRemoveBoard: (name) => confirmRemoveBoard(confirmRef.current, name),
-      view: (selection) => void api.designCanvasView(canvas.id, selection).catch(() => undefined),
+      view: (selection) => void api.designCanvasView(canvas.id, selection).catch(() => setStatus('No guardado: posición del lienzo')),
       ...(canAsk
         ? {
             ask: (board: string, path: string, label: string, text: string) =>

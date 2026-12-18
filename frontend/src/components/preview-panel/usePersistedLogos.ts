@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  clearPersistedLogo,
   compressLogoForStorage,
   loadPersistedLogo,
   savePersistedLogo,
@@ -16,22 +15,15 @@ export function usePersistedLogos(onError: (message: string) => void) {
   onErrorRef.current = onError;
 
   useEffect(() => {
-    const l = loadPersistedLogo(LOGO_LEFT_KEY);
-    if (l) setLogoLeft(l.dataUrl);
-    const r = loadPersistedLogo(LOGO_RIGHT_KEY);
-    if (r) setLogoRight(r.dataUrl);
+    for (const [key, setLogo] of [[LOGO_LEFT_KEY, setLogoLeft], [LOGO_RIGHT_KEY, setLogoRight]] as const) {
+      try {
+        const logo = loadPersistedLogo(key);
+        if (logo) setLogo(logo.dataUrl);
+      } catch {
+        onErrorRef.current("No se pudo leer el logo guardado. Se conserva el original.");
+      }
+    }
   }, []);
-
-  useEffect(() => {
-    const failed: string[] = [];
-    if (logoLeft) {
-      if (!savePersistedLogo(LOGO_LEFT_KEY, logoLeft, "logo-left")) failed.push("izquierdo");
-    } else clearPersistedLogo(LOGO_LEFT_KEY);
-    if (logoRight) {
-      if (!savePersistedLogo(LOGO_RIGHT_KEY, logoRight, "logo-right")) failed.push("derecho");
-    } else clearPersistedLogo(LOGO_RIGHT_KEY);
-    if (failed.length > 0) onErrorRef.current(`No se pudo guardar el logo ${failed.join(" y ")} (almacenamiento lleno)`);
-  }, [logoLeft, logoRight]);
 
   const handleLogoUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -41,8 +33,15 @@ export function usePersistedLogos(onError: (message: string) => void) {
     if (!file) return;
     try {
       const result = await compressLogoForStorage(file);
-      if (side === "left") setLogoLeft(result);
-      else setLogoRight(result);
+      const { key, setLogo } = {
+        left: { key: LOGO_LEFT_KEY, setLogo: setLogoLeft },
+        right: { key: LOGO_RIGHT_KEY, setLogo: setLogoRight },
+      }[side];
+      if (!savePersistedLogo(key, result, `logo-${side}`)) {
+        onError("No se pudo guardar el logo seleccionado.");
+        return;
+      }
+      setLogo(result);
     } catch {
       onError("No se pudo cargar el logo seleccionado");
     }

@@ -91,6 +91,7 @@ async function hydrateManifestAssets(
       if (imageBytes > limits.maxImageBytesTotal) return null;
       chunks.set(ref, asset.chunk);
     } catch {
+      console.warn('Falta un recurso del proyecto PDF. Se intentará la importación visual.');
       return null;
     }
   }
@@ -113,6 +114,7 @@ async function hydrateManifestAssets(
       hydratedValues.set(layer.value, registered.url);
       hydratedLayers.push({ ...layer, value: registered.url });
     } catch {
+      console.warn('No se pudo restaurar una capa del PDF. Se intentará la importación visual.');
       return null;
     }
   }

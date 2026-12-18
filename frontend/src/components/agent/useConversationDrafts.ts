@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AgentAttachment, AgentSession, AgentSkill } from '../../api/agentApi';
+import type { useToast } from '../../hooks/useToast';
 
 type Draft = {
   text: string;
@@ -15,19 +16,33 @@ function storedText(id: string) {
   try {
     return localStorage.getItem(storageKey(id)) ?? '';
   } catch {
-    return '';
+    throw new Error('No se pudo recuperar el borrador de la conversación.');
   }
 }
 
-function storeText(id: string, text: string) {
-  try {
-    if (text) localStorage.setItem(storageKey(id), text);
-    else localStorage.removeItem(storageKey(id));
-  } catch {
+export function useConversationDrafts(
+  sessionId: string,
+  sessions: AgentSession[],
+  addToast: ReturnType<typeof useToast>['addToast'],
+) {
+  const failedWrites = useRef(new Set<string>());
+  function reportWriteFailure(id: string, text: string) {
+    const operation = text ? 'guardar' : 'eliminar';
+    const failure = `${id}:${operation}`;
+    if (failedWrites.current.has(failure)) return;
+    failedWrites.current.add(failure);
+    addToast({ message: `No se pudo ${operation} el borrador local del chat.`, type: 'error' });
   }
-}
-
-export function useConversationDrafts(sessionId: string, sessions: AgentSession[]) {
+  function storeText(id: string, text: string) {
+    try {
+      if (text) localStorage.setItem(storageKey(id), text);
+      else localStorage.removeItem(storageKey(id));
+      failedWrites.current.delete(`${id}:guardar`);
+      failedWrites.current.delete(`${id}:eliminar`);
+    } catch {
+      reportWriteFailure(id, text);
+    }
+  }
   const drafts = useRef(new Map<string, Draft>());
   const privateSessions = useRef(new Set<string>());
   const removed = useRef(new Set<string>());

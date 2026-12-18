@@ -141,23 +141,20 @@ describe('useProcessRunner', () => {
     expect(result.current.running).toBe(false);
   });
 
-  it('no propaga el fallo de cancelación y resincroniza con pollStatus', async () => {
-    mockApi.cancelProcess.mockRejectedValue(new Error('IPC timeout'));
+  it('propaga los fallos de cancelación y resincroniza también tras reintentar', async () => {
+    mockApi.cancelProcess.mockRejectedValueOnce(new Error('IPC timeout')).mockResolvedValueOnce({ cancelled: false });
 
     const { result } = renderHook(() => useProcessRunner());
     await act(async () => Promise.resolve());
 
-    let rejected = false;
+    mockApi.getStatus.mockClear();
     await act(async () => {
-      try {
-        await result.current.cancelProcess();
-      } catch {
-        rejected = true;
-      }
+      await expect(result.current.cancelProcess()).rejects.toThrow('IPC timeout');
+      await expect(result.current.cancelProcess()).rejects.toThrow('no confirmó');
+      await result.current.cancelProcess();
     });
 
-    expect(rejected).toBe(false);
-    expect(mockApi.getStatus).toHaveBeenCalled();
+    expect(mockApi.getStatus).toHaveBeenCalledTimes(3);
     expect(result.current.pollError).toBeNull();
   });
 

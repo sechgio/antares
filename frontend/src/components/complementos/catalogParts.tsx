@@ -112,31 +112,36 @@ export function ChipRow({ label, children }: { label: string; children: ReactNod
   );
 }
 
-export function RowSkeletons({
-  label,
-  count = 8,
-  heading = false,
-}: {
+export function RowSkeletons({ label, groups, skills = false }: {
   label: string;
-  count?: number;
-  heading?: boolean;
+  groups: { count: number; heading: boolean; action?: boolean }[];
+  skills?: boolean;
 }) {
   return (
-    <div aria-label={label} className="loading-reveal mt-4">
-      {heading && (
-        <div className="mb-1.5 flex h-6 items-center">
-          <div className="h-3.5 w-24 animate-pulse rounded bg-[var(--bg-input)]" />
-        </div>
-      )}
-      <div className={CATALOG_GRID}>
-        {Array.from({ length: count }, (_, i) => (
-          <div key={i} className="flex items-center gap-3.5 py-1.5">
-            <div className="size-10 shrink-0 animate-pulse rounded-xl bg-[var(--bg-input)]" />
-            <div className="h-3.5 w-28 animate-pulse rounded bg-[var(--bg-input)]" />
-            <div className="ml-auto h-8 w-[104px] animate-pulse rounded-full bg-[var(--bg-input)]" />
+    <div aria-label={label} aria-busy="true" className="loading-reveal mt-4 space-y-4">
+      {groups.map(({ count, heading, action }, index) => (
+        <div key={index} aria-hidden="true">
+          {heading && (
+            <SectionHeading>
+              <span className="h-[1lh] w-24 animate-pulse rounded bg-[var(--bg-input)]" />
+            </SectionHeading>
+          )}
+          <div className={CATALOG_GRID}>
+            {Array.from({ length: count }, (_, i) => (
+              <div key={i} className={`${CATALOG_ROW} animate-pulse ${skills ? 'w-full' : ''}`}>
+                <div className="size-10 shrink-0 rounded-xl bg-[var(--bg-input)]" />
+                <div className="min-w-0 flex-1">
+                  <div className="h-[1lh] w-2/3 rounded bg-[var(--bg-input)] text-base leading-snug" />
+                  <div className="mt-0.5 h-[1lh] rounded bg-[var(--bg-input)] text-xs" />
+                </div>
+                {skills && !action
+                  ? <div className="h-[1lh] w-[104px] shrink-0 rounded bg-[var(--bg-input)] text-xs" />
+                  : <div className={`${CATALOG_PILL} bg-[var(--bg-input)]`} />}
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        </div>
+      ))}
     </div>
   );
 }

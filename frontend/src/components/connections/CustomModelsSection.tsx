@@ -268,7 +268,9 @@ function CustomModelEditor({
     let cancelled = false;
     void aiProvidersApi.aiProviderStatus(editing.id)
       .then((res) => { if (!cancelled) setLiveModels(res.provider.models ?? []); })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled) setForm((current) => ({ ...current, error: 'No se pudieron consultar los modelos del proveedor.' }));
+      });
     return () => { cancelled = true; };
   }, [editing]);
 

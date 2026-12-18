@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 
 vi.mock('html-to-image', () => ({ toBlob: vi.fn(async () => new Blob(['png'], { type: 'image/png' })) }));
@@ -339,6 +339,35 @@ it('muestra cada fila como tarjeta cuando la tabla no cabe, sin scroll lateral',
   expect(screen.getByText('Saldo').nextElementSibling).toHaveTextContent('129,397.20');
   scroll.mockRestore();
   client.mockRestore();
+});
+
+it('vuelve de tarjetas a tabla sin perder celdas vacías ni enlaces', () => {
+  let resize: () => void;
+  vi.stubGlobal('ResizeObserver', class implements ResizeObserver {
+    constructor(callback: ResizeObserverCallback) { resize = () => callback([], this); }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  const content = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(700);
+  const region = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+  try {
+    const text = '| Zona | Parte | Importe |\n|---|---|---|\n| Norte | [Abrir](https://example.com) |\n| Sur | En curso | 20 |';
+    render(<MessageMarkdown text={text} />);
+    expect(screen.getAllByRole('cell')[2]).toBeEmptyDOMElement();
+    region.mockReturnValue(600);
+    act(() => resize());
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByText('—')).toBeInTheDocument();
+    region.mockReturnValue(700);
+    act(() => resize());
+    expect(screen.getAllByRole('cell')[2]).toBeEmptyDOMElement();
+    expect(screen.getByRole('link', { name: 'Abrir' })).toHaveAttribute('href', 'https://example.com/');
+  } finally {
+    content.mockRestore();
+    region.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });
 
 it('no alterna entre tabla y lista mientras llega una tabla de enlaces', () => {

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from '../App';
 import { findSidebarTab } from './sidebarNav';
-import { registerCanvasFlushOwner } from '../utils/ackCanvasFlush';
+import { acknowledgeCanvasFlush, registerCanvasFlushOwner } from '../utils/ackCanvasFlush';
 
 const { mockSupabase } = vi.hoisted(() => {
   const empty = { data: [] as unknown[], error: null };
@@ -56,56 +56,58 @@ vi.mock('../auth/AuthContext', () => ({
   }),
 }));
 
-describe('App Canvas keep-alive', () => {
-  it('acknowledges quit flush when Canvas has never been mounted', async () => {
-    const previousApi = window.electronAPI;
-    const listeners: Array<(method: string, params: unknown) => void | Promise<void>> = [];
-    const canvasFlushAck = vi.fn(async () => ({ ok: true }));
-    window.electronAPI = {
-      ...previousApi!,
-      onNotify: (callback) => {
-        listeners.push(callback);
-        return () => {};
-      },
-      canvasFlushAck,
-    };
+async function requestQuitFlush() {
+  const previousApi = window.electronAPI;
+  const listeners = new Set<(method: string, params: unknown) => void | Promise<void>>();
+  const canvasFlushAck = vi.fn(async () => ({ ok: true }));
+  window.electronAPI = {
+    ...previousApi!,
+    onNotify: (callback) => {
+      listeners.add(callback);
+      return () => { listeners.delete(callback); };
+    },
+    canvasFlushAck,
+  };
 
+  try {
+    const { unmount } = render(<App />);
+    expect(listeners.size).toBeGreaterThan(0);
+    await act(async () => {
+      await Promise.all([...listeners].map((notify) => notify('app.flush-canvas-before-quit', {})));
+    });
+    unmount();
+    expect(listeners.size).toBe(0);
+    return canvasFlushAck;
+  } finally {
+    window.electronAPI = previousApi;
+  }
+}
+
+describe('App Canvas keep-alive', () => {
+  it('rejects a missing or refused acknowledgement', async () => {
+    const previous = window.electronAPI;
     try {
-      render(<App />);
-      await waitFor(() => expect(listeners.length).toBeGreaterThan(0));
-      await act(async () => {
-        for (const cb of listeners) await cb('app.flush-canvas-before-quit', {});
-      });
-      expect(canvasFlushAck).toHaveBeenCalledTimes(1);
+      window.electronAPI = { ...previous!, canvasFlushAck: undefined };
+      await expect(acknowledgeCanvasFlush(true)).rejects.toThrow('no aceptó');
+      window.electronAPI.canvasFlushAck = async () => ({ ok: false });
+      await expect(acknowledgeCanvasFlush(true)).rejects.toThrow('no aceptó');
+      window.electronAPI.canvasFlushAck = async () => ({ ok: true });
+      await expect(acknowledgeCanvasFlush(false)).resolves.toBeUndefined();
     } finally {
-      window.electronAPI = previousApi;
+      window.electronAPI = previous;
     }
   });
 
-  it('leaves the quit flush ack to Canvas while it owns the flush', async () => {
-    const previousApi = window.electronAPI;
-    const listeners: Array<(method: string, params: unknown) => void | Promise<void>> = [];
-    const canvasFlushAck = vi.fn(async () => ({ ok: true }));
-    window.electronAPI = {
-      ...previousApi!,
-      onNotify: (callback) => {
-        listeners.push(callback);
-        return () => {};
-      },
-      canvasFlushAck,
-    };
-    const release = registerCanvasFlushOwner();
+  it('acknowledges quit flush when Canvas has never been mounted', async () => {
+    expect(await requestQuitFlush()).toHaveBeenCalledTimes(1);
+  });
 
+  it('leaves the quit flush ack to Canvas while it owns the flush', async () => {
+    const release = registerCanvasFlushOwner();
     try {
-      render(<App />);
-      await waitFor(() => expect(listeners.length).toBeGreaterThan(0));
-      await act(async () => {
-        for (const cb of listeners) await cb('app.flush-canvas-before-quit', {});
-      });
-      expect(canvasFlushAck).not.toHaveBeenCalled();
+      expect(await requestQuitFlush()).not.toHaveBeenCalled();
     } finally {
       release();
-      window.electronAPI = previousApi;
     }
   });
 

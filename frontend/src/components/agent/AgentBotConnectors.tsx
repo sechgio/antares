@@ -86,25 +86,20 @@ export default function AgentBotConnectors({
   onProfileSaved: (profile: AgentProfile) => void;
 }) {
   const { addToast } = useToast();
-  const [connectors, setConnectors] = useState<Connector[] | null>(null);
+  const [connectors, setConnectors] = useState<Connector[] | 'failed' | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [providers, servers, tools] = await Promise.all([
-      connectionsApi
-        .connectionsProviders()
-        .then((res) => res.providers)
-        .catch(() => []),
-      mcpApi
-        .mcpServersList()
-        .then((res) => res.servers)
-        .catch(() => []),
-      agentApi
-        .agentToolsList()
-        .then((res) => res.tools)
-        .catch(() => []),
-    ]);
-    setConnectors(botConnectors(providers, servers, tools));
+    try {
+      const [{ providers }, { servers }, { tools }] = await Promise.all([
+        connectionsApi.connectionsProviders(),
+        mcpApi.mcpServersList(),
+        agentApi.agentToolsList(),
+      ]);
+      setConnectors(botConnectors(providers, servers, tools));
+    } catch {
+      setConnectors('failed');
+    }
   }, []);
 
   useEffect(() => {
@@ -133,6 +128,14 @@ export default function AgentBotConnectors({
     }
   };
 
+  if (connectors === 'failed') {
+    return (
+      <p role="alert" className="px-2 py-1 text-sm">
+        No se pudieron consultar los conectores.{' '}
+        <button type="button" className="underline" onClick={() => void load()}>Reintentar</button>
+      </p>
+    );
+  }
   if (connectors === null)
     return (
       <p role="status" className="px-2 py-1 text-sm text-[var(--text-muted)]">

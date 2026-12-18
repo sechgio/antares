@@ -1,37 +1,41 @@
+import { t } from '../../../i18n';
+import '../../../auth/login.css';
+
+const line = 'h-[1lh] animate-pulse rounded bg-[var(--at-pill-bg)]';
+
 export default function EspaciosAuthSkeleton() {
   return (
-    <div
-      className="loading-reveal flex h-full min-h-0 overflow-hidden"
-      aria-busy="true"
-      aria-label="Cargando sesión"
-    >
-      <aside className="flex w-56 shrink-0 flex-col gap-3 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
-        <div className="h-4 w-24 animate-pulse rounded-sm bg-[var(--bg-elevated)]" />
-        <div className="h-8 w-full animate-pulse rounded-lg bg-[var(--bg-elevated)]" />
-        <div className="mt-2 flex flex-col gap-2">
-          {Array.from({ length: 5 }, (_, i) => (
-            <div key={i} className="h-7 w-full animate-pulse rounded-md bg-[var(--bg-elevated)]" />
-          ))}
+    <div className="at-login loading-reveal" aria-busy="true" aria-label="Cargando sesión">
+      <div className="at-nav" aria-hidden="true">
+        <div className="at-nav__brand">
+          <div className="at-nav__brand-mark rounded bg-[var(--at-pill-bg)]" />
+          <span className="at-nav__brand-name"><span className={`${line} w-14`} /></span>
         </div>
-      </aside>
-      <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="h-5 w-40 animate-pulse rounded-sm bg-[var(--bg-elevated)]" />
-          <div className="h-8 w-28 animate-pulse rounded-lg bg-[var(--bg-elevated)]" />
+        <div className="at-mode-toggle">
+          <div className="w-[120px] py-[5px] text-xs"><div className={line} /></div>
         </div>
-        <div className="flex gap-2">
-          {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="h-8 w-20 animate-pulse rounded-md bg-[var(--bg-elevated)]" />
-          ))}
+      </div>
+      <div className="at-access" aria-hidden="true">
+        <div className="at-access__card">
+          <div className="at-access__header">
+            <div className="at-access__title"><div className={`${line} mx-auto w-1/2`} /></div>
+            <div className="at-access__subtitle">
+              <span className="inline-block animate-pulse rounded bg-[var(--at-pill-bg)] text-transparent">{t('auth.continueMessage')}</span>
+            </div>
+          </div>
+          <div className="at-form">
+            {['w-32', 'w-20'].map((width) => (
+              <div className="at-field" key={width}>
+                <div className={`${line} ${width} text-sm leading-normal`} />
+                <div className="at-field__control animate-pulse" />
+              </div>
+            ))}
+            <div className="at-submit animate-pulse opacity-20" />
+          </div>
         </div>
-        <div className="mt-2 flex flex-col gap-2">
-          {Array.from({ length: 6 }, (_, i) => (
-            <div
-              key={i}
-              className="h-11 w-full animate-pulse rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"
-            />
-          ))}
-        </div>
+      </div>
+      <div className="at-login__footer" aria-hidden="true">
+        <div className="at-login__footer-heading"><div className={`${line} w-[5em]`} /></div>
       </div>
     </div>
   );

@@ -52,6 +52,7 @@ export function disposeImageProcessorWorker(): void {
   try {
     worker?.terminate();
   } catch {
+    console.warn('No se pudo detener el procesador de imágenes.');
   }
   worker = null;
   queue = Promise.resolve();
@@ -77,6 +78,7 @@ function runOnWorker(tasks: ImageProcessingTask[]): Promise<ImageProcessingResul
           try {
             w.terminate();
           } catch {
+            console.warn('No se pudo terminar el procesador anterior.');
           }
           worker = null;
           workerGeneration += 1;

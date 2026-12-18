@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../utils/notifyFailure';
 import { useState } from 'react';
 import { Loader2, ShieldCheck, Undo2 } from 'lucide-react';
 import type { AgentToolCall } from '../../api/agentApi';
@@ -39,6 +40,7 @@ export default function BrokerReceipt({ call, onUndo }: {
     try {
       await onUndo(call.dispatch_id || call.id);
     } catch {
+      notifyFailure('No se pudo confirmar el resultado de Deshacer.');
     } finally {
       setBusy(false);
     }

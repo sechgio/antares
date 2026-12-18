@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { reportFrontendError } from '../utils/observability';
+import { onFailure } from '../utils/notifyFailure';
 
 type ToastType = 'success' | 'error' | 'warning' | 'info';
 
@@ -66,6 +67,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       toastTimeouts.current.set(id, tid);
     }
   }, []);
+
+  useEffect(() => onFailure((message) => addToast({ type: 'error', message })), [addToast]);
 
   const removeToast = useCallback((id: string) => {
     const tid = toastTimeouts.current.get(id);

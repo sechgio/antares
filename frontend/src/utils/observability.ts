@@ -88,6 +88,7 @@ export function reportFrontendError(report: FrontendErrorReport): void {
     };
     reporter(payload);
   } catch {
+    console.warn('No se pudo enviar el informe de error al proceso principal.');
   }
 }
 
@@ -112,5 +113,6 @@ export function reportFrontendEvent(report: FrontendEventReport): void {
     if (reason) fields.reason = reason;
     reporter(report.event, fields, report.level ?? 'INFO');
   } catch {
+    console.warn('No se pudo enviar el evento al proceso principal.');
   }
 }

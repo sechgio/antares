@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../../utils/notifyFailure';
 import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
@@ -419,6 +420,7 @@ function SavedTab({ controller }: { controller: SpotifyController }) {
       await api.spotifyLibrary({ kind: 'tracks', action: 'remove', ids: [id] });
       setReloadKey((k) => k + 1);
     } catch {
+      notifyFailure('No se pudo quitar la canción de la biblioteca de Spotify.');
     }
   };
 
@@ -599,11 +601,12 @@ function SetupPanel({ controller }: { controller: SpotifyController }) {
 
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
+    void (async function loadSpotifyConfig() {
       try {
         const cfg = await api.spotifyOauthConfigStatus();
         if (!cancelled) setMasked(cfg.client_id_masked || '');
       } catch {
+        if (!cancelled) setError('No se pudo consultar la configuración de Spotify.');
       } finally {
         if (!cancelled) setLoadedCfg(true);
       }

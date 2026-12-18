@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 import type { ChartSpec } from '../../../../shared/chart-spec.js';
 import type { DashboardWidget } from './openUiDashboard';
-import { TablePanel } from './PanelRenderer';
+import { TablePanel } from './TablePanel';
 
 const DashboardChart = lazy(() => import('./OpenUiDashboardChart'));
 type Metric = Extract<DashboardWidget, { kind: 'metric' }>;

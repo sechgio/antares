@@ -5,7 +5,10 @@ import AgentBrowserPanel from './AgentBrowserPanel';
 import { annotationNotes, drawMark, type Mark } from './annotationMarks';
 import { fileSource, textPages } from './annotationSource';
 
-vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast: vi.fn() }) }));
+vi.mock('../../hooks/useToast', () => {
+  const addToast = vi.fn();
+  return { useToast: () => ({ addToast }) };
+});
 vi.mock('../../hooks/useDialog', () => ({ useDialog: () => ({ confirm: vi.fn() }) }));
 
 const page: AgentBrowserState = {

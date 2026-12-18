@@ -502,14 +502,13 @@ export default function VolantesView() {
     }
   };
 
-  const persistenceLabel =
-    persistenceStatus === "loading"
-      ? "Restaurando..."
-      : persistenceStatus === "saving"
-        ? "Guardando..."
-        : persistenceStatus === "error"
-          ? "No se pudo guardar"
-          : "Guardado local";
+  const persistenceLabel = {
+    loading: "Restaurando...",
+    saving: "Guardando...",
+    error: "No se pudo guardar",
+    "restore-error": "No se pudo restaurar el borrador. Autoguardado desactivado.",
+    saved: "Guardado local",
+  }[persistenceStatus];
 
   return (
     <div data-surface="volantes" className="vgen-app">
@@ -517,7 +516,7 @@ export default function VolantesView() {
         <div className="vgen-brand">
           <span className="vgen-badge">{records.length} registros</span>
           <span
-            className={`vgen-save-status${persistenceStatus === "error" ? " is-error" : ""}`}
+            className={`vgen-save-status${persistenceStatus.endsWith("error") ? " is-error" : ""}`}
             role="status"
             aria-live="polite"
           >

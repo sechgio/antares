@@ -6,6 +6,7 @@ import Button from '../ui/Button';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
 import MemoryMenu from './MemoryMenu';
 import ConversationMenu from './ConversationMenu';
+import { copyToast } from './CopyButton';
 import type { useAgentTranscript } from './useAgentTranscript';
 import type { useAgentTools } from './AgentTools';
 import type { Dispatch, SetStateAction } from 'react';
@@ -137,7 +138,7 @@ export function AgentConversationHeader({
               onView={setTranscriptView}
               onRename={(title) => renameSession(session.id, title)}
               onDelete={() => void removeSession(session.id)}
-              onCopied={() => addToast({ message: 'Conversación copiada', type: 'success' })}
+              onCopied={(success) => addToast(copyToast(success, 'Conversación copiada'))}
               onIncognito={(incognito) => setIncognito(session.id, incognito)}
               onSearchMessages={() => setHistorySearchOpen(true)}
               onSaveSecret={() => setCredentialsOpen(true)}

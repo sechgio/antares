@@ -86,24 +86,29 @@ function identity<T>(value: T): T {
   return value;
 }
 
+function checkedReportDraft<TReport extends { id: string }>(raw: TReport | null | undefined, normalize: (report: TReport) => TReport) {
+  if (raw === null) return null;
+  if (!raw || typeof raw !== 'object') throw new Error('Borrador inválido');
+  const report = normalize(raw);
+  if (!report.id) throw new Error('Falta el identificador del borrador');
+  return report;
+}
+
 function readWorkspaceDraft<TReport extends { id: string }>(
   key: string,
   normalizeItem: (report: TReport) => TReport,
 ): { selectedId: string | null; formData: TReport | null } {
   try {
     const raw = localStorage.getItem(key);
-    if (!raw) return { selectedId: null, formData: null };
+    if (raw === null) return { selectedId: null, formData: null };
     const parsed = JSON.parse(raw) as { selectedId?: string | null; formData?: TReport | null };
-    const formData = parsed.formData ? normalizeItem(parsed.formData) : null;
-    if (formData && !formData.id) {
-      return { selectedId: null, formData: null };
-    }
+    const formData = checkedReportDraft(parsed.formData, normalizeItem);
     return {
       selectedId: parsed.selectedId ?? formData?.id ?? null,
       formData,
     };
   } catch {
-    return { selectedId: null, formData: null };
+    throw new Error('No se pudo recuperar el borrador del informe. Se conserva la copia original.');
   }
 }
 
@@ -146,6 +151,17 @@ export function useReportWorkspace<TReport extends { id: string }, TListItem>(
 
   const pendingDraftRef = useRef<string | null>(null);
 
+  const flushDraft = useCallback((key: string) => {
+    const payload = pendingDraftRef.current;
+    if (payload === null) return;
+    try {
+      localStorage.setItem(key, payload);
+      pendingDraftRef.current = null;
+    } catch {
+      addToast({ message: 'No se pudo guardar el borrador del informe.', type: 'error' });
+    }
+  }, [addToast]);
+
   useEffect(() => {
     const draftKey = options.draftKey;
     if (!draftKey) return;
@@ -153,38 +169,23 @@ export function useReportWorkspace<TReport extends { id: string }, TListItem>(
       pendingDraftRef.current = JSON.stringify({ selectedId, formData });
     } catch {
       pendingDraftRef.current = null;
+      addToast({ message: 'No se pudo preparar el borrador del informe.', type: 'error' });
       return;
     }
-    const timer = setTimeout(() => {
-      const payload = pendingDraftRef.current;
-      pendingDraftRef.current = null;
-      if (payload !== null) {
-        try {
-          localStorage.setItem(draftKey, payload);
-        } catch {
-        }
-      }
-    }, 400);
+    const timer = setTimeout(() => flushDraft(draftKey), 400);
     return () => clearTimeout(timer);
-  }, [options.draftKey, selectedId, formData]);
+  }, [options.draftKey, selectedId, formData, addToast, flushDraft]);
 
   useEffect(() => {
     const draftKey = options.draftKey;
     if (!draftKey) return;
-    const flush = () => {
-      const payload = pendingDraftRef.current;
-      if (payload === null) return;
-      try {
-        localStorage.setItem(draftKey, payload);
-      } catch {
-      }
-    };
+    const flush = () => flushDraft(draftKey);
     window.addEventListener('beforeunload', flush);
     return () => {
       window.removeEventListener('beforeunload', flush);
       flush();
     };
-  }, [options.draftKey]);
+  }, [options.draftKey, flushDraft]);
 
   const hasChanges = dirtyCount > 0;
 
@@ -204,9 +205,11 @@ export function useReportWorkspace<TReport extends { id: string }, TListItem>(
     if (options.strictRefreshErrors) {
       await refreshReports();
     } else {
-      await refreshReports().catch(() => {});
+      await refreshReports().catch(() => {
+        addToast({ message: 'Se guardó el informe, pero no se pudo actualizar la lista.', type: 'error' });
+      });
     }
-  }, [options.strictRefreshErrors, refreshReports]);
+  }, [options.strictRefreshErrors, refreshReports, addToast]);
 
   const loadReports = useCallback(async () => {
     await runOperation(async () => {
@@ -369,10 +372,8 @@ export function useReportWorkspace<TReport extends { id: string }, TListItem>(
           markClean();
         }
         if (options.draftKey) {
-          try {
-            localStorage.removeItem(options.draftKey);
-          } catch {
-          }
+          pendingDraftRef.current = null;
+          localStorage.removeItem(options.draftKey);
         }
         addToast({ message: labels.clearedMessage, type: 'success' });
       } catch (error) {

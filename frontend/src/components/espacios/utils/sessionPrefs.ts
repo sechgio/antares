@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../../utils/notifyFailure';
 import type { VistaType } from '../types';
 
 export const ESPACIOS_PREFS_KEY = 'antares.espacios.prefs';
@@ -51,5 +52,6 @@ export function writeEspaciosPrefs(patch: Partial<EspaciosPrefs>): void {
     };
     localStorage.setItem(ESPACIOS_PREFS_KEY, JSON.stringify(next));
   } catch {
+    notifyFailure('No se pudieron guardar las preferencias de Espacios.');
   }
 }

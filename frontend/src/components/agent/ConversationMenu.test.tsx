@@ -14,6 +14,19 @@ it('copia la conversación como texto legible sin resultados internos de herrami
   expect(conversationText('Cierre', messages)).toBe('# Cierre\n\nTú:\nGenera el informe\n\nAgente:\nListo');
 });
 
+it.each([false, true])('informa del resultado real del portapapeles, disponible = %s', async (available) => {
+  const onCopied = vi.fn();
+  vi.stubGlobal('navigator', { clipboard: available ? { writeText: vi.fn().mockResolvedValue(undefined) } : undefined });
+  try {
+    render(<ConversationMenu session={session} messages={messages} view="normal" onView={vi.fn()} onRename={vi.fn()} onDelete={vi.fn()} onCopied={onCopied} />);
+    fireEvent.click(screen.getByLabelText('Opciones de la conversación'));
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /Copiar conversación/ })); });
+    expect(onCopied).toHaveBeenCalledWith(available);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('renombra desde el menú y elimina sin pasos extra', async () => {
   const onRename = vi.fn().mockResolvedValue(undefined);
   const onDelete = vi.fn();

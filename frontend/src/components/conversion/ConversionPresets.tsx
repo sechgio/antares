@@ -4,6 +4,7 @@ import { Save, FolderOpen, ChevronDown, Trash2, Check, Settings2 } from 'lucide-
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import { useAnchoredPopover } from '@/hooks/useAnchoredPopover';
 import Button from '@/components/ui/Button';
+import { useToast } from '@/hooks/useToast';
 
 export interface ConversionConfig {
   formato: string;
@@ -125,27 +126,36 @@ function isSavedPreset(value: unknown): value is SavedPreset {
   );
 }
 
+function isPresetList(value: unknown): value is SavedPreset[] {
+  return Array.isArray(value) && value.every(isSavedPreset);
+}
+
 function loadPresets(): SavedPreset[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
+    if (raw === null) return [];
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isSavedPreset);
-  } catch {}
-  return [];
-}
-
-function savePresets(presets: SavedPreset[]) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(presets));
-  } catch {}
+    if (isPresetList(parsed)) return parsed;
+  } catch {
+    throw new Error('No se pudieron leer las configuraciones de conversión.');
+  }
+  throw new Error('Formato de configuraciones de conversión desconocido.');
 }
 
 export default function ConversionPresets({ currentConfig, onLoadConfig, className = '' }: ConversionPresetsProps) {
   const [saveMode, setSaveMode] = useState(false);
   const [saveName, setSaveName] = useState('');
   const [customPresets, setCustomPresets] = useState<SavedPreset[]>(loadPresets);
+  const { addToast } = useToast();
+  function savePresets(presets: SavedPreset[], onSaved?: () => void) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(presets));
+      setCustomPresets(presets);
+      onSaved?.();
+    } catch {
+      addToast({ type: 'error', message: 'No se pudieron guardar las configuraciones de conversión.' });
+    }
+  }
   const {
     isOpen: open,
     position: menuPosition,
@@ -179,18 +189,15 @@ export default function ConversionPresets({ currentConfig, onLoadConfig, classNa
       config: { ...currentConfig },
       createdAt: Date.now(),
     };
-    const updated = [...customPresets, newPreset];
-    setCustomPresets(updated);
-    savePresets(updated);
-    setSaveName('');
-    setSaveMode(false);
+    savePresets([...customPresets, newPreset], () => {
+      setSaveName('');
+      setSaveMode(false);
+    });
   };
 
   const handleDelete = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const updated = customPresets.filter((p) => p.id !== id);
-    setCustomPresets(updated);
-    savePresets(updated);
+    savePresets(customPresets.filter((p) => p.id !== id));
   };
 
   const handleLoad = (preset: SavedPreset) => {

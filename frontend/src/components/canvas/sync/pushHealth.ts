@@ -8,6 +8,7 @@ export function subscribeCanvasPushHealth(listener: CanvasPushHealthListener): (
   try {
     listener(lastUnhealthy);
   } catch {
+    console.warn('Un observador de sincronización de Canvas falló.');
   }
   return () => {
     pushHealthListeners.delete(listener);
@@ -21,6 +22,7 @@ export function notifyPushHealth(unhealthy: boolean): void {
     try {
       listener(unhealthy);
     } catch {
+      console.warn('Un observador de sincronización de Canvas falló.');
     }
   }
 }

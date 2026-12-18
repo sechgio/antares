@@ -40,7 +40,7 @@
     if (api && api.setWindowBackground) {
       var cachedBg = vars && vars['--bg-base'];
       var bg = /^#[0-9a-fA-F]{6}$/.test(cachedBg) ? cachedBg : isLightMode ? '#FCFCFC' : '#121212';
-      api.setWindowBackground(bg).catch(function () {});
+      api.setWindowBackground(bg).catch(function () { console.warn('No se pudo aplicar el color de fondo de la ventana.'); });
     }
-  } catch (e) {}
+  } catch { console.warn('No se pudo recuperar el tema inicial.'); }
 })();

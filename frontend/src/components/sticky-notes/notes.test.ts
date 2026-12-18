@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   $notes,
   MAX_BREAKOUT,
@@ -6,6 +6,8 @@ import {
   createNote,
   freeBreakouts,
   getNote,
+  loadNotes,
+  setStickyNotify,
   maybeMergeOverlapping,
   mergeNoteIds,
   noteTopic,
@@ -43,6 +45,31 @@ beforeEach(() => {
 });
 
 describe('sticky-notes store', () => {
+  it.each(['{', '{}', '[null]', '[{"id":"n"},{"id":"n"}]'])('preserves unreadable notes (%#)', (raw) => {
+    localStorage.setItem('sticky_notes.notes', raw);
+    expect(loadNotes).toThrow(/original/);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(localStorage.getItem('sticky_notes.notes')).toBe(raw);
+    localStorage.removeItem('sticky_notes.notes');
+    loadNotes();
+    expect($notes.get()).toEqual([]);
+  });
+
+  it('warns on a failed write and keeps the text in memory', () => {
+    const notify = vi.fn();
+    setStickyNotify(notify);
+    const note = createNote();
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    try {
+      window.dispatchEvent(new Event('pagehide'));
+      expect(notify).toHaveBeenCalledWith(expect.stringContaining('guardar las notas'), 'error');
+      expect(getNote(note.id)).toBeDefined();
+    } finally {
+      write.mockRestore();
+      setStickyNotify(() => {});
+    }
+  });
+
   it('create lands in the stack and becomes active', () => {
     const n = createNote();
     expect(n.surface).toBe('stack');

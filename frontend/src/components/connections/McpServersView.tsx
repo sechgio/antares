@@ -158,11 +158,24 @@ function ServerIcon({ server }: { server: McpServer }) {
   );
 }
 
+const SERVER_GRID = '-mx-2.5 grid grid-cols-1 gap-x-3 gap-y-1 lg:grid-cols-2';
+let lastServerCount = 1;
+
 function ServerList({ servers, showEmpty, onDeleted }: { servers: McpServer[] | null; showEmpty: boolean; onDeleted: () => void }) {
   if (servers === null) {
     return (
-      <div className="loading-reveal">
-        <div aria-label="Cargando servidores MCP" className="h-20 animate-pulse rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] opacity-50" />
+      <div aria-label="Cargando servidores MCP" aria-busy="true" className={`loading-reveal ${SERVER_GRID}`}>
+        {Array.from({ length: lastServerCount }, (_, i) => (
+          <div key={i} className="flex animate-pulse items-center gap-3 p-2.5" aria-hidden="true">
+            <div className="size-10 shrink-0 rounded-xl bg-[var(--bg-input)]" />
+            <div className="min-w-0 flex-1">
+              <div className="h-[1lh] w-2/3 rounded bg-[var(--bg-input)] text-base" />
+              <div className="h-[1lh] rounded bg-[var(--bg-input)] text-xs" />
+            </div>
+            <div className="h-[26px] w-[38px] shrink-0 rounded bg-[var(--bg-input)]" />
+            <div className={`${CATALOG_PILL} bg-[var(--bg-input)]`} />
+          </div>
+        ))}
       </div>
     );
   }
@@ -172,7 +185,7 @@ function ServerList({ servers, showEmpty, onDeleted }: { servers: McpServer[] | 
     ) : null;
   }
   return (
-    <div className="-mx-2.5 grid grid-cols-1 gap-x-3 gap-y-1 lg:grid-cols-2">
+    <div className={SERVER_GRID}>
       {servers.map((s) => (
         <ServerCard key={s.id} server={s} onDeleted={onDeleted} />
       ))}
@@ -191,7 +204,9 @@ export default function McpServersView({ refreshKey = 0, onAdd }: {
   const refresh = useCallback(async () => {
     try {
       const res = await mcpApi.mcpServersList();
-      setServers(res.servers.filter((server) => !server.provider));
+      const custom = res.servers.filter((server) => !server.provider);
+      lastServerCount = custom.length;
+      setServers(custom);
     } catch (err) {
       setServers((current) => current ?? []);
       addToast({ message: errorMessage(err, 'No se pudieron cargar los servidores MCP'), type: 'error' });

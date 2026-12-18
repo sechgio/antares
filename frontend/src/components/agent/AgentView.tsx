@@ -64,6 +64,7 @@ function useAgentSidePanels(browserOpen: boolean, filePreview: ConversationFileP
     try {
       return localStorage.getItem(BOT_PANEL_KEY) !== '0';
     } catch {
+      console.warn('No se pudo leer la preferencia del panel del Bot.');
       return true;
     }
   });
@@ -72,6 +73,7 @@ function useAgentSidePanels(browserOpen: boolean, filePreview: ConversationFileP
       try {
         localStorage.setItem(BOT_PANEL_KEY, previous ? '0' : '1');
       } catch {
+        console.warn('No se pudo guardar la preferencia del panel del Bot.');
       }
       return !previous;
     });
@@ -173,7 +175,10 @@ export default function AgentView({
     profiles,
     markRead,
   } = sidebar;
-  const { needs_you, suggestions: inboxSuggestions, dismiss } = useAgentInbox();
+  const { needs_you, suggestions: inboxSuggestions, dismiss, inboxError } = useAgentInbox();
+  useEffect(() => {
+    if (inboxError) addToast({ type: 'error', message: inboxError });
+  }, [addToast, inboxError]);
   const [decisionFocus, setDecisionFocus] = useState<{ id: string } | null>(null);
   const chatDecisions = needs_you.filter((decision) => decision.session_id === sessionId);
   const {
@@ -206,7 +211,7 @@ export default function AgentView({
   const [globalRules, setGlobalRules] = useState<AgentApprovalRules>({});
   const [reasoningBusy, setReasoningBusy] = useState(false);
   const [pendingEvidence, setPendingEvidence] = useState<PlanEvidence | null>(null);
-  const drafts = useConversationDrafts(sessionId, sessions);
+  const drafts = useConversationDrafts(sessionId, sessions, addToast);
   const { text: draft, attachments, skill: activeSkill } = drafts.current;
   useEffect(() => {
     let cancelled = false;
@@ -215,7 +220,9 @@ export default function AgentView({
       .then((res) => {
         if (!cancelled) setGlobalRules(res.rules);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) addToast({ message: 'No se pudieron consultar los permisos del agente.', type: 'error' });
+      });
     return () => {
       cancelled = true;
     };
@@ -556,12 +563,13 @@ export default function AgentView({
       try {
         const policy = await agentApi.agentPolicyGet();
         setGlobalRules(policy.rules);
-      } catch {}
+      } catch {
+        addToast({ message: 'Se aplicó la decisión, pero no se pudieron actualizar los permisos.', type: 'error' });
+      }
       await loadMessages(sessionId);
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudo aplicar la decisión'), type: 'error' });
-      const listed = await agentApi.agentSessionsList().catch(() => null);
-      if (listed) setSessions(listed.sessions);
+      await refreshSessions();
     } finally {
       decisionRef.current = null;
       setDeciding(null);

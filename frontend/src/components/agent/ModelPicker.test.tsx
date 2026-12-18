@@ -24,6 +24,21 @@ beforeEach(() => {
   localStorage.clear();
 });
 
+it('reserva filas con la misma tipografía y espaciado que las opciones de cada proveedor', async () => {
+  const fresh = providers.map((item) => ({ ...item, id: 'new-' + item.id }));
+  vi.spyOn(aiProvidersApi, 'aiProviderStatus').mockResolvedValue(status('local', ['uno', 'dos']));
+  render(<ModelPicker providers={fresh} value={{ provider: fresh[0].id, model: 'uno' }} onChange={vi.fn()} />);
+  fireEvent.click(screen.getByLabelText('Elegir proveedor y modelo'));
+  const dialog = screen.getByRole('dialog', { name: 'Modelos disponibles' });
+  const skeletons = dialog.querySelectorAll('[role="group"] [aria-hidden="true"] > div');
+  expect(skeletons).toHaveLength(4);
+  for (const row of skeletons) expect(row).toHaveClass('py-1.5', 'pl-2', 'pr-7', 'text-sm');
+  const options = await within(dialog).findAllByRole('option');
+  expect(options).toHaveLength(skeletons.length);
+  for (const option of options) expect(option).toHaveClass('py-1.5', 'pl-2', 'pr-7', 'text-sm');
+  expect(skeletons[0]).not.toBeInTheDocument();
+});
+
 it('lista los modelos reales del proveedor y elige uno', async () => {
   const list = mockStatus(['llama3.1', 'llama3.2', 'qwen2.5']);
   const change = vi.fn();

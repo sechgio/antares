@@ -197,7 +197,8 @@ if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'electronAPI', {
     value: {
       invoke: async (method: string, _params?: Record<string, unknown>) => {
-        if (method === 'version') return { version: '0.10.6' };
+        const initial = new Map<string, unknown>([['supabase_session_get', { blob: null }], ['version', { version: '0.10.6' }]]);
+        if (initial.has(method)) return initial.get(method);
         if (method === 'formats') return { formats: ['JPEG', 'PNG', 'WEBP'] };
         if (method === 'formatos_list') return { formats: [] };
         if (method === 'db_fields')

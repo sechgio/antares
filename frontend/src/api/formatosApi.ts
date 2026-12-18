@@ -4,9 +4,19 @@ import type { HtmlToPdfResponse } from './toolsApi';
 
 export type FormatosGenerateResponse = HtmlToPdfResponse;
 
+const BUILTIN_FORMAT_COUNT = 3;
+let lastFormatCount = 0;
+
+export function formatPlaceholderCount() {
+  return lastFormatCount || BUILTIN_FORMAT_COUNT;
+}
+
 export const formatosApi = {
-  formatosList: () =>
-    cachedInvoke('formatos_list', () => _invoke<{ formats: FormatInfo[] }>('formatos_list')),
+  formatosList: async () => {
+    const result = await cachedInvoke('formatos_list', () => _invoke<{ formats: FormatInfo[] }>('formatos_list'));
+    lastFormatCount = result.formats.length;
+    return result;
+  },
   formatosGenerate: (body: { format_id: string; desde: number; hasta: number; output_path?: string }) =>
     _invoke<FormatosGenerateResponse>('formatos_generate', body),
   formatosUpload: (body: { nombre: string; filename: string; content_b64: string; persisted?: boolean; filename_pattern?: string }) =>

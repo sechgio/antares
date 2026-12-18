@@ -122,13 +122,6 @@ describe('App', () => {
     }
   });
 
-  it('renders without crashing', async () => {
-    render(<App />);
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Producción' })).toBeInTheDocument();
-    });
-  });
-
   it('loads the conversation list during Agent navigation and reuses it when the view mounts', async () => {
     const session = { id: 'restored', title: 'Historial', provider: 'local', model: 'test',
       created_at: 1, updated_at: 1, last_error: null };
@@ -174,6 +167,9 @@ describe('App', () => {
     render(<App />);
     const toggle = await screen.findByTestId('sidebar-toggle');
     const titlebar = screen.getByTestId('app-titlebar');
+    const groups = within(screen.getByRole('navigation', { name: 'Grupos' }));
+    expect(groups.getByRole('button', { name: 'Producción' })).toBeInTheDocument();
+    expect(groups.getAllByRole('button').length).toBeGreaterThanOrEqual(4);
 
     expect(titlebar.closest('[data-slot="sidebar-shell"]')).toBeNull();
     expect(screen.getByTestId('app-sidebar')).toHaveAttribute('data-expanded', 'false');
@@ -209,12 +205,6 @@ describe('App', () => {
     expect(await screen.findByRole('button', { name: /Seleccionar archivos/i }, { timeout: 8000 })).toBeInTheDocument();
   }, 20000);
 
-  it('has sidebar with navigation buttons', () => {
-    render(<App />);
-    const buttons = screen.getAllByRole('button');
-    expect(buttons.length).toBeGreaterThanOrEqual(4);
-  });
-
   it('opens Reportes de Campo from the sidebar', async () => {
     render(<App />);
     fireEvent.click(await findSidebarTab(/Reportes de Campo/i));
@@ -246,7 +236,6 @@ describe('App', () => {
 
   it('does not render the removed shared header for any tool', async () => {
     render(<App />);
-    await findSidebarTab('Conversión');
 
     for (const tab of TAB_DEFINITIONS) {
       fireEvent.click(await findSidebarTab(tab.label));

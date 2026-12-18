@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../utils/notifyFailure';
 import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { ChevronLeft, ChevronRight, FileText, RotateCw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { agentApi, type AgentFilePreview as FilePreviewData, type AgentFilePreviewTarget } from '../../api/agentApi';
@@ -16,6 +17,7 @@ function storedWidth(): number | null {
     const value = Number(localStorage.getItem(WIDTH_KEY));
     return value >= MIN_WIDTH ? value : null;
   } catch {
+    console.warn('No se pudo leer el ancho de vista previa.');
     return null;
   }
 }
@@ -66,7 +68,7 @@ function PreviewResizer({ panelRef, width, setWidth }: {
     setWidth(next);
     try {
       if (next === null) localStorage.removeItem(WIDTH_KEY); else localStorage.setItem(WIDTH_KEY, String(next));
-    } catch {}
+    } catch { notifyFailure('No se pudo guardar el ancho de la vista previa.'); }
   };
   return <div role="separator" tabIndex={0} aria-label="Ancho de la vista previa" aria-orientation="vertical"
       aria-valuemin={MIN_WIDTH} aria-valuenow={width ?? undefined}

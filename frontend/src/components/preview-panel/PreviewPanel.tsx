@@ -679,6 +679,7 @@ const PreviewPanel = forwardRef<HTMLIFrameElement, PreviewPanelProps>(
           }, 150);
         }
       } catch {
+        console.warn('No se pudo ajustar la altura de la vista previa.');
       }
     };
 

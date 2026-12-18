@@ -82,6 +82,47 @@ describe('createSecureSupabaseStorage (sb-011)', () => {
     expect(createSecureSupabaseStorage()).toBeNull();
   });
 
+  it.each([null, {}, { blob: [] }, { blob: { key: 1 } }])('rechaza respuestas inválidas sin escribir', async (reply) => {
+    const invoke = vi.fn(async () => reply);
+    window.electronAPI = { ...window.electronAPI!, invoke };
+    await expect(createSecureSupabaseStorage()!.setItem('key', 'value')).rejects.toThrow();
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('conserva el origen si no se puede leer o migrar y reintenta al volver a abrir', async () => {
+    window.localStorage.setItem('sb-key', 'original');
+    const invoke = vi.fn(async () => { throw new Error('sin acceso'); });
+    window.electronAPI = { ...window.electronAPI!, invoke };
+    await expect(createSecureSupabaseStorage()!.getItem('sb-key')).rejects.toThrow();
+    expect(invoke).toHaveBeenCalledTimes(1);
+    installBridge([]);
+    const bridge = vi.spyOn(window.electronAPI!, 'invoke');
+    bridge.mockResolvedValueOnce({ blob: null }).mockRejectedValueOnce(new Error('disco lleno'));
+    await expect(createSecureSupabaseStorage()!.getItem('sb-key')).rejects.toThrow();
+    expect(window.localStorage.getItem('sb-key')).toBe('original');
+    expect(await createSecureSupabaseStorage()!.getItem('sb-key')).toBe('original');
+    expect(window.localStorage.getItem('sb-key')).toBeNull();
+  });
+
+  it('solo confirma escrituras y borrados persistidos, incluso si se solapan', async () => {
+    const puts: Blob[] = [];
+    installBridge(puts, { key: 'original' });
+    const storage = createSecureSupabaseStorage()!;
+    await storage.getItem('key');
+    const bridge = vi.spyOn(window.electronAPI!, 'invoke');
+    bridge.mockRejectedValueOnce(new Error('disco lleno'));
+    const failed = storage.setItem('key', 'nuevo');
+    const next = storage.setItem('other', 'value');
+    await expect(failed).rejects.toThrow();
+    await next;
+    expect(puts).toEqual([{ key: 'original', other: 'value' }]);
+    bridge.mockResolvedValueOnce({ success: false });
+    await expect(storage.removeItem('key')).rejects.toThrow();
+    expect(await storage.getItem('key')).toBe('original');
+    await storage.removeItem('key');
+    expect(puts.at(-1)).toEqual({ other: 'value' });
+  });
+
   it('con bridge y sin seed (primer arranque) instala storage seguro con blob vacio', async () => {
     const puts: Blob[] = [];
     installBridge(puts);

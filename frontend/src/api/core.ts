@@ -103,6 +103,11 @@ type CacheEntry<T> =
   | { status: 'pending'; promise: Promise<T> };
 const _cache = new Map<string, CacheEntry<unknown>>();
 
+function isPendingRequest(key: string, promise: Promise<unknown>) {
+  const entry = _cache.get(key);
+  return entry?.status === 'pending' && entry.promise === promise;
+}
+
 function dropCacheEntry(key: string) {
   const entry = _cache.get(key);
   if (entry?.status === 'ok') clearTimeout(entry.timer);
@@ -118,17 +123,15 @@ export function cachedInvoke<T>(key: string, fn: () => Promise<T>, ttl = CACHE_T
   const expires = now + ttl;
   const p = fn()
     .then((v) => {
-      const entry = _cache.get(key);
       const remaining = expires - Date.now();
-      if (entry?.status === 'pending' && entry.promise === p && remaining > 0) {
+      if (isPendingRequest(key, p) && remaining > 0) {
         const timer = setTimeout(() => _cache.delete(key), remaining);
         _cache.set(key, { status: 'ok', value: v, expires, timer });
       }
       return v;
     })
     .finally(() => {
-      const e = _cache.get(key);
-      if (e?.status === 'pending' && e.promise === p) _cache.delete(key);
+      if (isPendingRequest(key, p)) _cache.delete(key);
     });
   _cache.set(key, { status: 'pending', promise: p });
   return p;
@@ -221,26 +224,13 @@ const _invokeOnce = async <T>(method: string, params?: Record<string, unknown> |
   const baseTimeout = IPC_METHOD_TIMEOUTS[timeoutTier] ?? IPC_METHOD_TIMEOUTS.normal;
   const timeoutMs = baseTimeout + FE_TIMEOUT_BUFFER_MS + (_backendSeenReady ? 0 : FE_STARTUP_BUFFER_MS);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let timedOut = false;
-  const timeoutErr = () => new AntaresAPIError(`IPC timeout: ${method}`, -32001, 'TIMEOUT');
-  const invokePromise = window.electronAPI.invoke(method, params as Record<string, unknown>).then(
-    (value) => {
-      if (timedOut) throw timeoutErr();
-      return value as T;
-    },
-    (err: unknown) => {
-      if (timedOut) throw timeoutErr();
-      throw err;
-    },
-  );
-  invokePromise.catch(() => {});
+  const invokePromise = window.electronAPI.invoke(method, params as Record<string, unknown>) as Promise<T>;
   try {
     const result = await Promise.race<T>([
       invokePromise,
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
-          timedOut = true;
-          reject(timeoutErr());
+          reject(new AntaresAPIError(`IPC timeout: ${method}`, -32001, 'TIMEOUT'));
         }, timeoutMs);
       }),
     ]);
@@ -249,7 +239,6 @@ const _invokeOnce = async <T>(method: string, params?: Record<string, unknown> |
     }
     return result as T;
   } catch (err: unknown) {
-    if (timedOut) throw timeoutErr();
     const parsed = parseIpcInvokeError(err);
     if (parsed) throw parsed;
     if (err instanceof Error) {

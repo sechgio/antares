@@ -156,7 +156,7 @@ export default function DesignStudio({
             setCanvas(fresh);
             setRemote(fresh);
           },
-          () => {},
+          () => setError('No se pudo actualizar el proyecto tras el cambio del agente.'),
         );
       }),
     [canvasId],

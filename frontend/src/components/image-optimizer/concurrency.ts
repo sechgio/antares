@@ -28,7 +28,7 @@ export function availableCores(fallback: number): number {
     if (typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number') {
       return navigator.hardwareConcurrency;
     }
-  } catch {}
+  } catch { console.warn('No se pudo consultar el número de núcleos disponibles.'); }
   return fallback;
 }
 

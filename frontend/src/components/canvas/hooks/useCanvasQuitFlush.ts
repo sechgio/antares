@@ -55,6 +55,11 @@ async function saveQuitFallback(history: CanvasHistoryHandle): Promise<boolean> 
   }
 }
 
+function reportFlushFailure(reason: string) {
+  reportFrontendEvent({ event: 'canvas.quit_flush', level: 'ERROR', outcome: 'failed', reason });
+  return false;
+}
+
 export function useCanvasQuitFlush({
   history,
   editingLayerId,
@@ -122,8 +127,7 @@ export function useCanvasQuitFlush({
         if (!saveOk) flushFailed ??= 'onSave_failed';
 
         if (history.hasUnsavedEditsRef.current) {
-          const saved = await trackDocumentWrite(history.documentRef.current.id, () => saveQuitFallback(history))
-            ?.catch(() => false);
+          const saved = await trackDocumentWrite(history.documentRef.current.id, () => saveQuitFallback(history));
           flushFailed = saved ? commitFailed : 'canvas_save_failed';
         }
       }
@@ -153,10 +157,12 @@ export function useCanvasQuitFlush({
     const release = registerCanvasFlushOwner();
     const unsubscribe = onNotify(async (method) => {
       if (method !== 'app.flush-canvas-before-quit') return;
-      const saved = await flushRef.current().catch(() => false);
+      const saved = await flushRef.current().catch(() => reportFlushFailure('canvas_flush_failed'));
       try {
         await acknowledgeCanvasFlush(saved);
-      } catch {}
+      } catch {
+        reportFlushFailure('canvas_ack_failed');
+      }
     });
     return () => {
       unsubscribe();

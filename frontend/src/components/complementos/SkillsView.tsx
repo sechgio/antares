@@ -38,6 +38,19 @@ type SkillFilter = 'all' | 'pending' | 'approved';
 
 const isPending = (skill: AgentSkill) => skill.review_status === 'pending';
 
+let lastCounts: { all: number; pending: number; approved: number } | undefined;
+
+function loadingGroups(filter: SkillFilter) {
+  if (!lastCounts) return [{ count: 4 * Math.ceil(window.innerHeight / 54), heading: filter === 'all', action: filter !== 'approved' }];
+  if (filter !== 'all' || !lastCounts.pending) {
+    return [{ count: lastCounts[filter], heading: false, action: filter === 'pending' }];
+  }
+  return [
+    { count: lastCounts.pending, heading: true, action: true },
+    { count: lastCounts.approved, heading: true },
+  ].filter(({ count }) => count > 0);
+}
+
 function groupSkills(visible: AgentSkill[], filter: SkillFilter, pendingCount: number) {
   if (filter === 'all' && pendingCount > 0) {
     return [
@@ -180,6 +193,8 @@ export default function SkillsView() {
     setRefreshing(true);
     try {
       const res = await agentApi.agentSkillsList(true);
+      const pending = res.skills.filter(isPending).length;
+      lastCounts = { all: res.skills.length, pending, approved: res.skills.length - pending };
       setSkills(res.skills);
       setLibrary(res.library);
       setWarnings(res.warnings);
@@ -303,14 +318,14 @@ export default function SkillsView() {
             {filters.map((f) => (
               <FilterChip key={f.id} active={filter === f.id} onClick={() => setFilter(f.id)}>
                 {f.label}
-                <span className={`tabular-nums opacity-60 ${loading ? 'invisible' : ''}`}>{loading ? 0 : f.count}</span>
+                <span className={`tabular-nums opacity-60 ${loading ? 'invisible' : ''}`}>{loading ? lastCounts?.[f.id] ?? '000' : f.count}</span>
               </FilterChip>
             ))}
           </ChipRow>
         </CatalogToolbar>
 
         {loading ? (
-          <RowSkeletons label="Cargando habilidades" />
+          <RowSkeletons label="Cargando habilidades" skills groups={loadingGroups(filter)} />
         ) : (
           <>
             {groups.length > 0 && (

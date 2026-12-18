@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { usePersistedLogos } from "../usePersistedLogos";
 import {
   clearPersistedLogo,
   compressLogoForStorage,
@@ -17,10 +19,26 @@ describe("persistedLogo storage", () => {
     });
   });
 
-  it("carga null sin valor o con JSON corrupto", () => {
+  it("distingue la ausencia de JSON dañado y conserva el original", () => {
     expect(loadPersistedLogo("missing")).toBeNull();
     localStorage.setItem("bad", "{no-json");
-    expect(loadPersistedLogo("bad")).toBeNull();
+    expect(() => loadPersistedLogo("bad")).toThrow();
+    expect(localStorage.getItem("bad")).toBe("{no-json");
+    localStorage.setItem("bad", "{}");
+    expect(() => loadPersistedLogo("bad")).toThrow(/formato/);
+  });
+
+  it("abrir y volver a abrir conserva ambos originales si uno está corrupto", () => {
+    const report = vi.fn();
+    localStorage.setItem("antares_preview_logo_left", "{");
+    savePersistedLogo("antares_preview_logo_right", "data:right", "right.png");
+    for (let i = 0; i < 2; i++) {
+      const hook = renderHook(() => usePersistedLogos(report));
+      expect(hook.result.current.logoRight).toBe("data:right");
+      hook.unmount();
+      expect(localStorage.getItem("antares_preview_logo_left")).toBe("{");
+    }
+    expect(report).toHaveBeenCalledTimes(2);
   });
 
   it("clear elimina la clave", () => {

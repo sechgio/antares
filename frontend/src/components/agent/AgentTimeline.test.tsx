@@ -1333,7 +1333,12 @@ it('embebe un panel page en un iframe aislado con altura por postMessage y vista
     params.action === 'embed' ? { url: 'http://127.0.0.1:4100/page/abc/content.html', sha256: 'h1' } : { opened: true });
   try {
     renderPanel(makePanel('page', { artifact_id: 'a1', sha256: 'h1', title: 'Avance' }));
+    const placeholder = document.querySelector<HTMLElement>('.agent-panel__skeleton');
+    expect(placeholder).toHaveAttribute('aria-busy', 'true');
+    const reservedHeight = placeholder?.style.height;
     const frame = await screen.findByTitle('Avance') as HTMLIFrameElement;
+    expect(reservedHeight).toBe(frame.style.height);
+    expect(document.querySelector('.agent-panel__skeleton')).toBeNull();
     expect(action).toHaveBeenCalledWith(expect.objectContaining({ action: 'embed', artifact_id: 'a1', sha256: 'h1', session_id: 's1' }));
     expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
     expect(frame).toHaveAttribute('src', 'http://127.0.0.1:4100/page/abc/content.html');

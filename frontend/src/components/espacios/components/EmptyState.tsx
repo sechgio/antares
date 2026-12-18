@@ -1,6 +1,10 @@
 import type { LucideIcon } from 'lucide-react';
 import Button from '../../ui/Button';
 
+export function isEmptyAfterLoad(count: number, loading?: boolean) {
+  return !loading && count === 0;
+}
+
 interface EmptyStateProps {
   icon: LucideIcon;
   title: string;

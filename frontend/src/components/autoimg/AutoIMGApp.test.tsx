@@ -78,6 +78,18 @@ describe('AutoIMGApp layout and navigation', () => {
     expect(screen.getByText('Sin datos de cobertura')).toBeInTheDocument();
   });
 
+  it('reports failed log refreshes and clears the warning after a successful retry', async () => {
+    mockApi.autoimgLogsList.mockRejectedValueOnce(new Error('offline'));
+    render(<AutoIMGApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Logs' }));
+    const refresh = await screen.findByRole('button', { name: 'Actualizar' });
+    fireEvent.click(refresh);
+    expect(await screen.findByText(/No se pudo actualizar el historial/)).toBeVisible();
+    fireEvent.click(refresh);
+    await waitFor(() => expect(screen.queryByText(/No se pudo actualizar el historial/)).toBeNull());
+    expect(mockApi.autoimgLogsList).toHaveBeenCalledTimes(2);
+  });
+
   it('loads bootstrap once on mount', async () => {
     render(<AutoIMGApp />);
     await waitFor(() => {

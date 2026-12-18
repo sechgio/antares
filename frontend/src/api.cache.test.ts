@@ -1,3 +1,4 @@
+import { formatPlaceholderCount } from './api/formatosApi';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { api, invalidateApiCache } from './api';
 import { cachedInvoke } from './api/core';
@@ -53,10 +54,19 @@ describe('api cache dedupe', () => {
     expect(b).toEqual({ formats: [] });
   });
 
+  it('reserva el último número de formatos incluso al invalidar la caché', async () => {
+    mockInvoke.mockResolvedValueOnce({ formats: [{ id: 'a' }, { id: 'b' }] });
+    await api.formatosList();
+    invalidateApiCache('formatos_list');
+    expect(formatPlaceholderCount()).toBe(2);
+    mockInvoke.mockResolvedValueOnce({ formats: [{ id: 'a' }] });
+    await api.formatosList();
+    expect(formatPlaceholderCount()).toBe(1);
+  });
+
   it('formatos mutations invalidate formatos_list cache', async () => {
     mockInvoke.mockResolvedValueOnce({ formats: [{ id: 'f1' }] });
     await api.formatosList();
-    mockInvoke.mockResolvedValueOnce({ formats: [{ id: 'f1' }] });
     await api.formatosList();
     expect(mockInvoke).toHaveBeenCalledTimes(1);
     mockInvoke.mockResolvedValueOnce({ format: { id: 'f2' } });
@@ -65,12 +75,14 @@ describe('api cache dedupe', () => {
     mockInvoke.mockResolvedValueOnce({ formats: [{ id: 'f1' }, { id: 'f2' }] });
     await api.formatosList();
     expect(mockInvoke).toHaveBeenCalledTimes(3);
+    expect(formatPlaceholderCount()).toBe(2);
     mockInvoke.mockResolvedValueOnce({ deleted: true });
     await api.formatosDelete('f2');
     expect(mockInvoke).toHaveBeenCalledTimes(4);
     mockInvoke.mockResolvedValueOnce({ formats: [{ id: 'f1' }] });
     await api.formatosList();
     expect(mockInvoke).toHaveBeenCalledTimes(5);
+    expect(formatPlaceholderCount()).toBe(1);
     mockInvoke.mockResolvedValueOnce({ format: { id: 'f1' } });
     await api.formatosUpdateMapping('f1', {} as never);
     expect(mockInvoke).toHaveBeenCalledTimes(6);

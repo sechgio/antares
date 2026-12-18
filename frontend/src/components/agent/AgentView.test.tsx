@@ -210,6 +210,9 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
   vi.spyOn(aiProvidersApi, 'aiProvidersList').mockResolvedValue({ providers: [] });
   vi.spyOn(agentApi, 'agentToolsList').mockResolvedValue({ tools: [] });
+  vi.spyOn(agentApi, 'agentInboxList').mockResolvedValue({ needs_you: [], suggestions: [] });
+  vi.spyOn(mcpApi, 'mcpServersList').mockResolvedValue({ servers: [] });
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [] });
   vi.spyOn(agentApi, 'agentSessionsList').mockResolvedValue({ sessions: [session] });
   vi.spyOn(agentApi, 'agentMessageSend').mockResolvedValue({ accepted: true });
   vi.spyOn(agentApi, 'agentPolicyGet').mockResolvedValue({ rules: {}, audit: [] });
@@ -954,6 +957,20 @@ it('encuentra un chat cuyo bot fue eliminado en una ventana estrecha', async () 
   }
 });
 
+it('avisa al fallar los perfiles y conserva los marcadores ilegibles de hilos', async () => {
+  const key = 'antares.agent.threadReads.v1';
+  localStorage.setItem(key, '{"s":"otro formato"}');
+  vi.spyOn(agentApi, 'agentProfilesList').mockRejectedValue(new Error('IPC'));
+  vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [session] });
+  render(<AgentView />);
+  await waitFor(() => expect(addToast).toHaveBeenCalledWith(expect.objectContaining({
+    message: 'No se pudieron cargar los perfiles de los Bots.',
+  })));
+  expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'No se pudieron leer los marcadores de los hilos.' }));
+  expect(localStorage.getItem(key)).toBe('{"s":"otro formato"}');
+  localStorage.removeItem(key);
+});
+
 it('cuenta cada hilo una vez, conserva la lectura al volver y permite marcar el Bot entero como leído', async () => {
   const profile = { id: 'a1', name: 'Kai', description: '', instructions: 'x', starter: '', tools: null, created_at: 1, updated_at: 1 };
   vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [profile] });
@@ -1557,6 +1574,7 @@ it('abre otro chat sin esperar una lectura anterior y revalida el historial reco
 });
 
 it('muestra una línea de actividad sin trazas en Normal y permite volver desde Detallado', async () => {
+  vi.useFakeTimers();
   const profile = { id: 'revisor', name: 'Revisor', color: '#0E7490', description: '', instructions: '', starter: '', tools: null, created_at: 1, updated_at: 1 };
   vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [profile] });
   vi.spyOn(agentApi, 'agentSessionsList').mockResolvedValue({ sessions: [{ ...session, profile: { id: profile.id, name: profile.name } }] });
@@ -1597,7 +1615,8 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
     tool_calls: [{ ...call, name: 'shell_run', params: { command: 'npm test' }, result: '{"stdout":"Salida interna"}' }],
   }] });
   await act(async () => { update(); });
-  expect(await transcript.findAllByText('Ejecutando algunos comandos', {}, { timeout: 2000 })).toHaveLength(1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+  expect(transcript.getAllByText('Ejecutando algunos comandos')).toHaveLength(1);
   expect(screen.queryByText('npm test')).not.toBeInTheDocument();
   expect(screen.queryByText('Salida interna')).not.toBeInTheDocument();
   expect(screen.queryByRole('log')).not.toBeInTheDocument();
@@ -1620,7 +1639,8 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
     tool_calls: [{ ...call, name: 'fs_search', params: { query: 'anexo.txt' } }],
   }] });
   await act(async () => { update(); });
-  expect(await transcript.findByText('Buscando el archivo', {}, { timeout: 2000 })).toBeVisible();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+  expect(transcript.getByText('Buscando el archivo')).toBeVisible();
   list.mockResolvedValue({ ...empty, messages: [{ ...assistant, content: 'El informe está en Documentos.' }] });
   await act(async () => { update(); });
   expect(transcript.getByText('El informe está en Documentos.')).toBeVisible();
@@ -1629,6 +1649,7 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
 });
 
 it('anuncia qué espera el agente y recupera el estado de trabajo al reanudar', async () => {
+  vi.useFakeTimers();
   localStorage.setItem('antares-agent-session', session.id);
   const update = agentUpdates();
   const runningCall = (name: string, params: Record<string, unknown>) => ({ ...empty, running: true, messages: [{
@@ -1638,18 +1659,21 @@ it('anuncia qué espera el agente y recupera el estado de trabajo al reanudar', 
     kind: 'file', path: 'informe-privado.txt',
   }));
   render(<AgentView />);
-  const transcript = within(await screen.findByRole('region', { name: 'Mensajes' }));
-  expect(await transcript.findByText('Esperando un archivo', {}, { timeout: 2000 })).toBeVisible();
+  await act(async () => {});
+  const transcript = within(screen.getByRole('region', { name: 'Mensajes' }));
+  expect(transcript.getByText('Esperando un archivo')).toBeVisible();
   expect(screen.getByRole('status', { name: 'Avisos del agente' })).toHaveTextContent('Esperando un archivo');
   expect(screen.queryByText(/informe-privado/)).not.toBeInTheDocument();
 
   list.mockResolvedValue(runningCall('wait_event', { kind: '__proto__' }));
   await act(async () => { update(); });
-  expect(await transcript.findByText('Esperando un evento', {}, { timeout: 2000 })).toBeVisible();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+  expect(transcript.getByText('Esperando un evento')).toBeVisible();
 
   list.mockResolvedValue(runningCall('fs_read', {}));
   await act(async () => { update(); });
-  expect(await transcript.findByText('Leyendo el archivo', {}, { timeout: 2000 })).toBeVisible();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+  expect(transcript.getByText('Leyendo el archivo')).toBeVisible();
 });
 
 it('no aplica running=false de una lectura antigua mientras el envío sigue pendiente', async () => {

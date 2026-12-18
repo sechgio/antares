@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { writeClipboard } from './CopyButton';
 import {
   BellDot,
   ChevronLeft,
@@ -107,7 +108,7 @@ export default function SidebarItemMenu({
   onSettings?: () => void;
   onRename: (name: string) => Promise<void>;
   onDelete: () => void;
-  onCopied: () => void;
+  onCopied: (success: boolean) => void;
 }) {
   const bot = onSettings !== undefined;
   const menuWidth = bot ? 208 : 228;
@@ -157,7 +158,7 @@ export default function SidebarItemMenu({
     const mark = item(<BellDot size={16} />, unread ? 'Marcar como leído' : 'Marcar como no leído', act(() => onUnread(!unread)));
     const rename = item(<Pencil size={16} />, bot ? 'Renombrar' : renameLabel, () => setForm({ kind: 'rename', value: name }));
     const copy = item(<Copy size={16} />, noun === 'agente' ? 'Copiar ID del agente' : 'Copiar ID de la conversación', act(() => {
-      void navigator.clipboard?.writeText(id).then(onCopied).catch(() => {});
+      void writeClipboard(id).then(() => onCopied(true), () => onCopied(false));
     }));
     const hide = item(hidden ? <Eye size={16} /> : <EyeOff size={16} />, hidden ? 'Mostrar en la barra lateral' : 'Ocultar de la barra lateral', act(() => onHidden(!hidden)));
     const remove = item(<Trash2 size={16} />, bot ? 'Eliminar bot' : 'Eliminar', act(onDelete), true);

@@ -57,6 +57,20 @@ describe('LoginScreen', () => {
     expect(screen.queryByText(/privacidad/i)).not.toBeInTheDocument();
   });
 
+  it('preserves unknown preferences on mount and reports failed writes until retry', () => {
+    localStorage.setItem('hc_login_appearance_mode', 'unknown');
+    render(<LoginScreen />);
+    expect(screen.getByRole('alert')).toHaveTextContent('No se pudo leer el tema');
+    expect(localStorage.getItem('hc_login_appearance_mode')).toBe('unknown');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('quota'); });
+    const button = screen.getByRole('button', { name: /oscuro/i });
+    fireEvent.click(button);
+    expect(screen.getByRole('alert')).toHaveTextContent('No se pudo guardar el tema');
+    fireEvent.click(button);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(localStorage.getItem('hc_login_appearance_mode')).toBe('dark');
+  });
+
   it('starts in light mode and persists the switch to dark mode', () => {
     const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
     render(<LoginScreen />);

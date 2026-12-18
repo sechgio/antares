@@ -80,6 +80,14 @@ describe("volantes draft storage", () => {
     expect(localStorage.getItem(VOLANTES_DRAFT_STORAGE_KEY)).toBeNull();
   });
 
+  it.each(["{", '{"version":2,"records":[]}', '{"version":1,"records":[{}]}'])("preserves unreadable drafts %s", async (raw) => {
+    localStorage.setItem(VOLANTES_DRAFT_STORAGE_KEY, raw);
+    await expect(loadVolantesDraft()).rejects.toThrow();
+    expect(localStorage.getItem(VOLANTES_DRAFT_STORAGE_KEY)).toBe(raw);
+    await clearVolantesDraft();
+    await expect(loadVolantesDraft()).resolves.toBeNull();
+  });
+
   it("ignores malformed records while keeping a valid draft", () => {
     const normalized = normalizeStoredDraft({
       version: 1,

@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { agentApi } from '../../api/agentApi';
 import { connectionsApi, type ConnectionProviderSpec } from '../../api/connectionsApi';
 import { mcpApi } from '../../api/mcpApi';
+import bundledCatalog from '../../../../shared/connections-catalog.json';
 import ComplementosView from './ComplementosView';
 
 const { addToast } = vi.hoisted(() => ({ addToast: vi.fn() }));
@@ -21,6 +22,18 @@ beforeEach(() => {
     categories: [{ id: 'desarrollo', label: 'Desarrollo' }],
   });
   vi.spyOn(mcpApi, 'mcpServersList').mockResolvedValue({ servers: [] });
+});
+
+it('reserva por categoría las mismas filas que contiene el catálogo incluido', async () => {
+  render(<ComplementosView />);
+  const placeholder = screen.getByLabelText('Cargando complementos');
+  const counts = bundledCatalog.categories.map(({ id }) =>
+    Object.values(bundledCatalog.providers).filter((provider) => provider.category === id).length,
+  );
+  expect(Array.from(placeholder.children, (group) => group.lastElementChild?.childElementCount)).toEqual(counts);
+  expect(screen.getByLabelText('Cargando servidores MCP')).toHaveAttribute('aria-busy', 'true');
+  await screen.findByRole('region', { name: 'Desarrollo' });
+  expect(placeholder).not.toBeInTheDocument();
 });
 
 it('lista el catálogo, filtra los conectados y abre el detalle desde Instalados', async () => {

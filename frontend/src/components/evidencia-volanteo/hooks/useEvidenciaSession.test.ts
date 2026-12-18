@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const loadSession = vi.fn(async () => null);
@@ -11,21 +11,42 @@ vi.mock('../utils/storage', () => ({
   storedToSession: (s: unknown) => storedToSession(s),
 }));
 
+import { DEFAULT_TITLE } from '../constants';
 import { useEvidenciaSession } from './useEvidenciaSession';
 
-const img = (name: string, type = 'image/png', size = 100) => new File([new Uint8Array(size)], name, { type });
+function img(name: string, type = 'image/png', size = 100) {
+  const file = new File(['image'], name, { type });
+  return Object.defineProperty(file, 'size', { value: size });
+}
+
+async function advance(ms: number) {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+}
+
+async function renderSession() {
+  const hook = renderHook(() => useEvidenciaSession());
+  await advance(0);
+  return hook;
+}
+
+async function renderSavedSession() {
+  const hook = await renderSession();
+  await advance(400);
+  expect(saveSession).toHaveBeenCalledTimes(1);
+  return hook;
+}
 
 describe('useEvidenciaSession', () => {
   beforeEach(() => {
+    vi.useFakeTimers();
     vi.clearAllMocks();
     loadSession.mockResolvedValue(null);
     saveSession.mockResolvedValue(undefined);
   });
 
   it('arranca con defaults y una página vacía', async () => {
-    const { result } = renderHook(() => useEvidenciaSession());
-    await waitFor(() => expect(saveSession).toHaveBeenCalled());
-    expect(result.current.title).toContain('');
+    const { result } = await renderSavedSession();
+    expect(result.current.title).toBe(DEFAULT_TITLE);
     expect(result.current.pages).toEqual([[]]);
     expect(result.current.totalPages).toBe(1);
     expect(result.current.cuadranteRanges).toHaveLength(1);
@@ -42,14 +63,13 @@ describe('useEvidenciaSession', () => {
       images: [],
       updatedAt: 1,
     });
-    const { result } = renderHook(() => useEvidenciaSession());
-    await waitFor(() => expect(result.current.title).toBe('T Guardado'));
+    const { result } = await renderSession();
+    expect(result.current.title).toBe('T Guardado');
     expect(result.current.cuadranteRanges[0].cuadrante).toBe('Q1');
   });
 
   it('setLogo valida tipo/tamaño y revoca al reemplazar', async () => {
-    const { result } = renderHook(() => useEvidenciaSession());
-    await waitFor(() => expect(saveSession).toHaveBeenCalled());
+    const { result } = await renderSavedSession();
     expect(result.current.setLogo('left', img('x.txt', 'text/plain'))).toBe('Archivo de logo inválido');
     expect(result.current.setLogo('left', img('big.png', 'image/png', 6 * 1024 * 1024))).toBe(
       'El logo supera el tamaño máximo de 5 MB',
@@ -65,8 +85,7 @@ describe('useEvidenciaSession', () => {
   });
 
   it('addImages separa aceptadas de rechazadas con mensajes', async () => {
-    const { result } = renderHook(() => useEvidenciaSession());
-    await waitFor(() => expect(saveSession).toHaveBeenCalled());
+    const { result } = await renderSavedSession();
     let errors: string[] = [];
     await act(async () => {
       errors = await result.current.addImages([
@@ -82,12 +101,8 @@ describe('useEvidenciaSession', () => {
   });
 
   it('addImages no permite exceder el presupuesto agregado', async () => {
-    const { result } = renderHook(() => useEvidenciaSession());
-    await waitFor(() => expect(saveSession).toHaveBeenCalled());
-    const files = Array.from({ length: 5 }, (_, index) => img(`large-${index}.png`));
-    for (const file of files) {
-      Object.defineProperty(file, 'size', { value: 14 * 1024 * 1024 });
-    }
+    const { result } = await renderSavedSession();
+    const files = Array.from({ length: 5 }, (_, index) => img(`large-${index}.png`, 'image/png', 14 * 1024 * 1024));
     let errors: string[] = [];
 
     await act(async () => {
@@ -99,20 +114,19 @@ describe('useEvidenciaSession', () => {
   });
 
   it('pagina de a 6 y clampea el índice al borrar imágenes', async () => {
-    const { result } = renderHook(() => useEvidenciaSession());
-    await waitFor(() => expect(saveSession).toHaveBeenCalled());
+    const { result } = await renderSavedSession();
     await act(async () => {
       await result.current.addImages(Array.from({ length: 7 }, (_, i) => img(`i${i}.png`)));
     });
     expect(result.current.totalPages).toBe(2);
     act(() => result.current.setCurrentPageIndex(1));
     act(() => result.current.removeImage(6));
-    await waitFor(() => expect(result.current.totalPages).toBe(1));
+    expect(result.current.totalPages).toBe(1);
     expect(result.current.currentPageIndex).toBe(0);
   });
 
   it('clearImages vacía y resetea la página', async () => {
-    const { result } = renderHook(() => useEvidenciaSession());
+    const { result } = await renderSession();
     await act(async () => {
       await result.current.addImages([img('a.png'), img('b.png')]);
     });
@@ -122,8 +136,7 @@ describe('useEvidenciaSession', () => {
   });
 
   it('addCuadranteRange continúa desde el último toPage', async () => {
-    const { result } = renderHook(() => useEvidenciaSession());
-    await waitFor(() => expect(saveSession).toHaveBeenCalled());
+    const { result } = await renderSavedSession();
     await act(async () => {
       await result.current.addImages(Array.from({ length: 12 }, (_, i) => img(`i${i}.png`)));
     });
@@ -137,8 +150,7 @@ describe('useEvidenciaSession', () => {
   });
 
   it('resolveCuadrante devuelve el cuadrante del rango de la página', async () => {
-    const { result } = renderHook(() => useEvidenciaSession());
-    await waitFor(() => expect(saveSession).toHaveBeenCalled());
+    const { result } = await renderSavedSession();
     act(() => {
       result.current.setCuadranteRanges([
         { id: 'r1', fromPage: 1, toPage: 1, cuadrante: 'Q1' },
@@ -150,46 +162,44 @@ describe('useEvidenciaSession', () => {
   });
 
   it('persiste cambios con debounce tras ediciones', async () => {
-    const { result } = renderHook(() => useEvidenciaSession());
-    await waitFor(() => expect(saveSession).toHaveBeenCalledTimes(1));
+    const { result } = await renderSavedSession();
+    act(() => result.current.setTitle('Borrador'));
+    await advance(399);
     act(() => result.current.setTitle('Nuevo título'));
-    await waitFor(() => expect(saveSession).toHaveBeenCalledTimes(2), {
-      timeout: 2000,
-    });
+    await advance(399);
+    expect(saveSession).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(saveSession).toHaveBeenCalledTimes(2);
     const lastSession = saveSession.mock.calls.at(-1)?.[0] as { title: string };
     expect(lastSession.title).toBe('Nuevo título');
   });
 
   it('un fallo de lectura no desactiva el autoguardado pero no sobrescribe antes de editar', async () => {
     loadSession.mockRejectedValue(new Error('idb bloqueado'));
-    const { result } = renderHook(() => useEvidenciaSession());
-    await waitFor(() => expect(result.current.restoreFailed).toBe(true));
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    const { result } = await renderSession();
+    expect(result.current.restoreFailed).toBe(true);
+    await advance(600);
     expect(saveSession).not.toHaveBeenCalled();
 
     act(() => result.current.setTitle('Editado tras el fallo'));
-    await waitFor(() => expect(result.current.persistenceStatus).toBe('saved'), {
-      timeout: 2000,
-    });
+    await advance(400);
+    expect(result.current.persistenceStatus).toBe('saved');
     expect(saveSession).toHaveBeenCalledWith(expect.objectContaining({ title: 'Editado tras el fallo' }));
   });
 
   it('vuelca el guardado pendiente al desmontar', async () => {
-    const { result, unmount } = renderHook(() => useEvidenciaSession());
-    await waitFor(() => expect(saveSession).toHaveBeenCalledTimes(1));
+    const { result, unmount } = await renderSavedSession();
     saveSession.mockClear();
     act(() => result.current.setTitle('Ultima edición'));
     unmount();
-    await waitFor(() => expect(saveSession).toHaveBeenCalledWith(expect.objectContaining({ title: 'Ultima edición' })));
+    expect(saveSession).toHaveBeenCalledWith(expect.objectContaining({ title: 'Ultima edición' }));
   });
 
   it('marca error cuando falla el guardado', async () => {
-    const { result } = renderHook(() => useEvidenciaSession());
-    await waitFor(() => expect(saveSession).toHaveBeenCalledTimes(1));
+    const { result } = await renderSavedSession();
     saveSession.mockRejectedValue(new Error('cuota'));
     act(() => result.current.setTitle('Otro título'));
-    await waitFor(() => expect(result.current.persistenceStatus).toBe('error'), {
-      timeout: 2000,
-    });
+    await advance(400);
+    expect(result.current.persistenceStatus).toBe('error');
   });
 });

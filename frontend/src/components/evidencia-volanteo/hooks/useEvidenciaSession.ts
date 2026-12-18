@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../../utils/notifyFailure';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ACCEPTED_IMAGE_TYPES,
@@ -129,7 +130,7 @@ export function useEvidenciaSession(): EvidenciaSessionHookResult {
       mountedRef.current = false;
       const pending = pendingSaveRef.current;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      if (pending) void saveSession(pending).catch(() => {});
+      if (pending) void saveSession(pending).catch(() => notifyFailure('No se pudo guardar la sesión de evidencias al cerrar la vista.'));
     };
   }, []);
 

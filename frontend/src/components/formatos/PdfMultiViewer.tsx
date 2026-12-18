@@ -48,7 +48,7 @@ async function renderPageToBlobUrl(
   const url = URL.createObjectURL(blob);
   const img = new Image();
   img.src = url;
-  await img.decode?.().catch(() => {});
+  await img.decode?.();
   return url;
 }
 

@@ -39,7 +39,8 @@
   letter-spacing: 0.055em;
   text-transform: uppercase;
 }
-.agent-openui__header h3 {
+.agent-openui__header h3,
+.agent-openui__title-placeholder {
   margin: 0;
   font-size: clamp(var(--font-size-md), 4cqi, var(--font-size-xl));
   font-weight: var(--font-weight-semibold);
@@ -110,7 +111,14 @@
 .agent-openui__chart-placeholder {
   display: grid;
   align-items: center;
-  min-height: 150px;
+  height: clamp(180px, calc((100cqi - 4 * var(--openui-pad) - 2px) * 3 / 7), 300px);
+  margin-bottom: calc(12px + 1lh);
+}
+.agent-openui__chart [data-chart] > div:empty {
+  width: 100%;
+  aspect-ratio: 7 / 3;
+  min-height: 180px;
+  max-height: 300px;
 }
 .agent-openui__chart [data-chart] > div[style] {
   --bg-elevated: var(--openui-card);

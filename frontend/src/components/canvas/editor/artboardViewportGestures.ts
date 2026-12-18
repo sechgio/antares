@@ -125,7 +125,7 @@ export function createArtboardViewportGestures(deps: ArtboardViewportGestureDeps
       captured = false;
       try {
         captureTarget.releasePointerCapture(pointerId);
-      } catch {}
+      } catch { console.warn('No se pudo liberar el puntero del lienzo.'); }
     };
 
     const raf = createGestureRaf((ev: PointerEvent) => {

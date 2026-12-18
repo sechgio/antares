@@ -7,6 +7,15 @@ vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast: vi.fn() })
 
 afterEach(() => vi.restoreAllMocks());
 
+it('bloquea la configuración hasta poder verificar el estado de los informes', async () => {
+  vi.spyOn(agentApi, 'agentTasksList').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ tasks: [], queues: [] });
+  render(<FieldReportRoutine sessionId="chat" workspace={null} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo comprobar la revisión');
+  expect(screen.queryByText('Elegir carpeta')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+  expect(await screen.findByText('Elegir carpeta')).toBeVisible();
+});
+
 it('pide carpeta, ensayo y confirmación aun cuando la muestra esté limpia', async () => {
   const folder = 'C:/fixture/informes';
   const trial: AgentTask = {
