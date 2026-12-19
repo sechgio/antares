@@ -58,6 +58,7 @@ export default function PanelAvisoCorteApp() {
         templateId,
         session.exportMode,
       );
+      if (!filename) return;
       await saveFeatureHistory('panel_aviso_corte', filename, { format: exportFormat, template: templateId, panels: session.previewPanels.length }, session.previewPanels.length);
       addToast({ message: `Exportado: ${filename}`, type: 'success' });
     } catch (e: unknown) {
