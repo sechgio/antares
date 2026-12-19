@@ -47,7 +47,7 @@ const buildPages = (
   return [Array<FlyerRecord>(copies).fill(source)];
 };
 
-function previewInnerWidth(container: HTMLDivElement) {
+function previewInnerWidth(container: HTMLElement) {
   const styles = getComputedStyle(container);
   const padding = parseFloat(styles.paddingLeft) + parseFloat(styles.paddingRight);
   return Math.max(1, (container.clientWidth || PAGE_WIDTH) - (padding || 0));
