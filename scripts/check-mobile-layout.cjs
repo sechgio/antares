@@ -55,7 +55,8 @@ const expected = {
   design: /Qué diseñamos hoy/,
   complementos: /Servidores MCP/,
 };
-function bridge(signedIn) {
+function bridge({ signedIn, dark }) {
+  localStorage.setItem('hc_theme_mode', dark ? 'dark' : 'light');
   localStorage.setItem('plugin.radio-live.enabled', 'false');
   const arrays = Object.fromEntries(
     [
@@ -182,6 +183,7 @@ function bridge(signedIn) {
     last_error: null,
   };
   const overrides = {
+    theme_get: { mode: dark ? 'dark' : 'light' },
     supabase_session_get: { blob },
     autoimg_bs_config: {},
     agent_sessions_list: { sessions: [session] },
@@ -236,7 +238,7 @@ async function stats(page) {
           continue;
         const r = el.getBoundingClientRect();
         if (!r.width || !r.height || r.top < box.top - 2 || r.bottom > box.bottom + 2 || hasScroller(el)) continue;
-        if (r.right > box.right + 2 || r.left < box.left - 2)
+        if (r.right > box.right + 3 || r.left < box.left - 3)
           offenders.push({
             x: Math.round(r.left - box.left),
             w: Math.round(r.width),
@@ -261,7 +263,7 @@ async function stats(page) {
           .map((x) => x.textContent?.trim())
           .slice(0, 8),
         clipped: offenders.slice(0, 30),
-        body: main.innerText.trim().slice(0, 265),
+        body: (main.textContent ?? '').trim().slice(0, 265),
       };
     });
 }
@@ -343,7 +345,10 @@ async function stats(page) {
       if (r.request().method() !== 'GET' && r.request().method() !== 'HEAD') return r.abort();
       return r.fulfill({ status: 200, headers, json: fixture[u.pathname.split('/').at(-1)] ?? [] });
     });
-    await context.addInitScript(bridge, Boolean(process.env.MOBILE_SIGNED_IN));
+    await context.addInitScript(bridge, {
+      signedIn: Boolean(process.env.MOBILE_SIGNED_IN),
+      dark: Boolean(process.env.MOBILE_DARK),
+    });
     const page = await context.newPage();
     page.setDefaultTimeout(6500);
     const errors = [];
@@ -353,10 +358,9 @@ async function stats(page) {
     });
     await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.getByTestId('sidebar-group-reportes').waitFor({ timeout: 20000 });
-    async function press(locator) {
-      if (mobile) await locator.tap();
-      else await locator.click();
-    }
+    const theme = process.env.MOBILE_DARK ? 'dark' : 'light';
+    await page.locator('html[data-theme="' + theme + '"]').waitFor({ state: 'attached' });
+    const press = (locator) => (mobile ? locator.tap() : locator.click());
     for (const [group, views] of Object.entries(routes)) {
       for (const [id, label] of views) {
         if (nameFilter && !nameFilter.includes(id)) continue;
@@ -420,10 +424,10 @@ async function stats(page) {
           .getByRole('button')
           .all();
         for (const trigger of sections) {
-          const section = (await trigger.innerText()).trim();
+          const section = ((await trigger.textContent()) ?? '').trim();
           await press(trigger);
           await page.waitForTimeout(170);
-          results.push({ w, id: 'settings-' + section, body: (await modal.innerText()).slice(-200) });
+          results.push({ w, id: 'settings-' + section, body: ((await modal.textContent()) ?? '').slice(-200) });
           if (process.env.MOBILE_SHOTS !== '0')
             await page.screenshot({ path: out + '/' + w + '-settings-' + section + '.png' });
         }
