@@ -192,9 +192,9 @@ export default function AutoIMGApp() {
             sheetName={status?.sheetName}
           />
         </div>
-        <div className="flex min-w-0 flex-1 items-center">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center md:flex-nowrap">
           <nav
-            className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-3"
+            className="flex min-w-0 flex-1 basis-full items-center gap-1 overflow-x-auto px-3 md:basis-auto"
             aria-label="Secciones de AutoIMG"
           >
             {TABS.map((tab) => {

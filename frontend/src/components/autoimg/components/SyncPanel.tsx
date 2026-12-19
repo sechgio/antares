@@ -79,7 +79,7 @@ export default function SyncPanel({
 
   return (
     <div
-      className="flex h-full min-w-0 max-w-[min(380px,38vw)] shrink items-center gap-2.5 border-r border-[var(--border-subtle)] px-3"
+      className="flex min-w-0 basis-full items-center gap-2.5 px-3 py-1.5 md:h-full md:max-w-[min(380px,38vw)] md:shrink md:basis-auto md:border-r md:border-[var(--border-subtle)] md:py-0"
       role="status"
       aria-label="Cobertura y auto-sync"
       title={statusText || undefined}
