@@ -38,7 +38,7 @@ import { TAB_DEFINITIONS, type TabId } from '../../navigation';
 import { useAuth } from '../../auth/AuthContext';
 import { useToastAction } from '../../hooks/useToastAction';
 import { useKeyboardShortcut } from '../../hooks/useKeyboardShortcut';
-import { useAnchoredPopover, type PopoverPosition } from '../../hooks/useAnchoredPopover';
+import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Button from '@/components/ui/Button';
 import { useSidebarPeek } from './useSidebarPeek';
 import { placeRailPopover, isCompactRail, subscribeCompactRail } from './railPopoverPosition';
@@ -154,10 +154,6 @@ function initialsOf(name: string | null, email: string) {
   return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?';
 }
 
-function placeBesideRail(trigger: DOMRect, popup: HTMLElement | null): PopoverPosition {
-  return placeRailPopover(trigger, popup, ACCOUNT_MENU_WIDTH, 220);
-}
-
 function useSidebarPanelTransition(expanded: boolean) {
   const [snapPanel, setSnapPanel] = useState(false);
   const [panelClosing, setPanelClosing] = useState(false);
@@ -205,7 +201,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
   if (browsed && browsed.tab !== activeTab) setBrowsed(null);
   const [highlightedTab, highlightTab] = useOptimistic(activeTab);
   const account = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
-    positioner: placeBesideRail,
+    positioner: (trigger, popup) => placeRailPopover(trigger, popup, ACCOUNT_MENU_WIDTH, 220),
     stopEscapePropagation: true,
   });
 
