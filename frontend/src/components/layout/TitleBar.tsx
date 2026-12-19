@@ -25,10 +25,8 @@ export default function TitleBar() {
   return (
     <div
       data-testid="app-titlebar"
-      className={cn(
-        'app-titlebar h-auto min-h-8 shrink-0 items-center justify-end overflow-visible bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-base))] pr-2 text-[var(--text-secondary)] select-none sm:flex sm:h-8',
-        hasTitlebarPlugins ? 'flex' : 'hidden',
-      )}
+      data-plugins={hasTitlebarPlugins}
+      className="app-titlebar hidden h-auto min-h-8 shrink-0 items-center justify-end overflow-visible bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-base))] pr-2 text-[var(--text-secondary)] select-none max-sm:data-[plugins=true]:flex sm:flex sm:h-8"
     >
       <div className="app-titlebar-controls flex min-w-0 flex-wrap items-stretch overflow-visible sm:h-8 sm:flex-nowrap">
         {hasTitlebarPlugins && (

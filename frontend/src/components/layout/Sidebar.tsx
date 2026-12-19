@@ -394,12 +394,10 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
       </aside>
 
       <div className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden bg-[var(--bg-base)] sm:rounded-l-2xl sm:after:pointer-events-none sm:after:absolute sm:after:inset-0 sm:after:z-10 sm:after:rounded-l-2xl sm:after:border sm:after:border-r-0 sm:after:border-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)]">
-        {expanded && (
-          <Button variant="none" size="none" aria-label="Cerrar navegación" tabIndex={-1}
-            onClick={() => setExpanded(false)}
-            className="absolute inset-0 z-10 bg-[color:color-mix(in_srgb,var(--bg-base)_70%,transparent)] sm:hidden"
-          />
-        )}
+        <Button variant="none" size="none" aria-label="Cerrar navegación" aria-hidden={!expanded} tabIndex={-1}
+          data-open={expanded} onClick={() => setExpanded(false)}
+          className="absolute inset-0 z-10 hidden bg-[color:color-mix(in_srgb,var(--bg-base)_70%,transparent)] max-sm:data-[open=true]:block"
+        />
         <div
           aria-hidden={!expanded}
           inert={!expanded ? true : undefined}
