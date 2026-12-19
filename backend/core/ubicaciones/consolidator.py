@@ -92,11 +92,7 @@ def _save_new_consolidated_writer(writer: Any, output_dir: str) -> str:
     raise ResourceLockedError("No hay un nombre libre para el consolidado. Elige otra carpeta de salida.")
 
 
-def _save_consolidated_writer(writer: Any, output_dir: str, *, overwrite: bool = True) -> str:
-    if not overwrite:
-        return _save_new_consolidated_writer(writer, output_dir)
-    base_path = os.path.join(output_dir, _CONSOLIDATED_PDF_NAME)
-    tmp_path = base_path + ".antares-tmp"
+def _write_temporary_pdf(writer: Any, tmp_path: str) -> None:
     try:
         with open(tmp_path, "wb") as f:
             writer.write(f)
@@ -104,6 +100,14 @@ def _save_consolidated_writer(writer: Any, output_dir: str, *, overwrite: bool =
         with report_secondary_failure("No se pudo limpiar el archivo temporal de consolidación."):
             os.remove(tmp_path)
         raise
+
+
+def _save_consolidated_writer(writer: Any, output_dir: str, *, overwrite: bool = True) -> str:
+    if not overwrite:
+        return _save_new_consolidated_writer(writer, output_dir)
+    base_path = os.path.join(output_dir, _CONSOLIDATED_PDF_NAME)
+    tmp_path = base_path + ".antares-tmp"
+    _write_temporary_pdf(writer, tmp_path)
 
     return _write_consolidated_pdf(tmp_path, base_path)
 
