@@ -2335,3 +2335,13 @@
         white-space: nowrap;
     }
 }
+
+@media (max-width: 480px) {
+    .vpad-preview-toolbar .vpad-toolbar-right {
+        display: contents;
+    }
+    .vpad-preview-toolbar .vpad-tool-cluster {
+        max-width: 100%;
+        flex-wrap: wrap;
+    }
+}
