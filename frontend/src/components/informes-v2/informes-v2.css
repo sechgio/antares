@@ -8,7 +8,6 @@
 }
 
 .iv2-app .tr-preview-wrap {
-  display: flex;
   justify-content: safe center;
   align-items: flex-start;
 }
