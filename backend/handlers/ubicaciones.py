@@ -7,6 +7,7 @@ import os
 import tempfile
 import time
 import urllib
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,23 @@ from backend.core.ubicaciones import client as _ubic_client
 from backend.core.ubicaciones import composer as _ubic_composer
 from backend.core.ubicaciones import consolidator as _ubic_consolidator
 from backend.core.ubicaciones import geocode as _ubic_geocode
+from backend.core.ubicaciones.batch import (
+    MAX_BATCH_ROWS,
+    BatchRow,
+    attach_consolidated,
+    batch_action,
+    batch_revision,
+    batch_rows,
+    check_file_revision,
+    empty_export_result,
+    make_row,
+    omitted_row_count,
+    open_pdf,
+    process_batch_rows,
+    record_render,
+    review_batch,
+    row_selector,
+)
 from backend.core.ubicaciones.cache import (
     _cache_lock,
     _compose_and_cache_preview,
@@ -247,31 +265,91 @@ def handle_preview_ubicacion(payload: dict) -> dict[str, Any]:  # allowlist: dic
     return data
 
 
-def _omitted_row_count(total: int, valid: int) -> dict[str, int]:
-    omitted = total - valid
-    return {"omitidasSinCoordenadas": omitted} if omitted > 0 else {}
+def _read_batch_workbook(excel_path: str, geocode_enabled: bool, *, track: bool) -> tuple[list[dict], list[BatchRow], list[str]]:
+    df, cols = _load_excel_data(excel_path)
+    if track and len(df) > MAX_BATCH_ROWS:
+        raise ValidationError(f"El lote admite hasta {MAX_BATCH_ROWS} filas. Divide el Excel en lotes menores.")
+    _, col_dir, col_loc, col_dist, col_lat, col_lon = cols
+    if (col_lat is None or col_lon is None) and not (
+        geocode_enabled and _has_address_columns(col_dir, col_loc, col_dist)
+    ):
+        raise ValueError("El Excel debe tener columnas 'latitud' y 'longitud'.")
+    records: list[dict] = []
+    receipts: list[BatchRow] = []
+    for index, row in df.records():
+        datos = _extract_row_data(row, index, *cols)
+        records.append(datos)
+        if track:
+            receipts.append(make_row(df.sheet_name, index, datos, "ready"))
+    return records, receipts, [str(col).strip().casefold()[:128] for col in df.source_columns[:256]] if track else []
+
+
+def _collect_results(
+    valid_rows: list[dict], results: Iterator[tuple[bool, str | None]], receipts: list[BatchRow],
+    output_dir: str, consolidado: bool, consolidated_writer: Any,
+) -> tuple[int, int]:
+    generados = 0
+    fallidos = 0
+    for row_data, (ok, page_path) in zip(valid_rows, results, strict=True):
+        if not ok:
+            record_render(row_data, receipts, False, None)
+            fallidos += 1
+            continue
+        if consolidado and page_path is not None:
+            try:
+                append_page_to_writer(consolidated_writer, page_path)
+            except Exception:
+                logger.exception("Error agregando página al PDF consolidado; se omite")
+                log_event(
+                    logger,
+                    logging.ERROR,
+                    "ubicaciones.page_append_failed",
+                    outcome="failed",
+                    message="Error agregando página al PDF consolidado; se omite",
+                )
+                record_render(row_data, receipts, False, None)
+                fallidos += 1
+            else:
+                generados += 1
+                record_render(row_data, receipts, True, None, generados)
+            finally:
+                with report_secondary_failure("No se pudo retirar una página temporal de la exportación."):
+                    os.remove(page_path)
+        else:
+            generados += 1
+            if receipts and not consolidado:
+                record_render(row_data, receipts, True, Path(output_dir, row_data["_out_filename"]))
+    return generados, fallidos
 
 
 @with_locale
 def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: dict[str, Any]
     excel_path = payload.get("excelPath")
     manual_data = payload.get("manualData")
-    output_dir = payload.get("outputDir")
+    output_dir = payload.get("outputDir") or ""
     formato = payload.get("formato", "vertical")
     consolidado = payload.get("consolidado", False)
     map_opts = _map_opts_from_payload(payload)
     custom_styles = payload.get("customStyles") or None
     geocode_enabled, geocode_country = _geocode_opts_from_payload(payload)
 
-    if not output_dir or (not excel_path and not manual_data):
+    batch = batch_action(payload)
+    if batch and batch["action"] == "open":
+        return open_pdf(output_dir, batch.get("pdfReceipt"))
+    review_only = bool(batch and batch["action"] == "review")
+    if (not output_dir and not review_only) or (not excel_path and not manual_data):
         raise ValueError("Faltan rutas de entrada/salida o datos manuales.")
-
-    os.makedirs(output_dir, exist_ok=True)
+    if batch and (manual_data or (consolidado and batch["action"] == "retry")):
+        raise ValidationError("La revisión requiere un Excel; reintentar filas requiere PDFs individuales.")
+    if not batch:
+        os.makedirs(output_dir, exist_ok=True)
 
     valid_rows: list[dict] = []
     total_filas = 1
     geocodificados = 0
     geocode_failures: list[dict[str, str]] = []
+    receipts: list[BatchRow] = []
+    selected: set[int] | None = None
 
     if manual_data:
         datos = _manual_datos(manual_data)
@@ -288,54 +366,29 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
     else:
         if not isinstance(excel_path, str) or not excel_path:
             raise ValueError("Faltan rutas de entrada/salida o datos manuales.")
-        df, (col_cod, col_dir, col_loc, col_dist, col_lat, col_lon) = _load_excel_data(excel_path)
-        total_filas = len(df)
+        revision = batch_revision(excel_path, batch) if batch else ""
+        records, receipts, headers = _read_batch_workbook(excel_path, geocode_enabled, track=bool(batch))
+        if review_only:
+            return review_batch(records, receipts, geocode_enabled, revision, headers)
+        if batch:
+            check_file_revision(excel_path, revision)
+            selected = row_selector(batch, receipts)
+        total_filas = len(records) if selected is None else len(selected)
+        valid_rows, geocodificados, geocode_failures = process_batch_rows(
+            records, receipts, selected, geocode_enabled, geocode_country, _try_geocode, _geocode_failure,
+        )
 
-        if (col_lat is None or col_lon is None) and not (
-            geocode_enabled and _has_address_columns(col_dir, col_loc, col_dist)
-        ):
-            raise ValueError("El Excel debe tener columnas 'latitud' y 'longitud'.")
-
-        for index, row in df.records():
-            datos = _extract_row_data(row, index, col_cod, col_dir, col_loc, col_dist, col_lat, col_lon)
-            lat = _coerce_coord(datos["lat"], limit=90)
-            lon = _coerce_coord(datos["lon"], limit=180)
-            if lat is None or lon is None:
-                geocoded = _try_geocode(datos, enabled=geocode_enabled, country=geocode_country)
-                if geocoded is not None:
-                    lat, lon = geocoded
-                    datos["_geocoded_by"] = "nominatim"
-                    geocodificados += 1
-                elif geocode_enabled:
-                    geocode_failures.append(_geocode_failure(datos))
-            if lat is None or lon is None:
-                continue
-            datos["lat"] = lat
-            datos["lon"] = lon
-            valid_rows.append(datos)
-
-    omitted_rows = _omitted_row_count(total_filas, len(valid_rows))
+    omitted_rows = omitted_row_count(total_filas, len(valid_rows))
     if not valid_rows:
-        if geocode_enabled and geocode_failures:
-            return {
-                "generados": 0,
-                "fallidos": 0,
-                "outputDir": output_dir,
-                "consolidado": consolidado,
-                "consolidatedPath": None,
-                "geocodificados": 0,
-                "geocodeFailures": geocode_failures,
-                **omitted_rows,
-            }
-        raise ValueError("No hay filas con coordenadas validas para generar.")
+        return empty_export_result(output_dir, consolidado, omitted_rows, geocode_enabled, geocode_failures, receipts, selected)
 
+    if batch:
+        os.makedirs(output_dir, exist_ok=True)
     if not consolidado:
         used_stems = {entry.stem.casefold(): 1 for entry in Path(output_dir).iterdir() if entry.suffix.lower() == ".pdf"}
         for row_data in valid_rows:
             row_data["_out_filename"] = _unique_pdf_filename(row_data["cod_componente"], used_stems)
 
-    generados = 0
-    fallidos = 0
     consolidated_writer: Any | None = None
     consolidated_temp_dir: str | None = None
     if consolidado:
@@ -397,36 +450,16 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
         consolidated_temp_dir = managed_temp_dir
         max_workers = max(1, min(_MAX_RENDER_WORKERS, len(valid_rows)))
         with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="ubic-render") as ex:
-            for ok, page_path in ex.map(bind_context(_render_one), valid_rows):
-                if not ok:
-                    fallidos += 1
-                    continue
-                if consolidado and page_path is not None:
-                    try:
-                        append_page_to_writer(consolidated_writer, page_path)
-                    except Exception:
-                        logger.exception("Error agregando página al PDF consolidado; se omite")
-                        log_event(
-                            logger,
-                            logging.ERROR,
-                            "ubicaciones.page_append_failed",
-                            outcome="failed",
-                            message="Error agregando página al PDF consolidado; se omite",
-                        )
-                        fallidos += 1
-                    else:
-                        generados += 1
-                    finally:
-                        with report_secondary_failure("No se pudo retirar una página temporal de la exportación."):
-                            os.remove(page_path)
-                else:
-                    generados += 1
+            results = ex.map(bind_context(_render_one), valid_rows)
+            generados, fallidos = _collect_results(
+                valid_rows, results, receipts, output_dir, consolidado, consolidated_writer,
+            )
 
     consolidated_path: str | None = None
     if consolidado and consolidated_writer is not None:
         try:
             if generados:
-                consolidated_path = _save_consolidated_writer(consolidated_writer, output_dir)
+                consolidated_path = _save_consolidated_writer(consolidated_writer, output_dir, overwrite=batch is None)
                 log_event(
                     logger,
                     logging.INFO,
@@ -438,6 +471,7 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
         finally:
             close_consolidated_writer(consolidated_writer)
 
+    attach_consolidated(receipts, consolidated_path)
     result = {
         "generados": generados,
         "fallidos": fallidos,
@@ -446,6 +480,8 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
         "consolidatedPath": consolidated_path,
         **omitted_rows,
     }
+    if selected is not None:
+        result["batchRows"] = batch_rows([row for row in receipts if row.row in selected])
     if geocode_enabled:
         result["geocodificados"] = geocodificados
         result["geocodeFailures"] = geocode_failures

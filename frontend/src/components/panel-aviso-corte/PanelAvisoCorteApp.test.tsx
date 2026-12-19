@@ -5,14 +5,16 @@ const addToast = vi.fn();
 const confirm = vi.fn(async () => true);
 const sessionState: Record<string, unknown> = {};
 
-const exportPanelDocument = vi.fn(async () => ({ filename: 'panel.pdf' }));
+const { dialogSave, renderPanelDocument } = vi.hoisted(() => ({
+  dialogSave: vi.fn(async () => ({ paths: ['C:/salida/panel.pdf'] })),
+  renderPanelDocument: vi.fn(async () => ({ filename: 'panel.pdf', content_base64: '' })),
+}));
+const previewPanel = { cuadrante: 'Q1', fechaCorte: '2026-12-19', motivo: 'Prueba', imagenes: [], sourceRowIndex: 0 };
 const saveFeatureHistory = vi.fn(async () => undefined);
 
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
 vi.mock('../../hooks/useDialog', () => ({ useDialog: () => ({ confirm }) }));
-vi.mock('./utils/exportPdf', () => ({
-  exportPanelDocument: (...a: unknown[]) => exportPanelDocument(...a),
-}));
+vi.mock('../../api', () => ({ api: { dialogSave, panelAvisoCorteRenderPdf: renderPanelDocument } }));
 vi.mock('../../utils/history', () => ({
   saveFeatureHistory: (...a: unknown[]) => saveFeatureHistory(...a),
 }));
@@ -119,12 +121,12 @@ describe('PanelAvisoCorteApp', () => {
     await waitFor(() =>
       expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: MSG_NO_PANELS, type: 'error' })),
     );
-    expect(exportPanelDocument).not.toHaveBeenCalled();
+    expect(renderPanelDocument).not.toHaveBeenCalled();
   });
 
   it('exportar sin cuadrante ni excel muestra MSG_CUADRANTE_REQUIRED', async () => {
     makeSession({
-      previewPanels: [{ id: 'p1' }],
+      previewPanels: [previewPanel],
       images: [],
       headerForm: { cuadrante: '  ' },
     });
@@ -135,19 +137,22 @@ describe('PanelAvisoCorteApp', () => {
         expect.objectContaining({ message: MSG_CUADRANTE_REQUIRED, type: 'error' }),
       ),
     );
-    expect(exportPanelDocument).not.toHaveBeenCalled();
+    expect(renderPanelDocument).not.toHaveBeenCalled();
   });
 
   it('exportación exitosa guarda historial y toast de éxito', async () => {
     const setIsExporting = vi.fn();
     makeSession({
-      previewPanels: [{ id: 'p1' }],
+      previewPanels: [previewPanel],
       excelSource: { columns: ['Clave'] },
       setIsExporting,
     });
     render(<PanelAvisoCorteApp />);
     fireEvent.click(screen.getByLabelText('Exportar documento'));
-    await waitFor(() => expect(exportPanelDocument).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(renderPanelDocument).toHaveBeenCalledWith(expect.objectContaining({
+      output_path: 'C:/salida/panel.pdf',
+      format: 'pdf',
+    })));
     await waitFor(() => expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
     expect(saveFeatureHistory).toHaveBeenCalledWith(
       'panel_aviso_corte',
@@ -156,6 +161,39 @@ describe('PanelAvisoCorteApp', () => {
       1,
     );
     expect(setIsExporting).toHaveBeenLastCalledWith(false);
+  });
+
+  it('cancelar Guardar no renderiza ni registra éxito y libera la exportación', async () => {
+    dialogSave.mockResolvedValueOnce({ paths: [] });
+    const setIsExporting = vi.fn();
+    makeSession({ previewPanels: [previewPanel], excelSource: { columns: ['Clave'] }, setIsExporting });
+    render(<PanelAvisoCorteApp />);
+    fireEvent.click(screen.getByLabelText('Exportar documento'));
+
+    await waitFor(() => expect(setIsExporting.mock.calls).toEqual([[true], [false]]));
+    expect(dialogSave).toHaveBeenCalledTimes(1);
+    expect(renderPanelDocument).not.toHaveBeenCalled();
+    expect(saveFeatureHistory).not.toHaveBeenCalled();
+    expect(addToast).not.toHaveBeenCalled();
+  });
+
+  it('un error de escritura no registra éxito y permite volver a exportar', async () => {
+    renderPanelDocument.mockRejectedValueOnce(new Error('Disco lleno'));
+    const setIsExporting = vi.fn();
+    makeSession({ previewPanels: [previewPanel], excelSource: { columns: ['Clave'] }, setIsExporting });
+    render(<PanelAvisoCorteApp />);
+    const exportButton = screen.getByLabelText('Exportar documento');
+    fireEvent.click(exportButton);
+
+    await waitFor(() => expect(setIsExporting.mock.calls).toEqual([[true], [false]]));
+    expect(addToast).toHaveBeenCalledWith({ message: 'Disco lleno', type: 'error' });
+    expect(saveFeatureHistory).not.toHaveBeenCalled();
+
+    fireEvent.click(exportButton);
+    await waitFor(() => expect(setIsExporting.mock.calls).toEqual([[true], [false], [true], [false]]));
+    expect(renderPanelDocument).toHaveBeenCalledTimes(2);
+    expect(saveFeatureHistory).toHaveBeenCalledTimes(1);
+    expect(addToast).toHaveBeenLastCalledWith({ message: 'Exportado: panel.pdf', type: 'success' });
   });
 
   it('errores de sesión se muestran y Descartar llama clearErrors', () => {

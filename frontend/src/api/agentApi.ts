@@ -114,6 +114,7 @@ export interface AgentSession {
   reasoning_effort?: AgentReasoningEffort;
   reasoning_levels?: AgentReasoningEffort[];
   incognito?: boolean;
+  incognito_periods?: Array<[number, number?]>;
   profile?: { id: string; name: string };
   last_reply?: { text: string; at: number };
 }
@@ -384,6 +385,7 @@ export interface AgentTaskRun {
   error?: string;
   stopped?: boolean;
   effect?: AgentRunEffect;
+  evidence?: { status: 'checked' | 'unverified'; outputs: unknown[] };
 }
 
 export type AgentExternalTrigger =

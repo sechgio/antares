@@ -8,6 +8,7 @@ import type { BoardColumn, Tarea, TareaInput, TareaPriority, TareaStatus, TeamMe
 import { isTareaPriority, PRIORITY_OPTIONS, tareaPriority } from '../utils/priority';
 import ModalShell from './ModalShell';
 import StatusPicker from './StatusPicker';
+import AgentReviewSourceButton from './AgentReviewSourceButton';
 import TaskActivityFeed from './TaskActivityFeed';
 import SelectPicker from './filters/SelectPicker';
 import { errorMessage } from '@/utils/errors';
@@ -246,6 +247,7 @@ function TaskEditor({
             className={FIELD_CLASS}
           />
         </div>
+        <AgentReviewSourceButton userId={currentUserId} taskId={initial?.id} />
         <div className="grid grid-cols-2 gap-3">
           <div>
             <p className="mb-1.5 text-sm font-medium text-[var(--text-secondary)]">Estado</p>

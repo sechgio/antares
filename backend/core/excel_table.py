@@ -25,9 +25,11 @@ _NAN = math.nan
 
 
 class ExcelTable:
-    def __init__(self, columns: list[Any], rows: list[list[Any]]) -> None:
+    def __init__(self, columns: list[Any], rows: list[list[Any]], *, sheet_name: str = '') -> None:
         self.columns = columns
+        self.source_columns = tuple(columns)
         self.rows = rows
+        self.sheet_name = sheet_name
 
     def __len__(self) -> int:
         return len(self.rows)
@@ -88,7 +90,7 @@ def _rectangular_rows(values: Iterable[list[Any]]) -> list[list[Any]]:
     return rows
 
 
-def _xls_rows(path: Path) -> list[list[Any]]:
+def _xls_rows(path: Path) -> tuple[str, list[list[Any]]]:
     with serialized_import():
         xlrd = import_module("xlrd")
         compdoc = import_module("xlrd.compdoc")
@@ -112,9 +114,11 @@ def _xls_rows(path: Path) -> list[list[Any]]:
 
     try:
         if not workbook.nsheets:
-            return []
+            return '', []
         sheet = workbook.sheet_by_index(0)
-        return _rectangular_rows([cell_value(cell) for cell in sheet.row(index)] for index in range(sheet.nrows))
+        return sheet.name, _rectangular_rows(
+            [cell_value(cell) for cell in sheet.row(index)] for index in range(sheet.nrows)
+        )
     finally:
         workbook.release_resources()
 
@@ -200,7 +204,7 @@ def read_table(path: str | Path, *, as_text: bool = False, preserve_text: bool =
     excel_path = Path(path)
     is_legacy = excel_path.suffix.lower() == ".xls" and not is_zipfile(excel_path)
     if is_legacy:
-        rows = _xls_rows(excel_path)
+        sheet_name, rows = _xls_rows(excel_path)
     else:
         with serialized_import():
             from openpyxl import load_workbook
@@ -210,17 +214,18 @@ def read_table(path: str | Path, *, as_text: bool = False, preserve_text: bool =
             workbook = load_workbook(source, read_only=True, data_only=True, keep_links=False)
             try:
                 sheet = workbook.worksheets[0]
+                sheet_name = sheet.title
                 sheet.reset_dimensions()
                 rows = _rectangular_rows([_cell_value(cell) for cell in cells] for cells in sheet.rows)
             finally:
                 workbook.close()
     if not rows:
-        return ExcelTable([], [])
+        return ExcelTable([], [], sheet_name=sheet_name)
     columns = _header_names(rows[0])
     body = rows[1:]
     if as_text:
-        return ExcelTable(columns, [[_NAN if _is_missing(v) else str(v) for v in row] for row in body])
-    return ExcelTable(columns, _table_values(body, len(columns), preserve_text=preserve_text))
+        return ExcelTable(columns, [[_NAN if _is_missing(v) else str(v) for v in row] for row in body], sheet_name=sheet_name)
+    return ExcelTable(columns, _table_values(body, len(columns), preserve_text=preserve_text), sheet_name=sheet_name)
 
 
 def write_table(target: str | Path | IO[bytes], columns: Sequence[str], rows: Iterable[Sequence[Any]]) -> int:
