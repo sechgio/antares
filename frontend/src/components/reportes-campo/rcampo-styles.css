@@ -220,6 +220,7 @@
 }
 
 .rcampo-preview-frame {
+    flex: 0 0 auto;
     transform-origin: top center;
 }
 
@@ -977,7 +978,7 @@
 
 .rcampo-canvas-inner {
     display: flex;
-    justify-content: center;
+    justify-content: safe center;
     align-items: flex-start;
     min-height: 100%;
     width: 100%;

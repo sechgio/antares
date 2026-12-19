@@ -145,7 +145,7 @@ export default function EvidenciaVolanteoApp() {
       </aside>
 
       <div className="ev-preview flex-1 flex flex-col min-w-0 bg-[var(--bg-elevated)] overflow-hidden">
-        <div className="ev-preview-scroll flex-1 overflow-auto flex items-start justify-center px-6 pb-6 pt-2">
+        <div className="ev-preview-scroll flex-1 overflow-auto flex items-start px-6 pb-6 pt-2">
           <SheetPreview
             title={session.title}
             cuadrante={session.currentCuadrante}

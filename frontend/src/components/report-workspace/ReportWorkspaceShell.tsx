@@ -79,6 +79,7 @@ export default function ReportWorkspaceShell({
             variant="none"
             size="none"
             role="tab"
+            aria-label={labels[id]}
             aria-selected={mobileTab === id}
             className={`tr-mobile-tab${mobileTab === id ? ' is-active' : ''}`}
             onClick={() => onMobileTabChange(id)}

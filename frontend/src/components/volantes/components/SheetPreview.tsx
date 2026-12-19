@@ -74,7 +74,9 @@ const SheetPreview = forwardRef<HTMLDivElement, SheetPreviewProps>(
       }
 
       const updateScale = () => {
-        const availableWidth = Math.max(container.clientWidth - 40, 320);
+        const styles = getComputedStyle(container);
+        const padding = parseFloat(styles.paddingLeft) + parseFloat(styles.paddingRight);
+        const availableWidth = Math.max(1, (container.clientWidth || PAGE_WIDTH) - (padding || 0));
         const nextScale = Math.min(1, availableWidth / PAGE_WIDTH);
         setPreviewScale(Number(nextScale.toFixed(4)));
       };
