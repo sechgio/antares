@@ -60,7 +60,17 @@ function showConversationHero(sessionId: string, messagesSessionId: string, empt
 }
 
 function useAgentSidePanels(browserOpen: boolean, filePreview: ConversationFilePreview | null, sessionId: string) {
-  const [open, setOpen] = useState(() => {
+  const mobileQuery = '(max-width: 1023px)';
+  const [narrow, setNarrow] = useState(() => window.matchMedia?.(mobileQuery).matches ?? false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia?.(mobileQuery);
+    if (!query?.addEventListener) return;
+    const update = () => { setNarrow(query.matches); setMobileOpen(false); };
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  const [desktopOpen, setOpen] = useState(() => {
     try {
       return localStorage.getItem(BOT_PANEL_KEY) !== '0';
     } catch {
@@ -68,7 +78,7 @@ function useAgentSidePanels(browserOpen: boolean, filePreview: ConversationFileP
       return true;
     }
   });
-  const toggle = () =>
+  const toggleDesktop = () =>
     setOpen((previous) => {
       try {
         localStorage.setItem(BOT_PANEL_KEY, previous ? '0' : '1');
@@ -78,7 +88,10 @@ function useAgentSidePanels(browserOpen: boolean, filePreview: ConversationFileP
       return !previous;
     });
   const activePreview = !browserOpen && filePreview?.sessionId === sessionId ? filePreview : null;
-  return { botPanel: { open, toggle }, showBotPanel: open && !browserOpen && !activePreview, activePreview };
+  const open = narrow ? mobileOpen : desktopOpen;
+  const toggle = narrow ? () => setMobileOpen((previous) => !previous) : toggleDesktop;
+  return { botPanel: { open, toggle }, showBotPanel: open && !browserOpen && !activePreview, activePreview,
+    closeMobilePanel: () => setMobileOpen(false), narrow };
 }
 
 function SidebarToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
@@ -235,7 +248,7 @@ export default function AgentView({
   }, [sessionId]);
   const [selectingWorkspace, setSelectingWorkspace] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
-  const { botPanel, showBotPanel, activePreview } = useAgentSidePanels(browserOpen, filePreview, sessionId);
+  const { botPanel, showBotPanel, activePreview, closeMobilePanel, narrow } = useAgentSidePanels(browserOpen, filePreview, sessionId);
   const [tasksOpen, setTasksOpen] = useState(false);
   const [attentionInboxOpen, setAttentionInboxOpen] = useState(false);
   const session = sessions.find((s) => s.id === sessionId) ?? null;
@@ -704,6 +717,7 @@ export default function AgentView({
 
         <main
           aria-label="Conversación del agente"
+          inert={narrow && Boolean(activeProfile) && showBotPanel}
           className="agent-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-base)] max-md:pt-9"
         >
           <SidebarRegion pinnedSessionId={pinnedSessionId}>
@@ -860,12 +874,15 @@ export default function AgentView({
             sessionId={sessionId}
             workspace={context?.workspace}
             now={sidebar.botClock}
-            onSelect={selectSession}
+            onClose={closeMobilePanel}
+            modal={narrow}
+            onSelect={(id) => { closeMobilePanel(); selectSession(id); }}
             onNewChat={() => {
+              closeMobilePanel();
               markRead(activeProfile.id);
               void newSession(activeProfile);
             }}
-            onSettings={() => sidebar.setEditing(activeProfile)}
+            onSettings={() => { closeMobilePanel(); sidebar.setEditing(activeProfile); }}
             onOpenComplementos={onOpenModule ? (id) => onOpenModule('complementos', id) : undefined}
             onProfileSaved={(saved) => sidebar.saveProfile(saved)}
           />
