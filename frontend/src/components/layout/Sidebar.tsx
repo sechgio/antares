@@ -1,4 +1,4 @@
-import { lazy, startTransition, useCallback, useEffect, useOptimistic, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
+import { lazy, startTransition, useCallback, useEffect, useOptimistic, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import AfterFirstPaint from './AfterFirstPaint';
 import { createPortal } from 'react-dom';
 import { useTranslation } from '../../i18n';
@@ -40,6 +40,8 @@ import { useToastAction } from '../../hooks/useToastAction';
 import { useKeyboardShortcut } from '../../hooks/useKeyboardShortcut';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Button from '@/components/ui/Button';
+import { useCompactRailEscape } from './useCompactRailEscape';
+import { useSidebarPrefetch } from './useSidebarPrefetch';
 import { useSidebarPeek } from './useSidebarPeek';
 import { placeRailPopover, isCompactRail, subscribeCompactRail } from './railPopoverPosition';
 
@@ -175,21 +177,6 @@ function useSidebarPanelTransition(expanded: boolean) {
   };
 }
 
-function useSidebarPrefetch(load: SidebarProps['onPrefetchTab']) {
-  const timer = useRef<number | undefined>(undefined);
-  const cancel = useCallback(() => window.clearTimeout(timer.current), []);
-  useEffect(() => cancel, [cancel, load]);
-  function schedule(tab: TabId) {
-    cancel();
-    timer.current = window.setTimeout(() => load?.(tab), 120);
-  }
-  function focus(tab: TabId) {
-    cancel();
-    load?.(tab);
-  }
-  return { schedule, focus, cancel };
-}
-
 export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenSettings, children }: SidebarProps) {
   const prefetch = useSidebarPrefetch(onPrefetchTab);
   const { t } = useTranslation();
@@ -223,18 +210,10 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
   }, [closePeek, setSnapPanel]);
 
   useKeyboardShortcut('b', () => toggleExpanded(true), { ctrl: true, preventDefault: true });
-  useEffect(() => {
-    if (!expanded) return;
-    const dismiss = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && compact) setExpanded(false);
-    };
-    window.addEventListener('keydown', dismiss);
-    return () => window.removeEventListener('keydown', dismiss);
-  }, [compact, expanded]);
-
-  const closeCompactPanel = () => {
+  const closeCompactPanel = useCallback(() => {
     if (compact) setExpanded(false);
-  };
+  }, [compact]);
+  useCompactRailEscape(compact, expanded, closeCompactPanel);
 
   const showGroup = (groupId: string) => {
     closePeek();
