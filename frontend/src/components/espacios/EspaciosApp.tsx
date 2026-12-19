@@ -78,7 +78,7 @@ function EspaciosSidebarBackdrop({ visible, onClose }: { visible: boolean; onClo
       type="button"
       tabIndex={-1}
       aria-label="Cerrar navegación de Espacios"
-      className="absolute inset-0 z-40 bg-black/40 sm:hidden"
+      className="absolute inset-0 z-40 bg-[color:color-mix(in_srgb,var(--bg-base)_74%,transparent)] backdrop-blur-sm sm:hidden"
       onClick={onClose}
     />
   ) : null;
