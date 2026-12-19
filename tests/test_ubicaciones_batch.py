@@ -106,3 +106,50 @@ def test_review_generate_retry_and_open_does_not_touch_original(monkeypatch, tmp
     with pytest.raises(ValidationError, match="identidad"):
         ubicaciones.handle_generar_ubicaciones({**retry, "excelPath": str(edited)})
     assert rendered == ["A1", "C3", "B2"]
+
+
+def test_consolidated_points_to_committed_pages_without_replacing_existing_pdf(monkeypatch, tmp_path: Path) -> None:
+    source = tmp_path / "original.xlsx"
+    destination = tmp_path / "pdf"
+    destination.mkdir()
+    prior = destination / "ubicaciones_consolidado.pdf"
+    prior.write_bytes(b"original")
+    _write_xlsx(source)
+
+    def render(data, name, _format, **_kwargs):
+        with fitz.open() as doc:
+            doc.new_page().insert_text((72, 72), data["cod_componente"])
+            doc.save(name)
+
+    monkeypatch.setattr(ubicaciones, "generar_imagen_ubicacion", render)
+    base = {"excelPath": str(source), "outputDir": str(destination), "consolidado": True}
+    review = ubicaciones.handle_generar_ubicaciones({**base, "batch": {"action": "review"}})
+    assert review["batchHeaders"] == ["codigo", "direccion", "latitud", "longitud"]
+    result = ubicaciones.handle_generar_ubicaciones({**base, "batch": {
+        "action": "generate", "revision": review["batchRevision"], "rows": _select(review["batchRows"]),
+    }})
+    rows = result["batchRows"]
+    assert [row["page"] for row in rows] == [1, None, 2]
+    assert rows[0]["pdfReceipt"] == rows[2]["pdfReceipt"]
+    assert rows[0]["filename"] == rows[2]["filename"] == Path(result["consolidatedPath"]).name
+    assert prior.read_bytes() == b"original"
+    with fitz.open(result["consolidatedPath"]) as actual:
+        assert [page.get_text().strip() for page in actual] == ["A1", "C3"]
+    with pytest.raises(ValidationError, match="individuales"):
+        ubicaciones.handle_generar_ubicaciones({**base, "batch": {
+            "action": "retry", "rows": _select(rows, only_pending=True),
+        }})
+    assert prior.read_bytes() == b"original"
+
+
+def test_preflight_limits_manifest_without_disabling_legacy(monkeypatch, tmp_path: Path) -> None:
+    source = tmp_path / "original.xlsx"
+    destination = tmp_path / "pdf"
+    _write_xlsx(source)
+    monkeypatch.setattr(ubicaciones, "MAX_BATCH_ROWS", 2)
+    base = {"excelPath": str(source), "outputDir": str(destination)}
+    with pytest.raises(ValidationError, match="hasta 2 filas"):
+        ubicaciones.handle_generar_ubicaciones({**base, "batch": {"action": "review"}})
+    assert not destination.exists()
+    monkeypatch.setattr(ubicaciones, "generar_imagen_ubicacion", lambda *args, **kwargs: None)
+    assert ubicaciones.handle_generar_ubicaciones(base)["generados"] == 2

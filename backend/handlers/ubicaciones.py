@@ -459,7 +459,7 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
     if consolidado and consolidated_writer is not None:
         try:
             if generados:
-                consolidated_path = _save_consolidated_writer(consolidated_writer, output_dir)
+                consolidated_path = _save_consolidated_writer(consolidated_writer, output_dir, overwrite=batch is None)
                 log_event(
                     logger,
                     logging.INFO,

@@ -3,9 +3,11 @@ from __future__ import annotations
 import errno
 import logging
 import os
+from pathlib import Path
 from typing import Any
 
 from backend.core.exceptions import ResourceLockedError
+from backend.utils.atomic_write import atomic_output_file
 from backend.utils.secondary_errors import report_secondary_failure
 
 logger = logging.getLogger(__name__)
@@ -74,7 +76,25 @@ def close_consolidated_writer(writer: Any) -> None:
         writer.close()
 
 
-def _save_consolidated_writer(writer: Any, output_dir: str) -> str:
+def _save_new_consolidated_writer(writer: Any, output_dir: str) -> str:
+    base_path = Path(output_dir, _CONSOLIDATED_PDF_NAME)
+    for suffix in range(1, 51):
+        destination = base_path if suffix == 1 else base_path.with_stem(f"{base_path.stem}_{suffix}")
+        try:
+            with (
+                atomic_output_file(destination, extension=None, overwrite=False, write_token=True) as target,
+                target.tmp_path.open("wb") as source,
+            ):
+                writer.write(source)
+            return str(destination)
+        except FileExistsError:
+            continue
+    raise ResourceLockedError("No hay un nombre libre para el consolidado. Elige otra carpeta de salida.")
+
+
+def _save_consolidated_writer(writer: Any, output_dir: str, *, overwrite: bool = True) -> str:
+    if not overwrite:
+        return _save_new_consolidated_writer(writer, output_dir)
     base_path = os.path.join(output_dir, _CONSOLIDATED_PDF_NAME)
     tmp_path = base_path + ".antares-tmp"
     try:
