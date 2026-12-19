@@ -743,7 +743,7 @@ export default function FormatosView() {
           }}
         />
 
-        <div className="relative z-10 flex h-11 items-center justify-between px-6 border-b border-[var(--border-subtle)]">
+        <div className="relative z-10 flex h-11 items-center justify-between px-3 border-b sm:px-6 border-[var(--border-subtle)]">
           <div className="flex min-w-0 items-center gap-2.5">
             <ScanLine size={14} className="shrink-0 text-[var(--text-muted)]" />
             <span
@@ -915,7 +915,7 @@ export default function FormatosView() {
         className="w-[320px] flex-shrink-0 flex flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-base)]"
       >
         <div
-          className={`flex-1 px-6 pt-5 pb-3 space-y-4 ${mappingMode ? "overflow-y-auto" : "overflow-y-hidden"}`}
+          className={`flex-1 space-y-4 px-3 pb-3 pt-5 sm:px-6 ${mappingMode ? "overflow-y-auto" : "overflow-y-hidden"}`}
         >
           <section>
             <div className="flex items-center justify-between mb-3">
@@ -1296,7 +1296,7 @@ export default function FormatosView() {
         </div>
 
         {!mappingMode && (
-          <div className="px-6 pb-12 pt-3 border-t border-[var(--border-subtle)]">
+          <div className="px-3 pb-4 pt-3 border-t sm:px-6 sm:pb-12 border-[var(--border-subtle)]">
             <Button
               variant="none"
               size="none"

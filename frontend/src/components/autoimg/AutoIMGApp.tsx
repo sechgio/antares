@@ -185,8 +185,8 @@ export default function AutoIMGApp() {
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-[var(--bg-base)]" data-surface="autoimg">
-      <div className="flex h-12 shrink-0 border-b border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--bg-surface)_80%,transparent)]">
-        <div className="flex w-[280px] min-w-[240px] shrink-0 items-center border-r border-[var(--border-subtle)] px-4">
+      <div className="flex shrink-0 flex-col border-b md:h-12 md:flex-row border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--bg-surface)_80%,transparent)]">
+        <div className="flex min-w-0 shrink-0 items-center px-3 py-2 md:w-[280px] md:min-w-[240px] md:border-r md:border-[var(--border-subtle)] md:px-4 md:py-0">
           <AutoImgSidebarHeader
             connected={!!status?.connected || googleConnected}
             sheetName={status?.sheetName}
@@ -240,8 +240,8 @@ export default function AutoIMGApp() {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <aside className="flex w-[280px] min-w-[240px] shrink-0 flex-col border-r border-[var(--border-subtle)]">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+        <aside className="flex min-w-0 shrink-0 flex-col border-b border-[var(--border-subtle)] md:w-[280px] md:min-w-[240px] md:border-b-0 md:border-r">
           <div className="flex-1 overflow-y-auto px-3 py-4">
             <SidebarShell title="Conexión">
               <GoogleAuthPanel
@@ -257,7 +257,7 @@ export default function AutoIMGApp() {
           </div>
         </aside>
 
-        <main className="min-h-0 min-w-0 flex-1 overflow-hidden p-4 md:p-5">
+        <main className="h-[min(75dvh,42rem)] min-h-80 min-w-0 shrink-0 overflow-hidden p-3 md:h-auto md:min-h-0 md:flex-1 md:p-5">
           {(bootstrapError || globalError) && (
             <div className="mb-4 rounded-xl border border-[color-mix(in_srgb,var(--accent-red)_25%,transparent)] bg-[color-mix(in_srgb,var(--accent-red)_8%,transparent)] px-3.5 py-2.5 text-xs text-[var(--accent-red)]">
               {bootstrapError || globalError}
