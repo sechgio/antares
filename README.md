@@ -71,3 +71,20 @@ tests/      Pruebas
 [AGENTS.md](AGENTS.md) · [CODING_STANDARDS.md](CODING_STANDARDS.md) · [CONTEXT.md](CONTEXT.md) · [CHANGELOG.md](CHANGELOG.md)
 
 © Antares. Proyecto privado y confidencial.
+
+## Revisión móvil antes del APK
+
+Con el frontend ejecutándose en Vite local (`cd frontend && bun run dev --mode test`),
+usa `node scripts/check-mobile-layout.cjs` con `playwright-core` disponible en
+Node y `CHROMIUM_PATH` apuntando a Chromium. La prueba navega por el renderer real
+a 320, 390 y 430 px y compara con escritorio. `MOBILE_OUT` guarda el JSON y las
+capturas; `MOBILE_WIDTHS=390,568 MOBILE_DARK=1` comprueba modo oscuro y paisaje.
+Para probar Espacios con datos sintéticos, arranca Vite con
+`VITE_SUPABASE_URL=https://mobile-fixture.test VITE_SUPABASE_ANON_KEY=fixture`
+y ejecuta la prueba con `MOBILE_SIGNED_IN=1`. No uses una cuenta real.
+
+La prueba simula IPC. El empaquetador existente sigue siendo de escritorio:
+el renderer depende de `window.electronAPI` y del backend local. Antes de
+generar un APK se necesita un host Android y un puente compatible para
+probar arranque, archivos, permisos, almacenamiento, teclado, botón Atrás,
+vista previa y exportación en el dispositivo. Esta prueba no valida esos flujos nativos.

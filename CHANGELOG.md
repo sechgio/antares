@@ -128,6 +128,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las pruebas de inicio de sesión, Conversión, Formatos PDF, Padrón e informes comparten datos de ejemplo y evitan repetir las mismas acciones en pantalla.
 - Agent prepara más rápido los turnos con muchos recuerdos, historiales largos y lecturas repetidas. Reutiliza las firmas de herramientas sin cambios y agrupa las métricas con el registro del turno. El cierre espera la sincronización en disco sin bloquear el proceso principal durante esa espera.
 - La búsqueda de conversaciones carga solo los textos coincidentes al reabrir el índice. Al borrar y actualizar cientos de mensajes juntos conserva el índice de SQLite y revierte todos los lotes si falla la actualización.
+- Antares adapta la navegación, los editores, las vistas previas y los paneles de agentes a pantallas táctiles estrechas sin cambiar los formatos exportados.
 - Los agentes cargan la guía detallada de gráficos y paneles cuando el encargo la necesita, sin cambiar las herramientas o permisos.
 - CI de Windows: las pruebas estáticas del frontend se ejecutan en el primer grupo para mantener el límite de 60 segundos por grupo sin omitir pruebas.
 - Los PR documentan los cambios directamente en `CHANGELOG.md` bajo `[Unreleased]`. Al preparar una versión se trasladan a su sección fechada.
