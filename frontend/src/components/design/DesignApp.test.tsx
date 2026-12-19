@@ -114,6 +114,22 @@ describe('DesignApp', () => {
     expect(screen.getByRole('tab', { name: /Archivos de diseño/ })).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('alterna el chat y el espacio compacto sin remontar la conversación', async () => {
+    localStorage.setItem('design.route', JSON.stringify({ view: 'project', id: 'c1' }));
+    designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 's9' }) });
+    agent.agentSessionsList.mockResolvedValue({ sessions: [{ id: 's9' }] });
+    agent.agentToolsList.mockResolvedValue({ tools: DESIGN_PROJECT_TOOLS.map((name) => ({ name, enabled: true })) });
+    render(<DesignApp />);
+    const chat = await screen.findByTestId('agent-chat');
+    const split = chat.closest('[data-compact-pane]');
+    expect(split).toHaveAttribute('data-compact-pane', 'workspace');
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar chat del proyecto' }));
+    expect(split).toHaveAttribute('data-compact-pane', 'chat');
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar espacio de trabajo' }));
+    expect(split).toHaveAttribute('data-compact-pane', 'workspace');
+    expect(screen.getByTestId('agent-chat')).toBe(chat);
+  });
+
   it('no reescribe las herramientas de un proyecto que ya las tiene', async () => {
     designApi.designCanvasList.mockResolvedValue({ canvases: [{ id: 'c1', name: 'App de recetas', updatedAt: '', boardCount: 2, cover: { html: '<p>x</p>', w: 390, h: 844 } }] });
     designApi.designCanvasGet.mockResolvedValue({ canvas: project({ agentSessionId: 's9' }) });
