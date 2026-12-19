@@ -16,6 +16,7 @@ const COMPACTION_REASONS = {
 
 const NOTIFY_MS = 90;
 const notifyTimers = new Map();
+const notifiedText = new WeakSet();
 
 function emitChanged(payload) {
   if (shared.notify) {
@@ -28,15 +29,26 @@ function emitChanged(payload) {
   } catch { console.warn('No se pudo notificar el cambio de la conversación.'); }
 }
 
-function notifyChanged(convId, partialOnly = false) {
+function firstTextReady(convId) {
+  const generation = shared.live.get(convId)?.generation;
+  if (!generation || notifiedText.has(generation) || !partialText(convId).trim()) return false;
+  notifiedText.add(generation);
+  return true;
+}
+
+function notifyChanged(convId, partialOnly) {
   const pending = notifyTimers.get(convId);
-  if (pending) {
-    pending.partialOnly &&= partialOnly;
-    return;
-  }
-  const batch = { partialOnly };
+  const firstText = firstTextReady(convId);
+  if (!pending) return scheduleChange(convId, { partialOnly: Boolean(partialOnly) }, firstText);
+  pending.partialOnly &&= Boolean(partialOnly);
+  if (!firstText) return;
+  clearTimeout(pending.timer);
+  scheduleChange(convId, pending, true);
+}
+
+function scheduleChange(convId, batch, firstText) {
   notifyTimers.set(convId, batch);
-  setTimeout(() => {
+  batch.timer = setTimeout(() => {
     notifyTimers.delete(convId);
     const sessionId = shared.convToSession.get(convId);
     if (!sessionId) return;
@@ -46,7 +58,7 @@ function notifyChanged(convId, partialOnly = false) {
     shared.live.set(convId, live);
     const partial = batch.partialOnly ? projectPartial(convId) : null;
     emitChanged({ session_id: sessionId, revision, ...(partial ? { partial } : {}) });
-  }, NOTIFY_MS);
+  }, firstText ? 0 : NOTIFY_MS);
 }
 
 // @external(pi-durable) watchEvents conserva en RAM todas las entradas desde la última compactación.
@@ -433,7 +445,7 @@ async function allEntries(conv) {
   do {
     const page = await conv.entries({}, 500, cursor, ctx());
     entries.push(...page.items);
-    cursor = page.nextCursor;
+    cursor = page.next;
   } while (cursor);
   return entries.reverse();
 }

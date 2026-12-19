@@ -38,8 +38,15 @@ function loadState(db) {
 
 function rememberOrder(db, order) {
   const insert = db.prepare('INSERT INTO ord (pos, key) VALUES (?, ?)');
-  db.exec('DELETE FROM ord');
   order.forEach((key, pos) => insert.run(pos, key));
+}
+
+function patchOrder(db, previous, order) {
+  if (previous.length > order.length) db.prepare('DELETE FROM ord WHERE pos >= ?').run(order.length);
+  const insert = db.prepare('INSERT OR REPLACE INTO ord (pos, key) VALUES (?, ?)');
+  order.forEach((key, pos) => {
+    if (previous[pos] !== key) insert.run(pos, key);
+  });
 }
 
 function fingerprint(byKey, order) {
@@ -56,8 +63,8 @@ function searchView(byKey, order) {
   return { docs, posByFtsId };
 }
 
-function main() {
-  const db = openDatabase(workerData.dbPath);
+function createIndex(dbPath) {
+  const db = openDatabase(dbPath);
   let { byKey, order, nextId } = loadState(db);
   const insert = db.prepare('INSERT INTO m (rowid, body) VALUES (?, ?)');
   const removeFts = db.prepare('DELETE FROM m WHERE rowid = ?');
@@ -131,8 +138,8 @@ function main() {
     applyDeletes(message.deletes || []);
     for (const row of message.upserts || []) upsert(row);
     if (!message.order) return null;
+    patchOrder(db, order, message.order);
     order = message.order;
-    rememberOrder(db, order);
     const result = fingerprint(byKey, order);
     db.exec('COMMIT');
     return result;
@@ -142,7 +149,7 @@ function main() {
     parentPort.postMessage({ id, result });
   }
 
-  parentPort.on('message', (message) => {
+  return function handleSearch(message) {
     if (message.type === 'close') {
       try {
         if (db.isTransaction) db.exec('ROLLBACK');
@@ -150,7 +157,7 @@ function main() {
       try {
         db.close();
       } catch { console.warn('No se pudo cerrar el índice de búsqueda.'); }
-      process.exit(0);
+      return;
     }
     try {
       if (message.type === 'fingerprint') {
@@ -212,6 +219,25 @@ function main() {
       ({ byKey, order, nextId } = loadState(db));
       parentPort.postMessage({ id: message.id, error: 'session-search index failed' });
     }
+  };
+}
+
+function main() {
+  const manual = createIndex(workerData.dbPath);
+  let recall;
+  parentPort.on('message', function dispatchSearch(message) {
+    if (message.type === 'close' || message.type === 'expire') {
+      recall?.({ type: 'close' });
+      recall = undefined;
+      if (message.type === 'expire') return;
+      manual(message);
+      parentPort.close();
+      return;
+    }
+    if (message.automatic) {
+      recall ??= createIndex(':memory:');
+      recall(message);
+    } else manual(message);
   });
   parentPort.postMessage({ type: 'ready' });
 }

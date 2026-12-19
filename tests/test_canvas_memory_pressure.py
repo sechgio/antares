@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
@@ -75,6 +76,60 @@ def test_successful_retry_cleans_history_spill(tmp_path: Path, monkeypatch: pyte
 
     assert result == {"success": True}
     assert not spill_path.exists()
+
+
+def test_pressured_delta_preserves_full_recovery_history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = CanvasStore(tmp_path)
+    _install_store(monkeypatch, store)
+    doc_id = store.create(name="Recovery")["id"]
+    first = {"type": "diff", "ops": ["first"]}
+    second = {"type": "diff", "ops": ["second"]}
+    store.save_history(doc_id, [first], [])
+    _force_memory_pressure(monkeypatch, True)
+    with pytest.raises(MemoryPressureError):
+        canvas_handlers.canvas_save_history({"id": doc_id, "past": [first], "future": [second]})
+    with pytest.raises(MemoryPressureError) as caught:
+        canvas_handlers.canvas_save_history({
+            "id": doc_id, "past_prefix": 1, "past": [second], "future_prefix": 0, "future": [],
+            "base_digest": store.get_history_digest(doc_id),
+        })
+    assert caught.value.details["spill_path"] is None
+    recovered = CanvasStore(tmp_path, migrate_legacy=False)
+    assert recovered.get_history(doc_id) == {"past": [first], "future": [second]}
+
+
+@pytest.mark.parametrize("history", [False, True])
+def test_spill_written_in_same_clock_tick_survives_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, history: bool,
+) -> None:
+    store = CanvasStore(tmp_path)
+    _install_store(monkeypatch, store)
+    doc = store.create(name="Original")
+    doc_id = doc["id"]
+    store.save_history(doc_id, [], [])
+    target = store._history_path_for(doc_id) if history else store._path_for(doc_id)
+    tick = target.stat().st_mtime_ns
+    write = Path.write_bytes
+
+    def same_tick(path: Path, data: bytes) -> int:
+        size = write(path, data)
+        if path.parent == store.spill_dir:
+            os.utime(path, ns=(tick, tick))
+        return size
+
+    monkeypatch.setattr(Path, "write_bytes", same_tick)
+    _force_memory_pressure(monkeypatch, True)
+    entry = {"type": "diff", "ops": ["latest"]}
+    with pytest.raises(MemoryPressureError):
+        if history:
+            canvas_handlers.canvas_save_history({"id": doc_id, "past": [entry], "future": []})
+        else:
+            canvas_handlers.canvas_save({"document": {**doc, "name": "Última edición"}})
+    recovered = CanvasStore(tmp_path, migrate_legacy=False)
+    if history:
+        assert recovered.get_history(doc_id)["past"] == [entry]
+    else:
+        assert recovered.get(doc_id)["name"] == "Última edición"
 
 
 def test_delete_cleans_document_and_history_spills(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

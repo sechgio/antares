@@ -27,6 +27,7 @@ async function run() {
   let killedPython = 0;
   const app = new EventEmitter();
   app.isPackaged = false;
+  app.disableHardwareAcceleration = () => {};
   app.requestSingleInstanceLock = () => true;
   app.getVersion = () => '0.0.0-test';
   app.whenReady = () => new Promise(() => {});

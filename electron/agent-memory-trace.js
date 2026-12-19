@@ -1,10 +1,28 @@
 'use strict';
 
 const { bridge, conversation, ctx, requireSession, sessions } = require('./agent-shared');
-const { sessionProfile } = require('./agent-tool-registry');
+const { localDay, sessionProfile } = require('./agent-tool-registry');
 
 const memoryReads = new Set(['memory_search', 'memory_explain']);
+const dateFields = new Set(['created_at', 'updated_at', 'last_used_at', 'expires_at']);
 const MAX_REFS = 512;
+
+function validTimestamp(ts) {
+  return Number.isSafeInteger(ts) && ts > 0 && Number.isFinite(new Date(ts).getTime());
+}
+
+function datedMatch({ ts, ...match }, automatic) {
+  return { ...match, ...(!automatic && { ts }), fecha_local_mensaje: validTimestamp(ts) ? localDay(ts) : null };
+}
+
+function localMemoryTime(key, value) {
+  if (!dateFields.has(key) || !validTimestamp(value)) return value;
+  const date = new Date(value);
+  const offset = -date.getTimezoneOffset();
+  const pad = (n) => String(n).padStart(2, '0');
+  const zone = pad(Math.floor(Math.abs(offset) / 60)) + ':' + pad(Math.abs(offset) % 60);
+  return localDay(value) + 'T' + date.toTimeString().slice(0, 8) + (offset < 0 ? '-' : '+') + zone;
+}
 
 function filterMemoryTools(session, filter, names) {
   if (!session?.incognito && !session?.delegation) return filter;
@@ -22,24 +40,27 @@ function allowsMemory(session, profile) {
   );
 }
 
-function searchRefs(message) {
-  if (message.isError) return [];
+function presentMemoryRead(message, add) {
+  if (message.isError || !Array.isArray(message.content)) return message;
   const rows = [];
-  for (const part of message.content || []) {
-    for (const line of String(part.text || '').split('\n')) {
-      if (!line.startsWith('{')) continue;
-      try {
-        const found = JSON.parse(line);
-        for (const item of found.items ?? (found.item ? [found.item] : [])) {
-          if (typeof item.id === 'string' && Number.isSafeInteger(item.version))
-            rows.push({ id: item.id, version: item.version, confidence: item.confidence ?? 'inferred', via: 'search' });
-        }
-      } catch {
-        console.warn('No se pudo reconstruir una referencia de la memoria del agente.');
+  const present = (line) => {
+    try {
+      const found = JSON.parse(line);
+      for (const item of found.items ?? (found.item ? [found.item] : [])) {
+        if (typeof item.id === 'string' && Number.isSafeInteger(item.version))
+          rows.push({ id: item.id, version: item.version, confidence: item.confidence ?? 'inferred', via: 'search' });
       }
+      return JSON.stringify(found, localMemoryTime);
+    } catch {
+      console.warn('No se pudo reconstruir una referencia de la memoria del agente.');
+      return line;
     }
-  }
-  return rows;
+  };
+  const content = message.content.map((part) =>
+    typeof part.text === 'string' ? { ...part, text: part.text.replace(/^\{.*$/gm, present) } : part,
+  );
+  add(rows);
+  return { ...message, content };
 }
 
 function traceRequest(messages, original, current, allowed, refs, turn, privateContext) {
@@ -60,8 +81,7 @@ function traceRequest(messages, original, current, allowed, refs, turn, privateC
     if (!allowed || changed || current < 0 || index <= current) {
       return { ...message, content: [{ type: 'text', text: 'Consulta de memoria anterior. Usa la memoria vigente.' }] };
     }
-    add(searchRefs(message));
-    return message;
+    return presentMemoryRead(message, add);
   });
   if (allowed) add(refs);
   turn.memoryConsulted = [...collected.values()].slice(-MAX_REFS);
@@ -114,4 +134,4 @@ async function consultedMemory({ session_id, message_id, edit }) {
   };
 }
 
-module.exports = { allowsMemory, traceRequest, consultedMemory, filterMemoryTools };
+module.exports = { allowsMemory, traceRequest, consultedMemory, filterMemoryTools, datedMatch };

@@ -62,6 +62,7 @@ const EXECUTION_GUIDE =
   'Si anuncias una acción, llama a su herramienta en ese turno. ' +
   'Al delegar, traslada cada límite explícito del usuario, como solo consultar o lo que pidió no hacer. ' +
   'Con tools_load usa names para nombres exactos y query para buscar por tarea. Confirma en loaded o already_enabled y usa el esquema de la siguiente ronda. ' +
+  'Si faltan herramientas web o de escritorio, carga juntas solo las necesarias con tools_load, por ejemplo web_open y web_read, o cua_list_windows y cua_window_state. ' +
   'Sin coincidencias, afina la búsqueda o llama tools_load sin argumentos para ver los módulos. ' +
   'Para MCP busca con mcp_search si está disponible y pasa los valores devueltos a mcp_call. ' +
   'Respeta el esquema y usa rutas, IDs y referencias observados. ' +
@@ -143,7 +144,7 @@ const SYSTEM_PROMPT =
   'Cada comando inicia un proceso nuevo: conserva la carpeta con cwd y no dependas de variables ni de Set-Location de otra llamada. ' +
   'Consulta shell_job_status antes de lanzar otro job para el mismo trabajo y comprueba status=exited y exit_code=0 al terminar. ' +
   'Si la salida se recorta, recupera output_id con shell_output y avanza con next_offset; no repitas el comando para verla. ' +
-  'Ejecuta lecturas independientes en paralelo. ' +
+  'Ejecuta las lecturas independientes en paralelo en una sola ronda. ' +
   'En PowerShell usa -LiteralPath para rutas y comprueba $LASTEXITCODE ' +
   'tras ejecutables nativos antes de encadenar otro paso. Ante retryable o recoverable respeta retry_after_ms. ' +
   'Prefiere la operación exacta del conector autorizado (gsheets_read para rangos remotos). Respeta la cuenta indicada. Si hay varias, pregunta. ' +

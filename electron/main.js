@@ -11,8 +11,6 @@ if (process.argv[webhookCommand] === '--agent-webhook-post') {
 const { createWindow } = require('./window-manager');
 const { raceTimeout } = require('./async-utils');
 const { startPythonBackend, killPython } = require('./backend-spawner');
-const { registerIpcHandlers } = require('./ipc-router');
-const { registerRendererObservability } = require('./renderer-observability');
 const {
   appendLogEvent,
   appendLogLine,
@@ -72,6 +70,44 @@ app.on('child-process-gone', (_event, details) => {
 const isDev = !app.isPackaged;
 const ownsRuntime = app.requestSingleInstanceLock();
 if (!ownsRuntime) app.quit();
+
+const BACKEND_MEMORY_PRESSURE_BYTES = 1024 ** 3;
+const STARTUP_HEADROOM_BYTES = 256 * 1024 ** 2;
+if (ownsRuntime && process.platform === 'win32') {
+  try {
+    const available = require('node:os').freemem();
+    if (available < BACKEND_MEMORY_PRESSURE_BYTES + STARTUP_HEADROOM_BYTES) {
+      app.disableHardwareAcceleration();
+    }
+  } catch (err) {
+    console.warn('[main] No se pudo ajustar la aceleración gráfica al iniciar.', err);
+  }
+}
+
+if (ownsRuntime) {
+  try {
+    setAppContext({ appVersion: app.getVersion() });
+    const logsDir = initAppLogs();
+    appendLogLine('INFO', `[main] app started (logs_dir=${logsDir})`);
+    appendLogEvent('INFO', 'app.started', { component: 'electron' });
+  } catch (err) {
+    console.warn('[main] log init failed:', err && err.message);
+  }
+  startPythonBackend(isDev)
+    .then(() => app.whenReady())
+    .then(() => {
+      if (_shutdownStarted) return;
+      const timer = setTimeout(() => {
+        restoreAgentOnStartup()
+          .catch((err) => console.warn('[main] deferred agent runtime open failed:', err && err.message));
+      }, AGENT_RUNTIME_OPEN_DELAY_MS);
+      if (timer.unref) timer.unref();
+    })
+    .catch((err) => {
+      console.error('[main] startPythonBackend threw:', err);
+    });
+}
+
 let _tray = null;
 
 function _showMainWindow() {
@@ -92,6 +128,12 @@ const AGENT_RUNTIME_OPEN_DELAY_MS = 20_000;
 const CANVAS_ASSET_GC_INITIAL_DELAY_MS = 45_000;
 const CANVAS_ASSET_GC_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
+async function restoreAgentOnStartup() {
+  const dir = require('./canvas-assets').antaresUserData('ai-agent');
+  const { hasAgentData } = require('./agent-import');
+  if (await hasAgentData(dir) && !_shutdownStarted) await require('./agent-runtime').open();
+}
+
 function runCanvasAssetGc() {
   try {
     const { gcOrphanCanvasAssets } = require('./canvas-assets');
@@ -110,6 +152,8 @@ function runCanvasAssetGc() {
   }
 }
 
+const { registerIpcHandlers } = require('./ipc-router');
+const { registerRendererObservability } = require('./renderer-observability');
 registerRendererObservability(ipcMain);
 registerIpcHandlers();
 require('./agent-preview').registerPageScheme();
@@ -117,14 +161,6 @@ require('./agent-preview').registerPageScheme();
 app.whenReady().then(async () => {
   if (!ownsRuntime) return;
   require('./agent-preview').installPageProtocol();
-  try {
-    setAppContext({ appVersion: app.getVersion() });
-    const logsDir = initAppLogs();
-    appendLogLine('INFO', `[main] app started (logs_dir=${logsDir})`);
-    appendLogEvent('INFO', 'app.started', { component: 'electron' });
-  } catch (err) {
-    console.warn('[main] log init failed:', err && err.message);
-  }
   const housekeepingTimer = setTimeout(() => {
     try {
       const removedTemp = cleanStaleTempDirs();
@@ -135,18 +171,6 @@ app.whenReady().then(async () => {
   }, 20_000);
   if (housekeepingTimer.unref) housekeepingTimer.unref();
   Menu.setApplicationMenu(null);
-  startPythonBackend(isDev)
-    .then(() => {
-      const timer = setTimeout(() => {
-        require('./agent-runtime')
-          .open()
-          .catch((err) => console.warn('[main] deferred agent runtime open failed:', err && err.message));
-      }, AGENT_RUNTIME_OPEN_DELAY_MS);
-      if (timer.unref) timer.unref();
-    })
-    .catch((err) => {
-      console.error('[main] startPythonBackend threw:', err);
-    });
   createWindow(isDev);
   _installWindowCloseGuard();
   _tray = new Tray(require('node:path').join(__dirname, '..', 'assets', 'icon.ico'));

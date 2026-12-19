@@ -66,6 +66,18 @@ const sharedCjsModulePlugin = {
 
 export default defineConfig(({ mode }) => ({
   plugins: [
+    {
+      name: 'renderer-catalog',
+      enforce: 'pre',
+      transform(code, id) {
+        if (!id.endsWith('/shared/ipc-method-catalog.json?renderer')) return null;
+        const catalog: { timeouts: Record<string, number>; methods: Record<string, Record<string, unknown>> } = JSON.parse(code);
+        const methods = Object.fromEntries(Object.entries(catalog.methods).map(
+          ([name, { handler, timeout, idempotent }]) => [name, { handler, timeout, idempotent }],
+        ));
+        return JSON.stringify({ timeouts: catalog.timeouts, methods });
+      },
+    },
     productionCspPlugin(mode !== 'development'),
     {
       name: 'supabase-admin-config',

@@ -145,6 +145,8 @@ function makeBridge() {
     switch (method) {
       case 'agent_internal_activity':
         return { attention: {} };
+      case 'agent_internal_profile_usage':
+        return { tokens: 0 };
       case 'agent_internal_memory_revision':
         return { revision: state.memoryRevision || 0 };
       case 'agent_internal_memory_context': {
@@ -1528,7 +1530,7 @@ async function main() {
         models: {
           getModel: () => ({ workingWindow: WINDOW, contextWindow: 4096, maxTokens: 2048 }),
           completeSimple: async (_model, request, options) => {
-            sent = { request, options };
+            if (options.antaresRequest.kind === 'compaction') sent = { request, options };
             return { stopReason: 'stop', content: [{ type: 'text', text: '## Encargo actual\nSeguir con final.csv.' }] };
           },
         },
@@ -1751,6 +1753,8 @@ async function main() {
     shared.live.set(convId, { tools: [] });
     let flushCalls = 0;
     let flushTokens;
+    let active = 0;
+    let peak = 0;
     const { estimateContextTokens, estimateTextTokens } = await import('@earendil-works/pi-ai/utils/estimate');
     const harnessRuntime = {
       ...fakeRuntime(convId),
@@ -1758,6 +1762,9 @@ async function main() {
       models: {
         getModel: () => ({ maxTokens: 2048, workingWindow: 8192 }),
         completeSimple: async (_model, request, options) => {
+          peak = Math.max(peak, ++active);
+          await new Promise((resolve) => setImmediate(resolve));
+          active--;
           if (String(request.messages[0].content || '').includes('turno interno')) {
             flushCalls += 1;
             flushTokens = estimateContextTokens(request).tokens + estimateTextTokens(JSON.stringify(request.tools)) + options.maxTokens;
@@ -1770,6 +1777,7 @@ async function main() {
     const large = { ...fakeCompaction(), messages: Array.from({ length: 12 }, (_, i) => user(String(i).padEnd(2000, 'x'))) };
     await compactionModule.beforeCompact(large, harnessRuntime, state.ctx);
     await compactionModule.beforeCompact(large, harnessRuntime, state.ctx);
+    assert(peak === 2 && active === 0, 'sin perfil se solapan las dos consultas y se espera a ambas');
     assert(flushCalls === 1, 'el volcado corre una sola vez por ciclo de compactación');
     assert(flushTokens <= 8192 - 4096, 'el volcado reserva espacio para el esquema, la respuesta y el margen de Pi');
     assert(
@@ -1781,6 +1789,15 @@ async function main() {
       (await auditRecords(dir)).some((record) => record.outcome === 'flush' && record.detail === 'saved=1 rejected=0'),
       'el registro cuenta las entradas volcadas',
     );
+    const { profile } = await runtime.handlers.agent_profile_save({
+      name: 'Presupuesto', instructions: 'Resume', daily_tokens: 100000,
+    });
+    const limited = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    const limitedId = (await state.harness.snapshot(state.SessionsDoc, state.ctx)).sessions[limited.session.id].conversationId;
+    peak = 0;
+    const limitedResult = await compactionModule.beforeCompact(large, { ...harnessRuntime, conversationId: limitedId }, state.ctx);
+    assert(peak === 1 && flushCalls === 2 && limitedResult.summary.includes('Seguir.'),
+      'con presupuesto de perfil se contabiliza el volcado antes del resumen');
     shared.live.delete(convId);
     await runtime.shutdown();
   }

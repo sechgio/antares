@@ -8,6 +8,7 @@ import { connectionsApi } from '../api/connectionsApi';
 import { aiProvidersApi } from '../api/aiProvidersApi';
 import { mcpApi } from '../api/mcpApi';
 import { agentApi } from '../api/agentApi';
+import { api } from '../api';
 import { cachedTranscript, storeTranscript, type TranscriptSnapshot } from '../components/agent/transcriptCache';
 
 const { agentViewReady, releaseAgentView } = vi.hoisted(() => {
@@ -83,6 +84,31 @@ vi.mock('../auth/AuthContext', () => ({
 }));
 
 describe('App', () => {
+  it('muestra la importación de la vista inicial en el primer render', () => {
+    const { container } = render(<App />);
+    expect(container.querySelector('main input[accept=".csv,.xlsx,.xls"]')).toBeInTheDocument();
+    expect(screen.queryByText('Cargando...')).not.toBeInTheDocument();
+  });
+
+  it('espera a que el usuario se interese por Formatos antes de precargar el catálogo', async () => {
+    const list = vi.spyOn(api, 'formatosList').mockResolvedValue({ formats: [] });
+    vi.stubEnv('MODE', 'production');
+    vi.stubGlobal('requestIdleCallback', (fn: () => void) => { fn(); return 1; });
+    vi.stubGlobal('cancelIdleCallback', vi.fn());
+    try {
+      const { unmount } = render(<App />);
+      const tab = await findSidebarTab('Formatos PDF');
+      expect(list).not.toHaveBeenCalled();
+      fireEvent.focus(tab);
+      expect(list).toHaveBeenCalledOnce();
+      unmount();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      list.mockRestore();
+    }
+  });
+
   it('no programa la descarga de todas las vistas al arrancar', () => {
     const schedule = vi.spyOn(idle, 'runStaggeredIdle').mockReturnValue(() => {});
     vi.stubEnv('MODE', 'production');

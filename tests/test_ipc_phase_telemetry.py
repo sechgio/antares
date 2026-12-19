@@ -3,6 +3,8 @@ from __future__ import annotations
 import io
 import json
 import logging
+import subprocess
+import sys
 import time
 
 import pytest
@@ -23,6 +25,24 @@ def _reset_telemetry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_enabled_is_false_by_default() -> None:
     assert telemetry.enabled() is False
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows memory API")
+def test_first_ipc_trace_reads_working_set_without_importing_psutil() -> None:
+    subprocess.run([sys.executable, "-c", """
+import os, sys
+from backend.core import ipc_phase_telemetry as telemetry
+os.environ["ANTARES_IPC_TELEMETRY"] = "1"
+assert "psutil" not in sys.modules
+assert telemetry.begin_parse()[1] > 0
+assert "psutil" not in sys.modules
+from backend.utils import windows_memory
+def fail():
+    raise OSError("working set unavailable")
+windows_memory.process_rss_bytes = fail
+assert telemetry.begin_parse()[1] > 0
+assert "psutil" in sys.modules
+"""], check=True)
 
 
 def test_flag_off_is_noop_without_marks_or_logs(caplog: pytest.LogCaptureFixture) -> None:

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import type { AppUser } from './types';
 import { reportFrontendError } from '../utils/observability';
 import { useLiveRef } from '../hooks/useLiveRef';
+import { afterFirstPaint } from '../utils/afterFirstPaint';
 import { errorMessage } from '@/utils/errors';
 
 const DISABLED_ACCOUNT_MESSAGE =
@@ -141,7 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     const client = clientRef.current;
-    if (!client) { setLoading(false); return; }
+    if (!client) return;
     const gen = ++authGenRef.current;
     try {
       const { data: { session } } = requireAuthSuccess(await client.auth.getSession());
@@ -244,18 +245,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       })();
     };
-    let idleId: number | null = null;
-    let fallbackId: ReturnType<typeof setTimeout> | null = null;
-    if (typeof requestIdleCallback === 'function') {
-      idleId = requestIdleCallback(() => startAuth(), { timeout: 1500 });
-    } else {
-      fallbackId = setTimeout(startAuth, 0);
-    }
+    const cancelStart = afterFirstPaint(startAuth);
 
     return () => {
       cancelled = true;
-      if (idleId !== null && typeof cancelIdleCallback === 'function') cancelIdleCallback(idleId);
-      if (fallbackId !== null) clearTimeout(fallbackId);
+      cancelStart();
       clearTimeout(timeout);
       for (const timer of deferredProfileFetches) clearTimeout(timer);
       deferredProfileFetches.clear();

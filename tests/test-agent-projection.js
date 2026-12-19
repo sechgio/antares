@@ -19,16 +19,21 @@ async function project(contents) {
     { id: 'session', conversationId: 'conversation' })).messages;
 }
 
-async function testTerminalApprovalProjection() {
-  const session = { id: 'terminal-session', conversationId: 'terminal-conversation' };
-  const call = { id: 'terminal-call', name: 'shell_run', arguments: { command: 'Get-Location' } };
+async function testApprovalProjection(channel) {
+  const session = { id: channel + '-session', conversationId: channel + '-conversation' };
+  const call = channel === 'memory'
+    ? { id: 'forget-call', name: 'memory_forget', arguments: { query: 'Mirador Azul' } }
+    : { id: 'terminal-call', name: 'shell_run', arguments: { command: 'Get-Location' } };
   const approval = { id: 'terminal-approval', call_id: call.id, session_id: session.id, method: call.name,
-    channel: 'terminal', status: 'pending' };
+    channel, status: 'pending' };
   const recovered = { ...approval, id: 'recovered', call_id: 'previous-call' };
   const conv = { agent: async () => ({ tools: [{ name: call.name }] }) };
   const entries = [{ kind: 'pi.assistant', id: 1,
     model: [{ role: 'assistant', content: [{ ...call, type: 'toolCall' }] }] }];
-  const projectTerminal = () => projectMessages(conv, session, entries);
+  const projectApproval = () => projectMessages(conv, session, entries);
+  const pending = async () => (await require('../electron/agent-runtime').handlers.agent_turn_status({
+    session_id: session.id,
+  })).pending_approvals;
   const readGate = Promise.withResolvers();
   const readStarted = Promise.withResolvers();
   const held = Promise.withResolvers();
@@ -66,7 +71,7 @@ async function testTerminalApprovalProjection() {
     { NEVER_AUTO_APPROVE: new Set(), callKey: (sid, id) => `${sid}:${id}`, webAlwaysAllowed: () => false,
       securityReviewWithModel, waitForDecision },
     { call, spec: { kind: 'backend' }, session, sessionId: session.id, enabledName: call.name },
-    { mode, channel: 'terminal', scopedRules: [] },
+    { mode, channel, scopedRules: [] },
     { conversationId: session.conversationId, taskId: 'run' },
     {},
   );
@@ -77,11 +82,11 @@ async function testTerminalApprovalProjection() {
   try {
     const auto = run('full');
     await reach(deciding, auto);
-    const during = await projectTerminal();
+    const during = await projectApproval();
     assert(during.pending.map((item) => item.id).join() === recovered.id,
       'el chat conserva la solicitud recuperada y oculta la solicitud que Acceso completo está resolviendo');
     readInFlight = true;
-    const staleRead = projectTerminal();
+    const staleRead = projectApproval();
     await reach(readStarted, staleRead);
     held.resolve();
     assert(await auto === undefined && request.status === 'approved', 'la autorización automática sigue funcionando');
@@ -101,21 +106,26 @@ async function testTerminalApprovalProjection() {
       return manualDecision.promise;
     });
     await reach(reviewStarted, manual);
-    assert((await projectTerminal()).pending.map((item) => item.id).join() === recovered.id,
-      'la tarjeta de terminal aún no aparece mientras el revisor evalúa el comando');
+    shared.live.set(session.conversationId, {});
+    assert((await pending()).map((item) => item.id).join() === recovered.id,
+      'el estado del turno oculta la aprobación durante la revisión de ' + channel);
+    assert((await projectApproval()).pending.map((item) => item.id).join() === recovered.id,
+      'el chat oculta la tarjeta durante la revisión de ' + channel);
     review.resolve('{"verdict":"caution","reason":"Revisar el comando"}');
     await reach(waiting, manual);
-    const ready = await projectTerminal();
+    const ready = await projectApproval();
+    assert((await pending()).some((item) => item.id === approval.id), 'el turno publica la aprobación ya revisada');
     assert(ready.pending.some((item) => item.id === approval.id && item.security_review?.verdict === 'caution'),
       'la solicitud manual aparece con el resultado de la revisión');
     request.status = 'denied';
     manualDecision.resolve();
     assert((await manual).block === 'El usuario rechazó esta acción', 'rechazar sigue bloqueando la acción');
-    assert((await projectTerminal()).pending.map((item) => item.id).join() === recovered.id,
+    assert((await projectApproval()).pending.map((item) => item.id).join() === recovered.id,
       'la tarjeta manual se retira al resolver la solicitud');
   } finally {
     shared.deps.bridge = originalBridge;
     shared.state.harness = originalHarness;
+    shared.live.delete(session.conversationId);
     shared.approvalsByCall.delete(`${session.id}:${call.id}@task:run`);
     shared.convToSession.delete(session.conversationId);
   }
@@ -295,6 +305,8 @@ async function main() {
   try {
     let change = once(notices, 'agent.changed', { signal: deadline.signal });
     notifyChanged('conversation-stream', true);
+    const nextTick = new Promise((resolve) => setTimeout(() => resolve(false), 0));
+    assert(await Promise.race([change.then(() => true), nextTick]), 'el primer texto sale sin esperar al lote de 90 ms');
     const [streamed] = await change;
     assert(streamed.session_id === 'session-stream' && streamed.revision === 1 && streamed.partial?.content === 'Hola parcial',
       'un tramo de streaming notifica el parcial con su revisión');
@@ -309,7 +321,8 @@ async function main() {
   } finally {
     clearTimeout(timeout);
   }
-  await testTerminalApprovalProjection();
+  await testApprovalProjection('memory');
+  await testApprovalProjection('terminal');
   finish();
 }
 

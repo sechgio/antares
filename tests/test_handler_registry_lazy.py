@@ -1,10 +1,36 @@
 from __future__ import annotations
 
 import importlib
+import os
+import subprocess
+import sys
 import time
 from contextlib import nullcontext
+from pathlib import Path
 
 import pytest
+
+
+def test_core_startup_defers_template_excel_and_pdf_dependencies(tmp_path: Path) -> None:
+    subprocess.run(
+        [sys.executable, "-c", """
+import sys
+before = set(sys.modules)
+from backend.main import HANDLERS
+assert not HANDLERS.warm_core()
+assert not (set(sys.modules) - before) & {'jinja2', 'zipfile', 'shutil', 'tempfile', 'csv'}
+from backend.core.formatos import list_formats
+list_formats()
+assert 'pypdf' not in sys.modules
+from backend.handlers.templates import template_get, templates_list
+templates = templates_list({})["templates"]
+assert 'jinja2' not in sys.modules
+template_get({"name": templates[0]["filename"]})
+assert 'jinja2' in sys.modules
+"""],
+        check=True,
+        env={**os.environ, "LOCALAPPDATA": str(tmp_path), "XDG_DATA_HOME": str(tmp_path), "HOME": str(tmp_path)},
+    )
 
 
 def test_fichas_create_resolves_without_waiting_on_heavy_imports(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -278,6 +304,40 @@ def test_sync_resolve_during_post_ready_warm_does_not_deadlock(
     assert reader_done.wait(timeout=60), "reader quedó en deadlock contra warm_post_ready"
     assert result["handler"] is not None
     assert warm_done.wait(timeout=120)
+
+
+@pytest.mark.parametrize("available_mib, expected_scan", [(700, False), (2047, False), (2048, True)])
+def test_startup_preserves_canvas_recovery_and_defers_optional_work(
+    monkeypatch: pytest.MonkeyPatch, available_mib: int, expected_scan: bool,
+) -> None:
+    import backend.core.canvas.store as canvas_store
+    from backend.core import scheduler
+    from backend.handlers import WARM_CRITICAL_DONE, HandlerRegistry
+
+    monkeypatch.setenv("ANTARES_MEMORY_PRESSURE_FORCE", "1")
+    monkeypatch.delenv("ANTARES_MEMORY_PRESSURE_DISABLE", raising=False)
+    monkeypatch.setattr(scheduler, "_available_bytes", lambda: available_mib * 1024 * 1024)
+    events: list[str] = []
+
+    class Store:
+        def list_documents(self) -> None:
+            events.append("scan")
+
+    def open_store() -> Store:
+        events.append("recovery")
+        return Store()
+
+    monkeypatch.setattr(canvas_store, "get_canvas_store", open_store)
+    monkeypatch.setattr(WARM_CRITICAL_DONE, "set", lambda: events.append("ready"))
+    reg = HandlerRegistry()
+    monkeypatch.setattr(reg, "_warm_formatos_core", lambda: events.append("formats"))
+    monkeypatch.setattr(reg, "_warm_history_schema", lambda: events.append("history"))
+    reg.warm_post_ready()
+    expected = ["ready", "recovery"] + (["scan", "formats", "history"] if expected_scan else [])
+    assert events == expected
+    assert (reg.get_loaded("preview") is not None) == expected_scan
+    assert callable(reg.get("preview"))
+    assert callable(reg.get("canvas_list"))
 
 
 def test_warm_post_ready_releases_critical_waiters_before_formatos_warm(

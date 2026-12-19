@@ -1,6 +1,7 @@
 import React, { useState, Suspense, useCallback, useEffect } from 'react';
 import Sidebar from './components/layout/Sidebar';
 import TitleBar from './components/layout/TitleBar';
+import PreviewPanelView from './components/preview-panel/PreviewPanelView';
 import { ToastProvider, useToast } from './hooks/useToast';
 import { DialogProvider } from './hooks/useDialog';
 import { useKeyboardShortcut } from './hooks/useKeyboardShortcut';
@@ -34,7 +35,6 @@ const loadPadronView = () => import('./components/padron/PadronView');
 const loadVolantesView = () => import('./components/volantes/VolantesView');
 const loadReportesCampoView = () => import('./components/reportes-campo');
 const loadImageOptimizerView = () => import('./components/image-optimizer');
-const loadPreviewPanelView = () => import('./components/preview-panel/PreviewPanelView');
 const loadTechnicalReportsView = () => import('./components/technical-reports');
 const loadInformesV2View = () => import('./components/informes-v2');
 const loadPanelAvisoCorteView = () => import('./components/panel-aviso-corte');
@@ -55,7 +55,6 @@ const PadronView = React.lazy(loadPadronView);
 const VolantesView = React.lazy(loadVolantesView);
 const ReportesCampoView = React.lazy(loadReportesCampoView);
 const ImageOptimizerView = React.lazy(loadImageOptimizerView);
-const PreviewPanelView = React.lazy(loadPreviewPanelView);
 const TechnicalReportsView = React.lazy(loadTechnicalReportsView);
 const InformesV2View = React.lazy(loadInformesV2View);
 const PanelAvisoCorteView = React.lazy(loadPanelAvisoCorteView);
@@ -72,10 +71,15 @@ const ComplementosView = React.lazy(loadComplementosView);
 const DesignView = React.lazy(loadDesignView);
 
 type ViewLoader = () => Promise<unknown>;
-const VIEW_LOADERS: Record<TabId, ViewLoader> = {
+const VIEW_LOADERS = {
   espacios: loadEspaciosView,
   convert: loadConversionView,
-  formatos: loadFormatosView,
+  formatos: () => {
+    void api.formatosList().catch(() => reportFrontendError({
+      kind: 'app_error', view: 'formatos', name: 'CatalogPreloadError',
+    }));
+    return loadFormatosView();
+  },
   sellador: loadSelladorView,
   padron: loadPadronView,
   volantes: loadVolantesView,
@@ -83,7 +87,7 @@ const VIEW_LOADERS: Record<TabId, ViewLoader> = {
   technicalReports: loadTechnicalReportsView,
   informesV2: loadInformesV2View,
   imageOptimizer: loadImageOptimizerView,
-  previewPanel: loadPreviewPanelView,
+  previewPanel: null,
   canvas: loadCanvasView,
   agent: loadAgentView,
   complementos: loadComplementosView,
@@ -93,7 +97,7 @@ const VIEW_LOADERS: Record<TabId, ViewLoader> = {
   autoimg: loadAutoIMGView,
   fichasTecnicas: loadFichasTecnicasView,
   design: loadDesignView,
-};
+} satisfies Record<TabId, ViewLoader | null>;
 
 function prefetchView(tab: TabId) {
   void VIEW_LOADERS[tab]?.();
@@ -296,9 +300,6 @@ function AppContent() {
   useEffect(() => {
     if (import.meta.env.MODE === 'test') return;
     const run = () => {
-      void api.formatosList().catch(() => reportFrontendError({
-        kind: 'app_error', view: 'formatos', name: 'CatalogPreloadError',
-      }));
       void import('./components/ubicaciones/useUbicacionesApiKeys')
         .then((m) => m.migratePlaintextApiKeys())
         .catch(() => addToast({ type: 'error', message: 'No se pudieron migrar las claves de mapas.' }));

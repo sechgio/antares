@@ -2,6 +2,7 @@
 
 const { shared, ctx, conversation, sessions, bridge, validation } = require('./agent-shared');
 const { promotable, redactSecrets } = require('./agent-compaction');
+const { allowsMemory } = require('./agent-memory-trace');
 
 let dreamCheckAt = 0;
 let dreaming = null;
@@ -15,10 +16,13 @@ const DREAM_MAX_TOKENS = 2048;
 const DREAM_MAX_ITEMS = 20;
 const CAPTURE_QUIET_MS = 4 * 60 * 1000;
 const CAPTURE_CHECK_MS = 60 * 1000;
+const CAPTURE_RETRY_MS = 5 * 60 * 1000;
+const captureFailures = new Map();
 const CAPTURE_MAX_MESSAGES = 40;
 const CAPTURE_MAX_TOKENS = 1400;
 const SECRET_DISCLOSURE = /\b(?:password|contrase[ñn]a|secreto|api[-_ ]?key|token)\s*(?:es\b|[:=])/i;
 const TEMPORARY_REQUEST = /^(?:solo\s+)?(?:hoy|esta vez|por esta vez|para este (?:encargo|mensaje)|en este turno)[,\s]+(?:usa|utiliza|aplica|emplea|cambia|prefiero|quiero)\b/i;
+const CONDITIONAL_REPLY = /^si\s+(?:desconoces|ignoras|no (?:lo )?(?:sabes|recuerdas|conoces|tienes))\b.{0,100}\b(?:dilo|d[ií]melo|ind[ií]calo|av[ií]same|responde|no inventes)\b/iu;
 let capturing = null;
 let captureCheckAt = 0;
 const CAPTURE_PROMPT = [
@@ -35,6 +39,7 @@ const CAPTURE_PROMPT = [
   '  hagan las cosas. Redáctalos como descripción, nunca como orden, en el idioma del usuario.',
   '- evidence es una cita literal de hasta 240 caracteres de un mensaje del usuario. Se conserva esa cita como contenido.',
   '- Una pregunta sobre un tema no dice nada del usuario: no inferir gustos, rasgos ni situaciones no afirmados.',
+  '- Omite indicaciones sobre cómo contestar esa pregunta, como «si no lo sabes, dilo».',
   '- Omite lo pasajero (pendientes, la tarea del momento, estados temporales), el contenido de archivos o salidas',
   '  de herramientas, y lo que ya figura en los recuerdos vigentes listados. Ante solape, fusiona en una sola entrada.',
   '- Omite las condiciones y correcciones de un encargo concreto, como «no toques el original»: se guardan en su',
@@ -253,8 +258,16 @@ async function recentMessages(session) {
 function isTemporaryRequest(text, quote = '') {
   return String(text || '').split(/\n|[.!?]\s+/).some((part) => {
     const sentence = part.trim();
-    return TEMPORARY_REQUEST.test(sentence) && (sentence.includes(quote) || quote.includes(sentence));
+    const conditional = CONDITIONAL_REPLY.test(sentence) && !/\b(?:siempre|en adelante|por defecto)\b/i.test(sentence);
+    return (TEMPORARY_REQUEST.test(sentence) || conditional) && (sentence.includes(quote) || quote.includes(sentence));
   });
+}
+
+function supportedQuote(text, quote) {
+  const sentence = text.split(/\n|(?<=[.!?])\s+/).findLast((part) => part.includes(quote));
+  if (!sentence || /[?¿]/.test(sentence) || isTemporaryRequest(sentence, quote)) return false;
+  const before = sentence.slice(0, sentence.lastIndexOf(quote));
+  return !/\b(?:no|nunca|jamás|tampoco)\b[^,.;:]*$/iu.test(before);
 }
 
 function citeCandidate(title, quote, evidence) {
@@ -262,7 +275,7 @@ function citeCandidate(title, quote, evidence) {
   const content = quote.trim();
   if (/[?¿]/.test(content)) return undefined;
   const source = evidence.findLast(({ text }) => text.includes(content));
-  return source && !isTemporaryRequest(source.text, content) && { title: title.trim(), content, message_id: source.id };
+  return source && supportedQuote(source.text, content) && { title: title.trim(), content, message_id: source.id };
 }
 
 async function citedCompactionItems(session, items) {
@@ -298,11 +311,10 @@ function parseCapturedJson(text) {
 
 function parseCapture(text, evidence) {
   const data = parseCapturedJson(text);
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('la respuesta no es un objeto JSON');
+  if (!Array.isArray(data?.facts) || !Array.isArray(data.preferences))
+    throw new Error('Faltan las listas de hechos o preferencias de la captura');
   const items = (key) => {
-    const value = data[key] ?? [];
-    if (!Array.isArray(value)) throw new Error(`«${key}» no es una lista`);
-    return value
+    return data[key]
       .flatMap((entry) => {
         const cited = entry && citeCandidate(entry.title, entry.evidence, evidence);
         return cited ? [cited] : [];
@@ -315,7 +327,8 @@ function parseCapture(text, evidence) {
 async function commitCapture(session, profile, lastTs, facts, preferences) {
   const current = (await sessions())[session.id];
   const currentProfile = await require('./agent-tool-registry').sessionProfile(current);
-  if (!current || current.deleted || current.incognito || currentProfile?.memory_scope !== profile?.memory_scope ||
+  if (!allowsMemory(current, currentProfile) || current.profile?.id !== session.profile?.id ||
+    currentProfile?.memory_scope !== profile?.memory_scope ||
     JSON.stringify(current.incognito_periods) !== JSON.stringify(session.incognito_periods)) return null;
   return bridge('agent_internal_memory_capture', {
     session_id: session.id,
@@ -328,6 +341,19 @@ async function commitCapture(session, profile, lastTs, facts, preferences) {
 
 function captureOutcome(counts) {
   return counts && `${counts.promoted} capturados, ${counts.updated} fusionados, ${counts.deduplicated} deduplicados`;
+}
+
+function canCapture(sessionId, lastTs, now) {
+  const failure = captureFailures.get(sessionId);
+  if (failure?.lastTs === lastTs) return now >= failure.retryAt;
+  captureFailures.delete(sessionId);
+  return true;
+}
+
+function deferCapture(sessionId, lastTs, now) {
+  const retry = !captureFailures.has(sessionId);
+  captureFailures.set(sessionId, { lastTs, retryAt: retry ? now + CAPTURE_RETRY_MS : Infinity });
+  return retry ? 'se reintenta en cinco minutos' : 'se espera otro turno';
 }
 
 async function captureSession(state, session, profile, now, signal) {
@@ -344,7 +370,7 @@ async function captureSession(state, session, profile, now, signal) {
   const last = window[window.length - 1];
   if (!last || last.role !== 'assistant') return null;
   const lastTs = Math.ceil(Number(last.ts) || 0);
-  if (now - lastTs < CAPTURE_QUIET_MS || lastTs <= since) return null;
+  if (now - lastTs < CAPTURE_QUIET_MS || !canCapture(session.id, lastTs, now)) return null;
   const evidence = captureEvidence(window, session);
   if (!evidence.length) return null;
   const transcript = agentLoop.toolOutputBlock('memory', JSON.stringify(evidence));
@@ -353,10 +379,7 @@ async function captureSession(state, session, profile, now, signal) {
     profile?.internal_model ||
     session.profile?.model ||
     (session.provider && session.model ? { provider: session.provider, model: session.model } : null);
-  if (!modelRef || !modelRef.provider) {
-    await finish([], []);
-    return 'sin modelo: marca avanzada';
-  }
+  if (!modelRef?.provider) return 'captura pendiente hasta disponer de un modelo';
   const budget = await toolRegistry.unattendedBudget(profile || { id: session.profile?.id });
   const data = agentLoop.toolOutputBlock('memory', JSON.stringify({ memories: input.memories }));
   const estimate = Math.ceil((CAPTURE_PROMPT.length + transcript.length + data.length) / 4) + CAPTURE_MAX_TOKENS;
@@ -389,13 +412,15 @@ async function captureSession(state, session, profile, now, signal) {
       .map((block) => block.text || '')
       .join('\n');
     const payload = parseCapture(textOut, evidence);
-    return captureOutcome(await finish(payload.facts, payload.preferences));
+    if (signal.aborted) return null;
+    const counts = await finish(payload.facts, payload.preferences);
+    captureFailures.delete(session.id);
+    return captureOutcome(counts);
   } catch (err) {
     if (signal.aborted) throw err;
     const error = providerRegistry.sanitizeProviderError(err?.message);
     console.warn(`[agent] captura de memoria falló en ${session.id}:`, error);
-    await finish([], []);
-    return `falló la captura (${error}): marca avanzada`;
+    return deferCapture(session.id, lastTs, now);
   }
 }
 
@@ -406,7 +431,7 @@ async function captureDue(state, now, signal) {
     if (!session || session.deleted || session.incognito || session.delegation) continue;
     try {
       const profile = await require('./agent-tool-registry').sessionProfile(session);
-      if (profile?.memory_scope === 'none') continue;
+      if (!allowsMemory(session, profile)) continue;
       const outcome = await captureSession(state, session, profile, now, signal);
       if (outcome) console.log(`[agent] captura de memoria en ${session.id}: ${outcome}`);
     } catch (err) {
@@ -445,11 +470,13 @@ function dreamTick(state, now = Date.now()) {
 
 function abortDream() {
   dreamAbort?.abort();
-  return dreaming;
+  captureAbort?.abort();
+  return Promise.all([dreaming, capturing]);
 }
 
 function resetDreamCheck() {
   dreamCheckAt = 0;
+  captureFailures.clear();
 }
 
 module.exports = {

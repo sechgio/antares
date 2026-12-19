@@ -170,8 +170,22 @@ async function allToolSpecs() {
   return [...merged.values()].map((spec) => ({ ...spec, channel: channelFor(spec.name, spec.module) }));
 }
 
-function defaultToolNames(specs) {
-  return require('./agent-work').defaultToolNames(specs, CORE_MODULES, CORE_TOOLS, MAX_DEFAULT_TOOLS);
+function interfaceTool(spec) {
+  return spec.module === 'computer' && /^(?:desktop_|computer_use_|cua_|web_)/.test(spec.name);
+}
+
+function canLoadTools(specs, allows) {
+  return specs.some(interfaceTool) && allows?.(TOOLS_LOAD) !== false;
+}
+
+function defaultToolNames(specs, allows = null) {
+  const work = require('./agent-work');
+  const names = work.defaultToolNames(specs, CORE_MODULES, CORE_TOOLS, MAX_DEFAULT_TOOLS);
+  if (!canLoadTools(specs, allows)) return names;
+  const initial = names ?? specs.map((spec) => spec.name).filter(work.isInitialTool);
+  if (!initial.includes(TOOLS_LOAD)) return names;
+  const deferred = new Set(specs.filter(interfaceTool).map((spec) => spec.name));
+  return initial.filter((name) => !deferred.has(name));
 }
 
 const ACCESS_LABELS = new Map([
@@ -401,7 +415,7 @@ function profileInitialTools(profile, specs) {
   const base =
     profile && Array.isArray(profile.tools)
       ? profile.tools.filter((name) => available.has(name))
-      : defaultToolNames(specs);
+      : defaultToolNames(specs, allows);
   return allows ? (base || [...available].filter(require('./agent-work').isInitialTool)).filter(allows) : base;
 }
 

@@ -297,11 +297,11 @@ const cases = {
       run('a', true, 100, 40, 0.3), run('a', true, 200, 100, 0.2),
     ]), {
       a: {
-        runs: 4, succeeded: 3, median_correct_delivery_ms: 200, median_model_rounds: 2,
+        runs: 4, succeeded: 3, median_correct_delivery_ms: 200, p95_correct_delivery_ms: 300, median_model_rounds: 2,
         uncached_tokens_per_correct_delivery: 100, cost_per_correct_delivery_usd: (0.1 + 0.2 + 0.3 + 0.2) / 3,
       },
       b: {
-        runs: 1, succeeded: 0, median_correct_delivery_ms: null, median_model_rounds: null,
+        runs: 1, succeeded: 0, median_correct_delivery_ms: null, p95_correct_delivery_ms: null, median_model_rounds: null,
         uncached_tokens_per_correct_delivery: null, cost_per_correct_delivery_usd: null,
       },
     });

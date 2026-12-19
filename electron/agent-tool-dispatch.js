@@ -16,6 +16,7 @@ const {
   dispatchTaskId,
 } = require('./agent-shared');
 const sessionSearch = require('./session-search');
+const { datedMatch } = require('./agent-memory-trace');
 const { noteDbOp } = require('./turn-log');
 const { sanitizeProviderError } = require('./agent-provider-registry');
 const {
@@ -121,7 +122,7 @@ async function collectSessionHistory(candidates, { automatic, ranked, words, lim
           break;
         }
       }
-      cursor = page.nextCursor;
+      cursor = page.next;
       if (performance.now() - sliceStartedAt >= SESSION_HISTORY_SLICE_MS) {
         await new Promise((resolve) => setImmediate(resolve));
         if (context?.abortSignal?.aborted) throw aborted();
@@ -166,7 +167,7 @@ async function searchSessions(args, currentSessionId, context, automatic = false
   if (ranked) {
     const started = performance.now();
     const search = indexSearch.then(() =>
-      sessionSearch.searchIndexed(path.join(shared.state.dir, 'session-search.sqlite'), query, docs, { limit }),
+      sessionSearch.searchIndexed(path.join(shared.state.dir, 'session-search.sqlite'), query, docs, { limit, automatic }),
     );
     indexSearch = search.catch(() => null);
     const order = await search;
@@ -199,7 +200,7 @@ async function searchSessions(args, currentSessionId, context, automatic = false
               authorized(latest[match.session_id]) &&
               JSON.stringify(latest[match.session_id].incognito_periods) ===
                 JSON.stringify(map[match.session_id].incognito_periods),
-          )
+          ).map((match) => datedMatch(match, automatic))
         : [],
     searched_sessions: searched,
     truncated: wasTruncated,

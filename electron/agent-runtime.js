@@ -33,7 +33,7 @@ const projection = require('./agent-projection');
 const { validateRules } = require('./agent-channels');
 const compactionPolicy = require('./agent-compaction');
 const { compactionRegistry } = require('./agent-compaction-registry');
-const { initialToolsForModel } = require('./agent-prompt-budget');
+const { initialToolsForModel, suggestedWebTools } = require('./agent-prompt-budget');
 const { noteDbOp, flushDbOps } = require('./turn-log');
 const {
   loadAgentProfile,
@@ -242,6 +242,7 @@ async function _open(options = {}) {
       ctx: ctx(),
       convIndex: shared.convToSession,
       portableProfiles: new Map(),
+      automaticTools: new Set(),
     };
     const powerSaveBlocker = options.powerSaveBlocker || (process.versions.electron && require('electron').powerSaveBlocker);
     if (powerSaveBlocker) {
@@ -747,6 +748,7 @@ async function sessionCreate(params) {
     map[session.id] = session;
   });
   if (portableProfile) shared.state.portableProfiles.set(conv.id, { kind: 'loaded', profile: portableProfile });
+  rememberToolMode(session, null);
   shared.convToSession.set(conv.id, session.id);
   refreshAutonomy(session, profile);
   if (needsOnboarding) {
@@ -1130,6 +1132,7 @@ async function sessionDelete(params) {
   shared.live.delete(session.conversationId);
   shared.convToSession.delete(session.conversationId);
   shared.state.portableProfiles.delete(session.conversationId);
+  shared.state.automaticTools.delete(sessionId);
   return { deleted: true, id: sessionId };
 }
 
@@ -1544,6 +1547,10 @@ async function prepareChatSubmission(session, content, requestId, params, { corr
     ...toolRegistry.moduleToolNames(mentions.modules || []),
     ...(mentions.mcp_tools || []).filter((name) => shared.toolSpecs.has(name)),
   ];
+  if (!mentionedTools.length && shared.state.automaticTools.has(sessionId)) {
+    const model = shared.state.models.getModel(session.provider, session.model);
+    mentionedTools.push(...await suggestedWebTools(mentionText, configuredTools, shared.toolSpecs, model));
+  }
   if (mentionedTools.length) {
     const current = (await conv.agent(ctx())).tools.map((tool) => tool.name);
     const allows = await toolRegistry.profileToolFilter(session);
@@ -1581,6 +1588,7 @@ async function prepareChatSubmission(session, content, requestId, params, { corr
     mentions.context,
     designNote,
     attachedNote,
+    require('./agent-turn-input').deliveryHint(mentionText, agentConfig.tools),
     excelReconciliationHint(mentionText, files.granted, agentConfig.tools, shared.toolSpecs.get('file_read')?.inputSchema),
     skillIndex?.note,
     ...delegatedGuidance,
@@ -2007,6 +2015,11 @@ async function toolsList(params = {}) {
   };
 }
 
+function rememberToolMode(session, names) {
+  if (names === null && !session.profile) shared.state.automaticTools.add(session.id);
+  else shared.state.automaticTools.delete(session.id);
+}
+
 async function toolsSet(params) {
   const conv = await conversation(String((params && params.session_id) || ''));
   const names = params.names;
@@ -2030,6 +2043,7 @@ async function toolsSet(params) {
         shared.state.models.getModel(session.provider, session.model),
       );
   await conv.configure({ tools: agentWork.toolSelection(selected) }, ctx());
+  rememberToolMode(session, names);
   return toolsList(params);
 }
 
@@ -2037,7 +2051,7 @@ async function turnStatus(params) {
   const sessionId = String((params && params.session_id) || '');
   const session = await requireSession(sessionId);
   await projection.observeTranscript(session);
-  const pending = (await bridge('agent_internal_approvals_pending', { session_id: sessionId })).approvals;
+  const pending = await require('./agent-tool-approval').pendingUserApprovals(sessionId);
   return {
     running: projection.isRunning(session.conversationId),
     pending_approvals: pending,

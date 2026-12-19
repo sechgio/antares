@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WithHoverTooltip } from "@/components/ui/HoverTooltip";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import {
@@ -24,7 +24,7 @@ import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useLocalStorageState } from "../../hooks/useLocalStorageState";
 import { mapWithConcurrencyLimit } from "../../utils/mapWithConcurrencyLimit";
 import { sanitizeHtmlForPdf } from "../../../../shared/html-sanitizer.js";
-import PreviewPanel, { renderPreviewHtml } from "./PreviewPanel";
+import AfterFirstPaint from "../layout/AfterFirstPaint";
 import TemplatePicker from "./TemplatePicker";
 import { REPORT_FIELDS } from "./constants";
 import { validateTemplateStructure } from "./utils";
@@ -43,7 +43,6 @@ import {
 } from "./pdfExport";
 import { imageToPdfSource, type PdfQuality } from "../../utils/pdfAssets";
 import { askPdfSavePath } from "../../utils/deliverRenderedDocument";
-import DataPreviewModal from "./DataPreviewModal";
 import Step from "./Step";
 import { usePersistedLogos } from "./usePersistedLogos";
 import { useSpillToken } from "./useSpillToken";
@@ -64,6 +63,9 @@ interface CustomColumn {
 }
 
 const CUSTOM_COLS_KEY = "antares_preview_custom_columns";
+const loadPreviewPanel = () => import("./PreviewPanel");
+const PreviewPanel = lazy(loadPreviewPanel);
+const DataPreviewModal = lazy(() => import("./DataPreviewModal"));
 
 export default function PreviewPanelView() {
   const { addToast } = useToast();
@@ -657,6 +659,7 @@ export default function PreviewPanelView() {
           : "Generando PDF...",
       );
 
+      const { renderPreviewHtml } = await loadPreviewPanel();
       const localImagePaths: Record<string, string> = {};
       const documents = await mapWithConcurrencyLimit(
         selectedRows,
@@ -1015,6 +1018,8 @@ export default function PreviewPanelView() {
             </div>
           </Step>
 
+          <AfterFirstPaint fallback={null} immediate={data.length > 0}>
+          {() => <>
           <Step
             number="3"
             title="Mapeo de Columnas"
@@ -1316,33 +1321,41 @@ export default function PreviewPanelView() {
               </div>
             </div>
           </Step>
+          </>}
+          </AfterFirstPaint>
         </div>
       </aside>
 
       <main className="flex-1 flex flex-col h-full overflow-hidden relative">
-        <PreviewPanel
-          ref={panelRef}
-          data={selectedIndex !== "" ? data[parseInt(selectedIndex, 10)] : null}
-          images={filteredImages}
-          mappings={mappings}
-          logoLeft={logoLeft}
-          logoRight={logoRight}
-          customTemplate={customTemplate}
-          customColumns={customColumns}
-          isFocusMode={isFocusMode}
-        />
+        <AfterFirstPaint fallback={null} immediate={data.length > 0}>
+          <PreviewPanel
+            ref={panelRef}
+            data={selectedIndex !== "" ? data[parseInt(selectedIndex, 10)] : null}
+            images={filteredImages}
+            mappings={mappings}
+            logoLeft={logoLeft}
+            logoRight={logoRight}
+            customTemplate={customTemplate}
+            customColumns={customColumns}
+            isFocusMode={isFocusMode}
+          />
+        </AfterFirstPaint>
 
-        <DataPreviewModal
-          open={showDataPreview && data.length > 0}
-          onClose={() => setShowDataPreview(false)}
-          data={data}
-          headers={headers}
-          images={images}
-          idColumn={idColumn}
-          selectedIndex={selectedIndex}
-          onSelectRow={(idx) => setSelectedIndex(String(idx))}
-          sheetName={selectedSheetName}
-        />
+        {data.length > 0 && (
+          <Suspense fallback={null}>
+            <DataPreviewModal
+              open={showDataPreview}
+              onClose={() => setShowDataPreview(false)}
+              data={data}
+              headers={headers}
+              images={images}
+              idColumn={idColumn}
+              selectedIndex={selectedIndex}
+              onSelectRow={(idx) => setSelectedIndex(String(idx))}
+              sheetName={selectedSheetName}
+            />
+          </Suspense>
+        )}
 
         {showColumnModal && (
           <div

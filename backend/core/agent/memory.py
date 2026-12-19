@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from backend.core.agent.memory_index import Doc, MemoryIndex
 from backend.core.integrations.types import JsonObject
-from backend.utils.atomic_write import atomic_write_json
+from backend.utils.atomic_write import atomic_write_text
 from backend.utils.validators import sanitizar_nombre
 
 if TYPE_CHECKING:
@@ -62,6 +62,12 @@ _SELF = frozenset({"memory_search", "memory_explain", "memory_remember", "proced
 _TEMPORARY_PREFERENCE = re.compile(
     r"^(?:solo )?(?:hoy|esta vez|por esta vez|para este (?:encargo|mensaje)|en este turno) "
     r"(?:usa|utiliza|aplica|emplea|cambia|prefiero|quiero)\b"
+    r"|^(?!.*\b(?:siempre|en adelante|por defecto)\b)si (?:desconoces|ignoras|no (?:lo )?(?:sabes|recuerdas|conoces|tienes))"
+    r"\b.{0,100}\b(?:dilo|dimelo|indicalo|avisame|responde|no inventes)\b"
+)
+_PREVIOUS_IDENTIFIER = re.compile(
+    r"(?:\s*\((?:actualizado por el usuario;\s*)?|[;,]\s*)(?:antes|anteriormente|anterior|previo)"
+    r"(?: era)?[:\s]+([a-z0-9]+(?:[-_/][a-z0-9]+)*)\)?\.?$", re.IGNORECASE,
 )
 _ACCOUNT_PROVIDERS = (("gdrive_", "google"), ("gsheets_", "google"), ("onedrive_", "microsoft"),
                       ("excel_", "microsoft"), ("autoimg_", "autoimg"))
@@ -110,7 +116,8 @@ TOOL_SPECS: list[JsonObject] = [
         "description": (
             "Memoria · guarda lo indicado por el usuario. rule requiere confirmación; workstream requiere status; "
             "activo requiere next_step; necesita_usuario requiere needs (qué falta que aporte el usuario); "
-            "entity requiere entity_type. Nunca guardes secretos"
+            "entity requiere entity_type. Para corregir usa el mismo título sin supersedes y solo el valor vigente. "
+            "Nunca guardes secretos"
         ),
         "inputSchema": {"type": "object", "properties": {
             "kind": {"type": "string", "enum": ["preference", "fact", "journal", *TYPED_KINDS]},
@@ -122,7 +129,7 @@ TOOL_SPECS: list[JsonObject] = [
             "entity_type": {"type": "string", "enum": list(ENTITY_TYPES)},
             "aliases": {"type": "array", "maxItems": MAX_ALIASES, "items": {"type": "string", "maxLength": MAX_TITLE}},
             "date": {"type": "string", "pattern": _DATE_RE.pattern,
-                     "description": "AAAA-MM-DD; por defecto hoy"},
+                     "description": "Solo para kind=journal. AAAA-MM-DD, por defecto hoy."},
             "expires_in_days": {"type": "integer", "minimum": 1, "maximum": 3650,
                                 "description": "Días de vigencia"},
             "supersedes": {"type": "string", "maxLength": 24,
@@ -148,7 +155,8 @@ TOOL_SPECS: list[JsonObject] = [
     },
     {
         "name": "memory_forget", "module": "agent", "gated": True,
-        "description": "Memoria · olvida un hecho o preferencia por id. No toca lo confirmado por el usuario",
+        "description": "Memoria · retira de uso un hecho o preferencia por id. Conserva el historial local para "
+                       "restaurarlo. No afirmes que se borró. No toca lo confirmado por el usuario",
         "inputSchema": {"type": "object", "properties": {
             "id": {"type": "string", "maxLength": 24},
             "query": {"type": "string", "maxLength": 200},
@@ -178,11 +186,25 @@ def _words(text: str) -> set[str]:
     return {word for word in _key(text).split() if len(word) >= 3}
 
 
+def _identifiers(text: str) -> set[str]:
+    codes = re.findall(r"\b[a-zA-Z0-9]+(?:[-_/][a-zA-Z0-9]+)*\b", text)
+    return {_key(code) for code in codes if re.search("[0-9]", code) and len(code) >= 4}
+
+
+def _current_value(kind: str, content: str, existing: JsonObject | None, replaced: JsonObject | None) -> str:
+    if kind not in ("fact", "preference") or not (suffix := _PREVIOUS_IDENTIFIER.search(content)):
+        return content
+    old = {code for item in (existing, replaced) if item for code in _identifiers(item["versions"][-1].get("content", ""))}
+    current = content[:suffix.start()].rstrip()
+    if _key(suffix[1]) not in old or not _identifiers(current) - old:
+        return content
+    return current + ("." if content.endswith(".") and not current.endswith(".") else "")
+
+
 def _fingerprints(version: JsonObject) -> set[str]:
     texts = (str(version.get("content") or version.get("when") or ""), str(version.get("next_step", "")),
              str(version.get("needs", "")))
-    codes = re.findall(r"\b[a-zA-Z0-9]+(?:[-_/][a-zA-Z0-9]+)*\b", " ".join(texts))
-    keys = {*map(_key, texts), *(_key(code) for code in codes if re.search("[0-9]", code) and len(code) >= 4)}
+    keys = {*map(_key, texts), *_identifiers(" ".join(texts))}
     return {f"{len(key.split())}:{hashlib.sha256(key.encode()).hexdigest()}" for key in keys if len(key) >= 3}
 
 
@@ -312,7 +334,9 @@ def _similarity(left: set[str], right: set[str]) -> float:
     return common / (len(left) + len(right) - common)
 
 
-def _mmr_order(chosen: list[tuple[float, JsonObject]]) -> Iterator[tuple[float, JsonObject]]:
+def _mmr_order(
+    chosen: list[tuple[float, JsonObject]], matching: set[str] | frozenset[str] = frozenset(),
+) -> Iterator[tuple[float, JsonObject]]:
     if len(chosen) <= 1:
         yield from chosen
         return
@@ -321,10 +345,11 @@ def _mmr_order(chosen: list[tuple[float, JsonObject]]) -> Iterator[tuple[float, 
     remaining = list(range(len(chosen)))
     closest = [0.0] * len(chosen)
 
-    def mmr(index: int) -> tuple[float, float, int]:
+    def mmr(index: int) -> tuple[bool, float, float, int]:
         score, view = chosen[index]
         normalized = max(0.0, score) / peak
-        return (MMR_LAMBDA * normalized - (1 - MMR_LAMBDA) * closest[index], score, int(view.get("updated_at") or 0))
+        relevance = MMR_LAMBDA * normalized - (1 - MMR_LAMBDA) * closest[index]
+        return (view.get("id", "") in matching, relevance, score, int(view.get("updated_at") or 0))
 
     while remaining:
         best = max(remaining, key=mmr)
@@ -446,28 +471,57 @@ def _score_deep(candidates: list[JsonObject], *, half_life_days: int = RECENCY_H
     return scored
 
 
+def _validate_memory(data: JsonObject) -> None:
+    maps = {"items", "applied", "tool_versions", "profiles", "scopes", "rejections", "capture"}
+    lists = {"incognito", "forgotten"}
+    if not isinstance(data, dict) or "items" not in data or data.keys() - maps - lists - {"revision"}:
+        raise ValueError("Formato de memory.json incompatible")
+    if any(not isinstance(data.get(key, {}), dict) for key in maps):
+        raise ValueError("Colección de memory.json dañada")
+    if any(not isinstance(data.get(key, []), list) for key in lists):
+        raise ValueError("Lista de memory.json dañada")
+    if any(scope not in ("own", "none", "shared-read") for scope in data.get("scopes", {}).values()):
+        raise ValueError("Alcance de memory.json incompatible")
+    for key, item in data["items"].items():
+        if not isinstance(item, dict) or item.get("id") != key or item.get("kind") not in LABELS:
+            raise ValueError("Recuerdo de memory.json incompatible")
+        versions = item.get("versions")
+        if not isinstance(versions, list) or not any(v["version"] == item["version"] for v in versions):
+            raise ValueError("Falta la versión vigente en memory.json")
+
+
 class MemoryStore:
     def __init__(self, base_dir: Path) -> None:
         self._path = base_dir / "memory.json"
         self._lock = threading.RLock()
-        data: JsonObject = {}
-        try:
-            data = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
-        self._items: dict[str, JsonObject] = dict(data.get("items") or {})
-        self._applied: dict[str, list[str]] = dict(data.get("applied") or {})
-        self._tool_versions: dict[str, str] = dict(data.get("tool_versions") or {})
-        self._profiles: dict[str, str] = dict(data.get("profiles") or {})
-        self._scopes: dict[str, str] = dict(data.get("scopes") or {})
-        self._rejections: dict[str, JsonObject] = dict(data.get("rejections") or {})
-        self._incognito: set[str] = set(map(str, data.get("incognito") or []))
         self._work_sessions: dict[str, set[str]] = {}
-        self._capture: dict[str, int] = {str(k): int(v) for k, v in dict(data.get("capture") or {}).items()}
-        self._forgotten: set[str] = set(data.get("forgotten", []))
         self._version_fingerprints: dict[tuple[str, int], set[str]] = {}
-        self.revision = int(data.get("revision") or 0)
+        try:
+            self._committed = self._path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            self._committed = '{"items":{}}'
+        except UnicodeError as err:
+            raise ValueError("Codificación de memory.json inválida") from err
+        self._restore()
         self._index = MemoryIndex(base_dir / "memory_index.sqlite")
+
+    def _restore(self) -> None:
+        try:
+            data = json.loads(self._committed)
+            _validate_memory(data)
+            self._items: dict[str, JsonObject] = data["items"]
+            self._applied: dict[str, list[str]] = data.get("applied", {})
+            self._tool_versions: dict[str, str] = data.get("tool_versions", {})
+            self._profiles: dict[str, str] = data.get("profiles", {})
+            self._scopes: dict[str, str] = data.get("scopes", {})
+            self._rejections: dict[str, JsonObject] = data.get("rejections", {})
+            self._incognito: set[str] = set(data.get("incognito", []))
+            self._capture = {k: int(v) for k, v in data.get("capture", {}).items()}
+            self._forgotten: set[str] = set(data.get("forgotten", []))
+            self.revision = int(data.get("revision", 0))
+            self._version_fingerprints.clear()
+        except (ValueError, KeyError, TypeError, OverflowError) as err:
+            raise ValueError("No se pudo abrir memory.json. Está dañado o usa un formato incompatible.") from err
 
     def close(self) -> None:
         with self._lock:
@@ -477,17 +531,25 @@ class MemoryStore:
         with self._lock:
             return self.revision
 
-    def _write(self, *, refresh_snapshot: bool = True) -> None:
-        revision = self.revision + int(refresh_snapshot)
-        atomic_write_json(self._path, {"items": self._items, "applied": self._applied,
-                                     "tool_versions": self._tool_versions, "profiles": self._profiles,
-                                     "revision": revision,
-                                     **({"scopes": self._scopes} if self._scopes else {}),
-                                     **({"rejections": self._rejections} if self._rejections else {}),
-                                     **({"incognito": sorted(self._incognito)} if self._incognito else {}),
-                                     "forgotten": sorted(self._forgotten),
-                                     **({"capture": self._capture} if self._capture else {})})
+    def _persist(self, revision: int) -> None:
+        payload = {"items": self._items, "applied": self._applied,
+                   "tool_versions": self._tool_versions, "profiles": self._profiles, "revision": revision,
+                   **({"scopes": self._scopes} if self._scopes else {}),
+                   **({"rejections": self._rejections} if self._rejections else {}),
+                   **({"incognito": sorted(self._incognito)} if self._incognito else {}),
+                   "forgotten": sorted(self._forgotten),
+                   **({"capture": self._capture} if self._capture else {})}
+        try:
+            encoded = json.dumps(payload, ensure_ascii=False, indent=2)
+            atomic_write_text(self._path, encoded)
+        except (OSError, TypeError, ValueError):
+            self._restore()
+            raise
+        self._committed = encoded
         self.revision = revision
+
+    def _write(self, *, refresh_snapshot: bool = True) -> None:
+        self._persist(self.revision + int(refresh_snapshot))
         if refresh_snapshot:
             self._version_fingerprints.clear()
             self._index.sync(self._docs())
@@ -549,10 +611,9 @@ class MemoryStore:
 
     def _same(self, kind: str, title: str, session_id: str, day: str | None = None) -> JsonObject | None:
         key = _key(title)
-        profile_id = self._profiles.get(session_id)
         return next((item for item in self._items.values()
                      if item["kind"] == kind and item["key"] == key
-                     and item.get("profile_id") == profile_id
+                     and self._owned_for_work(item, session_id)
                      and (kind != "journal" or item["versions"][-1].get("date") == day)), None)
 
     @staticmethod
@@ -610,6 +671,19 @@ class MemoryStore:
         return next(
             (v["source"]["session_id"] in linked for v in reversed(item["versions"])
              if v["source"].get("session_id")), False)
+
+    def _owned_for_work(self, item: JsonObject, session_id: str) -> bool:
+        return item.get("profile_id") == self._profiles.get(session_id) and self._relevant_to_work(item, session_id)
+
+    def _visible_for_work(self, item: JsonObject, session_id: str, profile_id: str | None = None,
+                          memory_scope: str | None = None) -> bool:
+        return self._relevant_to_work(item, session_id) and self._visible(
+            item, session_id, profile_id=profile_id, memory_scope=memory_scope)
+
+    def _available(self, item: JsonObject, session_id: str | None) -> bool:
+        return (item["status"] == "active" and not self._expired(item)
+                and (item["kind"] != "rule" or item.get("confidence") == "confirmed")
+                and (session_id is None or self._relevant_to_work(item, session_id)))
 
     @staticmethod
     def _shared_view(item: JsonObject) -> JsonObject:
@@ -678,10 +752,10 @@ class MemoryStore:
                 self._write(refresh_snapshot=True)
             return self._view(item)
 
-    def _check_writable(self, session_id: str) -> None:
+    def _check_writable(self, session_id: str, memory_scope: str | None = None) -> None:
         if session_id in self._incognito:
             raise ValueError("La sesión está en modo incógnito; nada de ella se guarda en memoria")
-        if self._scopes.get(session_id) == "none":
+        if "none" in (memory_scope, self._scopes.get(session_id)):
             raise ValueError("Este agente no usa memoria; no puede guardar recuerdos ni procedimientos")
 
     @staticmethod
@@ -740,6 +814,18 @@ class MemoryStore:
             events.append(event)
         return events
 
+    def _candidate_match(self, title: str, content: str, visible: Callable[[JsonObject], bool]) -> JsonObject | None:
+        title_key, content_key = _key(title), _key(content)
+        duplicate = None
+        for item in self._items.values():
+            if item["kind"] not in ("fact", "preference") or not visible(item):
+                continue
+            if title_key and item["key"] == title_key:
+                return item
+            if content_key and content_key == _key(str(self._view(item).get("content") or "")):
+                duplicate = item
+        return duplicate
+
     def _absorb_detail(
         self, kind: str, entry: JsonObject, source: JsonObject, profile_id: str | None,
         visible: Callable[[JsonObject], bool], expires_at: int | None, *, update: bool,
@@ -749,11 +835,9 @@ class MemoryStore:
             content = _clean(entry.get("content"), "el contenido", MAX_TEXT)
         except ValueError:
             return "rejected", None
-        if self._blocked_candidate(title, content, profile_id):
+        if self._blocked_candidate(title, content, profile_id, visible):
             return "rejected", None
-        keys = {_key(title), _key(content)} - {""}
-        match = next((item for item in self._items.values() if item["kind"] in ("fact", "preference") and visible(item)
-                      and keys & {item["key"], _key(str(self._view(item).get("content") or ""))}), None)
+        match = self._candidate_match(title, content, visible)
         if match is None:
             if len(self._items) >= MAX_ITEMS - AUTO_HEADROOM:
                 return "rejected", None
@@ -763,11 +847,11 @@ class MemoryStore:
                 item["profile_id"] = profile_id
             return "promoted", item
         expired = self._expired(match)
-        if (match.get("profile_id") != profile_id or match["status"] != "active"
+        if (match["kind"] != kind or match.get("profile_id") != profile_id or match["status"] != "active"
                 or self._user_confirmed(match) or not (update or expired)):
             return "deduplicated", match
         changed = _key(content) != _key(str(self._view(match).get("content") or ""))
-        if not changed and not expired and (update or match.get("expires_at") == expires_at):
+        if not changed and not expired:
             return "deduplicated", match
         if changed:
             self._add_version(match, {"content": content}, source)
@@ -778,8 +862,18 @@ class MemoryStore:
                 visible: Callable[[JsonObject], bool], expires_at: int | None, *, update: bool) -> str:
         return self._absorb_detail(kind, entry, source, profile_id, visible, expires_at, update=update)[0]
 
-    def _blocked_candidate(self, title: str, content: str, profile_id: str | None) -> bool:
-        return any((_TEMPORARY_PREFERENCE.match(_key(content)), self._forgotten & _fingerprints({"content": content}))) or self._is_rejected(title, content, profile_id)
+    def _blocked_candidate(self, title: str, content: str, profile_id: str | None,
+                           visible: Callable[[JsonObject], bool]) -> bool:
+        if _TEMPORARY_PREFERENCE.match(_key(content)) or self._is_rejected(title, content, profile_id):
+            return True
+        keys = _fingerprints({"content": content})
+        if keys & self._forgotten:
+            return True
+        scope = {key: item for key, item in self._items.items()
+                 if item.get("profile_id") == profile_id and item["kind"] in ("fact", "preference")
+                 and item["status"] in ("active", "superseded", "forgotten") and visible(item)}
+        active = {key for key, item in scope.items() if item["status"] == "active"}
+        return not keys.isdisjoint(self._inactive_fingerprints(scope, active))
 
     def items(self) -> list[JsonObject]:
         with self._lock:
@@ -833,7 +927,7 @@ class MemoryStore:
             old = None
             if supersedes:
                 old = self._items.get(str(supersedes).strip())
-                if old is None or not self._visible(old, session_id):
+                if old is None or not self._owned_for_work(old, session_id):
                     raise ValueError("El recuerdo que quieres reemplazar ya no existe")
                 if old.get("status") != "active":
                     raise ValueError("El recuerdo que quieres reemplazar no está activo")
@@ -842,6 +936,7 @@ class MemoryStore:
                 raise ValueError("El recuerdo reemplazado es el mismo que estás actualizando; quita supersedes y actualízalo directamente")
             if any(item is not None and self._user_confirmed(item) for item in (existing, old)):
                 raise ValueError("El usuario confirmó o corrigió este recuerdo. Propón el cambio en el chat")
+            data["content"] = _current_value(str(kind), content, existing, old)
             if existing is None:
                 item = self._create(str(kind), title, data, source)
             else:
@@ -941,7 +1036,8 @@ class MemoryStore:
                     counts["rejected"] += 1
                     continue
                 counts[self._absorb(str(entry["kind"]), entry, self._cited_source(source, entry), self._profiles.get(session_id),
-                                    lambda item: self._visible(item, session_id), _now() + INFERRED_DAYS * 86400000,
+                                    lambda item: self._visible_for_work(item, session_id),
+                                    _now() + INFERRED_DAYS * 86400000,
                                     update=False)] += 1
             if counts["promoted"] or counts["updated"]:
                 self._write()
@@ -962,10 +1058,12 @@ class MemoryStore:
         La marca se persiste aunque no haya nada que absorber: evita reescanear el mismo tramo."""
         counts = dict.fromkeys(("promoted", "updated", "deduplicated", "rejected"), 0)
         with self._lock:
-            if memory_scope == "none":
-                raise ValueError("Este agente no usa memoria; no puede guardar recuerdos ni procedimientos")
             if session_id in self._incognito:
                 counts["rejected"] += len(facts) + len(preferences)
+                return counts
+            self._check_writable(session_id, memory_scope)
+            if up_to_ts <= self._capture.get(session_id, -1):
+                counts["deduplicated"] = len(facts) + len(preferences)
                 return counts
             profile_id = self._profiles.get(session_id)
             source = {"kind": "agent", "session_id": session_id, "via": "capture"}
@@ -976,11 +1074,10 @@ class MemoryStore:
                         counts["rejected"] += 1
                         continue
                     counts[self._absorb(kind, entry, self._cited_source(source, entry), profile_id,
-                                        lambda item: self._visible(item, session_id, profile_id=profile_id,
-                                                                   memory_scope=memory_scope),
+                                        lambda item: self._visible_for_work(item, session_id, profile_id, memory_scope),
                                         expires_at, update=True)] += 1
-            self._capture[session_id] = max(int(up_to_ts), int(self._capture.get(session_id) or 0))
-            self._write()
+            self._capture[session_id] = up_to_ts
+            self._write(refresh_snapshot=bool(counts["promoted"] + counts["updated"]))
         return counts
 
     def capture_input(self, session_id: str, memory_scope: str | None) -> JsonObject:
@@ -992,8 +1089,7 @@ class MemoryStore:
             memories = [{"id": v["id"], "kind": v["kind"], "title": _unmarked(v["title"]),
                          "content": _unmarked(str(v.get("content") or ""))[:DREAM_MEMORY_CHARS]}
                         for v in (self._view(item) for item in self._items.values())
-                        if v["kind"] in ("fact", "preference") and v["status"] == "active"
-                        and not self._expired(self._items[v["id"]])
+                        if v["kind"] in ("fact", "preference") and self._available(self._items[v["id"]], session_id)
                         and self._visible(self._items[v["id"]], session_id, profile_id=profile_id,
                                           memory_scope=memory_scope)][:DREAM_MEMORIES]
         return {"memories": memories, "since_ts": int(since_ts)}
@@ -1064,6 +1160,10 @@ class MemoryStore:
         return {key: data.get(key) for key in ("scanned", "discarded", "tool_output_stripped", "threshold", "half_life_days")
                 if key in data} | {"candidates": compact}
 
+    def _dream_journals(self, profile_id: str, journal_ids: list[str]) -> dict[str, JsonObject]:
+        return {jid: item for jid in journal_ids if (item := self._items.get(jid)) is not None
+                and item["kind"] == "journal" and item.get("profile_id") == profile_id and self._available(item, None)}
+
     def consolidate(self, profile_id: str, memory_scope: str | None, journal_ids: list[str], facts: list[JsonObject],
                     preferences: list[JsonObject], obsolete: list[object], *,
                     half_life_days: int = RECENCY_HALF_LIFE_DAYS, light: JsonObject | None = None,
@@ -1073,8 +1173,10 @@ class MemoryStore:
         with self._lock:
             if memory_scope == "none":
                 raise ValueError("Este agente no usa memoria; no puede guardar recuerdos ni procedimientos")
-            batch = {jid: self._items[jid] for jid in map(str, journal_ids) if jid in self._items
-                     and self._items[jid]["kind"] == "journal" and self._items[jid].get("profile_id") == profile_id}
+            batch = self._dream_journals(profile_id, journal_ids)
+            if not batch or batch.keys() != set(journal_ids):
+                counts["rejected"] = len(facts) + len(preferences) + len(obsolete)
+                return counts
             dates = {jid: str(self._view(item).get("date") or "") for jid, item in batch.items()}
             snapshot = (copy.deepcopy(self._items), copy.deepcopy(self._applied), copy.deepcopy(self._tool_versions),
                         copy.deepcopy(self._profiles), copy.deepcopy(self._scopes), copy.deepcopy(self._rejections),
@@ -1103,7 +1205,8 @@ class MemoryStore:
                         actions.append({**base, "action": action,
                                         **({"memory_id": str(absorbed["id"])} if absorbed is not None else {})})
                         old_id = str(entry.get("supersedes") or "").strip()
-                        if absorbed is None or not old_id or str(absorbed["id"]) == old_id:
+                        if (outcome not in ("promoted", "updated") or absorbed is None
+                                or not old_id or str(absorbed["id"]) == old_id):
                             continue
                         old = self._items.get(old_id)
                         if (old is None or old["kind"] not in ("fact", "preference")
@@ -1166,20 +1269,33 @@ class MemoryStore:
             self._append_audit(profile_id, event)
         return counts
 
+    def _journal_evidence(self, source: JsonObject, session_id: str | None) -> list[JsonObject]:
+        evidence: list[JsonObject] = []
+        for journal_id in (source.get("journal_ids") or [])[:5]:
+            journal = self._items.get(journal_id)
+            if journal is None or (session_id is not None and not self._available(journal, session_id)):
+                continue
+            view = self._view(journal)
+            evidence.append({"journal_id": journal_id, "date": str(view.get("date") or ""),
+                             "title": _unmarked(str(view.get("title") or "")),
+                             "snippet": _unmarked(str(view.get("content") or ""))[:240]})
+        return evidence
+
     def explain(
         self, item_id: str, *, session_id: str | None = None, profile_id: str | None = None,
         memory_scope: str | None = None,
     ) -> JsonObject:
         with self._lock:
             item = self._items.get(item_id)
-            if item is not None and session_id is not None and self._shared_for(
-                item, session_id, profile_id, memory_scope,
-            ):
-                return {"item": self._shared_view(item), "explanation": {"why": "El usuario compartió este recuerdo."}}
-            if item is None or (session_id is not None and not self._visible(
-                item, session_id, profile_id=profile_id, memory_scope=memory_scope,
-            )):
+            if item is None:
                 raise ValueError("El recuerdo ya no existe")
+            if session_id is not None:
+                if not self._available(item, session_id):
+                    raise ValueError("El recuerdo ya no existe")
+                if self._shared_for(item, session_id, profile_id, memory_scope):
+                    return {"item": self._shared_view(item), "explanation": {"why": "El usuario compartió este recuerdo."}}
+                if not self._visible(item, session_id, profile_id=profile_id, memory_scope=memory_scope):
+                    raise ValueError("El recuerdo ya no existe")
             view = self._view(item)
             source = dict(view.get("source") or {})
             if source.get("kind") == "user":
@@ -1192,18 +1308,9 @@ class MemoryStore:
                 why = "Lo guardó el agente en una conversación"
             else:
                 why = "Origen no registrado"
-            journal_ids = [str(value) for value in source.get("journal_ids") or []]
-            evidence: list[JsonObject] = []
-            for journal_id in journal_ids[:5]:
-                journal = self._items.get(journal_id)
-                if journal is None:
-                    continue
-                journal_view = self._view(journal)
-                evidence.append({"journal_id": journal_id, "date": str(journal_view.get("date") or ""),
-                                 "title": _unmarked(str(journal_view.get("title") or "")),
-                                 "snippet": _unmarked(str(journal_view.get("content") or ""))[:240]})
+            evidence = self._journal_evidence(source, session_id)
             related: list[JsonObject] = []
-            for event in reversed(self._audit_events(item.get("profile_id"))):
+            for event in reversed(self._audit_events(item.get("profile_id")) if session_id is None else []):
                 matches = [action for action in event.get("actions") or []
                            if isinstance(action, dict) and item_id in
                            {str(action.get("memory_id") or ""), str(action.get("superseded_id") or "")}]
@@ -1331,16 +1438,19 @@ class MemoryStore:
             return item is not None
 
     def _withdrawn(self, allowed: set[str]) -> list[str]:
+        return sorted(self._inactive_fingerprints(self._items, allowed))
+
+    def _inactive_fingerprints(self, items: dict[str, JsonObject], allowed: set[str]) -> set[str]:
         blocked = self._forgotten.copy()
         current: set[str] = set()
-        for item_id, item in self._items.items():
+        for item_id, item in items.items():
             for version in item["versions"]:
                 target = current if item_id in allowed and version["version"] == item["version"] else blocked
                 key = (item_id, version["version"])
                 if key not in self._version_fingerprints:
                     self._version_fingerprints[key] = _fingerprints(version)
                 target.update(self._version_fingerprints[key])
-        return sorted(blocked - current)
+        return blocked - current
 
     def search(self, query: str, limit: int = 10, *, session_id: str | None = None,
                profile_id: str | None = None, memory_scope: str | None = None, kind: str | None = None) -> list[JsonObject]:
@@ -1351,13 +1461,11 @@ class MemoryStore:
                 return session_id is not None and self._shared_for(item, session_id, profile_id, memory_scope)
 
             def eligible_scope(item: JsonObject) -> bool:
-                return session_id is None or (self._relevant_to_work(item, session_id) and (
-                    self._visible(item, session_id, profile_id=profile_id, memory_scope=memory_scope) or shared_for(item)))
+                return session_id is None or self._visible(
+                    item, session_id, profile_id=profile_id, memory_scope=memory_scope) or shared_for(item)
 
             eligible = [item for item in self._items.values()
-                        if (kind is None or item["kind"] == kind) and item["status"] == "active"
-                        and not self._expired(item)
-                        and (item["kind"] != "rule" or item.get("confidence") == "confirmed") and eligible_scope(item)]
+                        if (kind is None or item["kind"] == kind) and self._available(item, session_id) and eligible_scope(item)]
             exact_aliases = {str(item["id"]) for item in eligible if item["kind"] == "entity" and query_key
                              and any(query_key == _key(alias) for alias in self._view(item).get("aliases") or [])}
             ranked = self._ranked(query, {str(item["id"]) for item in eligible}) if words else None
@@ -1376,7 +1484,7 @@ class MemoryStore:
                 text += " " + " ".join(f"{s['tool']} {s['purpose']}" for s in view.get("steps") or [])
                 matches = len(words & _words(f"{text} {_typed_search_text(view)}"))
                 exact = str(item["id"]) in exact_aliases
-                if (words or exact_aliases) and not (matches or exact):
+                if query.strip() and not (matches or exact):
                     continue
                 age = _journal_age(view) if item["kind"] == "journal" else 0
                 scored.append((exact, matches, age, int(item["updated_at"]), view))
@@ -1411,18 +1519,15 @@ class MemoryStore:
         workstreams: list[JsonObject] = []
         suspended = False
         for item in self._items.values():
-            if item["status"] != "active" or self._expired(item) or not (
+            if not self._available(item, session_id) or not (
                 self._visible(item, session_id) or self._shared_for(item, session_id)
             ):
                 continue
             if not private_memory and item["kind"] != "procedure":
                 continue
-            if not self._relevant_to_work(item, session_id):
-                continue
             view = self._view(item)
             if item["kind"] == "rule":
-                if item.get("confidence") == "confirmed":
-                    rules.append(view)
+                rules.append(view)
                 continue
             if item["kind"] == "workstream" and view.get("workstream_status") in OPEN_WORKSTREAMS:
                 workstreams.append(view)
@@ -1537,7 +1642,7 @@ class MemoryStore:
             user_size = 0
             agent_size = 0
             ranked_used = 0
-            for view in chain(essential, (item for _, item in _mmr_order(chosen))):
+            for view in chain(essential, (item for _, item in _mmr_order(chosen, matching))):
                 if view["kind"] == "procedure":
                     steps = "; ".join(f"{n}. {s['tool']} — {s['purpose']}" for n, s in enumerate(view["steps"], 1))
                     line = f"- Procedimiento «{view['title']}» (v{view['version']}, id {view['id']}). Cuándo: {view['when']}. Pasos: {steps}"

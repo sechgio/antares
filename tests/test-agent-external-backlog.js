@@ -55,7 +55,16 @@ test('el watcher conserva y vacía una ráfaga tras reiniciar sin duplicar ni ex
     shared.state = null;
     shared.deps = null;
   });
+  const warn = t.mock.method(console, 'warn', () => {});
+  shared.state.harness.snapshot = async () => undefined;
   watcher.start();
+  await watcher.poll();
+  assert.equal(warn.mock.callCount(), 0);
+  shared.state.harness.snapshot = async () => { throw new Error('sin lectura'); };
+  await watcher.poll();
+  assert.equal(warn.mock.callCount(), 1);
+  warn.mock.restore();
+  setup();
   await watcher.poll();
   assert.equal(queued().length, 10);
   assert.equal(state().cursor, '102');

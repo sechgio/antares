@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import sys
 import types
 from typing import Any
@@ -39,7 +40,7 @@ def test_process_snapshot_con_psutil_reporta_metricas(monkeypatch) -> None:
 
 def test_temporary_storage_snapshot_y_error(monkeypatch) -> None:
     monkeypatch.setattr(
-        diagnostics.shutil,
+        shutil,
         "disk_usage",
         lambda _p: types.SimpleNamespace(free=25, total=100),
     )
@@ -49,7 +50,7 @@ def test_temporary_storage_snapshot_y_error(monkeypatch) -> None:
     def _boom(_p: str):
         raise OSError("no disk")
 
-    monkeypatch.setattr(diagnostics.shutil, "disk_usage", _boom)
+    monkeypatch.setattr(shutil, "disk_usage", _boom)
     snap2 = diagnostics._temporary_storage_snapshot()
     assert snap2 == {"free_bytes": None, "total_bytes": None, "used_percent": None}
 

@@ -23,6 +23,49 @@ def approve(store, target: Path) -> None:
     skills.approve_path(target, store.base_dir / "skills")
 
 
+def test_catalog_skips_unreviewed_trees_but_detail_reads_them_once(store, monkeypatch):
+    library = store.base_dir / "skills"
+    target = install(library)
+    (target.parent / "reference.md").write_text("Referencia", encoding="utf-8")
+    snapshot = skills._snapshot_tree
+    visits = []
+
+    def track(root, main_text=None):
+        visits.append(root)
+        return snapshot(root, main_text)
+
+    monkeypatch.setattr(skills, "_snapshot_tree", track)
+    entry = skills.library_catalog(library)["skills"][0]
+    assert entry["review_status"] == "pending"
+    assert visits == []
+    detail = skills.review_detail(entry["review_id"], {}, library)
+    assert {row["path"] for row in detail["files"]} == {"SKILL.md", "reference.md"}
+    assert visits == [target.parent]
+    approve(store, target)
+    visits.clear()
+    assert skills.library_catalog(library)["skills"][0]["review_status"] == "approved"
+    assert visits == [target.parent]
+
+
+def test_management_reads_each_valid_manifest_once_per_request(store, monkeypatch, tmp_path):
+    library = store.base_dir / "skills"
+    local = install(library)
+    external = install(tmp_path / "external-skills", name="external")
+    read = skills._read
+    reads = []
+
+    def track(path, *args):
+        reads.append(path)
+        return read(path, *args)
+
+    monkeypatch.setattr(skills, "_read", track)
+    for _ in range(2):
+        reads.clear()
+        catalog = skills.management_catalog(library, {})
+        assert {item["name"] for item in catalog["skills"]} == {"pdf-review", "external"}
+        assert sorted(reads) == sorted([local, external])
+
+
 def test_library_catalog_reuses_yaml_and_reads_edited_manifest(store, monkeypatch):
     library = store.base_dir / "skills"
     target = install(library, description="Descripción inicial de la auditoría")

@@ -9,6 +9,7 @@ import {
   forgetTranscript,
   prefetchTranscript,
   storeTranscript,
+  storeTranscriptRooms,
   useTranscriptCacheOwner,
 } from './transcriptCache';
 
@@ -42,6 +43,38 @@ it('descarta la conversación usada hace más tiempo al superar el límite', () 
   expect(cachedTranscript('s1')).toBeUndefined();
   forgetTranscript('s0');
   expect(cachedTranscript('s0')).toBeUndefined();
+});
+
+it('evicts by size, including tool results and rooms, without truncating a visible transcript', () => {
+  const content = 'x'.repeat(1536 * 1024);
+  const page = { ...settled, messages: [{ ...settled.messages[0], content }] };
+  storeTranscript('a', page);
+  storeTranscript('b', page);
+  expect(cachedTranscript('a')?.messages[0].content).toBe(content);
+  storeTranscript('c', { ...settled, messages: [{ ...settled.messages[0], tool_calls: [
+    { id: 't', name: 'read', gated: false, status: 'done', params: {}, result: content },
+  ] }] });
+  expect(cachedTranscript('b')).toBeUndefined();
+  expect(cachedTranscript('a')).toBeDefined();
+  storeTranscriptRooms('a', [{ ...room, transcript: content.repeat(3) }]);
+  expect(cachedTranscript('a')).toBeUndefined();
+  expect(cachedTranscript('c')).toBeDefined();
+  expect(page.messages[0].content.length).toBe(content.length);
+});
+
+it('limits simultaneous speculative reads while allowing a visible chat to load', async () => {
+  const pending = deferred<typeof settled>();
+  const list = vi.spyOn(agentApi, 'agentMessagesList').mockReturnValue(pending.promise);
+  for (const id of ['a', 'b', 'c', 'd']) prefetchTranscript(id);
+  await Promise.resolve();
+  expect(list).toHaveBeenCalledTimes(2);
+  const visible = fetchTranscript('d');
+  expect(list).toHaveBeenCalledTimes(3);
+  pending.resolve(settled);
+  await expect(visible).resolves.toBe(settled);
+  await vi.waitFor(() => expect(cachedTranscript('a')).toBeDefined());
+  prefetchTranscript('c');
+  await vi.waitFor(() => expect(cachedTranscript('c')).toBeDefined());
 });
 
 it('la precarga llena la caché y la carga visible reutiliza su petición en curso', async () => {

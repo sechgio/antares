@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import logging
 import os
-import shutil
-import tempfile
 from typing import Any
 
 from backend.core.scheduler import get_scheduler
@@ -31,6 +29,9 @@ def _process_snapshot() -> dict[str, Any]:
 
 
 def _temporary_storage_snapshot() -> dict[str, Any]:
+    import shutil
+    import tempfile
+
     snapshot: dict[str, Any] = {
         "free_bytes": None,
         "total_bytes": None,

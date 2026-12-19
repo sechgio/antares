@@ -6,9 +6,10 @@ const vm = require('node:vm');
 const { wrap } = require('node:module');
 const { EventEmitter } = require('node:events');
 
-async function instance(owner = true, argv = []) {
+async function instance(owner = true, argv = [], hasData = true, freeBytes = 2 * 1024 ** 3) {
   const state = {
     started: 0,
+    softwareRendering: 0,
     killed: 0,
     agentShutdowns: 0,
     hidden: 0,
@@ -44,7 +45,15 @@ async function instance(owner = true, argv = []) {
     isPackaged: false,
     requestSingleInstanceLock: () => owner,
     getVersion: () => 'test',
-    whenReady: () => Promise.resolve(),
+    disableHardwareAcceleration: () => {
+      assert.equal(state.waitingForReady, undefined);
+      state.softwareRendering++;
+    },
+    whenReady: () => {
+      state.startsBeforeReady = state.started;
+      state.waitingForReady = true;
+      return Promise.resolve();
+    },
     quit: () => {
       const event = {
         prevented: false,
@@ -89,6 +98,7 @@ async function instance(owner = true, argv = []) {
   }
   const noop = () => {};
   const deps = {
+    'node:os': { freemem: () => freeBytes },
     electron: {
       app,
       Tray,
@@ -103,7 +113,7 @@ async function instance(owner = true, argv = []) {
       getMainWindow: () => win,
     },
     './backend-spawner': { startPythonBackend: async () => state.started++, killPython: () => state.killed++ },
-    './ipc-router': { registerIpcHandlers: noop },
+    './ipc-router': { registerIpcHandlers: () => { state.startsBeforeIpc = state.started; } },
     './renderer-observability': { registerRendererObservability: noop },
     './renderer-trust': { isTrustedRendererFrame: () => true },
     './app-log': {
@@ -115,6 +125,13 @@ async function instance(owner = true, argv = []) {
       appendLogEvent: noop,
       flushLogQueue: async () => {},
       flushLogQueueSync: noop,
+    },
+    './canvas-assets': { antaresUserData: (name) => path.join('temporary', name) },
+    './agent-import': {
+      hasAgentData: async (dir) => {
+        state.checkedDir = dir;
+        return hasData;
+      },
     },
     './agent-runtime': {
       open: async () => {
@@ -151,11 +168,26 @@ async function instance(owner = true, argv = []) {
   return { state, app, win, handlers, intervals, timeouts };
 }
 async function main() {
+  const threshold = 1280 * 1024 ** 2;
+  const constrained = await instance(true, [], true, threshold - 1);
+  assert.equal(constrained.state.softwareRendering, 1, 'anticipa la presión de memoria durante el arranque');
+  assert.equal(constrained.state.startsBeforeReady, 1, 'Python arranca sin esperar a Electron');
+  assert.equal(constrained.state.startsBeforeIpc, 1, 'Python arranca en paralelo con el registro IPC');
+  assert.equal(constrained.state.windowCreatedAfterStart, 1);
+  const critical = await instance(true, [], true, 512 * 1024 ** 2);
+  assert.equal(critical.state.softwareRendering, 1);
+  const recovered = await instance(true, [], true, threshold);
+  assert.equal(recovered.state.softwareRendering, 0, 'al recuperar memoria vuelve a la configuración normal');
   const client = await instance(true, ['electron', 'main.js', '--agent-webhook-post', '/pedidos', 'pedido.json']);
   assert.equal(client.state.webhook?.route, '/pedidos');
   assert.equal(client.state.webhook?.bodyFile, 'pedido.json');
   assert.equal(client.state.started, 0);
   assert.equal(client.handlers.size, 0);
+  const fresh = await instance(true, [], false);
+  fresh.timeouts.get(20000)();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fresh.state.checkedDir, path.join('temporary', 'ai-agent'));
+  assert.equal(fresh.state.agentOpened, undefined, 'sin datos espera al primer uso del agente');
   const { state, app, win, handlers, intervals, timeouts } = await instance();
   assert.equal(state.started, 1);
   assert.equal(state.windowCreatedAfterStart, 1, 'el backend se lanza antes de crear la ventana');
@@ -164,6 +196,7 @@ async function main() {
   assert.equal(typeof deferredOpen, 'function', 'la apertura diferida del agente queda programada');
   deferredOpen();
   await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(state.checkedDir, path.join('temporary', 'ai-agent'));
   assert.equal(state.agentOpened, true, 'la apertura diferida abre el runtime del agente');
   const event = {
     prevented: false,
@@ -194,8 +227,10 @@ async function main() {
   assert.equal(state.agentShutdowns, 1, 'Salir cierra el runtime y libera su bloqueo');
   assert.equal(state.trayDestroyed, true);
   assert.equal(state.quit, true);
-  const second = await instance(false);
+  const second = await instance(false, [], true, 0);
+  assert.equal(second.state.softwareRendering, 0);
   assert.equal(second.state.started, 0);
+  assert.equal(second.state.startsBeforeReady, 0);
   assert.equal(second.state.killed, 0);
   assert.equal(second.state.agentShutdowns, 0);
   assert.equal(second.state.quit, true);

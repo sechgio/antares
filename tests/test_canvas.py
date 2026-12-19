@@ -179,6 +179,20 @@ def test_canvas_storage_budget_constants_match_frontend_contract() -> None:
     assert getattr(canvas_store_mod, "MAX_CANVAS_HISTORY_BYTES", None) == 64 * 1024 * 1024
 
 
+def test_history_delta_over_budget_preserves_base_and_reports_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = CanvasStore(tmp_path)
+    doc_id = store.create(name="Budget")["id"]
+    entry = {"type": "diff", "ops": [{"v": "x" * 100}]}
+    store.save_history(doc_id, [entry], [])
+    monkeypatch.setattr(canvas_store_mod, "MAX_CANVAS_HISTORY_BYTES", 256)
+    with pytest.raises(ValueError, match="límite agregado"):
+        store.save_history_delta(
+            doc_id, past_prefix=1, past_suffix=[], future_prefix=0, future_suffix=[entry],
+            base_digest=store.get_history_digest(doc_id),
+        )
+    assert store.get_history(doc_id) == {"past": [entry], "future": []}
+
+
 def test_normalize_accepts_new_layer_types() -> None:
     raw = create_empty_document()
     raw["layers"].extend(

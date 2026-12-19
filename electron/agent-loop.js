@@ -157,12 +157,15 @@ async function refreshTools() {
             const cleaned = withoutMemorySnapshots(messages);
             const instructed = session?.delegation ? cleaned : withCurrentInstructions(cleaned, profile || portableProfile);
             const route = session?.profile ? await loadModelRoute(profile, rounds, api, context) : undefined;
-            const { messages: enriched, redact } = await prepareTurnRequest(
+            const { messages: prepared, redact } = await prepareTurnRequest(
               withAutonomyDocument(instructed, markdown),
               session,
               profile,
               context,
             );
+            const enriched = shared.state.automaticTools.has(sessionId)
+              ? require('./agent-prompt-budget').focusPdfTools(prepared, shared.state.models.getModel(session.provider, session.model))
+              : prepared;
             const turn = shared.turns.get(api.conversationId);
             withSentNotices(api.conversationId, enriched, function turnNotices(list) {
               if (rounds >= MAX_TOOL_STEPS) return appendToolNotice(list, FINAL_ROUND_NOTE);

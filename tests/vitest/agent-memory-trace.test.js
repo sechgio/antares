@@ -16,6 +16,22 @@ describe('memoria consultada', () => {
   };
   const message = { role: 'user', content: 'Busca la referencia.' };
 
+  it.each(['memory_search', 'memory_explain'])('muestra fechas locales de %s solo al modelo autorizado', (toolName) => {
+    const created_at = new Date(2026, 11, 18, 23, 59, 30).getTime();
+    const item = { ...search, created_at, versions: [{ version: 1, created_at }], updated_at: created_at + 60000 };
+    const text = JSON.stringify(toolName === 'memory_search' ? { items: [item] } : { item });
+    const request = envelopeToolResults([message, { ...result, toolName, content: [{ type: 'text', text }] }]);
+    const original = JSON.stringify(request);
+    const turn = {};
+    const sent = traceRequest(request, request, 0, true, [], turn);
+    expect(JSON.stringify(sent)).toContain('2026-12-18T23:59:30');
+    expect(JSON.stringify(sent)).toContain('2026-12-19T00:00:30');
+    expect(JSON.stringify(sent)).not.toContain(String(created_at));
+    expect(turn.memoryConsulted).toEqual([search]);
+    expect(JSON.stringify(request)).toBe(original);
+    expect(JSON.stringify(traceRequest(request, request, 0, false, [], {}))).not.toContain('2026-12-18');
+  });
+
   it('registra búsquedas del turno y quita las referencias locales de la petición al modelo', () => {
     const earlier = { role: 'assistant', content: [], antaresMemory: [context] };
     const request = envelopeToolResults([result, message, earlier, result]);

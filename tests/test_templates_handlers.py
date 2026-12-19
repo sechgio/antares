@@ -8,6 +8,26 @@ import pytest
 from backend.handlers import templates
 
 
+def test_flat_catalog_discovers_roots_once_and_updates_on_next_request(tmp_path: Path, monkeypatch) -> None:
+    calls = []
+
+    def bundled_dirs():
+        calls.append(True)
+        return [tmp_path, tmp_path]
+
+    monkeypatch.setattr(templates, "_bundled_template_dirs", bundled_dirs)
+    monkeypatch.setattr(templates, "user_data_path", lambda _rel: tmp_path / "missing")
+    shared = tmp_path / "_shared"
+    shared.mkdir()
+    (shared / "header.html").write_text("partial", encoding="utf-8")
+    assert templates.templates_list({})["templates"] == []
+    assert len(calls) == 1
+    (tmp_path / "new.html").write_text("new", encoding="utf-8")
+    assert [item["name"] for item in templates.templates_list({})["templates"]] == ["new.html"]
+    assert len(calls) == 2
+    assert [item["name"] for item in templates.templates_list({"recursive": True})["templates"]] == ["new.html"]
+
+
 def test_template_get_keeps_nested_reads_inside_root(tmp_path: Path, monkeypatch) -> None:
     root = tmp_path / "templates"
     nested = root / "nested"

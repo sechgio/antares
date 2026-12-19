@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -31,11 +32,22 @@ def _is_memory_pressure_disabled() -> bool:
     return bool(os.environ.get("PYTEST_CURRENT_TEST"))
 
 
+def _read_available_bytes() -> int:
+    if sys.platform == "win32" and "psutil" not in sys.modules:
+        try:
+            from backend.utils.windows_memory import available_physical_bytes
+
+            return available_physical_bytes()
+        except (ImportError, OSError, AttributeError):
+            logger.warning("No se pudo consultar la RAM de Windows. Se usará psutil.")
+    import psutil
+
+    return int(psutil.virtual_memory().available)
+
+
 def _available_bytes() -> int | None:
     try:
-        import psutil
-
-        return int(psutil.virtual_memory().available)
+        return _read_available_bytes()
     except ImportError:
         logging.getLogger(__name__).warning("No se pudo cargar psutil para determinar la memoria disponible.")
         return None
@@ -67,9 +79,7 @@ def _light_queue_default(light_workers: int) -> int:
 def _detect_limits() -> tuple[int, int, int, int]:
     cpu_count = os.cpu_count() or 2
     try:
-        import psutil
-
-        available_gb = psutil.virtual_memory().available / (1024 ** 3)
+        available_gb = _read_available_bytes() / (1024 ** 3)
     except ImportError:
         available_gb = 4
 

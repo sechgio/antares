@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const { shared } = require('../electron/agent-shared');
 const toolRegistry = require('../electron/agent-tool-registry');
 const agentLoop = require('../electron/agent-loop');
-const { basePromptEstimate, initialToolsForModel } = require('../electron/agent-prompt-budget');
+const { basePromptEstimate, initialToolsForModel, suggestedWebTools, focusPdfTools } = require('../electron/agent-prompt-budget');
+const { deliveryHint } = require('../electron/agent-turn-input');
 const BUDGETS = require('../shared/budgets.json');
 
 const DEPS = { defaultToolNames: toolRegistry.defaultToolNames, reminderTexts: agentLoop.reminderTexts };
@@ -36,6 +37,89 @@ function fixtureSpecs({ extraCore = [] } = {}) {
 }
 
 const cases = {
+  'anticipa solo lectura web disponible si hay espacio y está permitido descubrir herramientas': async () => {
+    const tools = ['web_open', 'web_read', 'web_click'].map((name) => TOOL(name, 'computer'));
+    const specs = new Map(fixtureSpecs({ extraCore: tools }).map((tool) => [tool.name, tool]));
+    const enabled = [specs.get('tools_load'), specs.get('fs_read')];
+    const model = { workingWindow: 64000, maxTokens: 4096 };
+    const check = (text) => suggestedWebTools(text, enabled, specs, model);
+    assert.deepEqual(await check('Lee la web de la empresa'), ['web_open', 'web_read']);
+    assert.deepEqual(await check('Necesito que consultes la web después'), ['web_open', 'web_read']);
+    assert.deepEqual(await check('No habilites web_open ni web_read'), []);
+    assert.deepEqual(await check('No consultes la web'), []);
+    assert.deepEqual(await check('No investigues en internet'), []);
+    assert.deepEqual(await check('No cargues las herramientas web_open y web_read'), []);
+    assert.deepEqual(await check('Abre https://example.org'), ['web_open', 'web_read']);
+    assert.deepEqual(await check('Carga web_read y web_click'), ['web_read']);
+    assert.deepEqual(await check('Lee el PDF sin usar la web'), []);
+    assert.deepEqual(await check('Redacta el informe'), []);
+    assert.deepEqual(await suggestedWebTools('web_read', [], specs, model), []);
+    assert.deepEqual(await suggestedWebTools('web_read', enabled, specs, { workingWindow: 4096 }), []);
+    enabled.push(specs.get('web_read'));
+    specs.delete('web_open');
+    assert.deepEqual(await check('web_read y web_open'), []);
+  },
+  'las lecturas consecutivas reutilizan el catálogo hasta que cambia el encargo': async () => {
+    const toolsAdded = ['fs_read', 'tools_load', 'shell_run', 'fs_list', 'fs_edit'].map((name) => ({ name }));
+    const system = { role: 'system', toolsAdded };
+    const ask = (content) => ({ role: 'user', content });
+    const start = [system, ask('Lee el PDF y dime el total')];
+    const expected = focusPdfTools(start)[0].toolsAdded;
+    assert.deepEqual(expected.map((tool) => tool.name), ['fs_read', 'tools_load', 'fs_list']);
+    const model = { id: 'deepseek-ai/DeepSeek-V4.1-Flash-1017', workingWindow: 256000, baseUrl: 'https://api.river.ai/v1' };
+    assert.equal(focusPdfTools(start, model), start);
+    for (const change of [{ workingWindow: 8192 }, { baseUrl: 'https://api.river.ai.example' }, { id: 'zai-org/GLM-5.3-Flash' }]) {
+      assert.deepEqual(focusPdfTools(start, { ...model, ...change })[0].toolsAdded, expected);
+    }
+    const read = { role: 'assistant', content: [{ type: 'toolCall', name: 'fs_read' }] };
+    for (const text of ['Indica el periodo del PDF', 'Lee datos.txt', 'Revisa notas.md', 'Read output.log']) {
+      const next = ask(text);
+      assert.deepEqual(focusPdfTools([system, next])[0].toolsAdded, expected);
+      assert.deepEqual(focusPdfTools([...start, read, next])[0].toolsAdded, expected);
+    }
+    for (const text of ['Lee notas.md y edita la fecha', 'Lee el PDF y ejecuta el script',
+      'Lee datos.txt y consulta la web', 'No leas datos.txt', 'Revisa datos.xlsx', 'Lee el PDF con @archivos']) {
+      const messages = [...start, read, ask(text), ask('Lee datos.txt')];
+      assert.equal(focusPdfTools(messages), messages);
+    }
+    const loaded = [...start, { role: 'assistant', content: [{ type: 'toolCall', name: 'tools_load' }] }, ask('Lee datos.txt')];
+    assert.equal(focusPdfTools(loaded), loaded);
+    assert.equal(system.toolsAdded, toolsAdded);
+  },
+  'la vista de lectura de PDF conserva el original, la salida al catálogo y los cambios de tarea': async () => {
+    const tools = ['tools_load', 'fs_list', 'fs_read', 'file_read', 'ask_user', 'shell_run'].map((name) => ({ name }));
+    const system = { role: 'system', toolsAdded: tools };
+    const user = { role: 'user', content: 'Lee el PDF e indica el periodo' };
+    const start = [system, user];
+    const focus = focusPdfTools(start);
+    assert.deepEqual(focus[0].toolsAdded, tools.slice(0, -1));
+    assert.equal(system.toolsAdded.length, 6);
+    const read = { role: 'assistant', content: [{ type: 'toolCall', name: 'fs_read' }] };
+    assert.deepEqual(focusPdfTools([...start, read])[0].toolsAdded, focus[0].toolsAdded);
+    const load = { role: 'assistant', content: [{ type: 'toolCall', name: 'tools_load' }] };
+    for (const messages of [
+      [...start, load], [...start, { role: 'user', content: 'Siguiente encargo' }],
+      [...start, { ...system, toolsRemoved: [{ name: 'fs_read' }] }],
+      [{ ...system, toolsAdded: tools.slice(1) }, user],
+      [system, { role: 'user', content: 'Lee el PDF y genera un informe' }],
+      [system, { role: 'user', content: 'No leas el PDF, dime cómo hacerlo' }],
+      [system, { role: 'user', content: [{ type: 'text', text: shared.CONTEXT_MARKER + '\nLee el PDF' }] }],
+    ]) assert.equal(focusPdfTools(messages), messages);
+    assert.match(deliveryHint(user.content, tools), /sin abrir el archivo de nuevo/);
+    assert.equal(deliveryHint(user.content, []), '');
+    assert.match(deliveryHint('Devuelve exactamente el formato indicado', []), /correcciones del usuario/);
+    assert.match(deliveryHint('Borrador de informe en el chat', []), /salvo petición expresa/);
+    assert.equal(deliveryHint('Hola', tools), '');
+  },
+  'las herramientas de interfaz se difieren solo cuando se pueden recuperar': async () => {
+    const ui = ['desktop_click', 'cua_list_apps', 'computer_use_action', 'web_open'];
+    const specs = fixtureSpecs({ extraCore: ui.map((name) => TOOL(name, 'computer')) });
+    const names = await initialToolsForModel(null, specs, {});
+    assert(names.includes('tools_load') && ui.every((name) => !names.includes(name)));
+    assert.deepEqual(await initialToolsForModel({ tools: ui }, specs, {}), ui);
+    const fixed = await initialToolsForModel({ tools_deny: ['tools_load', 'web_open'] }, specs, {});
+    assert(fixed.includes('desktop_click') && !fixed.includes('web_open') && !fixed.includes('tools_load'));
+  },
   'una ventana pequeña difiere solo herramientas permitidas y recuperables por catálogo': async () => {
     const specs = fixtureSpecs({ extraCore: [TOOL('grande', 'documents', 'a'.repeat(16000))] });
     const small = { workingWindow: 8192, maxTokens: 2048 };

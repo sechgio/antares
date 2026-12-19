@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import uuid
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,20 @@ def _spill_file_path(doc_id: str, suffix: str = ".json", *, legacy: bool = False
     return spill_dir / f"{prefix}{safe_id}.json"
 
 
+def _write_spill_temp(tmp: Path, encoded: bytes, doc_id: str, suffix: str) -> None:
+    store = _canvas_core.get_canvas_store()
+    safe_id = store._spill_id(doc_id)
+    target = store._history_path_for(safe_id) if suffix == "_history.json" else store._path_for(safe_id)
+    try:
+        saved_time = target.stat().st_mtime_ns
+    except FileNotFoundError:
+        saved_time = None
+    tmp.write_bytes(encoded)
+    written = tmp.stat()
+    if written.st_mtime_ns == saved_time:
+        os.utime(tmp, ns=(written.st_atime_ns, written.st_mtime_ns + 100))
+
+
 def _spill_payload(doc_id: str, payload: dict[str, Any], suffix: str = ".json") -> str | None:
     try:
         with _canvas_core.get_canvas_store()._recovery_lock(doc_id):
@@ -61,7 +76,7 @@ def _spill_payload(doc_id: str, payload: dict[str, Any], suffix: str = ".json") 
             tmp = final.with_name(f"{final.name}.{uuid.uuid4().hex}.tmp")
             try:
                 with protect_canvas_asset_publication(encoded):
-                    tmp.write_bytes(encoded)
+                    _write_spill_temp(tmp, encoded, doc_id, suffix)
                     tmp.replace(final)
             except OSError:
                 with report_secondary_failure("No se pudo limpiar el archivo temporal de Canvas."):
@@ -139,11 +154,17 @@ def _check_memory_pressure_or_spill(document: dict[str, Any] | None = None, *, c
     _raise_memory_pressure(available_mb, spill_path, context, f"reintente en {MEMORY_PRESSURE_RETRY_AFTER_MS}ms")
 
 
-def _check_history_memory_pressure(doc_id: str, past: Any, future: Any) -> None:
-    available_mb = _memory_pressure_mb()
-    if available_mb is None:
-        return
-    spill_path = _spill_payload(str(doc_id), {"past": past, "future": future}, suffix="_history.json")
+def _is_history_delta(params: dict[str, object]) -> bool:
+    return "base_digest" in params or "past_prefix" in params or "future_prefix" in params
+
+
+def _spill_full_history(params: dict[str, object], available_mb: int) -> str | None:
+    doc_id = str(params.get("id", ""))
+    past = params.get("past", [])
+    future = params.get("future", [])
+    if not doc_id or not isinstance(past, list) or not isinstance(future, list):
+        return None
+    spill_path = _spill_payload(doc_id, {"past": past, "future": future}, suffix="_history.json")
     if spill_path:
         log_event(
             logger,
@@ -152,6 +173,14 @@ def _check_history_memory_pressure(doc_id: str, past: Any, future: Any) -> None:
             outcome="degraded",
             message=f"canvas history memory_pressure spill: doc_id={Path(str(doc_id)).name} available_mb={available_mb}",
         )
+    return spill_path
+
+
+def _check_history_memory_pressure(params: dict[str, object]) -> None:
+    available_mb = _memory_pressure_mb()
+    if available_mb is None:
+        return
+    spill_path = None if _is_history_delta(params) else _spill_full_history(params, available_mb)
     _raise_memory_pressure(
         available_mb,
         spill_path,
@@ -363,10 +392,10 @@ def canvas_save_history(params: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(past, list) or not isinstance(future, list):
         msg = "past and future must be arrays"
         raise ValueError(msg)
-    _check_history_memory_pressure(doc_id, past, future)
+    _check_history_memory_pressure(params)
     store = _canvas_core.get_canvas_store()
     try:
-        if "base_digest" in params or "past_prefix" in params or "future_prefix" in params:
+        if _is_history_delta(params):
             past_prefix = params.get("past_prefix")
             future_prefix = params.get("future_prefix")
             base_digest = params.get("base_digest")

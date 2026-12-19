@@ -69,6 +69,37 @@ def _history_entry_size_ok(item: dict[str, Any]) -> bool:  # allowlist: dict[str
     return canvas_json_size_bytes(item) <= _MAX_HISTORY_ENTRY_BYTES
 
 
+def _assemble_history(
+    past: list[bytes],
+    future: list[bytes],
+    past_prefix: memoryview | None = None,
+    future_prefix: memoryview | None = None,
+) -> tuple[bytes, int, int]:
+    parts: list[bytes | memoryview] = [b'{"past":[']
+
+    def append_entries(prefix: memoryview | None, entries: list[bytes]) -> int:
+        size = 0
+        if prefix:
+            parts.append(prefix)
+            size = len(prefix)
+        for entry in entries:
+            if size:
+                parts.append(b",")
+                size += 1
+            parts.append(entry)
+            size += len(entry)
+        return size
+
+    past_size = append_entries(past_prefix, past)
+    parts.append(b'],"future":[')
+    future_size = append_entries(future_prefix, future)
+    parts.append(b"]}")
+    size = past_size + future_size + len(b'{"past":[],"future":[]}')
+    if size > MAX_CANVAS_HISTORY_BYTES:
+        raise ValueError(f"El historial Canvas excede el límite agregado de almacenamiento ({MAX_CANVAS_HISTORY_BYTES} bytes)")
+    return b"".join(parts), past_size, future_size
+
+
 def _write_atomic(path: Path, encoded: bytes) -> None:
     tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
     try:
@@ -705,15 +736,9 @@ class CanvasStore:
             try:
                 encoded_past = self._select_encoded_history_entries(past, max_history, str(doc_id))
                 encoded_future = self._select_encoded_history_entries(future, max_history, str(doc_id))
-                encoded = (
-                    b'{"past":[' + b",".join(encoded_past) + b'],"future":[' + b",".join(encoded_future) + b"]}"
-                )
             except (TypeError, ValueError, UnicodeError) as exc:
                 raise ValueError("El historial Canvas contiene datos no serializables") from exc
-            if len(encoded) > MAX_CANVAS_HISTORY_BYTES:
-                raise ValueError(
-                    f"El historial Canvas excede el límite agregado de almacenamiento ({MAX_CANVAS_HISTORY_BYTES} bytes)",
-                )
+            encoded, past_size, future_size = _assemble_history(encoded_past, encoded_future)
             digest = hashlib.sha256(encoded).hexdigest()
             if self.get_history_digest(str(doc_id)) == digest:
                 return True
@@ -723,9 +748,9 @@ class CanvasStore:
             self._history_layouts[str(doc_id)] = (
                 digest,
                 len(encoded_past),
-                len(b",".join(encoded_past)),
+                past_size,
                 len(encoded_future),
-                len(b",".join(encoded_future)),
+                future_size,
                 tuple(len(e) for e in encoded_past),
                 tuple(len(e) for e in encoded_future),
             )
@@ -786,30 +811,30 @@ class CanvasStore:
         future_drop = max(0, future_count + len(future_suffix) - max_history)
         if past_drop > len(past_lens) or future_drop > len(future_lens):
             return None
-        encoded_past_suffix = self._select_encoded_history_entries(past_suffix, max_history, doc_id)
-        encoded_future_suffix = self._select_encoded_history_entries(future_suffix, max_history, doc_id)
+        try:
+            encoded_past_suffix = self._select_encoded_history_entries(past_suffix, max_history, doc_id)
+            encoded_future_suffix = self._select_encoded_history_entries(future_suffix, max_history, doc_id)
+        except (TypeError, ValueError, UnicodeError) as exc:
+            raise ValueError("El historial Canvas contiene datos no serializables") from exc
         head = len(b'{"past":[')
         past_offset = sum(past_lens[:past_drop]) + past_drop
         future_offset = sum(future_lens[:future_drop]) + future_drop
-        past_region = raw[head + past_offset:head + past_blen]
+        view = memoryview(raw)
+        past_region = view[head + past_offset:head + past_blen]
         future_head = head + past_blen + len(b'],"future":[')
-        future_region = raw[future_head + future_offset:future_head + future_blen]
+        future_region = view[future_head + future_offset:future_head + future_blen]
         if len(raw) != future_head + future_blen + len(b"]}"):
             return None
-        past_joined = b",".join(encoded_past_suffix)
-        future_joined = b",".join(encoded_future_suffix)
-        sep_past = b"," if past_region and past_joined else b""
-        past_body = past_region + sep_past + past_joined
-        sep_future = b"," if future_region and future_joined else b""
-        future_body = future_region + sep_future + future_joined
-        encoded = b'{"past":[' + past_body + b'],"future":[' + future_body + b"]}"
+        encoded, past_size, future_size = _assemble_history(
+            encoded_past_suffix, encoded_future_suffix, past_region, future_region,
+        )
         kept_past_lens = past_lens[past_drop:]
         kept_future_lens = future_lens[future_drop:]
         new_layout = (
             len(kept_past_lens) + len(encoded_past_suffix),
-            len(past_body),
+            past_size,
             len(kept_future_lens) + len(encoded_future_suffix),
-            len(future_body),
+            future_size,
             (*kept_past_lens, *(len(e) for e in encoded_past_suffix)),
             (*kept_future_lens, *(len(e) for e in encoded_future_suffix)),
         )
@@ -834,20 +859,18 @@ class CanvasStore:
                 raise ValueError("La base del historial Canvas cambió") from exc
             if not base_digest or hashlib.sha256(raw).hexdigest() != base_digest:
                 raise ValueError("La base del historial Canvas cambió")
-            try:
-                incremental = self._encode_history_delta_incremental(
-                    raw,
-                    past_prefix=past_prefix,
-                    past_suffix=past_suffix,
-                    future_prefix=future_prefix,
-                    future_suffix=future_suffix,
-                    max_history=max_history,
-                    doc_id=str(doc_id),
-                    base_digest=base_digest,
-                )
-            except (TypeError, ValueError, UnicodeError) as exc:
-                raise ValueError("El historial Canvas contiene datos no serializables") from exc
+            incremental = self._encode_history_delta_incremental(
+                raw,
+                past_prefix=past_prefix,
+                past_suffix=past_suffix,
+                future_prefix=future_prefix,
+                future_suffix=future_suffix,
+                max_history=max_history,
+                doc_id=str(doc_id),
+                base_digest=base_digest,
+            )
             if incremental is None:
+                del raw
                 current = self.get_history(str(doc_id))
                 current_past = current["past"]
                 current_future = current["future"]
@@ -860,10 +883,6 @@ class CanvasStore:
                     max_history=max_history,
                 )
             encoded, new_layout = incremental
-            if len(encoded) > MAX_CANVAS_HISTORY_BYTES:
-                raise ValueError(
-                    f"El historial Canvas excede el límite agregado de almacenamiento ({MAX_CANVAS_HISTORY_BYTES} bytes)",
-                )
             if encoded == raw:
                 return True
             digest = hashlib.sha256(encoded).hexdigest()

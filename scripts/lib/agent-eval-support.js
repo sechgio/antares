@@ -198,10 +198,12 @@ function summarizeRuns(results) {
   for (const result of results) byTask.set(result.id, [...(byTask.get(result.id) || []), result]);
   return Object.fromEntries([...byTask].map(([id, runs]) => {
     const correct = runs.filter((run) => run.success);
+    const times = correct.map((run) => run.correct_delivery_ms).filter(Number.isFinite).sort((a, b) => a - b);
     return [id, {
       runs: runs.length,
       succeeded: correct.length,
-      median_correct_delivery_ms: median(correct.map((run) => run.correct_delivery_ms)),
+      median_correct_delivery_ms: median(times),
+      p95_correct_delivery_ms: times[Math.ceil(times.length * 0.95) - 1] ?? null,
       median_model_rounds: median(correct.map((run) => run.model_rounds)),
       uncached_tokens_per_correct_delivery: perCorrectDelivery(runs, 'uncached_tokens', correct.length),
       cost_per_correct_delivery_usd: perCorrectDelivery(runs, 'cost_usd', correct.length),
@@ -212,7 +214,7 @@ function summarizeRuns(results) {
 function summaryLines(byTask) {
   return Object.entries(byTask).map(([id, item]) =>
     `[agent-eval] ${id}: ${item.succeeded}/${item.runs} correctas, mediana ${item.median_correct_delivery_ms ?? '-'}ms, ` +
-    `${item.median_model_rounds ?? '-'} rondas, ${item.uncached_tokens_per_correct_delivery ?? '-'} tokens sin caché ` +
+    `p95 ${item.p95_correct_delivery_ms ?? '-'}ms, ${item.median_model_rounds ?? '-'} rondas, ${item.uncached_tokens_per_correct_delivery ?? '-'} tokens sin caché ` +
     `y ${item.cost_per_correct_delivery_usd ?? '-'} USD por entrega correcta`);
 }
 

@@ -59,6 +59,30 @@ function mockProfile(
 }
 
 describe('AuthProvider session revalidation', () => {
+  it('mantiene la sesión pendiente si la ventana obtiene foco antes de la primera pintura', async () => {
+    vi.mocked(supabase!.auth.getSession).mockResolvedValue({ data: { session: null }, error: null });
+    vi.useFakeTimers();
+    vi.stubGlobal('PerformanceObserver', class {
+      static supportedEntryTypes = ['paint'];
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      const { result, unmount } = renderHook(() => useAuth(), { wrapper: AuthProvider });
+      act(() => { window.dispatchEvent(new Event('focus')); });
+      expect(result.current.loading).toBe(true);
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(supabase!.auth.onAuthStateChange).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(1400));
+      expect(supabase!.auth.onAuthStateChange).toHaveBeenCalledOnce();
+      expect(result.current.loading).toBe(false);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   beforeEach(() => {
     vi.mocked(supabase!.auth.getSession).mockClear();
     vi.mocked(supabase!.auth.onAuthStateChange).mockClear();

@@ -1,10 +1,11 @@
-import { Suspense, lazy } from 'react';
+import { lazy } from 'react';
 import { Minus, Square, X } from 'lucide-react';
 import UpdateButton from './UpdateButton';
 import { HoverTooltip } from '@/components/ui/HoverTooltip';
 import Button from '@/components/ui/Button';
 import { usePluginEnabled } from '../../plugins';
 import { cn } from '@/lib/utils';
+import AfterFirstPaint from './AfterFirstPaint';
 
 const TitleBarPlugins = lazy(() => import('./TitleBarPlugins'));
 
@@ -28,9 +29,9 @@ export default function TitleBar() {
     >
       <div className="app-titlebar-controls flex h-8 items-stretch overflow-visible">
         {hasTitlebarPlugins && (
-          <Suspense fallback={null}>
+          <AfterFirstPaint fallback={null}>
             <TitleBarPlugins />
-          </Suspense>
+          </AfterFirstPaint>
         )}
         <UpdateButton />
       </div>

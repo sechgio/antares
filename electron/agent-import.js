@@ -175,4 +175,13 @@ async function _importSession(runtime, sourceDir, legacySession, deniedCalls, ct
   return true;
 }
 
-module.exports = { apiForStyle: _apiFor, importLegacySessions };
+async function hasAgentData(dir) {
+  try {
+    return (await fs.promises.readdir(dir)).length > 0;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+module.exports = { apiForStyle: _apiFor, importLegacySessions, hasAgentData };

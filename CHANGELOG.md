@@ -105,6 +105,19 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Si Windows tiene menos de 1,25 GiB de RAM disponible al abrir Antares, la aplicación usa renderizado por software durante esa sesión para reducir la memoria gráfica reservada. Al salir por completo y volver a abrirla, comprueba otra vez la RAM disponible.
+- Al arrancar, Antares da prioridad a la plantilla y al selector de Excel y CSV. Después del primer contenido carga el mapeo, las imágenes, la exportación, el documento de vista previa, la campana y los complementos, y comprueba la sesión en la nube. Si la ventana sigue oculta, inicia esas tareas al cabo de 1,5 segundos. Recibir el foco al arrancar ya no da por terminada la comprobación de sesión.
+
+- Con menos de 2 GiB de RAM disponible, Antares recupera los cambios pendientes de Canvas al arrancar y deja la lectura del índice de documentos, la conversión y el historial para el primer uso. El catálogo de Formatos PDF se carga al acercarse a esa pestaña o abrirla.
+
+- Antares carga menos JavaScript al abrirse y evita precargar vistas al pasar rápido por el menú. En perfiles sin datos del agente, espera al primer uso para iniciarlo. La caché de conversaciones limita su tamaño y las precargas simultáneas sin recortar el historial guardado.
+
+- Antares difiere la carga de los motores de plantillas, Excel y PDF hasta que se necesitan. Canvas reutiliza los datos del historial al guardar y evita volver a escribir documentos sin cambios al abrir, crear o duplicar otro.
+
+- Canvas acelera el arrastre y la cancelación de selecciones grandes. El agente evita lecturas duplicadas al listar habilidades y conserva las posiciones sin cambios al actualizar el índice de conversaciones.
+
+- El agente mantiene un índice temporal para los recuerdos automáticos y carga las herramientas de web y escritorio bajo demanda. En chats nuevos sin perfil anticipa las herramientas de lectura web y mantiene estable el catálogo en consultas consecutivas de PDF y archivos de texto. Con DeepSeek V4.1 Flash 1017 en River conserva el catálogo habitual si hay suficiente contexto para aprovechar la caché. Puede preparar el resumen mientras guarda la memoria y respeta mejor el formato solicitado tras resumir historiales largos.
+
 - Las pruebas de Antares usan relojes simulados para comprobar reintentos, aprobaciones y autoguardado. También reducen la preparación de catálogos y PDF grandes, las búsquedas en la interfaz y las esperas entre delegaciones.
 - Los paneles del agente validan cada tipo con un único esquema y evitan envíos duplicados. Las tablas del chat y de los paneles de datos comparten el visor. El chat prepara la tabla para Excel al pulsar «Copiar tabla». Si falla la copia, muestra un aviso que desaparece al copiar de nuevo.
 - Al conciliar Excel, si pides solo JSON, el agente recibe una indicación explícita para entregar el objeto sin bloques Markdown ni texto adicional.
@@ -296,6 +309,16 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El navegador de Agent resuelve el DNS de cada destino antes de salir: un dominio público que resuelva a una dirección privada o local (DNS del atacante o rebinding) se bloquea en `web_open`, `web_download` y en cada petición de la sesión del navegador (redirecciones y subrecursos incluidos); sin resolución verificable no navega.
 
 ### Fixed
+
+- El catálogo de plantillas vuelve a estar disponible antes al abrir Antares con poca RAM. El servicio local arranca mientras se prepara la ventana y deja el diagnóstico de disco y la exportación CSV para cuando se solicitan.
+- El agente consulta el historial autorizado al preguntar cuándo se hizo una petición. Las citas incluyen la fecha local del mensaje y distinguen la petición de la ejecución.
+- Al corregir un identificador, el agente conserva el código anterior en el historial y usa el vigente en nuevos chats. La captura omite indicaciones puntuales como «si no lo sabes, dilo» y evita recuperar códigos retirados bajo otro título. La solicitud para olvidar un recuerdo aparece al terminar la revisión de seguridad para evitar avisos falsos de aprobación caducada.
+- La memoria del agente protege el archivo local si falla la lectura o el guardado. Los Bots respetan los límites de cada expediente al consultar, corregir y olvidar recuerdos. Las coincidencias con la consulta tienen prioridad sobre preferencias generales y las capturas atrasadas ya no reemplazan datos recientes del mismo chat.
+- La captura automática descarta citas recortadas que cambian el sentido de preguntas o negaciones y reintenta una vez tras cinco minutos si el modelo falla.
+
+- Canvas mantiene las plantillas nuevas pendientes de guardado hasta confirmar la escritura local. Cuando falta memoria, respeta el plazo de reintento y protege la copia de recuperación frente a historiales parciales y empates de fecha con el último guardado.
+
+- Las búsquedas del agente recuperan mensajes anteriores a las primeras 500 entradas. El diagnóstico de caché reconoce los cambios de conversación en OpenAI Responses.
 
 - Ubicaciones informa de claves ausentes y mapas incompletos antes de exportar. Los documentos también avisan si no se puede leer una imagen suministrada.
 - La vista previa conserva los logos al abrirse. Volantes protege los borradores ilegibles frente al autoguardado. Los fallos de carga del agente, el navegador y los conectores se muestran en la interfaz.

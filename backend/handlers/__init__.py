@@ -10,11 +10,13 @@ from typing import Any, cast
 from backend.core.import_guard import serialized_import
 from backend.core.ipc_catalog import BACKEND_HANDLER_MODULES, handler_module_for
 from backend.core.observability import log_event
+from backend.core.scheduler import is_memory_pressure
 from backend.core.state import process_state, reset_state
 
 logger = logging.getLogger(__name__)
 
 WARM_CRITICAL_DONE = threading.Event()
+_STARTUP_WARM_THRESHOLD_BYTES = 2 * 1024**3
 
 _HANDLER_MODULES: tuple[str, ...] = tuple(sorted(BACKEND_HANDLER_MODULES))
 
@@ -129,19 +131,33 @@ class HandlerRegistry:
         return self.warm(_CORE_HANDLER_MODULES)
 
     def warm_post_ready(self) -> None:
+        defer = is_memory_pressure(threshold_bytes=_STARTUP_WARM_THRESHOLD_BYTES)
         try:
-            self.warm(_POST_READY_HANDLER_MODULES)
+            if not defer:
+                self.warm(_POST_READY_HANDLER_MODULES)
         except Exception:
             log_event(logger, logging.ERROR, "handlers.warm_post_ready", outcome="failed", message="canvas/conversion post-ready warm failed", exc_info=True)
         WARM_CRITICAL_DONE.set()
-        try:
-            from backend.core.canvas.store import get_canvas_store
+        self._recover_canvas_store(index_documents=not defer)
+        if not defer:
+            self._warm_formatos_core()
+            self._warm_history_schema()
 
-            get_canvas_store().list_documents()
-            log_event(logger, logging.INFO, "handlers.warm_canvas_store", outcome="success", message="canvas store post-ready warm complete")
+    @staticmethod
+    def _recover_canvas_store(*, index_documents: bool) -> None:
+        try:
+            with serialized_import():
+                from backend.core.canvas.store import get_canvas_store
+
+            store = get_canvas_store()
+            if index_documents:
+                store.list_documents()
+                log_event(logger, logging.INFO, "handlers.warm_canvas_store", outcome="success", message="canvas store post-ready warm complete")
         except Exception:
             log_event(logger, logging.ERROR, "handlers.warm_canvas_store", outcome="failed", message="canvas store post-ready warm failed", exc_info=True)
-        self._warm_formatos_core()
+
+    @staticmethod
+    def _warm_history_schema() -> None:
         try:
             def _warm_history_bg() -> None:
                 try:

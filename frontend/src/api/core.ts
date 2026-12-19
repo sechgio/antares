@@ -1,4 +1,4 @@
-import ipcMethodCatalog from '../../../shared/ipc-method-catalog.json';
+import ipcMethodCatalog from '../../../shared/ipc-method-catalog.json?renderer';
 import { errorMessage } from '@/utils/errors';
 import { reportFrontendError } from '../utils/observability';
 
@@ -35,7 +35,7 @@ declare global {
 
 type IpcTimeoutTier = keyof typeof ipcMethodCatalog.timeouts;
 const IPC_METHOD_TIMEOUTS: Record<IpcTimeoutTier, number> = ipcMethodCatalog.timeouts;
-const IPC_METHOD_ENTRIES = ipcMethodCatalog.methods as Record<string, { timeout?: IpcTimeoutTier; handler?: string; idempotent?: boolean }>;
+const IPC_METHOD_ENTRIES = ipcMethodCatalog.methods;
 const FE_STARTUP_BUFFER_MS = 60_000;
 const FE_TIMEOUT_BUFFER_MS = 10_000;
 let _backendSeenReady = false;

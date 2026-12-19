@@ -187,11 +187,40 @@ describe('useDocumentLifecycle', () => {
     expect(opened.id).toBe('doc-tpl');
     expect(opened.name).toBe('Certificado');
     expect(opened.layers.some((l) => l.id === 'tpl-rect')).toBe(true);
+    expect(result.current.history.hasUnsavedEditsRef.current).toBe(true);
     const pushed = vi
       .mocked(queueCanvasCloudPush)
       .mock.calls.map(([d]) => d)
       .find((d) => d.id === 'doc-tpl');
     expect(pushed?.name).toBe('Certificado');
+    await act(async () => { await result.current.onSave(); });
+    expect(api.canvasSave).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'doc-tpl', name: 'Certificado' }), { slim: true });
+    expect(result.current.history.hasUnsavedEditsRef.current).toBe(false);
+  });
+
+  it('skips a redundant write on switch but protects edits during memory pressure', async () => {
+    const { result, mocks } = renderLifecycle(makeDoc('initial'));
+    act(() => result.current.history.replaceDocument(makeDoc('doc-a')));
+    vi.mocked(api.canvasSave).mockRejectedValue({ category: 'MEMORY_PRESSURE', message: 'Memoria baja' });
+    vi.mocked(api.canvasCreate).mockResolvedValue({ document: makeDoc('doc-new') });
+    await act(async () => { await result.current.onNew(); });
+    expect(api.canvasSave).not.toHaveBeenCalled();
+    expect(result.current.history.document.id).toBe('doc-new');
+    act(() => result.current.history.setDocument({ ...result.current.history.document, name: 'Cambio' }));
+    await act(async () => { await result.current.onOpenDoc('doc-a'); });
+    expect(api.canvasSave).toHaveBeenCalledTimes(1);
+    expect(api.canvasGet).not.toHaveBeenCalled();
+    expect(result.current.history.document.name).toBe('Cambio');
+    expect(result.current.history.hasUnsavedEditsRef.current).toBe(true);
+    expect(mocks.setStatus).toHaveBeenCalled();
+  });
+
+  it('clears previous undo steps when replacing the same document with another version', async () => {
+    vi.useFakeTimers();
+    const { result } = renderLifecycle();
+    act(() => result.current.history.replaceDocument(makeDoc('doc-a', 'Versión anterior')));
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(api.canvasSaveHistory).toHaveBeenCalledExactlyOnceWith('doc-a', [], []);
   });
 
   it('duplicate: saves first, duplicates, keeps viewport pan (no reset)', async () => {
@@ -498,6 +527,39 @@ describe('useDocumentLifecycle', () => {
       result.current.history.past,
       result.current.history.future,
     );
+  });
+
+  it('respects the retry delay when history persistence hits memory pressure', async () => {
+    vi.useFakeTimers();
+    vi.mocked(api.canvasSaveHistory).mockRejectedValueOnce({
+      category: 'MEMORY_PRESSURE', details: { retry_after_ms: 2500 },
+    });
+    renderLifecycle();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2999); });
+    expect(api.canvasSaveHistory).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(api.canvasSaveHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares a pending history write and its retry window only for the same revision', async () => {
+    vi.useFakeTimers();
+    const pending = Promise.withResolvers<{ success: boolean }>();
+    const pressure = { category: 'MEMORY_PRESSURE', details: { retry_after_ms: 2000 } };
+    vi.mocked(api.canvasSaveHistory).mockReturnValueOnce(pending.promise);
+    vi.mocked(api.canvasSave).mockRejectedValue(pressure);
+    const { result } = renderLifecycle();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+      const save = result.current.onSave();
+      await vi.advanceTimersByTimeAsync(1);
+      pending.reject(pressure);
+      expect(await save).toBe(false);
+      expect(await result.current.onSave()).toBe(false);
+    });
+    expect(api.canvasSaveHistory).toHaveBeenCalledTimes(1);
+    act(() => result.current.history.setDocument({ ...result.current.history.document, name: 'Revisión nueva' }));
+    await act(async () => { await result.current.onSave(); });
+    expect(api.canvasSaveHistory).toHaveBeenCalledTimes(2);
   });
 
   it('retries history persistence after a transient failure for the same revision', async () => {

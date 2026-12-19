@@ -1,4 +1,5 @@
-import { Suspense, lazy, startTransition, useCallback, useEffect, useOptimistic, useState, type ComponentType, type ReactNode } from 'react';
+import { lazy, startTransition, useCallback, useEffect, useOptimistic, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import AfterFirstPaint from './AfterFirstPaint';
 import { createPortal } from 'react-dom';
 import { useTranslation } from '../../i18n';
 import {
@@ -178,7 +179,23 @@ function useSidebarPanelTransition(expanded: boolean) {
   };
 }
 
+function useSidebarPrefetch(load: SidebarProps['onPrefetchTab']) {
+  const timer = useRef<number | undefined>(undefined);
+  const cancel = useCallback(() => window.clearTimeout(timer.current), []);
+  useEffect(() => cancel, [cancel, load]);
+  function schedule(tab: TabId) {
+    cancel();
+    timer.current = window.setTimeout(() => load?.(tab), 120);
+  }
+  function focus(tab: TabId) {
+    cancel();
+    load?.(tab);
+  }
+  return { schedule, focus, cancel };
+}
+
 export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenSettings, children }: SidebarProps) {
+  const prefetch = useSidebarPrefetch(onPrefetchTab);
   const { t } = useTranslation();
   const { user, signOut } = useAuth();
   const toastAction = useToastAction();
@@ -218,6 +235,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
   };
 
   const openTab = (tabId: TabId) => {
+    prefetch.cancel();
     closePeek();
     startTransition(() => {
       highlightTab(tabId);
@@ -276,8 +294,9 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
             <Button variant="none" size="none"
               key={tabId}
               onClick={() => openTab(tabId)}
-              onMouseEnter={() => onPrefetchTab?.(tabId)}
-              onFocus={() => onPrefetchTab?.(tabId)}
+              onMouseEnter={() => prefetch.schedule(tabId)}
+              onMouseLeave={prefetch.cancel}
+              onFocus={() => prefetch.focus(tabId)}
               aria-current={isActive ? 'page' : undefined}
               data-active={isActive ? 'true' : undefined}
               className={cn(
@@ -322,8 +341,9 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
                     aria-label={group.label}
                     aria-pressed={isShown}
                     onClick={() => (directTab ? openTab(directTab) : showGroup(group.id))}
-                    onMouseEnter={directTab ? () => onPrefetchTab?.(directTab) : () => peekGroup(group.id)}
-                    onFocus={directTab ? () => onPrefetchTab?.(directTab) : () => peekGroup(group.id, true)}
+                    onMouseEnter={directTab ? () => prefetch.schedule(directTab) : () => peekGroup(group.id)}
+                    onMouseLeave={prefetch.cancel}
+                    onFocus={directTab ? () => prefetch.focus(directTab) : () => peekGroup(group.id, true)}
                     className={cn(RAIL_ICON, isShown || (!panelVisible && hasActive) ? RAIL_ICON_ON : RAIL_ICON_IDLE)}
                   >
                     <Icon className="size-[18px]" strokeWidth={1.6} />
@@ -336,12 +356,12 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
         </nav>
 
         <div className="flex flex-1 flex-col items-center justify-end gap-1.5 self-stretch" onMouseEnter={schedulePeekClose}>
-          <Suspense fallback={<div className="size-9" aria-hidden />}>
+          <AfterFirstPaint fallback={<div className="size-9" aria-hidden />}>
             <TaskNotificationsBell
               triggerClassName={cn(RAIL_ICON, RAIL_ICON_IDLE)}
               onOpenEspacios={() => onTabChange('espacios')}
             />
-          </Suspense>
+          </AfterFirstPaint>
 
           <div className="relative">
             <Button variant="none" size="none"

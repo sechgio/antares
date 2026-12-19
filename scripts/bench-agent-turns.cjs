@@ -54,6 +54,22 @@ async function run(dir, python) {
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
   const api = runtime.handlers;
   const faux = fauxProvider();
+  const internal = fauxProvider();
+  const delay = Number(process.env.ANTARES_BENCH_INTERNAL_MS || 0);
+  assert(Number.isFinite(delay) && delay >= 0);
+  const stream = faux.provider.streamSimple.bind(faux.provider);
+  faux.provider.streamSimple = (model, input, options) => {
+    const kind = options?.antaresRequest?.kind;
+    if (kind !== 'compaction' && kind !== 'memory_flush') return stream(model, input, options);
+    metrics[kind]++;
+    internal.appendResponses([async () => {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+      return kind === 'compaction'
+        ? fauxAssistantMessage('## Encargo actual\nContinuar la prueba de historial.')
+        : fauxAssistantMessage([fauxToolCall('memory_journal', { entries: [] })], { stopReason: 'toolUse' });
+    }]);
+    return internal.provider.streamSimple(model, input, options);
+  };
   const files = [0, 1, 2].map((i) => path.join(dir, String(i)));
   const corpus = Array.from({ length: 10000 }, (_, i) => 'archivo ' + i + ' dato de prueba').join('\n');
   await Promise.all(files.map((file) => fs.writeFile(file, corpus)));
@@ -157,7 +173,7 @@ async function run(dir, python) {
       );
       const replies = actions.concat(Array.from({ length: width }, () => fauxAssistantMessage(answer)));
       waiting = Promise.withResolvers();
-      metrics = { calls: [], memory: 0, models: 0, cancelled: 0, active: 0, tools: 0 };
+      metrics = { calls: [], memory: 0, models: 0, cancelled: 0, active: 0, tools: 0, memory_flush: 0, compaction: 0 };
       const cpu = process.cpuUsage();
       const began = performance.now();
       faux.setResponses(
@@ -179,6 +195,13 @@ async function run(dir, python) {
         }),
       );
       const elapsed = performance.now() - began;
+      if (name === 'long') {
+        const { harness } = runtime._internal.state();
+        const { pi } = runtime._internal.shared.deps;
+        const live = await harness.snapshot(pi.LiveDoc, group[0].conv.id, ctx());
+        for (const task of live?.compactions || []) await harness.waitForTask(task.taskId, ctx());
+      }
+      const settled = performance.now() - began;
       const usage = process.cpuUsage(cpu);
       assert.equal(metrics.active, 0);
       assert(metrics.tools <= elapsed);
@@ -188,6 +211,7 @@ async function run(dir, python) {
       if (name === 'broad') assert.equal(metrics.matches, 8);
       if (name !== 'cancel') {
         assert.equal(faux.getPendingResponseCount(), 0);
+        assert.equal(internal.getPendingResponseCount(), 0);
         for (const { session_id } of group) {
           const { messages } = await api.agent_messages_list({ session_id });
           assert.equal(messages.at(-1).content, answer);
@@ -196,6 +220,9 @@ async function run(dir, python) {
       if (name === 'edit') for (const file of files.slice(1)) assert.equal(await fs.readFile(file, 'utf8'), 'editado');
       samples.push({
         elapsed,
+        settled,
+        compactions: metrics.compaction,
+        flushes: metrics.memory_flush,
         first: metrics.first,
         memory: metrics.memory,
         tools: metrics.tools,
@@ -226,6 +253,8 @@ async function run(dir, python) {
         ),
         node_cpu_mean_ms: +(samples.reduce((total, sample) => total + sample.cpu, 0) / times.length).toFixed(2),
         model_calls: metrics.models,
+        compactions: samples.reduce((sum, s) => sum + s.compactions, 0),
+        flushes: samples.reduce((sum, s) => sum + s.flushes, 0),
         tool_calls: metrics.calls.length,
         ...(process.argv.includes('--samples') ? { samples } : {}),
         peak_rss_kib: process.resourceUsage().maxRSS,
