@@ -40,7 +40,7 @@ import { useToastAction } from '../../hooks/useToastAction';
 import { useKeyboardShortcut } from '../../hooks/useKeyboardShortcut';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Button from '@/components/ui/Button';
-import { useCompactRailEscape } from './useCompactRailEscape';
+import { compactContentInert, useCompactRailEscape } from './useCompactRailEscape';
 import { useSidebarPrefetch } from './useSidebarPrefetch';
 import { useSidebarPeek } from './useSidebarPeek';
 import { placeRailPopover, isCompactRail, subscribeCompactRail } from './railPopoverPosition';
@@ -222,6 +222,10 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
     setExpanded(groupId !== shownGroupId || !expanded);
   };
 
+  function peekDesktop(groupId: string, immediate = false) {
+    if (!compact) peekGroup(groupId, immediate);
+  }
+
   const openTab = (tabId: TabId) => {
     prefetch.cancel();
     closePeek();
@@ -330,9 +334,9 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
                     aria-label={group.label}
                     aria-pressed={isShown}
                     onClick={() => (directTab ? openTab(directTab) : showGroup(group.id))}
-                    onMouseEnter={directTab ? () => prefetch.schedule(directTab) : () => !compact && peekGroup(group.id)}
+                    onMouseEnter={directTab ? () => prefetch.schedule(directTab) : () => peekDesktop(group.id)}
                     onMouseLeave={prefetch.cancel}
-                    onFocus={directTab ? () => prefetch.focus(directTab) : () => !compact && peekGroup(group.id, true)}
+                    onFocus={directTab ? () => prefetch.focus(directTab) : () => peekDesktop(group.id, true)}
                     className={cn(RAIL_ICON, isShown || (!panelVisible && hasActive) ? RAIL_ICON_ON : RAIL_ICON_IDLE)}
                   >
                     <Icon className="size-[18px]" strokeWidth={1.6} />
@@ -396,7 +400,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
           </div>
         </div>
 
-        <div className="contents" inert={compact && expanded ? true : undefined}>{children}</div>
+        <div className="contents" inert={compactContentInert(compact, expanded)}>{children}</div>
       </div>
 
       {!expanded && (

@@ -10,3 +10,7 @@ export function useCompactRailEscape(compact: boolean, expanded: boolean, close:
     return () => window.removeEventListener('keydown', dismiss);
   }, [compact, expanded, close]);
 }
+
+export function compactContentInert(compact: boolean, expanded: boolean) {
+  return compact && expanded ? true : undefined;
+}
