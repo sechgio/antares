@@ -54,6 +54,18 @@ describe("rowsToRecords", () => {
     expect(data[0]).toEqual({ ID: "1", Nombre: "Ana" });
   });
 
+  it("bloquea las cabeceras repetidas antes de sobrescribir una celda", () => {
+    expect(rowsToRecords([["NIS", " nis ", "Dirección"], ["01001", "00999", "demo"]])).toEqual({
+      error: "Cabecera duplicada «nis» en la fila 1, columnas A y B. Renombra una columna en una copia del Excel y vuelve a importar.",
+    });
+  });
+
+  it("rechaza una cabecera reservada sin construir registros", () => {
+    expect(rowsToRecords([["NIS", "__proto__"], ["01001", "demo"]])).toEqual({
+      error: "La columna B tiene una cabecera reservada en la fila 1: «__proto__».",
+    });
+  });
+
   it("convierte seriales Excel en columnas de fecha", () => {
     const result = rowsToRecords([["Fecha"], [45000]]);
     const data = (result as { data: Record<string, unknown>[] }).data;
