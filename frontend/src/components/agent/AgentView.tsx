@@ -94,6 +94,10 @@ function useAgentSidePanels(browserOpen: boolean, filePreview: ConversationFileP
     closeMobilePanel: () => setMobileOpen(false), narrow };
 }
 
+function isBotPanelModal(narrow: boolean, profile: unknown, panelVisible: boolean) {
+  return narrow && Boolean(profile) && panelVisible;
+}
+
 function SidebarToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const label = open ? 'Ocultar barra lateral' : 'Mostrar barra lateral';
   const Icon = open ? PanelLeftClose : PanelLeftOpen;
@@ -717,7 +721,7 @@ export default function AgentView({
 
         <main
           aria-label="Conversación del agente"
-          inert={narrow && Boolean(activeProfile) && showBotPanel}
+          inert={isBotPanelModal(narrow, activeProfile, showBotPanel)}
           className="agent-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-base)] max-md:pt-9"
         >
           <SidebarRegion pinnedSessionId={pinnedSessionId}>

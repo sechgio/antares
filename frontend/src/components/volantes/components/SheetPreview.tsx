@@ -47,6 +47,12 @@ const buildPages = (
   return [Array<FlyerRecord>(copies).fill(source)];
 };
 
+function previewInnerWidth(container: HTMLDivElement) {
+  const styles = getComputedStyle(container);
+  const padding = parseFloat(styles.paddingLeft) + parseFloat(styles.paddingRight);
+  return Math.max(1, (container.clientWidth || PAGE_WIDTH) - (padding || 0));
+}
+
 const SheetPreview = forwardRef<HTMLDivElement, SheetPreviewProps>(
   function SheetPreview(
     { brand, footer, heading, encabezados, exportMode = false, layoutMode, records },
@@ -74,9 +80,7 @@ const SheetPreview = forwardRef<HTMLDivElement, SheetPreviewProps>(
       }
 
       const updateScale = () => {
-        const styles = getComputedStyle(container);
-        const padding = parseFloat(styles.paddingLeft) + parseFloat(styles.paddingRight);
-        const availableWidth = Math.max(1, (container.clientWidth || PAGE_WIDTH) - (padding || 0));
+        const availableWidth = previewInnerWidth(container);
         const nextScale = Math.min(1, availableWidth / PAGE_WIDTH);
         setPreviewScale(Number(nextScale.toFixed(4)));
       };
