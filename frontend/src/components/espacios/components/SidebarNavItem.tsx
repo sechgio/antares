@@ -144,7 +144,7 @@ export default function SidebarNavItem({
         )}
 
         {!editing && (
-          <div className="relative z-[1] flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/item:opacity-100 group-focus-within/item:opacity-100">
+          <div className="relative z-[1] flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/item:opacity-100 group-focus-within/item:opacity-100 [@media(hover:none)]:opacity-100">
             <WithHoverTooltip label={renameLabel} placement="right">
               <Button variant="none" size="none"
                 onClick={startEditing}

@@ -266,7 +266,7 @@ export default function HistoryView() {
   const toolbarButton = 'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40';
 
   return (
-    <div className="flex h-full w-full flex-col px-6 pb-6 text-[var(--text-primary)]">
+    <div className="flex h-full w-full flex-col px-3 pb-6 sm:px-6 text-[var(--text-primary)]">
       <div className="flex shrink-0 items-center gap-2">
         <div className="relative min-w-0 flex-1">
           <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
@@ -337,7 +337,7 @@ export default function HistoryView() {
       {selectedIds.size > 0 && (
         <div
           data-testid="history-bulk-bar"
-          className="mt-3 flex shrink-0 items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-sm"
+          className="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl sm:flex-nowrap sm:gap-3 border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-sm"
         >
           <span className="font-medium text-[var(--text-primary)]">
             {t('history.selection.count', { count: selectedIds.size })}

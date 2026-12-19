@@ -95,7 +95,7 @@ export default function BdImgTable({ rows, showTitle = true }: BdImgTableProps) 
   const hasData = dataRows.length > 0;
 
   const searchField = (
-    <div className={`relative min-w-[180px] max-w-xs flex-1 ${showTitle ? '' : ''}`}>
+    <div className={`relative min-w-0 max-w-xs flex-1 sm:min-w-[180px] ${showTitle ? '' : ''}`}>
       <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
       <input
         type="text"
@@ -164,33 +164,35 @@ export default function BdImgTable({ rows, showTitle = true }: BdImgTableProps) 
       </div>
 
       {filtered.length > 0 ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div
-            className={`${ROW_GRID} shrink-0 border-b border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--bg-base)_80%,transparent)] px-4 py-2.5`}
-          >
-            {COLUMNS.map((col) => (
-              <span
-                key={col}
-                className={`text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)] ${
-                  ['1', '2', '3', 'Cant.'].includes(col) ? 'text-center' : ''
-                }`}
-              >
-                {col}
-              </span>
-            ))}
-          </div>
-          <div ref={containerRef} className="min-h-0 flex-1">
-            {listHeight > 0 && (
-              <List
-                rowCount={filtered.length}
-                rowHeight={ROW_HEIGHT}
-                defaultHeight={listHeight}
-                overscanCount={10}
-                rowComponent={BdImgRow as (props: RowComponentProps) => React.ReactElement | null}
-                rowProps={rowProps}
-                style={{ height: listHeight, width: '100%' }}
-              />
-            )}
+        <div className="flex min-h-0 flex-1 overflow-x-auto">
+          <div className="flex min-h-0 min-w-[700px] flex-1 flex-col">
+            <div
+              className={`${ROW_GRID} shrink-0 border-b border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--bg-base)_80%,transparent)] px-4 py-2.5`}
+            >
+              {COLUMNS.map((col) => (
+                <span
+                  key={col}
+                  className={`text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)] ${
+                    ['1', '2', '3', 'Cant.'].includes(col) ? 'text-center' : ''
+                  }`}
+                >
+                  {col}
+                </span>
+              ))}
+            </div>
+            <div ref={containerRef} className="min-h-0 flex-1">
+              {listHeight > 0 && (
+                <List
+                  rowCount={filtered.length}
+                  rowHeight={ROW_HEIGHT}
+                  defaultHeight={listHeight}
+                  overscanCount={10}
+                  rowComponent={BdImgRow as (props: RowComponentProps) => React.ReactElement | null}
+                  rowProps={rowProps}
+                  style={{ height: listHeight, width: '100%' }}
+                />
+              )}
+            </div>
           </div>
         </div>
       ) : (

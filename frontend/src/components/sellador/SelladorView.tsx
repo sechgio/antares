@@ -567,9 +567,9 @@ export default function SelladorView() {
   };
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden bg-[var(--bg-base)] px-2 py-2 text-[var(--text-primary)]">
-      <div className="grid min-h-0 flex-1 gap-3 xl:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-xl border border-[var(--border-medium)] bg-[var(--bg-surface)] p-4">
+    <div className="flex h-full min-w-0 flex-col gap-3 overflow-y-auto bg-[var(--bg-base)] xl:overflow-hidden px-2 py-2 text-[var(--text-primary)]">
+      <div className="grid shrink-0 grid-cols-[minmax(0,1fr)] gap-3 xl:min-h-0 xl:flex-1 xl:grid-cols-[280px_minmax(0,1fr)]">
+        <aside className="flex min-w-0 flex-col gap-3 rounded-xl xl:min-h-0 xl:overflow-y-auto border border-[var(--border-medium)] bg-[var(--bg-surface)] p-4">
           <div className="space-y-2">
             <label className="text-2xs font-mono uppercase tracking-eyebrow text-[var(--text-muted)] font-semibold">
               PDF
@@ -779,7 +779,7 @@ export default function SelladorView() {
 
         <section
           ref={previewRef}
-          className="min-h-0 overflow-y-auto rounded-xl border border-[var(--border-medium)] bg-[var(--bg-surface)] p-4"
+          className="min-h-0 min-w-0 rounded-xl xl:overflow-y-auto border border-[var(--border-medium)] bg-[var(--bg-surface)] p-4"
         >
           {!hasPdfSource ? (
             <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 text-[var(--text-muted)]">

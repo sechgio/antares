@@ -337,8 +337,10 @@ export default function ConnectionsView({ detailId, onDetailChange, onProvidersC
               action={<ConnectedSummary connected={connected} onClick={() => setFilter('connected')} />}
             />
 
-            <div className="mt-3 flex items-center gap-1.5">
-              <SearchField value={search} onChange={setSearch} label="Buscar complementos" />
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
+              <div className="flex min-w-0 flex-1 max-sm:basis-full">
+                <SearchField value={search} onChange={setSearch} label="Buscar complementos" />
+              </div>
               <button
                 type="button"
                 onClick={() => setAddingServer(true)}

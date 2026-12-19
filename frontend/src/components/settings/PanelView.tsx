@@ -290,8 +290,8 @@ export default function PanelView() {
           {error}
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto rounded-lg border border-[var(--border-subtle)]">
-          <table className="w-full text-base">
+        <div className="min-w-0 flex-1 overflow-auto rounded-lg border border-[var(--border-subtle)]">
+          <table className="w-full min-w-[580px] text-base sm:min-w-0">
             <thead className="sticky top-0 bg-[var(--bg-surface)] text-left text-sm text-[var(--text-muted)]">
               <tr>
                 <th className="px-3 py-2 font-medium">{t('panel.colUser')}</th>

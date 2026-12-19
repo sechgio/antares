@@ -678,7 +678,7 @@ export default function ImageOptimizer() {
         }}
       />
 
-      <div className="flex h-full w-full flex-col gap-4 overflow-hidden">
+      <div className="flex w-full shrink-0 flex-col gap-4 xl:h-full xl:shrink xl:overflow-hidden">
         <section className="flex shrink-0 flex-wrap items-center gap-3">
           <div className="flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto rounded-xl bg-[var(--bg-surface)] p-1 no-scrollbar">
             {IMAGE_OPTIMIZER_PRESETS.map((preset) => (

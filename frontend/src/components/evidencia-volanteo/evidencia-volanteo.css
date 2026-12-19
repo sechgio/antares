@@ -12,6 +12,14 @@
   min-width: 0;
 }
 
+.ev-preview-scroll {
+  justify-content: safe center;
+}
+
+.ev-preview-scroll > * {
+  flex: 0 0 auto;
+}
+
 .ev-sidebar-left,
 .ev-sidebar-right {
   border-color: var(--border-subtle);

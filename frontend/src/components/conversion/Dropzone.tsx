@@ -138,7 +138,7 @@ export default function Dropzone({
   return (
     <div className="flex min-h-0 w-full flex-1 items-center justify-center p-4">
       <div
-        className={`flex aspect-square w-[min(380px,calc(100vw-2rem))] max-h-[min(380px,calc(100vh-12rem))] flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-5 text-center transition-[border-color,background-color,box-shadow,transform] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none ${
+        className={`flex w-full max-w-[380px] flex-col sm:aspect-square sm:max-h-[min(380px,calc(100vh-12rem))] items-center justify-center rounded-2xl border-2 border-dashed px-4 py-5 text-center transition-[border-color,background-color,box-shadow,transform] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none ${
           dragOver
             ? 'border-[var(--accent-primary)] bg-[color:color-mix(in_srgb,var(--accent-primary)_5%,transparent)] shadow-[0_0_40px_var(--accent-primary-glow)] scale-[1.02]'
             : pasting

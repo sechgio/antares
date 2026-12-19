@@ -55,7 +55,7 @@ export function TabBar({ value, onChange }: { value: Tab; onChange: (tab: Tab) =
       role="tablist"
       aria-label="Secciones del agente"
       onKeyDown={move}
-      className="flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--border-subtle)] px-5"
+      className="flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--border-subtle)] px-3 sm:px-5"
     >
       {TABS.map((tab) => {
         const active = tab.id === value;
@@ -70,7 +70,7 @@ export function TabBar({ value, onChange }: { value: Tab; onChange: (tab: Tab) =
             aria-controls={`agent-panel-${tab.id}`}
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(tab.id)}
-            className={`relative shrink-0 rounded-md px-2.5 pb-2.5 pt-1.5 text-sm font-medium transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)] ${
+            className={`relative shrink-0 rounded-md px-2.5 pb-2.5 pt-1.5 text-sm font-medium transition-colors duration-150 max-sm:min-h-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)] ${
               active
                 ? 'text-[var(--text-primary)] after:absolute after:inset-x-2.5 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[var(--text-primary)]'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'

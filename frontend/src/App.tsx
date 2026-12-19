@@ -155,7 +155,7 @@ function ElectronOnlyNotice() {
   const hasAPI = typeof window !== 'undefined' && !!window.electronAPI;
 
   return (
-    <main className="flex h-screen w-screen items-center justify-center bg-[var(--bg-base)] px-6 text-[var(--text-primary)]">
+    <main className="flex h-dvh w-full items-center justify-center bg-[var(--bg-base)] px-6 text-[var(--text-primary)]">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold">Abre Antares desde la aplicacion de escritorio</h1>
         <p className="mt-3 text-base text-[var(--text-secondary)]">
@@ -377,7 +377,7 @@ function AppContent() {
       <div
         key={tab}
         data-testid={`keep-alive-${tab}`}
-        className={`h-full min-h-0 ${FULL_BLEED_TABS.has(tab) ? 'overflow-hidden' : 'overflow-y-auto px-6 py-4 [scrollbar-gutter:stable]'} ${isActive ? '' : 'hidden'}`}
+        className={`h-full min-h-0 ${FULL_BLEED_TABS.has(tab) ? 'overflow-hidden' : 'overflow-y-auto px-3 py-3 sm:px-6 sm:py-4 sm:[scrollbar-gutter:stable]'} ${isActive ? '' : 'hidden'}`}
         aria-hidden={!isActive}
         inert={!isActive ? true : undefined}
       >
@@ -399,7 +399,7 @@ function AppContent() {
   }
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-base)] text-[var(--text-primary)]">
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg-base)] text-[var(--text-primary)]">
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar
@@ -431,7 +431,7 @@ function AppContent() {
                 )}
                 {[...KEEP_ALIVE_VIEWS].map(renderKeptView)}
                 {!showCanvas && !KEEP_ALIVE_VIEWS.has(activeTab) && (
-                  <div className={`h-full min-h-0 ${isFullBleed ? 'overflow-hidden' : 'overflow-y-auto px-6 py-4 [scrollbar-gutter:stable]'}`}>
+                  <div className={`h-full min-h-0 ${isFullBleed ? 'overflow-hidden' : 'overflow-y-auto px-3 py-3 sm:px-6 sm:py-4 sm:[scrollbar-gutter:stable]'}`}>
                     <ErrorBoundary key={activeTab} view={activeTab}>
                       {renderActiveView()}
                     </ErrorBoundary>

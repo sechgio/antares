@@ -337,7 +337,7 @@ export default function PetdexView() {
     }`;
 
   return (
-    <div className="mx-auto flex h-full min-h-[440px] w-full max-w-[880px] flex-col px-6 pb-6 text-[var(--text-primary)]">
+    <div className="mx-auto flex h-full min-h-[440px] w-full max-w-[880px] flex-col px-3 pb-6 sm:px-6 text-[var(--text-primary)]">
       <section className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         <div className="flex items-center gap-3 border-b border-[var(--border-subtle)] px-4 py-2.5">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[var(--bg-elevated)]">

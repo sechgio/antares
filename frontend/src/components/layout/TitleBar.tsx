@@ -25,18 +25,19 @@ export default function TitleBar() {
   return (
     <div
       data-testid="app-titlebar"
-      className="app-titlebar flex h-8 shrink-0 items-center justify-end overflow-visible bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-base))] pr-2 text-[var(--text-secondary)] select-none"
+      data-plugins={hasTitlebarPlugins}
+      className="app-titlebar hidden h-auto min-h-8 shrink-0 items-center justify-end overflow-visible bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-base))] pr-2 text-[var(--text-secondary)] select-none max-sm:data-[plugins=true]:flex sm:flex sm:h-8"
     >
-      <div className="app-titlebar-controls flex h-8 items-stretch overflow-visible">
+      <div className="app-titlebar-controls flex min-w-0 flex-wrap items-stretch overflow-visible sm:h-8 sm:flex-nowrap">
         {hasTitlebarPlugins && (
           <AfterFirstPaint fallback={null}>
             <TitleBarPlugins />
           </AfterFirstPaint>
         )}
-        <UpdateButton />
+        <div className="hidden sm:contents"><UpdateButton /></div>
       </div>
-      <span className="mx-2 h-4 w-px shrink-0 bg-[var(--border-subtle)]" aria-hidden />
-      <div className="app-titlebar-controls flex items-center gap-1">
+      <span className="mx-2 hidden h-4 w-px shrink-0 sm:block bg-[var(--border-subtle)]" aria-hidden />
+      <div className="app-titlebar-controls hidden items-center gap-1 sm:flex">
         <div className="relative">
           <Button variant="none" size="none"
             aria-label="Minimizar"

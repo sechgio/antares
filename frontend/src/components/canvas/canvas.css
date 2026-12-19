@@ -3268,3 +3268,88 @@ body:not([data-canvas-gesture]) .canvas-dot-bg[data-canvas-tool='select']:not([d
   font-variant-numeric: tabular-nums;
   color: var(--cv-text-muted);
 }
+
+@media (max-width: 640px) {
+  .canvas-app .canvas-topbar {
+    height: auto;
+    grid-template: 'name actions' 40px 'tools mode' 40px / minmax(0, 1fr) auto;
+  }
+
+  .canvas-topbar-leading {
+    grid-area: name;
+    padding-inline: 8px;
+  }
+
+  .canvas-topbar-tools {
+    grid-area: tools;
+    height: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .canvas-topbar-tools > * {
+    flex-shrink: 0;
+  }
+
+  .canvas-topbar-tools .canvas-icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .canvas-topbar-mode {
+    grid-area: mode;
+    padding-inline: 4px;
+  }
+
+  .canvas-topbar-trailing {
+    grid-area: actions;
+    padding-inline: 4px;
+  }
+
+  .canvas-topbar-trailing :is(.canvas-btn-primary, .canvas-btn-ghost) {
+    min-height: 34px;
+    padding-inline: 6px;
+  }
+
+  .canvas-save-state {
+    display: none;
+  }
+
+  .canvas-panel-chrome[data-open='true'] {
+    max-width: calc(100% - 40px);
+  }
+
+  .canvas-panel-reopen {
+    min-width: 38px;
+    min-height: 38px;
+  }
+
+  .canvas-toolbar-dock {
+    width: max-content;
+    max-width: calc(100% - 16px);
+  }
+
+  .canvas-toolbar-dock[data-position='top'] {
+    top: 58px;
+  }
+
+  .canvas-toolbar-float {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .canvas-toolbar-float .canvas-toolbar-tool-label,
+  .canvas-toolbar-float .canvas-toolbar-sep {
+    display: none;
+  }
+
+  .canvas-toolbar-float .canvas-toolbar-tool {
+    min-height: 34px;
+  }
+
+  .canvas-path-edit-toolbar {
+    top: 146px;
+    max-width: calc(100% - 16px);
+    overflow-x: auto;
+  }
+}

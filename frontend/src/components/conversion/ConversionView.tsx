@@ -714,7 +714,7 @@ export default function ConversionView({ active = true }: { active?: boolean }) 
 
   return (
     <div
-      className="flex h-full flex-col gap-3"
+      className="flex h-full min-w-0 flex-col gap-3 overflow-y-auto lg:overflow-hidden"
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
@@ -731,7 +731,7 @@ export default function ConversionView({ active = true }: { active?: boolean }) 
         onPasteFiles={active ? onPasteFiles : undefined}
         centerControls={!isEmpty ? (
           <div className="flex min-w-0 items-center gap-1">
-            <ConversionPresets currentConfig={currentConfig} onLoadConfig={handleLoadConfig} className="hidden sm:block shrink-0" />
+            <ConversionPresets currentConfig={currentConfig} onLoadConfig={handleLoadConfig} className="shrink-0" />
             <Button variant="none" size="none"
               onClick={selectDest}
               title={destino || undefined}
@@ -789,8 +789,8 @@ export default function ConversionView({ active = true }: { active?: boolean }) 
       </div>
 
       {!isEmpty && (
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_400px]">
-          <div className="flex min-h-0 flex-col gap-3">
+        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)] gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_400px]">
+          <div className="flex h-72 min-w-0 flex-col gap-3 lg:h-auto lg:min-h-0">
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[var(--border-subtle)] px-3 py-2">
                 <div className="flex min-w-0 items-baseline gap-2">
@@ -840,7 +840,7 @@ export default function ConversionView({ active = true }: { active?: boolean }) 
             </div>
           </div>
 
-          <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto pr-1">
+          <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-3 lg:overflow-y-auto lg:pr-1">
             <ol aria-label="Antes de iniciar" className="flex flex-wrap items-center gap-x-5 gap-y-1 px-1 py-0.5">
               {readinessSteps.map(({ label, ready }) => (
                 <li key={label} className={`flex items-center gap-1.5 text-sm ${ready ? 'text-[var(--text-muted)]' : 'font-medium text-[var(--text-primary)]'}`}>
