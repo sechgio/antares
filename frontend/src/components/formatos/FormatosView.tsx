@@ -723,7 +723,7 @@ export default function FormatosView() {
   const isCapped = previewTotal > MAX_PREVIEW_PAGES;
   const previewPillsShown = !!previewBlob && previewPagesShown > 0;
   const previewPending = !previewBlob && !mappingMode && canGenerate && !error;
-  const previewPillsClass = previewPillsShown ? "" : " invisible";
+  const previewPillsClass = previewPillsShown ? "" : " invisible max-sm:hidden";
 
   return (
     <div
@@ -743,7 +743,7 @@ export default function FormatosView() {
           }}
         />
 
-        <div className="relative z-10 flex h-11 items-center justify-between px-3 border-b sm:px-6 border-[var(--border-subtle)]">
+        <div className="relative z-10 flex shrink-0 flex-col items-start gap-1 border-b border-[var(--border-subtle)] px-3 py-2 sm:h-11 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-0">
           <div className="flex min-w-0 items-center gap-2.5">
             <ScanLine size={14} className="shrink-0 text-[var(--text-muted)]" />
             <span
@@ -755,10 +755,10 @@ export default function FormatosView() {
                 : "Vista Previa"}
             </span>
           </div>
-          <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 whitespace-nowrap sm:shrink-0 sm:flex-nowrap sm:gap-3">
             <div
               data-testid="formatos-context-title"
-              className="order-last flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-2.5 py-1 bg-[var(--bg-elevated)]"
+              className="flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-2.5 py-1 sm:order-last bg-[var(--bg-elevated)]"
               style={{ fontFamily: 'var(--app-code-font)' }}
             >
               <FileText size={12} className="text-[var(--text-muted)]" />
@@ -846,7 +846,7 @@ export default function FormatosView() {
               </span>
             </div>
             <div
-              className={`flex items-center gap-1.5 ${previewLoading ? "" : "invisible"}`}
+              className={`flex items-center gap-1.5 ${previewLoading ? "" : "invisible max-sm:hidden"}`}
               aria-hidden={!previewLoading}
             >
               <RefreshCw
