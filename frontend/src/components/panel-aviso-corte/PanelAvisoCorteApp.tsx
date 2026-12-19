@@ -21,6 +21,12 @@ import './panel-styles.css';
 import Button from '@/components/ui/Button';
 import { errorMessage } from '@/utils/errors';
 
+function exportBlocker(session: ReturnType<typeof usePanelSession>) {
+  if (!session.previewPanels.length) return MSG_NO_PANELS;
+  if (!session.excelSource && !session.headerForm.cuadrante.trim()) return MSG_CUADRANTE_REQUIRED;
+  return null;
+}
+
 export default function PanelAvisoCorteApp() {
   const session = usePanelSession();
   const { addToast } = useToast();
@@ -38,12 +44,9 @@ export default function PanelAvisoCorteApp() {
   const currentPanel = session.previewPanels[session.currentPageIndex] || null;
 
   const handleExport = useCallback(async () => {
-    if (!session.previewPanels.length) {
-      addToast({ message: MSG_NO_PANELS, type: 'error' });
-      return;
-    }
-    if (!session.excelSource && !session.headerForm.cuadrante.trim()) {
-      addToast({ message: MSG_CUADRANTE_REQUIRED, type: 'error' });
+    const blocker = exportBlocker(session);
+    if (blocker) {
+      addToast({ message: blocker, type: 'error' });
       return;
     }
     const imageMap = new Map(session.images.map((i) => [i.file.name, i]));
