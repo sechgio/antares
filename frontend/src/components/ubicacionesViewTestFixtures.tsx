@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 
 export const previewPayloads: Record<string, unknown>[] = [];
 export const generatePayloads: Record<string, unknown>[] = [];
