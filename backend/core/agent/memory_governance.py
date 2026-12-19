@@ -41,7 +41,7 @@ def _candidates(store: Any, session_id: str) -> list[JsonObject]:
     for item in store._items.values():
         if item.get("kind") not in TIDY_KINDS or item.get("status") != "active":
             continue
-        if store._expired(item) or not store._visible(item, session_id):
+        if store._expired(item) or not store._owned_for_work(item, session_id):
             continue
         rows.append(item)
     return sorted(rows, key=lambda item: str(item["id"]))

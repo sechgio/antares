@@ -11,8 +11,6 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from pypdf import PdfReader
-
 from backend.core.formatos_migration import copy_missing_legacy_file, read_catalog
 from backend.utils.atomic_write import atomic_write_json
 from backend.utils.paths import resource_path, user_data_path
@@ -360,6 +358,8 @@ def add_uploaded_format(
     if len(content) > MAX_UPLOAD_PDF_BYTES:
         msg = "PDF excede tamaño máximo permitido (50 MB)"
         raise ValueError(msg)
+
+    from pypdf import PdfReader
 
     pdf_stream = io.BytesIO(content)
     try:

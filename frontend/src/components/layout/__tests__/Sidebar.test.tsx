@@ -258,8 +258,15 @@ describe('Sidebar', () => {
     fireEvent.click(screen.getByTestId('sidebar-toggle'));
 
     const agentIcon = screen.getByTestId('sidebar-group-agent');
-    fireEvent.mouseEnter(agentIcon);
-    expect(onPrefetchTab).toHaveBeenCalledWith('agent');
+    vi.useFakeTimers();
+    try {
+      fireEvent.mouseEnter(agentIcon);
+      expect(onPrefetchTab).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(120));
+      expect(onPrefetchTab).toHaveBeenCalledWith('agent');
+    } finally {
+      vi.useRealTimers();
+    }
     onPrefetchTab.mockClear();
     fireEvent.focus(agentIcon);
     expect(onPrefetchTab).toHaveBeenCalledWith('agent');
@@ -274,6 +281,30 @@ describe('Sidebar', () => {
     expect(onTabChange).toHaveBeenCalledWith('agent');
     expect(sidebar).toHaveAttribute('data-expanded', 'false');
     expect(peek).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('cancels speculative loads when crossing items or leaving the sidebar', () => {
+    vi.useFakeTimers();
+    try {
+      const onPrefetchTab = vi.fn();
+      const { unmount } = renderSidebar({ onPrefetchTab, activeTab: 'previewPanel' });
+      const canvas = within(panel()).getByRole('button', { name: 'Canvas' });
+      const agent = screen.getByTestId('sidebar-group-agent');
+      fireEvent.mouseEnter(canvas);
+      fireEvent.mouseLeave(canvas);
+      fireEvent.mouseEnter(agent);
+      fireEvent.mouseLeave(agent);
+      act(() => vi.advanceTimersByTime(150));
+      expect(onPrefetchTab).not.toHaveBeenCalled();
+      fireEvent.focus(canvas);
+      expect(onPrefetchTab).toHaveBeenCalledExactlyOnceWith('canvas');
+      fireEvent.mouseEnter(agent);
+      unmount();
+      act(() => vi.advanceTimersByTime(150));
+      expect(onPrefetchTab).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('opens Design directly from its own rail entry below Agent', () => {

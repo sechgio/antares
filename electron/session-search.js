@@ -44,7 +44,8 @@ let workerPath;
 let workerReady;
 let rpcSeq = 0;
 const pendingRpc = new Map();
-let memory = null;
+const corpora = new Map();
+let recallTimer;
 let mainBlockMs = 0;
 let syncMutations = 0;
 let searchEngine = 'memory';
@@ -74,7 +75,7 @@ function matchExpr(list) {
   return list.map((term) => (term.length >= 4 ? `"${term}"*` : `"${term}"`)).join(' OR ');
 }
 
-function textHash(text) {
+function textHashParts(text) {
   const value = String(text || '');
   let h1 = 2166136261;
   let h2 = 2166136261 ^ 0x9e3779b9;
@@ -85,7 +86,15 @@ function textHash(text) {
     h2 ^= code;
     h2 = Math.imul(h2, 2246822519);
   }
-  return `${value.length}:${h1 >>> 0}:${h2 >>> 0}`;
+  return { length: value.length, h1, h2 };
+}
+
+function formatTextHash({ length, h1, h2 }) {
+  return `${length}:${h1 >>> 0}:${h2 >>> 0}`;
+}
+
+function textHash(text) {
+  return formatTextHash(textHashParts(text));
 }
 
 function mixFingerprint(state, row) {
@@ -172,38 +181,46 @@ async function yieldSlice(started) {
   return performance.now();
 }
 
-async function sameCorpus(docs) {
-  const rows = memory.rows;
-  if (rows.length !== docs.length) return false;
+async function matchingPrefix(docs, rows) {
+  const length = Math.min(docs.length, rows.length);
   let started = performance.now();
-  for (let index = 0; index < docs.length; index += 1) {
+  for (let index = 0; index < length; index += 1) {
     const doc = docs[index];
     const row = rows[index];
-    if (row.key !== docKey(doc, index) || row.textHash !== textHash(doc.text) || row.ts !== (doc.ts || 0)) {
+    const { length: size, h1, h2 } = textHashParts(doc.text);
+    if (row.key !== docKey(doc, index) || row.ts !== (doc.ts || 0) ||
+        row.length !== size || row.h1 !== h1 || row.h2 !== h2) {
       noteBlock(started);
-      return false;
+      return index;
     }
-    if (performance.now() - started < MAIN_BLOCK_BUDGET_MS) continue;
-    started = await yieldSlice(started);
-  }
-  noteBlock(started);
-  return true;
-}
-
-async function describe(docs) {
-  const rows = [];
-  let h1 = 2166136261;
-  let started = performance.now();
-  for (let index = 0; index < docs.length; index += 1) {
-    const doc = docs[index];
-    const row = { key: docKey(doc, index), textHash: textHash(doc.text), ts: doc.ts || 0 };
-    rows.push(row);
-    h1 = mixFingerprint(h1, row);
     if ((index + 1) % 250 !== 0 && performance.now() - started < MAIN_BLOCK_BUDGET_MS) continue;
     started = await yieldSlice(started);
   }
   noteBlock(started);
-  return { fingerprint: `${docs.length}:${h1 >>> 0}`, rows, docs };
+  return length;
+}
+
+async function describe(docs, memory) {
+  const prefix = memory ? await matchingPrefix(docs, memory.rows) : 0;
+  if (memory && prefix === docs.length && prefix === memory.rows.length) return null;
+  return describeSuffix(docs, memory, prefix);
+}
+
+async function describeSuffix(docs, memory, prefix) {
+  const rows = memory ? memory.rows.slice(0, prefix) : [];
+  let h1 = 2166136261;
+  let started = performance.now();
+  for (let index = prefix; index < docs.length; index += 1) {
+    const doc = docs[index];
+    const hash = textHashParts(doc.text);
+    const row = { key: docKey(doc, index), ...hash, textHash: formatTextHash(hash), ts: doc.ts || 0 };
+    rows.push(row);
+    if (!memory) h1 = mixFingerprint(h1, row);
+    if ((index + 1) % 250 !== 0 && performance.now() - started < MAIN_BLOCK_BUDGET_MS) continue;
+    started = await yieldSlice(started);
+  }
+  noteBlock(started);
+  return { fingerprint: memory ? undefined : `${docs.length}:${h1 >>> 0}`, rows, docs, prefix };
 }
 
 function workerEntry() {
@@ -280,12 +297,12 @@ function batchFrom(desired, offset, end, previous) {
   return batch;
 }
 
-async function replaceCorpus(desired) {
+async function replaceCorpus(desired, automatic) {
   const count = desired.rows.length;
   syncMutations += count;
   if (count === 0) {
     const started = performance.now();
-    const fingerprint = await rpc({ type: 'replace', reset: true, done: true, rows: [], order: [] });
+    const fingerprint = await rpc({ type: 'replace', automatic, reset: true, done: true, rows: [], order: [] });
     noteBlock(started);
     return fingerprint;
   }
@@ -296,6 +313,7 @@ async function replaceCorpus(desired) {
     const done = end === count;
     const result = rpc({
       type: 'replace',
+      automatic,
       reset: offset === 0,
       done,
       rows: batchFrom(desired, offset, end),
@@ -307,17 +325,18 @@ async function replaceCorpus(desired) {
   return fingerprint;
 }
 
-async function patchCorpus(previous, desired) {
-  const prev = new Map(previous.rows.map((row) => [row.key, row]));
+async function patchCorpus(previous, desired, automatic) {
+  const prior = previous.rows.slice(desired.prefix);
+  const prev = new Map(prior.map((row) => [row.key, row]));
   const seen = new Set();
   const upserts = [];
-  for (let index = 0; index < desired.rows.length; index += 1) {
+  for (let index = desired.prefix; index < desired.rows.length; index += 1) {
     const row = desired.rows[index];
     seen.add(row.key);
     const old = prev.get(row.key);
     if (!old || old.textHash !== row.textHash || old.ts !== row.ts) upserts.push({ index, row });
   }
-  const deletes = previous.rows.filter((row) => !seen.has(row.key)).map((row) => row.key);
+  const deletes = prior.filter((row) => !seen.has(row.key)).map((row) => row.key);
   syncMutations += upserts.length + deletes.length;
   let fingerprint;
   const batches = Math.max(1, Math.ceil(upserts.length / UPSERT_BATCH));
@@ -327,6 +346,7 @@ async function patchCorpus(previous, desired) {
     const done = batchIndex + 1 === batches;
     const result = rpc({
       type: 'patch',
+      automatic,
       upserts: slice.map(({ index, row }) => ({
         key: row.key,
         text: desired.docs[index].text,
@@ -343,7 +363,27 @@ async function patchCorpus(previous, desired) {
   return fingerprint;
 }
 
+async function syncCorpus(docs, automatic) {
+  const memory = corpora.get(automatic);
+  const desired = await describe(docs, memory);
+  if (!desired) return;
+  let fingerprint;
+  if (memory) {
+    fingerprint = await patchCorpus(memory, desired, automatic);
+  } else {
+    fingerprint = await rpc({ type: 'fingerprint', automatic });
+    if (fingerprint !== desired.fingerprint) fingerprint = await replaceCorpus(desired, automatic);
+  }
+  corpora.set(automatic, { fingerprint, rows: desired.rows });
+}
+
+function expireRecall() {
+  corpora.delete(true);
+  worker?.postMessage({ type: 'expire' });
+}
+
 async function searchIndexed(dbPath, query, docs, options = {}) {
+  const automatic = options.automatic === true;
   const now = options.now === undefined ? Date.now() : options.now;
   if (!terms(query).length || !available()) return null;
   mainBlockMs = 0;
@@ -351,32 +391,12 @@ async function searchIndexed(dbPath, query, docs, options = {}) {
   searchEngine = 'index';
   try {
     await ensureWorker(dbPath);
-    if (memory && memory.dbPath === dbPath && (await sameCorpus(docs))) {
-      const started = performance.now();
-      const hits = await rpc({
-        type: 'query',
-        query,
-        now,
-        limit: options.limit === undefined ? null : options.limit,
-      });
-      noteBlock(started);
-      return hits;
-    }
-    const desired = await describe(docs);
-    if (!memory || memory.dbPath !== dbPath || memory.fingerprint !== desired.fingerprint) {
-      if (!memory || memory.dbPath !== dbPath) {
-        const started = performance.now();
-        const remote = await rpc({ type: 'fingerprint' });
-        noteBlock(started);
-        if (remote === desired.fingerprint) memory = { dbPath, fingerprint: remote, rows: desired.rows };
-        else memory = { dbPath, fingerprint: await replaceCorpus(desired), rows: desired.rows };
-      } else {
-        memory = { dbPath, fingerprint: await patchCorpus(memory, desired), rows: desired.rows };
-      }
-    }
+    if (automatic) clearTimeout(recallTimer);
+    await syncCorpus(docs, automatic);
     const started = performance.now();
     const hits = await rpc({
       type: 'query',
+      automatic,
       query,
       now,
       limit: options.limit === undefined ? null : options.limit,
@@ -384,8 +404,12 @@ async function searchIndexed(dbPath, query, docs, options = {}) {
     noteBlock(started);
     return hits;
   } catch {
+    corpora.delete(automatic);
+    console.warn('Falló el índice de sesiones. Se buscará en memoria.');
     searchEngine = 'memory';
     return rank(query, docs, now);
+  } finally {
+    if (automatic && worker) recallTimer = setTimeout(expireRecall, 60_000).unref();
   }
 }
 
@@ -415,7 +439,8 @@ function stopWorker(child) {
 }
 
 function closeSearchIndex() {
-  memory = null;
+  clearTimeout(recallTimer);
+  corpora.clear();
   const child = worker;
   worker = null;
   workerPath = null;

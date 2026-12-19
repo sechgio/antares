@@ -1,4 +1,4 @@
-import { describe, expect, it, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +11,41 @@ const NOW = Date.UTC(2026, 10, 25);
 const DAY = 86400000;
 
 describe('sessions_search con FTS5', () => {
+  it('alterna el recuerdo temporal y la búsqueda manual sin reescribir ni mezclar los índices', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-search-'));
+    const dbPath = path.join(dir, 'session-search.sqlite');
+    const manual = [{ key: 'a', text: 'facturación antigua' }, { key: 'b', text: 'facturación reciente' }];
+    const recall = manual.slice(1);
+    const search = (docs, automatic) => sessionSearch.searchIndexed(dbPath, 'facturación', docs, { automatic, now: NOW });
+    try {
+      for (const pass of [1, 2]) {
+        for (const [docs, automatic] of [[manual, false], [recall, true]]) {
+          expect(await search(docs, automatic)).toEqual(sessionSearch.rank('facturación', docs, NOW));
+          expect(sessionSearch.lastSearchEngine()).toBe('index');
+          expect(sessionSearch.lastSyncMutations()).toBe(pass === 1 ? docs.length : 0);
+        }
+      }
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      await search(recall, true);
+      vi.advanceTimersByTime(60_000);
+      expect(await search(recall, true)).toHaveLength(1);
+      expect(sessionSearch.lastSyncMutations()).toBe(1);
+      expect(await search(manual, false)).toHaveLength(2);
+      expect(sessionSearch.lastSyncMutations()).toBe(0);
+      expect(await search([{ key: 'b', text: 'otro contenido' }], true)).toEqual([]);
+      expect(await search([], true)).toEqual([]);
+      await sessionSearch.closeSearchIndex();
+      expect(await search(manual, false)).toHaveLength(2);
+      expect(sessionSearch.lastSyncMutations()).toBe(0);
+      expect(await search(recall, true)).toHaveLength(1);
+      expect(sessionSearch.lastSyncMutations()).toBe(1);
+    } finally {
+      await sessionSearch.closeSearchIndex();
+      vi.useRealTimers();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('encuentra con acentos, plurales, prefijos y resalta la coincidencia', () => {
     const docs = [
       { text: 'La facturación electrónica quedó lista', ts: NOW },
@@ -99,6 +134,52 @@ describe('sessions_search con FTS5', () => {
       await check('factura', docs);
       await sessionSearch.closeSearchIndex();
       await check('informe', docs);
+      expect(sessionSearch.lastSyncMutations()).toBe(0);
+    } finally {
+      await sessionSearch.closeSearchIndex();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('conserva las posiciones intactas al editar, añadir, quitar y reordenar mensajes', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-search-'));
+    const dbPath = path.join(dir, 'session-search.sqlite');
+    const original = ['a', 'b', 'c'].map((key, index) => ({ key, text: 'informe ' + key, ts: NOW - index }));
+    const check = async (docs) => {
+      const hits = await sessionSearch.searchIndexed(dbPath, 'informe', docs, { now: NOW });
+      expect(sessionSearch.lastSearchEngine()).toBe('index');
+      expect(hits).toEqual(sessionSearch.rank('informe', docs, NOW));
+    };
+    try {
+      await check(original);
+      const db = new (require('node:sqlite').DatabaseSync)(dbPath);
+      try {
+        const storedHash = db.prepare('SELECT text_hash FROM meta WHERE key = ?');
+        expect(storedHash.get('a').text_hash).toBe('9:2916768060:2278325851');
+        expect(sessionSearch.textHash('facturación eléctrica 📄')).toBe('24:2047474449:1319308008');
+        db.exec(`CREATE TRIGGER keep_first BEFORE DELETE ON ord WHEN OLD.pos = 0
+          BEGIN SELECT RAISE(ABORT, 'borrado innecesario'); END;
+          CREATE TRIGGER no_duplicate BEFORE INSERT ON ord WHEN NEW.pos = 0
+          BEGIN SELECT RAISE(ABORT, 'inserción innecesaria'); END;
+          CREATE TRIGGER no_update BEFORE UPDATE ON ord WHEN OLD.pos = 0
+          BEGIN SELECT RAISE(ABORT, 'actualización innecesaria'); END`);
+        const edited = [{ ...original[0], text: 'informe revisado' }, ...original.slice(1)];
+        await check(edited);
+        expect(storedHash.get('a').text_hash).toBe('16:534031284:1110556041');
+        await check([...edited.slice(0, 2), { ...edited[2], text: 'informe z' }]);
+        expect(sessionSearch.lastSyncMutations()).toBe(1);
+        await check(edited);
+        expect(sessionSearch.lastSyncMutations()).toBe(1);
+        await check([...edited, { key: 'd', text: 'informe nuevo', ts: NOW }]);
+        await check([edited[0], edited[2], edited[1]]);
+        expect(db.prepare('SELECT key FROM ord ORDER BY pos').all().map((row) => row.key)).toEqual(['a', 'c', 'b']);
+        await check(original);
+        expect(db.prepare('SELECT key FROM ord ORDER BY pos').all().map((row) => row.key)).toEqual(['a', 'b', 'c']);
+      } finally {
+        db.close();
+      }
+      await sessionSearch.closeSearchIndex();
+      await check(original);
       expect(sessionSearch.lastSyncMutations()).toBe(0);
     } finally {
       await sessionSearch.closeSearchIndex();

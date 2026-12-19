@@ -107,6 +107,7 @@ export function useCanvasHistory(initial: CanvasDocument) {
   const futureRef = useRef(future);
   const revisionRef = useRef(revision);
   const hasUnsavedEditsRef = useRef(false);
+  const persistedRevisionRef = useRef<number | null>(null);
   const [hasUnsavedEdits, setHasUnsavedEditsState] = useState(false);
   documentRef.current = document;
   pastRef.current = past;
@@ -155,15 +156,17 @@ export function useCanvasHistory(initial: CanvasDocument) {
     setDocumentState(next);
   }, [pushDiffStep]);
 
-  const replaceDocument = useCallback((next: CanvasDocument) => {
+  const replaceDocument = useCallback(function replaceDocument(next: CanvasDocument, unsaved = false) {
+    const switching = next.id !== documentRef.current.id;
     pastRef.current = [];
     futureRef.current = [];
     documentRef.current = next;
-    markUnsaved(false);
+    markUnsaved(unsaved);
     setPast([]);
     setFuture([]);
     setDocumentState(next);
     bumpRevision();
+    persistedRevisionRef.current = switching && !unsaved ? revisionRef.current : null;
   }, [bumpRevision, markUnsaved]);
 
   const updateSilent = useCallback((next: CanvasDocument) => {
@@ -219,13 +222,16 @@ export function useCanvasHistory(initial: CanvasDocument) {
     bumpRevision();
   }, [bumpRevision, markUnsaved]);
 
-  const restoreHistory = useCallback((nextPast: HistoryStep[], nextFuture: HistoryStep[]) => {
+  const restoreHistory = useCallback(function restoreHistory(
+    nextPast: HistoryStep[], nextFuture: HistoryStep[], persisted = persistedRevisionRef.current === revisionRef.current,
+  ) {
     const trimmed = trimHistoryByBudget(nextPast || [], nextFuture || []);
     pastRef.current = trimmed.past;
     futureRef.current = trimmed.future;
     setPast(trimmed.past);
     setFuture(trimmed.future);
     bumpRevision();
+    if (persisted) persistedRevisionRef.current = revisionRef.current;
   }, [bumpRevision]);
 
   const markSaved = useCallback(() => {
@@ -245,6 +251,7 @@ export function useCanvasHistory(initial: CanvasDocument) {
       undo,
       redo,
       markSaved,
+      isPersisted: () => persistedRevisionRef.current === revisionRef.current,
     }),
     [],
   );

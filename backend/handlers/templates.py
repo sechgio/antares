@@ -3,9 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from backend.core.jinja_environment import SHARED_TEMPLATE_DIR, compose_bundled_template
 from backend.handlers.common import validate_params, with_locale
-from backend.utils.paths import resource_path, user_data_path
+from backend.utils.paths import SHARED_TEMPLATE_DIR, resource_path, user_data_path
 
 
 def _bundled_template_dirs() -> list[Path]:
@@ -15,7 +14,7 @@ def _bundled_template_dirs() -> list[Path]:
         Path(__file__).resolve().parent.parent / "templates",
     ]
     bundled: list[Path] = []
-    for directory in candidates:
+    for directory in dict.fromkeys(candidates):
         if directory.is_dir():
             bundled.append(directory.resolve())
     return bundled
@@ -25,17 +24,9 @@ def _preview_template_dirs() -> list[Path]:
     candidates: list[Path] = []
     user_dir = user_data_path("templates")
     if user_dir.is_dir() and any(user_dir.glob("*.html")):
-        candidates.append(user_dir)
+        candidates.append(user_dir.resolve())
     candidates.extend(_bundled_template_dirs())
-
-    existing: list[Path] = []
-    seen: set[Path] = set()
-    for cand in candidates:
-        resolved = cand.resolve()
-        if resolved.exists() and resolved.is_dir() and resolved not in seen:
-            seen.add(resolved)
-            existing.append(resolved)
-    return existing
+    return list(dict.fromkeys(candidates))
 
 
 def _is_nested_template_file(path: Path, root: Path) -> bool:
@@ -48,7 +39,7 @@ def templates_list(params: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
     recursive = params.get("recursive") is True
     seen_names: set[str] = set()
     templates: list[dict[str, str]] = []
-    bundled = set(_bundled_template_dirs())
+    bundled = set(_bundled_template_dirs()) if recursive else set()
     for templates_dir in dirs:
         for f in sorted(templates_dir.rglob("*.html") if recursive else templates_dir.glob("*.html")):
             name = f.relative_to(templates_dir).as_posix() if recursive else f.name
@@ -96,6 +87,8 @@ def template_get(params: dict[str, Any]) -> dict[str, Any]:
             continue
         content = target.read_text(encoding="utf-8")
         if is_bundled:
+            from backend.core.jinja_environment import compose_bundled_template
+
             content = compose_bundled_template(templates_dir, content)
         return {"name": name, "source": "html", "content": content}
 

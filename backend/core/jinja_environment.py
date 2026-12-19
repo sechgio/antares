@@ -8,10 +8,11 @@ from typing import Any
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from jinja2.sandbox import SandboxedEnvironment
 
+from backend.utils.paths import SHARED_TEMPLATE_DIR
+
 EnvironmentGetter = Callable[[], Environment]
 
 
-SHARED_TEMPLATE_DIR = "_shared"
 _BUNDLED_INHERITANCE = '{% extends "_shared/'
 
 

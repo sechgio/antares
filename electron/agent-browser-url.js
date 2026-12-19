@@ -1,6 +1,5 @@
 'use strict';
 
-const dns = require('node:dns');
 const { fileURLToPath } = require('node:url');
 const preview = require('./agent-preview');
 
@@ -91,6 +90,7 @@ async function isPublicResolution(url) {
   }
   if (isPrivateHostname(host)) return false;
   if (host.includes(':') || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return true;
+  const dns = require('node:dns');
   let addresses;
   try {
     addresses = await dns.promises.lookup(host, { all: true });

@@ -436,7 +436,7 @@ async function passiveMention(sessionId) {
   const conv = await conversation(sessionId);
   let cursor;
   do {
-    const { items, nextCursor } = await conv.entries({}, 60, cursor, ctx());
+    const { items, next } = await conv.entries({}, 60, cursor, ctx());
     const user = items.find((entry) => entry.kind === 'pi.user');
     if (user) {
       const content = user.model?.[0]?.content;
@@ -450,7 +450,7 @@ async function passiveMention(sessionId) {
         )
       );
     }
-    cursor = nextCursor;
+    cursor = next;
   } while (cursor);
   return false;
 }

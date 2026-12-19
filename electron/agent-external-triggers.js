@@ -113,6 +113,7 @@ function poll() {
   const stillActive = () => active === timer && shared.state === state;
   running = (async () => {
     const doc = await state.harness.snapshot(state.TasksDoc, ctx());
+    if (doc === undefined) return;
     const pending = Object.values(doc.tasks || {}).filter((task) =>
       task.status === 'pending' && !task.paused && EXTERNAL_TYPES.has(task.trigger?.type));
     if (!stillActive()) return;

@@ -5,9 +5,11 @@ const Module = require('module');
 const path = require('node:path');
 
 let lookupBehavior = null;
+let dnsLoaded = false;
 const originalLoad = Module._load;
 Module._load = function patchedLoad(request, parent, isMain) {
   if (request === 'node:dns') {
+    dnsLoaded = true;
     return { promises: { lookup: (host, options) => lookupBehavior(host, options) } };
   }
   return originalLoad.call(this, request, parent, isMain);
@@ -15,6 +17,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
 
 const { assert, finish } = require('./helpers/harness');
 const { normalizeUrl, isPrivateHostname, isAllowedWebUrl, isPublicResolution } = require('../electron/agent-browser');
+assert(!dnsLoaded, 'cargar el navegador al iniciar no requiere el módulo DNS');
 
 function throwsPrivate(url) {
   try {
@@ -91,6 +94,7 @@ function throwsPrivate(url) {
     };
 
     assert((await isPublicResolution('https://ok.example/a')) === true, 'un dominio que resuelve público navega');
+    assert(dnsLoaded, 'la primera resolución de dominio carga el módulo DNS');
     assert(
       (await isPublicResolution('https://evil.example/a')) === false,
       'un dominio que resuelve a IP privada no navega',

@@ -193,6 +193,9 @@ def test_warm_prewarms_history_schema_without_pandas_sync() -> None:
     from backend.handlers import HandlerRegistry
 
     post_ready = inspect.getsource(HandlerRegistry.warm_post_ready)
+    assert "self._warm_history_schema()" in post_ready
+    post_ready += inspect.getsource(HandlerRegistry._warm_history_schema)
+    post_ready += inspect.getsource(HandlerRegistry._recover_canvas_store)
     assert "_ensure_table" in post_ready
     post_ready_imports = [
         ln.strip() for ln in post_ready.splitlines() if ln.strip().startswith("import ")
@@ -256,8 +259,9 @@ def test_cold_import_requests_wait_for_warm_critical(monkeypatch) -> None:
 
     source = inspect.getsource(HandlerRegistry.warm_post_ready)
     assert "WARM_CRITICAL_DONE.set()" in source
-    assert "list_documents" in source
-    assert source.index("WARM_CRITICAL_DONE.set()") < source.index("list_documents")
+    assert "self._recover_canvas_store(" in source
+    assert source.index("WARM_CRITICAL_DONE.set()") < source.index("self._recover_canvas_store(")
+    assert "list_documents" in inspect.getsource(HandlerRegistry._recover_canvas_store)
 
     waited: list[float | None] = []
 

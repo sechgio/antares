@@ -44,9 +44,16 @@ function messageDigest(message) {
   return digest(message);
 }
 
+function requestMessages(payload) {
+  const input = payload?.messages ?? payload?.input;
+  if (Array.isArray(input)) return input;
+  return typeof input === 'string' ? [input] : [];
+}
+
 function prefixSegments(payload) {
-  const messages = payload && Array.isArray(payload.messages) ? payload.messages : [];
+  const messages = requestMessages(payload);
   const system = [];
+  if (payload?.instructions != null) system.push(payload.instructions);
   if (payload && payload.system !== undefined) {
     system.push(...(Array.isArray(payload.system) ? payload.system : [payload.system]));
   }
@@ -202,6 +209,13 @@ function observeFirstToken(streamed, getRequest) {
     for await (const event of iterate()) {
       const request = getRequest();
       if (request?.firstTokenMs === null && event.delta) request.firstTokenMs = performance.now() - request.startedAt;
+      if (request && !request.textStarted && event.type === 'text_delta' && event.delta?.trim()) {
+        request.textStarted = true;
+        emit('agent.first_text', {
+          request_id: request.requestId,
+          duration_ms: performance.now() - request.startedAt,
+        });
+      }
       yield event;
     }
   };

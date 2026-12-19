@@ -710,6 +710,7 @@ async function flushMemory(runtime, model, parts, sessionId) {
   if (budget && budget.used + overhead + estimateTextTokens(transcript) + maxTokens > budget.limit) {
     return { skipped: 'sin presupuesto' };
   }
+  runtime.signal.throwIfAborted();
   const message = await runtime.models.completeSimple(
     model,
     { messages: [
@@ -805,15 +806,7 @@ async function preservesAssignment(summary, session, compaction) {
   return !plan?.steps.some((step) => step.status !== 'done');
 }
 
-async function requestSummary(runtime, context, sessionId, parts, compaction) {
-  const toolRegistry = require('./agent-tool-registry');
-  const providerRegistry = require('./agent-provider-registry');
-  const agent = await runtime.agent(context);
-  const internal = (await toolRegistry.sessionProfile((await sessions())[sessionId]))?.internal_model;
-  if (internal) await providerRegistry.ensureProvider(internal.provider, internal.model);
-  const ref = internal ? { provider: internal.provider, modelId: internal.model } : agent.model;
-  const model = ref && runtime.models.getModel(ref.provider, ref.modelId);
-  if (!model) throw new Error('sin modelo');
+async function flushAndAudit(runtime, model, parts, sessionId, compaction) {
   try {
     const flushed = await flushMemory(runtime, model, parts, sessionId);
     audit({
@@ -834,7 +827,28 @@ async function requestSummary(runtime, context, sessionId, parts, compaction) {
       detail: sanitizeError(err),
     });
   }
-  const message = await summarize(runtime, model, parts, (await sessions())[sessionId], compaction.instructions);
+}
+
+async function requestSummary(runtime, context, sessionId, parts, compaction) {
+  const toolRegistry = require('./agent-tool-registry');
+  const providerRegistry = require('./agent-provider-registry');
+  const agent = await runtime.agent(context);
+  const session = (await sessions())[sessionId];
+  const internal = (await toolRegistry.sessionProfile(session))?.internal_model;
+  if (internal) await providerRegistry.ensureProvider(internal.provider, internal.model);
+  const ref = internal ? { provider: internal.provider, modelId: internal.model } : agent.model;
+  const model = ref && runtime.models.getModel(ref.provider, ref.modelId);
+  if (!model) throw new Error('sin modelo');
+  const flush = flushAndAudit(runtime, model, parts, sessionId, compaction);
+  if (session?.profile) await flush;
+  const [result, journal] = await Promise.allSettled([
+    summarize(runtime, model, parts, session, compaction.instructions),
+    flush,
+  ]);
+  runtime.signal.throwIfAborted();
+  if (journal.status === 'rejected') throw journal.reason;
+  if (result.status === 'rejected') throw result.reason;
+  const message = result.value;
   const summary = summaryText(message);
   if (!summary) throw new Error(summaryFailure(message));
   return summary;

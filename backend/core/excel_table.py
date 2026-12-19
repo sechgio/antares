@@ -8,7 +8,6 @@ from importlib import import_module
 from io import StringIO
 from pathlib import Path
 from typing import IO, Any
-from zipfile import is_zipfile
 
 from backend.core.import_guard import serialized_import
 
@@ -196,6 +195,8 @@ def read_table(path: str | Path, *, as_text: bool = False, preserve_text: bool =
     textos numéricos pasan a número y un hueco la vuelve decimal. En una tabla
     solo numérica basta una columna decimal para que todas lo sean.
     """
+    from zipfile import is_zipfile
+
     excel_path = Path(path)
     is_legacy = excel_path.suffix.lower() == ".xls" and not is_zipfile(excel_path)
     if is_legacy:

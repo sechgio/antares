@@ -4,6 +4,7 @@ import os
 import sys
 from pathlib import Path
 
+SHARED_TEMPLATE_DIR = "_shared"
 _config_path_cache: dict[str, Path] = {}
 
 

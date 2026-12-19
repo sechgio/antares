@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import csv
 import io
 import json
 from typing import Any
@@ -121,6 +120,8 @@ def history_save_status(params: dict[str, Any]) -> dict[str, int | None]:
 
 
 def history_export(params: dict[str, Any]) -> dict[str, Any]:
+    import csv
+
     core = _core_history()
 
     ids = params.get("ids") or []

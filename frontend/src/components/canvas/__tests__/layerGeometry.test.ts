@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createLayer } from '../constants';
 import { mmToScreenPx } from '../ops/drawHelpers';
 import { layerGeometry } from '../ops/layerGeometry';
 import { buildLayerTransform } from '../ops/layerStyle';
 import {
   applyLayerDomGeometry,
+  applyPlaneDomGeometry,
   applyPlaneDomTransforms,
   prepareGestureDomPlane,
 } from '../ops/imperativeLayerDom';
@@ -66,6 +67,34 @@ describe('layerGeometry contract', () => {
 });
 
 describe('drag/rest parity (imperativeLayerDom)', () => {
+  it('resolves a large group in one pass and picks up children mounted during a gesture', () => {
+    const layers = Array.from({ length: 500 }, (_, i) => createLayer('rect', { id: `l${i}`, parentId: 'group' }));
+    const root = document.createElement('div');
+    const mount = (id: string) => {
+      const node = document.createElement('div');
+      node.dataset.layerId = id;
+      root.appendChild(node);
+      return node;
+    };
+    const original = mount('l2');
+    const duplicate = mount('l2');
+    const one = vi.spyOn(root, 'querySelector');
+    const all = vi.spyOn(root, 'querySelectorAll');
+    const plane = prepareGestureDomPlane(root, layers, ['group']);
+    expect(plane.els[2]).toBe(original);
+    expect(plane.els[499]).toBeNull();
+    expect(all).toHaveBeenCalledTimes(1);
+    const later = mount('l499');
+    applyPlaneDomTransforms(plane, layers);
+    expect(later.style.transform).toContain('translate(');
+    expect(duplicate.style.transform).toBe('');
+    original.remove();
+    applyPlaneDomGeometry(plane, layers);
+    expect(duplicate.style.width).toContain('px');
+    expect(all).toHaveBeenCalledTimes(3);
+    expect(one).not.toHaveBeenCalled();
+  });
+
   it('writes the exact contract transform during drag', () => {
     const layer = createLayer('rect', {
       id: 'geo4',

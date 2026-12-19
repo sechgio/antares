@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 import threading
 import time
 
@@ -231,6 +233,29 @@ def test_cancelled_queued_light_future_releases_slot() -> None:
     finally:
         release.set()
         scheduler.shutdown(wait=True)
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows memory API")
+def test_windows_startup_checks_live_memory_before_loading_psutil() -> None:
+    subprocess.run([sys.executable, "-c", """
+import sys
+from backend.core import scheduler
+assert 'psutil' not in sys.modules
+scheduler._detect_limits()
+available = scheduler._available_bytes()
+assert available is not None and available >= 0
+assert 'psutil' not in sys.modules
+from backend.utils import windows_memory
+windows_memory.available_physical_bytes = lambda: 0
+assert scheduler._detect_limits()[3] == 4
+windows_memory.available_physical_bytes = lambda: 3 * 1024**3
+assert scheduler._detect_limits()[3] >= 16
+def fail():
+    raise OSError("memory query failed")
+windows_memory.available_physical_bytes = fail
+assert scheduler._available_bytes() is not None
+assert 'psutil' in sys.modules
+"""], check=True)
+
 
 def _stub_psutil(monkeypatch, available_bytes: int) -> None:
     class _Mem:

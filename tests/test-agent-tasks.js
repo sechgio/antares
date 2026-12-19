@@ -813,6 +813,7 @@ async function dreamingRoutine() {
   const calls = [];
   const requests = [];
   const taskModels = [];
+  const captures = [];
   const receivedHouseRules = [];
   const replies = [];
   const logLines = [];
@@ -839,7 +840,7 @@ async function dreamingRoutine() {
     if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
     if (method === 'agent_internal_effects') return { dispatches: [] };
     if (method === 'agent_internal_approvals_pending') return { approvals: [] };
-    if (method === 'agent_internal_memory_context') { memoryTexts.push(String(params.text || '')); return { context: '' }; }
+    if (method === 'agent_internal_memory_context') return { context: '' };
     if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
     if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
     if (method === 'agent_internal_activity') return { attention: {} };
@@ -853,6 +854,7 @@ async function dreamingRoutine() {
     }
     if (method === 'agent_internal_memory_capture_input') return { since_ts: 0, memories: [] };
     if (method === 'agent_internal_memory_capture') {
+      captures.push(params);
       assert.ok(Number.isInteger(params.up_to_ts), `up_to_ts debe ser entero: ${params.up_to_ts}`);
       assert.deepEqual(params.facts, [], 'una cita de la respuesta del asistente no autoriza guardar un hecho');
       assert.equal(params.preferences?.[0]?.content, 'Prefiero los informes en PDF');
@@ -973,14 +975,33 @@ async function dreamingRoutine() {
     await tasks._internal.dreamTick(runtime._internal.state(), at(10, 3, 30));
     assert.equal(dreamReads().length, 4, 'desactivarla detiene hasta la lectura del diario');
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
-    replies.push('Conservo la preferencia.', JSON.stringify({
+    replies.push('Conservo la preferencia.', 'JSON incompleto', JSON.stringify({
       facts: [{ title: 'Conservación', content: 'Inventado', evidence: 'Conservo la preferencia.' }],
-      preferences: [{ title: 'Formato', content: 'PDF', evidence: 'Prefiero los informes en PDF' }],
+      preferences: [
+        { title: 'Formato', content: 'PDF', evidence: 'Prefiero los informes en PDF' },
+        { title: 'Pregunta', evidence: 'Prefiero los informes en Word' },
+        { title: 'Negación', evidence: 'uso plantillas verdes' },
+        { title: 'Condición', evidence: 'Si desconoces el dato, dilo sin suponerlo' },
+        { title: 'Recorte', evidence: 'dilo sin suponerlo' },
+      ],
     }));
-    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Prefiero los informes en PDF' });
+    await runtime.handlers.agent_message_send({
+      session_id: session.id,
+      content: '¿Prefiero los informes en Word? No uso plantillas verdes. Prefiero los informes en PDF. ' +
+        '¿Recuerdas el identificador? Si desconoces el dato, dilo sin suponerlo.',
+    });
     await until(async () => !(await runtime.handlers.agent_turn_status({ session_id: session.id })).running);
-    await tasks._internal.captureTick(runtime._internal.state(), Date.now() + 5 * 60 * 1000);
+    const captureAt = Date.now() + 5 * 60 * 1000;
+    await tasks._internal.captureTick(runtime._internal.state(), captureAt);
     assert.deepEqual(taskModels.slice(-2), ['faux-1', 'faux-internal'], 'la captura usa el modelo interno, el turno conserva el suyo');
+    assert.equal(captures.length, 0, 'un fallo no marca la conversación como procesada');
+    await tasks._internal.captureTick(runtime._internal.state(), captureAt + 60_000);
+    assert.equal(captures.length, 0, 'un fallo no repite el gasto cada minuto');
+    await tasks._internal.captureTick(runtime._internal.state(), captureAt + 5 * 60_000);
+    assert.equal(captures.length, 1);
+    assert.deepEqual(captures[0].facts, []);
+    assert.deepEqual(captures[0].preferences.map((entry) => entry.content), ['Prefiero los informes en PDF']);
+    assert.ok(captures[0].preferences[0].message_id);
     console.log('[PASS] Consolidación nocturna de memoria del agente.');
   } finally {
     appLog.logInfo = originalLogInfo;

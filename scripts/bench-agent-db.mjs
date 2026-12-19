@@ -42,6 +42,29 @@ function syntheticDocs() {
   return docs;
 }
 
+async function measureAlternating(dbPath, docs, query) {
+  const recent = docs.slice(-1000);
+  const manual = [];
+  const recall = [];
+  const before = process.memoryUsage.rss();
+  for (let i = 0; i <= SAMPLES; i++) {
+    for (const automatic of [true, false]) {
+      const started = performance.now();
+      const hits = await sessionSearch.searchIndexed(dbPath, query, automatic ? recent : docs, { now: NOW, automatic });
+      const elapsed = performance.now() - started;
+      if (sessionSearch.lastSearchEngine() !== 'index') throw new Error('la alternancia perdió el índice');
+      if (!i) {
+        const expected = sessionSearch.rank(query, automatic ? recent : docs, NOW);
+        if (JSON.stringify(hits) !== JSON.stringify(expected)) throw new Error('la alternancia cambió los resultados');
+        continue;
+      }
+      if (sessionSearch.lastSyncMutations()) throw new Error('la alternancia reescribió un índice caliente');
+      (automatic ? recall : manual).push(elapsed);
+    }
+  }
+  return { manual: summarize(manual), recall: summarize(recall), rss_delta_bytes: process.memoryUsage.rss() - before };
+}
+
 async function measureSearch(dir) {
   const dbPath = path.join(dir, 'session-search.sqlite');
   const docs = syntheticDocs();
@@ -70,6 +93,7 @@ async function measureSearch(dir) {
   }
   return {
     cold_ms: Math.round(coldMs * 100) / 100,
+    alternating: await measureAlternating(dbPath, docs, queries[0]),
     main_block_max_ms: Math.round(mainBlockMs * 100) / 100,
     ...summarize(samples),
   };

@@ -265,7 +265,7 @@ def test_pdf_unreadable_content_cannot_bypass_size_check(catalog_env, monkeypatc
 
     page = Mock()
     page.get_contents.return_value.get_data.side_effect = OSError("read")
-    monkeypatch.setattr(formatos, "PdfReader", lambda stream: Mock(pages=[page]))
+    monkeypatch.setattr("pypdf.PdfReader", lambda stream: Mock(pages=[page]))
     with pytest.raises(ValueError, match="contenido"):
         formatos.add_uploaded_format("n", "a.pdf", _minimal_pdf())
     assert not list(formatos._UPLOADS_DIR.iterdir())

@@ -80,6 +80,9 @@ async function testClaudeCache(latest) {
     const result = await events.result();
     const usage = latest('agent.cache_usage');
     const prefix = latest('agent.cache_prefix');
+    const firstText = latest('agent.first_text');
+    assert(firstText.request_id === usage.request_id && firstText.duration_ms >= usage.first_token_ms &&
+      firstText.duration_ms <= usage.duration_ms, 'el primer texto se mide aparte del primer delta');
     assert(result.stopReason === 'stop' && streamTypes.includes('text_delta') && streamTypes.at(-1) === 'done',
       'el adaptador sigue entregando los eventos y el resultado de Claude');
     assert(JSON.stringify(cacheControl) === JSON.stringify(expected) &&
@@ -219,6 +222,20 @@ async function main() {
       'un cambio de historial causado por poda tiene su propio diagnóstico');
 
     const openai = 'cache-telemetry-session-openai';
+    const responses = 'responses-session';
+    for (const [instructions, input, change] of [
+      ['a', 'hola', 'initial'],
+      ['a', 'adiós', 'history'],
+      ['b', 'adiós', 'system'],
+      ['b', [user('consulta')], 'history'],
+      ['b', [user('consulta'), { type: 'function_call', name: 'leer' }], 'none'],
+      ['b', [user('consulta'), { type: 'function_call_output', output: 'fin' }], 'history'],
+    ]) {
+      await send(api, queue, responses, { instructions, input });
+      const logged = latest('agent.cache_prefix');
+      assert(logged.break === change && logged.system_blocks === 1 &&
+        logged.messages === (Array.isArray(input) ? input.length : 1), 'Responses distingue ' + change);
+    }
     await send(api, queue, openai, { messages: [{ role: 'system', content: 'prompt' }, user('hola')] });
     assert(latest('agent.cache_prefix').break === 'initial' && latest('agent.cache_prefix').system_blocks === 1,
       'un system al frente de messages también cuenta como prefijo');

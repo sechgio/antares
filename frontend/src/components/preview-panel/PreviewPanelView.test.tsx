@@ -58,6 +58,24 @@ function getMappingScrollContainer() {
 }
 
 describe('PreviewPanelView column mapping', () => {
+  it('muestra el selector antes de construir el documento de vista previa', async () => {
+    const { container } = renderView();
+    const selector = container.querySelector('input[accept=".csv,.xlsx,.xls"]');
+    expect(selector).toBeInTheDocument();
+    expect(selector).toBeEnabled();
+    expect(screen.getByText('Seleccionar Excel / CSV')).toBeVisible();
+    expect(screen.getByLabelText('Elegir plantilla')).toBeEnabled();
+    expect(screen.queryByText('Mapeo de Columnas')).toBeNull();
+    expect(screen.queryByText('Imágenes')).toBeNull();
+    expect(screen.queryByText('Seleccionar y Exportar')).toBeNull();
+    expect(screen.queryByTitle('Vista previa de plantilla')).not.toBeInTheDocument();
+    expect(await screen.findByTitle('Vista previa de plantilla')).toBeInTheDocument();
+    expect(screen.getByText('Mapeo de Columnas')).toBeInTheDocument();
+    expect(screen.getByText('Imágenes')).toBeInTheDocument();
+    expect(screen.getByText('Seleccionar y Exportar')).toBeInTheDocument();
+    expect(container.querySelector('input[accept=".csv,.xlsx,.xls"]')).toBe(selector);
+  });
+
   it('carga la plantilla catalogada solicitada desde Agent', async () => {
     sessionStorage.setItem('agent:open:previewPanel', 'report.html');
     const list = vi
@@ -100,8 +118,9 @@ describe('PreviewPanelView column mapping', () => {
     });
   });
 
-  it('keeps the mapping list scroll position after deleting a custom column', () => {
+  it('keeps the mapping list scroll position after deleting a custom column', async () => {
     renderView();
+    await screen.findByText('PERSONALIZADA 2');
 
     const scrollContainer = getMappingScrollContainer();
     fireEvent.scroll(scrollContainer, { target: { scrollTop: 96 } });
@@ -115,7 +134,7 @@ describe('PreviewPanelView column mapping', () => {
   it('keeps focus inside the custom column dialog and closes it with Escape', async () => {
     renderView();
 
-    const trigger = screen.getByRole('button', { name: /Columna Personalizada/i });
+    const trigger = await screen.findByRole('button', { name: /Columna Personalizada/i });
     trigger.focus();
     fireEvent.click(trigger);
 
@@ -144,7 +163,7 @@ describe('PreviewPanelView column mapping', () => {
     });
 
     await waitFor(() => expect(screen.getByText('1 registros cargados')).toBeInTheDocument());
-    fireEvent.click(screen.getByLabelText('Cerrar vista previa'));
+    fireEvent.click(await screen.findByLabelText('Cerrar vista previa'));
 
     fireEvent.click(screen.getByRole('button', { name: /Columna Personalizada/i }));
 

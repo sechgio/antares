@@ -9,8 +9,21 @@ export interface GestureDomPlane {
   els: (HTMLElement | null)[];
 }
 
-function queryLayerEl(root: HTMLElement, id: string): HTMLElement | null {
-  return root.querySelector<HTMLElement>(`[data-layer-id="${id}"]`);
+const BATCH_LOOKUP_THRESHOLD = 128;
+
+function layerLookup(root: HTMLElement, count: number) {
+  let nodes: Map<string, HTMLElement> | undefined;
+  return (id: string) => {
+    if (count < BATCH_LOOKUP_THRESHOLD) return root.querySelector<HTMLElement>(`[data-layer-id="${id}"]`);
+    if (!nodes) {
+      nodes = new Map();
+      for (const el of root.querySelectorAll<HTMLElement>('[data-layer-id]')) {
+        const key = el.dataset.layerId!;
+        if (!nodes.has(key)) nodes.set(key, el);
+      }
+    }
+    return nodes.get(id) ?? null;
+  };
 }
 
 export function prepareGestureDomPlane(
@@ -19,22 +32,23 @@ export function prepareGestureDomPlane(
   ids: string[],
 ): GestureDomPlane {
   const idSet = new Set(expandWithDescendants(layers, ids));
+  const lookup = layerLookup(root, idSet.size);
   const plane: GestureDomPlane = { root, ids: [], indices: [], els: [] };
   for (let i = 0; i < layers.length; i++) {
     const layer = layers[i]!;
     if (!idSet.has(layer.id) || layer.type === 'frame') continue;
     plane.ids.push(layer.id);
     plane.indices.push(i);
-    plane.els.push(queryLayerEl(root, layer.id));
+    plane.els.push(lookup(layer.id));
   }
   return plane;
 }
 
-function resolvePlaneEl(plane: GestureDomPlane, slot: number): HTMLElement | null {
+function resolvePlaneEl(plane: GestureDomPlane, slot: number, lookup: (id: string) => HTMLElement | null): HTMLElement | null {
   const id = plane.ids[slot]!;
   const current = plane.els[slot];
   if (current && current.dataset.layerId === id && plane.root.contains(current)) return current;
-  const el = queryLayerEl(plane.root, id);
+  const el = lookup(id);
   plane.els[slot] = el;
   return el;
 }
@@ -52,10 +66,11 @@ export function applyPlaneDomTransforms(
 ): void {
   const scale = options?.scale ?? 1;
   const willChange = options?.willChange ?? true;
+  const lookup = layerLookup(plane.root, plane.ids.length);
   for (let slot = 0; slot < plane.ids.length; slot++) {
     const layer = planeLayerAt(plane, layers, slot);
     if (!layer) continue;
-    const el = resolvePlaneEl(plane, slot);
+    const el = resolvePlaneEl(plane, slot, lookup);
     if (!el) continue;
     const g = layerGeometry(layer, scale);
     el.style.transform = g.transform;
@@ -71,10 +86,11 @@ export function applyPlaneDomGeometry(
 ): void {
   const scale = options?.scale ?? 1;
   const willChange = options?.willChange ?? true;
+  const lookup = layerLookup(plane.root, plane.ids.length);
   for (let slot = 0; slot < plane.ids.length; slot++) {
     const layer = planeLayerAt(plane, layers, slot);
     if (!layer) continue;
-    const el = resolvePlaneEl(plane, slot);
+    const el = resolvePlaneEl(plane, slot, lookup);
     if (!el) continue;
     const g = layerGeometry(layer, scale);
     el.style.transform = g.transform;

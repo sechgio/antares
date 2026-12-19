@@ -96,7 +96,7 @@ export function useDocumentLifecycle({
 
   const lastSavedHistorySigRef = useRef('');
   const lastSaveRetryAfterMsRef = useRef<number | null>(null);
-  const { beginDeletion, trackDocumentWrite } = useCanvasDocumentWrites();
+  const { beginDeletion, trackDocumentWrite, writeHistoryOnce } = useCanvasDocumentWrites();
 
   const markHistoryPersisted = useCallback(
     (docId: string) => {
@@ -167,13 +167,13 @@ export function useDocumentLifecycle({
     ]);
     try {
       const serialized = await serializeDocumentImages(document);
-      const historyAlreadyPersisted =
-        lastSavedHistorySigRef.current === `${snapshot.documentId}:${snapshot.revision}`;
+      const signature = `${snapshot.documentId}:${snapshot.revision}`;
+      const historyAlreadyPersisted = lastSavedHistorySigRef.current === signature;
       const [saveResult, historyResult] = await Promise.allSettled([
         api.canvasSave(serialized, { slim: true }),
         historyAlreadyPersisted
           ? Promise.resolve(true)
-          : persistHistoryStacks(document.id, past, future)
+          : writeHistoryOnce(signature, () => persistHistoryStacks(document.id, past, future))
               .then(() => true)
               .catch((err) => {
                 warnHistoryPersistFailed(err);
@@ -194,7 +194,7 @@ export function useDocumentLifecycle({
     } finally {
       unpin();
     }
-  }, [captureCurrentSnapshot, history.documentRef, history.future, history.past, isCurrentSnapshot, markHistoryPersisted, persistHistoryStacks, warnHistoryPersistFailed]);
+  }, [captureCurrentSnapshot, history.documentRef, history.future, history.past, isCurrentSnapshot, markHistoryPersisted, persistHistoryStacks, warnHistoryPersistFailed, writeHistoryOnce]);
 
 
   const openDocumentWithHistory = useCallback(
@@ -238,6 +238,7 @@ export function useDocumentLifecycle({
 
   useEffect(() => {
     if (!historyReadyRef.current) return;
+    if (history.isPersisted() && !history.past.length && !history.future.length) return;
     const docId = history.document.id;
     if (!docId) return;
     const sig = `${docId}:${history.revision}`;
@@ -247,7 +248,8 @@ export function useDocumentLifecycle({
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const persist = (attempt: number): void => {
       if (cancelled || lastSavedHistorySigRef.current === sig) return;
-      const pending = trackDocumentWrite(docId, () => persistHistoryStacks(docId, history.past, history.future));
+      const pending = trackDocumentWrite(docId, () =>
+        writeHistoryOnce(sig, () => persistHistoryStacks(docId, history.past, history.future)));
       pending
         ?.then(() => {
           if (cancelled) return;
@@ -257,7 +259,8 @@ export function useDocumentLifecycle({
         .catch((err) => {
           warnHistoryPersistFailed(err);
           if (!cancelled && attempt < HISTORY_PERSIST_MAX_RETRIES) {
-            retryTimer = setTimeout(() => persist(attempt + 1), HISTORY_PERSIST_RETRY_DELAY_MS);
+            const delay = Math.max(HISTORY_PERSIST_RETRY_DELAY_MS, apiRetryAfterMs(err) ?? 0);
+            retryTimer = setTimeout(() => persist(attempt + 1), delay);
           }
         });
     };
@@ -269,6 +272,7 @@ export function useDocumentLifecycle({
     };
   }, [
     history.document.id,
+    history.isPersisted,
     history.documentRef,
     history.past,
     history.future,
@@ -278,6 +282,7 @@ export function useDocumentLifecycle({
     persistHistoryStacks,
     trackDocumentWrite,
     warnHistoryPersistFailed,
+    writeHistoryOnce,
   ]);
 
   const save = useCallback(
@@ -290,7 +295,7 @@ export function useDocumentLifecycle({
 
         const forEditor = applySavedDocumentKeepingImages(document, saved);
         history.replaceDocument(forEditor);
-        history.restoreHistory(past, future);
+        history.restoreHistory(past, future, histPersistOk);
         history.markSaved();
 
         const dismissed = dismissedRemoteAtRef.current;
@@ -321,7 +326,7 @@ export function useDocumentLifecycle({
       if (!id || id === history.document.id) return;
       await withDocSwitchLock(async () => {
         try {
-          if (!(await saveCurrentDocument()).current) {
+          if (!history.isPersisted() && !(await saveCurrentDocument()).current) {
             setStatus('Se hicieron cambios mientras se guardaba. Repite la acción para cambiar de documento.');
             return;
           }
@@ -357,7 +362,7 @@ export function useDocumentLifecycle({
     async (mutate?: (doc: CanvasDocument) => CanvasDocument) => {
       await withDocSwitchLock(async () => {
         try {
-          if (!(await saveCurrentDocument()).current) {
+          if (!history.isPersisted() && !(await saveCurrentDocument()).current) {
             setStatus('Se hicieron cambios mientras se guardaba. Repite la acción para crear un documento.');
             return;
           }
@@ -370,7 +375,7 @@ export function useDocumentLifecycle({
             setStatus('Se hicieron cambios mientras se creaba. Repite la acción para crear un documento.');
             return;
           }
-          history.replaceDocument(hydrated);
+          history.replaceDocument(hydrated, Boolean(mutate));
           setSelectedIds([]);
           setPageIndex(0);
           resetViewportPan();
@@ -399,7 +404,7 @@ export function useDocumentLifecycle({
     async () => {
       await withDocSwitchLock(async () => {
         try {
-          if (!(await saveCurrentDocument()).current) {
+          if (!history.isPersisted() && !(await saveCurrentDocument()).current) {
             setStatus('Se hicieron cambios mientras se guardaba. Repite la acción para duplicar el documento.');
             return;
           }

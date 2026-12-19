@@ -340,6 +340,47 @@ async function withTurnClock(run) {
   }
 }
 
+async function testAutomaticTools() {
+  const { fauxAssistantMessage } = await import('@earendil-works/pi-ai');
+  const { bridge } = makeBridge();
+  const { shared } = runtime._internal;
+  const previous = shared.nativeTools;
+  shared.nativeTools = {
+    nativeToolSpecs: () => ['web_read', 'web_open', 'web_click'].map((name) => ({
+      name, module: 'computer', kind: 'native', description: name, gated: true,
+      inputSchema: { type: 'object', properties: {} },
+    })),
+  };
+  try {
+    await openFaux(Array.from({ length: 4 }, () => fauxAssistantMessage('Listo')), bridge);
+    const h = runtime.handlers;
+    const { session } = await h.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const session_id = session.id;
+    const web = async (id) => (await h.agent_tools_list({ session_id: id })).tools
+      .filter((tool) => tool.enabled && tool.name.startsWith('web_')).map((tool) => tool.name).sort();
+    const ask = async (id) => {
+      await h.agent_message_send({ session_id: id, content: 'Comprueba si están web_open y web_read' });
+      assert(await waitIdle(id), 'la consulta del catálogo termina sin ejecutar el navegador');
+      return web(id);
+    };
+    deepStrictEqual(await web(session_id), []);
+    deepStrictEqual(await ask(session_id), ['web_open', 'web_read']);
+    await h.agent_tools_set({ session_id, names: ['tools_load'] });
+    deepStrictEqual(await ask(session_id), []);
+    await h.agent_tools_set({ session_id, names: null });
+    deepStrictEqual(await web(session_id), []);
+    deepStrictEqual(await ask(session_id), ['web_open', 'web_read']);
+    const { profile } = await h.agent_profile_save({ name: 'Lectura', instructions: 'Lee', tools: ['tools_load'] });
+    const fixed = await h.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
+    deepStrictEqual(await ask(fixed.session.id), []);
+    await h.agent_session_delete({ id: session_id });
+    assert(!runtime._internal.state().automaticTools.has(session_id), 'borrar el chat limpia su selección automática');
+  } finally {
+    await runtime.shutdown();
+    shared.nativeTools = previous;
+  }
+}
+
 async function testStalledRead() {
   const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
   const { bridge } = makeBridge();
@@ -579,6 +620,7 @@ async function testFileOutputEvidence() {
 }
 
 async function main() {
+  await testAutomaticTools();
   await testStalledRead();
   await testSheetRoute();
   await testFileOutputEvidence();
@@ -2102,6 +2144,8 @@ async function main() {
     };
     await openFaux(
       [
+        fauxAssistantMessage([fauxToolCall('tools_load', { names: ['cua_click', 'desktop_type', 'cua_window_state'] })],
+          { stopReason: 'toolUse' }),
         fauxAssistantMessage([fauxToolCall('cua_click', { window_id: 'w1a2b', element_id: 'e3' })], {
           stopReason: 'toolUse',
         }),
@@ -2195,6 +2239,7 @@ async function main() {
           { stopReason: 'toolUse' },
         ),
         fauxAssistantMessage('Encargo programado'),
+        fauxAssistantMessage([fauxToolCall('tools_load', { names: ['cua_click', 'desktop_click'] })], { stopReason: 'toolUse' }),
         fauxAssistantMessage([fauxToolCall('desktop_click', { x: 10, y: 10 })], { stopReason: 'toolUse' }),
         ...clicks,
         fauxAssistantMessage('Encargo desatendido terminado'),
@@ -6471,6 +6516,7 @@ async function main() {
           ],
           { stopReason: 'toolUse' },
         ),
+        fauxAssistantMessage([fauxToolCall('tools_load', { names: ['web_screenshot', 'desktop_peek'] })], { stopReason: 'toolUse' }),
         fauxAssistantMessage([fauxToolCall('web_screenshot', {}), fauxToolCall('web_screenshot', { outside: true }), fauxToolCall('desktop_peek', {})], {
           stopReason: 'toolUse',
         }),
@@ -6519,6 +6565,7 @@ async function main() {
       fauxAssistantMessage('visto'),
     ]);
     const { session: plain } = await runtime.handlers.agent_session_create({ provider: 'texto', model: 'solo-texto' });
+    await runtime.handlers.agent_tools_set({ session_id: plain.id, names: ['web_screenshot'] });
     await runtime.handlers.agent_message_send({ session_id: plain.id, content: 'mira la pantalla' });
     assert(await waitIdle(plain.id), 'el turno del modelo sin visión termina');
     const plainMap = await runtime._internal.state().harness.snapshot(runtime._internal.state().SessionsDoc, context);
@@ -7448,6 +7495,7 @@ async function main() {
         clickBridge,
       );
       const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+      await runtime.handlers.agent_tools_set({ session_id: session.id, names: ['web_click'] });
       await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
       await runtime.handlers.agent_message_send({ session_id: session.id, content: 'avanza' });
       assert(await waitIdle(session.id), 'el turno con clics que avanzan termina');
@@ -7838,14 +7886,14 @@ async function main() {
         entries: async (query, limit, cursor, entryContext) => {
           if (cursor) {
             queuedEventRanBeforeNextPage = queuedEventRan;
-            return { items: [], nextCursor: undefined };
+            return { items: [], next: undefined };
           }
           const page = await conv.entries(query, limit, cursor, entryContext);
           setImmediate(() => {
             queuedEventRan = true;
           });
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
-          return { ...page, nextCursor: 'test-next-page' };
+          return { ...page, next: 'test-next-page' };
         },
       };
     };
@@ -7856,6 +7904,40 @@ async function main() {
     } finally {
       harness.conversation = conversation;
     }
+    const real = await harness.conversation(sourceConversation, context);
+    const { allEntries } = require('../electron/agent-projection');
+    let count = (await allEntries(real)).length;
+    for (const size of [499, 500, 501, 2000, 2001]) {
+      await harness.commit(async (tx) => {
+        for (let i = count; i < size; i++) {
+          await tx.appendEntry(real.id, {
+            kind: 'pi.user', model: [{ role: 'user', content: 'Otra entrada ' + i, timestamp: Date.now() }],
+          });
+        }
+      }, context);
+      count = size;
+      const older = await searchSessions({ query: 'Boreal' }, session.id, context);
+      if (size <= 2000) deepStrictEqual(older, found);
+      else assert(older.truncated, 'la búsqueda manual informa el corte de cuatro páginas');
+      assert((await allEntries(real)).length === size, 'la proyección recupera ' + size + ' entradas reales de Pi');
+    }
+    const recent = await searchSessions({ query: 'Boreal' }, session.id, context, true);
+    assert(recent.truncated && !recent.matches.length, 'el recuerdo automático informa el corte de 100 entradas');
+    const { passiveMention, PASSIVE_MENTION } = require('../electron/agent-handoff');
+    assert(!(await passiveMention(source.id)), 'un mensaje común no es una mención pasiva');
+    await harness.commit(async (tx) => {
+      const text = runtime._internal.shared.CONTEXT_MARKER + '\n' + PASSIVE_MENTION;
+      await tx.appendEntry(real.id, { kind: 'pi.user', model: [{ role: 'user', content: [{ type: 'text', text }] }] });
+      for (let i = 0; i < 60; i++) {
+        await tx.appendEntry(real.id, { kind: 'pi.assistant', model: [{ role: 'assistant', content: [] }] });
+      }
+    }, context);
+    assert(await passiveMention(source.id), 'encuentra la mención pasiva anterior a las últimas 60 entradas');
+    await runtime.shutdown();
+    await runtime.open(options);
+    assert(await passiveMention(source.id), 'la mención paginada sobrevive al reinicio');
+    const reopened = await searchSessions({ query: 'Boreal' }, session.id, context);
+    assert(reopened.truncated && !reopened.matches.length, 'al reabrir se mantiene el límite sin traer datos viejos');
     await runtime.shutdown();
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -7978,6 +8060,9 @@ async function main() {
     };
     await openFaux(
       [
+        ...(name === 'desktop_observe'
+          ? [fauxAssistantMessage([fauxToolCall('tools_load', { names: [name] })], { stopReason: 'toolUse' })]
+          : []),
         ...Array.from({ length: 4 }, () => fauxAssistantMessage([fauxToolCall(name, {})], { stopReason: 'toolUse' })),
         fauxAssistantMessage('Terminado'),
       ],

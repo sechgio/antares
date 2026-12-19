@@ -300,11 +300,7 @@ def _submit_handler(handler, params, msg_id, method_name) -> Future | None:
                 doc = None if "expected_updated_at" in request_params else request_params.get("document")
                 _check_memory_pressure_or_spill(doc if isinstance(doc, dict) else None, context="canvas_save")
             else:
-                _check_history_memory_pressure(
-                    str(request_params.get("id", "")),
-                    request_params.get("past"),
-                    request_params.get("future"),
-                )
+                _check_history_memory_pressure(request_params)
         except MemoryPressureError as mp:
             logger.warning(
                 "Rejecting %s pre-queue due to memory_pressure: %s metrics=%s",

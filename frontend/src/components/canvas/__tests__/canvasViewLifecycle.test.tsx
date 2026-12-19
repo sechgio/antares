@@ -496,6 +496,7 @@ describe('CanvasView lifecycle', () => {
       return { document: doc };
     });
 
+    fireEvent.click(screen.getByLabelText('Añadir página'));
     const fileSelect = screen.getByLabelText('Archivo abierto');
     fireEvent.change(fileSelect, { target: { value: docB.id } });
 
@@ -509,6 +510,7 @@ describe('CanvasView lifecycle', () => {
 
   it('save-on-switch: canvasSave before canvasCreate on Nuevo', async () => {
     await renderReady();
+    fireEvent.click(screen.getByLabelText('Añadir página'));
     vi.mocked(api.canvasSave).mockClear();
     vi.mocked(api.canvasCreate).mockClear();
 

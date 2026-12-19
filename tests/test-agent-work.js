@@ -385,6 +385,7 @@ async function main() {
       assert.ok(context?.includes(content), 'el proveedor recibió el turno solicitado');
       return context;
     };
+    await send(chatA.id, 'Detalle de la hoja anterior. '.repeat(320).trim());
     const originalCondition = 'No toques el original';
     const amended = await send(chatA.id, originalCondition);
     const protectedItem = (await work.act('work_item', { action: 'show', id: assignment.id }, chatA.id)).item;

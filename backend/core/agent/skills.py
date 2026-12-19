@@ -10,6 +10,7 @@ import ntpath
 import os
 import re
 import time
+from collections.abc import Collection
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -246,10 +247,14 @@ def _write_review(library: Path, review_id: str, record: JsonObject) -> None:
     atomic_write_json(target, record)
 
 
+def _skill_snapshot(skill: _Skill) -> JsonObject:
+    main_text = skill.content if skill.id.startswith("profile:") else None
+    return _snapshot_tree(skill.path.parent, main_text)
+
+
 def _review_state(skill: _Skill, library: Path) -> JsonObject:
     review_id = _skill_id(skill.path)
-    main_text = skill.content if skill.id.startswith("profile:") else None
-    snapshot = _snapshot_tree(skill.path.parent, main_text)
+    snapshot = _skill_snapshot(skill)
     record = _read_review(library, review_id)
     approved = isinstance(record, dict) and record.get("hash") == snapshot["hash"]
     return {"id": review_id, "snapshot": snapshot, "record": record, "approved": approved}
@@ -275,19 +280,20 @@ def _management_skills(library: Path, grants: dict[str, JsonObject]) -> tuple[li
     merged: dict[str, _Skill] = {}
     warnings: list[str] = []
     truncated = False
-    scans = [_catalog({}, library, library, (level,)) for level in levels]
-    scans.append(_catalog(grants, library, library, levels))
-    for catalog, scan_warnings, scan_truncated in scans:
+    scans: list[tuple[dict[str, JsonObject], tuple[Path, ...]]] = [({}, (level,)) for level in levels]
+    scans.append((grants, levels))
+    for permissions, roots in scans:
+        catalog, scan_warnings, scan_truncated = _catalog(permissions, library, library, roots, known=merged)
         truncated |= scan_truncated
         warnings.extend(scan_warnings)
         for skill in catalog:
-            merged.setdefault(str(skill.path), skill)
+            merged[str(skill.path)] = skill
     return sorted(merged.values(), key=lambda skill: (skill.name, str(skill.path))), list(dict.fromkeys(warnings)), truncated
 
 
 def management_catalog(library: Path, grants: dict[str, JsonObject]) -> JsonObject:
     catalog, warnings, truncated = _management_skills(library, grants)
-    entries = [{**_public_entry(skill, library), "location": str(skill.path)} for skill in catalog]
+    entries = [{**_public_entry(skill, _listed_review(skill, library)), "location": str(skill.path)} for skill in catalog]
     return {"skills": entries, "library": str(library), "warnings": warnings, "truncated": truncated}
 
 
@@ -505,10 +511,10 @@ def _candidates(grants: dict[str, JsonObject], workspace: Path, library: Path,
 
 
 def _catalog(grants: dict[str, JsonObject], workspace: Path, library: Path,
-             levels: tuple[Path, ...] = ()) -> tuple[list[_Skill], list[str], bool]:
+             levels: tuple[Path, ...] = (), *, known: Collection[str] = ()) -> tuple[list[_Skill], list[str], bool]:
     candidates, warnings, truncated = _candidates(grants, workspace, library, levels)
     found = []
-    for candidate in candidates:
+    for candidate in itertools.filterfalse(lambda path: str(path) in known, candidates):
         try:
             found.append(_skill(candidate, grants, workspace, library, levels))
         except (OSError, ValueError) as error:
@@ -518,7 +524,14 @@ def _catalog(grants: dict[str, JsonObject], workspace: Path, library: Path,
     return sorted(found, key=lambda skill: (skill.name, str(skill.path))), warnings, truncated
 
 
-def _public_entry(skill: _Skill, library: Path | None = None) -> JsonObject:
+def _listed_review(skill: _Skill, library: Path) -> JsonObject:
+    review_id = _skill_id(skill.path)
+    record = _read_review(library, review_id)
+    approved = record is not None and record["hash"] == _skill_snapshot(skill)["hash"]
+    return {"id": review_id, "approved": approved}
+
+
+def _public_entry(skill: _Skill, state: JsonObject) -> JsonObject:
     entry: JsonObject = {"id": skill.id, "name": skill.name, "description": skill.description}
     if skill.version:
         entry["version"] = skill.version
@@ -528,17 +541,15 @@ def _public_entry(skill: _Skill, library: Path | None = None) -> JsonObject:
         entry["requires_modules"] = list(skill.requires_modules)
     if skill.author:
         entry["author"] = skill.author
-    if library is not None:
-        state = _review_state(skill, library)
-        entry["review_id"] = state["id"]
-        entry["review_status"] = "approved" if state["approved"] else "pending"
+    entry["review_id"] = state["id"]
+    entry["review_status"] = "approved" if state["approved"] else "pending"
     return entry
 
 
 def library_catalog(library: Path) -> JsonObject:
     levels = tuple(dict.fromkeys((library, *_levels(None))))
     catalog, warnings, truncated = _catalog({}, library, library, levels)
-    return {"skills": [_public_entry(skill, library) for skill in catalog],
+    return {"skills": [_public_entry(skill, _listed_review(skill, library)) for skill in catalog],
             "library": str(library), "warnings": warnings, "truncated": truncated}
 
 
@@ -591,7 +602,7 @@ def _review_candidate(skill_id: object, grants: dict[str, JsonObject], library: 
 def review_detail(skill_id: object, grants: dict[str, JsonObject], library: Path) -> JsonObject:
     skill = _review_candidate(skill_id, grants, library)
     state = _review_state(skill, library)
-    return {"skill": _public_entry(skill, library), "hash": state["snapshot"]["hash"],
+    return {"skill": _public_entry(skill, state), "hash": state["snapshot"]["hash"],
             "pending": not state["approved"], "files": _review_diffs(state["record"], state["snapshot"])}
 
 
@@ -613,7 +624,7 @@ def approve(skill_id: object, expected_hash: object, grants: dict[str, JsonObjec
     record = {"version": 1, "hash": snapshot["hash"], "entries": snapshot["entries"],
               "files": snapshot["files"], "approved_at": int(time.time() * 1000)}
     _write_review(library, state["id"], record)
-    return {"skill": _public_entry(skill, library), "approved": True}
+    return {"skill": _public_entry(skill, _review_state(skill, library)), "approved": True}
 
 
 def resolve(skill_id: object, grants: dict[str, JsonObject], workspace: Path, library: Path,
@@ -675,7 +686,7 @@ def run(name: str, params: JsonObject, grants: dict[str, JsonObject], workspace:
             if all(fold(word) in fold(f"{candidate_skill.name} {candidate_skill.description}") for word in words):
                 matches.append(candidate_skill)
         return computer_files.fit({
-            "skills": [{**_public_entry(skill, library),
+            "skills": [{**_public_entry(skill, _review_state(skill, library)),
                         "description": (computer_files.utf16_slice(skill.description, 0, 240)
                                         if skill.id.startswith("profile:") else skill.description[:240]), "location": str(skill.path),
                         "provenance": "profile" if skill.id.startswith("profile:")

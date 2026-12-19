@@ -17,6 +17,27 @@ function renderTitleBar() {
 }
 
 describe('TitleBar', () => {
+  it('permite usar los controles de ventana mientras espera para cargar los complementos', async () => {
+    let paint!: () => void;
+    vi.stubGlobal('PerformanceObserver', class {
+      static supportedEntryTypes = ['paint'];
+      constructor(callback: (entries: { getEntries: () => { name: string }[] }) => void) {
+        paint = () => callback({ getEntries: () => [{ name: 'first-contentful-paint' }] });
+      }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      renderTitleBar();
+      expect(screen.getByRole('button', { name: 'Minimizar' })).toBeEnabled();
+      expect(screen.queryByTestId('titlebar-plugins')).toBeNull();
+      act(() => paint());
+      expect(await screen.findByTestId('titlebar-plugins')).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('updates when each plugin is enabled or disabled without changing hook order', async () => {
     renderTitleBar();
     await screen.findByTestId('titlebar-plugins');

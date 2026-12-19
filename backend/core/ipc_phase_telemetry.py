@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import random
+import sys
 import threading
 import time
 from typing import Any
@@ -49,18 +50,31 @@ def _key(msg_id: str | int) -> str:
     return str(msg_id)
 
 
+def _read_rss_bytes() -> int:
+    global _PROCESS
+    if sys.platform == "win32" and "psutil" not in sys.modules:
+        try:
+            from backend.utils.windows_memory import process_rss_bytes
+
+            return process_rss_bytes()
+        except (ImportError, OSError, AttributeError):
+            logger.warning("No se pudo consultar la memoria del proceso en Windows. Se usará psutil.")
+    if _PROCESS is None:
+        import psutil
+
+        _PROCESS = psutil.Process()
+    return int(_PROCESS.memory_info().rss)
+
+
 def _rss_bytes() -> int | None:
-    global _PROCESS, _PROCESS_FAILED
+    global _PROCESS_FAILED
     if _PROCESS_FAILED:
         return None
     try:
-        if _PROCESS is None:
-            import psutil
-
-            _PROCESS = psutil.Process()
-        return int(_PROCESS.memory_info().rss)
+        return _read_rss_bytes()
     except Exception:
         _PROCESS_FAILED = True
+        logger.warning("No se pudo medir la memoria del proceso para la telemetría IPC.")
         return None
 
 
