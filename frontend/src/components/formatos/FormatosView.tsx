@@ -758,11 +758,11 @@ export default function FormatosView() {
           <div className="flex min-w-0 flex-wrap items-center gap-1.5 whitespace-nowrap sm:shrink-0 sm:flex-nowrap sm:gap-3">
             <div
               data-testid="formatos-context-title"
-              className="flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-2.5 py-1 sm:order-last bg-[var(--bg-elevated)]"
+              className="flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-1.5 py-1 sm:order-last sm:px-2.5 bg-[var(--bg-elevated)]"
               style={{ fontFamily: 'var(--app-code-font)' }}
             >
-              <FileText size={12} className="text-[var(--text-muted)]" />
-              <span className="text-2xs font-semibold tracking-eyebrow uppercase text-[var(--text-secondary)]">
+              <FileText size={12} className="hidden text-[var(--text-muted)] sm:block" />
+              <span className="hidden text-2xs font-semibold tracking-eyebrow uppercase text-[var(--text-secondary)] sm:inline">
                 FORMATOS PDF
               </span>
               <div
