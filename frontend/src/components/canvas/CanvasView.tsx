@@ -181,6 +181,22 @@ function subscribeCompactCanvas(onChange: () => void) {
   return () => query?.removeEventListener('change', onChange);
 }
 
+function canvasPanelVisibility(
+  compact: boolean,
+  panel: 'left' | 'right' | null,
+  desktopLeftOpen: boolean,
+  desktopRightOpen: boolean,
+) {
+  return {
+    leftPanelOpen: compact ? panel === 'left' : desktopLeftOpen,
+    rightPanelOpen: compact ? panel === 'right' : desktopRightOpen,
+  };
+}
+
+function panelResize<T>(locked: boolean, compact: boolean, resize: T) {
+  return locked || compact ? undefined : resize;
+}
+
 export default function CanvasView({ active = true }: { active?: boolean }) {
   const history = useCanvasHistory(createEmptyDocument('Sin título'));
   const {
@@ -206,8 +222,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
   const [desktopRightOpen, setRightPanelOpen] = useState(() => readBoolLS(PANEL_CHROME_KEYS.right, true));
   const compactCanvas = useSyncExternalStore(subscribeCompactCanvas, compactCanvasSnapshot, desktopCanvasSnapshot);
   const [compactPanel, setCompactPanel] = useState<'left' | 'right' | null>(null);
-  const leftPanelOpen = compactCanvas ? compactPanel === 'left' : desktopLeftOpen;
-  const rightPanelOpen = compactCanvas ? compactPanel === 'right' : desktopRightOpen;
+  const { leftPanelOpen, rightPanelOpen } = canvasPanelVisibility(compactCanvas, compactPanel, desktopLeftOpen, desktopRightOpen);
   const [uiLocked, setUiLocked] = useState(() => readBoolLS(PANEL_CHROME_KEYS.lock, false));
   const [toolbarPosition, setToolbarPosition] = useState<CanvasToolbarPosition>(() =>
     readToolbarPosition(PANEL_CHROME_KEYS.toolbar, 'top'),
@@ -1527,7 +1542,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
           <LeftSidebar
             open={leftPanelOpen}
             width={leftPanelWidth}
-            onWidthChange={uiLocked || compactCanvas ? undefined : setLeftPanelWidth}
+            onWidthChange={panelResize(uiLocked, compactCanvas, setLeftPanelWidth)}
             onHidePanel={toggleLeftPanel}
             hidePanelDisabled={uiLocked}
             documentName={history.document.name}

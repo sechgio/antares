@@ -68,6 +68,22 @@ function useTaskCounts(tasks: Tarea[]) {
 
 type CreateModal = 'espacio' | 'proyecto' | null;
 
+function sidebarDisplay(open: boolean) {
+  return open ? 'flex' : 'hidden';
+}
+
+function EspaciosSidebarBackdrop({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  return visible ? (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label="Cerrar navegación de Espacios"
+      className="absolute inset-0 z-40 bg-black/40 sm:hidden"
+      onClick={onClose}
+    />
+  ) : null;
+}
+
 export default function EspaciosApp({ active }: { active?: boolean }) {
   const { user } = useAuth();
   const { confirm } = useDialog();
@@ -781,15 +797,7 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
 
   return (
     <div className="relative flex h-full min-h-0 overflow-hidden bg-[var(--bg-base)]">
-      {compactSidebarOpen && (
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label="Cerrar navegación de Espacios"
-          className="absolute inset-0 z-40 bg-black/40 sm:hidden"
-          onClick={closeCompactSidebar}
-        />
-      )}
+      <EspaciosSidebarBackdrop visible={compactSidebarOpen} onClose={closeCompactSidebar} />
       <div
         id="espacios-sidebar"
         onKeyDown={(event) => {
@@ -798,7 +806,7 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
             closeCompactSidebar();
           }
         }}
-        className={`absolute inset-y-0 left-0 z-50 h-full min-h-0 max-w-[calc(100%_-_44px)] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-elevated)] sm:relative sm:z-auto sm:flex sm:max-w-none ${compactSidebarOpen ? 'flex' : 'hidden'}`}
+        className={`absolute inset-y-0 left-0 z-50 h-full min-h-0 max-w-[calc(100%_-_44px)] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-elevated)] sm:relative sm:z-auto sm:flex sm:max-w-none ${sidebarDisplay(compactSidebarOpen)}`}
         style={{ width: sidebarWidth }}
       >
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">

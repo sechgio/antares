@@ -35,12 +35,26 @@ export function diffDaysIso(from: string, to: string): number {
   return Math.round((b - a) / 86_400_000);
 }
 
-export function resolveTaskRange(tarea: Tarea): { start: string; end: string } {
-  const created = toLocalDateString(new Date(tarea.created_at));
-  const start = tarea.start_date ?? tarea.due_date ?? created;
-  let end = tarea.due_date ?? tarea.start_date ?? created;
-  if (end < start) end = start;
-  return { start, end };
+function validGanttDate(value: string | null | undefined): string | null {
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) && toLocalDateString(parseLocalDate(value)) === value
+    ? value
+    : null;
+}
+
+function validCreatedDate(value: string, fallback: string): string {
+  return validGanttDate(toLocalDateString(new Date(value))) ?? fallback;
+}
+
+function orderedTaskRange(start: string, end: string) {
+  return { start, end: end < start ? start : end };
+}
+
+export function resolveTaskRange(tarea: Tarea, today = localTodayString()): { start: string; end: string } {
+  const created = validCreatedDate(tarea.created_at, today);
+  const taskStart = validGanttDate(tarea.start_date);
+  const taskEnd = validGanttDate(tarea.due_date);
+  const start = taskStart ?? taskEnd ?? created;
+  return orderedTaskRange(start, taskEnd ?? taskStart ?? created);
 }
 
 export function isTaskOverdue(
@@ -89,7 +103,7 @@ export function buildGanttBars(
   columns: BoardColumn[] = [],
 ): GanttBar[] {
   const ranges = tareas.map((tarea) => {
-    const { start, end } = resolveTaskRange(tarea);
+    const { start, end } = resolveTaskRange(tarea, today);
     return {
       tarea,
       start,
