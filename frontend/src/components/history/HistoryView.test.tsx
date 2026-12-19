@@ -60,6 +60,101 @@ describe('HistoryView', () => {
     expect(await screen.findByText('JPEG-53')).toBeInTheDocument();
   });
 
+  it('finds a stored filename on an unloaded page by date, module and unaccented filename', async () => {
+    const target = {
+      ...makeRun(51),
+      run_type: 'sellador',
+      timestamp: new Date(2026, 0, 2, 8).toISOString(),
+      files_json: JSON.stringify(['C:\\Informes\\Áctas especiales.pdf']),
+    };
+    const rows = [...Array.from({ length: 50 }, (_, index) => makeRun(index + 1)), target];
+    const invoke = vi.spyOn(window.electronAPI!, 'invoke').mockImplementation(async (method, params) => {
+      if (method !== 'history_list') return {};
+      const offset = Number(params?.offset);
+      return { runs: rows.slice(offset, offset + Number(params?.limit)) };
+    });
+    renderHistoryView();
+    await screen.findByText('JPEG-1');
+    fireEvent.change(screen.getByRole('textbox', { name: /buscar en historial/i }), {
+      target: { value: 'actas especiales.pdf sellador 02/01/2026' },
+    });
+
+    expect(await screen.findByText('#51')).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith('history_list', { limit: 51, offset: 50 });
+    expect(screen.queryByText('#1')).not.toBeInTheDocument();
+  });
+
+  it('finds stored output metadata without indexing arbitrary settings', async () => {
+    const rows = [{
+      ...makeRun(1),
+      options_json: JSON.stringify({ output_path: 'C:/Reportes/vista final.pdf', unrelated_setting: 'no-indizar' }),
+    }];
+    vi.spyOn(window.electronAPI!, 'invoke').mockImplementation(async (method) => {
+      return method === 'history_list' ? { runs: rows } : {};
+    });
+    renderHistoryView();
+    await screen.findByText('JPEG-1');
+
+    const input = screen.getByRole('textbox', { name: /buscar en historial/i });
+    fireEvent.change(input, { target: { value: 'vista final.pdf' } });
+    expect(await screen.findByText('#1')).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: 'no-indizar' } });
+    expect(await screen.findByText('No se encontraron ejecuciones')).toBeInTheDocument();
+    expect(screen.queryByText('#1')).not.toBeInTheDocument();
+  });
+
+  it('keeps partial results visible and retries after a page read fails', async () => {
+    const firstPage = Array.from({ length: 51 }, (_, index) => makeRun(index + 1));
+    let fail = true;
+    vi.spyOn(window.electronAPI!, 'invoke').mockImplementation(async (method, params) => {
+      if (method !== 'history_list') return {};
+      if (params?.offset === 50) {
+        if (fail) throw new Error('DB unavailable');
+        return { runs: [makeRun(51), makeRun(52)] };
+      }
+      return { runs: firstPage };
+    });
+    renderHistoryView();
+    await screen.findByText('JPEG-1');
+    fireEvent.change(screen.getByRole('textbox', { name: /buscar en historial/i }), {
+      target: { value: 'foto-' },
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo completar la búsqueda');
+    expect(screen.getByText('#1')).toBeInTheDocument();
+    expect(screen.queryByText('No se encontraron ejecuciones')).not.toBeInTheDocument();
+
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    const next = await screen.findByRole('button', { name: 'Siguiente' });
+    fireEvent.click(next);
+    expect(screen.getByText('#52')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('discards an old page when the query is cleared', async () => {
+    const rows = Array.from({ length: 51 }, (_, index) => makeRun(index + 1));
+    let release!: (page: { runs: HistoryRun[] }) => void;
+    const delayedPage = new Promise<{ runs: HistoryRun[] }>((resolve) => { release = resolve; });
+    const invoke = vi.spyOn(window.electronAPI!, 'invoke').mockImplementation(async (method, params) => {
+      if (method !== 'history_list') return {};
+      return params?.offset === 50 ? delayedPage : { runs: rows };
+    });
+    renderHistoryView();
+    await screen.findByText('JPEG-1');
+
+    const input = screen.getByRole('textbox', { name: /buscar en historial/i });
+    fireEvent.change(input, { target: { value: 'foto-51.jpg' } });
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('history_list', { limit: 51, offset: 50 }));
+    fireEvent.change(input, { target: { value: '' } });
+    release({ runs: [makeRun(51)] });
+
+    expect(screen.getByText('JPEG-1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cargar más' })).toBeInTheDocument();
+    expect(screen.queryByText('#51')).not.toBeInTheDocument();
+  });
+
   it('shows a bulk bar with delete button when rows are selected', async () => {
     const rows = [makeRun(1), makeRun(2)];
     const electronApi = window.electronAPI!;

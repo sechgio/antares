@@ -19,11 +19,9 @@ import RunDetail from './RunDetail';
 import { dispatchHistoryReexecute } from './historyEvents';
 
 import { getTypeFilters, type RunTypeId } from './runTypes';
+import { HISTORY_PAGE_SIZE, useHistorySearch } from './useHistorySearch';
 import Button from '@/components/ui/Button';
 
-
-
-const HISTORY_PAGE_SIZE = 50;
 
 
 
@@ -40,6 +38,7 @@ export default function HistoryView() {
   const [selected, setSelected] = useState<HistoryRun | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchRevision, setSearchRevision] = useState(0);
 
   const [activeType, setActiveType] = useState<RunTypeId | 'all'>('all');
 
@@ -60,6 +59,8 @@ export default function HistoryView() {
   const reqId = useRef(0);
 
   const typeFilters = useMemo(() => getTypeFilters(t), [t]);
+  const search = useHistorySearch(searchQuery.trim(), activeType, searchRevision, t);
+  const filteredRuns = search?.rows ?? runs;
 
 
 
@@ -98,7 +99,7 @@ export default function HistoryView() {
 
 
   const refresh = useCallback(() => {
-
+    setSearchRevision((value) => value + 1);
     void loadPage(true);
 
   }, [loadPage]);
@@ -111,26 +112,6 @@ export default function HistoryView() {
 
     void loadPage(true);
   }, [activeType]);
-
-
-
-  const filteredRuns = useMemo(() => {
-
-    if (!searchQuery.trim()) return runs;
-
-    const q = searchQuery.toLowerCase();
-
-    return runs.filter((r) =>
-
-      r.formato.toLowerCase().includes(q) ||
-
-      r.patron.toLowerCase().includes(q) ||
-
-      new Date(r.timestamp).toLocaleString().toLowerCase().includes(q)
-
-    );
-
-  }, [runs, searchQuery]);
 
 
 
@@ -274,6 +255,7 @@ export default function HistoryView() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label={t('history.search.placeholder')}
             placeholder={t('history.search.placeholder')}
             className="h-8 w-full rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
           />
@@ -371,22 +353,44 @@ export default function HistoryView() {
 
       <div className="mt-3 flex min-h-0 flex-1 gap-4">
         <div className="flex w-[300px] shrink-0 flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          {search?.phase === 'partial' && (
+            <div role="alert" className="border-b border-[var(--border-subtle)] p-2 text-xs text-[var(--accent-red)]">
+              {t('history.search.partial')}
+              <Button variant="none" size="none" className="ml-2 underline" onClick={() => setSearchRevision((value) => value + 1)}>
+                {t('history.search.retry')}
+              </Button>
+            </div>
+          )}
+          {search?.phase === 'searching' && (
+            <p role="status" className="px-3 py-2 text-xs text-[var(--text-muted)]">{t('history.search.scanning')}</p>
+          )}
           <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar">
-            {loadedOnce || runs.length > 0 ? (
-              <RunList
-                runs={filteredRuns}
-                selected={selected}
-                onSelect={setSelected}
-                selectedIds={selectedIds}
-                onToggleSelect={toggleSelected}
-              />
+            {search ? (
+              search.rows.length ? (
+                <RunList runs={search.rows} selected={selected} onSelect={setSelected} selectedIds={selectedIds} onToggleSelect={toggleSelected} />
+              ) : search.phase === 'done' ? (
+                <p className="p-8 text-center text-sm text-[var(--text-secondary)]">{t('history.search.noMatches')}</p>
+              ) : null
+            ) : loadedOnce || runs.length > 0 ? (
+              <RunList runs={runs} selected={selected} onSelect={setSelected} selectedIds={selectedIds} onToggleSelect={toggleSelected} />
             ) : (
               <p className="loading-reveal flex h-full items-center justify-center p-8 text-xs text-[var(--text-muted)]">
                 {t('history.loadingRuns')}
               </p>
             )}
           </div>
-          {hasMoreRuns && (
+          {search && search.total > HISTORY_PAGE_SIZE && (
+            <div className="flex shrink-0 items-center justify-between gap-1 border-t border-[var(--border-subtle)] p-1.5 text-xs">
+              <Button variant="none" size="none" className="px-1 underline disabled:opacity-50" disabled={search.page === 0} onClick={() => search.goToPage(search.page - 1)}>
+                {t('history.search.previous')}
+              </Button>
+              <span>{t('history.search.page', { page: search.page + 1, total: Math.ceil(search.total / HISTORY_PAGE_SIZE) })}</span>
+              <Button variant="none" size="none" className="px-1 underline disabled:opacity-50" disabled={(search.page + 1) * HISTORY_PAGE_SIZE >= search.total} onClick={() => search.goToPage(search.page + 1)}>
+                {t('history.search.next')}
+              </Button>
+            </div>
+          )}
+          {!search && hasMoreRuns && (
             <div className="flex shrink-0 items-center justify-center border-t border-[var(--border-subtle)] p-1.5">
               <Button variant="none" size="none"
                 onClick={() => void loadPage(false)}
